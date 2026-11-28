@@ -5164,6 +5164,43 @@ class PlaybackTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(shadows = [CoverBitmap::class])
+    fun aCoverKeptWhileItsSavedAgainIsOnlyForItsOwnSessionAndName() {
+        val controller = aBitmapCover()
+        val other = player("com.other.player", "Other", "Other Song", "Other Artist")
+        val writer = PlaybackCovers(File(app.cacheDir, "kept-cover"))
+        val song = listOf("Fake Song", "Fake Artist", "Fake Album", null, null)
+        val next = listOf("Next Song", "Fake Artist", "Fake Album", null, null)
+        fun picture(color: Int) = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+        val red = coverWhenReady { writer.of(picture(Color.RED), controller.sessionToken, song) }
+        // Another song said: its cover is never the one before.
+        writer.forget(controller.sessionToken)
+        val blue = picture(Color.BLUE)
+        assertNull(writer.of(blue, controller.sessionToken, next))
+        val second = coverWhenReady { writer.of(blue, controller.sessionToken, next) }
+        assertNotEquals(red, second)
+        // The same song said again with a new picture: the one before stays till the new one is saved, then gives way.
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val finish = java.util.concurrent.CountDownLatch(1)
+        CoverBitmap.before = Runnable { entered.countDown(); finish.await() }
+        try {
+            writer.forget(controller.sessionToken)
+            val green = picture(Color.GREEN)
+            assertEquals(second, writer.of(green, controller.sessionToken, next))
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(second, writer.of(green, controller.sessionToken, next))
+            // Not for another app that shares the picture, which has none yet.
+            assertNull(writer.of(green, other.sessionToken, listOf("Other Song", "Other Artist", null, null, null)))
+            finish.countDown()
+            assertNotEquals(second, coverWhenReady { writer.of(green, controller.sessionToken, next)?.takeIf { it != second } })
+        } finally {
+            finish.countDown()
+            CoverBitmap.before = Runnable { }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(shadows = [CoverBitmap::class])
     fun newArtForTheSameSessionAndSongReplacesTheSavedCover() {
         val controller = aBitmapCover()
         val seen = offered()

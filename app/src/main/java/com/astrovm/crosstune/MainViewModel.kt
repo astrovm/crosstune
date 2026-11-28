@@ -1135,6 +1135,7 @@ internal class MainViewModel(
         followedNow = null
         liveUnnamed = null
         followedUnnamed = null
+        followSaid.value = null
         // The station may have paused out of sight. Keep expired text tied to its old deadline.
         if (lastConfirmedQueue?.isConfirmedAt(now()) == true) forgetRadioPlayback()
         if (shownUnnamed != null && shownUnnamed.playing.app == RadioGarden.PACKAGE) {
@@ -1201,7 +1202,7 @@ internal class MainViewModel(
             // Paused, it isn't said to play; ask the last one's app whether it still has it.
             .onStart { previous?.let { emit(it) } }
             // The session too: the same app can start another for the same station, and the bar's buttons follow that one.
-            .distinctUntilChangedBy { station -> station?.let { listOf(it.app, it.played, it.reportsState, it.session) } }
+            .distinctUntilChangedBy { it?.followedBy }
             .collectLatest { unnamed ->
                 followedUnnamed = null
                 showUnnamed()
@@ -1211,8 +1212,26 @@ internal class MainViewModel(
                     followedUnnamed = following?.let { unnamed to it }
                     if (unnamed.app != RadioGarden.PACKAGE) checkHeard(following)
                     showUnnamed()
+                    followSaid.value = unnamed.followedBy
                 }
             }
+    }
+
+    /** What an app with no song named is followed by: its session too, see [followUnnamed]. */
+    private val Unnamed.followedBy get() = listOf(app, played, reportsState, session)
+
+    /** The [followedBy] of what its app has said how it plays, since it's watched. */
+    private val followSaid = MutableStateFlow<List<Any?>?>(null)
+
+    /**
+     * How the app with no song named says it plays, to check a song heard in it by. Watched anew, as when Crosstune
+     * is back in sight, its app says so a moment after it's known to play. Listened to before that, the song heard had
+     * nothing to be checked by and was dropped, and it took a second listen to name it.
+     */
+    private suspend fun followingToHear(): Following? {
+        val station = liveUnnamed?.takeIf { it.reportsState && it.app != RadioGarden.PACKAGE }
+        if (station != null) withTimeoutOrNull(FOLLOW_SAID_MS) { followSaid.first { it == station.followedBy } }
+        return uiState.playingUnnamed.followingForHearing
     }
 
     /**
@@ -1527,7 +1546,7 @@ internal class MainViewModel(
             val check = confirmedRadioQueue()
             if (check != null && (!byMicrophone || !check.isDueAt(now()))) continue
             // How the app said it played as the sound to hear started, which what it says after is checked against.
-            val startedWith = uiState.playingUnnamed.followingForHearing
+            val startedWith = followingToHear()
             // Stopped for one of those, it's tried again once that's done.
             val heard = coroutineScope {
                 val listening = async { listener.listenToPlaying(byMicrophone) }
@@ -6583,6 +6602,9 @@ internal class MainViewModel(
          * an app saying where it is now and then is a moment off, at most; further, it was moved, or plays another.
          */
         const val BY_EAR_JUMP_MS = 2_000L
+
+        /** How long a listen by ear waits for the app to say how it plays, before it goes on without. */
+        const val FOLLOW_SAID_MS = 1_000L
 
         /** How long the last line repeats for, with no next line to end at. */
         const val LAST_LINE_MS = 6_000L

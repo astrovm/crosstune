@@ -916,9 +916,13 @@ class MainViewModelTest {
             idle()
             assertFalse("held $held", model.uiState.linkText.contains("1234"))
             assertEquals("held $held", true, model.uiState.player?.songless)
-            // In sight, what plays now is listened to at once.
+            // In sight, what plays now is listened to at once, or after the moment its app is given to say how it plays.
             model.playingBarInSight(true)
             idle()
+            if (held) {
+                assertEquals(1, ears.asked.size)
+                pass(MainViewModel.FOLLOW_SAID_MS)
+            }
             assertEquals("held $held", 2, ears.asked.size)
             watch.cancel()
             idle()
@@ -1003,6 +1007,29 @@ class MainViewModelTest {
         model.openPlayingUnnamed()
         idle()
         assertFalse(model.uiState.linkText.contains("1234"))
+    }
+
+    @Test
+    fun aStationWatchedAgainIsNamedByItsFirstListen() {
+        // Back in sight, what plays is watched anew, and its app says how it plays a moment after it's known to play.
+        // Heard before that, the song had nothing to be checked by, and was dropped for a second listen.
+        val playback = FakePlayback().apply { playing.value = following(app = station.app) }
+        val ears = EarsOnThePhone(heardSong())
+        val model = radioModel(ears, playback, watch = false)
+        model.playingBarInSight(true)
+        val thrown = mutableListOf<Throwable>()
+        val watch = watching(model, thrown)
+        idle()
+        assertEquals(1, ears.asked.size)
+        assertEquals(ears.answers[0], model.uiState.playingUnnamed?.heard)
+        watch.cancel()
+        idle()
+        val again = watching(model, thrown)
+        idle()
+        assertEquals(2, ears.asked.size)
+        assertEquals(ears.answers[0], model.uiState.playingUnnamed?.heard)
+        again.cancel()
+        assertEquals(emptyList<Throwable>(), thrown)
     }
 
     @Test
