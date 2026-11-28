@@ -20,9 +20,11 @@ import kotlinx.coroutines.sync.withLock
 
 /** Bitmap covers saved away from the screen, shared by the app's playback readers. */
 internal class PlaybackCovers(private val directory: File) {
-    private class Entry(val generation: Int, var file: File? = null)
+    /** [before] is the cover its session had under the same name, shown till this one is saved. */
+    private class Entry(val generation: Int, val before: File? = null, var file: File? = null)
     private class SessionEntry(val name: List<String?>, bitmap: Bitmap, val entry: Entry) {
         val bitmap = WeakReference(bitmap)
+        var said = false
     }
     private val entries = WeakHashMap<Bitmap, Entry>()
     private val sessions = mutableMapOf<MediaSession.Token, SessionEntry>()
@@ -30,7 +32,12 @@ internal class PlaybackCovers(private val directory: File) {
     /** Token wrappers from Binder queries are temporary. Keep aliases only while their sessions are active. */
     fun retainSessions(active: Set<MediaSession.Token>) = synchronized(entries) { sessions.keys.retainAll(active); Unit }
 
-    fun forget(session: MediaSession.Token) = synchronized(entries) { sessions.remove(session); Unit }
+    /**
+     * The session said what it plays again, so its cover is read and saved again. The one it had stays meanwhile
+     * for the same name: a radio app says its station again every so often, VRadio each half minute, and a cover
+     * that went and came back each time made the station look like another, which dropped the song heard in it.
+     */
+    fun forget(session: MediaSession.Token) = synchronized(entries) { sessions[session]?.said = true; Unit }
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val writing = Mutex()
     private val changed = MutableStateFlow(0L)
@@ -39,18 +46,30 @@ internal class PlaybackCovers(private val directory: File) {
     fun of(bitmap: Bitmap, session: MediaSession.Token? = null, name: List<String?> = emptyList()): String? = synchronized(entries) {
         if (bitmap.isRecycled) return null
         val generation = bitmap.generationId
-        // Binder gives each metadata read a new bitmap object. Keep the session's result until
-        // its metadata callback changes it. The same local bitmap can still change its pixels.
-        val known = session?.let { sessions[it] }?.takeIf {
-            it.name == name && (it.bitmap.get() !== bitmap || it.entry.generation == generation)
-        }?.entry ?: entries[bitmap]?.takeIf { it.generation == generation }
-        known?.let { entry ->
+        val last = session?.let { sessions[it] }
+        known(last, bitmap, generation, name)?.let { entry ->
             val file = entry.file
-            if (file == null || file.isFile) return file?.toURI()?.toString()
+            // The cover from before is only for the session that had it, not for another that shares the picture.
+            if (file == null || file.isFile) return (file ?: entry.before?.takeIf { last?.entry === entry })?.toURI()?.toString()
         }
-        val entry = Entry(generation)
+        val before = last?.takeIf { it.said && it.name == name }?.entry?.let { it.file ?: it.before }?.takeIf { it.isFile }
+        val entry = Entry(generation, before)
         entries[bitmap] = entry
         if (session != null) sessions[session] = SessionEntry(name, bitmap, entry)
+        saveLater(bitmap, entry)
+        before?.toURI()?.toString()
+    }
+
+    /**
+     * Binder gives each metadata read a new bitmap object. Keep the session's result until
+     * its metadata callback changes it. The same local bitmap can still change its pixels.
+     */
+    private fun known(last: SessionEntry?, bitmap: Bitmap, generation: Int, name: List<String?>): Entry? =
+        last?.takeIf {
+            !it.said && it.name == name && (it.bitmap.get() !== bitmap || it.entry.generation == generation)
+        }?.entry ?: entries[bitmap]?.takeIf { it.generation == generation }
+
+    private fun saveLater(bitmap: Bitmap, entry: Entry) {
         work.launch {
             val file = writing.withLock { save(bitmap) }
             synchronized(entries) {
@@ -64,7 +83,6 @@ internal class PlaybackCovers(private val directory: File) {
             // A failed save has no new cover to show. A later playback update can try it again.
             if (file != null) changed.update { it + 1 }
         }
-        null
     }
 
     private fun save(bitmap: Bitmap): File? {
