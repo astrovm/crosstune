@@ -8469,7 +8469,7 @@ class MainActivityTest {
         // By its word: the card behind has a ⋮ that screen readers hear as More too.
         composeRule.onNodeWithText(string(R.string.more_button)).performClick()
         composeRule.waitForIdle()
-        assertTextAbsent(string(R.string.more_button))
+        assertTrue(composeRule.onAllNodesWithText(string(R.string.more_button)).fetchSemanticsNodes().isEmpty())
         // Each service's icon is in the picker; the screen behind may show some too.
         MusicService.entries.forEach { service ->
             assertTrue(service.name, composeRule.onAllNodesWithTag("destination-icon:" + service.name, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
