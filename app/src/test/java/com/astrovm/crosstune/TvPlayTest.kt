@@ -18,6 +18,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -433,10 +434,10 @@ class TvPlayTest {
         assertEquals(1, composeRule.onAllNodes(hasText(string(R.string.target_youtube))).fetchSemanticsNodes().size)
         composeRule.onAllNodes(hasText(string(R.string.target_youtube)))[0].performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
-        // Picked, the menu closes: YouTube is only the chip's name now, not a row too.
-        assertEquals(1, composeRule.onAllNodes(hasText(string(R.string.target_youtube))).fetchSemanticsNodes().size)
+        // Picked, the menu closes: YouTube is no row now, only what the button's app end is called.
+        assertEquals(0, composeRule.onAllNodes(hasText(string(R.string.target_youtube))).fetchSemanticsNodes().size)
         // Picked, the song opens in that TV app.
-        composeRule.onNodeWithTag(DEFAULT_MENU_TAG).assert(hasText(string(R.string.target_youtube)))
+        composeRule.onNodeWithTag(DEFAULT_MENU_TAG).assert(hasContentDescription(string(R.string.target_youtube)))
     }
 
     @Test
@@ -589,13 +590,38 @@ class TvPlayTest {
     }
 
     @Test
-    fun downFromTheAppChipLandsOnPlay() {
+    fun aToolPickedBehindMoreLeavesTheRemoteOnMore() {
         launch()
+        val more = composeRule.onNode(hasContentDescription(string(R.string.more_button)))
+        more.requestFocus()
+        more.performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onNode(hasText(string(R.string.copy_link_button))).performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        // The menu is gone, and the remote is where it was, not lost.
+        assertEquals(0, composeRule.onAllNodes(hasText(string(R.string.copy_link_button))).fetchSemanticsNodes().size)
+        more.assertIsFocused()
+    }
+
+    @Test
+    fun theAppAtPlaysEndIsOneStepFromPlayAndBack() {
+        launch()
+        val button = composeRule.onAllNodes(hasContentDescription(play))[0]
         val chip = composeRule.onNode(hasTestTag(DEFAULT_MENU_TAG))
+        button.requestFocus()
+        button.performKeyInput { pressKey(Key.DirectionRight) }
+        composeRule.waitForIdle()
+        chip.assertIsFocused()
+        chip.performKeyInput { pressKey(Key.DirectionLeft) }
+        composeRule.waitForIdle()
+        button.assertIsFocused()
+        // Down from either end are the tools under the button.
         chip.requestFocus()
         chip.performKeyInput { pressKey(Key.DirectionDown) }
         composeRule.waitForIdle()
-        composeRule.onAllNodes(hasContentDescription(play))[0].assertIsFocused()
+        chip.assertIsNotFocused()
+        button.assertIsNotFocused()
+        assertTrue(composeRule.onNodeWithTag(CARD_TOOLS_TAG).fetchSemanticsNode().children.any { it.config.getOrNull(SemanticsProperties.Focused) == true })
     }
 
     @Test
