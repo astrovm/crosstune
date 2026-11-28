@@ -1205,6 +1205,7 @@ internal class MainViewModel(
             .distinctUntilChangedBy { it?.followedBy }
             .collectLatest { unnamed ->
                 followedUnnamed = null
+                followSaid.value = null
                 showUnnamed()
                 // The notification identifies the station, but there is no clock or transport to follow by name.
                 if (unnamed?.reportsState != true) return@collectLatest
@@ -1224,14 +1225,13 @@ internal class MainViewModel(
     private val followSaid = MutableStateFlow<List<Any?>?>(null)
 
     /**
-     * How the app with no song named says it plays, to check a song heard in it by. Watched anew, as when Crosstune
-     * is back in sight, its app says so a moment after it's known to play. Listened to before that, the song heard had
-     * nothing to be checked by and was dropped, and it took a second listen to name it.
+     * Waits a moment for the app with no song named to say how it plays, which a song heard in it is checked by.
+     * Watched anew, as when Crosstune is back in sight, its app says so a moment after it's known to play. Listened
+     * to before that, the song heard had nothing to be checked by and was dropped, and it took a second listen to name it.
      */
-    private suspend fun followingToHear(): Following? {
-        val station = liveUnnamed?.takeIf { it.reportsState && it.app != RadioGarden.PACKAGE }
-        if (station != null) withTimeoutOrNull(FOLLOW_SAID_MS) { followSaid.first { it == station.followedBy } }
-        return uiState.playingUnnamed.followingForHearing
+    private suspend fun untilFollowSaid() {
+        val station = liveUnnamed?.takeIf { it.reportsState && it.app != RadioGarden.PACKAGE } ?: return
+        withTimeoutOrNull(FOLLOW_SAID_MS) { followSaid.first { it == station.followedBy } }
     }
 
     /**
@@ -1539,6 +1539,8 @@ internal class MainViewModel(
         while (true) {
             val waiting = confirmedRadioQueue()
             if (waiting != null) waitForQueueCheck(waiting) else untilByEar()
+            // Before the others are waited for, so nothing comes between their end and this listen's start.
+            untilFollowSaid()
             // Listening along with the words, or hearing them sung, has the microphone and the phone's sound till it's done.
             listOfNotNull(alongJob, singingJob, voiceJob).forEach { it.join() }
             val ears = earsNow()
@@ -1546,7 +1548,7 @@ internal class MainViewModel(
             val check = confirmedRadioQueue()
             if (check != null && (!byMicrophone || !check.isDueAt(now()))) continue
             // How the app said it played as the sound to hear started, which what it says after is checked against.
-            val startedWith = followingToHear()
+            val startedWith = uiState.playingUnnamed.followingForHearing
             // Stopped for one of those, it's tried again once that's done.
             val heard = coroutineScope {
                 val listening = async { listener.listenToPlaying(byMicrophone) }

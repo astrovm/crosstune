@@ -1028,6 +1028,17 @@ class MainViewModelTest {
         idle()
         assertEquals(2, ears.asked.size)
         assertEquals(ears.answers[0], model.uiState.playingUnnamed?.heard)
+        // A song its app names, then the station again: followed anew there too, and named by one listen.
+        playback.unnamed.value = null
+        playback.onThePhone = Heard.Song(MusicMetadata("Named Song", "Named Artist"), null, app = station.app)
+        idle()
+        assertNull(model.uiState.playingUnnamed)
+        val asked = ears.asked.size
+        playback.onThePhone = null
+        playback.unnamed.value = station
+        idle()
+        assertEquals(asked + 1, ears.asked.size)
+        assertEquals(ears.answers[0], model.uiState.playingUnnamed?.heard)
         again.cancel()
         assertEquals(emptyList<Throwable>(), thrown)
     }
