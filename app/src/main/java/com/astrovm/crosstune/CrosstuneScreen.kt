@@ -76,14 +76,12 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.annotation.DrawableRes
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FabPosition
 import androidx.compose.material3.Icon
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
@@ -133,7 +131,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.focus.FocusDirection
@@ -153,7 +150,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
@@ -170,17 +166,17 @@ internal const val NOW_PLAYING_TAG = "now_playing"
 /** What the main screen keeps of where the remote goes back to there, for a player that closes to hand it to the bar. */
 internal val LocalMainFocus = staticCompositionLocalOf<ScreenFocus?> { null }
 
-/** The card's icon buttons, beside its main one: a full touch target, as tall as the main button. */
+/** How tall the card's main button is, at least: more than a touch target, as it's the point of the card. */
 private val ICON_BUTTON = 56.dp
 
-/** The gap between the card's main button and each icon beside it. */
-private val ICON_GAP = 12.dp
-
-/** Where the remote comes back to the card's first icon, beside the main button. */
+/** Where the remote comes back to the card's first other way in, after the main button's. */
 private const val OPEN_FOCUS = "open"
 
-/** Where the remote comes back to the card's second icon, which opens the song without playing it. */
+/** Where the remote comes back to the card's second other way in, which opens the song without playing it. */
 private const val ARROW_FOCUS = "arrow"
+
+/** Where the remote comes back to ⋮, the tools a song needs less often. */
+private const val MORE_FOCUS = "more"
 
 /** The song Back just put away on a TV, by its link, whose Recent row takes the remote; [focused] once it has. */
 private class ClosedSong(val url: String, val focused: () -> Unit)
@@ -1560,80 +1556,7 @@ private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenAct
         }
         // The song, or a search for it, as Play right away puts first; with only one way in, that's all there is.
         val buttons = cardActions(result, state, actions)
-        val main = buttons.first()
-        // Where it opens, picked for just this result. Down from it on a remote is the main button, wide under its middle.
-        DestinationChip(state, actions)
-        // The main way in, in a word, and the others beside it as icons. Where a big font or a long language leaves the
-        // word no room beside them, the icons go under it, so the word stays whole.
-        val press = rememberPress()
-        val labelStyle = MaterialTheme.typography.labelLarge
-        val mainButton = @Composable {
-            Button(
-                onClick = main.onClick,
-                enabled = main.enabled,
-                interactionSource = press.source,
-                modifier = Modifier
-                    .returnsFocus()
-                    .heightIn(min = ICON_BUTTON)
-                    .then(press.modifier)
-                    // Once it scrolls away, a floating copy of it takes over.
-                    .onGloballyPositioned { onMainButtonShown(it.boundsInWindow().height > 0f) }
-            ) {
-                // The icon and word say what it does, the chip above which app; screen readers hear the app's name too.
-                AnimatedContent(targetState = main, transitionSpec = { swap() }, contentKey = { Triple(it.icon, it.label, it.description) }, label = "main") { shown ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = if (shown.description != shown.label) Modifier.clearAndSetSemantics { contentDescription = shown.description } else Modifier
-                    ) {
-                        shown.icon?.let { DestinationIcon(it, state.installed, size = 24.dp) }
-                            ?: AppIcon(shown.drawable, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                        // Whole on one line: smaller only where even the whole width is too narrow for it.
-                        Text(
-                            shown.label,
-                            style = labelStyle,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = labelStyle.fontSize),
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                    }
-                }
-            }
-        }
-        val icons = @Composable {
-            buttons.drop(1).forEachIndexed { index, action ->
-                FilledTonalIconButton(
-                    onClick = action.onClick,
-                    enabled = action.enabled,
-                    modifier = Modifier.size(ICON_BUTTON).returnsFocus(if (index == 0) OPEN_FOCUS else ARROW_FOCUS)
-                ) {
-                    AppIcon(action.drawable, contentDescription = action.description, modifier = Modifier.size(24.dp))
-                }
-            }
-        }
-        val measurer = rememberTextMeasurer()
-        // One layout either way, so a remote's focus stays on its button when the icons move.
-        Layout(content = { mainButton(); icons() }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { measurables, constraints ->
-            val gap = ICON_GAP.roundToPx()
-            val iconPlaces = measurables.drop(1).map { it.measure(Constraints()) }
-            val iconsWidth = iconPlaces.sumOf { it.width + gap }
-            // The word, its icon and the button's own room, beside each icon and the gap before it.
-            val word = measurer.measure(main.label, labelStyle).size.width + (24.dp + ButtonDefaults.IconSpacing + 48.dp).roundToPx()
-            val under = iconPlaces.isNotEmpty() && word + iconsWidth > constraints.maxWidth
-            val button = measurables.first().measure(Constraints.fixedWidth(constraints.maxWidth - if (under) 0 else iconsWidth))
-            // The button is never shorter than an icon, so beside it the icons sit on its middle, and under it in theirs.
-            val iconsTop = button.height + 8.dp.roundToPx()
-            val height = if (under) iconsTop + iconPlaces.maxOf { it.height } else button.height
-            layout(constraints.maxWidth, height) {
-                button.placeRelative(0, 0)
-                var x = if (under) (constraints.maxWidth - iconsWidth + gap) / 2 else button.width + gap
-                iconPlaces.forEach { icon ->
-                    icon.placeRelative(x, if (under) iconsTop else (button.height - icon.height) / 2)
-                    x += icon.width + gap
-                }
-            }
-        }
+        MainButton(buttons.first(), state, actions, onMainButtonShown)
         QueueProgress(state.queueProgress)
         if (destination != state.defaultDestination) {
             TextButton(onClick = actions.onMakeDefault, modifier = Modifier.align(Alignment.CenterHorizontally)) {
@@ -1660,21 +1583,150 @@ private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenAct
                     description = stringResource(R.string.shuffle_all_in, destination.label())
                 )
             }
-            ToolAction(
+            // The other ways in, after the main button's: a search there, and the song opened without playing it.
+            buttons.drop(1).forEachIndexed { index, action ->
+                ToolAction(action.drawable, action.label, action.onClick, action.enabled, action.description, focus = if (index == 0) OPEN_FOCUS else ARROW_FOCUS)
+            }
+            val copy = Tool(
                 R.drawable.ic_content_copy,
                 stringResource(R.string.copy_button),
-                if (songs) actions.onCopySongs else actions.onCopyLink,
-                enabled = songs || destinationReady,
-                description = stringResource(if (songs) R.string.copy_songs_button else R.string.copy_link_button)
+                stringResource(if (songs) R.string.copy_songs_button else R.string.copy_link_button),
+                songs || destinationReady,
+                onClick = if (songs) actions.onCopySongs else actions.onCopyLink
             )
-            ToolAction(
+            val share = Tool(
                 R.drawable.ic_share,
                 stringResource(R.string.share_button),
-                if (songs) actions.onShareSongs else actions.onShareSearch,
-                enabled = songs || destinationReady,
-                description = stringResource(if (songs) R.string.share_songs_button else R.string.share_link_button)
+                stringResource(if (songs) R.string.share_songs_button else R.string.share_link_button),
+                songs || destinationReady,
+                onClick = if (songs) actions.onShareSongs else actions.onShareSearch
             )
-            if (result.type == ItemType.TRACK && result.artist.isNotBlank() || songs) KeepOffline(result, state, actions)
+            val keep = keepOffline(result, state, actions).takeIf { result.type == ItemType.TRACK && result.artist.isNotBlank() || songs }
+            val rest = listOfNotNull(copy, share, keep)
+            // A list has few ways in, so all its tools fit the row. A song's rarer ones wait behind ⋮, said whole there.
+            if (songs) rest.forEach { ToolAction(it.icon, it.label, it.onClick, it.enabled, it.description, it.alert) } else MoreTools(rest)
+        }
+    }
+}
+
+/** A tool under the song: its short [label] in the row, and all of what it does in [description], which a menu has room for. */
+private class Tool(@DrawableRes val icon: Int, val label: String, val description: String, val enabled: Boolean = true, val alert: Boolean = false, val onClick: () -> Unit)
+
+/**
+ * The main way in, in a word, and where it opens at its end: one button, as the app is part of what it does. The app's
+ * end opens the apps to pick from for just this result.
+ */
+@Composable
+private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions, onShown: (Boolean) -> Unit) {
+    val press = rememberPress()
+    val labelStyle = MaterialTheme.typography.labelLarge
+    val ink = MaterialTheme.colorScheme.onPrimary
+    var expanded by remember { mutableStateOf(false) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp)
+            .height(IntrinsicSize.Min)
+            .then(press.modifier)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary)
+            // Once it scrolls away, a floating copy of it takes over.
+            .onGloballyPositioned { onShown(it.boundsInWindow().height > 0f) }
+    ) {
+        Surface(
+            onClick = main.onClick,
+            enabled = main.enabled,
+            color = Color.Transparent,
+            contentColor = ink.copy(alpha = if (main.enabled) 1f else 0.38f),
+            interactionSource = press.source,
+            modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = ICON_BUTTON).returnsFocus()
+        ) {
+            // The icon and word say what it does, the app at its end where; screen readers hear the app's name too.
+            AnimatedContent(targetState = main, transitionSpec = { swap() }, contentKey = { Triple(it.icon, it.label, it.description) }, contentAlignment = Alignment.Center, label = "main") { shown ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp, vertical = 8.dp)
+                        .then(if (shown.description != shown.label) Modifier.clearAndSetSemantics { contentDescription = shown.description } else Modifier)
+                ) {
+                    shown.icon?.let { DestinationIcon(it, state.installed, size = 24.dp) }
+                        ?: AppIcon(shown.drawable, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                    // Whole on one line: smaller only where even the whole width is too narrow for it.
+                    Text(
+                        shown.label,
+                        style = labelStyle,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = labelStyle.fontSize),
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+            }
+        }
+        Box(Modifier.width(1.dp).height(28.dp).background(ink.copy(alpha = 0.3f)))
+        Box(Modifier.fillMaxHeight()) {
+            // The app's icon has no name beside it here, so screen readers hear it, then what the arrow is for.
+            val app = state.resultDestination.label()
+            Surface(
+                onClick = { expanded = true },
+                color = Color.Transparent,
+                contentColor = ink,
+                modifier = Modifier.fillMaxHeight().testTag(DEFAULT_MENU_TAG).semantics { contentDescription = app }
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp, end = 12.dp)) {
+                    DestinationIcon(state.resultDestination, state.installed, size = 24.dp)
+                    AppIcon(R.drawable.ic_expand_more, contentDescription = stringResource(R.string.choose_app_button), modifier = Modifier.padding(start = 4.dp).size(18.dp).flipWhen(expanded))
+                }
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                DestinationChoices(state.destinations, state.installed, state.resultDestination) { destination ->
+                    expanded = false
+                    actions.onResultTargetChange(destination)
+                }
+            }
+        }
+    }
+}
+
+/** The tools a song needs less often, behind ⋮: each said whole, with its icon. ⋮ is in the error color while one of them has something wrong. */
+@Composable
+private fun MoreTools(tools: List<Tool>) {
+    var expanded by remember { mutableStateOf(false) }
+    val alert = tools.any { it.alert }
+    Box {
+        Surface(
+            onClick = { expanded = true },
+            shape = MaterialTheme.shapes.medium,
+            color = Color.Transparent,
+            modifier = Modifier.returnsFocus(MORE_FOCUS)
+        ) {
+            // As wide as a tool with a word, its icon on their icons' line.
+            Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.widthIn(min = 72.dp).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Icon(
+                    painterResource(R.drawable.ic_more_vert),
+                    contentDescription = stringResource(R.string.more_button),
+                    tint = if (alert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            tools.forEach { tool ->
+                DropdownMenuItem(
+                    text = { Text(tool.description) },
+                    leadingIcon = {
+                        Icon(painterResource(tool.icon), contentDescription = null, tint = if (tool.alert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                    },
+                    enabled = tool.enabled,
+                    onClick = {
+                        expanded = false
+                        tool.onClick()
+                    }
+                )
+            }
         }
     }
 }
@@ -1684,15 +1736,14 @@ private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenAct
  * still saving, with how many of its songs are, or out of the room it may take.
  */
 @Composable
-private fun KeepOffline(result: MusicMetadata, state: UiState, actions: ScreenActions) {
+private fun keepOffline(result: MusicMetadata, state: UiState, actions: ScreenActions): Tool {
     val kept = state.keptOffline.firstOrNull { it.id == OfflineSongs.idOf(result) }
     val saved = kept?.songs?.count { OfflineSongs.keyOf(it) in kept.saved } ?: 0
     val full = kept != null && !kept.done && state.offlineUsedBytes >= state.offlineSpaceMb * MainViewModel.BYTES_PER_MB
-    ToolAction(
+    return Tool(
         if (kept?.done == true) R.drawable.ic_offline_pin else R.drawable.ic_download_for_offline,
         if (kept != null && !kept.done && kept.songs.size > 1) "$saved/${kept.songs.size}" else stringResource(R.string.keep_offline_label),
-        actions.onKeepOffline,
-        description = stringResource(
+        stringResource(
             when {
                 kept == null -> R.string.keep_offline
                 kept.done -> R.string.kept_offline
@@ -1700,7 +1751,8 @@ private fun KeepOffline(result: MusicMetadata, state: UiState, actions: ScreenAc
                 else -> R.string.keeping_offline
             }
         ),
-        alert = full
+        alert = full,
+        onClick = actions.onKeepOffline
     )
 }
 
@@ -1739,7 +1791,7 @@ private fun cardActions(result: MusicMetadata, state: UiState, actions: ScreenAc
     state.link?.service?.takeIf { state.resultMissing && state.notFoundAction != NotFoundAction.SEARCH }?.let { original ->
         return listOf(MainAction(stringResource(R.string.open_button), stringResource(original.openLabelRes), enabled, Destination.Service(original), onClick = actions.onOpenOriginal))
     }
-    // The chip above says which app, so one word says what each does. A search needs no match, but waits for it with
+    // The main button's end says which app, so one word says what each does. A search needs no match, but waits for it with
     // the rest: until then, which buttons there are isn't known, and a remote coming back waits for the main one.
     val search = MainAction(
         stringResource(R.string.search_button),
@@ -1810,30 +1862,6 @@ private fun Waiting(text: String, modifier: Modifier = Modifier, progress: (() -
     }
 }
 
-/** The app a result opens in, as a chip under the song: it lists the apps to open it in instead. */
-@Composable
-private fun DestinationChip(state: UiState, actions: ScreenActions) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        TextButton(onClick = { expanded = true }, modifier = Modifier.testTag(DEFAULT_MENU_TAG)) {
-            DestinationIcon(state.resultDestination, state.installed, size = 20.dp)
-            Spacer(Modifier.size(8.dp))
-            Text(state.resultDestination.label(), style = MaterialTheme.typography.labelLarge)
-            AppIcon(
-                R.drawable.ic_expand_more,
-                contentDescription = stringResource(R.string.choose_app_button),
-                modifier = Modifier.padding(start = 4.dp).size(18.dp).flipWhen(expanded)
-            )
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DestinationChoices(state.destinations, state.installed, state.resultDestination) { destination ->
-                expanded = false
-                actions.onResultTargetChange(destination)
-            }
-        }
-    }
-}
-
 /** A flat tool under the song: an icon over a short label, with no tile around it. */
 @Composable
 private fun ToolAction(
@@ -1844,7 +1872,9 @@ private fun ToolAction(
     /** What screen readers hear instead of a short [label]. */
     description: String? = null,
     /** In the error color, for something wrong with what it does. */
-    alert: Boolean = false
+    alert: Boolean = false,
+    /** Where the remote comes back to it. */
+    focus: Any = label
 ) {
     val content = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f)
     Surface(
@@ -1853,7 +1883,7 @@ private fun ToolAction(
         shape = MaterialTheme.shapes.medium,
         color = Color.Transparent,
         contentColor = content,
-        modifier = Modifier.returnsFocus(label)
+        modifier = Modifier.returnsFocus(focus)
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,

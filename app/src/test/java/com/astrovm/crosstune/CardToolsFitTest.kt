@@ -14,10 +14,13 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -28,8 +31,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The flat tools under a song's main button, in every language the app speaks, at the largest fonts,
- * on a narrow phone, a common one and a TV: each in sight, and each word of its label whole.
+ * A song's main button and the flat tools under it, in every language the app speaks, at the largest fonts,
+ * on a narrow phone, a common one and a TV: each in sight, and each word of a tool's label whole.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -66,61 +69,55 @@ class CardToolsFitTest(private val language: String, private val widthDp: Int, p
     }
 
     @Test
-    fun theMainButtonKeepsItsWordWholeAndItsIconsInSight() {
+    fun theMainButtonSpansTheCardAndTheOtherWaysInStayInSight() {
         RuntimeEnvironment.setQualifiers("$language-w${widthDp}dp-h${if (tv) 540 else 900}dp")
         RuntimeEnvironment.setFontScale(fontScale)
         val phone = if (tv) Phone.TV else Phone.OTHER
         val playable = UiState(result = song, phone = phone, installed = setOf(MusicService.YOUTUBE_MUSIC))
         var shown by mutableStateOf(playable)
-        lateinit var measurer: TextMeasurer
-        lateinit var style: TextStyle
-        composeRule.setContent {
-            CrosstuneTheme {
-                measurer = rememberTextMeasurer()
-                style = MaterialTheme.typography.labelLarge
-                CrosstuneScreen(shown, ScreenActions())
-            }
-        }
+        composeRule.setContent { CrosstuneTheme { CrosstuneScreen(shown, ScreenActions()) } }
         val app = string(R.string.target_youtube_music)
         val play = string(R.string.play_in_background, app)
         val search = string(R.string.search_in_destination, app)
         val open = string(R.string.open_in_youtube_music)
-        // Play with a search and an open beside it, then a search first, then a song that only opens, with its search.
-        checkMain(measurer, style, string(R.string.lyrics_play) to play, listOf(search, open))
+        // Play with a search and an open under it, then a search first, then a song that only opens, with its search.
+        checkMain(play, listOf(search, open))
         shown = playable.copy(playRightAway = false)
-        checkMain(measurer, style, string(R.string.search_button) to search, listOf(play, open))
+        checkMain(search, listOf(play, open))
         shown = UiState(result = song, phone = phone)
-        checkMain(measurer, style, string(R.string.open_button) to open, listOf(search))
+        checkMain(open, listOf(search))
     }
 
-    private fun checkMain(measurer: TextMeasurer, style: TextStyle, main: Pair<String, String>, icons: List<String>) {
+    private fun checkMain(main: String, others: List<String>) {
         composeRule.waitForIdle()
         val width = composeRule.onRoot().getBoundsInRoot().right
-        val (word, description) = main
-        val button = composeRule.onNode(hasContentDescription(description)).performScrollTo().getBoundsInRoot()
-        // Beside the icons, the button has room for its word, its icon and its own room. Short of that, it has the whole
-        // width, with the icons under it.
-        val needs = measurer.measure(word, style).size.width + with(composeRule.density) { (24.dp + 8.dp + 48.dp).roundToPx() }
-        val room = with(composeRule.density) { (button.right - button.left).roundToPx() }
-        val whole = with(composeRule.density) { (width - 32.dp).roundToPx() }
-        for (icon in icons) {
-            val bounds = composeRule.onNode(hasContentDescription(icon)).performScrollTo().assertIsDisplayed().getBoundsInRoot()
-            assertTrue("$icon ends at ${bounds.right} of $width", bounds.left.value >= 0f && bounds.right <= width)
-            assertTrue("$icon is ${bounds.right - bounds.left} wide", bounds.right - bounds.left >= 48.dp)
-            val beside = bounds.top < composeRule.onNode(hasContentDescription(description)).getBoundsInRoot().bottom
-            assertTrue("\"$word\" needs $needs px, its button is $room px of $whole, beside $icon: $beside", if (beside) room >= needs else room >= whole)
+        // The button and the app at its end are the card's whole width between them, so its word has all the room there is.
+        val button = composeRule.onNode(hasContentDescription(main)).performScrollTo().assertIsDisplayed().getBoundsInRoot()
+        val chip = composeRule.onNodeWithTag(DEFAULT_MENU_TAG).assertIsDisplayed().getBoundsInRoot()
+        assertTrue("the app is ${chip.right - chip.left} wide", chip.right - chip.left >= 48.dp)
+        // As wide as the row of tools under it, which is the card's: on a TV, that's not the screen's.
+        val row = composeRule.onNodeWithTag(CARD_TOOLS_TAG).getBoundsInRoot()
+        assertTrue("the button and its app span ${button.left} to ${chip.right}, the card ${row.left} to ${row.right}", button.left.value >= 0f && chip.right <= width && chip.right - button.left >= row.right - row.left - 1.dp)
+        for (other in others) {
+            val bounds = composeRule.onNode(hasContentDescription(other)).performScrollTo().assertIsDisplayed().getBoundsInRoot()
+            assertTrue("$other ends at ${bounds.right} of $width", bounds.left.value >= 0f && bounds.right <= width)
+            assertTrue("$other is ${bounds.right - bounds.left} wide", bounds.right - bounds.left >= 48.dp)
         }
     }
 
-    /** Each tool by what a screen reader hears, with the label it shows. */
+    /** Each tool by what a screen reader hears, with the label it shows. A song's rarer ones are behind ⋮, which has no word. */
     private fun tools(state: UiState): List<Pair<String, String>> {
         val list = !state.result?.tracks.isNullOrEmpty()
         return buildList {
             if (!list) add(string(R.string.lyrics_button) to string(R.string.lyrics_button))
             if (state.canPlayAll) add(string(R.string.shuffle_all_in, string(R.string.target_youtube_music)) to string(R.string.shuffle_button))
-            add(string(if (list) R.string.copy_songs_button else R.string.copy_link_button) to string(R.string.copy_button))
-            add(string(if (list) R.string.share_songs_button else R.string.share_link_button) to string(R.string.share_button))
-            add(string(R.string.keep_offline) to string(R.string.keep_offline_label))
+            if (list) {
+                add(string(R.string.copy_songs_button) to string(R.string.copy_button))
+                add(string(R.string.share_songs_button) to string(R.string.share_button))
+                add(string(R.string.keep_offline) to string(R.string.keep_offline_label))
+            } else {
+                add(string(R.string.more_button) to "")
+            }
         }
     }
 
@@ -132,10 +129,22 @@ class CardToolsFitTest(private val language: String, private val widthDp: Int, p
             node.performScrollTo().assertIsDisplayed()
             val bounds = node.getBoundsInRoot()
             assertTrue("$description ends at ${bounds.right} of $width", bounds.left.value >= 0f && bounds.right <= width)
+            assertTrue("$description is ${bounds.right - bounds.left} wide", bounds.right - bounds.left >= 48.dp)
             // A label wraps between its words, if at all: never a word broken, a letter or two a line.
             val widest = label.split(' ').maxOf { word -> measurer.measure(word, style).size.width }
             val room = with(composeRule.density) { (bounds.right - bounds.left).roundToPx() }
             assertTrue("\"$label\" needs $widest px for its longest word, and its tool is $room px wide", room >= widest)
+        }
+        if (state.result?.tracks.isNullOrEmpty()) checkMenu(width)
+    }
+
+    /** What's behind a song's ⋮: each row said whole, on the screen. */
+    private fun checkMenu(width: Dp) {
+        composeRule.onNode(hasContentDescription(string(R.string.more_button))).performClick()
+        composeRule.waitForIdle()
+        for (row in listOf(R.string.copy_link_button, R.string.share_link_button, R.string.keep_offline)) {
+            val bounds = composeRule.onNode(hasText(string(row)) and hasClickAction()).assertIsDisplayed().getBoundsInRoot()
+            assertTrue("${string(row)} is at ${bounds.left} to ${bounds.right} of $width", bounds.left.value >= 0f && bounds.right <= width)
         }
     }
 

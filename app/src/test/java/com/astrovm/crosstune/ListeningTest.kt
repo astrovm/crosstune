@@ -28,6 +28,7 @@ import androidx.compose.ui.test.hasClickAction
 
 import androidx.compose.ui.test.longClick
 
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -343,7 +344,13 @@ class ListeningTest {
     }
 
     private fun click(text: String) {
-        composeRule.onNode(hasText(text) or hasContentDescription(text)).performClick()
+        val button = hasText(text) or hasContentDescription(text)
+        // A song's rarer tools, like Download, are behind its card's ⋮.
+        if (composeRule.onAllNodes(button).fetchSemanticsNodes().isEmpty()) {
+            composeRule.onNodeWithContentDescription(string(R.string.more_button)).performClick()
+            composeRule.waitForIdle()
+        }
+        composeRule.onNode(button).performClick()
         composeRule.waitForIdle()
     }
 
@@ -355,11 +362,30 @@ class ListeningTest {
     private fun waitUntil(timeoutMs: Long, condition: () -> Boolean) =
         composeRule.waitUntil(timeoutMs) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); condition() }
 
+    /** The player is told by its cover: a song's card has a ⋮ too. */
+    private fun playerShown() = composeRule.onAllNodes(hasTestTag(PLAYER_COVER_TAG)).fetchSemanticsNodes().isNotEmpty()
+
     private fun barShown() = composeRule.onAllNodesWithTag(NOW_PLAYING_TAG).fetchSemanticsNodes().isNotEmpty()
 
     private fun shown(text: String) = composeRule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
 
     private fun waitForText(text: String) = waitUntil(TIMEOUT_MS) { shown(text) }
+
+    /**
+     * Whether Download says [state] of how keeping what's on the card goes. A song's is a row behind the card's ⋮, opened
+     * here and left open, so the next look sees it change.
+     */
+    private fun keepingSays(state: Int): Boolean {
+        // A list's Download is in its row of tools, said to screen readers.
+        if (described(string(state))) return true
+        if (composeRule.onAllNodes(isPopup()).fetchSemanticsNodes().isEmpty() && described(string(R.string.more_button))) {
+            composeRule.onNodeWithContentDescription(string(R.string.more_button)).performClick()
+            composeRule.waitForIdle()
+        }
+        return shown(string(state))
+    }
+
+    private fun waitForKeeping(state: Int) = waitUntil(TIMEOUT_MS) { keepingSays(state) }
 
     private fun waitForDescription(label: String) = waitUntil(TIMEOUT_MS) { described(label) }
 
@@ -1931,7 +1957,7 @@ class ListeningTest {
             up()
         }
         // The player opened as the finger began, and is put away again as it lets go early.
-        waitUntil(TIMEOUT_MS) { barShown() && composeRule.onAllNodesWithContentDescription(string(R.string.more_button)).fetchSemanticsNodes().isEmpty() }
+        waitUntil(TIMEOUT_MS) { barShown() && !playerShown() }
     }
 
     @Test
@@ -1947,7 +1973,7 @@ class ListeningTest {
             moveBy(Offset(0f, -80f))
             up()
         }
-        waitUntil(TIMEOUT_MS) { barShown() && composeRule.onAllNodesWithContentDescription(string(R.string.more_button)).fetchSemanticsNodes().isEmpty() }
+        waitUntil(TIMEOUT_MS) { barShown() && !playerShown() }
         // The card shown is still the one there was, and the song playing didn't join Recent.
         assertEquals("Demo", controllerModel().uiState.result?.title)
         assertTrue(HistoryStore(prefs()).load().none { it.metadata == playing })
@@ -1964,7 +1990,7 @@ class ListeningTest {
             moveBy(Offset(0f, -80f))
             cancel()
         }
-        waitUntil(TIMEOUT_MS) { barShown() && composeRule.onAllNodesWithContentDescription(string(R.string.more_button)).fetchSemanticsNodes().isEmpty() }
+        waitUntil(TIMEOUT_MS) { barShown() && !playerShown() }
     }
 
     @Test
@@ -2299,15 +2325,15 @@ class ListeningTest {
         fake.requestedUrls.clear()
         click(string(R.string.keep_offline))
         // On mobile data, it waits for Wi-Fi.
-        waitForDescription(string(R.string.keeping_offline))
+        waitForKeeping(R.string.keeping_offline)
         assertEquals(0, fake.requestedUrls.count { "lrclib.net" in it })
         connection.unmetered.value = true
-        waitForDescription(string(R.string.kept_offline))
+        waitForKeeping(R.string.kept_offline)
         // Away from the app's cache, which Android may clear to make room.
         waitUntil(TIMEOUT_MS) { File(app.noBackupFilesDir, "kept/lyrics.json").let { it.isFile && "Night sky" in it.readText() } }
         // Tapped again, it's let go.
         click(string(R.string.kept_offline))
-        waitForDescription(string(R.string.keep_offline))
+        waitForKeeping(R.string.keep_offline)
     }
 
     @Test
@@ -2329,7 +2355,7 @@ class ListeningTest {
         recognize()
         waitForText("Demo")
         click(string(R.string.keep_offline))
-        waitForDescription(string(R.string.kept_offline))
+        waitForKeeping(R.string.kept_offline)
         waitUntil(TIMEOUT_MS) { File(app.noBackupFilesDir, "kept/lyrics.json").let { it.isFile && "Night sky" in it.readText() } }
         assertTrue(fake.requestedUrls.any { it.startsWith(Translator.GOOGLE_URL) })
         // Offline, with no app on the phone playing it to listen to, they show.
@@ -2388,7 +2414,7 @@ class ListeningTest {
         val music = appPlayingDemo(liked = liked)
         demoCard()
         click(string(R.string.keep_offline))
-        waitForDescription(string(R.string.kept_offline))
+        waitForKeeping(R.string.kept_offline)
         composeRule.waitForIdle()
         assertEquals(0, music.liked)
     }
@@ -2406,7 +2432,7 @@ class ListeningTest {
         val music = appPlayingDemo()
         demoCard()
         click(string(R.string.keep_offline))
-        waitForDescription(string(R.string.kept_offline))
+        waitForKeeping(R.string.kept_offline)
         composeRule.waitForIdle()
         assertEquals(0, music.liked)
     }
@@ -2429,7 +2455,7 @@ class ListeningTest {
         recognize()
         waitForText("Demo")
         click(string(R.string.keep_offline))
-        waitForDescription(string(R.string.kept_offline))
+        waitForKeeping(R.string.kept_offline)
         // The dictionary reads 都会 as とかい; it's sung まち, and that's kept too.
         waitUntil(TIMEOUT_MS) { File(app.noBackupFilesDir, "kept/sung_readings.json").let { it.isFile && "まち" in it.readText() } }
     }
@@ -2452,7 +2478,7 @@ class ListeningTest {
             waitForText("Demo")
             click(string(R.string.keep_offline))
             // Kept once all it needs is looked up, UtaTen too when it's asked.
-            waitForDescription(string(R.string.kept_offline))
+            waitForKeeping(R.string.kept_offline)
         } else {
             wordsOf(null, "都会の夜", sites = sites)
             // Asked once the words are read, a moment after they show; with nothing to read, they're not.
@@ -2539,7 +2565,7 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { gate.queued.isNotEmpty() }
         composeRule.runOnIdle { controllerModel().setReadings(false) }
         gate.letGo()
-        if (offline) waitForDescription(string(R.string.kept_offline))
+        if (offline) waitForKeeping(R.string.kept_offline)
         else waitUntil(TIMEOUT_MS) { shown("都会の夜") }
         // Asked at once when it is: the fake answers at once.
         val until = System.currentTimeMillis() + 3_000
@@ -2638,7 +2664,7 @@ class ListeningTest {
         recognize()
         waitForText("Demo")
         click(string(R.string.keep_offline))
-        waitForDescription(string(R.string.kept_offline))
+        waitForKeeping(R.string.kept_offline)
         val pinned = File(app.noBackupFilesDir, "kept/sung_readings.json")
         waitUntil(TIMEOUT_MS) { pinned.isFile && "まち" in pinned.readText() && "utaten|4|" in pinned.readText() }
         controller?.destroyAndSettle()
@@ -2653,7 +2679,7 @@ class ListeningTest {
         launch()
         recognize()
         waitForText("Demo")
-        waitForDescription(string(R.string.kept_offline))
+        waitForKeeping(R.string.kept_offline)
         click(string(R.string.lyrics_button))
         waitUntil(TIMEOUT_MS) { readingShown("まち") || readingShown("とかい") || utatenRequests() > 0 }
         assertEquals(fake.requestedUrls.filter { "utaten.com" in it }.toString(), 0, utatenRequests())
@@ -2667,10 +2693,10 @@ class ListeningTest {
         MainActivity.connectionFactory = { FakeConnection() }
         demoCard()
         click(string(R.string.keep_offline))
-        waitForDescription(string(R.string.offline_out_of_space))
+        waitForKeeping(R.string.offline_out_of_space)
         // Given room, it's fetched at once.
         controllerModel().setOfflineSpace(200)
-        waitForDescription(string(R.string.kept_offline))
+        waitForKeeping(R.string.kept_offline)
     }
 
     @Test
@@ -2678,12 +2704,12 @@ class ListeningTest {
         MainActivity.connectionFactory = { FakeConnection() }
         demoCard()
         click(string(R.string.keep_offline))
-        waitForDescription(string(R.string.kept_offline))
+        waitForKeeping(R.string.kept_offline)
         controller?.destroyAndSettle()
         launch()
         recognize()
         waitForText("Demo")
-        waitForDescription(string(R.string.kept_offline))
+        waitForKeeping(R.string.kept_offline)
     }
 
     @Test
@@ -2705,12 +2731,12 @@ class ListeningTest {
         recognize()
         waitForText("Demo")
         click(string(R.string.keep_offline))
-        waitUntil(TIMEOUT_MS) { refusedWords.get() > 0 && described(string(R.string.keeping_offline)) }
-        assertFalse(described(string(R.string.kept_offline)))
+        waitUntil(TIMEOUT_MS) { refusedWords.get() > 0 && keepingSays(R.string.keeping_offline) }
+        assertFalse(keepingSays(R.string.kept_offline))
         // The next network it tries again.
         down.set(false)
         controllerModel().unmeteredChanged(true)
-        waitForDescription(string(R.string.kept_offline))
+        waitForKeeping(R.string.kept_offline)
     }
 
     @Test
@@ -2738,7 +2764,7 @@ class ListeningTest {
         waitForText("First Song")
         click(string(R.string.keep_offline))
         // Both kept: the English one's words too, after UtaTen failed for the Japanese one.
-        waitForDescription(string(R.string.kept_offline))
+        waitForKeeping(R.string.kept_offline)
         assertTrue(utatenRequests() > 0)
         assertTrue(englishAsked.get())
         val pinned = File(app.noBackupFilesDir, "kept/sung_readings.json")
@@ -2791,7 +2817,7 @@ class ListeningTest {
         composeRule.waitForIdle()
         keeping.set(model.get().keptOfflineRounds + 1)
         click(string(R.string.keep_offline))
-        waitForDescription(string(R.string.kept_offline))
+        waitForKeeping(R.string.kept_offline)
         // Told while the first time round failed, and kept the next time round, which that started.
         assertTrue(telling.get())
         assertEquals(keeping.get() + 1, model.get().keptOfflineRounds)
@@ -2821,7 +2847,7 @@ class ListeningTest {
         recognize()
         waitForText("Demo")
         click(string(R.string.keep_offline))
-        waitForDescription(string(R.string.kept_offline))
+        waitForKeeping(R.string.kept_offline)
     }
 
     /** Kept offline with [switchedOn] set in advance, the hosts asked once it's kept. */
@@ -2835,7 +2861,7 @@ class ListeningTest {
         fake.handler = { request -> sites(request) ?: answer(request) }
         fake.requestedUrls.clear()
         click(string(R.string.keep_offline))
-        waitForDescription(string(R.string.kept_offline))
+        waitForKeeping(R.string.kept_offline)
         return fake.requestedUrls.toList()
     }
 
@@ -2877,12 +2903,12 @@ class ListeningTest {
         val job = composeRule.runOnIdle { field.get(controllerModel()) as kotlinx.coroutines.Job }
         waitUntil(TIMEOUT_MS) { job.isCompleted }
         assertFalse(composeRule.runOnIdle { controllerModel().uiState.keptOffline.single().done })
-        assertFalse(described(string(R.string.kept_offline)))
+        assertFalse(keepingSays(R.string.kept_offline))
         up.set(true)
         connection.unmetered.value = false
         composeRule.waitForIdle()
         connection.unmetered.value = true
-        waitForDescription(string(R.string.kept_offline))
+        waitForKeeping(R.string.kept_offline)
     }
 
     @Test

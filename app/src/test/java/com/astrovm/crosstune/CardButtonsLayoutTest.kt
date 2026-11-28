@@ -8,6 +8,8 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.LayoutDirection
@@ -24,9 +26,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Where a song card's main button and its icons go: beside it in a row, or under it in the middle when its word has no
- * room beside them, and mirrored in a language read right to left. The screen is tall, so nothing scrolls between reads.
- * Whether the word fits beside the icons, in every language and at the biggest fonts, is [CardToolsFitTest]'s.
+ * A song card's main button: Play across the card, with the app it plays in at its end as part of the same button,
+ * mirrored in a language read right to left, and the other ways in under it. The screen is tall, so nothing scrolls
+ * between reads. Whether every tool stays in sight, in every language and at the biggest fonts, is [CardToolsFitTest]'s.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -36,7 +38,7 @@ class CardButtonsLayoutTest {
 
     private fun string(id: Int, vararg args: Any) = ApplicationProvider.getApplicationContext<Context>().getString(id, *args)
 
-    private class Card(val width: Dp, val play: DpRect, val search: DpRect, val open: DpRect)
+    private class Card(val width: Dp, val play: DpRect, val app: DpRect)
 
     private fun card(qualifiers: String, fontScale: Float, rtl: Boolean = false): Card {
         RuntimeEnvironment.setQualifiers("$qualifiers-h3000dp")
@@ -50,62 +52,49 @@ class CardButtonsLayoutTest {
         val app = string(R.string.target_youtube_music)
         fun at(description: String) = composeRule.onNode(hasContentDescription(description)).getBoundsInRoot()
         val width = qualifiers.substringAfter("-w").substringBefore("dp").toFloat().dp
-        val card = Card(width, at(string(R.string.play_in_background, app)), at(string(R.string.search_in_destination, app)), at(string(R.string.open_in_youtube_music)))
-        // Each icon is a whole touch target, whichever form the card takes.
-        for (icon in listOf(card.search, card.open)) {
-            assertDp("an icon's width", 56.dp, icon.right - icon.left)
-            assertDp("an icon's height", 56.dp, icon.bottom - icon.top)
-        }
+        val card = Card(width, at(string(R.string.play_in_background, app)), composeRule.onNodeWithTag(DEFAULT_MENU_TAG).getBoundsInRoot())
+        // The app's end is a whole touch target, and screen readers hear which app it is and what a tap does.
+        assertTrue(card.app.right - card.app.left >= 48.dp)
+        assertTrue(card.app.bottom - card.app.top >= 48.dp)
+        composeRule.onNodeWithTag(DEFAULT_MENU_TAG).assert(hasContentDescription(app) and hasContentDescription(string(R.string.choose_app_button)))
+        // One button: both ends as tall, with only the line that parts them between.
+        assertDp("the app's top", card.play.top, card.app.top)
+        assertDp("the app's bottom", card.play.bottom, card.app.bottom)
+        val (start, end) = if (rtl) card.app to card.play else card.play to card.app
+        assertDp("the button's start", 16.dp, start.left)
+        assertDp("the line between", 1.dp, end.left - start.right)
+        assertDp("the button's end", width - 16.dp, end.right)
+        // The tools start just under it, the other ways in among them.
         val lyrics = composeRule.onNode(hasContentDescription(string(R.string.lyrics_button)) or (hasText(string(R.string.lyrics_button)) and hasClickAction())).getBoundsInRoot()
-        // The row is as tall as what it holds, so the tools under it start just after its lowest button.
-        assertDp("Lyrics after the buttons", maxOf(card.play.bottom, card.search.bottom, card.open.bottom) + 8.dp, lyrics.top)
+        assertDp("Lyrics after the button", card.play.bottom + 8.dp, lyrics.top)
+        for (tool in listOf(string(R.string.search_in_destination, app), string(R.string.open_in_youtube_music))) {
+            assertTrue("$tool under the button", at(tool).top >= lyrics.top)
+        }
         return card
     }
 
     private fun assertDp(what: String, expected: Dp, actual: Dp) = assertEquals(what, expected.value, actual.value, 0.5f)
 
-    private fun middle(rect: DpRect) = (rect.top + rect.bottom) / 2
-
-    /** Search then Open after Play, in reading order, the last one at the card's end, each on Play's middle. */
-    private fun assertBeside(card: Card, rtl: Boolean) {
-        val start = if (rtl) card.width - card.play.right else card.play.left
-        assertDp("Play starts the row", 16.dp, start)
-        val (first, second) = if (rtl) card.play.left - card.search.right to card.search.left - card.open.right else card.search.left - card.play.right to card.open.left - card.search.right
-        assertDp("gap after Play", 12.dp, first)
-        assertDp("gap after Search", 12.dp, second)
-        assertDp("Open ends the row", 16.dp, if (rtl) card.open.left else card.width - card.open.right)
-        assertDp("Search on Play's middle", middle(card.play), middle(card.search))
-        assertDp("Open on Play's middle", middle(card.play), middle(card.open))
-    }
-
-    /** Play the whole width, and Search then Open under it in the middle. */
-    private fun assertUnder(card: Card, rtl: Boolean) {
-        assertDp("Play's start", 16.dp, card.play.left)
-        assertDp("Play's end", card.width - 16.dp, card.play.right)
-        assertDp("Search under Play", card.play.bottom + 8.dp, card.search.top)
-        assertDp("Open beside Search", card.search.top, card.open.top)
-        val (left, right) = if (rtl) card.open to card.search else card.search to card.open
-        assertDp("gap between the icons", 12.dp, right.left - left.right)
-        assertDp("icons in the middle", (card.play.left + card.play.right) / 2, (left.left + right.right) / 2)
+    @Test
+    fun playFillsTheCardWithItsAppAtItsEnd() {
+        card("en-w411dp", 1f)
     }
 
     @Test
-    fun theIconsSitBesidePlayWhereItsWordFits() = assertBeside(card("en-w411dp", 1f), rtl = false)
+    fun rightToLeftTheAppIsAtTheOtherEnd() {
+        card("en-w411dp", 1f, rtl = true)
+    }
 
     @Test
-    fun rightToLeftTheRowIsMirrored() = assertBeside(card("en-w411dp", 1f, rtl = true), rtl = true)
-
-    @Test
-    fun aTallerButtonKeepsTheIconsOnItsMiddle() {
+    fun aTallerButtonKeepsItsAppAsTall() {
         val card = card("en-w600dp", 3.2f)
-        // At this font, Play is taller than the icons.
+        // At this font, Play's word is taller than the least a button is.
         assertTrue(card.play.bottom - card.play.top > 56.dp)
-        assertBeside(card, rtl = false)
     }
 
     @Test
-    fun theIconsGoUnderPlayWhereItsWordHasNoRoomBeside() = assertUnder(card("de-w320dp", 2f), rtl = false)
-
-    @Test
-    fun rightToLeftTheIconsUnderAreMirrored() = assertUnder(card("de-w320dp", 2f, rtl = true), rtl = true)
+    fun aNarrowScreenAndALongWordKeepTheAppWhole() {
+        card("de-w320dp", 2f)
+        card("de-w320dp", 2f, rtl = true)
+    }
 }

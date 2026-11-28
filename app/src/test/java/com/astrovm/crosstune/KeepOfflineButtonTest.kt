@@ -15,9 +15,11 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertTrue
@@ -70,33 +72,46 @@ class KeepOfflineButtonTest {
         useUnmergedTree = true
     )
 
+    /** Opens the menu behind a song's ⋮, where its Download is. It stays open as how the song is kept changes. */
+    private fun openMore() {
+        button(R.string.more_button).performClick()
+        composeRule.waitForIdle()
+    }
+
+    private fun row(description: Int) = composeRule.onNodeWithText(string(description))
+
     @Test
     fun onlyASongWithAnArtistOrAListOfSongsCanBeKept() {
         state = UiState(result = song)
-        button(R.string.keep_offline).assertExists()
-        // Without an artist it can't be looked up safely.
+        openMore()
+        row(R.string.keep_offline).assertExists()
+        // Without an artist it can't be looked up safely. Another song's card is another menu, closed.
         state = UiState(result = MusicMetadata("Song", ""))
-        button(R.string.keep_offline).assertDoesNotExist()
+        openMore()
+        row(R.string.copy_link_button).assertExists()
+        row(R.string.keep_offline).assertDoesNotExist()
         state = UiState(result = playlist)
         button(R.string.keep_offline).assertExists()
         // A list whose songs aren't known has nothing to keep, whoever made it.
         state = UiState(result = MusicMetadata("Album", "Band", ItemType.ALBUM))
         button(R.string.keep_offline).assertDoesNotExist()
+        openMore()
+        row(R.string.copy_link_button).assertExists()
+        row(R.string.keep_offline).assertDoesNotExist()
     }
 
     @Test
-    fun aListBeingSavedSaysHowManyOfItsSongsAreAndASongJustSaysSo() {
+    fun aListBeingSavedSaysHowManyOfItsSongsAreAndASongsMenuSaysHowItsGoing() {
         val download = string(R.string.keep_offline_label)
+        // A song's is a row behind ⋮, which has room to say it whole.
         state = UiState(result = song)
-        label(download, R.string.keep_offline).assertExists()
-
-        // One song waiting has no count to give; the screen reader hears it's being saved.
+        openMore()
+        row(R.string.keep_offline).assertExists()
         state = UiState(result = song, keptOffline = listOf(kept(song)))
-        label(download, R.string.keeping_offline).assertExists()
+        row(R.string.keeping_offline).assertExists()
         composeRule.onNodeWithText("0/1", useUnmergedTree = true).assertDoesNotExist()
-
         state = UiState(result = song, keptOffline = listOf(kept(song, listOf(song))))
-        label(download, R.string.kept_offline).assertExists()
+        row(R.string.kept_offline).assertExists()
 
         state = UiState(result = playlist)
         label(download, R.string.keep_offline).assertExists()
@@ -112,7 +127,7 @@ class KeepOfflineButtonTest {
 
     @Test
     fun theIconIsInTheErrorColorOnlyWhenOutOfRoom() {
-        state = UiState(result = song, keptOffline = listOf(kept(song)))
+        state = UiState(result = playlist, keptOffline = listOf(kept(playlist)))
         assertTrue(inkNear(colors.primary, R.string.keeping_offline) > MIN_INK)
         assertTrue(inkNear(colors.error, R.string.keeping_offline) == 0)
         // No room left to fetch it.
@@ -120,9 +135,28 @@ class KeepOfflineButtonTest {
         assertTrue(inkNear(colors.error, R.string.offline_out_of_space) > MIN_INK)
         assertTrue(inkNear(colors.primary, R.string.offline_out_of_space) == 0)
         // Kept already, nothing's left to fetch, so room doesn't matter.
-        state = UiState(result = song, keptOffline = listOf(kept(song, listOf(song))), offlineSpaceMb = 0)
+        state = UiState(result = playlist, keptOffline = listOf(kept(playlist, playlist.tracks)), offlineSpaceMb = 0)
         assertTrue(inkNear(colors.primary, R.string.kept_offline) > MIN_INK)
         assertTrue(inkNear(colors.error, R.string.kept_offline) == 0)
+    }
+
+    @Test
+    fun aSongsMenuButtonIsInTheErrorColorOnlyWhenOutOfRoomAndItsRowSaysSo() {
+        // Download is out of sight behind ⋮, so ⋮ is what shows something's wrong.
+        state = UiState(result = song, keptOffline = listOf(kept(song)))
+        // Its three dots are little ink, so any of it in the color counts.
+        assertTrue(inkNear(colors.primary, R.string.more_button) > 0)
+        assertTrue(inkNear(colors.error, R.string.more_button) == 0)
+        state = state.copy(offlineSpaceMb = 0)
+        assertTrue(inkNear(colors.error, R.string.more_button) > 0)
+        assertTrue(inkNear(colors.primary, R.string.more_button) == 0)
+        openMore()
+        row(R.string.offline_out_of_space).assertExists()
+        // Its row's icon is the only one in that color.
+        val menu = composeRule.onNode(isPopup()).captureToImage().asAndroidBitmap()
+        assertTrue(inkNear(colors.error, menu) > MIN_INK)
+        state = UiState(result = song, keptOffline = listOf(kept(song, listOf(song))), offlineSpaceMb = 0)
+        assertTrue(inkNear(colors.error, composeRule.onNode(isPopup()).captureToImage().asAndroidBitmap()) == 0)
     }
 
     @Test
@@ -130,17 +164,20 @@ class KeepOfflineButtonTest {
         // The pin covers more of the button than the download does; kept, the button fills out so.
         val pinnedMore = ink(R.drawable.ic_offline_pin) - ink(R.drawable.ic_download_for_offline)
         assertTrue("The two icons need to look different to tell apart", abs(pinnedMore) > 40)
-        state = UiState(result = song)
+        // A list of one song, so being saved has no count in place of its word.
+        val single = MusicMetadata("Single", "Band", ItemType.ALBUM, url = "https://open.spotify.com/album/5", tracks = listOf(song))
+        state = UiState(result = single)
         val before = inkNear(colors.primary, R.string.keep_offline)
-        state = UiState(result = song, keptOffline = listOf(kept(song)))
+        state = UiState(result = single, keptOffline = listOf(kept(single)))
         assertTrue(inkNear(colors.primary, R.string.keeping_offline) == before)
-        state = UiState(result = song, keptOffline = listOf(kept(song, listOf(song))))
+        state = UiState(result = single, keptOffline = listOf(kept(single, listOf(song))))
         assertTrue("${inkNear(colors.primary, R.string.kept_offline)} after, $before before, $pinnedMore by the icons", (inkNear(colors.primary, R.string.kept_offline) - before) * pinnedMore > 0)
     }
 
     /** How many pixels of the button are [color], which only its icon is drawn in. */
-    private fun inkNear(color: Color, description: Int): Int {
-        val image = button(description).captureToImage().asAndroidBitmap()
+    private fun inkNear(color: Color, description: Int) = inkNear(color, button(description).captureToImage().asAndroidBitmap())
+
+    private fun inkNear(color: Color, image: Bitmap): Int {
         val want = color.toArgb()
         fun close(a: Int, shift: Int) = abs(((a shr shift) and 0xFF) - ((want shr shift) and 0xFF)) <= TOLERANCE
         return (0 until image.height).sumOf { y -> (0 until image.width).count { x -> image.getPixel(x, y).let { close(it, 16) && close(it, 8) && close(it, 0) } } }

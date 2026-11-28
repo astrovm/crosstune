@@ -198,7 +198,16 @@ class MainActivityTest {
 
     private fun click(text: String) {
         val action = resultActionText(text)
-        composeRule.onNode(hasText(action) or hasContentDescription(action)).performClick()
+        val button = hasText(action) or hasContentDescription(action)
+        // A song's rarer tools, like Copy, are behind its card's ⋮.
+        if (composeRule.onAllNodes(button).fetchSemanticsNodes().isEmpty()) openMore()
+        composeRule.onNode(button).performClick()
+        composeRule.waitForIdle()
+    }
+
+    /** Opens the menu behind a song card's ⋮. */
+    private fun openMore() {
+        composeRule.onNodeWithContentDescription(string(R.string.more_button)).performClick()
         composeRule.waitForIdle()
     }
 
@@ -254,8 +263,9 @@ class MainActivityTest {
     }
 
     private fun waitForDestinationReady() {
+        // Copy and Share are behind ⋮, so what's in sight says it: the card, no longer looking for the song.
         waitUntil(TIMEOUT_MS) {
-            !composeRule.onNodeWithContentDescription(string(R.string.copy_link_button)).fetchSemanticsNode().config.contains(SemanticsProperties.Disabled)
+            composeRule.onAllNodesWithTag(RESULT_TAG).fetchSemanticsNodes().isNotEmpty() && composeRule.onAllNodesWithText(string(R.string.matching_text)).fetchSemanticsNodes().isEmpty()
         }
     }
 
@@ -4360,7 +4370,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun playSearchAndOpenShareOneRowAtTheBiggestFont() {
+    fun searchAndOpenStayInReachUnderPlayAtTheBiggestFont() {
         val youTubeMusic = morpheMusic
         val link = "https://music.youtube.com/watch?v=sPmul8b17AU"
         shadowOf(app.packageManager).installPackage(installedApp(youTubeMusic, "YouTube Music"))
@@ -4374,12 +4384,11 @@ class MainActivityTest {
         try {
             launch()
             resolveTyped(link)
-            // The other two are icons after Play, in reach and on the screen; CardToolsFitTest measures that its word fits.
+            // The other two are tools under Play, in reach and on the screen; CardToolsFitTest measures that their words fit.
             val width = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.right
-            assertTrue(bounds(search).left >= bounds(play).right)
-            assertTrue(bounds(open).left >= bounds(search).right)
-            assertTrue(bounds(open).right <= width)
-            assertTrue(bounds(search).top < bounds(play).bottom && bounds(open).top < bounds(play).bottom)
+            assertTrue(bounds(search).top >= bounds(play).bottom && bounds(open).top >= bounds(play).bottom)
+            assertTrue(bounds(search).left >= 0f && bounds(search).right <= width)
+            assertTrue(bounds(open).left >= 0f && bounds(open).right <= width)
             assertTrue(bounds(search).width >= 48f * app.resources.displayMetrics.density)
         } finally {
             RuntimeEnvironment.setFontScale(1f)
@@ -6155,7 +6164,7 @@ class MainActivityTest {
         assertEquals(1, composeRule.onAllNodesWithText("YouTube").fetchSemanticsNodes().size)
         composeRule.onAllNodesWithText("YouTube ReVanced").onLast().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag(DEFAULT_MENU_TAG).assert(hasText("YouTube ReVanced"))
+        composeRule.onNodeWithTag(DEFAULT_MENU_TAG).assert(hasContentDescription("YouTube ReVanced"))
     }
 
     @Test
@@ -6444,8 +6453,10 @@ class MainActivityTest {
         waitForText(string(R.string.matching_text))
         assertTextAbsent(string(R.string.resolve_button))
         composeRule.onNodeWithContentDescription(string(R.string.open_in_deezer)).assertIsNotEnabled()
-        composeRule.onNodeWithContentDescription(string(R.string.copy_link_button)).assertIsNotEnabled()
-        composeRule.onNodeWithContentDescription(string(R.string.share_link_button)).assertIsNotEnabled()
+        // The menu stays open while the match is looked for, and its rows wake up once it's found.
+        openMore()
+        composeRule.onNodeWithText(string(R.string.copy_link_button)).assertIsNotEnabled()
+        composeRule.onNodeWithText(string(R.string.share_link_button)).assertIsNotEnabled()
         assertNull(ViewModelProvider(activity)[MainViewModel::class.java].destinationUrl())
         assertNull(nextStartedActivity())
 
@@ -8455,7 +8466,9 @@ class MainActivityTest {
         composeRule.onNodeWithTag("destination-icon:" + custom.key, useUnmergedTree = true).assertExists()
         // Apps that aren't on the phone wait behind More.
         composeRule.onNodeWithTag("destination-icon:APPLE_MUSIC", useUnmergedTree = true).assertDoesNotExist()
-        click(string(R.string.more_button))
+        // By its word: the card behind has a ⋮ that screen readers hear as More too.
+        composeRule.onNodeWithText(string(R.string.more_button)).performClick()
+        composeRule.waitForIdle()
         assertTextAbsent(string(R.string.more_button))
         // Each service's icon is in the picker; the screen behind may show some too.
         MusicService.entries.forEach { service ->
