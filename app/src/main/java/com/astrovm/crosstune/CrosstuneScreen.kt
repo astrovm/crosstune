@@ -129,6 +129,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -1602,15 +1603,28 @@ private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenAct
                 onClick = if (songs) actions.onShareSongs else actions.onShareSearch
             )
             val keep = keepOffline(result, state, actions).takeIf { result.type == ItemType.TRACK && result.artist.isNotBlank() || songs }
-            val rest = listOfNotNull(copy, share, keep)
-            // A list has few ways in, so all its tools fit the row. A song's rarer ones wait behind ⋮, said whole there.
-            if (songs) rest.forEach { ToolAction(it.icon, it.label, it.onClick, it.enabled, it.description, it.alert) } else MoreTools(rest)
+            // A list has few ways in, so all its tools fit the row. A song's rarer ones wait behind ⋮, said whole there,
+            // but one with something to show, like a song kept, shows it in the row.
+            val (inRow, behind) = listOfNotNull(copy, share, keep).partition { songs || it.shown }
+            inRow.forEach { ToolAction(it.icon, it.label, it.onClick, it.enabled, it.description, it.alert) }
+            if (!songs) MoreTools(behind)
         }
     }
 }
 
-/** A tool under the song: its short [label] in the row, and all of what it does in [description], which a menu has room for. */
-private class Tool(@DrawableRes val icon: Int, val label: String, val description: String, val enabled: Boolean = true, val alert: Boolean = false, val onClick: () -> Unit)
+/**
+ * A tool under the song: its short [label] in the row, and all of what it does in [description], which a menu has room
+ * for. [shown] while how it looks says something, so it can't wait out of sight; [alert] when that's something wrong.
+ */
+private class Tool(
+    @DrawableRes val icon: Int,
+    val label: String,
+    val description: String,
+    val enabled: Boolean = true,
+    val shown: Boolean = false,
+    val alert: Boolean = false,
+    val onClick: () -> Unit
+)
 
 /**
  * The main way in, in a word, and where it opens at its end: one button, as the app is part of what it does. The app's
@@ -1620,7 +1634,9 @@ private class Tool(@DrawableRes val icon: Int, val label: String, val descriptio
 private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions, onShown: (Boolean) -> Unit) {
     val press = rememberPress()
     val labelStyle = MaterialTheme.typography.labelLarge
-    val ink = MaterialTheme.colorScheme.onPrimary
+    // While it can't be pressed, the whole button is grey as any disabled one is. The app can still be picked.
+    val ink = if (main.enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val fill = if (main.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
     var expanded by remember { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1630,7 +1646,7 @@ private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions,
             .height(IntrinsicSize.Min)
             .then(press.modifier)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primary)
+            .background(fill)
             // Once it scrolls away, a floating copy of it takes over.
             .onGloballyPositioned { onShown(it.boundsInWindow().height > 0f) }
     ) {
@@ -1640,7 +1656,7 @@ private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions,
             color = Color.Transparent,
             contentColor = ink.copy(alpha = if (main.enabled) 1f else 0.38f),
             interactionSource = press.source,
-            modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = ICON_BUTTON).returnsFocus()
+            modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = ICON_BUTTON).returnsFocus().semantics { role = Role.Button }
         ) {
             // The icon and word say what it does, the app at its end where; screen readers hear the app's name too.
             AnimatedContent(targetState = main, transitionSpec = { swap() }, contentKey = { Triple(it.icon, it.label, it.description) }, contentAlignment = Alignment.Center, label = "main") { shown ->
@@ -1674,7 +1690,10 @@ private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions,
                 onClick = { expanded = true },
                 color = Color.Transparent,
                 contentColor = ink,
-                modifier = Modifier.fillMaxHeight().testTag(DEFAULT_MENU_TAG).semantics { contentDescription = app }
+                modifier = Modifier.fillMaxHeight().testTag(DEFAULT_MENU_TAG).semantics {
+                    contentDescription = app
+                    role = Role.Button
+                }
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp, end = 12.dp)) {
                     DestinationIcon(state.resultDestination, state.installed, size = 24.dp)
@@ -1691,24 +1710,23 @@ private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions,
     }
 }
 
-/** The tools a song needs less often, behind ⋮: each said whole, with its icon. ⋮ is in the error color while one of them has something wrong. */
+/** The tools a song needs less often, behind ⋮: each said whole, with its icon. */
 @Composable
 private fun MoreTools(tools: List<Tool>) {
     var expanded by remember { mutableStateOf(false) }
-    val alert = tools.any { it.alert }
     Box {
         Surface(
             onClick = { expanded = true },
             shape = MaterialTheme.shapes.medium,
             color = Color.Transparent,
-            modifier = Modifier.returnsFocus(MORE_FOCUS)
+            modifier = Modifier.returnsFocus(MORE_FOCUS).semantics { role = Role.Button }
         ) {
             // As wide as a tool with a word, its icon on their icons' line.
             Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.widthIn(min = 72.dp).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Icon(
                     painterResource(R.drawable.ic_more_vert),
                     contentDescription = stringResource(R.string.more_button),
-                    tint = if (alert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -1718,7 +1736,7 @@ private fun MoreTools(tools: List<Tool>) {
                 DropdownMenuItem(
                     text = { Text(tool.description) },
                     leadingIcon = {
-                        Icon(painterResource(tool.icon), contentDescription = null, tint = if (tool.alert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                        Icon(painterResource(tool.icon), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                     },
                     enabled = tool.enabled,
                     onClick = {
@@ -1751,6 +1769,7 @@ private fun keepOffline(result: MusicMetadata, state: UiState, actions: ScreenAc
                 else -> R.string.keeping_offline
             }
         ),
+        shown = kept != null,
         alert = full,
         onClick = actions.onKeepOffline
     )

@@ -75,20 +75,29 @@ class CardToolsFitTest(private val language: String, private val widthDp: Int, p
         val phone = if (tv) Phone.TV else Phone.OTHER
         val playable = UiState(result = song, phone = phone, installed = setOf(MusicService.YOUTUBE_MUSIC))
         var shown by mutableStateOf(playable)
-        composeRule.setContent { CrosstuneTheme { CrosstuneScreen(shown, ScreenActions()) } }
+        lateinit var measurer: TextMeasurer
+        lateinit var style: TextStyle
+        composeRule.setContent {
+            CrosstuneTheme {
+                measurer = rememberTextMeasurer()
+                style = MaterialTheme.typography.labelLarge
+                CrosstuneScreen(shown, ScreenActions())
+            }
+        }
         val app = string(R.string.target_youtube_music)
         val play = string(R.string.play_in_background, app)
         val search = string(R.string.search_in_destination, app)
         val open = string(R.string.open_in_youtube_music)
         // Play with a search and an open under it, then a search first, then a song that only opens, with its search.
-        checkMain(play, listOf(search, open))
+        checkMain(measurer, style, string(R.string.lyrics_play) to play, listOf(search, open))
         shown = playable.copy(playRightAway = false)
-        checkMain(search, listOf(play, open))
+        checkMain(measurer, style, string(R.string.search_button) to search, listOf(play, open))
         shown = UiState(result = song, phone = phone)
-        checkMain(open, listOf(search))
+        checkMain(measurer, style, string(R.string.open_button) to open, listOf(search))
     }
 
-    private fun checkMain(main: String, others: List<String>) {
+    private fun checkMain(measurer: TextMeasurer, style: TextStyle, word: Pair<String, String>, others: List<String>) {
+        val main = word.second
         composeRule.waitForIdle()
         val width = composeRule.onRoot().getBoundsInRoot().right
         // The button and the app at its end are the card's whole width between them, so its word has all the room there is.
@@ -98,6 +107,12 @@ class CardToolsFitTest(private val language: String, private val widthDp: Int, p
         // As wide as the row of tools under it, which is the card's: on a TV, that's not the screen's.
         val row = composeRule.onNodeWithTag(CARD_TOOLS_TAG).getBoundsInRoot()
         assertTrue("the button and its app span ${button.left} to ${chip.right}, the card ${row.left} to ${row.right}", button.left.value >= 0f && chip.right <= width && chip.right - button.left >= row.right - row.left - 1.dp)
+        // Its word is whole on one line, at its own size where that fits beside its icon and its own room. Where the
+        // screen is too narrow for a font this big, it shrinks to fit, but never to less than it is at the default font.
+        val atDefault = style.copy(fontSize = style.fontSize / fontScale)
+        val needs = measurer.measure(word.first, atDefault).size.width + with(composeRule.density) { (24.dp + 8.dp + 48.dp).roundToPx() }
+        val room = with(composeRule.density) { (button.right - button.left).roundToPx() }
+        assertTrue("\"${word.first}\" needs $needs px at the default font, its button is $room px", room >= needs)
         for (other in others) {
             val bounds = composeRule.onNode(hasContentDescription(other)).performScrollTo().assertIsDisplayed().getBoundsInRoot()
             assertTrue("$other ends at ${bounds.right} of $width", bounds.left.value >= 0f && bounds.right <= width)

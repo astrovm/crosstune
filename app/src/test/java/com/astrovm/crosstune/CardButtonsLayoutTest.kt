@@ -1,7 +1,20 @@
 package com.astrovm.crosstune
 
 import android.content.Context
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
@@ -57,6 +70,11 @@ class CardButtonsLayoutTest {
         assertTrue(card.app.right - card.app.left >= 48.dp)
         assertTrue(card.app.bottom - card.app.top >= 48.dp)
         composeRule.onNodeWithTag(DEFAULT_MENU_TAG).assert(hasContentDescription(app) and hasContentDescription(string(R.string.choose_app_button)))
+        // Each end is a button of its own to a screen reader.
+        val isButton = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+        composeRule.onNodeWithTag(DEFAULT_MENU_TAG).assert(isButton)
+        composeRule.onNode(hasContentDescription(string(R.string.play_in_background, app))).assert(isButton)
+        composeRule.onNode(hasContentDescription(string(R.string.more_button))).assert(isButton)
         // One button: both ends as tall, with only the line that parts them between.
         assertDp("the app's top", card.play.top, card.app.top)
         assertDp("the app's bottom", card.play.bottom, card.app.bottom)
@@ -74,6 +92,28 @@ class CardButtonsLayoutTest {
     }
 
     private fun assertDp(what: String, expected: Dp, actual: Dp) = assertEquals(what, expected.value, actual.value, 0.5f)
+
+    @Test
+    fun whileTheMatchIsLookedForTheWholeButtonIsGreyAndItsAppCanStillBePicked() {
+        RuntimeEnvironment.setQualifiers("en-w411dp-h3000dp")
+        RuntimeEnvironment.setFontScale(1f)
+        var state by mutableStateOf(UiState(result = MusicMetadata("Song", "Band", url = "https://open.spotify.com/track/1"), installed = setOf(MusicService.YOUTUBE_MUSIC)))
+        var primary = Color.Unspecified
+        composeRule.setContent {
+            CrosstuneTheme {
+                primary = MaterialTheme.colorScheme.primary
+                CrosstuneScreen(state, ScreenActions())
+            }
+        }
+        val play = composeRule.onNode(hasContentDescription(string(R.string.play_in_background, string(R.string.target_youtube_music))))
+        // Its start, clear of the icon and word in its middle, is the button's own color.
+        fun fill() = play.captureToImage().asAndroidBitmap().let { it.getPixel(it.height / 2, it.height / 2) }
+        assertEquals(primary.toArgb(), fill())
+        state = state.copy(isMatching = true)
+        play.assertIsNotEnabled()
+        assertTrue(fill() != primary.toArgb())
+        composeRule.onNodeWithTag(DEFAULT_MENU_TAG).assertIsEnabled()
+    }
 
     @Test
     fun playFillsTheCardWithItsAppAtItsEnd() {

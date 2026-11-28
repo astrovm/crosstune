@@ -590,6 +590,20 @@ class TvPlayTest {
     }
 
     @Test
+    fun aToolPickedBehindMoreLeavesTheRemoteOnMore() {
+        launch()
+        val more = composeRule.onNode(hasContentDescription(string(R.string.more_button)))
+        more.requestFocus()
+        more.performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onNode(hasText(string(R.string.copy_link_button))).performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        // The menu is gone, and the remote is where it was, not lost.
+        assertEquals(0, composeRule.onAllNodes(hasText(string(R.string.copy_link_button))).fetchSemanticsNodes().size)
+        more.assertIsFocused()
+    }
+
+    @Test
     fun theAppAtPlaysEndIsOneStepFromPlayAndBack() {
         launch()
         val button = composeRule.onAllNodes(hasContentDescription(play))[0]
