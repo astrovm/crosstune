@@ -1605,7 +1605,11 @@ private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenAct
             val keep = keepOffline(result, state, actions).takeIf { result.type == ItemType.TRACK && result.artist.isNotBlank() || songs }
             // A list has few ways in, so all its tools fit the row. A song's rarer ones wait behind ⋮, said whole there,
             // but one with something to show, like a song kept, shows it in the row.
-            val (inRow, behind) = listOfNotNull(copy, share, keep).partition { songs || it.shown }
+            // Once in the row, it stays while this card does: a song let go keeps its button where the finger, or the
+            // remote, is on it, to keep it again.
+            val stays = remember(OfflineSongs.idOf(result)) { BooleanArray(1) }
+            stays[0] = stays[0] || keep?.shown == true
+            val (inRow, behind) = listOfNotNull(copy, share, keep).partition { songs || it === keep && stays[0] }
             inRow.forEach { ToolAction(it.icon, it.label, it.onClick, it.enabled, it.description, it.alert) }
             if (!songs) MoreTools(behind)
         }

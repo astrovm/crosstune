@@ -69,6 +69,24 @@ class CardToolsFitTest(private val language: String, private val widthDp: Int, p
     }
 
     @Test
+    fun aSongBeingKeptHasItsFullestRowInSight() {
+        RuntimeEnvironment.setQualifiers("$language-w${widthDp}dp-h${if (tv) 540 else 900}dp")
+        RuntimeEnvironment.setFontScale(fontScale)
+        // Kept, its Download shows so in the row, with the rest still behind ⋮.
+        val shown = UiState(result = song, phone = if (tv) Phone.TV else Phone.OTHER, keptOffline = listOf(KeptOffline(OfflineSongs.idOf(song), song, listOf(song))))
+        lateinit var measurer: TextMeasurer
+        lateinit var style: TextStyle
+        composeRule.setContent {
+            CrosstuneTheme {
+                measurer = rememberTextMeasurer()
+                style = MaterialTheme.typography.labelMedium
+                CrosstuneScreen(shown, ScreenActions())
+            }
+        }
+        check(measurer, style, shown)
+    }
+
+    @Test
     fun theMainButtonSpansTheCardAndTheOtherWaysInStayInSight() {
         RuntimeEnvironment.setQualifiers("$language-w${widthDp}dp-h${if (tv) 540 else 900}dp")
         RuntimeEnvironment.setFontScale(fontScale)
@@ -131,6 +149,7 @@ class CardToolsFitTest(private val language: String, private val widthDp: Int, p
                 add(string(R.string.share_songs_button) to string(R.string.share_button))
                 add(string(R.string.keep_offline) to string(R.string.keep_offline_label))
             } else {
+                if (state.keptOffline.isNotEmpty()) add(string(R.string.keeping_offline) to string(R.string.keep_offline_label))
                 add(string(R.string.more_button) to "")
             }
         }
@@ -150,14 +169,14 @@ class CardToolsFitTest(private val language: String, private val widthDp: Int, p
             val room = with(composeRule.density) { (bounds.right - bounds.left).roundToPx() }
             assertTrue("\"$label\" needs $widest px for its longest word, and its tool is $room px wide", room >= widest)
         }
-        if (state.result?.tracks.isNullOrEmpty()) checkMenu(width)
+        if (state.result?.tracks.isNullOrEmpty()) checkMenu(width, kept = state.keptOffline.isNotEmpty())
     }
 
     /** What's behind a song's ⋮: each row said whole, on the screen. */
-    private fun checkMenu(width: Dp) {
+    private fun checkMenu(width: Dp, kept: Boolean) {
         composeRule.onNode(hasContentDescription(string(R.string.more_button))).performClick()
         composeRule.waitForIdle()
-        for (row in listOf(R.string.copy_link_button, R.string.share_link_button, R.string.keep_offline)) {
+        for (row in listOfNotNull(R.string.copy_link_button, R.string.share_link_button, R.string.keep_offline.takeUnless { kept })) {
             val bounds = composeRule.onNode(hasText(string(row)) and hasClickAction()).assertIsDisplayed().getBoundsInRoot()
             assertTrue("${string(row)} is at ${bounds.left} to ${bounds.right} of $width", bounds.left.value >= 0f && bounds.right <= width)
         }

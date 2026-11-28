@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -138,6 +139,22 @@ class KeepOfflineButtonTest {
         row(R.string.share_link_button).assertExists()
         row(R.string.keeping_offline).assertDoesNotExist()
         row(R.string.keep_offline).assertDoesNotExist()
+    }
+
+    @Test
+    fun aSongLetGoKeepsItsButtonInTheRowUntilAnotherSongsCard() {
+        state = UiState(result = song, keptOffline = listOf(kept(song, listOf(song))))
+        val kept = button(R.string.kept_offline).fetchSemanticsNode()
+        // Let go, it's the same button where it was, to keep the song again: a remote on it hasn't lost its place.
+        state = UiState(result = song)
+        val letGo = button(R.string.keep_offline).fetchSemanticsNode()
+        assertEquals(kept.id, letGo.id)
+        assertEquals(kept.boundsInRoot, letGo.boundsInRoot)
+        // Another song never kept has its own behind ⋮, as any does.
+        state = UiState(result = MusicMetadata("Other", "Band", url = "https://open.spotify.com/track/2"))
+        button(R.string.keep_offline).assertDoesNotExist()
+        openMore()
+        row(R.string.keep_offline).assertExists()
     }
 
     @Test
