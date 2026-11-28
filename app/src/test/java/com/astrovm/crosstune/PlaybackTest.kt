@@ -5132,6 +5132,38 @@ class PlaybackTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(shadows = [CoverBitmap::class])
+    fun aStationSaidAgainKeepsItsCoverSoItStaysTheSameStation() {
+        allow()
+        sounding()
+        CoverBitmap.before = Runnable { }
+        // As VRadio has a station: its name alone, its logo as a picture, and all of it said again each half minute.
+        val controller = player("com.ilv.vradio", "VRadio", "Fake FM", "", album = "VRadio", duration = 60_000)
+        fun logo() = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        shadowOf(controller).setMetadata(MediaMetadata.Builder(controller.metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, logo()).build())
+        val seen = java.util.concurrent.CopyOnWriteArrayList<Unnamed?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.unnamedUpdates().collect { seen += it } }
+        shadowOf(sessions).addController(controller)
+        val cover = coverWhenReady { shadowOf(Looper.getMainLooper()).idle(); seen.lastOrNull()?.artworkUrl }
+        val station = seen.last()
+        seen.clear()
+        // Said again a minute on: the same logo, as another picture of it, and a longer length.
+        val again = MediaMetadata.Builder(controller.metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, logo()).putLong(MediaMetadata.METADATA_KEY_DURATION, 120_000).build()
+        val saves = PlaybackCovers.shared(app).updates.value
+        shadowOf(controller).setMetadata(again)
+        shadowOf(controller).executeOnMetadataChanged(again)
+        shadowOf(Looper.getMainLooper()).idle()
+        // The logo is saved again, as it may be another, and is the same one.
+        runBlocking { withTimeout(5_000L) { PlaybackCovers.shared(app).updates.first { it > saves } } }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(cover, playback.playingUnnamed()?.artworkUrl)
+        // Never without it meanwhile, which made it another station, and dropped the song heard in it.
+        assertTrue("it was $seen", seen.all { it == station })
+        collecting.forEach(Job::cancel)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(shadows = [CoverBitmap::class])
     fun newArtForTheSameSessionAndSongReplacesTheSavedCover() {
         val controller = aBitmapCover()
         val seen = offered()
