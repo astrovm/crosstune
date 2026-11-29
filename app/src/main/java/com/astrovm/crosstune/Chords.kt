@@ -804,7 +804,7 @@ internal object ChordSheets {
         waitingLine.clear()
     }
 
-    private fun latin(text: String): Boolean = text.filter(Char::isLetter).let { letters -> letters.isNotEmpty() && letters.count { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.LATIN } * 2 > letters.length }
+    private fun latin(text: String): Boolean = text.filter(Char::isLetter).let { letters -> letters.count { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.LATIN } * 2 > letters.length }
 
     /**
      * The sheet's lines, but for the ones in Latin letters that carry no chord when the song is in

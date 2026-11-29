@@ -47,6 +47,23 @@ class ChordSheetsTest {
     }
 
     @Test
+    fun aMixedScriptSheetDropsUnplayedReadingsUntilItsWordsAreMostlyLatin() {
+        val reading = SheetLine("yozora wo utau yo", emptyList())
+        for ((latin, kept) in listOf("night" to 1, "lights" to 1, "singing" to 2)) {
+            // Six Japanese letters. Only the last case has more Latin letters than Japanese letters.
+            val words = "夜空を歌うよ, $latin!"
+            val chords = SheetLine(words, listOf(Chord(0, "Am")))
+            val aligned = ChordSheets.align(sheet(chords, reading), listOf(words))
+            assertEquals(latin, kept, aligned.lines.size)
+            assertEquals(listOf(LineChords(over = chords.chords)), aligned.placed)
+        }
+        val words = "夜空を歌うよ, lights!"
+        val chords = SheetLine(words, listOf(Chord(0, "Am")))
+        val playedReading = reading.copy(chords = listOf(Chord(0, "G")))
+        assertEquals(2, ChordSheets.align(sheet(chords, playedReading), listOf(words)).lines.size)
+    }
+
+    @Test
     fun theSongsWordsWithNoChordsAreNotItsChords() {
         // Cifra Club gave Silverchair's Dearest Helpless as its words alone, and the song showed chords found with none.
         val texts = listOf("Walking down the river road", "Singing to the morning light")
