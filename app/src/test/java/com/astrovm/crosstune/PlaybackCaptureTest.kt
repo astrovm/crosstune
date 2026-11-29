@@ -177,7 +177,7 @@ class PlaybackCaptureTest {
     }
 
     @Test
-    fun whenAndroidNeverAnswersTheReadEndsAndTheNextReadDoesNotAskAgain() {
+    fun whenAndroidDoesNotAnswerInTimeTheNextReadDoesNotAskAgain() {
         PhoneAppOps.projectMedia = AppOpsManager.MODE_ALLOWED
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
         val listening = Executors.newSingleThreadExecutor()
@@ -185,10 +185,28 @@ class PlaybackCaptureTest {
             val pending = listening.submit<Recording?> { PlaybackCapture(app).open() }
             val asked = waitFor { shadowOf(app).nextStartedActivity }
             assertEquals(CaptureAsk::class.java.name, asked.component?.className)
-            // No permission callback ever arrives. A second read must not wait for the same request again.
+            // Android has not answered by the deadline. A second read must not wait on the same request again.
             assertNull(pending.get(6, TimeUnit.SECONDS))
             assertNull(listening.submit<Recording?> { PlaybackCapture(app).open() }.get(1, TimeUnit.SECONDS))
             assertNull(shadowOf(app).nextStartedActivity)
+
+            val activity = Robolectric.buildActivity(CaptureAsk::class.java, asked).create()
+            try {
+                // If Android grants it late, no one is listening. The foreground service must still go away.
+                grantFromAndroid(activity.get(), givenAudioProjection())
+                val holds = checkNotNull(shadowOf(app).nextStartedService)
+                val service = Robolectric.buildService(CaptureService::class.java, holds).create().startCommand(0, 1)
+                try {
+                    ShadowLooper.idleMainLooper(59, TimeUnit.SECONDS)
+                    assertNull(shadowOf(app).nextStoppedService)
+                    ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS)
+                    assertEquals(CaptureService::class.java.name, shadowOf(app).nextStoppedService?.component?.className)
+                } finally {
+                    service.destroy()
+                }
+            } finally {
+                activity.destroy()
+            }
         } finally {
             listening.shutdownNow()
         }
@@ -257,10 +275,7 @@ class PlaybackCaptureTest {
             val pending = listening.submit<Recording?> { PlaybackCapture(app).open() }
             val asked = waitFor { shadowOf(app).nextStartedActivity }
             val activity = Robolectric.buildActivity(CaptureAsk::class.java, asked).create().get()
-            val consent = checkNotNull(generateSequence { shadowOf(activity).nextStartedActivityForResult }
-                .firstOrNull { it.requestCode >= 0 }) { "Android was not asked for capture consent" }
-            val reply = givenAudioProjection()
-            shadowOf(activity).receiveResult(consent.intent, Activity.RESULT_OK, reply.intent)
+            grantFromAndroid(activity, givenAudioProjection())
             val holds = shadowOf(app).nextStartedService
             val service = Robolectric.buildService(CaptureService::class.java, holds).create().startCommand(0, 1)
             try {
@@ -357,6 +372,14 @@ class PlaybackCaptureTest {
     }
 
     private class GrantedProjection(val intent: Intent, val stopFromAndroid: () -> Unit)
+
+    private fun grantFromAndroid(activity: CaptureAsk, projection: GrantedProjection) {
+        val screen = shadowOf(activity)
+        val consent = checkNotNull(generateSequence { screen.nextStartedActivityForResult }.firstOrNull { it.requestCode >= 0 }) {
+            "Android was not asked for capture consent"
+        }
+        screen.receiveResult(consent.intent, Activity.RESULT_OK, projection.intent)
+    }
 
     /** The projection service says this granted projection can capture audio. A bare Binder cannot answer that. */
     private fun givenAudioProjection(): GrantedProjection {
