@@ -32,7 +32,8 @@ internal class MusicBrainz(
     private val turn: Turn,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     /** How long to leave between two requests, which MusicBrainz limits to one a second; tests pass 0. */
-    private val gapMs: Long = ASK_GAP_MS
+    private val gapMs: Long = ASK_GAP_MS,
+    private val now: () -> Long = System::currentTimeMillis
 ) {
     /** The same artist-name lookup for single songs and queues. */
     val matcherArtistAliases: suspend (String) -> Set<String>? = ::artistAliases
@@ -183,7 +184,7 @@ internal class MusicBrainz(
     private fun yearOf(date: String): Int? = date.take(YEAR_DIGITS).takeIf { it.length == YEAR_DIGITS }?.toIntOrNull()
 
     private suspend fun get(url: HttpUrl): JSONObject = turn.asking.withLock {
-        delay(maxOf(0, turn.askedAt + gapMs - System.currentTimeMillis()))
+        delay(maxOf(0, turn.askedAt + gapMs - now()))
         // MusicBrainz turns away a request that doesn't say who it is.
         val request = Request.Builder().url(url).header("User-Agent", "Crosstune/$versionName (https://github.com/astrovm/crosstune)").header("Accept", "application/json").get().build()
         try {
@@ -192,7 +193,7 @@ internal class MusicBrainz(
                 JSONObject(response.body.stringAtMost())
             }
         } finally {
-            turn.askedAt = System.currentTimeMillis()
+            turn.askedAt = now()
         }
     }
 
