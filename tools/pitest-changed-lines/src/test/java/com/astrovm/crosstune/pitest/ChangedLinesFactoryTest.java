@@ -303,6 +303,47 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void aSharedReturnIsEquivalentOnlyWhenEveryPathAlreadyReturnsNull() throws IOException {
+        String file = "Words.kt";
+        var code = new ClassNode();
+        code.visit(Opcodes.V17, Opcodes.ACC_FINAL, WORDS, null, "java/lang/Object", null);
+        var empty = joinedReturn(code, "empty", false);
+        var mixed = joinedReturn(code, "mixed", true);
+        code.visitEnd();
+
+        var filter = interceptor(List.of("com/astrovm/crosstune/" + file + ":" + LINE));
+        filter.begin(new ClassTree(code));
+        assertEquals(List.of(mixed), List.copyOf(filter.intercept(List.of(empty, mixed), null)));
+        filter.end();
+    }
+
+    private static MutationDetails joinedReturn(ClassNode code, String name, boolean hasAnswer) {
+        String signature = "(Z)Ljava/lang/Object;";
+        var method = (MethodNode) code.visitMethod(Opcodes.ACC_STATIC, name, signature, null, null);
+        method.visitCode();
+        Label start = new Label();
+        Label other = new Label();
+        Label join = new Label();
+        method.visitLabel(start);
+        method.visitLineNumber(LINE, start);
+        method.visitVarInsn(Opcodes.ILOAD, 0);
+        method.visitJumpInsn(Opcodes.IFNE, other);
+        method.visitInsn(Opcodes.ACONST_NULL);
+        method.visitJumpInsn(Opcodes.GOTO, join);
+        method.visitLabel(other);
+        if (hasAnswer) method.visitLdcInsn("The song");
+        else method.visitInsn(Opcodes.ACONST_NULL);
+        method.visitLabel(join);
+        method.visitInsn(Opcodes.ARETURN);
+        method.visitMaxs(1, 1);
+        method.visitEnd();
+        var at = Location.location(ClassName.fromString(WORDS), name, signature);
+        int index = method.instructions.size();
+        return new MutationDetails(new MutationIdentifier(at, index, "NULL_RETURNS"), "Words.kt",
+            "replaced return value with null for " + WORDS + "::" + name, LINE, 0);
+    }
+
+    @Test
     public void replacingAnEmptyMapIsEquivalentButReplacingAMapFromTheAppIsnt() throws IOException {
         replacingAnEmptyCollectionIsEquivalent("Map", "MapsKt");
     }

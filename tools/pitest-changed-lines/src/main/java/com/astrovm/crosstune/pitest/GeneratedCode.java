@@ -76,6 +76,15 @@ final class GeneratedCode {
         return returnsSuspended(instruction) || composeVarargCheck(instruction) || takesGenerated(instruction, new HashSet<>());
     }
 
+    /** A return is unchanged by replacing it with null only if all incoming paths already push null. */
+    boolean returnsOnlyNull(int index) {
+        if (method.instructions.get(index).getOpcode() != Opcodes.ARETURN) return false;
+        Frame<SourceValue> frame = frames[index];
+        if (frame == null || frame.getStackSize() != 1) return false;
+        var sources = frame.getStack(0).insns;
+        return !sources.isEmpty() && sources.stream().allMatch(source -> source.getOpcode() == Opcodes.ACONST_NULL);
+    }
+
     /** The compiler visits every vararg to update its change mask. The later loop that uses the arguments stays in scope. */
     private static boolean composeVarargCheck(AbstractInsnNode instruction) {
         if (!(instruction instanceof JumpInsnNode done) || done.getOpcode() != Opcodes.IF_ICMPGE) return false;

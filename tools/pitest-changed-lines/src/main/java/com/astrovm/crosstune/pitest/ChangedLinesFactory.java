@@ -126,7 +126,9 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
             if (linePlayerPageDirection(method, mutation)) return true;
             if (readingProgressGuard(method, mutation)) return true;
             return methods.computeIfAbsent(method, node -> Optional.ofNullable(GeneratedCode.of(clazz.name().asInternalName(), clazz.rawNode().superName, node)))
-                .map(generated -> generated.at(mutation.getInstructionIndex()))
+                .map(generated -> generated.at(mutation.getInstructionIndex()) ||
+                    mutation.getDescription().startsWith("replaced return value with null for ") &&
+                        generated.returnsOnlyNull(mutation.getInstructionIndex()))
                 .orElse(false);
         }
 
