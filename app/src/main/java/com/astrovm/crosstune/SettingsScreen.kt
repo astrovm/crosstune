@@ -107,6 +107,7 @@ import androidx.compose.ui.semantics.stateDescription
 import kotlin.math.roundToInt
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.tooling.preview.Preview
@@ -306,7 +307,8 @@ private fun SettingsList(state: UiState, actions: ScreenActions, sources: List<S
                     onCheckedChange = actions.onWakesForNextSongChange
                 )
             }
-            PageRow(stringResource(R.string.offline), opener(OFFLINE_PAGE), value = offlineUsed(state.offlineUsedBytes), onOpen = { onOpen(OFFLINE_PAGE) })
+            // Nothing kept, there's nothing to say: the row is its name alone.
+            PageRow(stringResource(R.string.offline), opener(OFFLINE_PAGE), value = offlineUsed(state.offlineUsedBytes).takeIf { state.offlineUsedBytes > 0 }, onOpen = { onOpen(OFFLINE_PAGE) })
             // Signed in, the account says so.
             PageRow(stringResource(R.string.settings_chatgpt_title), opener(CHATGPT_PAGE), value = state.chatGpt.email, onOpen = { onOpen(CHATGPT_PAGE) })
         }
@@ -717,7 +719,8 @@ private fun PageRow(label: String, modifier: Modifier, value: String? = null, on
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        // The name takes the room it needs; with a value, that takes the rest, at the row's end.
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = if (value == null) Modifier.weight(1f) else Modifier)
         if (value != null) {
             // An account's address can be long: it gives way, never the row's name.
             Text(
@@ -726,7 +729,8 @@ private fun PageRow(label: String, modifier: Modifier, value: String? = null, on
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
                 overflow = TextOverflow.MiddleEllipsis,
-                modifier = Modifier.weight(1f, fill = false).padding(start = 12.dp, end = 4.dp)
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)
             )
         }
         AppIcon(R.drawable.ic_chevron_right, contentDescription = null, modifier = Modifier.size(20.dp))

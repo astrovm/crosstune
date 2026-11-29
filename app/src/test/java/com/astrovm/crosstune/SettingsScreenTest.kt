@@ -438,11 +438,12 @@ class SettingsScreenTest {
         var state by mutableStateOf(UiState(offlineUsedBytes = 0))
         composeRule.setContent { CrosstuneTheme { SettingsScreen(state, ScreenActions(), onBack = {}, openSource = page, onOpenSource = { page = it }) } }
         val used = { bytes: Long -> string(R.string.setting_offline_space_used, Formatter.formatShortFileSize(context, bytes)) }
-        composeRule.onNodeWithText(used(0)).performScrollTo().assertExists()
+        // Nothing kept, the row is its name alone.
+        val row = composeRule.onNode(hasText(string(R.string.offline)) and hasClickAction())
+        row.performScrollTo().assertTextEquals(string(R.string.offline))
         // Kept songs fetched while it's open show at once.
         state = state.copy(offlineUsedBytes = 3_500_000)
-        composeRule.onNodeWithText(used(3_500_000)).assertExists()
-        composeRule.onNodeWithText(used(0)).assertDoesNotExist()
+        row.assertTextEquals(string(R.string.offline), used(3_500_000))
         // Its page says it too, under the room it may take.
         composeRule.onNode(hasText(string(R.string.offline)) and hasClickAction()).performClick()
         composeRule.waitForIdle()
