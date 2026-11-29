@@ -193,12 +193,15 @@ class HistoryStoreTest {
     }
 
     @Test
-    fun aRecordingStillMatchesWhenOnlyTheNewLinkSaysItsLength() {
+    fun aRecordingStillMatchesWhenOnlyOneLinkSaysItsLength() {
         val first = entry(1).let { it.copy(metadata = MusicMetadata("Night Sky", "Band")) }
         val second = entry(2, service = MusicService.SPOTIFY).let { it.copy(metadata = first.metadata.copy(lengthMs = 180_000)) }
-        store.add(first)
-        store.add(second)
-        assertEquals(listOf(second), HistoryStore(preferences).load())
+        for ((older, newer) in listOf(first to second, second to first)) {
+            store.clear()
+            store.add(older)
+            store.add(newer)
+            assertEquals(listOf(newer), HistoryStore(preferences).load())
+        }
     }
 
     @Test
