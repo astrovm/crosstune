@@ -2561,6 +2561,18 @@ class PlaybackTest {
     }
 
     @Test
+    fun aSongFoundForALinkIsFollowedThoughItsAppHasItSomeSecondsLonger() {
+        allow()
+        // Deezer's remaster is 3:28. YouTube Music, sent to the song found for it, plays it as 3:32.9, by another name.
+        val there = player("com.google.android.apps.youtube.music", "YouTube Music", "愛が止まらない ～TURN IT INTO LOVE～", "Wink",
+            album = "愛が止まらない ～TURN IT INTO LOVE～", state = PlaybackState.STATE_PLAYING, duration = 212_903)
+        shadowOf(sessions).addController(there)
+        val linked = MusicMetadata("愛が止まらない ～Turn it into love～ (Original Remastered 2018)", "WINK", lengthMs = 208_000)
+        assertEquals(212_903L, playback.recording(linked)?.lengthMs)
+        assertEquals(true, followed(linked).last()?.clock?.playing)
+    }
+
+    @Test
     fun anotherVersionOfASongPausedInItsAppIsntTheOneAskedFor() {
         allow()
         // The 4:22 album take paused in YouTube Music, which tells its versions apart by length alone.
@@ -2573,7 +2585,10 @@ class PlaybackTest {
         assertNull(followed(single).last())
         // The album take is, said a second longer elsewhere too, or as far off as one take's length is said to be, and so is a song of no known length.
         assertEquals(262_000L, playback.recording(single.copy(lengthMs = 263_000))?.lengthMs)
-        assertEquals(262_000L, playback.recording(single.copy(lengthMs = 262_000 + SAME_RECORDING_LENGTH_MS))?.lengthMs)
+        assertEquals(262_000L, playback.recording(single.copy(lengthMs = 262_000 + ExactMatcher.SAME_LENGTH_MS))?.lengthMs)
+        assertEquals(262_000L, playback.recording(single.copy(lengthMs = 262_000 - ExactMatcher.SAME_LENGTH_MS))?.lengthMs)
+        assertNull(playback.recording(single.copy(lengthMs = 262_000 + ExactMatcher.SAME_LENGTH_MS + 1)))
+        assertNull(playback.recording(single.copy(lengthMs = 262_000 - ExactMatcher.SAME_LENGTH_MS - 1)))
         assertEquals(262_000L, playback.recording(single.copy(lengthMs = null))?.lengthMs)
         // A video may open with more than its song, so its length tells nothing.
         val video = player("com.google.android.apps.youtube.music", "YouTube Music", "Bizarre Love Triangle", "New Order", state = PlaybackState.STATE_PAUSED, duration = 262_000)
