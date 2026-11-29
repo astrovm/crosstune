@@ -96,6 +96,9 @@ class NoticesTest {
         assertTrue(cut.all { it.length <= most })
         assertEquals(words.trim(), cut.joinToString(" "))
         assertTrue(cut.first().length > most - 5)
+        // A break at the exact width is better than sending the last word to the next piece.
+        val full = "a".repeat(most / 2) + " " + "b".repeat(most - most / 2 - 1)
+        assertEquals(listOf(full, "End."), licenseUnits("$full End.").map { it.text })
         // One word longer than a piece: cut inside it.
         assertEquals(listOf("x".repeat(most), "x".repeat(10)), licenseUnits("x".repeat(most + 10)).map { it.text })
     }
