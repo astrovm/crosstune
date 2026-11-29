@@ -199,7 +199,8 @@ class HistoryStoreTest {
         for ((older, newer) in listOf(first to second, second to first)) {
             store.clear()
             store.add(older)
-            store.add(newer)
+            // The in-memory list reaches the screen before a reload can remove a duplicate.
+            assertEquals(listOf(newer), store.add(newer))
             assertEquals(listOf(newer), HistoryStore(preferences).load())
         }
     }
