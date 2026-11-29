@@ -169,8 +169,10 @@ class SongListenerTest {
         // Where the words are guessed to be by one hearing is where the next hears them.
         clocks.zipWithNext { one, next -> assertEquals(next.positionMs.toDouble(), one.positionAt(next.atMs).toDouble(), 100.0) }
         // Saying nothing of it, or not as a number, it plays as fast as the recording matched.
-        answer("""{"matches":[{"id":"1","offset":12.5,"timeskew":"fast"}],"track":{"title":"Demo"}}""")
-        assertEquals(1f, (heard() as Heard.Song).speed)
+        for (badSpeed in listOf("fast", "Infinity", "-Infinity")) {
+            answer("""{"matches":[{"id":"1","offset":12.5,"timeskew":"$badSpeed"}],"track":{"title":"Demo"}}""")
+            assertEquals(1f, (heard() as Heard.Song).speed)
+        }
         answer("""{"matches":[{"id":"1","offset":12.5}],"track":{"title":"Demo"}}""")
         assertEquals(1f, (heard() as Heard.Song).speed)
     }
@@ -186,6 +188,7 @@ class SongListenerTest {
         // Before the start, not a number, or not there at all: where it is isn't known.
         assertEquals(null, heardAt("""[{"id":"1","offset":-3.2}]"""))
         assertEquals(null, heardAt("""[{"id":"1","offset":"soon"}]"""))
+        assertEquals(null, heardAt("""[{"id":"1","offset":"Infinity"}]"""))
         assertEquals(null, heardAt("""[{"id":"1"}]"""))
         assertEquals(null, heardAt("""["1"]"""))
         assertEquals(null, heardAt("""{}"""))
@@ -778,6 +781,54 @@ class SongListenerTest {
         val heard = checkNotNull(PlayedSound({ tap }, now = { 0L }, sleep = { waitFor(1) }).open()) { "Expected PlayedSound({ tap }, now = { 0L }, sleep = { waitFor(1) }).open() to be non-null" }.use { all(it, max = 3_200) }
         assertEquals(3_200, heard.size)
         assertEquals(sixteenKilohertz(sound, 100, 3_200), heard.toList())
+    }
+
+    @Test
+    fun soundIsAlsoHeardWholeWhenTheClockRunsAheadOfTheTap() {
+        val sound = music(3)
+        val start = 100L
+        clock = start
+        val tap = PlayingTap(sound) { clock }
+        waits = 0
+        val played = PlayedSound({ tap }, now = { start + (clock - start) * 2 }, sleep = { waitFor(5) })
+        val heard = checkNotNull(played.open()).use { all(it, max = 3_200) }
+        assertEquals(sixteenKilohertz(sound, start, 3_200), heard.toList())
+    }
+
+    @Test
+    fun quietOrDifferentSizeWindowsUseTheClockInsteadOfGuessingAtAnOverlap() {
+        val preferences = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("window-shifts", Context.MODE_PRIVATE)
+        preferences.edit().clear().putBoolean(PlayedSound.KEY_SHARES, true).commit()
+        val random = Random(4)
+        fun quiet() = ByteArray(64) { if (random.nextBoolean()) 127 else 129.toByte() }
+        val middle = quiet()
+        val loud = ByteArray(64) { (140 + it).toByte() }
+        val pairs = listOf(
+            (quiet() + middle) to (middle + loud),
+            (loud + middle) to (middle + quiet()),
+            (loud + middle) to (middle + loud + loud)
+        )
+        for ((before, next) in pairs) {
+            val windows = ArrayDeque(listOf(before, next))
+            var readAt = 0L
+            val tap = object : SoundTap {
+                override val rateHz = 16_000
+                override fun read(into: ByteArray): Int {
+                    val window = windows.removeFirst()
+                    window.copyInto(into)
+                    readAt += 5
+                    return window.size
+                }
+                override fun close() = Unit
+            }
+            val played = PlayedSound({ tap }, preferences, now = { readAt }, sleep = {})
+            val buffer = ShortArray(256)
+            val read = checkNotNull(played.open()).use { it.read(buffer, 0, buffer.size) }
+            // At 16 kHz, 5 ms is 80 new samples. The two quiet overlaps would suggest only 64.
+            assertEquals(80, read)
+            val expected = next.takeLast(80).map { (((it.toInt() and 0xFF) - 128) * 256).toShort() }
+            assertEquals(expected, buffer.take(read))
+        }
     }
 
     @Test
