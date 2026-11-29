@@ -6123,12 +6123,18 @@ class PlaybackTest {
     }
 
     @Test
+    @Config(shadows = [FixtureResourceNames.Packages::class])
     fun whetherASongIsLikedIsToldByHowItsAppDrawsTheLikeInAnyLanguage() {
         allow()
         // As YouTube Music and TIDAL name their drawings.
-        val drawings = mapOf(1 to "yt_fill_experimental_thumb_up_vd_theme_24", 2 to "yt_outline_experimental_thumb_up_vd_theme_24", 3 to "ic_favorite_filled", 4 to "ic_favorite", 5 to "thumb_up_selected")
+        val drawings = mapOf(
+            R.drawable.ic_thumb_up to "yt_fill_experimental_thumb_up_vd_theme_24",
+            R.drawable.ic_heart to "yt_outline_experimental_thumb_up_vd_theme_24",
+            R.drawable.ic_bookmark_added to "ic_favorite_filled", R.drawable.ic_bookmark to "ic_favorite",
+            R.drawable.ic_playlist_add to "thumb_up_selected"
+        )
         val drawn = MediaSessionPlayback(app, now = { NOW }, modes = modes, drawingName = { _, id -> drawings[id] })
-        val music = player(MusicService.YOUTUBE_MUSIC.packageName, "YouTube Music", "Blinding Lights", "The Weeknd", album = "After Hours")
+        val music = player(FixtureResourceNames.MUSIC_PACKAGE, "Fixture", "Blinding Lights", "The Weeknd", album = "After Hours")
         fun liked(action: String, icon: Int): Boolean? {
             shadowOf(music).setPlaybackState(
                 PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 1_000, 1f, PLAYED_AT)
@@ -6141,19 +6147,19 @@ class PlaybackTest {
             return seen?.like?.liked
         }
         shadowOf(sessions).addController(music)
-        assertEquals(true, liked("thumbs_up_action", 1))
-        assertEquals(false, liked("thumbs_up_action", 2))
-        assertEquals(true, liked("com.aspiro.tidal.player.action.TOGGLE_FAVORITE", 3))
-        assertEquals(false, liked("com.aspiro.tidal.player.action.TOGGLE_FAVORITE", 4))
+        assertEquals(true, liked("thumbs_up_action", R.drawable.ic_thumb_up))
+        assertEquals(false, liked("thumbs_up_action", R.drawable.ic_heart))
+        assertEquals(true, liked("com.aspiro.tidal.player.action.TOGGLE_FAVORITE", R.drawable.ic_bookmark_added))
+        assertEquals(false, liked("com.aspiro.tidal.player.action.TOGGLE_FAVORITE", R.drawable.ic_bookmark))
         // A drawing it can't read, or none it can find, says nothing, so the like is never pressed blind.
-        assertNull(liked("waze.thumbUp", 5))
-        assertNull(liked("waze.thumbUp", 6))
-        // Without a drawing of its own to go by, an app that isn't on the phone says nothing either.
+        assertNull(liked("waze.thumbUp", R.drawable.ic_playlist_add))
+        assertNull(liked("waze.thumbUp", R.drawable.ic_shuffle))
+        // With a drawing whose name says nothing about the like state, the state is unknown.
         shadowOf(music).setPlaybackState(
             PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 1_000, 1f, PLAYED_AT)
-                .addCustomAction(PlaybackState.CustomAction.Builder("thumbs_up_action", "Like", 1).build()).build()
+                .addCustomAction(PlaybackState.CustomAction.Builder("thumbs_up_action", "Like", R.drawable.ic_thumb_up).build()).build()
         )
-        assertEquals(AppAction("thumbs_up_action", "Like", 1), followed().last()?.like)
+        assertEquals(AppAction("thumbs_up_action", "Like", R.drawable.ic_thumb_up), followed().last()?.like)
     }
 
     @Test
@@ -6172,47 +6178,48 @@ class PlaybackTest {
     }
 
     @Test
-    @Config(shadows = [AppAsked::class])
+    @Config(shadows = [AppAsked::class, FixtureResourceNames.Packages::class])
     fun theAppsOwnLikeIsFollowedAsItShowsIt() {
         allow()
         val like = { name: String, icon: Int -> PlaybackState.CustomAction.Builder("thumbs_up_action", name, icon).build() }
-        val music = player(MusicService.YOUTUBE_MUSIC.packageName, "YouTube Music", "Blinding Lights", "The Weeknd", album = "After Hours")
+        val music = player(FixtureResourceNames.MUSIC_PACKAGE, "Fixture", "Blinding Lights", "The Weeknd", album = "After Hours")
         fun state(vararg actions: PlaybackState.CustomAction) =
             PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 1_000, 1f, PLAYED_AT).apply { actions.forEach(::addCustomAction) }.build()
-        shadowOf(music).setPlaybackState(state(PlaybackState.CustomAction.Builder("shuffle_action", "Shuffle off", 3).build()))
+        val shuffle = PlaybackState.CustomAction.Builder("shuffle_action", "Shuffle off", R.drawable.ic_shuffle).build()
+        shadowOf(music).setPlaybackState(state(shuffle))
         shadowOf(sessions).addController(music)
         val seen = followed()
         // An app's other buttons aren't its like.
         assertNull(checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like)
         // As the app names and draws it, which changes once it's liked.
-        shadowOf(music).executeOnPlaybackStateChanged(state(like("Like", 1)))
+        shadowOf(music).executeOnPlaybackStateChanged(state(like("Like", R.drawable.ic_thumb_up)))
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(AppAction("thumbs_up_action", "Like", 1), checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like)
-        shadowOf(music).executeOnPlaybackStateChanged(state(like("Remove like", 2)))
+        assertEquals(AppAction("thumbs_up_action", "Like", R.drawable.ic_thumb_up), checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like)
+        shadowOf(music).executeOnPlaybackStateChanged(state(like("Remove like", R.drawable.ic_heart)))
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(AppAction("thumbs_up_action", "Remove like", 2), checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like)
+        assertEquals(AppAction("thumbs_up_action", "Remove like", R.drawable.ic_heart), checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like)
         // TIDAL's and Amazon Music's are theirs.
-        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("com.aspiro.tidal.player.action.TOGGLE_FAVORITE", "Add to My Collection", 4).build()))
+        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("com.aspiro.tidal.player.action.TOGGLE_FAVORITE", "Add to My Collection", R.drawable.ic_bookmark).build()))
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Add to My Collection", checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like?.name)
-        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("waze.thumbUp", "Thumbs up on", 5).build()))
+        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("waze.thumbUp", "Thumbs up on", R.drawable.ic_playlist_add).build()))
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Thumbs up on", checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like?.name)
 
         // Spotify's is one of two, the second once the song's in the user's collection.
-        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("ADD_TO", "Add to collection", 6).build()))
+        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("ADD_TO", "Add to collection", R.drawable.ic_bookmark).build()))
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(AppAction("ADD_TO", "Add to collection", 6, liked = false), seen.last()?.like)
-        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("CHECK_FILL", "Remove from collection", 7).build()))
+        assertEquals(AppAction("ADD_TO", "Add to collection", R.drawable.ic_bookmark, liked = false), seen.last()?.like)
+        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("CHECK_FILL", "Remove from collection", R.drawable.ic_bookmark_added).build()))
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(AppAction("CHECK_FILL", "Remove from collection", 7, liked = true), seen.last()?.like)
+        assertEquals(AppAction("CHECK_FILL", "Remove from collection", R.drawable.ic_bookmark_added, liked = true), seen.last()?.like)
 
         // The like it shows now is the one pressed.
-        shadowOf(music).setPlaybackState(state(PlaybackState.CustomAction.Builder("shuffle_action", "Shuffle off", 3).build(), like("Like", 1)))
+        shadowOf(music).setPlaybackState(state(shuffle, like("Like", R.drawable.ic_thumb_up)))
         playback.like(song)
         assertEquals(listOf("sendCustomAction thumbs_up_action"), asked())
         // With none, or no app playing it, nothing is pressed, and no other button is.
-        shadowOf(music).setPlaybackState(state(PlaybackState.CustomAction.Builder("shuffle_action", "Shuffle off", 3).build()))
+        shadowOf(music).setPlaybackState(state(shuffle))
         playback.like(song)
         shadowOf(music).setPlaybackState(state())
         playback.like(song)
