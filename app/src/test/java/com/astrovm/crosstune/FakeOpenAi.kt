@@ -110,7 +110,10 @@ internal class FakeOpenAi(private val now: () -> Long) {
 
     /** The browser coming back to Crosstune with [query]; what the page it lands on says. */
     fun comeBack(query: String = "code=the-code&state=${authorize.queryParameter("state")}&client_id=oaiapp_1"): String =
-        URL("${authorize.queryParameter("redirect_uri")}?$query").readText()
+        URL("${authorize.queryParameter("redirect_uri")}?$query").openConnection().apply {
+            connectTimeout = 5_000
+            readTimeout = 5_000
+        }.getInputStream().bufferedReader().use { it.readText() }
 
     companion object {
         const val EMAIL = "ana@example.com"
