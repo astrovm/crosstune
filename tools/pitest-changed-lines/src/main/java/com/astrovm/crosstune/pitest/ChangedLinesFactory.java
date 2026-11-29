@@ -16,6 +16,7 @@ import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.pitest.bytecode.analysis.ClassTree;
+import org.pitest.classinfo.ClassByteArraySource;
 import org.pitest.mutationtest.build.InterceptorParameters;
 import org.pitest.mutationtest.build.InterceptorType;
 import org.pitest.mutationtest.build.MutationInterceptor;
@@ -52,7 +53,7 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
     public MutationInterceptor createInterceptor(InterceptorParameters params) {
         Path file = Path.of(params.getString(FILE).orElseThrow(() -> new IllegalArgumentException("CHANGED needs file[...]")));
         try {
-            return new ChangedLines(new HashSet<>(Files.readAllLines(file)));
+            return new ChangedLines(new HashSet<>(Files.readAllLines(file)), params.source());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -60,11 +61,13 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
 
     private static final class ChangedLines implements MutationInterceptor {
         private final Set<String> lines;
+        private final ClassByteArraySource bytes;
         private final Map<MethodNode, Optional<GeneratedCode>> methods = new HashMap<>();
         private ClassTree clazz;
 
-        ChangedLines(Set<String> lines) {
+        ChangedLines(Set<String> lines, ClassByteArraySource bytes) {
             this.lines = lines;
+            this.bytes = bytes;
         }
 
         @Override
@@ -116,6 +119,7 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
         private boolean ignored(MethodNode method, MutationDetails mutation) {
             // PIT does not count a bridge as covered even when it hands arguments on to the app's method.
             if (GeneratedCode.bridge(method) || inlineTemplate(method) || alreadyEmpty(mutation, method)) return true;
+            if (noWindowDisposal(method, mutation)) return true;
             // MusicBrainz asks for the minimum date string, not its object. Either copy of an equal date is the same answer.
             if (mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MusicBrainz") && method.name.equals("albumOf") &&
                 mutation.getDescription().equals("changed conditional boundary") && GeneratedCode.minimumDateTie(method.instructions.get(mutation.getInstructionIndex()))) return true;
@@ -124,6 +128,14 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
             return methods.computeIfAbsent(method, node -> Optional.ofNullable(GeneratedCode.of(clazz.name().asInternalName(), clazz.rawNode().superName, node)))
                 .map(generated -> generated.at(mutation.getInstructionIndex()))
                 .orElse(false);
+        }
+
+        /** Compose skips a null disposal. That is equivalent only if the returned object does nothing. */
+        private boolean noWindowDisposal(MethodNode method, MutationDetails mutation) {
+            return bytes != null && mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/LyricsScreenKt") &&
+                (method.name.equals("KeepScreenOn$lambda$0$0") || method.name.equals("HiddenSystemBars$lambda$0$0")) &&
+                mutation.getDescription().startsWith("replaced return value with null for ") &&
+                GeneratedCode.emptyDisposal(method.instructions.get(mutation.getInstructionIndex()), bytes);
         }
 
         /** Page IDs are only compared for equality. Counting backward gives exactly the same equal pairs, even across wraparound. */

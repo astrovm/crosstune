@@ -9,13 +9,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import org.junit.Test;
+import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.pitest.bytecode.analysis.ClassTree;
+import org.pitest.classinfo.ClassByteArraySource;
 import org.pitest.classinfo.ClassName;
 import org.pitest.mutationtest.build.InterceptorParameters;
 import org.pitest.mutationtest.build.MutationInterceptor;
@@ -152,6 +155,75 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void nothingToDisposeDoesNotHideRestoringTheWindow() throws IOException {
+        String owner = "com/astrovm/crosstune/LyricsScreenKt";
+        String file = "LyricsScreen.kt";
+        String disposeType = "androidx/compose/runtime/DisposableEffectResult";
+        String name = "HiddenSystemBars$lambda$0$0";
+        String signature = "(Z)L" + disposeType + ";";
+        String empty = owner + "$$inlined$onDispose$1";
+        String restoresBars = owner + "$$inlined$onDispose$2";
+        ClassNode screen = new ClassNode();
+        screen.visit(Opcodes.V17, Opcodes.ACC_FINAL, owner, null, "java/lang/Object", null);
+        MethodNode effect = (MethodNode) screen.visitMethod(Opcodes.ACC_STATIC, name, signature, null, null);
+        effect.visitCode();
+        Label start = new Label();
+        Label hasWindow = new Label();
+        effect.visitLabel(start);
+        effect.visitLineNumber(LINE, start);
+        effect.visitVarInsn(Opcodes.ILOAD, 0);
+        effect.visitJumpInsn(Opcodes.IFNE, hasWindow);
+        int emptyReturn = disposalReturn(effect, empty, disposeType);
+        effect.visitLabel(hasWindow);
+        int workingReturn = disposalReturn(effect, restoresBars, disposeType);
+        effect.visitMaxs(2, 1);
+        effect.visitEnd();
+        screen.visitEnd();
+        var callbacks = Map.of(empty, disposalClass(empty, disposeType, false), restoresBars, disposalClass(restoresBars, disposeType, true));
+        MutationInterceptor filter = interceptor(List.of("com/astrovm/crosstune/" + file + ":" + LINE),
+            requested -> Optional.ofNullable(callbacks.get(requested.replace('.', '/'))));
+        Location at = Location.location(ClassName.fromString(owner), name, signature);
+        String change = "replaced return value with null for " + owner + "::" + name;
+        MutationDetails noOp = new MutationDetails(new MutationIdentifier(at, emptyReturn, "NULL_RETURNS"), file, change, LINE, 0);
+        MutationDetails restores = new MutationDetails(new MutationIdentifier(at, workingReturn, "NULL_RETURNS"), file, change, LINE, 1);
+        filter.begin(new ClassTree(screen));
+        assertEquals(List.of(restores), List.copyOf(filter.intercept(List.of(noOp, restores), null)));
+        filter.end();
+    }
+
+    private static int disposalReturn(MethodNode method, String callback, String disposeType) {
+        method.visitTypeInsn(Opcodes.NEW, callback);
+        method.visitInsn(Opcodes.DUP);
+        method.visitMethodInsn(Opcodes.INVOKESPECIAL, callback, "<init>", "()V", false);
+        method.visitTypeInsn(Opcodes.CHECKCAST, disposeType);
+        method.visitInsn(Opcodes.NOP);
+        method.visitInsn(Opcodes.ARETURN);
+        return method.instructions.size();
+    }
+
+    private static byte[] disposalClass(String name, String disposeType, boolean restoresBars) {
+        ClassWriter callback = new ClassWriter(0);
+        callback.visit(Opcodes.V17, Opcodes.ACC_FINAL, name, null, "java/lang/Object", new String[] {disposeType});
+        var init = callback.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        init.visitCode();
+        init.visitVarInsn(Opcodes.ALOAD, 0);
+        init.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        init.visitInsn(Opcodes.RETURN);
+        init.visitMaxs(1, 1);
+        init.visitEnd();
+        var dispose = callback.visitMethod(Opcodes.ACC_PUBLIC, "dispose", "()V", null, null);
+        dispose.visitCode();
+        dispose.visitInsn(Opcodes.ICONST_0);
+        dispose.visitVarInsn(Opcodes.ISTORE, 1);
+        if (restoresBars) dispose.visitMethodInsn(Opcodes.INVOKESTATIC, "com/astrovm/crosstune/Window", "restoreBars", "()V", false);
+        dispose.visitInsn(Opcodes.RETURN);
+        dispose.visitMaxs(1, 2);
+        dispose.visitEnd();
+        callback.visitEnd();
+        return callback.toByteArray();
+    }
+
+    @Test
     public void onAChangedLineTheAppsMethodIsMutatedAndKotlinsBridgeToItIsnt() throws IOException {
         MutationInterceptor changed = interceptor(List.of(WORDS.substring(0, WORDS.lastIndexOf('/') + 1) + "Words.kt:" + LINE));
         changed.begin(new ClassTree(words()));
@@ -253,11 +325,15 @@ public class ChangedLinesFactoryTest {
     }
 
     private static MutationInterceptor interceptor(List<String> lines) throws IOException {
+        return interceptor(lines, null);
+    }
+
+    private static MutationInterceptor interceptor(List<String> lines, ClassByteArraySource classes) throws IOException {
         Path file = Files.createTempFile("changed", ".txt");
         file.toFile().deleteOnExit();
         Files.write(file, lines);
         FeatureSetting setting = new FeatureSetting("CHANGED", ToggleStatus.ACTIVATE, Map.of("file", List.of(file.toString())));
-        return new ChangedLinesFactory().createInterceptor(new InterceptorParameters(setting, null, null, null, null, null, null));
+        return new ChangedLinesFactory().createInterceptor(new InterceptorParameters(setting, null, null, classes, null, null, null));
     }
 
     /** A mutant of [method]'s return, on [LINE]. */

@@ -1,23 +1,29 @@
 package com.astrovm.crosstune.pitest;
 
+import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.LocalVariableNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.VarInsnNode;
 import org.objectweb.asm.tree.analysis.Analyzer;
 import org.objectweb.asm.tree.analysis.AnalyzerException;
 import org.objectweb.asm.tree.analysis.Frame;
 import org.objectweb.asm.tree.analysis.SourceInterpreter;
 import org.objectweb.asm.tree.analysis.SourceValue;
+import org.pitest.classinfo.ClassByteArraySource;
 
 /**
  * What Kotlin and Compose add to the app's code rather than what it says, which no test of the app
@@ -36,6 +42,7 @@ final class GeneratedCode {
     private static final Set<String> COMPOSER_CHECKS = Set.of(
         "changed", "changedInstance", "getInserting", "getSkipping", "shouldExecute", "endRestartGroup");
     private static final String SUSPEND_LAMBDA = "kotlin/coroutines/jvm/internal/SuspendLambda";
+    private static final String DISPOSAL = "androidx/compose/runtime/DisposableEffectResult";
 
     private final MethodNode method;
     private final boolean suspendLambda;
@@ -122,6 +129,45 @@ final class GeneratedCode {
             previousCode(from) instanceof VarInsnNode into && into.getOpcode() == Opcodes.ALOAD && into.var == 0 &&
             read.owner.equals(owner) && write.owner.equals(owner) && read.name.equals(field) && write.name.equals(field) &&
             read.desc.equals("J") && write.desc.equals("J");
+    }
+
+    /** Kotlin inlines an empty Compose disposal into an anonymous class with no state and no work. */
+    static boolean emptyDisposal(AbstractInsnNode instruction, ClassByteArraySource bytes) {
+        if (instruction.getOpcode() != Opcodes.ARETURN) return false;
+        var cast = previousCode(instruction);
+        while (cast != null && cast.getOpcode() == Opcodes.NOP) cast = previousCode(cast);
+        if (!(cast instanceof TypeInsnNode type) || type.getOpcode() != Opcodes.CHECKCAST || !DISPOSAL.equals(type.desc) ||
+            !(previousCode(cast) instanceof MethodInsnNode init) || init.getOpcode() != Opcodes.INVOKESPECIAL ||
+            !init.name.equals("<init>") || !init.desc.equals("()V") || !init.owner.contains("$$inlined$onDispose$")) return false;
+        var duplicate = previousCode(init);
+        if (duplicate == null || duplicate.getOpcode() != Opcodes.DUP ||
+            !(previousCode(duplicate) instanceof TypeInsnNode made) || made.getOpcode() != Opcodes.NEW || !made.desc.equals(init.owner)) return false;
+        return bytes.getBytes(init.owner.replace('/', '.')).map(GeneratedCode::emptyDisposal).orElse(false);
+    }
+
+    private static boolean emptyDisposal(byte[] bytecode) {
+        ClassNode disposal = new ClassNode();
+        new ClassReader(bytecode).accept(disposal, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        if (!disposal.superName.equals("java/lang/Object") || !disposal.interfaces.equals(List.of(DISPOSAL)) ||
+            !disposal.fields.isEmpty() || disposal.methods.size() != 2) return false;
+        for (MethodNode method : disposal.methods) {
+            var ops = Arrays.stream(method.instructions.toArray()).filter(node -> node.getOpcode() > Opcodes.NOP).toList();
+            if (!method.desc.equals("()V")) return false;
+            if (method.name.equals("<init>")) {
+                if (ops.size() != 3 || !(ops.get(0) instanceof VarInsnNode self) || self.getOpcode() != Opcodes.ALOAD || self.var != 0 ||
+                    !(ops.get(1) instanceof MethodInsnNode call) || call.getOpcode() != Opcodes.INVOKESPECIAL ||
+                    !call.owner.equals("java/lang/Object") || !call.name.equals("<init>") || !call.desc.equals("()V") ||
+                    ops.get(2).getOpcode() != Opcodes.RETURN) return false;
+            } else if (!method.name.equals("dispose") || !emptyDisposeBody(ops)) return false;
+        }
+        return true;
+    }
+
+    private static boolean emptyDisposeBody(List<AbstractInsnNode> ops) {
+        return ops.size() == 1 && ops.get(0).getOpcode() == Opcodes.RETURN ||
+            ops.size() == 3 && ops.get(0).getOpcode() == Opcodes.ICONST_0 &&
+            ops.get(1) instanceof VarInsnNode local && local.getOpcode() == Opcodes.ISTORE && local.var > 0 &&
+            ops.get(2).getOpcode() == Opcodes.RETURN;
     }
 
     /** Recognizes a specific Kotlin check guard and keeps other boundary checks in the same method. */
