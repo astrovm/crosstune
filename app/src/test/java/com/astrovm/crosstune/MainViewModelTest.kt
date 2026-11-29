@@ -540,6 +540,7 @@ class MainViewModelTest {
         queueOrder: QueueOrder? = null,
         playQueue: PlayQueue? = null,
         lookAhead: Boolean = true,
+        chordFinder: ChordFinder? = null,
         sungReadings: SungReadings? = null,
         translator: Translator? = null,
         chatGpt: ChatGpt? = null,
@@ -550,7 +551,7 @@ class MainViewModelTest {
         val ordered = queueOrder?.ordering(playback) ?: playback
         val model = model(
             playback = playQueue?.skipping(ordered) ?: ordered, sleepTimer = sleepTimer, phone = phone,
-            lyricsFinder = lyricsFinder, keptOnDisk = keptOnDisk, reports = reports, listener = listener,
+            lyricsFinder = lyricsFinder, chordFinder = chordFinder, keptOnDisk = keptOnDisk, reports = reports, listener = listener,
             queueOrder = queueOrder, playQueue = playQueue, lookAhead = lookAhead, sungReadings = sungReadings,
             translator = translator, chatGpt = chatGpt, tutor = tutor
         )
@@ -3879,6 +3880,63 @@ class MainViewModelTest {
             assertNull(model.uiState.lyricsFor)
             assertNull(model.uiState.word)
             assertNull(model.uiState.learning.examples)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun closingLyricsStopsTheChordsReadingsAndTranslationForThoseWords() {
+        val held = setOf("utaten.com", "clients5.google.com")
+        val started = ConcurrentHashMap.newKeySet<String>()
+        val cancelled = ConcurrentHashMap.newKeySet<String>()
+        val release = CountDownLatch(1)
+        val backend = FakeSpotify().apply {
+            handler = { request ->
+                val host = request.url.host
+                if (host in held) {
+                    started += host
+                    check(release.await(8, TimeUnit.SECONDS)) { "The test did not release $host" }
+                }
+                FakeSpotify.html(request, "", code = 503)
+            }
+        }
+        val client = backend.client().newBuilder().eventListener(object : EventListener() {
+            override fun canceled(call: Call) {
+                cancelled += call.request().url.host
+            }
+        }).build()
+        val chordsStarted = CompletableDeferred<Unit>()
+        val chordsStopped = CompletableDeferred<Unit>()
+        val chords = ChordFinder(client, Dispatchers.Unconfined, chordWiki = ChordWikiPages {
+            chordsStarted.complete(Unit)
+            try {
+                awaitCancellation()
+            } finally {
+                chordsStopped.complete(Unit)
+            }
+        })
+        val reading = SungReadings(client, ioDispatcher = Dispatchers.Unconfined)
+        val answers = LookupCache(File(app.cacheDir, "closed-translation.json"), Dispatchers.Unconfined)
+        val translation = Translator(client, answers, Dispatchers.Unconfined)
+        fake.handler = { request -> FakeSpotify.html(request, """[{"trackName":"Hush","artistName":"Band","duration":60,"plainLyrics":"川の道を歩いていく\n朝の光に歌っている"}]""") }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val playback = FakePlayback().apply { playing.value = following() }
+        val model = playingModel(playback, lyricsFinder = finder, chordFinder = chords, sungReadings = reading, translator = translation)
+        try {
+            model.playerLyrics()
+            until("showed Japanese words") { model.uiState.lyrics.startsWith("川の道") }
+            model.setReadings(true)
+            model.setTranslation(true)
+            model.setChords(true)
+            until("asked for chords, readings and translation") { chordsStarted.isCompleted && started.containsAll(held) }
+
+            model.dismissLyrics()
+            idle()
+
+            assertTrue("The chord lookup was stopped", chordsStopped.isCompleted)
+            assertEquals(held, cancelled.intersect(held))
+            assertNull(model.uiState.lyricsFor)
         } finally {
             release.countDown()
         }
