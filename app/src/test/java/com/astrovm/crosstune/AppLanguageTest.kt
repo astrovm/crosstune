@@ -14,9 +14,17 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 class AppLanguageTest {
+
+    class LanguageScreen : Activity() {
+        var recreates = 0
+        override fun recreate() {
+            recreates++
+        }
+    }
 
     private val app = ApplicationProvider.getApplicationContext<Context>()
     private val olderAndroid = Build.VERSION_CODES.S_V2
@@ -28,7 +36,7 @@ class AppLanguageTest {
 
     @Test
     fun olderAndroidSavesTheLanguageAndAppliesItToEachScreen() {
-        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val activity = Robolectric.buildActivity(LanguageScreen::class.java).setup().get()
 
         AppLanguage.set(activity, "ja", olderAndroid)
         assertEquals("ja", AppLanguage.current(app, olderAndroid))
@@ -37,6 +45,7 @@ class AppLanguageTest {
         AppLanguage.set(activity, null, olderAndroid)
         assertNull(AppLanguage.current(app, olderAndroid))
         assertSame(app, AppLanguage.wrap(app, olderAndroid))
+        assertEquals(2, activity.recreates)
     }
 
     @Test
@@ -58,12 +67,14 @@ class AppLanguageTest {
     }
 
     @Test
+    @Config(sdk = [33])
     fun newerAndroidKeepsTheLanguageWithAndroidAndFollowsThePhoneWhenNoneIsPicked() {
-        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val activity = Robolectric.buildActivity(LanguageScreen::class.java).setup().get()
         AppLanguage.set(activity, "ja")
         assertEquals("ja", AppLanguage.current(activity))
         AppLanguage.set(activity, null)
         assertNull(AppLanguage.current(activity))
+        assertEquals(0, activity.recreates)
     }
 
     @Test
