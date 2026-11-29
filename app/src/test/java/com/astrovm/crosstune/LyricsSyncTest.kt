@@ -211,6 +211,15 @@ class LyricsSyncTest {
     }
 
     @Test
+    fun twoLinesAtTheSameInstantKeepTheNewerMarkInEitherOrder() {
+        val earlierLine = SyncPoint(10_000, 22_000)
+        val laterLine = SyncPoint(20_000, 22_000)
+        // With only two marks there is no third mark to expose a slip and hide the collision.
+        assertEquals(listOf(laterLine), LyricsSync.with(listOf(earlierLine), laterLine))
+        assertEquals(listOf(earlierLine), LyricsSync.with(listOf(laterLine), earlierLine))
+    }
+
+    @Test
     fun linesPutInTimeAreKeptForTheSameWordsOnly() {
         val store = LyricsSyncStore(prefs)
         assertEquals(emptyList<SyncPoint>(), store.load(song, lines))
