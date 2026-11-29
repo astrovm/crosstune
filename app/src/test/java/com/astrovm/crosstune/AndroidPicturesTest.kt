@@ -6,6 +6,7 @@ import android.graphics.Color.blue
 import android.graphics.Color.green
 import android.graphics.Color.red
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
@@ -72,6 +73,56 @@ class AndroidPicturesTest {
         compose.runOnIdle { switchOn.value = true }
         assertFalse(ringBeside(switches))
         assertTrue(ringBeside(addresses))
+    }
+
+    @Test
+    fun notificationAccessAndPermissionsUseTheNamesOnThatPhone() {
+        val phone = mutableStateOf(Phone.SAMSUNG)
+        val permissions = mutableStateOf(false)
+        show {
+            if (permissions.value) AndroidPictures.PermissionsRow(phone.value) else AndroidPictures.AccessSwitch(phone.value)
+        }
+        val access = app.getString(R.string.android_allow_notification_access)
+        val name = app.getString(R.string.app_name)
+        words(name).assertExists()
+        words(access).assertDoesNotExist()
+
+        compose.runOnIdle { phone.value = Phone.PIXEL }
+        words(access).assertExists()
+        words(name).assertDoesNotExist()
+
+        compose.runOnIdle { permissions.value = true }
+        words(app.getString(R.string.android_permissions)).assertExists()
+        words(app.getString(R.string.android_app_permissions)).assertDoesNotExist()
+
+        compose.runOnIdle { phone.value = Phone.XIAOMI }
+        words(app.getString(R.string.android_app_permissions)).assertExists()
+        words(app.getString(R.string.android_permissions)).assertDoesNotExist()
+    }
+
+    @Test
+    fun eachPictureShowsTheChoiceOrSettingTheUserNeedsToFind() {
+        val pages: List<@Composable () -> Unit> = listOf(
+            { AndroidPictures.AddLink() }, { AndroidPictures.AllowDialog() }, { AndroidPictures.DeniedDialog() },
+            { AndroidPictures.RestrictedMenu() }, { AndroidPictures.MicrophoneRow() }, { AndroidPictures.MicrophoneChoices() },
+            { AndroidPictures.OverlayRow(Phone.SAMSUNG) }, { AndroidPictures.OverlaySwitch() }
+        )
+        val expected = listOf(
+            listOf(R.string.android_links_to_open, R.string.android_add_link),
+            listOf(R.string.android_deny, R.string.allow_button),
+            listOf(R.string.android_restricted_setting, R.string.android_close),
+            listOf(R.string.follow_help_app_info, R.string.android_allow_restricted),
+            listOf(R.string.android_microphone),
+            listOf(R.string.android_allow_while_using, R.string.android_ask_every_time, R.string.android_dont_allow),
+            listOf(R.string.app_name),
+            listOf(R.string.android_display_over_apps)
+        )
+        val page = mutableIntStateOf(0)
+        show { pages[page.intValue]() }
+        expected.forEachIndexed { index, rows ->
+            compose.runOnIdle { page.intValue = index }
+            rows.forEach { words(app.getString(it)).assertExists() }
+        }
     }
 
     /** The sides of the red ring cross the middle of the words; no comparison to a stored image is needed. */
