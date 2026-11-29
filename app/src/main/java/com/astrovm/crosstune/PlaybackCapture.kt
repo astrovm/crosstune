@@ -295,6 +295,8 @@ class CaptureService : Service() {
         fun start(context: Context, data: Intent) =
             ContextCompat.startForegroundService(context, Intent(context, CaptureService::class.java).putExtra(EXTRA_DATA, data))
 
-        fun stop(context: Context) = context.stopService(Intent(context, CaptureService::class.java))
+        fun stop(context: Context) {
+            context.stopService(Intent(context, CaptureService::class.java))
+        }
     }
 }
