@@ -46,8 +46,10 @@ class FloatingLyricsTest {
 
     private fun show(state: UiState) = compose.setContent { CrosstuneTheme { FloatingLyrics(state, Modifier) } }
 
-    private fun actions(onPlayPause: () -> Unit = {}, onToggleListening: () -> Unit = {}, onEditorAt: (Rect?) -> Unit = {}, onLock: () -> Unit = {}) =
-        FloatingActions({}, onToggleListening, onPlayPause, onLock, {}, { _, _ -> }, {}, onEditorAt)
+    private fun actions(
+        onPlayPause: () -> Unit = {}, onToggleListening: () -> Unit = {}, onEditorAt: (Rect?) -> Unit = {},
+        onLock: () -> Unit = {}, onChange: (FloatingOptions, Boolean) -> Unit = { _, _ -> }
+    ) = FloatingActions({}, onToggleListening, onPlayPause, onLock, {}, onChange, {}, onEditorAt)
 
     @Test
     fun withNothingToFollowTheSongItselfFloats() {
@@ -99,21 +101,30 @@ class FloatingLyricsTest {
     }
 
     @Test
-    fun aBandDarkEnoughNeedsNoOutlineOnTheWordsAndVisualsFloatBehindOthers() {
-        show(UiState(lyricsFor = song, lyricLines = lines, following = at(1_500), floating = FloatingOptions(background = 0.8f)))
-        compose.onNodeWithText("Second").assertExists()
+    fun aBandDarkEnoughNeedsNoOutlineOnTheWords() {
+        var background by mutableStateOf(0.399f)
+        compose.setContent {
+            CrosstuneTheme { FloatingLyrics(UiState(lyricsFor = song, lyricLines = lines, following = at(1_500), floating = FloatingOptions(background = background)), Modifier) }
+        }
+        assertTrue(styleOf("Second").shadow != null)
+        background = 0.4f
+        assertNull(styleOf("Second").shadow)
     }
 
     @Test
     fun visualsBehindFloatingWordsKeepTheirBrightestDownToo() {
-        var drawn = VisualsPlay()
+        var visuals by mutableStateOf(false)
+        var drawn: VisualsPlay? = null
         compose.setContent {
             CompositionLocalProvider(LocalVisuals provides { play, _ -> drawn = play }) {
-                CrosstuneTheme { FloatingLyrics(UiState(lyricsFor = song, lyricLines = lines, following = at(1_500), floating = FloatingOptions(visuals = true)), Modifier) }
+                CrosstuneTheme { FloatingLyrics(UiState(lyricsFor = song, lyricLines = lines, following = at(1_500), floating = FloatingOptions(visuals = visuals)), Modifier) }
             }
         }
         compose.waitForIdle()
-        assertEquals(VISUALS_CEILING, drawn.ceiling, 0f)
+        assertNull(drawn)
+        visuals = true
+        compose.waitForIdle()
+        assertEquals(VISUALS_CEILING, checkNotNull(drawn).ceiling, 0f)
     }
 
     private val night = LineReading(listOf(Ruby("夜", "よる")), "よる", "yoru")
@@ -175,6 +186,10 @@ class FloatingLyricsTest {
         val learning = Learning(wordsScale = 1.5f)
         show(UiState(lyricsFor = song, lyricLines = lines, following = at(500), learning = learning, floating = FloatingOptions(scale = 1.2f)))
         assertEquals(14f * 1.2f * 1.5f, styleOf("Second").fontSize.value, 0.01f)
+        assertTrue(styleOf("First").lineHeight.value > styleOf("Second").lineHeight.value)
+        val currentWeight = checkNotNull(styleOf("First").fontWeight).weight
+        val nextWeight = checkNotNull(styleOf("Second").fontWeight).weight
+        assertTrue(currentWeight > nextWeight)
     }
 
     /** How bright [text] is drawn: 1 for the line sung, 0.9 for the one coming, 0.7 for the dim ones. */
@@ -309,5 +324,23 @@ class FloatingLyricsTest {
         controls = true
         compose.waitForIdle()
         compose.onNodeWithContentDescription(string(R.string.floating_customize)).assertExists()
+    }
+
+    @Test
+    fun floatingVisualsCanBeSwitchedOnAndOffFromTheirSettings() {
+        var options by mutableStateOf(FloatingOptions())
+        val saved = mutableListOf<Boolean>()
+        val actions = actions(onChange = { chosen, save ->
+            options = chosen
+            if (save) saved += chosen.visuals
+        })
+        compose.setContent { CrosstuneTheme { FloatingOverApps(UiState(lyricsFor = song, floating = options), actions, controls, { controls = it }) } }
+        compose.onNodeWithContentDescription(string(R.string.floating_customize)).performClick()
+        val toggle = compose.onNodeWithText(string(R.string.floating_visuals))
+        toggle.performScrollTo().performClick()
+        assertTrue(options.visuals)
+        toggle.performClick()
+        assertTrue(!options.visuals)
+        assertEquals(listOf(true, false), saved)
     }
 }
