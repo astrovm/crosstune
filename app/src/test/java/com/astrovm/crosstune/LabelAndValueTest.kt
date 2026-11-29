@@ -161,6 +161,32 @@ class LabelAndValueTest {
     }
 
     @Test
+    fun bothLayoutsStackWhenTheGapWouldMakeTheRowOnePixelTooWide() {
+        show(99.dp) {
+            Column {
+                LabelAndValue(label = { Box(Modifier.size(40.dp, 40.dp).testTag(LABEL)) }, gap = 10.dp) {
+                    Box(Modifier.size(50.dp, 20.dp).testTag(VALUE))
+                }
+                LeadAndWords(lead = { Box(Modifier.size(40.dp, 40.dp).testTag(ICON)) }, gap = 10.dp) {
+                    Box(Modifier.size(50.dp, 20.dp).testTag(WORDS))
+                }
+            }
+        }
+        assertEquals((bounds(LABEL).bottom + 2.dp).value, bounds(VALUE).top.value, 0.5f)
+        assertEquals((bounds(ICON).bottom + 2.dp).value, bounds(WORDS).top.value, 0.5f)
+    }
+
+    @Test
+    fun wordsBesideATallIconAreCenteredOnIt() {
+        show(100.dp) {
+            LeadAndWords(lead = { Box(Modifier.size(40.dp, 40.dp).testTag(ICON)) }, gap = 10.dp) {
+                Box(Modifier.size(50.dp, 20.dp).testTag(WORDS))
+            }
+        }
+        assertEquals((bounds(ICON).top + 10.dp).value, bounds(WORDS).top.value, 0.5f)
+    }
+
+    @Test
     fun aLabelThatCanWrapKeepsHalfTheWidthBesideTheValue() {
         show(150.dp) {
             LabelAndValue(label = { Text("Short short short short short", Modifier.testTag(LABEL)) }, gap = 10.dp) {
