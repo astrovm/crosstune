@@ -6,13 +6,19 @@ import android.opengl.EGLConfig
 import android.opengl.EGLContext
 import android.opengl.EGLDisplay
 import android.opengl.EGLSurface
+import android.view.Surface
+import android.view.SurfaceHolder
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -50,6 +56,7 @@ class MilkdropSurfaceTest {
         Windows.configCount = 1
         Windows.physicalSize = 160 to 100
         Windows.canDraw = true
+        Windows.frameWaitMs = 5_000
         Windows.waitForVisibility = false
         Windows.visible.drainPermits()
         Windows.finished.drainPermits()
@@ -137,6 +144,54 @@ class MilkdropSurfaceTest {
         }
     }
 
+    @Test(timeout = 15_000)
+    fun theBehindWindowDrawsAtItsRequestedSizeAndWaitsForTheActiveFrameBeforeClosing() {
+        Windows.waitForVisibility = true
+        Windows.physicalSize = null to null
+        Windows.frameWaitMs = 1_000
+        val view = MilkdropBehind(ApplicationProvider.getApplicationContext(), renderer)
+        val window = Surface(surface)
+        val holder = object : SurfaceHolder by view.holder {
+            override fun getSurface() = window
+        }
+        val closer = Executors.newSingleThreadExecutor()
+        var closing: Future<Unit>? = null
+        try {
+            view.surfaceCreated(holder)
+            view.surfaceChanged(holder, 0, 220, 140)
+            view.onVisibilityAggregated(true)
+            Windows.visible.release()
+            assertEquals("open", nextCall())
+            assertEquals("size 110×70", nextCall())
+            assertEquals("frame", nextCall())
+            assertTrue(Windows.swaps.tryAcquire(5, TimeUnit.SECONDS))
+
+            val closeRequested = CountDownLatch(1)
+            val stopped = closer.submit<Unit> {
+                closeRequested.countDown()
+                view.surfaceDestroyed(holder)
+            }.also { closing = it }
+            assertTrue(closeRequested.await(1, TimeUnit.SECONDS))
+            // Android can drop the surface as soon as the callback returns. It must wait for this frame.
+            assertThrows(TimeoutException::class.java) { stopped.get(100, TimeUnit.MILLISECONDS) }
+            Windows.finished.release()
+            stopped.get(2, TimeUnit.SECONDS)
+            assertEquals("close", nextCall())
+            assertEquals(listOf("unbind", "surface", "context", "display"), Windows.closed.toList())
+            view.surfaceDestroyed(holder)
+        } finally {
+            Windows.visible.release()
+            Windows.finished.release()
+            try {
+                (closing ?: closer.submit<Unit> { view.surfaceDestroyed(holder) }).get(3, TimeUnit.SECONDS)
+            } finally {
+                closer.shutdownNow()
+                window.release()
+                surface.release()
+            }
+        }
+    }
+
     /** The Android GL boundary, with a window size that can change between swaps. */
     @Implements(EGL14::class)
     class Windows {
@@ -144,6 +199,7 @@ class MilkdropSurfaceTest {
             @Volatile var configCount = 1
             @Volatile var physicalSize: Pair<Int?, Int?> = 160 to 100
             @Volatile var canDraw = true
+            @Volatile var frameWaitMs = 5_000L
             @Volatile var waitForVisibility = false
             val visible = Semaphore(0)
             val swaps = Semaphore(0)
@@ -186,7 +242,7 @@ class MilkdropSurfaceTest {
             }
             @JvmStatic @Implementation fun eglSwapBuffers(display: EGLDisplay, surface: EGLSurface): Boolean {
                 swaps.release()
-                check(finished.tryAcquire(5, TimeUnit.SECONDS))
+                check(finished.tryAcquire(frameWaitMs, TimeUnit.MILLISECONDS))
                 return true
             }
             @JvmStatic @Implementation fun eglDestroySurface(display: EGLDisplay, surface: EGLSurface?) = closed.add("surface")
