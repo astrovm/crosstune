@@ -460,9 +460,11 @@ internal class ChatGptTutor(
     /** The songs [ask] names, as title to artist, kept under [key]; null when it couldn't say. */
     private suspend fun songs(key: String, ask: suspend () -> ChatGptReply): List<Pair<String, String>>? {
         val kept = cache.getOrAsk(key) {
+            val answer = ask().array() ?: return@getOrAsk null
             // None found isn't kept, so it's asked again another time.
-            (ask().array() ?: return null).takeIf { it.length() > 0 }?.toString()
-        } ?: return emptyList()
+            answer.takeIf { it.length() > 0 }?.toString().orEmpty()
+        } ?: return null
+        if (kept.isEmpty()) return emptyList()
         return JSONArray(kept).objects().mapNotNull(::named)
     }
 
