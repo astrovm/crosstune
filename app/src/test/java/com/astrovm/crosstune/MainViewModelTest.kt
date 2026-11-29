@@ -24,6 +24,9 @@ import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.time.Duration
+import java.net.ConnectException
+import java.net.InetSocketAddress
+import java.net.Socket
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -3947,13 +3950,32 @@ class MainViewModelTest {
         // A second sign-in replacing a first one is the only one to say it's over.
         var second = 0
         var replaced = 0
-        model.signInWithChatGpt { replaced++ }
-        model.signInWithChatGpt { second++ }
-        until("opened the browser again") { effects.size >= 2 }
-        model.cancelChatGptSignIn()
-        until("the second stopped") { second == 1 }
-        assertEquals(0, replaced)
-        assertEquals(ChatGptState(), model.uiState.chatGpt)
+        fun browserPort(at: Int): Int {
+            val authorize = (effects[at] as Effect.Open).url.toHttpUrl()
+            return checkNotNull(authorize.queryParameter("redirect_uri")).toHttpUrl().port
+        }
+        try {
+            model.signInWithChatGpt { replaced++ }
+            until("the replaced sign-in opened the browser") { effects.size == 2 }
+            val oldPort = browserPort(1)
+            model.signInWithChatGpt { second++ }
+            until("the replacement can open its own browser") { effects.size == 3 }
+            // The new callback may reuse the same port, but the old listener cannot keep a different one.
+            if (browserPort(2) != oldPort) until("the replaced browser listener closed") {
+                try {
+                    Socket().use { it.connect(InetSocketAddress("127.0.0.1", oldPort), 500) }
+                    false
+                } catch (_: ConnectException) {
+                    true
+                }
+            }
+            model.cancelChatGptSignIn()
+            until("the replacement stopped") { second == 1 }
+            assertEquals(0, replaced)
+            assertEquals(ChatGptState(), model.uiState.chatGpt)
+        } finally {
+            model.viewModelScope.cancel()
+        }
     }
 
     @Test
