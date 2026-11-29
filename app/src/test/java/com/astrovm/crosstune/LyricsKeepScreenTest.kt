@@ -3,14 +3,23 @@ package com.astrovm.crosstune
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.LayoutDirection
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -76,6 +85,55 @@ class LyricsKeepScreenTest {
     fun theScreenSleepsWhileAFollowedSongIsPaused() {
         show(state(following(playing = false)))
         assertFalse(screenStaysOn())
+    }
+
+    @Test
+    fun aSongTimedForAnotherTakeOffersSyncOnceAndTheNextSongCanOfferItAgain() {
+        val clock = following(playing = false)
+        var shown by mutableStateOf(state(clock))
+        composeRule.setContent { CrosstuneTheme { LyricsScreen(shown, ScreenActions()) } }
+        val hint = composeRule.activity.getString(R.string.lyrics_sync_hint)
+        val done = composeRule.activity.getString(R.string.lyrics_sync_done)
+        val strip = composeRule.onNodeWithText(hint)
+        strip.assertDoesNotExist()
+
+        shown = shown.copy(lyricsOffTake = true)
+        strip.assertExists()
+        composeRule.onNodeWithContentDescription(done).performClick()
+        strip.assertDoesNotExist()
+
+        shown = shown.copy(lyricsOffTake = false)
+        strip.assertDoesNotExist()
+        shown = shown.copy(lyricsOffTake = true)
+        strip.assertDoesNotExist()
+
+        shown = shown.copy(lyricsFor = song.copy(title = "The Next Song"), lyricsOffTake = false)
+        strip.assertDoesNotExist()
+        shown = shown.copy(lyricsOffTake = true)
+        strip.assertExists()
+    }
+
+    @Test
+    fun theLyricsSwipeAndAccessibleSkipOnlyGoWhereThePlayerCanGoInRightToLeftLayout() {
+        val shown = state().copy(canSkipNext = true, canSkipPrevious = false)
+        val skips = mutableListOf<Boolean>()
+        val actions = ScreenActions(onSkipSong = { skips += it })
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                CrosstuneTheme { LyricsScreen(shown, actions) }
+            }
+        }
+        val header = composeRule.onNodeWithTag(LYRICS_SONG_TAG)
+        header.performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertTrue(skips.isEmpty())
+        header.performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        assertEquals(listOf(true), skips)
+        val next = header.fetchSemanticsNode().config[SemanticsActions.CustomActions].single()
+        assertEquals(composeRule.activity.getString(R.string.lyrics_next_song), next.label)
+        composeRule.runOnIdle { assertTrue(next.action()) }
+        assertEquals(listOf(true, true), skips)
     }
 
     @Test

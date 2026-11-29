@@ -71,6 +71,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Button
+import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -1038,21 +1040,26 @@ private fun AlignPicker(centered: Boolean, onChange: (Boolean) -> Unit) {
 private fun LayerChip(@StringRes label: Int, @StringRes name: Int, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier, glyph: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
+    val (paint, ink) = layerChipPaint(on, colors, shape)
     val description = stringResource(name)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier.heightIn(min = 56.dp).clip(shape)
-            .then(if (on) Modifier.background(colors.secondaryContainer) else Modifier.border(1.dp, colors.outlineVariant, shape))
+            .then(paint)
             .toggleable(on, interactionSource = null, indication = focusRing(shape), role = Role.Switch, onValueChange = onChange)
             .semantics { contentDescription = description }
             .padding(horizontal = 4.dp, vertical = 8.dp)
     ) {
-        CompositionLocalProvider(LocalContentColor provides if (on) colors.onSecondaryContainer else colors.onSurfaceVariant) {
+        CompositionLocalProvider(LocalContentColor provides ink) {
             Box(Modifier.height(24.dp), contentAlignment = Alignment.Center) { glyph() }
             Text(stringResource(label), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
+
+private fun layerChipPaint(on: Boolean, colors: ColorScheme, shape: Shape): Pair<Modifier, Color> =
+    if (on) Modifier.background(colors.secondaryContainer) to colors.onSecondaryContainer
+    else Modifier.border(1.dp, colors.outlineVariant, shape) to colors.onSurfaceVariant
 
 /** A slider's usable range, labeled from 1% to 100% without shrinking its actual minimum. */
 internal fun sizeShare(scale: Float, range: ClosedFloatingPointRange<Float>): Float {
@@ -2750,11 +2757,10 @@ private fun WordsToKnow(state: UiState, actions: ScreenActions) {
 private fun AboutArtist(state: UiState, actions: ScreenActions) {
     val about = state.learning.artist
     Text(state.lyricsFor?.artist.orEmpty(), style = MaterialTheme.typography.titleMedium)
-    if (about?.failed != true) {
-        ExplanationCard(about ?: LineExplanation(MainViewModel.SONG)) { SheetView(sheet(it)) }
-    }
     if (about?.failed == true) {
         Text(stringResource(R.string.lyrics_about_artist_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+    } else {
+        ExplanationCard(about ?: LineExplanation(MainViewModel.SONG)) { SheetView(sheet(it)) }
     }
     if (about?.mayAskAgain == true) {
         OutlinedButton(onClick = actions.onAboutArtist, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.retry_button)) }

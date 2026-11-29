@@ -1,5 +1,8 @@
 package com.astrovm.crosstune
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -62,6 +65,24 @@ class LyricsSongSheetTest {
         assertShown("River Road", times = 2)
         compose.onAllNodesWithText("Songs like this").assertCountEquals(0)
         assertEquals(emptyList<String>(), calls)
+    }
+
+    @Test
+    fun signingInWithTheSheetOpenAsksForTheTabTheUserPicked() {
+        var account by mutableStateOf(ChatGptState())
+        compose.setContent {
+            CrosstuneTheme { LyricsScreen(UiState(lyricsFor = song, lyrics = "Walking down", chatGpt = account), actions) }
+        }
+        compose.onNodeWithContentDescription("About the song").performClick()
+        compose.onNodeWithText("Artist").performClick()
+        compose.runOnIdle { assertEquals(emptyList<String>(), calls) }
+
+        account = signedIn
+        compose.runOnIdle { assertEquals(listOf("artist"), calls) }
+        account = ChatGptState()
+        compose.runOnIdle { assertEquals(listOf("artist"), calls) }
+        account = signedIn
+        compose.runOnIdle { assertEquals(listOf("artist", "artist"), calls) }
     }
 
     @Test
