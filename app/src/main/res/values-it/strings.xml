@@ -26,7 +26,7 @@
     <string name="setting_link_opens">Quando apro un link</string>
     <string name="link_plays_in">Riproduci in %1$s</string>
     <string name="link_shows">Mostra in Crosstune</string>
-    <string name="link_shows_and_plays">Mostra e riproduci</string>
+    <string name="link_shows_and_plays">Mostra in Crosstune, poi riproduci</string>
     <string name="settings_about_title">Informazioni</string>
     <string name="settings_licenses">Licenze</string>
     <string name="license_show">Mostra licenza</string>
@@ -80,10 +80,11 @@
     <string name="not_found_ask">Chiedimi</string>
     <string name="not_found_original">Aprilo da dove viene</string>
     <string name="not_found_search">Cerca comunque</string>
+    <string name="not_found_remember">Non chiedere più</string>
     <string name="not_found_on">Non è su %1$s</string>
     <string name="search_anyway">Cerca comunque su %1$s</string>
     <string name="setting_wakes_for_next_song">Riattiva per il prossimo brano di Spotify</string>
-    <string name="setting_wakes_for_next_song_description">A schermo spento, Spotify riproduce il brano successivo di una lista solo quando lo schermo si accende. Questo lo accende alla fine di ogni brano, finché non si spegne da solo.</string>
+    <string name="setting_wakes_for_next_song_description">Accende lo schermo alla fine di ogni brano, così Spotify riproduce il successivo.</string>
     <string name="setting_language">Lingua</string>
     <string name="language_system_default">Predefinita di sistema</string>
     <string name="matching_text">Ricerca del risultato esatto…</string>
@@ -294,6 +295,7 @@
     <string name="lyrics_readings">Lettura sopra le parole</string>
     <string name="lyrics_reading_size">Dimensione della lettura</string>
     <string name="lyrics_words_size">Dimensione del testo</string>
+    <string name="lyrics_size_and_alignment">Dimensione e allineamento</string>
     <string name="lyrics_align_start">Allinea il testo all\'inizio</string>
     <string name="lyrics_align_center">Centra il testo</string>
     <string name="lyrics_translation_size">Dimensione della traduzione</string>

@@ -5496,6 +5496,24 @@ class MainViewModelTest {
         until("offered with nothing to open") { model.uiState.notFoundOffer != null }
         model.takeNotFoundOffer(original = true)
         assertEquals(listOf(search to ytMusic), searched())
+        // Taken without remembering, it's asked again next time.
+        assertEquals(NotFoundAction.ASK, model.uiState.notFoundAction)
+        // Remembered with nothing to open, what's kept is the search it was.
+        model.openTrack(MusicMetadata("Moon", "Luna"))
+        until("offered with nothing to open again") { model.uiState.notFoundOffer != null }
+        model.takeNotFoundOffer(original = true, remember = true)
+        assertEquals(NotFoundAction.SEARCH, model.uiState.notFoundAction)
+        // Remembered where it came from, it opens there from then on without asking.
+        model.selectNotFoundAction(NotFoundAction.ASK)
+        model.openTrack(MusicMetadata("Moon", "Luna", url = spotify))
+        until("offered once more") { model.uiState.notFoundOffer != null }
+        model.takeNotFoundOffer(original = true, remember = true)
+        assertEquals(NotFoundAction.ORIGINAL, model.uiState.notFoundAction)
+        assertEquals("ORIGINAL", prefs().getString("not_found", null))
+        val before = effects.size
+        model.openTrack(MusicMetadata("Moon", "Luna", url = spotify))
+        until("opened without asking") { effects.size == before + 1 }
+        assertNull(model.uiState.notFoundOffer)
     }
 
     private val playlistLink = "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"

@@ -25,7 +25,7 @@
     <string name="setting_link_opens">打开链接时</string>
     <string name="link_plays_in">在 %1$s 中播放</string>
     <string name="link_shows">在 Crosstune 中显示</string>
-    <string name="link_shows_and_plays">显示并播放</string>
+    <string name="link_shows_and_plays">在 Crosstune 中显示并播放</string>
     <string name="settings_about_title">关于</string>
     <string name="settings_licenses">许可证</string>
     <string name="license_show">显示许可证</string>
@@ -79,10 +79,11 @@
     <string name="not_found_ask">询问我</string>
     <string name="not_found_original">在来源处打开</string>
     <string name="not_found_search">仍然搜索</string>
+    <string name="not_found_remember">不再询问</string>
     <string name="not_found_on">%1$s 上没有</string>
     <string name="search_anyway">仍在 %1$s 中搜索</string>
     <string name="setting_wakes_for_next_song">为 Spotify 的下一首歌点亮屏幕</string>
-    <string name="setting_wakes_for_next_song_description">屏幕关闭时，Spotify 要等屏幕亮起才会播放列表的下一首歌。此选项会在每首歌结束时点亮屏幕，直到它自动熄灭。</string>
+    <string name="setting_wakes_for_next_song_description">在每首歌结束时点亮屏幕，让 Spotify 播放下一首。</string>
     <string name="setting_language">语言</string>
     <string name="language_system_default">跟随系统</string>
     <string name="matching_text">正在查找精确匹配…</string>
@@ -293,6 +294,7 @@
     <string name="lyrics_readings">在文字上方显示读音</string>
     <string name="lyrics_reading_size">读音大小</string>
     <string name="lyrics_words_size">歌词大小</string>
+    <string name="lyrics_size_and_alignment">大小和对齐</string>
     <string name="lyrics_align_start">歌词起始对齐</string>
     <string name="lyrics_align_center">歌词居中对齐</string>
     <string name="lyrics_translation_size">翻译大小</string>

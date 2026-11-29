@@ -25,7 +25,7 @@
     <string name="setting_link_opens">Quando abro um link</string>
     <string name="link_plays_in">Tocar no %1$s</string>
     <string name="link_shows">Mostrar no Crosstune</string>
-    <string name="link_shows_and_plays">Mostrar e tocar</string>
+    <string name="link_shows_and_plays">Mostrar no Crosstune e tocar</string>
     <string name="settings_about_title">Sobre</string>
     <string name="settings_licenses">Licenças</string>
     <string name="license_show">Mostrar licença</string>
@@ -79,10 +79,11 @@
     <string name="not_found_ask">Perguntar</string>
     <string name="not_found_original">Abrir onde ela está</string>
     <string name="not_found_search">Pesquisar mesmo assim</string>
+    <string name="not_found_remember">Não perguntar de novo</string>
     <string name="not_found_on">Não está no %1$s</string>
     <string name="search_anyway">Pesquisar no %1$s mesmo assim</string>
     <string name="setting_wakes_for_next_song">Acordar para a próxima música do Spotify</string>
-    <string name="setting_wakes_for_next_song_description">Com a tela desligada, o Spotify só toca a próxima música de uma lista quando a tela liga. Isto a liga no fim de cada música, até ela apagar sozinha.</string>
+    <string name="setting_wakes_for_next_song_description">Liga a tela no fim de cada música, para o Spotify tocar a próxima.</string>
     <string name="setting_language">Idioma</string>
     <string name="language_system_default">Padrão do sistema</string>
     <string name="matching_text">Procurando o resultado exato…</string>
@@ -293,6 +294,7 @@
     <string name="lyrics_readings">Leitura sobre as palavras</string>
     <string name="lyrics_reading_size">Tamanho da leitura</string>
     <string name="lyrics_words_size">Tamanho da letra</string>
+    <string name="lyrics_size_and_alignment">Tamanho e alinhamento</string>
     <string name="lyrics_align_start">Alinhar a letra ao início</string>
     <string name="lyrics_align_center">Centralizar a letra</string>
     <string name="lyrics_translation_size">Tamanho da tradução</string>

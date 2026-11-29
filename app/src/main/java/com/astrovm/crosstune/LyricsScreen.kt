@@ -968,13 +968,15 @@ private fun LearnMenu(open: Boolean, state: UiState, actions: ScreenActions) {
     if (!open) return
     val learning = state.learning
     MenuCard("lyrics-display-options", vertical = 16.dp) {
-        WordsOptions(learning, actions, state.wordsCentered)
-        // Set here, over the words they change: the language they're put into, the ones read as they are, and who translates.
-        if (learning.translation) {
-            TranslateIntoRow(learning.into, actions.onTranslateIntoChange, inset = 0.dp)
-            UntranslatedRow(learning.untranslated, actions.onUntranslatedChange, inset = 0.dp)
-            // Signed in with ChatGPT, it or Google Translate; without, Google Translate is all there is.
-            if (state.chatGpt.email != null) TranslationSourceRow(learning.chatGptTranslation, actions.onChatGptTranslationChange, inset = 0.dp)
+        // Sizes fold away, so the menu fits over the words without scrolling.
+        WordsOptions(learning, actions, state.wordsCentered, folded = true) {
+            // Under the layer they change: the language the words are put into, the ones read as they are, and who translates.
+            if (learning.translation) {
+                TranslateIntoRow(learning.into, actions.onTranslateIntoChange, inset = 0.dp)
+                UntranslatedRow(learning.untranslated, actions.onUntranslatedChange, inset = 0.dp)
+                // Signed in with ChatGPT, it or Google Translate; without, Google Translate is all there is.
+                if (state.chatGpt.email != null) TranslationSourceRow(learning.chatGptTranslation, actions.onChatGptTranslationChange, inset = 0.dp)
+            }
         }
         LinesEarlyRow(state.linesEarlyMs, actions.onLinesEarlyChange, inset = 0.dp)
     }
@@ -983,9 +985,12 @@ private fun LearnMenu(open: Boolean, state: UiState, actions: ScreenActions) {
 /** Whether the words are centered: as picked, else on a TV, where they read better from the couch. */
 internal val UiState.wordsCentered get() = learning.centered ?: (phone == Phone.TV)
 
-/** The same display controls in the lyrics menu and in the floating lyrics' settings; [centered] is null where words have no alignment to pick. */
+/**
+ * The same display controls in the lyrics menu and in the floating lyrics' settings; [centered] is null where words have no
+ * alignment to pick. [folded], the sizes and the alignment wait behind one row; [underLayers] goes right under the layers.
+ */
 @Composable
-internal fun WordsOptions(learning: Learning, actions: ScreenActions, centered: Boolean? = null) {
+internal fun WordsOptions(learning: Learning, actions: ScreenActions, centered: Boolean? = null, folded: Boolean = false, underLayers: @Composable () -> Unit = {}) {
     val script = learning.script
     if (script != null) {
         MenuCaption(R.string.lyrics_show_as)
@@ -1015,13 +1020,33 @@ internal fun WordsOptions(learning: Learning, actions: ScreenActions, centered: 
     if (script == Script.JAPANESE && learning.showsAs == WordsAs.KANA) {
         MenuSwitch(R.string.lyrics_katakana_as_hiragana, learning.katakanaAsHiragana, style = MaterialTheme.typography.bodyMedium, onChange = actions.onKatakanaAsHiraganaChange)
     }
-    SizeSlider(R.string.lyrics_words_size, learning.wordsScale, MIN_WORDS_SCALE..MAX_WORDS_SCALE, actions.onWordsScaleChange)
-    if (centered != null) AlignPicker(centered, actions.onWordsCenteredChange)
-    if (readings && learning.readings) {
-        SizeSlider(R.string.lyrics_reading_size, learning.readingScale, MIN_READING_SCALE..MAX_READING_SCALE, actions.onReadingScaleChange)
+    underLayers()
+    WordsSizes(learning, actions, centered, readings && learning.readings, folded)
+}
+
+/** How big each layer is and where the words sit; [folded], behind one row until it's tapped, so the menu stays short. */
+@Composable
+private fun WordsSizes(learning: Learning, actions: ScreenActions, centered: Boolean?, readings: Boolean, folded: Boolean) {
+    var open by rememberSaveable { mutableStateOf(!folded) }
+    if (folded) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(open, role = Role.Button, onValueChange = { open = it })
+        ) {
+            AppIcon(R.drawable.ic_format_size, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
+            Text(stringResource(R.string.lyrics_size_and_alignment), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.size(20.dp).flipWhen(open))
+        }
     }
-    if (learning.translation) {
-        SizeSlider(R.string.lyrics_translation_size, learning.translationScale, MIN_WORDS_SCALE..MAX_WORDS_SCALE, actions.onTranslationScaleChange)
+    if (open) {
+        SizeSlider(R.string.lyrics_words_size, learning.wordsScale, MIN_WORDS_SCALE..MAX_WORDS_SCALE, actions.onWordsScaleChange)
+        if (centered != null) AlignPicker(centered, actions.onWordsCenteredChange)
+        if (readings) {
+            SizeSlider(R.string.lyrics_reading_size, learning.readingScale, MIN_READING_SCALE..MAX_READING_SCALE, actions.onReadingScaleChange)
+        }
+        if (learning.translation) {
+            SizeSlider(R.string.lyrics_translation_size, learning.translationScale, MIN_WORDS_SCALE..MAX_WORDS_SCALE, actions.onTranslationScaleChange)
+        }
     }
 }
 

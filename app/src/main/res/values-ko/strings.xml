@@ -25,7 +25,7 @@
     <string name="setting_link_opens">링크를 열 때</string>
     <string name="link_plays_in">%1$s에서 재생</string>
     <string name="link_shows">Crosstune에서 보기</string>
-    <string name="link_shows_and_plays">보고 재생</string>
+    <string name="link_shows_and_plays">Crosstune에서 보고 재생</string>
     <string name="settings_about_title">정보</string>
     <string name="settings_licenses">라이선스</string>
     <string name="license_show">라이선스 보기</string>
@@ -79,10 +79,11 @@
     <string name="not_found_ask">물어보기</string>
     <string name="not_found_original">원래 앱에서 열기</string>
     <string name="not_found_search">그래도 검색</string>
+    <string name="not_found_remember">다시 묻지 않기</string>
     <string name="not_found_on">%1$s에 없음</string>
     <string name="search_anyway">그래도 %1$s에서 검색</string>
     <string name="setting_wakes_for_next_song">Spotify 다음 곡을 위해 화면 켜기</string>
-    <string name="setting_wakes_for_next_song_description">화면이 꺼져 있으면 Spotify는 화면이 켜질 때까지 목록의 다음 곡을 재생하지 않아요. 곡이 끝날 때마다 화면을 켜고, 시간이 지나면 다시 꺼져요.</string>
+    <string name="setting_wakes_for_next_song_description">곡이 끝날 때마다 화면을 켜서 Spotify가 다음 곡을 재생하게 해요.</string>
     <string name="setting_language">언어</string>
     <string name="language_system_default">시스템 기본값</string>
     <string name="matching_text">정확한 항목을 찾는 중…</string>
@@ -293,6 +294,7 @@
     <string name="lyrics_readings">단어 위에 읽기</string>
     <string name="lyrics_reading_size">읽기 크기</string>
     <string name="lyrics_words_size">가사 크기</string>
+    <string name="lyrics_size_and_alignment">크기와 정렬</string>
     <string name="lyrics_align_start">가사 시작 정렬</string>
     <string name="lyrics_align_center">가사 가운데 정렬</string>
     <string name="lyrics_translation_size">번역 크기</string>

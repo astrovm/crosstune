@@ -25,7 +25,7 @@
     <string name="setting_link_opens">Когда я открываю ссылку</string>
     <string name="link_plays_in">Включить в %1$s</string>
     <string name="link_shows">Показать в Crosstune</string>
-    <string name="link_shows_and_plays">Показать и включить</string>
+    <string name="link_shows_and_plays">Показать в Crosstune и включить</string>
     <string name="settings_about_title">О приложении</string>
     <string name="settings_licenses">Лицензии</string>
     <string name="license_show">Показать лицензию</string>
@@ -79,10 +79,11 @@
     <string name="not_found_ask">Спрашивать</string>
     <string name="not_found_original">Открывать там, откуда она</string>
     <string name="not_found_search">Всё равно искать</string>
+    <string name="not_found_remember">Больше не спрашивать</string>
     <string name="not_found_on">Нет в %1$s</string>
     <string name="search_anyway">Всё равно искать в %1$s</string>
     <string name="setting_wakes_for_next_song">Будить экран для следующей песни Spotify</string>
-    <string name="setting_wakes_for_next_song_description">При выключенном экране Spotify включает следующую песню из списка, только когда экран загорится. Эта настройка включает его в конце каждой песни, пока он сам не погаснет.</string>
+    <string name="setting_wakes_for_next_song_description">Включает экран в конце каждой песни, чтобы Spotify включил следующую.</string>
     <string name="setting_language">Язык</string>
     <string name="language_system_default">Как в системе</string>
     <string name="matching_text">Ищем точное совпадение…</string>
@@ -293,6 +294,7 @@
     <string name="lyrics_readings">Чтение над словами</string>
     <string name="lyrics_reading_size">Размер чтения</string>
     <string name="lyrics_words_size">Размер текста</string>
+    <string name="lyrics_size_and_alignment">Размер и выравнивание</string>
     <string name="lyrics_align_start">Выровнять текст по началу</string>
     <string name="lyrics_align_center">Выровнять текст по центру</string>
     <string name="lyrics_translation_size">Размер перевода</string>

@@ -2666,11 +2666,12 @@ internal class MainViewModel(
         }
     }
 
-    /** The offer's way: where the song is, or a search where it was going. */
-    fun takeNotFoundOffer(original: Boolean) {
+    /** The offer's way: where the song is, or a search where it was going; with [remember], the way taken from then on. */
+    fun takeNotFoundOffer(original: Boolean, remember: Boolean = false) {
         val offer = uiState.notFoundOffer ?: return
         uiState = uiState.copy(notFoundOffer = null)
         val link = offer.original
+        if (remember) selectNotFoundAction(if (original && link != null) NotFoundAction.ORIGINAL else NotFoundAction.SEARCH)
         effectChannel.trySend(
             if (original && link != null) opening(link.url, link.service?.packageName, finishAfterOpen = false, song = offer.song)
             else opening(offer.searchUrl.forSharing(), offer.destination.packageName, finishAfterOpen = false, song = offer.song)

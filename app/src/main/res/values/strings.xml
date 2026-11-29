@@ -37,7 +37,7 @@
     <string name="setting_link_opens">When I open a link</string>
     <string name="link_plays_in">Play it in %1$s</string>
     <string name="link_shows">Show it in Crosstune</string>
-    <string name="link_shows_and_plays">Show it and play</string>
+    <string name="link_shows_and_plays">Show it in Crosstune, then play</string>
     <string name="settings_about_title">About</string>
     <!-- Settings → About: the works by others in the app, with their licences. -->
     <string name="settings_licenses">Licenses</string>
@@ -98,10 +98,11 @@
     <string name="not_found_ask">Ask me</string>
     <string name="not_found_original">Open it where it\'s from</string>
     <string name="not_found_search">Search anyway</string>
+    <string name="not_found_remember">Don\'t ask again</string>
     <string name="not_found_on">Not on %1$s</string>
     <string name="search_anyway">Search %1$s anyway</string>
     <string name="setting_wakes_for_next_song">Wake for Spotify\'s next song</string>
-    <string name="setting_wakes_for_next_song_description">With the screen off, Spotify only plays a list\'s next song once the screen is on. This turns it on at each song\'s end, until it times out.</string>
+    <string name="setting_wakes_for_next_song_description">Turns the screen on at each song\'s end, so Spotify plays the next one.</string>
     <string name="setting_language">Language</string>
     <string name="language_system_default">System default</string>
     <string name="matching_text">Finding the exact match…</string>
@@ -317,6 +318,7 @@
     <string name="lyrics_readings">Readings over the words</string>
     <string name="lyrics_reading_size">Reading size</string>
     <string name="lyrics_words_size">Words size</string>
+    <string name="lyrics_size_and_alignment">Size and alignment</string>
     <string name="lyrics_align_start">Align words to the start</string>
     <string name="lyrics_align_center">Center words</string>
     <string name="lyrics_translation_size">Translation size</string>

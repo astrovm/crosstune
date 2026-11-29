@@ -25,7 +25,7 @@
     <string name="setting_link_opens">Saat saya membuka link</string>
     <string name="link_plays_in">Putar di %1$s</string>
     <string name="link_shows">Tampilkan di Crosstune</string>
-    <string name="link_shows_and_plays">Tampilkan dan putar</string>
+    <string name="link_shows_and_plays">Tampilkan di Crosstune, lalu putar</string>
     <string name="settings_about_title">Tentang</string>
     <string name="settings_licenses">Lisensi</string>
     <string name="license_show">Tampilkan lisensi</string>
@@ -79,10 +79,11 @@
     <string name="not_found_ask">Tanya saya</string>
     <string name="not_found_original">Buka di tempat asalnya</string>
     <string name="not_found_search">Tetap cari</string>
+    <string name="not_found_remember">Jangan tanya lagi</string>
     <string name="not_found_on">Tidak ada di %1$s</string>
     <string name="search_anyway">Tetap cari di %1$s</string>
     <string name="setting_wakes_for_next_song">Bangunkan untuk lagu Spotify berikutnya</string>
-    <string name="setting_wakes_for_next_song_description">Saat layar mati, Spotify baru memutar lagu berikutnya dari daftar setelah layar menyala. Ini menyalakan layar di akhir setiap lagu, sampai mati sendiri.</string>
+    <string name="setting_wakes_for_next_song_description">Menyalakan layar di akhir setiap lagu, agar Spotify memutar lagu berikutnya.</string>
     <string name="setting_language">Bahasa</string>
     <string name="language_system_default">Default sistem</string>
     <string name="matching_text">Mencari yang persis sama…</string>
@@ -293,6 +294,7 @@
     <string name="lyrics_readings">Bacaan di atas kata</string>
     <string name="lyrics_reading_size">Ukuran bacaan</string>
     <string name="lyrics_words_size">Ukuran lirik</string>
+    <string name="lyrics_size_and_alignment">Ukuran dan perataan</string>
     <string name="lyrics_align_start">Ratakan lirik ke awal</string>
     <string name="lyrics_align_center">Tengahkan lirik</string>
     <string name="lyrics_translation_size">Ukuran terjemahan</string>

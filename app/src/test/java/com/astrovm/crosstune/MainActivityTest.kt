@@ -1945,6 +1945,20 @@ class MainActivityTest {
         composeRule.runOnIdle { model.takeNotFoundOffer(true) }
         assertNull(nextStartedActivity())
 
+        // Ticked to not ask again, the way taken is the one taken from then on, with nothing asked.
+        composeRule.runOnIdle { model.openRecent(url) }
+        waitForText(string(R.string.not_found_remember))
+        assertNull(prefs().getString("not_found", null))
+        click(string(R.string.not_found_remember))
+        click(string(R.string.search_anyway, string(R.string.target_deezer)))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://www.deezer.com/search/Saved%20Artist", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.dataString)
+        assertEquals("SEARCH", prefs().getString("not_found", null))
+        composeRule.runOnIdle { model.openRecent(url) }
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://www.deezer.com/search/Saved%20Artist", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.dataString)
+        assertTextAbsent(string(R.string.not_found_remember))
+
         // Set to, it opens where it's from, or searches where it was going.
         composeRule.runOnIdle { model.selectNotFoundAction(NotFoundAction.ORIGINAL) }
         assertEquals(url, widgetPlays(url))
@@ -5285,25 +5299,23 @@ class MainActivityTest {
     @Test
     fun songsKeptOfflineAreLikedInTheirAppUnlessSwitchedOffInSettings() {
         launch()
-        inSettings {
-            val likes = composeRule.onNodeWithText(string(R.string.setting_offline_likes)).performScrollTo()
-            likes.assertIsOn()
-            likes.performClick()
-            likes.assertIsOff()
-            assertFalse(prefs().getBoolean("offline_likes", true))
-        }
+        openSettings(R.string.offline)
+        val likes = composeRule.onNodeWithText(string(R.string.setting_offline_likes)).performScrollTo()
+        likes.assertIsOn()
+        likes.performClick()
+        likes.assertIsOff()
+        assertFalse(prefs().getBoolean("offline_likes", true))
     }
 
     @Test
     fun theRoomSongsKeptOfflineMayTakeIsSetInSettings() {
         launch()
-        inSettings {
-            assertTextShown("200 MB")
-            composeRule.onNode(hasContentDescription(string(R.string.setting_offline_space))).performScrollTo()
-                .performSemanticsAction(SemanticsActions.SetProgress) { it(4f) }
-            composeRule.waitForIdle()
-            assertEquals(1000, prefs().getInt("offline_space_mb", 0))
-        }
+        openSettings(R.string.offline)
+        assertTextShown("200 MB")
+        composeRule.onNode(hasContentDescription(string(R.string.setting_offline_space))).performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(4f) }
+        composeRule.waitForIdle()
+        assertEquals(1000, prefs().getInt("offline_space_mb", 0))
     }
 
     @Test
@@ -5661,18 +5673,6 @@ class MainActivityTest {
         assertEquals(1, swatches.map { it.top }.distinct().size)
         val touch = with(composeRule.density) { 48.dp.toPx() }
         assertTrue(swatches.all { it.width >= touch - 1f })
-    }
-
-    @Test
-    fun signedOutTranslationsComeFromGoogleTranslateWithNothingToPick() {
-        launch()
-        click(string(R.string.settings_button))
-        composeRule.onNodeWithText(string(R.string.setting_translate_into)).performScrollTo()
-        assertTextAbsent(string(R.string.setting_translation_server))
-        // Each language by its flag.
-        click(string(R.string.setting_translate_into))
-        assertTextShown("🇦🇷")
-        assertTextShown("🇯🇵")
     }
 
     /** Signs in with ChatGPT and closes the screen with the browser still open; whether the sign-in's service was stopped by then. */
@@ -6263,30 +6263,6 @@ class MainActivityTest {
     }
 
     @Test
-    fun lyricsCanBeTranslatedIntoALanguageOtherThanTheApps() {
-        launch()
-        click(string(R.string.settings_button))
-        composeRule.onNodeWithText(string(R.string.setting_translate_into)).performScrollTo().performClick()
-        composeRule.onNodeWithText("日本語").performClick()
-        composeRule.waitForIdle()
-        assertEquals("ja", prefs().getString("translate_into", null))
-        composeRule.onNodeWithText("日本語").assertExists()
-
-        // Or into one as it's spoken somewhere; the menu marks the one it's set to.
-        composeRule.onNodeWithText(string(R.string.setting_translate_into)).performScrollTo().performClick()
-        composeRule.onNode(hasText("日本語") and isSelected()).assertExists()
-        composeRule.onNodeWithText("Español (Argentina)").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        assertEquals("es-AR", prefs().getString("translate_into", null))
-
-        // Back to the app's own language.
-        composeRule.onNodeWithText(string(R.string.setting_translate_into)).performScrollTo().performClick()
-        composeRule.onAllNodesWithText(string(R.string.translate_into_app_language)).onLast().performClick()
-        composeRule.waitForIdle()
-        assertNull(prefs().getString("translate_into", null))
-    }
-
-    @Test
     fun playingRightAwayOpensTheSongItselfAndFallsBackToSearch() {
         fake.handler = { request ->
             when (request.url.host) {
@@ -6331,11 +6307,10 @@ class MainActivityTest {
         waitUntil { shadowOf(app).peekNextStartedActivity() != null }
         assertEquals("https://www.deezer.com/search/Exact%20Artist", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.dataString)
 
-        // Searching anyway picked in settings, it's a search like before.
-        inSettings {
-            composeRule.onNodeWithText(string(R.string.setting_not_found)).performScrollTo().performClick()
-            composeRule.onNodeWithText(string(R.string.not_found_search)).performClick()
-        }
+        // Asked each time, Settings has nothing to change; searching anyway set, it's a search like before, and Settings has it.
+        inSettings { composeRule.onNodeWithText(string(R.string.setting_not_found)).assertDoesNotExist() }
+        composeRule.runOnUiThread { model().selectNotFoundAction(NotFoundAction.SEARCH) }
+        inSettings { composeRule.onNodeWithText(string(R.string.setting_not_found)).performScrollTo().assertExists() }
         assertEquals("SEARCH", prefs().getString("not_found", null))
         assertTextAbsent(string(R.string.not_found_on, string(R.string.target_deezer)))
         click(string(R.string.search_in_destination, string(R.string.target_deezer)))

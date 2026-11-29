@@ -25,7 +25,7 @@
     <string name="setting_link_opens">Bir bağlantı açtığımda</string>
     <string name="link_plays_in">%1$s uygulamasında çal</string>
     <string name="link_shows">Crosstune\'da göster</string>
-    <string name="link_shows_and_plays">Göster ve çal</string>
+    <string name="link_shows_and_plays">Crosstune\'da göster, sonra çal</string>
     <string name="settings_about_title">Hakkında</string>
     <string name="settings_licenses">Lisanslar</string>
     <string name="license_show">Lisansı göster</string>
@@ -79,10 +79,11 @@
     <string name="not_found_ask">Bana sor</string>
     <string name="not_found_original">Geldiği yerde aç</string>
     <string name="not_found_search">Yine de ara</string>
+    <string name="not_found_remember">Bir daha sorma</string>
     <string name="not_found_on">%1$s içinde yok</string>
     <string name="search_anyway">Yine de %1$s içinde ara</string>
     <string name="setting_wakes_for_next_song">Spotify\'ın sonraki şarkısı için uyandır</string>
-    <string name="setting_wakes_for_next_song_description">Ekran kapalıyken Spotify, bir listenin sonraki şarkısını ancak ekran açılınca çalar. Bu, her şarkının sonunda ekranı açar; ekran süresi dolunca yine kapanır.</string>
+    <string name="setting_wakes_for_next_song_description">Her şarkının sonunda ekranı açar, böylece Spotify sonrakini çalar.</string>
     <string name="setting_language">Dil</string>
     <string name="language_system_default">Sistem varsayılanı</string>
     <string name="matching_text">Tam eşleşme bulunuyor…</string>
@@ -293,6 +294,7 @@
     <string name="lyrics_readings">Kelimelerin üstünde okunuş</string>
     <string name="lyrics_reading_size">Okunuş boyutu</string>
     <string name="lyrics_words_size">Söz boyutu</string>
+    <string name="lyrics_size_and_alignment">Boyut ve hizalama</string>
     <string name="lyrics_align_start">Sözleri başa hizala</string>
     <string name="lyrics_align_center">Sözleri ortala</string>
     <string name="lyrics_translation_size">Çeviri boyutu</string>

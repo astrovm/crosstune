@@ -25,7 +25,7 @@
     <string name="setting_link_opens">Wenn ich einen Link öffne</string>
     <string name="link_plays_in">In %1$s abspielen</string>
     <string name="link_shows">In Crosstune zeigen</string>
-    <string name="link_shows_and_plays">Zeigen und abspielen</string>
+    <string name="link_shows_and_plays">In Crosstune zeigen, dann abspielen</string>
     <string name="settings_about_title">Info</string>
     <string name="settings_licenses">Lizenzen</string>
     <string name="license_show">Lizenz anzeigen</string>
@@ -79,10 +79,11 @@
     <string name="not_found_ask">Fragen</string>
     <string name="not_found_original">Dort öffnen, wo er herkommt</string>
     <string name="not_found_search">Trotzdem suchen</string>
+    <string name="not_found_remember">Nicht mehr fragen</string>
     <string name="not_found_on">Nicht auf %1$s</string>
     <string name="search_anyway">Trotzdem auf %1$s suchen</string>
     <string name="setting_wakes_for_next_song">Für Spotifys nächsten Song aufwecken</string>
-    <string name="setting_wakes_for_next_song_description">Bei ausgeschaltetem Bildschirm spielt Spotify den nächsten Song einer Liste erst, wenn er an ist. Das schaltet ihn am Ende jedes Songs ein, bis er wieder ausgeht.</string>
+    <string name="setting_wakes_for_next_song_description">Schaltet den Bildschirm am Ende jedes Songs ein, damit Spotify den nächsten spielt.</string>
     <string name="setting_language">Sprache</string>
     <string name="language_system_default">Systemstandard</string>
     <string name="matching_text">Genauer Treffer wird gesucht…</string>
@@ -293,6 +294,7 @@
     <string name="lyrics_readings">Lesung über den Wörtern</string>
     <string name="lyrics_reading_size">Größe der Lesung</string>
     <string name="lyrics_words_size">Textgröße</string>
+    <string name="lyrics_size_and_alignment">Größe und Ausrichtung</string>
     <string name="lyrics_align_start">Text am Anfang ausrichten</string>
     <string name="lyrics_align_center">Text zentrieren</string>
     <string name="lyrics_translation_size">Größe der Übersetzung</string>

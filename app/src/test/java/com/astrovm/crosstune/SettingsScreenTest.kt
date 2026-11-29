@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
@@ -205,7 +206,7 @@ class SettingsScreenTest {
         // Each where it is: the app songs open in, what a link does, and the switches, each beside its row's words or over them.
         val names = listOf(
             null to listOf(
-                R.string.settings_default_label, R.string.setting_link_opens, R.string.settings_links_title, R.string.setting_translate_into,
+                R.string.settings_default_label, R.string.setting_link_opens, R.string.settings_links_title,
                 R.string.setting_theme, R.string.setting_color, R.string.setting_language, R.string.settings_visuals_title, R.string.setting_playing_bar
             ),
             "visuals" to listOf(R.string.setting_visuals_change),
@@ -285,6 +286,7 @@ class SettingsScreenTest {
         val pages = listOf(
             R.string.settings_links_title to R.string.settings_custom_title,
             R.string.settings_visuals_title to R.string.setting_visuals_change,
+            R.string.offline to R.string.setting_offline_likes,
             R.string.settings_chatgpt_title to R.string.chatgpt_use_plan,
             R.string.settings_about_title to R.string.settings_version
         )
@@ -434,13 +436,51 @@ class SettingsScreenTest {
     @Test
     fun settingsSayHowMuchRoomWhatsKeptOfflineTakesAsItGrows() {
         var state by mutableStateOf(UiState(offlineUsedBytes = 0))
-        composeRule.setContent { CrosstuneTheme { SettingsScreen(state, ScreenActions(), onBack = {}) } }
+        composeRule.setContent { CrosstuneTheme { SettingsScreen(state, ScreenActions(), onBack = {}, openSource = page, onOpenSource = { page = it }) } }
         val used = { bytes: Long -> string(R.string.setting_offline_space_used, Formatter.formatShortFileSize(context, bytes)) }
         composeRule.onNodeWithText(used(0)).performScrollTo().assertExists()
         // Kept songs fetched while it's open show at once.
         state = state.copy(offlineUsedBytes = 3_500_000)
         composeRule.onNodeWithText(used(3_500_000)).assertExists()
         composeRule.onNodeWithText(used(0)).assertDoesNotExist()
+        // Its page says it too, under the room it may take.
+        composeRule.onNode(hasText(string(R.string.offline)) and hasClickAction()).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription(string(R.string.setting_offline_space)).assertExists()
+        composeRule.onNodeWithText(used(3_500_000)).assertExists()
+    }
+
+    @Test
+    fun theListHasNothingAboutTranslationsWhichAreSetOverTheWords() {
+        show(UiState(learning = Learning(translation = true)))
+        composeRule.onNodeWithText(string(R.string.setting_translate_into)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.setting_untranslated)).assertDoesNotExist()
+    }
+
+    @Test
+    fun signedInWithChatGptItsRowNamesTheAccount() {
+        var state by mutableStateOf(UiState())
+        composeRule.setContent { CrosstuneTheme { SettingsScreen(state, ScreenActions(), onBack = {}) } }
+        val row = composeRule.onNode(hasText(string(R.string.settings_chatgpt_title)) and hasClickAction())
+        // Signed out, the row is its name alone.
+        row.performScrollTo().assertTextEquals(string(R.string.settings_chatgpt_title))
+        state = UiState(chatGpt = ChatGptState(email = "fan@example.com"))
+        row.assertTextEquals(string(R.string.settings_chatgpt_title), "fan@example.com")
+    }
+
+    @Test
+    fun whatASongNotFoundDoesShowsOnlyOnceItsAnswerIsKept() {
+        var state by mutableStateOf(UiState())
+        var picked: NotFoundAction? = null
+        composeRule.setContent { CrosstuneTheme { SettingsScreen(state, ScreenActions(onNotFoundActionChange = { picked = it }), onBack = {}) } }
+        // Asked each time, the asking is where it's answered.
+        composeRule.onNodeWithText(string(R.string.setting_not_found)).assertDoesNotExist()
+        // An answer kept, here is where it's changed, back to asking too.
+        state = UiState(notFoundAction = NotFoundAction.SEARCH)
+        composeRule.onNodeWithText(string(R.string.setting_not_found)).performScrollTo().performClick()
+        composeRule.onAllNodesWithText(string(R.string.not_found_ask)).onLast().performClick()
+        composeRule.waitForIdle()
+        assertEquals(NotFoundAction.ASK, picked)
     }
 
     @Test

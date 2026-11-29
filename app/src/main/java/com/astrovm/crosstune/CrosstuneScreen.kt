@@ -49,6 +49,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -411,7 +413,7 @@ internal data class ScreenActions(
     val onSearchResult: () -> Unit = {},
     val onNotFoundActionChange: (NotFoundAction) -> Unit = {},
     /** Takes the not-found offer's way: where the song is, or a search where it was going. */
-    val onTakeNotFoundOffer: (original: Boolean) -> Unit = {},
+    val onTakeNotFoundOffer: (original: Boolean, remember: Boolean) -> Unit = { _, _ -> },
     val onDismissNotFoundOffer: () -> Unit = {},
     val onPaletteChange: (Palette) -> Unit = {},
     val onPureBlackChange: (Boolean) -> Unit = {},
@@ -2345,18 +2347,32 @@ internal fun CrosstuneScreenPreview() {
 @Composable
 private fun NotFoundDialog(offer: NotFoundOffer, state: UiState, actions: ScreenActions) {
     val app = offer.destination.label()
+    // Ticked, the way taken is the one taken from then on, without asking; Settings has it to change back.
+    var remember by rememberSaveable { mutableStateOf(false) }
     ScreenAlert(
         onDismissRequest = actions.onDismissNotFoundOffer,
         icon = { DestinationIcon(offer.destination, state.installed) },
         title = { Text(offer.song.title) },
-        text = { Text(stringResource(R.string.not_found_on, app)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.not_found_on, app))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp)
+                        .toggleable(remember, role = Role.Checkbox, onValueChange = { remember = it })
+                ) {
+                    Checkbox(checked = remember, onCheckedChange = null)
+                    Text(stringResource(R.string.not_found_remember), modifier = Modifier.padding(start = 12.dp))
+                }
+            }
+        },
         confirmButton = {
             offer.original?.service?.let { service ->
-                TextButton(onClick = { actions.onTakeNotFoundOffer(true) }) { Text(stringResource(service.openLabelRes)) }
+                TextButton(onClick = { actions.onTakeNotFoundOffer(true, remember) }) { Text(stringResource(service.openLabelRes)) }
             }
         },
         dismissButton = {
-            TextButton(onClick = { actions.onTakeNotFoundOffer(false) }) { Text(stringResource(R.string.search_anyway, app)) }
+            TextButton(onClick = { actions.onTakeNotFoundOffer(false, remember) }) { Text(stringResource(R.string.search_anyway, app)) }
         }
     )
 }

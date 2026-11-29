@@ -25,7 +25,7 @@
     <string name="setting_link_opens">開啟連結時</string>
     <string name="link_plays_in">在 %1$s 中播放</string>
     <string name="link_shows">在 Crosstune 中顯示</string>
-    <string name="link_shows_and_plays">顯示並播放</string>
+    <string name="link_shows_and_plays">在 Crosstune 中顯示並播放</string>
     <string name="settings_about_title">關於</string>
     <string name="settings_licenses">授權條款</string>
     <string name="license_show">顯示授權條款</string>
@@ -79,10 +79,11 @@
     <string name="not_found_ask">詢問我</string>
     <string name="not_found_original">在來源處開啟</string>
     <string name="not_found_search">仍然搜尋</string>
+    <string name="not_found_remember">不再詢問</string>
     <string name="not_found_on">%1$s 上沒有</string>
     <string name="search_anyway">仍在 %1$s 中搜尋</string>
     <string name="setting_wakes_for_next_song">為 Spotify 的下一首歌喚醒螢幕</string>
-    <string name="setting_wakes_for_next_song_description">螢幕關閉時，Spotify 要等螢幕亮起才會播放清單的下一首歌。這會在每首歌結束時喚醒螢幕，直到它自動關閉。</string>
+    <string name="setting_wakes_for_next_song_description">在每首歌結束時喚醒螢幕，讓 Spotify 播放下一首。</string>
     <string name="setting_language">語言</string>
     <string name="language_system_default">跟隨系統</string>
     <string name="matching_text">正在查詢完全相符的結果…</string>
@@ -293,6 +294,7 @@
     <string name="lyrics_readings">在文字上方顯示讀音</string>
     <string name="lyrics_reading_size">讀音大小</string>
     <string name="lyrics_words_size">歌詞大小</string>
+    <string name="lyrics_size_and_alignment">大小和對齊</string>
     <string name="lyrics_align_start">歌詞起始對齊</string>
     <string name="lyrics_align_center">歌詞置中對齊</string>
     <string name="lyrics_translation_size">翻譯大小</string>

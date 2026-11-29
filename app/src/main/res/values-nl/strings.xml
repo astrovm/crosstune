@@ -25,7 +25,7 @@
     <string name="setting_link_opens">Als ik een link open</string>
     <string name="link_plays_in">Afspelen in %1$s</string>
     <string name="link_shows">In Crosstune tonen</string>
-    <string name="link_shows_and_plays">Tonen en afspelen</string>
+    <string name="link_shows_and_plays">In Crosstune tonen, dan afspelen</string>
     <string name="settings_about_title">Over</string>
     <string name="settings_licenses">Licenties</string>
     <string name="license_show">Licentie tonen</string>
@@ -79,10 +79,11 @@
     <string name="not_found_ask">Vraag het mij</string>
     <string name="not_found_original">Open het waar het vandaan komt</string>
     <string name="not_found_search">Toch zoeken</string>
+    <string name="not_found_remember">Niet meer vragen</string>
     <string name="not_found_on">Niet op %1$s</string>
     <string name="search_anyway">Toch zoeken op %1$s</string>
     <string name="setting_wakes_for_next_song">Wekken voor het volgende nummer in Spotify</string>
-    <string name="setting_wakes_for_next_song_description">Met het scherm uit speelt Spotify het volgende nummer van een lijst pas als het scherm aangaat. Dit zet het aan het eind van elk nummer aan, tot het vanzelf weer uitgaat.</string>
+    <string name="setting_wakes_for_next_song_description">Zet het scherm aan het eind van elk nummer aan, zodat Spotify het volgende afspeelt.</string>
     <string name="setting_language">Taal</string>
     <string name="language_system_default">Systeemstandaard</string>
     <string name="matching_text">Exacte match zoeken…</string>
@@ -293,6 +294,7 @@
     <string name="lyrics_readings">Uitspraak boven de woorden</string>
     <string name="lyrics_reading_size">Grootte van de uitspraak</string>
     <string name="lyrics_words_size">Tekstgrootte</string>
+    <string name="lyrics_size_and_alignment">Grootte en uitlijning</string>
     <string name="lyrics_align_start">Tekst aan het begin uitlijnen</string>
     <string name="lyrics_align_center">Tekst centreren</string>
     <string name="lyrics_translation_size">Vertaalgrootte</string>

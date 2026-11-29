@@ -152,6 +152,8 @@ internal fun SettingsScreen(
             AboutPage(state, actions, aboutScroll, onBack = back, onOpen = onOpenSource, backFrom)
         } else if (key == VISUALS_PAGE) {
             VisualsPage(state.visualsSettings, actions, onBack = back)
+        } else if (key == OFFLINE_PAGE) {
+            OfflinePage(state, actions, onBack = back)
         } else if (key == LICENSES_PAGE) {
             LicensesPage(licenseCache, onBack = back)
         } else if (key == SOURCES_PAGE) {
@@ -175,6 +177,7 @@ private val PARENTS = mapOf(
     SOURCES_PAGE to null,
     CHATGPT_PAGE to null,
     VISUALS_PAGE to null,
+    OFFLINE_PAGE to null,
     ABOUT_PAGE to null,
     LICENSES_PAGE to ABOUT_PAGE
 )
@@ -259,24 +262,19 @@ private fun ExactReminderRow(state: UiState, onClick: () -> Unit) {
  */
 @Composable
 private fun SettingsList(state: UiState, actions: ScreenActions, sources: List<SourceSettings>, scroll: ScrollState, onBack: () -> Unit, onOpen: (String?) -> Unit, backFrom: String?) {
-    val opener = pageOpeners(listOf(SOURCES_PAGE, CHATGPT_PAGE, VISUALS_PAGE, ABOUT_PAGE), backFrom)
+    val opener = pageOpeners(listOf(SOURCES_PAGE, VISUALS_PAGE, OFFLINE_PAGE, CHATGPT_PAGE, ABOUT_PAGE), backFrom)
     Page(title = stringResource(R.string.settings_title), navigationIcon = { BackButton(onBack) }, scrollState = scroll) {
         Group(modifier = Modifier.padding(top = 8.dp)) {
             DefaultDestinationRow(state, actions.onTargetChange)
             LinkOpensRow(state, actions)
-            NotFoundRow(state.notFoundAction, actions.onNotFoundActionChange)
+            // Asked when a song isn't found, with a tick to remember the answer: only one remembered has anything to change here.
+            if (state.notFoundAction != NotFoundAction.ASK) NotFoundRow(state.notFoundAction, actions.onNotFoundActionChange)
             // A TV has nowhere to allow links in, so they can't open here: its page has only the apps and sites added by hand.
             if (state.phone == Phone.TV) {
                 PageRow(stringResource(R.string.settings_custom_title), opener(SOURCES_PAGE), onOpen = { onOpen(SOURCES_PAGE) })
             } else {
                 SourcesRow(sources, opener(SOURCES_PAGE), onOpen = { onOpen(SOURCES_PAGE) })
             }
-        }
-
-        Spacer(Modifier.height(16.dp))
-        Group {
-            TranslateIntoRow(state.learning.into, actions.onTranslateIntoChange)
-            PageRow(stringResource(R.string.settings_chatgpt_title), opener(CHATGPT_PAGE), onOpen = { onOpen(CHATGPT_PAGE) })
         }
 
         ReminderSetting(state, actions)
@@ -306,13 +304,9 @@ private fun SettingsList(state: UiState, actions: ScreenActions, sources: List<S
                     onCheckedChange = actions.onWakesForNextSongChange
                 )
             }
-            OfflineSpaceRow(state, actions.onOfflineSpaceChange)
-            SettingSwitch(
-                label = stringResource(R.string.setting_offline_likes),
-                description = stringResource(R.string.setting_offline_likes_description),
-                checked = state.offlineLikes,
-                onCheckedChange = actions.onOfflineLikesChange
-            )
+            PageRow(stringResource(R.string.offline), opener(OFFLINE_PAGE), value = offlineUsed(state.offlineUsedBytes), onOpen = { onOpen(OFFLINE_PAGE) })
+            // Signed in, the account says so.
+            PageRow(stringResource(R.string.settings_chatgpt_title), opener(CHATGPT_PAGE), value = state.chatGpt.email, onOpen = { onOpen(CHATGPT_PAGE) })
         }
 
         Spacer(Modifier.height(16.dp))
@@ -714,14 +708,25 @@ private fun StepsRow(
     }
 }
 
-/** A row that opens a page of its own. */
+/** A row that opens a page of its own, with what that page is set to as [value], when it's worth a glance. */
 @Composable
-private fun PageRow(label: String, modifier: Modifier, onOpen: () -> Unit) {
+private fun PageRow(label: String, modifier: Modifier, value: String? = null, onOpen: () -> Unit) {
     Row(
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        if (value != null) {
+            // An account's address can be long: it gives way, never the row's name.
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.MiddleEllipsis,
+                modifier = Modifier.weight(1f, fill = false).padding(start = 12.dp, end = 4.dp)
+            )
+        }
         AppIcon(R.drawable.ic_chevron_right, contentDescription = null, modifier = Modifier.size(20.dp))
     }
 }
@@ -1088,6 +1093,29 @@ internal fun licenseParagraphs(text: String): List<String> =
 /** A line that starts an item of a list: "* Name", "- Name", "1. Definitions", "(a) You must". */
 private val LIST_ITEM = phoneRegex("^([*•-]|\\(?([0-9]{1,3}|[a-z])[.)])\\s")
 
+/** The page of what's kept offline: how much room it may take, and whether its app keeps it too. */
+private const val OFFLINE_PAGE = "offline"
+
+/** How much room what's kept offline takes now, as "12 MB used". */
+@Composable
+private fun offlineUsed(bytes: Long): String =
+    stringResource(R.string.setting_offline_space_used, android.text.format.Formatter.formatShortFileSize(LocalContext.current, bytes))
+
+@Composable
+private fun OfflinePage(state: UiState, actions: ScreenActions, onBack: () -> Unit) {
+    Page(title = stringResource(R.string.offline), navigationIcon = { BackButton(onBack) }, scrollState = rememberScrollState()) {
+        Group(modifier = Modifier.padding(top = 8.dp)) {
+            OfflineSpaceRow(state, actions.onOfflineSpaceChange)
+            SettingSwitch(
+                label = stringResource(R.string.setting_offline_likes),
+                description = stringResource(R.string.setting_offline_likes_description),
+                checked = state.offlineLikes,
+                onCheckedChange = actions.onOfflineLikesChange
+            )
+        }
+    }
+}
+
 /** How much room songs kept offline may take, on a slider, and how much they take now. */
 @Composable
 private fun OfflineSpaceRow(state: UiState, onChange: (Int) -> Unit) = Column {
@@ -1101,7 +1129,7 @@ private fun OfflineSpaceRow(state: UiState, onChange: (Int) -> Unit) = Column {
         { onChange(it.toInt()) }
     )
     Text(
-        stringResource(R.string.setting_offline_space_used, size(state.offlineUsedBytes)),
+        offlineUsed(state.offlineUsedBytes),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)

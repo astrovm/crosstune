@@ -277,6 +277,8 @@ class TvTest {
         launch()
         composeRule.onNode(hasContentDescription(string(R.string.settings_button))).performClick()
         composeRule.waitForIdle()
+        composeRule.onNode(hasText(string(R.string.offline)) and hasClickAction()).performScrollTo().performClick()
+        composeRule.waitForIdle()
         val slider = composeRule.onNode(hasContentDescription(string(R.string.setting_offline_space)))
         fun shown() = slider.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
         val before = shown()
@@ -634,7 +636,7 @@ class TvTest {
     fun onATvBackFromAPageLandsOnTheRowThatOpenedIt() {
         settingsByRemote()
         // Each page the list opens goes back to its own row.
-        for (title in listOf(R.string.settings_custom_title, R.string.settings_chatgpt_title, R.string.settings_visuals_title, R.string.settings_about_title)) {
+        for (title in listOf(R.string.settings_custom_title, R.string.settings_visuals_title, R.string.offline, R.string.settings_chatgpt_title, R.string.settings_about_title)) {
             val row = composeRule.onNode(hasText(string(title)) and hasClickAction())
             row.performScrollTo().requestFocus()
             pressOnFocused(Key.DirectionCenter)

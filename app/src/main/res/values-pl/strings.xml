@@ -25,7 +25,7 @@
     <string name="setting_link_opens">Gdy otwieram link</string>
     <string name="link_plays_in">Odtwórz w %1$s</string>
     <string name="link_shows">Pokaż w Crosstune</string>
-    <string name="link_shows_and_plays">Pokaż i odtwórz</string>
+    <string name="link_shows_and_plays">Pokaż w Crosstune, potem odtwórz</string>
     <string name="settings_about_title">Informacje</string>
     <string name="settings_licenses">Licencje</string>
     <string name="license_show">Pokaż licencję</string>
@@ -79,10 +79,11 @@
     <string name="not_found_ask">Pytaj</string>
     <string name="not_found_original">Otwórz tam, skąd pochodzi</string>
     <string name="not_found_search">Szukaj mimo to</string>
+    <string name="not_found_remember">Nie pytaj ponownie</string>
     <string name="not_found_on">Brak w %1$s</string>
     <string name="search_anyway">Szukaj mimo to w %1$s</string>
     <string name="setting_wakes_for_next_song">Wybudzaj dla następnego utworu w Spotify</string>
-    <string name="setting_wakes_for_next_song_description">Przy wyłączonym ekranie Spotify odtwarza następny utwór z listy dopiero, gdy ekran się włączy. To włącza go na końcu każdego utworu, aż sam zgaśnie.</string>
+    <string name="setting_wakes_for_next_song_description">Włącza ekran na końcu każdego utworu, żeby Spotify odtworzył następny.</string>
     <string name="setting_language">Język</string>
     <string name="language_system_default">Domyślny systemu</string>
     <string name="matching_text">Szukanie dokładnego dopasowania…</string>
@@ -293,6 +294,7 @@
     <string name="lyrics_readings">Czytanie nad słowami</string>
     <string name="lyrics_reading_size">Rozmiar czytania</string>
     <string name="lyrics_words_size">Rozmiar tekstu</string>
+    <string name="lyrics_size_and_alignment">Rozmiar i wyrównanie</string>
     <string name="lyrics_align_start">Wyrównaj tekst do początku</string>
     <string name="lyrics_align_center">Wyśrodkuj tekst</string>
     <string name="lyrics_translation_size">Rozmiar tłumaczenia</string>
