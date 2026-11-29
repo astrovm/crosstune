@@ -146,6 +146,16 @@ class UpdatesTest {
     }
 
     @Test
+    @Config(sdk = [30])
+    fun android11StartsUsingTheInstallSource() {
+        val packages = shadowOf(app.packageManager)
+        packages.setInstallSourceInfo(app.packageName, null, "com.android.vending")
+        assertFalse(installedFromAFile(app))
+        packages.setInstallSourceInfo(app.packageName, null, "com.google.android.packageinstaller")
+        assertTrue(installedFromAFile(app))
+    }
+
+    @Test
     @Config(sdk = [29])
     @Suppress("DEPRECATION")
     fun beforeAndroid11TheInstallerIsAskedTheOldWay() {
