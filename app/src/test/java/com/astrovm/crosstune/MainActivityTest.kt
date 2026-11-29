@@ -6134,6 +6134,7 @@ class MainActivityTest {
         sourceSwitch(string(R.string.target_youtube_music)).assertIsEnabled()
         click(string(R.string.back_button))
         click(string(R.string.back_button))
+        click(string(R.string.back_button))
 
         // Another app picked for a result can be made the one songs play in, which leaves its links opening here.
         resolveTyped()
@@ -6978,6 +6979,7 @@ class MainActivityTest {
         click(string(R.string.back_button))
         click(string(R.string.back_button))
         click(string(R.string.back_button))
+        click(string(R.string.back_button))
 
         chooseDefault("Invidious")
         resolveTyped()
@@ -7452,6 +7454,7 @@ class MainActivityTest {
         // Making an opened service the default stops opening its links too.
         toggleRow(string(R.string.service_spotify))
         assertTrue(LinkInterception(app).isEnabled(MusicService.SPOTIFY))
+        click(string(R.string.back_button))
         click(string(R.string.back_button))
         chooseDefaultHere(string(R.string.service_spotify))
         assertFalse(LinkInterception(app).isEnabled(MusicService.SPOTIFY))

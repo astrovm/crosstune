@@ -1823,11 +1823,14 @@ class ListeningTest {
         launch()
         waitUntil(TIMEOUT_MS) { barShown() }
         click(string(R.string.settings_button))
+        click(string(R.string.settings_playing_section))
         val bar = composeRule.onNodeWithText(string(R.string.setting_playing_bar)).performScrollTo()
         bar.assertIsOn()
         bar.performClick()
         bar.assertIsOff()
         assertFalse(prefs().getBoolean("playing_bar", true))
+        checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
+        composeRule.waitForIdle()
         checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
         composeRule.waitForIdle()
         assertFalse(barShown())
@@ -1837,7 +1840,10 @@ class ListeningTest {
         composeRule.waitForIdle()
         assertFalse(barShown())
         click(string(R.string.settings_button))
+        click(string(R.string.settings_playing_section))
         composeRule.onNodeWithText(string(R.string.setting_playing_bar)).performScrollTo().assertIsOff().performClick()
+        checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
+        composeRule.waitForIdle()
         checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
         waitUntil(TIMEOUT_MS) { barShown() }
     }
@@ -5320,6 +5326,7 @@ class ListeningTest {
         prefs().edit().putStringSet("visuals_heavy", setOf(heavy)).putBoolean("visuals_sized", true).commit()
         launch()
         click(string(R.string.settings_button))
+        click(string(R.string.settings_appearance_title))
         composeRule.onNodeWithText(string(R.string.visuals_list_summary, names.size - 1, names.size)).performScrollTo().performClick()
         waitUntil(TIMEOUT_MS) { composeRule.onAllNodesWithTag(ARTWORK_TAG, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         // Tapped, the heavy one plays though it's off, on its own to swipe from, and is switched on from there.
@@ -6223,12 +6230,15 @@ class ListeningTest {
         // Back to the song, then to Settings, where ChatGPT is picked.
         checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
         click(string(R.string.settings_button))
+        click(string(R.string.lyrics_button))
         composeRule.onNodeWithText(string(R.string.setting_translation_server)).performScrollTo()
         click(string(R.string.setting_translation_server))
         click("Google Translate")
         assertFalse(prefs().getBoolean("translation_chatgpt", true))
         assertTrue(shown("Google Translate"))
         // The words are translated again, by Google Translate now.
+        checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
+        composeRule.waitForIdle()
         checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
         click(string(R.string.lyrics_button))
         waitUntil(TIMEOUT_MS) { shown("[Stars]") }
@@ -6244,11 +6254,14 @@ class ListeningTest {
         assertEquals("gpt-6.1-luna", openAi.asked.last().getString("model"))
         checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
         click(string(R.string.settings_button))
+        click(string(R.string.settings_chatgpt_title))
         composeRule.onNodeWithText(string(R.string.chatgpt_model)).performScrollTo()
         click(string(R.string.chatgpt_model))
         click("gpt-6.1-sol")
         assertEquals("gpt-6.1-sol", prefs().getString("chatgpt_model", null))
         // Translated again, by the model picked.
+        checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
+        composeRule.waitForIdle()
         checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
         click(string(R.string.lyrics_button))
         waitUntil(TIMEOUT_MS) { openAi.asked.last().getString("model") == "gpt-6.1-sol" }
