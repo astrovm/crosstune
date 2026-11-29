@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.Player
 import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executor
@@ -35,10 +36,16 @@ internal interface AppModes {
 
 /**
  * Most music apps' sessions are the support library's, which has words for shuffle and repeat,
- * asked and told its own way through the app's session, which Media3 speaks. That needs a real app's
- * session, on a phone, where it's checked; what's shown of it and asked is tested.
+ * asked and told its own way through the app's session, which Media3 speaks. The connection needs a
+ * real app on a phone. The incoming state, outgoing commands and a failed connection are tested.
  */
-internal class SessionModes(private val context: Context) : AppModes {
+internal class SessionModes(
+    context: Context,
+    private val tokenFor: (MediaSession.Token) -> ListenableFuture<SessionToken> = { SessionToken.createSessionToken(context, it) },
+    private val connectTo: (SessionToken) -> ListenableFuture<out Player> = {
+        Media3Controller.Builder(context, it).setApplicationLooper(Looper.getMainLooper()).buildAsync()
+    }
+) : AppModes {
     private val main = Handler(Looper.getMainLooper())
     private val onMain = Executor { main.post(it) }
 
@@ -76,7 +83,7 @@ internal class SessionModes(private val context: Context) : AppModes {
      * app last said is kept here for any thread to read.
      */
     private inner class Session(token: MediaSession.Token) : Player.Listener {
-        private var controller: Media3Controller? = null
+        private var controller: Player? = null
 
         /** Null until connected, or when it doesn't say. */
         @Volatile
@@ -88,10 +95,10 @@ internal class SessionModes(private val context: Context) : AppModes {
         val watchers = CopyOnWriteArrayList<() -> Unit>()
 
         init {
-            val made = SessionToken.createSessionToken(context, token)
+            val made = tokenFor(token)
             made.addListener({
                 // An app that won't let Crosstune in, or is gone meanwhile, says nothing.
-                val connecting = runCatching { Media3Controller.Builder(context, made.get()).setApplicationLooper(Looper.getMainLooper()).buildAsync() }.getOrNull()
+                val connecting = runCatching { connectTo(made.get()) }.getOrNull()
                 connecting?.addListener({
                     controller = runCatching { connecting.get() }.getOrNull()?.also {
                         it.addListener(this)
