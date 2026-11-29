@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.provider.Settings
 import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -22,7 +23,11 @@ import org.robolectric.annotation.Config
 class AndroidPagesTest {
 
     private val app: Application = ApplicationProvider.getApplicationContext()
-    private val activity: Activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    private val controller = Robolectric.buildActivity(Activity::class.java).create()
+    private val activity = controller.get()
+
+    @After
+    fun closeActivity() = controller.close()
 
     private fun opens(action: String) {
         val page = ComponentName("com.android.settings", action)
