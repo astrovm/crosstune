@@ -14,6 +14,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -26,6 +28,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.performImeAction
@@ -80,6 +83,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -490,6 +494,28 @@ class TvTest {
         checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
         composeRule.waitForIdle()
         licenses.assertIsFocused()
+    }
+
+    @Test
+    @Config(qualifiers = "+notnight")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theMarkedLicenceTextFollowsTheTvRemote() {
+        licensesByRemote()
+        pressOnFocused(Key.DirectionCenter)
+        pressOnFocused(Key.DirectionDown)
+        val firstWork = Notices.all.first()
+        val firstPiece = licenseUnits(Notices.text(firstWork)).first().text
+        val piece = composeRule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Text, listOf(AnnotatedString(firstPiece))))
+        fun fill() = piece.captureToImage().toPixelMap().let { it[2, it.height / 2] }
+
+        piece.assertIsNotFocused()
+        val resting = fill()
+        pressOnFocused(Key.DirectionDown)
+        piece.assertIsFocused()
+        assertTrue("The marked piece has a darker background", fill().luminance() < resting.luminance())
+        pressOnFocused(Key.DirectionUp)
+        piece.assertIsNotFocused()
+        assertEquals(resting, fill())
     }
 
     private fun licensesByRemote() {
