@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -33,8 +34,14 @@ import org.robolectric.util.ReflectionHelpers
 @Config(shadows = [MilkdropSurfaceTest.Windows::class])
 class MilkdropSurfaceTest {
     private val calls = LinkedBlockingQueue<String>()
+    private val bufferSizes = LinkedBlockingQueue<Pair<Int, Int>>()
     private val released = CountDownLatch(1)
     private val surface = object : SurfaceTexture(0) {
+        override fun setDefaultBufferSize(width: Int, height: Int) {
+            super.setDefaultBufferSize(width, height)
+            bufferSizes.add(width to height)
+        }
+
         override fun release() {
             super.release()
             released.countDown()
@@ -112,6 +119,44 @@ class MilkdropSurfaceTest {
         assertEquals(listOf("unbind", "surface", "context", "display"), Windows.closed.toList())
     }
 
+    @Test(timeout = 20_000)
+    fun thePreviewPausesOutOfSightAndRestoresItsBufferOnReturn() {
+        Windows.waitForVisibility = true
+        Windows.physicalSize = null to null
+        val view = MilkdropView(ApplicationProvider.getApplicationContext(), renderer)
+        view.onVisibilityAggregated(true)
+        view.layout(0, 0, 220, 140)
+        view.setSurfaceTexture(surface)
+        view.onSurfaceTextureAvailable(surface, 200, 120)
+        try {
+            assertEquals(100 to 60, bufferSizes.last())
+            val before = bufferSizes.size
+            view.onVisibilityAggregated(true)
+            assertEquals(before + 1, bufferSizes.size)
+            assertEquals(110 to 70, bufferSizes.last())
+            Windows.visible.release()
+            assertEquals("open", nextCall())
+            assertEquals("size 110×70", nextCall())
+            assertEquals("frame", nextCall())
+            assertTrue(Windows.swaps.tryAcquire(5, TimeUnit.SECONDS))
+
+            view.onVisibilityAggregated(false)
+            Windows.finished.release()
+            assertNull(calls.poll(500, TimeUnit.MILLISECONDS))
+            assertEquals(before + 1, bufferSizes.size)
+
+            view.onVisibilityAggregated(true)
+            assertEquals(before + 2, bufferSizes.size)
+            assertEquals("frame", nextCall())
+            assertTrue(Windows.swaps.tryAcquire(5, TimeUnit.SECONDS))
+        } finally {
+            Windows.visible.release()
+            view.onSurfaceTextureDestroyed(surface)
+            Windows.finished.release()
+            assertTrue(released.await(5, TimeUnit.SECONDS))
+        }
+    }
+
     @Test(timeout = 15_000)
     fun noEs3ConfigLeavesTheSurfaceAloneAndReleasesTheDisplay() {
         Windows.configCount = 0
@@ -157,12 +202,20 @@ class MilkdropSurfaceTest {
         val closer = Executors.newSingleThreadExecutor()
         var closing: Future<Unit>? = null
         try {
+            view.onVisibilityAggregated(false)
             view.surfaceCreated(holder)
             view.surfaceChanged(holder, 0, 220, 140)
             view.onVisibilityAggregated(true)
             Windows.visible.release()
             assertEquals("open", nextCall())
             assertEquals("size 110×70", nextCall())
+            assertEquals("frame", nextCall())
+            assertTrue(Windows.swaps.tryAcquire(5, TimeUnit.SECONDS))
+
+            view.onVisibilityAggregated(false)
+            Windows.finished.release()
+            assertNull(calls.poll(500, TimeUnit.MILLISECONDS))
+            view.onVisibilityAggregated(true)
             assertEquals("frame", nextCall())
             assertTrue(Windows.swaps.tryAcquire(5, TimeUnit.SECONDS))
 
