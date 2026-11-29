@@ -584,6 +584,24 @@ class FixCenterTest {
     }
 
     @Test
+    fun returningFromAndroidSettingsClosesTheFloatingGuide() {
+        installSpotify()
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE, true)
+        launch()
+        openFixes()
+        click(string(R.string.setup_check_app, "Spotify"))
+        click(string(R.string.open_app_link_settings_button, "Spotify"))
+        val floating = startGuide().get()
+        floating.onPictureInPictureModeChanged(true, Configuration())
+        assertEquals(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, nextStarted()?.action)
+        assertFalse(floating.isFinishing)
+
+        backToCrosstune()
+
+        assertTrue(floating.isFinishing)
+    }
+
+    @Test
     fun theGuideWithNothingToShowJustGoes() {
         // Made again by Android after Crosstune ended, or with no steps open.
         GuideActivity.host = null
