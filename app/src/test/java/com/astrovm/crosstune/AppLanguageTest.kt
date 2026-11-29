@@ -34,10 +34,13 @@ class AppLanguageTest {
         app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE).edit().clear().commit()
     }
 
-    @Test
-    fun olderAndroidSavesTheLanguageAndAppliesItToEachScreen() {
-        val activity = Robolectric.buildActivity(LanguageScreen::class.java).setup().get()
+    // These checks need an activity context, not a visible window. Close the activity on failure too.
+    private fun <A : Activity> inActivity(type: Class<A>, check: (A) -> Unit) {
+        Robolectric.buildActivity(type).create().use { check(it.get()) }
+    }
 
+    @Test
+    fun olderAndroidSavesTheLanguageAndAppliesItToEachScreen() = inActivity(LanguageScreen::class.java) { activity ->
         AppLanguage.set(activity, "ja", olderAndroid)
         assertEquals("ja", AppLanguage.current(app, olderAndroid))
         assertEquals("ja", AppLanguage.wrap(app, olderAndroid).resources.configuration.locales[0].language)
@@ -49,8 +52,7 @@ class AppLanguageTest {
     }
 
     @Test
-    fun wordsAreInThePickedLanguageOnEveryVersionAndTheContextItselfWhenNoneIsPicked() {
-        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    fun wordsAreInThePickedLanguageOnEveryVersionAndTheContextItselfWhenNoneIsPicked() = inActivity(Activity::class.java) { activity ->
         assertSame(app, AppLanguage.words(app))
         assertSame(app, AppLanguage.words(app, olderAndroid))
 
@@ -63,9 +65,8 @@ class AppLanguageTest {
 
     @Test
     @Config(sdk = [33])
-    fun newerAndroidAppliesTheLanguageItself() {
+    fun newerAndroidAppliesTheLanguageItself() = inActivity(LanguageScreen::class.java) { activity ->
         // Keep the language picked before updating Android. It must no longer wrap screens.
-        val activity = Robolectric.buildActivity(LanguageScreen::class.java).setup().get()
         AppLanguage.set(activity, "ja", olderAndroid)
         assertEquals("ja", AppLanguage.current(app, olderAndroid))
         assertSame(app, AppLanguage.wrap(app))
@@ -73,8 +74,7 @@ class AppLanguageTest {
 
     @Test
     @Config(sdk = [33])
-    fun newerAndroidKeepsTheLanguageWithAndroidAndFollowsThePhoneWhenNoneIsPicked() {
-        val activity = Robolectric.buildActivity(LanguageScreen::class.java).setup().get()
+    fun newerAndroidKeepsTheLanguageWithAndroidAndFollowsThePhoneWhenNoneIsPicked() = inActivity(LanguageScreen::class.java) { activity ->
         AppLanguage.set(activity, "ja")
         assertEquals("ja", AppLanguage.current(activity))
         AppLanguage.set(activity, null)
