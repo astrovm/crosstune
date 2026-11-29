@@ -119,6 +119,7 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
         private boolean ignored(MethodNode method, MutationDetails mutation) {
             // PIT does not count a bridge as covered even when it hands arguments on to the app's method.
             if (GeneratedCode.bridge(method) || inlineTemplate(method) || alreadyEmpty(mutation, method)) return true;
+            if (emptyCatalogueReply(mutation, method)) return true;
             if (noWindowDisposal(method, mutation)) return true;
             // MusicBrainz asks for the minimum date string, not its object. Either copy of an equal date is the same answer.
             if (mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MusicBrainz") && method.name.equals("albumOf") &&
@@ -171,6 +172,22 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
                 method.localVariables != null && method.localVariables.stream().anyMatch(local -> local.name.equals("$i$f$" + method.name));
         }
 
+        /** Every caller of these two private lookups treats an absent reply as an empty list, including Hong Kong's search. */
+        private static boolean emptyCatalogueReply(MutationDetails mutation, MethodNode method) {
+            if (!mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/SongSearcher") ||
+                !mutation.getDescription().startsWith("replaced return value with null for ")) return false;
+            String parameters = switch (method.name) {
+                case "deezer" -> "Ljava/lang/String;";
+                case "itunes" -> "Ljava/lang/String;Ljava/lang/String;";
+                default -> null;
+            };
+            if (parameters == null || (method.access & Opcodes.ACC_PRIVATE) == 0 ||
+                !method.desc.equals("(" + parameters + "Lkotlin/coroutines/Continuation;)Ljava/lang/Object;")) return false;
+            AbstractInsnNode returned = method.instructions.get(mutation.getInstructionIndex());
+            // A nonempty result or a coroutine suspension is still observable and stays in scope.
+            return returned.getOpcode() == Opcodes.ARETURN && kotlinEmptyList(returned.getPrevious());
+        }
+
         /** The caller gets the same value when the source already returns null or a read-only empty collection. */
         private static boolean alreadyEmpty(MutationDetails mutation, MethodNode method) {
             String description = mutation.getDescription();
@@ -184,8 +201,13 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
             if (nil) return value != null && value.getOpcode() == Opcodes.ACONST_NULL;
             if (!(value instanceof MethodInsnNode call) || call.getOpcode() != Opcodes.INVOKESTATIC) return false;
             return list
-                ? call.owner.equals("kotlin/collections/CollectionsKt") && call.name.equals("emptyList") && call.desc.equals("()Ljava/util/List;")
+                ? kotlinEmptyList(call)
                 : call.owner.equals("kotlin/collections/MapsKt") && call.name.equals("emptyMap") && call.desc.equals("()Ljava/util/Map;");
+        }
+
+        private static boolean kotlinEmptyList(AbstractInsnNode value) {
+            return value instanceof MethodInsnNode call && call.getOpcode() == Opcodes.INVOKESTATIC &&
+                call.owner.equals("kotlin/collections/CollectionsKt") && call.name.equals("emptyList") && call.desc.equals("()Ljava/util/List;");
         }
     }
 }

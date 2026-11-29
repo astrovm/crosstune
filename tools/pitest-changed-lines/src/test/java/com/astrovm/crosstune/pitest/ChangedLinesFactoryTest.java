@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -325,6 +326,50 @@ public class ChangedLinesFactoryTest {
     @Test
     public void replacingAnEmptyListIsEquivalentButReplacingAListFromTheAppIsnt() throws IOException {
         replacingAnEmptyCollectionIsEquivalent("List", "CollectionsKt");
+    }
+
+    @Test
+    public void replacingAMissingCatalogueReplyDoesNotExcludeActualResultsOrOtherLookups() throws IOException {
+        String owner = "com/astrovm/crosstune/SongSearcher";
+        var code = new ClassNode();
+        code.visit(Opcodes.V17, Opcodes.ACC_FINAL, owner, null, "java/lang/Object", null);
+        String continuation = "Lkotlin/coroutines/Continuation;)Ljava/lang/Object;";
+        var deezer = (MethodNode) code.visitMethod(Opcodes.ACC_PRIVATE, "deezer", "(Ljava/lang/String;" + continuation, null, null);
+        var itunes = (MethodNode) code.visitMethod(Opcodes.ACC_PRIVATE, "itunes", "(Ljava/lang/String;Ljava/lang/String;" + continuation, null, null);
+        var other = (MethodNode) code.visitMethod(Opcodes.ACC_PRIVATE, "other", deezer.desc, null, null);
+        var candidates = new ArrayList<MutationDetails>();
+        catalogueReturns(owner, deezer, () -> deezer.visitVarInsn(Opcodes.ALOAD, 1), candidates);
+        catalogueReturns(owner, itunes, () -> itunes.visitVarInsn(Opcodes.ALOAD, 2), candidates);
+        catalogueReturns(owner, other, () -> other.visitVarInsn(Opcodes.ALOAD, 1), candidates);
+        code.visitEnd();
+
+        var filter = interceptor(List.of("com/astrovm/crosstune/SongSearcher.kt:" + LINE));
+        filter.begin(new ClassTree(code));
+        assertEquals(List.of(candidates.get(1), candidates.get(3), candidates.get(4), candidates.get(5)),
+            List.copyOf(filter.intercept(candidates, null)));
+        filter.end();
+    }
+
+    private static void catalogueReturns(String owner, MethodNode method, Runnable other, List<MutationDetails> candidates) {
+        method.visitCode();
+        Label withReply = new Label();
+        method.visitVarInsn(Opcodes.ALOAD, 1);
+        method.visitJumpInsn(Opcodes.IFNONNULL, withReply);
+        method.visitMethodInsn(Opcodes.INVOKESTATIC, "kotlin/collections/CollectionsKt", "emptyList", "()Ljava/util/List;", false);
+        candidates.add(catalogueReply(owner, method));
+        method.visitLabel(withReply);
+        other.run();
+        candidates.add(catalogueReply(owner, method));
+        method.visitMaxs(1, 4);
+        method.visitEnd();
+    }
+
+    private static MutationDetails catalogueReply(String owner, MethodNode method) {
+        int index = method.instructions.size() + 1;
+        method.visitInsn(Opcodes.ARETURN);
+        var where = Location.location(ClassName.fromString(owner), method.name, method.desc);
+        return new MutationDetails(new MutationIdentifier(where, index, "NULL_RETURNS"), "SongSearcher.kt",
+            "replaced return value with null for " + owner + "::" + method.name, LINE, 0);
     }
 
     @Test
