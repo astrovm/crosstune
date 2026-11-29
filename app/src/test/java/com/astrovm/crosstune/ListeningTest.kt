@@ -5673,6 +5673,13 @@ class ListeningTest {
         touch(MotionEvent.ACTION_MOVE, -100_000f)
         touch(MotionEvent.ACTION_CANCEL, -100_000f)
         assertEquals(0, prefs().getInt("floating_top", -1))
+        val bottom = view.resources.displayMetrics.heightPixels - view.height
+        assertTrue(view.height > 0)
+        touch(MotionEvent.ACTION_DOWN, 20f)
+        touch(MotionEvent.ACTION_MOVE, 100_000f)
+        touch(MotionEvent.ACTION_UP, 100_000f)
+        assertEquals(bottom, (view.layoutParams as WindowManager.LayoutParams).y)
+        assertEquals(bottom, prefs().getInt("floating_top", -1))
         floating.destroy()
         assertTrue(windowViews(floating.get()).none { (it.layoutParams as WindowManager.LayoutParams).type == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY })
     }
@@ -8468,15 +8475,29 @@ class ListeningTest {
     fun theArtistIsToldInPartsAndAskedAgainAfterFailing() {
         val openAi = signedInWithChatGpt()
         val answers = openAi.reply
-        openAi.reply = { body -> if ("get to know the artists" in body.getString("instructions")) 500 to "" else answers(body) }
+        val stillWriting = CountDownLatch(1)
+        openAi.reply = { body ->
+            if ("get to know the artists" in body.getString("instructions")) {
+                check(stillWriting.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+                500 to ""
+            } else answers(body)
+        }
         wordsOf(null, "Night sky\\nStars", openAi = openAi)
         waitForWords()
-        aboutSong(R.string.song_tab_artist)
+        val progress = SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate)
+        try {
+            aboutSong(R.string.song_tab_artist)
+            waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(progress).fetchSemanticsNodes().isNotEmpty() }
+            assertFalse(shown("Night pop."))
+        } finally {
+            stillWriting.countDown()
+        }
         waitUntil(TIMEOUT_MS) { shown(string(R.string.lyrics_about_artist_failed)) }
         openAi.reply = answers
         click(string(R.string.retry_button))
         waitForText("Night pop.")
         assertTrue(shown("Origin") && shown("Rome") && shown("Sunrise") && shown("2020"))
+        composeRule.onNode(progress).assertDoesNotExist()
         // Asked about again, it's there already.
         val asked = openAi.askedFor("get to know the artists")
         composeRule.onNode(hasText("Night pop.")).performTouchInput { swipeDown() }
