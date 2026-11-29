@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -22,12 +23,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.shadows.ShadowAudioRecord
+import org.robolectric.shadows.ShadowSystemClock
+import org.robolectric.util.ReflectionHelpers
 import java.io.IOException
+import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -91,6 +96,20 @@ class SongListenerTest {
         assertEquals(ShazamSignature.uri(samples, 16_000), signature.getString("uri"))
         assertEquals("Europe/Paris", body.getString("timezone"))
         assertEquals(setOf("geolocation", "signature", "timestamp", "timezone"), body.keys().asSequence().toSet())
+    }
+
+    @Test
+    fun aFingerprintUsesTheCurrentTimeWhenItIsSent() {
+        answer(NO_MATCH)
+        val before = System.currentTimeMillis()
+        val samples = ShortArray(1_000) { it.toShort() }
+        val current = Shazam(fake.client(), computeDispatcher = Dispatchers.Unconfined)
+        assertEquals(Heard.Nothing, waitForAnswer { current.recognize(samples, samples.size) })
+        val after = System.currentTimeMillis()
+        val sent = JSONObject(fake.requestBodies.single()).getLong("timestamp")
+        // Compare in time order even if the 32-bit stamp wraps while the request is made.
+        val sentAt = before + ((sent - before) and 0xFFFFFFFFL)
+        assertTrue(sentAt in before..after)
     }
 
     @Test
@@ -300,13 +319,16 @@ class SongListenerTest {
 
     @Test
     fun theSoundHeardStartsOnceTheMicrophoneOpensWhichCanTakeAMoment() {
-        var now = 1_000L
+        val before = SystemClock.elapsedRealtime()
         microphone.play(3.0)
         answer(MATCH)
         // As when the sound music apps play is asked of Android.
-        val slow = Microphone { now = 2_500L; microphone.open() }
-        val heard = waitForAnswer { SongListener(slow, shazam, clock = { now }).listen() }
-        assertEquals(2_500L, (heard as Heard.Song).startedAtMs)
+        val slow = Microphone {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(1_500))
+            microphone.open()
+        }
+        val heard = waitForAnswer { SongListener(slow, shazam).listen() }
+        assertEquals(before + 1_500, (heard as Heard.Song).startedAtMs)
     }
 
     @Test
@@ -430,10 +452,12 @@ class SongListenerTest {
     @Test
     fun thePhonesMicrophoneRecordsSixteenKilohertzMono() {
         var made: AudioRecord? = null
+        var empty = false
         ShadowAudioRecord.setSourceProvider { record ->
             made = record
             object : ShadowAudioRecord.AudioRecordSource {
                 override fun readInShortArray(audioData: ShortArray, offsetInShorts: Int, sizeInShorts: Int, isBlocking: Boolean): Int {
+                    if (empty) return 0
                     audioData.fill(7, offsetInShorts, offsetInShorts + sizeInShorts)
                     return sizeInShorts
                 }
@@ -449,6 +473,10 @@ class SongListenerTest {
         assertEquals(AudioFormat.ENCODING_PCM_16BIT, made.audioFormat)
         assertEquals(MediaRecorder.AudioSource.MIC, made.audioSource)
         assertEquals(AudioRecord.RECORDSTATE_RECORDING, made.recordingState)
+        // One second of 16-bit mono sound, even if Android asks for a smaller buffer.
+        assertTrue(ReflectionHelpers.getField<Int>(made, "mNativeBufferSizeInBytes") >= 32_000)
+        empty = true
+        assertEquals(0, recording.read(buffer, 2, 4))
         recording.close()
         assertEquals(AudioRecord.STATE_UNINITIALIZED, made.state)
     }
@@ -461,10 +489,18 @@ class SongListenerTest {
 
     @Test
     fun aMicrophoneMadeButNotReadyIsReleasedAndNoRecording() {
+        var released = false
         val unready = AudioRecordMicrophone {
-            AudioRecord(MediaRecorder.AudioSource.MIC, 16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, 32_000).also { it.release() }
+            object : AudioRecord(MediaRecorder.AudioSource.MIC, 16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, 32_000) {
+                override fun getState() = AudioRecord.STATE_UNINITIALIZED
+                override fun release() {
+                    super.release()
+                    released = true
+                }
+            }
         }
         assertNull(unready.open())
+        assertTrue(released)
     }
 
     @Test
@@ -810,24 +846,39 @@ class SongListenerTest {
         )
         for ((before, next) in pairs) {
             val windows = ArrayDeque(listOf(before, next))
-            var readAt = 0L
             val tap = object : SoundTap {
                 override val rateHz = 16_000
                 override fun read(into: ByteArray): Int {
                     val window = windows.removeFirst()
                     window.copyInto(into)
-                    readAt += 5
                     return window.size
                 }
                 override fun close() = Unit
             }
-            val played = PlayedSound({ tap }, preferences, now = { readAt }, sleep = {})
+            val played = PlayedSound({ tap }, preferences, sleep = { ShadowSystemClock.advanceBy(Duration.ofMillis(it)) })
             val buffer = ShortArray(256)
             val read = checkNotNull(played.open()).use { it.read(buffer, 0, buffer.size) }
             // At 16 kHz, 5 ms is 80 new samples. The two quiet overlaps would suggest only 64.
             assertEquals(80, read)
             val expected = next.takeLast(80).map { (((it.toInt() and 0xFF) - 128) * 256).toShort() }
             assertEquals(expected, buffer.take(read))
+        }
+    }
+
+    @Test
+    fun stoppingAlsoInterruptsTheWaitForThePhonesOwnSound() {
+        val silent = object : SoundTap {
+            override val rateHz = 48_000
+            override fun read(into: ByteArray) = 0
+            override fun close() = Unit
+        }
+        checkNotNull(PlayedSound({ silent }).open()).use { recording ->
+            Thread.currentThread().interrupt()
+            try {
+                assertThrows(InterruptedException::class.java) { recording.read(ShortArray(8), 0, 8) }
+            } finally {
+                Thread.interrupted()
+            }
         }
     }
 
