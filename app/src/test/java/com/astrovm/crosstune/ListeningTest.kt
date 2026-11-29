@@ -7317,6 +7317,8 @@ class ListeningTest {
         assertFalse(described(string(R.string.lyrics_align_center)))
         click(string(R.string.lyrics_size_and_alignment))
         listOf(R.string.lyrics_words_size, R.string.lyrics_reading_size, R.string.lyrics_align_center).forEach { assertTrue(described(string(it))) }
+        // A screen reader is told it's unfolded, and can fold it.
+        composeRule.onNodeWithText(string(R.string.lyrics_size_and_alignment)).assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse))
         composeRule.onNodeWithText(string(R.string.lyrics_size_and_alignment)).performScrollTo().performClick()
         composeRule.waitForIdle()
         assertFalse(described(string(R.string.lyrics_words_size)))

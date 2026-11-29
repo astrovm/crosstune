@@ -470,17 +470,26 @@ class SettingsScreenTest {
 
     @Test
     fun whatASongNotFoundDoesShowsOnlyOnceItsAnswerIsKept() {
-        var state by mutableStateOf(UiState())
-        var picked: NotFoundAction? = null
-        composeRule.setContent { CrosstuneTheme { SettingsScreen(state, ScreenActions(onNotFoundActionChange = { picked = it }), onBack = {}) } }
-        // Asked each time, the asking is where it's answered.
-        composeRule.onNodeWithText(string(R.string.setting_not_found)).assertDoesNotExist()
+        var state by mutableStateOf(UiState(notFoundAction = NotFoundAction.SEARCH))
+        var shown by mutableStateOf(true)
+        composeRule.setContent {
+            CrosstuneTheme { if (shown) SettingsScreen(state, ScreenActions(onNotFoundActionChange = { state = state.copy(notFoundAction = it) }), onBack = {}) }
+        }
         // An answer kept, here is where it's changed, back to asking too.
-        state = UiState(notFoundAction = NotFoundAction.SEARCH)
-        composeRule.onNodeWithText(string(R.string.setting_not_found)).performScrollTo().performClick()
+        val row = composeRule.onNode(hasText(string(R.string.setting_not_found)) and hasClickAction())
+        row.performScrollTo().assertTextEquals(string(R.string.setting_not_found), string(R.string.not_found_search))
+        row.performClick()
         composeRule.onAllNodesWithText(string(R.string.not_found_ask)).onLast().performClick()
         composeRule.waitForIdle()
-        assertEquals(NotFoundAction.ASK, picked)
+        assertEquals(NotFoundAction.ASK, state.notFoundAction)
+        // The row stays where it was, saying so, rather than going from under the finger.
+        row.assertTextEquals(string(R.string.setting_not_found), string(R.string.not_found_ask))
+        // Asked each time, Settings opened again has nothing to change: the asking is where it's answered.
+        shown = false
+        composeRule.waitForIdle()
+        shown = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(string(R.string.setting_not_found)).assertDoesNotExist()
     }
 
     @Test

@@ -268,7 +268,9 @@ private fun SettingsList(state: UiState, actions: ScreenActions, sources: List<S
             DefaultDestinationRow(state, actions.onTargetChange)
             LinkOpensRow(state, actions)
             // Asked when a song isn't found, with a tick to remember the answer: only one remembered has anything to change here.
-            if (state.notFoundAction != NotFoundAction.ASK) NotFoundRow(state.notFoundAction, actions.onNotFoundActionChange)
+            // Set back to asking, the row stays until the list is left, so it never goes from under a finger or a remote.
+            val answered = remember { state.notFoundAction != NotFoundAction.ASK }
+            if (answered) NotFoundRow(state.notFoundAction, actions.onNotFoundActionChange)
             // A TV has nowhere to allow links in, so they can't open here: its page has only the apps and sites added by hand.
             if (state.phone == Phone.TV) {
                 PageRow(stringResource(R.string.settings_custom_title), opener(SOURCES_PAGE), onOpen = { onOpen(SOURCES_PAGE) })

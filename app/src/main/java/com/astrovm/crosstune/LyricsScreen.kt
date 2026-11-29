@@ -188,6 +188,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1031,7 +1033,9 @@ private fun WordsSizes(learning: Learning, actions: ScreenActions, centered: Boo
     if (folded) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(open, role = Role.Button, onValueChange = { open = it })
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { open = !open }
+                // Said as folded or not, rather than as a switch that's on or off.
+                .semantics { if (open) collapse { open = false; true } else expand { open = true; true } }
         ) {
             AppIcon(R.drawable.ic_format_size, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
             Text(stringResource(R.string.lyrics_size_and_alignment), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
