@@ -4579,19 +4579,28 @@ class MainViewModelTest {
         val first = MusicMetadata("Rain", "Orbit", artworkUrl = "https://example.com/rain.jpg")
         val second = MusicMetadata("Stars", "Orbit", artworkUrl = "https://example.com/stars.jpg")
         val model = model()
+
+        fun lookUp(text: String, song: MusicMetadata) {
+            model.onUrlChange(text)
+            model.resolveTypedInput()
+            until("lookup finishes for $text") { model.uiState.result != null || model.uiState.error != null }
+            assertEquals(song, model.uiState.result)
+            assertNull(model.uiState.error)
+        }
+
         model.chooseSong(first)
         until("the first song is looked up") { model.uiState.result == first }
+        val firstLink = model.uiState.history.single { it.metadata == first }.link.url
         model.chooseSong(second)
         until("the second song is looked up") { model.uiState.result == second }
 
-        // An earlier result comes from Recent, not from the last request.
-        model.onUrlChange("Rain by Orbit")
-        model.resolveTypedInput()
-        until("the earlier song is looked up") { model.uiState.result == first }
+        // An earlier result comes from Recent, by its link or by its name, not from the last request.
+        lookUp("  $firstLink  ", first)
+        model.chooseSong(second)
+        until("the second song is looked up again") { model.uiState.result == second }
+        lookUp("Rain by Orbit", first)
         model.clearHistory()
-        model.onUrlChange("Rain by Orbit")
-        model.resolveTypedInput()
-        until("the last song is looked up again") { model.uiState.result == first }
+        lookUp("Rain by Orbit", first)
 
         // Words that name neither a known song nor a link must not open the last request again.
         model.onUrlChange("An unrelated name")
