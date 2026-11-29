@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextClearance
@@ -1823,14 +1824,11 @@ class ListeningTest {
         launch()
         waitUntil(TIMEOUT_MS) { barShown() }
         click(string(R.string.settings_button))
-        click(string(R.string.settings_playing_section))
         val bar = composeRule.onNodeWithText(string(R.string.setting_playing_bar)).performScrollTo()
         bar.assertIsOn()
         bar.performClick()
         bar.assertIsOff()
         assertFalse(prefs().getBoolean("playing_bar", true))
-        checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
-        composeRule.waitForIdle()
         checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
         composeRule.waitForIdle()
         assertFalse(barShown())
@@ -1840,10 +1838,7 @@ class ListeningTest {
         composeRule.waitForIdle()
         assertFalse(barShown())
         click(string(R.string.settings_button))
-        click(string(R.string.settings_playing_section))
         composeRule.onNodeWithText(string(R.string.setting_playing_bar)).performScrollTo().assertIsOff().performClick()
-        checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
-        composeRule.waitForIdle()
         checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
         waitUntil(TIMEOUT_MS) { barShown() }
     }
@@ -5326,7 +5321,6 @@ class ListeningTest {
         prefs().edit().putStringSet("visuals_heavy", setOf(heavy)).putBoolean("visuals_sized", true).commit()
         launch()
         click(string(R.string.settings_button))
-        click(string(R.string.settings_appearance_title))
         composeRule.onNodeWithText(string(R.string.visuals_list_summary, names.size - 1, names.size)).performScrollTo().performClick()
         waitUntil(TIMEOUT_MS) { composeRule.onAllNodesWithTag(ARTWORK_TAG, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         // Tapped, the heavy one plays though it's off, on its own to swipe from, and is switched on from there.
@@ -6227,21 +6221,53 @@ class ListeningTest {
         val openAi = signedInWithChatGpt()
         wordsOf(null, "Night sky\\nStars", openAi = openAi)
         waitUntil(TIMEOUT_MS) { shown("«Stars»") }
-        // Back to the song, then to Settings, where ChatGPT is picked.
-        checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
-        click(string(R.string.settings_button))
-        click(string(R.string.lyrics_button))
+        // Over the words, where Google Translate is picked instead.
+        learnMenu()
         composeRule.onNodeWithText(string(R.string.setting_translation_server)).performScrollTo()
         click(string(R.string.setting_translation_server))
         click("Google Translate")
         assertFalse(prefs().getBoolean("translation_chatgpt", true))
-        assertTrue(shown("Google Translate"))
         // The words are translated again, by Google Translate now.
-        checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
-        composeRule.waitForIdle()
-        checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
-        click(string(R.string.lyrics_button))
         waitUntil(TIMEOUT_MS) { shown("[Stars]") }
+    }
+
+    @Test
+    fun howEarlyLinesLightIsSetOverTheWords() {
+        wordsOf("[00:00.00] Night sky\\n[00:30.00] Stars", "Night sky\\nStars")
+        learnMenu()
+        // A moment before the voice unless set otherwise, said beside it.
+        assertTrue(shown("0.4 sec"))
+        // With no translation showing, nothing about one to set.
+        assertFalse(shown(string(R.string.setting_translate_into)))
+        composeRule.onNode(hasContentDescription(string(R.string.setting_lines_early))).performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(LINES_EARLY_STEPS.indexOf(1_000L).toFloat()) }
+        composeRule.waitForIdle()
+        assertEquals(1_000L, prefs().getLong("lines_early_ms", 0))
+        assertTrue(shown("1 sec"))
+    }
+
+    @Test
+    fun whatTheWordsAreTranslatedIntoAndTheLanguagesLeftAloneAreSetOverTheWords() {
+        prefs().edit().putBoolean("lyrics_translation", true).commit()
+        wordsOf(null, "Night sky\\nStars")
+        learnMenu()
+        // Signed out, Google Translate is all there is, so there's no one to pick.
+        assertFalse(shown(string(R.string.setting_translation_server)))
+        // None left alone at first, and it says so.
+        assertTrue(shown(string(R.string.untranslated_none)))
+        composeRule.onNodeWithText(string(R.string.setting_untranslated)).performScrollTo().performClick()
+        // As many as wanted, with the list staying open.
+        composeRule.onNodeWithText("English").performClick()
+        composeRule.onNodeWithText("Français").performClick()
+        composeRule.waitForIdle()
+        assertEquals(setOf("en", "fr"), prefs().getStringSet("untranslated_languages", null))
+        // Picked again, one is translated again.
+        composeRule.onNodeWithText("English").performClick()
+        composeRule.waitForIdle()
+        assertEquals(setOf("fr"), prefs().getStringSet("untranslated_languages", null))
+        // Beside the setting, the ones picked, as well as in the list.
+        composeRule.onAllNodesWithText("Français").assertCountEquals(2)
+        composeRule.onAllNodesWithText("English").assertCountEquals(1)
     }
 
     @Test

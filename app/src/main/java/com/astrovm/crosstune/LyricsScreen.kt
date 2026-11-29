@@ -729,7 +729,7 @@ private fun LyricsActions(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     // Swiped back, a menu sinks into the bar it came from.
                     Column(Modifier.goingAway(closing, TransformOrigin(0.5f, 1f))) {
-                        LearnMenu(menu == BarMenu.LEARN && state.lyrics.isNotEmpty(), state.learning, state.wordsCentered, actions)
+                        LearnMenu(menu == BarMenu.LEARN && state.lyrics.isNotEmpty(), state, actions)
                         StudyMenu(menu == BarMenu.STUDY && state.lyrics.isNotEmpty(), state, actions, onChooseLines, close)
                         VisualsMenu(menu == BarMenu.VISUALS && state.visuals, state, actions, onOnlyVisuals, close)
                     }
@@ -964,9 +964,20 @@ private val Learning.shows get() = translation || (script != null && reads)
  * three; and a translation, for any.
  */
 @Composable
-private fun LearnMenu(open: Boolean, learning: Learning, centered: Boolean, actions: ScreenActions) {
+private fun LearnMenu(open: Boolean, state: UiState, actions: ScreenActions) {
     if (!open) return
-    MenuCard("lyrics-display-options", vertical = 16.dp) { WordsOptions(learning, actions, centered) }
+    val learning = state.learning
+    MenuCard("lyrics-display-options", vertical = 16.dp) {
+        WordsOptions(learning, actions, state.wordsCentered)
+        // Set here, over the words they change: the language they're put into, the ones read as they are, and who translates.
+        if (learning.translation) {
+            TranslateIntoRow(learning.into, actions.onTranslateIntoChange, inset = 0.dp)
+            UntranslatedRow(learning.untranslated, actions.onUntranslatedChange, inset = 0.dp)
+            // Signed in with ChatGPT, it or Google Translate; without, Google Translate is all there is.
+            if (state.chatGpt.email != null) TranslationSourceRow(learning.chatGptTranslation, actions.onChatGptTranslationChange, inset = 0.dp)
+        }
+        LinesEarlyRow(state.linesEarlyMs, actions.onLinesEarlyChange, inset = 0.dp)
+    }
 }
 
 /** Whether the words are centered: as picked, else on a TV, where they read better from the couch. */

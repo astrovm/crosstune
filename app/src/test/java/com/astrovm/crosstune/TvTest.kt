@@ -164,9 +164,12 @@ class TvTest {
         // Nor are they in settings.
         composeRule.onNode(hasContentDescription(string(R.string.settings_button))).performClick()
         composeRule.waitForIdle()
-        openPage(R.string.settings_links_section)
-        assertTrue(shown(string(R.string.setting_show_in_crosstune_first)))
+        assertTrue(shown(string(R.string.setting_link_opens)))
         assertTrue(!shown(string(R.string.settings_links_title)))
+        // Only the apps and sites added by hand, on a page of their own.
+        openPage(R.string.settings_custom_title)
+        assertTrue(shown(string(R.string.settings_custom_title)))
+        assertTrue(!shown(string(R.string.service_spotify)))
     }
 
     @Test
@@ -179,18 +182,6 @@ class TvTest {
         assertTrue(shown(string(R.string.fix_step_pick, string(R.string.android_notification_access))))
         assertTrue(shown(string(R.string.fix_step_turn_on, string(R.string.app_name))))
         composeRule.onNode(hasText(string(R.string.fix_open_settings))).performClick()
-        composeRule.waitForIdle()
-        assertEquals(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS, shadowOf(app).nextStartedActivity.action)
-    }
-
-    @Test
-    fun onATvFollowingMusicIsTurnedOffFromTheListOfAppsToo() {
-        MainActivity.playbackFactory = { FakePlayback().apply { access = true } }
-        launch()
-        composeRule.onNode(hasContentDescription(string(R.string.settings_button))).performClick()
-        composeRule.waitForIdle()
-        openPage(R.string.lyrics_button)
-        composeRule.onNodeWithText(string(R.string.setting_lyrics_follow)).performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS, shadowOf(app).nextStartedActivity.action)
     }
@@ -286,16 +277,11 @@ class TvTest {
         launch()
         composeRule.onNode(hasContentDescription(string(R.string.settings_button))).performClick()
         composeRule.waitForIdle()
-        openPage(R.string.settings_appearance_title)
-        val slider = composeRule.onNode(hasContentDescription(string(R.string.setting_visuals_change)))
+        val slider = composeRule.onNode(hasContentDescription(string(R.string.setting_offline_space)))
         fun shown() = slider.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
         val before = shown()
         slider.performScrollTo().requestFocus()
-        // The last row of its page: down has nowhere to go, and still doesn't slide it.
         slider.performKeyInput { pressKey(Key.DirectionDown) }
-        composeRule.waitForIdle()
-        assertEquals(before, shown())
-        slider.performKeyInput { pressKey(Key.DirectionUp) }
         composeRule.waitForIdle()
         slider.assertIsNotFocused()
         assertEquals(before, shown())
@@ -647,27 +633,16 @@ class TvTest {
     @Test
     fun onATvBackFromAPageLandsOnTheRowThatOpenedIt() {
         settingsByRemote()
-        val links = composeRule.onNode(hasText(string(R.string.settings_links_section)) and hasClickAction())
-        links.performScrollTo().requestFocus()
-        pressOnFocused(Key.DirectionCenter)
-        assertTrue(shown(string(R.string.settings_custom_title)))
-        checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
-        composeRule.waitForIdle()
-        links.assertIsFocused()
-
-        // A page opened from a page goes back to its row there, and that page to its own on the list.
-        val look = composeRule.onNode(hasText(string(R.string.settings_appearance_title)) and hasClickAction())
-        look.performScrollTo().requestFocus()
-        pressOnFocused(Key.DirectionCenter)
-        val visuals = composeRule.onNode(hasText(string(R.string.setting_visuals_list)) and hasClickAction())
-        visuals.performScrollTo().requestFocus()
-        pressOnFocused(Key.DirectionCenter)
-        checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
-        composeRule.waitForIdle()
-        visuals.assertIsFocused()
-        checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
-        composeRule.waitForIdle()
-        look.assertIsFocused()
+        // Each page the list opens goes back to its own row.
+        for (title in listOf(R.string.settings_custom_title, R.string.settings_chatgpt_title, R.string.settings_visuals_title, R.string.settings_about_title)) {
+            val row = composeRule.onNode(hasText(string(title)) and hasClickAction())
+            row.performScrollTo().requestFocus()
+            pressOnFocused(Key.DirectionCenter)
+            assertTrue(!shown(string(R.string.setting_link_opens)) && !shown(string(R.string.setting_playing_bar)))
+            checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
+            composeRule.waitForIdle()
+            row.assertIsFocused()
+        }
     }
 
     /** The rows of things to fix, each opening its steps; their click is labelled Fix. */
@@ -692,14 +667,14 @@ class TvTest {
 
     @Test
     fun onATvBackFromTheFixListToSettingsLandsOnTheSettingTheRemoteWasOn() {
-        settingsByRemote(R.string.lyrics_button)
-        val follow = composeRule.onNode(hasText(string(R.string.setting_lyrics_follow)))
+        settingsByRemote()
+        val follow = composeRule.onNode(hasText(string(R.string.setting_playing_bar)))
         follow.performScrollTo().requestFocus()
         // The fix list is as deep as settings, and goes back to it when opened over it.
         composeRule.runOnIdle { model().openFixes() }
-        composeRule.waitUntil(5_000) { shown(string(R.string.fix_title)) && !shown(string(R.string.setting_lyrics_follow)) }
+        composeRule.waitUntil(5_000) { shown(string(R.string.fix_title)) && !shown(string(R.string.setting_playing_bar)) }
         checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
-        composeRule.waitUntil(5_000) { shown(string(R.string.setting_lyrics_follow)) }
+        composeRule.waitUntil(5_000) { shown(string(R.string.setting_playing_bar)) }
         composeRule.waitForIdle()
         follow.assertIsFocused()
     }
@@ -1041,11 +1016,11 @@ class TvTest {
     }
 
     @Test
-    fun onATvBackFromTheStepsASettingOpensLandsOnThatSetting() {
-        settingsByRemote(R.string.lyrics_button)
-        val follow = composeRule.onNode(hasText(string(R.string.setting_lyrics_follow)))
+    fun onATvBackFromStepsOpenedOverSettingsLandsOnTheSettingTheRemoteWasOn() {
+        settingsByRemote()
+        val follow = composeRule.onNode(hasText(string(R.string.setting_playing_bar)))
         follow.performScrollTo().requestFocus()
-        pressOnFocused(Key.DirectionCenter)
+        composeRule.runOnIdle { model().fixSteps(listOf(Need.Follow)) }
         composeRule.waitUntil(5_000) { shown(string(R.string.fix_step_turn_on, string(R.string.app_name))) }
         checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
         composeRule.waitUntil(5_000) { !shown(string(R.string.fix_step_turn_on, string(R.string.app_name))) }

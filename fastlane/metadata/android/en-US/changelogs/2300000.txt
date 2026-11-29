@@ -1,1 +1,1 @@
-Settings are simpler: a short list, with each topic on its own page.
+Settings are simpler: one short list, and one question for what a link does. Pure black is now a theme. Translation choices and "Show lines early" moved to the lyrics, in the "Readings and translation" menu.

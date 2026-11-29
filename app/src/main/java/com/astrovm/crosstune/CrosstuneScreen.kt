@@ -259,11 +259,9 @@ internal data class ScreenActions(
     /** Where tapped and shared links go: an app, or null for Crosstune. */
     val onShowInCrosstuneFirstChange: (Boolean) -> Unit = {},
     val onPlayRightAwayChange: (Boolean) -> Unit = {},
-    val onCleanLinksChange: (Boolean) -> Unit = {},
     val onKeepOffline: () -> Unit = {},
     val onOfflineSpaceChange: (Int) -> Unit = {},
     val onOfflineLikesChange: (Boolean) -> Unit = {},
-    val onShareSheetAppsChange: (Boolean) -> Unit = {},
     val onWakesForNextSongChange: (Boolean) -> Unit = {},
     val onOnlyMusicVideosChange: (Boolean) -> Unit = {},
     val onLanguageChange: (String?) -> Unit = {},
@@ -406,7 +404,6 @@ internal data class ScreenActions(
     val onAllowFollowing: () -> Unit = {},
     /** Lets Crosstune show over other apps, so it comes back over a music app it opens: in one tap with Shizuku or root, otherwise the steps show how. */
     /** Opens Android's page for Crosstune seeing what music apps play, where it's turned off too. */
-    val onOpenFollowAccess: () -> Unit = {},
     /** Opens Crosstune's App info, where restricted settings are allowed. */
     val onOpenAppInfo: () -> Unit = {},
     val onThemeChange: (ThemeMode) -> Unit = {},
@@ -427,7 +424,6 @@ internal data class ScreenActions(
     val onPlayingBarChange: (Boolean) -> Unit = {},
     /** How far ahead of the voice a line lights, one of [LINES_EARLY_STEPS]. */
     val onLinesEarlyChange: (Long) -> Unit = {},
-    val onNextLineAheadChange: (Long) -> Unit = {},
     /** Floats the words over other apps now, asking Android first if need be. */
     val onFloat: () -> Unit = {},
     /** Visuals on or off behind the words; on asks for the microphone, which Android needs to share what plays. */
