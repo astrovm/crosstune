@@ -1745,10 +1745,14 @@ class MainActivityTest {
         val spotify = MusicService.SPOTIFY.packageName
         val phone = FakePlayback().apply { access = true }
         MainActivity.playbackFactory = { phone }
+        val version = "v9.8.7"
+        shadowOf(app.packageManager).getInternalMutablePackageInfo(app.packageName).versionName = version
+        val musicBrainzAgents = java.util.concurrent.CopyOnWriteArrayList<String>()
         prefs().edit().putString("default_target", "SPOTIFY").commit()
         val first = "1firstAAAAAAAAAAAAAAAA"
         val second = "2secondBBBBBBBBBBBBBBB"
         fake.handler = { request ->
+            if (request.url.host == "musicbrainz.org") musicBrainzAgents += request.header("User-Agent").orEmpty()
             when {
                 request.url.host == "api.deezer.com" -> FakeSpotify.html(
                     request,
@@ -1768,6 +1772,7 @@ class MainActivityTest {
         click(string(R.string.play_all_in, string(MusicService.SPOTIFY.labelRes)))
         waitUntil { phone.opened.isNotEmpty() }
         assertEquals(spotify to "https://open.spotify.com/track/$first", phone.opened.single())
+        assertEquals(setOf("Crosstune/$version (https://github.com/astrovm/crosstune)"), musicBrainzAgents.toSet())
         composeRule.runOnIdle { phone.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime()), "Spotify", canSeek = true, appPackage = spotify) }
         composeRule.runOnIdle { phone.inApp(spotify).value = AppPlays(MusicMetadata("First Song", "Band"), 3) }
         composeRule.runOnIdle { phone.inApp(spotify).value = AppPlays(MusicMetadata("Album Song", "Band"), 4) }
