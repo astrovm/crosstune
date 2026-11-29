@@ -311,6 +311,7 @@ class NoticeWordsTest {
         Notices.open = { name -> reads += name; open(name) }
         val cache = LicenseCache()
         val first = cache.words("es")
+        assertEquals("Presets de MilkDrop", first?.getValue("MilkDrop presets")?.name)
         // Another pass gets the same words.
         assertSame(first, cache.words("es"))
         assertEquals(listOf("notices-es.txt"), reads.filter { it == "notices-es.txt" })
