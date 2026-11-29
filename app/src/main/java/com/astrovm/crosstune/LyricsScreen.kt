@@ -966,17 +966,7 @@ private val Learning.shows get() = translation || (script != null && reads)
 @Composable
 private fun LearnMenu(open: Boolean, learning: Learning, centered: Boolean, actions: ScreenActions) {
     if (!open) return
-    val maxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.55f
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.large,
-        shadowElevation = 6.dp,
-        modifier = Modifier.padding(bottom = 12.dp).fillMaxWidth().testTag("lyrics-display-options")
-    ) {
-        Column(Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(16.dp)) {
-            WordsOptions(learning, actions, centered)
-        }
-    }
+    MenuCard("lyrics-display-options", vertical = 16.dp) { WordsOptions(learning, actions, centered) }
 }
 
 /** Whether the words are centered: as picked, else on a TV, where they read better from the couch. */
@@ -1009,10 +999,10 @@ internal fun WordsOptions(learning: Learning, actions: ScreenActions, centered: 
         }
     }
     if (script == Script.JAPANESE && (learning.romanized || learning.showsAs == WordsAs.LATIN)) {
-        ReadingSwitch(R.string.lyrics_romaji_typed, learning.romajiTyped, actions.onRomajiTypedChange)
+        MenuSwitch(R.string.lyrics_romaji_typed, learning.romajiTyped, style = MaterialTheme.typography.bodyMedium, onChange = actions.onRomajiTypedChange)
     }
     if (script == Script.JAPANESE && learning.showsAs == WordsAs.KANA) {
-        ReadingSwitch(R.string.lyrics_katakana_as_hiragana, learning.katakanaAsHiragana, actions.onKatakanaAsHiraganaChange)
+        MenuSwitch(R.string.lyrics_katakana_as_hiragana, learning.katakanaAsHiragana, style = MaterialTheme.typography.bodyMedium, onChange = actions.onKatakanaAsHiraganaChange)
     }
     SizeSlider(R.string.lyrics_words_size, learning.wordsScale, MIN_WORDS_SCALE..MAX_WORDS_SCALE, actions.onWordsScaleChange)
     if (centered != null) AlignPicker(centered, actions.onWordsCenteredChange)
@@ -1069,20 +1059,6 @@ internal fun sizeShare(scale: Float, range: ClosedFloatingPointRange<Float>): Fl
     if (range.endInclusive <= range.start) return 0.01f
     val position = ((scale - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
     return 0.01f + position * 0.99f
-}
-
-/** A setting that takes effect as soon as its switch changes. */
-@Composable
-private fun ReadingSwitch(@StringRes label: Int, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange)
-    ) {
-        // Under its words where a word of theirs wouldn't fit beside it.
-        LabelAndValue(label = { LabelText(stringResource(label), style = MaterialTheme.typography.bodyMedium) }, modifier = Modifier.weight(1f)) {
-            Switch(checked = on, onCheckedChange = null)
-        }
-    }
 }
 
 /** A few words over what follows in a menu, small and quiet. */
@@ -1152,7 +1128,7 @@ private fun StudyMenu(open: Boolean, state: UiState, actions: ScreenActions, onC
         }
         // Chords are learned like lines are, so they're switched on here.
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        MenuSwitch(R.string.lyrics_chords, state.chords.on, R.drawable.ic_chords, actions.onChordsChange)
+        MenuSwitch(R.string.lyrics_chords, state.chords.on, R.drawable.ic_chords, onChange = actions.onChordsChange)
     }
 }
 
@@ -1579,7 +1555,7 @@ private fun VisualsMenu(open: Boolean, state: UiState, actions: ScreenActions, o
 
 /** A card above the bar, the same shape as the readings one, tall enough to scroll on a short screen. */
 @Composable
-private fun MenuCard(tag: String, content: @Composable () -> Unit) {
+private fun MenuCard(tag: String, vertical: Dp = 8.dp, content: @Composable () -> Unit) {
     val maxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.55f
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1587,7 +1563,7 @@ private fun MenuCard(tag: String, content: @Composable () -> Unit) {
         shadowElevation = 6.dp,
         modifier = Modifier.padding(bottom = 12.dp).fillMaxWidth().testTag(tag)
     ) {
-        Column(Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = vertical)) {
             content()
         }
     }
@@ -1617,14 +1593,14 @@ private fun MenuAction(@DrawableRes icon: Int, @StringRes label: Int, trailing: 
 
 /** A setting in a card, switched as soon as it changes, and the card stays open. */
 @Composable
-internal fun MenuSwitch(@StringRes label: Int, on: Boolean, @DrawableRes icon: Int? = null, onChange: (Boolean) -> Unit) {
+internal fun MenuSwitch(@StringRes label: Int, on: Boolean, @DrawableRes icon: Int? = null, style: TextStyle = MaterialTheme.typography.bodyLarge, onChange: (Boolean) -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange)
     ) {
         if (icon != null) AppIcon(icon, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
         // Under its words where a word of theirs wouldn't fit beside it.
-        LabelAndValue(label = { LabelText(stringResource(label), style = MaterialTheme.typography.bodyLarge) }, modifier = Modifier.weight(1f)) {
+        LabelAndValue(label = { LabelText(stringResource(label), style = style) }, modifier = Modifier.weight(1f)) {
             Switch(checked = on, onCheckedChange = null)
         }
     }
@@ -1734,41 +1710,31 @@ private fun TimedLyrics(
         SystemClock.elapsedRealtime().let { now -> TimingLog.note("lit $active at $now pos ${state.following?.clock?.positionAt(now)}") }
         if (active >= 0) list.animateScrollToItem(active, scrollOffset = -third)
     }
-    LazyColumn(
-        state = list,
-        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 160.dp),
-        verticalArrangement = Arrangement.spacedBy(look.gap),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxSize()
-    ) {
-        itemsIndexed(lines) { index, line ->
-            Box(Modifier.widthIn(max = look.width).fadedAtEdges(list, index)) {
-                LyricLineText(
-                    line.text,
-                    words = line.words,
-                    timeMs = line.timeMs,
-                    nextMs = ChordSheets.knownEnd(line, lines.getOrNull(index + 1)?.takeIf { it.heard }?.timeMs),
-                    chords = chords.getOrNull(index),
-                    following = following,
-                    place = following?.let { index.compareTo(active) },
-                    coming = index == coming && index > active && line.words.isEmpty(),
-                    // Before the first line, e.g. in an intro, none is lit, so none is dimmed either.
-                    waiting = active < 0,
-                    // Tapping a line puts the words in time with it while syncing; otherwise it moves the music app there, when it can.
-                    onSeek = when {
-                        syncing -> ({ actions.onSyncLine(index) })
-                        following?.canSeek == true && following.timingKnown && line.heard -> ({ actions.onSeekLyrics(line.timeMs) })
-                        else -> null
-                    },
-                    seekLabel = if (syncing) R.string.lyrics_sync_line else R.string.lyrics_jump,
-                    onStudy = { onStudy(index) },
-                    help = state.learning.helpFor(index),
-                    textScale = state.learning.wordsScale,
-                    centered = state.wordsCentered,
-                    look = look
-                )
-            }
-        }
+    WordsList(lines, list, look, top = 24.dp, bottom = 160.dp) { index, line ->
+        LyricLineText(
+            line.text,
+            words = line.words,
+            timeMs = line.timeMs,
+            nextMs = ChordSheets.knownEnd(line, lines.getOrNull(index + 1)?.takeIf { it.heard }?.timeMs),
+            chords = chords.getOrNull(index),
+            following = following,
+            place = following?.let { index.compareTo(active) },
+            coming = index == coming && index > active && line.words.isEmpty(),
+            // Before the first line, e.g. in an intro, none is lit, so none is dimmed either.
+            waiting = active < 0,
+            // Tapping a line puts the words in time with it while syncing; otherwise it moves the music app there, when it can.
+            onSeek = when {
+                syncing -> ({ actions.onSyncLine(index) })
+                following?.canSeek == true && following.timingKnown && line.heard -> ({ actions.onSeekLyrics(line.timeMs) })
+                else -> null
+            },
+            seekLabel = if (syncing) R.string.lyrics_sync_line else R.string.lyrics_jump,
+            onStudy = { onStudy(index) },
+            help = state.learning.helpFor(index),
+            textScale = state.learning.wordsScale,
+            centered = state.wordsCentered,
+            look = look
+        )
     }
 }
 
@@ -1779,20 +1745,26 @@ private fun LyricLines(state: UiState, onStudy: (Int) -> Unit) {
     val chords = rememberChords(state.chords, lines)
     val list = rememberLazyListState()
     val look = WordsLook.on(state.phone)
+    WordsList(lines, list, look, top = 16.dp, bottom = BAR_ROOM) { index, line ->
+        LyricLineText(
+            line, place = null, chords = chords.getOrNull(index), onSeek = null, onStudy = { onStudy(index) }, help = state.learning.helpFor(index),
+            textScale = state.learning.wordsScale, centered = state.wordsCentered, look = look
+        )
+    }
+}
+
+/** A song's [lines] down the screen, each no wider than reads well and fading out at the list's edges. */
+@Composable
+private fun <T> WordsList(lines: List<T>, list: LazyListState, look: WordsLook, top: Dp, bottom: Dp, line: @Composable (Int, T) -> Unit) {
     LazyColumn(
         state = list,
-        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = BAR_ROOM),
+        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = top, bottom = bottom),
         verticalArrangement = Arrangement.spacedBy(look.gap),
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxSize()
     ) {
-        itemsIndexed(lines) { index, line ->
-            Box(Modifier.widthIn(max = look.width).fadedAtEdges(list, index)) {
-                LyricLineText(
-                    line, place = null, chords = chords.getOrNull(index), onSeek = null, onStudy = { onStudy(index) }, help = state.learning.helpFor(index),
-                    textScale = state.learning.wordsScale, centered = state.wordsCentered, look = look
-                )
-            }
+        itemsIndexed(lines) { index, one ->
+            Box(Modifier.widthIn(max = look.width).fadedAtEdges(list, index)) { line(index, one) }
         }
     }
 }
@@ -1846,50 +1818,46 @@ private const val NUDGE_MS = 500L
  * A strip over the words while they're put in time: tap the line being sung, as often as it takes.
  * Reset puts them back as they were found, once any line was moved.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SyncStrip(synced: Boolean, actions: ScreenActions, onDone: () -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-    ) {
-        // In big type, the hint goes above its tools: squeezed beside them, it went down a letter a line, over the words.
-        val stacked = LocalDensity.current.fontScale > 1.3f
-        FlowRow(verticalArrangement = Arrangement.Center, modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
-            Text(stringResource(R.string.lyrics_sync_hint), style = MaterialTheme.typography.bodyMedium,
-                modifier = (if (stacked) Modifier.fillMaxWidth() else Modifier.weight(1f)).align(Alignment.CenterVertically))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { actions.onNudgeSync(-NUDGE_MS) }) {
-                    AppIcon(R.drawable.ic_chevron_right, contentDescription = stringResource(R.string.lyrics_sync_earlier), modifier = Modifier.rotate(180f))
-                }
-                IconButton(onClick = { actions.onNudgeSync(NUDGE_MS) }) { AppIcon(R.drawable.ic_chevron_right, contentDescription = stringResource(R.string.lyrics_sync_later)) }
-                if (synced) TextButton(onClick = actions.onResetSync) { Text(stringResource(R.string.lyrics_sync_reset)) }
-                IconButton(onClick = onDone) { AppIcon(R.drawable.ic_check, contentDescription = stringResource(R.string.lyrics_sync_done)) }
-            }
+    Strip(R.string.lyrics_sync_hint, centered = true) {
+        IconButton(onClick = { actions.onNudgeSync(-NUDGE_MS) }) {
+            AppIcon(R.drawable.ic_chevron_right, contentDescription = stringResource(R.string.lyrics_sync_earlier), modifier = Modifier.rotate(180f))
         }
+        IconButton(onClick = { actions.onNudgeSync(NUDGE_MS) }) { AppIcon(R.drawable.ic_chevron_right, contentDescription = stringResource(R.string.lyrics_sync_later)) }
+        if (synced) TextButton(onClick = actions.onResetSync) { Text(stringResource(R.string.lyrics_sync_reset)) }
+        IconButton(onClick = onDone) { AppIcon(R.drawable.ic_check, contentDescription = stringResource(R.string.lyrics_sync_done)) }
     }
 }
 
 /** A strip over the words: they can follow the music app playing the song, once it's allowed. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FollowOffer(actions: ScreenActions, fixing: Boolean, onDismiss: () -> Unit) {
+    Strip(R.string.lyrics_follow_allow, centered = false) {
+        OneTapButton(stringResource(R.string.follow_turn_on), actions.onAllowFollowing, fixing = fixing)
+        IconButton(onClick = onDismiss) { AppIcon(R.drawable.ic_close, contentDescription = stringResource(R.string.dismiss_button)) }
+    }
+}
+
+/** A strip over the words: what it [says], and its tools beside that, [centered] on it or a little apart. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Strip(@StringRes says: Int, centered: Boolean, tools: @Composable RowScope.() -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         shape = MaterialTheme.shapes.large,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
     ) {
+        // In big type, what it says goes above its tools: squeezed beside them, it went down a letter a line, over the words.
         val stacked = LocalDensity.current.fontScale > 1.3f
-        FlowRow(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
-            Text(stringResource(R.string.lyrics_follow_allow), style = MaterialTheme.typography.bodyMedium,
-                modifier = if (stacked) Modifier.fillMaxWidth() else Modifier.weight(1f))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OneTapButton(stringResource(R.string.follow_turn_on), actions.onAllowFollowing, fixing = fixing)
-                IconButton(onClick = onDismiss) { AppIcon(R.drawable.ic_close, contentDescription = stringResource(R.string.dismiss_button)) }
-            }
+        FlowRow(
+            verticalArrangement = if (centered) Arrangement.Center else Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+        ) {
+            val width = if (stacked) Modifier.fillMaxWidth() else Modifier.weight(1f)
+            Text(stringResource(says), style = MaterialTheme.typography.bodyMedium, modifier = if (centered) width.align(Alignment.CenterVertically) else width)
+            Row(verticalAlignment = Alignment.CenterVertically, content = tools)
         }
     }
 }
