@@ -10,7 +10,7 @@ internal class LyricSpacing(copies: List<String>) {
         val existing = breaks(line)
         val votes = lines[compact(line)].orEmpty().map(::breaks)
         val agreed = votes.groupingBy { it }.eachCount().filterValues { it * 2 > votes.size }.keys.singleOrNull().orEmpty()
-        val additions = if (compact(text) == compact(line) && agreed.size > existing.size && agreed.containsAll(existing)) agreed - existing else emptySet()
+        val additions = if (compact(text) == compact(line) && agreed.containsAll(existing)) agreed - existing else emptySet()
         var at = 0
         var previous: Char? = null
         return parts.map { part ->
