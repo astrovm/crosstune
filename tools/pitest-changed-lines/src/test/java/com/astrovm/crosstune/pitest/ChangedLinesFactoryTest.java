@@ -129,6 +129,17 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void aTestOnlyPackageLookupDoesNotHideTheLookupUsedByTheApp() {
+        String owner = "com/astrovm/crosstune/DestinationStore";
+        String file = "Destinations.kt";
+        String signature = "(Ljava/lang/String;)Z";
+        String returnsFalse = "replaced boolean return with false for " + owner + "::";
+        assertTrue(AppMutationExclusions.ignore(changedCall(owner, file, "_init_$lambda$1", signature, returnsFalse + "_init_$lambda$1")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner, file, "offered$lambda$0", signature, returnsFalse + "offered$lambda$0")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner, file, "_init_$lambda$0", signature, returnsFalse + "_init_$lambda$0")));
+    }
+
+    @Test
     public void unusedReportGettersDoNotExcludeTheWireFormatOrLiveGetters() {
         String file = "Feedback.kt";
         String report = "com/astrovm/crosstune/Report";

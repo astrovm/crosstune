@@ -50,6 +50,10 @@ final class AppMutationExclusions {
                     change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-");
             // The fallback tile letter's color has no effect on where links open or which frontend they use.
             case "Frontend.kt" -> method.equals("getColor");
+            // Only tests omit the package lookup. MainViewModel always supplies Android's installation check.
+            case "Destinations.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/DestinationStore") &&
+                method.equals("_init_$lambda$1") && mutation.getId().getLocation().getMethodDesc().equals("(Ljava/lang/String;)Z") &&
+                change.equals("replaced boolean return with false for com/astrovm/crosstune/DestinationStore::_init_$lambda$1");
             case "Feedback.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/Report") &&
                 REPORT_UNUSED_GETTERS.contains(method);
             // These steps keep the same instructions and accessible controls without the decoration.
