@@ -274,6 +274,7 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    @Config(sdk = [29])
     fun kanjiAreWrittenAsChinaDoesOnlyInNamesThatHaveSome() {
         assertEquals("终わり", SongNames.asChinaWrites("終わり"))
         assertEquals("Ending", SongNames.asChinaWrites("Ending"))
