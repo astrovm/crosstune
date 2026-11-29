@@ -15,11 +15,13 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import okhttp3.Call
 import okhttp3.EventListener
 import okhttp3.FormBody
+import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.time.Duration
 import androidx.lifecycle.viewModelScope
@@ -483,11 +485,32 @@ class MainViewModelTest {
         Following(PlaybackClock(1_000, android.os.SystemClock.elapsedRealtime(), playing = playing), "Spotify", seek, app, canSkipNext = skipNext, canSkipPrevious = skipPrevious, shuffle = shuffle, repeat = repeat, like = like, upNext = upNext)
 
     /** A model whose music app plays [song], offered as playing now, with the player open on it when [open]. */
-    private fun playingModel(playback: FakePlayback, open: Boolean = true, sleepTimer: SleepTimer? = null, phone: Phone = Phone.OTHER, lyricsFinder: LyricsFinder? = null, keptOnDisk: LookupCache? = null, reports: ReportSender? = null, listener: SongHearing = SongHearing { Heard.Nothing }, queueOrder: QueueOrder? = null, playQueue: PlayQueue? = null, lookAhead: Boolean = true, sungReadings: SungReadings? = null, translator: Translator? = null): MainViewModel {
+    private fun playingModel(
+        playback: FakePlayback,
+        open: Boolean = true,
+        sleepTimer: SleepTimer? = null,
+        phone: Phone = Phone.OTHER,
+        lyricsFinder: LyricsFinder? = null,
+        keptOnDisk: LookupCache? = null,
+        reports: ReportSender? = null,
+        listener: SongHearing = SongHearing { Heard.Nothing },
+        queueOrder: QueueOrder? = null,
+        playQueue: PlayQueue? = null,
+        lookAhead: Boolean = true,
+        sungReadings: SungReadings? = null,
+        translator: Translator? = null,
+        chatGpt: ChatGpt? = null,
+        tutor: ChatGptTutor? = null
+    ): MainViewModel {
         playback.access = true
         playback.onThePhone = Heard.Song(song, null, app = "com.spotify")
         val ordered = queueOrder?.ordering(playback) ?: playback
-        val model = model(playback = playQueue?.skipping(ordered) ?: ordered, sleepTimer = sleepTimer, phone = phone, lyricsFinder = lyricsFinder, keptOnDisk = keptOnDisk, reports = reports, listener = listener, queueOrder = queueOrder, playQueue = playQueue, lookAhead = lookAhead, sungReadings = sungReadings, translator = translator)
+        val model = model(
+            playback = playQueue?.skipping(ordered) ?: ordered, sleepTimer = sleepTimer, phone = phone,
+            lyricsFinder = lyricsFinder, keptOnDisk = keptOnDisk, reports = reports, listener = listener,
+            queueOrder = queueOrder, playQueue = playQueue, lookAhead = lookAhead, sungReadings = sungReadings,
+            translator = translator, chatGpt = chatGpt, tutor = tutor
+        )
         model.viewModelScope.launch { model.watchPlayingNow() }
         idle()
         if (open) {
@@ -2885,7 +2908,9 @@ class MainViewModelTest {
         reports: ReportSender? = null,
         words: Boolean = true,
         listener: SongHearing = SongHearing { Heard.Nothing },
-        translator: Translator? = null
+        translator: Translator? = null,
+        chatGpt: ChatGpt? = null,
+        tutor: ChatGptTutor? = null
     ): MainViewModel {
         fake.handler = { request ->
             // No answer at all is a service that can't be reached.
@@ -2895,7 +2920,10 @@ class MainViewModelTest {
         // Answered on the thread that asks, so a lookup ahead is done before the words are, and none is
         // still on its way when a test counts what was asked.
         val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
-        val model = playingModel(playback, lyricsFinder = finder, keptOnDisk = keptOnDisk, reports = reports, listener = listener, translator = translator)
+        val model = playingModel(
+            playback, lyricsFinder = finder, keptOnDisk = keptOnDisk, reports = reports, listener = listener,
+            translator = translator, chatGpt = chatGpt, tutor = tutor
+        )
         model.playerLyrics()
         if (words) until("found the words") { model.uiState.lyrics.isNotEmpty() }
         else until("looked for the words") { model.uiState.lyricsFor != null && !model.uiState.isLoadingLyrics }
@@ -3746,9 +3774,15 @@ class MainViewModelTest {
     private fun accountFile() = File(app.noBackupFilesDir, "chatgpt.json").apply { delete() }
 
     /** An account [openAi] answers for, signed in already when [signedIn]. */
-    private fun account(openAi: FakeOpenAi, file: File, signedIn: Boolean): ChatGpt {
-        fake.handler = { request -> openAi.answer(request) ?: FakeSpotify.html(request, "") }
-        val account = ChatGpt(fake.client(), file, app.packageName)
+    private fun account(
+        openAi: FakeOpenAi,
+        file: File,
+        signedIn: Boolean,
+        backend: FakeSpotify = fake,
+        client: OkHttpClient = backend.client()
+    ): ChatGpt {
+        backend.handler = { request -> openAi.answer(request) ?: FakeSpotify.html(request, "") }
+        val account = ChatGpt(client, file, app.packageName)
         if (signedIn) {
             val result = kotlinx.coroutines.runBlocking {
                 account.signIn(open = { url ->
@@ -3759,6 +3793,52 @@ class MainViewModelTest {
             assertEquals(ChatGptSignInResult.SIGNED_IN, result)
         }
         return account
+    }
+
+    @Test
+    fun closingLyricsStopsEveryAnswerStillBeingWrittenForThoseWords() {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val backend = FakeSpotify()
+        val release = CountDownLatch(1)
+        val cancelled = ConcurrentHashMap.newKeySet<Call>()
+        val client = backend.client().newBuilder().eventListener(object : EventListener() {
+            override fun canceled(call: Call) {
+                if (call.request().url.toString() == ChatGpt.RESPONSES_URL) cancelled += call
+            }
+        }).build()
+        client.dispatcher.maxRequestsPerHost = 12
+        val account = account(openAi, accountFile(), signedIn = true, backend = backend, client = client)
+        val answers = LookupCache(File(app.cacheDir, "teaching-cancel.json"), Dispatchers.Unconfined)
+        val tutor = ChatGptTutor(account, answers)
+        val translator = Translator(fake.client(), answers, Dispatchers.Unconfined)
+        val model = lyricsModel(FakePlayback(), translator = translator, chatGpt = account, tutor = tutor)
+        until("read the account") { model.uiState.chatGpt.email != null }
+        openAi.reply = {
+            check(release.await(5, TimeUnit.SECONDS)) { "The test did not release the teaching answers" }
+            200 to FakeOpenAi.stream("An old answer")
+        }
+
+        try {
+            model.lookUpWord(Word("One"), 0)
+            model.findExamples(0)
+            model.explainLine(0)
+            model.askAboutLine(0, "Why this word?")
+            model.explainSong()
+            model.askAboutSong("Why this song?")
+            model.findWordsToKnow()
+            model.aboutArtist()
+            // Explaining the song also looks for its covers and samples, for nine replies in all.
+            until("started all nine requests") { openAi.asked.size >= 9 }
+            assertEquals(9, openAi.asked.size)
+            model.dismissLyrics()
+
+            assertEquals("Every request for the closed song was cancelled", 9, cancelled.size)
+            assertNull(model.uiState.lyricsFor)
+            assertNull(model.uiState.word)
+            assertNull(model.uiState.learning.examples)
+        } finally {
+            release.countDown()
+        }
     }
 
     @Test
