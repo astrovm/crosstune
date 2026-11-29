@@ -360,25 +360,50 @@ class SettingsScreenTest {
         assertEquals(listOf(true, false) to listOf(false, true), shows to plays)
     }
 
-    @Test
-    fun pureBlackIsOneOfTheLooksAndADarkOne() {
+    /** Shows the theme row over [state], and gives what picking an answer from it asks for: the looks and the blacks. */
+    private fun pickTheme(state: UiState, answer: Int): Pair<List<ThemeMode>, List<Boolean>> {
         val looks = mutableListOf<ThemeMode>()
         val blacks = mutableListOf<Boolean>()
-        show(UiState(theme = ThemeMode.DARK, pureBlack = true), actions = ScreenActions(onThemeChange = { looks += it }, onPureBlackChange = { blacks += it }))
-        val row = composeRule.onNode(hasText(string(R.string.setting_theme)) and hasClickAction()).performScrollTo()
-        row.assert(hasText(string(R.string.setting_pure_black)))
-        row.performClick()
+        show(state, actions = ScreenActions(onThemeChange = { looks += it }, onPureBlackChange = { blacks += it }))
+        composeRule.onNode(hasText(string(R.string.setting_theme)) and hasClickAction()).performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onAllNodesWithText(string(R.string.theme_light)).onLast().performClick()
+        composeRule.onAllNodesWithText(string(answer)).onLast().performClick()
         composeRule.waitForIdle()
-        assertEquals(listOf(ThemeMode.LIGHT) to listOf(false), looks to blacks)
+        return looks to blacks
     }
 
     @Test
-    fun blackSetBeforeWithThePhonesLookShowsAsThePhonesLook() {
-        show(UiState(theme = ThemeMode.SYSTEM, pureBlack = true))
+    fun pureBlackIsOneOfTheLooksAndADarkOne() {
+        assertEquals(listOf(ThemeMode.DARK) to listOf(true), pickTheme(UiState(), R.string.setting_pure_black))
+    }
+
+    @Test
+    fun pureBlackShowsAsThePickedLook() {
+        show(UiState(theme = ThemeMode.DARK, pureBlack = true))
+        composeRule.onNode(hasText(string(R.string.setting_theme)) and hasClickAction()).assert(hasText(string(R.string.setting_pure_black)))
+    }
+
+    @Test
+    fun fromPureBlackPlainDarkOnlyTakesTheBlackAway() {
+        assertEquals(emptyList<ThemeMode>() to listOf(false), pickTheme(UiState(theme = ThemeMode.DARK, pureBlack = true), R.string.theme_dark))
+    }
+
+    @Test
+    fun fromPureBlackLightChangesTheLookAndTakesTheBlackAway() {
+        assertEquals(listOf(ThemeMode.LIGHT) to listOf(false), pickTheme(UiState(theme = ThemeMode.DARK, pureBlack = true), R.string.theme_light))
+    }
+
+    @Test
+    fun blackSetBeforeWithThePhonesLookShowsAsThePhonesLookAndStaysWhenItsPickedAgain() {
+        val before = UiState(theme = ThemeMode.SYSTEM, pureBlack = true)
+        assertEquals(emptyList<ThemeMode>() to emptyList<Boolean>(), pickTheme(before, R.string.language_system_default))
         composeRule.onNodeWithText(string(R.string.setting_pure_black)).assertDoesNotExist()
         composeRule.onNode(hasText(string(R.string.setting_theme)) and hasClickAction()).assert(hasText(string(R.string.language_system_default)))
+    }
+
+    @Test
+    fun blackSetBeforeWithThePhonesLookTurnsDarkWhenPureBlackIsPicked() {
+        assertEquals(listOf(ThemeMode.DARK) to emptyList<Boolean>(), pickTheme(UiState(theme = ThemeMode.SYSTEM, pureBlack = true), R.string.setting_pure_black))
     }
 
     @Test

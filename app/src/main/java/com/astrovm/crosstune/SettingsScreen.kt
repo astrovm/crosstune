@@ -1406,21 +1406,28 @@ private fun NotFoundRow(action: NotFoundAction, onSelect: (NotFoundAction) -> Un
 
 /** Picks light, dark or pure black, which is dark with nothing lit behind the words, or the phone's with "System default". */
 @Composable
-private fun ThemeRow(theme: ThemeMode, pureBlack: Boolean, actions: ScreenActions) = ChoiceRow(
-    stringResource(R.string.setting_theme),
-    listOf(
-        (ThemeMode.SYSTEM to false) to stringResource(R.string.language_system_default),
-        (ThemeMode.LIGHT to false) to stringResource(R.string.theme_light),
-        (ThemeMode.DARK to false) to stringResource(R.string.theme_dark),
-        (ThemeMode.DARK to true) to stringResource(R.string.setting_pure_black)
-    ),
+private fun ThemeRow(theme: ThemeMode, pureBlack: Boolean, actions: ScreenActions) {
     // Black is a kind of dark: set before with another look, it's that look that shows as picked.
-    theme to (pureBlack && theme == ThemeMode.DARK),
-    { (look, black) ->
-        actions.onPureBlackChange(black)
-        actions.onThemeChange(look)
-    }
-)
+    val shown = theme to (pureBlack && theme == ThemeMode.DARK)
+    ChoiceRow(
+        stringResource(R.string.setting_theme),
+        listOf(
+            (ThemeMode.SYSTEM to false) to stringResource(R.string.language_system_default),
+            (ThemeMode.LIGHT to false) to stringResource(R.string.theme_light),
+            (ThemeMode.DARK to false) to stringResource(R.string.theme_dark),
+            (ThemeMode.DARK to true) to stringResource(R.string.setting_pure_black)
+        ),
+        shown,
+        { picked ->
+            // The one showing picked again changes nothing, so the phone's look keeps a black set before.
+            if (picked != shown) {
+                val (look, black) = picked
+                if (black != pureBlack) actions.onPureBlackChange(black)
+                if (look != theme) actions.onThemeChange(look)
+            }
+        }
+    )
+}
 
 /**
  * A setting picked from a short list, with the one picked shown beside its name as [shown]. [mark], when there's
