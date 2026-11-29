@@ -25,6 +25,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
 import org.junit.After
@@ -699,6 +700,7 @@ class FixCenterTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h2000dp-night")
     fun closedForGoodCrosstuneLetsTheGuideGo() {
         installSpotify()
         shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE, true)
@@ -706,7 +708,14 @@ class FixCenterTest {
         openFixes()
         click(string(R.string.setup_check_app, "Spotify"))
         click(string(R.string.open_app_link_settings_button, "Spotify"))
-        assertTrue(GuideActivity.host != null)
+        val host = checkNotNull(GuideActivity.host)
+        // The guide sees Android's dark mode until the app has an explicit theme.
+        assertTrue(host.dark)
+        val model = ViewModelProvider(activity)[MainViewModel::class.java]
+        composeRule.runOnIdle { model.selectTheme(ThemeMode.LIGHT) }
+        assertFalse(host.dark)
+        composeRule.runOnIdle { model.selectTheme(ThemeMode.DARK) }
+        assertTrue(host.dark)
         activity.finish()
         checkNotNull(controller) { "Expected controller to be non-null" }.destroyAndSettle()
         controller = null
