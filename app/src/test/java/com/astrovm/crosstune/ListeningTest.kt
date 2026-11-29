@@ -1954,8 +1954,10 @@ class ListeningTest {
         composeRule.onNodeWithTag(NOW_PLAYING_TAG).performTouchInput {
             down(center)
             moveBy(Offset(0f, -80f))
-            up()
         }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.player?.song == playing }
+        assertNull(controllerModel().uiState.result)
+        composeRule.onRoot().performTouchInput { up() }
         // The player opened as the finger began, and is put away again as it lets go early.
         waitUntil(TIMEOUT_MS) { barShown() && !playerShown() }
     }
@@ -5272,6 +5274,7 @@ class ListeningTest {
         assertEquals(0.7f, prefs().getFloat("visuals_shade", 0f), 0.01f)
         // On to the next, with the menu closing.
         click(string(R.string.visuals_next))
+        assertEquals(1, controllerModel().uiState.visualsSkips)
         assertFalse(shown(string(R.string.visuals_next)))
         assertTrue(visualsShown().isNotEmpty())
         // Never this one again, with the menu closing.
@@ -7987,7 +7990,7 @@ class ListeningTest {
         // Floating, the same switch, set from the floating words' options, is the lyrics' too.
         val floatingWords = floatNow()
         assertEquals(1, floating("ドアをたたいて"))
-        composeRule.runOnIdle { checkNotNull(FloatingLyricsService.host) { "Expected FloatingLyricsService.host to be non-null" }.learningActions.onKatakanaAsHiraganaChange(true) }
+        composeRule.runOnIdle { checkNotNull(FloatingLyricsService.host) { "Expected FloatingLyricsService.host to be non-null" }.actions.onKatakanaAsHiraganaChange(true) }
         waitUntil(TIMEOUT_MS) { floating("どあをたたいて") == 1 }
         assertTrue(prefs().getBoolean("lyrics_katakana_as_hiragana", false))
         floatingWords.destroy()

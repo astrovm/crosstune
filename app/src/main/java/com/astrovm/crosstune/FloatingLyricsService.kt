@@ -53,8 +53,7 @@ import kotlin.math.hypot
 internal interface FloatingHost {
     val state: UiState
     val dark: Boolean
-    val learningActions: ScreenActions
-    /** Everything Crosstune's screen does, for the one covering another app on a TV. */
+    /** The same actions as on Crosstune's screen, including the floating words' settings. */
     val actions: ScreenActions
     fun toggleListening()
     /** Plays or pauses the song in the music app the words follow. */
@@ -264,7 +263,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
                             onChange = host::update,
                             onSave = { host.update(host.state.floating) },
                             onEditorAt = { editor = it },
-                            learning = host.learningActions
+                            learning = host.actions
                         ),
                         controls = controls.value,
                         onControls = { controls.value = it }

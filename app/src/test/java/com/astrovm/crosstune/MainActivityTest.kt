@@ -2259,6 +2259,14 @@ class MainActivityTest {
         waitForText(string(R.string.not_found_on, string(R.string.target_deezer)))
         assertTextAbsent(string(R.string.open_in_spotify))
         assertNull(nextStartedActivity())
+        composeRule.runOnIdle {
+            val prompt = checkNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog()) as androidx.activity.ComponentDialog
+            prompt.onBackPressedDispatcher.onBackPressed()
+        }
+        assertNull(ViewModelProvider(activity)[MainViewModel::class.java].uiState.notFoundOffer)
+        assertNull(nextStartedActivity())
+        composeRule.onNodeWithText("First Song").performScrollTo().performClick()
+        waitForText(string(R.string.not_found_on, string(R.string.target_deezer)))
         click(string(R.string.search_anyway, string(R.string.target_deezer)))
         waitUntil { shadowOf(app).peekNextStartedActivity() != null }
         assertEquals("https://www.deezer.com/search/First%20Song%20Band", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.dataString)
@@ -5585,6 +5593,8 @@ class MainActivityTest {
         composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).performSemanticsAction(SemanticsActions.Dismiss)
         composeRule.waitForIdle()
         assertTextAbsent(string(R.string.lyrics_save_line))
+        val activity = checkNotNull(controller).get()
+        assertNull(ViewModelProvider(activity)[MainViewModel::class.java].uiState.word)
 
         // Then found checked among the song's lines, and let go there.
         click(string(R.string.lyrics_study))
@@ -5983,12 +5993,16 @@ class MainActivityTest {
                     FakeSpotify.html(request, """{"data":[{"id":1,"title":"Plastic Love","link":"https://www.deezer.com/track/1","artist":{"name":"Mariya Takeuchi"}}]}""")
                 request.url.host == "api.deezer.com" && "Made Up" in q ->
                     FakeSpotify.html(request, """{"data":[{"id":3,"title":"Something Else","link":"https://www.deezer.com/track/3","artist":{"name":"Other"}}]}""")
+                request.url.host == "api.deezer.com" && "Night Sky" in q ->
+                    FakeSpotify.html(request, """{"data":[{"id":4,"title":"Night Sky","link":"https://www.deezer.com/track/4","artist":{"name":"Orbit"}}]}""")
+                request.url.host == "api.deezer.com" && "Gentle Rain" in q ->
+                    FakeSpotify.html(request, """{"data":[{"id":5,"title":"Gentle Rain","link":"https://www.deezer.com/track/5","artist":{"name":"Orbit"}}]}""")
                 request.url.host == "api.deezer.com" ->
                     FakeSpotify.html(request, """{"data":[{"id":2,"title":"City Pop Night","link":"https://www.deezer.com/track/2","artist":{"name":"Someone"}}]}""")
                 else -> FakeSpotify.html(request, """{"results":[]}""")
             }
         }
-        launch()
+        val activity = launch()
         typeUrl("japanese 80s plastic song")
         click(string(R.string.search_button))
         waitForText("City Pop Night")
@@ -6010,6 +6024,19 @@ class MainActivityTest {
         click(string(R.string.search_button))
         waitForText(string(R.string.song_search_title))
         assertEquals(asked, openAi.asked.size)
+
+        openAi.reply = { 200 to FakeOpenAi.stream("""[{"title":"Plastic Love","artist":"Mariya Takeuchi"},{"title":"Night Sky","artist":"Orbit"},{"title":"Gentle Rain","artist":"Orbit"}]""") }
+        composeRule.onNode(hasText(string(R.string.dismiss_button))).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(hasSetTextAction()).performTextClearance()
+        typeUrl("city songs for a night commute")
+        click(string(R.string.search_button))
+        waitForText(string(R.string.song_search_playlist))
+        click(string(R.string.song_search_playlist))
+        val model = ViewModelProvider(activity)[MainViewModel::class.java]
+        assertEquals(listOf("Plastic Love", "Night Sky", "Gentle Rain"), model.uiState.result?.tracks?.map { it.title })
+        assertTrue(model.uiState.songSearch.isEmpty())
+        assertEquals("", model.uiState.songSearchQuery)
     }
 
     @Test

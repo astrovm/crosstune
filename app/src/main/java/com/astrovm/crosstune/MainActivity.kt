@@ -192,6 +192,8 @@ class MainActivity : ComponentActivity() {
     /** Set when the words floated as this screen came back in sight, till it's touched: a link it only hands on floats them again. */
     private var floatedWhenBack = false
 
+    private val actions by lazy(LazyThreadSafetyMode.NONE, ::screenActions)
+
     /** What the words floating in their own window show and do, all from here. */
     private val floatingHost = object : FloatingHost {
         override val state get() = viewModel.uiState
@@ -209,18 +211,7 @@ class MainActivity : ComponentActivity() {
                 startActivity(Intent(this@MainActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             }
         }
-        override val learningActions get() = ScreenActions(
-            onWordsAsChange = viewModel::setWordsAs,
-            onReadingsChange = viewModel::setReadings,
-            onRomanizedChange = viewModel::setRomanized,
-            onRomajiTypedChange = viewModel::setRomajiTyped,
-            onKatakanaAsHiraganaChange = viewModel::setKatakanaAsHiragana,
-            onTranslationChange = viewModel::setTranslation,
-            onWordsScaleChange = viewModel::setWordsScale,
-            onReadingScaleChange = viewModel::setReadingScale,
-            onTranslationScaleChange = viewModel::setTranslationScale
-        )
-        override val actions get() = screenActions()
+        override val actions get() = this@MainActivity.actions
         override fun playPause() = viewModel.playPause()
         override fun update(options: FloatingOptions, save: Boolean) = viewModel.setFloating(options, save)
         override fun closed() {
@@ -711,7 +702,7 @@ class MainActivity : ComponentActivity() {
             CrosstuneTheme(darkTheme = dark, palette = viewModel.uiState.palette, pureBlack = viewModel.uiState.pureBlack) {
                 CrosstuneScreen(
                     state = viewModel.uiState,
-                    actions = screenActions()
+                    actions = actions
                 )
             }
         }
