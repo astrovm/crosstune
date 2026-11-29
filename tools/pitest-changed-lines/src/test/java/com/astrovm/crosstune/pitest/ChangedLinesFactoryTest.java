@@ -157,6 +157,45 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void countingPagesBackwardDoesNotHideOtherArithmeticOnTheSameLine() throws IOException {
+        String owner = "com/astrovm/crosstune/YouTubeLinePlayer";
+        ClassNode pagePlayer = new ClassNode();
+        pagePlayer.visit(Opcodes.V17, Opcodes.ACC_FINAL, owner, null, "java/lang/Object", null);
+        MethodNode show = (MethodNode) pagePlayer.visitMethod(0, "show", "()V", null, null);
+        show.visitCode();
+        Label start = new Label();
+        show.visitLabel(start);
+        show.visitLineNumber(LINE, start);
+        int page = increment(show, owner, "page");
+        int deadline = increment(show, owner, "deadline");
+        show.visitInsn(Opcodes.RETURN);
+        show.visitMaxs(5, 1);
+        show.visitEnd();
+        pagePlayer.visitEnd();
+
+        Location where = Location.location(ClassName.fromString(owner), "show", "()V");
+        String file = "LinePlayer.kt";
+        String change = "Replaced long addition with subtraction";
+        MutationDetails earlier = new MutationDetails(new MutationIdentifier(where, page, "MATH"), file, change, LINE, 0);
+        MutationDetails shorter = new MutationDetails(new MutationIdentifier(where, deadline, "MATH"), file, change, LINE, 0);
+        MutationInterceptor changed = interceptor(List.of("com/astrovm/crosstune/LinePlayer.kt:" + LINE));
+        changed.begin(new ClassTree(pagePlayer));
+        assertEquals(List.of(shorter), List.copyOf(changed.intercept(List.of(earlier, shorter), null)));
+        changed.end();
+    }
+
+    private static int increment(MethodNode method, String owner, String field) {
+        method.visitVarInsn(Opcodes.ALOAD, 0);
+        method.visitVarInsn(Opcodes.ALOAD, 0);
+        method.visitFieldInsn(Opcodes.GETFIELD, owner, field, "J");
+        method.visitInsn(Opcodes.LCONST_1);
+        method.visitInsn(Opcodes.LADD);
+        int index = method.instructions.size();
+        method.visitFieldInsn(Opcodes.PUTFIELD, owner, field, "J");
+        return index;
+    }
+
+    @Test
     public void replacingAnEmptyListIsEquivalentButReplacingAListFromTheAppIsnt() throws IOException {
         replacingAnEmptyCollectionIsEquivalent("List", "CollectionsKt");
     }

@@ -111,6 +111,19 @@ final class GeneratedCode {
             previousCode(read) instanceof LdcInsnNode key && "first-release-date".equals(key.cst);
     }
 
+    /** Whether the arithmetic does nothing but advance the given long field by one. */
+    static boolean incrementsLongField(AbstractInsnNode instruction, String owner, String field) {
+        if (instruction.getOpcode() != Opcodes.LADD) return false;
+        var one = previousCode(instruction);
+        return one != null && one.getOpcode() == Opcodes.LCONST_1 &&
+            previousCode(one) instanceof FieldInsnNode read && read.getOpcode() == Opcodes.GETFIELD &&
+            nextCode(instruction) instanceof FieldInsnNode write && write.getOpcode() == Opcodes.PUTFIELD &&
+            previousCode(read) instanceof VarInsnNode from && from.getOpcode() == Opcodes.ALOAD && from.var == 0 &&
+            previousCode(from) instanceof VarInsnNode into && into.getOpcode() == Opcodes.ALOAD && into.var == 0 &&
+            read.owner.equals(owner) && write.owner.equals(owner) && read.name.equals(field) && write.name.equals(field) &&
+            read.desc.equals("J") && write.desc.equals("J");
+    }
+
     /** Recognizes a specific Kotlin check guard and keeps other boundary checks in the same method. */
     static boolean progressGuard(AbstractInsnNode instruction, int opcode, String diagnostic) {
         if (!(instruction instanceof JumpInsnNode test) || test.getOpcode() != opcode) return false;

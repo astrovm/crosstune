@@ -119,10 +119,19 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
             // MusicBrainz asks for the minimum date string, not its object. Either copy of an equal date is the same answer.
             if (mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MusicBrainz") && method.name.equals("albumOf") &&
                 mutation.getDescription().equals("changed conditional boundary") && GeneratedCode.minimumDateTie(method.instructions.get(mutation.getInstructionIndex()))) return true;
+            if (linePlayerPageDirection(method, mutation)) return true;
             if (readingProgressGuard(method, mutation)) return true;
             return methods.computeIfAbsent(method, node -> Optional.ofNullable(GeneratedCode.of(clazz.name().asInternalName(), clazz.rawNode().superName, node)))
                 .map(generated -> generated.at(mutation.getInstructionIndex()))
                 .orElse(false);
+        }
+
+        /** Page IDs are only compared for equality. Counting backward gives exactly the same equal pairs, even across wraparound. */
+        private static boolean linePlayerPageDirection(MethodNode method, MutationDetails mutation) {
+            String owner = "com/astrovm/crosstune/YouTubeLinePlayer";
+            return mutation.getClassName().asInternalName().equals(owner) && method.name.equals("show") &&
+                mutation.getDescription().equals("Replaced long addition with subtraction") &&
+                GeneratedCode.incrementsLongField(method.instructions.get(mutation.getInstructionIndex()), owner, "page");
         }
 
         /** These guards catch a different broken mutation, not a state a real reading can reach. */

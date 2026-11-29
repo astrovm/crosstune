@@ -127,7 +127,7 @@ internal class YouTubeLinePlayer(context: Context) : LinePlayer {
     @Volatile private var loaded: String? = null
     @Volatile private var released = false
     private var serial = 0L
-    private var page: Any? = null
+    private var page = 0L
     private var current: Request? = null
     private var timeout: Runnable? = null
 
@@ -173,10 +173,10 @@ internal class YouTubeLinePlayer(context: Context) : LinePlayer {
         }
         if (loaded == videoId) return web.evaluateJavascript("if (typeof line == 'function') $call", null)
         loaded = videoId
-        val askedPage = Any().also { page = it }
+        val askedPage = ++page
         web.webViewClient = object : WebViewClient() {
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame && askedPage === page) current?.let { complete(it.id, LineEnd.FAILED) }
+                if (request.isForMainFrame && askedPage == page) current?.let { complete(it.id, LineEnd.FAILED) }
             }
         }
         web.loadDataWithBaseURL(LinePlayerPage.BASE_URL, LinePlayerPage.html(videoId, LinePlayerPage.LATEST), "text/html", "utf-8", null)
