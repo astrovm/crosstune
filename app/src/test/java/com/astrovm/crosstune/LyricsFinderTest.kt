@@ -2894,10 +2894,14 @@ class LyricsFinderTest {
             lasting(answer("Asphalt Lady", "Sugiyama Kiyotaka & Omega Tribe", "", synced = romaji), 309.0),
             lasting(answer("ASPHALT LADY", "S.Kiyotaka & Omega Tribe", "", synced = shifted(romaji, 600)), 312.0)
         )
-        remixTimedEarly(*copies, storeSeconds = 318.483)
+        // One copy is exactly 15 seconds shorter and still counts.
+        remixTimedEarly(*copies, storeSeconds = 324.0)
         val found = found(remix) as Lyrics.Found
         assertEquals(SyncedLyrics.parse(early).map { it.text }, found.lines.map { it.text })
         found.lines.forEachIndexed { index, line -> assertTrue("${line.text} at ${line.timeMs}", abs(line.timeMs - sungAt[index]) <= 2_500) }
+        // One millisecond further apart, only one copy counts, so the original timing stays.
+        remixTimedEarly(*copies, storeSeconds = 324.001)
+        assertEquals(SyncedLyrics.parse(early), (found(remix) as Lyrics.Found).lines)
     }
 
     @Test
@@ -3298,7 +3302,7 @@ class LyricsFinderTest {
             }
         }
         // LRCLIB's words are timed for a recording 13 seconds shorter than this one, so NetEase's own take of it is taken.
-        val long = found(MusicMetadata("Song", "Band", lengthMs = 308_600)) as Lyrics.Found
+        val long = found(MusicMetadata("Song", "Band", lengthMs = 311_500)) as Lyrics.Found
         assertEquals(listOf(LyricLine(2_000, "Long one"), LyricLine(12_000, "Long two")), long.lines)
         assertEquals(308_500L, long.lengthMs)
         // As long as LRCLIB's, they stay.
