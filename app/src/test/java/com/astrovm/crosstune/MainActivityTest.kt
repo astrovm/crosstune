@@ -38,6 +38,7 @@ import android.os.SystemClock
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.pm.PackageInfo
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
@@ -3062,6 +3063,46 @@ class MainActivityTest {
         assertTrue(notices.activeNotifications.isEmpty())
     }
 
+    @Test
+    @Config(sdk = [33])
+    fun decliningTheReturnNoticeResumesTheSongAndClearsTheOldNotice() {
+        val service = MusicService.APPLE_MUSIC
+        val song = MusicMetadata("Fixture Song", "Fixture Artist")
+        val playback = FakePlayback().apply { access = true }
+        MainActivity.playbackFactory = { playback }
+        val paused = MutableStateFlow<Following?>(null)
+        playback.appPlaying[service.packageName] = paused
+        shadowOf(app.packageManager).installPackage(installedApp(service.packageName, "Apple Music"))
+        linksShowHere()
+        prefs().edit().putString("default_target", service.name).remove(KEY_ASKED_RETURN).commit()
+        HistoryStore(prefs()).add(HistoryEntry(
+            MusicLink(MusicService.SPOTIFY, ItemType.TRACK, TRACK_ID, "https://open.spotify.com/track/$TRACK_ID"),
+            song,
+            mapOf(service.name to PreparedLink("https://music.apple.com/us/song/fixture/123", exact = true, matchingEnabled = true))
+        ))
+        ShadowSettings.setCanDrawOverlays(false)
+        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val screen = launch()
+        click(string(R.string.history_open, song.title))
+        waitForDestinationReady()
+        composeRule.runOnIdle {
+            paused.value = Following(PlaybackClock(60_000, SystemClock.elapsedRealtime(), playing = false), "Apple Music",
+                canSeek = true, appPackage = service.packageName, session = 17)
+        }
+
+        click(string(R.string.play_in_background, "Apple Music"))
+        val asked = checkNotNull(shadowOf(screen).lastRequestedPermission)
+        assertEquals(Manifest.permission.POST_NOTIFICATIONS, asked.requestedPermissions.single())
+        assertEquals("android.content.pm.action.REQUEST_PERMISSIONS", nextStartedActivity()?.action)
+        assertTrue(playback.plays.isEmpty())
+
+        postReturnNotice()
+        screen.answer(asked, PackageManager.PERMISSION_DENIED)
+        waitForDescription(string(R.string.player_playing_in, "Apple Music"))
+        assertEquals(listOf(17), playback.playedSessions.toList())
+        assertTrue(app.getSystemService(NotificationManager::class.java).activeNotifications.isEmpty())
+    }
+
     private fun postReturnNotice() {
         val notices = app.getSystemService(NotificationManager::class.java)
         notices.createNotificationChannel(NotificationChannel(RETURN_CHANNEL, "return", NotificationManager.IMPORTANCE_HIGH))
@@ -5777,6 +5818,22 @@ class MainActivityTest {
         click(string(R.string.lyrics_button))
         waitForText(string(R.string.lyrics_follow_allow))
         assertTrue(asked === shadowOf(activity).lastRequestedPermission)
+    }
+
+    @Test
+    fun openingTheWordsShowsWhenAndroidAllowsTheMicrophone() {
+        timedSong(microphone = false)
+        waitForText(string(R.string.lyrics_follow_allow))
+        val activity = checkNotNull(controller).get()
+        val asked = checkNotNull(shadowOf(activity).lastRequestedPermission)
+        val model = ViewModelProvider(activity)[MainViewModel::class.java]
+        assertEquals(Manifest.permission.RECORD_AUDIO, asked.requestedPermissions.single())
+        assertEquals(MicAccess.ASKABLE, model.uiState.microphone)
+
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        activity.answer(asked, PackageManager.PERMISSION_GRANTED)
+        composeRule.waitForIdle()
+        assertEquals(MicAccess.ALLOWED, model.uiState.microphone)
     }
 
     @Test
