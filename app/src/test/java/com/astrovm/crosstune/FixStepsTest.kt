@@ -4,10 +4,15 @@ import android.app.Application
 import android.os.Build
 import android.view.View
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -24,6 +29,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
@@ -73,6 +79,18 @@ class FixStepsTest {
     )
 
     private fun string(id: Int, vararg args: Any): String = app.getString(id, *args)
+
+    @Test
+    fun anEmptyGuideCanBeMeasuredWhenThereIsNoRoomAtAll() {
+        composeRule.setContent {
+            Box(Modifier.size(0.dp)) {
+                Spacer(Modifier.fitsHeight().testTag("empty guide"))
+            }
+        }
+        val bounds = composeRule.onNodeWithTag("empty guide").getBoundsInRoot()
+        assertEquals(0.dp, bounds.bottom - bounds.top)
+        assertEquals(0.dp, bounds.right - bounds.left)
+    }
 
     private fun steps(need: Need, phone: Phone = Phone.PIXEL, change: UiState.() -> UiState = { this }) {
         state = broken.copy(phone = phone, fixes = Fixes(steps = listOf(need))).change()
