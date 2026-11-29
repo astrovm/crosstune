@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import android.content.res.Configuration
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import com.astrovm.crosstune.ui.theme.Day
 import com.astrovm.crosstune.ui.theme.Palette
@@ -13,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -24,6 +26,7 @@ import com.astrovm.crosstune.ui.theme.Night
 import com.astrovm.crosstune.ui.theme.Violet
 import com.astrovm.crosstune.ui.theme.VioletLight
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -168,6 +171,59 @@ class PreviewAndThemeTest {
         seen.forEach { (shown, expected) -> assertEquals(expected, shown) }
         // Every color is its own.
         assertEquals(10, seen.map { it.first }.distinct().size)
+    }
+
+    private fun assertReadable(foreground: Color, background: Color) {
+        assertEquals(1f, foreground.alpha, 0f)
+        assertEquals(1f, background.alpha, 0f)
+        val ink = foreground.luminance()
+        val ground = background.luminance()
+        val contrast = (maxOf(ink, ground) + 0.05f) / (minOf(ink, ground) + 0.05f)
+        assertTrue("Text $foreground over $background has contrast $contrast", contrast >= 4.5f)
+    }
+
+    @Test
+    fun buttonAndContainerTextStaysReadableOnEveryAccent() {
+        val schemes = mutableListOf<ColorScheme>()
+        composeRule.setContent {
+            Palette.entries.filter { it != Palette.WALLPAPER }.forEach { palette ->
+                listOf(true, false).forEach { dark ->
+                    CrosstuneTheme(darkTheme = dark, palette = palette) { schemes += MaterialTheme.colorScheme }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(10, schemes.size)
+        schemes.forEach { scheme ->
+            assertReadable(scheme.onPrimary, scheme.primary)
+            assertReadable(scheme.onPrimaryContainer, scheme.primaryContainer)
+        }
+    }
+
+    @Test
+    fun raisedSurfacesStayDistinctAndTheirLabelsStayReadableInBothThemes() {
+        val schemes = mutableMapOf<Boolean, ColorScheme>()
+        composeRule.setContent {
+            listOf(true, false).forEach { dark ->
+                CrosstuneTheme(darkTheme = dark) { schemes[dark] = MaterialTheme.colorScheme }
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(setOf(true, false), schemes.keys)
+        schemes.forEach { (dark, scheme) ->
+            val surfaces = with(scheme) {
+                listOf(surfaceContainerLowest, surfaceContainerLow, surfaceContainer, surfaceContainerHigh, surfaceContainerHighest)
+            }
+            val levels = surfaces.map { color ->
+                assertEquals(1f, color.alpha, 0f)
+                color.luminance()
+            }
+            assertTrue("Surface levels in dark mode $dark: $levels", levels.zipWithNext().all { (lower, higher) ->
+                if (dark) lower < higher else lower > higher
+            })
+            assertReadable(scheme.onSurface, scheme.surface)
+            assertReadable(scheme.onSurfaceVariant, scheme.surfaceVariant)
+        }
     }
 
     @Test
