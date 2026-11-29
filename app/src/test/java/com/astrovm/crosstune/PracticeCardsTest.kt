@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.coroutines.CoroutineContext
 import kotlin.math.abs
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -28,6 +29,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.runCurrent
@@ -1229,6 +1231,34 @@ class PracticeCardsTest {
         waitFor("it went back") { playback.seeks == listOf(4_000L) && playback.plays == listOf(true) }
         Thread.sleep(200)
         assertEquals(listOf(true), playback.plays.toList())
+    }
+
+    @Test
+    fun returningToAnAppWaitsForSeekingAndStopsFollowingWhenTheWaitEnds() = runTest(timeout = 5.seconds) {
+        keep(line())
+        val app = MusicService.TIDAL.packageName
+        val previous = MusicMetadata("Before", "Band")
+        for (eventuallySeeks in listOf(true, false)) {
+            val phone = FakePlayback().apply { access = true }
+            val cards = cards(source = phone, player = null, songLoadMs = 300, cardScope = this)
+            cards.start(null, before = Before(previous, 4_000, app))
+            cards.backToBefore()
+            delay(401)
+            assertEquals(listOf(previous to app), phone.songsAsked)
+            assertNull(practice)
+            val notReady = Following(PlaybackClock(0, 0), "TIDAL", canSeek = false, appPackage = app)
+            phone.playing.value = notReady
+            delay(150)
+            assertTrue(phone.seeks.isEmpty())
+            assertTrue(phone.plays.isEmpty())
+
+            if (eventuallySeeks) phone.playing.value = notReady.copy(canSeek = true)
+            delay(400)
+            assertEquals(if (eventuallySeeks) listOf(4_000L) else emptyList(), phone.seeks)
+            assertEquals(if (eventuallySeeks) listOf(true) else emptyList(), phone.plays)
+            assertTrue(phone.opened.isEmpty())
+            assertEquals(0, phone.playing.subscriptionCount.value)
+        }
     }
 
     @Test
