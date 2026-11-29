@@ -5904,6 +5904,24 @@ class ListeningTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h2000dp-night")
+    fun theFloatingWordsUseThePhonesDarkThemeUntilTheAppChoosesAnother() {
+        ShadowSettings.setCanDrawOverlays(true)
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        demoWords(FakeHearing())
+        click(string(R.string.floating_float))
+        val host = checkNotNull(FloatingLyricsService.host)
+        assertTrue(host.dark)
+
+        val model = ViewModelProvider(checkNotNull(controller).get())[MainViewModel::class.java]
+        composeRule.runOnIdle { model.selectTheme(ThemeMode.LIGHT) }
+        assertFalse(host.dark)
+        composeRule.runOnIdle { model.selectTheme(ThemeMode.DARK) }
+        assertTrue(host.dark)
+    }
+
+    @Test
+    @Config(sdk = [33])
     fun theFloatButtonShowsHowToLetItAndFloatsOnceAllowed() {
         ShadowSettings.setCanDrawOverlays(false)
         demoWords(FakeHearing())
@@ -5922,10 +5940,12 @@ class ListeningTest {
         checkNotNull(controller) { "Expected controller to be non-null" }.pause().resume()
         composeRule.waitForIdle()
         assertTrue(prefs().getBoolean("asked_floating_notifications", false))
-        shadowOf(checkNotNull(controller) { "Expected controller to be non-null" }.get()).getLastRequestedPermission()?.let { request ->
-            shadowOf(checkNotNull(controller) { "Expected controller to be non-null" }.get()).grantPermissions(*request.requestedPermissions)
-            checkNotNull(controller) { "Expected controller to be non-null" }.get().answer(request, PackageManager.PERMISSION_GRANTED)
-        }
+        val activity = checkNotNull(controller).get()
+        val request = checkNotNull(shadowOf(activity).lastRequestedPermission)
+        assertEquals(listOf(Manifest.permission.POST_NOTIFICATIONS), request.requestedPermissions.toList())
+        assertNull(shadowOf(app).nextStartedService)
+        shadowOf(activity).grantPermissions(*request.requestedPermissions)
+        activity.answer(request, PackageManager.PERMISSION_GRANTED)
         composeRule.waitForIdle()
         assertEquals(FloatingLyricsService::class.java.name, checkNotNull(shadowOf(app).nextStartedService.component) { "Expected shadowOf(app).nextStartedService.component to be non-null" }.className)
     }
