@@ -115,6 +115,47 @@ class LayerSwipeTest {
     }
 
     @Test
+    fun exactDistanceAndSpeedCutoffsDecideTheSwipe() {
+        swipe.drag(300f, 0)
+        swipe.release(0f)
+        assertEquals(true, swipe.carryOn)
+        swipe.finish()
+        swipe.drag(50f, 0)
+        swipe.release(500f)
+        assertEquals(true, swipe.carryOn)
+        swipe.finish()
+        swipe.drag(600f, 0)
+        swipe.release(-500f)
+        assertEquals(false, swipe.carryOn)
+    }
+
+    @Test
+    fun aFlickUsesItsOwnTouchHistory() {
+        swipe.drag(20f, 0)
+        swipe.drag(20f, 20)
+        swipe.drag(20f, 40)
+        swipe.release()
+        assertEquals(true, swipe.carryOn)
+        swipe.finish()
+
+        swipe.drag(20f, 100)
+        swipe.drag(-20f, 110)
+        swipe.drag(-20f, 120)
+        swipe.release(0f)
+        swipe.finish()
+        swipe.drag(-40f, 130)
+        swipe.release()
+        assertEquals(false, swipe.carryOn)
+    }
+
+    @Test
+    fun noVerticalMovementDoesNotStartASwipe() {
+        assertEquals(0f, swipe.drag(0f, 0), 0f)
+        assertNull(swipe.to)
+        assertEquals(emptyList<String>(), said)
+    }
+
+    @Test
     fun theFingerMovesOnlyAsFarAsThereIsToGo() {
         swipe.drag(900f, 0)
         // Only what's left of the way is taken, so what's left over scrolls.
