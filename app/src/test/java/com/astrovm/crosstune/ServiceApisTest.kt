@@ -60,6 +60,28 @@ class ServiceApisTest {
         assertNull(ServiceApis.tidalCover("null"))
     }
 
+    @Test
+    fun aFullTidalPageEndsAtEitherTheReportedTotalOrTheAppsLimit() {
+        fun fetch(total: Int, offsets: List<Int>): List<MusicMetadata> {
+            val asked = mutableListOf<Int>()
+            fake.handler = { request ->
+                val offset = checkNotNull(request.url.queryParameter("offset")).toInt()
+                check(offsets.getOrNull(asked.size) == offset) { "Unexpected page at $offset for $total songs" }
+                asked += offset
+                val rows = JSONArray((offset until offset + 100).map { id ->
+                    JSONObject().put("id", id).put("title", "Song $id").put("artist", JSONObject().put("name", "Band"))
+                })
+                FakeSpotify.html(request, JSONObject().put("items", rows).put("totalNumberOfItems", total).toString())
+            }
+            return runBlocking { apis().tidalTracks(ItemType.PLAYLIST, "full-pages") }.also { assertEquals(offsets, asked) }
+        }
+
+        assertEquals("Song 99", fetch(100, listOf(0)).last().title)
+        val long = fetch(700, listOf(0, 100, 200, 300, 400))
+        assertEquals(500, long.size)
+        assertEquals("Song 499", long.last().title)
+    }
+
     /** SoundCloud's home page, whose last script holds the key [key]. */
     private fun soundCloud(key: String = "a".repeat(32), api: (Request) -> okhttp3.Response) {
         fake.handler = { request ->
