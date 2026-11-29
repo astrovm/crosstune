@@ -2745,6 +2745,39 @@ class MainActivityTest {
     }
 
     @Test
+    @Config(instrumentedPackages = ["com.astrovm.crosstune.MainActivity"])
+    fun comingBackLooksUpLinksCopiedNowOrExactlyTenMinutesAgo() {
+        respondWithTrack("Copied Song", "Artist · Song")
+        // Set an exact age with the same paused clock the screen reads.
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(11))
+        val screen = launch()
+        val link = "https://open.spotify.com/track/$TRACK_ID"
+
+        fun returnToCopy(ageMs: Long) {
+            screen.onWindowFocusChanged(false)
+            val clip = ClipData.newPlainText("copied", link)
+            app.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+            val stamped = org.robolectric.shadows.ShadowSystem.currentTimeMillis() - ageMs
+            ClipDescription::class.java.getDeclaredMethod("setTimestamp", Long::class.javaPrimitiveType)
+                .invoke(clip.description, stamped)
+            screen.onWindowFocusChanged(true)
+        }
+
+        returnToCopy(-1)
+        returnToCopy(600_001)
+        composeRule.waitForIdle()
+        assertResultAbsent()
+        assertTrue(fake.requestedUrls.isEmpty())
+
+        returnToCopy(600_000)
+        waitForResult()
+        click(string(R.string.clear_button))
+        assertResultAbsent()
+        returnToCopy(0)
+        waitForResult()
+    }
+
+    @Test
     fun aCopiedYouTubeVideoIsOnlyLookedUpOnceYouTubeMusicSaysItsMusic() {
         val activity = launch()
         val viewModel = ViewModelProvider(activity)[MainViewModel::class.java]
