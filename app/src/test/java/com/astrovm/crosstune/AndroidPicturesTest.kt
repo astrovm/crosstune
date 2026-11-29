@@ -76,6 +76,30 @@ class AndroidPicturesTest {
     }
 
     @Test
+    fun theChoiceToChangeIsRingedWhileTheOldChoiceStillHasItsMark() {
+        val phone = mutableStateOf(Phone.XIAOMI)
+        val chooseApp = mutableStateOf(true)
+        show { AndroidPictures.InTheAppOrBrowser(phone.value, chooseApp.value) }
+        val inApp = app.getString(R.string.android_in_the_app)
+        val browser = app.getString(R.string.android_in_your_browser)
+        fun indentation(label: String) = words(label).fetchSemanticsNode().boundsInRoot.left
+
+        // The browser was selected, which Xiaomi shows with a tick to the left of its words.
+        assertTrue(indentation(browser) > indentation(inApp))
+        assertTrue(ringBeside(inApp))
+        assertFalse(ringBeside(browser))
+
+        compose.runOnIdle { chooseApp.value = false }
+        assertTrue(indentation(inApp) > indentation(browser))
+        assertFalse(ringBeside(inApp))
+        assertTrue(ringBeside(browser))
+
+        // Pixel puts radio controls beside both options, so the words line up.
+        compose.runOnIdle { phone.value = Phone.PIXEL }
+        assertTrue(kotlin.math.abs(indentation(inApp) - indentation(browser)) < 1f)
+    }
+
+    @Test
     fun notificationAccessAndPermissionsUseTheNamesOnThatPhone() {
         val phone = mutableStateOf(Phone.SAMSUNG)
         val permissions = mutableStateOf(false)
