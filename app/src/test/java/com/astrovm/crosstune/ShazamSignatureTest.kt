@@ -6,10 +6,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.MessageDigest
 import java.util.Base64
+import java.util.HexFormat
 import java.util.zip.CRC32
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
 /** The fingerprint Shazam reads: its peaks, and the bytes they're sent in. */
@@ -158,6 +161,39 @@ class ShazamSignatureTest {
         assertArrayEquals(signature, ShazamSignature.create(withNoise, three.size))
         // Longer ones are cut.
         assertArrayEquals(ShazamSignature.create(beeps(1000.0, 12.0)), ShazamSignature.create(beeps(1000.0, 15.0)))
+    }
+
+    @Test
+    fun unevenNotesKeepTheirWireFingerprintAcrossSpectrumWraps() {
+        // These notes fall between FFT bins and span each band. They start off a sample-block boundary.
+        val notes = doubleArrayOf(443.5, 515.25, 1423.75, 2011.25, 3480.75, 4510.5, 1001.25, 5499.25)
+        val samples = ShortArray(60_513) { i ->
+            val at = i % 8_000
+            if (at !in 101..2_802) 0 else {
+                val fade = StrictMath.sin(PI * (at - 101) / 2701)
+                val note = StrictMath.sin(2 * PI * notes[i / 8_000] * i / 16_000)
+                (23_000 * fade * fade * note).toInt().toShort()
+            }
+        }
+        val signature = ShazamSignature.create(samples)
+        assertEquals(196, signature.size)
+        val digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(signature))
+        assertEquals("83cc55d769b51ee562a0c22d6f6dc77c373bb349741a21ec5e9c35cc71f2371a", digest)
+    }
+
+    @Test
+    fun aDelayedImpulseGivesEveryFrequencyItsCorrectPhase() {
+        val size = 2_048
+        val signal = DoubleArray(size).apply { this[1] = 1.0 }
+        val re = DoubleArray(size) { 4.0 }
+        val im = DoubleArray(size) { 4.0 }
+        Fft(size).transform(signal, re, im)
+        // One sample later, every bin keeps unit amplitude but its phase turns by one cycle across the spectrum.
+        for (bin in signal.indices) {
+            val phase = -2 * PI * bin / size
+            assertEquals("real bin $bin", cos(phase), re[bin], 1e-10)
+            assertEquals("imaginary bin $bin", sin(phase), im[bin], 1e-10)
+        }
     }
 
     @Test

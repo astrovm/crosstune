@@ -40,7 +40,7 @@ internal object ShazamSignature {
     fun uri(samples: ShortArray, count: Int = samples.size): String = PREFIX + Base64.getEncoder().encodeToString(create(samples, count))
 
     fun create(samples: ShortArray, count: Int = samples.size): ByteArray {
-        val audio = samples.copyOf(SAMPLES).also { if (count < SAMPLES) it.fill(0, count, SAMPLES) }
+        val audio = samples.copyOf(SAMPLES).also { it.fill(0, count.coerceAtMost(SAMPLES), SAMPLES) }
         return write(peaks(audio), SAMPLES)
     }
 
@@ -148,7 +148,7 @@ internal object ShazamSignature {
 }
 
 /** An in-place radix-2 FFT of real input, for one fixed power-of-two size. */
-private class Fft(private val size: Int) {
+internal class Fft(private val size: Int) {
     private val reversed = IntArray(size).also { table ->
         val bits = Integer.numberOfTrailingZeros(size)
         for (i in 0 until size) table[i] = Integer.reverse(i) ushr (32 - bits)
