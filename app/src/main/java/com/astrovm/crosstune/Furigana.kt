@@ -242,7 +242,7 @@ internal object Furigana {
                 val row = (0..2).first { it != later && it != kanjiRow }
                 groups(i, runRows[later], endRows[later], runRows[row], endRows[row])
                 if (!isKana[i]) kanjiRow = row
-                for (at in 0..size) {
+                repeat(width) { at ->
                     found = NONE
                     if (isKana[i]) written(i, at)
                     if (at < size) kanji(i, runRows[kanjiRow][at], endRows[kanjiRow][at])
