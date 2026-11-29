@@ -240,7 +240,11 @@ class PlaybackCaptureTest {
                         2
                     }
                     1 -> 0
-                    else -> AudioRecord.ERROR_INVALID_OPERATION
+                    2 -> AudioRecord.ERROR_INVALID_OPERATION
+                    else -> {
+                        audioData[offsetInShorts] = 19
+                        1
+                    }
                 }
             }
         }
@@ -288,6 +292,15 @@ class PlaybackCaptureTest {
                 }
                 assertEquals(AudioRecord.STATE_UNINITIALIZED, checkNotNull(record).state)
                 assertTrue(ShadowLog.getLogsForTag(TIMING_LOG).any { it.msg == "captured 2 samples, loudest 32768" })
+                val next = checkNotNull(PlaybackCapture(app).open())
+                try {
+                    val buffer = shortArrayOf(Short.MIN_VALUE, 0, Short.MIN_VALUE)
+                    assertEquals(1, next.read(buffer, 1, 2))
+                    assertArrayEquals(shortArrayOf(Short.MIN_VALUE, 19, Short.MIN_VALUE), buffer)
+                } finally {
+                    next.close()
+                }
+                assertTrue(ShadowLog.getLogsForTag(TIMING_LOG).any { it.msg == "captured 1 samples, loudest 19" })
                 ShadowLooper.idleMainLooper(60, TimeUnit.SECONDS)
                 assertEquals(CaptureService::class.java.name, shadowOf(app).nextStoppedService?.component?.className)
             } finally {
