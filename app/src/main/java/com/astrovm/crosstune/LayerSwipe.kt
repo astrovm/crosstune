@@ -328,7 +328,8 @@ internal fun Modifier.swipeLayers(downFromTop: Boolean = false): Modifier {
             onDragEnd = { swipe.release() },
             onDragCancel = { swipe.release(0f) }
         ) { change, amount ->
-            if (downFromTop && amount.sign == 1f && !swipe.swiping && !atTop[0]) return@detectVerticalDragGestures
+            val canStart = !downFromTop || atTop[0] || amount.sign != 1f
+            if (!canStart && !swipe.swiping) return@detectVerticalDragGestures
             swipe.drag(amount, change.uptimeMillis)
         }
     }
