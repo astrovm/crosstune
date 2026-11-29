@@ -126,6 +126,20 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void unusedReportGettersDoNotExcludeTheWireFormatOrLiveGetters() {
+        String file = "Feedback.kt";
+        String report = "com/astrovm/crosstune/Report";
+        String text = "()Ljava/lang/String;";
+        String empty = "replaced return value with \"\"";
+        assertTrue(AppMutationExclusions.ignore(changedCall(report, file, "getVersion", text, empty)));
+        assertTrue(AppMutationExclusions.ignore(changedCall(report, file, "getTimed", "()Z", "replaced Boolean return with False")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(report, file, "getAndroid", text, empty)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(report, file, "getApp", text, empty)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(report, file, "json", text, empty)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(report + "Sender", file, "getVersion", text, empty)));
+    }
+
+    @Test
     public void onAChangedLineTheAppsMethodIsMutatedAndKotlinsBridgeToItIsnt() throws IOException {
         MutationInterceptor changed = interceptor(List.of(WORDS.substring(0, WORDS.lastIndexOf('/') + 1) + "Words.kt:" + LINE));
         changed.begin(new ClassTree(words()));

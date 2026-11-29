@@ -22,6 +22,9 @@ final class AppMutationExclusions {
         "getLyricsMatchingDispatcher$app", "getLookAheadLyrics$app", "getMusicBrainzGapMs$app",
         "getLyricsBusyPauseMs$app", "setLyricsBusyPauseMs$app", "getReportPaceMs$app",
         "getListenAlongPauseMs$app", "getQuietPauseMs$app", "getHearingFactory$app", "getLyricsLanguageFactory$app");
+    // Report reads these internal payload fields directly. The wire format never calls these generated getters.
+    private static final Set<String> REPORT_UNUSED_GETTERS = Set.of(
+        "getVersion", "getSong", "getTimed", "getSynced", "getComment", "getSung", "getLengthMs", "getTiming", "getProblem");
     private static final Set<String> LABELLED_LYRIC_ICONS = Set.of(
         "SizeSlider", "VisualsMenu$lambda$1", "MenuAction", "MenuSwitch", "LineAction$lambda$1", "SongsNamed");
     private static final Set<String> LABELLED_SETTINGS_ICONS = Set.of(
@@ -47,6 +50,8 @@ final class AppMutationExclusions {
                     change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-");
             // The fallback tile letter's color has no effect on where links open or which frontend they use.
             case "Frontend.kt" -> method.equals("getColor");
+            case "Feedback.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/Report") &&
+                REPORT_UNUSED_GETTERS.contains(method);
             // These steps keep the same instructions and accessible controls without the decoration.
             case "FixCenter.kt" -> method.equals("emphasizeWords") ||
                 method.equals("bold") && change.equals(CALL + "com/astrovm/crosstune/FixCenterKt::emphasizeWords") ||
