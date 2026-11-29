@@ -44,6 +44,7 @@ class ReadingsInLyricsTest {
 
     @Before
     fun setUp() {
+        FakeDomainVerification.absent(app)
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
         MainActivity.httpClientFactory = { fake.client() }
         MainActivity.systemDispatcher = Dispatchers.Unconfined
