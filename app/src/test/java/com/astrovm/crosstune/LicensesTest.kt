@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -66,6 +67,7 @@ class LicensesTest {
 
     @Before
     fun setUp() {
+        FakeDomainVerification.absent(app)
         MainActivity.httpClientFactory = { fake.client() }
         MainActivity.systemDispatcher = Dispatchers.Unconfined
         MainActivity.lookupDispatcher = Dispatchers.Unconfined
@@ -298,17 +300,23 @@ class LicensesTest {
     @Test
     fun aWorkOpensToItsFullLicenceAndWhereItIsWhichOpensOnlyOnATap() {
         openLicenses()
+        val project = work("projectM")
+        val link = hasText("github.com/projectM-visualizer/projectm") and hasClickAction()
+        fun clickLabel() = project.fetchSemanticsNode().config[SemanticsActions.OnClick].label
+        assertEquals(string(R.string.license_show), clickLabel())
         assertTrue(!shown("GNU LESSER GENERAL PUBLIC LICENSE"))
-        work("projectM").performClick()
+        composeRule.onNode(link).assertDoesNotExist()
+        project.performClick()
         composeRule.waitForIdle()
+        assertEquals(string(R.string.license_hide), clickLabel())
         // projectM's own notice, then the LGPL's whole text.
         text("projectM -- Milkdrop-esque visualisation SDK").assertExists()
         text("GNU LESSER GENERAL PUBLIC LICENSE").assertExists()
         text("END OF TERMS AND CONDITIONS").assertExists()
         assertEquals(null, shadowOf(app).nextStartedActivity)
 
-        scrollTo(hasText("github.com/projectM-visualizer/projectm"))
-        composeRule.onNodeWithText("github.com/projectM-visualizer/projectm").performClick()
+        scrollTo(link)
+        composeRule.onNode(link).performClick()
         val started = shadowOf(app).nextStartedActivity
         assertEquals(Intent.ACTION_VIEW, started.action)
         assertEquals("https://github.com/projectM-visualizer/projectm", started.dataString)
@@ -316,6 +324,8 @@ class LicensesTest {
         // Tapped again, it closes.
         work("projectM").performClick()
         composeRule.waitForIdle()
+        assertEquals(string(R.string.license_show), clickLabel())
+        composeRule.onNode(link).assertDoesNotExist()
         assertTrue(!shown("GNU LESSER GENERAL PUBLIC LICENSE"))
     }
 
