@@ -1,0 +1,187 @@
+package com.astrovm.crosstune
+
+import android.graphics.SurfaceTexture
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLSurface
+import androidx.test.core.app.ApplicationProvider
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.util.ReflectionHelpers
+
+@RunWith(RobolectricTestRunner::class)
+@Config(shadows = [MilkdropSurfaceTest.Windows::class])
+class MilkdropSurfaceTest {
+    private val calls = LinkedBlockingQueue<String>()
+    private val released = CountDownLatch(1)
+    private val surface = object : SurfaceTexture(0) {
+        override fun release() {
+            super.release()
+            released.countDown()
+        }
+    }
+    private val renderer = MilkdropRenderer(object : Milkdrop {
+        override fun open(width: Int, height: Int) = calls.add("open")
+        override fun size(width: Int, height: Int) { calls.add("size ${width}×$height") }
+        override fun show(preset: String, smooth: Boolean) = true
+        override fun hear(samples: ByteArray, count: Int) = Unit
+        override fun draw() { calls.add("frame") }
+        override fun darken(shade: Float, ceiling: Float) = Unit
+        override fun finish() = Unit
+        override fun close() { calls.add("close") }
+    }, { emptyList() }, { null }, fixedSize = 2)
+
+    @Before
+    fun setUp() {
+        Windows.configCount = 1
+        Windows.physicalSize = 160 to 100
+        Windows.canDraw = true
+        Windows.finished.drainPermits()
+        Windows.swaps.drainPermits()
+        Windows.closed.clear()
+        Windows.opened.clear()
+    }
+
+    private fun nextCall() = calls.poll(5, TimeUnit.SECONDS)
+
+    @Test(timeout = 20_000)
+    fun itDrawsAtTheSurfaceSizeOrTheRequestedSizeWhenAndroidDoesNotKnowIt() {
+        val view = MilkdropView(ApplicationProvider.getApplicationContext(), renderer)
+        view.onSurfaceTextureAvailable(surface, 200, 120)
+        fun frameAt(width: Int, height: Int) {
+            assertEquals("size ${width}×$height", nextCall())
+            assertEquals("frame", nextCall())
+            assertTrue(Windows.swaps.tryAcquire(5, TimeUnit.SECONDS))
+        }
+        fun nextFrame(width: Int?, height: Int?, viewWidth: Int, viewHeight: Int) {
+            Windows.physicalSize = width to height
+            view.onSurfaceTextureSizeChanged(surface, viewWidth, viewHeight)
+            Windows.finished.release()
+        }
+        try {
+            view.onVisibilityAggregated(true)
+            assertEquals("open", nextCall())
+            frameAt(160, 100)
+
+            // Both dimensions must be available and positive. Otherwise, use the requested size.
+            nextFrame(0, 100, 200, 120)
+            frameAt(100, 60)
+            nextFrame(160, 0, 220, 140)
+            frameAt(110, 70)
+            nextFrame(null, 100, 240, 160)
+            frameAt(120, 80)
+            nextFrame(160, null, 260, 180)
+            frameAt(130, 90)
+
+            // On the next frame Android knows both again.
+            nextFrame(160, 100, 260, 180)
+            frameAt(160, 100)
+        } finally {
+            val androidWillRelease = view.onSurfaceTextureDestroyed(surface)
+            Windows.finished.release()
+            assertFalse(androidWillRelease)
+            assertTrue(released.await(5, TimeUnit.SECONDS))
+        }
+        assertEquals("close", nextCall())
+        assertEquals(listOf("unbind", "surface", "context", "display"), Windows.closed.toList())
+    }
+
+    @Test(timeout = 15_000)
+    fun noEs3ConfigLeavesTheSurfaceAloneAndReleasesTheDisplay() {
+        Windows.configCount = 0
+        val view = MilkdropView(ApplicationProvider.getApplicationContext(), renderer)
+        view.onSurfaceTextureAvailable(surface, 200, 120)
+        try {
+            assertTrue(released.await(5, TimeUnit.SECONDS))
+            assertTrue(calls.isEmpty())
+            assertTrue(Windows.opened.isEmpty())
+            assertEquals(listOf("display"), Windows.closed.toList())
+        } finally {
+            view.onSurfaceTextureDestroyed(surface)
+            Windows.finished.release()
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun aWindowThatCannotBeMadeCurrentIsReleasedWithoutDrawing() {
+        Windows.canDraw = false
+        val view = MilkdropView(ApplicationProvider.getApplicationContext(), renderer)
+        view.onSurfaceTextureAvailable(surface, 200, 120)
+        try {
+            assertTrue(released.await(5, TimeUnit.SECONDS))
+            assertTrue(calls.isEmpty())
+            assertEquals(listOf("context", "surface"), Windows.opened.toList())
+            assertEquals(listOf("surface", "context", "display"), Windows.closed.toList())
+        } finally {
+            view.onSurfaceTextureDestroyed(surface)
+            Windows.finished.release()
+        }
+    }
+
+    /** The Android GL boundary, with a window size that can change between swaps. */
+    @Implements(EGL14::class)
+    class Windows {
+        companion object {
+            @Volatile var configCount = 1
+            @Volatile var physicalSize: Pair<Int?, Int?> = 160 to 100
+            @Volatile var canDraw = true
+            val swaps = Semaphore(0)
+            val finished = Semaphore(0)
+            val closed = LinkedBlockingQueue<String>()
+            val opened = LinkedBlockingQueue<String>()
+
+            private fun <T> objectWithHandle(type: Class<T>, handle: Long) = ReflectionHelpers.callConstructor(
+                type, ReflectionHelpers.ClassParameter.from(Long::class.javaPrimitiveType, handle)
+            )
+
+            @JvmStatic @Implementation fun eglGetDisplay(id: Int) = objectWithHandle(EGLDisplay::class.java, 1L)
+            @JvmStatic @Implementation fun eglInitialize(display: EGLDisplay, major: IntArray?, a: Int, minor: IntArray?, b: Int) = true
+            @JvmStatic @Implementation fun eglChooseConfig(
+                display: EGLDisplay, needs: IntArray, from: Int, configs: Array<EGLConfig?>, at: Int, size: Int, found: IntArray, countAt: Int
+            ): Boolean {
+                found[countAt] = configCount
+                if (configCount != 0) configs[at] = objectWithHandle(EGLConfig::class.java, 2L)
+                return true
+            }
+            @JvmStatic @Implementation fun eglCreateContext(display: EGLDisplay, config: EGLConfig?, share: EGLContext?, attrs: IntArray, at: Int): EGLContext? {
+                opened.add("context")
+                return if (config == null) EGL14.EGL_NO_CONTEXT else objectWithHandle(EGLContext::class.java, 3L)
+            }
+            @JvmStatic @Implementation fun eglCreateWindowSurface(display: EGLDisplay, config: EGLConfig, window: Any, attrs: IntArray, at: Int): EGLSurface {
+                opened.add("surface")
+                return objectWithHandle(EGLSurface::class.java, 4L)
+            }
+            @JvmStatic @Implementation fun eglMakeCurrent(display: EGLDisplay, draw: EGLSurface?, read: EGLSurface?, context: EGLContext?): Boolean {
+                if (context == EGL14.EGL_NO_CONTEXT) closed.add("unbind")
+                return canDraw
+            }
+            @JvmStatic @Implementation fun eglQuerySurface(display: EGLDisplay, surface: EGLSurface, key: Int, values: IntArray, at: Int): Boolean {
+                val dimension = if (key == EGL14.EGL_WIDTH) physicalSize.first else physicalSize.second
+                values[at] = dimension ?: return false
+                return true
+            }
+            @JvmStatic @Implementation fun eglSwapBuffers(display: EGLDisplay, surface: EGLSurface): Boolean {
+                swaps.release()
+                check(finished.tryAcquire(5, TimeUnit.SECONDS))
+                return true
+            }
+            @JvmStatic @Implementation fun eglDestroySurface(display: EGLDisplay, surface: EGLSurface?) = closed.add("surface")
+            @JvmStatic @Implementation fun eglDestroyContext(display: EGLDisplay, context: EGLContext?) = closed.add("context")
+            @JvmStatic @Implementation fun eglTerminate(display: EGLDisplay) = closed.add("display")
+        }
+    }
+}
