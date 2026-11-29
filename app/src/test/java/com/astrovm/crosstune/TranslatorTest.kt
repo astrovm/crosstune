@@ -338,7 +338,9 @@ class TranslatorTest {
                 else -> FakeSpotify.html(request, "{}", code = 404)
             }
         }
-        assertEquals(Definition("contraction", "Contraction of we + are"), runBlocking { translator().define("We're", "en") })
+        val contraction = checkNotNull(runBlocking { translator().define("We're", "en") })
+        assertEquals("contraction", contraction.type)
+        assertEquals("Contraction of we + are", contraction.meaning)
         // No type said, none shown.
         assertEquals(Definition(null, "a word, a term"), runBlocking { translator().define("word", "en") })
         // English from anywhere has one.
