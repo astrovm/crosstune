@@ -913,6 +913,33 @@ class MilkdropTest {
     }
 
     @Test
+    fun theFiveSecondWindowKeepsItsOldestFrameUntilItAgesOut() {
+        val sizes = mutableListOf<Int>()
+        var busy = false
+        val renderer = MilkdropRenderer(
+            FakeMilkdrop(), { listOf("a") }, { null }, Random(1),
+            now = { clock }, sleep = { clock += it }, onSized = { _, size -> sizes += size }, busy = { busy }
+        )
+        renderer.created()
+        fun drawAt(at: Long, took: Long) {
+            busy = true
+            clock = at - took
+            renderer.frame()
+            busy = false
+            clock = at
+            renderer.frame()
+        }
+
+        // Ten slow frames and ten fast frames, with no twenty frames close enough to step down.
+        repeat(19) { index -> drawAt(4_500L + index * 250, if (index < 10) 40 else 20) }
+        drawAt(9_500, 20)
+        // Exactly five seconds old, the first slow frame still counts. Without it, the preset steps up too early.
+        assertTrue(sizes.isEmpty())
+        drawAt(9_750, 20)
+        assertEquals(listOf(MilkdropRenderer.START_SIZE - 1), sizes)
+    }
+
+    @Test
     fun aPresetTooSlowToDrawTwiceIsPassedOverAndKeptSo() {
         val order = listOf("a", "b", "c").shuffled(Random(1))
         val kept = mutableListOf<String>()
