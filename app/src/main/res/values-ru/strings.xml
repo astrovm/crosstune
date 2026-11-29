@@ -25,7 +25,7 @@
     <string name="setting_link_opens">Когда я открываю ссылку</string>
     <string name="link_plays_in">Включить в %1$s</string>
     <string name="link_shows">Показать в Crosstune</string>
-    <string name="link_shows_and_plays">Показать в Crosstune и включить</string>
+    <string name="link_shows_and_plays">Показать, затем включить</string>
     <string name="settings_about_title">О приложении</string>
     <string name="settings_licenses">Лицензии</string>
     <string name="license_show">Показать лицензию</string>
@@ -99,7 +99,7 @@
     <string name="offline_out_of_space">Нет места для офлайна. Увеличьте лимит в настройках</string>
     <string name="setting_offline_space">Место для песен офлайн</string>
     <string name="setting_offline_likes">Скачивать и в музыкальном приложении</string>
-    <string name="setting_offline_likes_description">Ставит лайк офлайн-песне в вашем музыкальном приложении, когда она играет. Включите там скачивание понравившихся песен.</string>
+    <string name="setting_offline_likes_description">Ставит лайк каждой песне там. Включите там скачивание понравившихся песен.</string>
     <string name="setting_offline_space_used">Занято %1$s</string>
     <string name="more_button">Ещё</string>
     <string name="history_title">Недавние</string>

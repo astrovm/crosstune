@@ -25,7 +25,7 @@
     <string name="setting_link_opens">Als ik een link open</string>
     <string name="link_plays_in">Afspelen in %1$s</string>
     <string name="link_shows">In Crosstune tonen</string>
-    <string name="link_shows_and_plays">In Crosstune tonen, dan afspelen</string>
+    <string name="link_shows_and_plays">Tonen, dan afspelen</string>
     <string name="settings_about_title">Over</string>
     <string name="settings_licenses">Licenties</string>
     <string name="license_show">Licentie tonen</string>
@@ -99,7 +99,7 @@
     <string name="offline_out_of_space">Geen ruimte meer voor offline. Verhoog de limiet in Instellingen</string>
     <string name="setting_offline_space">Ruimte voor offline nummers</string>
     <string name="setting_offline_likes">Ook downloaden in je muziekapp</string>
-    <string name="setting_offline_likes_description">Liket een offline nummer in je muziekapp als het speelt. Zet daar het downloaden van gelikete nummers aan.</string>
+    <string name="setting_offline_likes_description">Liket elk nummer daar. Zet daar het downloaden van gelikete nummers aan.</string>
     <string name="setting_offline_space_used">%1$s gebruikt</string>
     <string name="more_button">Meer</string>
     <string name="history_title">Recent</string>

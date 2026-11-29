@@ -25,7 +25,7 @@
     <string name="setting_link_opens">Bir bağlantı açtığımda</string>
     <string name="link_plays_in">%1$s uygulamasında çal</string>
     <string name="link_shows">Crosstune\'da göster</string>
-    <string name="link_shows_and_plays">Crosstune\'da göster, sonra çal</string>
+    <string name="link_shows_and_plays">Göster, sonra çal</string>
     <string name="settings_about_title">Hakkında</string>
     <string name="settings_licenses">Lisanslar</string>
     <string name="license_show">Lisansı göster</string>
@@ -99,7 +99,7 @@
     <string name="offline_out_of_space">Çevrimdışı için yer kalmadı. Sınırı Ayarlar\'dan yükselt</string>
     <string name="setting_offline_space">Çevrimdışı şarkılar için alan</string>
     <string name="setting_offline_likes">Müzik uygulamanda da indir</string>
-    <string name="setting_offline_likes_description">Çevrimdışı saklanan bir şarkıyı çalarken müzik uygulamanda beğenir. Orada beğenilen şarkıların indirilmesini aç.</string>
+    <string name="setting_offline_likes_description">Her şarkıyı orada beğenir. Orada beğenilen şarkıların indirilmesini aç.</string>
     <string name="setting_offline_space_used">%1$s kullanılıyor</string>
     <string name="more_button">Daha fazla</string>
     <string name="history_title">Son kullanılanlar</string>

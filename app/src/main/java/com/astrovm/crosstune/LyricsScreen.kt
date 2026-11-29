@@ -1003,16 +1003,17 @@ internal fun WordsOptions(learning: Learning, actions: ScreenActions, centered: 
     val latin = script != null && learning.showsAs != WordsAs.LATIN
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         if (readings) {
-            LayerChip(R.string.lyrics_reading_options, R.string.lyrics_readings, learning.readings, actions.onReadingsChange, Modifier.weight(1f)) {
+            LayerChip(stringResource(R.string.lyrics_reading_options), R.string.lyrics_readings, learning.readings, actions.onReadingsChange, Modifier.weight(1f)) {
                 Text(if (script == Script.JAPANESE) "あ" else "拼", style = MaterialTheme.typography.titleMedium)
             }
         }
         if (latin) {
-            LayerChip(R.string.lyrics_display_latin, R.string.lyrics_romanized, learning.romanized, actions.onRomanizedChange, Modifier.weight(1f)) {
+            // A line added in Latin letters, told from the words shown as Latin just above by its plus.
+            LayerChip("+ ${stringResource(R.string.lyrics_display_latin)}", R.string.lyrics_romanized, learning.romanized, actions.onRomanizedChange, Modifier.weight(1f)) {
                 Text("Aa", style = MaterialTheme.typography.titleMedium)
             }
         }
-        LayerChip(R.string.lyrics_translation, R.string.lyrics_translation, learning.translation, actions.onTranslationChange, Modifier.weight(1f)) {
+        LayerChip(stringResource(R.string.lyrics_translation), R.string.lyrics_translation, learning.translation, actions.onTranslationChange, Modifier.weight(1f)) {
             AppIcon(R.drawable.ic_translate, contentDescription = null, modifier = Modifier.size(22.dp))
         }
     }
@@ -1075,7 +1076,7 @@ private fun AlignPicker(centered: Boolean, onChange: (Boolean) -> Unit) {
 
 /** A layer over the words, switched by tapping it and lit while it's on; [name] is what a screen reader calls it. */
 @Composable
-private fun LayerChip(@StringRes label: Int, @StringRes name: Int, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier, glyph: @Composable () -> Unit) {
+private fun LayerChip(label: String, @StringRes name: Int, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier, glyph: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
     val description = stringResource(name)
@@ -1089,7 +1090,7 @@ private fun LayerChip(@StringRes label: Int, @StringRes name: Int, on: Boolean, 
     ) {
         CompositionLocalProvider(LocalContentColor provides if (on) colors.onSecondaryContainer else colors.onSurfaceVariant) {
             Box(Modifier.height(24.dp), contentAlignment = Alignment.Center) { glyph() }
-            Text(stringResource(label), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

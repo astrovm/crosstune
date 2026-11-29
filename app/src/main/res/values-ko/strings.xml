@@ -25,7 +25,7 @@
     <string name="setting_link_opens">링크를 열 때</string>
     <string name="link_plays_in">%1$s에서 재생</string>
     <string name="link_shows">Crosstune에서 보기</string>
-    <string name="link_shows_and_plays">Crosstune에서 보고 재생</string>
+    <string name="link_shows_and_plays">보고 나서 재생</string>
     <string name="settings_about_title">정보</string>
     <string name="settings_licenses">라이선스</string>
     <string name="license_show">라이선스 보기</string>
@@ -99,7 +99,7 @@
     <string name="offline_out_of_space">오프라인용 공간이 없어요. 설정에서 한도를 늘리세요</string>
     <string name="setting_offline_space">오프라인 노래용 공간</string>
     <string name="setting_offline_likes">음악 앱에도 다운로드</string>
-    <string name="setting_offline_likes_description">오프라인용으로 저장한 노래가 재생되면 음악 앱에서 좋아요를 눌러요. 그 앱에서 좋아요한 노래 다운로드를 켜 주세요.</string>
+    <string name="setting_offline_likes_description">저장한 노래에 음악 앱에서 좋아요를 눌러요. 그 앱에서 좋아요한 노래 다운로드를 켜 주세요.</string>
     <string name="setting_offline_space_used">%1$s 사용 중</string>
     <string name="more_button">더보기</string>
     <string name="history_title">최근</string>

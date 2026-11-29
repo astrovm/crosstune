@@ -37,7 +37,7 @@
     <string name="setting_link_opens">When I open a link</string>
     <string name="link_plays_in">Play it in %1$s</string>
     <string name="link_shows">Show it in Crosstune</string>
-    <string name="link_shows_and_plays">Show it in Crosstune, then play</string>
+    <string name="link_shows_and_plays">Show it, then play</string>
     <string name="settings_about_title">About</string>
     <!-- Settings → About: the works by others in the app, with their licences. -->
     <string name="settings_licenses">Licenses</string>
@@ -118,7 +118,7 @@
     <string name="offline_out_of_space">Out of space for offline. Raise the limit in Settings</string>
     <string name="setting_offline_space">Space for offline songs</string>
     <string name="setting_offline_likes">Download in your music app too</string>
-    <string name="setting_offline_likes_description">Likes a song kept for offline in your music app when it plays. Turn on downloading liked songs there.</string>
+    <string name="setting_offline_likes_description">Likes each song there. Turn on downloads of liked songs in that app.</string>
     <string name="setting_offline_space_used">%1$s used</string>
     <string name="more_button">More</string>
     <string name="history_title">Recent</string>

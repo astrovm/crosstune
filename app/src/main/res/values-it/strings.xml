@@ -26,7 +26,7 @@
     <string name="setting_link_opens">Quando apro un link</string>
     <string name="link_plays_in">Riproduci in %1$s</string>
     <string name="link_shows">Mostra in Crosstune</string>
-    <string name="link_shows_and_plays">Mostra in Crosstune, poi riproduci</string>
+    <string name="link_shows_and_plays">Mostra, poi riproduci</string>
     <string name="settings_about_title">Informazioni</string>
     <string name="settings_licenses">Licenze</string>
     <string name="license_show">Mostra licenza</string>
@@ -100,7 +100,7 @@
     <string name="offline_out_of_space">Spazio offline esaurito. Alza il limite nelle Impostazioni</string>
     <string name="setting_offline_space">Spazio per i brani offline</string>
     <string name="setting_offline_likes">Scarica anche nella tua app di musica</string>
-    <string name="setting_offline_likes_description">Mette mi piace a un brano offline nella tua app di musica quando suona. Attiva lì il download dei brani che ti piacciono.</string>
+    <string name="setting_offline_likes_description">Mette mi piace a ogni brano lì. Attiva lì il download dei brani che ti piacciono.</string>
     <string name="setting_offline_space_used">%1$s usati</string>
     <string name="more_button">Altro</string>
     <string name="history_title">Recenti</string>

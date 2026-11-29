@@ -25,7 +25,7 @@
     <string name="setting_link_opens">Wenn ich einen Link öffne</string>
     <string name="link_plays_in">In %1$s abspielen</string>
     <string name="link_shows">In Crosstune zeigen</string>
-    <string name="link_shows_and_plays">In Crosstune zeigen, dann abspielen</string>
+    <string name="link_shows_and_plays">Zeigen, dann abspielen</string>
     <string name="settings_about_title">Info</string>
     <string name="settings_licenses">Lizenzen</string>
     <string name="license_show">Lizenz anzeigen</string>
@@ -99,7 +99,7 @@
     <string name="offline_out_of_space">Kein Platz mehr für offline. Erhöhe das Limit in den Einstellungen</string>
     <string name="setting_offline_space">Platz für Offline-Songs</string>
     <string name="setting_offline_likes">Auch in deiner Musik-App herunterladen</string>
-    <string name="setting_offline_likes_description">Liked einen Offline-Song in deiner Musik-App, wenn er läuft. Schalte dort das Herunterladen gelikter Songs ein.</string>
+    <string name="setting_offline_likes_description">Liked jeden Song dort. Schalte dort das Herunterladen gelikter Songs ein.</string>
     <string name="setting_offline_space_used">%1$s belegt</string>
     <string name="more_button">Mehr</string>
     <string name="history_title">Zuletzt</string>

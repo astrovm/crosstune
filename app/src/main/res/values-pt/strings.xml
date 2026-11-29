@@ -25,7 +25,7 @@
     <string name="setting_link_opens">Quando abro um link</string>
     <string name="link_plays_in">Tocar no %1$s</string>
     <string name="link_shows">Mostrar no Crosstune</string>
-    <string name="link_shows_and_plays">Mostrar no Crosstune e tocar</string>
+    <string name="link_shows_and_plays">Mostrar e depois tocar</string>
     <string name="settings_about_title">Sobre</string>
     <string name="settings_licenses">Licenças</string>
     <string name="license_show">Mostrar licença</string>
@@ -99,7 +99,7 @@
     <string name="offline_out_of_space">Sem espaço para off-line. Aumente o limite nas Configurações</string>
     <string name="setting_offline_space">Espaço para músicas off-line</string>
     <string name="setting_offline_likes">Baixar também no seu app de música</string>
-    <string name="setting_offline_likes_description">Curte uma música guardada off-line no seu app de música quando ela toca. Ative lá o download das músicas curtidas.</string>
+    <string name="setting_offline_likes_description">Curte cada música lá. Ative lá o download das músicas curtidas.</string>
     <string name="setting_offline_space_used">%1$s em uso</string>
     <string name="more_button">Mais</string>
     <string name="history_title">Recentes</string>

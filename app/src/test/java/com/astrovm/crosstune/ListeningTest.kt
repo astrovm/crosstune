@@ -7312,6 +7312,8 @@ class ListeningTest {
         learnMenu()
         // Readings, Latin and the translation are chips with no page of their own.
         listOf(R.string.lyrics_readings, R.string.lyrics_romanized, R.string.lyrics_translation).forEach { assertTrue(described(string(it))) }
+        // Latin letters added as a line say so with a plus, apart from the words shown as Latin over them.
+        assertTrue(shown("+ ${string(R.string.lyrics_display_latin)}"))
         // The sizes and the alignment wait folded under one row, so the palette stays short; tapped again, they fold back.
         assertFalse(described(string(R.string.lyrics_words_size)))
         assertFalse(described(string(R.string.lyrics_align_center)))

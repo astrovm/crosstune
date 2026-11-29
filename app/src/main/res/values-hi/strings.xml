@@ -25,7 +25,7 @@
     <string name="setting_link_opens">जब मैं कोई लिंक खोलूं</string>
     <string name="link_plays_in">%1$s में चलाएं</string>
     <string name="link_shows">Crosstune में दिखाएं</string>
-    <string name="link_shows_and_plays">Crosstune में दिखाएं, फिर चलाएं</string>
+    <string name="link_shows_and_plays">दिखाएं, फिर चलाएं</string>
     <string name="settings_about_title">जानकारी</string>
     <string name="settings_licenses">लाइसेंस</string>
     <string name="license_show">लाइसेंस दिखाएं</string>
@@ -99,7 +99,7 @@
     <string name="offline_out_of_space">ऑफ़लाइन के लिए जगह नहीं बची। सेटिंग में सीमा बढ़ाएँ</string>
     <string name="setting_offline_space">ऑफ़लाइन गानों के लिए जगह</string>
     <string name="setting_offline_likes">अपने म्यूज़िक ऐप में भी डाउनलोड करें</string>
-    <string name="setting_offline_likes_description">ऑफ़लाइन रखा गाना चलने पर उसे आपके म्यूज़िक ऐप में लाइक करता है। वहाँ लाइक किए गानों की डाउनलोडिंग चालू करें।</string>
+    <string name="setting_offline_likes_description">हर गाने को वहाँ लाइक करता है। वहाँ लाइक किए गानों की डाउनलोडिंग चालू करें।</string>
     <string name="setting_offline_space_used">%1$s इस्तेमाल हुई</string>
     <string name="more_button">और</string>
     <string name="history_title">हाल के</string>

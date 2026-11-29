@@ -25,7 +25,7 @@
     <string name="setting_link_opens">開啟連結時</string>
     <string name="link_plays_in">在 %1$s 中播放</string>
     <string name="link_shows">在 Crosstune 中顯示</string>
-    <string name="link_shows_and_plays">在 Crosstune 中顯示並播放</string>
+    <string name="link_shows_and_plays">先顯示，再播放</string>
     <string name="settings_about_title">關於</string>
     <string name="settings_licenses">授權條款</string>
     <string name="license_show">顯示授權條款</string>
@@ -99,7 +99,7 @@
     <string name="offline_out_of_space">離線空間已滿。請在設定中提高上限</string>
     <string name="setting_offline_space">離線歌曲可用空間</string>
     <string name="setting_offline_likes">也在音樂 App 中下載</string>
-    <string name="setting_offline_likes_description">離線保存的歌曲播放時，會在你的音樂 App 中按讚。請在那裡開啟下載已按讚的歌曲。</string>
+    <string name="setting_offline_likes_description">在你的音樂 App 中為每首歌按讚。請在那裡開啟下載已按讚的歌曲。</string>
     <string name="setting_offline_space_used">已用 %1$s</string>
     <string name="more_button">更多</string>
     <string name="history_title">最近</string>

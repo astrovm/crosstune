@@ -25,7 +25,7 @@
     <string name="setting_link_opens">Cuando abro un link</string>
     <string name="link_plays_in">Reproducir en %1$s</string>
     <string name="link_shows">Mostrar en Crosstune</string>
-    <string name="link_shows_and_plays">Mostrar en Crosstune y reproducir</string>
+    <string name="link_shows_and_plays">Mostrar y después reproducir</string>
     <string name="settings_about_title">Acerca de</string>
     <string name="settings_licenses">Licencias</string>
     <string name="license_show">Mostrar licencia</string>
@@ -99,7 +99,7 @@
     <string name="offline_out_of_space">Sin espacio para usar sin conexión. Subí el límite en Ajustes</string>
     <string name="setting_offline_space">Espacio para canciones sin conexión</string>
     <string name="setting_offline_likes">Descargar también en tu app de música</string>
-    <string name="setting_offline_likes_description">Le da me gusta en tu app de música a una canción sin conexión cuando suena. Activá ahí la descarga de las canciones que te gustan.</string>
+    <string name="setting_offline_likes_description">Le da me gusta a cada canción ahí. Activá ahí la descarga de las canciones que te gustan.</string>
     <string name="setting_offline_space_used">%1$s en uso</string>
     <string name="more_button">Más</string>
     <string name="history_title">Recientes</string>

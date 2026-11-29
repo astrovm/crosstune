@@ -25,7 +25,7 @@
     <string name="setting_link_opens">Gdy otwieram link</string>
     <string name="link_plays_in">Odtwórz w %1$s</string>
     <string name="link_shows">Pokaż w Crosstune</string>
-    <string name="link_shows_and_plays">Pokaż w Crosstune, potem odtwórz</string>
+    <string name="link_shows_and_plays">Pokaż, potem odtwórz</string>
     <string name="settings_about_title">Informacje</string>
     <string name="settings_licenses">Licencje</string>
     <string name="license_show">Pokaż licencję</string>
@@ -99,7 +99,7 @@
     <string name="offline_out_of_space">Brak miejsca na offline. Zwiększ limit w Ustawieniach</string>
     <string name="setting_offline_space">Miejsce na utwory offline</string>
     <string name="setting_offline_likes">Pobieraj też w aplikacji muzycznej</string>
-    <string name="setting_offline_likes_description">Polubia utwór zachowany offline w twojej aplikacji muzycznej, gdy gra. Włącz tam pobieranie polubionych utworów.</string>
+    <string name="setting_offline_likes_description">Polubia tam każdy utwór. Włącz tam pobieranie polubionych utworów.</string>
     <string name="setting_offline_space_used">Zajęte: %1$s</string>
     <string name="more_button">Więcej</string>
     <string name="history_title">Ostatnie</string>

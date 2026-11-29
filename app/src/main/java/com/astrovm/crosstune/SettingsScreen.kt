@@ -309,12 +309,12 @@ private fun SettingsList(state: UiState, actions: ScreenActions, sources: List<S
             }
             // Nothing kept, there's nothing to say: the row is its name alone.
             PageRow(stringResource(R.string.offline), opener(OFFLINE_PAGE), value = offlineUsed(state.offlineUsedBytes).takeIf { state.offlineUsedBytes > 0 }, onOpen = { onOpen(OFFLINE_PAGE) })
-            // Signed in, the account says so.
-            PageRow(stringResource(R.string.settings_chatgpt_title), opener(CHATGPT_PAGE), value = state.chatGpt.email, onOpen = { onOpen(CHATGPT_PAGE) })
         }
 
         Spacer(Modifier.height(16.dp))
         Group {
+            // Signed in, the account says so.
+            PageRow(stringResource(R.string.settings_chatgpt_title), opener(CHATGPT_PAGE), value = state.chatGpt.email, onOpen = { onOpen(CHATGPT_PAGE) })
             ReportRow()
             PageRow(stringResource(R.string.settings_about_title), opener(ABOUT_PAGE), onOpen = { onOpen(ABOUT_PAGE) })
         }

@@ -26,7 +26,7 @@
     <string name="setting_link_opens">リンクを開いたとき</string>
     <string name="link_plays_in">%1$sで再生</string>
     <string name="link_shows">Crosstune で表示</string>
-    <string name="link_shows_and_plays">Crosstune で表示して再生</string>
+    <string name="link_shows_and_plays">表示してから再生</string>
     <string name="settings_about_title">アプリ情報</string>
     <string name="settings_licenses">ライセンス</string>
     <string name="license_show">ライセンスを表示</string>
@@ -100,7 +100,7 @@
     <string name="offline_out_of_space">オフライン用の空きがありません。設定で上限を上げてください</string>
     <string name="setting_offline_space">オフラインの曲に使う容量</string>
     <string name="setting_offline_likes">音楽アプリにもダウンロード</string>
-    <string name="setting_offline_likes_description">オフライン用に保存した曲を、再生されたときに音楽アプリで「いいね」します。アプリ側で「いいね」した曲のダウンロードをオンにしてください。</string>
+    <string name="setting_offline_likes_description">保存した曲を音楽アプリで「いいね」します。アプリ側で「いいね」した曲のダウンロードをオンにしてください。</string>
     <string name="setting_offline_space_used">%1$s 使用中</string>
     <string name="more_button">もっと見る</string>
     <string name="history_title">最近</string>
