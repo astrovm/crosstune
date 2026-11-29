@@ -5425,6 +5425,26 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aPausedSongResumesUntilItsFinalSecondAndThenStartsAgain() {
+        for ((position, resumes) in listOf(198_999L to true, 199_000L to false)) {
+            val playback = FakePlayback().apply { access = true }
+            val model = ytMusicModel(playback)
+            try {
+                playback.playing.value = Following(
+                    PlaybackClock(position, SystemClock.elapsedRealtime(), playing = false), "YouTube Music", canSeek = true,
+                    appPackage = ytMusic, durationMs = 200_000L
+                )
+                model.playResult()
+                until("the app was asked to play or resume") { playback.plays.isNotEmpty() || playback.linksAsked.isNotEmpty() }
+                assertEquals("Resume at $position", if (resumes) listOf(true) else emptyList(), playback.plays)
+                assertEquals("Start at $position", if (resumes) emptyList() else listOf(ytLink), playback.linksAsked)
+            } finally {
+                model.clear()
+            }
+        }
+    }
+
+    @Test
     fun anAbsentOfficialDestinationResumesThePausedBuildThatStandsInForIt() {
         val playback = FakePlayback().apply { access = true }
         val sessionNumber = 23
