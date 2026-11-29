@@ -3448,6 +3448,15 @@ class ReadingsTest {
     }
 
     @Test
+    fun latinLettersAndNumbersStayTogetherButOpeningPunctuationStartsAWord() {
+        val said = mapOf(
+            "A0'zは" to "A0'z wa", "Z9’aの" to "Z9’a no",
+            "A[君]" to "A [kimi]", "Z{君}" to "Z {kimi}", "A:Zは" to "A: Z wa"
+        )
+        assertEquals(said.values.toList(), Readings.of(said.keys.toList(), Script.JAPANESE).map { it.romanized })
+    }
+
+    @Test
     fun readingsTheDictionaryGotWrongArePutRight() {
         // As the dictionary really reads Asphalt Lady: 重ね着's 着 as ちゃく; 君 after "Shock!" it now reads right, きみ.
         val read = Readings.of(listOf("Shock!　君はアスファルト・レディ", "恋を一枚　重ね着したね", "ガラス越しの City Talk"), Script.JAPANESE)
