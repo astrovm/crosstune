@@ -5,7 +5,9 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.app.Application
+import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioPlaybackCaptureConfiguration
@@ -118,6 +120,31 @@ class PlaybackCaptureTest {
     }
 
     @Test
+    @Config(sdk = [29])
+    fun android10StartsTheCaptureServiceWithItsNoticeAndStopsOnAMissingProjection() {
+        PhoneAppOps.projectMedia = AppOpsManager.MODE_ALLOWED
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val listening = Executors.newSingleThreadExecutor()
+        val service = Robolectric.buildService(CaptureService::class.java).create()
+        try {
+            val pending = listening.submit<Recording?> { PlaybackCapture(app).open() }
+            val asked = waitFor { shadowOf(app).nextStartedActivity }
+            assertEquals(CaptureAsk::class.java.name, asked.component?.className)
+            // Android starts the service, but there is no usable projection in its reply.
+            val capture = service.get()
+            assertEquals(Service.START_NOT_STICKY, capture.onStartCommand(Intent(), 0, 1))
+            assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION, capture.foregroundServiceType)
+            val notice = shadowOf(capture).lastForegroundNotification
+            assertEquals("hearing", checkNotNull(notice).channelId)
+            assertTrue(shadowOf(capture).isStoppedBySelf)
+            assertNull(pending.get(1, TimeUnit.SECONDS))
+        } finally {
+            service.destroy()
+            listening.shutdownNow()
+        }
+    }
+
+    @Test
     @Config(shadows = [PlaybackCaptureTest.ProjectionAudioBuilder::class])
     fun grantedCaptureReturnsTheSamplesAndLetsTheProjectionGoWhenDone() {
         PhoneAppOps.projectMedia = AppOpsManager.MODE_ALLOWED
@@ -155,6 +182,16 @@ class PlaybackCaptureTest {
                     "No capture recorder was opened for ${ProjectionAudioBuilder.usages?.toList()}"
                 }
                 try {
+                    shadowOf(app).clearNextStartedActivities()
+                    val second = checkNotNull(PlaybackCapture(app).open())
+                    try {
+                        assertNull(shadowOf(app).nextStartedActivity)
+                    } finally {
+                        second.close()
+                    }
+                    ShadowLooper.idleMainLooper(60, TimeUnit.SECONDS)
+                    assertNull(shadowOf(app).nextStoppedService)
+
                     val buffer = ShortArray(4)
                     assertEquals(2, heard.read(buffer, 1, 2))
                     assertArrayEquals(shortArrayOf(0, 17, Short.MIN_VALUE, 0), buffer)
