@@ -95,12 +95,25 @@ public class ChangedLinesFactoryTest {
         assertTrue(AppMutationExclusions.ignore(changedCall(settings, file, "PageRow", icon)));
         assertFalse(AppMutationExclusions.ignore(changedCall(settings, file, "PageRow", text)));
         assertFalse(AppMutationExclusions.ignore(changedCall(settings, file, "NoticeRow", icon)));
+        assertTrue(AppMutationExclusions.ignore(changedCall(settings, file, "ExactReminderRow$lambda$0$0", icon)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(settings, file, "ExactReminderRow$lambda$0$0",
+            "removed call to com/astrovm/crosstune/FixCenterKt::OneTapButton")));
         assertFalse(AppMutationExclusions.ignore(changedCall(settings, file, "ChoiceRow", icon)));
 
         String screen = "com/astrovm/crosstune/CrosstuneScreenKt";
         assertTrue(AppMutationExclusions.ignore(changedCall(screen, "CrosstuneScreen.kt", "ErrorCard$lambda$1", icon)));
         assertFalse(AppMutationExclusions.ignore(changedCall(screen, "CrosstuneScreen.kt", "ErrorCard$lambda$1", text)));
         assertFalse(AppMutationExclusions.ignore(changedCall(screen, "CrosstuneScreen.kt", "PlaylistSongs$lambda$2", icon)));
+    }
+
+    @Test
+    public void theHandoffLogoIsDecorativeButTheCoverAndStatusRemain() {
+        String screen = "com/astrovm/crosstune/CrosstuneScreenKt";
+        String file = "CrosstuneScreen.kt";
+        String handoff = "Handoff$lambda$0$0$1";
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, handoff, "removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, handoff, "removed call to com/astrovm/crosstune/ComponentsKt::CoverArt-942rkJo")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "Handoff$lambda$0", "removed call to androidx/compose/material3/ProgressIndicatorKt::LinearProgressIndicator-rIrjwxo")));
     }
 
     @Test

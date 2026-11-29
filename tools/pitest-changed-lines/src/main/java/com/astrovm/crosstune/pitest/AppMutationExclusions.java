@@ -25,7 +25,8 @@ final class AppMutationExclusions {
     private static final Set<String> LABELLED_LYRIC_ICONS = Set.of(
         "SizeSlider", "VisualsMenu$lambda$1", "MenuAction", "MenuSwitch", "LineAction$lambda$1", "SongsNamed");
     private static final Set<String> LABELLED_SETTINGS_ICONS = Set.of(
-        "LinkOwnerRow", "FrontendSiteRow", "LanguageMark", "ChatGptRow", "ManageUsageRow", "StepsRow-0vH8DBg", "PageRow", "NoticeLink");
+        "LinkOwnerRow", "FrontendSiteRow", "LanguageMark", "ChatGptRow", "ManageUsageRow", "StepsRow-0vH8DBg", "PageRow", "NoticeLink",
+        "ExactReminderRow$lambda$0$0");
 
     private AppMutationExclusions() {
     }
@@ -68,7 +69,9 @@ final class AppMutationExclusions {
             case "LyricsScreen.kt" -> lyricsDecoration(method, change);
             // These glyphs mark already-labelled settings and alerts. Their words and actions stay in scope.
             case "SettingsScreen.kt" -> LABELLED_SETTINGS_ICONS.contains(method) && appIcon(change);
-            case "CrosstuneScreen.kt" -> (method.equals("NoticeStrip$lambda$0") || method.equals("ErrorCard$lambda$1")) && appIcon(change);
+            case "CrosstuneScreen.kt" -> (method.equals("NoticeStrip$lambda$0") || method.equals("ErrorCard$lambda$1")) && appIcon(change) ||
+                // Loading has a progress bar and a screen reader status. The logo adds no information.
+                method.equals("Handoff$lambda$0$0$1") && change.equals(CALL + "com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ");
             // These transforms only draw transitions. The enterIn effect stays in scope because it makes new content visible.
             case "Motion.kt" -> transitionPaint(method);
             // The labelled button keeps its words and action. Do not exclude the icon that is the unlabelled button.
