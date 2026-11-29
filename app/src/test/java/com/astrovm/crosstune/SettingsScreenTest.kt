@@ -59,8 +59,17 @@ class SettingsScreenTest {
 
     private fun string(id: Int, vararg args: Any) = context.getString(id, *args)
 
+    /** The page of Settings that's open, none for its list; set, another opens. */
+    private var page by mutableStateOf<String?>(null)
+
     private fun show(state: UiState, openSource: String? = null, actions: ScreenActions = ScreenActions()) {
-        composeRule.setContent { CrosstuneTheme { SettingsScreen(state, actions, onBack = {}, openSource = openSource) } }
+        page = openSource
+        composeRule.setContent { CrosstuneTheme { SettingsScreen(state, actions, onBack = {}, openSource = page, onOpenSource = { page = it }) } }
+        composeRule.waitForIdle()
+    }
+
+    private fun open(other: String?) {
+        page = other
         composeRule.waitForIdle()
     }
 
@@ -74,7 +83,7 @@ class SettingsScreenTest {
             CompositionLocalProvider(
                 LocalDensity provides Density(density.density, 2f)
             ) {
-                CrosstuneTheme { SettingsScreen(UiState(), ScreenActions(), onBack = {}) }
+                CrosstuneTheme { SettingsScreen(UiState(), ScreenActions(), onBack = {}, openSource = "chatgpt") }
             }
         }
         val hint = composeRule.onNodeWithText(string(R.string.chatgpt_use_plan)).performScrollTo()
@@ -158,7 +167,7 @@ class SettingsScreenTest {
 
     @Test
     fun aShortValueStaysBesideItsSettingAtTheUsualFont() {
-        show(UiState())
+        show(UiState(), openSource = "look")
         val name = composeRule.onNodeWithText(string(R.string.setting_language), useUnmergedTree = true).performScrollTo().getBoundsInRoot()
         val density = composeRule.density
         val values = composeRule.onAllNodesWithText(string(R.string.language_system_default), useUnmergedTree = true).fetchSemanticsNodes()
@@ -169,7 +178,7 @@ class SettingsScreenTest {
 
     @Test
     fun theLanguageMenuMarksEachLanguageWithItsFlag() {
-        show(UiState())
+        show(UiState(), openSource = "look")
         composeRule.onNodeWithText(string(R.string.setting_language)).performScrollTo().performClick()
         composeRule.waitForIdle()
         val flags = AppLanguage.tags.mapNotNull(AppLanguage::flag)
@@ -179,7 +188,7 @@ class SettingsScreenTest {
 
     @Test
     fun theLanguagesLeftUntranslatedAreMarkedWithTheirFlagsToo() {
-        show(UiState())
+        show(UiState(), openSource = "lyrics")
         composeRule.onNodeWithText(string(R.string.setting_untranslated)).performScrollTo().performClick()
         composeRule.waitForIdle()
         val flags = AppLanguage.untranslatedTags.mapNotNull(AppLanguage::flag)
@@ -190,15 +199,17 @@ class SettingsScreenTest {
     /** Every setting with what it's set to beside it: its name a line a word at most, never broken inside one. */
     private fun namesWholeAtTheLargestFont() {
         // At the font the test is set to, grown as Android grows it.
-        composeRule.setContent { CrosstuneTheme { SettingsScreen(UiState(), ScreenActions(), onBack = {}) } }
+        show(UiState())
+        // Each on its page: the app songs open in, what isn't translated, and the switches, each beside its row's words or over them.
         val names = listOf(
-            R.string.setting_language, R.string.setting_theme, R.string.setting_color, R.string.settings_links_title, R.string.setting_translate_into,
-            R.string.setting_untranslated, R.string.setting_lines_early, R.string.setting_next_line_first, R.string.setting_visuals_list, R.string.setting_visuals_change,
-            // The app songs open in, what isn't translated, and the switches, each beside its row's words or over them.
-            R.string.settings_default_label, R.string.untranslated_none, R.string.setting_show_in_crosstune_first, R.string.setting_play_right_away,
-            R.string.setting_lyrics_follow, R.string.setting_auto_report
+            null to listOf(R.string.settings_default_label, R.string.setting_translate_into),
+            "links" to listOf(R.string.settings_links_title, R.string.setting_show_in_crosstune_first, R.string.setting_play_right_away),
+            "lyrics" to listOf(R.string.setting_untranslated, R.string.untranslated_none, R.string.setting_lines_early, R.string.setting_next_line_first, R.string.setting_lyrics_follow),
+            "look" to listOf(R.string.setting_language, R.string.setting_theme, R.string.setting_color, R.string.setting_visuals_list, R.string.setting_visuals_change),
+            "about" to listOf(R.string.setting_auto_report)
         )
-        for (id in names) {
+        for ((on, id) in names.flatMap { (on, ids) -> ids.map { on to it } }) {
+            open(on)
             val name = string(id)
             val node = composeRule.onAllNodesWithText(name, useUnmergedTree = true).onFirst().performScrollTo()
             val layouts = mutableListOf<TextLayoutResult>()
@@ -229,24 +240,30 @@ class SettingsScreenTest {
             UiState(chatGpt = ChatGptState(email = "me@example.com", models = models, model = "gpt-b"), learning = Learning(into = "fr", untranslated = setOf("es"))),
             actions = ScreenActions(onChatGptModelChange = { picked += it }, onChatGptTranslationChange = { translated += it })
         )
+        open("chatgpt")
         composeRule.onNodeWithText(string(R.string.chatgpt_model)).performScrollTo()
         composeRule.onNodeWithText("Model B").assertExists()
         composeRule.onNodeWithText("Model B").performClick()
         composeRule.onNodeWithText("Model A").performClick()
         assertEquals(listOf("gpt-a"), picked)
+        open("lyrics")
         composeRule.onNodeWithText(string(R.string.setting_translation_server)).assertExists()
     }
 
     @Test
     fun aModelTheAccountDoesNotOfferOrOneWithNoAccountIsNotShown() {
-        show(UiState(chatGpt = ChatGptState(email = "me@example.com", models = models, model = "gone")))
+        show(UiState(chatGpt = ChatGptState(email = "me@example.com", models = models, model = "gone")), openSource = "chatgpt")
+        composeRule.onNodeWithText("me@example.com").assertExists()
         composeRule.onNodeWithText(string(R.string.chatgpt_model)).assertDoesNotExist()
     }
 
     @Test
     fun withoutAnAccountThereIsNoModelAndNoChoiceOfTranslator() {
-        show(UiState(chatGpt = ChatGptState(models = models, model = "gpt-a")))
+        show(UiState(chatGpt = ChatGptState(models = models, model = "gpt-a")), openSource = "chatgpt")
+        composeRule.onNodeWithText(string(R.string.chatgpt_use_plan)).assertExists()
         composeRule.onNodeWithText(string(R.string.chatgpt_model)).assertDoesNotExist()
+        open("lyrics")
+        composeRule.onNodeWithText(string(R.string.setting_untranslated)).assertExists()
         composeRule.onNodeWithText(string(R.string.setting_translation_server)).assertDoesNotExist()
     }
 
@@ -264,15 +281,72 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun theAdvancedPageOpensFromTheList() {
-        show(UiState(), openSource = "advanced")
-        composeRule.onNodeWithText(string(R.string.settings_advanced_title)).assertExists()
+    fun eachRowOfTheListOpensItsPageAndBackReturnsToTheList() {
+        show(UiState())
+        // Each page by something only it has.
+        val pages = listOf(
+            R.string.settings_links_section to R.string.setting_clean_links,
+            R.string.lyrics_button to R.string.setting_lines_early,
+            R.string.settings_appearance_title to R.string.setting_pure_black,
+            R.string.settings_playing_section to R.string.setting_playing_bar,
+            R.string.settings_chatgpt_title to R.string.chatgpt_use_plan,
+            R.string.settings_about_title to R.string.settings_version
+        )
+        for ((row, inside) in pages) {
+            composeRule.onNodeWithText(string(inside)).assertDoesNotExist()
+            composeRule.onNode(hasText(string(row)) and hasClickAction()).performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText(string(inside)).assertExists()
+            composeRule.onNodeWithTag(DEFAULT_MENU_TAG).assertDoesNotExist()
+            composeRule.onNodeWithContentDescription(string(R.string.back_button)).performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag(DEFAULT_MENU_TAG).assertExists()
+        }
     }
 
     @Test
-    fun theAdvancedPageSaysHowMuchRoomWhatsKeptOfflineTakesAsItGrows() {
+    fun aPageOpenedFromAPageGoesBackToItNotToTheList() {
+        show(UiState(), openSource = "links")
+        composeRule.onNode(hasText(string(R.string.settings_links_title)) and hasClickAction()).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals("sources", page)
+        composeRule.onNodeWithText(string(MusicService.SPOTIFY.labelRes)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(MusicService.SPOTIFY.name, page)
+        for (above in listOf("sources", "links", null)) {
+            composeRule.onNodeWithContentDescription(string(R.string.back_button)).performClick()
+            composeRule.waitForIdle()
+            assertEquals(above, page)
+        }
+        // The visuals from how the app looks, and the licences from About.
+        for ((from, row, to) in listOf(Triple("look", R.string.setting_visuals_list, "visuals"), Triple("about", R.string.settings_licenses, "licenses"))) {
+            open(from)
+            composeRule.onNode(hasText(string(row)) and hasClickAction()).performScrollTo().performClick()
+            composeRule.waitForIdle()
+            assertEquals(to, page)
+            composeRule.onNodeWithContentDescription(string(R.string.back_button)).performClick()
+            composeRule.waitForIdle()
+            assertEquals(from, page)
+        }
+    }
+
+    @Test
+    fun linksThatCantReachCrosstuneMarkTheirPagesRowOnAPhoneOnly() {
+        val blocked = UiState(intercepted = setOf(MusicService.TIDAL), unapprovedHosts = mapOf(MusicService.TIDAL to listOf("tidal.com")))
+        var state by mutableStateOf(blocked)
+        composeRule.setContent { CrosstuneTheme { SettingsScreen(state, ScreenActions(), onBack = {}) } }
+        composeRule.onNodeWithContentDescription(string(R.string.setup_not_allowed)).assertExists()
+        // A TV has nowhere to allow them in, so nothing to fix.
+        state = blocked.copy(phone = Phone.TV)
+        composeRule.onNodeWithContentDescription(string(R.string.setup_not_allowed)).assertDoesNotExist()
+        state = UiState()
+        composeRule.onNodeWithContentDescription(string(R.string.setup_not_allowed)).assertDoesNotExist()
+    }
+
+    @Test
+    fun thePlayingPageSaysHowMuchRoomWhatsKeptOfflineTakesAsItGrows() {
         var state by mutableStateOf(UiState(offlineUsedBytes = 0))
-        composeRule.setContent { CrosstuneTheme { SettingsScreen(state, ScreenActions(), onBack = {}, openSource = "advanced") } }
+        composeRule.setContent { CrosstuneTheme { SettingsScreen(state, ScreenActions(), onBack = {}, openSource = "playing") } }
         val used = { bytes: Long -> string(R.string.setting_offline_space_used, Formatter.formatShortFileSize(context, bytes)) }
         composeRule.onNodeWithText(string(R.string.offline)).performScrollTo().assertExists()
         composeRule.onNodeWithText(used(0)).performScrollTo().assertExists()
@@ -284,12 +358,12 @@ class SettingsScreenTest {
 
     @Test
     fun everyTwoRowsOfAboutHaveAHairlineBetweenThem() {
-        show(UiState(autoReports = true))
+        show(UiState(autoReports = true), openSource = "about")
         composeRule.onNodeWithText(string(R.string.privacy_policy)).performScrollTo()
         val rows = listOf(
-            string(R.string.report_problem),
             string(R.string.setting_auto_report),
-            string(R.string.privacy_policy)
+            string(R.string.privacy_policy),
+            string(R.string.settings_licenses)
         ).map { composeRule.onNodeWithText(it).getBoundsInRoot() }
         // Each row ends where the hairline under it starts, and the next starts where it ends.
         assertEquals(listOf(DividerDefaults.Thickness, DividerDefaults.Thickness), rows.zipWithNext { above, below -> below.top - above.bottom })

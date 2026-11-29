@@ -54,7 +54,6 @@
     <string name="custom_template_label">Search URL</string>
     <string name="custom_template_hint">Write {query} where the song name goes, e.g. https://example.com/search?q={query}</string>
     <string name="custom_template_invalid">Enter a name and a URL that contains {query}.</string>
-    <string name="settings_advanced_title">Advanced</string>
     <string name="settings_appearance_title">Appearance</string>
     <string name="settings_chatgpt_title" translatable="false">ChatGPT</string>
     <string name="chatgpt_use_plan">Use your paid ChatGPT plan</string>

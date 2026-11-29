@@ -397,6 +397,7 @@ class FixCenterTest {
     fun aSourcesAllowOpensItsStepsOrAllowsItInOneTap() {
         launch()
         click(string(R.string.settings_button))
+        click(string(R.string.settings_links_section))
         click(string(R.string.settings_links_title))
         composeRule.onNode(hasText(string(R.string.service_spotify))).performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -414,6 +415,7 @@ class FixCenterTest {
         MainActivity.shellFactory = { listOf(shell) }
         launch()
         click(string(R.string.settings_button))
+        click(string(R.string.settings_links_section))
         click(string(R.string.settings_links_title))
         composeRule.onNode(hasText(string(R.string.service_spotify))).performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -428,6 +430,7 @@ class FixCenterTest {
         MainActivity.shellFactory = { listOf(FakeShell { false }) }
         launch()
         click(string(R.string.settings_button))
+        click(string(R.string.settings_links_section))
         click(string(R.string.settings_links_title))
         composeRule.onNode(hasText(string(R.string.service_spotify))).performScrollTo().performClick()
         composeRule.waitForIdle()

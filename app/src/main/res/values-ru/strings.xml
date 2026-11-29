@@ -40,7 +40,6 @@
     <string name="custom_template_label">URL поиска</string>
     <string name="custom_template_hint">Вместо названия песни укажите {query}, например https://example.com/search?q={query}</string>
     <string name="custom_template_invalid">Введите название и URL с {query}.</string>
-    <string name="settings_advanced_title">Дополнительно</string>
     <string name="settings_appearance_title">Оформление</string>
     <string name="chatgpt_use_plan">Использовать платный план ChatGPT</string>
     <string name="chatgpt_continue">Продолжить с ChatGPT</string>

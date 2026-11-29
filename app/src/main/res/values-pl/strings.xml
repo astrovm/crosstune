@@ -40,7 +40,6 @@
     <string name="custom_template_label">Adres wyszukiwania</string>
     <string name="custom_template_hint">Wpisz {query} w miejscu nazwy utworu, np. https://example.com/search?q={query}</string>
     <string name="custom_template_invalid">Wpisz nazwę i adres URL zawierający {query}.</string>
-    <string name="settings_advanced_title">Zaawansowane</string>
     <string name="settings_appearance_title">Wygląd</string>
     <string name="chatgpt_use_plan">Używaj płatnego planu ChatGPT</string>
     <string name="chatgpt_continue">Kontynuuj z ChatGPT</string>

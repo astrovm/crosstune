@@ -40,7 +40,6 @@
     <string name="custom_template_label">सर्च URL</string>
     <string name="custom_template_hint">गाने के नाम की जगह {query} लिखें, जैसे https://example.com/search?q={query}</string>
     <string name="custom_template_invalid">कोई नाम और {query} वाला URL डालें।</string>
-    <string name="settings_advanced_title">उन्नत</string>
     <string name="settings_appearance_title">दिखावट</string>
     <string name="chatgpt_use_plan">अपना पेड ChatGPT प्लान इस्तेमाल करें</string>
     <string name="chatgpt_continue">ChatGPT के साथ जारी रखें</string>

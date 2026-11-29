@@ -322,21 +322,23 @@ class MainActivityTest {
         addDataScheme("https")
     }
 
-    private fun inSettings(block: () -> Unit) {
+    /** In Settings, on [page] of it when one is named, as its row is, then back out. */
+    private fun inSettings(page: Int? = null, block: () -> Unit) {
         click(string(R.string.settings_button))
+        page?.let(::openSettingsPage)
         block()
+        if (page != null) click(string(R.string.back_button))
         click(string(R.string.back_button))
     }
 
-    /** In Settings' advanced page, then back out of it and Settings. */
-    private fun inAdvancedSettings(block: () -> Unit) = inSettings {
-        openAdvanced()
-        block()
-        click(string(R.string.back_button))
+    /** Opens Settings on one of its pages, named as its row is. */
+    private fun openSettings(page: Int) {
+        click(string(R.string.settings_button))
+        openSettingsPage(page)
     }
 
-    private fun openAdvanced() {
-        composeRule.onNodeWithText(string(R.string.settings_advanced_title)).performScrollTo().performClick()
+    private fun openSettingsPage(page: Int) {
+        composeRule.onNode(hasText(string(page)) and hasClickAction()).performScrollTo().performClick()
         composeRule.waitForIdle()
     }
 
@@ -814,11 +816,11 @@ class MainActivityTest {
         respondWithTrack("Shown First", "Artist · Song")
         launch()
         // Shown in Crosstune first, songs still play in the music app, right away or not.
-        inSettings {
+        inSettings(R.string.settings_links_section) {
             click(string(R.string.setting_show_in_crosstune_first))
-            composeRule.onNodeWithTag(DEFAULT_MENU_TAG).assert(hasText(string(R.string.target_deezer)))
             click(string(R.string.setting_play_right_away))
         }
+        inSettings { composeRule.onNodeWithTag(DEFAULT_MENU_TAG).assert(hasText(string(R.string.target_deezer))) }
         assertTrue(prefs().getBoolean("links_in_crosstune", false))
         assertFalse(prefs().getBoolean("play_right_away", true))
         checkNotNull(controller) { "Expected controller to be non-null" }.destroyAndSettle()
@@ -977,8 +979,8 @@ class MainActivityTest {
             composeRule.onNodeWithTag(DEFAULT_MENU_TAG).assert(hasText(string(R.string.target_youtube_music)))
             assertTrue(prefs().getBoolean("links_in_crosstune", false))
             assertTrue(LinkInterception(app).isEnabled(MusicService.YOUTUBE_MUSIC))
-            click(string(R.string.setting_show_in_crosstune_first))
         }
+        inSettings(R.string.settings_links_section) { click(string(R.string.setting_show_in_crosstune_first)) }
         assertFalse(prefs().getBoolean("links_in_crosstune", true))
         assertEquals("YOUTUBE_MUSIC", prefs().getString("default_target", null))
         // The app's own links go straight to it again.
@@ -992,7 +994,7 @@ class MainActivityTest {
 
         // Shown here first again, they come here again too.
         launch()
-        inSettings { click(string(R.string.setting_show_in_crosstune_first)) }
+        inSettings(R.string.settings_links_section) { click(string(R.string.setting_show_in_crosstune_first)) }
         assertTrue(prefs().getBoolean("links_in_crosstune", false))
         assertTrue(LinkInterception(app).isEnabled(MusicService.YOUTUBE_MUSIC))
     }
@@ -1001,7 +1003,7 @@ class MainActivityTest {
     fun anAppOfTheUsersOwnHasNoLinksToTakeWhenLinksShowInCrosstuneFirst() {
         DestinationStore(prefs()).apply { setDefault(addCustom("Player", "player://search/{query}")) }
         launch()
-        inSettings { click(string(R.string.setting_show_in_crosstune_first)) }
+        inSettings(R.string.settings_links_section) { click(string(R.string.setting_show_in_crosstune_first)) }
         assertTrue(prefs().getBoolean("links_in_crosstune", false))
         assertTrue(MusicService.entries.none { LinkInterception(app).isEnabled(it) })
     }
@@ -2497,8 +2499,7 @@ class MainActivityTest {
         assertEquals(MainActivity.PASTE_ALIAS, checkNotNull(checkNotNull(deezer.intent) { "Expected deezer.intent to be non-null" }.component) { "Expected deezer.intent.component to be non-null" }.className)
 
         // Android shows them for any shared text, so they can be turned off, leaving the song.
-        click(string(R.string.settings_button))
-        openAdvanced()
+        openSettings(R.string.settings_links_section)
         composeRule.onNodeWithText(string(R.string.setting_share_sheet_apps)).performScrollTo().performClick()
         waitUntil(TIMEOUT_MS) { dynamicShortcuts().size == 1 }
         assertEquals("No Cover", dynamicShortcuts().single().shortLabel)
@@ -2506,11 +2507,10 @@ class MainActivityTest {
     }
 
     @Test
-    fun onAPhoneWithNothingToUnlockTheScreenWakesForSpotifysNextSongOnceSetInAdvanced() {
+    fun onAPhoneWithNothingToUnlockTheScreenWakesForSpotifysNextSongOnceSet() {
         launch()
-        click(string(R.string.settings_button))
-        openAdvanced()
-        composeRule.onNodeWithText(string(R.string.settings_playing_section)).performScrollTo().assertIsDisplayed()
+        openSettings(R.string.settings_playing_section)
+        composeRule.onNodeWithText(string(R.string.settings_playing_section)).assertIsDisplayed()
         val wakes = composeRule.onNode(isToggleable() and hasText(string(R.string.setting_wakes_for_next_song)))
         wakes.performScrollTo().assertIsOff().performClick()
         wakes.assertIsOn()
@@ -2518,15 +2518,14 @@ class MainActivityTest {
         // Set, it stays so the next time Crosstune opens.
         checkNotNull(controller) { "Expected controller to be non-null" }.destroyAndSettle()
         launch()
-        click(string(R.string.settings_button))
-        openAdvanced()
+        openSettings(R.string.settings_playing_section)
         wakes.performScrollTo().assertIsOn()
         // A PIN set meanwhile, it can't work, so it's no longer offered.
         shadowOf(app.getSystemService(android.app.KeyguardManager::class.java)).setIsDeviceSecure(true)
         checkNotNull(controller) { "Expected controller to be non-null" }.pause().resume()
         composeRule.waitForIdle()
         assertTextAbsent(string(R.string.setting_wakes_for_next_song))
-        assertTextAbsent(string(R.string.settings_playing_section))
+        assertTextShown(string(R.string.setting_playing_bar))
     }
 
     @Test
@@ -2535,7 +2534,7 @@ class MainActivityTest {
         val first = names.first()
         prefs().edit().putStringSet("visuals_heavy", setOf(names[1])).putBoolean("visuals_sized", true).commit()
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.settings_appearance_title)
         // The one too heavy for this phone is off already.
         composeRule.onNodeWithText(string(R.string.visuals_list_summary, names.size - 1, names.size)).performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -2908,7 +2907,7 @@ class MainActivityTest {
     fun aSharedLinkLeavesSettings() {
         launch()
         click(string(R.string.settings_button))
-        assertTextShown(string(R.string.settings_advanced_title))
+        assertTextShown(string(R.string.settings_about_title))
 
         val onNewIntent = MainActivity::class.java.getDeclaredMethod("onNewIntent", Intent::class.java)
         onNewIntent.isAccessible = true
@@ -2921,7 +2920,7 @@ class MainActivityTest {
         )
         composeRule.waitForIdle()
 
-        assertTextAbsent(string(R.string.settings_advanced_title))
+        assertTextAbsent(string(R.string.settings_about_title))
         assertTextShown(string(R.string.error_invalid_url))
     }
 
@@ -3405,7 +3404,7 @@ class MainActivityTest {
         shadowOf(app.packageManager).getInternalMutablePackageInfo(app.packageName).versionName = "v9.8.7"
         launch()
         assertTextAbsent("v9.8.7")
-        click(string(R.string.settings_button))
+        openSettings(R.string.settings_about_title)
         assertTextShown(string(R.string.settings_version))
         assertTextShown("v9.8.7")
     }
@@ -3423,7 +3422,7 @@ class MainActivityTest {
     @Config(qualifiers = "es")
     fun privacyPolicyOpensTheTranslationForTheAppLanguage() {
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.settings_about_title)
         composeRule.onNodeWithText(string(R.string.privacy_policy)).performScrollTo().performClick()
 
         assertEquals("https://crosstune.cc/es/privacy/", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.dataString)
@@ -3432,7 +3431,7 @@ class MainActivityTest {
     @Test
     fun aWebPageWithNoBrowserToOpenItSaysSoRatherThanCrashing() {
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.settings_about_title)
         shadowOf(app).checkActivities(true)
         composeRule.onNodeWithText(string(R.string.privacy_policy)).performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -3442,7 +3441,7 @@ class MainActivityTest {
     @Test
     fun madeByLinkOpensRepository() {
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.settings_about_title)
         composeRule.onNodeWithText(string(R.string.made_with_love, HEART)).performScrollTo().performClick()
 
         val started = nextStartedActivity()
@@ -3469,7 +3468,7 @@ class MainActivityTest {
     @Test
     fun songProblemsAreReportedAutomaticallyOnlyWhenSwitchedOn() {
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.settings_about_title)
         val switch = composeRule.onNodeWithText(string(R.string.setting_auto_report)).performScrollTo()
         // Off until the user says.
         assertFalse(prefs().contains("auto_reports"))
@@ -3484,7 +3483,7 @@ class MainActivityTest {
     @Test
     fun privacyPolicyOpensPublicPage() {
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.settings_about_title)
         composeRule.onNodeWithText(string(R.string.privacy_policy)).performScrollTo().performClick()
 
         val started = nextStartedActivity()
@@ -4241,7 +4240,7 @@ class MainActivityTest {
         assertEquals("https://music.apple.com/us/song/fixture/123", checkNotNull(nextStartedActivity()) { "Expected the song to open" }.dataString)
         assertTrue(playback.songsAsked.isEmpty())
         // Playing right away, the song comes first.
-        inSettings { click(string(R.string.setting_play_right_away)) }
+        inSettings(R.string.settings_links_section) { click(string(R.string.setting_play_right_away)) }
         assertTrue(left(play) < left(search))
     }
 
@@ -5292,15 +5291,15 @@ class MainActivityTest {
     fun theNextLineSwitchedOffBeforeItCouldBeSetStaysOff() {
         prefs().edit().putBoolean("next_line_first", false).commit()
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.lyrics_button)
         composeRule.onNode(hasContentDescription(string(R.string.setting_next_line_first))).performScrollTo()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, string(R.string.setting_off)))
     }
 
     @Test
-    fun songsKeptOfflineAreLikedInTheirAppUnlessSwitchedOffInAdvancedSettings() {
+    fun songsKeptOfflineAreLikedInTheirAppUnlessSwitchedOffInSettings() {
         launch()
-        inAdvancedSettings {
+        inSettings(R.string.settings_playing_section) {
             val likes = composeRule.onNodeWithText(string(R.string.setting_offline_likes)).performScrollTo()
             likes.assertIsOn()
             likes.performClick()
@@ -5310,9 +5309,9 @@ class MainActivityTest {
     }
 
     @Test
-    fun theRoomSongsKeptOfflineMayTakeIsSetInAdvancedSettings() {
+    fun theRoomSongsKeptOfflineMayTakeIsSetInSettings() {
         launch()
-        inAdvancedSettings {
+        inSettings(R.string.settings_playing_section) {
             assertTextShown("200 MB")
             composeRule.onNode(hasContentDescription(string(R.string.setting_offline_space))).performScrollTo()
                 .performSemanticsAction(SemanticsActions.SetProgress) { it(4f) }
@@ -5324,7 +5323,7 @@ class MainActivityTest {
     @Test
     fun howEarlyLinesLightAndWhetherTheNextBrightensAheadAreSetInSettings() {
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.lyrics_button)
         // A moment before the voice unless set otherwise, said beside it.
         assertTextShown("0.4 sec")
         composeRule.onNode(hasContentDescription(string(R.string.setting_lines_early))).performScrollTo()
@@ -5649,7 +5648,7 @@ class MainActivityTest {
         val playback = FakePlayback()
         MainActivity.playbackFactory = { playback }
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.lyrics_button)
         val follow = composeRule.onNodeWithText(string(R.string.setting_lyrics_follow)).performScrollTo()
         follow.assertIsOff()
         // Off, it says what it needs.
@@ -5677,7 +5676,7 @@ class MainActivityTest {
     @Test
     fun theAppsColorAndPureBlackArePickedInSettingsAndKept() {
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.settings_appearance_title)
         composeRule.onNodeWithText(string(R.string.setting_pure_black)).performScrollTo()
         val ocean = composeRule.onNodeWithContentDescription(string(R.string.palette_ocean)).performScrollTo()
         ocean.assertIsNotSelected()
@@ -5697,7 +5696,7 @@ class MainActivityTest {
         // Kept for the next launch.
         checkNotNull(controller) { "Expected controller to be non-null" }.destroyAndSettle()
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.settings_appearance_title)
         composeRule.onNodeWithContentDescription(string(R.string.palette_ocean)).performScrollTo().assertIsSelected()
         composeRule.onNodeWithText(string(R.string.setting_pure_black)).performScrollTo().assertIsOn()
     }
@@ -5706,7 +5705,7 @@ class MainActivityTest {
     @Config(qualifiers = "w360dp-h2000dp")
     fun everyColorFitsInItsRowOnANarrowPhone() {
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.settings_appearance_title)
         composeRule.onNodeWithText(string(R.string.setting_pure_black)).performScrollTo()
         // The picked one's name ends where the row does.
         val rowEnd = composeRule.onNodeWithText(string(R.string.palette_wallpaper)).fetchSemanticsNode().boundsInRoot.right
@@ -5739,7 +5738,7 @@ class MainActivityTest {
         File(app.noBackupFilesDir, "chatgpt.json").delete()
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.settings_chatgpt_title)
         composeRule.onNodeWithText(string(R.string.chatgpt_continue)).performScrollTo().performClick()
         waitUntil { shadowOf(app).peekNextStartedActivity() != null }
         if (settle) checkNotNull(controller) { "Expected controller to be non-null" }.destroyAndSettle() else checkNotNull(controller) { "Expected controller to be non-null" }.pause().stop().destroy()
@@ -5759,7 +5758,7 @@ class MainActivityTest {
         installActivity(ComponentName("com.example.browser", "com.example.browser.Browser"), browserFilter())
         File(app.noBackupFilesDir, "chatgpt.json").delete()
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.settings_chatgpt_title)
 
         // Android 13 asks about notifications first, without which some phones freeze Crosstune
         // while the browser's open; turned down, it signs in all the same.
@@ -5831,7 +5830,7 @@ class MainActivityTest {
         // Signed in still when Crosstune's opened again.
         checkNotNull(controller) { "Expected controller to be non-null" }.destroyAndSettle()
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.settings_chatgpt_title)
         composeRule.onNodeWithText(FakeOpenAi.EMAIL).performScrollTo()
         click(string(R.string.chatgpt_sign_out))
         assertTextShown(string(R.string.chatgpt_continue))
@@ -5850,7 +5849,7 @@ class MainActivityTest {
         // Even picked before, e.g. on a phone since moved back to an Android that doesn't share them.
         prefs().edit().putString("palette", "WALLPAPER").commit()
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.settings_appearance_title)
         composeRule.onNodeWithContentDescription(string(R.string.palette_violet)).performScrollTo().assertIsSelected()
         composeRule.onNodeWithContentDescription(string(R.string.palette_wallpaper)).assertDoesNotExist()
     }
@@ -5859,7 +5858,7 @@ class MainActivityTest {
     fun violetPickedWhenItWasCalledCrosstuneIsStillPicked() {
         prefs().edit().putString("palette", "CROSSTUNE").commit()
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.settings_appearance_title)
         composeRule.onNodeWithContentDescription(string(R.string.palette_violet)).performScrollTo().assertIsSelected()
     }
 
@@ -5873,7 +5872,7 @@ class MainActivityTest {
             composeRule.onAllNodesWithText(label).onLast().performClick()
             composeRule.waitForIdle()
         }
-        click(string(R.string.settings_button))
+        openSettings(R.string.settings_appearance_title)
         pick(string(R.string.theme_dark))
         // Android is told too, so its launch screen matches next time.
         assertEquals(UiModeManager.MODE_NIGHT_YES, shadowOf(uiModes).applicationNightMode)
@@ -5888,7 +5887,7 @@ class MainActivityTest {
         pick(string(R.string.theme_dark))
         checkNotNull(controller) { "Expected controller to be non-null" }.destroyAndSettle()
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.settings_appearance_title)
         composeRule.onNodeWithText(string(R.string.theme_dark)).assertExists()
         // The menu ticks the one picked.
         composeRule.onNodeWithText(string(R.string.setting_theme)).performScrollTo().performClick()
@@ -6256,7 +6255,7 @@ class MainActivityTest {
         assertEquals("https://www.deezer.com/track/1",
             checkNotNull(app.getSystemService(ClipboardManager::class.java).primaryClip) { "Expected app.getSystemService(ClipboardManager::class.java).primaryClip to be non-null" }.getItemAt(0).text.toString())
 
-        inSettings {
+        inSettings(R.string.settings_links_section) {
             // Only going straight to the app does turning it off open a search instead.
             assertTextShown(string(R.string.setting_play_right_away_search))
             click(string(R.string.setting_show_in_crosstune_first))
@@ -6276,7 +6275,7 @@ class MainActivityTest {
         assertEquals(emptyList<String>(), fake.requestedUrls)
 
         // Shown in Crosstune first, the song is looked up again, and it's the song itself.
-        inSettings { click(string(R.string.setting_show_in_crosstune_first)) }
+        inSettings(R.string.settings_links_section) { click(string(R.string.setting_show_in_crosstune_first)) }
         waitForDestinationReady()
         click(string(R.string.copy_link_button))
         assertEquals("https://www.deezer.com/track/1",
@@ -6302,7 +6301,7 @@ class MainActivityTest {
         click(string(R.string.copy_link_button))
         assertEquals("https://music.apple.com/us/album/clean/1?i=2", checkNotNull(clipboard.primaryClip) { "Expected clipboard.primaryClip to be non-null" }.getItemAt(0).text.toString())
 
-        inAdvancedSettings { composeRule.onNodeWithText(string(R.string.setting_clean_links)).performScrollTo().performClick() }
+        inSettings(R.string.settings_links_section) { composeRule.onNodeWithText(string(R.string.setting_clean_links)).performScrollTo().performClick() }
         assertFalse(prefs().getBoolean("clean_links", true))
         click(string(R.string.copy_link_button))
         assertEquals("https://music.apple.com/us/album/clean/1?i=2&uo=4", checkNotNull(clipboard.primaryClip) { "Expected clipboard.primaryClip to be non-null" }.getItemAt(0).text.toString())
@@ -6311,7 +6310,7 @@ class MainActivityTest {
     @Test
     fun languagePickerSetsTheAppLanguageOrFollowsThePhone() {
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.settings_appearance_title)
         composeRule.onNodeWithText(string(R.string.setting_language)).performScrollTo().performClick()
         composeRule.onNodeWithText("Español").performClick()
         composeRule.waitForIdle()
@@ -6350,7 +6349,7 @@ class MainActivityTest {
     @Test
     fun songsInLanguagesPickedAreLeftUntranslated() {
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.lyrics_button)
         // None at first, and it says so.
         assertTextShown(string(R.string.untranslated_none))
         composeRule.onNodeWithText(string(R.string.setting_untranslated)).performScrollTo().performClick()
@@ -6381,7 +6380,7 @@ class MainActivityTest {
             }
         }
         launch()
-        inSettings { click(string(R.string.setting_play_right_away)) }
+        inSettings(R.string.settings_links_section) { click(string(R.string.setting_play_right_away)) }
         assertTrue(prefs().getBoolean("play_right_away", false))
         resolveTyped()
 
@@ -6413,7 +6412,7 @@ class MainActivityTest {
         assertEquals("https://www.deezer.com/search/Exact%20Artist", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.dataString)
 
         // Searching anyway picked in settings, it's a search like before.
-        inAdvancedSettings {
+        inSettings(R.string.settings_links_section) {
             composeRule.onNodeWithText(string(R.string.setting_not_found)).performScrollTo().performClick()
             composeRule.onNodeWithText(string(R.string.not_found_search)).performClick()
         }
@@ -6429,7 +6428,7 @@ class MainActivityTest {
         assertEquals("https://music.apple.com/us/song/1", checkNotNull(clipboard.primaryClip) { "Expected clipboard.primaryClip to be non-null" }.getItemAt(0).text.toString())
         assertEquals(requestsBeforeReturning, fake.requestedUrls.size)
 
-        inSettings { click(string(R.string.setting_play_right_away)) }
+        inSettings(R.string.settings_links_section) { click(string(R.string.setting_play_right_away)) }
         assertFalse(prefs().getBoolean("play_right_away", true))
         click(string(R.string.copy_link_button))
         assertEquals("https://music.apple.com/search?term=Exact%20Artist", checkNotNull(clipboard.primaryClip) { "Expected clipboard.primaryClip to be non-null" }.getItemAt(0).text.toString())
@@ -6894,9 +6893,7 @@ class MainActivityTest {
         installActivity(ComponentName("com.example.browser", "com.example.browser.Browser"), browserFilter())
         respondWithTrack("Custom Song", "Artist · Song")
         launch()
-        click(string(R.string.settings_button))
-        // Few add them, so they're in Advanced.
-        openAdvanced()
+        openSettings(R.string.settings_links_section)
 
         click(string(R.string.add_custom_destination_button))
         composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_name_label))).performTextReplacement("Word Finder")
@@ -6923,8 +6920,7 @@ class MainActivityTest {
             checkNotNull(app.packageManager.resolveActivity(opened, 0)) { "Expected app.packageManager.resolveActivity(opened, 0) to be non-null" }.activityInfo.packageName
         )
 
-        click(string(R.string.settings_button))
-        openAdvanced()
+        openSettings(R.string.settings_links_section)
         click(string(R.string.remove_button))
         assertTextAbsent("https://words.example/search?q={query}")
         click(string(R.string.back_button))
@@ -7146,8 +7142,7 @@ class MainActivityTest {
     @Test
     fun addingACustomDestinationCanBeCancelled() {
         launch()
-        click(string(R.string.settings_button))
-        openAdvanced()
+        openSettings(R.string.settings_links_section)
         click(string(R.string.add_custom_destination_button))
         click(string(R.string.cancel_button))
 
@@ -7158,7 +7153,7 @@ class MainActivityTest {
     @Test
     fun theSourcesCountLeavesOutSitesWithNoSwitch() {
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.settings_links_section)
 
         val switches = MusicService.entries.count { it.opensTappedLinks }
         val total = string(R.string.visuals_list_summary, 0, switches).substringAfter("0")
@@ -7169,12 +7164,12 @@ class MainActivityTest {
     fun systemBackLeavesSettings() {
         val activity = launch()
         click(string(R.string.settings_button))
-        assertTextShown(string(R.string.settings_links_title))
+        assertTextShown(string(R.string.settings_about_title))
 
         activity.onBackPressedDispatcher.onBackPressed()
         composeRule.waitForIdle()
 
-        assertTextAbsent(string(R.string.settings_links_title))
+        assertTextAbsent(string(R.string.settings_about_title))
         assertFalse(activity.isFinishing)
     }
 
@@ -7192,17 +7187,17 @@ class MainActivityTest {
         composeRule.waitForIdle()
         // Half way, Settings and what it goes back to are both there.
         assertTrue(mainShown())
-        assertTextShown(string(R.string.settings_links_title))
+        assertTextShown(string(R.string.settings_about_title))
         composeRule.runOnIdle { back.dispatchOnBackCancelled() }
         composeRule.waitForIdle()
         assertFalse(mainShown())
         // A page goes back to the list the same way.
-        openAdvanced()
-        assertTextAbsent(string(R.string.settings_links_title))
+        openSettingsPage(R.string.settings_links_section)
+        assertTextAbsent(string(R.string.settings_about_title))
         swipeBack()
         composeRule.waitForIdle()
         composeRule.onNodeWithText(string(R.string.add_custom_destination_button)).assertExists()
-        composeRule.onNodeWithText(string(R.string.settings_links_title)).assertExists()
+        composeRule.onNodeWithText(string(R.string.settings_about_title)).assertExists()
         composeRule.runOnIdle { back.onBackPressed() }
         composeRule.waitForIdle()
         composeRule.onNodeWithText(string(R.string.add_custom_destination_button)).assertDoesNotExist()
@@ -7211,7 +7206,7 @@ class MainActivityTest {
         composeRule.runOnIdle { back.onBackPressed() }
         composeRule.waitForIdle()
         assertTrue(mainShown())
-        assertTextAbsent(string(R.string.settings_links_title))
+        assertTextAbsent(string(R.string.settings_about_title))
         assertFalse(activity.isFinishing)
     }
 
@@ -7263,6 +7258,7 @@ class MainActivityTest {
     /** Opens settings at the list of sources of links. */
     private fun openSources() {
         click(string(R.string.settings_button))
+        openSettingsPage(R.string.settings_links_section)
         click(string(R.string.settings_links_title))
     }
 
@@ -7405,6 +7401,7 @@ class MainActivityTest {
         // Settings marks the service itself.
         click(string(R.string.settings_button))
         assertMarked(string(R.string.setup_not_allowed))
+        openSettingsPage(R.string.settings_links_section)
         click(string(R.string.settings_links_title))
         openSource(string(R.string.service_spotify))
         click(string(R.string.allow_button))
@@ -7699,6 +7696,7 @@ class MainActivityTest {
         val both = string(R.string.notice_apps_still_open, "YouTube, YouTube Create")
         click(string(R.string.settings_button))
         assertTrue(marked(both))
+        openSettingsPage(R.string.settings_links_section)
         click(string(R.string.settings_links_title))
         assertTrue(marked(both))
         assertFalse(marked(string(R.string.setup_not_allowed)))
@@ -8100,7 +8098,7 @@ class MainActivityTest {
     fun afterSetupShizukuLetsLyricsFollowMusicAppsInOneTapOrLeavesItToAndroidsPage() {
         val shell = foundWrongAfterSetup(::doingShell)
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.lyrics_button)
         val follow = composeRule.onNodeWithText(string(R.string.setting_lyrics_follow)).performScrollTo()
         follow.performClick()
         composeRule.waitForIdle()
@@ -8114,7 +8112,7 @@ class MainActivityTest {
     fun lyricsShizukuCouldntLetFollowAreLeftToAndroidsPage() {
         val shell = foundWrongAfterSetup { _, _, _ -> FakeShell { false } }
         launch()
-        click(string(R.string.settings_button))
+        openSettings(R.string.lyrics_button)
         composeRule.onNodeWithText(string(R.string.setting_lyrics_follow)).performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(2, shell.ran.size)

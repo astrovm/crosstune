@@ -23,7 +23,7 @@ Pasting or sharing a link to Crosstune works with no setup. Under the link field
 2. **Let lyrics follow your music**, so the words of what's playing show in time.
 3. Tap one to open Android's settings, with a small guide to each step. With [Shizuku](https://shizuku.rikka.app) or root on Android 12 or newer, **Fix all** does it in one tap.
 
-Links from Spotify, YouTube Music, Apple Music, Deezer and TIDAL open here from the start. Turn on YouTube in **Settings** → **Open links from**. SoundCloud, Bandcamp, Audiomack, Presto Music, Invidious and Piped links open here when shared or pasted.
+Links from Spotify, YouTube Music, Apple Music, Deezer and TIDAL open here from the start. Turn on YouTube in **Settings** → **Links** → **Open links from**. SoundCloud, Bandcamp, Audiomack, Presto Music, Invidious and Piped links open here when shared or pasted.
 
 The first app you pick on a song is where songs play from then on. Change it in **Settings**. Anything left to allow later shows as **Things to fix** on the main screen.
 
@@ -31,8 +31,8 @@ The first app you pick on a song is where songs play from then on. Change it in 
 
 - **Tap and go.** A link from one service opens in another, at the exact song, album or artist when the app supports it: Spotify to YouTube Music, Apple Music to Deezer, TIDAL to Apple Music. If a store that names a song fails, Crosstune can check the same YouTube Music song in the artist's script.
 - **Choose where.** Pick your music app once, or one per service. Patched builds of YouTube and YouTube Music, as ReVanced, RVX, Morphe and others, count as apps of their own. Or add any site with a search URL like `https://example.com/search?q={query}`.
-- **Not in the app you picked?** Crosstune says so, then opens the song where it's from or searches anyway. Choose in **Settings** → **When a song isn't found**.
-- **Playlists and albums.** See their songs and open any one, or play them all, in order or shuffled, in YouTube Music, YouTube, TIDAL or Spotify. Spotify pauses between songs while the phone is locked. On a phone with no screen lock, **Wake for Spotify's next song** in **Settings** → **Advanced** keeps it going.
+- **Not in the app you picked?** Crosstune says so, then opens the song where it's from or searches anyway. Choose in **Settings** → **Links** → **When a song isn't found**.
+- **Playlists and albums.** See their songs and open any one, or play them all, in order or shuffled, in YouTube Music, YouTube, TIDAL or Spotify. Spotify pauses between songs while the phone is locked. On a phone with no screen lock, **Wake for Spotify's next song** in **Settings** → **Playing** keeps it going.
 - **Recent.** Search your recent songs, and swipe one away to remove it.
 - **Play and stay.** **Play** a song in your music app, or **Search** for it there, for another version or to start it yourself. With **Play right away** off, **Search** comes first. The icons beside it search for it, or open it there without playing it. If the app already has it paused partway through, **Play** resumes it there. An app that can't start it in the background, as Spotify or Audiomack, opens on the song, and Crosstune comes back once it plays, when it may show over other apps. An app that stops once left, as YouTube Music and YouTube without Premium, is brought back in front, and stays there from then on. When Crosstune may show over other apps, it covers it with the words instead. An app that plays an ad first stays in front until the song starts. YouTube Music without Premium plays its ads under the next song's name. When the song's length is unknown, Crosstune can follow those ads as the song. When it sees playback reach the ad's length and the next item start, it re-times its own clock to that start. It doesn't restart anything in YouTube Music. An app that plays nothing, as one that asks you to sign in, stays in front. Amazon Music and Bandcamp only open a search. Presto Music opens a search for songs. Control what's playing from Crosstune's own player: pause, skip, seek, shuffle, repeat, like, what's up next and a sleep timer. What's playing waits in a bar on the home screen. Swipe up for the player, up again for the words. When a song is marked as instrumental, the player previews its lyrics after Crosstune hears singing while the lyrics are open.
 - **Name that song.** Crosstune listens for up to 12 seconds and shows the song Shazam finds. It also does this by itself when your music app's search can't find what a player says it plays, or the player gives only a title, like a browser tab's. Or type a song's name.
@@ -43,7 +43,7 @@ The first app you pick on a song is where songs play from then on. Change it in 
 - **Timing that fits the recording.** Lyrics listen briefly to line up with a live take, a video or another release. On phones with 3 GB of memory or more, they hear the singing and move each line to where it's sung, and time lyrics that came with no timing. This runs on your phone with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), whose 32 MB model downloads once, on Wi-Fi.
 - **Report a problem.** Wrong words or timing? One tap in the lyrics sends it to the developer. Say yes once, and Crosstune reports songs with missing lyrics, timing or chords by itself. It listens for singing first, so an instrumental isn't reported, and lyrics found for what looks like an instrumental show once someone sings. Turn it off in **Settings**.
 - **Floating lyrics.** Float them over any app.
-- **MilkDrop visuals.** 150 [projectM](https://github.com/projectM-visualizer/projectm) visuals behind the lyrics, moving to what your phone plays. Pick which show in **Settings** → **Visuals**.
+- **MilkDrop visuals.** 150 [projectM](https://github.com/projectM-visualizer/projectm) visuals behind the lyrics, moving to what your phone plays. Pick which show in **Settings** → **Appearance** → **Visuals**.
 - **Learn the words.** Kana, pinyin, romaji and any other script in Latin letters under each line, translations, and the meaning of any word. A reading looks wrong? Flag it on the word.
 - **Practice with the music.** Save lines and they come back as cards: rate each **Again**, **Hard**, **Good** or **Easy**. A card plays its line in the music app that has the song open, or in a small YouTube player, and you stay in Crosstune. Tap the bell for a daily reminder of the cards due.
 - **ChatGPT, if you have it.** Sign in to translate whole songs, explain a line or a song, find the words worth learning, and find songs by describing them.
@@ -76,10 +76,10 @@ Songs shared from Pixel **Now Playing**, **Shazam** links and songs shared from 
 ## 🛠️ Troubleshooting
 
 **Links still open in another app.**
-Turn the service on in **Settings** → **Open links from**. Then in Android, go to **Settings** → **Apps** → **Crosstune** → **Open by default** → **Add link** and turn on its links.
+Turn the service on in **Settings** → **Links** → **Open links from**. Then in Android, go to **Settings** → **Apps** → **Crosstune** → **Open by default** → **Add link** and turn on its links.
 
 **I got a search, not the song.**
-Crosstune found no confident match. Choose what happens then in **Settings** → **When a song isn't found**.
+Crosstune found no confident match. Choose what happens then in **Settings** → **Links** → **When a song isn't found**.
 
 **An older Japanese line still shows its old reading.**
 Open the song to refresh its readings. Lines you edited by hand are left alone.

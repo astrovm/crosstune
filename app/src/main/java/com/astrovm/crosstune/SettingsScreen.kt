@@ -133,40 +133,86 @@ internal fun SettingsScreen(
     val sources = sourceSettings(state, actions)
     // Kept out here, so a list is where it was on coming back from a page.
     val listScroll = rememberScrollState()
+    val linksScroll = rememberScrollState()
+    val lookScroll = rememberScrollState()
+    val aboutScroll = rememberScrollState()
     val sourcesScroll = rememberScrollState()
-    val page = openSource?.takeIf { key -> key in PAGES || sources.any { it.key == key } }
-    // The page just left for the list, so the row that opened it has the remote again.
+    val page = openSource?.takeIf { key -> key in PARENTS || sources.any { it.key == key } }
+    // The page just left for the one it opened from, so the row that opened it has the remote again.
     val previous = remember { arrayOfNulls<String>(1) }
-    val backFrom = remember(page) { previous[0].takeIf { page == null } }
+    val backFrom = remember(page) { previous[0]?.takeIf { parent(it) == page } }
     SideEffect { previous[0] = page }
-    // Back from a page: the list, or the sources' from a source's own.
-    val up = SOURCES_PAGE.takeIf { depth(page) == 2 }
+    // Back from a page: the one it opened from, or the list.
+    val up = page?.let(::parent)
     SwipedBackPages(page, back = up, label = "source", forward = { from, to -> depth(to) > depth(from) }, onBack = { onOpenSource(up) }) { key ->
         val item = sources.firstOrNull { it.key == key }
-        if (key == VISUALS_PAGE) {
-            VisualsPage(state.visualsSettings, actions, onBack = { onOpenSource(null) })
-        } else if (key == ADVANCED_PAGE) {
-            AdvancedPage(state, actions, onBack = { onOpenSource(null) })
+        val back = { onOpenSource(key?.let(::parent)) }
+        if (key == LINKS_PAGE) {
+            LinksPage(state, actions, sources, linksScroll, onBack = back, onOpen = onOpenSource, backFrom)
+        } else if (key == LYRICS_PAGE) {
+            LyricsPage(state, actions, onBack = back)
+        } else if (key == LOOK_PAGE) {
+            LookPage(state, actions, lookScroll, onBack = back, onOpen = onOpenSource, backFrom)
+        } else if (key == PLAYING_PAGE) {
+            PlayingPage(state, actions, onBack = back)
+        } else if (key == CHATGPT_PAGE) {
+            ChatGptPage(state, actions, onBack = back)
+        } else if (key == ABOUT_PAGE) {
+            AboutPage(state, actions, aboutScroll, onBack = back, onOpen = onOpenSource, backFrom)
+        } else if (key == VISUALS_PAGE) {
+            VisualsPage(state.visualsSettings, actions, onBack = back)
         } else if (key == LICENSES_PAGE) {
-            LicensesPage(licenseCache, onBack = { onOpenSource(null) })
+            LicensesPage(licenseCache, onBack = back)
         } else if (key == SOURCES_PAGE) {
-            SourcesPage(state, actions, sources, sourcesScroll, onOpen = onOpenSource, onBack = { onOpenSource(null) })
+            SourcesPage(state, actions, sources, sourcesScroll, onOpen = onOpenSource, onBack = back)
         } else if (item != null) {
-            SourcePage(item, state.destinations, state.installed, state.claimingAppsBySource.orEmpty(), state.onlyMusicVideos, actions, fixingLinks = state.fixingInOneTap == OneTapFix.LINKS, onBack = { onOpenSource(SOURCES_PAGE) })
+            SourcePage(item, state.destinations, state.installed, state.claimingAppsBySource.orEmpty(), state.onlyMusicVideos, actions, fixingLinks = state.fixingInOneTap == OneTapFix.LINKS, onBack = back)
         } else {
             SettingsList(state, actions, sources, listScroll, onBack, onOpenSource, backFrom)
         }
     }
+    // Over whichever page is open, as the sign-in comes back to any of them.
+    if (state.chatGpt.welcome) ChatGptWelcome(onDismiss = actions.onDismissChatGptWelcome)
 }
 
-/** The pages the list opens, each from a row of its own. */
-private val PAGES = setOf(VISUALS_PAGE, ADVANCED_PAGE, SOURCES_PAGE, LICENSES_PAGE)
+/** A page for each thing the app does, opened from a row of its own on the list. */
+private const val LINKS_PAGE = "links"
+private const val LYRICS_PAGE = "lyrics"
+private const val LOOK_PAGE = "look"
+private const val PLAYING_PAGE = "playing"
+private const val CHATGPT_PAGE = "chatgpt"
+private const val ABOUT_PAGE = "about"
 
-/** How deep a page is: the list, a page it opens, or a source's own page, opened from the sources'. */
-private fun depth(key: String?) = when (key) {
-    null -> 0
-    in PAGES -> 1
-    else -> 2
+/** Each page with the page its row is on: none for the list's own. A source's own page, not here, opens from the sources'. */
+private val PARENTS = mapOf(
+    LINKS_PAGE to null,
+    LYRICS_PAGE to null,
+    LOOK_PAGE to null,
+    PLAYING_PAGE to null,
+    CHATGPT_PAGE to null,
+    ABOUT_PAGE to null,
+    SOURCES_PAGE to LINKS_PAGE,
+    VISUALS_PAGE to LOOK_PAGE,
+    LICENSES_PAGE to ABOUT_PAGE
+)
+
+/** The page [key]'s row is on, which Back returns to; none for the list. */
+private fun parent(key: String): String? = if (key in PARENTS) PARENTS[key] else SOURCES_PAGE
+
+/** How deep a page is: the list, a page it opens, and so on down to a source's own. */
+private fun depth(key: String?): Int = if (key == null) 0 else 1 + depth(parent(key))
+
+/** A modifier for each row that opens one of [pages]; the row of the page gone [backFrom] has the remote again. */
+@Composable
+private fun pageOpeners(pages: List<String>, backFrom: String?): (String) -> Modifier {
+    val openers = remember { pages.associateWith { FocusRequester() } }
+    LaunchedEffect(backFrom) { openers[backFrom.orEmpty()]?.requestFocus() }
+    return { page -> Modifier.focusRequester(openers.getValue(page)) }
+}
+
+@Composable
+private fun BackButton(onBack: () -> Unit) = IconButton(onClick = onBack) {
+    AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
 }
 
 /** Once there's been a session to take the time from; the time is set from the bell on the practice list. */
@@ -223,37 +269,73 @@ private fun ExactReminderRow(state: UiState, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SettingsList(
-    state: UiState,
-    actions: ScreenActions,
-    sources: List<SourceSettings>,
-    scroll: ScrollState,
-    onBack: () -> Unit,
-    onOpenSource: (String?) -> Unit,
-    backFrom: String?
-) {
-    val openWebPage = rememberWebOpener()
-    // Each page's row, which has the remote again when its page goes back to the list.
-    val openers = remember { PAGES.associateWith { FocusRequester() } }
-    LaunchedEffect(backFrom) { backFrom?.let { openers.getValue(it).requestFocus() } }
-    fun opener(page: String) = Modifier.focusRequester(openers.getValue(page))
-    val githubUrl = stringResource(R.string.github_repo_url)
-    val privacyUrl = stringResource(R.string.privacy_policy_url)
-
-    Page(
-        title = stringResource(R.string.settings_title),
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-            }
-        },
-        scrollState = scroll
-    ) {
-
-        // How songs come in and go out: the app they open in, what a link does with it, and whose links Crosstune opens.
-        SectionHeader(stringResource(R.string.settings_links_section))
-        Group {
+private fun SettingsList(state: UiState, actions: ScreenActions, sources: List<SourceSettings>, scroll: ScrollState, onBack: () -> Unit, onOpen: (String?) -> Unit, backFrom: String?) {
+    val opener = pageOpeners(TOPICS.map { it.first } + ABOUT_PAGE, backFrom)
+    Page(title = stringResource(R.string.settings_title), navigationIcon = { BackButton(onBack) }, scrollState = scroll) {
+        // What nearly everyone sets: the app songs open in, and the language the words are put into.
+        Group(modifier = Modifier.padding(top = 8.dp)) {
             DefaultDestinationRow(state, actions.onTargetChange)
+            TranslateIntoRow(state.learning.into, actions.onTranslateIntoChange)
+        }
+
+        ReminderSetting(state, actions)
+
+        // The rest, a page for each thing the app does.
+        Spacer(Modifier.height(16.dp))
+        Group {
+            // What keeps links from Crosstune marks the page that fixes it. A TV has nowhere to allow links in.
+            val trouble = sources.firstNotNullOfOrNull { it.trouble() }.takeIf { state.phone != Phone.TV }
+            TOPICS.forEach { (page, title) ->
+                PageRow(stringResource(title), opener(page), trouble = trouble.takeIf { page == LINKS_PAGE }, onOpen = { onOpen(page) })
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Group {
+            ReportRow()
+            PageRow(stringResource(R.string.settings_about_title), opener(ABOUT_PAGE), onOpen = { onOpen(ABOUT_PAGE) })
+        }
+    }
+}
+
+/** The pages the list opens, in its order, each with its name. */
+private val TOPICS = listOf(
+    LINKS_PAGE to R.string.settings_links_section,
+    LYRICS_PAGE to R.string.lyrics_button,
+    LOOK_PAGE to R.string.settings_appearance_title,
+    PLAYING_PAGE to R.string.settings_playing_section,
+    CHATGPT_PAGE to R.string.settings_chatgpt_title
+)
+
+/** Opens the form to say what went wrong; closed, its row has the remote again. */
+@Composable
+private fun ReportRow() {
+    var reporting by rememberSaveable { mutableStateOf(false) }
+    val reportRow = remember { FocusRequester() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusRequester(reportRow)
+            .clickable { reporting = true }
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        LabelText(stringResource(R.string.report_problem), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        AppIcon(R.drawable.ic_feedback, contentDescription = null, modifier = Modifier.size(20.dp))
+    }
+    if (reporting) ReportDialog(Report(appVersion()), onDismiss = { reporting = false }, opener = reportRow)
+}
+
+/**
+ * How songs come in and go out: what a link does, whose links Crosstune opens, what's done when the app
+ * has no such song, tracking dropped from links, the music apps in the share sheet, and other apps and
+ * sites to open songs in.
+ */
+@Composable
+private fun LinksPage(state: UiState, actions: ScreenActions, sources: List<SourceSettings>, scroll: ScrollState, onBack: () -> Unit, onOpen: (String?) -> Unit, backFrom: String?) {
+    val opener = pageOpeners(listOf(SOURCES_PAGE), backFrom)
+    Page(title = stringResource(R.string.settings_links_section), navigationIcon = { BackButton(onBack) }, scrollState = scroll) {
+        Group(modifier = Modifier.padding(top = 8.dp)) {
             SettingSwitch(
                 label = stringResource(R.string.setting_show_in_crosstune_first),
                 description = null,
@@ -269,14 +351,32 @@ private fun SettingsList(
             )
             // A TV has nowhere to allow links in, so they can't open here.
             if (state.phone != Phone.TV) {
-                SourcesRow(sources, opener(SOURCES_PAGE), onOpen = { onOpenSource(SOURCES_PAGE) })
+                SourcesRow(sources, opener(SOURCES_PAGE), onOpen = { onOpen(SOURCES_PAGE) })
             }
+            NotFoundRow(state.notFoundAction, actions.onNotFoundActionChange)
+            SettingSwitch(
+                label = stringResource(R.string.setting_clean_links),
+                description = stringResource(R.string.setting_clean_links_description),
+                checked = state.cleanLinks,
+                onCheckedChange = actions.onCleanLinksChange
+            )
+            SettingSwitch(
+                label = stringResource(R.string.setting_share_sheet_apps),
+                description = stringResource(R.string.setting_share_sheet_apps_description),
+                checked = state.shareSheetApps,
+                onCheckedChange = actions.onShareSheetAppsChange
+            )
         }
+        SectionHeader(stringResource(R.string.settings_custom_title))
+        CustomDestinations(state.destinations, state.installed, actions)
+    }
+}
 
-        // What the words are translated into, and whether they follow the music app.
-        SectionHeader(stringResource(R.string.lyrics_button))
-        Group {
-            TranslateIntoRow(state.learning.into, actions.onTranslateIntoChange)
+/** The languages left as they are, who translates, whether the words follow the music app, and when a line lights. */
+@Composable
+private fun LyricsPage(state: UiState, actions: ScreenActions, onBack: () -> Unit) {
+    Page(title = stringResource(R.string.lyrics_button), navigationIcon = { BackButton(onBack) }, scrollState = rememberScrollState()) {
+        Group(modifier = Modifier.padding(top = 8.dp)) {
             UntranslatedRow(state.learning.untranslated, actions.onUntranslatedChange)
             // Signed in with ChatGPT, it or Google Translate; without, Google Translate is all there is.
             if (state.chatGpt.email != null) {
@@ -293,12 +393,76 @@ private fun SettingsList(
             LinesEarlyRow(state.linesEarlyMs, actions.onLinesEarlyChange)
             NextLineAheadRow(state.nextLineAheadMs, actions.onNextLineAheadChange)
         }
+    }
+}
 
-        ReminderSetting(state, actions)
-
-        // The AI features run on the user's ChatGPT plan, once signed in.
-        SectionHeader(stringResource(R.string.settings_chatgpt_title))
+/** How the app looks, and which visuals move behind the words and how long each shows; how dark they are is set over them. */
+@Composable
+private fun LookPage(state: UiState, actions: ScreenActions, scroll: ScrollState, onBack: () -> Unit, onOpen: (String?) -> Unit, backFrom: String?) {
+    val opener = pageOpeners(listOf(VISUALS_PAGE), backFrom)
+    Page(title = stringResource(R.string.settings_appearance_title), navigationIcon = { BackButton(onBack) }, scrollState = scroll) {
+        Group(modifier = Modifier.padding(top = 8.dp)) {
+            ThemeRow(state.theme, actions.onThemeChange)
+            SettingSwitch(
+                label = stringResource(R.string.setting_pure_black),
+                description = null,
+                checked = state.pureBlack,
+                onCheckedChange = actions.onPureBlackChange
+            )
+            PaletteRow(state.palette, actions.onPaletteChange)
+            LanguageRow(actions.onLanguageChange)
+        }
+        SectionHeader(stringResource(R.string.settings_visuals_title))
         Group {
+            VisualsListRow(state.visualsSettings, opener(VISUALS_PAGE), onOpen = { onOpen(VISUALS_PAGE) })
+            VisualsChangeRow(state.visualsSettings.changeMs, actions.onVisualsChangeEveryChange)
+        }
+    }
+}
+
+/**
+ * What's playing: its bar on the home screen, on a phone with nothing to unlock the screen turned on
+ * for Spotify's next song, and the songs kept for offline.
+ */
+@Composable
+private fun PlayingPage(state: UiState, actions: ScreenActions, onBack: () -> Unit) {
+    Page(title = stringResource(R.string.settings_playing_section), navigationIcon = { BackButton(onBack) }, scrollState = rememberScrollState()) {
+        Group(modifier = Modifier.padding(top = 8.dp)) {
+            SettingSwitch(
+                label = stringResource(R.string.setting_playing_bar),
+                description = null,
+                checked = state.playingBar,
+                onCheckedChange = actions.onPlayingBarChange
+            )
+            // With a PIN, pattern or password, the screen turned on shows the lock, and Spotify still waits.
+            if (state.lockless) {
+                SettingSwitch(
+                    label = stringResource(R.string.setting_wakes_for_next_song),
+                    description = stringResource(R.string.setting_wakes_for_next_song_description),
+                    checked = state.wakesForNextSong,
+                    onCheckedChange = actions.onWakesForNextSongChange
+                )
+            }
+        }
+        SectionHeader(stringResource(R.string.offline))
+        Group {
+            OfflineSpaceRow(state, actions.onOfflineSpaceChange)
+            SettingSwitch(
+                label = stringResource(R.string.setting_offline_likes),
+                description = stringResource(R.string.setting_offline_likes_description),
+                checked = state.offlineLikes,
+                onCheckedChange = actions.onOfflineLikesChange
+            )
+        }
+    }
+}
+
+/** The AI features run on the user's ChatGPT plan, once signed in. */
+@Composable
+private fun ChatGptPage(state: UiState, actions: ScreenActions, onBack: () -> Unit) {
+    val openWebPage = rememberWebOpener()
+    Page(title = stringResource(R.string.settings_chatgpt_title), navigationIcon = { BackButton(onBack) }, scrollState = rememberScrollState()) {
+        Group(modifier = Modifier.padding(top = 8.dp)) {
             ChatGptRow(state.chatGpt, actions)
             if (state.chatGpt.email != null) {
                 ManageUsageRow(onClick = { openWebPage(ChatGpt.USAGE_URL) })
@@ -314,40 +478,18 @@ private fun SettingsList(
                 )
             }
         }
-        if (state.chatGpt.welcome) ChatGptWelcome(onDismiss = actions.onDismissChatGptWelcome)
+    }
+}
 
-        // Which visuals move behind the words, and how long each shows; how dark they are is set over them.
-        SectionHeader(stringResource(R.string.settings_visuals_title))
-        Group {
-            VisualsListRow(state.visualsSettings, opener(VISUALS_PAGE), onOpen = { onOpenSource(VISUALS_PAGE) })
-            VisualsChangeRow(state.visualsSettings.changeMs, actions.onVisualsChangeEveryChange)
-        }
-
-        SectionHeader(stringResource(R.string.settings_appearance_title))
-        Group {
-            ThemeRow(state.theme, actions.onThemeChange)
-            PaletteRow(state.palette, actions.onPaletteChange)
-            SettingSwitch(
-                label = stringResource(R.string.setting_pure_black),
-                description = null,
-                checked = state.pureBlack,
-                onCheckedChange = actions.onPureBlackChange
-            )
-            SettingSwitch(
-                label = stringResource(R.string.setting_playing_bar),
-                description = null,
-                checked = state.playingBar,
-                onCheckedChange = actions.onPlayingBarChange
-            )
-            LanguageRow(actions.onLanguageChange)
-        }
-
-        // What few change, out of the way.
-        Spacer(Modifier.height(16.dp))
-        Group { PageRow(stringResource(R.string.settings_advanced_title), opener(ADVANCED_PAGE), onOpen = { onOpenSource(ADVANCED_PAGE) }) }
-
-        SectionHeader(stringResource(R.string.settings_about_title))
-        Group {
+/** The version, what's sent of a song gone wrong, the privacy policy, the licences, and where the code is. */
+@Composable
+private fun AboutPage(state: UiState, actions: ScreenActions, scroll: ScrollState, onBack: () -> Unit, onOpen: (String?) -> Unit, backFrom: String?) {
+    val openWebPage = rememberWebOpener()
+    val opener = pageOpeners(listOf(LICENSES_PAGE), backFrom)
+    val githubUrl = stringResource(R.string.github_repo_url)
+    val privacyUrl = stringResource(R.string.privacy_policy_url)
+    Page(title = stringResource(R.string.settings_about_title), navigationIcon = { BackButton(onBack) }, scrollState = scroll) {
+        Group(modifier = Modifier.padding(top = 8.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -358,20 +500,6 @@ private fun SettingsList(
                     Text(text = appVersion(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            var reporting by rememberSaveable { mutableStateOf(false) }
-            val reportRow = remember { FocusRequester() }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(reportRow)
-                    .clickable { reporting = true }
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                LabelText(stringResource(R.string.report_problem), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                AppIcon(R.drawable.ic_feedback, contentDescription = null, modifier = Modifier.size(20.dp))
-            }
-            if (reporting) ReportDialog(Report(appVersion()), onDismiss = { reporting = false }, opener = reportRow)
             SettingSwitch(
                 label = stringResource(R.string.setting_auto_report),
                 // Turned on, it also sends what was put in time by hand before, which waited on the phone.
@@ -389,7 +517,7 @@ private fun SettingsList(
                 LabelText(stringResource(R.string.privacy_policy), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 AppIcon(R.drawable.ic_open_in_new, contentDescription = null, modifier = Modifier.size(20.dp))
             }
-            PageRow(stringResource(R.string.settings_licenses), opener(LICENSES_PAGE), onOpen = { onOpenSource(LICENSES_PAGE) })
+            PageRow(stringResource(R.string.settings_licenses), opener(LICENSES_PAGE), onOpen = { onOpen(LICENSES_PAGE) })
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -673,14 +801,18 @@ private fun StepsRow(
     }
 }
 
-/** A row that opens a page of its own. */
+/** A row that opens a page of its own, marked with [trouble] when something on that page needs fixing. */
 @Composable
-private fun PageRow(label: String, modifier: Modifier, onOpen: () -> Unit) {
+private fun PageRow(label: String, modifier: Modifier, trouble: String? = null, onOpen: () -> Unit) {
     Row(
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        // A mark, not words: the page says what to do.
+        if (trouble != null) {
+            AppIcon(R.drawable.ic_error, contentDescription = trouble, tint = MaterialTheme.colorScheme.error, modifier = Modifier.padding(end = 8.dp).size(18.dp))
+        }
         AppIcon(R.drawable.ic_chevron_right, contentDescription = null, modifier = Modifier.size(20.dp))
     }
 }
@@ -1043,68 +1175,6 @@ internal fun licenseParagraphs(text: String): List<String> =
 
 /** A line that starts an item of a list: "* Name", "- Name", "1. Definitions", "(a) You must". */
 private val LIST_ITEM = phoneRegex("^([*•-]|\\(?([0-9]{1,3}|[a-z])[.)])\\s")
-
-/** The page of advanced settings. */
-private const val ADVANCED_PAGE = "advanced"
-
-/**
- * What few change: whether a link opens the exact match, and what's done when there's none; tracking
- * dropped from links; the music apps in the share sheet; other apps and sites to open songs in; and,
- * on a phone with nothing to unlock, the screen turned on for Spotify's next song.
- */
-@Composable
-private fun AdvancedPage(state: UiState, actions: ScreenActions, onBack: () -> Unit) {
-    Page(
-        title = stringResource(R.string.settings_advanced_title),
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-            }
-        },
-        scrollState = rememberScrollState()
-    ) {
-        SectionHeader(stringResource(R.string.settings_links_section))
-        Group {
-            NotFoundRow(state.notFoundAction, actions.onNotFoundActionChange)
-            SettingSwitch(
-                label = stringResource(R.string.setting_clean_links),
-                description = stringResource(R.string.setting_clean_links_description),
-                checked = state.cleanLinks,
-                onCheckedChange = actions.onCleanLinksChange
-            )
-            SettingSwitch(
-                label = stringResource(R.string.setting_share_sheet_apps),
-                description = stringResource(R.string.setting_share_sheet_apps_description),
-                checked = state.shareSheetApps,
-                onCheckedChange = actions.onShareSheetAppsChange
-            )
-        }
-        SectionHeader(stringResource(R.string.settings_custom_title))
-        CustomDestinations(state.destinations, state.installed, actions)
-        // With a PIN, pattern or password, the screen turned on shows the lock, and Spotify still waits.
-        if (state.lockless) {
-            SectionHeader(stringResource(R.string.settings_playing_section))
-            Group {
-                SettingSwitch(
-                    label = stringResource(R.string.setting_wakes_for_next_song),
-                    description = stringResource(R.string.setting_wakes_for_next_song_description),
-                    checked = state.wakesForNextSong,
-                    onCheckedChange = actions.onWakesForNextSongChange
-                )
-            }
-        }
-        SectionHeader(stringResource(R.string.offline))
-        Group {
-            OfflineSpaceRow(state, actions.onOfflineSpaceChange)
-            SettingSwitch(
-                label = stringResource(R.string.setting_offline_likes),
-                description = stringResource(R.string.setting_offline_likes_description),
-                checked = state.offlineLikes,
-                onCheckedChange = actions.onOfflineLikesChange
-            )
-        }
-    }
-}
 
 /** How much room songs kept offline may take, on a slider, and how much they take now. */
 @Composable
