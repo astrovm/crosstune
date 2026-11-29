@@ -714,18 +714,14 @@ private fun StepsRow(
     }
 }
 
-/** A row that opens a page of its own, marked with [trouble] when something on that page needs fixing. */
+/** A row that opens a page of its own. */
 @Composable
-private fun PageRow(label: String, modifier: Modifier, trouble: String? = null, onOpen: () -> Unit) {
+private fun PageRow(label: String, modifier: Modifier, onOpen: () -> Unit) {
     Row(
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        // A mark, not words: the page says what to do.
-        if (trouble != null) {
-            AppIcon(R.drawable.ic_error, contentDescription = trouble, tint = MaterialTheme.colorScheme.error, modifier = Modifier.padding(end = 8.dp).size(18.dp))
-        }
         AppIcon(R.drawable.ic_chevron_right, contentDescription = null, modifier = Modifier.size(20.dp))
     }
 }
