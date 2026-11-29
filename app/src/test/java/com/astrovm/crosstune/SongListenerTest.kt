@@ -33,6 +33,7 @@ import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.util.ReflectionHelpers
 import java.io.IOException
 import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -812,6 +813,34 @@ class SongListenerTest {
         val heard = checkNotNull(played(flaky).open()) { "Expected played(flaky).open() to be non-null" }.use { all(it, max = 1_600) }
         assertEquals(1_600, heard.size)
         assertTrue(heard.any { it != 0.toShort() })
+    }
+
+    @Test(timeout = 10_000)
+    fun theDefaultSoundTapWaitsBetweenPollsAndReadsHowFarAndroidsClockMoved() {
+        val preferences = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("default-sound-tap", Context.MODE_PRIVATE)
+        preferences.edit().putBoolean(PlayedSound.KEY_SHARES, true).commit()
+        var polls = 0
+        val tap = object : SoundTap {
+            override val rateHz = 16_000
+            override fun read(into: ByteArray): Int {
+                ShadowSystemClock.advanceBy(Duration.ofMillis(5))
+                return when (++polls) {
+                    in 1..80 -> 0
+                    81 -> 99.also { into.fill(128.toByte(), toIndex = it) }
+                    82 -> 100.also { into.fill(140.toByte(), toIndex = it) }
+                    else -> error("The sound tap did not return the newly arrived samples")
+                }
+            }
+            override fun close() = Unit
+        }
+        val before = Instant.now()
+        val heard = ShortArray(100)
+        checkNotNull(PlayedSound({ tap }, preferences).open()).use {
+            assertEquals(80, it.read(heard, 0, heard.size))
+        }
+        assertArrayEquals(ShortArray(100) { if (it < 80) (12 * 256).toShort() else 0 }, heard)
+        // There must have been real waits, not just repeated reads in a tight loop.
+        assertTrue(Duration.between(before, Instant.now()).toMillis() >= 350)
     }
 
     @Test
