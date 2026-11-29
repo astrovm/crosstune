@@ -127,18 +127,21 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
                 method.localVariables != null && method.localVariables.stream().anyMatch(local -> local.name.equals("$i$f$" + method.name));
         }
 
-        /** The caller gets the same value when the source already returns null or a read-only empty list. */
+        /** The caller gets the same value when the source already returns null or a read-only empty collection. */
         private static boolean alreadyEmpty(MutationDetails mutation, MethodNode method) {
-            boolean list = mutation.getDescription().startsWith("replaced return value with Collections.emptyList for ");
-            boolean nil = mutation.getDescription().startsWith("replaced return value with null for ");
-            if (!list && !nil) return false;
+            String description = mutation.getDescription();
+            boolean list = description.startsWith("replaced return value with Collections.emptyList for ");
+            boolean map = description.startsWith("replaced return value with Collections.emptyMap for ");
+            boolean nil = description.startsWith("replaced return value with null for ");
+            if (!list && !map && !nil) return false;
             AbstractInsnNode returned = method.instructions.get(mutation.getInstructionIndex());
             if (returned.getOpcode() != Opcodes.ARETURN) return false;
             AbstractInsnNode value = returned.getPrevious();
             if (nil) return value != null && value.getOpcode() == Opcodes.ACONST_NULL;
-            return value instanceof MethodInsnNode call &&
-                call.getOpcode() == Opcodes.INVOKESTATIC && call.owner.equals("kotlin/collections/CollectionsKt") &&
-                call.name.equals("emptyList") && call.desc.equals("()Ljava/util/List;");
+            if (!(value instanceof MethodInsnNode call) || call.getOpcode() != Opcodes.INVOKESTATIC) return false;
+            return list
+                ? call.owner.equals("kotlin/collections/CollectionsKt") && call.name.equals("emptyList") && call.desc.equals("()Ljava/util/List;")
+                : call.owner.equals("kotlin/collections/MapsKt") && call.name.equals("emptyMap") && call.desc.equals("()Ljava/util/Map;");
         }
     }
 }

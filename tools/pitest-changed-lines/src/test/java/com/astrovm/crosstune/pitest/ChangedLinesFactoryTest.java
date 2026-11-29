@@ -70,26 +70,36 @@ public class ChangedLinesFactoryTest {
 
     @Test
     public void replacingAnEmptyListIsEquivalentButReplacingAListFromTheAppIsnt() throws IOException {
+        replacingAnEmptyCollectionIsEquivalent("List", "CollectionsKt");
+    }
+
+    @Test
+    public void replacingAnEmptyMapIsEquivalentButReplacingAMapFromTheAppIsnt() throws IOException {
+        replacingAnEmptyCollectionIsEquivalent("Map", "MapsKt");
+    }
+
+    private void replacingAnEmptyCollectionIsEquivalent(String type, String owner) throws IOException {
         String name = "com/astrovm/crosstune/Lists";
-        String descriptor = "(Ljava/util/List;)Ljava/util/List;";
+        String value = "Ljava/util/" + type + ";";
+        String descriptor = "(" + value + ")" + value;
         ClassNode lists = new ClassNode();
         lists.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, name, null, "java/lang/Object", null);
         MethodNode empty = (MethodNode) lists.visitMethod(Opcodes.ACC_STATIC, "empty", descriptor, null, null);
         MethodNode fromApp = (MethodNode) lists.visitMethod(Opcodes.ACC_STATIC, "fromApp", descriptor, null, null);
-        listsOnLine(empty, () -> empty.visitMethodInsn(Opcodes.INVOKESTATIC, "kotlin/collections/CollectionsKt", "emptyList", "()Ljava/util/List;", false));
+        listsOnLine(empty, () -> empty.visitMethodInsn(Opcodes.INVOKESTATIC, "kotlin/collections/" + owner, "empty" + type, "()" + value, false));
         listsOnLine(fromApp, () -> fromApp.visitVarInsn(Opcodes.ALOAD, 0));
         lists.visitEnd();
 
         MutationInterceptor changed = interceptor(List.of("com/astrovm/crosstune/Lists.kt:" + LINE));
         changed.begin(new ClassTree(lists));
-        List<MutationDetails> kept = List.copyOf(changed.intercept(List.of(emptyReturn(name, descriptor, "empty"), emptyReturn(name, descriptor, "fromApp")), null));
+        List<MutationDetails> kept = List.copyOf(changed.intercept(List.of(emptyReturn(name, descriptor, "empty", type), emptyReturn(name, descriptor, "fromApp", type)), null));
         changed.end();
         assertEquals(List.of("fromApp"), kept.stream().map(MutationDetails::getMethod).toList());
     }
 
-    private static MutationDetails emptyReturn(String name, String descriptor, String method) {
+    private static MutationDetails emptyReturn(String name, String descriptor, String method, String type) {
         Location location = Location.location(ClassName.fromString(name), method, descriptor);
-        return new MutationDetails(new MutationIdentifier(location, 4, "EMPTY_RETURNS"), "Lists.kt", "replaced return value with Collections.emptyList for Lists::" + method, LINE, 0);
+        return new MutationDetails(new MutationIdentifier(location, 4, "EMPTY_RETURNS"), "Lists.kt", "replaced return value with Collections.empty" + type + " for Lists::" + method, LINE, 0);
     }
 
     private static void listsOnLine(MethodNode method, Runnable body) {
