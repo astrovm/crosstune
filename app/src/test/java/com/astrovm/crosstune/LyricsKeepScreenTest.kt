@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import android.graphics.drawable.ColorDrawable
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -7,8 +8,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -26,6 +30,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.GraphicsMode
 
 /** The screen stays awake while lyrics follow a song that's playing, and sleeps again once they don't. */
 @RunWith(RobolectricTestRunner::class)
@@ -163,5 +169,40 @@ class LyricsKeepScreenTest {
         assertTrue(screenStaysOn())
         shown = false
         assertFalse("screen stayed on after the words closed", screenStaysOn())
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theFollowedAppShowsItsIconOrAMusicNoteWhenAndroidHasNone() {
+        val colored = "example.music.colored"
+        val clear = "example.music.clear"
+        val manager = shadowOf(composeRule.activity.packageManager)
+        listOf(colored to android.graphics.Color.RED, clear to android.graphics.Color.TRANSPARENT).forEach { (app, color) ->
+            manager.installPackage(installedApp(app, "Music"))
+            manager.setApplicationIcon(app, ColorDrawable(color))
+        }
+        var app by mutableStateOf<String?>(colored)
+        composeRule.setContent {
+            CrosstuneTheme { LyricsScreen(state(following(playing = false, app = "Music").copy(appPackage = app)), ScreenActions()) }
+        }
+        val button = composeRule.onNodeWithContentDescription(composeRule.activity.getString(R.string.lyrics_following_app, "Music"))
+        fun picture(): List<Color> {
+            composeRule.waitForIdle()
+            val pixels = button.captureToImage().toPixelMap()
+            // The play badge is at the bottom right, away from the app picture or note in the middle.
+            return (pixels.height / 4 until pixels.height / 2).flatMap { y ->
+                (pixels.width / 3 until pixels.width * 2 / 3).map { x -> pixels[x, y] }
+            }
+        }
+        assertTrue("The music app's red icon is visible", Color.Red in picture())
+        composeRule.runOnIdle { app = clear }
+        val blank = picture()
+        assertFalse(Color.Red in blank)
+        composeRule.runOnIdle { app = "example.music.not.installed" }
+        val note = picture()
+        assertFalse(Color.Red in note)
+        assertTrue("A note fills in for the missing icon", note != blank)
+        composeRule.runOnIdle { app = null }
+        assertEquals(note, picture())
     }
 }
