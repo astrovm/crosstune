@@ -8068,6 +8068,47 @@ class ListeningTest {
     }
 
     @Test
+    fun theFloatingDisplayControlsChangeTheActivitysReadingSettings() {
+        prefs().edit().putBoolean("lyrics_readings", true).putBoolean("lyrics_translation", false)
+            .putBoolean("lyrics_romanized", false).putBoolean("lyrics_romaji_typed", false).commit()
+        wordsOf("[00:00.00] 夜空に星が\\n[00:30.00] 食べる", "夜空に星が\\n食べる")
+        waitUntil(TIMEOUT_MS) { readingShown("よぞら") }
+        val floating = floatNow()
+        fun learning() = controllerModel().uiState.learning
+        fun changeSize(label: Int, value: Float) {
+            composeRule.onNode(hasContentDescription(string(label)) and sliders).performScrollTo()
+                .performSemanticsAction(SemanticsActions.SetProgress) { it(value) }
+            composeRule.waitForIdle()
+        }
+        try {
+            floatingSettings()
+            click(string(R.string.lyrics_learn))
+            changeSize(R.string.lyrics_words_size, 1.5f)
+            changeSize(R.string.lyrics_reading_size, 1f)
+            assertEquals(1.5f, learning().wordsScale, 0f)
+            assertEquals(MAX_READING_SCALE, learning().readingScale, 0f)
+
+            click(string(R.string.lyrics_readings))
+            assertFalse(learning().readings)
+            composeRule.onNodeWithContentDescription(string(R.string.lyrics_reading_size)).assertDoesNotExist()
+            click(string(R.string.lyrics_romanized))
+            assertTrue(learning().romanized)
+            composeRule.onNodeWithText(string(R.string.lyrics_romaji_typed)).performScrollTo().performClick()
+            assertTrue(learning().romajiTyped)
+            composeRule.onNodeWithText(string(R.string.lyrics_translation)).performScrollTo().performClick()
+            assertTrue(learning().translation)
+            changeSize(R.string.lyrics_translation_size, 1.4f)
+            assertEquals(1.4f, learning().translationScale, 0f)
+
+            composeRule.onNodeWithContentDescription(string(R.string.lyrics_only_kana)).performScrollTo().performClick()
+            waitUntil(TIMEOUT_MS) { floating("よぞらにほしが") == 1 }
+            assertEquals(WordsAs.KANA, learning().showsAs)
+        } finally {
+            floating.destroy()
+        }
+    }
+
+    @Test
     fun theSongsNameAndArtistShowHowTheyReadAboutTheSong() {
         wordsOf("[00:00.00] 夜空に星が\\n[00:30.00] 食べる", "夜空に星が\\n食べる", title = "東京", artist = "星空")
         waitUntil(TIMEOUT_MS) { readingShown("よぞら") }
