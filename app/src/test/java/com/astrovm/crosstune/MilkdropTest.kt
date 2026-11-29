@@ -241,6 +241,28 @@ class MilkdropTest {
     }
 
     @Test
+    fun theIdleWaveSentToPresetsStaysSoftAndChangesOverTime() {
+        val milkdrop = FakeMilkdrop()
+        val renderer = renderer(milkdrop, tap = null)
+        renderer.created()
+        repeat(99) { renderer.frame() }
+        val positions = listOf(0, 7, 43, 173, 501, 1023)
+        // Samples from the original idle sound, at several places in the buffer and several frames.
+        val expected = mapOf(
+            1 to listOf(135, 139, 133, 120, 101, 146),
+            5 to listOf(145, 164, 152, 119, 87, 167),
+            23 to listOf(150, 153, 171, 81, 110, 127),
+            99 to listOf(131, 132, 144, 117, 121, 138)
+        )
+        assertEquals(99, milkdrop.heard.size)
+        expected.forEach { (frame, samples) ->
+            val heard = milkdrop.heard[frame - 1]
+            assertEquals(1024, heard.size)
+            assertEquals("Frame $frame", samples, positions.map { heard[it].toUByte().toInt() })
+        }
+    }
+
+    @Test
     fun thePresetsThatComeWithTheAppAreAllMilkdropOnes() {
         val assets = ApplicationProvider.getApplicationContext<Application>().assets
         val presets = milkdropPresets(assets)
