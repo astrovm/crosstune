@@ -17,6 +17,9 @@ import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import okhttp3.Call
+import okhttp3.EventListener
+import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.time.Duration
 import androidx.lifecycle.viewModelScope
@@ -117,7 +120,8 @@ class MainViewModelTest {
         mayCalibrate: () -> Boolean = { false },
         mayCapture: () -> Boolean = { false },
         coverSound: CoverSound? = null,
-        systemDispatcher: CoroutineDispatcher = Dispatchers.Unconfined
+        systemDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+        translator: Translator? = null
     ): MainViewModel {
         val client = fake.client()
         return MainViewModel(
@@ -132,6 +136,7 @@ class MainViewModelTest {
             listener = listener,
             systemDispatcher = systemDispatcher,
             translationLanguage = { Translator.languageOf(java.util.Locale.getDefault()) },
+            translator = translator,
             chatGpt = chatGpt,
             tutor = tutor,
             oneTap = oneTap,
@@ -478,11 +483,11 @@ class MainViewModelTest {
         Following(PlaybackClock(1_000, android.os.SystemClock.elapsedRealtime(), playing = playing), "Spotify", seek, app, canSkipNext = skipNext, canSkipPrevious = skipPrevious, shuffle = shuffle, repeat = repeat, like = like, upNext = upNext)
 
     /** A model whose music app plays [song], offered as playing now, with the player open on it when [open]. */
-    private fun playingModel(playback: FakePlayback, open: Boolean = true, sleepTimer: SleepTimer? = null, phone: Phone = Phone.OTHER, lyricsFinder: LyricsFinder? = null, keptOnDisk: LookupCache? = null, reports: ReportSender? = null, listener: SongHearing = SongHearing { Heard.Nothing }, queueOrder: QueueOrder? = null, playQueue: PlayQueue? = null, lookAhead: Boolean = true, sungReadings: SungReadings? = null): MainViewModel {
+    private fun playingModel(playback: FakePlayback, open: Boolean = true, sleepTimer: SleepTimer? = null, phone: Phone = Phone.OTHER, lyricsFinder: LyricsFinder? = null, keptOnDisk: LookupCache? = null, reports: ReportSender? = null, listener: SongHearing = SongHearing { Heard.Nothing }, queueOrder: QueueOrder? = null, playQueue: PlayQueue? = null, lookAhead: Boolean = true, sungReadings: SungReadings? = null, translator: Translator? = null): MainViewModel {
         playback.access = true
         playback.onThePhone = Heard.Song(song, null, app = "com.spotify")
         val ordered = queueOrder?.ordering(playback) ?: playback
-        val model = model(playback = playQueue?.skipping(ordered) ?: ordered, sleepTimer = sleepTimer, phone = phone, lyricsFinder = lyricsFinder, keptOnDisk = keptOnDisk, reports = reports, listener = listener, queueOrder = queueOrder, playQueue = playQueue, lookAhead = lookAhead, sungReadings = sungReadings)
+        val model = model(playback = playQueue?.skipping(ordered) ?: ordered, sleepTimer = sleepTimer, phone = phone, lyricsFinder = lyricsFinder, keptOnDisk = keptOnDisk, reports = reports, listener = listener, queueOrder = queueOrder, playQueue = playQueue, lookAhead = lookAhead, sungReadings = sungReadings, translator = translator)
         model.viewModelScope.launch { model.watchPlayingNow() }
         idle()
         if (open) {
@@ -2879,7 +2884,8 @@ class MainViewModelTest {
         keptOnDisk: LookupCache? = null,
         reports: ReportSender? = null,
         words: Boolean = true,
-        listener: SongHearing = SongHearing { Heard.Nothing }
+        listener: SongHearing = SongHearing { Heard.Nothing },
+        translator: Translator? = null
     ): MainViewModel {
         fake.handler = { request ->
             // No answer at all is a service that can't be reached.
@@ -2889,11 +2895,58 @@ class MainViewModelTest {
         // Answered on the thread that asks, so a lookup ahead is done before the words are, and none is
         // still on its way when a test counts what was asked.
         val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
-        val model = playingModel(playback, lyricsFinder = finder, keptOnDisk = keptOnDisk, reports = reports, listener = listener)
+        val model = playingModel(playback, lyricsFinder = finder, keptOnDisk = keptOnDisk, reports = reports, listener = listener, translator = translator)
         model.playerLyrics()
         if (words) until("found the words") { model.uiState.lyrics.isNotEmpty() }
         else until("looked for the words") { model.uiState.lyricsFor != null && !model.uiState.isLoadingLyrics }
         return model
+    }
+
+    @Test
+    fun replacingOrClosingAWordCancelsItsRequestEvenWhenTheOldAnswerIsOnItsWay() {
+        class WaitingWord {
+            val asked = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val cancelled = CountDownLatch(1)
+        }
+        val pending = listOf("nuit", "soir", "lune").associateWith { WaitingWord() }
+        val dictionary = FakeSpotify()
+        dictionary.handler = { request ->
+            val word = (request.body as FormBody).value(0)
+            pending[word]?.let { answer ->
+                answer.asked.countDown()
+                check(answer.release.await(5, TimeUnit.SECONDS)) { "The test did not release the answer for $word" }
+            }
+            FakeSpotify.html(request, """[["Meaning of $word","fr"]]""")
+        }
+        val client = dictionary.client().newBuilder().eventListener(object : EventListener() {
+            override fun canceled(call: Call) {
+                (call.request().body as? FormBody)?.value(0)?.let { pending[it]?.cancelled?.countDown() }
+            }
+        }).build()
+        val answers = LookupCache(File(app.cacheDir, "meaning-test.json"), Dispatchers.Unconfined)
+        val model = lyricsModel(FakePlayback(), translator = Translator(client, answers, Dispatchers.Unconfined))
+
+        fun holdThenChange(word: String, change: () -> Unit) {
+            val answer = pending.getValue(word)
+            model.lookUpWord(Word(word), 0)
+            try {
+                until("looked up $word") { answer.asked.count == 0L }
+                assertTrue(model.uiState.word?.looking == true)
+                change()
+                assertTrue("The request for $word was cancelled", answer.cancelled.await(1, TimeUnit.SECONDS))
+            } finally {
+                answer.release.countDown()
+            }
+        }
+
+        holdThenChange("nuit") { model.lookUpWord(Word("jour"), 0) }
+        until("showed the new word") { model.uiState.word?.meaning == "Meaning of jour" }
+        holdThenChange("soir") { model.dismissWord() }
+        assertNull(model.uiState.word)
+        holdThenChange("lune") { model.dismissLyrics() }
+        assertNull(model.uiState.word)
+        assertNull(model.uiState.lyricsFor)
     }
 
     private fun lrclibAsked() = fake.requestedUrls.count { "lrclib.net" in it }
@@ -3839,6 +3892,34 @@ class MainViewModelTest {
             assertEquals(AppError.INVALID_URL, model.uiState.error)
             assertTrue(model.uiState.songSearch.isEmpty())
             assertFalse(model.uiState.isSearchingSongs)
+        }
+    }
+
+    @Test
+    fun closingTheSearchSheetCancelsTheCatalogueRequest() {
+        val asked = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
+        val catalogue = FakeSpotify()
+        catalogue.handler = { request ->
+            asked.countDown()
+            check(release.await(5, TimeUnit.SECONDS)) { "The test did not release the catalogue request" }
+            FakeSpotify.html(request, "{}")
+        }
+        val client = catalogue.client().newBuilder().eventListener(object : EventListener() {
+            override fun canceled(call: Call) = cancelled.countDown()
+        }).build()
+        val model = model(songSearcher = SongSearcher(client, country = "AR", ioDispatcher = Dispatchers.Unconfined))
+        model.searchSongs("Hush Band")
+        try {
+            until("asked the catalogue") { asked.count == 0L }
+            assertTrue(model.uiState.isSearchingSongs)
+            model.dismissSongSearch()
+            assertTrue("The old search was cancelled", cancelled.await(1, TimeUnit.SECONDS))
+            assertFalse(model.uiState.isSearchingSongs)
+            assertTrue(model.uiState.songSearch.isEmpty())
+        } finally {
+            release.countDown()
         }
     }
 
