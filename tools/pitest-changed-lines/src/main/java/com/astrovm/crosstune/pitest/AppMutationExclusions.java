@@ -16,6 +16,12 @@ final class AppMutationExclusions {
         CALL + "android/app/Service::onCreate",
         CALL + "android/app/Service::onConfigurationChanged",
         CALL + "android/app/Service::onDestroy");
+    // Only tests call these @VisibleForTesting accessors. The app reads the fields, whose values and
+    // use in the actual factories stay in scope.
+    private static final Set<String> MAIN_TEST_ACCESSORS = Set.of(
+        "getLyricsMatchingDispatcher$app", "getLookAheadLyrics$app", "getMusicBrainzGapMs$app",
+        "getLyricsBusyPauseMs$app", "setLyricsBusyPauseMs$app", "getReportPaceMs$app",
+        "getListenAlongPauseMs$app", "getQuietPauseMs$app", "getHearingFactory$app", "getLyricsLanguageFactory$app");
 
     private AppMutationExclusions() {
     }
@@ -24,6 +30,12 @@ final class AppMutationExclusions {
         String method = mutation.getMethod();
         String change = mutation.getDescription();
         return switch (mutation.getFilename()) {
+            // These are painted controls and brand marks in a drawing, not Android controls.
+            // The row names, next step's ring and choice of which rows to show stay in scope.
+            case "AndroidPictures.kt" -> method.equals("ControlFor") || method.equals("AndroidAppIcon") ||
+                change.equals(CALL + "com/astrovm/crosstune/AndroidPicturesKt::AndroidAppIcon") ||
+                change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppLogo-") ||
+                method.equals("PictureGap") && change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer");
             // The rings and central microphone glyph only decorate the listening status.
             case "ListeningScreen.kt" -> method.equals("Waves") || method.startsWith("Waves$lambda$") ||
                 mutation.getClassName().asInternalName().endsWith("/ComposableSingletons$ListeningScreenKt") &&
@@ -52,7 +64,13 @@ final class AppMutationExclusions {
             case "LyricsScreen.kt" -> lyricsDecoration(method, change);
             // These transforms only draw transitions. The enterIn effect stays in scope because it makes new content visible.
             case "Motion.kt" -> transitionPaint(method);
-            case "MainActivity.kt" -> MAIN_LIFECYCLE.contains(change);
+            // The labelled button keeps its words and action. Do not exclude the icon that is the unlabelled button.
+            case "ReminderBell.kt" -> method.startsWith("ReminderBell$lambda$") &&
+                mutation.getId().getLocation().getMethodDesc().contains("Landroidx/compose/foundation/layout/RowScope;") &&
+                (change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-") ||
+                    change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer"));
+            case "MainActivity.kt" -> MAIN_LIFECYCLE.contains(change) ||
+                mutation.getClassName().asInternalName().endsWith("/MainActivity$Companion") && MAIN_TEST_ACCESSORS.contains(method);
             case "FloatingLyricsService.kt" -> SERVICE_LIFECYCLE.contains(change);
             // Android's Activity callback is separate from how the song is opened, which stays in scope.
             case "OpenSongActivity.kt" -> method.equals("onCreate") && change.equals(CALL + "android/app/Activity::onCreate");

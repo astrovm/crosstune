@@ -47,8 +47,39 @@ public class ChangedLinesFactoryTest {
     }
 
     private static MutationDetails changedCall(String owner, String file, String method, String change) {
-        Location location = Location.location(ClassName.fromString(owner), method, "()V");
+        return changedCall(owner, file, method, "()V", change);
+    }
+
+    private static MutationDetails changedCall(String owner, String file, String method, String signature, String change) {
+        Location location = Location.location(ClassName.fromString(owner), method, signature);
         return new MutationDetails(new MutationIdentifier(location, 1, "VOID_METHOD_CALLS"), file, change, LINE, 0);
+    }
+
+    @Test
+    public void decorationsDoNotHideAButtonOrAnInstruction() {
+        String pictures = "com/astrovm/crosstune/AndroidPicturesKt";
+        String picture = "AndroidPictures.kt";
+        String icon = "removed call to com/astrovm/crosstune/AndroidPicturesKt::AndroidAppIcon";
+        String row = "removed call to com/astrovm/crosstune/AndroidPicturesKt::AndroidRow";
+        assertTrue(AppMutationExclusions.ignore(changedCall(pictures, picture, "AccessSwitch$lambda$0", icon)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(pictures, picture, "AccessSwitch$lambda$0", row)));
+
+        String bell = "com/astrovm/crosstune/ReminderBellKt";
+        String file = "ReminderBell.kt";
+        String glyph = "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc";
+        String labelled = "(ILjava/lang/String;Landroidx/compose/foundation/layout/RowScope;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;";
+        String unlabelled = "(ILjava/lang/String;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;";
+        assertTrue(AppMutationExclusions.ignore(changedCall(bell, file, "ReminderBell$lambda$6", labelled, glyph)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(bell, file, "ReminderBell$lambda$7", unlabelled, glyph)));
+    }
+
+    @Test
+    public void aTestAccessorDoesNotExcludeTheAppsAccessToTheSameValue() {
+        String activity = "com/astrovm/crosstune/MainActivity";
+        String file = "MainActivity.kt";
+        String zero = "replaced long return with 0";
+        assertTrue(AppMutationExclusions.ignore(changedCall(activity + "$Companion", file, "getLyricsBusyPauseMs$app", "()J", zero)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(activity, file, "access$getLyricsBusyPauseMs$cp", "()J", zero)));
     }
 
     @Test
