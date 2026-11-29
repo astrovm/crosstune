@@ -369,7 +369,9 @@ class LyricsFinderTest {
                 else -> "[]"
             }
         }
-        assertEquals("Words under the other name", words(named))
+        val underAnotherName = found(named) as Lyrics.Found
+        assertEquals("Words under the other name", underAnotherName.words)
+        assertFalse(underAnotherName.markedInstrumental)
         // Marked under one of its names and nothing found under the others, its bare title's words may be another recording's.
         netEaseMarks("Nothing") { title ->
             when (title) {
