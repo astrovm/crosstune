@@ -1489,7 +1489,9 @@ internal class MediaSessionPlayback(
         val recording = RecordingKey.playing(packageName, playing.getString(MediaMetadata.METADATA_KEY_MEDIA_ID), length)
         if (song.recordingId?.startsWith("$packageName:") == true && recording != null && song.recordingId != recording) return true
         // Far from as long as the song, it's another version of it, e.g. the album's take of a single; a video may open with more.
-        return !isVideo() && length != null && song.lengthMs?.let { abs(it - length) > SAME_RECORDING_LENGTH_MS } == true
+        // As far off as a song found for a link may be, or the one Crosstune had the app play wouldn't be followed there:
+        // a remaster on Deezer is 3:28, and the same song on YouTube Music 3:32.
+        return !isVideo() && length != null && song.lengthMs?.let { abs(it - length) > ExactMatcher.SAME_LENGTH_MS } == true
     }
 
     private fun MediaController.plays(song: MusicMetadata): Boolean {
