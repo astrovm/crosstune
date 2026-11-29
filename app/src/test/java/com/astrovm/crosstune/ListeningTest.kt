@@ -8809,6 +8809,39 @@ class ListeningTest {
         assertFalse(shown("夜に君は"))
     }
 
+    @Test
+    fun closingLyricsCancelsTheRequestToRestoreTheirOriginalScript() {
+        val openAi = signedInWithChatGpt()
+        val answers = openAi.reply
+        val release = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
+        val restoration = "restore song lyrics written in romaji"
+        openAi.reply = { body ->
+            if (restoration in body.getString("instructions")) {
+                check(release.await(8, TimeUnit.SECONDS)) { "The test did not release the script restoration" }
+            }
+            answers(body)
+        }
+        MainActivity.httpClientFactory = {
+            fake.client().newBuilder().eventListener(object : okhttp3.EventListener() {
+                override fun canceled(call: okhttp3.Call) {
+                    if (call.request().url.toString() == ChatGpt.RESPONSES_URL && restoration in FakeSpotify.bodyOf(call.request())) {
+                        cancelled.countDown()
+                    }
+                }
+            }).build()
+        }
+        try {
+            wordsOf(ROMAJI, "yoru ni kimi wa", openAi = openAi)
+            waitUntil(TIMEOUT_MS) { shown("yoru ni kimi wa") && openAi.askedFor(restoration) == 1 }
+            closeWords()
+            assertTrue("The script restoration was cancelled", cancelled.await(1, TimeUnit.SECONDS))
+            assertNull(controllerModel().uiState.lyricsFor)
+        } finally {
+            release.countDown()
+        }
+    }
+
     /** How far what's drawn for [text] is from the screen's left edge, and from its right, which doesn't change along a row of the background. */
     private fun gaps(text: String): Pair<Int, Int> {
         val image = composeRule.onRoot().captureToImage().asAndroidBitmap()
