@@ -2,6 +2,8 @@ package com.astrovm.crosstune
 
 import android.content.Context
 import android.text.format.Formatter
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.material3.DividerDefaults
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -326,6 +328,27 @@ class SettingsScreenTest {
     fun aSourcesOwnPageOpensToItsRuleAndAWebFrontendsToItsSite() {
         show(UiState(intercepted = setOf(MusicService.SPOTIFY)), openSource = MusicService.SPOTIFY.name)
         composeRule.onNodeWithText(string(MusicService.SPOTIFY.labelRes)).assertExists()
+        composeRule.onNodeWithText(string(R.string.setting_only_music_videos)).assertDoesNotExist()
+    }
+
+    @Test
+    fun androidBackReturnsFromOneSourceToAllSourcesThenToSettings() {
+        var page: String? by mutableStateOf(MusicService.SPOTIFY.name)
+        lateinit var back: OnBackPressedDispatcher
+        composeRule.setContent {
+            back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+            CrosstuneTheme {
+                SettingsScreen(UiState(), ScreenActions(), onBack = {}, openSource = page, onOpenSource = { page = it })
+            }
+        }
+
+        composeRule.onNodeWithText(string(R.string.source_open_links)).assertExists()
+        composeRule.runOnIdle { back.onBackPressed() }
+        composeRule.onNodeWithText(string(R.string.settings_links_title)).assertExists()
+        assertEquals("sources", page)
+        composeRule.runOnIdle { back.onBackPressed() }
+        composeRule.onNodeWithText(string(R.string.setting_theme)).assertExists()
+        assertEquals(null, page)
     }
 
     @Test
