@@ -39,6 +39,19 @@ class FuriganaTest {
     }
 
     @Test
+    fun endingKanaCanBeReadAsWrittenAfterTheReadingRunsOut() {
+        assertEquals(listOf(Ruby("食", "た"), Ruby("べる")), Furigana.over("食べる", "た"))
+    }
+
+    @Test
+    fun aContractedSpellingKeepsWhereItsNewLettersCameFrom() {
+        val modern = checkNotNull(Furigana.byRule("けふの空"))
+        assertEquals("きょうの空", modern.text)
+        assertEquals(listOf(0, 0, 0, 2, 3), modern.origins)
+        assertEquals(listOf(0), modern.contracted)
+    }
+
+    @Test
     fun everyReadingIsLaidWhereTheOldWayLaidIt() {
         val random = Random(954)
         repeat(20_000) {
