@@ -212,6 +212,10 @@ class LicensesTest {
         val reads = Collections.synchronizedList(mutableListOf<String>())
         Notices.open = { name -> reads += name; open(name) }
         openLicenses()
+        waitForText("Presets de MilkDrop")
+        val cache = checkNotNull(cacheOwner().cache)
+        val spanish = checkNotNull(cache.wordsRead("es"))
+        assertSame(spanish, cache.words("es"))
         controller = checkNotNull(controller).recreate()
         composeRule.waitForIdle()
         // Turned, the page shows the words it read.
@@ -223,6 +227,7 @@ class LicensesTest {
         work("Presets de MilkDrop").assertExists()
         // Left, the page let go of them: open again, it reads them again.
         assertEquals(listOf("notices-es.txt", "notices-es.txt"), reads.filter { it == "notices-es.txt" })
+        assertNull(cache.words("es"))
     }
 
     @Test
