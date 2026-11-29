@@ -168,6 +168,23 @@ class QueueOrderTest {
     }
 
     @Test
+    fun finishingTheReorderedSongsStopsWatchingTheQueue() {
+        plays(10, listOf(a, b), playing = false)
+        order.move(following(), 1, 0)
+        passes(0)
+        val reports = phone.inApp(music)
+        assertEquals(1, reports.subscriptionCount.value)
+
+        plays(2, listOf(a), playing = false)
+        assertEquals(listOf(a), shown())
+        assertEquals(1, reports.subscriptionCount.value)
+
+        plays(1, emptyList(), playing = false)
+        assertTrue(shown().isEmpty())
+        assertEquals(0, reports.subscriptionCount.value)
+    }
+
+    @Test
     fun onlyTheAppsSongsMoveAndOnlyInAnAppItKnows() {
         plays(10, listOf(a, b, later))
         order.move(following(), 0, 2)
