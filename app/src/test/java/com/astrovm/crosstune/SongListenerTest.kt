@@ -5,12 +5,14 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.yield
+import kotlinx.coroutines.withTimeout
 import okhttp3.Request
 import okhttp3.Response
 import org.json.JSONObject
@@ -28,6 +30,7 @@ import org.robolectric.shadows.ShadowAudioRecord
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 import kotlin.random.Random
@@ -57,7 +60,12 @@ class SongListenerTest {
     /** How many times Shazam was asked, besides the iTunes Store asked how long what it named is. */
     private fun askedShazam() = fake.requestedUrls.count { it.startsWith("https://amp.shazam.com/") }
 
-    private fun heard(samples: ShortArray = ShortArray(16_000) { (it % 50).toShort() }) = runBlocking { shazam.recognize(samples, samples.size) }
+    /** A fake recording or answer cannot keep a test waiting after its input has ended. */
+    private fun <T> waitForAnswer(block: suspend CoroutineScope.() -> T): T = runBlocking {
+        withTimeout(5_000L, block)
+    }
+
+    private fun heard(samples: ShortArray = ShortArray(16_000) { (it % 50).toShort() }) = waitForAnswer { shazam.recognize(samples, samples.size) }
 
     @After
     fun tearDown() = ShadowAudioRecord.clearSource()
@@ -66,7 +74,7 @@ class SongListenerTest {
     fun itSendsOnlyTheFingerprintToShazam() {
         answer(NO_MATCH)
         val samples = ShortArray(32_000) { (it % 70).toShort() }
-        runBlocking { shazam.recognize(samples, 16_000) }
+        waitForAnswer { shazam.recognize(samples, 16_000) }
         assertEquals(
             "https://amp.shazam.com/discovery/v5/en/US/android/-/tag/0A1B2C3D-0000-4000-8000-00000000000A/0a1b2c3d-0000-4000-8000-00000000000b" +
                 "?sync=true&webv3=true&sampling=true&connected=&shazamapiversion=v3&sharehub=true&video=v3",
@@ -125,10 +133,10 @@ class SongListenerTest {
         val other = Shazam(fake.client(), computeDispatcher = Dispatchers.Unconfined)
         listOf({ """{"resultCount":0,"results":[]}""" }, { """{"results":[{"trackTimeMillis":0}]}""" }, { "{}" }, { "not json" }, { throw IOException("offline") }).forEach {
             store = it
-            assertEquals(unknown, runBlocking { other.recognize(ShortArray(16_000) { 1 }, 16_000) })
+            assertEquals(unknown, waitForAnswer { other.recognize(ShortArray(16_000) { 1 }, 16_000) })
         }
         fake.handler = { request -> if (request.url.host == "itunes.apple.com") FakeSpotify.html(request, "busy", code = 503) else FakeSpotify.html(request, MATCH) }
-        assertEquals(unknown, runBlocking { other.recognize(ShortArray(16_000) { 1 }, 16_000) })
+        assertEquals(unknown, waitForAnswer { other.recognize(ShortArray(16_000) { 1 }, 16_000) })
         assertEquals(6, fake.requestedUrls.count { it.startsWith("https://itunes.apple.com/") })
         // Without Apple Music, there's nothing to ask.
         fake.requestedUrls.clear()
@@ -214,7 +222,7 @@ class SongListenerTest {
         answer("", code = 503)
         assertEquals(Heard.Nothing, heard(ShortArray(48_000)))
         // Only the part heard counts: sound further on, not yet recorded, doesn't make it a recording to send.
-        assertEquals(Heard.Nothing, runBlocking { shazam.recognize(ShortArray(48_000).also { it[40_000] = 5 }, 30_000, keepIfOffline = true) })
+        assertEquals(Heard.Nothing, waitForAnswer { shazam.recognize(ShortArray(48_000).also { it[40_000] = 5 }, 30_000, keepIfOffline = true) })
         assertEquals(0, fake.requestedUrls.size)
         // One sample of sound is enough to ask.
         assertEquals(Heard.Failed(AppError.RECOGNITION_UNAVAILABLE), heard(ShortArray(48_000).also { it[47_999] = 1 }))
@@ -226,13 +234,13 @@ class SongListenerTest {
         // The phone's own sound at volume 0, or a muted microphone, is zeros for the whole listen.
         answer("", code = 429)
         repeat(4) { microphone.playSecond(0) ; microphone.playSecond(0); microphone.playSecond(0) }
-        assertEquals(Heard.Nothing, runBlocking { listener.listen() })
+        assertEquals(Heard.Nothing, waitForAnswer { listener.listen() })
         assertEquals(0, fake.requestedUrls.size)
         assertTrue(microphone.closed)
         // Sound that comes in after the silence is asked about, with all of it.
         val later = FakeMicrophone().apply { repeat(3) { playSecond(0) }; play(3.0) }
         answer(MATCH)
-        assertTrue(runBlocking { SongListener(later, shazam).listen() } is Heard.Song)
+        assertTrue(waitForAnswer { SongListener(later, shazam).listen() } is Heard.Song)
         assertEquals(1, askedShazam())
     }
 
@@ -257,7 +265,7 @@ class SongListenerTest {
         microphone.play(3.0)
         // Shazam's first answer comes after three more seconds of sound.
         answers({ microphone.play(3.0); NO_MATCH }, { microphone.play(3.0); MATCH })
-        val heard = runBlocking { listener.listen() }
+        val heard = waitForAnswer { listener.listen() }
         assertEquals("Iris", (heard as Heard.Song).metadata.title)
         assertEquals(2, askedShazam())
         // It stopped listening, even though there's more to hear.
@@ -268,7 +276,7 @@ class SongListenerTest {
     fun afterTwelveSecondsWithoutAMatchItsNothing() {
         microphone.play(3.0)
         fake.handler = { microphone.play(3.0); FakeSpotify.html(it, NO_MATCH) }
-        assertEquals(Heard.Nothing, runBlocking { listener.listen() })
+        assertEquals(Heard.Nothing, waitForAnswer { listener.listen() })
         // At 3, 6, 9 and 12 seconds.
         assertEquals(4, fake.requestedUrls.size)
         assertTrue(microphone.closed)
@@ -278,13 +286,13 @@ class SongListenerTest {
     fun whenTheMicrophoneStopsWhatsLeftIsTriedOnce() {
         microphone.play(3.0)
         answers({ microphone.play(1.0); microphone.end(); NO_MATCH }, { NO_MATCH })
-        assertEquals(Heard.Nothing, runBlocking { listener.listen() })
+        assertEquals(Heard.Nothing, waitForAnswer { listener.listen() })
         assertEquals(2, fake.requestedUrls.size)
 
         // Or matches with it.
         val short = FakeMicrophone().apply { play(1.0); end() }
         answer(MATCH)
-        assertTrue(runBlocking { SongListener(short, shazam).listen() } is Heard.Song)
+        assertTrue(waitForAnswer { SongListener(short, shazam).listen() } is Heard.Song)
     }
 
     @Test
@@ -294,7 +302,7 @@ class SongListenerTest {
         answer(MATCH)
         // As when the sound music apps play is asked of Android.
         val slow = Microphone { now = 2_500L; microphone.open() }
-        val heard = runBlocking { SongListener(slow, shazam, clock = { now }).listen() }
+        val heard = waitForAnswer { SongListener(slow, shazam, clock = { now }).listen() }
         assertEquals(2_500L, (heard as Heard.Song).startedAtMs)
     }
 
@@ -302,9 +310,9 @@ class SongListenerTest {
     fun itCanListenAgainAfterASong() {
         answer(MATCH)
         microphone.play(3.0)
-        assertTrue(runBlocking { listener.listen() } is Heard.Song)
+        assertTrue(waitForAnswer { listener.listen() } is Heard.Song)
         microphone.play(3.0)
-        assertTrue(runBlocking { listener.listen() } is Heard.Song)
+        assertTrue(waitForAnswer { listener.listen() } is Heard.Song)
         assertEquals(2, askedShazam())
     }
 
@@ -312,7 +320,7 @@ class SongListenerTest {
     fun aFailureStopsListeningRightAway() {
         microphone.play(3.0)
         answer("", code = 429)
-        assertEquals(Heard.Failed(AppError.RECOGNITION_UNAVAILABLE), runBlocking { listener.listen() })
+        assertEquals(Heard.Failed(AppError.RECOGNITION_UNAVAILABLE), waitForAnswer { listener.listen() })
         assertEquals(1, fake.requestedUrls.size)
         assertTrue(microphone.closed)
     }
@@ -321,29 +329,29 @@ class SongListenerTest {
     fun theNetworkFailingForAMomentIsAskedAgainWithMore() {
         microphone.play(3.0)
         answers({ microphone.play(3.0); throw java.io.IOException("timed out") }, { MATCH }, { NO_MATCH })
-        assertTrue(runBlocking { listener.listen() } is Heard.Song)
+        assertTrue(waitForAnswer { listener.listen() } is Heard.Song)
         assertEquals(2, askedShazam())
         // Failing twice in a row, it stops listening, and keeps what it heard to ask about later.
         microphone.play(3.0)
         fake.handler = { microphone.play(3.0); throw java.io.IOException("offline") }
         fake.requestedUrls.clear()
         var clock = 400_000L
-        val unsent = runBlocking { SongListener(microphone, shazam, clock = { clock }).listen() } as Heard.Unsent
+        val unsent = waitForAnswer { SongListener(microphone, shazam, clock = { clock }).listen() } as Heard.Unsent
         assertEquals(2, fake.requestedUrls.size)
         // Asked a minute later, it's the sound heard then, from when it was.
         clock += 60_000
         answer(MATCH)
-        val later = runBlocking { unsent.send() } as Heard.Song
+        val later = waitForAnswer { unsent.send() } as Heard.Song
         assertEquals(400_000L, later.startedAtMs)
         assertEquals(3, askedShazam())
         // Or once, with no more sound to ask again with.
         microphone.play(3.0)
         fake.handler = { microphone.end(); throw java.io.IOException("offline") }
-        assertTrue(runBlocking { listener.listen() } is Heard.Unsent)
+        assertTrue(waitForAnswer { listener.listen() } is Heard.Unsent)
     }
 
     @Test
-    fun goingBackOnlineSendsTheHeldFingerprintWithoutMakingItAgain() = runBlocking {
+    fun goingBackOnlineSendsTheHeldFingerprintWithoutMakingItAgain() = waitForAnswer {
         val computes = AtomicInteger()
         val counting = object : CoroutineDispatcher() {
             override fun dispatch(context: CoroutineContext, block: Runnable) {
@@ -373,36 +381,44 @@ class SongListenerTest {
 
     @Test
     fun aMicrophoneThatDoesntWorkSendsNothing() {
-        assertEquals(Heard.Failed(AppError.MICROPHONE), runBlocking { SongListener(FakeMicrophone(works = false), shazam).listen() })
+        assertEquals(Heard.Failed(AppError.MICROPHONE), waitForAnswer { SongListener(FakeMicrophone(works = false), shazam).listen() })
         // One that gives no sound at all.
         microphone.end()
-        assertEquals(Heard.Failed(AppError.MICROPHONE), runBlocking { listener.listen() })
+        assertEquals(Heard.Failed(AppError.MICROPHONE), waitForAnswer { listener.listen() })
         assertTrue(microphone.closed)
         assertTrue(fake.requestedUrls.isEmpty())
     }
 
     @Test
-    fun stoppingStopsTheMicrophone() = runBlocking {
-        val listening = launch(Dispatchers.Default) { listener.listen() }
-        while (microphone.opened == 0) yield()
-        listening.cancelAndJoin()
+    fun stoppingStopsTheMicrophone() = waitForAnswer {
+        val opened = CompletableDeferred<Unit>()
+        val source = Microphone { microphone.open().also { opened.complete(Unit) } }
+        val listening = launch(Dispatchers.Default) { SongListener(source, shazam).listen() }
+        try {
+            opened.await()
+        } finally {
+            listening.cancelAndJoin()
+        }
         assertTrue(microphone.closed)
         assertTrue(fake.requestedUrls.isEmpty())
     }
 
     @Test
-    fun stoppingWhileTheMicrophoneOpensStillClosesIt() = runBlocking {
+    fun stoppingWhileTheMicrophoneOpensStillClosesIt() = waitForAnswer {
         val opening = CountDownLatch(1)
         val stopped = CountDownLatch(1)
         val slow = Microphone {
             opening.countDown()
-            stopped.await()
+            check(stopped.await(5, TimeUnit.SECONDS)) { "The test did not release the microphone" }
             microphone.open()
         }
         val listening = launch(Dispatchers.Default) { SongListener(slow, shazam).listen() }
-        opening.await()
-        listening.cancel()
-        stopped.countDown()
+        try {
+            assertTrue("The microphone started opening", opening.await(5, TimeUnit.SECONDS))
+            listening.cancel()
+        } finally {
+            stopped.countDown()
+        }
         listening.join()
         assertTrue(microphone.closed)
         assertTrue(fake.requestedUrls.isEmpty())
@@ -467,7 +483,7 @@ class SongListenerTest {
                     AudioRecord.ERROR_INVALID_OPERATION
             }
         }
-        assertEquals(Heard.Failed(AppError.MICROPHONE), runBlocking { SongListener(AudioRecordMicrophone(), shazam).listen() })
+        assertEquals(Heard.Failed(AppError.MICROPHONE), waitForAnswer { SongListener(AudioRecordMicrophone(), shazam).listen() })
         assertTrue(fake.requestedUrls.isEmpty())
     }
 
@@ -489,12 +505,12 @@ class SongListenerTest {
         val playing = Heard.Song(MusicMetadata("Iris", "The Goo Goo Dolls"), null, 42_000, 400_000)
         val phone = FakePlayback().apply { onThePhone = playing }
         val ears = SongHearing { Heard.Failed(AppError.MICROPHONE) }
-        assertEquals(playing, runBlocking { PlayingFirst(phone, ears).listen() })
+        assertEquals(playing, waitForAnswer { PlayingFirst(phone, ears).listen() })
         // Nothing playing on the phone, it listens.
         phone.onThePhone = null
-        assertEquals(Heard.Failed(AppError.MICROPHONE), runBlocking { PlayingFirst(phone, ears).listen() })
+        assertEquals(Heard.Failed(AppError.MICROPHONE), waitForAnswer { PlayingFirst(phone, ears).listen() })
         // Hearing that only has one way to listen hears what's playing that way too.
-        assertEquals(Heard.Failed(AppError.MICROPHONE), runBlocking { ears.listenToPlaying() })
+        assertEquals(Heard.Failed(AppError.MICROPHONE), waitForAnswer { ears.listenToPlaying() })
     }
 
     @Test
@@ -503,10 +519,10 @@ class SongListenerTest {
         val video = Heard.Song(MusicMetadata("Iris", "The Goo Goo Dolls"), null)
         val phone = FakePlayback().apply { onThePhone = video }
         val heard = Heard.Song(MusicMetadata("Iris", "The Goo Goo Dolls"), null, 12_000, 400_000)
-        assertEquals(heard, runBlocking { PlayingFirst(phone, SongHearing { heard }).listen() })
+        assertEquals(heard, waitForAnswer { PlayingFirst(phone, SongHearing { heard }).listen() })
         // Nothing heard, as through headphones, the app's name still does.
-        assertEquals(video, runBlocking { PlayingFirst(phone, SongHearing { Heard.Nothing }).listen() })
-        assertEquals(video, runBlocking { PlayingFirst(phone, SongHearing { Heard.Failed(AppError.NETWORK) }).listen() })
+        assertEquals(video, waitForAnswer { PlayingFirst(phone, SongHearing { Heard.Nothing }).listen() })
+        assertEquals(video, waitForAnswer { PlayingFirst(phone, SongHearing { Heard.Failed(AppError.NETWORK) }).listen() })
     }
 
     /**
@@ -797,12 +813,12 @@ class SongListenerTest {
         // Only silence for a while, there's nothing to hear it with, and the microphone listens instead.
         clock = 0
         val silent = PlayingTap(ByteArray(48_000 * 5) { 128.toByte() }) { clock }
-        assertEquals(Heard.Failed(AppError.MICROPHONE), runBlocking { SongListener(played(silent), shazam).listen() })
+        assertEquals(Heard.Failed(AppError.MICROPHONE), waitForAnswer { SongListener(played(silent), shazam).listen() })
         assertTrue(silent.closed)
         // Off by one from silence, as some phones' silence is, is silence too.
         clock = 0
         val hiss = PlayingTap(ByteArray(48_000 * 5) { if (it % 2 == 0) 127.toByte() else 129.toByte() }) { clock }
-        assertEquals(Heard.Failed(AppError.MICROPHONE), runBlocking { SongListener(played(hiss), shazam).listen() })
+        assertEquals(Heard.Failed(AppError.MICROPHONE), waitForAnswer { SongListener(played(hiss), shazam).listen() })
         // Without the tap there's nothing to open.
         assertNull(played(null).open())
     }
@@ -841,15 +857,15 @@ class SongListenerTest {
         val phone = FakePlayback().apply { onThePhone = video }
         val byMicrophone = Heard.Song(MusicMetadata("Iris", "The Goo Goo Dolls"), null, 12_000, 400_000)
         val bySound = byMicrophone.copy(offsetMs = 13_000)
-        assertEquals(bySound, runBlocking { PlayingFirst(phone, SongHearing { byMicrophone }, SongHearing { bySound }).listen() })
-        assertEquals(byMicrophone, runBlocking { PlayingFirst(phone, SongHearing { byMicrophone }, SongHearing { Heard.Failed(AppError.MICROPHONE) }).listen() })
+        assertEquals(bySound, waitForAnswer { PlayingFirst(phone, SongHearing { byMicrophone }, SongHearing { bySound }).listen() })
+        assertEquals(byMicrophone, waitForAnswer { PlayingFirst(phone, SongHearing { byMicrophone }, SongHearing { Heard.Failed(AppError.MICROPHONE) }).listen() })
         // Nothing playing on the phone, the microphone listens for what's nearby.
         phone.onThePhone = null
-        assertEquals(byMicrophone, runBlocking { PlayingFirst(phone, SongHearing { byMicrophone }, SongHearing { bySound }).listen() })
+        assertEquals(byMicrophone, waitForAnswer { PlayingFirst(phone, SongHearing { byMicrophone }, SongHearing { bySound }).listen() })
         // Asked not to, it never takes the microphone, even when the phone won't share its sound.
         val unshared = PlayingFirst(phone, SongHearing { byMicrophone }, SongHearing { Heard.Failed(AppError.MICROPHONE) })
-        assertEquals(Heard.Failed(AppError.MICROPHONE), runBlocking { unshared.listenToPlaying(byMicrophone = false) })
-        assertEquals(bySound, runBlocking { PlayingFirst(phone, SongHearing { byMicrophone }, SongHearing { bySound }).listenToPlaying(byMicrophone = false) })
+        assertEquals(Heard.Failed(AppError.MICROPHONE), waitForAnswer { unshared.listenToPlaying(byMicrophone = false) })
+        assertEquals(bySound, waitForAnswer { PlayingFirst(phone, SongHearing { byMicrophone }, SongHearing { bySound }).listenToPlaying(byMicrophone = false) })
     }
 
     @Test
@@ -859,8 +875,8 @@ class SongListenerTest {
         val nearby = Heard.Song(MusicMetadata("Fake Song", "Fake Artist"), null, 12_000, 400_000)
         // The phone's own sound, as through headphones, would hear the station, not the song asked about.
         val station = Heard.Song(MusicMetadata("Other Fake Song", "Other Fake Artist"), null, 13_000, 400_000)
-        assertEquals(nearby, runBlocking { PlayingFirst(phone, SongHearing { nearby }, SongHearing { station }).listen() })
-        assertEquals(nearby, runBlocking { PlayingFirst(phone, SongHearing { nearby }, SongHearing { Heard.Nothing }).listen() })
+        assertEquals(nearby, waitForAnswer { PlayingFirst(phone, SongHearing { nearby }, SongHearing { station }).listen() })
+        assertEquals(nearby, waitForAnswer { PlayingFirst(phone, SongHearing { nearby }, SongHearing { Heard.Nothing }).listen() })
     }
 
     @Test
@@ -869,10 +885,10 @@ class SongListenerTest {
         val song = Heard.Song(MusicMetadata("Fake Song", "Fake Artist"), null, 12_000, 400_000)
         val unshared = SongHearing { Heard.Failed(AppError.MICROPHONE) }
         // The phone won't share its sound: the microphone may hear another song in the room than the station's (#1002).
-        assertEquals(song.copy(inRoom = true), runBlocking { PlayingFirst(phone, SongHearing { song }, unshared).listenToPlaying() })
+        assertEquals(song.copy(inRoom = true), waitForAnswer { PlayingFirst(phone, SongHearing { song }, unshared).listenToPlaying() })
         // Heard in the phone's own sound, it's the station's, and the microphone isn't asked.
-        assertEquals(song, runBlocking { PlayingFirst(phone, SongHearing { error("not asked") }, SongHearing { song }).listenToPlaying() })
-        assertEquals(Heard.Nothing, runBlocking { PlayingFirst(phone, SongHearing { Heard.Nothing }, unshared).listenToPlaying() })
+        assertEquals(song, waitForAnswer { PlayingFirst(phone, SongHearing { error("not asked") }, SongHearing { song }).listenToPlaying() })
+        assertEquals(Heard.Nothing, waitForAnswer { PlayingFirst(phone, SongHearing { Heard.Nothing }, unshared).listenToPlaying() })
     }
 
     @Test
@@ -882,25 +898,25 @@ class SongListenerTest {
         val phone = FakePlayback().apply { onThePhone = video }
         val unshared = SongHearing { Heard.Failed(AppError.MICROPHONE) }
         val room = Heard.Song(MusicMetadata("No Llora", "El Cuarteto de Nos"), null, 56_000, 400_000)
-        assertEquals(video, runBlocking { PlayingFirst(phone, SongHearing { room }, unshared).listen() })
-        assertEquals(Heard.Nothing, runBlocking { PlayingFirst(phone, SongHearing { room }, unshared).listenToPlaying() })
+        assertEquals(video, waitForAnswer { PlayingFirst(phone, SongHearing { room }, unshared).listen() })
+        assertEquals(Heard.Nothing, waitForAnswer { PlayingFirst(phone, SongHearing { room }, unshared).listenToPlaying() })
         // Nor one of the same name by someone else.
         val namesake = Heard.Song(MusicMetadata("Every Little Thing She Does Is Magic", "Someone Else"), null, 56_000, 400_000)
-        assertEquals(video, runBlocking { PlayingFirst(phone, SongHearing { namesake }, unshared).listen() })
+        assertEquals(video, waitForAnswer { PlayingFirst(phone, SongHearing { namesake }, unshared).listen() })
         // The song played, heard by the microphone, still says where it is, though Shazam names it otherwise.
         val heard = Heard.Song(MusicMetadata("Every Little Thing She Does Is Magic (Remastered 2003)", "The Police"), null, 54_000, 400_000)
-        assertEquals(heard, runBlocking { PlayingFirst(phone, SongHearing { heard }, unshared).listen() })
+        assertEquals(heard, waitForAnswer { PlayingFirst(phone, SongHearing { heard }, unshared).listen() })
         // So does a video whose title names more and whose channel isn't the artist, as YouTube Music's upload
         // "Police, The   Every Little Thing She Does Is Magic Audio Flac" by "keyloginhot".
         phone.onThePhone = Heard.Song(checkNotNull(MetadataParsers.youtubeVideo("Police, The   Every Little Thing She Does Is Magic Audio Flac", "keyloginhot")), null)
         val shazam = heard.copy(metadata = MusicMetadata("Every Little Thing She Does Is Magic", "The Police"))
-        assertEquals(shazam, runBlocking { PlayingFirst(phone, SongHearing { shazam }, unshared).listen() })
-        assertEquals(phone.onThePhone, runBlocking { PlayingFirst(phone, SongHearing { room }, unshared).listen() })
+        assertEquals(shazam, waitForAnswer { PlayingFirst(phone, SongHearing { shazam }, unshared).listen() })
+        assertEquals(phone.onThePhone, waitForAnswer { PlayingFirst(phone, SongHearing { room }, unshared).listen() })
         // Nothing playing on the phone, the room's song is the one asked for.
         phone.onThePhone = null
-        assertEquals(room, runBlocking { PlayingFirst(phone, SongHearing { room }, unshared).listen() })
+        assertEquals(room, waitForAnswer { PlayingFirst(phone, SongHearing { room }, unshared).listen() })
         // Heard to tell what the phone plays, it's kept as the room's, as nothing tells it's the phone's.
-        assertEquals(room.copy(inRoom = true), runBlocking { PlayingFirst(phone, SongHearing { room }, unshared).listenToPlaying() })
+        assertEquals(room.copy(inRoom = true), waitForAnswer { PlayingFirst(phone, SongHearing { room }, unshared).listenToPlaying() })
     }
 
     @Test
@@ -912,7 +928,7 @@ class SongListenerTest {
         val byRoom = bySound.copy(offsetMs = 12_000)
         val unshared = SongHearing { Heard.Failed(AppError.MICROPHONE) }
         val notAsked = SongHearing { error("not asked") }
-        fun heard(room: SongHearing, played: SongHearing) = runBlocking { PlayingFirst(phone, room, played).listen(miss) }
+        fun heard(room: SongHearing, played: SongHearing) = waitForAnswer { PlayingFirst(phone, room, played).listen(miss) }
         // The phone's own sound is cleaner than the room's, so it's heard first even for an app that has a clock.
         assertEquals(bySound, heard(notAsked, SongHearing { bySound }))
         assertEquals(byRoom, heard(SongHearing { byRoom }, unshared))
