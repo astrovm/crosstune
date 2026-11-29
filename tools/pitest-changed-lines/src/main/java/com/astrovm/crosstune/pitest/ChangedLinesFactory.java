@@ -119,9 +119,27 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
             // MusicBrainz asks for the minimum date string, not its object. Either copy of an equal date is the same answer.
             if (mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MusicBrainz") && method.name.equals("albumOf") &&
                 mutation.getDescription().equals("changed conditional boundary") && GeneratedCode.minimumDateTie(method.instructions.get(mutation.getInstructionIndex()))) return true;
+            if (readingProgressGuard(method, mutation)) return true;
             return methods.computeIfAbsent(method, node -> Optional.ofNullable(GeneratedCode.of(clazz.name().asInternalName(), clazz.rawNode().superName, node)))
                 .map(generated -> generated.at(mutation.getInstructionIndex()))
                 .orElse(false);
+        }
+
+        /** These guards catch a different broken mutation, not a state a real reading can reach. */
+        private static boolean readingProgressGuard(MethodNode method, MutationDetails mutation) {
+            if (!mutation.getDescription().equals("changed conditional boundary")) return false;
+            String owner = mutation.getClassName().asInternalName();
+            if (owner.equals("com/astrovm/crosstune/Furigana") && method.name.equals("byRule")) {
+                // Every spelling rule consumes one letter or a nonempty contraction; no rule consumes zero.
+                return GeneratedCode.progressGuard(method.instructions.get(mutation.getInstructionIndex()), Opcodes.IFLE,
+                    "A kana change must consume at least one letter");
+            }
+            if (owner.equals("com/astrovm/crosstune/Furigana$Aligner") && method.name.equals("parts")) {
+                // A written part consumes its run. A kanji part ends after that run or a later one.
+                return GeneratedCode.progressGuard(method.instructions.get(mutation.getInstructionIndex()), Opcodes.IF_ICMPLE,
+                    "A reading part must advance to another run");
+            }
+            return false;
         }
 
         /** Private or JVM-synthetic inline bodies are used by Kotlin at the call site, not called by Java. */

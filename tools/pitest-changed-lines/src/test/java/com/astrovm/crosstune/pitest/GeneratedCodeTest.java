@@ -196,6 +196,33 @@ public class GeneratedCodeTest {
     }
 
     @Test
+    public void onlyTheNamedReadingProgressGuardIgnoresTheEqualityBoundary() {
+        MethodNode method = new MethodNode();
+        Label fail = new Label();
+        Label join = new Label();
+        Label keepGoing = new Label();
+        String diagnostic = "A reading part must advance to another run";
+        method.visitJumpInsn(Opcodes.IF_ICMPLE, keepGoing);
+        method.visitJumpInsn(Opcodes.IF_ICMPLE, fail);
+        method.visitInsn(Opcodes.ICONST_1);
+        method.visitJumpInsn(Opcodes.GOTO, join);
+        method.visitLabel(fail);
+        method.visitInsn(Opcodes.ICONST_0);
+        method.visitLabel(join);
+        method.visitJumpInsn(Opcodes.IFNE, keepGoing);
+        method.visitInsn(Opcodes.ICONST_0);
+        method.visitVarInsn(Opcodes.ISTORE, 4);
+        method.visitLdcInsn(diagnostic);
+        method.visitLabel(keepGoing);
+        var ordinary = method.instructions.get(index(method, Opcodes.IF_ICMPLE, false));
+        var check = method.instructions.get(index(method, Opcodes.IF_ICMPLE, true));
+        assertFalse(GeneratedCode.progressGuard(ordinary, Opcodes.IF_ICMPLE, diagnostic));
+        assertFalse(GeneratedCode.progressGuard(check, Opcodes.IFLE, diagnostic));
+        assertFalse(GeneratedCode.progressGuard(check, Opcodes.IF_ICMPLE, "Other diagnostic"));
+        assertTrue(GeneratedCode.progressGuard(check, Opcodes.IF_ICMPLE, diagnostic));
+    }
+
+    @Test
     public void checkingForARestartScopeIsComposeEvenThroughALocalAndDup() {
         assertTrue(generated(nullCheck("endRestartGroup", "Landroidx/compose/runtime/ScopeUpdateScope;"), Opcodes.IFNULL));
         assertFalse(generated(nullCheck("rememberedValue", "Ljava/lang/Object;"), Opcodes.IFNULL));

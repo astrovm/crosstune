@@ -111,6 +111,22 @@ final class GeneratedCode {
             previousCode(read) instanceof LdcInsnNode key && "first-release-date".equals(key.cst);
     }
 
+    /** Recognizes a specific Kotlin check guard and keeps other boundary checks in the same method. */
+    static boolean progressGuard(AbstractInsnNode instruction, int opcode, String diagnostic) {
+        if (!(instruction instanceof JumpInsnNode test) || test.getOpcode() != opcode) return false;
+        AbstractInsnNode pass = nextCode(test);
+        if (pass == null || pass.getOpcode() != Opcodes.ICONST_1 || !(nextCode(pass) instanceof JumpInsnNode join) ||
+            join.getOpcode() != Opcodes.GOTO) return false;
+        AbstractInsnNode fail = nextCode(test.label);
+        if (fail == null || fail.getOpcode() != Opcodes.ICONST_0 || !(nextCode(fail) instanceof JumpInsnNode checked) ||
+            checked.getOpcode() != Opcodes.IFNE || checked != nextCode(join.label)) return false;
+        AbstractInsnNode start = nextCode(checked);
+        if (start == null || start.getOpcode() != Opcodes.ICONST_0) return false;
+        AbstractInsnNode local = nextCode(start);
+        return local != null && local.getOpcode() == Opcodes.ISTORE && nextCode(local) instanceof LdcInsnNode message &&
+            diagnostic.equals(message.cst);
+    }
+
     /** Kotlin returns a suspend call's result directly when the result is the coroutine marker. */
     private static boolean returnsSuspended(AbstractInsnNode instruction) {
         if (instruction.getOpcode() != Opcodes.ARETURN || instruction.getPrevious() == null) return false;
