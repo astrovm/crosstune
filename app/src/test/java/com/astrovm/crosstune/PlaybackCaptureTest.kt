@@ -257,8 +257,10 @@ class PlaybackCaptureTest {
             val pending = listening.submit<Recording?> { PlaybackCapture(app).open() }
             val asked = waitFor { shadowOf(app).nextStartedActivity }
             val activity = Robolectric.buildActivity(CaptureAsk::class.java, asked).create().get()
+            val consent = checkNotNull(generateSequence { shadowOf(activity).nextStartedActivityForResult }
+                .firstOrNull { it.requestCode >= 0 }) { "Android was not asked for capture consent" }
             val reply = givenAudioProjection()
-            shadowOf(activity).receiveResult(shadowOf(activity).nextStartedActivityForResult.intent, Activity.RESULT_OK, reply.intent)
+            shadowOf(activity).receiveResult(consent.intent, Activity.RESULT_OK, reply.intent)
             val holds = shadowOf(app).nextStartedService
             val service = Robolectric.buildService(CaptureService::class.java, holds).create().startCommand(0, 1)
             try {
@@ -301,7 +303,9 @@ class PlaybackCaptureTest {
                     assertEquals(1, next.read(buffer, 1, 2))
                     assertArrayEquals(shortArrayOf(Short.MIN_VALUE, 19, Short.MIN_VALUE), buffer)
                 } finally {
-                    next.close()
+                    // A recorder that went away while listening can no longer stop. Closing still gives the projection back.
+                    checkNotNull(record).release()
+                    assertThrows(IllegalStateException::class.java) { next.close() }
                 }
                 assertTrue(ShadowLog.getLogsForTag(TIMING_LOG).any { it.msg == "captured 1 samples, loudest 19" })
                 ShadowLooper.idleMainLooper(60, TimeUnit.SECONDS)
