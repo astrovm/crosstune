@@ -833,8 +833,6 @@ class SongListenerTest {
 
     @Test
     fun quietOrDifferentSizeWindowsUseTheClockInsteadOfGuessingAtAnOverlap() {
-        val preferences = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("window-shifts", Context.MODE_PRIVATE)
-        preferences.edit().clear().putBoolean(PlayedSound.KEY_SHARES, true).commit()
         val random = Random(4)
         fun quiet() = ByteArray(64) { if (random.nextBoolean()) 127 else 129.toByte() }
         val middle = quiet()
@@ -845,25 +843,39 @@ class SongListenerTest {
             (loud + middle) to (middle + loud + loud)
         )
         for ((before, next) in pairs) {
-            val windows = ArrayDeque(listOf(before, next))
-            val tap = object : SoundTap {
-                override val rateHz = 16_000
-                override fun read(into: ByteArray): Int {
-                    val window = windows.removeFirst()
-                    window.copyInto(into)
-                    return window.size
-                }
-                override fun close() = Unit
-            }
-            val played = PlayedSound({ tap }, preferences, sleep = { ShadowSystemClock.advanceBy(Duration.ofMillis(it)) })
-            val buffer = ShortArray(256)
-            val read = checkNotNull(played.open()).use { it.read(buffer, 0, buffer.size) }
             // At 16 kHz, 5 ms is 80 new samples. The two quiet overlaps would suggest only 64.
-            assertEquals(80, read)
-            val expected = next.takeLast(80).map { (((it.toInt() and 0xFF) - 128) * 256).toShort() }
-            assertEquals(expected, buffer.take(read))
+            assertEquals(next.takeLast(80).map(::pcm16), heardWindows(before, next))
         }
     }
+
+    @Test
+    fun aMomentThatGivesNoSamplesDoesNotInsertSilenceBeforeTheNextWindow() {
+        val before = ByteArray(160) { (175 + it % 21).toByte() }
+        val next = ByteArray(160) { (141 + it % 33).toByte() }
+        // Two polls, 10 ms, have passed. The last window covers all 160 samples made in that time.
+        assertEquals(next.map(::pcm16), heardWindows(before, ByteArray(0), next))
+    }
+
+    private fun heardWindows(vararg blocks: ByteArray): List<Short> {
+        val preferences = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("window-shifts", Context.MODE_PRIVATE)
+        preferences.edit().clear().putBoolean(PlayedSound.KEY_SHARES, true).commit()
+        val windows = ArrayDeque(blocks.toList())
+        val tap = object : SoundTap {
+            override val rateHz = 16_000
+            override fun read(into: ByteArray): Int {
+                val window = windows.removeFirst()
+                window.copyInto(into)
+                return window.size
+            }
+            override fun close() = Unit
+        }
+        val played = PlayedSound({ tap }, preferences, sleep = { ShadowSystemClock.advanceBy(Duration.ofMillis(it)) })
+        val buffer = ShortArray(256)
+        val read = checkNotNull(played.open()).use { it.read(buffer, 0, buffer.size) }
+        return buffer.take(read)
+    }
+
+    private fun pcm16(sample: Byte) = (((sample.toInt() and 0xFF) - 128) * 256).toShort()
 
     @Test
     fun stoppingAlsoInterruptsTheWaitForThePhonesOwnSound() {
