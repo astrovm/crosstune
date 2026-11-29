@@ -257,6 +257,7 @@ class ListeningTest {
 
     @Before
     fun setUp() {
+        FakeDomainVerification.absent(app)
         MainActivity.httpClientFactory = { fake.client() }
         MainActivity.systemDispatcher = Dispatchers.Unconfined
         MainActivity.lookupDispatcher = Dispatchers.Unconfined
@@ -5547,7 +5548,7 @@ class ListeningTest {
         assertEquals(app.resources.displayMetrics.widthPixels - 2 * margin(), window.width)
         assertEquals(app.resources.displayMetrics.widthPixels - window.width, window.x)
         // On a big screen, they're no wider than reads at a glance.
-        org.robolectric.RuntimeEnvironment.setQualifiers("w1200dp-h800dp")
+        org.robolectric.RuntimeEnvironment.setQualifiers("w1200dp-h800dp-xhdpi")
         floating.get().onConfigurationChanged(app.resources.configuration)
         assertEquals((560 * app.resources.displayMetrics.density).toInt(), window.width)
     }
@@ -5561,6 +5562,7 @@ class ListeningTest {
         assertTrue((overlay(service).layoutParams as WindowManager.LayoutParams).flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
         val unlock = checkNotNull(unlockButton(service)) { "Expected unlockButton(service) to be non-null" }
         assertEquals(string(R.string.floating_unlock), unlock.contentDescription)
+        assertTrue(unlock.drawable != null)
         // It takes touches, at the words' top right corner.
         val button = unlock.layoutParams as WindowManager.LayoutParams
         assertTrue(button.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE == 0)
@@ -5772,8 +5774,10 @@ class ListeningTest {
         val spot = target.layoutParams as WindowManager.LayoutParams
         // Near the bottom, in the middle, and touches go through it.
         assertEquals((app.resources.displayMetrics.widthPixels - spot.width) / 2, spot.x)
-        assertTrue(spot.y > app.resources.displayMetrics.heightPixels / 2)
+        val display = app.resources.displayMetrics
+        assertEquals(display.heightPixels - spot.height - (72 * display.density).toInt(), spot.y)
         assertTrue(spot.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
+        assertTrue(target.drawable != null)
         fun fill() = checkNotNull((target.background as android.graphics.drawable.GradientDrawable).color) { "Expected (target.background as android.graphics.drawable.GradientDrawable).color to be non-null" }.defaultColor
         val idle = fill()
         // Over it, it turns red, with a tick felt once; off it again, it's back as it was.
@@ -5782,7 +5786,7 @@ class ListeningTest {
         assertEquals(0xFFD32F2F.toInt(), fill())
         assertEquals(HapticFeedbackConstants.VIRTUAL_KEY, shadowOf(target).lastHapticFeedbackPerformed())
         // Near it is enough, for a finger that covers it.
-        touch(MotionEvent.ACTION_MOVE, centerX + spot.width * 0.8f, centerY)
+        touch(MotionEvent.ACTION_MOVE, centerX + spot.width, centerY)
         assertEquals(0xFFD32F2F.toInt(), fill())
         touch(MotionEvent.ACTION_MOVE, centerX + spot.width * 1.5f, centerY)
         assertEquals(idle, fill())
