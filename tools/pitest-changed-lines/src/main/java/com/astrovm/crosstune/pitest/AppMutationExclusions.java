@@ -56,8 +56,8 @@ final class AppMutationExclusions {
             case "FloatingLyricsService.kt" -> SERVICE_LIFECYCLE.contains(change);
             // Android's Activity callback is separate from how the song is opened, which stays in scope.
             case "OpenSongActivity.kt" -> method.equals("onCreate") && change.equals(CALL + "android/app/Activity::onCreate");
-            // The framework's tile callback is empty. The call that opens lyrics is tested.
-            case "LyricsTileService.kt" -> change.equals(CALL + "android/service/quicksettings/TileService::onClick");
+            // The framework's tile callback is empty. The calls that open lyrics or paste a link are tested.
+            case "LyricsTileService.kt", "ClipboardTileService.kt" -> change.equals(CALL + "android/service/quicksettings/TileService::onClick");
             default -> false;
         };
     }
