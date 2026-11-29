@@ -62,7 +62,12 @@ class AppLanguageTest {
     }
 
     @Test
+    @Config(sdk = [33])
     fun newerAndroidAppliesTheLanguageItself() {
+        // Keep the language picked before updating Android. It must no longer wrap screens.
+        val activity = Robolectric.buildActivity(LanguageScreen::class.java).setup().get()
+        AppLanguage.set(activity, "ja", olderAndroid)
+        assertEquals("ja", AppLanguage.current(app, olderAndroid))
         assertSame(app, AppLanguage.wrap(app))
     }
 
