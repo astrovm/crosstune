@@ -8716,7 +8716,12 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { shown(string(R.string.song_search_playlist)) }
         click(string(R.string.song_search_playlist))
         // A list named after the mood, with ChatGPT's songs, to play or share like a playlist.
-        waitUntil(TIMEOUT_MS) { shown("calm rainy night songs") && shown("Rain") && shown("Sun") }
+        waitForDescription(string(R.string.copy_songs_button))
+        val playlist = checkNotNull(controllerModel().uiState.result)
+        assertEquals(ItemType.PLAYLIST, playlist.type)
+        assertEquals("calm rainy night songs", playlist.title)
+        assertEquals(listOf("Moon", "Rain", "Sun"), playlist.tracks.map { it.title })
+        assertFalse(shown(string(R.string.song_search_playlist)))
         assertFalse(shown(string(R.string.songs_like_label)))
     }
 
