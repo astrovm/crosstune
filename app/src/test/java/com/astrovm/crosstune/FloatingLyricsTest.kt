@@ -1,11 +1,17 @@
 package com.astrovm.crosstune
 
 import android.app.Application
+import android.graphics.Color.red
 import android.graphics.Rect
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -16,9 +22,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
@@ -125,6 +134,32 @@ class FloatingLyricsTest {
         visuals = true
         compose.waitForIdle()
         assertEquals(VISUALS_CEILING, checkNotNull(drawn).ceiling, 0f)
+    }
+
+    @Test
+    fun theBandShadesEitherTheAppBehindItOrTheVisualsExactlyOnce() {
+        var options by mutableStateOf(FloatingOptions(background = 0f))
+        compose.setContent {
+            Box(Modifier.width(280.dp).background(Color(0xFF646464))) {
+                CompositionLocalProvider(LocalVisuals provides { _, modifier -> Box(modifier.background(Color(0xFFC8C8C8))) }) {
+                    CrosstuneTheme { FloatingLyrics(UiState(lyricsFor = song, floating = options), Modifier.fillMaxWidth()) }
+                }
+            }
+        }
+
+        fun shade(visuals: Boolean, background: Float, expected: Int) {
+            compose.runOnIdle { options = options.copy(visuals = visuals, background = background) }
+            val picture = compose.onNodeWithTag(FLOATING_LYRICS_TAG).captureToImage().asAndroidBitmap()
+            // Away from the rounded corners and from the words in the middle.
+            val underTheWords = red(picture.getPixel(picture.width / 8, picture.height / 2))
+            assertEquals(expected.toFloat(), underTheWords.toFloat(), 1f)
+        }
+
+        shade(visuals = false, 0f, 100)
+        shade(visuals = false, 0.5f, 50)
+        shade(visuals = true, 0.5f, 100)
+        shade(visuals = true, FloatingOptions.MAX_BACKGROUND, 20)
+        shade(visuals = false, FloatingOptions.MAX_BACKGROUND, 10)
     }
 
     private val night = LineReading(listOf(Ruby("夜", "よる")), "よる", "yoru")
