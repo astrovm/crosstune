@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
@@ -21,7 +22,9 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.URL
 import java.security.MessageDigest
-import kotlin.concurrent.thread
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit.SECONDS
 
 /** Runs under Robolectric for the real org.json; the browser comes back over a real socket. */
 @RunWith(RobolectricTestRunner::class)
@@ -52,18 +55,8 @@ class ChatGptTest {
         chatGpt: ChatGpt = chatGpt(),
         timeoutMs: Long = 10_000,
         answer: (HttpUrl) -> String? = { "code=the-code&state=${it.queryParameter("state")}&client_id=oaiapp_1" }
-    ): ChatGptSignInResult {
-        var browser: Thread? = null
-        val result = runBlocking {
-            chatGpt.signIn(open = { url ->
-                openAi.authorize = url.toHttpUrl()
-                val query = answer(openAi.authorize) ?: return@signIn
-                browser = thread { backPage = openAi.comeBack(query) }
-            }, timeoutMs = timeoutMs)
-        }
-        // Signed in once the code's back, which can be before the browser has read the page it got.
-        browser?.join(timeoutMs)
-        return result
+    ): ChatGptSignInResult = signInAndReadPage(chatGpt, timeoutMs) { authorize ->
+        answer(authorize)?.let { query -> { openAi.comeBack(query) } }
     }
 
     private fun tokenForms() = fake.requestedUrls.indices
@@ -242,38 +235,60 @@ class ChatGptTest {
         assertEquals(ChatGptSignInResult.FAILED, signIn(timeoutMs = 1_500) { null })
     }
 
+    /** The fake browser must finish too. Report its failure in this test, not on an unobserved thread. */
+    private fun signInAndReadPage(chatGpt: ChatGpt, timeoutMs: Long, openPage: (HttpUrl) -> (() -> String)?): ChatGptSignInResult {
+        val browser = Executors.newSingleThreadExecutor()
+        var page: Future<String>? = null
+        return try {
+            val result = runBlocking {
+                chatGpt.signIn(open = { url ->
+                    openAi.authorize = url.toHttpUrl()
+                    page = openPage(openAi.authorize)?.let { read -> browser.submit<String> { read() } }
+                }, timeoutMs = timeoutMs)
+            }
+            // The token exchange can finish before the browser reads its page.
+            backPage = page?.get(5, SECONDS)
+            result
+        } finally {
+            browser.shutdownNow()
+        }
+    }
+
+    private fun signInWithBrowser(visit: (HttpUrl) -> Unit): ChatGptSignInResult =
+        signInAndReadPage(chatGpt(), timeoutMs = 10_000) { authorize ->
+            val callback = checkNotNull(authorize.queryParameter("redirect_uri")).toHttpUrl()
+            val read = {
+                visit(callback)
+                openAi.comeBack()
+            }
+            read
+        }
+
     @Test
     fun otherRequestsAndSilentConnectionsAreIgnoredUntilTheBrowserComesBack() {
-        val result = runBlocking {
-            chatGpt().signIn(open = { url ->
-                openAi.authorize = url.toHttpUrl()
-                val callback = checkNotNull(openAi.authorize.queryParameter("redirect_uri")) { "Expected openAi.authorize.queryParameter(\"redirect_uri\") to be non-null" }.toHttpUrl()
-                thread {
-                    // A connection opened ahead of time that says nothing, then a request for the icon.
-                    Socket("127.0.0.1", callback.port).use { Thread.sleep(800) }
-                    val icon = URL("http://127.0.0.1:${callback.port}/favicon.ico").openConnection() as java.net.HttpURLConnection
+        val result = signInWithBrowser { callback ->
+            // Keep the silent connection open until the next request gets a reply. The server must stop waiting on it itself.
+            Socket("127.0.0.1", callback.port).use {
+                val icon = URL("http://127.0.0.1:${callback.port}/favicon.ico").openConnection() as java.net.HttpURLConnection
+                icon.connectTimeout = 3_000
+                icon.readTimeout = 3_000
+                try {
                     assertEquals(404, icon.responseCode)
-                    Socket("127.0.0.1", callback.port).use { it.getOutputStream().write("\r\n".toByteArray()) }
-                    backPage = openAi.comeBack()
+                } finally {
+                    icon.disconnect()
                 }
-            })
+            }
+            Socket("127.0.0.1", callback.port).use { it.getOutputStream().write("\r\n".toByteArray()) }
         }
         assertEquals(ChatGptSignInResult.SIGNED_IN, result)
     }
 
     @Test
     fun aBrowserClosingAtOnceOrSendingOnlyAMethodIsIgnoredUntilItComesBack() {
-        val result = runBlocking {
-            chatGpt().signIn(open = { url ->
-                openAi.authorize = url.toHttpUrl()
-                val callback = checkNotNull(openAi.authorize.queryParameter("redirect_uri")) { "Expected openAi.authorize.queryParameter(\"redirect_uri\") to be non-null" }.toHttpUrl()
-                thread {
-                    // Closed without a word, then a request with no address.
-                    Socket("127.0.0.1", callback.port).close()
-                    Socket("127.0.0.1", callback.port).use { it.getOutputStream().write("GET\r\n".toByteArray()) }
-                    backPage = openAi.comeBack()
-                }
-            })
+        val result = signInWithBrowser { callback ->
+            // Closed without a word, then a request with no address.
+            Socket("127.0.0.1", callback.port).close()
+            Socket("127.0.0.1", callback.port).use { it.getOutputStream().write("GET\r\n".toByteArray()) }
         }
         assertEquals(ChatGptSignInResult.SIGNED_IN, result)
     }
@@ -446,6 +461,26 @@ class ChatGptTest {
     }
 
     @Test
+    fun aStreamShowsTheFullAllowedAnswerButNotTheNextCharacter() {
+        val chatGpt = signedIn()
+        val first = "x".repeat(19_999)
+        val full = first + "y"
+        val written = mutableListOf<Int>()
+        openAi.reply = { 200 to FakeOpenAi.stream(first, "y") }
+        val answer = runBlocking { withTimeout(5_000) { chatGpt.ask("", "Hi") { written += it.length } } }
+        val text = (answer as? ChatGptReply.Answer)?.text
+        assertEquals(20_000, text?.length)
+        assertTrue("The answer contains both chunks in order", text == full)
+        assertEquals(listOf(19_999, 20_000), written)
+
+        written.clear()
+        openAi.reply = { 200 to FakeOpenAi.stream(first, "y", "z") }
+        assertEquals(ChatGptReply.Failed, runBlocking { withTimeout(5_000) { chatGpt.ask("", "Hi") { written += it.length } } })
+        assertEquals(listOf(19_999, 20_000), written)
+        assertEquals(2, openAi.asked.size)
+    }
+
+    @Test
     fun everyKindOfErrorEventIsTakenForALimitOrAFailureByWhatItSays() {
         val chatGpt = signedIn()
         val limit = """"code":"subscription_sharing_usage_limit_exceeded${'"'}"""
@@ -483,15 +518,8 @@ class ChatGptTest {
 
     @Test
     fun aBrowserSendingNonsenseInsteadOfARequestIsIgnoredUntilItComesBack() {
-        val result = runBlocking {
-            chatGpt().signIn(open = { url ->
-                openAi.authorize = url.toHttpUrl()
-                val callback = checkNotNull(openAi.authorize.queryParameter("redirect_uri")) { "Expected openAi.authorize.queryParameter(\"redirect_uri\") to be non-null" }.toHttpUrl()
-                thread {
-                    Socket("127.0.0.1", callback.port).use { it.getOutputStream().write("GET nonsense HTTP/1.1\r\n\r\n".toByteArray()) }
-                    backPage = openAi.comeBack()
-                }
-            })
+        val result = signInWithBrowser { callback ->
+            Socket("127.0.0.1", callback.port).use { it.getOutputStream().write("GET nonsense HTTP/1.1\r\n\r\n".toByteArray()) }
         }
         assertEquals(ChatGptSignInResult.SIGNED_IN, result)
     }
