@@ -57,6 +57,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -3880,6 +3881,50 @@ class MainViewModelTest {
             assertNull(model.uiState.learning.examples)
         } finally {
             release.countDown()
+        }
+    }
+
+    @Test
+    fun switchingModelsStopsTheOldExplanationsAndTranslatesAgain() {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val backend = FakeSpotify()
+        val release = CountDownLatch(1)
+        val cancelled = ConcurrentHashMap.newKeySet<Call>()
+        val client = backend.client().newBuilder().eventListener(object : EventListener() {
+            override fun canceled(call: Call) {
+                if (call.request().url.toString() == ChatGpt.RESPONSES_URL) cancelled += call
+            }
+        }).build()
+        client.dispatcher.maxRequestsPerHost = 8
+        val account = account(openAi, accountFile(), signedIn = true, backend = backend, client = client)
+        val answers = LookupCache(File(app.cacheDir, "changing-teacher.json"), Dispatchers.Unconfined)
+        val tutor = ChatGptTutor(account, answers)
+        val translator = Translator(fake.client(), answers, Dispatchers.Unconfined)
+        val model = lyricsModel(FakePlayback(), translator = translator, chatGpt = account, tutor = tutor)
+        val chosen = "gpt-6-terra"
+        try {
+            until("read the account") { model.uiState.chatGpt.email != null }
+            assertNotEquals(chosen, model.uiState.chatGpt.model)
+            openAi.reply = {
+                check(release.await(12, TimeUnit.SECONDS)) { "The test did not release the teaching answers" }
+                200 to FakeOpenAi.stream("An old answer")
+            }
+            model.setChatGptTranslation(true)
+            model.setTranslation(true)
+            model.explainLine(0)
+            model.explainSong()
+            // Translation, both explanations, and the song facts are all in flight.
+            until("started the four requests") { openAi.asked.size >= 4 }
+            model.pickChatGptModel(chosen)
+
+            assertEquals(3, cancelled.size)
+            assertNull(model.uiState.learning.explanation)
+            assertNull(model.uiState.learning.songExplanation)
+            until("started a translation with the selected model") { openAi.asked.any { it.optString("model") == chosen } }
+        } finally {
+            model.viewModelScope.cancel()
+            release.countDown()
+            model.onClearedForTest()
         }
     }
 
