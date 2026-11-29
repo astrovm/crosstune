@@ -50,6 +50,8 @@ class MilkdropSurfaceTest {
         Windows.configCount = 1
         Windows.physicalSize = 160 to 100
         Windows.canDraw = true
+        Windows.waitForVisibility = false
+        Windows.visible.drainPermits()
         Windows.finished.drainPermits()
         Windows.swaps.drainPermits()
         Windows.closed.clear()
@@ -60,6 +62,7 @@ class MilkdropSurfaceTest {
 
     @Test(timeout = 20_000)
     fun itDrawsAtTheSurfaceSizeOrTheRequestedSizeWhenAndroidDoesNotKnowIt() {
+        Windows.waitForVisibility = true
         val view = MilkdropView(ApplicationProvider.getApplicationContext(), renderer)
         view.onSurfaceTextureAvailable(surface, 200, 120)
         fun frameAt(width: Int, height: Int) {
@@ -74,6 +77,7 @@ class MilkdropSurfaceTest {
         }
         try {
             view.onVisibilityAggregated(true)
+            Windows.visible.release()
             assertEquals("open", nextCall())
             frameAt(160, 100)
 
@@ -91,6 +95,7 @@ class MilkdropSurfaceTest {
             nextFrame(160, 100, 260, 180)
             frameAt(160, 100)
         } finally {
+            Windows.visible.release()
             val androidWillRelease = view.onSurfaceTextureDestroyed(surface)
             Windows.finished.release()
             assertFalse(androidWillRelease)
@@ -139,6 +144,8 @@ class MilkdropSurfaceTest {
             @Volatile var configCount = 1
             @Volatile var physicalSize: Pair<Int?, Int?> = 160 to 100
             @Volatile var canDraw = true
+            @Volatile var waitForVisibility = false
+            val visible = Semaphore(0)
             val swaps = Semaphore(0)
             val finished = Semaphore(0)
             val closed = LinkedBlockingQueue<String>()
@@ -148,7 +155,10 @@ class MilkdropSurfaceTest {
                 type, ReflectionHelpers.ClassParameter.from(Long::class.javaPrimitiveType, handle)
             )
 
-            @JvmStatic @Implementation fun eglGetDisplay(id: Int) = objectWithHandle(EGLDisplay::class.java, 1L)
+            @JvmStatic @Implementation fun eglGetDisplay(id: Int): EGLDisplay {
+                if (waitForVisibility) check(visible.tryAcquire(5, TimeUnit.SECONDS))
+                return objectWithHandle(EGLDisplay::class.java, 1L)
+            }
             @JvmStatic @Implementation fun eglInitialize(display: EGLDisplay, major: IntArray?, a: Int, minor: IntArray?, b: Int) = true
             @JvmStatic @Implementation fun eglChooseConfig(
                 display: EGLDisplay, needs: IntArray, from: Int, configs: Array<EGLConfig?>, at: Int, size: Int, found: IntArray, countAt: Int
