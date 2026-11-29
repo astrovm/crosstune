@@ -24,7 +24,11 @@ import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.time.Duration
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
@@ -52,6 +56,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -123,7 +128,8 @@ class MainViewModelTest {
         mayCapture: () -> Boolean = { false },
         coverSound: CoverSound? = null,
         systemDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
-        translator: Translator? = null
+        translator: Translator? = null,
+        newLinePlayer: (() -> LinePlayer)? = null
     ): MainViewModel {
         val client = fake.client()
         return MainViewModel(
@@ -157,7 +163,8 @@ class MainViewModelTest {
             sungReadings = sungReadings,
             mayCalibrate = mayCalibrate,
             mayCapture = mayCapture,
-            coverSound = coverSound
+            coverSound = coverSound,
+            newLinePlayer = newLinePlayer
         ).also { made += it }
     }
 
@@ -265,6 +272,38 @@ class MainViewModelTest {
         assertNull(prefs().getString("chatgpt_model", null))
         // No small player was given, so a card has none to show.
         assertNull(model.linePlayerView())
+    }
+
+    @Test
+    fun clearingTheScreenReleasesItsPracticePlayer() {
+        val picture = android.view.View(app)
+        var releases = 0
+        var created = 0
+        val player = object : LinePlayer {
+            override fun view() = picture
+            override fun show(videoId: String, startMs: Long, endMs: Long, expectedMs: Long?, play: Boolean, done: (LineEnd) -> Unit) = Unit
+            override fun pause() = Unit
+            override fun release() { releases++ }
+        }
+        val store = ViewModelStore()
+        val factory = viewModelFactory { initializer {
+            model(newLinePlayer = {
+                created++
+                player
+            })
+        } }
+        val screen = ViewModelProvider.create(store, factory)[MainViewModel::class]
+        made.remove(screen)
+        try {
+            assertSame(picture, screen.linePlayerView())
+            assertEquals(1, created)
+            assertEquals(0, releases)
+        } finally {
+            store.clear()
+        }
+        assertEquals(1, releases)
+        assertNull(screen.linePlayerView())
+        assertEquals(1, created)
     }
 
     @Test
@@ -4013,8 +4052,8 @@ class MainViewModelTest {
         assertEquals(listOf("Hush"), model.uiState.songSearch.map { it.title })
         assertFalse(model.uiState.isAskingForSongs)
         assertEquals(0, model.uiState.songsFromChatGpt)
-        // Choosing a song closes the search and uses its own link as if it had been pasted.
-        model.chooseSong(MusicMetadata("Hush", "Band", url = "https://www.deezer.com/track/4"))
+        // Choosing a song closes the search and cleans its own link just as if it had been pasted.
+        model.chooseSong(MusicMetadata("Hush", "Band", url = "https://deezer.com/track/4?utm_source=catalogue"))
         assertTrue(model.uiState.songSearch.isEmpty())
         assertEquals("", model.uiState.songSearchQuery)
         assertEquals("https://www.deezer.com/track/4", model.uiState.linkText)
@@ -4024,11 +4063,14 @@ class MainViewModelTest {
         val coverHeld = CountDownLatch(1)
         val answer = fake.handler
         fake.handler = { request -> coverHeld.await(5, TimeUnit.SECONDS); answer(request) }
-        model.chooseSong(MusicMetadata("Moon", "Luna"))
-        assertEquals(MusicLinks.recognizedSong(MusicMetadata("Moon", "Luna")).text, model.uiState.linkText)
-        model.openNamedSong("Stars", "Orbit")
-        assertEquals(MusicLinks.recognizedSong(MusicMetadata("Stars", "Orbit")).text, model.uiState.linkText)
-        coverHeld.countDown()
+        try {
+            model.chooseSong(MusicMetadata("Moon", "Luna"))
+            assertEquals(MusicLinks.recognizedSong(MusicMetadata("Moon", "Luna")).text, model.uiState.linkText)
+            model.openNamedSong("Stars", "Orbit")
+            assertEquals(MusicLinks.recognizedSong(MusicMetadata("Stars", "Orbit")).text, model.uiState.linkText)
+        } finally {
+            coverHeld.countDown()
+        }
         until("looked the song up") { !model.uiState.isLoading }
     }
 
