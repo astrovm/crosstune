@@ -124,11 +124,15 @@ internal class ChatGpt(
         webSearch: Boolean = false,
         /** How hard it thinks before answering, "low" for quick ones, or the model's own when null. */
         effort: String? = null,
-        /** Set when asked again with a renewed token, after the last one was turned down. */
-        renewed: Boolean = false,
         onText: (String) -> Unit = {}
+    ): ChatGptReply = askWithTokenRetry(instructions, input, webSearch, effort, TokenRetry.FIRST, onText)
+
+    private enum class TokenRetry { FIRST, RENEW_NOW, ALREADY_RENEWED }
+
+    private suspend fun askWithTokenRetry(
+        instructions: String, input: String, webSearch: Boolean, effort: String?, tokenRetry: TokenRetry, onText: (String) -> Unit
     ): ChatGptReply {
-        val token = accessToken(renew = renewed) ?: return ChatGptReply.Failed
+        val token = accessToken(renew = tokenRetry == TokenRetry.RENEW_NOW) ?: return ChatGptReply.Failed
         var turnedDown = false
         val reply = try {
             val model = model() ?: return ChatGptReply.Failed
@@ -147,7 +151,7 @@ internal class ChatGpt(
             answers.newCall(request).answer(ioDispatcher) { response ->
                 when {
                     // Ended early, e.g. signed out elsewhere, the token's renewed, once.
-                    response.code == 401 && !renewed -> ChatGptReply.Failed.also { turnedDown = true }
+                    response.code == 401 && tokenRetry == TokenRetry.FIRST -> ChatGptReply.Failed.also { turnedDown = true }
                     response.code == 429 -> ChatGptReply.LimitReached
                     // A tool the account may not use is refused, with a 400, before anything's written.
                     response.code == 400 && webSearch -> null
@@ -158,9 +162,10 @@ internal class ChatGpt(
         } catch (_: IOException) {
             ChatGptReply.Failed
         }
-        if (turnedDown) return ask(instructions, input, webSearch, effort, renewed = true, onText = onText)
-        // Not allowed to search the web, it answers from what it knows.
-        return reply ?: ask(instructions, input, webSearch = false, effort = effort, onText = onText, renewed = renewed)
+        if (turnedDown) return askWithTokenRetry(instructions, input, webSearch, effort, TokenRetry.RENEW_NOW, onText)
+        // Not allowed to search the web, it answers from what it knows. A fresh token does not need another renewal.
+        return reply ?: askWithTokenRetry(instructions, input, false, effort,
+            if (tokenRetry == TokenRetry.RENEW_NOW) TokenRetry.ALREADY_RENEWED else tokenRetry, onText)
     }
 
     /**

@@ -412,6 +412,44 @@ class ChatGptTest {
     }
 
     @Test
+    fun droppingWebSearchDoesNotGiveAnAlreadyRenewedTokenAnotherRetry() {
+        val chatGpt = signedIn()
+        openAi.reply = {
+            when (openAi.asked.size) {
+                1, 3 -> 401 to ""
+                2 -> 400 to ""
+                4 -> 200 to FakeOpenAi.stream("This request should not happen.")
+                else -> 500 to ""
+            }
+        }
+
+        assertEquals(ChatGptReply.Failed, askInTime { chatGpt.ask("", "Hi", webSearch = true) })
+        assertEquals(listOf(true, true, false), openAi.asked.map { it.has("tools") })
+        assertEquals(listOf("authorization_code", "refresh_token"), tokenForms().map { it["grant_type"] })
+    }
+
+    @Test
+    fun aWebFallbackKeepsTheFreshTokenEvenWhenAnExtraRenewalWouldFail() {
+        val chatGpt = signedIn()
+        val issueToken = openAi.tokenAnswer
+        var renewals = 0
+        openAi.tokenAnswer = { form ->
+            if (form["grant_type"] == "refresh_token" && ++renewals > 1) 503 to "" else issueToken(form)
+        }
+        openAi.reply = { body ->
+            when {
+                openAi.asked.size == 1 -> 401 to ""
+                body.has("tools") -> 400 to ""
+                else -> 200 to FakeOpenAi.stream("From the lyrics.")
+            }
+        }
+
+        assertEquals(ChatGptReply.Answer("From the lyrics."), askInTime { chatGpt.ask("", "Hi", webSearch = true) })
+        assertEquals(listOf(true, true, false), openAi.asked.map { it.has("tools") })
+        assertEquals(1, renewals)
+    }
+
+    @Test
     fun aDamagedFileStartsOver() {
         file.writeText("{not json")
         val chatGpt = chatGpt()
