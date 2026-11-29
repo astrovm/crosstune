@@ -142,6 +142,19 @@ class ShazamSignatureTest {
     }
 
     @Test
+    fun eachBandIncludesBothOfItsLimits() {
+        val limits = listOf(250..519, 520..1449, 1450..3499, 3500..5500)
+        limits.forEachIndexed { band, range ->
+            for (limit in listOf(range.first, range.last)) {
+                // The fractional part keeps interpolation from rounding into the band next door.
+                val (found, peak) = loudest(ShazamSignature.peaks(beeps(limit + 0.25, 1.5)))
+                assertEquals("$limit Hz", band, found)
+                assertEquals(limit, hz(peak).toInt())
+            }
+        }
+    }
+
+    @Test
     fun silenceHasNoPeaks() {
         assertEquals(emptyMap<Int, List<SignaturePeak>>(), ShazamSignature.peaks(ShortArray(48_000)))
         // Nor does anything shorter than the delay before the first check.
@@ -193,6 +206,24 @@ class ShazamSignatureTest {
             val phase = -2 * PI * bin / size
             assertEquals("real bin $bin", cos(phase), re[bin], 1e-10)
             assertEquals("imaginary bin $bin", sin(phase), im[bin], 1e-10)
+        }
+    }
+
+    @Test
+    fun eachShortTransformMatchesTheDirectSpectrumAndDoesNotKeepOldSamples() {
+        for (size in listOf(1, 2, 4, 8, 16, 64)) {
+            val fft = Fft(size)
+            val real = DoubleArray(size) { 1.0 }
+            val imaginary = DoubleArray(size) { -1.0 }
+            val input = DoubleArray(size) { if (it % 3 == 0) -(it + 1) / 3.0 else it * 0.25 }
+            fft.transform(input, real, imaginary)
+            for (bin in input.indices) {
+                fun phase(i: Int) = -2 * PI * bin * i / size
+                assertEquals("$size samples, bin $bin real", input.indices.sumOf { input[it] * cos(phase(it)) }, real[bin], 1e-8)
+                assertEquals("$size samples, bin $bin imaginary", input.indices.sumOf { input[it] * sin(phase(it)) }, imaginary[bin], 1e-8)
+            }
+            fft.transform(DoubleArray(size), real, imaginary)
+            assertTrue(real.all { it == 0.0 } && imaginary.all { it == 0.0 })
         }
     }
 
