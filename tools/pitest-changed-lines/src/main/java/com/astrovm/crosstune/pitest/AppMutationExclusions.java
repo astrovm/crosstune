@@ -22,6 +22,8 @@ final class AppMutationExclusions {
         "getLyricsMatchingDispatcher$app", "getLookAheadLyrics$app", "getMusicBrainzGapMs$app",
         "getLyricsBusyPauseMs$app", "setLyricsBusyPauseMs$app", "getReportPaceMs$app",
         "getListenAlongPauseMs$app", "getQuietPauseMs$app", "getHearingFactory$app", "getLyricsLanguageFactory$app");
+    private static final Set<String> LABELLED_LYRIC_ICONS = Set.of(
+        "SizeSlider", "VisualsMenu$lambda$1", "MenuAction", "MenuSwitch", "LineAction$lambda$1", "SongsNamed");
 
     private AppMutationExclusions() {
     }
@@ -89,6 +91,8 @@ final class AppMutationExclusions {
         // These calls place blank space or draw rules. They contain no controls or content.
         if (change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer") ||
             change.equals(CALL + "androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo")) return true;
+        // These glyphs repeat visible labels. The words, sliders, switches and actions remain in scope.
+        if (LABELLED_LYRIC_ICONS.contains(method) && change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-")) return true;
         // These two color choices draw the chip. Its selected semantics and action stay in scope.
         return method.equals("layerChipPaint") ||
             method.startsWith("ReportOffer$") &&

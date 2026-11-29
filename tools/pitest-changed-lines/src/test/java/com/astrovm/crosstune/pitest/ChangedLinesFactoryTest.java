@@ -74,6 +74,19 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void aGlyphBesideALabelIsNotTheSameAsTheSwitchOrTheOnlyIconOnAButton() {
+        String screen = "com/astrovm/crosstune/LyricsScreenKt";
+        String file = "LyricsScreen.kt";
+        String icon = "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc";
+        String toggle = "removed call to androidx/compose/material3/SwitchKt::Switch";
+        String label = "removed call to com/astrovm/crosstune/ComponentsKt::LabelText";
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "MenuSwitch", icon)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "MenuSwitch", toggle)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "MenuSwitch", label)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "FollowOffer$lambda$0", icon)));
+    }
+
+    @Test
     public void aTestAccessorDoesNotExcludeTheAppsAccessToTheSameValue() {
         String activity = "com/astrovm/crosstune/MainActivity";
         String file = "MainActivity.kt";
