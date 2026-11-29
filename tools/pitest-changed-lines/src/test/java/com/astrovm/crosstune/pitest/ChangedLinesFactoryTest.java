@@ -87,6 +87,23 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void settingsAndAlertGlyphsDoNotExcludeLabelsOrStateIndicators() {
+        String settings = "com/astrovm/crosstune/SettingsScreenKt";
+        String file = "SettingsScreen.kt";
+        String icon = "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc";
+        String text = "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk";
+        assertTrue(AppMutationExclusions.ignore(changedCall(settings, file, "PageRow", icon)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(settings, file, "PageRow", text)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(settings, file, "NoticeRow", icon)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(settings, file, "ChoiceRow", icon)));
+
+        String screen = "com/astrovm/crosstune/CrosstuneScreenKt";
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, "CrosstuneScreen.kt", "ErrorCard$lambda$1", icon)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, "CrosstuneScreen.kt", "ErrorCard$lambda$1", text)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, "CrosstuneScreen.kt", "PlaylistSongs$lambda$2", icon)));
+    }
+
+    @Test
     public void aTestAccessorDoesNotExcludeTheAppsAccessToTheSameValue() {
         String activity = "com/astrovm/crosstune/MainActivity";
         String file = "MainActivity.kt";

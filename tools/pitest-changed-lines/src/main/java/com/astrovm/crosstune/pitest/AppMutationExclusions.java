@@ -24,6 +24,8 @@ final class AppMutationExclusions {
         "getListenAlongPauseMs$app", "getQuietPauseMs$app", "getHearingFactory$app", "getLyricsLanguageFactory$app");
     private static final Set<String> LABELLED_LYRIC_ICONS = Set.of(
         "SizeSlider", "VisualsMenu$lambda$1", "MenuAction", "MenuSwitch", "LineAction$lambda$1", "SongsNamed");
+    private static final Set<String> LABELLED_SETTINGS_ICONS = Set.of(
+        "LinkOwnerRow", "FrontendSiteRow", "LanguageMark", "ChatGptRow", "ManageUsageRow", "StepsRow-0vH8DBg", "PageRow", "NoticeLink");
 
     private AppMutationExclusions() {
     }
@@ -64,6 +66,9 @@ final class AppMutationExclusions {
                 mutation.getClassName().asInternalName().endsWith("/ComposableSingletons$FloatingLyricsKt") &&
                     change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-");
             case "LyricsScreen.kt" -> lyricsDecoration(method, change);
+            // These glyphs mark already-labelled settings and alerts. Their words and actions stay in scope.
+            case "SettingsScreen.kt" -> LABELLED_SETTINGS_ICONS.contains(method) && appIcon(change);
+            case "CrosstuneScreen.kt" -> (method.equals("NoticeStrip$lambda$0") || method.equals("ErrorCard$lambda$1")) && appIcon(change);
             // These transforms only draw transitions. The enterIn effect stays in scope because it makes new content visible.
             case "Motion.kt" -> transitionPaint(method);
             // The labelled button keeps its words and action. Do not exclude the icon that is the unlabelled button.
@@ -92,11 +97,15 @@ final class AppMutationExclusions {
         if (change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer") ||
             change.equals(CALL + "androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo")) return true;
         // These glyphs repeat visible labels. The words, sliders, switches and actions remain in scope.
-        if (LABELLED_LYRIC_ICONS.contains(method) && change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-")) return true;
+        if (LABELLED_LYRIC_ICONS.contains(method) && appIcon(change)) return true;
         // These two color choices draw the chip. Its selected semantics and action stay in scope.
         return method.equals("layerChipPaint") ||
             method.startsWith("ReportOffer$") &&
                 change.equals(CALL + "androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha");
+    }
+
+    private static boolean appIcon(String change) {
+        return change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-");
     }
 
     private static boolean transitionPaint(String method) {
