@@ -42,7 +42,9 @@ class LeadTimingTest {
 
     @Test fun theOldestOfManyRecordingsIsForgotten() {
         val store = LeadStore(prefs)
-        repeat(201) { store.save(song.copy(recordingId = "app:$it"), it.toLong()) }
+        repeat(200) { store.save(song.copy(recordingId = "app:$it"), it.toLong()) }
+        assertEquals(0L, store.load(song.copy(recordingId = "app:0")))
+        store.save(song.copy(recordingId = "app:200"), 200L)
         assertNull(store.load(song.copy(recordingId = "app:0")))
         assertEquals(200L, store.load(song.copy(recordingId = "app:200")))
     }
@@ -147,6 +149,24 @@ class LeadTimingTest {
         assertEquals(10_000L, heard(30_000, 40_000))
         repeat(7) { heard(40_000 + it * 10_000L) }
         assertEquals(10_000L, heard(120_000))
+    }
+
+    @Test fun hearingsThreeSecondsApartCountSeparately() {
+        val timing = LeadTiming()
+        fun heard(at: Long) = timing.heard(PlaybackClock(at + 10_000, 0), PlaybackClock(at, 0))
+        assertNull(heard(10_000))
+        assertNull(heard(13_000))
+        assertEquals(10_000L, heard(18_000))
+    }
+
+    @Test fun theLastSevenHearingsSetTheLead() {
+        val timing = LeadTiming()
+        fun heard(at: Long, lead: Long) = timing.heard(PlaybackClock(at + lead, 0), PlaybackClock(at, 0))
+        repeat(4) { heard(it * 10_000L, 10_000) }
+        heard(40_000, 20_000)
+        heard(50_000, 20_000)
+        assertEquals(10_000L, heard(60_000, 20_000))
+        assertEquals(20_000L, heard(70_000, 20_000))
     }
 
     @Test fun aVideoLeadCanBeConfirmedAcrossTheStartOfTheLyricRecording() {
