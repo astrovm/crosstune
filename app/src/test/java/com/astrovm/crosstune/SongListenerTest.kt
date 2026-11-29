@@ -515,15 +515,22 @@ class SongListenerTest {
 
     @Test
     fun aMicrophoneThatFailsWhileRecordingIsAMicrophoneError() {
-        // The phone's microphone answers a read with an error code once it has stopped working.
-        ShadowAudioRecord.setSourceProvider {
-            object : ShadowAudioRecord.AudioRecordSource {
-                override fun readInShortArray(audioData: ShortArray, offsetInShorts: Int, sizeInShorts: Int, isBlocking: Boolean) =
-                    AudioRecord.ERROR_INVALID_OPERATION
+        // A driver can fail before it has heard anything, or after giving the start of a sound.
+        answer(MATCH)
+        for (successfulReads in 0..1) {
+            var remaining = successfulReads
+            ShadowAudioRecord.setSourceProvider {
+                object : ShadowAudioRecord.AudioRecordSource {
+                    override fun readInShortArray(audioData: ShortArray, offsetInShorts: Int, sizeInShorts: Int, isBlocking: Boolean): Int {
+                        if (remaining-- <= 0) return AudioRecord.ERROR_INVALID_OPERATION
+                        audioData.fill(7, offsetInShorts, offsetInShorts + sizeInShorts)
+                        return sizeInShorts
+                    }
+                }
             }
+            assertEquals(Heard.Failed(AppError.MICROPHONE), waitForAnswer { SongListener(AudioRecordMicrophone(), shazam).listen() })
+            assertTrue(fake.requestedUrls.isEmpty())
         }
-        assertEquals(Heard.Failed(AppError.MICROPHONE), waitForAnswer { SongListener(AudioRecordMicrophone(), shazam).listen() })
-        assertTrue(fake.requestedUrls.isEmpty())
     }
 
     @Test
