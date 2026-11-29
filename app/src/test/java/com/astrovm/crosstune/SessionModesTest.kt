@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.FlagSet
 import androidx.media3.common.Player
+import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionToken
 import androidx.media3.session.legacy.PlaybackStateCompat
@@ -26,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import androidx.media3.session.MediaSession as Media3Session
 
 @RunWith(RobolectricTestRunner::class)
 class SessionModesTest {
@@ -145,6 +147,33 @@ class SessionModesTest {
             assertNull(modes.shuffles(media))
             assertNull(modes.repeats(media))
             unwatch()
+        }
+    }
+
+    @Test
+    fun connectsToAMedia3SessionToReadItsModes() {
+        advertise(shuffle or repeat)
+        val player = object : SimpleBasePlayer(looper) {
+            override fun getState() = State.Builder()
+                .setAvailableCommands(Player.Commands.Builder().addAllCommands().build())
+                .setShuffleModeEnabled(true)
+                .setRepeatMode(Player.REPEAT_MODE_ONE)
+                .build()
+
+            override fun handleRelease() = Futures.immediateVoidFuture()
+        }
+        val other = Media3Session.Builder(app, player).build()
+        try {
+            val modes = SessionModes(app, tokenFor = { Futures.immediateFuture(other.token) })
+            assertNull(modes.shuffles(media))
+            shadowOf(looper).idle()
+
+            assertEquals(true, modes.shuffles(media))
+            assertEquals(Repeat.ONE, modes.repeats(media))
+        } finally {
+            other.release()
+            player.release()
+            shadowOf(looper).idle()
         }
     }
 
