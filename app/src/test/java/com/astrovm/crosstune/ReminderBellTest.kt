@@ -76,6 +76,7 @@ class ReminderBellTest {
 
     @Before
     fun setUp() {
+        FakeDomainVerification.absent(app)
         MainActivity.httpClientFactory = { fake.client() }
         MainActivity.systemDispatcher = Dispatchers.Unconfined
         MainActivity.lookupDispatcher = Dispatchers.Unconfined
