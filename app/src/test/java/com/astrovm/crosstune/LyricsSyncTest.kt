@@ -204,8 +204,9 @@ class LyricsSyncTest {
         // "One" heard after "Two" was: "Two" goes.
         points = LyricsSync.with(points, SyncPoint(10_000, 22_000))
         assertEquals(listOf(SyncPoint(10_000, 22_000), SyncPoint(30_000, 46_000)), points)
-        // Heard at the same moment as another line is no order at all.
+        // An earlier or later line heard at the same moment is no order at all.
         assertEquals(listOf(SyncPoint(20_000, 22_000), SyncPoint(30_000, 46_000)), LyricsSync.with(points, SyncPoint(20_000, 22_000)))
+        assertEquals(listOf(SyncPoint(10_000, 22_000), SyncPoint(30_000, 46_000)), LyricsSync.with(points, SyncPoint(10_000, 22_000)))
     }
 
     @Test

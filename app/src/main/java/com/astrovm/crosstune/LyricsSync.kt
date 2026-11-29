@@ -82,14 +82,15 @@ internal object LyricsSync {
 
     /**
      * [points] with [point] added. One for the same line goes, and so do those it contradicts, i.e. a
-     * line before it heard later or one after it heard sooner, so the words keep their order. A slip
+     * line before it heard later or one after it heard sooner, or either line heard at the same time.
+     * This keeps time moving forward. A slip
      * of the finger changes nothing, rather than taking the lines it contradicts with it.
      */
     fun with(points: List<SyncPoint>, point: SyncPoint): List<SyncPoint> {
         val compatible = points.filter {
             when (it.lineMs.compareTo(point.lineMs)) {
                 -1 -> it.songMs < point.songMs
-                1 -> it.songMs >= point.songMs
+                1 -> it.songMs > point.songMs
                 else -> false
             }
         }
