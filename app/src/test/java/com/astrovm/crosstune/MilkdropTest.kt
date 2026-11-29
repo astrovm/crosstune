@@ -10,11 +10,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowVisualizer
 import kotlin.random.Random
@@ -301,6 +305,27 @@ class MilkdropTest {
         })
         assertEquals(0, tap.read(samples))
         tap.close()
+    }
+
+    @Test
+    @Config(shadows = [SamplingRateVisualizer::class])
+    fun theTapReportsHertzAndClosesTheVisualizerWhenDone() {
+        for ((millihertz, hertz) in listOf(44_100_000 to 44_100, 1_000 to 1, 999 to 48_000, -1_000 to 48_000)) {
+            val visualizer = Visualizer(0)
+            Shadow.extract<SamplingRateVisualizer>(visualizer).millihertz = millihertz
+            val tap = checkNotNull(OutputMixTap.open { visualizer })
+            assertEquals(hertz, tap.rateHz)
+            tap.close()
+            assertThrows(IllegalStateException::class.java) { visualizer.enabled }
+        }
+    }
+
+    @Implements(Visualizer::class)
+    class SamplingRateVisualizer : ShadowVisualizer() {
+        var millihertz = 0
+
+        @Implementation
+        override fun native_getSamplingRate() = millihertz
     }
 
     @Test
