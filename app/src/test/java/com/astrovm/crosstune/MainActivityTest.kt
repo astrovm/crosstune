@@ -7385,7 +7385,8 @@ class MainActivityTest {
         FakeDomainVerification.install(app) {
             LinkInterception.HOSTS.getValue(MusicService.YOUTUBE).associateWith { DomainVerificationUserState.DOMAIN_STATE_SELECTED }
         }
-        launch()
+        val activity = launch()
+        val model = ViewModelProvider(activity)[MainViewModel::class.java]
         // Right under the field, each saying what it gets you; not the bar too.
         assertTextShown(string(R.string.spotify_link_placeholder))
         assertTextShown(string(R.string.ask_links_gets))
@@ -7399,15 +7400,18 @@ class MainActivityTest {
 
         // Only some are allowed, so each shows how.
         assertEquals(0, checkedOff())
+        assertTrue(model.uiState.showLinkSettingsHelper)
         click(string(R.string.setup_check_allow))
         click(string(R.string.fix_open_settings))
         assertEquals(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.action)
+        assertFalse(model.uiState.showLinkSettingsHelper)
         click(string(R.string.back_button))
         assertTextShown(string(R.string.ask_links_gets))
 
         // Still asked next time, until something's been opened.
         checkNotNull(controller) { "Expected controller to be non-null" }.destroyAndSettle()
-        launch()
+        val returned = launch()
+        assertFalse(ViewModelProvider(returned)[MainViewModel::class.java].uiState.showLinkSettingsHelper)
         assertTextShown(string(R.string.ask_links_gets))
     }
 
