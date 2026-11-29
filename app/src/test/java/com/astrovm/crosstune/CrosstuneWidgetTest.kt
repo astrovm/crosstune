@@ -3,10 +3,15 @@ package com.astrovm.crosstune
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.core.view.children
 import androidx.glance.GlanceTheme
 import androidx.glance.LocalContext
 import androidx.glance.appwidget.compose
@@ -200,10 +205,22 @@ class CrosstuneWidgetTest {
 
     @Test
     fun theOneTapWidgetsDrawForTheLauncherAndAllRedraw() = runBlocking {
-        assertNotNull(RecognizeWidgetReceiver().glanceAppWidget.compose(app, size = DpSize(40.dp, 40.dp)))
-        assertNotNull(LyricsWidgetReceiver().glanceAppWidget.compose(app, size = DpSize(40.dp, 40.dp)))
+        for ((receiver, label) in listOf(
+            RecognizeWidgetReceiver() to R.string.widget_recognize_label,
+            LyricsWidgetReceiver() to R.string.widget_lyrics_label
+        )) {
+            val views = receiver.glanceAppWidget.compose(app, size = DpSize(40.dp, 40.dp))
+            val launcher = views.apply(app, FrameLayout(app))
+            val described = launcher.descendants().single { it.contentDescription == app.getString(label) }
+            assertTrue("The button has a visible icon", described.descendants().filterIsInstance<ImageView>().any { it.drawable != null })
+        }
         // With none placed, there's nothing to redraw, and nothing goes wrong.
         CrosstuneWidget.updateAllWidgets(app)
+    }
+
+    private fun View.descendants(): Sequence<View> = sequence {
+        yield(this@descendants)
+        if (this@descendants is ViewGroup) children.forEach { yieldAll(it.descendants()) }
     }
 
     private fun sha256(text: String) =
