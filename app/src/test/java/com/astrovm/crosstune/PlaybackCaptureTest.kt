@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.app.Application
+import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -140,6 +141,8 @@ class PlaybackCaptureTest {
             assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION, capture.foregroundServiceType)
             val notice = shadowOf(capture).lastForegroundNotification
             assertEquals("hearing", checkNotNull(notice).channelId)
+            val channel = capture.getSystemService(NotificationManager::class.java).getNotificationChannel("hearing")
+            assertEquals(NotificationManager.IMPORTANCE_LOW, checkNotNull(channel).importance)
             assertTrue(shadowOf(capture).isStoppedBySelf)
             assertNull(pending.get(1, TimeUnit.SECONDS))
         } finally {
