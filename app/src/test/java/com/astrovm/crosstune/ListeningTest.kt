@@ -6289,6 +6289,7 @@ class ListeningTest {
         val line = hasText("Night sky") and androidx.compose.ui.test.hasTestTag(STUDY_LINE_TAG)
         waitUntil(TIMEOUT_MS) { runCatching { composeRule.onNode(line).performFirstLinkClick() }.isSuccess }
         waitUntil(TIMEOUT_MS) { shown("the heavens") }
+        assertEquals("noun", controllerModel().uiState.word?.type)
         val asked = openAi.asked.last().getJSONArray("input").getJSONObject(0).getString("content")
         assertEquals("Night sky", org.json.JSONObject(asked).getString("line"))
     }
