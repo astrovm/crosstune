@@ -5,13 +5,18 @@ import android.text.format.Formatter
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.material3.DividerDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsNotSelected
@@ -301,6 +306,40 @@ class SettingsScreenTest {
     fun theVisualsPageOpensFromTheList() {
         show(UiState(), openSource = "visuals")
         composeRule.onNodeWithText(string(R.string.setting_visuals_list)).assertExists()
+    }
+
+    @Test
+    fun theVisualPreviewWarnsBelowFortyFramesButNotAtForty() {
+        var report: ((Int) -> Unit)? = null
+        var slow = Color.Unspecified to Color.Unspecified
+        var normal = Color.Unspecified to Color.Unspecified
+        composeRule.setContent {
+            CrosstuneTheme {
+                val colors = MaterialTheme.colorScheme
+                SideEffect {
+                    slow = colors.errorContainer to colors.onErrorContainer
+                    normal = colors.surfaceContainerHigh to colors.onSurface
+                }
+                CompositionLocalProvider(LocalVisuals provides { play, _ -> SideEffect { report = play.onFps } }) {
+                    VisualsPager(listOf("drawing" to listOf("Test visual")), 0, VisualsSettings(), { true }, ScreenActions(), onBack = {})
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        fun checkBadge(fps: Int, colors: Pair<Color, Color>) {
+            composeRule.runOnIdle { checkNotNull(report)(fps) }
+            val text = composeRule.onNodeWithText(string(R.string.visual_fps, fps)).fetchSemanticsNode().boundsInRoot
+            val margin = with(composeRule.density) { 5.dp.toPx() }
+            // The edge between the text and the pill's border contains only the pill's background.
+            val image = composeRule.onRoot().captureToImage().toPixelMap()
+            assertEquals(colors.first, image[(text.left - margin).toInt(), text.center.y.toInt()])
+            assertTrue((text.left.toInt() until text.right.toInt()).any { x ->
+                (text.top.toInt() until text.bottom.toInt()).any { y -> image[x, y] == colors.second }
+            })
+        }
+        checkBadge(39, slow)
+        checkBadge(40, normal)
+        checkBadge(41, normal)
     }
 
     @Test
