@@ -206,6 +206,7 @@ class LyricsSyncTest {
         assertEquals(listOf(SyncPoint(10_000, 22_000), SyncPoint(30_000, 46_000)), points)
         // An earlier or later line heard at the same moment is no order at all.
         assertEquals(listOf(SyncPoint(20_000, 22_000), SyncPoint(30_000, 46_000)), LyricsSync.with(points, SyncPoint(20_000, 22_000)))
+        assertEquals(listOf(SyncPoint(5_000, 22_000), SyncPoint(30_000, 46_000)), LyricsSync.with(points, SyncPoint(5_000, 22_000)))
         assertEquals(listOf(SyncPoint(10_000, 22_000), SyncPoint(30_000, 46_000)), LyricsSync.with(points, SyncPoint(10_000, 22_000)))
     }
 
