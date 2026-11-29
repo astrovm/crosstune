@@ -49,6 +49,7 @@ import android.os.Looper
 import android.Manifest
 import android.provider.Settings
 import android.view.textclassifier.TextClassifier
+import androidx.core.view.WindowCompat
 import android.text.SpannableString
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -5991,31 +5992,42 @@ class MainActivityTest {
     }
 
     @Test
-    @Config(sdk = [31])
+    @Config(sdk = [31], qualifiers = "+night")
     fun theLookCanBeLightOrDarkWhateverThePhoneIs() {
         launch()
         val uiModes = app.getSystemService(UiModeManager::class.java)
+        fun assertDarkIcons(dark: Boolean) {
+            val window = checkNotNull(controller).get().window
+            val bars = WindowCompat.getInsetsController(window, window.decorView)
+            assertEquals("Status bar icons", dark, bars.isAppearanceLightStatusBars)
+            assertEquals("Navigation bar icons", dark, bars.isAppearanceLightNavigationBars)
+        }
         fun pick(label: String) {
             composeRule.onNodeWithText(string(R.string.setting_theme)).performScrollTo().performClick()
             composeRule.waitForIdle()
             composeRule.onAllNodesWithText(label).onLast().performClick()
             composeRule.waitForIdle()
         }
+        assertDarkIcons(false)
         click(string(R.string.settings_button))
         pick(string(R.string.theme_dark))
         // Android is told too, so its launch screen matches next time.
         assertEquals(UiModeManager.MODE_NIGHT_YES, shadowOf(uiModes).applicationNightMode)
         assertEquals("DARK", prefs().getString("theme", null))
+        assertDarkIcons(false)
         pick(string(R.string.theme_light))
         assertEquals(UiModeManager.MODE_NIGHT_NO, shadowOf(uiModes).applicationNightMode)
+        assertDarkIcons(true)
         pick(string(R.string.language_system_default))
         assertEquals(UiModeManager.MODE_NIGHT_AUTO, shadowOf(uiModes).applicationNightMode)
         assertEquals("SYSTEM", prefs().getString("theme", null))
+        assertDarkIcons(false)
 
         // Kept for the next launch.
         pick(string(R.string.theme_dark))
         checkNotNull(controller) { "Expected controller to be non-null" }.destroyAndSettle()
         launch()
+        assertDarkIcons(false)
         click(string(R.string.settings_button))
         composeRule.onNodeWithText(string(R.string.theme_dark)).assertExists()
         // The menu ticks the one picked.
