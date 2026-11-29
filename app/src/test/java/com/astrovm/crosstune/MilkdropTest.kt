@@ -828,6 +828,91 @@ class MilkdropTest {
     }
 
     @Test
+    fun theFrameRateSkipsAnExactSecondOffScreenAndReportsOnTheNextSecond() {
+        val rates = mutableListOf<Int>()
+        val renderer = MilkdropRenderer(
+            FakeMilkdrop(), { listOf("a") }, { null }, Random(1),
+            now = { clock }, sleep = { clock += it }, onFps = { rates += it }
+        )
+        renderer.created()
+        // Nothing has drawn since time zero. Do not report a frame for the second out of sight.
+        renderer.frame()
+        assertTrue(rates.isEmpty())
+        clock = 1_999
+        renderer.frame()
+        assertTrue(rates.isEmpty())
+        clock = 2_000
+        renderer.frame()
+        assertEquals(listOf(2), rates)
+    }
+
+    @Test
+    fun slowVisualsStepDownOnTheTwentiethFrameAtTheEndOfTheFirstTimingWindow() {
+        val sizes = mutableListOf<Int>()
+        val renderer = MilkdropRenderer(
+            FakeMilkdrop(), { listOf("a") }, { null }, Random(1),
+            now = { clock }, sleep = { clock += it }, onSized = { _, size -> sizes += size }
+        )
+        renderer.created()
+        fun drawAt(ms: Long) {
+            clock = ms
+            renderer.frame()
+        }
+
+        drawAt(4_400)
+        // The first timed frame is at 4.5 s, the moment the preset has blended in.
+        for (at in 4_500L..6_400L step 100) if (at != 5_000L) drawAt(at)
+        assertEquals(MilkdropRenderer.START_SIZE, renderer.size)
+        assertTrue(sizes.isEmpty())
+        // Exactly twenty timed frames, including the one at the start of this two-second window.
+        drawAt(6_500)
+        assertEquals(listOf(MilkdropRenderer.START_SIZE + 1), sizes)
+    }
+
+    @Test
+    fun oneSecondOffScreenDoesNotCountAsATimedFrame() {
+        val sizes = mutableListOf<Int>()
+        val renderer = MilkdropRenderer(
+            FakeMilkdrop(), { listOf("a") }, { null }, Random(1),
+            now = { clock }, sleep = { clock += it }, onSized = { _, size -> sizes += size }
+        )
+        renderer.created()
+        fun drawAt(ms: Long) {
+            clock = ms
+            renderer.frame()
+        }
+
+        drawAt(3_500)
+        drawAt(4_500)
+        for (at in 4_600L..6_500L step 100) if (at != 5_000L) drawAt(at)
+        // Nineteen frames count. The one-second pause does not make twenty.
+        assertTrue(sizes.isEmpty())
+        drawAt(6_600)
+        assertEquals(listOf(MilkdropRenderer.START_SIZE + 1), sizes)
+    }
+
+    @Test
+    fun fastVisualsTryASharperFrameAtFiveSecondsOfTiming() {
+        val sizes = mutableListOf<Int>()
+        val renderer = MilkdropRenderer(
+            TimedMilkdrop(mapOf("a" to 0L)), { listOf("a") }, { null }, Random(1),
+            now = { clock }, sleep = { clock += it }, onSized = { _, size -> sizes += size }
+        )
+        renderer.created()
+        clock = 4_480
+        renderer.frame()
+        // Each completed frame takes 20 ms, then waits out the cap before the next one starts.
+        while (clock + 20 <= 9_483) {
+            clock += 20
+            renderer.frame()
+        }
+        assertTrue(sizes.isEmpty())
+        clock = 9_500
+        renderer.frame()
+        assertEquals(listOf(MilkdropRenderer.START_SIZE - 1), sizes)
+    }
+
+    @Test
     fun aPresetTooSlowToDrawTwiceIsPassedOverAndKeptSo() {
         val order = listOf("a", "b", "c").shuffled(Random(1))
         val kept = mutableListOf<String>()
