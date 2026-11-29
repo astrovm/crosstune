@@ -329,6 +329,14 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun servicesThatOnlyOpenLinksAreNotListedAsSources() {
+        show(UiState(), openSource = "sources")
+        composeRule.onNodeWithText(string(MusicService.SPOTIFY.labelRes)).assertExists()
+        composeRule.onNodeWithText(string(MusicService.AMAZON_MUSIC.labelRes)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(MusicService.QOBUZ.labelRes)).assertDoesNotExist()
+    }
+
+    @Test
     fun theAppYouListenInCantBeTurnedOnAndASourceWithARuleSaysWhereItOpens() {
         show(
             UiState(
