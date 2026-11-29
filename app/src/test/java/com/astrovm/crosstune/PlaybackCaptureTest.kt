@@ -174,6 +174,54 @@ class PlaybackCaptureTest {
     }
 
     @Test
+    fun whenAndroidNeverAnswersTheReadEndsAndTheNextReadDoesNotAskAgain() {
+        PhoneAppOps.projectMedia = AppOpsManager.MODE_ALLOWED
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val listening = Executors.newSingleThreadExecutor()
+        try {
+            val pending = listening.submit<Recording?> { PlaybackCapture(app).open() }
+            val asked = waitFor { shadowOf(app).nextStartedActivity }
+            assertEquals(CaptureAsk::class.java.name, asked.component?.className)
+            // No permission callback ever arrives. A second read must not wait for the same request again.
+            assertNull(pending.get(6, TimeUnit.SECONDS))
+            assertNull(listening.submit<Recording?> { PlaybackCapture(app).open() }.get(1, TimeUnit.SECONDS))
+            assertNull(shadowOf(app).nextStartedActivity)
+        } finally {
+            listening.shutdownNow()
+        }
+    }
+
+    @Test
+    fun revokingTheMicrophoneWhileAndroidAsksLetsGoOfTheGrantedProjection() {
+        PhoneAppOps.projectMedia = AppOpsManager.MODE_ALLOWED
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val listening = Executors.newSingleThreadExecutor()
+        try {
+            val pending = listening.submit<Recording?> { PlaybackCapture(app).open() }
+            val asked = waitFor { shadowOf(app).nextStartedActivity }
+            val activity = Robolectric.buildActivity(CaptureAsk::class.java, asked).create().get()
+            val reply = givenAudioProjection()
+            shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO)
+            shadowOf(activity).receiveResult(shadowOf(activity).nextStartedActivityForResult.intent, Activity.RESULT_OK, reply.intent)
+            val holds = shadowOf(app).nextStartedService
+            val service = Robolectric.buildService(CaptureService::class.java, holds).create().startCommand(0, 1)
+            try {
+                assertNull(pending.get(1, TimeUnit.SECONDS))
+                ShadowLooper.idleMainLooper(59, TimeUnit.SECONDS)
+                assertNull(shadowOf(app).nextStoppedService)
+                ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS)
+                assertEquals(CaptureService::class.java.name, shadowOf(app).nextStoppedService?.component?.className)
+            } finally {
+                ShadowLooper.idleMainLooper(60, TimeUnit.SECONDS)
+                service.destroy()
+            }
+        } finally {
+            shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+            listening.shutdownNow()
+        }
+    }
+
+    @Test
     @Config(shadows = [PlaybackCaptureTest.ProjectionAudioBuilder::class])
     fun grantedCaptureReturnsTheSamplesAndLetsTheProjectionGoWhenDone() {
         PhoneAppOps.projectMedia = AppOpsManager.MODE_ALLOWED
