@@ -16,6 +16,7 @@ public class GeneratedCodeTest {
     private static final String SCREEN = "com/astrovm/crosstune/ScreenKt";
     private static final String OBJECT = "java/lang/Object";
     private static final String LAMBDA = "kotlin/coroutines/jvm/internal/SuspendLambda";
+    private static final String COMPOSER = "androidx/compose/runtime/Composer";
 
     @Test
     public void aMaskOfWhatChangedIsCompose() {
@@ -114,6 +115,64 @@ public class GeneratedCodeTest {
             m.visitMethodInsn(Opcodes.INVOKEINTERFACE, "androidx/compose/runtime/Composer", "getSkipping", "()Z", true);
         });
         assertTrue(generated(method, Opcodes.IFEQ));
+    }
+
+    @Test
+    public void onlyTheFirstVarargLoopChecksWhetherToRedraw() {
+        MethodNode method = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_VARARGS,
+            "Menu", "([Ljava/lang/String;L" + COMPOSER + ";I)V", null, null);
+        method.visitCode();
+        labelsLoop(method, true);
+        labelsLoop(method, false);
+        method.visitInsn(Opcodes.RETURN);
+        method.visitMaxs(3, 6);
+        method.visitEnd();
+        assertTrue(generated(method, Opcodes.IF_ICMPGE));
+        assertFalse(generated(method, OBJECT, Opcodes.IF_ICMPGE, true));
+    }
+
+    private static void labelsLoop(MethodNode method, boolean compiler) {
+        Label again = new Label();
+        Label done = new Label();
+        method.visitInsn(Opcodes.ICONST_0);
+        method.visitVarInsn(Opcodes.ISTORE, 3);
+        method.visitVarInsn(Opcodes.ALOAD, 0);
+        method.visitInsn(Opcodes.ARRAYLENGTH);
+        method.visitVarInsn(Opcodes.ISTORE, 4);
+        method.visitLabel(again);
+        method.visitVarInsn(Opcodes.ILOAD, 3);
+        method.visitVarInsn(Opcodes.ILOAD, 4);
+        method.visitJumpInsn(Opcodes.IF_ICMPGE, done);
+        method.visitVarInsn(Opcodes.ALOAD, 0);
+        method.visitVarInsn(Opcodes.ILOAD, 3);
+        method.visitInsn(Opcodes.AALOAD);
+        method.visitVarInsn(Opcodes.ASTORE, 5);
+        if (compiler) {
+            Label same = new Label();
+            Label join = new Label();
+            method.visitVarInsn(Opcodes.ILOAD, 2);
+            method.visitVarInsn(Opcodes.ALOAD, 1);
+            method.visitVarInsn(Opcodes.ALOAD, 5);
+            method.visitMethodInsn(Opcodes.INVOKEINTERFACE, COMPOSER, "changed", "(Ljava/lang/Object;)Z", true);
+            method.visitJumpInsn(Opcodes.IFEQ, same);
+            method.visitInsn(Opcodes.ICONST_4);
+            method.visitJumpInsn(Opcodes.GOTO, join);
+            method.visitLabel(same);
+            method.visitInsn(Opcodes.ICONST_0);
+            method.visitLabel(join);
+            method.visitInsn(Opcodes.IOR);
+            method.visitVarInsn(Opcodes.ISTORE, 2);
+        } else {
+            method.visitVarInsn(Opcodes.ALOAD, 5);
+            method.visitMethodInsn(Opcodes.INVOKESTATIC, SCREEN, "display", "(Ljava/lang/String;)V", false);
+        }
+        method.visitIincInsn(3, 1);
+        method.visitJumpInsn(Opcodes.GOTO, again);
+        method.visitLabel(done);
+        if (compiler) {
+            method.visitVarInsn(Opcodes.ALOAD, 1);
+            method.visitMethodInsn(Opcodes.INVOKEINTERFACE, COMPOSER, "endMovableGroup", "()V", true);
+        }
     }
 
     @Test

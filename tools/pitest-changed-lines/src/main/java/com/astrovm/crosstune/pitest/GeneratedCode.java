@@ -65,7 +65,35 @@ final class GeneratedCode {
     /** Whether the instruction at [index] works on what Kotlin or Compose keep rather than on the app's own values. */
     boolean at(int index) {
         AbstractInsnNode instruction = method.instructions.get(index);
-        return returnsSuspended(instruction) || takesGenerated(instruction, new HashSet<>());
+        return returnsSuspended(instruction) || composeVarargCheck(instruction) || takesGenerated(instruction, new HashSet<>());
+    }
+
+    /** The compiler visits every vararg to update its change mask. The later loop that uses the arguments stays in scope. */
+    private static boolean composeVarargCheck(AbstractInsnNode instruction) {
+        if (!(instruction instanceof JumpInsnNode done) || done.getOpcode() != Opcodes.IF_ICMPGE) return false;
+        AbstractInsnNode after = nextCode(done.label);
+        if (after == null || after.getOpcode() != Opcodes.ALOAD || !composerCall(nextCode(after), "endMovableGroup", "()V")) return false;
+        AbstractInsnNode code = instruction;
+        int[] prologue = {Opcodes.ALOAD, Opcodes.ILOAD, Opcodes.AALOAD, Opcodes.ASTORE, Opcodes.ILOAD, Opcodes.ALOAD, Opcodes.ALOAD};
+        for (int opcode : prologue) {
+            code = nextCode(code);
+            if (code == null || code.getOpcode() != opcode) return false;
+        }
+        code = nextCode(code);
+        if (!composerCall(code, "changed", "(Ljava/lang/Object;)Z")) return false;
+        int[] epilogue = {Opcodes.IFEQ, Opcodes.ICONST_4, Opcodes.GOTO, Opcodes.ICONST_0, Opcodes.IOR, Opcodes.ISTORE, Opcodes.IINC};
+        for (int opcode : epilogue) {
+            code = nextCode(code);
+            if (code == null || code.getOpcode() != opcode) return false;
+        }
+        AbstractInsnNode bound = previousCode(instruction);
+        if (bound == null || bound.getOpcode() != Opcodes.ILOAD) return false;
+        return nextCode(code) instanceof JumpInsnNode again && again.getOpcode() == Opcodes.GOTO &&
+            nextCode(again.label) == previousCode(bound) && nextCode(again) == after;
+    }
+
+    private static boolean composerCall(AbstractInsnNode node, String name, String descriptor) {
+        return node instanceof MethodInsnNode call && COMPOSER.equals(call.owner) && name.equals(call.name) && descriptor.equals(call.desc);
     }
 
     /** Kotlin returns a suspend call's result directly when the result is the coroutine marker. */
