@@ -31,6 +31,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.yield
@@ -1302,48 +1303,54 @@ class PracticeCardsTest {
     }
 
     @Test
-    fun backToBeforeInAnAppThatWontStartFromBehindKeepsItPausedAndOpensNothing() {
+    fun backToBeforeInAnAppThatWontStartFromBehindKeepsItPausedAndOpensNothing() = runTest(timeout = 5.seconds) {
         keep(line())
         val tidal = MusicService.TIDAL.packageName
         playback.access = true
         playback.startsInBackground = false
-        val cards = cards(songLoadMs = 300)
+        val cards = cards(player = null, songLoadMs = 300, cardScope = this)
         cards.start(null, before = Before(MusicMetadata("Before", "Band"), 4_000, tidal))
         cards.backToBefore()
         // TIDAL has no link of its own to open, so it is only kept paused, as it may start a moment later.
-        waitFor("it's kept paused") { tidal in playback.pausedApps }
+        delay(401)
+        assertEquals(listOf(tidal), playback.pausedApps)
+        delay(100)
+        assertTrue(playback.pausedApps.size > 1)
+        assertTrue(playback.pausedApps.all { it == tidal })
         assertTrue(playback.opened.isEmpty())
         assertTrue(playback.seeks.isEmpty())
     }
 
     @Test
-    fun backToBeforeInYouTubeMusicThatWontStartFromBehindOpensItOnTheSongsLinkOnlyOnceCrosstuneCanComeBack() {
+    fun backToBeforeInYouTubeMusicThatWontStartFromBehindOpensItOnTheSongsLinkOnlyOnceCrosstuneCanComeBack() = runTest(timeout = 10.seconds) {
         youTubeHasTheSong()
         keep(line())
         playback.access = true
         playback.startsInBackground = false
         playback.comesBackByItself = false
-        // Opened, it's given the whole wait to start, as on a phone.
-        val cards = cards()
+        val matcher = ExactMatcher(sites.inlineClient(), "AR", ioDispatcher = StandardTestDispatcher(testScheduler))
+        val cards = cards(matcher = matcher, cardScope = this)
         cards.start(null, before = Before(MusicMetadata("Demo", "Band"), 4_000, ytMusic))
-        waitForThePlayer()
+        delay(501)
+        assertTrue(player.shown.isNotEmpty())
         cards.backToBefore()
         // It can't come back over YouTube Music, so YouTube Music isn't opened: it's only kept paused.
-        waitFor("it's kept paused") { ytMusic in playback.pausedApps }
-        Thread.sleep(400)
+        delay(501)
+        assertTrue(ytMusic in playback.pausedApps)
         assertTrue(playback.opened.isEmpty())
         assertEquals(0, playback.cameBack)
 
-        // Once it can, YouTube Music is opened on the song's own link, and Crosstune comes back once it can move there.
+        // When Crosstune can come back, YouTube Music can be opened on the song's own link.
         playback.comesBackByItself = true
         keep(line("Another"))
         cards.start(null, before = Before(MusicMetadata("Demo", "Band"), 4_000, ytMusic))
         cards.backToBefore()
-        waitFor("it's opened") { playback.opened.isNotEmpty() }
-        assertEquals(ytMusic, playback.opened.single().first)
-        assertTrue(playback.opened.single().second, "demo0000000" in playback.opened.single().second)
-        playback.playing.value = Following(PlaybackClock(0, System.currentTimeMillis()), "YouTube Music", canSeek = true, appPackage = ytMusic, durationMs = 200_000)
-        waitFor("it went back") { playback.seeks == listOf(4_000L) && playback.plays.lastOrNull() == true }
+        delay(401)
+        assertEquals(listOf(ytMusic to "https://music.youtube.com/watch?v=demo0000000"), playback.opened.toList())
+        playback.playing.value = Following(PlaybackClock(0, 0), "YouTube Music", canSeek = true, appPackage = ytMusic, durationMs = 200_000)
+        delay(100)
+        assertEquals(listOf(4_000L), playback.seeks)
+        assertEquals(true, playback.plays.lastOrNull())
         // Without Premium, YouTube Music plays only in front, so it's left there.
         assertEquals(0, playback.cameBack)
         assertTrue(playback.songsAsked.isEmpty())
