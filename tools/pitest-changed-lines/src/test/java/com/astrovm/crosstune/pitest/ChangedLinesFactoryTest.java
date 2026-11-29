@@ -1,6 +1,8 @@
 package com.astrovm.crosstune.pitest;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -28,6 +30,26 @@ public class ChangedLinesFactoryTest {
 
     private static final String WORDS = "com/astrovm/crosstune/Words";
     private static final int LINE = 7;
+
+    @Test
+    public void decoratingALineDoesNotExcludeItsAppAction() {
+        String screen = "com/astrovm/crosstune/LyricsScreenKt";
+        String draw = "removed call to androidx/compose/foundation/layout/SpacerKt::Spacer";
+        String click = "removed call to androidx/compose/material3/IconButtonKt::IconButton";
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, "LyricsScreen.kt", "SyncStrip$lambda$0", draw)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, "LyricsScreen.kt", "SyncStrip$lambda$0", click)));
+
+        String fix = "com/astrovm/crosstune/FixCenterKt";
+        String emphasis = "removed call to com/astrovm/crosstune/FixCenterKt::emphasizeWords";
+        String words = "removed call to androidx/compose/ui/text/AnnotatedString$Builder::append";
+        assertTrue(AppMutationExclusions.ignore(changedCall(fix, "FixCenter.kt", "bold", emphasis)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(fix, "FixCenter.kt", "bold", words)));
+    }
+
+    private static MutationDetails changedCall(String owner, String file, String method, String change) {
+        Location location = Location.location(ClassName.fromString(owner), method, "()V");
+        return new MutationDetails(new MutationIdentifier(location, 1, "VOID_METHOD_CALLS"), file, change, LINE, 0);
+    }
 
     @Test
     public void onAChangedLineTheAppsMethodIsMutatedAndKotlinsBridgeToItIsnt() throws IOException {

@@ -31,7 +31,8 @@ final class AppMutationExclusions {
             // The fallback tile letter's color has no effect on where links open or which frontend they use.
             case "Frontend.kt" -> method.equals("getColor");
             // These steps keep the same instructions and accessible controls without the decoration.
-            case "FixCenter.kt" -> method.equals("bold") ||
+            case "FixCenter.kt" -> method.equals("emphasizeWords") ||
+                method.equals("bold") && change.equals(CALL + "com/astrovm/crosstune/FixCenterKt::emphasizeWords") ||
                 method.startsWith("StepButtons$lambda$") && (change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-") ||
                     change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer")) ||
                 method.startsWith("FloatingGuide$lambda$") && (change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppLogo-") ||
@@ -44,12 +45,17 @@ final class AppMutationExclusions {
             case "GuideActivity.kt" -> change.equals(CALL + "androidx/activity/ComponentActivity::onDestroy");
             // Only the border, the blank panel's space, and icons repeated by visible button labels.
             case "FloatingLyrics.kt" -> method.equals("controlOutline") ||
-                method.startsWith("FloatingOverApps$lambda$") && change.equals(CALL + "androidx/compose/foundation/layout/BoxKt::Box") ||
+                method.equals("EmptyFloatingPanel") ||
+                method.startsWith("FloatingOverApps$lambda$") && change.equals(CALL + "com/astrovm/crosstune/FloatingLyricsKt::EmptyFloatingPanel") ||
                 mutation.getClassName().asInternalName().endsWith("/ComposableSingletons$FloatingLyricsKt") &&
                     change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-");
             case "LyricsScreen.kt" -> lyricsDecoration(method, change);
+            // These transforms only draw transitions. The enterIn effect stays in scope because it makes new content visible.
+            case "Motion.kt" -> transitionPaint(method);
             case "MainActivity.kt" -> MAIN_LIFECYCLE.contains(change);
             case "FloatingLyricsService.kt" -> SERVICE_LIFECYCLE.contains(change);
+            // Android's Activity callback is separate from how the song is opened, which stays in scope.
+            case "OpenSongActivity.kt" -> method.equals("onCreate") && change.equals(CALL + "android/app/Activity::onCreate");
             // The framework's tile callback is empty. The call that opens lyrics is tested.
             case "LyricsTileService.kt" -> change.equals(CALL + "android/service/quicksettings/TileService::onClick");
             default -> false;
@@ -66,8 +72,16 @@ final class AppMutationExclusions {
         if (change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer") ||
             change.equals(CALL + "androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo")) return true;
         // These two color choices draw the chip. Its selected semantics and action stay in scope.
-        return method.equals("LayerChip") && change.equals("negated conditional") ||
+        return method.equals("layerChipPaint") ||
             method.startsWith("ReportOffer$") &&
                 change.equals(CALL + "androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha");
+    }
+
+    private static boolean transitionPaint(String method) {
+        String root = method.split("\\$", 2)[0];
+        return switch (root) {
+            case "slide", "rise", "slideAlong", "slideAway", "swap", "fade", "pressScale", "flipWhen" -> true;
+            default -> false;
+        };
     }
 }
