@@ -6,6 +6,7 @@ import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.app.Application
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
@@ -35,9 +36,12 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowAudioRecord
+import org.robolectric.shadows.ShadowContextImpl
 import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.util.ReflectionHelpers
 import java.lang.reflect.Proxy
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -145,6 +149,31 @@ class PlaybackCaptureTest {
     }
 
     @Test
+    fun withoutAndroidsProjectionManagerThePermissionScreenClosesAndTheWaitEnds() {
+        PhoneAppOps.projectMedia = AppOpsManager.MODE_ALLOWED
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val listening = Executors.newSingleThreadExecutor()
+        try {
+            val pending = listening.submit<Recording?> { PlaybackCapture(app).open() }
+            val asked = waitFor { shadowOf(app).nextStartedActivity }
+            val permission = Robolectric.buildActivity(CaptureAsk::class.java, asked)
+            Shadow.extract<ShadowContextImpl>(permission.get().baseContext).removeSystemService(Context.MEDIA_PROJECTION_SERVICE)
+            // Robolectric also queues the ordinary Activity launch, with no result requested.
+            shadowOf(permission.get()).nextStartedActivityForResult?.let { assertEquals(-1, it.requestCode) }
+            permission.create()
+            try {
+                assertTrue(permission.get().isFinishing)
+                assertNull(shadowOf(permission.get()).nextStartedActivityForResult)
+                assertNull(pending.get(1, TimeUnit.SECONDS))
+            } finally {
+                permission.destroy()
+            }
+        } finally {
+            listening.shutdownNow()
+        }
+    }
+
+    @Test
     @Config(shadows = [PlaybackCaptureTest.ProjectionAudioBuilder::class])
     fun grantedCaptureReturnsTheSamplesAndLetsTheProjectionGoWhenDone() {
         PhoneAppOps.projectMedia = AppOpsManager.MODE_ALLOWED
@@ -174,7 +203,7 @@ class PlaybackCaptureTest {
             val asked = waitFor { shadowOf(app).nextStartedActivity }
             val activity = Robolectric.buildActivity(CaptureAsk::class.java, asked).create().get()
             val reply = givenAudioProjection()
-            shadowOf(activity).receiveResult(shadowOf(activity).nextStartedActivityForResult.intent, Activity.RESULT_OK, reply)
+            shadowOf(activity).receiveResult(shadowOf(activity).nextStartedActivityForResult.intent, Activity.RESULT_OK, reply.intent)
             val holds = shadowOf(app).nextStartedService
             val service = Robolectric.buildService(CaptureService::class.java, holds).create().startCommand(0, 1)
             try {
@@ -222,21 +251,66 @@ class PlaybackCaptureTest {
         }
     }
 
+    @Test
+    fun aProjectionThatAndroidEndsIsNotOfferedToTheNextListener() {
+        PhoneAppOps.projectMedia = AppOpsManager.MODE_ALLOWED
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val listening = Executors.newSingleThreadExecutor()
+        try {
+            val kept = listening.submit { PlaybackCapture.keep(app) }
+            val asked = waitFor { shadowOf(app).nextStartedActivity }
+            val permission = Robolectric.buildActivity(CaptureAsk::class.java, asked).create().get()
+            val granted = givenAudioProjection()
+            shadowOf(permission).receiveResult(shadowOf(permission).nextStartedActivityForResult.intent, Activity.RESULT_OK, granted.intent)
+            val holds = shadowOf(app).nextStartedService
+            val service = Robolectric.buildService(CaptureService::class.java, holds).create().startCommand(0, 1)
+            try {
+                kept.get(1, TimeUnit.SECONDS)
+                granted.stopFromAndroid()
+                ShadowLooper.idleMainLooper()
+                assertEquals(CaptureService::class.java.name, shadowOf(app).nextStoppedService?.component?.className)
+
+                PlaybackCapture.letGo()
+                shadowOf(app).clearNextStartedActivities()
+                val next = listening.submit { PlaybackCapture.keep(app) }
+                val askedAgain = waitFor { shadowOf(app).nextStartedActivity }
+                assertEquals(CaptureAsk::class.java.name, askedAgain.component?.className)
+                val retry = Robolectric.buildActivity(CaptureAsk::class.java, askedAgain).create().get()
+                shadowOf(retry).receiveResult(shadowOf(retry).nextStartedActivityForResult.intent, Activity.RESULT_CANCELED, null)
+                next.get(1, TimeUnit.SECONDS)
+            } finally {
+                PlaybackCapture.letGo()
+                ShadowLooper.idleMainLooper(60, TimeUnit.SECONDS)
+                service.destroy()
+            }
+        } finally {
+            listening.shutdownNow()
+        }
+    }
+
+    private class GrantedProjection(val intent: Intent, val stopFromAndroid: () -> Unit)
+
     /** The projection service says this granted projection can capture audio. A bare Binder cannot answer that. */
-    private fun givenAudioProjection(): Intent {
+    private fun givenAudioProjection(): GrantedProjection {
         val binder = Binder()
         val type = Class.forName("android.media.projection.IMediaProjection")
-        val projection = Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, _ ->
+        var callbacks: Any? = null
+        val projection = Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, arguments ->
             when (method.name) {
                 "asBinder" -> binder
                 "canProjectAudio" -> true
                 "getDisplayId" -> 0 // Android’s primary display in the test.
-                "start", "stop", "registerCallback", "unregisterCallback" -> null
+                "start" -> {
+                    callbacks = arguments.first()
+                    null
+                }
+                "stop", "registerCallback", "unregisterCallback" -> null
                 else -> error("Unexpected projection call ${method.name}")
             }
         }
         binder.attachInterface(checkNotNull(IInterface::class.java.cast(projection)), type.name)
-        return Intent().putExtras(Bundle().apply { putBinder("android.media.projection.extra.EXTRA_MEDIA_PROJECTION", binder) })
+        val reply = Intent().putExtras(Bundle().apply { putBinder("android.media.projection.extra.EXTRA_MEDIA_PROJECTION", binder) })
+        return GrantedProjection(reply) { ReflectionHelpers.callInstanceMethod<Any?>(checkNotNull(callbacks), "onStop") }
     }
 
     /** The sandbox has no Android audio policy service, but its recorder can still supply fake samples. */
