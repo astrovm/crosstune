@@ -204,10 +204,11 @@ class MilkdropSurfaceTest {
         try {
             view.onVisibilityAggregated(false)
             view.surfaceCreated(holder)
-            view.surfaceChanged(holder, 0, 220, 140)
             view.onVisibilityAggregated(true)
             Windows.visible.release()
             assertEquals("open", nextCall())
+            assertNull(calls.poll(500, TimeUnit.MILLISECONDS))
+            view.surfaceChanged(holder, 0, 220, 140)
             assertEquals("size 110×70", nextCall())
             assertEquals("frame", nextCall())
             assertTrue(Windows.swaps.tryAcquire(5, TimeUnit.SECONDS))
