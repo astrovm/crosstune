@@ -108,7 +108,7 @@ internal class MainViewModel(
     /** Where a song's words are translated; nullable so tests need no translation service. */
     private val translator: Translator? = null,
     /** The language words are translated into: the app's. */
-    private val translationLanguage: () -> String = { Translator.languageOf(java.util.Locale.getDefault()) },
+    private val translationLanguage: () -> String,
     /** The ChatGPT account the AI features use; nullable so tests need none. */
     private val chatGpt: ChatGpt? = null,
     /** What the AI features ask ChatGPT, with that account. */
@@ -130,7 +130,7 @@ internal class MainViewModel(
     /** Where a newer Crosstune is looked for; null for a copy an app store updates. */
     private val updates: UpdateChecker? = null,
     /** Calibration may use the microphone only when its permission has already been granted. */
-    private val mayCalibrate: () -> Boolean = { false },
+    private val mayCalibrate: () -> Boolean,
     /** Whether Shizuku or root let Crosstune hear the phone's own sound cleanly, as playback capture. */
     private val mayCapture: () -> Boolean,
     /** Keeps the phone's own sound to hear under a cover, see [hearUnderCover]; nullable so tests need none. */

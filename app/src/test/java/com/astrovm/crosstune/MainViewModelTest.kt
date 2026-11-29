@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import android.app.AlarmManager
 import android.app.Application
 import android.content.Context
 import android.media.MediaMetadata
@@ -54,6 +55,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import org.robolectric.util.ReflectionHelpers
@@ -70,6 +72,7 @@ class MainViewModelTest {
 
     @Before
     fun setUp() {
+        FakeDomainVerification.absent(app)
         prefs().edit().clear().putBoolean("setup_complete", true).commit()
         File(app.cacheDir, "lookups.json").delete()
     }
@@ -128,6 +131,7 @@ class MainViewModelTest {
             artwork = ArtworkLoader(client, Dispatchers.Unconfined),
             listener = listener,
             systemDispatcher = systemDispatcher,
+            translationLanguage = { Translator.languageOf(java.util.Locale.getDefault()) },
             chatGpt = chatGpt,
             tutor = tutor,
             oneTap = oneTap,
@@ -191,14 +195,21 @@ class MainViewModelTest {
     }
 
     @Test
+    @Config(sdk = [34])
     fun aReminderKeptIsOnTheBellFromTheFirstFrameAndNoneKeptIsOff() {
         assertFalse(model().uiState.reminder.on)
         val reminders = PracticeReminders(app)
         reminders.sessionDone()
         reminders.turn(true)
+        val alarmManager = app.getSystemService(AlarmManager::class.java)
+        val alarms = shadowOf(alarmManager)
+        val originallySet = checkNotNull(alarms.peekNextScheduledAlarm()).triggerAtMs
+        alarmManager.cancelAll()
+        assertNull(alarms.peekNextScheduledAlarm())
         val first = model(reminders = reminders).uiState.reminder
         assertTrue(first.on)
         assertEquals(reminders.state.minute, first.minute)
+        assertEquals(originallySet, alarms.peekNextScheduledAlarm()?.triggerAtMs)
     }
 
     @Test
