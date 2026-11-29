@@ -1485,6 +1485,15 @@ class ReadingsTest {
     }
 
     @Test
+    fun anIndicLetterReadsAtEitherEndAndBeforeAnotherScript() {
+        val said = mapOf(
+            "" to "", "अ" to "a", "अ! A" to "a! A", "A अ" to "A a", "अஅ" to "aa",
+            "अ\u0301" to "a", "अ🪕" to "a🪕"
+        )
+        assertEquals(said.values.toList(), Readings.of(said.keys.toList(), Script.INDIC).map { it.romanized })
+    }
+
+    @Test
     fun aChineseTitleIsWrittenInSimplifiedCharacters() {
         assertEquals("小幸运", Readings.simplified("小幸運"))
         assertEquals("我的少女时代 Our Times - 小幸运", Readings.simplified("我的少女時代 Our Times - 小幸運"))
