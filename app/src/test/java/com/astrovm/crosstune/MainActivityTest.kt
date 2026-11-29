@@ -171,11 +171,24 @@ class MainActivityTest {
 
     @Test
     fun theQueueAndSleepTimerStayWithTheAppAcrossScreens() {
-        MainActivity.playbackFactory = { FakePlayback() }
+        val phone = FakePlayback()
+        MainActivity.playbackFactory = { phone }
         val screen = android.content.ContextWrapper(app)
         val queue = MainActivity.playQueue(screen)
         val order = MainActivity.queueOrder(screen)
         val timer = MainActivity.sleepTimer(screen)
+        val song = MusicMetadata("Playing", "Band")
+        val music = MusicService.YOUTUBE_MUSIC
+        runBlocking { queue.play(listOf(song), music, music.packageName, 1, listOf(song)) }
+        val savedQueue = File(app.noBackupFilesDir, "play_queue.json")
+        assertTrue(savedQueue.exists())
+        order.move(Following(
+            PlaybackClock(0, 0, 1f, false), "YouTube Music", canSeek = true, appPackage = music.packageName,
+            upNext = listOf(Queued("First", "Band", 1), Queued("Second", "Band", 2))
+        ), 1, 0)
+        val ordered = order.ordering(phone)
+        ordered.skip(song, next = true)
+        assertEquals(listOf(2L), phone.queuedPlayed)
         timer.after(5)
         assertSame(queue, MainActivity.playQueue(app))
         assertSame(order, MainActivity.queueOrder(app))
@@ -188,6 +201,10 @@ class MainActivityTest {
         assertNotSame(queue, MainActivity.playQueue(anotherApp))
         assertNotSame(order, MainActivity.queueOrder(anotherApp))
         assertNotSame(timer, MainActivity.sleepTimer(anotherApp))
+        assertFalse(savedQueue.exists())
+        ordered.skip(song, next = true)
+        assertEquals(listOf(2L), phone.queuedPlayed)
+        assertEquals(listOf(true), phone.skips)
         assertNull(timer.set.value)
     }
 
@@ -6687,6 +6704,34 @@ class MainActivityTest {
     }
 
     @Test
+    fun retryPlaysAnIncomingLinkButDoesNotStartATypedLink() {
+        val tidal = MusicService.TIDAL.packageName
+        val phone = FakePlayback().apply { access = true }
+        MainActivity.playbackFactory = { phone }
+        shadowOf(app.packageManager).installPackage(installedApp(tidal, "TIDAL"))
+        prefs().edit().putString("default_target", "TIDAL").putBoolean("links_in_crosstune", true).putBoolean("play_right_away", true).commit()
+
+        fake.handler = { throw IOException("lookup failed") }
+        launch()
+        typeUrl(OTHER_TRACK_ID)
+        click(string(R.string.resolve_button))
+        waitForText(string(R.string.error_network))
+        respondWithTrack("Typed Link", "Artist · Song")
+        click(string(R.string.retry_button))
+        waitForText("Typed Link")
+        assertTrue(phone.songsAsked.isEmpty())
+        checkNotNull(controller) { "Expected controller to be non-null" }.destroyAndSettle()
+
+        fake.handler = { throw IOException("lookup failed") }
+        launch(trackLink())
+        waitForText(string(R.string.error_network))
+        respondWithTrack("Incoming Link", "Artist · Song")
+        click(string(R.string.retry_button))
+        waitUntil { phone.songsAsked.isNotEmpty() }
+        assertEquals(MusicMetadata("Incoming Link", "Artist") to tidal, phone.songsAsked.single())
+    }
+
+    @Test
     fun recentPicksUpAShareSavedByAnotherInstanceWhenTheScreenReturns() {
         respondWithTrack("Already There", "Artist · Song")
         launch()
@@ -7562,6 +7607,35 @@ class MainActivityTest {
         waitForText(string(R.string.handoff_opening, "Deezer"))
         assertTextShown("Untitled Artist Song")
         release.countDown()
+        waitUntil { activity.isFinishing }
+    }
+
+    @Test
+    fun theHandoffKeepsTheCoverAndArtistVisibleAndAnnouncesWhereItWillOpen() {
+        val release = CountDownLatch(1)
+        prefs().edit().putBoolean("play_right_away", true).putString("default_target", "DEEZER").putString("not_found", "SEARCH").commit()
+        fake.handler = { request ->
+            when (request.url.host) {
+                "api.deezer.com" -> {
+                    check(release.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+                    FakeSpotify.html(request, """{"data":[]}""")
+                }
+                "img.example" -> FakeSpotify.image(request, FakeSpotify.png())
+                else -> FakeSpotify.html(request, FakeSpotify.trackPage("Handoff Song", "Handoff Artist · Song", "https://img.example/cover.jpg"))
+            }
+        }
+        val activity = launch(trackLink())
+        try {
+            val opening = string(R.string.handoff_opening, "Deezer")
+            waitForText(opening)
+            assertTextShown("Handoff Song")
+            assertTextShown("Handoff Artist")
+            composeRule.onNode(hasText(opening)).assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            composeRule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+            waitUntil { composeRule.onAllNodesWithTag(ARTWORK_TAG, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        } finally {
+            release.countDown()
+        }
         waitUntil { activity.isFinishing }
     }
 
