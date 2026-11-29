@@ -170,6 +170,27 @@ class MainViewModelTest {
     }
 
     @Test
+    fun refreshingTheOnlyMusicAppDoesNotReplaceAnExistingChoiceOrKeepRefreshing() {
+        shadowOf(app.packageManager).installPackage(installedApp(MusicService.SPOTIFY.packageName, "Spotify"))
+        prefs().edit().putString("default_target", MusicService.YOUTUBE_MUSIC.name).commit()
+        val lookups = ArrayDeque<Runnable>()
+        val model = model(systemDispatcher = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                lookups.addLast(block)
+            }
+        })
+        model.refreshSystemState()
+        repeat(8) {
+            lookups.removeFirstOrNull()?.run()
+            idle()
+        }
+        assertTrue("Picking a default must not start a new chain of system lookups", lookups.isEmpty())
+        assertTrue(model.uiState.systemStateKnown)
+        assertTrue(model.uiState.hasDefault)
+        assertEquals(Destination.Service(MusicService.YOUTUBE_MUSIC), model.uiState.defaultDestination)
+    }
+
+    @Test
     fun aReminderKeptIsOnTheBellFromTheFirstFrameAndNoneKeptIsOff() {
         assertFalse(model().uiState.reminder.on)
         val reminders = PracticeReminders(app)
@@ -4380,6 +4401,33 @@ class MainViewModelTest {
         idle()
         val open = effects.single() as Effect.Open
         assertEquals(Triple("https://soundcloud.com/discover", "com.soundcloud.android", true), Triple(open.url, open.packageName, open.finishAfterOpen))
+    }
+
+    @Test
+    fun aRecognizedSongCanBeLookedUpAgainByItsNameWithoutSearchingTheCatalogue() {
+        val first = MusicMetadata("Rain", "Orbit", artworkUrl = "https://example.com/rain.jpg")
+        val second = MusicMetadata("Stars", "Orbit", artworkUrl = "https://example.com/stars.jpg")
+        val model = model()
+        model.chooseSong(first)
+        until("the first song is looked up") { model.uiState.result == first }
+        model.chooseSong(second)
+        until("the second song is looked up") { model.uiState.result == second }
+
+        // An earlier result comes from Recent, not from the last request.
+        model.onUrlChange("Rain by Orbit")
+        model.resolveTypedInput()
+        until("the earlier song is looked up") { model.uiState.result == first }
+        model.clearHistory()
+        model.onUrlChange("Rain by Orbit")
+        model.resolveTypedInput()
+        until("the last song is looked up again") { model.uiState.result == first }
+
+        // Words that name neither a known song nor a link must not open the last request again.
+        model.onUrlChange("An unrelated name")
+        model.resolveTypedInput()
+        idle()
+        assertEquals(AppError.INVALID_URL, model.uiState.error)
+        assertNull(model.uiState.result)
     }
 
     @Test

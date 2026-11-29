@@ -635,7 +635,7 @@ internal class MainViewModel(
     private var pendingPlay = false
 
     /** What was last looked up, and how, for Try again. */
-    private data class Request(val input: LinkInput, val openWhenReady: Boolean, val destination: Destination?, val here: Boolean)
+    private class Request(val input: LinkInput, val openWhenReady: Boolean, val destination: Destination?, val here: Boolean)
 
     /**
      * The user's choices and which sources Crosstune opens, which are quick to read, so anything
@@ -990,9 +990,9 @@ internal class MainViewModel(
     }
 
     fun retry() {
-        val (input, openWhenReady, destination, here) = lastRequest ?: return
+        val request = lastRequest ?: return
         val fromAnotherApp = uiState.fromAnotherApp
-        resolve(input, openWhenReady, destination, here = here)
+        resolve(request.input, request.openWhenReady, request.destination, here = request.here)
         // Tried again, a link from another app still goes back there with Back.
         uiState = uiState.copy(fromAnotherApp = fromAnotherApp)
     }
