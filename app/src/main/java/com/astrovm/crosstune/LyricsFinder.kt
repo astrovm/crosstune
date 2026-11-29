@@ -87,7 +87,7 @@ private fun noteMask(text: String): BooleanArray? {
     for (note in notes) {
         var start = note.range.first
         while (start > 0 && text[start - 1].isWhitespace()) start--
-        for (at in start..note.range.last) cut[at] = true
+        cut.fill(true, start, note.range.last + 1)
     }
     return cut
 }
@@ -173,7 +173,7 @@ private fun <T> List<T>.withoutNotes(text: (T) -> String): List<T> {
     var opened: Int? = null
     for ((index, item) in withIndex()) {
         val line = text(item).trim()
-        val start = opened ?: index.takeIf { line.startsWith("【") && line.indexOf('】').let { it < 0 || it == line.lastIndex } }
+        val start = opened ?: index.takeIf { line.startsWith("【") && line.indexOf('】').let { it == -1 || it == line.lastIndex } }
         if (start != null && line.endsWith("】")) {
             notes += start..index
             opened = null
@@ -237,9 +237,8 @@ private fun afterHeading(lines: List<String>, start: Int, song: MusicMetadata): 
 private fun afterTitleAlone(lines: List<String>, start: Int, artist: String): Int {
     val next = (start + 1 until lines.size).firstOrNull { lines[it].isNotEmpty() } ?: return start
     if (afterCredits(lines, next) == next && !isHeadingNote(lines[next], artist)) return start
-    var at = start + 1
-    while (lines.getOrNull(at)?.let { it.isEmpty() || isHeadingNote(it, artist) } == true) at++
-    return at
+    val afterTitle = start + 1
+    return afterTitle + lines.listIterator(afterTitle).asSequence().takeWhile { it.isEmpty() || isHeadingNote(it, artist) }.count()
 }
 
 /** Whether [line] is a note under a heading: wholly in brackets, who it's by, or the [artist] and a year. */
@@ -295,13 +294,11 @@ private const val INSTRUMENTAL_CLOSE = ")]）】"
  * brackets: "[Instrumental]", "（instrumental）". A sung line that merely says the word stays.
  */
 private fun isInstrumentalMark(line: String): Boolean {
-    var text = line.trim()
-    if (text.length >= 2) {
-        val open = INSTRUMENTAL_OPEN.indexOf(text.first())
-        val close = INSTRUMENTAL_CLOSE.indexOf(text.last())
-        if (open >= 0 && open == close) text = text.substring(1, text.lastIndex).trim()
-    }
-    return text.equals("instrumental", ignoreCase = true)
+    val text = line.trim()
+    if (text.equals("instrumental", ignoreCase = true)) return true
+    val first = text.firstOrNull() ?: return false
+    val open = INSTRUMENTAL_OPEN.indexOf(first)
+    return open != -1 && open == INSTRUMENTAL_CLOSE.indexOf(text.last()) && text.drop(1).dropLast(1).trim().equals("instrumental", ignoreCase = true)
 }
 
 /** The lines without all NetEase's contributors add to a song's words: credits, a heading, notes, parts' names and an instrumental mark. */
@@ -489,7 +486,7 @@ private fun <T> List<T>.withoutClosingCredits(text: (T) -> String): List<T> {
  * digit, as "7" in "7:30" and "When it's 11" in "When it's 11:30".
  */
 private fun isClosingCreditLabel(label: String): Boolean =
-    label.isNotEmpty() && label.any(Char::isLetter) && !label.last().isDigit() && !sungPart.matches(label)
+    label.any(Char::isLetter) && !label.last().isDigit() && !sungPart.matches(label)
 
 /**
  * A song's words, from LRCLIB, which asks for no account and no key. Its answers are
@@ -593,12 +590,13 @@ internal class LyricsFinder(
         val checkCredit = previous?.first?.source?.startsWith(NETEASE) == true
         previous?.takeUnless { checkCredit }?.let { (words, provisional) -> return FirstLook(asKept(words, metadata), final = !provisional) }
         val lookup = Answers()
-        val (best, own) = withTimeoutOrNull(TOTAL_TIMEOUT_MS) { withContext(lookup + matching) { best(metadata, timeoutMs).orOriginal(metadata, timeoutMs).orNamedInTitle(metadata, timeoutMs) } } ?: Best(Lyrics.Unavailable)
+        val picked = withTimeoutOrNull(TOTAL_TIMEOUT_MS) { withContext(lookup + matching) { best(metadata, timeoutMs).orOriginal(metadata, timeoutMs).orNamedInTitle(metadata, timeoutMs) } } ?: Best(Lyrics.Unavailable)
+        val best = picked.lyrics
         val found = (best as? Lyrics.Found)?.let { cleaned(it, metadata, lookup.copies.toList()) } ?: best
         if (found == Lyrics.Unavailable) keptUnderName(metadata)?.let { return FirstLook(asKept(it, metadata), final = true, fallback = true) }
         // Once this recording is confirmed instrumental, its old lyrics must not return offline.
         if (checkCredit && found == Lyrics.Instrumental) cache.discard(previousKey, previousText)
-        return settled(metadata, found, own, lookup)
+        return settled(metadata, found, picked.own, lookup)
     }
 
     /** [found], as the first look gives it: kept, and final when they're the recording's own words. */
@@ -958,7 +956,7 @@ internal class LyricsFinder(
     private data class FirstSinger(val artist: String, val id: Long, val farAhead: Boolean)
 
     /** What [best] found, and whether it's the recording's own words, timed for it. */
-    private data class Best(val lyrics: Lyrics, val own: Boolean = false)
+    private class Best(val lyrics: Lyrics, val own: Boolean = false)
 
     /**
      * Words found over none, the better timed of two, and [first] among equals; with no words, an
@@ -1032,7 +1030,7 @@ internal class LyricsFinder(
             withContext(marks) { underName(metadata.copy(title = title), timeoutMs) }.also { answer ->
                 // The bare title is another recording's name, as "Song" is for "Song (Piano Version)".
                 val lookup = currentCoroutineContext()[Answers]?.takeIf { recording && title in names }
-                if (marks.marked) lookup?.marked?.add(title) else if (answer is Lyrics.Found) lookup?.named = true
+                if (marks.marked) lookup?.marked?.add(title) else if (answer is Lyrics.Found) lookup?.foundNamed()
                 if (answer is Lyrics.Found) {
                     val native = romanizedScript(answer.words) == null
                     fallback = if (kept == null) answer else betterNamed(kept, answer)
@@ -1199,8 +1197,8 @@ internal class LyricsFinder(
         withTimeoutOrNull(LRCLIB_TIMEOUT_MS) { lrclib(metadata, timeoutMs) } ?: Lyrics.Unavailable
 
     private suspend fun lrclib(metadata: MusicMetadata, timeoutMs: Long): Lyrics {
-        repeat(TRIES) { tried ->
-            if (tried > 0) delay(busyPauseMs)
+        for (pause in generateSequence(0L) { busyPauseMs }.take(TRIES)) {
+            delay(pause)
             val answer = withTimeoutOrNull(timeoutMs) {
                 answeredOr(Lyrics.Unavailable) {
                     // No list at all means it wouldn't answer, which is not a song without words.
@@ -1640,7 +1638,11 @@ internal class LyricsFinder(
 
         /** Whether words were found under one of the recording's names that isn't [marked]. */
         @Volatile
-        var named = false
+        private var named = false
+
+        fun foundNamed() {
+            named = true
+        }
 
         /**
          * Whether LRCLIB marks the recording played as [title] instrumental: under that name, or under another of
