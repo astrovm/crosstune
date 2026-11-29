@@ -1434,6 +1434,7 @@ class ReadingsTest {
     }
 
     @Test
+    @Config(sdk = [29])
     fun theScriptIsWhatTheLinesAreWrittenIn() {
         assertEquals(Script.JAPANESE, Readings.scriptOf(listOf("Hello", "夜空に星が")))
         // Kanji alone, with no kana anywhere, is Chinese.
@@ -1444,6 +1445,7 @@ class ReadingsTest {
     }
 
     @Test
+    @Config(sdk = [29])
     fun otherScriptsAreToldApartWhenMostOfTheLettersAreInThem() {
         assertEquals(Script.CYRILLIC, Readings.displayScriptOf(listOf("Привет, мир", "baby")))
         assertEquals(Script.GREEK, Readings.displayScriptOf(listOf("Αγάπη μου")))
@@ -1453,6 +1455,12 @@ class ReadingsTest {
         assertEquals(Script.THAI, Readings.displayScriptOf(listOf("รักเธอ")))
         // A Russian word in an English song doesn't make the song Russian.
         assertNull(Readings.displayScriptOf(listOf("I love you my dear", "спасибо")))
+        assertNull(Readings.displayScriptOf(listOf("OK", "да")))
+        assertNull(Readings.displayScriptOf(listOf("нет", "ναι")))
+        assertNull(Readings.displayScriptOf(listOf("да", "ναι", "bye")))
+        // Which script appears first does not affect the majority.
+        assertEquals(Script.GREEK, Readings.displayScriptOf(listOf("да", "Αγάπη", "by")))
+        assertEquals(Script.GREEK, Readings.displayScriptOf(listOf("Αγάπη", "да", "by")))
         assertEquals(listOf("日", "中", "한", "Я", "Ω", "ع", "א", "अ", "ก"), Script.entries.map { it.glyph })
     }
 
