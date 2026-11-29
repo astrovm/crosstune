@@ -129,7 +129,7 @@ class FixStepsTest {
     @Test
     fun allowingLinksShowsEachPhonesOwnPageAndOtherPhonesInWords() {
         showSteps(Need.Links)
-        assertShown(tap(R.string.android_add_link), string(R.string.fix_step_tick_then, string(R.string.android_add)))
+        assertShown("1", "2", tap(R.string.android_add_link), string(R.string.fix_step_tick_then, string(R.string.android_add)))
         assertEquals(2, pictures())
         // Android's own page, which the one button opens.
         click(string(R.string.fix_open_settings))
@@ -163,6 +163,14 @@ class FixStepsTest {
         composeRule.waitForIdle()
         assertShown(turnOn(R.string.android_open_supported_links), tap(R.string.android_supported_web_addresses))
         assertEquals(3, pictures())
+    }
+
+    @Test
+    fun theLinksPictureListsOnlyUncheckedLinksUnlessTheBrowserTakesThemAll() {
+        val partlyAllowed = broken.copy(intercepted = setOf(MusicService.SPOTIFY), unapprovedHosts = mapOf(MusicService.SPOTIFY to listOf("open.spotify.com")))
+        assertEquals(listOf("open.spotify.com"), partlyAllowed.hostsToTick())
+        val browserTakesAll = partlyAllowed.copy(unapprovedHosts = emptyMap(), ownLinksOff = true)
+        assertEquals(LinkInterception.HOSTS.getValue(MusicService.SPOTIFY), browserTakesAll.hostsToTick())
     }
 
     @Test
@@ -234,6 +242,7 @@ class FixStepsTest {
             string(R.string.fix_step_menu, string(R.string.android_allow_restricted)),
             string(R.string.fix_step_turn_on_then, string(R.string.android_allow_notification_access), string(R.string.allow_button))
         )
+        assertEquals(5, pictures())
         // A screen reader hears the step and its button, never the picture's words again.
         val appInfo = string(R.string.follow_help_app_info)
         assertEquals(1, spoken(appInfo))
@@ -264,6 +273,7 @@ class FixStepsTest {
         composeRule.waitForIdle()
         assertShown(turnOn(R.string.app_name))
         assertFalse(shown(turnOn(R.string.android_display_over_apps)))
+        assertEquals(1, pictures())
 
         steps(Need.Float, Phone.TV)
         composeRule.waitForIdle()
@@ -284,6 +294,33 @@ class FixStepsTest {
         composeRule.waitForIdle()
         assertShown(turnOn(R.string.android_display_over_apps))
         assertEquals(1, pictures())
+    }
+
+    @Test
+    @Config(sdk = [30])
+    fun android11UsesTheNewerMicrophoneNotificationAndOverlayPages() {
+        showSteps(Need.Microphone) { copy(microphone = MicAccess.DENIED) }
+        assertShown(string(R.string.fix_step_pick, string(R.string.android_allow_while_using)))
+        assertEquals(3, pictures())
+
+        steps(Need.Follow)
+        composeRule.waitForIdle()
+        assertShown(turnOn(R.string.android_allow_notification_access))
+        assertEquals(2, pictures())
+
+        steps(Need.Float)
+        composeRule.waitForIdle()
+        assertShown(tap(R.string.app_name), turnOn(R.string.android_display_over_apps))
+        assertEquals(2, pictures())
+    }
+
+    @Test
+    @Config(sdk = [31])
+    fun android12ListsTheLinksToTickInsteadOfOfferingATestLink() {
+        showSteps(Need.Links)
+        assertShown(tap(R.string.android_add_link))
+        assertFalse(shown(string(R.string.fix_try_link)))
+        assertEquals(2, pictures())
     }
 
     @Test
@@ -480,6 +517,7 @@ class FixStepsTest {
         composeRule.setContent { CrosstuneTheme { FloatingGuide(Need.Float, state) } }
         composeRule.waitForIdle()
         assertShown(turnOn(R.string.app_name))
+        assertFalse(shown("1"))
         assertFalse(shown("1/1"))
     }
 
