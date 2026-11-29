@@ -1593,13 +1593,7 @@ private fun MenuAction(@DrawableRes icon: Int, @StringRes label: Int, trailing: 
 
 /** A setting in a card, switched as soon as it changes, and the card stays open. */
 @Composable
-internal fun MenuSwitch(
-    @StringRes label: Int,
-    on: Boolean,
-    @DrawableRes icon: Int? = null,
-    style: TextStyle = MaterialTheme.typography.bodyLarge,
-    onChange: (Boolean) -> Unit
-) {
+internal fun MenuSwitch(@StringRes label: Int, on: Boolean, @DrawableRes icon: Int? = null, style: TextStyle = MaterialTheme.typography.bodyLarge, onChange: (Boolean) -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange)
