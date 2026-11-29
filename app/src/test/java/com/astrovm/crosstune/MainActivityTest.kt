@@ -4121,6 +4121,61 @@ class MainActivityTest {
     }
 
     @Test
+    fun lyricsFromAMusicLinkUseTheMatchedYouTubeRecordingsWords() {
+        seeMatchedYouTubeLyrics("Demo", "Band")
+    }
+
+    @Test
+    fun theRecordingsWordsCanComeFromAMatchChatGptPicksUnderAnotherName() {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        fake.handler = { request -> openAi.answer(request) ?: FakeSpotify.html(request, "") }
+        val account = File(app.noBackupFilesDir, "chatgpt.json").apply { delete() }
+        val signedIn = runBlocking {
+            ChatGpt(fake.client(), account, app.packageName).signIn(open = { url ->
+                openAi.authorize = url.toHttpUrl()
+                thread { openAi.comeBack() }
+            }, timeoutMs = 5_000)
+        }
+        assertEquals(ChatGptSignInResult.SIGNED_IN, signedIn)
+        openAi.reply = { 200 to FakeOpenAi.stream("1") }
+
+        seeMatchedYouTubeLyrics("Stay With Me", "Miki Matsubara", "真夜中のドア1", "松原みき", openAi)
+        assertTrue(openAi.asked.any { "1. 真夜中のドア1 | 松原みき" in it.getJSONArray("input").getJSONObject(0).getString("content") })
+    }
+
+    /** Opens lyrics for a Spotify result, so the app must find which YouTube Music recording to ask. */
+    private fun seeMatchedYouTubeLyrics(
+        title: String, artist: String, listedTitle: String = title, listedArtist: String = artist, openAi: FakeOpenAi? = null
+    ) {
+        val video = "demo0000000"
+        val words = "These are the matching recording's words"
+        fake.handler = { request ->
+            val url = request.url
+            val body = when {
+                url.host == "open.spotify.com" -> FakeSpotify.trackPage(title, "$artist · Album · Song · 2000")
+                url.host == "lrclib.net" -> "[]"
+                url.encodedPath == "/youtubei/v1/search" -> """{"contents":[{"musicResponsiveListItemRenderer":{
+                    "flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"$listedTitle"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"$listedArtist • Album • 3:20"}]}}}],
+                    "playlistItemData":{"videoId":"$video"}}}]}"""
+                url.encodedPath == "/youtubei/v1/next" && JSONObject(FakeSpotify.bodyOf(request)).optString("videoId") == video ->
+                    """{"tabs":[{"browseEndpoint":{"browseId":"MPLYt_demo"}}]}"""
+                url.encodedPath == "/youtubei/v1/browse" -> """{"contents":{"elementRenderer":{"newElement":{"type":{"componentType":{"model":{
+                    "timedLyricsModel":{"lyricsData":{"timedLyricsData":[{"lyricLine":"$words"}]}}}}}}}}}"""
+                else -> "{}"
+            }
+            openAi?.answer(request) ?: FakeSpotify.html(request, body)
+        }
+
+        launch()
+        resolveTyped()
+        click(string(R.string.lyrics_button))
+        waitForText(words)
+        val lookups = fake.requestedUrls.toList().zip(fake.requestBodies.toList())
+        assertTrue(lookups.any { (url, body) -> url.contains("/youtubei/v1/next") && JSONObject(body).optString("videoId") == video })
+    }
+
+    @Test
     fun aSongsWordsLookedUpAsItShowsAreTheOnesOpened() {
         MainActivity.lookAheadLyrics = true
         val held = java.util.concurrent.CountDownLatch(1)
