@@ -6,21 +6,37 @@ import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.app.Application
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.Binder
 import android.os.Bundle
+import android.os.IInterface
+import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Before
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
+import org.robolectric.shadows.ShadowAudioRecord
+import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowLooper
+import java.lang.reflect.Proxy
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -37,6 +53,7 @@ class PlaybackCaptureTest {
     @After
     fun withoutTheGrant() {
         PhoneAppOps.projectMedia = AppOpsManager.MODE_DEFAULT
+        ShadowAudioRecord.clearSource()
         PlaybackCapture.forget()
     }
 
@@ -83,8 +100,140 @@ class PlaybackCaptureTest {
             shadowOf(app).clearNextStartedActivities()
             assertNull(capture.open())
             assertNull(shadowOf(app).nextStartedActivity)
+
+            // One millisecond before ten minutes it still remembers the refusal.
+            ShadowLooper.idleMainLooper(599_999, TimeUnit.MILLISECONDS)
+            assertNull(capture.open())
+            assertNull(shadowOf(app).nextStartedActivity)
+            ShadowLooper.idleMainLooper(1, TimeUnit.MILLISECONDS)
+            val retry = listening.submit<Recording?> { capture.open() }
+            val requestAgain = waitFor { shadowOf(app).nextStartedActivity }
+            val retryActivity = Robolectric.buildActivity(CaptureAsk::class.java, requestAgain).create().get()
+            val permission = shadowOf(retryActivity).nextStartedActivityForResult
+            shadowOf(retryActivity).receiveResult(permission.intent, Activity.RESULT_CANCELED, null)
+            assertNull(retry.get(1, TimeUnit.SECONDS))
         } finally {
             listening.shutdownNow()
+        }
+    }
+
+    @Test
+    @Config(shadows = [PlaybackCaptureTest.ProjectionAudioBuilder::class])
+    fun grantedCaptureReturnsTheSamplesAndLetsTheProjectionGoWhenDone() {
+        PhoneAppOps.projectMedia = AppOpsManager.MODE_ALLOWED
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        ShadowLog.setLoggable(TIMING_LOG, Log.DEBUG)
+        ProjectionAudioBuilder.usages = null
+        var record: AudioRecord? = null
+        var chunk = 0
+        ShadowAudioRecord.setSourceProvider { made ->
+            record = made
+            object : ShadowAudioRecord.AudioRecordSource {
+                override fun readInShortArray(audioData: ShortArray, offsetInShorts: Int, sizeInShorts: Int, isBlocking: Boolean): Int = when (chunk++) {
+                    0 -> {
+                        audioData[offsetInShorts] = 17
+                        audioData[offsetInShorts + 1] = Short.MIN_VALUE
+                        2
+                    }
+                    1 -> 0
+                    else -> AudioRecord.ERROR_INVALID_OPERATION
+                }
+            }
+        }
+
+        val listening = Executors.newSingleThreadExecutor()
+        try {
+            val pending = listening.submit<Recording?> { PlaybackCapture(app).open() }
+            val asked = waitFor { shadowOf(app).nextStartedActivity }
+            val activity = Robolectric.buildActivity(CaptureAsk::class.java, asked).create().get()
+            val reply = givenAudioProjection()
+            shadowOf(activity).receiveResult(shadowOf(activity).nextStartedActivityForResult.intent, Activity.RESULT_OK, reply)
+            val holds = shadowOf(app).nextStartedService
+            val service = Robolectric.buildService(CaptureService::class.java, holds).create().startCommand(0, 1)
+            try {
+                val heard = checkNotNull(pending.get(2, TimeUnit.SECONDS)) {
+                    "No capture recorder was opened for ${ProjectionAudioBuilder.usages?.toList()}"
+                }
+                try {
+                    val buffer = ShortArray(4)
+                    assertEquals(2, heard.read(buffer, 1, 2))
+                    assertArrayEquals(shortArrayOf(0, 17, Short.MIN_VALUE, 0), buffer)
+                    val made = checkNotNull(record)
+                    assertEquals(16_000, made.sampleRate)
+                    assertEquals(AudioFormat.CHANNEL_IN_MONO, made.channelConfiguration)
+                    assertEquals(AudioFormat.ENCODING_PCM_16BIT, made.audioFormat)
+                    assertEquals(AudioRecord.RECORDSTATE_RECORDING, made.recordingState)
+                    assertEquals(
+                        setOf(AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_GAME, AudioAttributes.USAGE_UNKNOWN),
+                        checkNotNull(ProjectionAudioBuilder.usages).toSet()
+                    )
+                    assertEquals(0, heard.read(buffer, 1, 2))
+                    assertThrows(IllegalStateException::class.java) { heard.read(buffer, 1, 2) }
+                } finally {
+                    heard.close()
+                }
+                assertEquals(AudioRecord.STATE_UNINITIALIZED, checkNotNull(record).state)
+                assertTrue(ShadowLog.getLogsForTag(TIMING_LOG).any { it.msg == "captured 2 samples, loudest 32768" })
+                ShadowLooper.idleMainLooper(60, TimeUnit.SECONDS)
+                assertEquals(CaptureService::class.java.name, shadowOf(app).nextStoppedService?.component?.className)
+            } finally {
+                ShadowLooper.idleMainLooper(60, TimeUnit.SECONDS)
+                service.destroy()
+            }
+        } finally {
+            listening.shutdownNow()
+        }
+    }
+
+    /** The projection service says this granted projection can capture audio. A bare Binder cannot answer that. */
+    private fun givenAudioProjection(): Intent {
+        val binder = Binder()
+        val type = Class.forName("android.media.projection.IMediaProjection")
+        val projection = Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, _ ->
+            when (method.name) {
+                "asBinder" -> binder
+                "canProjectAudio" -> true
+                "getDisplayId" -> 0 // Android’s primary display in the test.
+                "start", "stop", "registerCallback", "unregisterCallback" -> null
+                else -> error("Unexpected projection call ${method.name}")
+            }
+        }
+        binder.attachInterface(checkNotNull(IInterface::class.java.cast(projection)), type.name)
+        return Intent().putExtras(Bundle().apply { putBinder("android.media.projection.extra.EXTRA_MEDIA_PROJECTION", binder) })
+    }
+
+    /** The sandbox has no Android audio policy service, but its recorder can still supply fake samples. */
+    @Implements(AudioRecord.Builder::class)
+    class ProjectionAudioBuilder {
+        @RealObject
+        lateinit var builder: AudioRecord.Builder
+        private lateinit var format: AudioFormat
+        private var bytes = 0
+
+        @Implementation
+        fun setAudioFormat(value: AudioFormat): AudioRecord.Builder {
+            format = value
+            return builder
+        }
+
+        @Implementation
+        fun setAudioPlaybackCaptureConfig(config: AudioPlaybackCaptureConfiguration): AudioRecord.Builder {
+            usages = config.matchingUsages
+            return builder
+        }
+
+        @Implementation
+        fun setBufferSizeInBytes(value: Int): AudioRecord.Builder {
+            bytes = value
+            return builder
+        }
+
+        @Implementation
+        fun build(): AudioRecord = AudioRecord(MediaRecorder.AudioSource.MIC, format.sampleRate, format.channelMask, format.encoding, bytes)
+
+        companion object {
+            @Volatile
+            var usages: IntArray? = null
         }
     }
 
