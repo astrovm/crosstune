@@ -52,6 +52,13 @@ class FuriganaTest {
     }
 
     @Test
+    fun theFirstChangedLetterCountsEvenWhenItStartsTheWord() {
+        val modern = checkNotNull(Furigana.byRule("ゐのゑ"))
+        assertEquals("いのえ", modern.text)
+        assertEquals(0, modern.first)
+    }
+
+    @Test
     fun everyReadingIsLaidWhereTheOldWayLaidIt() {
         val random = Random(954)
         repeat(20_000) {
