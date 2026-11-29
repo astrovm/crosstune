@@ -61,6 +61,9 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.android.controller.ServiceController
 import android.view.WindowManager
 import android.view.View
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.widget.ImageView
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -5101,6 +5104,12 @@ class ListeningTest {
     @Test
     fun onlyTheVisualsCanShowUntilATapBringsTheWordsBack() {
         demoWords(FakeHearing())
+        val window = checkNotNull(controller).get().window
+        fun bars() = checkNotNull(window.decorView.rootWindowInsets).let(WindowInsetsCompat::toWindowInsetsCompat)
+        val status = WindowInsetsCompat.Type.statusBars()
+        val navigation = WindowInsetsCompat.Type.navigationBars()
+        assertTrue(bars().isVisible(status))
+        assertTrue(bars().isVisible(navigation))
         click(string(R.string.visuals_show))
         waitUntil(TIMEOUT_MS) { visualsShown().isNotEmpty() }
         click(string(R.string.visuals_options))
@@ -5109,6 +5118,9 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { !shown("Demo one") }
         assertFalse(described(string(R.string.visuals_options)))
         assertTrue(visualsShown().isNotEmpty())
+        waitUntil(TIMEOUT_MS) { !bars().isVisible(status) && !bars().isVisible(navigation) }
+        assertEquals(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE,
+            WindowCompat.getInsetsController(window, window.decorView).systemBarsBehavior)
         // A tap anywhere brings the words back.
         val showWords = string(R.string.visuals_show_words)
         composeRule.onNode(SemanticsMatcher("shows the words") {
@@ -5116,6 +5128,27 @@ class ListeningTest {
         }).performClick()
         waitUntil(TIMEOUT_MS) { shown("Demo one") }
         assertTrue(visualsShown().isNotEmpty())
+        waitUntil(TIMEOUT_MS) { bars().isVisible(status) && bars().isVisible(navigation) }
+    }
+
+    @Test
+    fun keepingTheScreenAwakeFollowsTheSongAndEndsWhenLyricsClose() {
+        val phone = demoWordsTimedFor(takeSeconds = 308, playingMs = 308_000)
+        val window = checkNotNull(controller).get().window
+        fun awake() = window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
+        fun playing(on: Boolean) {
+            val following = checkNotNull(phone.playing.value)
+            phone.playing.value = following.copy(clock = following.clock.copy(playing = on))
+        }
+        assertFalse(awake())
+        playing(true)
+        waitUntil(TIMEOUT_MS) { awake() }
+        playing(false)
+        waitUntil(TIMEOUT_MS) { !awake() }
+        playing(true)
+        waitUntil(TIMEOUT_MS) { awake() }
+        closeWords()
+        waitUntil(TIMEOUT_MS) { !awake() }
     }
 
     @Test
