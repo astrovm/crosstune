@@ -149,9 +149,11 @@ class LayerSwipeTest {
     }
 
     @Test
-    fun noVerticalMovementDoesNotStartASwipe() {
+    fun aZeroVerticalDeltaDoesNotOpenTheLayerAbove() {
         assertEquals(0f, swipe.drag(0f, 0), 0f)
-        assertNull(swipe.to)
+        assertEquals(Screen.MAIN, swipe.to)
+        swipe.release(0f)
+        assertEquals(false, swipe.carryOn)
         assertEquals(emptyList<String>(), said)
     }
 

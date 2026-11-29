@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlin.math.sign
 
 /**
  * A screen a swipe reaches: [go] gets there, and [back], for one that's opened as the finger starts,
@@ -85,16 +84,12 @@ internal class LayerSwipe {
     fun drag(amount: Float, time: Long): Float {
         if (carryOn != null) return 0f
         if (layer == null) {
-            val direction = amount.sign
-            val started = when (direction) {
-                -1f -> up
-                1f -> down
-                else -> null
-            } ?: return 0f
+            val movingUp = amount < 0f
+            val started = (if (movingUp) up else down) ?: return 0f
             // The screen it reaches has to be there to follow the finger, so one that opens is opened now.
             if (started.back != null) started.go()
             layer = started
-            upward = direction == -1f
+            upward = movingUp
             tracker.resetTracking()
             travelled = 0f
             to = started.to
@@ -328,7 +323,8 @@ internal fun Modifier.swipeLayers(downFromTop: Boolean = false): Modifier {
             onDragEnd = { swipe.release() },
             onDragCancel = { swipe.release(0f) }
         ) { change, amount ->
-            val canStart = !downFromTop || atTop[0] || amount.sign != 1f
+            val movingDown = amount > 0f
+            val canStart = !downFromTop || atTop[0] || !movingDown
             if (!canStart && !swipe.swiping) return@detectVerticalDragGestures
             swipe.drag(amount, change.uptimeMillis)
         }
