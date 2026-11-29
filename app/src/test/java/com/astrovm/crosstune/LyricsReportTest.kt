@@ -80,6 +80,7 @@ class LyricsReportTest {
 
     @Before
     fun setUp() {
+        FakeDomainVerification.absent(app)
         TimingLog.clear()
         MainActivity.httpClientFactory = { fake.client() }
         MainActivity.systemDispatcher = Dispatchers.Unconfined
