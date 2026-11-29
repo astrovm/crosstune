@@ -5676,6 +5676,16 @@ class ListeningTest {
     }
 
     @Test
+    fun floatingWordsCanBeLeftAtTheTopLeftCorner() {
+        prefs().edit().putInt("floating_left", 0).putInt("floating_top", 0).commit()
+        val floating = floatOverApps(FakeHearing())
+        val window = overlay(floating.get()).layoutParams as WindowManager.LayoutParams
+        assertEquals(0, window.x)
+        assertEquals(0, window.y)
+        floating.destroy()
+    }
+
+    @Test
     fun floatingWordsAreMovedSidewaysOrPinchedBiggerWhereTheyAre() {
         val floating = floatOverApps(FakeHearing())
         val view = overlay(floating.get())
@@ -5704,6 +5714,8 @@ class ListeningTest {
         }
         touch(MotionEvent.ACTION_DOWN, 100f)
         pinch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 100f)
+        pinch(MotionEvent.ACTION_MOVE, 0f)
+        assertEquals(1f, controllerModel().uiState.floating.scale, 0.01f)
         pinch(MotionEvent.ACTION_MOVE, 150f)
         composeRule.waitForIdle()
         assertEquals(1.5f, controllerModel().uiState.floating.scale, 0.01f)

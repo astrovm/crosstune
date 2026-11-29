@@ -388,7 +388,8 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
         private var gesture = Gesture.NONE
         private var downX = 0f
         private var downY = 0f
-        private var from = Rect()
+        private var fromX = 0
+        private var fromY = 0
         private var pinchFrom = 0f
         private var scaleFrom = 1f
 
@@ -403,7 +404,8 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX
                     downY = event.rawY
-                    from = Rect(params.x, params.y, params.x + params.width, params.y)
+                    fromX = params.x
+                    fromY = params.y
                     gesture = if (editor?.contains(event.x.toInt(), event.y.toInt()) == true) Gesture.EDITOR else Gesture.NONE
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> if (gesture != Gesture.EDITOR) {
@@ -482,8 +484,8 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
                     return
                 }
                 else -> {
-                    params.x = (from.left + dx).coerceIn(0, maxOf(0, screen.widthPixels - params.width))
-                    params.y = (from.top + dy).coerceIn(0, maxOf(0, screen.heightPixels - height))
+                    params.x = (fromX + dx).coerceIn(0, maxOf(0, screen.widthPixels - params.width))
+                    params.y = (fromY + dy).coerceIn(0, maxOf(0, screen.heightPixels - height))
                     showCloseTarget()
                     hover(event.rawX, event.rawY)
                 }
