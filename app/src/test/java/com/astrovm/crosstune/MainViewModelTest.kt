@@ -4013,11 +4013,10 @@ class MainViewModelTest {
         assertEquals(listOf("Hush"), model.uiState.songSearch.map { it.title })
         assertFalse(model.uiState.isAskingForSongs)
         assertEquals(0, model.uiState.songsFromChatGpt)
-        model.dismissSongSearch()
+        // Choosing a song closes the search and uses its own link as if it had been pasted.
+        model.chooseSong(MusicMetadata("Hush", "Band", url = "https://www.deezer.com/track/4"))
         assertTrue(model.uiState.songSearch.isEmpty())
         assertEquals("", model.uiState.songSearchQuery)
-        // A song with a link of its own is opened as that link, as if it had been pasted.
-        model.chooseSong(MusicMetadata("Hush", "Band", url = "https://www.deezer.com/track/4"))
         assertEquals("https://www.deezer.com/track/4", model.uiState.linkText)
         // Its lookup runs on another thread and ends by clearing the box, which would clear the next song's name as well.
         until("looked the link up") { !model.uiState.isLoading }
