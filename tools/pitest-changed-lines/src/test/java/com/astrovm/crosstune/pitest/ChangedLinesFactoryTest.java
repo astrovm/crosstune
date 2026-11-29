@@ -173,6 +173,20 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void androidVisibilityWiringDoesNotHideTheAppResizingOrPausing() {
+        String preview = "com/astrovm/crosstune/MilkdropView";
+        String backdrop = "com/astrovm/crosstune/MilkdropBehind";
+        String method = "onVisibilityAggregated";
+        String file = "Milkdrop.kt";
+        String signature = "(Z)V";
+        assertTrue(AppMutationExclusions.ignore(changedCall(preview, file, method, signature, "removed call to android/view/TextureView::onVisibilityAggregated")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(backdrop, file, method, signature, "removed call to android/view/SurfaceView::onVisibilityAggregated")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(preview, file, method, signature, "removed call to com/astrovm/crosstune/MilkdropView::resize")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(backdrop, file, method, signature, "removed call to com/astrovm/crosstune/GlThread::pause")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(backdrop, file, method, signature, "removed call to android/view/TextureView::onVisibilityAggregated")));
+    }
+
+    @Test
     public void nothingToDisposeDoesNotHideRestoringTheWindow() throws IOException {
         String owner = "com/astrovm/crosstune/LyricsScreenKt";
         String file = "LyricsScreen.kt";

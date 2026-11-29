@@ -94,6 +94,7 @@ final class AppMutationExclusions {
             // Android's Activity callback is separate from how the song is opened, which stays in scope.
             case "OpenSongActivity.kt" -> method.equals("onCreate") && change.equals(CALL + "android/app/Activity::onCreate");
             case "SongRecognizers.kt" -> recognizerWiring(mutation, method, change);
+            case "Milkdrop.kt" -> visualVisibilityWiring(mutation, method, change);
             // The framework's tile callback is empty. The calls that open lyrics or paste a link are tested.
             case "LyricsTileService.kt", "ClipboardTileService.kt" -> change.equals(CALL + "android/service/quicksettings/TileService::onClick");
             default -> false;
@@ -111,6 +112,16 @@ final class AppMutationExclusions {
         // Android's creation callback has no recognizer logic. Starting listening and closing stay in scope.
         return owner.equals("com/astrovm/crosstune/RecognizeSongActivity") && method.equals("onCreate") &&
             descriptor.equals("(Landroid/os/Bundle;)V") && change.equals(CALL + "android/app/Activity::onCreate");
+    }
+
+    private static boolean visualVisibilityWiring(MutationDetails mutation, String method, String change) {
+        if (!method.equals("onVisibilityAggregated") || !mutation.getId().getLocation().getMethodDesc().equals("(Z)V")) return false;
+        // The base classes handle Android's visibility callback. The app's buffer resize and pause stay in scope.
+        return switch (mutation.getClassName().asInternalName()) {
+            case "com/astrovm/crosstune/MilkdropView" -> change.equals(CALL + "android/view/TextureView::onVisibilityAggregated");
+            case "com/astrovm/crosstune/MilkdropBehind" -> change.equals(CALL + "android/view/SurfaceView::onVisibilityAggregated");
+            default -> false;
+        };
     }
 
     private static boolean lyricsDecoration(String method, String change) {
