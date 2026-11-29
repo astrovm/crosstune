@@ -8,6 +8,7 @@ import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
+import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.LocalVariableNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
@@ -94,6 +95,20 @@ final class GeneratedCode {
 
     private static boolean composerCall(AbstractInsnNode node, String name, String descriptor) {
         return node instanceof MethodInsnNode call && COMPOSER.equals(call.owner) && name.equals(call.name) && descriptor.equals(call.desc);
+    }
+
+    /** The strictness of the minimum's tie check cannot change the date string it gives back. */
+    static boolean minimumDateTie(AbstractInsnNode instruction) {
+        if (instruction.getOpcode() != Opcodes.IFLE || !(previousCode(instruction) instanceof MethodInsnNode compare) ||
+            !compare.owner.equals("java/lang/Comparable") || !compare.name.equals("compareTo") || !compare.desc.equals("(Ljava/lang/Object;)I")) return false;
+        if (!(previousCode(compare) instanceof VarInsnNode candidate) || candidate.getOpcode() != Opcodes.ALOAD ||
+            !(previousCode(candidate) instanceof VarInsnNode best) || best.getOpcode() != Opcodes.ALOAD ||
+            !(previousCode(best) instanceof VarInsnNode saved) || saved.getOpcode() != Opcodes.ASTORE || saved.var != candidate.var) return false;
+        AbstractInsnNode cast = previousCode(saved);
+        return cast != null && cast.getOpcode() == Opcodes.CHECKCAST &&
+            previousCode(cast) instanceof MethodInsnNode read && read.owner.equals("org/json/JSONObject") && read.name.equals("getString") &&
+            read.desc.equals("(Ljava/lang/String;)Ljava/lang/String;") &&
+            previousCode(read) instanceof LdcInsnNode key && "first-release-date".equals(key.cst);
     }
 
     /** Kotlin returns a suspend call's result directly when the result is the coroutine marker. */

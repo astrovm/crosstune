@@ -176,6 +176,26 @@ public class GeneratedCodeTest {
     }
 
     @Test
+    public void choosingEitherCopyOfTheSameMinimumDateMakesNoDifference() {
+        MethodNode method = new MethodNode();
+        Label next = new Label();
+        method.visitVarInsn(Opcodes.ILOAD, 3);
+        method.visitJumpInsn(Opcodes.IFLE, next);
+        method.visitVarInsn(Opcodes.ALOAD, 0);
+        method.visitLdcInsn("first-release-date");
+        method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "org/json/JSONObject", "getString", "(Ljava/lang/String;)Ljava/lang/String;", false);
+        method.visitTypeInsn(Opcodes.CHECKCAST, "java/lang/Comparable");
+        method.visitVarInsn(Opcodes.ASTORE, 1);
+        method.visitVarInsn(Opcodes.ALOAD, 2);
+        method.visitVarInsn(Opcodes.ALOAD, 1);
+        method.visitMethodInsn(Opcodes.INVOKEINTERFACE, "java/lang/Comparable", "compareTo", "(Ljava/lang/Object;)I", true);
+        method.visitJumpInsn(Opcodes.IFLE, next);
+        method.visitLabel(next);
+        assertFalse(GeneratedCode.minimumDateTie(method.instructions.get(index(method, Opcodes.IFLE, false))));
+        assertTrue(GeneratedCode.minimumDateTie(method.instructions.get(index(method, Opcodes.IFLE, true))));
+    }
+
+    @Test
     public void checkingForARestartScopeIsComposeEvenThroughALocalAndDup() {
         assertTrue(generated(nullCheck("endRestartGroup", "Landroidx/compose/runtime/ScopeUpdateScope;"), Opcodes.IFNULL));
         assertFalse(generated(nullCheck("rememberedValue", "Ljava/lang/Object;"), Opcodes.IFNULL));
