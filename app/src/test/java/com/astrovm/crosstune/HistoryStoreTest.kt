@@ -56,7 +56,7 @@ class HistoryStoreTest {
 
         val old = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
         val storedAlbum = old.getJSONObject(0).getJSONObject("destinations").getJSONObject(service)
-        assertEquals(maxOf(MATCH_VERSION, 12), storedAlbum.getInt("matcher"))
+        assertEquals(MATCH_VERSION, storedAlbum.getInt("matcher"))
         storedAlbum.put("matcher", 11)
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         assertEquals(listOf(album.copy(destinationLinks = emptyMap()), song), HistoryStore(preferences).load())
@@ -181,6 +181,24 @@ class HistoryStoreTest {
         val again = named(175_000)
         store.add(again)
         assertEquals(listOf(again, album), HistoryStore(preferences).load())
+    }
+
+    @Test
+    fun punctuationAloneDoesNotNameARecording() {
+        val first = entry(1).let { it.copy(metadata = MusicMetadata("...", "Band")) }
+        val second = entry(2, service = MusicService.SPOTIFY).let { it.copy(metadata = MusicMetadata("!!!", "Band")) }
+        store.add(first)
+        store.add(second)
+        assertEquals(listOf(second, first), HistoryStore(preferences).load())
+    }
+
+    @Test
+    fun aRecordingStillMatchesWhenOnlyTheNewLinkSaysItsLength() {
+        val first = entry(1).let { it.copy(metadata = MusicMetadata("Night Sky", "Band")) }
+        val second = entry(2, service = MusicService.SPOTIFY).let { it.copy(metadata = first.metadata.copy(lengthMs = 180_000)) }
+        store.add(first)
+        store.add(second)
+        assertEquals(listOf(second), HistoryStore(preferences).load())
     }
 
     @Test
@@ -371,6 +389,17 @@ class HistoryStoreTest {
         val latest = saved.copy(tracks = listOf(track.copy(url = null, album = "Unrelated Album")))
 
         assertEquals(track, entry.afterAlbumLookup(latest).metadata.tracks.single())
+    }
+
+    @Test
+    fun aCatalogueRefreshFillsAnEmptyListAndKeepsTheKnownTotal() {
+        val entry = entry(1, type = ItemType.PLAYLIST).let { it.copy(metadata = it.metadata.copy(trackCount = 150)) }
+        val shownTracks = listOf(MusicMetadata("Night Sky", "Band"))
+        val refreshed = entry.afterAlbumLookup(entry.metadata.copy(tracks = shownTracks, trackCount = null))
+        assertEquals(shownTracks, refreshed.metadata.tracks)
+        assertEquals(150, refreshed.metadata.trackCount)
+        val unknownTotal = entry.copy(metadata = entry.metadata.copy(trackCount = null))
+        assertEquals(150, unknownTotal.afterAlbumLookup(entry.metadata).metadata.trackCount)
     }
 
     @Test
