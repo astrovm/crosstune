@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import androidx.annotation.DrawableRes
+import androidx.annotation.VisibleForTesting
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -200,7 +201,9 @@ private val PARENTS = mapOf(
 private fun parent(key: String): String? = if (key in PARENTS) PARENTS[key] else SOURCES_PAGE
 
 /** How deep a page is: the list, a page it opens, and so on down to a source's own. */
-private fun depth(key: String?): Int = if (key == null) 0 else 1 + depth(parent(key))
+/** How many pages down from the list [key] is, which says the way a page slides in. */
+@VisibleForTesting
+internal fun depth(key: String?): Int = if (key == null) 0 else 1 + depth(parent(key))
 
 /** A modifier for each row that opens one of [pages]; the row of the page gone [backFrom] has the remote again. */
 @Composable

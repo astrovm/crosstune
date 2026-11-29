@@ -370,6 +370,18 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun aPageIsDeeperThanTheOneThatOpensItSoItSlidesInOverIt() {
+        assertEquals(listOf(0, 1, 2, 3), listOf(null, "links", "sources", "spotify").map(::depth))
+        assertEquals(listOf(2, 2), listOf("visuals", "licenses").map(::depth))
+    }
+
+    @Test
+    fun theVisualsHaveTheirOwnHeadingUnderAppearance() {
+        show(UiState(), openSource = "look")
+        composeRule.onNodeWithText(string(R.string.settings_visuals_title)).performScrollTo().assertExists()
+    }
+
+    @Test
     fun theVisualsPageOpensFromTheList() {
         show(UiState(), openSource = "visuals")
         composeRule.onNodeWithText(string(R.string.setting_visuals_list)).assertExists()
