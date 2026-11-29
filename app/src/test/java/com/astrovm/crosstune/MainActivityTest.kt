@@ -97,7 +97,9 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -133,6 +135,7 @@ class MainActivityTest {
 
     @Before
     fun setUp() {
+        FakeDomainVerification.absent(app)
         MainActivity.httpClientFactory = { fake.client() }
         // What Android says about apps and links is read as the screen asks, so each step sees it.
         MainActivity.systemDispatcher = Dispatchers.Unconfined
@@ -165,6 +168,28 @@ class MainActivityTest {
     }
 
     // region helpers
+
+    @Test
+    fun theQueueAndSleepTimerStayWithTheAppAcrossScreens() {
+        MainActivity.playbackFactory = { FakePlayback() }
+        val screen = android.content.ContextWrapper(app)
+        val queue = MainActivity.playQueue(screen)
+        val order = MainActivity.queueOrder(screen)
+        val timer = MainActivity.sleepTimer(screen)
+        timer.after(5)
+        assertSame(queue, MainActivity.playQueue(app))
+        assertSame(order, MainActivity.queueOrder(app))
+        assertSame(timer, MainActivity.sleepTimer(app))
+        assertNotNull(timer.set.value)
+
+        val anotherApp = object : android.content.ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+        }
+        assertNotSame(queue, MainActivity.playQueue(anotherApp))
+        assertNotSame(order, MainActivity.queueOrder(anotherApp))
+        assertNotSame(timer, MainActivity.sleepTimer(anotherApp))
+        assertNull(timer.set.value)
+    }
 
     /** What the Quick Settings tile and launcher shortcut send. */
     /**
@@ -390,6 +415,7 @@ class MainActivityTest {
         })
         waitUntil { shadowOf(app).peekNextStartedActivity() != null }
         assertEquals("https://www.deezer.com/track/123", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.dataString)
+        assertEquals(listOf("open_in:DEEZER"), shadowOf(app.getSystemService(ShortcutManager::class.java)).reportedShortcutsUsed)
         // Deezer has no cover for it, so Apple's is looked for too.
         assertTrue(fake.requestedUrls.all { it.startsWith("https://api.deezer.com/search") || it.startsWith("https://itunes.apple.com/search") })
     }
@@ -2657,6 +2683,7 @@ class MainActivityTest {
     }
 
     @Test
+    @Config(sdk = [31])
     fun onlyAMusicLinkCopiedMomentsAgoIsLookedUp() {
         respondWithTrack("Copied Song", "Artist · Song")
         launch()
@@ -2681,6 +2708,17 @@ class MainActivityTest {
         copied("https://open.spotify.com/track/$TRACK_ID", linkScore = 0.9f)
         comeBack()
         waitForText("Copied Song")
+    }
+
+    @Test
+    fun aCopiedMusicLinkIsFreshAtEitherEndOfItsTimeWindow() {
+        val copiedAt = 1_700_000_000_000L
+        val tenMinutes = 600_000L
+        assertTrue(MainActivity.isFreshCopy(copiedAt, copiedAt - 1, copiedAt))
+        assertTrue(MainActivity.isFreshCopy(copiedAt, copiedAt - 1, copiedAt + tenMinutes))
+        assertFalse(MainActivity.isFreshCopy(copiedAt, copiedAt - 1, copiedAt - 1))
+        assertFalse(MainActivity.isFreshCopy(copiedAt, copiedAt - 1, copiedAt + tenMinutes + 1))
+        assertFalse(MainActivity.isFreshCopy(copiedAt, copiedAt, copiedAt))
     }
 
     @Test
@@ -3023,6 +3061,7 @@ class MainActivityTest {
     }
 
     @Test
+    @Config(sdk = [33])
     fun manualTrackIdResolvesAndResultActionsWork() {
         respondWithTrack("Cut To The Feeling", "Carly Rae Jepsen · Song · 2017")
         val activity = launch()
@@ -5763,6 +5802,7 @@ class MainActivityTest {
     }
 
     @Test
+    @Config(sdk = [33])
     fun signingInWithChatGptUsesThePlanSaysSoOnceAndSignsOut() {
         val openAi = FakeOpenAi(System::currentTimeMillis)
         fake.handler = { request -> openAi.answer(request) ?: FakeSpotify.html(request, "") }
@@ -5874,6 +5914,7 @@ class MainActivityTest {
     }
 
     @Test
+    @Config(sdk = [31])
     fun theLookCanBeLightOrDarkWhateverThePhoneIs() {
         launch()
         val uiModes = app.getSystemService(UiModeManager::class.java)
