@@ -93,10 +93,24 @@ final class AppMutationExclusions {
             case "FloatingLyricsService.kt" -> SERVICE_LIFECYCLE.contains(change);
             // Android's Activity callback is separate from how the song is opened, which stays in scope.
             case "OpenSongActivity.kt" -> method.equals("onCreate") && change.equals(CALL + "android/app/Activity::onCreate");
+            case "SongRecognizers.kt" -> recognizerWiring(mutation, method, change);
             // The framework's tile callback is empty. The calls that open lyrics or paste a link are tested.
             case "LyricsTileService.kt", "ClipboardTileService.kt" -> change.equals(CALL + "android/service/quicksettings/TileService::onClick");
             default -> false;
         };
+    }
+
+    private static boolean recognizerWiring(MutationDetails mutation, String method, String change) {
+        String owner = mutation.getClassName().asInternalName();
+        String descriptor = mutation.getId().getLocation().getMethodDesc();
+        // No app code calls the package name getter. The same record's label, intent and local flag are used.
+        if (owner.equals("com/astrovm/crosstune/SongRecognizer")) {
+            return method.equals("getPackageName") && descriptor.equals("()Ljava/lang/String;") &&
+                change.equals("replaced return value with \"\" for com/astrovm/crosstune/SongRecognizer::getPackageName");
+        }
+        // Android's creation callback has no recognizer logic. Starting listening and closing stay in scope.
+        return owner.equals("com/astrovm/crosstune/RecognizeSongActivity") && method.equals("onCreate") &&
+            descriptor.equals("(Landroid/os/Bundle;)V") && change.equals(CALL + "android/app/Activity::onCreate");
     }
 
     private static boolean lyricsDecoration(String method, String change) {

@@ -155,6 +155,24 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void recognizerFrameworkWiringDoesNotHideTheLabelOrTheLaunch() {
+        String file = "SongRecognizers.kt";
+        String recognizer = "com/astrovm/crosstune/SongRecognizer";
+        String activity = "com/astrovm/crosstune/RecognizeSongActivity";
+        String text = "()Ljava/lang/String;";
+        String empty = "replaced return value with \"\" for " + recognizer + "::";
+        assertTrue(AppMutationExclusions.ignore(changedCall(recognizer, file, "getPackageName", text, empty + "getPackageName")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(recognizer, file, "getLabel", text, empty + "getLabel")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(recognizer, file, "getIntent", "()Landroid/content/Intent;", "replaced return value with null for " + recognizer + "::getIntent")));
+        String create = "(Landroid/os/Bundle;)V";
+        String superCall = "removed call to android/app/Activity::onCreate";
+        assertTrue(AppMutationExclusions.ignore(changedCall(activity, file, "onCreate", create, superCall)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(activity + "2", file, "onCreate", create, superCall)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(activity, file, "onCreate", create, "removed call to android/app/Activity::startActivity")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(activity, file, "onCreate", create, "removed call to android/app/Activity::finish")));
+    }
+
+    @Test
     public void nothingToDisposeDoesNotHideRestoringTheWindow() throws IOException {
         String owner = "com/astrovm/crosstune/LyricsScreenKt";
         String file = "LyricsScreen.kt";
