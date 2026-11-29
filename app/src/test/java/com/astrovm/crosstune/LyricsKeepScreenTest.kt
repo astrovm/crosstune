@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
@@ -182,8 +183,12 @@ class LyricsKeepScreenTest {
             manager.setApplicationIcon(app, ColorDrawable(color))
         }
         var app by mutableStateOf<String?>(colored)
+        var playing by mutableStateOf(false)
+        var hasSource by mutableStateOf(true)
+        var microphone by mutableStateOf(MicAccess.ALLOWED)
         composeRule.setContent {
-            CrosstuneTheme { LyricsScreen(state(following(playing = false, app = "Music").copy(appPackage = app)), ScreenActions()) }
+            val source = if (hasSource) following(playing, app = "Music").copy(appPackage = app) else null
+            CrosstuneTheme { LyricsScreen(state(source).copy(microphone = microphone), ScreenActions(onPlayPause = { playing = !playing })) }
         }
         val button = composeRule.onNodeWithContentDescription(composeRule.activity.getString(R.string.lyrics_following_app, "Music"))
         fun picture(): List<Color> {
@@ -204,5 +209,29 @@ class LyricsKeepScreenTest {
         assertTrue("A note fills in for the missing icon", note != blank)
         composeRule.runOnIdle { app = null }
         assertEquals(note, picture())
+
+        fun badgeHasInkInTheMiddle(): Boolean {
+            val pixels = button.captureToImage().toPixelMap()
+            val x = pixels.width / 2 + pixels.height * 3 / 16
+            return pixels[x, pixels.height * 2 / 3].luminance() > 0.75f
+        }
+        composeRule.onNodeWithContentDescription(composeRule.activity.getString(R.string.lyrics_play)).assertExists()
+        assertTrue("Play draws a triangle through its center", badgeHasInkInTheMiddle())
+        button.performClick()
+        composeRule.onNodeWithContentDescription(composeRule.activity.getString(R.string.lyrics_pause)).assertExists()
+        assertFalse("Pause has a gap between its two bars", badgeHasInkInTheMiddle())
+        composeRule.runOnIdle { hasSource = false }
+        button.assertDoesNotExist()
+        val listen = composeRule.onNodeWithContentDescription(composeRule.activity.getString(R.string.lyrics_listen_along))
+        fun microphoneHasASlash(): Boolean {
+            val pixels = listen.captureToImage().toPixelMap()
+            val x = pixels.width * 13 / 20
+            val nearSlash = pixels[x, pixels.height * 13 / 20].luminance()
+            val awayFromSlash = pixels[x, pixels.height * 7 / 20].luminance()
+            return awayFromSlash - nearSlash > 0.1f
+        }
+        assertFalse("An allowed microphone has no slash", microphoneHasASlash())
+        composeRule.runOnIdle { microphone = MicAccess.DENIED }
+        assertTrue("The icon shows that the microphone is not allowed", microphoneHasASlash())
     }
 }
