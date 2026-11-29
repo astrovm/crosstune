@@ -210,6 +210,53 @@ class MainActivityTest {
         assertNull(timer.set.value)
     }
 
+    @Test
+    fun theBackgroundPlaylistKeepsTheAppVersionAndTheCurrentWakeChoice() {
+        val service = MusicService.SPOTIFY
+        val phone = FakePlayback().apply { access = true; unlocked = false; lockless = true }
+        MainActivity.playbackFactory = { phone }
+        val version = "v4.5.6"
+        shadowOf(app.packageManager).getInternalMutablePackageInfo(app.packageName).versionName = version
+        val agents = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val secondId = "2secondBBBBBBBBBBBBBBB"
+        val thirdId = "3thirdCCCCCCCCCCCCCCCC"
+        fake.handler = { request ->
+            if (request.url.host == "musicbrainz.org") agents += request.header("User-Agent").orEmpty()
+            when {
+                request.url.host == "labs.api.listenbrainz.org" -> FakeSpotify.html(request, """[{"spotify_track_ids":[]}]""")
+                request.url.encodedPath == "/ws/2/artist" -> FakeSpotify.html(request, """{"artists":[{"id":"band","name":"Band"}]}""")
+                request.url.host == "musicbrainz.org" -> FakeSpotify.html(request, """{"relations":[{"url":{"resource":"https://open.spotify.com/artist/6hp2uD84OrQ3u3ukmTjLz2"}}]}""")
+                else -> FakeSpotify.html(request, FakeSpotify.artistPage("Band", Triple("Second Song", secondId, 200), Triple("Third Song", thirdId, 180)))
+            }
+        }
+        shadowOf(app.packageManager).installPackage(installedApp(service.packageName, "Spotify"))
+        launch()
+
+        val songs = listOf("First Song", "Second Song", "Third Song").map { MusicMetadata(it, "Band") }
+        val queue = MainActivity.playQueue(app)
+        val playing = phone.inApp(service.packageName)
+        fun tracksAdvance(song: MusicMetadata, from: Long) {
+            composeRule.runOnIdle { playing.value = AppPlays(song, from) }
+            composeRule.runOnIdle { playing.value = AppPlays(MusicMetadata("An album track", "Band"), from + 1) }
+        }
+        try {
+            runBlocking { queue.play(songs, service, service.packageName, 1, listOf(songs.first())) }
+            tracksAdvance(songs[0], 3)
+            waitUntil { phone.opened.size == 1 }
+            assertEquals(service.packageName to "https://open.spotify.com/track/$secondId", phone.opened.single())
+            assertEquals(setOf("Crosstune/$version (https://github.com/astrovm/crosstune)"), agents.toSet())
+            assertEquals(0, phone.woken)
+
+            prefs().edit().putBoolean(MainViewModel.KEY_WAKES_FOR_NEXT_SONG, true).commit()
+            tracksAdvance(songs[1], 5)
+            waitUntil { phone.opened.size == 2 }
+            assertEquals(service.packageName to "https://open.spotify.com/track/$thirdId", phone.opened.last())
+            assertEquals(1, phone.woken)
+        } finally {
+            queue.stop()
+        }
+    }
+
     /** What the Quick Settings tile and launcher shortcut send. */
     /**
      * Waits for [condition], meanwhile running what background work hands back to the main thread,
