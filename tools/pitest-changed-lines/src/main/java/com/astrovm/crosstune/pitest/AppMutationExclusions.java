@@ -86,6 +86,10 @@ final class AppMutationExclusions {
                     change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer"));
             case "MainActivity.kt" -> MAIN_LIFECYCLE.contains(change) ||
                 mutation.getClassName().asInternalName().endsWith("/MainActivity$Companion") && MAIN_TEST_ACCESSORS.contains(method);
+            // Kotlin emits this helper for reflective access to the delegate. The app reads and writes the state itself.
+            case "MainViewModel.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MainViewModel") &&
+                method.equals("getUiState$delegate") && mutation.getId().getLocation().getMethodDesc().equals("(Lcom/astrovm/crosstune/MainViewModel;)Ljava/lang/Object;") &&
+                change.equals("replaced return value with null for com/astrovm/crosstune/MainViewModel::getUiState$delegate");
             case "FloatingLyricsService.kt" -> SERVICE_LIFECYCLE.contains(change);
             // Android's Activity callback is separate from how the song is opened, which stays in scope.
             case "OpenSongActivity.kt" -> method.equals("onCreate") && change.equals(CALL + "android/app/Activity::onCreate");

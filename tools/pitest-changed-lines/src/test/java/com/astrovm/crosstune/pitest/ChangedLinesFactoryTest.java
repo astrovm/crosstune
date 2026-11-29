@@ -140,6 +140,18 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void theUnusedDelegateHelperDoesNotExcludeReadingOrWritingScreenState() {
+        String model = "com/astrovm/crosstune/MainViewModel";
+        String file = "MainViewModel.kt";
+        String uiState = "Lcom/astrovm/crosstune/UiState;";
+        String reflection = "(L" + model + ";)Ljava/lang/Object;";
+        String nullReturn = "replaced return value with null for " + model + "::";
+        assertTrue(AppMutationExclusions.ignore(changedCall(model, file, "getUiState$delegate", reflection, nullReturn + "getUiState$delegate")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(model, file, "getUiState", "()" + uiState, nullReturn + "getUiState")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(model, file, "setUiState", "(" + uiState + ")V", "removed call to androidx/compose/runtime/MutableState::setValue")));
+    }
+
+    @Test
     public void onAChangedLineTheAppsMethodIsMutatedAndKotlinsBridgeToItIsnt() throws IOException {
         MutationInterceptor changed = interceptor(List.of(WORDS.substring(0, WORDS.lastIndexOf('/') + 1) + "Words.kt:" + LINE));
         changed.begin(new ClassTree(words()));
