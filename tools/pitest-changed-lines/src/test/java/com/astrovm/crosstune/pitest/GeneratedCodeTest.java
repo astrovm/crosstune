@@ -29,6 +29,61 @@ public class GeneratedCodeTest {
     }
 
     @Test
+    public void theUnnamedDefaultArgumentMaskIsCompose() {
+        MethodNode method = checking(m -> {
+            m.visitVarInsn(Opcodes.ILOAD, 3);
+            m.visitInsn(Opcodes.ICONST_1);
+            m.visitInsn(Opcodes.IAND);
+        });
+        assertTrue(generated(method, Opcodes.IAND));
+        assertTrue(generated(method, Opcodes.IFEQ));
+    }
+
+    @Test
+    public void anInlinedComposablesChangeMaskIsCompose() {
+        MethodNode method = checking(m -> {
+            m.visitVarInsn(Opcodes.ILOAD, 0);
+            m.visitVarInsn(Opcodes.ISTORE, 5);
+            m.visitVarInsn(Opcodes.ILOAD, 5);
+        });
+        assertTrue(generated(method, Opcodes.IFEQ));
+    }
+
+    @Test
+    public void aFormerMaskSlotCanHoldAnAppValue() {
+        MethodNode method = checking(m -> {
+            m.visitVarInsn(Opcodes.ILOAD, 0);
+            m.visitVarInsn(Opcodes.ISTORE, 3);
+            m.visitVarInsn(Opcodes.ILOAD, 3);
+        });
+        assertFalse(generated(method, Opcodes.IFEQ));
+    }
+
+    @Test
+    public void aChangedMaskTestTurnedIntoABooleanIsStillCompose() {
+        assertTrue(generated(orWithBooleanFrom(2), Opcodes.IOR));
+        assertFalse(generated(orWithBooleanFrom(0), Opcodes.IOR));
+    }
+
+    private static MethodNode orWithBooleanFrom(int local) {
+        return checking(m -> {
+            Label no = new Label();
+            Label joined = new Label();
+            m.visitInsn(Opcodes.ICONST_0);
+            m.visitVarInsn(Opcodes.ILOAD, local);
+            m.visitInsn(Opcodes.ICONST_1);
+            m.visitInsn(Opcodes.IAND);
+            m.visitJumpInsn(Opcodes.IFEQ, no);
+            m.visitInsn(Opcodes.ICONST_1);
+            m.visitJumpInsn(Opcodes.GOTO, joined);
+            m.visitLabel(no);
+            m.visitInsn(Opcodes.ICONST_0);
+            m.visitLabel(joined);
+            m.visitInsn(Opcodes.IOR);
+        });
+    }
+
+    @Test
     public void theAppsOwnNumberIsntCompose() {
         MethodNode method = checking(m -> {
             m.visitVarInsn(Opcodes.ILOAD, 0);
@@ -62,6 +117,26 @@ public class GeneratedCodeTest {
     }
 
     @Test
+    public void checkingForARestartScopeIsComposeEvenThroughALocalAndDup() {
+        assertTrue(generated(nullCheck("endRestartGroup", "Landroidx/compose/runtime/ScopeUpdateScope;"), Opcodes.IFNULL));
+        assertFalse(generated(nullCheck("rememberedValue", "Ljava/lang/Object;"), Opcodes.IFNULL));
+    }
+
+    private static MethodNode nullCheck(String method, String type) {
+        return returning(m -> {
+            Label empty = new Label();
+            m.visitVarInsn(Opcodes.ALOAD, 1);
+            m.visitMethodInsn(Opcodes.INVOKEINTERFACE, "androidx/compose/runtime/Composer", method, "()" + type, true);
+            m.visitVarInsn(Opcodes.ASTORE, 2);
+            m.visitVarInsn(Opcodes.ALOAD, 2);
+            m.visitInsn(Opcodes.DUP);
+            m.visitJumpInsn(Opcodes.IFNULL, empty);
+            m.visitInsn(Opcodes.ARETURN);
+            m.visitLabel(empty);
+        }, "scope");
+    }
+
+    @Test
     public void askingTheAppIsntCompose() {
         MethodNode method = checking(m -> m.visitMethodInsn(Opcodes.INVOKESTATIC, "com/astrovm/crosstune/Songs", "playing", "()Z", false));
         assertFalse(generated(method, Opcodes.IFEQ));
@@ -73,8 +148,8 @@ public class GeneratedCodeTest {
             m.visitVarInsn(Opcodes.ILOAD, 2);
             m.visitInsn(Opcodes.ICONST_1);
             m.visitInsn(Opcodes.IOR);
-            m.visitVarInsn(Opcodes.ISTORE, 3);
-            m.visitVarInsn(Opcodes.ILOAD, 3);
+            m.visitVarInsn(Opcodes.ISTORE, 4);
+            m.visitVarInsn(Opcodes.ILOAD, 4);
         });
         assertTrue(generated(method, Opcodes.IFEQ));
     }
@@ -103,6 +178,21 @@ public class GeneratedCodeTest {
     public void whatALambdaGivesBackIsTheApps() {
         MethodNode method = returning(m -> m.visitMethodInsn(Opcodes.INVOKESTATIC, "com/astrovm/crosstune/Songs", "next", "()Ljava/lang/Object;", false), "invokeSuspend");
         assertFalse(generated(method, LAMBDA, Opcodes.ARETURN, false));
+    }
+
+    @Test
+    public void aTailCallReturningTheCoroutineMarkerIsStillKotlins() {
+        MethodNode method = returning(m -> {
+            m.visitMethodInsn(Opcodes.INVOKESTATIC, "com/astrovm/crosstune/Songs", "next", "()Ljava/lang/Object;", false);
+            m.visitInsn(Opcodes.DUP);
+            m.visitMethodInsn(Opcodes.INVOKESTATIC, "kotlin/coroutines/intrinsics/IntrinsicsKt", "getCOROUTINE_SUSPENDED", "()Ljava/lang/Object;", false);
+            Label on = new Label();
+            m.visitJumpInsn(Opcodes.IF_ACMPNE, on);
+            m.visitInsn(Opcodes.ARETURN);
+            m.visitLabel(on);
+        }, "nextSong");
+        assertTrue(generated(method, OBJECT, Opcodes.ARETURN, false));
+        assertFalse(generated(method, OBJECT, Opcodes.ARETURN, true));
     }
 
     @Test
@@ -160,10 +250,11 @@ public class GeneratedCodeTest {
 
     /**
      * A composable that pushes an int with [body], then checks it: locals 0 to 2 are an int of the app's,
-     * the Composer and the mask $changed, and local 3 an int named "kept".
+     * the Composer and the mask $changed. Local 3 is the unnamed default mask, local 4 an int named "kept",
+     * and local 5 an inlined composable's change mask.
      */
     private static MethodNode checking(Consumer<MethodNode> body) {
-        MethodNode m = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "Screen", "(ILandroidx/compose/runtime/Composer;I)V", null, null);
+        MethodNode m = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "Screen", "(ILandroidx/compose/runtime/Composer;II)V", null, null);
         Label start = new Label();
         Label skip = new Label();
         Label end = new Label();
@@ -179,8 +270,9 @@ public class GeneratedCodeTest {
         m.visitLocalVariable("value", "I", null, start, end, 0);
         m.visitLocalVariable("$composer", "Landroidx/compose/runtime/Composer;", null, start, end, 1);
         m.visitLocalVariable("$changed", "I", null, start, end, 2);
-        m.visitLocalVariable("kept", "I", null, start, end, 3);
-        m.visitMaxs(4, 4);
+        m.visitLocalVariable("kept", "I", null, start, end, 4);
+        m.visitLocalVariable("$changed\\1", "I", null, start, end, 5);
+        m.visitMaxs(4, 6);
         m.visitEnd();
         return m;
     }

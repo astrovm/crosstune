@@ -1,0 +1,73 @@
+package com.astrovm.crosstune.pitest;
+
+import java.util.Set;
+import org.pitest.mutationtest.engine.MutationDetails;
+
+/** App-specific exclusions. Keep these narrower than the behavior the screens and services own. */
+final class AppMutationExclusions {
+    private static final String CALL = "removed call to ";
+    // These super calls hand lifecycle events back to Android. The app's handling of the same events stays in scope.
+    private static final Set<String> MAIN_LIFECYCLE = Set.of(
+        CALL + "androidx/activity/ComponentActivity::onDestroy",
+        CALL + "androidx/activity/ComponentActivity::onNewIntent",
+        CALL + "androidx/activity/ComponentActivity::onUserInteraction",
+        CALL + "androidx/activity/ComponentActivity::onWindowFocusChanged");
+    private static final Set<String> SERVICE_LIFECYCLE = Set.of(
+        CALL + "android/app/Service::onCreate",
+        CALL + "android/app/Service::onConfigurationChanged",
+        CALL + "android/app/Service::onDestroy");
+
+    private AppMutationExclusions() {
+    }
+
+    static boolean ignore(MutationDetails mutation) {
+        String method = mutation.getMethod();
+        String change = mutation.getDescription();
+        return switch (mutation.getFilename()) {
+            // The rings and central microphone glyph only decorate the listening status.
+            case "ListeningScreen.kt" -> method.equals("Waves") || method.startsWith("Waves$lambda$") ||
+                mutation.getClassName().asInternalName().endsWith("/ComposableSingletons$ListeningScreenKt") &&
+                    change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-");
+            // The fallback tile letter's color has no effect on where links open or which frontend they use.
+            case "Frontend.kt" -> method.equals("getColor");
+            // These steps keep the same instructions and accessible controls without the decoration.
+            case "FixCenter.kt" -> method.equals("bold") ||
+                method.startsWith("StepButtons$lambda$") && (change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-") ||
+                    change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer")) ||
+                method.startsWith("FloatingGuide$lambda$") && (change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppLogo-") ||
+                    change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-")) ||
+                method.startsWith("fixSteps$lambda$") && change.equals(CALL + "com/astrovm/crosstune/AndroidPicturesKt::PictureGap");
+            // The app writes the gesture's inputs and reads their fields directly. Nothing calls these getters.
+            // The disappearing layer's transform only draws it while it goes away, after the gesture is decided.
+            case "LayerSwipe.kt" -> method.equals("getUp") || method.equals("getDistance") || method.equals("getFlick") ||
+                method.startsWith("goingAway_");
+            case "GuideActivity.kt" -> change.equals(CALL + "androidx/activity/ComponentActivity::onDestroy");
+            // Only the border, the blank panel's space, and icons repeated by visible button labels.
+            case "FloatingLyrics.kt" -> method.equals("controlOutline") ||
+                method.startsWith("FloatingOverApps$lambda$") && change.equals(CALL + "androidx/compose/foundation/layout/BoxKt::Box") ||
+                mutation.getClassName().asInternalName().endsWith("/ComposableSingletons$FloatingLyricsKt") &&
+                    change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-");
+            case "LyricsScreen.kt" -> lyricsDecoration(method, change);
+            case "MainActivity.kt" -> MAIN_LIFECYCLE.contains(change);
+            case "FloatingLyricsService.kt" -> SERVICE_LIFECYCLE.contains(change);
+            // The framework's tile callback is empty. The call that opens lyrics is tested.
+            case "LyricsTileService.kt" -> change.equals(CALL + "android/service/quicksettings/TileService::onClick");
+            default -> false;
+        };
+    }
+
+    private static boolean lyricsDecoration(String method, String change) {
+        // These effects draw fades at the edges of the words and their menus, not which words show.
+        if (method.equals("fadedEdges") || method.startsWith("fadedEdges$lambda$") ||
+            method.equals("fadedAtEdges") || method.startsWith("fadedAtEdges$lambda$")) return true;
+        // The loading message exposes status separately from the animated placeholders.
+        if (method.equals("LoadingLines") || method.startsWith("LoadingLines$lambda$")) return true;
+        // These calls place blank space or draw rules. They contain no controls or content.
+        if (change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer") ||
+            change.equals(CALL + "androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo")) return true;
+        // These two color choices draw the chip. Its selected semantics and action stay in scope.
+        return method.equals("LayerChip") && change.equals("negated conditional") ||
+            method.startsWith("ReportOffer$") &&
+                change.equals(CALL + "androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha");
+    }
+}

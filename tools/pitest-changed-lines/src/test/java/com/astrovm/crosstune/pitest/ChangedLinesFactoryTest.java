@@ -46,6 +46,41 @@ public class ChangedLinesFactoryTest {
         changed.end();
     }
 
+    @Test
+    public void replacingAnEmptyListIsEquivalentButReplacingAListFromTheAppIsnt() throws IOException {
+        String name = "com/astrovm/crosstune/Lists";
+        String descriptor = "(Ljava/util/List;)Ljava/util/List;";
+        ClassNode lists = new ClassNode();
+        lists.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, name, null, "java/lang/Object", null);
+        MethodNode empty = (MethodNode) lists.visitMethod(Opcodes.ACC_STATIC, "empty", descriptor, null, null);
+        MethodNode fromApp = (MethodNode) lists.visitMethod(Opcodes.ACC_STATIC, "fromApp", descriptor, null, null);
+        listsOnLine(empty, () -> empty.visitMethodInsn(Opcodes.INVOKESTATIC, "kotlin/collections/CollectionsKt", "emptyList", "()Ljava/util/List;", false));
+        listsOnLine(fromApp, () -> fromApp.visitVarInsn(Opcodes.ALOAD, 0));
+        lists.visitEnd();
+
+        MutationInterceptor changed = interceptor(List.of("com/astrovm/crosstune/Lists.kt:" + LINE));
+        changed.begin(new ClassTree(lists));
+        List<MutationDetails> kept = List.copyOf(changed.intercept(List.of(emptyReturn(name, descriptor, "empty"), emptyReturn(name, descriptor, "fromApp")), null));
+        changed.end();
+        assertEquals(List.of("fromApp"), kept.stream().map(MutationDetails::getMethod).toList());
+    }
+
+    private static MutationDetails emptyReturn(String name, String descriptor, String method) {
+        Location location = Location.location(ClassName.fromString(name), method, descriptor);
+        return new MutationDetails(new MutationIdentifier(location, 4, "EMPTY_RETURNS"), "Lists.kt", "replaced return value with Collections.emptyList for Lists::" + method, LINE, 0);
+    }
+
+    private static void listsOnLine(MethodNode method, Runnable body) {
+        Label start = new Label();
+        method.visitCode();
+        method.visitLabel(start);
+        method.visitLineNumber(LINE, start);
+        body.run();
+        method.visitInsn(Opcodes.ARETURN);
+        method.visitMaxs(1, 1);
+        method.visitEnd();
+    }
+
     private static MutationInterceptor interceptor(List<String> lines) throws IOException {
         Path file = Files.createTempFile("changed", ".txt");
         file.toFile().deleteOnExit();

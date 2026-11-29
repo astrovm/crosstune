@@ -11,6 +11,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.pitest.bytecode.analysis.ClassTree;
 import org.pitest.mutationtest.build.InterceptorParameters;
@@ -101,30 +104,41 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
         private boolean isJunk(MutationDetails mutation) {
             String description = mutation.getDescription();
             return description.contains("kotlin/jvm/internal/Intrinsics")
+                || description.contains("kotlin/jvm/internal/InlineMarker")
                 || description.contains("kotlin/ResultKt")
                 || description.contains("androidx/compose/runtime/Composer")
                 || description.contains("androidx/compose/runtime/ComposerKt")
-                || isBridge(mutation)
-                || isGenerated(mutation);
+                || description.startsWith("removed call to androidx/compose/runtime/ScopeUpdateScope::updateScope")
+                || AppMutationExclusions.ignore(mutation)
+                || clazz.method(mutation.getId().getLocation()).map(method -> ignored(method.rawNode(), mutation)).orElse(false);
         }
 
-        /**
-         * A bridge: Kotlin's length() to getLength() in a CharSequence of its own, or contains(Object) to
-         * contains(MatchGroup) in a collection. PIT counts no test as running a bridge (its BridgeMethodFilter),
-         * so each mutant in one would show as never run, though the tests run it. Kotlin, unlike javac, doesn't
-         * mark them synthetic, which is what keeps PIT from changing javac's.
-         */
-        private boolean isBridge(MutationDetails mutation) {
-            return clazz.method(mutation.getId().getLocation()).map(method -> GeneratedCode.bridge(method.rawNode())).orElse(false);
-        }
-
-        private boolean isGenerated(MutationDetails mutation) {
-            String owner = clazz.name().asInternalName();
-            String superName = clazz.rawNode().superName;
-            return clazz.method(mutation.getId().getLocation())
-                .flatMap(method -> methods.computeIfAbsent(method.rawNode(), node -> Optional.ofNullable(GeneratedCode.of(owner, superName, node))))
+        private boolean ignored(MethodNode method, MutationDetails mutation) {
+            // PIT does not count a bridge as covered even when it hands arguments on to the app's method.
+            if (GeneratedCode.bridge(method) || inlineTemplate(method) || alreadyEmpty(mutation, method)) return true;
+            return methods.computeIfAbsent(method, node -> Optional.ofNullable(GeneratedCode.of(clazz.name().asInternalName(), clazz.rawNode().superName, node)))
                 .map(generated -> generated.at(mutation.getInstructionIndex()))
                 .orElse(false);
+        }
+
+        /** Private or JVM-synthetic inline bodies are used by Kotlin at the call site, not called by Java. */
+        private static boolean inlineTemplate(MethodNode method) {
+            return (method.access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC)) != 0 &&
+                method.localVariables != null && method.localVariables.stream().anyMatch(local -> local.name.equals("$i$f$" + method.name));
+        }
+
+        /** The caller gets the same value when the source already returns null or a read-only empty list. */
+        private static boolean alreadyEmpty(MutationDetails mutation, MethodNode method) {
+            boolean list = mutation.getDescription().startsWith("replaced return value with Collections.emptyList for ");
+            boolean nil = mutation.getDescription().startsWith("replaced return value with null for ");
+            if (!list && !nil) return false;
+            AbstractInsnNode returned = method.instructions.get(mutation.getInstructionIndex());
+            if (returned.getOpcode() != Opcodes.ARETURN) return false;
+            AbstractInsnNode value = returned.getPrevious();
+            if (nil) return value != null && value.getOpcode() == Opcodes.ACONST_NULL;
+            return value instanceof MethodInsnNode call &&
+                call.getOpcode() == Opcodes.INVOKESTATIC && call.owner.equals("kotlin/collections/CollectionsKt") &&
+                call.name.equals("emptyList") && call.desc.equals("()Ljava/util/List;");
         }
     }
 }
