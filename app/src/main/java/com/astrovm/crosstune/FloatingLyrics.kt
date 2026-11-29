@@ -228,7 +228,7 @@ internal fun FloatingOverApps(state: UiState, actions: FloatingActions, controls
         }
         AnimatedContent(targetState = shown, transitionSpec = { fade() }, label = "floating panel") { panel ->
             when (panel) {
-                FloatingPanel.NONE -> Box(Modifier.fillMaxWidth())
+                FloatingPanel.NONE -> EmptyFloatingPanel()
                 FloatingPanel.BUTTONS -> FloatingButtons(state, actions, onSettings = { settings = true })
                 else -> FloatingSettings(
                     state, actions,
@@ -244,6 +244,10 @@ internal fun FloatingOverApps(state: UiState, actions: FloatingActions, controls
 }
 
 private enum class FloatingPanel { NONE, BUTTONS, SETTINGS }
+
+/** Keeps the panel's width while it has no controls or content. */
+@Composable
+private fun EmptyFloatingPanel() = Box(Modifier.fillMaxWidth())
 
 /** The outline says the controls are out, without changing what a tap does. */
 @Composable
