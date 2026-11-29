@@ -257,11 +257,8 @@ internal fun FixesPage(state: UiState, actions: ScreenActions) {
     ) {
         // What's listed is what Android says, so a page restored before that's known waits for it.
         if (!state.systemStateKnown) return@Page
-        val checks = state.checks(appsToStop(state))
         if (state.shizukuStopped && !state.canSetUpInOneTap) ShizukuStopped(actions.onOpenShizuku)
-        FixList(checks) { actions.onFixSteps(listOf(it)) }
-        val left = checks.filter { it.done == false }.map { it.need }
-        if (left.isNotEmpty()) FixAll(state, actions, left)
+        Fixes(state, actions)
     }
 }
 
@@ -342,12 +339,16 @@ private fun FixAll(state: UiState, actions: ScreenActions, left: List<Need>) {
  */
 @Composable
 internal fun FirstAsks(state: UiState, actions: ScreenActions) {
-    Column(modifier = Modifier.padding(top = 16.dp)) {
-        val checks = state.checks(appsToStop(state))
-        FixList(checks, asks = true) { actions.onFixSteps(listOf(it)) }
-        val left = checks.filter { it.done == false }.map { it.need }
-        if (left.isNotEmpty()) FixAll(state, actions, left)
-    }
+    Column(modifier = Modifier.padding(top = 16.dp)) { Fixes(state, actions, asks = true) }
+}
+
+/** What there is to fix, and under it, all that's left of it fixed at once. */
+@Composable
+private fun Fixes(state: UiState, actions: ScreenActions, asks: Boolean = false) {
+    val checks = state.checks(appsToStop(state))
+    FixList(checks, asks) { actions.onFixSteps(listOf(it)) }
+    val left = checks.filter { it.done == false }.map { it.need }
+    if (left.isNotEmpty()) FixAll(state, actions, left)
 }
 
 /**

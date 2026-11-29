@@ -2041,7 +2041,7 @@ internal class ExactMatcher(
                 ("US" in failedLookups && SongNames.words(text).any { word -> word.any(Char::isLetter) })
 
         /** Apple, or Deezer, knows recordings of the song that differ in length: a live take may be one. */
-        val severalRecordings get() = lengthsMs.any { one -> lengthsMs.any { other -> one - other > SAME_SONG_LENGTH_MS } }
+        val severalRecordings get() = lengthsMs.any { one -> lengthsMs.any { other -> one - other > SAME_RECORDING_LENGTH_MS } }
 
         val artistKeys by lazy { artists.flatMap(SongNames::artists).toSet() }
 
@@ -2384,7 +2384,7 @@ internal class ExactMatcher(
      */
     private fun isTheSongInAnotherScript(row: Row, names: Names): Boolean {
         val length = row.lengthMs ?: return false
-        if (row.id == null || names.lengthsMs.none { kotlin.math.abs(length - it) <= SAME_SONG_LENGTH_MS }) return false
+        if (row.id == null || names.lengthsMs.none { kotlin.math.abs(length - it) <= SAME_RECORDING_LENGTH_MS }) return false
         if (row.name.none { it.isLetter() && it.code > 0x7f }) return false
         val anotherScript = namedInAnotherScript(row.name)
         if (!anotherScript && !sameLatinSpelling(row.name, names)) return false
@@ -2724,7 +2724,6 @@ internal class ExactMatcher(
 
         /** How far another release of a song, e.g. a remaster or a video's, may be from its length. */
         const val SAME_LENGTH_MS = 8_000L
-        const val SAME_SONG_LENGTH_MS = 3_000L
 
         /** How far a video ChatGPT picks may be from the song's length, as a video may open or end with more. */
         const val PICKED_VIDEO_LENGTH_MS = 45_000L
@@ -2736,7 +2735,7 @@ internal class ExactMatcher(
 private val MusicMetadata.linkLengthMs: Long? get() = lengthMs?.takeIf { it > 0 }
 
 private fun sameRecordingLength(time: Long?, wanted: Long): Boolean =
-    time != null && kotlin.math.abs(time - wanted) <= ExactMatcher.SAME_SONG_LENGTH_MS
+    time != null && kotlin.math.abs(time - wanted) <= SAME_RECORDING_LENGTH_MS
 
 /** Compare already-normalized video titles and all known recording durations. */
 internal fun sameVideoEvidence(
