@@ -208,8 +208,21 @@ class LyricsReportTest {
 
     private fun sentReport() = JSONObject(fake.requestBodies[fake.requestedUrls.indexOfLast { it == ReportSender.URL }])
 
+    private fun givenVersion(version: String?): List<String> {
+        shadowOf(app.packageManager).getInternalMutablePackageInfo(app.packageName).versionName = version
+        val agents = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val answer = fake.handler
+        fake.handler = { request ->
+            if (request.url.host == "lrclib.net") agents += request.header("User-Agent").orEmpty()
+            answer(request)
+        }
+        return agents
+    }
+
     @Test
     fun aProblemWithTheWordsIsSentInOneTap() {
+        val version = "v9.8.7"
+        val agents = givenVersion(version)
         report()
         // What goes is said where it's sent.
         assertTrue(shown(string(R.string.report_what_goes)))
@@ -218,7 +231,8 @@ class LyricsReportTest {
         assertEquals(string(R.string.report_sent), ShadowToast.getTextOfLatestToast())
         val sent = sentReport()
         assertFalse(sent.has("comment"))
-        assertTrue(sent.getString("version").isNotEmpty())
+        assertEquals(version, sent.getString("version"))
+        assertEquals(setOf("Crosstune/$version (https://github.com/astrovm/crosstune)"), agents.toSet())
         val song = sent.getJSONObject("song")
         assertEquals("Demo", song.getString("title"))
         assertEquals("YouTube Music", song.getString("app"))
@@ -232,6 +246,17 @@ class LyricsReportTest {
         val opened = generateSequence { shadowOf(app).nextStartedActivity }.map { it.action }.toList()
         assertFalse(opened.any { it == Intent.ACTION_SENDTO || it == Intent.ACTION_VIEW })
         assertNull(model().uiState.report)
+    }
+
+    @Test
+    fun theAppStillFindsWordsAndReportsThemWithoutAVersionName() {
+        val agents = givenVersion(null)
+        report()
+        click(string(R.string.report_send))
+        waitUntil { !shown(string(R.string.report_what_goes)) }
+        assertEquals("", sentReport().getString("version"))
+        assertEquals(setOf("Crosstune/ (https://github.com/astrovm/crosstune)"), agents.toSet())
+        assertEquals(string(R.string.report_sent), ShadowToast.getTextOfLatestToast())
     }
 
     @Test
