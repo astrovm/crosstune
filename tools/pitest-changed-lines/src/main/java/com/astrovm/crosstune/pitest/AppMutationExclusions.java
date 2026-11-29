@@ -69,6 +69,8 @@ final class AppMutationExclusions {
             case "LayerSwipe.kt" -> method.equals("getUp") || method.equals("getDistance") || method.equals("getFlick") ||
                 method.startsWith("goingAway_");
             case "GuideActivity.kt" -> change.equals(CALL + "androidx/activity/ComponentActivity::onDestroy");
+            // The sign-in completion callback ignores Android's stop result. The stop request itself stays in scope.
+            case "ChatGptSignInService.kt" -> ignoredSignInStopResult(mutation, method, change);
             // Only the border, the blank panel's space, and icons repeated by visible button labels.
             case "FloatingLyrics.kt" -> method.equals("controlOutline") ||
                 method.equals("EmptyFloatingPanel") ||
@@ -103,6 +105,14 @@ final class AppMutationExclusions {
             case "LyricsTileService.kt", "ClipboardTileService.kt" -> change.equals(CALL + "android/service/quicksettings/TileService::onClick");
             default -> false;
         };
+    }
+
+    private static boolean ignoredSignInStopResult(MutationDetails mutation, String method, String change) {
+        String owner = "com/astrovm/crosstune/ChatGptSignInService$Companion";
+        return mutation.getClassName().asInternalName().equals(owner) && method.equals("stop") &&
+            mutation.getId().getLocation().getMethodDesc().equals("(Landroid/content/Context;)Z") &&
+            (change.equals("replaced boolean return with false for " + owner + "::stop") ||
+                change.equals("replaced boolean return with true for " + owner + "::stop"));
     }
 
     private static boolean recognizerWiring(MutationDetails mutation, String method, String change) {

@@ -199,6 +199,21 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void discardingTheStopResultDoesNotExcludeSendingTheStopRequest() {
+        String owner = "com/astrovm/crosstune/ChatGptSignInService$Companion";
+        String file = "ChatGptSignInService.kt";
+        String signature = "(Landroid/content/Context;)Z";
+        for (boolean value : new boolean[] {false, true}) {
+            assertTrue(AppMutationExclusions.ignore(changedCall(owner, file, "stop", signature,
+                "replaced boolean return with " + value + " for " + owner + "::stop")));
+        }
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner, file, "stop", signature,
+            "removed call to android/content/Context::stopService")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner, file, "start", signature,
+            "replaced boolean return with true for " + owner + "::start")));
+    }
+
+    @Test
     public void nothingToDisposeDoesNotHideRestoringTheWindow() throws IOException {
         String owner = "com/astrovm/crosstune/LyricsScreenKt";
         String file = "LyricsScreen.kt";
