@@ -6673,6 +6673,20 @@ class MainActivityTest {
     }
 
     @Test
+    fun retryKeepsTheDestinationPickedInTheShareSheetInsteadOfTheDefault() {
+        fake.handler = { throw IOException("offline") }
+        val activity = launch(sharedFromTopRow("open_in:DEEZER"))
+        waitForText(string(R.string.error_network))
+        assertNull(nextStartedActivity())
+
+        respondWithTrack("Recovered", "Artist · Song")
+        click(string(R.string.retry_button))
+        waitUntil { activity.isFinishing }
+        val opened = checkNotNull(nextStartedActivity())
+        assertEquals("https://www.deezer.com/search/Recovered%20Artist", opened.dataString)
+    }
+
+    @Test
     fun recentPicksUpAShareSavedByAnotherInstanceWhenTheScreenReturns() {
         respondWithTrack("Already There", "Artist · Song")
         launch()
