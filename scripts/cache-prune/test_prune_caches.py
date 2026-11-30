@@ -55,6 +55,13 @@ class ToDeleteTest(unittest.TestCase):
                 "gradle-mirror-dependencies-v3-Linux-2026-11-aa",
                 "11:00",
             ),
+            # Another Gradle cache of a branch, as setup-java names its own.
+            cache(
+                5,
+                "refs/heads/fix/lyrics-timing",
+                "setup-java-Linux-x64-gradle-aa",
+                "11:00",
+            ),
         ]
         self.assertEqual(self.ids(caches), [])
 

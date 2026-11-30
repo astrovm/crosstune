@@ -14,8 +14,8 @@ Three kinds go:
 3. GitHub's automatic dependency submission saves Gradle's home, about 330 MB, for every branch pushed, and only
    another push to that branch restores it. On 2026-11-30 twelve of them, next to eight open pull requests' CodeQL
    caches, took the repository to 11 GB, and GitHub evicted the Gradle dependencies every CI job starts from. Jobs
-   then resolved them from the network, and some failed there. The default branch's stays, for the run after each
-   merge.
+   then resolved them from the network, and some failed there. The default branch's stays: the submission's run on
+   any branch can restore it.
 Everything else is left to GitHub's own eviction.
 """
 
