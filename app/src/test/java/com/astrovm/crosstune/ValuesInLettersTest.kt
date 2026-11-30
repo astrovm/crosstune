@@ -72,6 +72,12 @@ class ValuesInLettersTest(private val language: String, private val window: Int,
             arrayOf("ja", 200, 1f, "システムのデフォルト", listOf("システムの", "デフォルト"), false),
             arrayOf("ja", 240, 1f, "システムのデフォルト", listOf("システムの", "デフォルト"), false),
             arrayOf("ja", 200, 1f, "YouTube Musicで再生", listOf("YouTube", "Musicで再生"), false),
+            // The counts of the links' services and of the visuals, which end in "켜짐" and "オン": no line ends inside either.
+            arrayOf("ko", 240, 2f, "6개 중 0개 켜짐", listOf("6개 중 0개", "켜짐"), false),
+            arrayOf("ko", 200, 2f, "6개 중 0개 켜짐", listOf("6개 중 0개", "켜짐"), false),
+            arrayOf("ko", 240, 2f, "150개 중 150개 켜짐", listOf("150개 중", "150개 켜짐"), false),
+            arrayOf("ja", 240, 2f, "6 個中 0 個オン", listOf("6 個中 0", "個オン"), false),
+            arrayOf("ja", 200, 2f, "6 個中 0 個オン", listOf("6 個中 0", "個オン"), false),
             arrayOf("zh-rCN", 240, 2f, "在 YouTube Music 中播放", CHINESE, true),
             arrayOf("zh-rTW", 240, 2f, "在 YouTube Music 中播放", CHINESE, true)
         )
