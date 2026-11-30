@@ -1,5 +1,4 @@
 """Runs gradle-box.sh for real, with a stand-in podman that says what it was asked and waits when told."""
-
 import contextlib
 import gzip
 import hashlib
@@ -33,9 +32,7 @@ def launch(command, **options):
     launcher resets them and then becomes the script, so each test starts the same way. `preexec_fn` would do it
     between fork and exec, where a lock another thread of the test holds stays held for good.
     """
-    return subprocess.Popen(
-        [sys.executable, "-c", RESET_SIGNALS_AND_RUN, *map(str, command)], **options
-    )
+    return subprocess.Popen([sys.executable, "-c", RESET_SIGNALS_AND_RUN, *map(str, command)], **options)
 
 
 FAKE_PODMAN = """#!/bin/sh
@@ -89,9 +86,7 @@ class GradleBoxTest(unittest.TestCase):
         self.sdk.mkdir(parents=True)
         self.pressure = self.dir / "pressure"
         self.meminfo = self.dir / "meminfo"
-        self.meminfo.write_text(
-            "MemTotal:       67108864 kB\nMemFree:         1000000 kB\n"
-        )
+        self.meminfo.write_text("MemTotal:       67108864 kB\nMemFree:         1000000 kB\n")
         self.stall(lately=0, total_s=0)
         self.cgroup = self.dir / "cgroup"
         self.cgroup.mkdir()
@@ -101,11 +96,8 @@ class GradleBoxTest(unittest.TestCase):
         if name not in self.checkouts:
             root = self.dir / ("checkout " + name)
             root.mkdir()
-            subprocess.run(
-                ["git", "init", "--quiet", str(root)],
-                check=True,
-                env={**os.environ, "HOME": str(self.home)},
-            )
+            subprocess.run(["git", "init", "--quiet", str(root)], check=True,
+                           env={**os.environ, "HOME": str(self.home)})
             shutil.copytree(BOX.parent, root / "scripts" / "gradle-box")
             self.checkouts[name] = root
         return self.checkouts[name]
@@ -117,28 +109,24 @@ class GradleBoxTest(unittest.TestCase):
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
-            env={
-                name: value
-                for name, value in {
-                    "PATH": f"{self.dir / 'bin'}:{os.environ['PATH']}",
-                    "HOME": str(self.home),
-                    "ANDROID_HOME": str(self.sdk),
-                    "GRADLE_BOX_DIR": str(self.dir / "state"),
-                    "GRADLE_BOX_SLOTS": slots,
-                    # 1 GiB a build, so the slots asked for fit on any machine the tests run on.
-                    "GRADLE_BOX_MEMORY": "1",
-                    # The machine running the tests may be short of memory; these builds don't care.
-                    "GRADLE_BOX_PRESSURE": str(self.pressure),
-                    # The machine's memory, as Linux tells it, on a Mac too: 64 GiB.
-                    "GRADLE_BOX_MEMINFO": str(self.meminfo),
-                    # The box's own memory, in a folder the test writes, not the machine running the tests.
-                    "GRADLE_BOX_CGROUP": str(self.cgroup),
-                    "FAKE_DIR": str(self.dir),
-                    "FAKE_RUN": run,
-                    **env,
-                }.items()
-                if value is not None
-            },
+            env={name: value for name, value in {
+                "PATH": f"{self.dir / 'bin'}:{os.environ['PATH']}",
+                "HOME": str(self.home),
+                "ANDROID_HOME": str(self.sdk),
+                "GRADLE_BOX_DIR": str(self.dir / "state"),
+                "GRADLE_BOX_SLOTS": slots,
+                # 1 GiB a build, so the slots asked for fit on any machine the tests run on.
+                "GRADLE_BOX_MEMORY": "1",
+                # The machine running the tests may be short of memory; these builds don't care.
+                "GRADLE_BOX_PRESSURE": str(self.pressure),
+                # The machine's memory, as Linux tells it, on a Mac too: 64 GiB.
+                "GRADLE_BOX_MEMINFO": str(self.meminfo),
+                # The box's own memory, in a folder the test writes, not the machine running the tests.
+                "GRADLE_BOX_CGROUP": str(self.cgroup),
+                "FAKE_DIR": str(self.dir),
+                "FAKE_RUN": run,
+                **env,
+            }.items() if value is not None},
         )
         self.addCleanup(self.stop, process)
         return process
@@ -159,10 +147,7 @@ class GradleBoxTest(unittest.TestCase):
         """cp, du and mv that take no GNU option, and no flock at all, as on a Mac."""
         for name, option in (("du", "-sB1"), ("mv", "-T")):
             real = shutil.which(name)
-            self.tool(
-                name,
-                f'for arg in "$@"; do case "$arg" in {option}) echo "{name}: illegal option" >&2; exit 64;; esac; done\nexec {real} "$@"\n',
-            )
+            self.tool(name, f'for arg in "$@"; do case "$arg" in {option}) echo "{name}: illegal option" >&2; exit 64;; esac; done\nexec {real} "$@"\n')
         # A Mac's cp shares blocks with -c, which GNU's doesn't know, so it is taken off on the way.
         self.tool(
             "cp",
@@ -170,10 +155,7 @@ class GradleBoxTest(unittest.TestCase):
             'for arg in "$@"; do shift; [ "$arg" = -c ] && touch "$FAKE_DIR/cp-shared" || set -- "$@" "$arg"; done\n'
             f'exec {shutil.which("cp")} "$@"\n',
         )
-        self.tool(
-            "flock",
-            f'touch "{self.dir}/flock-asked"\necho "flock: command not found" >&2\nexit 127\n',
-        )
+        self.tool("flock", f'touch "{self.dir}/flock-asked"\necho "flock: command not found" >&2\nexit 127\n')
 
     def stall(self, lately, total_s):
         """Linux's memory pressure as /proc/pressure/memory says it: how much every task waited on memory."""
@@ -197,9 +179,7 @@ class GradleBoxTest(unittest.TestCase):
                 if (self.dir / name).exists():
                     return
                 output, _ = process.communicate(timeout=20)
-                self.fail(
-                    f"{name} never showed up: exit {process.returncode}\n{output}"
-                )
+                self.fail(f"{name} never showed up: exit {process.returncode}\n{output}")
             self.assertLess(time.monotonic(), deadline, f"{name} never showed up")
             time.sleep(0.02)
 
@@ -212,17 +192,10 @@ class GradleBoxTest(unittest.TestCase):
         heard = b""
         deadline = time.monotonic() + 20
         while words.encode() not in heard:
-            ready, _, _ = select.select(
-                [process.stdout], [], [], max(deadline - time.monotonic(), 0)
-            )
-            self.assertTrue(
-                ready, f"never said {words!r}, only: {heard.decode(errors='replace')}"
-            )
+            ready, _, _ = select.select([process.stdout], [], [], max(deadline - time.monotonic(), 0))
+            self.assertTrue(ready, f"never said {words!r}, only: {heard.decode(errors='replace')}")
             more = os.read(process.stdout.fileno(), 4096)
-            self.assertTrue(
-                more,
-                f"ended without saying {words!r}, only: {heard.decode(errors='replace')}",
-            )
+            self.assertTrue(more, f"ended without saying {words!r}, only: {heard.decode(errors='replace')}")
             heard += more
         # A read can end inside a character that takes several bytes.
         return heard.decode(errors="replace")
@@ -273,26 +246,16 @@ for i, arg in enumerate(command):
 sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
 """)
         gradlew = self.dir / "gradlew"
-        gradlew.write_text(
-            '#!/bin/sh\necho "$PWD $*" >> "$FAKE_DIR/ran"\n[ "$PWD" = "$FAKE_FAIL_IN" ] && exit 3\n[ "$PWD" = "$FAKE_FAIL_TOO" ] && exit 5\nexit 0\n'
-        )
+        gradlew.write_text('#!/bin/sh\necho "$PWD $*" >> "$FAKE_DIR/ran"\n[ "$PWD" = "$FAKE_FAIL_IN" ] && exit 3\n[ "$PWD" = "$FAKE_FAIL_TOO" ] && exit 5\nexit 0\n')
         gradlew.chmod(gradlew.stat().st_mode | stat.S_IXUSR)
         return gradlew
 
-    def test_also_runs_gradle_in_each_other_checkout_in_the_same_box_and_fails_with_the_first_failure(
-        self,
-    ):
+    def test_also_runs_gradle_in_each_other_checkout_in_the_same_box_and_fails_with_the_first_failure(self):
         gradlew = self.box_that_runs()
         others = [self.dir / "base", self.dir / "other"]
         for other in others:
             other.mkdir()
-        box = self.start(
-            "also",
-            *(f"--also={other}" for other in others),
-            ":app:songCheck",
-            "-Pa=b c",
-            FAKE_GRADLEW=str(gradlew),
-        )
+        box = self.start("also", *(f"--also={other}" for other in others), ":app:songCheck", "-Pa=b c", FAKE_GRADLEW=str(gradlew))
         output, _ = box.communicate(timeout=20)
         self.assertEqual(box.returncode, 0, output)
         # One box, which sees each checkout, and Gradle in each in turn with the same arguments.
@@ -300,23 +263,10 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
         for other in others:
             self.assertIn(f"-v {other}:{other}", self.asked()[0])
         ran = (self.dir / "ran").read_text().splitlines()
-        self.assertEqual(
-            [
-                f"{where} --no-daemon :app:songCheck -Pa=b c"
-                for where in (self.checkout("also"), *others)
-            ],
-            ran,
-        )
+        self.assertEqual([f"{where} --no-daemon :app:songCheck -Pa=b c" for where in (self.checkout("also"), *others)], ran)
         # A failure in one still runs the rest, and the first one is the exit code.
         (self.dir / "ran").unlink()
-        box = self.start(
-            "also",
-            *(f"--also={other}" for other in others),
-            "help",
-            FAKE_GRADLEW=str(gradlew),
-            FAKE_FAIL_IN=str(others[0]),
-            FAKE_FAIL_TOO=str(others[1]),
-        )
+        box = self.start("also", *(f"--also={other}" for other in others), "help", FAKE_GRADLEW=str(gradlew), FAKE_FAIL_IN=str(others[0]), FAKE_FAIL_TOO=str(others[1]))
         output, _ = box.communicate(timeout=20)
         self.assertEqual(3, box.returncode, output)
         self.assertEqual(3, len((self.dir / "ran").read_text().splitlines()))
@@ -324,20 +274,11 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
     def test_repeated_also_paths_run_and_mount_each_checkout_once(self):
         gradlew = self.box_that_runs()
         root, other = self.checkout("also"), self.checkout("other")
-        box = self.start(
-            "also",
-            f"--also={root}",
-            f"--also={other}",
-            f"--also={other}",
-            "help",
-            FAKE_GRADLEW=str(gradlew),
-        )
+        box = self.start("also", f"--also={root}", f"--also={other}", f"--also={other}", "help", FAKE_GRADLEW=str(gradlew))
         output, _ = box.communicate(timeout=20)
         self.assertEqual(0, box.returncode, output)
-        self.assertEqual(
-            [f"{where} --no-daemon help" for where in (root, other)],
-            (self.dir / "ran").read_text().splitlines(),
-        )
+        self.assertEqual([f"{where} --no-daemon help" for where in (root, other)],
+                         (self.dir / "ran").read_text().splitlines())
         command = self.asked()[0]
         self.assertEqual(1, command.count(f"-v {root}:{root}"))
         self.assertEqual(1, command.count(f"-v {other}:{other}"))
@@ -348,20 +289,10 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
         self.assertEqual(1, box.returncode, output)
         self.assertIn("--also: no folder at", output)
         self.assertEqual([], self.asked())
-
     def test_a_chosen_matcher_replay_folder_is_mounted_and_named_with_its_label(self):
         kept = self.dir / "matchcheck"
         kept.mkdir()
-        box = self.start(
-            "matchcheck",
-            ":app:testDebugUnitTest",
-            MATCHCHECK_DIR=str(kept),
-            MATCHCHECK_LABEL="main",
-            MATCHCHECK_APPLE_DOWN="1",
-            MATCHCHECK_BOTH="1",
-            MATCHCHECK_REQUIRE_PROOFS="1",
-            MATCHCHECK_PROBE="1",
-        )
+        box = self.start("matchcheck", ":app:testDebugUnitTest", MATCHCHECK_DIR=str(kept), MATCHCHECK_LABEL="main", MATCHCHECK_APPLE_DOWN="1", MATCHCHECK_BOTH="1", MATCHCHECK_REQUIRE_PROOFS="1", MATCHCHECK_PROBE="1")
         output, _ = box.communicate(timeout=20)
         self.assertEqual(box.returncode, 0, output)
         self.assertIn(f"-v {kept}:{kept}", self.asked()[0])
@@ -375,9 +306,7 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
     def test_a_matcher_replay_with_no_label_is_head(self):
         kept = self.dir / "matchcheck"
         kept.mkdir()
-        box = self.start(
-            "matchcheck", ":app:testDebugUnitTest", MATCHCHECK_DIR=str(kept)
-        )
+        box = self.start("matchcheck", ":app:testDebugUnitTest", MATCHCHECK_DIR=str(kept))
         output, _ = box.communicate(timeout=20)
         self.assertEqual(box.returncode, 0, output)
         self.assertIn("-e MATCHCHECK_LABEL=head", self.asked()[0])
@@ -404,21 +333,11 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
         self.assertNotIn("/usr/bin/git", command)
         self.assertNotIn("GRADLE_BOX_AMD64_ON_ARM", command)
         self.assertNotIn("MALLOC_ARENA_MAX", command)
-        self.assertTrue(
-            command.endswith(
-                f"bash {self.checkout('a')}/scripts/gradle-box/in-box.sh ./gradlew --no-daemon :app:assembleDebug --stacktrace"
-            ),
-            command,
-        )
-        mounted = [
-            part.split(":")[0]
-            for part in command.split()
-            if part.startswith("/") and ":" in part
-        ]
+        self.assertTrue(command.endswith(
+            f"bash {self.checkout('a')}/scripts/gradle-box/in-box.sh ./gradlew --no-daemon :app:assembleDebug --stacktrace"), command)
+        mounted = [part.split(":")[0] for part in command.split() if part.startswith("/") and ":" in part]
         self.assertNotIn(str(self.home), mounted)
-        self.assertEqual(
-            [line for line in self.asked() if " build " in f" {line} "], []
-        )
+        self.assertEqual([line for line in self.asked() if " build " in f" {line} "], [])
 
     def test_builds_the_image_when_it_is_missing(self):
         box = self.start("a", "help", FAKE_NO_IMAGE="1")
@@ -427,9 +346,7 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
         build, run = self.asked()
         self.assertIn("build", build.split())
         self.assertIn(self.image(), build)
-        self.assertIn(
-            str(self.checkout("a") / "scripts" / "gradle-box" / "Containerfile"), build
-        )
+        self.assertIn(str(self.checkout("a") / "scripts" / "gradle-box" / "Containerfile"), build)
         self.assertIn(self.image(), run)
         self.assertNotIn("/usr/bin/git", run)
         self.assertIn("image built in", output)
@@ -563,19 +480,14 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
         publish = self.dir / "hold-publish"
         publish.touch()
         self.addCleanup(lambda: publish.unlink(missing_ok=True))
-        self.tool(
-            "mv",
-            "\n".join(
-                [
-                    'if [ "$FAKE_RUN" = first ]; then',
-                    'case "$2" in */queue/*)',
-                    'touch "$FAKE_DIR/publishing.first"',
-                    'while [ -e "$FAKE_DIR/hold-publish" ]; do sleep 0.02; done',
-                    ";; esac; fi",
-                    "exec " + shlex.quote(shutil.which("mv")) + ' "$@"',
-                ]
-            ),
-        )
+        self.tool("mv", '\n'.join([
+            'if [ "$FAKE_RUN" = first ]; then',
+            'case "$2" in */queue/*)',
+            'touch "$FAKE_DIR/publishing.first"',
+            'while [ -e "$FAKE_DIR/hold-publish" ]; do sleep 0.02; done',
+            ';; esac; fi',
+            'exec ' + shlex.quote(shutil.which("mv")) + ' "$@"',
+        ]))
         self.hold("first")
         first = self.start("first", "help", slots="2", checkout="shared")
         try:
@@ -606,42 +518,23 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
         self.assertEqual(1, len(self.asked()))
 
     def test_a_backward_or_unchanged_clock_cannot_overtake_a_running_build(self):
-        self.tool(
-            "date",
-            'if [ "$1" = +%s%N ]; then echo "$FAKE_NOW"; else exec '
-            + shlex.quote(shutil.which("date"))
-            + ' "$@"; fi\n',
-        )
+        self.tool("date", 'if [ "$1" = +%s%N ]; then echo "$FAKE_NOW"; else exec ' +
+                  shlex.quote(shutil.which("date")) + ' "$@"; fi\n')
         for second_time in ("1000000000000000000", "2000000000000000000"):
             with self.subTest(second_time=second_time):
                 self.hold("first")
                 self.hold("second")
-                first = self.start(
-                    "first",
-                    "help",
-                    slots="2",
-                    checkout="shared",
-                    FAKE_NOW="2000000000000000000",
-                )
+                first = self.start("first", "help", slots="2", checkout="shared", FAKE_NOW="2000000000000000000")
                 self.wait_for("started.first")
-                second = self.start(
-                    "second", "help", slots="2", checkout="shared", FAKE_NOW=second_time
-                )
+                second = self.start("second", "help", slots="2", checkout="shared", FAKE_NOW=second_time)
                 try:
                     queue = self.dir / "state/queue"
                     deadline = time.monotonic() + 20
                     while len(list(queue.iterdir())) < 2:
-                        self.assertLess(
-                            time.monotonic(),
-                            deadline,
-                            "second ticket was not published",
-                        )
+                        self.assertLess(time.monotonic(), deadline, "second ticket was not published")
                         time.sleep(0.02)
                     self.assertFalse((self.dir / "started.second").exists())
-                    stamps = {
-                        int(p.name.rsplit(".", 1)[1]): int(p.name.rsplit(".", 1)[0])
-                        for p in queue.iterdir()
-                    }
+                    stamps = {int(p.name.rsplit(".", 1)[1]): int(p.name.rsplit(".", 1)[0]) for p in queue.iterdir()}
                     self.assertGreater(stamps[second.pid], stamps[first.pid])
                 finally:
                     self.release("first")
@@ -654,11 +547,9 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
 
     def test_an_also_build_keeps_its_helper_when_the_file_is_edited(self):
         gradlew = self.box_that_runs()
-        gradlew.write_text(
-            '#!/bin/sh\necho "$PWD $*" >> "$FAKE_DIR/ran"\n'
-            'touch "$FAKE_DIR/started.first"\n'
-            'while [ -e "$FAKE_DIR/hold.first" ]; do sleep 0.02; done\nexit 0\n'
-        )
+        gradlew.write_text('#!/bin/sh\necho "$PWD $*" >> "$FAKE_DIR/ran"\n'
+                           'touch "$FAKE_DIR/started.first"\n'
+                           'while [ -e "$FAKE_DIR/hold.first" ]; do sleep 0.02; done\nexit 0\n')
         self.hold("first")
         other = self.checkout("other")
         box = self.start("first", f"--also={other}", "help", FAKE_GRADLEW=str(gradlew))
@@ -669,51 +560,32 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
         self.release("first")
         output, _ = box.communicate(timeout=20)
         self.assertEqual(0, box.returncode, output)
-        self.assertEqual(
-            [f"{root} --no-daemon help" for root in (self.checkout("first"), other)],
-            (self.dir / "ran").read_text().splitlines(),
-        )
+        self.assertEqual([f"{root} --no-daemon help" for root in (self.checkout("first"), other)],
+                         (self.dir / "ran").read_text().splitlines())
 
     def start_script(self, script, *args, interruptible=False, **extra):
-        process = launch(
-            [script, *args],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            start_new_session=interruptible,
-            env={
-                **os.environ,
-                "PATH": f"{self.dir / 'bin'}:{os.environ['PATH']}",
-                "HOME": str(self.home),
-                "FAKE_DIR": str(self.dir),
-                **extra,
-            },
-        )
+        process = launch([script, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         start_new_session=interruptible,
+                         env={**os.environ, "PATH": f"{self.dir / 'bin'}:{os.environ['PATH']}",
+                              "HOME": str(self.home), "FAKE_DIR": str(self.dir), **extra})
         self.addCleanup(self.stop, process)
         return process
 
     def test_replay_setup_finishes_all_installs_after_an_in_place_edit(self):
-        self.tool(
-            "uv",
-            'echo "$*" >> "$FAKE_DIR/installs"\n'
-            'if [ "$1" = venv ]; then\n'
-            'for folder in "$@"; do :; done; mkdir -p "$folder/bin"; touch "$folder/bin/python"; chmod +x "$folder/bin/python"\n'
-            'touch "$FAKE_DIR/started.first"\n'
-            'while [ -e "$FAKE_DIR/hold.first" ]; do /bin/sleep 0.02; done\nfi\n',
-        )
+        self.tool("uv", 'echo "$*" >> "$FAKE_DIR/installs"\n'
+                  'if [ "$1" = venv ]; then\n'
+                  'for folder in "$@"; do :; done; mkdir -p "$folder/bin"; touch "$folder/bin/python"; chmod +x "$folder/bin/python"\n'
+                  'touch "$FAKE_DIR/started.first"\n'
+                  'while [ -e "$FAKE_DIR/hold.first" ]; do /bin/sleep 0.02; done\nfi\n')
         for tool in ("ffmpeg", "yt-dlp", "cmake"):
-            self.tool(tool, "exit 0\n")
+            self.tool(tool, 'exit 0\n')
         self.tool("uname", 'case "$1" in -s) echo Linux;; -m) echo x86_64;; esac\n')
         for rocm, count in (("0", 4), ("1", 7)):
             with self.subTest(rocm=rocm):
                 script = self.dir / "setup.sh"
                 shutil.copy2(BOX.parent.parent / "syncreplay/setup.sh", script)
                 self.hold("first")
-                job = self.start_script(
-                    script,
-                    REPLAY_CACHE=str(self.dir / ("replay" + rocm)),
-                    REPLAY_ROCM=rocm,
-                )
+                job = self.start_script(script, REPLAY_CACHE=str(self.dir / ("replay" + rocm)), REPLAY_ROCM=rocm)
                 try:
                     self.wait_for("started.first", job)
                     script.write_text("exit 99\n" * 8_192 + script.read_text())
@@ -722,21 +594,14 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
                     output, _ = job.communicate(timeout=20)
                     (self.dir / "started.first").unlink(missing_ok=True)
                     installs = self.dir / "installs"
-                    calls = (
-                        installs.read_text().splitlines() if installs.exists() else []
-                    )
+                    calls = installs.read_text().splitlines() if installs.exists() else []
                     installs.unlink(missing_ok=True)
                 self.assertEqual(0, job.returncode, output)
                 self.assertEqual(count, len(calls), calls)
-                self.assertIn(
-                    "openai-whisper" if rocm == "0" else "triton-rocm==3.8.0", calls[-1]
-                )
+                self.assertIn("openai-whisper" if rocm == "0" else "triton-rocm==3.8.0", calls[-1])
 
     def test_recording_help_keeps_only_the_user_instructions(self):
-        for name, heading in (
-            ("record.sh", "Records the emulator"),
-            ("emulator.sh", "Gets an emulator ready"),
-        ):
+        for name, heading in (("record.sh", "Records the emulator"), ("emulator.sh", "Gets an emulator ready")):
             with self.subTest(name=name):
                 script = BOX.parent.parent / "record" / name
                 job = self.start_script(script)
@@ -752,7 +617,7 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
         script = folder / "scripts/icons.sh"
         shutil.copy2(BOX.parent.parent.parent / "extension/scripts/icons.sh", script)
         tool = self.dir / "bin/magick"
-        tool.write_text(f"""#!{sys.executable}
+        tool.write_text(f'''#!{sys.executable}
 import os, sys, time
 from pathlib import Path
 root = Path(os.environ["FAKE_DIR"])
@@ -768,7 +633,7 @@ if "-extent" in args:
         print("another run replaced the temporary image", file=sys.stderr)
         sys.exit(23)
 Path(args[-1].removeprefix("PNG32:")).write_text(run)
-""")
+''')
         tool.chmod(0o755)
         return script
 
@@ -796,9 +661,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
 
     def test_an_icon_writer_removes_its_image_when_conversion_fails(self):
         script = self.icon_writer()
-        job = self.start_script(
-            "/bin/sh", str(script), FAKE_RUN="failed", FAIL_MAGICK="1"
-        )
+        job = self.start_script("/bin/sh", str(script), FAKE_RUN="failed", FAIL_MAGICK="1")
         output, _ = job.communicate(timeout=20)
         self.assertEqual(7, job.returncode, output)
         temporary = Path((self.dir / "failed.input").read_text())
@@ -814,9 +677,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
                 with self.subTest(signal=sig, group=group):
                     run = f"signal-{int(sig)}-{group}"
                     self.hold(run)
-                    job = self.start_script(
-                        "/bin/sh", str(script), interruptible=True, FAKE_RUN=run
-                    )
+                    job = self.start_script("/bin/sh", str(script), interruptible=True, FAKE_RUN=run)
                     try:
                         self.wait_for("started." + run, job)
                         temporary = Path((self.dir / (run + ".input")).read_text())
@@ -838,13 +699,9 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
     def test_interrupting_icon_generation_stops_a_calling_shell(self):
         script = self.icon_writer()
         caller = self.dir / "caller.sh"
-        caller.write_text(
-            '#!/bin/bash\n/bin/sh "$1"\necho continued > "$FAKE_DIR/continued"\n'
-        )
+        caller.write_text('#!/bin/bash\n/bin/sh "$1"\necho continued > "$FAKE_DIR/continued"\n')
         self.hold("caller")
-        job = self.start_script(
-            "/bin/bash", str(caller), str(script), interruptible=True, FAKE_RUN="caller"
-        )
+        job = self.start_script("/bin/bash", str(caller), str(script), interruptible=True, FAKE_RUN="caller")
         try:
             self.wait_for("started.caller", job)
             temporary = Path((self.dir / "caller.input").read_text())
@@ -863,23 +720,16 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
 
     def test_golden_writers_finish_and_remove_their_tree_after_an_in_place_edit(self):
         writer = self.dir / "writer"
-        writer.write_text(
-            '#!/bin/sh\nmkdir -p app/build\nprintf "fake row\\n" > "app/build/$FAKE_TABLE-golden.tsv"\n'
-            'touch "$FAKE_DIR/started.first"\n'
-            'while [ -e "$FAKE_DIR/hold.first" ]; do sleep 0.02; done\nexit 0\n'
-        )
+        writer.write_text('#!/bin/sh\nmkdir -p app/build\nprintf "fake row\\n" > "app/build/$FAKE_TABLE-golden.tsv"\n'
+                          'touch "$FAKE_DIR/started.first"\n'
+                          'while [ -e "$FAKE_DIR/hold.first" ]; do sleep 0.02; done\nexit 0\n')
         writer.chmod(0o755)
-        self.tool(
-            "git",
-            'case "$4" in\nadd)\n'
-            'mkdir -p "$6/scripts/gradle-box" "$6/app/src/test/java/com/astrovm/crosstune"\n'
-            'cp "$FAKE_WRITER" "$6/scripts/gradle-box/gradle-box.sh";;\n'
-            'remove) rm -rf "$6";;\nesac\n',
-        )
-        for table, source, helper in (
-            ("names", "NamePairs.kt", "NamesGoldenWriter.kt"),
-            ("play", "PlayScenes.kt", "PlayGoldenWriter.kt"),
-        ):
+        self.tool("git", 'case "$4" in\nadd)\n'
+                  'mkdir -p "$6/scripts/gradle-box" "$6/app/src/test/java/com/astrovm/crosstune"\n'
+                  'cp "$FAKE_WRITER" "$6/scripts/gradle-box/gradle-box.sh";;\n'
+                  'remove) rm -rf "$6";;\nesac\n')
+        for table, source, helper in (("names", "NamePairs.kt", "NamesGoldenWriter.kt"),
+                                      ("play", "PlayScenes.kt", "PlayGoldenWriter.kt")):
             with self.subTest(table=table):
                 root = self.checkout(table)
                 here = root / "scripts" / (table + "check")
@@ -893,9 +743,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
                 resources = root / "app/src/test/resources"
                 resources.mkdir()
                 self.hold("first")
-                job = self.start_script(
-                    script, table, "fake-sha", FAKE_WRITER=str(writer), FAKE_TABLE=table
-                )
+                job = self.start_script(script, table, "fake-sha", FAKE_WRITER=str(writer), FAKE_TABLE=table)
                 try:
                     self.wait_for("started.first")
                     script.write_text("exit 99\n" * 8_192 + script.read_text())
@@ -904,45 +752,21 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
                     output, _ = job.communicate(timeout=20)
                     (self.dir / "started.first").unlink(missing_ok=True)
                 self.assertEqual(0, job.returncode, output)
-                self.assertEqual(
-                    "fake row\n",
-                    gzip.decompress(
-                        (resources / (table + "-golden.tsv.gz")).read_bytes()
-                    ).decode(),
-                )
-                self.assertFalse(
-                    (
-                        self.home
-                        / ".cache/agent-cache"
-                        / ("crosstune-" + table + "check-fake-sha")
-                    ).exists()
-                )
+                self.assertEqual("fake row\n", gzip.decompress((resources / (table + "-golden.tsv.gz")).read_bytes()).decode())
+                self.assertFalse((self.home / ".cache/agent-cache" / ("crosstune-" + table + "check-fake-sha")).exists())
 
     def test_a_recording_finishes_and_restores_animation_after_an_in_place_edit(self):
         script = self.dir / "record.sh"
         shutil.copy2(BOX.parent.parent / "record/record.sh", script)
         self.tool("adb", 'echo "$*" >> "$FAKE_DIR/settings"\n')
-        self.tool(
-            "sleep",
-            'case "$1" in 1|1.5) exit 0;; esac\nexec '
-            + shlex.quote(shutil.which("sleep"))
-            + ' "$@"\n',
-        )
-        self.tool(
-            "scrcpy",
-            'echo "$$" > "$FAKE_DIR/recorder.pid"\ntrap \'exit 0\' TERM\nwhile :; do sleep 0.02; done\n',
-        )
-        self.tool("ffprobe", "echo 1.0\n")
-        self.tool(
-            "ffmpeg",
-            'case "$*" in *mpdecimate*) printf "pts_time:0.00\\npts_time:0.016\\npts_time:0.032\\n" >&2;;\n'
-            '*) for last in "$@"; do :; done; touch "$last";; esac\n',
-        )
+        self.tool("sleep", 'case "$1" in 1|1.5) exit 0;; esac\nexec ' + shlex.quote(shutil.which("sleep")) + ' "$@"\n')
+        self.tool("scrcpy", 'echo "$$" > "$FAKE_DIR/recorder.pid"\ntrap \'exit 0\' TERM\nwhile :; do sleep 0.02; done\n')
+        self.tool("ffprobe", 'echo 1.0\n')
+        self.tool("ffmpeg", 'case "$*" in *mpdecimate*) printf "pts_time:0.00\\npts_time:0.016\\npts_time:0.032\\n" >&2;;\n'
+                  '*) for last in "$@"; do :; done; touch "$last";; esac\n')
         command = self.dir / "drive"
-        command.write_text(
-            '#!/bin/sh\ntouch "$FAKE_DIR/started.first"\n'
-            'while [ -e "$FAKE_DIR/hold.first" ]; do sleep 0.02; done\n'
-        )
+        command.write_text('#!/bin/sh\ntouch "$FAKE_DIR/started.first"\n'
+                           'while [ -e "$FAKE_DIR/hold.first" ]; do sleep 0.02; done\n')
         command.chmod(0o755)
         self.hold("first")
         target = self.dir / "take.mp4"
@@ -955,29 +779,16 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertTrue(target.exists())
         self.assertIn("2 moving frames, 0 late", output)
         settings = (self.dir / "settings").read_text().splitlines()
-        self.assertEqual(
-            [
-                f"shell settings put global {name} 1"
-                for name in (
-                    "window_animation_scale",
-                    "transition_animation_scale",
-                    "animator_duration_scale",
-                )
-            ],
-            settings[-3:],
-        )
+        self.assertEqual([f"shell settings put global {name} 1" for name in
+                          ("window_animation_scale", "transition_animation_scale", "animator_duration_scale")], settings[-3:])
         # A failed driving command must restore settings and reap its recorder too.
         shutil.copy2(BOX.parent.parent / "record/record.sh", script)
-        command.write_text(
-            '#!/bin/sh\nwhile [ ! -f "$FAKE_DIR/recorder.pid" ]; do sleep 0.02; done\nexit 3\n'
-        )
+        command.write_text('#!/bin/sh\nwhile [ ! -f "$FAKE_DIR/recorder.pid" ]; do sleep 0.02; done\nexit 3\n')
         (self.dir / "recorder.pid").unlink()
         job = self.start_script(script, str(target), str(command))
         output, _ = job.communicate(timeout=20)
         self.assertEqual(3, job.returncode, output)
-        self.assertEqual(
-            settings[-3:], (self.dir / "settings").read_text().splitlines()[-3:]
-        )
+        self.assertEqual(settings[-3:], (self.dir / "settings").read_text().splitlines()[-3:])
         self.wait_for("recorder.pid")
         recorder = int((self.dir / "recorder.pid").read_text())
         try:
@@ -1018,26 +829,11 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
             shared = self.checkout("shared")
             first_args = [f"--also={shared}"] if first_also else []
             second_args = [] if first_also else [f"--also={shared}"]
-            first_name, second_name = (
-                str(first_also) + "first",
-                str(first_also) + "second",
-            )
+            first_name, second_name = str(first_also) + "first", str(first_also) + "second"
             self.hold(first_name)
-            first = self.start(
-                first_name,
-                *first_args,
-                "help",
-                slots="2",
-                checkout="other" if first_also else "shared",
-            )
+            first = self.start(first_name, *first_args, "help", slots="2", checkout="other" if first_also else "shared")
             self.wait_for("started." + first_name)
-            second = self.start(
-                second_name,
-                *second_args,
-                "help",
-                slots="2",
-                checkout="shared" if first_also else "other",
-            )
+            second = self.start(second_name, *second_args, "help", slots="2", checkout="shared" if first_also else "other")
             self.said(second, "checkout is already in use")
             self.assertFalse((self.dir / ("started." + second_name)).exists())
             self.release(first_name)
@@ -1056,12 +852,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.release("second")
         first.communicate(timeout=20)
         second.communicate(timeout=20)
-        homes = {
-            part
-            for command in self.asked()
-            for part in command.split()
-            if part.startswith("GRADLE_USER_HOME=")
-        }
+        homes = {part for command in self.asked() for part in command.split() if part.startswith("GRADLE_USER_HOME=")}
         self.assertEqual(len(homes), 2, self.asked())
 
     def test_asking_for_more_slots_than_fit_in_memory_still_waits(self):
@@ -1131,10 +922,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         alone = self.start("alone", "help", slots="1", GRADLE_BOX_MEMORY="24")
         alone.communicate(timeout=20)
         asked = [command.split() for command in self.asked()]
-        self.assertEqual(
-            [command[command.index("--cpus") + 1] for command in asked],
-            [str(max(cores // 2, 1)), str(cores), str(cores)],
-        )
+        self.assertEqual([command[command.index("--cpus") + 1] for command in asked], [str(max(cores // 2, 1)), str(cores), str(cores)])
 
     def test_a_ticket_from_an_older_script_counts_as_the_most_it_asks_for(self):
         # An empty memory ticket still counts as 16 GiB when its owner is running.
@@ -1159,42 +947,26 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         """The box's cgroup as Linux tells it: how long some task in it waited on memory, and its memory events."""
         (self.cgroup / "memory.pressure").write_text(
             f"some avg10=0.00 avg60=0.00 avg300=0.00 total={waited_s * 1_000_000}\n"
-            f"full avg10=0.00 avg60=0.00 avg300=0.00 total={waited_s * 500_000}\n"
-        )
+            f"full avg10=0.00 avg60=0.00 avg300=0.00 total={waited_s * 500_000}\n")
         (self.cgroup / "memory.events").write_text(
-            f"low 0\nhigh 0\nmax {full}\noom {killed}\noom_kill {killed}\noom_group_kill 0\n"
-        )
+            f"low 0\nhigh 0\nmax {full}\noom {killed}\noom_kill {killed}\noom_group_kill 0\n")
 
     def in_box(self, build, *args):
         """in-box.sh running a build that does `build` in the shell, with the box's cgroup in the test's folder."""
-        return self.start_script(
-            BOX.with_name("in-box.sh"),
-            "sh",
-            "-c",
-            build,
-            "build",
-            *args,
-            GRADLE_BOX_CGROUP=str(self.cgroup),
-        )
+        return self.start_script(BOX.with_name("in-box.sh"), "sh", "-c", build, "build", *args,
+                                 GRADLE_BOX_CGROUP=str(self.cgroup))
 
     def squeezed(self, waited_us, full):
         """A build that waits on memory for `waited_us` microseconds, at the box's limit `full` times, and exits 4."""
-        return (
-            f'printf "some avg10=40.00 avg60=0.00 avg300=0.00 total=%s\\n" {100_000_000 + waited_us} > "$1/memory.pressure"; '
-            f'printf "low 0\\nhigh 0\\nmax {full}\\noom 0\\noom_kill 0\\n" > "$1/memory.events"; exit 4'
-        )
+        return (f'printf "some avg10=40.00 avg60=0.00 avg300=0.00 total=%s\\n" {100_000_000 + waited_us} > "$1/memory.pressure"; '
+                f'printf "low 0\\nhigh 0\\nmax {full}\\noom 0\\noom_kill 0\\n" > "$1/memory.events"; exit 4')
 
-    def test_in_the_box_a_build_that_waited_at_the_limit_says_how_long_and_to_ask_for_more(
-        self,
-    ):
+    def test_in_the_box_a_build_that_waited_at_the_limit_says_how_long_and_to_ask_for_more(self):
         self.box_memory(waited_s=100)
         box = self.in_box(self.squeezed(12_400_000, full=3021), str(self.cgroup))
         output, _ = box.communicate(timeout=20)
         self.assertEqual(4, box.returncode, output)
-        self.assertIn(
-            "this build waited on memory for 12 s, at the box's limit 3021 times",
-            output,
-        )
+        self.assertIn("this build waited on memory for 12 s, at the box's limit 3021 times", output)
         self.assertIn("Ask for more with GRADLE_BOX_MEMORY", output)
 
     def test_in_the_box_a_build_that_waited_under_the_limit_points_at_the_machine(self):
@@ -1202,10 +974,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         box = self.in_box(self.squeezed(12_400_000, full=0), str(self.cgroup))
         output, _ = box.communicate(timeout=20)
         self.assertEqual(4, box.returncode, output)
-        self.assertIn(
-            "this build waited on memory for 12 s, under the box's limit, so the machine was short of memory",
-            output,
-        )
+        self.assertIn("this build waited on memory for 12 s, under the box's limit, so the machine was short of memory", output)
         self.assertNotIn("GRADLE_BOX_MEMORY ", output)
 
     def test_in_the_box_a_wait_of_5_s_is_told_and_one_under_it_is_not(self):
@@ -1230,9 +999,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         box = self.in_box("exit 137")
         output, _ = box.communicate(timeout=20)
         self.assertEqual(137, box.returncode, output)
-        self.assertIn(
-            "the box ran out of memory and 1 processes in it were killed", output
-        )
+        self.assertIn("the box ran out of memory and 1 processes in it were killed", output)
 
     def test_in_the_box_without_its_cgroup_the_build_runs_as_ever(self):
         box = self.in_box("echo built; exit 3")
@@ -1240,54 +1007,26 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertEqual(3, box.returncode, output)
         self.assertEqual("built\n", output)
 
-    def test_in_the_box_an_amd64_box_on_apple_silicon_says_when_it_runs_through_qemu(
-        self,
-    ):
+    def test_in_the_box_an_amd64_box_on_apple_silicon_says_when_it_runs_through_qemu(self):
         cpuinfo = self.dir / "cpuinfo"
-        for processor, on_arm, told in (
-            ("VirtualApple", "1", False),
-            ("Intel(R) Xeon(R)", "1", True),
-            ("Intel(R) Xeon(R)", None, False),
-        ):
+        for processor, on_arm, told in (("VirtualApple", "1", False), ("Intel(R) Xeon(R)", "1", True), ("Intel(R) Xeon(R)", None, False)):
             with self.subTest(processor=processor, on_arm=on_arm):
-                cpuinfo.write_text(
-                    f"processor\t: 0\nmodel name\t: {processor} @ 2.50GHz\n"
-                )
-                extra = {
-                    "GRADLE_BOX_CPUINFO": str(cpuinfo),
-                    "GRADLE_BOX_CGROUP": str(self.cgroup),
-                }
+                cpuinfo.write_text(f"processor\t: 0\nmodel name\t: {processor} @ 2.50GHz\n")
+                extra = {"GRADLE_BOX_CPUINFO": str(cpuinfo), "GRADLE_BOX_CGROUP": str(self.cgroup)}
                 if on_arm:
                     extra["GRADLE_BOX_AMD64_ON_ARM"] = on_arm
-                box = self.start_script(
-                    BOX.with_name("in-box.sh"),
-                    "sh",
-                    "-c",
-                    "echo built; exit 3",
-                    **extra,
-                )
+                box = self.start_script(BOX.with_name("in-box.sh"), "sh", "-c", "echo built; exit 3", **extra)
                 output, _ = box.communicate(timeout=20)
                 self.assertEqual(3, box.returncode, output)
                 self.assertTrue(output.endswith("built\n"), output)
-                self.assertEqual(
-                    told,
-                    "runs this amd64 box through qemu, about 4 times slower than through Rosetta"
-                    in output,
-                    output,
-                )
-                self.assertEqual(
-                    told,
-                    "rosetta = true under [machine] in containers.conf" in output,
-                    output,
-                )
+                self.assertEqual(told, "runs this amd64 box through qemu, about 4 times slower than through Rosetta" in output, output)
+                self.assertEqual(told, "rosetta = true under [machine] in containers.conf" in output, output)
 
     def test_in_the_box_a_stop_reaches_the_build(self):
         self.box_memory(waited_s=0)
         # The build takes a moment to stop, and stops well: its own 0, not the stop's 143.
-        box = self.in_box(
-            f'trap \'touch "{self.dir}/stopped"; sleep 0.3; exit 0\' TERM; touch "{self.dir}/started"; '
-            "while :; do sleep 0.02; done"
-        )
+        box = self.in_box(f'trap \'touch "{self.dir}/stopped"; sleep 0.3; exit 0\' TERM; touch "{self.dir}/started"; '
+                          'while :; do sleep 0.02; done')
         self.wait_for("started", box)
         box.terminate()
         output, _ = box.communicate(timeout=20)
@@ -1302,13 +1041,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.stall(lately=0, total_s=0)
         output, _ = box.communicate(timeout=20)
         self.assertEqual(box.returncode, 0, output)
-        self.assertEqual(
-            output.count(
-                "waiting, the machine is out of memory, stalled 40% of the last 10 s"
-            ),
-            1,
-            output,
-        )
+        self.assertEqual(output.count("waiting, the machine is out of memory, stalled 40% of the last 10 s"), 1, output)
         self.assertTrue((self.dir / "started.a").exists())
 
     def test_starts_at_once_with_some_memory_pressure_under_the_limit(self):
@@ -1336,9 +1069,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.release("a")
         output, _ = box.communicate(timeout=20)
         self.assertEqual(box.returncode, 1, output)
-        self.assertIn(
-            "gradle-box: the machine was out of memory for 12 s of this build.", output
-        )
+        self.assertIn("gradle-box: the machine was out of memory for 12 s of this build.", output)
 
     def test_says_nothing_of_memory_when_the_build_barely_waited_on_it(self):
         self.stall(lately=0, total_s=100)
@@ -1357,34 +1088,17 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertNotIn("memory", output)
 
     def test_off_linux_the_box_gets_no_more_than_podmans_machine_has(self):
-        box = self.start(
-            "a",
-            "help",
-            GRADLE_BOX_MEMINFO=str(self.dir / "none"),
-            GRADLE_BOX_MEMORY="16",
-            FAKE_MACHINE="3221225472 3",
-        )
+        box = self.start("a", "help", GRADLE_BOX_MEMINFO=str(self.dir / "none"), GRADLE_BOX_MEMORY="16", FAKE_MACHINE="3221225472 3")
         output, _ = box.communicate(timeout=20)
         self.assertEqual(box.returncode, 0, output)
-        self.assertIn(
-            "podman's machine has 3.0 GiB, so the build gets that, not 16", output
-        )
+        self.assertIn("podman's machine has 3.0 GiB, so the build gets that, not 16", output)
         command = self.asked()[0]
         self.assertIn("--cpus 3 ", command)
         self.assertIn("--memory 3072m --memory-swap 3072m", command)
 
     def test_off_linux_the_box_never_gets_more_than_a_machine_between_whole_gib(self):
-        for run, machine, memory, said, limit in (
-            ("most", "3865470566 3", "16", "3.6 GiB", "3686m"),
-            ("least", "536870912 1", "1", "0.5 GiB", "512m"),
-        ):
-            box = self.start(
-                run,
-                "help",
-                GRADLE_BOX_MEMINFO=str(self.dir / "none"),
-                GRADLE_BOX_MEMORY=memory,
-                FAKE_MACHINE=machine,
-            )
+        for run, machine, memory, said, limit in (("most", "3865470566 3", "16", "3.6 GiB", "3686m"), ("least", "536870912 1", "1", "0.5 GiB", "512m")):
+            box = self.start(run, "help", GRADLE_BOX_MEMINFO=str(self.dir / "none"), GRADLE_BOX_MEMORY=memory, FAKE_MACHINE=machine)
             output, _ = box.communicate(timeout=20)
             self.assertEqual(box.returncode, 0, output)
             self.assertIn(f"podman's machine has {said}", output)
@@ -1393,12 +1107,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
     def test_off_linux_a_box_that_fits_podmans_machine_is_told_nothing(self):
         # The Mac's own count isn't the machine's.
         self.tool("nproc", "echo 99\n")
-        box = self.start(
-            "a",
-            "help",
-            GRADLE_BOX_MEMINFO=str(self.dir / "none"),
-            FAKE_MACHINE="17179869184 8",
-        )
+        box = self.start("a", "help", GRADLE_BOX_MEMINFO=str(self.dir / "none"), FAKE_MACHINE="17179869184 8")
         output, _ = box.communicate(timeout=20)
         self.assertEqual(box.returncode, 0, output)
         self.assertNotIn("machine", output)
@@ -1435,9 +1144,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         tool = linux_sdk / "build-tools" / "36.0.0" / "aapt2"
         tool.parent.mkdir(parents=True)
         tool.write_bytes(b"\x7fELF")
-        box = self.start(
-            "a", "help", GRADLE_BOX_ANDROID_HOME=str(linux_sdk), FAKE_NO_IMAGE="1"
-        )
+        box = self.start("a", "help", GRADLE_BOX_ANDROID_HOME=str(linux_sdk), FAKE_NO_IMAGE="1")
         output, _ = box.communicate(timeout=20)
         self.assertEqual(box.returncode, 0, output)
         image, run = self.asked()
@@ -1470,9 +1177,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         properties = b"sdk.dir=/host/sdk\ncmake.dir=/host/cmake\n"
         for root in roots:
             (root / "local.properties").write_bytes(properties)
-        box = self.start(
-            "a", f"--also={roots[1]}", "help", GRADLE_BOX_ANDROID_HOME=str(self.sdk)
-        )
+        box = self.start("a", f"--also={roots[1]}", "help", GRADLE_BOX_ANDROID_HOME=str(self.sdk))
         output, _ = box.communicate(timeout=20)
         self.assertEqual(box.returncode, 0, output)
         command = self.asked()[0]
@@ -1519,7 +1224,6 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
 
     def test_a_slot_another_holds_is_waited_for_with_only_a_macs_tools(self):
         import fcntl
-
         self.only_a_macs_tools()
         state = self.dir / "state"
         state.mkdir()
@@ -1541,23 +1245,15 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertEqual(box.returncode, 0, output)
         self.assertNotIn("illegal option", output)
         self.assertTrue((self.seed() / "modules-2" / "files-2.1" / "some.jar").exists())
-        self.assertEqual(
-            [path.name for path in (self.dir / "state").glob("seed.*")], []
-        )
+        self.assertEqual([path.name for path in (self.dir / "state").glob("seed.*")], [])
         (self.dir / "state" / "gradle-1" / "wrapper" / "dists" / "gradle.zip").unlink()
         shutil.rmtree(self.dir / "state" / "gradle-1" / "wrapper")
         again = self.start("b", "help")
         output, _ = again.communicate(timeout=20)
         self.assertEqual(again.returncode, 0, output)
         self.assertNotIn("illegal option", output)
-        self.assertTrue(
-            (
-                self.dir / "state" / "gradle-1" / "wrapper" / "dists" / "gradle.zip"
-            ).exists()
-        )
-        self.assertFalse(
-            (self.dir / "state" / "gradle-1" / "wrapper" / "wrapper").exists()
-        )
+        self.assertTrue((self.dir / "state" / "gradle-1" / "wrapper" / "dists" / "gradle.zip").exists())
+        self.assertFalse((self.dir / "state" / "gradle-1" / "wrapper" / "wrapper").exists())
         self.assertTrue((self.dir / "cp-shared").exists())
 
     def test_fewer_cpus_can_be_asked_for_never_more(self):
@@ -1602,9 +1298,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         # Gradle refuses a read-only cache with these in it.
         self.assertFalse((self.seed() / "modules-2" / "modules-2.lock").exists())
         self.assertFalse((self.seed() / "modules-2" / "gc.properties").exists())
-        self.assertEqual(
-            [path.name for path in (self.dir / "state").glob("seed.*")], []
-        )
+        self.assertEqual([path.name for path in (self.dir / "state").glob("seed.*")], [])
 
     def test_a_failed_build_keeps_nothing(self):
         box = self.start("a", "help", FAKE_DOWNLOADS="1", FAKE_EXIT="1")
@@ -1620,9 +1314,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         command = self.asked()[0]
         self.assertIn(f"-v {self.seed()}:{self.seed()}:ro", command)
         self.assertIn(f"GRADLE_RO_DEP_CACHE={self.seed()}", command)
-        self.assertTrue(
-            (self.dir / "state" / "gradle-1" / "wrapper" / "gradle.zip").exists()
-        )
+        self.assertTrue((self.dir / "state" / "gradle-1" / "wrapper" / "gradle.zip").exists())
 
     def test_kept_downloads_stay_as_they_are_once_there(self):
         (self.seed() / "modules-2").mkdir(parents=True)
@@ -1634,9 +1326,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         box = self.start("a", "help", FAKE_DOWNLOADS="1", GRADLE_BOX_CACHE_BYTES="1")
         output, _ = box.communicate(timeout=20)
         self.assertEqual(box.returncode, 0, output)
-        self.assertTrue(
-            (self.dir / "state" / "gradle-1" / "caches" / "modules-2").exists()
-        )
+        self.assertTrue((self.dir / "state" / "gradle-1" / "caches" / "modules-2").exists())
         self.assertFalse(self.seed().exists())
 
     def test_without_kept_downloads_there_is_nothing_to_read(self):
@@ -1652,7 +1342,6 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
             (home / "data").write_bytes(b"x" * 1048576)
             os.utime(home, (age, age))
         (self.seed() / "modules-2").mkdir(parents=True)
-
         def allocated(path):
             return sum(p.lstat().st_blocks * 512 for p in path.rglob("*"))
 
@@ -1668,7 +1357,6 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
 
     def test_seed_and_old_style_locked_home_are_kept_until_all_slots_are_free(self):
         import fcntl
-
         state = self.dir / "state"
         home = state / "gradle-2"
         home.mkdir(parents=True)
