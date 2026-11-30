@@ -155,6 +155,22 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void feedbackDecorationDoesNotHideTheDialogWordsOrSendingProgress() {
+        String file = "Feedback.kt";
+        String owner = "com/astrovm/crosstune/FeedbackKt";
+        String singleton = "com/astrovm/crosstune/ComposableSingletons$FeedbackKt";
+        String icon = "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc";
+        String label = "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk";
+        String progress = "removed call to androidx/compose/material3/ProgressIndicatorKt::CircularProgressIndicator";
+        assertTrue(AppMutationExclusions.ignore(changedCall(singleton, file, "lambda__799765584$lambda$0", "()V", icon)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(singleton, file, "lambda__1982783119$lambda$0", "()V", label)));
+        assertTrue(AppMutationExclusions.ignore(changedCall(owner, file, "SendDialog$lambda$2$1", "()V", icon)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner, file, "SendDialog$lambda$2$1", "()V", label)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner, file, "SendDialog$lambda$2$1", "()V", progress)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner, file, "SendDialog$lambda$0", "()V", icon)));
+    }
+
+    @Test
     public void theUnusedDelegateHelperDoesNotExcludeReadingOrWritingScreenState() {
         String model = "com/astrovm/crosstune/MainViewModel";
         String file = "MainViewModel.kt";

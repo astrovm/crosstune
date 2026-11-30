@@ -55,7 +55,7 @@ final class AppMutationExclusions {
                 method.equals("_init_$lambda$1") && mutation.getId().getLocation().getMethodDesc().equals("(Ljava/lang/String;)Z") &&
                 change.equals("replaced boolean return with false for com/astrovm/crosstune/DestinationStore::_init_$lambda$1");
             case "Feedback.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/Report") &&
-                REPORT_UNUSED_GETTERS.contains(method);
+                REPORT_UNUSED_GETTERS.contains(method) || feedbackDecoration(mutation.getClassName().asInternalName(), method, change);
             // These steps keep the same instructions and accessible controls without the decoration.
             case "FixCenter.kt" -> method.equals("emphasizeWords") ||
                 method.equals("bold") && change.equals(CALL + "com/astrovm/crosstune/FixCenterKt::emphasizeWords") ||
@@ -171,6 +171,14 @@ final class AppMutationExclusions {
 
     private static boolean appIcon(String change) {
         return change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-");
+    }
+
+    private static boolean feedbackDecoration(String owner, String method, String change) {
+        // These are the unlabelled dialog icon and the decoration beside Send, not a title, status or action.
+        return owner.equals("com/astrovm/crosstune/ComposableSingletons$FeedbackKt") &&
+            method.equals("lambda__799765584$lambda$0") && appIcon(change) ||
+            owner.equals("com/astrovm/crosstune/FeedbackKt") && method.equals("SendDialog$lambda$2$1") &&
+                (appIcon(change) || change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer"));
     }
 
     private static boolean transitionPaint(String method) {
