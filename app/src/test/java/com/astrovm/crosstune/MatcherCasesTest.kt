@@ -1275,6 +1275,18 @@ class MatcherCasesTest {
         assertEquals(listOf("song1", null, null), opens)
     }
 
+    // Apple's song is the live take on "Live at Budokan", as long as the link, with a studio edition. The other row of the
+    // song's name, at the live length, doesn't open when its notes say studio or can't be read, for a plain or a live title.
+    @Test
+    fun aRowAtTheLiveEditionsLengthOpensOnlyWhenItsNotesSayLive() {
+        val live = Case("", null, lengthMs = 240_000, linkMs = 240_000, album = "Live at Budokan", editions = listOf("Fake Album" to 210_000),
+            japan = japanese("偽の歌"))
+        fun opens(other: String, title: String = "Fake Song") =
+            find(live.copy(what = other, title = title, songs = listOf(row("偽の歌", length = "3:30"), row(other, length = "4:00"))))
+        assertEquals(listOf(null, null, null),
+            listOf(opens("偽の歌 (Mono)"), opens("偽の歌 (Mono)\u0085\u001F (2012 Remaster)"), opens("偽の歌 (Mono)", title = "Fake Song (Live)")))
+    }
+
     @Test
     fun takeNotesKeepTheRemasterAndRejectARemixAfterAGuestCredit() {
         val remaster = Case("studio remaster", "song1", lengthMs = 240_000, linkMs = 210_000, album = "Live at Budokan",
