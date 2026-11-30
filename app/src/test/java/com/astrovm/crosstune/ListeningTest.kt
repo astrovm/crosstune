@@ -2091,8 +2091,9 @@ class ListeningTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(next.metadata, model.uiState.playingNow?.song)
         checkNotNull(controller) { "Expected controller to be non-null" }.resume()
-        composeRule.waitForIdle()
-        assertFalse(barShown())
+        // Back on screen it asks again what plays, and the bar goes once that's answered: on a busy machine the answer
+        // can come after the screen is idle, so wait for the bar itself.
+        waitUntil(TIMEOUT_MS) { !barShown() }
         composeRule.runOnIdle { phone.onThePhone = first }
         waitForText("First Test Song")
         click("First Test Song")
