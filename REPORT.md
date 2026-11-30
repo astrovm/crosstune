@@ -517,7 +517,7 @@ Nothing moved. At `9df586ab` the 12 value pictures of the lyrics menu and four S
 
 - Full `:app:testDebugUnitTest`: 5716 tests, 4 skipped, 0 failed (includes `PatternsOnThePhoneTest`). `:app:detekt` and `:app:lintDebug` pass. Every changed instrumented line (57) has `ci > 0`. No `!!`, no `@Suppress`, no function of `config/detekt/baseline.xml` touched.
 - PIT on the changed lines (plain classes `MenuValuesNarrowTest`, `SettingsValuesNarrowTest`, `SettingsValuesHyphensTest`, `FittingSizeTest`, `NarrowWindowTest`, `LayerChipsLayoutTest`, `MarkedValueTest`, `LabelAndValueTest`): 59 mutants, 59 killed.
-- The PR's CI at `9df586ab`: every job that had finished succeeded (build, test, lint, fuzz, CodeQL, the rest); `mutants` was still running when I last read it.
+- The PR's CI at `9df586ab`: every job succeeded (build, test, lint, fuzz, CodeQL, the rest), `mutants` included; `extension` and `matcher` were skipped.
 
 ### Heads
 
