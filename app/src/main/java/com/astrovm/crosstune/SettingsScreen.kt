@@ -121,10 +121,10 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.em
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
 
 @Composable
 internal fun SettingsScreen(
@@ -1518,34 +1518,59 @@ private fun MenuRow(
     menu: @Composable (close: () -> Unit) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
-    // The mark's width with its gap, as it is drawn, for what the value has left of the row; none without a mark.
-    var markWidth by remember { mutableIntStateOf(0) }
-    BoxWithConstraints(Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = true }.then(modifier)) {
-        val density = LocalDensity.current
-        val beside = with(density) { inset.roundToPx() * 2 + (VALUE_CHEVRON + VALUE_CHEVRON_GAP).roundToPx() + markWidth }
-        // At the row's width, under the name, where the value is longest; beside it, it fits in one line.
-        val size = rememberValueSize(shown, MaterialTheme.typography.bodyMedium, constraints.maxWidth - beside)
-        LabelAndValue(
-            label = { LabelText(label, style = MaterialTheme.typography.bodyLarge) },
-            modifier = Modifier.padding(horizontal = inset, vertical = 16.dp)
-        ) {
-            Box {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    shownMark?.let { Box(Modifier.onSizeChanged { markWidth = it.width }.padding(end = VALUE_MARK_GAP)) { it() } }
-                    // A word is never broken, but at a hyphen it has: in a size where the longest of them fits, its lines as close as that size has them.
-                    val usual = MaterialTheme.typography.bodyMedium
-                    Text(
-                        text = shown,
-                        style = usual.copy(fontSize = size, lineHeight = usual.lineHeight * (size.value / usual.fontSize.value), hyphens = Hyphens.Auto),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = VALUE_CHEVRON_GAP).size(VALUE_CHEVRON).flipWhen(expanded))
-                }
-                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { menu { expanded = false } }
+    val usual = MaterialTheme.typography.bodyMedium
+    val widthOf = rememberTextWidth()
+    // What the value's size is for a room, kept while the style and the font stay: the search tries a size at a time.
+    val sizes = remember(widthOf, usual, LocalDensity.current.fontScale) { HashMap<Pair<String, Int>, TextUnit>() }
+    // The row measures the mark and the chevron first, as they are drawn, so the value's room is what they leave of the row, in the pass that draws it.
+    SubcomposeLayout(Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = true }.then(modifier)) { constraints ->
+        val accessories = subcompose(ValueSlot.ACCESSORIES) {
+            Row {
+                shownMark?.let { ValueMark(it) }
+                ValueChevron(expanded = false)
             }
-        }
+        }.single().measure(Constraints()).width
+        // At the row's width, under the name, where the value is longest; beside it, it fits in one line.
+        val room = constraints.maxWidth - inset.roundToPx() * 2 - accessories
+        val size = sizes.getOrPut(shown to room) { valueSize(shown, usual, room, fontScale, widthOf) }
+        val row = subcompose(ValueSlot.ROW) {
+            LabelAndValue(
+                label = { LabelText(label, style = MaterialTheme.typography.bodyLarge) },
+                modifier = Modifier.padding(horizontal = inset, vertical = 16.dp)
+            ) {
+                Box {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        shownMark?.let { ValueMark(it) }
+                        // A word is never broken, but at a hyphen it has: in a size where the longest of them fits, its lines as close as that size has them.
+                        // Where not even the smallest size fits a word, Android hyphenates it, which is better than a letter cut off.
+                        // The text is measured after the mark and the chevron, so a value on more lines keeps its chevron.
+                        Text(
+                            text = shown,
+                            style = usual.copy(fontSize = size, lineHeight = usual.lineHeight * (size.value / usual.fontSize.value), hyphens = Hyphens.Auto),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        ValueChevron(expanded)
+                    }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { menu { expanded = false } }
+                }
+            }
+        }.single().measure(constraints)
+        layout(row.width, row.height) { row.place(0, 0) }
     }
 }
+
+/** The two parts a [MenuRow] puts in its layout: what its value leaves of the row, and the row. */
+private enum class ValueSlot { ACCESSORIES, ROW }
+
+/** A value's mark, with the gap before its words. */
+@Composable
+private fun ValueMark(mark: @Composable () -> Unit) = Box(Modifier.padding(end = VALUE_MARK_GAP)) { mark() }
+
+/** A value's chevron, with the room before it. */
+@Composable
+private fun ValueChevron(expanded: Boolean) =
+    AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = VALUE_CHEVRON_GAP).size(VALUE_CHEVRON).flipWhen(expanded))
 
 /** A value's chevron, and the room before it. */
 private val VALUE_CHEVRON = 16.dp
