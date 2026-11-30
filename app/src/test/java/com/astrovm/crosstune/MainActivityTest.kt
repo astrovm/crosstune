@@ -3477,7 +3477,7 @@ class MainActivityTest {
     @Test
     fun songProblemsAreReportedAutomaticallyOnlyWhenSwitchedOn() {
         launch()
-        openSettings(R.string.settings_about_title)
+        openSettings()
         val switch = composeRule.onNodeWithText(string(R.string.setting_auto_report)).performScrollTo()
         // Off until the user says.
         assertFalse(prefs().contains("auto_reports"))

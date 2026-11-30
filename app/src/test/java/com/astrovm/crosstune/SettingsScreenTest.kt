@@ -207,10 +207,10 @@ class SettingsScreenTest {
         val names = listOf(
             null to listOf(
                 R.string.settings_default_label, R.string.setting_link_opens, R.string.settings_links_title,
-                R.string.setting_theme, R.string.setting_color, R.string.setting_language, R.string.settings_visuals_title, R.string.setting_playing_bar
+                R.string.setting_theme, R.string.setting_color, R.string.setting_language, R.string.settings_visuals_title, R.string.setting_playing_bar,
+                R.string.setting_auto_report
             ),
-            "visuals" to listOf(R.string.setting_visuals_change),
-            "about" to listOf(R.string.setting_auto_report)
+            "visuals" to listOf(R.string.setting_visuals_change)
         )
         for ((on, id) in names.flatMap { (on, ids) -> ids.map { on to it } }) {
             open(on)
@@ -498,12 +498,17 @@ class SettingsScreenTest {
         show(UiState(autoReports = true), openSource = "about")
         composeRule.onNodeWithText(string(R.string.privacy_policy)).performScrollTo()
         val rows = listOf(
-            string(R.string.setting_auto_report),
             string(R.string.privacy_policy),
             string(R.string.settings_licenses)
-        ).map { composeRule.onNodeWithText(it).getBoundsInRoot() }
+        ).map { composeRule.onNode(hasText(it) and hasClickAction()).getBoundsInRoot() }
         // Each row ends where the hairline under it starts, and the next starts where it ends.
-        assertEquals(listOf(DividerDefaults.Thickness, DividerDefaults.Thickness), rows.zipWithNext { above, below -> below.top - above.bottom })
+        assertEquals(listOf(DividerDefaults.Thickness), rows.zipWithNext { above, below -> below.top - above.bottom })
+        // What's reported without asking is set on the list, beside the report made by hand, not here.
+        composeRule.onNodeWithText(string(R.string.setting_auto_report)).assertDoesNotExist()
+        open(null)
+        val report = composeRule.onNode(hasText(string(R.string.report_problem)) and hasClickAction()).performScrollTo().getBoundsInRoot()
+        val auto = composeRule.onNodeWithText(string(R.string.setting_auto_report)).performScrollTo().getBoundsInRoot()
+        assertEquals(DividerDefaults.Thickness, auto.top - report.bottom)
     }
 
     @Test

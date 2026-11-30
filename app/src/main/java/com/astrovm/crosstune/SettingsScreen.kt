@@ -316,6 +316,14 @@ private fun SettingsList(state: UiState, actions: ScreenActions, sources: List<S
             // Signed in, the account says so.
             PageRow(stringResource(R.string.settings_chatgpt_title), opener(CHATGPT_PAGE), value = state.chatGpt.email, onOpen = { onOpen(CHATGPT_PAGE) })
             ReportRow()
+            // Beside the report made by hand, the ones made without asking.
+            SettingSwitch(
+                label = stringResource(R.string.setting_auto_report),
+                // Turned on, it also sends what was put in time by hand before, which waited on the phone.
+                description = stringResource(R.string.setting_auto_report_hint),
+                checked = state.autoReports == true,
+                onCheckedChange = actions.onAllowAutoReports
+            )
             PageRow(stringResource(R.string.settings_about_title), opener(ABOUT_PAGE), onOpen = { onOpen(ABOUT_PAGE) })
         }
     }
@@ -399,7 +407,7 @@ private fun ChatGptPage(state: UiState, actions: ScreenActions, onBack: () -> Un
     }
 }
 
-/** The version, what's sent of a song gone wrong, the privacy policy, the licences, and where the code is. */
+/** The version, the privacy policy, the licences, and where the code is. */
 @Composable
 private fun AboutPage(state: UiState, actions: ScreenActions, scroll: ScrollState, onBack: () -> Unit, onOpen: (String?) -> Unit, backFrom: String?) {
     val openWebPage = rememberWebOpener()
@@ -418,13 +426,6 @@ private fun AboutPage(state: UiState, actions: ScreenActions, scroll: ScrollStat
                     Text(text = appVersion(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            SettingSwitch(
-                label = stringResource(R.string.setting_auto_report),
-                // Turned on, it also sends what was put in time by hand before, which waited on the phone.
-                description = stringResource(R.string.setting_auto_report_hint),
-                checked = state.autoReports == true,
-                onCheckedChange = actions.onAllowAutoReports
-            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
