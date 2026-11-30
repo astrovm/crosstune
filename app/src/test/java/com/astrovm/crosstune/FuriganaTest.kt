@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,6 +46,8 @@ class FuriganaTest {
 
     @Test
     fun aContractedSpellingKeepsWhereItsNewLettersCameFrom() {
+        assertNull(Furigana.byRule(""))
+        assertNull(Furigana.byRule("空の道"))
         val modern = checkNotNull(Furigana.byRule("けふの空"))
         assertEquals("きょうの空", modern.text)
         assertEquals(listOf(0, 0, 0, 2, 3), modern.origins)
