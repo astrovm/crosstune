@@ -214,6 +214,21 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void unchangedRootFlagAndUnusedPathsGetterDoNotHideRootDetection() {
+        String owner = "com/astrovm/crosstune/RootShell";
+        String companion = owner + "$Companion";
+        String file = "RootShell.kt";
+        assertTrue(AppMutationExclusions.ignore(changedCall(owner, file, "getRoot", "()Z",
+            "replaced boolean return with true for " + owner + "::getRoot")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner, file, "getRoot", "()Z",
+            "replaced boolean return with false for " + owner + "::getRoot")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(companion, file, "getSU", "()Ljava/util/List;",
+            "replaced return value with Collections.emptyList for " + companion + "::getSU")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner, file, "ready", "()Z",
+            "replaced boolean return with true for " + owner + "::ready")));
+    }
+
+    @Test
     public void nothingToDisposeDoesNotHideRestoringTheWindow() throws IOException {
         String owner = "com/astrovm/crosstune/LyricsScreenKt";
         String file = "LyricsScreen.kt";
