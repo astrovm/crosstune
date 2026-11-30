@@ -69,7 +69,7 @@ def image_in_avd(name):
     if not config.exists():
         return None
     # avdmanager writes "key=value", and the emulator can write the file again as "key = value".
-    found = re.search(r"^image\.sysdir\.1\s*=\s*(.+?)/?\s*$", config.read_text(), re.MULTILINE)
+    found = re.search(r"^image\.sysdir\.1[ \t]*=[ \t]*(.+?)/?\s*$", config.read_text(), re.MULTILINE)
     return found.group(1) if found else ""
 
 

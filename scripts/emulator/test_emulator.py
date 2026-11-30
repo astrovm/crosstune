@@ -344,6 +344,18 @@ class EmulatorScriptTest(unittest.TestCase):
         result = self.run_script("check", PHONE)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("runs on system-images/android-30/google_apis/x86_64,", result.stdout)
+        # An image line with no value says so, and never takes the next line for the image.
+        config.write_text("image.sysdir.1 =\nhw.ramSize = 2048\n")
+        result = self.run_script("check", PHONE)
+        self.assertIn("runs on , not", result.stdout)
+
+    def test_create_leaves_an_emulator_the_emulator_wrote_again(self):
+        self.run_script("create", PHONE)
+        config = self.avds / f"{PHONE}.avd" / "config.ini"
+        config.write_text("".join(f"{key} = {value}\n" for key, value in (line.split("=", 1) for line in config.read_text().splitlines())))
+        result = self.run_script("create", PHONE)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(sum(a.startswith("avdmanager") for a in self.asked()), 1)
 
     # A machine without the tools
 
