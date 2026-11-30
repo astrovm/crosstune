@@ -2697,7 +2697,7 @@ class ListeningTest {
         click(string(R.string.keep_offline))
         waitForKeeping(R.string.offline_out_of_space)
         // Given room, it's fetched at once.
-        controllerModel().setOfflineSpace(200)
+        controllerModel().offlineKeeping.setSpace(200)
         waitForKeeping(R.string.kept_offline)
     }
 
@@ -2737,7 +2737,7 @@ class ListeningTest {
         assertFalse(keepingSays(R.string.kept_offline))
         // The next network it tries again.
         down.set(false)
-        controllerModel().unmeteredChanged(true)
+        controllerModel().offlineKeeping.unmeteredChanged(true)
         waitForKeeping(R.string.kept_offline)
     }
 
@@ -2776,7 +2776,7 @@ class ListeningTest {
         assertEquals(1, org.json.JSONArray(songs.readText()).getJSONObject(0).getJSONArray("unread").length())
         // The next network costing no data, they're asked for again, and kept.
         down.set(false)
-        controllerModel().unmeteredChanged(true)
+        controllerModel().offlineKeeping.unmeteredChanged(true)
         waitUntil(TIMEOUT_MS) { pinned.isFile && "まち" in pinned.readText() && org.json.JSONArray(songs.readText()).getJSONObject(0).getJSONArray("unread").length() == 0 }
     }
 
@@ -2791,7 +2791,7 @@ class ListeningTest {
         val told = CountDownLatch(1)
         MainActivity.hearingFactory = { FakeHearing().apply { song("Demo", 2.0) } }
         fake.handler = { request ->
-            val round = model.get()?.keptOfflineRounds ?: 0
+            val round = model.get()?.offlineKeeping?.rounds ?: 0
             when {
                 round < keeping.get() -> throw IOException("offline")
                 round == keeping.get() -> {
@@ -2817,12 +2817,12 @@ class ListeningTest {
         recognize()
         waitForText("Demo")
         composeRule.waitForIdle()
-        keeping.set(model.get().keptOfflineRounds + 1)
+        keeping.set(model.get().offlineKeeping.rounds + 1)
         click(string(R.string.keep_offline))
         waitForKeeping(R.string.kept_offline)
         // Told while the first time round failed, and kept the next time round, which that started.
         assertTrue(telling.get())
-        assertEquals(keeping.get() + 1, model.get().keptOfflineRounds)
+        assertEquals(keeping.get() + 1, model.get().offlineKeeping.rounds)
     }
 
     /**
@@ -2830,10 +2830,10 @@ class ListeningTest {
      * fails: told after, it'd only start over, and going round again wouldn't be what's tried.
      */
     private fun networkBackNow() {
-        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return controllerModel().unmeteredChanged(true)
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return controllerModel().offlineKeeping.unmeteredChanged(true)
         val told = java.util.concurrent.CountDownLatch(1)
         android.os.Handler(android.os.Looper.getMainLooper()).post {
-            controllerModel().unmeteredChanged(true)
+            controllerModel().offlineKeeping.unmeteredChanged(true)
             told.countDown()
         }
         assertTrue(told.await(TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS))
@@ -2901,8 +2901,7 @@ class ListeningTest {
         fake.requestedUrls.clear()
         click(string(R.string.keep_offline))
         waitUntil(TIMEOUT_MS) { fake.requestedUrls.any { "ultimate-guitar.com" in it } }
-        val field = MainViewModel::class.java.getDeclaredField("keepingOffline").apply { isAccessible = true }
-        val job = composeRule.runOnIdle { field.get(controllerModel()) as kotlinx.coroutines.Job }
+        val job = composeRule.runOnIdle { checkNotNull(controllerModel().offlineKeeping.keeping) { "Expected the fetching to have started" } }
         waitUntil(TIMEOUT_MS) { job.isCompleted }
         assertFalse(composeRule.runOnIdle { controllerModel().uiState.keptOffline.single().done })
         assertFalse(keepingSays(R.string.kept_offline))
