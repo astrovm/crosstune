@@ -315,6 +315,23 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    fun aGuestInsideALongerNameIsNoLeadInsideIt() {
+        // Leads, each written inside the other's, as artistInside takes them.
+        assertTrue(SongNames.leadInside("Corvo", "Corvo Lantern"))
+        assertTrue(SongNames.leadInside("Corvo Lantern", "Fake Duo, Corvo"))
+        // A guest counts by its whole name only (Issue #1355).
+        assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band feat. Corvo"))
+        assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band (feat. Corvo)"))
+        assertFalse(SongNames.leadInside("Other Band ft. Corvo Lantern", "Corvo"))
+        assertTrue(SongNames.leadInside("Corvo", "Fake Band feat. Corvo"))
+        assertTrue(SongNames.leadInside("Fake Band feat. Corvo Lantern", "Fake Bandits feat. Corvo"))
+        // As artistInside: no name to look for is in nothing; nothing to look in has everything.
+        assertFalse(SongNames.leadInside("", "Corvo"))
+        assertTrue(SongNames.leadInside("Corvo", ""))
+        assertFalse(SongNames.leadInside("Ana", "Ana Lantern"))
+    }
+
+    @Test
     fun titlesWithoutLettersAreTheSameByTheirNotesAlone() {
         assertTrue(SongNames.wordsMatch("小幸运 (电影《我的少女时代》主题曲)", "小幸运"))
         // Said in a note this doesn't know the words of, it's still a note.

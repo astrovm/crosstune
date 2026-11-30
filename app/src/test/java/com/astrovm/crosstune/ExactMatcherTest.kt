@@ -4606,6 +4606,12 @@ class ExactMatcherTest {
         // A short name inside another's is no match: "Sia" is not "Asia", nor "Ed" in "Eddie".
         assertEquals(null, queueFinds("Heat of the Moment", "Sia", "Heat of the Moment", "Asia"))
         assertEquals(null, queueFinds("Love Me Do", "Ed", "Love Me Do", "Eddie"))
+        // A guest's name inside a longer one is another artist's song, unless the leads hold each other (Issue #1355).
+        assertEquals(null, queueFinds("Paper Lanterns (From Fake Movie)", "Fake Band feat. Corvo", "Paper Lanterns", "Corvo Lantern"))
+        assertEquals(null, queueFinds("Paper Lanterns", "Corvo", "Paper Lanterns", "Other Band feat. Corvo Lantern"))
+        assertEquals(played, queueFinds("Paper Lanterns", "Fake Band feat. Corvo", "Paper Lanterns", "Corvo"))
+        assertEquals(played, queueFinds("Paper Lanterns", "Fake Duo, Corvo", "Paper Lanterns", "Corvo Lantern"))
+        assertEquals(played, queueFinds("Paper Lanterns", "Fake Bandits feat. Corvo", "Paper Lanterns", "Fake Band feat. Corvo Lantern"))
         // The song of another artist, or one that shares too little, is not taken.
         assertEquals(null, queueFinds("Perfect", "The Smashing Pumpkins", "Perfect", "Simple Plan"))
         assertEquals(null, queueFinds("Perfect Day", "Band", "Another Song Entirely", "Band"))

@@ -1182,11 +1182,20 @@ internal object SongNames {
         val theirs = artists(name)
         if (theirs.isEmpty()) return false
         val ours = artists(credit)
-        return ours.isEmpty() || ours.any { wanted ->
-            theirs.any { candidate ->
-                wanted == candidate || (minOf(candidate.length, wanted.length) >= MIN_PARTIAL_ARTIST &&
-                    (candidate in wanted || wanted in candidate))
-            }
-        }
+        return ours.isEmpty() || ours.any { isOneOf(it, theirs) }
+    }
+
+    /**
+     * As [artistInside], but a name written inside another counts only between the two credits' leads: "Randy" is in
+     * "Randy Nota Loca", while the guest of "Band feat. Nicki" is no "Nicki Minaj" (Issue #1355). A guest still counts
+     * by its whole name, as a store may credit the song to the guest alone.
+     */
+    fun leadInside(name: String, credit: String): Boolean {
+        val theirs = artists(name)
+        if (theirs.isEmpty()) return false
+        val ours = artists(credit)
+        if (ours.isEmpty() || ours.any(theirs::contains)) return true
+        val leads = artists(withoutFeaturing(name))
+        return artists(withoutFeaturing(credit)).any { isOneOf(it, leads) }
     }
 }
