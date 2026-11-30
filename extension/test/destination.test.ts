@@ -131,6 +131,7 @@ test("a song on TIDAL is found by the ISRC Deezer gives, on its most played rele
       tokens.push(init?.headers?.["x-tidal-token"] ?? "");
       return fixture("tidal-tracks-isrc.json");
     }],
+    ["https://api.tidal.com/v1/tracks?isrc=", JSON.stringify({ items: [], totalNumberOfItems: 0 })],
   ]);
   assert.deepEqual(await run(TRACK, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/track/491206012" });
   assert.deepEqual(tokens, ["CzET4vdadNUFQ5JU"]);
@@ -146,6 +147,36 @@ test("a recording TIDAL doesn't have under one ISRC is looked up under the next"
     ["https://api.tidal.com/v1/tracks?isrc=GB5KW2103369", fixture("tidal-tracks-isrc.json")],
   ]);
   assert.deepEqual(await run(TRACK, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/track/491206012" });
+});
+
+test("a song on a compilation under Deezer's first code opens the most played copy on TIDAL", async () => {
+  // What Deezer and TIDAL answered from Argentina on 2026-11-30, trimmed. Deezer's first song is on a compilation, whose code
+  // TIDAL has only that compilation under; the next code has the song on its own album, played twice as much. Deezer's two
+  // other songs by the name are another artist's and a remix, so no third code is asked.
+  const net = internet([
+    spotifyTrackPage,
+    ["https://api.deezer.com/search/track", fixture("deezer-search-track-isrc-argentina.json")],
+    ["https://api.tidal.com/v1/tracks?isrc=GBARL0600786&", fixture("tidal-tracks-isrc-compilation.json")],
+    [TIDAL_ISRC, fixture("tidal-tracks-isrc.json")],
+    ["https://api.tidal.com/v1/tracks?isrc=", JSON.stringify({ items: [], totalNumberOfItems: 0 })],
+  ]);
+  assert.deepEqual(await run(TRACK, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/track/491206012" });
+  assert.deepEqual(
+    net.asked.filter(toTidal).map((url) => new URL(url).searchParams.get("isrc")).sort(),
+    ["GBARL0600786", "GBARL9300135"],
+  );
+});
+
+test("a TIDAL lookup that fails as a bug, not as the network, is no answer passed over", async () => {
+  const net = internet([
+    spotifyTrackPage,
+    ["https://api.deezer.com/search/track", fixture("deezer-search-track-isrc.json")],
+    [TIDAL_ISRC, () => {
+      throw new TypeError("a bug");
+    }],
+    ["https://api.tidal.com/v1/tracks?isrc=", fixture("tidal-tracks-isrc.json")],
+  ]);
+  await assert.rejects(run(TRACK, "tidal", net), TypeError);
 });
 
 test("a song Deezer or TIDAL doesn't know opens TIDAL's search", async () => {
@@ -279,7 +310,7 @@ test("one TIDAL code that fails is passed over for the next, and none found then
   assert.deepEqual(await run(TRACK, "tidal", songs({ status: 503 }, { status: 503 })), { kind: "leave" });
 });
 
-test("TIDAL codes are looked up at once, and the likeliest found wins over one that answered sooner", async () => {
+test("TIDAL codes are looked up at once, and the most played copy wins over one that answered sooner", async () => {
   let secondAsked = (): void => {};
   const asked = new Promise<void>((resolve) => {
     secondAsked = resolve;
@@ -434,6 +465,37 @@ test("a Deezer artist link finds its own artist on TIDAL though another of the n
     net.asked.map((url) => new URL(url).pathname),
     ["/artist/4377", "/artist/4377/top", "/track/1928552717", "/v1/tracks"],
   );
+});
+
+test("a Deezer artist with no most played songs is found by their first album's song", async () => {
+  // What Deezer and TIDAL answered for Low from Argentina on 2026-11-30, trimmed: no most played songs, though the albums
+  // were all there. TIDAL credits the first album's first song to the band.
+  const lowWithAlbums = (albums: string) =>
+    internet([
+      ["https://api.deezer.com/artist/4377/top?limit=1", JSON.stringify({ data: [], total: 0 })],
+      ["https://api.deezer.com/artist/4377/albums?limit=1", albums],
+      ["https://api.deezer.com/artist/4377", JSON.stringify({ id: 4377, name: "Low", nb_fan: 22813, type: "artist" })],
+      ["https://api.deezer.com/album/231399652/tracks?limit=1", fixture("deezer-album-tracks-low.json")],
+      ["https://api.tidal.com/v1/tracks?isrc=USSUB2143501&", fixture("tidal-tracks-isrc-low-newest.json")],
+    ]);
+  const net = lowWithAlbums(fixture("deezer-artist-albums-low.json"));
+  assert.deepEqual(await run("https://www.deezer.com/artist/4377", "tidal", net), {
+    kind: "go",
+    how: "exact",
+    url: "https://tidal.com/browse/artist/19151",
+  });
+  assert.deepEqual(
+    net.asked.map((url) => new URL(url).pathname),
+    ["/artist/4377", "/artist/4377/top", "/artist/4377/albums", "/album/231399652/tracks", "/v1/tracks"],
+  );
+  // No album either: TIDAL's search, with TIDAL not asked.
+  const none = lowWithAlbums(JSON.stringify({ data: [], total: 0 }));
+  assert.deepEqual(await run("https://www.deezer.com/artist/4377", "tidal", none), {
+    kind: "go",
+    how: "search",
+    url: "https://listen.tidal.com/search?q=Low",
+  });
+  assert.ok(!none.asked.some(toTidal));
 });
 
 test("the only artist of the name on Deezer is found on TIDAL", async () => {

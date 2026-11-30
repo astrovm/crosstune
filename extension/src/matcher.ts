@@ -198,18 +198,32 @@ function mostPlayed(items: Obj[]): Obj[] {
   return [...items].sort((a, b) => num(b["popularity"]) - num(a["popularity"]));
 }
 
+/**
+ * The most played of TIDAL's copies of the song as long as the link, under any of the likeliest codes. A song is on its own
+ * album and on compilations, each perhaps under a code of its own, and Deezer may list a compilation's first, as it does
+ * for some songs asked from Argentina: TIDAL had only that compilation under its code, so the first code alone opened it.
+ */
 async function findSongOnTidal(metadata: Metadata, apis: Apis): Promise<string | undefined> {
   const named = (await apis.deezerSearch("track", searchQuery(metadata))).filter((result) =>
     matches(metadata, str(result["title"]), str(obj(result["artist"])?.["name"])),
   );
   const codes = asLongFirst(metadata, named, (result) => num(result["duration"]) * 1000).map((result) => str(result["isrc"]).trim());
-  const found = await firstFound([...new Set(codes.filter((code) => code !== ""))].slice(0, TIDAL_CODES), async (isrc) => {
-    const copies = (await apis.tidalTracksByIsrc(isrc)).filter((item) => {
-      const song = tidalTrack(item);
-      return song !== null && matches(metadata, song.title, song.artist);
-    });
-    return asLongAs(metadata, mostPlayed(copies), (item) => num(item["duration"]) * 1000);
-  });
+  const answers = await Promise.allSettled(
+    [...new Set(codes.filter((code) => code !== ""))].slice(0, TIDAL_CODES).map(async (isrc) =>
+      (await apis.tidalTracksByIsrc(isrc)).filter((item) => {
+        const song = tidalTrack(item);
+        return song !== null && matches(metadata, song.title, song.artist);
+      }),
+    ),
+  );
+  const failures = answers.flatMap((answer) => (answer.status === "rejected" ? [answer.reason as unknown] : []));
+  // A failure that isn't the network's or a service's is a bug, not an answer to pass over.
+  const bug = failures.find((error) => !(error instanceof Unreachable));
+  if (bug !== undefined) throw bug;
+  const copies = answers.flatMap((answer) => (answer.status === "fulfilled" ? answer.value : []));
+  // None found after one failed is no answer, not "not there", as the one that failed may have been it.
+  if (copies.length === 0 && failures.length > 0) throw failures[0];
+  const found = asLongAs(metadata, mostPlayed(copies), (item) => num(item["duration"]) * 1000);
   return found === undefined ? undefined : `https://tidal.com/browse/track/${num(found["id"])}`;
 }
 
@@ -246,8 +260,18 @@ async function artistIsrc(metadata: Metadata, apis: Apis): Promise<string> {
     artistId = String(num(artist["id"]));
   }
   const top = objects((await apis.deezer(`artist/${artistId}/top`, { limit: "1" }))?.["data"])[0];
-  if (top === undefined) return "";
+  if (top === undefined) return albumSongIsrc(artistId, apis);
   return str((await apis.deezer(`track/${num(top["id"])}`))?.["isrc"]).trim();
+}
+
+/**
+ * The first song of the first album Deezer lists for the artist, or blank, for one it lists no most played songs of, as the
+ * band Low asked from Argentina (2026-11-30), though their albums were all there. An album's songs come with their ISRC.
+ */
+async function albumSongIsrc(artistId: string, apis: Apis): Promise<string> {
+  const album = objects((await apis.deezer(`artist/${artistId}/albums`, { limit: "1" }))?.["data"])[0];
+  if (album === undefined) return "";
+  return str(objects((await apis.deezer(`album/${num(album["id"])}/tracks`, { limit: "1" }))?.["data"])[0]?.["isrc"]).trim();
 }
 
 /**

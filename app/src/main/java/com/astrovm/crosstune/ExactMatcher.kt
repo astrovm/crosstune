@@ -680,14 +680,24 @@ internal class ExactMatcher(
         else -> findArtistOnTidal(metadata)
     }
 
+    /**
+     * The most played of TIDAL's copies of the song as long as the link, under any of the likeliest codes. A song is on its own
+     * album and on compilations, each perhaps under a code of its own, and Deezer may list a compilation's first, as it does
+     * for some songs asked from Argentina: TIDAL had only that compilation under its code, so the first code alone opened it.
+     */
     private suspend fun findSongOnTidal(metadata: MusicMetadata): String? {
         val named = searchDeezer(metadata).filter { matches(metadata, it.optString("title"), it.optJSONObject("artist")?.optString("name").orEmpty()) }
         val codes = asLongFirst(metadata, named) { it.optLong("duration") * 1000 }.mapNotNull { it.code("isrc") }.distinct()
-        return firstFound(codes.take(TIDAL_CODES)) { isrc ->
-            val copies = apis.tidalTracksByIsrc(isrc).filter { item -> ServiceApis.tidalTrack(item)?.let { matches(metadata, it.title, it.artist) } == true }
-            asLongAs(metadata, mostPlayed(copies)) { it.optLong("duration") * 1000 }
-        }?.let { "https://tidal.com/browse/track/${it.optLong("id")}" }
+        val answers = coroutineScope { codes.take(TIDAL_CODES).map { isrc -> async { tried { copiesOnTidal(metadata, isrc) } } }.awaitAll() }
+        val copies = answers.flatMap { it.getOrNull().orEmpty() }
+        // None found after one failed is no answer, not "not there", as the one that failed may have been it.
+        if (copies.isEmpty()) answers.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
+        return asLongAs(metadata, mostPlayed(copies)) { it.optLong("duration") * 1000 }?.let { "https://tidal.com/browse/track/${it.optLong("id")}" }
     }
+
+    /** TIDAL's copies of the recording [isrc] that are the song by its name and artist. */
+    private suspend fun copiesOnTidal(metadata: MusicMetadata, isrc: String): List<JSONObject> =
+        apis.tidalTracksByIsrc(isrc).filter { item -> ServiceApis.tidalTrack(item)?.let { matches(metadata, it.title, it.artist) } == true }
 
     private suspend fun findAlbumOnTidal(metadata: MusicMetadata): String? {
         val named = searchDeezer(metadata).filter { matches(metadata, it.optString("title"), it.optJSONObject("artist")?.optString("name").orEmpty()) }
@@ -715,8 +725,17 @@ internal class ExactMatcher(
             }?.let { return it }
             likeliestArtist(searchDeezer(metadata).filter { matches(metadata, it.optString("name"), "") })?.optLong("id")?.toString() ?: return null
         }
-        val top = deezer("artist/$artistId/top", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0) ?: return null
+        val top = deezer("artist/$artistId/top", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0) ?: return albumSongIsrc(artistId)
         return deezer("track/${top.optLong("id")}").code("isrc")
+    }
+
+    /**
+     * The first song of the first album Deezer lists for the artist, for one it lists no most played songs of, as the band Low
+     * asked from Argentina (2026-11-30), though their albums were all there. An album's songs come with their ISRC.
+     */
+    private suspend fun albumSongIsrc(artistId: String): String? {
+        val album = deezer("artist/$artistId/albums", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0) ?: return null
+        return deezer("album/${album.optLong("id")}/tracks", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0)?.code("isrc")
     }
 
     /**

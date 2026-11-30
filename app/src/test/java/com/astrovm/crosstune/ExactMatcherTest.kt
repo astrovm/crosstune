@@ -4944,7 +4944,7 @@ class ExactMatcherTest {
     }
 
     @Test
-    fun tidalCodesAreLookedUpAtOnceAndTheLikeliestFoundWins() = runBlocking {
+    fun tidalCodesAreLookedUpAtOnceAndTheMostPlayedCopyWinsOverOneThatAnsweredSooner() = runBlocking {
         val secondAsked = CountDownLatch(1)
         var askedAtOnce = false
         fake.handler = { request ->
@@ -5175,6 +5175,56 @@ class ExactMatcherTest {
         assertEquals(
             listOf("/artist/4377/top", "/track/1928552717", "/v1/tracks"),
             fake.requestedUrls.map { it.toHttpUrl().encodedPath }
+        )
+    }
+
+    @Test
+    fun aDeezerArtistWithNoMostPlayedSongsIsFoundByTheirFirstAlbumsSong() {
+        // What Deezer and TIDAL answered for Low from Argentina on 2026-11-30, trimmed: no most played songs, though the
+        // albums were all there. TIDAL credits the first album's first song to the band.
+        var albums = tidalFixture("deezer-artist-albums-low")
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/artist/4377/top" -> """{"data":[],"total":0}"""
+                "/artist/4377/albums" -> albums
+                "/album/231399652/tracks" -> tidalFixture("deezer-album-tracks-low")
+                else -> if (request.url.queryParameter("isrc") == "USSUB2143501") tidalFixture("tidal-tracks-isrc-low-newest") else """{"items":[]}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        val link = requireNotNull(MusicLinks.linkFor("https://www.deezer.com/artist/4377"))
+        suspend fun found() = matcher().lookup(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST), link = link).match
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), runBlocking { found() })
+        assertEquals(
+            listOf("/artist/4377/top", "/artist/4377/albums", "/album/231399652/tracks", "/v1/tracks"),
+            fake.requestedUrls.map { it.toHttpUrl().encodedPath }
+        )
+        // No album either: TIDAL's search, with TIDAL not asked.
+        albums = """{"data":[],"total":0}"""
+        fake.requestedUrls.clear()
+        assertEquals(ExactMatcher.Match.Missing, runBlocking { found() })
+        assertTrue(fake.requestedUrls.none { "api.tidal.com" in it })
+    }
+
+    @Test
+    fun aSongOnACompilationUnderDeezersFirstCodeOpensTheMostPlayedCopyOnTidal() = runBlocking {
+        // What Deezer and TIDAL answered from Argentina on 2026-11-30, trimmed. Deezer's first song is on a compilation, whose
+        // code TIDAL has only that compilation under; the next code has the song on its own album, played twice as much.
+        // Deezer's two other songs by the name are another artist's and a remix, so no third code is asked.
+        fake.handler = { request ->
+            val body = when (request.url.queryParameter("isrc")) {
+                null -> tidalFixture("deezer-search-track-isrc-argentina")
+                "GBARL0600786" -> tidalFixture("tidal-tracks-isrc-compilation")
+                "GBARL9300135" -> tidalFixture("tidal-tracks-isrc")
+                else -> """{"items":[],"totalNumberOfItems":0}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        val song = MusicMetadata("Never Gonna Give You Up", "Rick Astley", lengthMs = 214_000)
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/491206012"), matcher().lookFor(MusicService.TIDAL, song))
+        assertEquals(
+            setOf("GBARL0600786", "GBARL9300135"),
+            fake.requestedUrls.mapNotNull { it.toHttpUrl().queryParameter("isrc") }.toSet()
         )
     }
 
