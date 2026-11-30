@@ -505,6 +505,27 @@ try {
     assert.equal(await panel.locator("#words .layer").count(), 0);
   });
 
+  await step("the network gone while translation is asked: it says offline, and translates once back", async () => {
+    // Lines new to it, so they're asked for.
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibKorean.replaceAll('"Korean Song"', '"A Third Korean Song"').replaceAll("종이배", "종이배는") });
+    await music.evaluate(() => window.say("A Third Korean Song", "Toto"));
+    await waitForWords(panel, "강물 따라 종이배는");
+    const dropped = async (route) => { await context.setOffline(true); return route.abort(); };
+    lyricsSites.set(GOOGLE, dropped);
+    lyricsSites.set(MYMEMORY, dropped);
+    await panel.locator("#translate").click();
+    await panel.locator("#translate-failed").waitFor({ state: "visible", timeout: 15_000 });
+    assert.equal(await panel.locator("#translate-failed").innerText(), "You're offline");
+    assert.equal(await panel.locator("#words .translation").count(), 0);
+    lyricsSites.set(GOOGLE, google);
+    await context.setOffline(false);
+    await panel.waitForFunction(() => document.querySelectorAll("#words .translation").length > 0, null, { timeout: 15_000 });
+    assert.equal(await panel.locator("#translate-failed").isVisible(), false);
+    await panel.locator("#translate").click();
+    assert.equal(await panel.locator("#words .layer").count(), 0);
+  });
+
   await step("a video that isn't music: its name goes nowhere", async () => {
     const video = await context.newPage();
     await video.goto("https://www.youtube.com/watch?v=def");
