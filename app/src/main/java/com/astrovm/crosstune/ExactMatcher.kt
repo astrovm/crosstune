@@ -2651,8 +2651,8 @@ internal class ExactMatcher(
     /** As [matches], loosely: a guest both credits feature still leads neither, if the leads are in one script. */
     private fun looselyMatches(metadata: MusicMetadata, name: String, artist: String): Boolean =
         SongNames.wordsMatch(name, metadata.title) && SongNames.artistInside(artist, metadata.artist) &&
-            (SongNames.artistInside(SongNames.withoutFeaturing(artist), metadata.artist) ||
-                SongNames.artistInside(artist, SongNames.withoutFeaturing(metadata.artist)) ||
+            (SongNames.artistInside(SongNames.withoutGuests(artist), metadata.artist) ||
+                SongNames.artistInside(artist, SongNames.withoutGuests(metadata.artist)) ||
                 !leadsInOneScript(leadArtists(artist), leadArtists(metadata.artist)))
 
     internal companion object {
@@ -2785,18 +2785,23 @@ private fun sharesLead(credit: String, wanted: Set<String>, wantedLeads: Set<Str
 }
 
 /**
- * Some letter of [one] and of [other] is in the same script, so the two names can be told apart. A name with no script
- * of its own, "112" or "!!!", or "ー" alone, has no other way to be written, so it's told apart too.
+ * Some name of [one] and of [other] is in the same script, so the two can be told apart. A name with no letters of a
+ * script of its own, "112", is written as Latin credits write it: it isn't "Band" or "702", but it may be a name written
+ * in Han elsewhere. Leads that are all signs, "!!!", are told apart from any: another writing of them is rare.
  */
 private fun leadsInOneScript(one: Set<String>, other: Set<String>): Boolean {
-    fun scripts(names: Set<String>) = names.flatMap { name -> name.filter(Char::isLetter).map { Character.UnicodeScript.of(it.code) } }.toSet() -
-        SHARED_SCRIPTS
+    fun scripts(names: Set<String>) = names.flatMap { name ->
+        (name.filter(Char::isLetter).map { Character.UnicodeScript.of(it.code) }.toSet() - SHARED_SCRIPTS).ifEmpty { setOf(Character.UnicodeScript.LATIN) }
+    }.toSet()
     val ours = scripts(one)
     val theirs = scripts(other)
     return ours.isEmpty() || theirs.isEmpty() || ours.any(theirs::contains)
 }
 
-/** The scripts of signs every script writes with, as the long vowel mark "ー": no sign of a name's own script. */
+/**
+ * The scripts Unicode gives a sign more than one script writes with, as the long vowel mark "ー" both kana write: the
+ * sign says nothing of which script a name is in.
+ */
 private val SHARED_SCRIPTS = setOf(Character.UnicodeScript.COMMON, Character.UnicodeScript.INHERITED)
 
 /** Compare already-normalized video titles and all known recording durations. */

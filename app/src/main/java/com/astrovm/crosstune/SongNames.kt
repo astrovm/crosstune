@@ -324,11 +324,13 @@ internal object SongNames {
     /**
      * "A & B feat. C" is credited as just "A" on some services, so each name counts on its own,
      * and "The" doesn't count. The whole credit counts too, for a name that holds a separator:
-     * "125, Rue Montmartre" is one artist, not a "125" and a "Rue Montmartre".
+     * "125, Rue Montmartre" is one artist, not a "125" and a "Rue Montmartre". Written wide, "１１２" is "112".
      */
-    fun artists(credit: String): Set<String> =
-        (artistNames(credit).flatMap { it.split(conjunction) } + credit)
+    fun artists(credit: String): Set<String> {
+        val narrow = Normalizer.normalize(credit, Normalizer.Form.NFKC)
+        return (artistNames(narrow).flatMap { it.split(conjunction) } + narrow)
             .map { name -> normalize(name.replace(leadingArticle, "")) }.filter { it.isNotEmpty() }.toSet()
+    }
 
     /** Each name in a credit, split on the separators services use between them. */
     fun artistNames(credit: String): List<String> =
