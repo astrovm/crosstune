@@ -203,7 +203,7 @@ internal data class Following(
  * with, an [icon] of the app's, there. For a like, [liked] says whether the song's liked there already;
  * null when that can't be told, so it's never pressed blind.
  */
-internal data class AppAction(val action: String, val name: String, val icon: Int, val liked: Boolean? = null)
+internal data class AppAction(private val action: String, val name: String, val icon: Int, val liked: Boolean? = null)
 
 /**
  * A song waiting to play: [id] is the app's number for it in its queue, to play it now; none for one
@@ -485,6 +485,13 @@ internal class MediaSessionPlayback(
     /** Free YouTube Music plays its ads under the next song's name, with all of the song's details but its length. */
     private fun MediaController.namesAdsAsSongs(): Boolean = MusicService.ofPackage(packageName) == MusicService.YOUTUBE_MUSIC
 
+    /**
+     * YouTube without Premium plays its ad before a video under the video's name too, with the ad's length. Unlike a
+     * video, the ad can't be moved in, so only what can't be is taken for one: a video can be short too (Issue #1257).
+     */
+    private fun MediaController.playsUnmovableAd(): Boolean = MusicService.ofPackage(packageName) == MusicService.YOUTUBE &&
+        playbackState?.let { it.actions and PlaybackState.ACTION_SEEK_TO == 0L } == true
+
     private fun adItem(metadata: MediaMetadata?, state: PlaybackState?): YouTubeMusicAdEnd.Item =
         YouTubeMusicAdEnd.Item(metadata?.getString(MediaMetadata.METADATA_KEY_TITLE), metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST),
             metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0,
@@ -528,8 +535,8 @@ internal class MediaSessionPlayback(
     private fun MediaController.clockMatches(state: PlaybackState): Boolean {
         val id = state.activeQueueItemId
         if (id == MediaSession.QueueItem.UNKNOWN_ID.toLong()) return true
-        synchronized(queueWatchers) {
-            if (sessionToken !in queueWatchers) return true
+        return synchronized(queueWatchers) {
+            if (sessionToken !in queueWatchers) return@synchronized true
             val metadata = metadata
             val first = QueueMetadata(id, metadata?.getString(MediaMetadata.METADATA_KEY_TITLE), metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST))
             val previous = queueMetadata[sessionToken]
@@ -539,11 +546,10 @@ internal class MediaSessionPlayback(
                 known.id == id -> known.copy(waitingId = null)
                 known.waitingId == null -> known.copy(waitingId = id, waitingAt = time)
                 time - known.waitingAt >= queueGraceMs -> known.copy(id = id, waitingId = null)
-                known.waitingId != id -> known.copy(waitingId = id)
-                else -> known
+                else -> known.copy(waitingId = id)
             }
             queueMetadata[sessionToken] = next
-            return next.id == id
+            next.id == id
         }
     }
 
@@ -1218,11 +1224,15 @@ internal class MediaSessionPlayback(
      * How long the song is, when it's an ad that plays: free YouTube Music plays its ads under the next
      * song's name, with all of the song's details but its length, the ad's, then starts the song over
      * from 0. So shorter than the longest ad, said by YouTube Music for a song known to be longer, as [asked]
-     * or as said before, it's an ad. A short song of no longer length known is the song.
+     * or as said before, it's an ad. A short song of no longer length known is the song, and so is one as long as [asked].
+     * So is YouTube's ad before a video, which can't be moved in.
      */
     private fun MediaController.songUnderAd(metadata: MediaMetadata, asked: Long?): Long? {
-        if (!namesAdsAsSongs()) return null
-        if (metadata.getLong(MediaMetadata.METADATA_KEY_DURATION) !in 1 until LONGEST_AD_MS) return null
+        if (!namesAdsAsSongs() && !playsUnmovableAd()) return null
+        val length = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)
+        if (length !in 1 until LONGEST_AD_MS) return null
+        // As long as the song asked for, it's that song: a short version, e.g. a radio edit, of one heard longer before.
+        if (asked != null && abs(asked - length) <= ExactMatcher.SAME_LENGTH_MS) return null
         val known = lengths.known(metadata.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty(), metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty())
         // The one said last, of the song's versions, when not asked for one.
         return (listOfNotNull(asked) + known.asReversed()).firstOrNull { it >= LONGEST_AD_MS }
@@ -1254,7 +1264,7 @@ internal class MediaSessionPlayback(
         fun update() { trySend(read()) }
         val refreshQueue = queueRefresh(guard, { watched.map { it.first } }, ::update)
         val refreshCover = Runnable { if (isActive) update() }
-        val coverChanges = launch {
+        launch {
             covers.updates.collect {
                 handler.removeCallbacks(refreshCover)
                 handler.post(refreshCover)
@@ -1280,7 +1290,7 @@ internal class MediaSessionPlayback(
                         scheduleQueueRefresh(watched.map { it.first }, refreshQueue)
                     }
                     override fun onAudioInfoChanged(info: MediaController.PlaybackInfo) = update()
-                    override fun onSessionDestroyed() { covers.forget(controller.sessionToken); update() }
+                    override fun onSessionDestroyed() = update()
                     override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) = update()
                 }
                 controller.registerCallback(callback, handler)
@@ -1295,16 +1305,15 @@ internal class MediaSessionPlayback(
         val sounding = object : AudioManager.AudioPlaybackCallback() {
             override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) = update()
         }
+        // A state flow, so it also says what plays first, even when Android won't let the sessions be watched.
         launch { radioNotices.collect { update() } }
-        val watching = runCatching {
+        runCatching {
             sessions.addOnActiveSessionsChangedListener(changed, listener, handler)
             audio.registerAudioPlaybackCallback(sounding, handler)
             watch(activeSessions())
-        }.isSuccess
-        if (!watching) update()
+        }
         awaitClose {
             guard.close {
-                coverChanges.cancel()
                 handler.removeCallbacks(refreshCover)
                 handler.removeCallbacks(refreshQueue)
                 sessions.removeOnActiveSessionsChangedListener(changed)

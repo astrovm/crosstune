@@ -101,7 +101,7 @@ class VisualsPagerTest {
         val name = "Eo.S. - glowsticks v2 04 music minimal"
         swipeThrough(fps = 62, pages = listOf("dancers" to listOf(name)), start = 0)
         // It's read off the main thread.
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag(ARTWORK_TAG, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitUntilRunningMain { composeRule.onAllNodesWithTag(ARTWORK_TAG, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test

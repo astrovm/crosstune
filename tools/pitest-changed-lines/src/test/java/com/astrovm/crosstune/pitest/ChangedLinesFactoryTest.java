@@ -68,10 +68,14 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.ignore(changedCall("com/astrovm/crosstune/FloatingLyricsService", floating, "onMeasure", boundary)));
 
         String like = "com/astrovm/crosstune/AppAction";
-        assertTrue(AppMutationExclusions.ignore(changedCall(like, "Playback.kt", "getAction", "replaced return value with \"\" for " + like + "::getAction")));
         assertFalse(AppMutationExclusions.ignore(changedCall(like, "Playback.kt", "getName", "replaced return value with \"\" for " + like + "::getName")));
-        assertFalse(AppMutationExclusions.ignore(changedCall("com/astrovm/crosstune/Queued", "Playback.kt", "getAction",
-            "replaced return value with \"\" for com/astrovm/crosstune/AppAction::getAction")));
+
+        String sessions = "com/astrovm/crosstune/MediaSessionPlayback";
+        String after = "(Ljava/util/List;Ljava/lang/Runnable;J)V";
+        assertTrue(AppMutationExclusions.ignore(changedCall(sessions, "Playback.kt", "scheduleQueueRefresh", after, boundary)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(sessions, "Playback.kt", "scheduleQueueRefresh", after, "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(sessions, "Playback.kt", "scheduleQueueRefresh", "(Ljava/util/List;Ljava/lang/Runnable;)V", boundary)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(sessions, "Playback.kt", "expireQueueWaits", after, boundary)));
     }
 
     private static MutationDetails changedCall(String owner, String file, String method, String change) {
@@ -115,6 +119,129 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void theLinesToChooseKeepTheirWordsAndTheSongsName() {
+        String screen = "com/astrovm/crosstune/LyricsScreenKt";
+        String file = "LyricsScreen.kt";
+        String sheet = "ChooseLinesSheet$lambda$13";
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, sheet, "removed call to com/astrovm/crosstune/ComponentsKt::CoverArt-942rkJo")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, sheet, "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, sheet, "Replaced integer subtraction with addition")));
+
+        String key = sheet + "$0$1$0$0";
+        String keyed = "(Lcom/astrovm/crosstune/SongLine;)Ljava/lang/Object;";
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, key, keyed, "replaced return value with null for " + screen + "::" + key)));
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, sheet + "$0$1$0$2", "(Lcom/astrovm/crosstune/SavedLine;)Ljava/lang/Object;",
+            "replaced return value with null for " + screen + "::" + sheet + "$0$1$0$2")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, sheet + "$0$1$0$1", keyed, "replaced return value with null for " + screen + "::" + sheet + "$0$1$0$1")));
+    }
+
+    @Test
+    public void howABarToolLooksDoesNotExcludeItsStateOrAction() {
+        String screen = "com/astrovm/crosstune/LyricsScreenKt";
+        String file = "LyricsScreen.kt";
+        String selected = "removed call to androidx/compose/ui/semantics/SemanticsPropertiesKt::setSelected";
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "ListenAlongButton$lambda$3$0", "removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setScaleX")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "BreathingButton$lambda$2$0$0$0", "removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "LitButton$lambda$0", "(Landroidx/compose/runtime/State;)J",
+            "replaced long return with 0 for com/astrovm/crosstune/LyricsScreenKt::LitButton$lambda$0")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "LitButton$lambda$2$0", selected)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "BreathingButton$lambda$1$0", selected)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "ListenAlongButton$lambda$2", "(Landroidx/compose/runtime/State;)J",
+            "replaced long return with 0 for com/astrovm/crosstune/LyricsScreenKt::ListenAlongButton$lambda$2")));
+
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "LitButton", "negated conditional")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "BreathingButton$lambda$2", "negated conditional")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "MenuAction$lambda$0$1", "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "LitButton", "removed call to androidx/compose/material3/IconButtonKt::IconButton")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "BreathingButton$lambda$2", "removed call to androidx/compose/material3/IconKt::Icon-ww6aTOc")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "MenuAction$lambda$0$1", "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "VisualsButton", "negated conditional")));
+    }
+
+    @Test
+    public void howTheSongSwipedLooksDoesNotExcludeWhereItGoesOrWhatItSkips() {
+        String screen = "com/astrovm/crosstune/LyricsScreenKt";
+        String drag = screen + "$LyricsHeader$2$2$1";
+        String file = "LyricsScreen.kt";
+        String layer = "LyricsHeader$lambda$9$2$0";
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "LyricsHeader$lambda$2",
+            "replaced Boolean return with True for com/astrovm/crosstune/LyricsScreenKt::LyricsHeader$lambda$2")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "LyricsHeader$lambda$9$3$0", "negated conditional")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen + "$LyricsHeader$1$1", file, "invokeSuspend",
+            "removed call to com/astrovm/crosstune/LyricsScreenKt::access$LyricsHeader$lambda$3")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, layer, "removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(drag, file, "invoke$next", "changed conditional boundary")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(drag + "$2$1", file, "invokeSuspend", "changed conditional boundary")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(drag, file, "invoke$lambda$3", "removed call to androidx/compose/ui/input/pointer/PointerInputChange::consume")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, layer, "removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setTranslationX")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "LyricsHeader$lambda$5",
+            "replaced boolean return with true for com/astrovm/crosstune/LyricsScreenKt::LyricsHeader$lambda$5")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen + "$LyricsHeader$1$1", file, "invokeSuspend", "removed call to androidx/compose/animation/core/Animatable::snapTo")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(drag, file, "invoke$lambda$3", "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(drag, file, "invoke$lambda$3", "Replaced float division with multiplication")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(drag + "$2$1", file, "invokeSuspend", "Replaced float multiplication with division")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "invokeSuspend", "changed conditional boundary")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "ReportOffer$lambda$5$0", "removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha")));
+        assertTrue(AppMutationExclusions.ignore(changedCall("com/astrovm/crosstune/ComposableSingletons$LyricsScreenKt", file, "lambda__2130154271$lambda$0",
+            "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc")));
+    }
+
+    @Test
+    public void theLyricsWaitsCountAndLoadingLinesDoNotExcludeWhatStartsTheWaitOrWhatsSaid() {
+        String screen = "com/astrovm/crosstune/LyricsScreenKt$LyricsScreen$10$1";
+        String singletons = "com/astrovm/crosstune/ComposableSingletons$LyricsScreenKt";
+        String file = "LyricsScreen.kt";
+        String add = "Replaced integer addition with subtraction";
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen + "$1$1$1", file, "invokeSuspend", add)));
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen + "$2$1", file, "invoke-ZmokQxo", add)));
+        assertTrue(AppMutationExclusions.ignore(changedCall(singletons, file, "lambda__2089500128$lambda$0",
+            "removed call to com/astrovm/crosstune/LyricsScreenKt::access$LoadingLines")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen + "$1$1$1", file, "invokeSuspend", "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen + "$2$1", file, "invoke-ZmokQxo", "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen + "$2$1", file, "invoke", add)));
+        assertFalse(AppMutationExclusions.ignore(changedCall("com/astrovm/crosstune/LyricsScreenKt", file, "invokeSuspend", add)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(singletons, file, "lambda__2089500128$lambda$0",
+            "removed call to com/astrovm/crosstune/LyricsScreenKt::access$LyricsMessage")));
+        assertFalse(AppMutationExclusions.ignore(changedCall("com/astrovm/crosstune/LyricsScreenKt$LyricsScreen$10", file,
+            "invoke_ek8zF_U$lambda$0$2$0$8$1$0$0", "removed call to androidx/compose/ui/semantics/SemanticsPropertiesKt::setContentDescription")));
+    }
+
+    @Test
+    public void howALineIsDrawnDoesNotExcludeHowBrightItIsOrItsChords() {
+        String screen = "com/astrovm/crosstune/LyricsScreenKt";
+        String file = "LyricsScreen.kt";
+        String layer = "LyricLineText$lambda$3$0";
+        String scaled = "removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setScale";
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, layer, scaled + "Y")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, layer, "removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setCompositingStrategy-aDBOjCE")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, layer, scaled + "X")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, layer, "removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha")));
+
+        String bright = "(Ljava/lang/Integer;ZZ)F";
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "lineAlpha", bright, "changed conditional boundary")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "lineAlpha", bright, "negated conditional")));
+
+        String chords = "ChordedLine$lambda$14$0";
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, chords, "Replaced float division with multiplication")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, chords, "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "ChordedLine$lambda$14$0$4", "Replaced float division with multiplication")));
+        String cached = "(Landroidx/compose/ui/draw/CacheDrawScope;)Landroidx/compose/ui/draw/DrawResult;";
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, chords, cached, "replaced return value with null for " + screen + "::" + chords)));
+        String ruby = "RubyLine_jA1GFJw$lambda$7$0";
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, ruby, cached, "replaced return value with null for " + screen + "::" + ruby)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, ruby, cached, "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "RubyLine_jA1GFJw$lambda$7$0$2", "replaced return value with null for " + screen + "::RubyLine_jA1GFJw$lambda$7$0$2")));
+
+        String singletons = "com/astrovm/crosstune/ComposableSingletons$LyricsScreenKt";
+        String songsLike = "lambda__688929502$lambda$0";
+        assertTrue(AppMutationExclusions.ignore(changedCall(singletons, file, songsLike, "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(singletons, file, songsLike, "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk")));
+        String translation = "lambda_2043844921$lambda$0";
+        assertTrue(AppMutationExclusions.ignore(changedCall(singletons, file, translation, "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(singletons, file, "lambda__304170741$lambda$0", "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk")));
+    }
+
+    @Test
     public void settingsAndAlertGlyphsDoNotExcludeLabelsOrStateIndicators() {
         String settings = "com/astrovm/crosstune/SettingsScreenKt";
         String file = "SettingsScreen.kt";
@@ -142,6 +269,19 @@ public class ChangedLinesFactoryTest {
         assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, handoff, "removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ")));
         assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, handoff, "removed call to com/astrovm/crosstune/ComponentsKt::CoverArt-942rkJo")));
         assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "Handoff$lambda$0", "removed call to androidx/compose/material3/ProgressIndicatorKt::LinearProgressIndicator-rIrjwxo")));
+    }
+
+    @Test
+    public void thePlayersTintIsDecorativeButItsOtherStatesRemain() {
+        String screen = "com/astrovm/crosstune/PlayerScreenKt";
+        String file = "PlayerScreen.kt";
+        String color = "(Landroidx/compose/runtime/State;)J";
+        String zero = "replaced long return with 0 for " + screen + "::PlayerScreen$lambda$28";
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "PlayerScreen$lambda$28", color, zero)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "PlayerScreen$lambda$20", "(Landroidx/compose/runtime/MutableState;)Ljava/lang/Boolean;",
+            "replaced Boolean return with True for " + screen + "::PlayerScreen$lambda$20")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "PlayerProgress$lambda$1", color,
+            "replaced long return with 0 for " + screen + "::PlayerProgress$lambda$1")));
     }
 
     @Test
@@ -498,6 +638,55 @@ public class ChangedLinesFactoryTest {
         changed.begin(new ClassTree(words()));
         assertEquals(List.of(), List.copyOf(changed.intercept(List.of(returning("length"), returning("getLength")), null)));
         changed.end();
+    }
+
+    @Test
+    public void aLyricsEffectsKeyFlippedIsLeftOutButNotAnotherTestOrAnotherScreen() throws IOException {
+        String file = "LyricsScreen.kt";
+        String negated = "negated conditional";
+        MutationInterceptor changed = interceptor(List.of("com/astrovm/crosstune/" + file + ":" + LINE));
+        for (String owner : List.of("com/astrovm/crosstune/LyricsScreenKt", "com/astrovm/crosstune/ScreenKt")) {
+            MethodNode screen = GeneratedCodeTest.effectKey(false, Opcodes.ICONST_1, m -> { }, owner + "$LyricsScreen$1",
+                "(Lkotlin/coroutines/Continuation;)V", "LaunchedEffect");
+            ClassNode code = new ClassNode();
+            code.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, owner, null, "java/lang/Object", null);
+            code.methods.add(screen);
+            code.visitEnd();
+            Location where = Location.location(ClassName.fromString(owner), screen.name, screen.desc);
+            int key = screen.instructions.indexOf(GeneratedCodeTest.key(screen)) + 1;
+            MutationDetails flipped = new MutationDetails(new MutationIdentifier(where, key, "NEGATE_CONDITIONALS"), file, negated, LINE, 0);
+            MutationDetails removed = new MutationDetails(new MutationIdentifier(where, key, "VOID_METHOD_CALLS"), file, "removed call", LINE, 0);
+            MutationDetails other = new MutationDetails(new MutationIdentifier(where, key + 1, "NEGATE_CONDITIONALS"), file, negated, LINE, 0);
+            changed.begin(new ClassTree(code));
+            List<MutationDetails> kept = owner.endsWith("/LyricsScreenKt") ? List.of(removed, other) : List.of(flipped, removed, other);
+            assertEquals(kept, List.copyOf(changed.intercept(List.of(flipped, removed, other), null)));
+            changed.end();
+        }
+    }
+
+    @Test
+    public void aMenuSwitchsDefaultsTestFlippedIsLeftOutButNotAnotherFunctionsOrAnotherTest() throws IOException {
+        String file = "LyricsScreen.kt";
+        String negated = "negated conditional";
+        MutationInterceptor changed = interceptor(List.of("com/astrovm/crosstune/" + file + ":" + LINE));
+        String owner = "com/astrovm/crosstune/LyricsScreenKt";
+        for (String asked : List.of("getDefaultsInvalid", "getOther")) {
+            MethodNode menuSwitch = GeneratedCodeTest.menuSwitch(asked, Opcodes.IFEQ);
+            MethodNode other = GeneratedCodeTest.menuSwitch(asked, Opcodes.IFEQ);
+            other.name = "MenuCard";
+            ClassNode code = new ClassNode();
+            code.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, owner, null, "java/lang/Object", null);
+            code.methods.add(menuSwitch);
+            code.methods.add(other);
+            code.visitEnd();
+            int jump = menuSwitch.instructions.indexOf(GeneratedCodeTest.jumpOf(menuSwitch)) + 1;
+            MutationDetails flipped = new MutationDetails(new MutationIdentifier(Location.location(ClassName.fromString(owner), menuSwitch.name, menuSwitch.desc), jump, "NEGATE_CONDITIONALS"), file, negated, LINE, 0);
+            MutationDetails elsewhere = new MutationDetails(new MutationIdentifier(Location.location(ClassName.fromString(owner), other.name, other.desc), jump, "NEGATE_CONDITIONALS"), file, negated, LINE, 0);
+            changed.begin(new ClassTree(code));
+            List<MutationDetails> kept = asked.equals("getDefaultsInvalid") ? List.of(elsewhere) : List.of(flipped, elsewhere);
+            assertEquals(kept, List.copyOf(changed.intercept(List.of(flipped, elsewhere), null)));
+            changed.end();
+        }
     }
 
     @Test

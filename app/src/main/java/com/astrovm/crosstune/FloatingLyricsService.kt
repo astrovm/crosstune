@@ -8,8 +8,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
@@ -151,12 +153,23 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
         lifecycleScope.launch { if (!Settings.canDrawOverlays(this@FloatingLyricsService)) close() }
     }
 
+    /**
+     * Home, or the apps used lately, leaves the app covered for another, and the cover would stay over it, so it goes, as
+     * Back from Crosstune's main screen goes. Android tells every app as it closes what it shows over apps.
+     */
+    private val leftTheApp = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (covering && intent.getStringExtra(CLOSE_REASON) in LEFT_THE_APP) close()
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         // Restoring attaches the saved state to the service's lifecycle too.
         savedState.performRestore(null)
         registry.currentState = Lifecycle.State.CREATED
         getSystemService(AppOpsManager::class.java).startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, packageName, overlayAllowed)
+        ContextCompat.registerReceiver(this, leftTheApp, IntentFilter(CLOSE_SYSTEM_DIALOGS), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -541,6 +554,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
 
     override fun onDestroy() {
         getSystemService(AppOpsManager::class.java).stopWatchingMode(overlayAllowed)
+        unregisterReceiver(leftTheApp)
         hideUnlock()
         hideCloseTarget()
         view?.let(windows::removeView)
@@ -551,6 +565,16 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
     }
 
     internal companion object {
+        /**
+         * What Android sends as Home or the apps used lately are pressed. Apps may no longer send it, which is why its
+         * constant is deprecated, but Android still does, to Crosstune too: measured on a Samsung on Android 16.
+         */
+        const val CLOSE_SYSTEM_DIALOGS = "android.intent.action.CLOSE_SYSTEM_DIALOGS"
+
+        /** Why Android closes what shows over apps, and the reasons that leave the app in front for another. */
+        const val CLOSE_REASON = "reason"
+        val LEFT_THE_APP = setOf("homekey", "recentapps")
+
         /** Set while there's a screen to float out of; the words close without one. */
         var host: FloatingHost? = null
 

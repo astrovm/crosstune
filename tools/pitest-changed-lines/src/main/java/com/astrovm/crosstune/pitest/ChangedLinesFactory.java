@@ -130,6 +130,8 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
             if (readingProgressGuard(method, mutation)) return true;
             if (fftLoweredStrideGuard(method, mutation)) return true;
             if (sameLinesEntry(method, mutation)) return true;
+            if (lyricsEffectKey(method, mutation)) return true;
+            if (menuSwitchDefaults(method, mutation)) return true;
             return methods.computeIfAbsent(method, node -> Optional.ofNullable(GeneratedCode.of(clazz.name().asInternalName(), clazz.rawNode().superName, node)))
                 .map(generated -> generated.at(mutation.getInstructionIndex()) ||
                     mutation.getDescription().startsWith("replaced return value with null for ") &&
@@ -212,6 +214,20 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
                 (method.name.equals("KeepScreenOn$lambda$0$0") || method.name.equals("HiddenSystemBars$lambda$0$0")) &&
                 mutation.getDescription().startsWith("replaced return value with null for ") &&
                 GeneratedCode.emptyDisposal(method.instructions.get(mutation.getInstructionIndex()), bytes);
+        }
+
+        /** Whether a song is followed, or the words are empty, is only a key that starts the lyrics screen's effects again. */
+        private static boolean lyricsEffectKey(MethodNode method, MutationDetails mutation) {
+            return mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/LyricsScreenKt") &&
+                method.name.equals("LyricsScreen") && mutation.getDescription().equals("negated conditional") &&
+                GeneratedCode.effectKeyOnly(method.instructions.get(mutation.getInstructionIndex()));
+        }
+
+        /** A menu switch's one worked-out default is the app's fixed body type, so working it out again or keeping it gives the same. */
+        private static boolean menuSwitchDefaults(MethodNode method, MutationDetails mutation) {
+            return mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/LyricsScreenKt") &&
+                method.name.equals("MenuSwitch") && mutation.getDescription().equals("negated conditional") &&
+                GeneratedCode.defaultsInvalidTest(method.instructions.get(mutation.getInstructionIndex()));
         }
 
         /** Page IDs are only compared for equality. Counting backward gives exactly the same equal pairs, even across wraparound. */

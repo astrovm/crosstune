@@ -140,7 +140,7 @@ class FixCenterTest {
     }
 
     private fun waitUntil(condition: () -> Boolean) =
-        composeRule.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); condition() }
+        composeRule.waitUntilRunningMain(condition = condition)
 
     private fun shown(text: String) = composeRule.onAllNodes(hasText(text) or hasContentDescription(text)).fetchSemanticsNodes().isNotEmpty()
 

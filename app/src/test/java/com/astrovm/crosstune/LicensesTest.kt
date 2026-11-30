@@ -89,7 +89,7 @@ class LicensesTest {
 
     /** Waits for [words], drawn once a licence's split comes back from its thread. */
     private fun waitForText(words: String) {
-        composeRule.waitUntil(10_000) {
+        composeRule.waitUntilRunningMain(10_000) {
             runCatching { scrollTo(hasText(words, substring = true)) }.isSuccess && shown(words)
         }
     }
@@ -562,7 +562,7 @@ class LicensesTest {
         cacheOwner().leave()
         controller = checkNotNull(controller).recreate()
         val shownAgain = SemanticsMatcher.expectValue(SemanticsProperties.Text, listOf(AnnotatedString(piece)))
-        composeRule.waitUntil(10_000) { composeRule.onAllNodes(shownAgain).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitUntilRunningMain(10_000) { composeRule.onAllNodes(shownAgain).fetchSemanticsNodes().isNotEmpty() }
 
         composeRule.onNode(shownAgain).assertIsDisplayed()
         assertEquals(listOf("projectM", "projectM"), splitWorks())

@@ -25,7 +25,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import java.io.File
@@ -95,9 +94,9 @@ class LongerTakeTest {
         val model = ViewModelProvider(checkNotNull(controller).get())[MainViewModel::class.java]
         composeRule.runOnIdle { model.chooseSong(metadata) }
         val lyrics = (hasText(app.getString(R.string.lyrics_button)) or hasContentDescription(app.getString(R.string.lyrics_button))) and isEnabled()
-        composeRule.waitUntil(10_000) { shadowOf(android.os.Looper.getMainLooper()).idle(); composeRule.onAllNodes(lyrics).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitUntilRunningMain(10_000) { composeRule.onAllNodes(lyrics).fetchSemanticsNodes().isNotEmpty() }
         composeRule.onAllNodes(lyrics)[0].performScrollTo().performClick()
-        composeRule.waitUntil(10_000) { shadowOf(android.os.Looper.getMainLooper()).idle(); model.uiState.lyricLines.size == lines.size }
+        composeRule.waitUntilRunningMain(10_000) { model.uiState.lyricLines.size == lines.size }
         return model
     }
 
@@ -128,7 +127,7 @@ class LongerTakeTest {
         val model = open(metadata, byHand)
         assertEquals(285_270L, model.uiState.lyricLines[3].timeMs)
         playback.playing.value = Following(PlaybackClock(285_270, SystemClock.elapsedRealtime(), playing = false), "YouTube Music", canSeek = true, durationMs = 309_000)
-        composeRule.waitUntil(10_000) { shadowOf(android.os.Looper.getMainLooper()).idle(); model.uiState.following?.durationMs == 309_000L }
+        composeRule.waitUntilRunningMain(10_000) { model.uiState.following?.durationMs == 309_000L }
         return model.uiState.lyricLines
     }
 
@@ -155,7 +154,7 @@ class LongerTakeTest {
     fun aSheetWithNoCorrectionStaysAsFoundWhenTheRecordingLengthArrives() {
         val model = open(metadata = song.copy(lengthMs = null), corrections = emptyList())
         playback.playing.value = Following(PlaybackClock(285_270, SystemClock.elapsedRealtime(), playing = false), "YouTube Music", canSeek = true, durationMs = 309_000)
-        composeRule.waitUntil(10_000) { shadowOf(android.os.Looper.getMainLooper()).idle(); model.uiState.following?.durationMs == 309_000L }
+        composeRule.waitUntilRunningMain(10_000) { model.uiState.following?.durationMs == 309_000L }
         assertEquals(lines, model.uiState.lyricLines)
     }
 

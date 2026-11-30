@@ -3,16 +3,22 @@ package com.astrovm.crosstune
 import android.graphics.drawable.ColorDrawable
 import android.os.SystemClock
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -141,6 +147,102 @@ class LyricsKeepScreenTest {
         assertEquals(composeRule.activity.getString(R.string.lyrics_next_song), next.label)
         composeRule.runOnIdle { assertTrue(next.action()) }
         assertEquals(listOf(true, true), skips)
+    }
+
+    @Test
+    fun theSongGivesALittleTowardASongThePlayerCantReachAndGoesOutAllTheWayTowardOneItCan() {
+        var shown by mutableStateOf(state().copy(canSkipNext = false, canSkipPrevious = true))
+        val skips = mutableListOf<Boolean>()
+        composeRule.setContent { CrosstuneTheme { LyricsScreen(shown, ScreenActions(onSkipSong = { skips += it })) } }
+        val header = composeRule.onNodeWithTag(LYRICS_SONG_TAG)
+        fun left(title: String) = composeRule.onNodeWithText(title, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.x
+        val place = left("River Road")
+        val width = header.fetchSemanticsNode().size.width
+        // Toward the next song, which the player can't go to, it follows a quarter of the way the finger goes.
+        header.performTouchInput {
+            down(center)
+            moveBy(Offset(-viewConfiguration.touchSlop - 80f, 0f))
+        }
+        composeRule.mainClock.autoAdvance = false
+        assertEquals(place - 20f, left("River Road"), 1f)
+        header.performTouchInput { up() }
+        composeRule.mainClock.advanceTimeBy(1_000)
+        assertEquals(place, left("River Road"), 1f)
+        assertTrue(skips.isEmpty())
+        // Back, which it can go to, the song goes out all the way, and the one skipped to comes in where it was.
+        header.performTouchInput {
+            down(center)
+            moveBy(Offset(viewConfiguration.touchSlop + width / 2f, 0f))
+            up()
+        }
+        composeRule.mainClock.advanceTimeBy(300)
+        assertEquals(listOf(false), skips)
+        assertEquals(place + width, left("River Road"), 1f)
+        shown = shown.copy(lyricsFor = MusicMetadata("Other", "Band"))
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(1_000)
+        assertEquals(place, left("Other"), 1f)
+        composeRule.mainClock.autoAdvance = true
+        // A screen reader offers going back alone, and it's taken.
+        val previous = header.fetchSemanticsNode().config[SemanticsActions.CustomActions].single()
+        assertEquals(composeRule.activity.getString(R.string.lyrics_previous_song), previous.label)
+        composeRule.runOnIdle { assertTrue(previous.action()) }
+        assertEquals(listOf(false, false), skips)
+    }
+
+    @Test
+    fun theWordsStopWatchingForAScreenReaderOnceTheyGo() {
+        val manager = composeRule.activity.getSystemService(AccessibilityManager::class.java)
+        val listeners = AccessibilityManager::class.java.getDeclaredField("mTouchExplorationStateChangeListeners").apply { isAccessible = true }
+        fun watching() = (listeners.get(manager) as Map<*, *>).size
+        var shown by mutableStateOf(false)
+        composeRule.setContent { if (shown) CrosstuneTheme { LyricsScreen(state(), ScreenActions()) } }
+        composeRule.waitForIdle()
+        val before = watching()
+        shown = true
+        composeRule.waitForIdle()
+        assertTrue(watching() > before)
+        shown = false
+        composeRule.waitForIdle()
+        assertEquals(before, watching())
+    }
+
+    @Test
+    fun backWhileTheWordsAreBeingPutInTimeStopsThatAndLeavesTheWords() {
+        var dismissed = 0
+        composeRule.setContent { CrosstuneTheme { LyricsScreen(state(following(playing = false)), ScreenActions(onDismissLyrics = { dismissed++ })) } }
+        val strip = composeRule.onNodeWithText(composeRule.activity.getString(R.string.lyrics_sync_hint))
+        composeRule.onNodeWithContentDescription(composeRule.activity.getString(R.string.lyrics_sync)).performClick()
+        strip.assertExists()
+        composeRule.runOnIdle { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        strip.assertDoesNotExist()
+        assertEquals(0, dismissed)
+        composeRule.runOnIdle { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.runOnIdle { assertEquals(1, dismissed) }
+    }
+
+    @Test
+    fun onATvTheRemoteLandsOnTheBarsFirstToolAsTheWordsComeAndGo() {
+        val words = state().copy(phone = Phone.TV)
+        var shown by mutableStateOf(words.copy(lyrics = "", lyricLines = emptyList()))
+        composeRule.setContent {
+            // As with a remote, where the tools take focus.
+            val modes = LocalInputModeManager.current
+            remember { modes.requestInputMode(InputMode.Keyboard) }
+            CrosstuneTheme { LyricsScreen(shown, ScreenActions()) }
+        }
+        fun tool(label: Int) = composeRule.onNodeWithContentDescription(composeRule.activity.getString(label))
+        tool(R.string.visuals_show).assertIsFocused()
+        // The words put their own tools first on the bar, and the remote goes there.
+        shown = words
+        tool(R.string.lyrics_learn).assertIsFocused()
+        // Back from practising, it's on Study, which opened it; with the words gone again, on the first tool there is.
+        shown = words.copy(practice = Practice(queue = emptyList(), total = 0))
+        composeRule.waitForIdle()
+        shown = words
+        tool(R.string.lyrics_study).assertIsFocused()
+        shown = words.copy(lyrics = "", lyricLines = emptyList())
+        tool(R.string.visuals_show).assertIsFocused()
     }
 
     @Test

@@ -264,7 +264,7 @@ class MainActivityTest {
      * found in the background never reached the screen.
      */
     private fun waitUntil(timeoutMs: Long, condition: () -> Boolean) =
-        composeRule.waitUntil(timeoutMs) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); condition() }
+        composeRule.waitUntilRunningMain(timeoutMs, condition)
 
     private fun pasteIntent() =
         Intent(MainActivity.ACTION_PASTE_FROM_CLIPBOARD).setClassName(app, MainActivity.PASTE_ALIAS)
@@ -386,7 +386,7 @@ class MainActivityTest {
         fun shown() = resultActionText(text).let { action ->
             composeRule.onAllNodesWithTextCount(action) > 0 || composeRule.onAllNodes(hasContentDescription(action)).fetchSemanticsNodes().isNotEmpty()
         }
-        runCatching { composeRule.waitUntil(TIMEOUT_MS) { shown() } }
+        runCatching { composeRule.waitUntilRunningMain(TIMEOUT_MS) { shown() } }
         assertTrue("'$text' not shown", shown())
     }
 
@@ -8045,6 +8045,7 @@ class MainActivityTest {
         assertTextAbsent(string(R.string.settings_link_owners_title))
         openSource(string(R.string.target_youtube))
         assertTextShown(string(R.string.settings_link_owners_title))
+        assertTextShown(string(R.string.settings_link_owners_description))
         assertTextShown(string(R.string.link_owner_opens_them))
 
         // Given up to Crosstune, it stays listed, so it can be given back.

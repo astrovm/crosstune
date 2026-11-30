@@ -26,7 +26,14 @@ final class AppMutationExclusions {
     private static final Set<String> REPORT_UNUSED_GETTERS = Set.of(
         "getVersion", "getSong", "getTimed", "getSynced", "getComment", "getSung", "getLengthMs", "getTiming", "getProblem");
     private static final Set<String> LABELLED_LYRIC_ICONS = Set.of(
-        "SizeSlider", "VisualsMenu$lambda$1", "MenuAction", "MenuSwitch", "LineAction$lambda$1", "SongsNamed");
+        "SizeSlider", "VisualsMenu$lambda$1", "MenuAction", "MenuSwitch", "LineAction$lambda$1", "SongsNamed",
+        // The songs-like button's glyph, beside its label, and those beside Yes on the offer to report and Download on the speech model's.
+        "lambda__688929502$lambda$0", "lambda__2130154271$lambda$0", "lambda__2031180022$lambda$0",
+        // The translation chip's glyph, over its label.
+        "lambda_2043844921$lambda$0");
+    private static final Set<String> BAR_TOOL_LOOKS = Set.of(
+        "ListenAlongButton$lambda$1", "ListenAlongButton$lambda$3$0", "BreathingButton$lambda$0", "BreathingButton$lambda$2$0$0$0",
+        "LitButton$lambda$0", "LitButton$lambda$1");
     private static final Set<String> LABELLED_SETTINGS_ICONS = Set.of(
         "LinkOwnerRow", "FrontendSiteRow", "LanguageMark", "ChatGptRow", "ManageUsageRow", "StepsRow-0vH8DBg", "PageRow", "NoticeLink",
         "ExactReminderRow$lambda$0$0");
@@ -85,7 +92,12 @@ final class AppMutationExclusions {
                 method.startsWith("FloatingOverApps$lambda$") && change.equals(CALL + "com/astrovm/crosstune/FloatingLyricsKt::EmptyFloatingPanel") ||
                 mutation.getClassName().asInternalName().endsWith("/ComposableSingletons$FloatingLyricsKt") &&
                     change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-");
-            case "LyricsScreen.kt" -> lyricsDecoration(method, change);
+            case "LyricsScreen.kt" -> lyricsDecoration(method, change) || songSwipeLook(mutation.getClassName().asInternalName(), method, change) ||
+                lyricsWaitAndPlaceholders(mutation.getClassName().asInternalName(), method, change);
+            // The cover's tint only colors the glow behind the player and its line of words. The cover, words and buttons stay in scope.
+            case "PlayerScreen.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/PlayerScreenKt") &&
+                method.startsWith("PlayerScreen$lambda$") && mutation.getId().getLocation().getMethodDesc().equals("(Landroidx/compose/runtime/State;)J") &&
+                change.startsWith("replaced long return with 0 for com/astrovm/crosstune/PlayerScreenKt::PlayerScreen$lambda$");
             // These glyphs mark already-labelled settings and alerts. Their words and actions stay in scope.
             case "SettingsScreen.kt" -> LABELLED_SETTINGS_ICONS.contains(method) && appIcon(change) ||
                 settingsDecoration(mutation.getClassName().asInternalName(), method, change);
@@ -131,9 +143,10 @@ final class AppMutationExclusions {
                         method.equals("onMeasure") && change.equals("changed conditional boundary"));
             // These spacers only set the gaps between the widget's logo, name and buttons. Its words, pictures and actions stay in scope.
             case "CrosstuneWidget.kt" -> method.startsWith("WidgetContent$lambda$") && change.equals(CALL + "androidx/glance/layout/SpacerKt::Spacer");
-            // Nothing reads a like's action but its equality, which reads the field: the like is pressed by the session's own action.
-            case "Playback.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/AppAction") && method.equals("getAction") &&
-                change.equals("replaced return value with \"\" for com/astrovm/crosstune/AppAction::getAction");
+            // A refresh ends every wait over by its time just before it schedules the next, so no deadline left equals that time.
+            case "Playback.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MediaSessionPlayback") && method.equals("scheduleQueueRefresh") &&
+                mutation.getId().getLocation().getMethodDesc().equals("(Ljava/util/List;Ljava/lang/Runnable;J)V") &&
+                change.equals("changed conditional boundary");
             // Android's Activity callback is separate from how the song is opened, which stays in scope.
             case "OpenSongActivity.kt" -> method.equals("onCreate") && change.equals(CALL + "android/app/Activity::onCreate");
             case "RootShell.kt" -> rootShell(mutation, method, change);
@@ -251,10 +264,57 @@ final class AppMutationExclusions {
             change.equals(CALL + "androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo")) return true;
         // These glyphs repeat visible labels. The words, sliders, switches and actions remain in scope.
         if (LABELLED_LYRIC_ICONS.contains(method) && appIcon(change)) return true;
+        // A line not sung is drawn a little shorter, and dimmed a word at a time. How bright it is and its width stay in scope.
+        if (method.equals("LyricLineText$lambda$3$0") && (change.equals(CALL + "androidx/compose/ui/graphics/GraphicsLayerScope::setScaleY") ||
+            change.equals(CALL + "androidx/compose/ui/graphics/GraphicsLayerScope::setCompositingStrategy-aDBOjCE"))) return true;
+        // Once the line sung is picked out, a line before it is dimmed the same as one at it: there is none at it.
+        if (method.equals("lineAlpha") && change.equals("changed conditional boundary")) return true;
+        // The least room between chords on a row. Which chords show, over which words, stays in scope.
+        if (method.equals("ChordedLine$lambda$14$0") && change.equals("Replaced float division with multiplication")) return true;
+        // What drawWithCache's block returns is dropped: Compose draws what its onDrawBehind or onDrawWithContent set.
+        if ((method.equals("ChordedLine$lambda$14$0") || method.equals("RubyLine_jA1GFJw$lambda$7$0")) &&
+            change.equals("replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::" + method)) return true;
+        // The bar's tools: the microphone beating and its lit ground, a tool breathing while what it brings is on its way, and the
+        // colors of a lit tool or a menu row's value. Each tool's selected state, description and action stay in scope.
+        if (BAR_TOOL_LOOKS.contains(method)) return true;
+        if ((method.equals("LitButton") || method.equals("BreathingButton$lambda$2") || method.equals("MenuAction$lambda$0$1")) &&
+            change.equals("negated conditional")) return true;
+        // The cover beside the song's name over the lines to choose. The name and the lines stay in scope.
+        if (method.equals("ChooseLinesSheet$lambda$13") && change.equals(CALL + "com/astrovm/crosstune/ComponentsKt::CoverArt-942rkJo")) return true;
+        // The lines' rows keep nothing of their own, as the sheet holds what's checked, so their keys change nothing.
+        if ((method.equals("ChooseLinesSheet$lambda$13$0$1$0$0") || method.equals("ChooseLinesSheet$lambda$13$0$1$0$2")) &&
+            change.equals("replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::" + method)) return true;
         // These two color choices draw the chip. Its selected semantics and action stay in scope.
-        return method.equals("layerChipPaint") ||
-            method.startsWith("ReportOffer$") &&
-                change.equals(CALL + "androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha");
+        return method.equals("layerChipPaint");
+    }
+
+    private static boolean songSwipeLook(String owner, String method, String change) {
+        String screen = "com/astrovm/crosstune/LyricsScreenKt";
+        String drag = screen + "$LyricsHeader$2$2$1";
+        // Which way the next song slides in: the side the last went out to, or in place when it wasn't swiped.
+        if (owner.equals(screen) && (method.equals("LyricsHeader$lambda$2") && (change.equals("replaced Boolean return with False for " + screen + "::" + method) ||
+                change.equals("replaced Boolean return with True for " + screen + "::" + method)) ||
+            method.equals("LyricsHeader$lambda$8$0") && change.equals(CALL + screen + "::LyricsHeader$lambda$3") ||
+            method.equals("LyricsHeader$lambda$9$3$0") && change.equals("negated conditional"))) return true;
+        if (owner.equals(screen + "$LyricsHeader$1$1") && method.equals("invokeSuspend") && change.equals(CALL + screen + "::access$LyricsHeader$lambda$3")) return true;
+        // How faint the song gets as it's swiped. Where it moves, and what's skipped, stay in scope.
+        if (owner.equals(screen) && method.equals("LyricsHeader$lambda$9$2$0") && (change.equals("Replaced float division with multiplication") ||
+            change.equals("Replaced float subtraction with addition") || change.equals(CALL + "androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha"))) return true;
+        // A drag of exactly nothing, or of exactly a quarter of the width, to the float; and nothing around the song takes a sideways drag
+        // it leaves, while its own tap is already called off once the drag starts.
+        return owner.equals(drag) && method.equals("invoke$next") && change.equals("changed conditional boundary") ||
+            owner.equals(drag + "$2$1") && method.equals("invokeSuspend") && change.equals("changed conditional boundary") ||
+            owner.equals(drag) && method.equals("invoke$lambda$3") && change.equals(CALL + "androidx/compose/ui/input/pointer/PointerInputChange::consume");
+    }
+
+    private static boolean lyricsWaitAndPlaceholders(String owner, String method, String change) {
+        String screen = "com/astrovm/crosstune/LyricsScreenKt$LyricsScreen$10$1";
+        // A touch or a key only has to change the count to start the tools' wait again, and one counted down changes it all the same.
+        return change.equals("Replaced integer addition with subtraction") && (owner.equals(screen + "$1$1$1") && method.equals("invokeSuspend") ||
+                owner.equals(screen + "$2$1") && method.equals("invoke-ZmokQxo")) ||
+            // The grey lines drawn while the words load. What a screen reader is told of it stays in scope.
+            owner.equals("com/astrovm/crosstune/ComposableSingletons$LyricsScreenKt") && method.equals("lambda__2089500128$lambda$0") &&
+                change.equals(CALL + "com/astrovm/crosstune/LyricsScreenKt::access$LoadingLines");
     }
 
     private static boolean appIcon(String change) {

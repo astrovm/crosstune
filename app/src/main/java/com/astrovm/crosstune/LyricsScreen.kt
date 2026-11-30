@@ -168,7 +168,7 @@ import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1316,14 +1316,14 @@ private fun ChoiceRow(text: String, on: Boolean, onChange: (Boolean) -> Unit, be
 }
 
 /**
- * How the words show, picked from written (文), kana (あ, Japanese only) and Latin letters (Aa); the
+ * How the words show, picked from written (the [script]'s own letter, like 日), kana (あ, Japanese only) and Latin letters (Aa); the
  * menu stays open, to switch on more.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun WordsAsPicker(script: Script?, selected: WordsAs, onChange: (WordsAs) -> Unit, fromRomaji: Boolean = false) {
+internal fun WordsAsPicker(script: Script, selected: WordsAs, onChange: (WordsAs) -> Unit, fromRomaji: Boolean = false) {
     val choices = buildList {
-        add(Triple(WordsAs.WRITTEN, script?.glyph ?: "文", R.string.lyrics_as_written))
+        add(Triple(WordsAs.WRITTEN, script.glyph, R.string.lyrics_as_written))
         if (script == Script.JAPANESE) add(Triple(WordsAs.KANA, "あ", R.string.lyrics_only_kana))
         add(Triple(WordsAs.LATIN, "Aa", R.string.lyrics_only_latin))
     }
@@ -1726,23 +1726,33 @@ internal fun Following.ahead(ms: Long) = copy(clock = clock.copy(positionMs = cl
 internal fun rememberSungLine(lines: List<LyricLine>, following: Following?, byEar: Boolean): Int {
     fun position() = following?.takeIf { it.timingKnown }?.clock?.positionAt(SystemClock.elapsedRealtime())
     fun sung() = position()?.let { SyncedLyrics.indexAt(lines, it, byEar) } ?: -1
-    val followed = remember { arrayOfNulls<Following>(1) }
-    val active by produceState(sung(), following, lines, byEar) {
+    val before = remember { LitBefore() }
+    val active = produceFreshState({
         // Lines put a little later as the singing's heard would light the one before again for a moment,
         // back and forth: the line lit stays lit till its new time comes, as it's that close. Moved by
         // the player, as a line tapped, it's lit at once.
-        val lit = value
-        val sameClock = followed[0] == following
-        followed[0] = following
-        value = keepCloseLine(lines, lit, sung(), position(), sameClock)
+        keepCloseLine(lines, before.line?.value ?: -1, sung(), position(), sameClock = before.following == following)
+    }, following, lines, byEar) {
         val changes = SyncedLyrics.changes(lines, byEar)
+        // The screen can take a while to start this, and the song plays on meanwhile.
+        value = keepCloseLine(lines, value, sung(), position(), sameClock = true)
         while (following?.timingKnown == true) {
             delay(following.clock.untilMs(SystemClock.elapsedRealtime()) { SyncedLyrics.nextAfter(changes, it) } ?: break)
             // A delay can wake before the playback clock reaches its next line.
             value = keepCloseLine(lines, value, sung(), position(), sameClock = true)
         }
     }
-    return active
+    SideEffect {
+        before.following = following
+        before.line = active
+    }
+    return active.value
+}
+
+/** The song and the line lit as [rememberSungLine] last showed them, to keep a line close to its new time lit. */
+private class LitBefore {
+    var following: Following? = null
+    var line: State<Int>? = null
 }
 
 private fun keepCloseLine(lines: List<LyricLine>, lit: Int, next: Int, position: Long?, sameClock: Boolean): Int =
@@ -1846,12 +1856,12 @@ private const val PLACED_CHORD_SHEETS = 8
 @Composable
 private fun rememberChords(chords: ChordsState, texts: List<String>): List<LineChords> {
     val placing = chords.sheet?.takeIf { chords.on }?.let { it to texts }
-    val placed by produceState(remember(placing) { placing?.let { placedChords[it] } }.orEmpty(), placing) {
+    val placed = produceFreshState({ placing?.let { placedChords[it] }.orEmpty() }, placing) {
         value = placing?.let { key ->
             placedChords[key] ?: withContext(Dispatchers.Default) { ChordSheets.place(key.first, key.second) }?.also { placedChords.put(key, it) }
         }.orEmpty()
     }
-    return placed
+    return placed.value
 }
 
 /** What helps read a line, as switched on. */
@@ -1865,7 +1875,7 @@ internal class LineHelp(
     /** How big [readings] are beside the words they're over. */
     val readingScale: Float = READING_SCALE,
     /** Whether romaji is spelled as typed rather than as said. */
-    val romajiTyped: Boolean = false,
+    private val romajiTyped: Boolean = false,
     /** How big [translation] is, beside how it starts. */
     val translationScale: Float = 1f
 ) {
@@ -1958,13 +1968,14 @@ private fun LyricLineText(
     val instead = help?.instead
     val alpha by animateFloatAsState(lineAlpha(place, waiting, coming), spring(stiffness = Spring.StiffnessLow), label = "line alpha")
     val scale by animateFloatAsState(if (lit || place == null) 1f else 0.94f, spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow), label = "line scale")
-    // Words with no timings, a page to read rather than lines to follow, are a little smaller.
-    val size = look.size * (if (place == null) 22f / 26f else 1f) * textScale
+    // Words with no timings, a page to read rather than lines to follow, are a little smaller and lighter.
+    val (sizeBy, weight) = if (place == null) 22f / 26f to FontWeight.SemiBold else 1f to FontWeight.Bold
+    val size = look.size * sizeBy * textScale
     val style = MaterialTheme.typography.headlineSmall.copy(
         fontSize = size,
         // Rows of a line close together and lines further apart, so a line that wraps still reads as one.
         lineHeight = size * WORDS_ROWS,
-        fontWeight = if (place == null) FontWeight.SemiBold else FontWeight.Bold,
+        fontWeight = weight,
         // Rows of about even length, broken between words, so no word or kana is left alone on the last.
         lineBreak = LineBreak.Heading,
         textAlign = alignment(centered)
@@ -2052,8 +2063,9 @@ private fun LineWords(
     style: TextStyle
 ) {
     val reading = help?.reading
-    if (instead != null) {
-        LineInstead(LyricLine(timeMs, text), instead, nextMs, chords, help, style)
+    // Shown in kana or Latin letters, those are worked out from its reading.
+    if (instead != null && reading != null) {
+        LineInstead(LyricLine(timeMs, text), instead, nextMs, chords, reading.parts, style)
     } else if (chords != null && !chords.isEmpty) {
         // Chords sit over the letters they're played on, above the readings when those show too.
         val ruby = reading?.parts?.takeIf { help.readings && it.any { part -> part.reading != null } && it.joinToString("") { part -> part.text } == text }
@@ -2068,11 +2080,12 @@ private fun LineWords(
     }
 }
 
-/** A [line] shown in kana or Latin letters [instead]: its chords move with the words they're over. */
+/** A [line] shown in kana or Latin letters [instead], read as [parts]: its chords move with the words they're over. */
 @Composable
-private fun LineInstead(line: LyricLine, instead: String, nextMs: Long?, chords: LineChords?, help: LineHelp?, style: TextStyle) {
-    val moved = chords?.takeUnless { it.isEmpty }?.let { ChordSheets.onto(it, line.text, instead, help?.reading?.parts) }
-    if (moved != null) ChordedLine(LyricLine(line.timeMs, instead), nextMs, moved, null, style, null, help?.readingScale ?: READING_SCALE)
+private fun LineInstead(line: LyricLine, instead: String, nextMs: Long?, chords: LineChords?, parts: List<Ruby>, style: TextStyle) {
+    val moved = chords?.takeUnless { it.isEmpty }?.let { ChordSheets.onto(it, line.text, instead, parts) }
+    // No readings go over them, so how big those would be doesn't matter.
+    if (moved != null) ChordedLine(LyricLine(line.timeMs, instead), nextMs, moved, null, style, null, READING_SCALE)
     else Text(instead, style = style, color = MaterialTheme.colorScheme.onSurface)
 }
 
@@ -2112,14 +2125,26 @@ internal fun <T> whilePlaying(following: Following, of: Any?, changesAt: (Long) 
     val change by rememberUpdatedState(changesAt)
     val clock = following.clock
     fun now() = latest(clock.positionAt(SystemClock.elapsedRealtime()))
-    val first = remember { now() }
-    return produceState(first, clock, of) {
+    return produceFreshState({ at(clock.positionAt(SystemClock.elapsedRealtime())) }, clock, of) {
+        // The screen can take a while to start this, and the song plays on meanwhile.
         value = now()
         while (true) {
             delay(clock.untilMs(SystemClock.elapsedRealtime()) { change(it) } ?: break)
             value = now()
         }
     }
+}
+
+/**
+ * As [androidx.compose.runtime.produceState], but made afresh when [keys] change, from [initial]: the composition they change in
+ * reads what's made for them, never what was made for the ones before, such as a line of the song
+ * before, which the next song may not have.
+ */
+@Composable
+internal fun <T> produceFreshState(initial: () -> T, vararg keys: Any?, producer: suspend MutableState<T>.() -> Unit): State<T> {
+    val state = remember(*keys) { mutableStateOf(initial()) }
+    LaunchedEffect(state) { state.producer() }
+    return state
 }
 
 /**
@@ -2216,9 +2241,7 @@ internal fun ChordedLine(line: LyricLine, nextMs: Long?, chords: LineChords, fol
                     val now = playing.intValue
                     places.forEachIndexed { index, place -> drawText(labels[index], color = if (now >= 0 && index != now) dim else chordStyle.color, topLeft = place) }
                     readings.forEachIndexed { index, place ->
-                        val width = readingLabels[index].size.width.toFloat()
-                        val x = (place.center - width / 2).coerceIn(0f, (size.width - width).coerceAtLeast(0f))
-                        drawText(readingLabels[index], topLeft = Offset(x, place.top + below))
+                        drawText(readingLabels[index], topLeft = Offset(centeredStart(place.center, readingLabels[index].size.width.toFloat(), size.width), place.top + below))
                     }
                 }
             }
@@ -2323,9 +2346,7 @@ internal fun RubyLine(
                         translate(top = shifts[row]) { clipRect(top = laidOut.getLineTop(row), bottom = laidOut.getLineBottom(row)) { this@onDrawWithContent.drawContent() } }
                     }
                     places.forEachIndexed { index, place ->
-                        val width = labels[index].size.width.toFloat()
-                        val x = (place.center - width / 2).coerceIn(0f, (size.width - width).coerceAtLeast(0f))
-                        drawText(labels[index], topLeft = Offset(x, place.top + shifts[place.row] - room))
+                        drawText(labels[index], topLeft = Offset(centeredStart(place.center, labels[index].size.width.toFloat(), size.width), place.top + shifts[place.row] - room))
                     }
                 }
             }
@@ -2339,7 +2360,7 @@ internal fun RubyLine(
 internal fun rowShifts(parts: List<Ruby>, words: TextLayoutResult, room: Float): List<Float> {
     val read = readingPlaces(parts, words).mapTo(mutableSetOf()) { it.row }
     var shift = 0f
-    return List(words.lineCount) { row ->
+    return (0 until words.lineCount).map { row ->
         if (row == 0 || row in read) shift += room
         shift
     }
@@ -2381,6 +2402,9 @@ internal fun rubyText(parts: List<Ruby>, scale: Float = READING_SCALE): Annotate
         if (spare > 0f) withStyle(SpanStyle(letterSpacing = (spare / part.text.length).em)) { append(part.text) } else append(part.text)
     }
 }
+
+/** Where a reading [width] wide starts, centred on [center] but moved in to stay within [room], or at its start when wider. */
+internal fun centeredStart(center: Float, width: Float, room: Float): Float = (center - width / 2).coerceIn(0f, (room - width).coerceAtLeast(0f))
 
 /** A [reading] to draw centred on [center], at [top], the top of its piece's [row]. */
 internal data class ReadingPlace(val reading: String, val center: Float, val top: Float, val row: Int = 0)
@@ -2453,8 +2477,9 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
     val text = state.lyricLines.getOrNull(index)?.text ?: state.lyrics.lines().getOrNull(index) ?: return
     val learning = state.learning
     val reading = learning.lines.getOrNull(index)
-    // Japanese loads its dictionary the first time, a moment better spent away from the screen.
-    val words by produceState(emptyList<Word>(), text, learning.script) { value = withContext(Dispatchers.Default) { Readings.words(text, learning.script) } }
+    // Japanese loads its dictionary the first time, a moment better spent away from the screen. Until then, and
+    // when the line is written again while open, no word is a link: one read for the line before would look up a word it isn't.
+    val words by produceFreshState({ emptyList<Word>() }, text, learning.script) { value = withContext(Dispatchers.Default) { Readings.words(text, learning.script) } }
     // Each word read as it shows over the line, once UtaTen or ChatGPT put a reading right.
     val shownWords = remember(words, reading) { reading?.let { Readings.asShown(words, it.parts) } ?: words }
     // A word whose reading is being marked wrong, and the flag to give the remote back to.
@@ -2783,11 +2808,12 @@ private fun SongMeaning(state: UiState, actions: ScreenActions) {
  */
 @Composable
 private fun WordsToKnow(state: UiState, actions: ScreenActions) {
-    val asking = state.learning.wordsToKnow
-    val found = asking?.value
+    // Not asked for yet, they show as being found.
+    val asking = state.learning.wordsToKnow ?: Asking()
+    val found = asking.value
     val song = state.lyricsFor
     when {
-        asking?.failed == true -> {
+        asking.failed -> {
             Text(stringResource(R.string.lyrics_words_to_know_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             OutlinedButton(onClick = actions.onFindWordsToKnow, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.retry_button)) }
         }
@@ -2803,10 +2829,8 @@ private fun WordsToKnow(state: UiState, actions: ScreenActions) {
                     Text(word.meaning, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                 }
                 IconButton(onClick = { actions.onToggleSavedWord(word) }) {
-                    AppIcon(
-                        if (saved) R.drawable.ic_bookmark_added else R.drawable.ic_bookmark,
-                        contentDescription = stringResource(if (saved) R.string.lyrics_word_saved else R.string.lyrics_save_word, word.word)
-                    )
+                    val (icon, label) = if (saved) R.drawable.ic_bookmark_added to R.string.lyrics_word_saved else R.drawable.ic_bookmark to R.string.lyrics_save_word
+                    AppIcon(icon, contentDescription = stringResource(label, word.word))
                 }
             }
         }
@@ -2816,14 +2840,15 @@ private fun WordsToKnow(state: UiState, actions: ScreenActions) {
 /** Who the song's artist is, as ChatGPT writes it from the web; or that it couldn't, with a way to ask again. */
 @Composable
 private fun AboutArtist(state: UiState, actions: ScreenActions) {
-    val about = state.learning.artist
+    // Not asked for yet, it shows as being written.
+    val about = state.learning.artist ?: LineExplanation(MainViewModel.SONG)
     Text(state.lyricsFor?.artist.orEmpty(), style = MaterialTheme.typography.titleMedium)
-    if (about?.failed == true) {
+    if (about.failed) {
         Text(stringResource(R.string.lyrics_about_artist_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
     } else {
-        ExplanationCard(about ?: LineExplanation(MainViewModel.SONG)) { SheetView(sheet(it)) }
+        ExplanationCard(about) { SheetView(sheet(it)) }
     }
-    if (about?.mayAskAgain == true) {
+    if (about.mayAskAgain) {
         OutlinedButton(onClick = actions.onAboutArtist, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.retry_button)) }
     }
 }
