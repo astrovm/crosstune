@@ -608,6 +608,10 @@ class MatcherCasesTest {
         assertEquals("song1", find(Case("disco asked", "song1", title = "Fake Song (Disco Version)", lengthMs = null, songs = songs)))
         val plain = Case("disco not asked", "song0", lengthMs = null, songs = listOf(row("Fake Song"), row("Fake Song", album = "Fake Album (Disco Version)")))
         assertEquals("song0", find(plain))
+        // Nor does one of the Japanese name with the link's in brackets, with no link length to allow it.
+        val catalogName = Case("disco by its catalog name", null, japan = japanese("偽の歌"),
+            songs = listOf(row("偽の歌 (Fake Song)", album = "Fake Album (Disco Version)")))
+        assertEquals(null, find(catalogName))
     }
 
     /** A live link opens the one live row of the song's name, not the studio row before it. */
@@ -615,6 +619,10 @@ class MatcherCasesTest {
     fun aLiveLinkOpensTheOneLiveRowOfTheSongsName() {
         val case = Case("live asked", "song1", title = "Fake Song (Live)", lengthMs = null, songs = listOf(row("Fake Song"), row("Fake Song", album = "Live at Budokan")))
         assertEquals("song1", find(case))
+        // So do rows named only in Japanese: the live one as long as the link, not the one of another length.
+        val abroad = Case("live asked abroad", null, title = "Fake Song (Live)", linkMs = 90_000, songs = listOf(
+            row("偽の歌", "Live at Budokan"), row("偽の歌", "Live in London", length = "4:00"), row("偽の歌")))
+        assertEquals("song0", find(abroad))
     }
 
     /** A dash before the song's own name is the title, not a take: "Short Hair" is no short version, "Cover Me" no cover. */
