@@ -1148,6 +1148,21 @@ class MatcherCasesTest {
         })
     }
 
+    // Rows of the same name in Japan's script, one on a live album and one on a compilation named "Live Best": a plain
+    // title is the compilation's studio row, in either order, and a live title or a link from the live album the live row.
+    @Test
+    fun aStudioRowBesideALiveRowOfTheSameNameIsAPlainTitlesSong() {
+        val live = "Live at Budokan"
+        val orders = listOf(listOf(row("偽の歌", live), row("偽の歌", "Live Best")), listOf(row("偽の歌", "Live Best"), row("偽の歌", live)))
+        val opens = orders.map { songs -> listOf(
+            find(Case("plain", null, songs = songs, japan = japanese("偽の歌"))),
+            find(Case("subtitled", null, title = "Fake Song (Piano Man)", songs = songs, japan = japanese("偽の歌"))),
+            find(Case("live title", null, title = "Fake Song (Live)", songs = songs, japan = japanese("偽の歌"))),
+            find(Case("live album", null, album = live, songs = songs, japan = japanese("偽の歌")))
+        ) }
+        assertEquals(listOf(listOf("song1", "song1", "song0", "song0"), listOf("song0", "song0", "song1", "song1")), opens)
+    }
+
     @Test
     fun takeNotesKeepTheRemasterAndRejectARemixAfterAGuestCredit() {
         val remaster = Case("studio remaster", "song1", lengthMs = 240_000, linkMs = 210_000, album = "Live at Budokan",

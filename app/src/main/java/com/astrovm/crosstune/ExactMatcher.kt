@@ -1326,7 +1326,7 @@ internal class ExactMatcher(
         val edition = linkedEditionInAnotherScript(base, abroad, names.linkedEdition)?.takeIf { disco.allows(it) }
         val named = chooseNamedRecording(sameName, metadata.album ?: names.corroboratingAlbum, metadata.title, disco, names.sourceExplicit)
             .takeUnless { anotherIsAsLong(it, sameName, metadata) }
-        return edition ?: named ?: pickKnownStudioBesideLive(sameName, names)
+        return edition ?: named
             ?: sourceLength?.let { sourceNamesBilingualRelease(sameName, metadata.title, it) }
             ?: equivalentAlbumReleases(sameName, names, recording.live).singleOrNull()
     }
@@ -1346,12 +1346,6 @@ internal class ExactMatcher(
         if (rows.any { rowIsLive(it) || saysTake(it.name) || saysTake(it.details.getOrNull(1).orEmpty()) }) return null
         if (rows.any { row -> !namedInAnotherScript(row.name) || SongNames.titleNames(row.name).drop(1).none { SongNames.same(it, title) } }) return null
         return rows.singleOrNull { fitsSource(it, length) }
-    }
-
-    private fun pickKnownStudioBesideLive(rows: List<Row>, names: Names): Row? {
-        if (names.corroboratingAlbum == null || names.takeOnAlbum || names.titles.any(::saysLive)) return null
-        if (rows.none(::rowIsLive)) return null
-        return rows.singleOrNull { !rowIsLive(it) && namesTitleInRow(it, names) }
     }
 
     private fun fitsNamedSong(row: Row, metadata: MusicMetadata, names: Names, sourceLength: Long?): Boolean {
