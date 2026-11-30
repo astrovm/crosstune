@@ -56,6 +56,23 @@ const soundcloudPage = `<!doctype html><title>Player</title><body>
     };
   </script>`;
 
+/** Deezer's page: its audio kept out of the page, a bar that says where it is in parts of a second, and nothing told the browser of playing. */
+const deezerPage = `<!doctype html><title>Player</title><body>
+  <input type="range" data-testid="progress_bar" aria-valuemin="0" aria-valuenow="0" aria-valuemax="${LENGTH_S}">
+  <script>
+    let timer;
+    window.say = (title, artist) => { navigator.mediaSession.metadata = new MediaMetadata({ title, artist, album: "" }); };
+    // As Deezer's does, the bar moves on about four times a second from [seconds].
+    window.go = (seconds) => {
+      clearInterval(timer);
+      const bar = document.querySelector("input");
+      const started = performance.now();
+      const move = () => bar.setAttribute("aria-valuenow", String(seconds + (performance.now() - started) / 1000));
+      move();
+      timer = setInterval(move, 260);
+    };
+  </script>`;
+
 const profile = await mkdtemp(join(tmpdir(), "crosstune-e2e-panel-"));
 const launch = (lang, extensionArgs = [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`]) =>
   chromium.launchPersistentContext(profile, {
@@ -76,6 +93,7 @@ async function answer(route) {
   const url = request.url();
   if (/^https:\/\/(music|www)\.youtube\.com\/watch/.test(url)) return route.fulfill({ contentType: "text/html", body: musicPage });
   if (/^https:\/\/soundcloud\.com\/some-uploader\//.test(url)) return route.fulfill({ contentType: "text/html", body: soundcloudPage });
+  if (/^https:\/\/www\.deezer\.com\/track\//.test(url)) return route.fulfill({ contentType: "text/html", body: deezerPage });
   asked.push(url);
   for (const [start, reply] of lyricsSites) {
     if (url.startsWith(start)) return typeof reply === "function" ? reply(route) : route.fulfill(reply);
@@ -307,6 +325,27 @@ try {
     await panel.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, SECOND_LINE, { timeout: 5_000 });
     assert.equal(await sound.evaluate(() => document.querySelector(".playbackTimeline__progressWrapper").getAttribute("aria-valuenow")), "15");
     await sound.close();
+  });
+
+  await step("Deezer, with no media element and a bar in parts of a second: the words follow it", async () => {
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibAfrica.replaceAll('"Africa"', '"Deezer Song"') });
+    // Deezer's own API is asked about the track too, to open it in the service picked; it has no such track.
+    lyricsSites.set("https://api.deezer.com/", { contentType: "application/json", body: '{"error":{"type":"DataException","message":"no data","code":800}}' });
+    const deezer = await context.newPage();
+    await deezer.goto("https://www.deezer.com/track/123");
+    assert.equal(await deezer.locator("audio, video").count(), 0);
+    await deezer.evaluate(() => { window.say("Deezer Song", "Toto"); window.go(1); });
+    await waitForWords(panel, FIRST_LINE);
+    await panel.bringToFront();
+    await panel.waitForFunction(() => document.getElementById("words")?.classList.contains("following"), null, { timeout: 5_000 });
+    await deezer.evaluate(() => window.go(14.5));
+    await panel.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, SECOND_LINE, { timeout: 5_000 });
+    // Playing, as its bar moves, though the page told the browser nothing.
+    const song = await panel.evaluate(async () => Object.values(await chrome.storage.session.get(null)).find((kept) => kept?.title === "Deezer Song"));
+    assert.equal(song?.playing, true);
+    assert.equal(song?.lengthMs, LENGTH_S * 1000);
+    await deezer.close();
   });
 
   await step("a video that isn't music: its name goes nowhere", async () => {

@@ -52,3 +52,22 @@ test("a seek lands on the new second", () => {
   assert.equal(clock.positionMs(120, true, 1_300), 120_000);
   assert.equal(clock.positionMs(120, true, 1_800), 120_500);
 });
+
+test("Deezer's bar, in parts of a second a few times one, adds only the time since its last move", () => {
+  const clock = new SecondsClock();
+  assert.equal(clock.positionMs(3.71316, true, 1_000), 3_713.16);
+  assert.equal(clock.positionMs(3.71316, true, 1_200), 3_913.16);
+  assert.equal(clock.positionMs(3.973111, true, 1_260), 3_973.111);
+});
+
+test("a bar is moving while it changes, and stopped once it hasn't for a while", () => {
+  const clock = new SecondsClock();
+  assert.equal(clock.moving(0), false);
+  clock.positionMs(3.7, false, 1_000);
+  assert.equal(clock.moving(1_000), true);
+  clock.positionMs(3.7, false, 2_000);
+  assert.equal(clock.moving(2_500), true);
+  assert.equal(clock.moving(2_501), false);
+  clock.positionMs(4.0, false, 2_600);
+  assert.equal(clock.moving(2_600), true);
+});

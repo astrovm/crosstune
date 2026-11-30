@@ -1,8 +1,12 @@
-// SoundCloud's player keeps no <audio> or <video> in the page, so there is nothing to read the position
-// from. Its progress bar says it, in whole seconds, which is what the words follow when there is no element.
+// SoundCloud's and Deezer's players keep no <audio> or <video> in the page, so there is nothing to read
+// the position from. Their progress bars say it, SoundCloud's in whole seconds and Deezer's in parts of
+// one a few times a second, which is what the words follow when there is no element.
 
-/** The progress bar of SoundCloud's player, which holds where the song is and how long it lasts. */
-export const PROGRESS_BAR = ".playbackTimeline__progressWrapper";
+/** The progress bars of SoundCloud's player and of Deezer's, which hold where the song is and how long it lasts. */
+export const PROGRESS_BAR = '.playbackTimeline__progressWrapper, input[data-testid="progress_bar"]';
+
+/** A bar that moved this lately is playing; it moves at least once a second while it does. */
+const MOVING_MS = 1_500;
 
 /** Where a player says it is, in seconds. */
 export interface Reading {
@@ -26,14 +30,21 @@ export function readingOf(now: string | null, max: string | null): Reading | nul
 export class SecondsClock {
   #seconds = -1;
   #movedAt = 0;
+  #changedAt = Number.NEGATIVE_INFINITY;
 
   /** The position in milliseconds, when the bar says [seconds] at [at] (a clock in milliseconds). */
   positionMs(seconds: number, playing: boolean, at: number): number {
+    if (seconds !== this.#seconds) this.#changedAt = at;
     // Paused, the part of a second isn't running; once it goes again, it starts over from the bar's next move.
     if (seconds !== this.#seconds || !playing) {
       this.#seconds = seconds;
       this.#movedAt = at;
     }
     return seconds * 1_000 + Math.min(Math.max(at - this.#movedAt, 0), 999);
+  }
+
+  /** Whether the bar was moving at [at]: Deezer's says it plays only that way, as it tells the browser nothing. */
+  moving(at: number): boolean {
+    return at - this.#changedAt <= MOVING_MS;
   }
 }
