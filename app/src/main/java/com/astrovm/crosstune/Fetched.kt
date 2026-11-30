@@ -4,20 +4,21 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.security.MessageDigest
 
 /**
  * Fetches [url] into [file], and keeps it only when it's the very file it was tried with, by its
  * [sha256]: one cut short or changed is no use. Written to a part first, so [file] is whole or not there.
  */
-internal fun OkHttpClient.fetchChecked(url: String, sha256: String, file: File): Boolean {
+internal fun OkHttpClient.fetchChecked(url: String, sha256: String, file: File, openPart: (File) -> OutputStream = File::outputStream): Boolean {
     file.parentFile?.mkdirs()
     val part = File(file.path + ".part")
     try {
         newCall(Request.Builder().url(url).build()).execute().use { response ->
             if (!response.isSuccessful) return false
             val digest = MessageDigest.getInstance("SHA-256")
-            part.outputStream().use { out ->
+            openPart(part).use { out ->
                 response.body.byteStream().use { input ->
                     val buffer = ByteArray(BUFFER)
                     while (true) {
