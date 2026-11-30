@@ -182,7 +182,8 @@ class ChordsScreenTest {
             val pixels = IntArray(image.width * image.height).also { image.getPixels(it, 0, image.width, 0, 0, image.width, image.height) }
             return pixels.count { (it and 0xFF) - ((it shr 8) and 0xFF) > 110 }
         }
-        // Not followed, every chord is drawn in it.
+        // Not followed, every chord is drawn in it. A screen not yet drawn can't be captured, so it's drawn first.
+        composeRule.waitForIdle()
         composeRule.waitUntil(5_000) { chordPixels() > 0 }
         val all = chordPixels()
         // Into "Walking", the G is played: only it is.
