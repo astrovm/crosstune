@@ -610,7 +610,26 @@ try {
     await wrapping.emulateMedia({ colorScheme: "light" });
     await wrapping.evaluate(() => document.querySelectorAll("#words p")[3].scrollIntoView());
     await shot(wrapping, "wrapping-largest-long-lines");
+    // A translation into Japanese under a Korean line breaks as Japanese does, not as the line it's under.
+    lyricsSites.set(GOOGLE, (route) => {
+      const lines = new URLSearchParams(route.request().postData() ?? "").getAll("q");
+      return route.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(lines.map(() => [WRAPPING[3], "ko"])) });
+    });
+    await wrapping.locator("#translate").click();
+    await wrapping.locator("#words p.korean .translation").first().waitFor({ timeout: 15_000 });
+    const under = await wrapping.evaluate(() => {
+      const layer = document.querySelector("#words p.korean .translation");
+      const row = (at) => { const range = document.createRange(); range.setStart(layer.firstChild, at); range.setEnd(layer.firstChild, at + 1); return range.getClientRects()[0]?.top ?? 0; };
+      const text = layer.textContent;
+      // The characters a row ends with: under the Korean line's own rule there's no breaking but after 、 and 。.
+      const ends = [...text].slice(0, -1).filter((_, at) => row(at + 1) > row(at) + 2);
+      return { wordBreak: getComputedStyle(layer).wordBreak, rowsNotEndedByPunctuation: ends.filter((one) => !/[、。]/u.test(one)).length, starts: [...text].filter((one, at) => at > 0 && row(at) > row(at - 1) + 2 && /[、。]/u.test(one)) };
+    });
+    await wrapping.locator("#translate").click();
     await wrapping.close();
+    assert.equal(under.wordBreak, "normal");
+    assert.ok(under.rowsNotEndedByPunctuation > 0, "the translation breaks between characters");
+    assert.deepEqual(under.starts, []);
     for (const [width, look] of Object.entries(looks)) {
       assert.deepEqual({ split: look.split, punctuationFirst: look.punctuationFirst, sideways: look.sideways, past: look.past }, { split: [], punctuationFirst: [], sideways: [0, 0, 0], past: [] }, `at ${width} px`);
       // The Japanese, Chinese and long Latin lines are long enough to need more than one row.

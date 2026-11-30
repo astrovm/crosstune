@@ -38,6 +38,8 @@
     #words p.gap { min-height: 0.8em; }
     /* Korean breaks only between words; Japanese and Chinese keep breaking between characters, as their own rules for 、 and 。 want. */
     #words p.korean { word-break: keep-all; }
+    /* What's under a Korean line is in other letters, and breaks as they do: a translation into Japanese, between characters. */
+    #words p.korean .layer { word-break: normal; }
     #words.following p { color: var(--dim); transition: color 120ms; }
     #words.following p.now { color: var(--text); font-weight: 600; }
     #words .layer { display: block; font-size: 0.8em; color: var(--dim); font-weight: 400; }
