@@ -4155,19 +4155,19 @@ class MainActivityTest {
     @Test
     fun aSongShowsItsWordsAndSaysSoWhenItHasNoneOrTheServiceIsBusy() {
         MainActivity.lookAheadLyrics = true
-        fun lyrics(json: String) {
-            fake.handler = { request ->
-                if (request.url.host == "lrclib.net") FakeSpotify.html(request, json)
-                else FakeSpotify.html(request, """{"title":"Dakare Ni Kita Onna","author_name":"Kingo Hamada"}""")
+        // The words take a moment to come back, and the sheet shows they're on their way, with no
+        // words of its own, rather than sitting blank while it waits. They're held until that's been
+        // seen, as a set delay can be over before the sheet opens on a loaded machine.
+        val held = CountDownLatch(1)
+        fake.handler = { request ->
+            if (request.url.host == "lrclib.net") {
+                held.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                FakeSpotify.html(request, """[{"trackName":"Dakare Ni Kita Onna","artistName":"Kingo Hamada","plainLyrics":"夜が灯りを投げるBedで"}]""")
+            } else {
+                FakeSpotify.html(request, """{"title":"Dakare Ni Kita Onna","author_name":"Kingo Hamada"}""")
             }
         }
-        val words = """[{"trackName":"Dakare Ni Kita Onna","artistName":"Kingo Hamada","plainLyrics":"夜が灯りを投げるBedで"}]"""
-        lyrics(words)
         launch()
-        // The words take a moment to come back, and the sheet shows they're on their way, with no
-        // words of its own, rather than sitting blank while it waits. The delay is what keeps that
-        // state on screen long enough to be seen at all, on a loaded machine as well as a quiet one.
-        fake.delayMillis = 500
         resolveTyped("https://music.youtube.com/watch?v=sPmul8b17AU")
         waitForResult()
 
@@ -4178,8 +4178,8 @@ class MainActivityTest {
         click(string(R.string.lyrics_button))
         waitForDescription(string(R.string.lyrics_loading))
         assertEquals(0, composeRule.onAllNodesWithTextCount(string(R.string.lyrics_loading)))
+        held.countDown()
         waitForText("夜が灯りを投げるBedで")
-        fake.delayMillis = 0
         // The words fill the screen, under the song they're of.
         assertTextShown("Kingo Hamada")
         assertResultAbsent()
