@@ -114,6 +114,21 @@ class ExactMatcherTest {
         assertEquals("https://music.youtube.com/watch?v=duet0000000", matcher.find(MusicService.YOUTUBE_MUSIC, song))
     }
 
+    /** Issue #1302: the picker's song is held to the nearest of the catalog's lengths, not to each of them. */
+    @Test
+    fun thePickedSongIsHeldToTheNearestCatalogLength() = runBlocking {
+        val song = MusicMetadata("Because of Love", "陳奕迅 & フェイ・ウォン", lengthMs = 216_893)
+        val row = youTubeMusicRow("因為愛情 - Because Of Love", "Eason Chan & 王菲 • Stranger Under My Skin • 3:37", videoId = "duet0000000")
+        val editions = appleSong(song.title, song.artist, 216_893, id = 1, album = "Stranger Under My Skin") + "," +
+            appleSong(song.title, song.artist, 300_000, id = 2, album = "Live in Hong Kong")
+        val matcher = ExactMatcher(fake.client(), "US", pick = { _, rows, videos -> if (videos) null else rows.indexOfFirst { it.startsWith("因為愛情") } })
+        namesAndTabs(songs = listOf(row), apple = mapOf("US" to editions))
+        assertEquals("https://music.youtube.com/watch?v=duet0000000", matcher.find(MusicService.YOUTUBE_MUSIC, song))
+        // Far from both, it isn't taken.
+        namesAndTabs(songs = listOf(row.replace("3:37", "4:20")), apple = mapOf("US" to editions))
+        assertNull(matcher.find(MusicService.YOUTUBE_MUSIC, song.copy(lengthMs = null)))
+    }
+
     @Test
     fun thePickerCanNameDirectlyTitledEditionsWhenAppleIsDown() = runBlocking {
         val song = MusicMetadata("Lisa", "デヴィッド・サンボーン", lengthMs = 273_094)

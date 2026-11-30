@@ -278,6 +278,20 @@ class MatcherEditionsTest {
         assertEquals("single00000", opens(link.copy(lengthMs = null), listOf(disco, single), emptyList(), ""))
     }
 
+    /**
+     * Issue #1302: a row YouTube Music lists without a length fits the catalog's edition as long as the link by its take
+     * alone, so a live row is no studio edition's, in either order.
+     */
+    @Test
+    fun aRowWithNoLengthFitsTheLinkedEditionByItsTake() {
+        val editions = apple("Song", "Artist", 210_000, 11, "Album") + "," + apple("Song", "Artist", 300_000, 12, "Live at Budokan")
+        val live = row("Song", "Artist • Live at Budokan", "live0000000")
+        val studio = row("Song", "Artist • Greatest Hits", "studio00000")
+        val link = MusicMetadata("Song", "Artist", lengthMs = 210_000)
+        assertEquals("studio00000", opens(link, listOf(live, studio), emptyList(), editions))
+        assertEquals("studio00000", opens(link, listOf(studio, live), emptyList(), editions))
+    }
+
     /** The review of 415710769: what picks among rows nothing else tells apart must not pick against the link. */
     @Test
     fun anAlbumPicksNoRowAgainstTheLink() {
