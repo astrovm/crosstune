@@ -104,6 +104,8 @@ final class AppMutationExclusions {
             // Android's Activity callback is separate from how the song is opened, which stays in scope.
             case "OpenSongActivity.kt" -> method.equals("onCreate") && change.equals(CALL + "android/app/Activity::onCreate");
             case "RootShell.kt" -> rootShell(mutation, method, change);
+            // Shizuku never has the root flag. A true flag would choose the wrong setup path.
+            case "ShizukuShell.kt" -> rootFlag(mutation, method, change, "com/astrovm/crosstune/ShizukuShell", false);
             case "SongRecognizers.kt" -> recognizerWiring(mutation, method, change);
             case "Milkdrop.kt" -> visualVisibilityWiring(mutation, method, change);
             // The framework's tile callback is empty. The calls that open lyrics or paste a link are tested.
@@ -125,12 +127,17 @@ final class AppMutationExclusions {
         String signature = mutation.getId().getLocation().getMethodDesc();
         // This adapter's root flag always starts true and cannot change. A false flag still matters to setup.
         if (owner.equals("com/astrovm/crosstune/RootShell")) {
-            return method.equals("getRoot") && signature.equals("()Z") &&
-                change.equals("replaced boolean return with true for " + owner + "::getRoot");
+            return rootFlag(mutation, method, change, owner, true);
         }
         // RootShell checks the actual paths by reading the field. No production call uses this generated getter.
         return owner.equals("com/astrovm/crosstune/RootShell$Companion") && method.equals("getSU") &&
             signature.equals("()Ljava/util/List;") && change.equals("replaced return value with Collections.emptyList for " + owner + "::getSU");
+    }
+
+    private static boolean rootFlag(MutationDetails mutation, String method, String change, String owner, boolean root) {
+        return mutation.getClassName().asInternalName().equals(owner) && method.equals("getRoot") &&
+            mutation.getId().getLocation().getMethodDesc().equals("()Z") &&
+            change.equals("replaced boolean return with " + root + " for " + owner + "::getRoot");
     }
 
     private static boolean recognizerWiring(MutationDetails mutation, String method, String change) {

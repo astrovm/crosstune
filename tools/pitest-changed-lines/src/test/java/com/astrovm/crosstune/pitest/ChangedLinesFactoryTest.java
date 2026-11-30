@@ -257,6 +257,18 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void theShizukuFlagStaysFalseWithoutHidingItsReadinessOrAFlagThatWouldSayRoot() {
+        String owner = "com/astrovm/crosstune/ShizukuShell";
+        String file = "ShizukuShell.kt";
+        assertTrue(AppMutationExclusions.ignore(changedCall(owner, file, "getRoot", "()Z",
+            "replaced boolean return with false for " + owner + "::getRoot")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner, file, "getRoot", "()Z",
+            "replaced boolean return with true for " + owner + "::getRoot")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner, file, "ready", "()Z",
+            "replaced boolean return with false for " + owner + "::ready")));
+    }
+
+    @Test
     public void nothingToDisposeDoesNotHideRestoringTheWindow() throws IOException {
         String owner = "com/astrovm/crosstune/LyricsScreenKt";
         String file = "LyricsScreen.kt";
