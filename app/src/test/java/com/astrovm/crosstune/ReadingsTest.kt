@@ -2503,13 +2503,17 @@ class ReadingsTest {
     }
 
     @Test
-    fun ambiguousDictionaryWordsStillReadWrongInTheAuditedLyricLines() {
-        fun check(hitokuchi: String) {
-            assertEquals("ひのまるしるしのにりんしゃころがし", Readings.of(listOf("日の丸印の二輪車転がし"), Script.JAPANESE).single().reading)
-            assertEquals(hitokuchi, Readings.words("一口だけで fall in love", Script.JAPANESE).first().reading)
+    fun aMarkAfterANounAndAMouthfulReadAsTheAuditedLyricLinesSingThem() {
+        // 印 after a noun is じるし, as in 矢印, but a word JMdict lists keeps its reading whole; 一口 is ひとくち.
+        fun check() {
+            assertEquals("ひのまるじるしのにりんしゃころがし", Readings.of(listOf("日の丸印の二輪車転がし"), Script.JAPANESE).single().reading)
+            assertEquals("ひとくち", Readings.words("一口だけで fall in love", Script.JAPANESE).first().reading)
+            assertEquals(listOf("hinomaru jirushi", "marujirushi", "hitokuchi dake de"),
+                Readings.of(listOf("日の丸印", "丸印", "一口だけで"), Script.JAPANESE).map { it.romanized })
+            assertEquals(listOf("丸印"), Readings.words("丸印", Script.JAPANESE).map { it.text })
         }
-        check("いっくち")
-        TestUniDic.reading { check("ひとくち") }
+        check()
+        TestUniDic.reading(::check)
     }
 
     @Test

@@ -1847,6 +1847,11 @@ internal object Readings {
                 // 等 after a verb, an adjective or a particle can't be a name, ひとし: it's など.
                 piece.surface == "等" && piece.kana == "ひとし" && last != null && (last.kind in INFLECTED || last.kind in GRAMMAR) ->
                     out += piece.read("など", "名詞", "一般")
+                // 印 right after a noun is the second half of a word, said with a voice: 日の丸印 ひのまるじるし, as 矢印 やじるし.
+                // A word JMdict lists, 丸印 まるじるし, it reads whole later.
+                piece.surface == "印" && piece.kana == "しるし" && last != null && last.kind == "名詞" && last.subkind !in NUMBERS &&
+                    last.surface.last().let { isHan(it) || it in 'ァ'..'ヺ' || it == 'ー' } && listed.orEmpty()[last.surface + "印"] == null ->
+                    out += piece.read("じるし")
                 SAID_ELSEWHERE[piece.surface]?.first == piece.kana -> out += piece.read(SAID_ELSEWHERE.getValue(piece.surface).second)
                 // An adjective's stem can't go on with て or た: 愛して and 楽して are the verbs, あいして and らくして.
                 last != null && stemOfVerb(last, piece) -> {
@@ -2139,7 +2144,7 @@ internal object Readings {
     private val AFTER_MINUTES = setOf("後", "前", "間", "半", "以内")
     private val SIDES = setOf("こっち", "そっち", "あっち", "どっち", "こちら", "そちら", "あちら", "どちら", "向こう")
 
-    private val TOGETHER = mapOf("一人" to "ひとり", "二人" to "ふたり")
+    private val TOGETHER = mapOf("一人" to "ひとり", "二人" to "ふたり", "一口" to "ひとくち")
 
     /**
      * Words both dictionaries read as one field says them, where people say them another way: 頭蓋 is とうがい in
