@@ -530,6 +530,40 @@ class PlaybackTest {
     }
 
     @Test
+    @Config(shadows = [CountedSessions::class])
+    fun coversSavedTogetherReadWhatPlaysOnce() {
+        allow()
+        shadowOf(sessions).addController(player("com.example.player", "Player", "First Song", "Fake Artist"))
+        // Covers are saved off the screen thread; this is the count they share with the screen.
+        val saved = PlaybackCovers::class.java.getDeclaredField("changed").apply { isAccessible = true }.get(PlaybackCovers.shared(app))
+        val save = MutableStateFlow::class.java.getMethod("setValue", Any::class.java)
+        offered()
+        // How many times the sessions are read once [count] covers are saved before the screen thread gets to them.
+        fun readsFor(count: Int): Int {
+            val before = CountedSessions.reads
+            repeat(count) { save.invoke(saved, PlaybackCovers.shared(app).updates.value + 1) }
+            shadowOf(Looper.getMainLooper()).idle()
+            return CountedSessions.reads - before
+        }
+        val one = readsFor(1)
+        assertTrue(one > 0)
+        assertEquals(one, readsFor(2))
+    }
+
+    @Implements(MediaSessionManager::class)
+    class CountedSessions : ShadowMediaSessionManager() {
+        @Implementation
+        override fun getActiveSessions(notificationListener: ComponentName?): List<MediaController> {
+            reads++
+            return super.getActiveSessions(notificationListener)
+        }
+
+        companion object {
+            var reads = 0
+        }
+    }
+
+    @Test
     fun aDirectReadAcceptsTheNewQueueIdAtTheGraceDeadline() {
         allow()
         sounding()
@@ -5728,6 +5762,14 @@ class PlaybackTest {
         val matches = playback.matching(song)
         assertEquals(setOf("com.example.stopped", "com.example.unknown"), matches.map { it.app }.toSet())
         assertTrue(matches.all { it.following == null })
+    }
+
+    @Test
+    fun aMatchSaysWhetherItsAppPlaysTheSongNow() {
+        allow()
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd"))
+        shadowOf(sessions).addController(player("com.example.paused", "Paused", "Blinding Lights", "The Weeknd", state = PlaybackState.STATE_PAUSED))
+        assertEquals(mapOf("com.spotify.music" to true, "com.example.paused" to false), playback.matching(song).associate { it.app to it.playing })
     }
 
     @Test
