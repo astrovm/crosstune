@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import { Apis } from "../src/apis.ts";
 import { decide, type Decision } from "../src/destination.ts";
 import type { Fetcher } from "../src/http.ts";
-import type { Service } from "../src/services.ts";
+import { lookFor } from "../src/matcher.ts";
+import type { Metadata, Service } from "../src/services.ts";
 import { fixture, internet, spotifyAlbumEmbed, spotifyEmbed, type Answer, type Internet } from "./support.ts";
 
 const TRACK = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT";
@@ -341,14 +343,20 @@ const NO_TIDAL_COPY = JSON.stringify({ items: [] });
 
 /** What TIDAL is chosen for TRACK with [net], on a made-up clock moved on 10 ms at a time, and when, on that clock. */
 async function onClock(t: TestContext, net: Internet): Promise<{ decision: Decision; ms: number }> {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  let decided = false;
-  const decision = run(TRACK, "tidal", net).finally(() => {
-    decided = true;
+  const { answer, ms } = await clocked(t, () => run(TRACK, "tidal", net));
+  return { decision: answer, ms };
+}
+
+/** What [ask] answers on a made-up clock, timers and Date.now() alike, moved on 10 ms at a time, and when, on that clock. */
+async function clocked<T>(t: TestContext, ask: () => Promise<T>): Promise<{ answer: T; ms: number }> {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  let answered = false;
+  const answer = ask().finally(() => {
+    answered = true;
   });
   for (let ms = 0; ; ms += 10) {
     await new Promise((resolve) => setImmediate(resolve));
-    if (decided) return { decision: await decision, ms };
+    if (answered) return { answer: await answer, ms };
     t.mock.timers.tick(10);
   }
 }
@@ -413,6 +421,31 @@ test("an album whose TIDAL barcode lookup fails, with none found for the next, i
     ["https://api.tidal.com/v1/albums?upc=0000000000002&", JSON.stringify({ items: [] })],
   ]);
   assert.deepEqual(await run(ALBUM, "tidal", net), { kind: "leave" });
+});
+
+test("a copy found after half the lookup's time opens before its limit, though another TIDAL code hangs", async (t) => {
+  // Found at 3 s of a 5 s lookup: half the lookup's time more would be past its limit, so the last call, at 4.5 s, cuts.
+  const { decision, ms } = await onClock(t, paperLanterns([["QZ0000000001", tidalCopy(1, 50), 3_000], ["QZ0000000002", NO_TIDAL_COPY, "hangs"]]));
+  assert.deepEqual(decision, track(1));
+  assert.ok(ms >= 4_500 && ms < 5_000, `decided at ${ms} ms`);
+});
+
+test("a copy first found after the lookup's last call opens at once, though another TIDAL code hangs", async (t) => {
+  // Found at 4.75 s of a 5 s lookup, past its last call at 4.5 s.
+  const { decision, ms } = await onClock(t, paperLanterns([["QZ0000000001", tidalCopy(1, 50), 4_750], ["QZ0000000002", NO_TIDAL_COPY, "hangs"]]));
+  assert.deepEqual(decision, track(1));
+  assert.ok(ms < 4_800, `decided at ${ms} ms`);
+});
+
+test("a lookup given its own time gives TIDAL's codes half of that time, not half the usual time", async (t) => {
+  // A 2 s lookup: a more played copy found 1.5 s in is past its half, though within half of the usual 5 s.
+  const net = paperLanterns([
+    ["QZ0000000001", tidalCopy(1, 20), 0],
+    ["QZ0000000002", tidalCopy(2, 80), 1_500],
+  ]);
+  const song: Metadata = { title: "Paper Lanterns", artist: "The Quiet Harbor", type: "track", lengthMs: 208_000 };
+  const { answer } = await clocked(t, () => lookFor("tidal", song, new Apis(net.fetch, "US"), 2_000));
+  assert.deepEqual(answer, { kind: "found", url: "https://tidal.com/browse/track/1" });
 });
 
 test("a TIDAL code that hangs while the others find nothing is no answer", async (t) => {

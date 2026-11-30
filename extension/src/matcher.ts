@@ -28,6 +28,8 @@ const SAME_LENGTH_MS = 8_000;
 const SPOTIFY_PAGES = 6;
 /** How many of the recordings or albums Deezer finds by a name are looked up on TIDAL by their code, the likeliest first. */
 const TIDAL_CODES = 3;
+/** A lookup of TIDAL's codes makes its last call one of this many parts of the lookup's time before its limit, as in the app. */
+const LAST_CALL_PARTS = 10;
 /**
  * How many times the fans of each other artist of a name on Deezer the one taken for it must have, as in the app.
  * Measured live on 2026-11-30, the right one had at least 500 times each other's in Can, Yello, Ride and Lamb, and the
@@ -96,7 +98,7 @@ export async function lookFor(target: Service, metadata: Metadata, apis: Apis, t
     timer = setTimeout(() => resolve(null), timeoutMs);
   });
   try {
-    const url = await Promise.race([lookUp(target, metadata, apis), late]);
+    const url = await Promise.race([lookUp(target, metadata, apis, timeoutMs), late]);
     if (url === null) return { kind: "failed" };
     return url === undefined ? { kind: "missing" } : { kind: "found", url };
   } catch (error) {
@@ -107,14 +109,14 @@ export async function lookFor(target: Service, metadata: Metadata, apis: Apis, t
   }
 }
 
-async function lookUp(target: Service, metadata: Metadata, apis: Apis): Promise<string | undefined> {
+async function lookUp(target: Service, metadata: Metadata, apis: Apis, timeoutMs: number): Promise<string | undefined> {
   switch (target) {
     case "applemusic":
       return findOnAppleMusic(metadata, apis);
     case "deezer":
       return findOnDeezer(metadata, apis);
     case "tidal":
-      return findOnTidal(metadata, apis);
+      return findOnTidal(metadata, apis, timeoutMs);
     case "spotify":
       return findOnSpotify(metadata, apis);
     case "soundcloud":
@@ -162,8 +164,8 @@ async function findOnDeezer(metadata: Metadata, apis: Apis): Promise<string | un
  * what it has under them is the item itself. Not on Deezer, or under another code, it may still be
  * on TIDAL, so none found opens TIDAL's search.
  */
-async function findOnTidal(metadata: Metadata, apis: Apis): Promise<string | undefined> {
-  if (metadata.type === "track") return findSongOnTidal(metadata, apis);
+async function findOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number): Promise<string | undefined> {
+  if (metadata.type === "track") return findSongOnTidal(metadata, apis, timeoutMs);
   if (metadata.type === "album") return findAlbumOnTidal(metadata, apis);
   return findArtistOnTidal(metadata, apis);
 }
@@ -200,10 +202,16 @@ function mostPlayed(items: Obj[]): Obj[] {
 
 /**
  * What TIDAL has under each of [codes], all asked at once. Until one finds a copy, all are waited for, so only the lookup's own
- * time limit cuts a slow one off, as on a slow network. Once one has found a copy, the rest have half the lookup's time to find
- * a more played one, then they're cut off and count as failed.
+ * time limit, [timeoutMs], cuts a slow one off, as on a slow network. Once one has found a copy, the rest have half the lookup's
+ * time to find a more played one, but never past the lookup's [lastCall] (a Date.now() time), so what was found opens before
+ * the lookup gives up. Then they're cut off and count as failed.
  */
-async function copiesUnder(codes: string[], find: (code: string) => Promise<Obj[]>): Promise<PromiseSettledResult<Obj[]>[]> {
+async function copiesUnder(
+  codes: string[],
+  timeoutMs: number,
+  lastCall: number,
+  find: (code: string) => Promise<Obj[]>,
+): Promise<PromiseSettledResult<Obj[]>[]> {
   let cutOff = (): void => {};
   const late = new Promise<"late">((resolve) => {
     cutOff = () => resolve("late");
@@ -212,7 +220,7 @@ async function copiesUnder(codes: string[], find: (code: string) => Promise<Obj[
   const asks = codes.map(async (code) => {
     const copies = await Promise.race([find(code), late]);
     if (copies === "late") throw new Unreachable(`TIDAL was late for ${code}`);
-    if (copies.length > 0) timer ??= setTimeout(cutOff, LOOKUP_TIMEOUT_MS / 2);
+    if (copies.length > 0) timer ??= setTimeout(cutOff, Math.min(timeoutMs / 2, lastCall - Date.now()));
     return copies;
   });
   try {
@@ -226,14 +234,16 @@ async function copiesUnder(codes: string[], find: (code: string) => Promise<Obj[
  * The most played of TIDAL's copies of the song as long as the link, under any of the likeliest codes. A song is on its own
  * album and on compilations, each perhaps under a code of its own, and Deezer may list a compilation's first, as it does
  * for some songs asked from Argentina: TIDAL had only that compilation under its code, so the first code alone opened it.
- * The codes are asked at once, see copiesUnder for how long each is waited for.
+ * The codes are asked at once, see copiesUnder for how long each is waited for. This is the first thing lookFor does for a
+ * TIDAL song, so its start is the lookup's, and its last call is a tenth of [timeoutMs] before the lookup's own limit.
  */
-async function findSongOnTidal(metadata: Metadata, apis: Apis): Promise<string | undefined> {
+async function findSongOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number): Promise<string | undefined> {
+  const lastCall = Date.now() + timeoutMs - timeoutMs / LAST_CALL_PARTS;
   const named = (await apis.deezerSearch("track", searchQuery(metadata))).filter((result) =>
     matches(metadata, str(result["title"]), str(obj(result["artist"])?.["name"])),
   );
   const codes = asLongFirst(metadata, named, (result) => num(result["duration"]) * 1000).map((result) => str(result["isrc"]).trim());
-  const answers = await copiesUnder([...new Set(codes.filter((code) => code !== ""))].slice(0, TIDAL_CODES), async (isrc) =>
+  const answers = await copiesUnder([...new Set(codes.filter((code) => code !== ""))].slice(0, TIDAL_CODES), timeoutMs, lastCall, async (isrc) =>
     (await apis.tidalTracksByIsrc(isrc)).filter((item) => {
       const song = tidalTrack(item);
       return song !== null && matches(metadata, song.title, song.artist);

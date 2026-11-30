@@ -5057,13 +5057,13 @@ class ExactMatcherTest {
 
     @Test
     fun aSongWhoseOnlyTidalCodeAnswersLateIsFoundWithinTheLookupsOwnTime() = runBlocking {
-        // A slow network, as for a queue, whose lookups have longer: the one code answers after half the lookup's time.
-        fake.handler = tidalCodes("QZ0000000001" to { Thread.sleep(1_200); tidalCopy(1, 50) })
-        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/1"), quickMatcher().lookFor(MusicService.TIDAL, paperLanterns))
+        // A slow network, as for a queue, whose lookups have longer: the one code answers after 2.7 s of a 4 s lookup.
+        fake.handler = tidalCodes("QZ0000000001" to { Thread.sleep(2_700); tidalCopy(1, 50) })
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/1"), quickMatcher(4_000).lookFor(MusicService.TIDAL, paperLanterns))
     }
 
     @Test
-    fun theLikeliestTidalCodeAnsweringLateIsWaitedForWhileTheOthersFindNothing() = runBlocking {
+    fun theLikeliestTidalCodeAnsweringAfterHalfTheLookupsTimeIsWaitedForWhileTheOthersFindNothing() = runBlocking {
         fake.handler = tidalCodes(
             "QZ0000000001" to { Thread.sleep(1_200); tidalCopy(1, 50) },
             "QZ0000000002" to { NO_TIDAL_COPY },
@@ -5105,6 +5105,37 @@ class ExactMatcherTest {
             assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/1"), quickMatcher().lookFor(MusicService.TIDAL, paperLanterns))
             // It waited half the lookup's time for a more played copy.
             assertTrue(start.elapsedNow().inWholeMilliseconds >= 1_000)
+        } finally {
+            hangUp.countDown()
+        }
+    }
+
+    @Test
+    fun aCopyFoundAfterHalfTheLookupsTimeOpensBeforeItsLimitThoughAnotherTidalCodeHangs() {
+        // Found at 1.8 s of a 3 s lookup: half the lookup's time more would be past its limit, so the last call, at 2.7 s, cuts.
+        val (match, ms) = foundBesideAHangingCode(timeoutMs = 3_000, foundAfterMs = 1_800)
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/1"), match)
+        assertTrue("opened at $ms ms", ms < 2_950)
+    }
+
+    @Test
+    fun aCopyFirstFoundAfterTheLookupsLastCallOpensAtOnceThoughAnotherTidalCodeHangs() {
+        // Found at 1.9 s of a 2 s lookup, past its last call at 1.8 s.
+        val (match, ms) = foundBesideAHangingCode(timeoutMs = 2_000, foundAfterMs = 1_900)
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/1"), match)
+        assertTrue("opened at $ms ms", ms < 2_000)
+    }
+
+    /** What a lookup of [timeoutMs] opens, and after how long, when the likeliest code finds a copy after [foundAfterMs] and the next hangs. */
+    private fun foundBesideAHangingCode(timeoutMs: Long, foundAfterMs: Long): Pair<ExactMatcher.Match, Long> = runBlocking {
+        val hangUp = CountDownLatch(1)
+        fake.handler = tidalCodes(
+            "QZ0000000001" to { Thread.sleep(foundAfterMs); tidalCopy(1, 50) },
+            "QZ0000000002" to { hangUp.await(10, SECONDS); NO_TIDAL_COPY },
+        )
+        try {
+            val start = TimeSource.Monotonic.markNow()
+            quickMatcher(timeoutMs).lookFor(MusicService.TIDAL, paperLanterns) to start.elapsedNow().inWholeMilliseconds
         } finally {
             hangUp.countDown()
         }

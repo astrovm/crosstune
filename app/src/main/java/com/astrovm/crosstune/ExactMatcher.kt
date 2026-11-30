@@ -36,6 +36,8 @@ import java.io.InterruptedIOException
 import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /** A queue in YouTube or YouTube Music: its [url], and the [songs] it plays, as asked for, those found there. */
@@ -686,12 +688,15 @@ internal class ExactMatcher(
      * The most played of TIDAL's copies of the song as long as the link, under any of the likeliest codes. A song is on its own
      * album and on compilations, each perhaps under a code of its own, and Deezer may list a compilation's first, as it does
      * for some songs asked from Argentina: TIDAL had only that compilation under its code, so the first code alone opened it.
-     * The codes are asked at once, see [copiesUnder] for how long each is waited for.
+     * The codes are asked at once, see [copiesUnder] for how long each is waited for. This is the first thing a try of
+     * [lookUp] does for a TIDAL song, so its start is the try's, and its last call is a tenth of the lookup's time before
+     * the try's own limit.
      */
     private suspend fun findSongOnTidal(metadata: MusicMetadata): String? {
+        val lastCall = lookupTime.markNow() + (timeoutMs - timeoutMs / LAST_CALL_PARTS).milliseconds
         val named = searchDeezer(metadata).filter { matches(metadata, it.optString("title"), it.optJSONObject("artist")?.optString("name").orEmpty()) }
         val codes = asLongFirst(metadata, named) { it.optLong("duration") * 1000 }.mapNotNull { it.code("isrc") }.distinct()
-        val answers = copiesUnder(codes.take(TIDAL_CODES)) { isrc -> copiesOnTidal(metadata, isrc) }
+        val answers = copiesUnder(codes.take(TIDAL_CODES), lastCall) { isrc -> copiesOnTidal(metadata, isrc) }
         val copies = answers.flatMap { it.getOrNull().orEmpty() }
         // None found after one failed is no answer, not "not there", as the one that failed may have been it.
         if (copies.isEmpty()) answers.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
@@ -701,9 +706,12 @@ internal class ExactMatcher(
     /**
      * What TIDAL has under each of [codes], all asked at once. Until one finds a copy, all are waited for, so only the
      * lookup's own time limit cuts a slow one off, as on a slow network, where a queue waits longer. Once one has found a
-     * copy, the rest have half the lookup's time to find a more played one, then they're cut off and count as failed.
+     * copy, the rest have half the lookup's time to find a more played one, but never past the lookup's [lastCall], so what
+     * was found opens before the lookup gives up. Then they're cut off and count as failed.
      */
-    private suspend fun copiesUnder(codes: List<String>, find: suspend (String) -> List<JSONObject>): List<Result<List<JSONObject>?>> =
+    private suspend fun copiesUnder(
+        codes: List<String>, lastCall: TimeMark, find: suspend (String) -> List<JSONObject>
+    ): List<Result<List<JSONObject>?>> =
         coroutineScope {
             val firstFound = CompletableDeferred<Unit>()
             val asks = codes.associateWith { code ->
@@ -711,7 +719,7 @@ internal class ExactMatcher(
             }
             val cutOff = launch {
                 firstFound.await()
-                delay(timeoutMs / 2)
+                delay(minOf((timeoutMs / 2).milliseconds, -lastCall.elapsedNow()))
                 asks.values.forEach { it.cancel() }
             }
             asks.map { (code, ask) ->
@@ -2804,6 +2812,9 @@ internal class ExactMatcher(
 
         /** How many of the recordings or albums Deezer finds by a name are looked up on TIDAL by their code, the likeliest first. */
         const val TIDAL_CODES = 3
+
+        /** A lookup of TIDAL's codes makes its last call one of this many parts of the lookup's time before its limit. */
+        const val LAST_CALL_PARTS = 10
 
         /**
          * How many times the fans of each other artist of a name on Deezer the one taken for it must have. Measured live on
