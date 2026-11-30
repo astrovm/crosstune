@@ -449,6 +449,10 @@ class SettingsScreenTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription(string(R.string.setting_offline_space)).assertExists()
         composeRule.onNodeWithText(used(3_500_000)).assertExists()
+        // Nothing kept, the page says nothing of it either.
+        state = state.copy(offlineUsedBytes = 0)
+        composeRule.onNodeWithContentDescription(string(R.string.setting_offline_space)).assertExists()
+        composeRule.onNodeWithText(used(0)).assertDoesNotExist()
     }
 
     @Test
@@ -470,27 +474,23 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun whatASongNotFoundDoesShowsOnlyOnceItsAnswerIsKept() {
-        var state by mutableStateOf(UiState(notFoundAction = NotFoundAction.SEARCH))
-        var shown by mutableStateOf(true)
-        composeRule.setContent {
-            CrosstuneTheme { if (shown) SettingsScreen(state, ScreenActions(onNotFoundActionChange = { state = state.copy(notFoundAction = it) }), onBack = {}) }
-        }
-        // An answer kept, here is where it's changed, back to asking too.
+    fun whatASongNotFoundDoesIsAlwaysOnTheListAskingUntilAnAnswerIsKept() {
+        var state by mutableStateOf(UiState())
+        composeRule.setContent { CrosstuneTheme { SettingsScreen(state, ScreenActions(onNotFoundActionChange = { state = state.copy(notFoundAction = it) }), onBack = {}) } }
+        // Asking at first, and it says so.
         val row = composeRule.onNode(hasText(string(R.string.setting_not_found)) and hasClickAction())
-        row.performScrollTo().assertTextEquals(string(R.string.setting_not_found), string(R.string.not_found_search))
+        row.performScrollTo().assertTextEquals(string(R.string.setting_not_found), string(R.string.not_found_ask))
+        // An answer is kept here, and changed back to asking here too.
+        row.performClick()
+        composeRule.onAllNodesWithText(string(R.string.not_found_search)).onLast().performClick()
+        composeRule.waitForIdle()
+        assertEquals(NotFoundAction.SEARCH, state.notFoundAction)
+        row.assertTextEquals(string(R.string.setting_not_found), string(R.string.not_found_search))
         row.performClick()
         composeRule.onAllNodesWithText(string(R.string.not_found_ask)).onLast().performClick()
         composeRule.waitForIdle()
         assertEquals(NotFoundAction.ASK, state.notFoundAction)
-        // The row stays where it was, saying so, rather than going from under the finger.
         row.assertTextEquals(string(R.string.setting_not_found), string(R.string.not_found_ask))
-        // Asked each time, Settings opened again has nothing to change: the asking is where it's answered.
-        shown = false
-        composeRule.waitForIdle()
-        shown = true
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(string(R.string.setting_not_found)).assertDoesNotExist()
     }
 
     @Test
@@ -506,8 +506,9 @@ class SettingsScreenTest {
         // What's reported without asking is set on the list, beside the report made by hand, not here.
         composeRule.onNodeWithText(string(R.string.setting_auto_report)).assertDoesNotExist()
         open(null)
-        val report = composeRule.onNode(hasText(string(R.string.report_problem)) and hasClickAction()).performScrollTo().getBoundsInRoot()
+        // Both read once the list has stopped where the lower one shows.
         val auto = composeRule.onNodeWithText(string(R.string.setting_auto_report)).performScrollTo().getBoundsInRoot()
+        val report = composeRule.onNode(hasText(string(R.string.report_problem)) and hasClickAction()).getBoundsInRoot()
         assertEquals(DividerDefaults.Thickness, auto.top - report.bottom)
     }
 

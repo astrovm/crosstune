@@ -268,10 +268,8 @@ private fun SettingsList(state: UiState, actions: ScreenActions, sources: List<S
         Group(modifier = Modifier.padding(top = 8.dp)) {
             DefaultDestinationRow(state, actions.onTargetChange)
             LinkOpensRow(state, actions)
-            // Asked when a song isn't found, with a tick to remember the answer: only one remembered has anything to change here.
-            // Set back to asking, the row stays until the list is left, so it never goes from under a finger or a remote.
-            val answered = remember { state.notFoundAction != NotFoundAction.ASK }
-            if (answered) NotFoundRow(state.notFoundAction, actions.onNotFoundActionChange)
+            // Always here: the main card asks with no tick to keep the answer, so this is where it's kept from there.
+            NotFoundRow(state.notFoundAction, actions.onNotFoundActionChange)
             // A TV has nowhere to allow links in, so they can't open here: its page has only the apps and sites added by hand.
             if (state.phone == Phone.TV) {
                 PageRow(stringResource(R.string.settings_custom_title), opener(SOURCES_PAGE), onOpen = { onOpen(SOURCES_PAGE) })
@@ -1135,12 +1133,15 @@ private fun OfflineSpaceRow(state: UiState, onChange: (Int) -> Unit) = Column {
         state.offlineSpaceMb.toLong(),
         { onChange(it.toInt()) }
     )
-    Text(
-        offlineUsed(state.offlineUsedBytes),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
-    )
+    // Nothing kept, there's nothing to say.
+    if (state.offlineUsedBytes > 0) {
+        Text(
+            offlineUsed(state.offlineUsedBytes),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
+        )
+    }
 }
 
 /** From a few dozen songs' worth to a couple of thousand, in megabytes. */

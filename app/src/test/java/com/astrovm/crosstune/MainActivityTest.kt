@@ -6307,10 +6307,11 @@ class MainActivityTest {
         waitUntil { shadowOf(app).peekNextStartedActivity() != null }
         assertEquals("https://www.deezer.com/search/Exact%20Artist", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.dataString)
 
-        // Asked each time, Settings has nothing to change; searching anyway set, it's a search like before, and Settings has it.
-        inSettings { composeRule.onNodeWithText(string(R.string.setting_not_found)).assertDoesNotExist() }
-        composeRule.runOnUiThread { model().selectNotFoundAction(NotFoundAction.SEARCH) }
-        inSettings { composeRule.onNodeWithText(string(R.string.setting_not_found)).performScrollTo().assertExists() }
+        // Searching anyway picked in settings, it's a search like before.
+        inSettings {
+            composeRule.onNodeWithText(string(R.string.setting_not_found)).performScrollTo().performClick()
+            composeRule.onNodeWithText(string(R.string.not_found_search)).performClick()
+        }
         assertEquals("SEARCH", prefs().getString("not_found", null))
         assertTextAbsent(string(R.string.not_found_on, string(R.string.target_deezer)))
         click(string(R.string.search_in_destination, string(R.string.target_deezer)))
