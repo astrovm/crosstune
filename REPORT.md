@@ -620,7 +620,7 @@ Not changed, seen in the pictures: names of rows (labels, not values) in Chinese
 
 ### What Robolectric can show, and what it cannot
 
-It runs Android's real native text layout (minikin and ICU), and it does apply the phrase rule: with it, "시스템 기본값" is "시스템" / "기본값" and "システムのデフォルト" is "システムの" / "デフォルト" (measured with and without the rule on the same input). It does not show: the phrase dictionary and fonts of a real phone (the test font is not Noto CJK, so 12.75 sp is Robolectric's width, and the phone may give another size or break); that Android before 13 ignores the rule (then Korean and Japanese break as they did, and nothing else changes); whether the phone's Korean phrase rule is the same as the one Robolectric has, which the issue also calls open. **The phone check is the parent's:** ko, ja, zh-rCN, zh-rTW, Settings, at the largest font in a narrow window (about 200 and 240 dp), on Android 13 or later, and once on Android 12 or earlier.
+It runs Android's real native text layout (minikin and ICU), and it does apply the phrase rule: with it, "시스템 기본값" is "시스템" / "기본값" and "システムのデフォルト" is "システムの" / "デフォルト" (measured with and without the rule on the same input). It does not show: the phrase dictionary and fonts of a real phone (the test font is not Noto CJK, so 12.75 sp is Robolectric's width, and the phone may give another size or break); that Android before 13 ignores the rule (then Korean and Japanese break between letters where the room runs out, and the size search below is what keeps them whole: **correction, see "Review h" item 2: on Android 12 and earlier Korean and Japanese values do get smaller, which is the wanted behavior**); whether the phone's Korean phrase rule is the same as the one Robolectric has, which the issue also calls open. **The phone check is the parent's:** ko, ja, zh-rCN, zh-rTW, Settings, at the largest font in a narrow window (about 200 and 240 dp), on Android 13 or later, and once on Android 12 or earlier.
 
 ### Pictures (`shots9`)
 
@@ -636,3 +636,163 @@ It runs Android's real native text layout (minikin and ICU), and it does apply t
 
 Part of #1357. The issue's four cases are fixed in the layout I can run, but the Korean and Japanese phrase rule and the Chinese size are not seen on a phone yet, and two cases of the same cause (Chinese at 240 dp, font 1.0) are left, with the reason above. "Closes #1357" is fair once the phone check shows ko, ja and zh whole at the largest font and the two Chinese cases at the usual font are accepted.
 
+
+## Review g (`9df586ab..00549b3b`, answered on `fix/layer-chips-fit`)
+
+Commits: `85b85940` (1), `c21e7af0` (2, 3), `95245cf3` (4), `db669055` (5). Item 6 is this text.
+
+1. **The flaky test. Cause measured, fixed (`85b85940`).** `LyricsMenusOnTvTest` tapped **More**. The platform `RippleDrawable` animates on real time, not on the test clock, so a ripple started by the tap was still tinting pixels that `assertNothingUnderTheRing` sampled a moment later. It did not reproduce under load; I found it by sampling the same pixels at several times after a tap. The test now opens **More** by its `Expand` semantics action, which starts no ripple.
+2. **Up from the bar lands on the last row of whichever card is open (`c21e7af0`). Confirmed for Learn, Study and Visuals, fixed.** `BarTools` has `focusProperties { up = ends.fromBar(menu, model) }`; the card's last row has the one `FocusRequester`. A row below the card's fold has empty bounds, so the default search skipped it; the requester does not. Tests: Learn, Study and Visuals at the largest font, each with its last row below the fold. They fail before.
+3. **Up goes to the speech-model offer when it shows (`c21e7af0`). Confirmed, fixed.** `MenuEnds.fromBar` gives the offer first, then the card; `fromOffer` gives the card. The requester is on **Download** (on the close button while it is fetching, as the close button is always focusable: the first design, skipping the offer while fetching, was wrong). Tests: the offer with each of the 3 menus, the fetching case, and no menu. They fail before.
+4. **`fromVisuals`, `showWords` and `landOn` out of `LyricsScreen` (`95245cf3`). Taken.** They are `RemoteOnBar`, a holder with `wordsBack()` and `landOn(...)`. `LyricsScreen` has no new branch (its complexity is in `config/detekt/baseline.xml`).
+5. **The ring's room rounded up, through one modifier (`db669055`). Confirmed, fixed.** The focus ring is 4 dp drawn in float pixels; at tvdpi (1.33) that is 5.33 px, and the room was truncated to 5. `ringRoomPx` is `ceil`, and `Modifier.ringRoom(by) { row }` is `reachingBy(by).row().paddedBy(by)`: the three rows that used the pair (`MenuAction`, `MenuSwitch`, the **More** row) and `MenuRow` and `UntranslatedRow` use it. `assertTheRingTakesNoMoreOfARowThanItsRoom` runs at density 1 and at tvdpi; it fails at tvdpi before.
+6. **The correction.** `SettingsScreen.kt:527` is `TranslationSourceRow`, a `MenuRow` with `inset = 0.dp`. It is covered by the `MenuRow` change, as `TranslateIntoRow` at `:1644` is. The earlier text that called it a separate row was wrong.
+
+## Phone check of #1357 (`c2df25d6`) and Review h (`ed94fa6a` and `c2df25d6`)
+
+Branch `fix/layer-chips-fit`, one commit per item: `bd6ee312` (phone 1 and 2), `0eb4df6a` (h 1), `6ba54125` (h 3), `d2d81b35` (h 4). Item h 2 is this text.
+
+### Phone item 1 and 2, and the same cause: the counts were plain `Text` (`bd6ee312`)
+
+The Samsung's "6 個中 4 個オ" / "ン" (ja, 240 dp, font 2.0) and the emulator's "6개 중 5개 켜" / "짐" and "150개 중 150" / "개 켜짐" (ko, Android 8) are one cause, and it is not in the size search. The row's value, "6 個中 4 個オン" ("N of 6 on" for the links' services and for the visuals), was a plain `Text` in `SourcesRow` and `VisualsListRow`. It had no phrase rule and no size search, and `SettingsValuesFitTest` read only values tagged `MENU_VALUE_TAG`, so it never looked at them. The size search was never asked about those two. (Probe at 14 sp, the usual size: ko 240 dp "6개 중 0개 켜" / "짐" and "150개 중 150" / "개 켜짐"; ja 240 dp "6 個中 0 個オ" / "ン".)
+
+Fix: `SummaryValue` in `SettingsScreen.kt` draws both through `MarkedValue` and `rememberValueStyle`, tagged `MENU_VALUE_TAG`, with the trouble icon as its mark. Both rows are now in `SettingsValuesFitTest` and `ValuesInLettersTest`. Now: ko 240 dp "6개 중 0개" / "켜짐", "150개 중" / "150개 켜짐"; ja "6 個中 0" / "個オン", all 14 sp. `ValuesInLettersTest` has 5 new cases; before the fix there was no value to read and they fail.
+
+At 200 dp the emulator drew them right and smaller; that was Android 8's own line breaking at a size where the line happened to end at a space. Now it is by rule.
+
+### Phone item 2: can Robolectric run Android 8?
+
+Yes. `@Config(sdk = [26])` runs the native text layout (`SettingsValuesFitOnAndroid8Test`; `SettingsValuesFitOnAndroid12Test` for sdk 31, each with a test that `Build.VERSION.SDK_INT` is that level). Both reuse `SettingsValuesFitTest` over ko, ja, zh-rCN and zh-rTW at 200 and 240 dp at font 2.0: 8 cases each, all pass. **They also pass with `FittingSize.kt` as it was at `bd6ee312` (before h 1 and h 3): Robolectric's layout does not break these values the way the emulator's font did, so these tests hold the code to the rule but do not reproduce the emulator's break.** What reproduces the phone's break is the unit test of the line-end check (`FittingSizeTest`, below). Not reproducible here: ja and zh on the emulator, which the user could not run; the sdk 26 test stands in.
+
+### Review h 1: Japanese values at the smallest size. Confirmed, fixed (`0eb4df6a`)
+
+`wordsOf("システムのデフォルト")` is one word, wider than the room at every size, so the size fell to 7.0 sp and `endsOf` was never asked. For Hangul, kana and Han values the line-end check now decides alone (`valueSize`). Measured at font 2.0 (Robolectric, sdk 36): "システムのデフォルト" is 14.0 and 13.25 sp at 240 dp, 10.75 and 8.5 sp at 200 dp (the two rows with a different room), lines "システムの" / "デフォルト" (reviewer: 10.75 sp at 330 px, 12.75 sp at 378 px, 14.0 sp at 450 px). Before: 7.0 sp (probe). `FittingSizeTest.aValueWithNoSpaceIsSizedByWhereItsLinesEndAndNotByItsWholeWidth` fails before (7.0 against 14.0). `ValuesInLettersTest` cases 5 and 6, which pinned the old behavior, changed from `smaller = true` to the sizes: the parameter is now the list of sizes in sp of each row, so a size is pinned to the row that draws it. `MenuValuesNarrowTest.aValueWithNoSpaces...` changed too: "アプリの言語" at 240 dp, font 2.0, is now two lines at the usual size, "アプリの" / "言語", where it was one line in a smaller size. That is the same rule as Korean's ("시스템" / "기본값" at 14 sp). Before Android 13 the size still shrinks until no line ends inside a word (the line-end check is what asks).
+
+This does not explain the Samsung's "6 個中 4 個オ" / "ン": that was the plain `Text` above. This item is a separate bug, which the same phone shows as a too-small "システムのデフォルト" in the menu rows.
+
+### Review h 2: Android 12 and earlier make Korean smaller. Confirmed, wanted, the report corrected.
+
+Before 13 Android ignores the phrase rule, so the line-end check shrinks a value until no line ends inside a word. Measured (Robolectric, ko, font 2.0), the same value on the two levels:
+
+| Value | Android 8 and 12 (sdk 26, 31) | Android 16 (sdk 36) |
+|---|---|---|
+| "시스템 기본값", 200 dp | 9.25 sp, one line | 14.0 sp, "시스템" / "기본값" |
+| "시스템 기본값", 240 dp | 10.75 and 13.75 sp, one line | 14.0 sp, "시스템" / "기본값" |
+| "6개 중 0개 켜짐", 240 dp | 13.75 sp, one line | 14.0 sp, "6개 중 0개" / "켜짐" |
+| "150개 중 150개 켜짐", 240 dp | 13.25 sp, "150개 중 150개" / "켜짐" | 14.0 sp, "150개 중" / "150개 켜짐" |
+
+What changes before 13 is the size of Korean and Japanese values (and Chinese, as before); the line breaks are the same kind. The earlier sentence "nothing else changes" in "What Robolectric can show" was wrong and is corrected above.
+
+### Review h 3: the line-end check accepted a boundary before a particle. Confirmed, fixed (`6ba54125`)
+
+`endsAtWords` took ICU's word boundary, and ICU has one between Latin or a digit and the Hangul after it and before a hiragana. A line may not end now inside a run of Hangul, between a letter or digit and Hangul ("YouTube Music|에서", "150|개"), nor before a hiragana, a small kana or "ー" ("システム|のデフォルト"). `FittingSizeTest.aLineIsNotToEndInsideARunOfHangulBetweenLatinAndTheHangulAfterItOrBeforeAJapaneseParticle` fails before (14.0 sp, not 12.5 sp). It does explain "150개 중 150" / "개 켜짐" on the emulator: that end is exactly "150|개", which ICU accepts. `SettingsValuesFitTest` asks the same rule of the lines it draws, so all its cases, at sdk 26, 31 and 36, hold to it.
+
+### Review h 4: the measured ends and the drawn ones. Taken, a KDoc (`d2d81b35`)
+
+`rememberLineEnds` is handed `Hyphens.None` and the value is drawn with the `valueHyphens` it gets after (`Auto` where a word does not fit even the smallest size, or it has a hyphen). The KDoc said it asked "by drawing it" without that. It now says the ends are the drawn ends only where hyphenation is off, which is wherever every word fits.
+
+### Not fixed
+
+- **Issue #1376**: titles and descriptions (`LabelText`) also break inside words in Chinese, Japanese and Korean. They are not values, not in this PR.
+- `UntranslatedRow`'s value (the list of language names) is still a plain `Text`. Language names are short, and I did not find a case that breaks; not changed.
+
+## Mutants at `d2d81b35`: the 41 CI left (PR #1338 comment 7274205004), each one accounted for
+
+Method. PIT from `scripts/mutants.py` (base `origin/main`, all tests, this branch's own `tools/`, which is `main`'s) at `d2d81b35`: 367 mutants, 317 killed (86%), 50 not killed, 18305 tests. CI's list has 41. The 9 more of mine are Compose's, in functions whose neighbours are on CI's list too: `VisualsButton` (1782) 6 more, `LitButton` (1792) 2, the call of `VisualsButton` (882) 1. 50 - 9 = 41. The 51st status in the XML is a `TIMED_OUT` (1905), which PIT counts as killed.
+
+Then, for each, one of three outcomes: **killed** by a test I added (and, by hand, the mutant makes the test fail), **equivalent**, or **Compose's own code** (not the app's), which `main`'s filter has no rule for. The runs, all on copies or the checkout, outside `tools/` of this branch:
+
+| Run | Filter | Lines | Generated | Killed | Not killed |
+|---|---|---|---|---|---|
+| full, `d2d81b35` | this branch's (`main`'s) | the PR's 629 | 367 | 317 | 50 |
+| after, `b6901a82` | this branch's | the 22 lines that had a survivor | 93 | 59 | 34 (+1 timed out): all Compose's, or the one equivalent (below) |
+| after, `b6901a82`, copy of the checkout with `tools/` from `origin/t3/fix-missed-mutants` (PR #1315, unmerged), `git checkout b1c855b4 -- tools` | #1315's | the same 22 lines | 35 on first look (13 lines have no mutant left) | 33 | 2 (`466`, `1782`), both fixed since |
+| after the two fixes, #1315's filter | #1315's | the 9 lines that still have mutants | 34 | 34 | 0 |
+
+### The app's own: 9 of the 41 (8 killed, 1 equivalent). Tests in `a40aaf39`, `f538ce84`, `a27a0638`, `faf149d2`
+
+| CI line, mutant | What it is | Killed by | By hand (the test fails with the change) |
+|---|---|---|---|
+| `FittingSize.kt:92` changed boundary | `splitsAWord`: `end <= 0 \|\| end >= text.length` | `FittingSizeTest.theStartAndTheEndOfATextSplitNoWord` | `end < 0`: 1 test fails; `end > text.length`: 2 fail |
+| `SettingsScreen.kt:750` negated conditional | `SourcesRow`: `it.onToggle != null` | `MainActivityTest.theSourcesCountLeavesOutSitesWithNoSwitch`, now with one source on and the whole text "1 of N on" | `== null`: fails. My first version of the test (the whole "0 of N on") passed with it: the two counts happened to match, so I turned one on; it is the version that is committed |
+| `LyricsScreen.kt:466` removed call to `access$LyricsScreen$lambda$57` | the `onBarFocus = { barFocused = it }` setter: the bar going while the remote is on it hands the remote Up | `LyricsMenusOnTvTest.theRemoteOnTheBarGoesUpWhenTheBarGoes` (the remote lands on **Turn on**, above the bar; without the setter it lands on **Dismiss**, the far corner, which Android picks) | `onBarFocus = { }`: fails. The other call on that line, `onFocusBar`, fails 3 tests when removed (the new `theRemoteOnTheReportOfferGoesBackToTheBarOnceItIsAnswered` among them) |
+| `LyricsScreen.kt:756`, `:757` changed boundary, 2 | `LearnMenu` and `StudyMenu` shown only `&& state.lyrics.isNotEmpty()` | `theLearnMenuShowsNothingOnceTheWordsAreGone`, `theStudyMenuShowsNothingOnceTheWordsAreGone`: the menu open, the words go | dropping `&& state.lyrics.isNotEmpty()` from either: its test fails |
+| `LyricsScreen.kt:1214`, 3 (removed call to `WordsSizes$lambda$2`; return false for `lambda$3$0$1$0` and for `lambda$3$0$1$1`) | More's `expand { ...; true }` and `collapse { ...; true }` and the semantics block | `moreIsExpandedAndCollapsedByItsActionsWhichSayTheyTook`: invokes each action, asserts it returns true and that the card opens and folds | each action returning false: fails. (Before, `performSemanticsAction` never read the result, and the tests PIT ran did not run the expand action: that is the "no coverage") |
+| `LyricsScreen.kt:326` negated conditional | the one that survived is `lyrics.isEmpty()` as the key of `LaunchedEffect` | see **Equivalent** | |
+
+The other three mutants on `:326` (`if (tv)`, `if (toolsShown)`, the `LaunchedEffect` call) are killed by `theBarTheRemoteComesBackToIsTheFirstButtonOnceAKeyHasMovedItOnFromTheVisualsButton`; by hand, `if (!toolsShown)` fails it.
+
+### Equivalent: 1 (`LyricsScreen.kt:326`)
+
+`if (tv) LaunchedEffect(state.lyrics.isEmpty()) { ... }`. Bytecode (`javap -c -p` and ASM, PIT's index is the ASM node index plus one): node 2951 `IFNE` of `CharSequence.length()`, which is `isEmpty()`. Negated, the key is the opposite yes or no; it changes at the same moments, so the effect starts at the same moments. The behaviour does not change, and no test can tell. The line is `main`'s (`LaunchedEffect(state.lyrics.isEmpty()) { if (toolsShown) focusBar = true }`); the PR only added `remote.` to it. A key that is not a yes or no would start the effect more often (on each change of the words), which is another behaviour. PR #1315's `GeneratedCode` has the rule for exactly this ("A yes or no made only to be a key of a LaunchedEffect") and the run with it has no mutant there (idx 2952 is gone).
+
+### Rewritten away: 2 of the 41 (`LyricsScreen.kt:1782`, `VisualsButton`; CI's 2 no coverage, 8 in my run)
+
+`VisualsButton(on, selected = on, hears = true, modifier = Modifier, onClick)`: its one caller passes all five, so the defaults were never used, and each default is a mask test Compose adds (`$default and 2 != 0`, ...), which no test can reach. `b6901a82` takes the defaults off: `VisualsButton(on: Boolean, selected: Boolean, hears: Boolean, modifier: Modifier, onClick: () -> Unit)`. The first run with #1315's filter had this one left (`1782`, idx 165, `negated conditional`, no coverage): its rule does not take a default that reads another parameter. The run after has none.
+
+### Compose's own, none the app's: 30 of the 41
+
+Every one is in the code the Compose compiler adds to a composable the PR changed, and every one is gone with #1315's filter (the run above: no mutant left on these 13 lines). Why `main`'s filter does not take them: its `GeneratedCode` has no rule for a `$default` mask test, a `$changed` flag test, a `remember` key `changed(a) | changed(b)`, or the `endRestartGroup()`/`updateScope` pair; those rules are in PR #1315 (`git diff origin/main FETCH_HEAD -- tools`: `GeneratedCode.java` +496 lines, `ChangedLinesFactory.java` +210, `AppMutationExclusions.java` new, both test files). I did not copy it into this branch. Where I measured earlier rounds with my own rules, they were put back for one run only, as in "Mutants on 764b6dad7".
+
+| CI line | Function | Mutants | What it is (bytecode, the run's XML) |
+|---|---|---|---|
+| `LyricsScreen.kt:1168` | `SideBySideIfTheyFit` | 1 no coverage | `updateScope`, end of the restart group |
+| `:1278` | `LayerChip` | 1 | `updateScope` |
+| `:1285` | `StackedWords` | 2 (AND to OR, negated) | `$default and 8 != 0` of `after = {}` |
+| `:1536` | `WordsAsPicker` | 1 | `updateScope` |
+| `:1552` | `ChatGptMark` | 1 | `updateScope` |
+| `:1560` | `WordsAsButton` | 1 (OR to AND) | two `$dirty` comparisons ORed, the keys of `remember` for the `onClick` lambda |
+| `:1597` | `WordsAsPill` | 1 no coverage | `updateScope` |
+| `:1883` | `MenuAction` | 8 (4 AND to OR, 4 negated) | the `$default` tests of its four defaults (`trailing`, `accent`, `modifier`) and `$changed` |
+| `:1905` | `MenuSwitch` | 9 (4 AND to OR + 1 no coverage, 3 negated + 1 no coverage) | the `$default` tests of `icon`, `style`, `modifier` |
+| `SettingsScreen.kt:675` | `LinesEarlyRow` | 2 | `$default and 4 != 0` of `modifier` |
+| `:756` | `SourcesRow` | 1 | `updateScope` |
+| `:763` | `SummaryValue` | 2 | `$default` test of `mark` |
+| (not on CI's list) `LyricsScreen.kt:882`, `:1792` | the call of `VisualsButton`, `LitButton` | 1, 2 | `changed(a) \| changed(b)` of the `onClick` lambda's keys; `LitButton`'s `$default` of `modifier` |
+
+By mutant, CI's 41: the app's 9 (92: 1, 750: 1, 466: 1, 756 and 757: 2, 1214: 3, 326: 1), `VisualsButton` 2, Compose's 30 (1168: 1, 1278: 1, 1285: 2, 1536: 1, 1552: 1, 1560: 1, 1597: 1, 1883: 8, 1905: 9, 675: 2, 756 of `SettingsScreen`: 1, 763: 2). 9 + 2 + 30 = 41.
+
+### Findings for the parent
+
+1. PR #1315's rule for a default parameter that reads another parameter is missing (`selected: Boolean = on`): the one mutant it left, at `VisualsButton`, was in a default no caller used. I removed the defaults; a function with a default that is used and reads another parameter would still show it.
+2. None of the 30 is left with #1315's filter, on 13 lines of this PR, which supports merging it: the 41 on CI come to 9 of the app's, 2 rewritten, 30 of the compose compiler's.
+3. My run has 9 mutants CI's list lacks (`882`, `1792`, 6 of `1782`), all Compose's, all gone with #1315's filter. I did not find why CI's run did not list them.
+
+## Mutants at `b6901a82`: the 34 CI left (PR #1338 comment 7274205004, updated), each one accounted for
+
+CI at `b6901a82e`: 319 of 353 caught, 34 left, all 20 checks green. My run B (this branch's filter, `b6901a82`, all tests, the 22 lines that had a survivor at `d2d81b35`) has 34 not killed and 1 timed out (counted as killed): the same 34, line by line and count by count (the comparison is by the line and the mutator in the XML, not by index).
+
+| CI line | Mutants | What it is | Outcome |
+|---|---|---|---|
+| `LyricsScreen.kt:326` | 1 negated conditional | `lyrics.isEmpty()` as the key of `LaunchedEffect` (ASM node 2951, `IFNE` of `length()`) | **Equivalent**: the key flipped changes at the same moments. Proof and the other three mutants of the line, above. |
+| `:882` | 1 OR to AND | `changed(a) \| changed(b)`, the keys of the `onClick` lambda `remember` in `BarTools` | Compose's |
+| `:1168` | 1 no coverage | `SideBySideIfTheyFit`, `updateScope` | Compose's |
+| `:1278` | 1 | `LayerChip`, `updateScope` | Compose's |
+| `:1285` | 2 | `StackedWords`, `$default and 8 != 0` | Compose's |
+| `:1536` | 1 | `WordsAsPicker`, `updateScope` | Compose's |
+| `:1552` | 1 | `ChatGptMark`, `updateScope` | Compose's |
+| `:1560` | 1 OR to AND | `WordsAsButton`, two `$dirty` tests ORed for `remember` | Compose's |
+| `:1597` | 1 no coverage | `WordsAsPill`, `updateScope` | Compose's |
+| `:1792` | 2 | `LitButton`, `$default` of `modifier` | Compose's |
+| `:1883` | 8 | `MenuAction`, `$default` tests of `trailing`, `accent`, `modifier` and `$changed` | Compose's |
+| `:1905` | 9 (4 AND to OR + 1 no coverage, 3 negated + 1 no coverage) | `MenuSwitch`, `$default` tests of `icon`, `style`, `modifier` | Compose's |
+| `SettingsScreen.kt:675` | 2 | `LinesEarlyRow`, `$default and 4 != 0` of `modifier` | Compose's |
+| `SettingsScreen.kt:756` | 1 | `SourcesRow`, `updateScope` | Compose's |
+| `SettingsScreen.kt:763` | 2 | `SummaryValue`, `$default` of `mark` | Compose's |
+
+1 + 1 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 2 + 8 + 9 + 2 + 1 + 2 = 34. So **33 are Compose's** and **1 is equivalent**. None is the app's own logic.
+
+From the 41 at `d2d81b35` to these 34: 8 killed by the new tests (`FittingSize:92`, `SettingsScreen:750`, `LyricsScreen:466`, `:756`, `:757`, `:1214` x3), 2 gone with the `VisualsButton` rewrite (`1782`), 31 left (30 Compose's + the equivalent `:326`), and 3 that CI's earlier list did not have and this one does: `:882` (1) and `:1792` (2), which my full run at `d2d81b35` already had. 41 - 8 - 2 + 3 = 34.
+
+With #1315's filter (`git checkout b1c855b4 -- tools` in a copy of the checkout, not committed here): the 22 lines give 35 mutants on the first look, with none on the 13 lines of Compose's (`1168 1278 1285 1536 1552 1560 1597 1792 1883 1905`, `SettingsScreen 675 756 763`); the 9 lines that still have mutants give 34 generated and 34 killed after the two fixes. `:882` and `:326` are in those 9 lines: `:882`'s OR to AND is gone, and the `:326` key is gone (its rule "A yes or no made only to be a key of a LaunchedEffect"). So with #1315 merged, none of the 34 is left, and the 8 killed stay killed.
+
+Checks (the head `b6901a82`): see the end of this report.
+
+### Checks at `b6901a82`
+
+- Tests: all of `:app:testDebugUnitTest` ran under `:app:koverVerifyDebug`: 5809 tests, 4 skipped, 0 failures, 0 errors. Kover: LINE missed 0, covered 26660; `koverVerifyDebug` passes.
+- `:app:detekt`: 0 code smells. `:app:lintDebug`: passes.
+- The test classes that changed (`FittingSizeTest`, `LyricsMenusOnTvTest`, `MainActivityTest`) and `SettingsValuesFitTest`, `ValuesInLettersTest`, `SettingsValuesFitOnAndroid8Test` (the sdk 26 and 31 classes) are in that run. No `!!` or `@Suppress` added by the PR (`git diff origin/main...HEAD`).
+- Note: `detekt`, `lintDebug` and the tests in one Gradle command ran the test executor out of memory (exit 137, 15 GiB box); the test run and lint ran in separate commands.
+- CI at `b6901a82e`: all 20 checks pass (the parent's note).
+- Head of `fix/layer-chips-fit`: `b6901a82`.
