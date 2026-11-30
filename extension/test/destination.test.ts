@@ -223,6 +223,23 @@ test("a TIDAL code with nothing behind it is skipped, and nothing found opens TI
   assert.deepEqual(await run(ALBUM, "tidal", albums([discovery(1)])), { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Discovery%20Daft%20Punk" });
 });
 
+test("an album Deezer no longer has is passed over, and none left is none there", async () => {
+  // Deezer's search still lists albums taken down, whose pages answer "no data" (code 800, 2026-11-30).
+  const gone = fixture("deezer-album-gone.json");
+  const net = internet([
+    [ALBUM_EMBED, fixture("spotify-embed-album.html")],
+    ["https://api.deezer.com/search/album", JSON.stringify({ data: [
+      { id: 9, title: "Discovery", artist: { name: "Daft Punk" } },
+      { id: 302127, title: "Discovery", artist: { name: "Daft Punk" } },
+    ] })],
+    ["https://api.deezer.com/album/9", gone],
+    ["https://api.deezer.com/album/302127", gone],
+  ]);
+  // None left on Deezer is an answer, that it isn't there, so TIDAL's search opens, not the link as it is.
+  assert.deepEqual(await run(ALBUM, "tidal", net), { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Discovery%20Daft%20Punk" });
+  assert.ok(!net.asked.some(toTidal));
+});
+
 test("one TIDAL code that fails is passed over for the next, and none found then is no answer", async () => {
   const albumFound = { kind: "go", how: "exact", url: "https://tidal.com/browse/album/1550545" };
   const songFound = { kind: "go", how: "exact", url: "https://tidal.com/browse/track/491206012" };
