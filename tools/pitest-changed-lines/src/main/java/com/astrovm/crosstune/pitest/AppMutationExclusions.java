@@ -203,6 +203,35 @@ final class AppMutationExclusions {
             // Both returns inside the recording's use already return null.
             case "SungWords.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/SingingListener") &&
                 method.equals("hear") && change.startsWith("replaced return value with null") && mutation.getLineNumber() == 131;
+            // Equivalent mutants of the YouTube Music matcher. Each pair of lines is the line on main, then the line with
+            // PR #1335's matcher, whose bodies of these methods are the same.
+            case "ExactMatcher.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/ExactMatcher") &&
+                equivalentMatcherMutant(method, change, mutation.getLineNumber());
+            default -> false;
+        };
+    }
+
+    private static final String MATCHER = "com/astrovm/crosstune/ExactMatcher::";
+
+    private static boolean equivalentMatcherMutant(String method, String change, int line) {
+        String boundary = "changed conditional boundary";
+        return switch (method) {
+            // U+007F is no letter, so a letter past 0x7f and one at 0x7f or past are the same letters.
+            case "isTheSongInAnotherScript" -> change.equals(boundary) && (line == 2388 || line == 2407);
+            // SongNames.normalize keeps only letters and digits, so U+007F is never among them.
+            case "titleIn" -> change.equals(boundary) && (line == 2579 || line == 2599);
+            // Of two equal offsets, either is the smallest.
+            case "pickedFrom" -> change.equals(boundary) && (line == 1889 || line == 1905);
+            // Java's empty set and Kotlin's are the same empty set to every caller. A group from groupBy has a row at least,
+            // and a group of one row is never ambiguous: anotherScriptRows reads it alone, and appleSongRow picks one first.
+            case "equivalentAlbumReleases" -> line == 1538 && change.equals("replaced return value with Collections.emptySet for " + MATCHER + method) ||
+                change.equals(boundary) && (line == 1541 || line == 1548);
+            // Java's empty list and Kotlin's are the same empty list to every caller.
+            case "deezerNames" -> change.equals("replaced return value with Collections.emptyList for " + MATCHER + method) && (line == 2207 || line == 2225);
+            // The title is trimmed by SongNames.bareTitle first, so the word starts at 1 only after a space that isn't there.
+            case "beforeTrailingWord" -> change.equals(boundary) && (line == 1955 || line == 1971);
+            // Each reader of the videos this lets through checks videoNamesDifferentEdition again with the same titles.
+            case "knownVideoFitsSource" -> change.equals("replaced boolean return with true for " + MATCHER + method) && (line == 1101 || line == 1111);
             default -> false;
         };
     }
