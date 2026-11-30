@@ -175,8 +175,8 @@ class CardButtonsLayoutTest {
         fun floatingSays(word: String, said: String) =
             composeRule.onNode(hasContentDescription(said) and hasClickAction() and hasAnyDescendant(app) and hasAnyDescendant(hasText(word)), useUnmergedTree = true)
         floatingSays(string(R.string.play_all_button), playAll).assertExists()
-        // While it finds the songs, it says how far it got, in its word and to screen readers. The card has the same
-        // words over its bar, so only the floating button can show it does.
+        // While it finds the songs, it says how far it got, in its word and to screen readers. The card shows the same
+        // words over its bar, but not on a button.
         val finding = string(R.string.play_all_progress, 3, 40)
         state = state.copy(queueProgress = 3 to 40)
         floatingSays(finding, finding).assertExists()

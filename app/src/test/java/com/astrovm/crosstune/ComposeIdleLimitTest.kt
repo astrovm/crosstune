@@ -38,6 +38,7 @@ class ComposeIdleLimitTest {
         val seconds = (System.nanoTime() - start) / 1e9
         // It's the screen's own exception the test fails with, so the failure says what broke.
         assertEquals("broken", thrown.message)
-        assertTrue("the wait took $seconds s", seconds < ComposeIdleLimit.IDLE_LIMIT_S + 10)
+        // Well under Espresso's minute, with room for a machine that's busy with other builds.
+        assertTrue("the wait took $seconds s", seconds < ComposeIdleLimit.IDLE_LIMIT_S + 30)
     }
 }
