@@ -400,3 +400,64 @@ PIT counts TIMED_OUT and MEMORY_ERROR as detected. Each run below passed `-Pmuta
 ## Head
 
 297. `mutants/screens` head: 9a5cf1ba9cad9824fe729cf54e5b5f695445e674.
+
+## Follow-up
+
+This section answers the review of the report above. The rules of the first brief still apply.
+
+### 1. The merge of `origin/t3/fix-missed-mutants`
+
+298. I merged `origin/t3/fix-missed-mutants` at 0a5077913 into `mutants/screens` (merge commit 437e510f). It had no conflicts. It changed none of my four source files, so their line numbers did not move.
+299. `ComposeWaitsTest` failed after the merge on one wait of mine: `PracticeScreenTest.kt:424`, a plain `composeRule.waitUntil(5_000)`. It now uses `waitUntilRunningMain`. `ComposeWaitsTest` passes (2 tests).
+300. I removed the 20 s test limit from `PracticeReachTest`. Without it, rows 11 to 14 (`PracticeList.kt` 68 ×2, 115 and 116) are KILLED in the PIT run in item 306. `ComposeIdleLimit` is now the only limit. Note: PIT stops at the first test that kills a mutant. So for 68 and 116 the killer is the new practice list test in `MainScreenTest`, and the run does not show how `PracticeReachTest` alone ends on them. For 115, two of the three mutants are KILLED by `PracticeReachTest.aSongsPencilOpensItsLinesToChoose`.
+301. Row 217, the Play all button's new check (`CrosstuneScreen.kt` 1847, `PlayButton$lambda$0`, negated conditional, two mutants): both are now KILLED by `MainScreenTest.theFloatingButtonPlaysWithItsAppsIconOnlyWhileItCan`. They were TIMED_OUT in FinalHead.
+302. `:app:detekt` passes after the merge. The setup problem at the top of this report is fixed by the merge.
+
+### 2. Exclusions taken out: a state shown by how it looks
+
+303. These exclusions are gone from `AppMutationExclusions.java`. Tests that read pixels now kill their mutants:
+    a. Rows 70 and 71, `KindFrame` (`CardTypesPanel.kt` 178, 179). Test: `CardTypesPanelTest.aKindThatsOnIsLitAndOutlinedAndOneThatsOffIsNeither`. A kind that is off has the plain container color and no edge of its own. A kind that is on has a different fill and an edge that differs from its fill.
+    b. Rows 132 and 135, `Bars` (`PracticeScreen.kt` 454 negated conditional, 456 removed `Box`). Test: `PracticeScreenTest.whileTheLinePlaysBarsAreDrawnInItsButtonAndOnceItStopsThereAreNone`. While the line plays, pixels in the bar color are drawn inside the stop button. When it stops, the button with the bars is gone. The other `Bars` exclusions stay: the boundary, the multiplication and the float return.
+    c. Rows 20, 21, 224, 225, 227 and 228, `RemoveBackground` and its two callers. Tests: `MainScreenTest.aRecentRowHeldPartWaySwipedShowsTheErrorColorAndABinOnTheSideItLeaves` and `MainScreenTest.aPracticeListRowHeldPartWaySwipedShowsTheErrorColorAndABinOnTheSideItLeaves`. Robolectric can hold a swipe part of the way: a touch down and two moves, with no lift. At rest, no pixel of the error color is in the row's last 80dp. Held a third of the way to the start, the row's end shows the error color, and 24 to 48dp in from that end there is a bin. No exclusion was kept for this case.
+    d. Row 226, the play glyph of a Recent row's button (`CrosstuneScreen.kt` 2092, `HistoryRow$lambda$2$3$3`). Test: `MainScreenTest.aRecentRowsButtonShowsItsPlayGlyph`. The button's area has ink in it.
+    e. The survivor at `CrosstuneScreen.kt` 1983 (`HistorySection$lambda$8$3`, which glyph the Recent search button shows). Test: `MainScreenTest.recentsSearchButtonShowsASearchGlyphWhileClosedAndACrossWhileOpen`. At the icon's middle, a cross has ink and a magnifier's lens has none. The test runs at xxhdpi (`@Config(qualifiers = "+xxhdpi")`). At this test class's default density the icon is 24 px, and the lens middle was 0.49 away from the background in color (measured), so the check could not tell the two glyphs apart there.
+304. `ChangedLinesFactoryTest`: the four tests that held these exclusions now assert that each of the mutants in 303a to 303d is in scope again (`assertFalse(ignore(...))`). The exclusions that stay are still asserted. I renamed the four tests to say what they now check:
+    a. `theMainScreensLabelledGlyphsAndStandInsAreLeftOutButItsWordsIconsAndSwipeAreNot`;
+    b. `theAllSongsRowsRuleAndGlyphAreDecorationButASwipedRowsBackgroundIsNot`;
+    c. `theGlyphsBesideTheKindsButtonsAreDecorationButAKindsLitLookAndSwitchAreNot`;
+    d. `thePracticeScreensGlyphsRuleAndBarHeightsAreDecorationButItsBarsGradesAndWordsAreNot`.
+305. In `AppMutationExclusions.java`, the change only takes lines out. The `swipedRowBackground` method and the `LABELLED_MAIN_ICONS` set are gone, because nothing else used them. `DestinationPicker$lambda$1` is now matched by name. Nothing was reordered.
+
+### 3. Final check
+
+306. PIT run FollowUp, on 7ee7d410, with `MainScreenTest`, `PracticeReachTest`, `FlashcardsTest`, `CardTypesPanelTest`, `CardLayerTest`, `PracticeKindFitTest`, `PracticeScreenTest`, `PracticeSessionTest`, `MainActivityTest` and `TvTest`. Lines: `PracticeList.kt` 68, 98, 115, 116; `CardTypesPanel.kt` 178, 179; `PracticeScreen.kt` 454, 456; `CrosstuneScreen.kt` 1847, 1983, 2034, 2092, 2108, 2110. Result: Generated 21, Killed 21 (100%), no coverage 0, 231 s, rc=0. Each mutant:
+    a. `CardTypesPanel.kt` 178, `KindFrame`, negated conditional: KILLED by `CardTypesPanelTest.aKindThatsOnIsLitAndOutlinedAndOneThatsOffIsNeither`.
+    b. `CardTypesPanel.kt` 179, `KindFrame`, negated conditional: KILLED by `CardTypesPanelTest.aKindThatsOnIsLitAndOutlinedAndOneThatsOffIsNeither`.
+    c. `CrosstuneScreen.kt` 1847, `PlayButton$lambda$0`, negated conditional: KILLED by `MainScreenTest.theFloatingButtonPlaysWithItsAppsIconOnlyWhileItCan`.
+    d. `CrosstuneScreen.kt` 1847, `PlayButton$lambda$0`, negated conditional: KILLED by `MainScreenTest.theFloatingButtonPlaysWithItsAppsIconOnlyWhileItCan`.
+    e. `CrosstuneScreen.kt` 1983, `HistorySection$lambda$8$3`, negated conditional: KILLED by `MainScreenTest.recentsSearchButtonShowsASearchGlyphWhileClosedAndACrossWhileOpen`.
+    f. `CrosstuneScreen.kt` 2034, `HistoryRow$lambda$0`, negated conditional: KILLED by `MainScreenTest.aRecentRowHeldPartWaySwipedShowsTheErrorColorAndABinOnTheSideItLeaves`.
+    g. `CrosstuneScreen.kt` 2034, `HistoryRow$lambda$0`, removed call to CrosstuneScreenKt::RemoveBackground: KILLED by `MainScreenTest.aRecentRowHeldPartWaySwipedShowsTheErrorColorAndABinOnTheSideItLeaves`.
+    h. `CrosstuneScreen.kt` 2092, `HistoryRow$lambda$2$3$3`, removed call to ComponentsKt::AppIcon-ww6aTOc: KILLED by `MainScreenTest.aRecentRowsButtonShowsItsPlayGlyph`.
+    i. `CrosstuneScreen.kt` 2108, `RemoveBackground`, negated conditional: KILLED by `MainScreenTest.aPracticeListRowHeldPartWaySwipedShowsTheErrorColorAndABinOnTheSideItLeaves`.
+    j. `CrosstuneScreen.kt` 2110, `RemoveBackground`, removed call to ComponentsKt::AppIcon-ww6aTOc: KILLED by `MainScreenTest.aPracticeListRowHeldPartWaySwipedShowsTheErrorColorAndABinOnTheSideItLeaves`.
+    k. `PracticeList.kt` 68, `PracticeList$lambda$10$0`, replaced return value with null: KILLED by `MainScreenTest.aPracticeListRowHeldPartWaySwipedShowsTheErrorColorAndABinOnTheSideItLeaves`.
+    l. `PracticeList.kt` 68, `PracticeList$lambda$11`, replaced return value with Collections.emptyList: KILLED by `MainScreenTest.aPracticeListRowHeldPartWaySwipedShowsTheErrorColorAndABinOnTheSideItLeaves`.
+    m. `PracticeList.kt` 98, `PracticeList$lambda$19$1$1`, negated conditional: KILLED by `MainScreenTest.aPracticeListRowHeldPartWaySwipedShowsTheErrorColorAndABinOnTheSideItLeaves`.
+    n. `PracticeList.kt` 98, `PracticeList$lambda$19$1$1`, removed call to CrosstuneScreenKt::RemoveBackground: KILLED by `MainScreenTest.aPracticeListRowHeldPartWaySwipedShowsTheErrorColorAndABinOnTheSideItLeaves`.
+    o. `PracticeList.kt` 115, `PracticeList`, negated conditional: KILLED by `MainScreenTest.aPracticeListRowHeldPartWaySwipedShowsTheErrorColorAndABinOnTheSideItLeaves`.
+    p. `PracticeList.kt` 115, `PracticeList`, negated conditional: KILLED by `PracticeReachTest.aSongsPencilOpensItsLinesToChoose`.
+    q. `PracticeList.kt` 115, `PracticeList`, negated conditional: KILLED by `PracticeReachTest.aSongsPencilOpensItsLinesToChoose`.
+    r. `PracticeList.kt` 116, `PracticeList`, negated conditional: KILLED by `MainScreenTest.aPracticeListRowHeldPartWaySwipedShowsTheErrorColorAndABinOnTheSideItLeaves`.
+    s. `PracticeScreen.kt` 454, `Bars-kHDZbjc`, Changed increment from 1 to -1: MEMORY_ERROR. PIT counts it as detected: the loop never ends. This is row 80, the same result as in the first report.
+    t. `PracticeScreen.kt` 454, `Bars-kHDZbjc`, negated conditional: KILLED by `PracticeScreenTest.whileTheLinePlaysBarsAreDrawnInItsButtonAndOnceItStopsThereAreNone`.
+    u. `PracticeScreen.kt` 456, `Bars-kHDZbjc`, removed call to BoxKt::Box: KILLED by `PracticeScreenTest.whileTheLinePlaysBarsAreDrawnInItsButtonAndOnceItStopsThereAreNone`.
+307. On 7ee7d410: `./gradlew --build-cache --continue :app:testDebugUnitTest --rerun` with `MainScreenTest`, `CardTypesPanelTest`, `PracticeScreenTest`, `PracticeReachTest`, `CardLayerTest`, `FlashcardsTest`, `PracticeSessionTest`, `ComposeWaitsTest` and `ComposeIdleLimitTest`, plus `:app:detekt --rerun` and `:pitest-changed-lines:test --rerun`. BUILD SUCCESSFUL, rc=0. All pass, with 0 failures, 0 errors and 0 skipped:
+    a. MainScreenTest 25, CardTypesPanelTest 24, PracticeScreenTest 37, PracticeReachTest 13;
+    b. CardLayerTest 3, FlashcardsTest 40, PracticeSessionTest 7;
+    c. ComposeWaitsTest 2, ComposeIdleLimitTest 1;
+    d. ChangedLinesFactoryTest 31, GeneratedCodeTest 42.
+308. `:app:detekt` passes. The detekt baseline was not changed.
+309. Not run: the full `:app:ci`, as before.
+310. Measured: each verdict in 306, and each result in 307. Inferred: nothing new, other than the note on PIT's first killing test in 300.
+311. `mutants/screens` head: 7ee7d4102f3a0d0022118b87aa6d20cddcd65746.
