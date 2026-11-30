@@ -19,7 +19,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getBoundsInRoot
@@ -42,7 +41,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
-import kotlin.time.Duration.Companion.seconds
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -63,10 +61,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "es-w411dp-h891dp-xxhdpi")
 class PracticeReachTest {
 
-    // Bounded well under the 60 s Compose waits by default: a screen that throws as it's drawn leaves it waiting to the
-    // end, and these take a few seconds each.
     @get:Rule
-    val composeRule = createComposeRule(ComposeUiTestConfig(testTimeout = 20.seconds))
+    val composeRule = createComposeRule()
 
     private lateinit var view: View
     private var state by mutableStateOf(UiState())

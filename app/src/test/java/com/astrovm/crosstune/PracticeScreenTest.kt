@@ -421,7 +421,7 @@ class PracticeScreenTest {
         show(UiState(practice = Practice(queue = listOf(card), total = 2, lastSong = last), cardTypes = DEFAULT_CARD_TYPES), ScreenActions(loadArtwork = { url -> asked += url; red.takeIf { url == card.artworkUrl } }))
         fun reddish(pixel: Int) = (pixel shr 16 and 0xFF) > (pixel shr 8 and 0xFF) + 60
         // The top of the screen in the cover's color.
-        composeRule.waitUntil(5_000) { reddish(screen().getPixel(screen().width / 2, 1)) }
+        composeRule.waitUntilRunningMain(5_000) { reddish(screen().getPixel(screen().width / 2, 1)) }
         assertFalse(last.artworkUrl in asked)
         // And the cover itself beside the song's name.
         val title = composeRule.onNodeWithText("Night Song", useUnmergedTree = true).getBoundsInRoot()
