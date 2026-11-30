@@ -326,6 +326,32 @@ class SongListenerTest {
     }
 
     @Test(timeout = 12_000)
+    fun theLastMicrophoneReadFitsTheRemainingRecordingSpace() {
+        val reads = mutableListOf<Pair<Int, Int>>()
+        var closed = false
+        val source = Microphone {
+            object : Recording {
+                override fun read(buffer: ShortArray, offset: Int, count: Int): Int {
+                    val remaining = buffer.size - offset
+                    assertTrue("Read $count samples into $remaining remaining slots", count in 1..remaining)
+                    reads += offset to count
+                    val given = if (offset == 0) count - 1 else count
+                    for (i in offset until offset + given) buffer[i] = (i % 200).toShort()
+                    return given
+                }
+
+                override fun close() { closed = true }
+            }
+        }
+        answer(NO_MATCH)
+
+        assertEquals(Heard.Nothing, waitForAnswer { SongListener(source, shazam, Dispatchers.Unconfined).listen() })
+
+        assertEquals(ShazamSignature.SAMPLES - 1 to 1, reads.last())
+        assertTrue(closed)
+    }
+
+    @Test(timeout = 12_000)
     fun whenTheMicrophoneStopsWhatsLeftIsTriedOnce() {
         microphone.play(3.0)
         answers({ microphone.play(1.0); microphone.end(); NO_MATCH }, { NO_MATCH })
@@ -506,6 +532,34 @@ class SongListenerTest {
     fun withoutAMicrophoneThereIsNoRecording() {
         assertNull(AudioRecordMicrophone { throw IllegalArgumentException("no microphone") }.open())
         assertNull(AudioRecordMicrophone { throw UnsupportedOperationException("no permission") }.open())
+    }
+
+    @Test
+    fun closingTheMicrophoneStopsRecordingBeforeItReleasesAndroidsHandle() {
+        val events = mutableListOf<String>()
+        for (stopFails in listOf(false, true)) {
+            events.clear()
+            var releasing = false
+            val recorder = object : AudioRecord(MediaRecorder.AudioSource.MIC, 16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, 32_000) {
+                override fun stop() {
+                    if (!releasing) {
+                        events += "stop"
+                        if (stopFails) throw IllegalStateException("The microphone has stopped")
+                    }
+                    super.stop()
+                }
+
+                override fun release() {
+                    events += "release"
+                    releasing = true
+                    super.release()
+                }
+            }
+            val recording = checkNotNull(AudioRecordMicrophone { recorder }.open())
+            if (stopFails) assertThrows(IllegalStateException::class.java) { recording.close() } else recording.close()
+            assertEquals(listOf("stop", "release"), events)
+            assertEquals(AudioRecord.STATE_UNINITIALIZED, recorder.state)
+        }
     }
 
     @Test
@@ -827,8 +881,12 @@ class SongListenerTest {
         clock = 100
         val inner = PlayingTap(sound) { clock }
         var empty = 3
+        var polls = 0
         val flaky = object : SoundTap by inner {
-            override fun read(into: ByteArray) = if (empty-- > 0) 0 else inner.read(into)
+            override fun read(into: ByteArray): Int {
+                check(++polls <= 500) { "The listener kept polling without making progress" }
+                return if (empty-- > 0) 0 else inner.read(into)
+            }
         }
         val heard = checkNotNull(played(flaky).open()) { "Expected played(flaky).open() to be non-null" }.use { all(it, max = 1_600) }
         assertEquals(1_600, heard.size)
@@ -910,6 +968,14 @@ class SongListenerTest {
         val next = ByteArray(160) { (141 + it % 33).toByte() }
         // Two polls, 10 ms, have passed. The last window covers all 160 samples made in that time.
         assertEquals(next.map(::pcm16), heardWindows(before, ByteArray(0), next))
+    }
+
+    @Test
+    fun anUnchangedSoundWindowIsNotHeardTwice() {
+        val before = ByteArray(160) { (28 + it).toByte() }
+        val next = ByteArray(160) { (240 - it % 49).toByte() }
+        // At five milliseconds the clock is halfway between no new samples and a whole new window.
+        assertEquals(next.map(::pcm16), heardWindows(before, before, next))
     }
 
     private fun heardWindows(vararg blocks: ByteArray): List<Short> {
