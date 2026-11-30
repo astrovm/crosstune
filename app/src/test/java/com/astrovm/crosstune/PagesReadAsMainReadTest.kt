@@ -256,7 +256,7 @@ class PagesReadAsMainReadTest {
         }
     }
 
-    @Test
+    @Test(timeout = 15_000)
     fun chatGptsSourcesAndLinksAreCutAsMainCutThem() {
         val source = main("""\s*\(\[[^\]]*]\([^)]*\)\)""")
         val link = main("""\[([^\]]+)]\(https?://[^)]*\)""")
@@ -270,6 +270,12 @@ class PagesReadAsMainReadTest {
             assertEquals(text, text.replace(source, ""), withoutSources(text))
             assertEquals(text, text.replace(link, "$1"), withoutLinks(text))
         }
+    }
+
+    @Test(timeout = 5_000)
+    fun anUnlinkedReferenceDoesNotHideTheNextSourceOrLink() {
+        assertEquals("([a note] kept) and a fact.", withoutSources("([a note] kept) and a fact. ([source](https://example.org))"))
+        assertEquals("[a note] and a fact.", withoutLinks("[a note] and a [fact](https://example.org)."))
     }
 
     @Test
