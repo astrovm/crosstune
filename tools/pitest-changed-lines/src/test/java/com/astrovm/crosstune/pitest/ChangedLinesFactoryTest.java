@@ -221,6 +221,18 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void onlyStoppingTheLastSongExplanationIsExcluded() {
+        String file = "Tutoring.kt";
+        String tutoring = "com/astrovm/crosstune/Tutoring";
+        String stop = "removed call to kotlinx/coroutines/Job::cancel$default";
+        assertTrue(AppMutationExclusions.ignore(changedCall(tutoring, file, "explainSong", stop)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(tutoring, file, "explainLine", "(I)V", stop)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(tutoring, file, "askAboutSong", "(Ljava/lang/String;)V", stop)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(tutoring, file, "explainSong", "removed call to com/astrovm/crosstune/Tutoring::setSongExplanation")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(tutoring + "$explainSong$2", file, "explainSong", stop)));
+    }
+
+    @Test
     public void recognizerFrameworkWiringDoesNotHideTheLabelOrTheLaunch() {
         String file = "SongRecognizers.kt";
         String recognizer = "com/astrovm/crosstune/SongRecognizer";

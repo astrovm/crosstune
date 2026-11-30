@@ -3563,9 +3563,12 @@ class MainViewModelTest {
         model.keepAgain(listOf(one))
         assertEquals(2, model.uiState.savedLines.size)
         model.tutoring.toggleSavedWord(KeyWord("Two", null, "dos"))
-        assertTrue(model.uiState.savedLines.any { it.text == "Two" && it.translation == "dos" })
+        assertTrue(model.uiState.savedLines.any { it.text == "Two" && it.translation == "dos" && it.startMs == 10_000L })
+        // A word of the first line plays from that line too.
+        model.tutoring.toggleSavedWord(KeyWord("on", null, "en"))
+        assertEquals(0L, model.uiState.savedLines.single { it.text == "on" }.startMs)
         model.tutoring.toggleSavedWord(KeyWord("Absent", null, "ausente"))
-        assertTrue(model.uiState.savedLines.any { it.text == "Absent" })
+        assertTrue(model.uiState.savedLines.any { it.text == "Absent" && it.startMs == null })
         model.dismissLyrics()
         assertNull(model.uiState.lyricsFor)
     }
@@ -4121,6 +4124,8 @@ class MainViewModelTest {
         try {
             model.tutoring.askAboutLine(0, "  ")
             assertTrue(model.uiState.learning.questions.isEmpty())
+            model.tutoring.askAboutSong("  ")
+            assertTrue(model.uiState.learning.songQuestions.isEmpty())
             model.tutoring.explainLine(0)
             until("explained the first line") { model.uiState.learning.explanation?.done == true }
             ask(0, "First question?")
@@ -4146,6 +4151,86 @@ class MainViewModelTest {
         } finally {
             release.countDown()
         }
+    }
+
+    @Test
+    fun askingAgainStopsTheAnswerStillOnItsWayAndShowsWhatsAskedAtOnce() {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val backend = FakeSpotify()
+        val release = CountDownLatch(1)
+        val cancelled = java.util.concurrent.atomic.AtomicInteger()
+        val client = backend.client().newBuilder().eventListener(object : EventListener() {
+            override fun canceled(call: Call) {
+                if (call.request().url.toString() == ChatGpt.RESPONSES_URL) cancelled.incrementAndGet()
+            }
+        }).build()
+        val account = account(openAi, accountFile(), signedIn = true, backend = backend, client = client)
+        val answers = LookupCache(File.createTempFile("asked-again", ".json", app.cacheDir).apply { delete() }, Dispatchers.Unconfined)
+        val translator = Translator(fake.client(), answers, Dispatchers.Unconfined)
+        val model = lyricsModel(FakePlayback(), translator = translator, chatGpt = account, tutor = ChatGptTutor(account, answers))
+        until("read the account") { model.uiState.chatGpt.email != null }
+        val examplesAsked = java.util.concurrent.atomic.AtomicInteger()
+        openAi.reply = { request ->
+            val instructions = request.getString("instructions")
+            val text = request.getJSONArray("input").getJSONObject(0).getString("content")
+            val held = text.endsWith("Line 2: Two") || text.endsWith("Question: Old?") || "6 to 10 words" in instructions ||
+                "example sentences" in instructions && examplesAsked.incrementAndGet() == 1
+            if (held) check(release.await(15, TimeUnit.SECONDS)) { "The test did not release an older request" }
+            200 to FakeOpenAi.stream(if ("a word in it" in instructions) """{"meaning": "uno", "type": "number"}""" else "An answer")
+        }
+
+        fun replaced(what: String, count: Int) = until("stopped the older $what") { cancelled.get() == count }
+
+        try {
+            model.tutoring.explainLine(1)
+            until("asked about the second line") { openAi.asked.size == 1 }
+            model.tutoring.explainLine(0)
+            replaced("explanation", 1)
+            model.tutoring.askAboutSong("Old?")
+            until("asked the old question") { openAi.asked.size == 3 }
+            model.tutoring.askAboutSong("New?")
+            replaced("question", 2)
+            model.tutoring.lookUpWord(Word("One"), 0)
+            until("found what the word means") { model.uiState.word?.meaning == "uno" }
+            model.tutoring.findExamples(0)
+            // Sentences for the word are on their way.
+            assertEquals(WordExamples(Word("One"), 0), model.uiState.learning.examples)
+            until("asked for sentences") { examplesAsked.get() == 1 }
+            model.tutoring.findExamples(1)
+            replaced("sentences", 3)
+            model.tutoring.findWordsToKnow()
+            // So are the words to know.
+            assertEquals(Asking<List<KeyWord>>(), model.uiState.learning.wordsToKnow)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun whatTheSongCoversIsAskedOnceAtATimeAndAgainOnlyIfItWasntFound() {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val account = account(openAi, accountFile(), signedIn = true, backend = FakeSpotify())
+        val answers = LookupCache(File.createTempFile("song-facts", ".json", app.cacheDir).apply { delete() }, Dispatchers.Unconfined)
+        val model = lyricsModel(FakePlayback(), chatGpt = account, tutor = ChatGptTutor(account, answers))
+        val release = CountDownLatch(1)
+        fun factsAsked() = openAi.asked.count { "covers and samples" in it.getString("instructions") }
+        openAi.reply = { request ->
+            if ("covers and samples" in request.getString("instructions")) check(release.await(15, TimeUnit.SECONDS)) { "The test did not release the song's covers" }
+            // Nothing it covers or samples can be read from this.
+            200 to FakeOpenAi.stream("An answer")
+        }
+        try {
+            model.tutoring.explainSong()
+            until("asked what the song covers") { factsAsked() == 1 }
+            model.tutoring.explainSong()
+        } finally {
+            release.countDown()
+        }
+        until("explained the song") { model.uiState.learning.songExplanation?.done == true }
+        assertEquals(1, factsAsked())
+        // Not found, it's asked again the next time, once the first ask is over.
+        until("asked what the song covers again") { factsAsked() == 2 || run { model.tutoring.explainSong(); false } }
+        assertNull(model.uiState.learning.songFacts)
     }
 
     @Test
@@ -4187,7 +4272,9 @@ class MainViewModelTest {
         }
 
         try {
-            writes("the line", { model.tutoring.explainLine(0) }) { model.uiState.learning.explanation?.let { it.text to it.writing } }
+            writes("the line", { model.toggleSavedLine(0); model.tutoring.explainLine(0) }) { model.uiState.learning.explanation?.let { it.text to it.writing } }
+            // Kept before it was explained, the line shows its explanation too.
+            assertEquals("Hello", model.uiState.savedLines.single().explanation)
             writes("the line's answer", { model.tutoring.askAboutLine(0, "Why?") }) { model.uiState.learning.questions.lastOrNull()?.let { it.answer to it.writing } }
             writes("the song", { model.tutoring.explainSong() }) { model.uiState.learning.songExplanation?.let { it.text to it.writing } }
             writes("the song's answer", { model.tutoring.askAboutSong("Why?") }) { model.uiState.learning.songQuestions.lastOrNull()?.let { it.answer to it.writing } }

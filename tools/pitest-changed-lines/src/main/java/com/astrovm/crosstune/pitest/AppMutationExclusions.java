@@ -109,6 +109,10 @@ final class AppMutationExclusions {
                     (method.equals("clearHistory") && mutation.getId().getLocation().getMethodDesc().equals("()V") ||
                         method.equals("removeHistoryEntry") && mutation.getId().getLocation().getMethodDesc().equals("(Lcom/astrovm/crosstune/HistoryEntry;)V")) &&
                     change.equals("Replaced integer addition with subtraction");
+            // The song is explained again only once its last explanation is over, so there's no ask left to stop.
+            case "Tutoring.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/Tutoring") &&
+                method.equals("explainSong") && mutation.getId().getLocation().getMethodDesc().equals("()V") &&
+                change.equals(CALL + "kotlinx/coroutines/Job::cancel$default");
             case "FloatingLyricsService.kt" -> SERVICE_LIFECYCLE.contains(change);
             // Android's Activity callback is separate from how the song is opened, which stays in scope.
             case "OpenSongActivity.kt" -> method.equals("onCreate") && change.equals(CALL + "android/app/Activity::onCreate");
