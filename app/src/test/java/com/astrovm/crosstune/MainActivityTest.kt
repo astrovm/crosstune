@@ -4173,18 +4173,22 @@ class MainActivityTest {
                 FakeSpotify.html(request, """{"title":"Dakare Ni Kita Onna","author_name":"Kingo Hamada"}""")
             }
         }
-        launch()
-        resolveTyped("https://music.youtube.com/watch?v=sPmul8b17AU")
-        waitForResult()
+        // Let go however this part ends, so a failure here doesn't leave the lookup waiting out its timeout too.
+        try {
+            launch()
+            resolveTyped("https://music.youtube.com/watch?v=sPmul8b17AU")
+            waitForResult()
 
-        // They're looked up as soon as the song shows, so they're on their way before the button's tapped.
-        waitUntil(TIMEOUT_MS) { fake.requestedUrls.any { it.startsWith("https://lrclib.net") } }
-        assertTextShown(string(R.string.lyrics_button))
-        assertTextAbsent("夜が灯りを投げるBedで")
-        click(string(R.string.lyrics_button))
-        waitForDescription(string(R.string.lyrics_loading))
-        assertEquals(0, composeRule.onAllNodesWithTextCount(string(R.string.lyrics_loading)))
-        held.countDown()
+            // They're looked up as soon as the song shows, so they're on their way before the button's tapped.
+            waitUntil(TIMEOUT_MS) { fake.requestedUrls.any { it.startsWith("https://lrclib.net") } }
+            assertTextShown(string(R.string.lyrics_button))
+            assertTextAbsent("夜が灯りを投げるBedで")
+            click(string(R.string.lyrics_button))
+            waitForDescription(string(R.string.lyrics_loading))
+            assertEquals(0, composeRule.onAllNodesWithTextCount(string(R.string.lyrics_loading)))
+        } finally {
+            held.countDown()
+        }
         waitForText("夜が灯りを投げるBedで")
         // The words fill the screen, under the song they're of.
         assertTextShown("Kingo Hamada")
