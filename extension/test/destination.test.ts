@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decide, type Decision } from "../src/destination.ts";
+import type { Fetcher } from "../src/http.ts";
 import type { Service } from "../src/services.ts";
 import { fixture, internet, spotifyEmbed, type Answer, type Internet } from "./support.ts";
 
@@ -186,11 +187,10 @@ test("one TIDAL code that fails is passed over for the next, and none found then
   // Deezer failing for one album page in another way passes it over too.
   const odd = JSON.stringify({ error: { type: "ParameterException", message: "empty parameter", code: 500 } });
   assert.deepEqual(await run(ALBUM, "tidal", albums(odd)), albumFound);
-  // Deezer over its quota, or busy, would fail the rest too: none is asked after it.
+  // Deezer over its quota, or busy, would fail the rest too: the lookup fails, though the next album was found.
   for (const code of [4, 700]) {
     const busy = albums(JSON.stringify({ error: { type: "Exception", message: "Quota limit exceeded", code } }));
     assert.deepEqual(await run(ALBUM, "tidal", busy), { kind: "leave" });
-    assert.ok(!busy.asked.some((url) => url.includes("/album/302127") || url.includes("api.tidal.com")));
   }
   // TIDAL failing for the likeliest ISRC, or answering a page that isn't JSON, the next is asked, and found.
   const songs = (first: Answer, second: Answer) =>
@@ -205,6 +205,30 @@ test("one TIDAL code that fails is passed over for the next, and none found then
   assert.deepEqual(await run(TRACK, "tidal", songs("<html>Busy</html>", fixture("tidal-tracks-isrc.json"))), songFound);
   // None found after one failed is no answer, not "not there", as the one that failed may have been it.
   assert.deepEqual(await run(TRACK, "tidal", songs({ status: 503 }, { status: 503 })), { kind: "leave" });
+});
+
+test("TIDAL codes are looked up at once, and the likeliest found wins over one that answered sooner", async () => {
+  let secondAsked = (): void => {};
+  const asked = new Promise<void>((resolve) => {
+    secondAsked = resolve;
+  });
+  const net = internet([
+    spotifyTrackPage,
+    ["https://api.deezer.com/search/track", fixture("deezer-search-track-isrc.json")],
+    [TIDAL_ISRC, fixture("tidal-tracks-isrc.json")],
+    ["https://api.tidal.com/v1/tracks?isrc=GB5KW2103369", () => {
+      secondAsked();
+      return JSON.stringify({ items: [{ id: 7, title: "Never Gonna Give You Up", artists: [{ name: "Rick Astley" }], duration: 213 }] });
+    }],
+    ["https://api.tidal.com/v1/tracks?isrc=", JSON.stringify({ items: [], totalNumberOfItems: 0 })],
+  ]);
+  // The likeliest ISRC answers only once the next was asked, so they're asked at once, and after it.
+  const fetch: Fetcher = async (url, init) => {
+    if (url.startsWith(TIDAL_ISRC)) await asked;
+    return net.fetch(url, init);
+  };
+  const decision = await run(TRACK, "tidal", { fetch, asked: net.asked });
+  assert.deepEqual(decision, { kind: "go", how: "exact", url: "https://tidal.com/browse/track/491206012" });
 });
 
 test("an artist on TIDAL is found through one of their songs", async () => {

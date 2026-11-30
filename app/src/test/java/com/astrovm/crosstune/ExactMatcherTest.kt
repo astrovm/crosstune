@@ -4839,19 +4839,24 @@ class ExactMatcherTest {
                 else -> FakeSpotify.html(request, """{"items":[],"totalNumberOfItems":0}""")
             }
         }
+        // The ISRCs looked up on TIDAL, in any order, as they're asked at once.
+        fun isrcsAsked() = fake.requestedUrls.mapNotNull { it.toHttpUrl().queryParameter("isrc") }.toSet()
         val song = MusicMetadata("Never Gonna Give You Up", "Rick Astley", lengthMs = 213_573)
         // The song on its own album, the one played most, of the 8 releases TIDAL has it on.
         assertEquals("https://tidal.com/browse/track/491206012", find(MusicService.TIDAL, song))
         assertTrue(fake.requestedUrls.none { "/v1/search" in it })
-        assertEquals("GBARL9300135", fake.requestedUrls.last().toHttpUrl().queryParameter("isrc"))
+        assertTrue("GBARL9300135" in isrcsAsked())
+        fake.requestedUrls.clear()
         // A recording TIDAL doesn't have under one ISRC is looked up under the next one as long: its 2022 remaster.
         missingIsrc = "GBARL9300135"
         assertEquals("https://tidal.com/browse/track/491206012", find(MusicService.TIDAL, song))
-        assertEquals("GB5KW2103369", fake.requestedUrls.last().toHttpUrl().queryParameter("isrc"))
+        assertTrue("GB5KW2103369" in isrcsAsked())
+        fake.requestedUrls.clear()
         missingIsrc = ""
         // A remix is another recording, under its own ISRC, which TIDAL doesn't know here.
         assertNull(find(MusicService.TIDAL, MusicMetadata("Never Gonna Give You Up (Cake Mix)", "Rick Astley", lengthMs = 347_000)))
-        assertEquals("GBARL8700068", fake.requestedUrls.last().toHttpUrl().queryParameter("isrc"))
+        assertTrue("GBARL8700068" in isrcsAsked())
+        fake.requestedUrls.clear()
         assertEquals("https://tidal.com/browse/album/1550545", find(MusicService.TIDAL, MusicMetadata("Discovery", "Daft Punk", ItemType.ALBUM)))
         assertNull(find(MusicService.TIDAL, MusicMetadata("Discovery", "Someone Else", ItemType.ALBUM)))
         assertEquals("https://tidal.com/browse/artist/1798", find(MusicService.TIDAL, MusicMetadata("Rick Astley", "", ItemType.ARTIST)))
@@ -4929,13 +4934,35 @@ class ExactMatcherTest {
         // Deezer failing for one album page in another way passes it over too.
         firstAlbum = """{"error":{"type":"ParameterException","message":"empty parameter","code":500}}"""
         assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1550545"), matcher().lookFor(MusicService.TIDAL, album))
-        // Deezer over its quota, or busy, would fail the rest too: none is asked after it.
+        // Deezer over its quota, or busy, would fail the rest too: the lookup fails, though the next album was found.
         for (busy in listOf(4, 700)) {
             firstAlbum = """{"error":{"type":"Exception","message":"Quota limit exceeded","code":$busy}}"""
-            fake.requestedUrls.clear()
             assertEquals(ExactMatcher.Match.Failed, matcher().lookFor(MusicService.TIDAL, album))
-            assertTrue(fake.requestedUrls.none { "/album/302127" in it || "api.tidal.com" in it })
         }
+    }
+
+    @Test
+    fun tidalCodesAreLookedUpAtOnceAndTheLikeliestFoundWins() = runBlocking {
+        val secondAsked = CountDownLatch(1)
+        var askedAtOnce = false
+        fake.handler = { request ->
+            when (request.url.queryParameter("isrc")) {
+                null -> FakeSpotify.html(request, tidalFixture("deezer-search-track-isrc"))
+                // The likeliest ISRC answers only once the next was asked, so they're asked at once, and after it.
+                "GBARL9300135" -> {
+                    askedAtOnce = secondAsked.await(5, SECONDS)
+                    FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc"))
+                }
+                "GB5KW2103369" -> {
+                    secondAsked.countDown()
+                    FakeSpotify.html(request, """{"items":[{"id":7,"title":"Never Gonna Give You Up","artists":[{"name":"Rick Astley"}],"duration":213}]}""")
+                }
+                else -> FakeSpotify.html(request, """{"items":[],"totalNumberOfItems":0}""")
+            }
+        }
+        val song = MusicMetadata("Never Gonna Give You Up", "Rick Astley", lengthMs = 213_573)
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/491206012"), matcher().lookFor(MusicService.TIDAL, song))
+        assertTrue(askedAtOnce)
     }
 
     /** What Deezer or TIDAL really answered, trimmed, in test/resources/tidal/. */

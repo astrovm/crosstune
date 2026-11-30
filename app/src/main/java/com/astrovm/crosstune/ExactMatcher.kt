@@ -699,25 +699,38 @@ internal class ExactMatcher(
     }
 
     /**
-     * What [find] finds for the first of [candidates] it finds anything for, the likeliest first. One that fails, as
-     * TIDAL failing for one code, is passed over for the next; but then none found is no answer, as the one that
-     * failed may have been it. Deezer without the thing asked, as an album taken down, is none for that one; Deezer
-     * busy fails them all, as it would fail the rest too.
+     * What [find] finds for the first of [candidates] it finds anything for, the likeliest first. They're all asked
+     * at once, so the lookup takes as long as the slowest, not as all of them, but the likeliest found still wins
+     * over one that answered sooner. One that fails, as TIDAL failing for one code, is passed over for the next;
+     * but then none found is no answer, as the one that failed may have been it. Deezer without the thing asked,
+     * as an album taken down, is none for that one; Deezer busy fails the rest, as it would fail them too.
      */
-    private suspend fun <T, R : Any> firstFound(candidates: List<T>, find: suspend (T) -> R?): R? {
-        var failure: Exception? = null
-        for (candidate in candidates) {
-            try {
-                find(candidate)?.let { return it }
-            } catch (e: IOException) {
-                if (e is DeezerError && e.busy) throw e
-                if (!(e is DeezerError && e.code == DEEZER_NO_DATA)) failure = failure ?: e
-            } catch (e: JSONException) {
-                failure = failure ?: e
+    private suspend fun <T, R : Any> firstFound(candidates: List<T>, find: suspend (T) -> R?): R? = coroutineScope {
+        val tries = candidates.map { candidate -> async { tried { find(candidate) } } }
+        try {
+            var failure: Throwable? = null
+            for (tried in tries) {
+                val answer = tried.await()
+                val error = answer.exceptionOrNull()
+                if (error is DeezerError && error.busy) throw error
+                answer.getOrNull()?.let { return@coroutineScope it }
+                failure = failure ?: error
             }
+            failure?.let { throw it }
+            null
+        } finally {
+            // What's still asked is no longer needed.
+            tries.forEach { it.cancel() }
         }
-        failure?.let { throw it }
-        return null
+    }
+
+    /** What [find] found, or none when Deezer hasn't got what it asked, or what failed it. */
+    private suspend fun <R> tried(find: suspend () -> R?): Result<R?> = try {
+        Result.success(find())
+    } catch (e: IOException) {
+        if (e is DeezerError && e.code == DEEZER_NO_DATA) Result.success(null) else Result.failure(e)
+    } catch (e: JSONException) {
+        Result.failure(e)
     }
 
     /** [items] with TIDAL's most played first: a song is on its own album and on compilations, and its album's is played most. */

@@ -163,21 +163,25 @@ async function findOnTidal(metadata: Metadata, apis: Apis): Promise<string | und
 }
 
 /**
- * What [find] finds for the first of [candidates] it finds anything for, the likeliest first. One that fails, as
- * TIDAL failing for one code, is passed over for the next; but then none found is no answer, as the one that
- * failed may have been it. Deezer without the thing asked, as an album taken down, is none for that one; Deezer
- * busy fails them all, as it would fail the rest too.
+ * What [find] finds for the first of [candidates] it finds anything for, the likeliest first. They're all asked
+ * at once, so the lookup takes as long as the slowest, not as all of them, but the likeliest found still wins
+ * over one that answered sooner. One that fails, as TIDAL failing for one code, is passed over for the next;
+ * but then none found is no answer, as the one that failed may have been it. Deezer without the thing asked,
+ * as an album taken down, is none for that one; Deezer busy fails the rest, as it would fail them too.
  */
 async function firstFound<T, R>(candidates: T[], find: (candidate: T) => Promise<R | undefined>): Promise<R | undefined> {
-  let failure: Unreachable | undefined;
-  for (const candidate of candidates) {
-    try {
-      const found = await find(candidate);
-      if (found !== undefined) return found;
-    } catch (error) {
-      if (!(error instanceof Unreachable) || (error instanceof DeezerError && error.busy)) throw error;
-      if (!(error instanceof DeezerError && error.noData)) failure ??= error;
+  // Each settles, so one that fails after the answer is known is no unhandled rejection.
+  const tries = candidates.map((candidate) => find(candidate).then((found) => ({ found }), (error: unknown) => ({ error })));
+  let failure: unknown;
+  for (const tried of tries) {
+    const answer = await tried;
+    if (!("error" in answer)) {
+      if (answer.found !== undefined) return answer.found;
+      continue;
     }
+    const { error } = answer;
+    if (!(error instanceof Unreachable) || (error instanceof DeezerError && error.busy)) throw error;
+    if (!(error instanceof DeezerError && error.noData)) failure ??= error;
   }
   if (failure !== undefined) throw failure;
   return undefined;
