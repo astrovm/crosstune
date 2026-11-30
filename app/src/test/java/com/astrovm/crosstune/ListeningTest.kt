@@ -3924,27 +3924,38 @@ class ListeningTest {
     fun aVideoShazamPlacedInAnotherTakeIsStillDoubtedByMusicAloneHeardWhereTheyreTimed() = musicAloneHeardWithALeadFrom(100_000, doubted = true)
 
     /**
-     * Issue #689: the speech model heard a sung while as music alone, and the lines went dark for a minute, though every
-     * fingerprint put the song where the words are timed, in a recording as long as theirs, [lengthMs]. One of another
-     * length may be another take, with more before the song than the one they're timed for: there they're still [doubted].
+     * Issue #689: the speech model heard a sung while as music alone before the video's lead was known, and the lines
+     * stayed dark for a minute, though every fingerprint put the song where the words are timed, in a recording as long
+     * as theirs, [lengthMs]. One of another length may be another take, with more before the song than the one they're
+     * timed for: there they're still [doubted] once the lead is known.
      */
     private fun musicAloneHeardWithALeadFrom(lengthMs: Long, doubted: Boolean) {
         val realSinging = MainActivity.singingFactory
-        val singing = NoVoice()
-        MainActivity.singingFactory = { _, _ -> singing }
+        // One while heard, as music alone: the next takes as long as a while does on the phone, past the lead.
+        MainActivity.singingFactory = { _, _ -> NoVoice(answers = 1) }
         try {
             val hearing = FakeHearing()
             // Lines sung after where the song's placed, enough of them to be heard for.
             val phone = videoWithWords(hearing, synced = "[00:00.00] Demo one\\n[00:10.00] Demo two\\n[00:30.00] Sing to me tonight\\n[00:33.00] Under the bright stars\\n[00:36.00] Hold the morning light")
             waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
             val song = checkNotNull(controllerModel().uiState.lyricsFor) { "Expected controllerModel().uiState.lyricsFor to be non-null" }
-            hearIntro(phone, hearing, 0..2, lengthMs = lengthMs)
-            waitUntil(TIMEOUT_MS) { LeadStore(prefs()).load(song) != null }
-            // The singing's heard where the next line is sung, some seconds on.
+            // Two hearings are too few to know the lead by.
+            hearIntro(phone, hearing, 0..1, lengthMs = lengthMs)
+            waitUntil(TIMEOUT_MS) { hearing.listens == 3 }
+            assertNull(LeadStore(prefs()).load(song))
+            // The singing's heard where the next lines are sung, some seconds on, as music alone: no line's shown sung.
+            TimingLog.clear()
             shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(20))
-            waitUntil(TIMEOUT_MS) { singing.hears > 0 }
+            waitUntil(TIMEOUT_MS) { "sung nothing to place" in TimingLog.lastMinute() }
+            waitUntil(TIMEOUT_MS) { controllerModel().uiState.following?.timingKnown == false }
+            // The third, where the video is now, puts the song where the words are timed.
+            composeRule.runOnIdle {
+                val at = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.clock.positionAt(SystemClock.elapsedRealtime())
+                hearing.song("Demo", (at - 10_000) / 1000.0, lengthMs = lengthMs)
+            }
+            waitUntil(TIMEOUT_MS) { LeadStore(prefs()).load(song) != null }
             composeRule.waitForIdle()
-            assertEquals(!doubted, controllerModel().uiState.following?.timingKnown)
+            assertEquals(TimingLog.lastMinute(), !doubted, controllerModel().uiState.following?.timingKnown)
         } finally {
             MainActivity.singingFactory = realSinging
         }
@@ -4284,8 +4295,11 @@ class ListeningTest {
         return phone
     }
 
-    /** Hears music and no voice in whatever it's given, as an instrumental's: counts how often it's asked. */
-    private class NoVoice : SingingHearing {
+    /**
+     * Hears music and no voice in whatever it's given, as an instrumental's: counts how often it's asked. Past
+     * [answers] whiles, the next is still being heard, as a while on the phone takes 20 seconds.
+     */
+    private class NoVoice(private val answers: Int = Int.MAX_VALUE) : SingingHearing {
         @Volatile
         var hears = 0
 
@@ -4295,6 +4309,7 @@ class ListeningTest {
         override suspend fun fetchModel() = true
 
         override suspend fun hear(language: String?, first: (suspend (Sung) -> Boolean)?): Sung {
+            if (hears >= answers) kotlinx.coroutines.awaitCancellation()
             hears++
             return Sung(0, listOf(HeardWord("[Music]", 0)))
         }
