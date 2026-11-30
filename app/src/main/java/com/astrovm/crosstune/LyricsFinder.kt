@@ -264,12 +264,13 @@ private fun <T> List<T>.withoutClosingHeading(song: MusicMetadata, text: (T) -> 
  * Flashing Lights lyrics", "MeAcostumbre（feat.BadBunny（我习惯了（Explicit-Arcangel/BadBunny（坏痞兔".
  */
 private fun isHeading(line: String, song: MusicMetadata): Boolean {
-    val title = SongNames.normalize(SongNames.bareTitle(song.title))
+    // Read narrow, as the artists are: "℃-ute" is "cute" in the heading too.
+    val title = SongNames.normalize(SongNames.narrow(SongNames.bareTitle(song.title)))
     val artists = SongNames.artists(song.artist)
-    var rest = SongNames.normalize(line)
+    var rest = SongNames.normalize(SongNames.narrow(line))
     if (title.isEmpty() || title !in rest || artists.none { it in rest }) return false
     // Longest first, so a name doesn't break up a longer one holding it.
-    val said = (listOf(title) + artists + song.title.split(' ').map(SongNames::normalize) + headingWords)
+    val said = (listOf(title) + artists + SongNames.narrow(song.title).split(' ').map(SongNames::normalize) + headingWords)
     said.sortedByDescending { it.length }.forEach { rest = rest.replace(it, "") }
     return rest.all { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
 }

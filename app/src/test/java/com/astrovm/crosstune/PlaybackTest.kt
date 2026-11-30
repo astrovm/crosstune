@@ -1274,6 +1274,74 @@ class PlaybackTest {
     }
 
     @Test
+    fun aShortVersionAskedForIsntTakenForAnAdThoughALongerOnePlayedBefore() {
+        allow()
+        // The album version played before, 4:13 long.
+        SteadyLengths(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)).of("Song 2", "Blur", 253_000)
+        val music = player("com.google.android.apps.youtube.music", "YouTube Music", "Song 2", "Blur", album = "Blur", position = 5_000, duration = 90_000)
+        shadowOf(sessions).addController(music)
+        // Asked for its 1:31 radio edit, by a link that says how long it is: YouTube Music's 1:30 is that edit, playing, not an ad.
+        val edit = MusicMetadata("Song 2", "Blur", lengthMs = 91_000)
+        val seen = followed(edit)
+        assertEquals(PlaybackClock(5_000, PLAYED_AT), checkNotNull(seen.last()).clock)
+        assertFalse(checkNotNull(seen.last()).ad)
+        assertEquals(90_000L, checkNotNull(seen.last()).durationMs)
+        // A link's length may be off by as much as any two recordings of the song are.
+        assertFalse(checkNotNull(followed(edit.copy(lengthMs = 90_000 + ExactMatcher.SAME_LENGTH_MS)).last()).ad)
+        // Not when nothing's asked: a short version heard without a link still waits for "its ad" to end (Issue #1222).
+        assertTrue(checkNotNull(followed(edit.copy(lengthMs = null)).last()).ad)
+    }
+
+    @Test
+    fun youTubesAdsBeforeAVideoAreWaitedOutWhenTheSongIsKnownLonger() {
+        allow()
+        sounding()
+        // Recorded on a Samsung (Issue #1257): Play in YouTube of a song YouTube Music said is 5:59 long. Two ads came
+        // first, under the video's name, each with its own length, and neither could be moved in.
+        val video = player(MusicService.YOUTUBE.packageName, "YouTube", "Bohemian Rhapsody", "Queen", actions = YOUTUBE_AD, position = 2_382, duration = 13_000)
+        shadowOf(sessions).addController(video)
+        val seen = followed(MusicMetadata("Bohemian Rhapsody", "Queen", lengthMs = 359_491))
+        // So the song waits at its start through them, as long as it is.
+        assertTrue(seen.now().ad)
+        assertEquals(PlaybackClock(0, PLAYED_AT, playing = false), seen.now().clock)
+        assertEquals(359_491L, seen.now().durationMs)
+        video.playsVideo(10_000, 420, PLAYED_AT + 16_414, YOUTUBE_AD)
+        assertTrue(seen.now().ad)
+        assertEquals(PlaybackClock(0, PLAYED_AT + 16_414, playing = false), seen.now().clock)
+        // Then the video, which can be moved in: the song, from where YouTube says it is.
+        video.playsVideo(359_000, 85, PLAYED_AT + 31_470, YOUTUBE_VIDEO)
+        assertFalse(seen.now().ad)
+        assertEquals(PlaybackClock(85, PLAYED_AT + 31_470), seen.now().clock)
+        assertEquals(359_000L, seen.now().durationMs)
+    }
+
+    @Test
+    fun aYouTubeVideoThatCanBeMovedInOrIsAsLongAsAskedIsntTakenForAnAd() {
+        allow()
+        fun video(actions: Long) = player(MusicService.YOUTUBE.packageName, "YouTube", "Song 2", "Blur", actions = actions, position = 5_000, duration = 120_000)
+            .also { ShadowMediaSessionManager.reset(); shadowOf(sessions).addController(it) }
+        // A short video, though the song is known longer: one that can be moved in is the video.
+        video(YOUTUBE_VIDEO)
+        val long = MusicMetadata("Song 2", "Blur", lengthMs = 253_000)
+        assertFalse(checkNotNull(followed(long).last()).ad)
+        // One that can't, as long as the song asked for, is the song.
+        video(YOUTUBE_AD)
+        val short = followed(long.copy(lengthMs = 121_000))
+        assertFalse(checkNotNull(short.last()).ad)
+        assertEquals(PlaybackClock(5_000, PLAYED_AT), checkNotNull(short.last()).clock)
+        // With no length known for it, e.g. from a YouTube link, an ad is still taken for the video, as Issue #1221 says for YouTube Music.
+        assertFalse(checkNotNull(followed(long.copy(lengthMs = null)).last()).ad)
+    }
+
+    /** Heard to play something else under the same name, as long as [lengthMs]. */
+    private fun MediaController.playsVideo(lengthMs: Long, position: Long, updated: Long, actions: Long) {
+        shadowOf(this).executeOnMetadataChanged(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, metadata?.getString(MediaMetadata.METADATA_KEY_TITLE))
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)).putLong(MediaMetadata.METADATA_KEY_DURATION, lengthMs).build())
+        shadowOf(this).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, position, 1f, updated).setActions(actions).build())
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
     fun anAdIsShorterThanTheLongestAdForASongNoShorterThanIt() {
         allow()
         val asked = MusicMetadata("Cross My Heart", "Jody Watley", lengthMs = 210_674)
@@ -1282,6 +1350,9 @@ class PlaybackTest {
         // Just before each song, YouTube Music says it's 0 long for a moment: the song, where it says.
         said(0)
         assertEquals(PlaybackClock(1_000, PLAYED_AT), checkNotNull(followed(asked).last()) { "Expected followed(asked).last() to be non-null" }.clock)
+        // Once it says a length, however short, that's the ad's, and the song is as long as asked.
+        said(1)
+        assertEquals(210_674L, playback.recording(asked)?.lengthMs)
         // As long as the longest ad, it's a version of the song, though a longer one played before.
         SteadyLengths(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)).of("Cross My Heart", "Jody Watley", 210_674)
         said(LONGEST_AD_MS)
@@ -6657,5 +6728,9 @@ class PlaybackTest {
     private companion object {
         const val NOW = 500_000L
         const val PLAYED_AT = 400_000L
+
+        /** What YouTube said it can do, recorded on a Samsung: under an ad before a video, all but move in it. */
+        const val YOUTUBE_AD = 8_359L
+        const val YOUTUBE_VIDEO = YOUTUBE_AD or PlaybackState.ACTION_SEEK_TO
     }
 }

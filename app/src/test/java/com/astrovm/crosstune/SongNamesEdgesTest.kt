@@ -12,6 +12,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 class SongNamesEdgesTest {
 
+    /** A title's "6 ft. Under" is a height, but a credit has none: its guest is cut after a number too. */
+    @Test
+    fun aCreditsGuestIsCutAfterANumber() {
+        assertEquals("112", SongNames.withoutGuests("112 feat. Guest"))
+        assertEquals("Blink-182", SongNames.withoutGuests("Blink-182 ft. Guest"))
+        assertEquals("Band", SongNames.withoutGuests("Band (feat. Guest)"))
+    }
+
     @Test
     fun recordingNotesUseEveryTitleDelimiterWithoutLosingTheName() {
         val tags = listOf("(Live)", "[Live]", "【Live】", "「Live」", "〔Live〕", "（Live）", "［Live］", " - Live", " – Live", " — Live")

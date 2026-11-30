@@ -168,7 +168,7 @@
     ],
     [
       "p",
-      "Die Erweiterung für Chrome, Edge, Brave und Firefox funktioniert nur auf den unterstützten Musikseiten. Sie sendet Titel und Künstler eines Links dorthin, wohin es die App tut, und, nur solange ihre Songtext-Leiste offen ist, an LRCLIB, YouTube Music, NetEase Cloud Music, Letras und Genius. Ihre Einstellungen bleiben im Browser, und sie sendet nichts an den Entwickler."
+      "Die Erweiterung für Chrome, Edge, Brave und Firefox funktioniert nur auf den unterstützten Musikseiten. Sie sendet Titel und Künstler eines Links dorthin, wohin es die App tut, und, nur solange ihre Songtext-Leiste offen ist, an LRCLIB, YouTube Music, NetEase Cloud Music, Letras und Genius. Ist die Übersetzung im Panel an, gehen die Zeilen an Google Translate oder an MyMemory. Eine Zeile, die dein Browser sicher in deiner Sprache erkennt, wird nicht gesendet. Eine Zeile, die er nicht erkennt, wird gesendet, auch wenn sie in deiner Sprache ist. Lateinische Buchstaben werden in deinem Browser berechnet. Ihre Einstellungen bleiben im Browser, und sie sendet nichts an den Entwickler."
     ],
     [
       "h2",

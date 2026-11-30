@@ -2636,11 +2636,12 @@ internal class ExactMatcher(
         return sharesLead(artist, SongNames.artists(metadata.artist), leadArtists(metadata.artist))
     }
 
-    /** As [matches], loosely: a guest both credits feature still leads neither. */
+    /** As [matches], loosely: a guest both credits feature still leads neither, if the leads are in one script. */
     private fun looselyMatches(metadata: MusicMetadata, name: String, artist: String): Boolean =
         SongNames.wordsMatch(name, metadata.title) && SongNames.artistInside(artist, metadata.artist) &&
-            (SongNames.artistInside(SongNames.withoutFeaturing(artist), metadata.artist) ||
-                SongNames.artistInside(artist, SongNames.withoutFeaturing(metadata.artist)))
+            (SongNames.artistInside(SongNames.withoutGuests(artist), metadata.artist) ||
+                SongNames.artistInside(artist, SongNames.withoutGuests(metadata.artist)) ||
+                !leadsInOneScript(leadArtists(artist), leadArtists(metadata.artist)))
 
     internal companion object {
         private const val APPLE_PROOF_WAIT_MS = 500L
@@ -2756,19 +2757,40 @@ private val MusicMetadata.linkLengthMs: Long? get() = lengthMs?.takeIf { it > 0 
 private fun sameRecordingLength(time: Long?, wanted: Long): Boolean =
     time != null && kotlin.math.abs(time - wanted) <= SAME_RECORDING_LENGTH_MS
 
-/** The artists of [credit] before its guests: "Band" of "Band feat. Guest". */
-private fun leadArtists(credit: String): Set<String> = SongNames.artists(SongNames.withoutFeaturing(credit))
+/** The artists of [credit] before its guests: "Band" of "Band feat. Guest", "112" of "112 feat. Guest". */
+private fun leadArtists(credit: String): Set<String> = SongNames.artists(SongNames.withoutGuests(credit))
 
 /**
  * [credit] shares an artist with [wanted], one that leads either credit: a guest both feature, "Other Band feat. Guest"
- * for "Band feat. Guest", is another band's song.
+ * for "Band feat. Guest", is another band's song. Unless the leads share no script, as "米津玄師" and "Kenshi Yonezu":
+ * those may be one artist written two ways, so the guest is enough.
  */
 private fun sharesLead(credit: String, wanted: Set<String>, wantedLeads: Set<String>): Boolean {
     val shared = SongNames.artists(credit).filter(wanted::contains)
     if (shared.isEmpty()) return false
     val leads = wantedLeads + leadArtists(credit)
-    return shared.any(leads::contains)
+    return shared.any(leads::contains) || !leadsInOneScript(leadArtists(credit), wantedLeads)
 }
+
+/**
+ * Some name of [one] and of [other] is in the same script, so the two can be told apart. A name with no letters of a
+ * script of its own, "112", is written as Latin credits write it: it isn't "Band" or "702", but it may be a name written
+ * in Han elsewhere. Leads that are all signs, "!!!", are told apart from any: another writing of them is rare.
+ */
+private fun leadsInOneScript(one: Set<String>, other: Set<String>): Boolean {
+    fun scripts(names: Set<String>) = names.flatMap { name ->
+        (name.filter(Char::isLetter).map { Character.UnicodeScript.of(it.code) }.toSet() - SHARED_SCRIPTS).ifEmpty { setOf(Character.UnicodeScript.LATIN) }
+    }.toSet()
+    val ours = scripts(one)
+    val theirs = scripts(other)
+    return ours.isEmpty() || theirs.isEmpty() || ours.any(theirs::contains)
+}
+
+/**
+ * The scripts Unicode gives a sign more than one script writes with, as the long vowel mark "ー" both kana write: the
+ * sign says nothing of which script a name is in.
+ */
+private val SHARED_SCRIPTS = setOf(Character.UnicodeScript.COMMON, Character.UnicodeScript.INHERITED)
 
 /** Compare already-normalized video titles and all known recording durations. */
 internal fun sameVideoEvidence(

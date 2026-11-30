@@ -2,6 +2,7 @@
 
 import { fitsLength, type Line, type Lyrics } from "./lyrics.ts";
 import type { Position, TabSong } from "./song.ts";
+import { untranslatedTag } from "./translation.ts";
 
 export { fitsLength } from "./lyrics.ts";
 
@@ -46,4 +47,12 @@ export function activeLine(lines: readonly Line[], positionMs: number): number {
 /** Whether lines can follow the music: the site says where it is, and they're timed for this recording. */
 export function follows(lyrics: Lyrics | null, position: Position | null): boolean {
   return position !== null && lyrics?.kind === "found" && lyrics.lines.length > 0 && fitsLength(lyrics.lengthMs, position.durationMs);
+}
+
+/**
+ * Whether words sung in [language] can be translated into [target]: not while the browser is still
+ * reading which language they're in, undefined, nor when they're in [target] already. Not sure, null, they can.
+ */
+export function translates(language: string | null | undefined, target: string): boolean {
+  return language !== undefined && language !== untranslatedTag(target);
 }

@@ -1159,6 +1159,17 @@ class LyricsFinderTest {
         assertEquals((listOf("ft. Someone") + sung).joinToString("\n"), cleaned("Hatsukoi", "ft. Someone"))
     }
 
+    @Test
+    fun aHeadingThatWritesTheNamesInCompatibilityFormsIsLeftOut() {
+        val sung = listOf("五月雨は緑色", "悲しくさせたよ")
+        fun cleaned(song: MusicMetadata, heading: String) =
+            LyricsFinder.cleaned(Lyrics.Found((listOf(heading) + sung).joinToString("\n"), source = LyricsFinder.NETEASE), song).words
+        val words = sung.joinToString("\n")
+        // "℃" is "°C" in the credit and in the heading alike, and wide letters are narrow ones.
+        assertEquals(words, cleaned(MusicMetadata("Hatsukoi", "℃-ute"), "℃-ute - Hatsukoi lyrics"))
+        assertEquals(words, cleaned(MusicMetadata("Ｈａｔｓｕｋｏｉ", "Ｈｉｒｏｋｏ Ｍｉｔａ"), "Ｈｉｒｏｋｏ Ｍｉｔａ - Ｈａｔｓｕｋｏｉ"))
+    }
+
     private val loudLines = "WE WALK WITH MIRA THROUGH THE NIGHT\nWE WAIT BY THE RIVER UNTIL DAWN"
     private val namedLines = "We walk\nWith Mira through the night\nWe wait by the river until dawn"
     private val recasedLines = "We walk with Mira through the night\nWe wait by the river until dawn"

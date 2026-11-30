@@ -232,6 +232,27 @@ class MatcherEditionsTest {
         assertEquals("remix000000", opens(link.copy(title = "Song (Live Remix)"), listOf(live, remix), emptyList(), ""))
     }
 
+    /**
+     * PR #1335's review: a live link's take that says how or where it was played is the link's, alone or after a live
+     * remix, as main opened it alone. Another arrangement of the live take isn't.
+     */
+    @Test
+    fun aLiveLinkOpensItsTakeSaidAnotherWay() {
+        val link = MusicMetadata("Song (Live)", "Artist", lengthMs = 240_000)
+        val remix = row("Song (Live Remix)", "Artist • Live at X • 4:00", "remix000000")
+        for (appleResults in listOf(null, "", apple("Song (Live)", "Artist", 240_000, 11, "Live at X"))) {
+            for (name in listOf("Song (Live ver.)", "Song (En Vivo)", "Song (Ao Vivo)", "Song (En Directo)", "Song (Live) [MTV Unplugged]",
+                "Song (Live Session)", "Song (Live in Concert)", "Song (Live at Wembley, World Tour 2019)")) {
+                val take = row(name, "Artist • Live at X • 4:00", "take0000000")
+                assertEquals("$name, $appleResults", "take0000000", opens(link, listOf(take), emptyList(), appleResults))
+                assertEquals("$name, $appleResults", "take0000000", opens(link, listOf(remix, take), emptyList(), appleResults))
+            }
+            for (name in listOf("Song (Live Acoustic)", "Song (Live Cover)", "Song (Live Karaoke)", "Song (Live Instrumental)")) {
+                assertEquals("$name, $appleResults", null, opens(link, listOf(row(name, "Artist • Live at X • 4:00", "take0000000")), emptyList(), appleResults))
+            }
+        }
+    }
+
     /** Issue #1250: a song row whose video, the same ID, says it's a disco version is no plain link's cut. */
     @Test
     fun aRowWhoseVideoSaysDiscoVersionIsNotThePlainLinks() {
@@ -257,6 +278,111 @@ class MatcherEditionsTest {
         assertEquals("own00000000", opens(link, listOf(row("Song", "Band feat. Guest • Album • 7:27", "own00000000")), emptyList(), ""))
         assertEquals("own00000000", opens(link, listOf(row("Song", "Guest, Band • Album • 7:27", "own00000000")), emptyList(), ""))
         assertEquals("other000000", opens(link.copy(artist = "Guest"), listOf(other), emptyList(), ""))
+    }
+
+    /**
+     * PR #1335's review: the link's lead written in another script, "米津玄師" for "Kenshi Yonezu", can't be told from another
+     * artist, so the guest both credits share still matches, as on main, on YouTube Music, Apple Music and Deezer.
+     */
+    @Test
+    fun aSharedGuestMatchesWhenTheLeadIsInAnotherScript() {
+        val link = MusicMetadata("Song", "Kenshi Yonezu feat. Guest", lengthMs = 240_000)
+        val credit = "米津玄師 feat. Guest"
+        val row = row("Song", "$credit • Album • 4:00", "jp000000000")
+        for (appleResults in listOf(null, "", apple("Song", credit, 240_000, 11, "Album"))) {
+            assertEquals("$appleResults", "jp000000000", opens(link, listOf(row), emptyList(), appleResults))
+        }
+        val appleHit = JSONObject(apple("Song", credit, 240_000, 11, "Album")).put("trackViewUrl", "https://music.apple.com/us/song/11").toString()
+        serve(emptyList(), emptyList(), appleHit)
+        assertEquals("https://music.apple.com/us/song/11", runBlocking { ExactMatcher(fake.client(), "US").find(MusicService.APPLE_MUSIC, link) })
+        serve(emptyList(), emptyList(), "", deezer = """[{"id":1,"title":"Song","artist":{"name":"$credit"},"duration":240,"link":"https://www.deezer.com/track/1"}]""")
+        assertEquals("https://www.deezer.com/track/1", runBlocking { ExactMatcher(fake.client(), "US").find(MusicService.DEEZER, link) })
+        // Two leads in one script are told apart: another band's song still isn't the link's.
+        val other = apple("Song", "Other Band feat. Guest", 240_000, 12, "Album")
+        assertEquals(null, opens(link.copy(artist = "Band feat. Guest"), listOf(row("Song", "Other Band feat. Guest • Album • 4:00", "other000000")), emptyList(), other))
+    }
+
+    /** YouTube Music queues [metadata] with the rows [songs] and Apple's search [appleResults]: the video it opens. */
+    private fun queue(metadata: MusicMetadata, songs: List<String>, appleResults: String?): String? {
+        serve(songs, emptyList(), appleResults)
+        return runBlocking { ExactMatcher(fake.client(), "US").youtubeQueue(MusicService.YOUTUBE_MUSIC, listOf(metadata)) {} }?.url?.removePrefix(WATCH)
+    }
+
+    /** What a link to "Song" by [wanted] opens of a "Song" by [found]: on YouTube Music, Apple Music and Deezer. */
+    private fun opensOfAnother(wanted: String, found: String): List<String?> {
+        val link = MusicMetadata("Song", wanted, lengthMs = 240_000)
+        val onYouTube = opens(link, listOf(row("Song", "$found • Album • 4:00", "other000000")), emptyList(), "")
+        serve(emptyList(), emptyList(), JSONObject(apple("Song", found, 240_000, 11, "Album")).put("trackViewUrl", "https://music.apple.com/us/song/11").toString())
+        val onApple = runBlocking { ExactMatcher(fake.client(), "US").find(MusicService.APPLE_MUSIC, link) }
+        serve(emptyList(), emptyList(), "", deezer = """[{"id":1,"title":"Song","artist":{"name":"$found"},"duration":240,"link":"https://www.deezer.com/track/1"}]""")
+        val onDeezer = runBlocking { ExactMatcher(fake.client(), "US").find(MusicService.DEEZER, link) }
+        return listOf(onYouTube, onApple, onDeezer)
+    }
+
+    private val openedEverywhere = listOf("other000000", "https://music.apple.com/us/song/11", "https://www.deezer.com/track/1")
+
+    /**
+     * PR #1335's second review: a title only the loose reading takes, "Hello World" for "Hello World (From Movie)", with the
+     * lead in another script and the guest shared, still opens: in a queue, by the row's loose name, and on its own, by
+     * the song Apple names loosely. Another band in the link's script doesn't.
+     */
+    @Test
+    fun aLooseTitleWithTheLeadInAnotherScriptStillOpens() {
+        val link = MusicMetadata("Hello World (From Movie)", "Kenshi Yonezu feat. Guest", lengthMs = 262_000)
+        val jp = row("Hello World", "米津玄師 feat. Guest • Album • 4:22", "jp000000000")
+        assertEquals("jp000000000", queue(link, listOf(jp), ""))
+        assertEquals("jp000000000", queue(link, listOf(jp), null))
+        assertEquals("jp000000000", opens(link, listOf(jp), emptyList(), apple("Hello World", "米津玄師 feat. Guest", 262_000, 11, "Album")))
+        val other = row("Hello World", "Other Band feat. Guest • Album • 4:22", "other000000")
+        assertEquals(null, queue(link.copy(artist = "Band feat. Guest"), listOf(other), ""))
+    }
+
+    /**
+     * PR #1335's third review: a lead that ends in a number, "112" or "Sum 41", keeps the guest after it in the loose
+     * reading too, so another band's song with the same guest opens nowhere, either way round.
+     */
+    @Test
+    fun aLooseTitleIsToldApartFromALeadThatEndsInANumber() {
+        val pairs = listOf("Band" to "112", "112" to "Band", "Band" to "Sum 41", "Sum 41" to "Band", "UB40" to "Band", "Band 42" to "Level 42")
+        for ((wanted, found) in pairs) {
+            val link = MusicMetadata("Hello World (From Movie)", "$wanted feat. Guest", lengthMs = 262_000)
+            val other = row("Hello World", "$found feat. Guest • Album • 4:22", "other000000")
+            assertEquals(found, null, queue(link, listOf(other), ""))
+            assertEquals(found, null, queue(link, listOf(other), null))
+            assertEquals(found, null, opens(link, listOf(other), emptyList(), apple("Hello World", "$found feat. Guest", 262_000, 11, "Album")))
+        }
+        // The band's own song still opens loosely.
+        val own = row("Hello World", "Sum 41 feat. Guest • Album • 4:22", "own00000000")
+        assertEquals("own00000000", queue(MusicMetadata("Hello World (From Movie)", "Sum 41 feat. Guest", lengthMs = 262_000), listOf(own), ""))
+    }
+
+    /**
+     * PR #1335's second and third reviews: a lead with no letters, "112", is written as Latin credits write it, so a guest
+     * both credits share is no match for another lead in Latin, either way round. A lead that's all signs, "!!!", is told
+     * apart from any: another writing of it is rare.
+     */
+    @Test
+    fun aLeadWithNoLettersIsToldApartFromAnother() {
+        val pairs = listOf("Band" to "112", "112" to "Band", "112" to "702", "Band" to "!!!", "!!!" to "Band")
+        for ((wanted, found) in pairs) {
+            assertEquals(found, listOf(null, null, null), opensOfAnother("$wanted feat. Guest", "$found feat. Guest"))
+        }
+        // The band's own row still opens.
+        assertEquals("own00000000", opens(MusicMetadata("Song", "112 feat. Guest", lengthMs = 240_000),
+            listOf(row("Song", "112 feat. Guest • Album • 4:00", "own00000000")), emptyList(), ""))
+    }
+
+    /**
+     * PR #1335's third review: a name in digits may be one written in Han elsewhere, so with a shared guest it opens, as on
+     * main. Written wide, "１１２" is "112" itself. A name in hiragana may be the one in katakana, "ー" and all, but two in
+     * katakana are told apart.
+     */
+    @Test
+    fun aNameWrittenTwoWaysWithTheGuestStillOpens() {
+        for ((wanted, found) in listOf("831" to "八三夭", "八三夭" to "831", "112" to "１１２", "１１２" to "112", "そーだ" to "ソーダ")) {
+            assertEquals(found, openedEverywhere, opensOfAnother("$wanted feat. Guest", "$found feat. Guest"))
+        }
+        assertEquals(listOf(null, null, null), opensOfAnother("ソーダ feat. Guest", "コーラ feat. Guest"))
     }
 
     /** Issue #1250: for a plain link, an unmarked row as long as it beats a disco version's row listed before it. */
