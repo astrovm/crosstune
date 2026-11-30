@@ -467,6 +467,19 @@ class SungTimingTest {
     }
 
     @Test
+    fun onlyAPhraseHeardAsOneWordIsSpreadTillTheNextWord() {
+        val syllableMs = SpokenWords.sungLetters("さ") * SungTiming.LETTER_MS
+        // A word of four syllables heard alone takes its own time, however long till the next word: a rest, or a word missed.
+        assertEquals(listOf(0L, 1, 2, 3).map { it * syllableMs }, SpokenWords.heardFrom("さくらの", 0, opening = false, untilMs = 10_000, followed = true).map { it.ms })
+        // Five are a phrase: its syllables take the time till the next word heard, at most as slow as a syllable is sung.
+        val slowest = SpokenWords.sungLetters("さ") * SungTiming.SPREAD_LETTER_MS.last
+        assertEquals(listOf(0L, 1, 2, 3, 4).map { it * slowest }, SpokenWords.heardFrom("さくらのは", 0, opening = false, untilMs = 10_000, followed = true).map { it.ms })
+        assertEquals(listOf(0L, 1, 2, 3, 4).map { it * 400 }, SpokenWords.heardFrom("さくらのは", 0, opening = false, untilMs = 2_000, followed = true).map { it.ms })
+        // Latin letters are never spread, whatever is heard after them.
+        assertEquals(listOf(0L, 7 * SungTiming.LETTER_MS), SpokenWords.heardFrom("lantern river", 0, opening = false, untilMs = 10_000, followed = true).map { it.ms })
+    }
+
+    @Test
     fun aLetterOfUnspacedWritingIsSungAsLongAsASyllable() {
         assertEquals(5, SpokenWords.sungLetters("every"))
         // The speech model hears a Japanese letter about 300 ms after the one before, not a Latin letter's 70 ms.
@@ -560,7 +573,42 @@ class SungTimingTest {
     fun twoUnspacedLinesCanOwnSeparatePartsOfOneHeardWord() {
         val text = listOf("君の名前を呼んだ", "夜明け空光星夢")
         val word = text.joinToString("") to 10_000L + SungTiming.HEARD_LATE_MS
-        assertEquals(mapOf(0 to 10_000L, 1 to 12_240L), SungTiming.linesMs(text, listOf(heard(9_000, listOf(word))), 40_000))
+        // Fifteen syllables, the music heard right after them: each takes 280 ms, and the second line starts at the ninth.
+        val music = "[Music]" to 10_000L + 15 * SpokenWords.sungLetters("夢") * SungTiming.LETTER_MS + SungTiming.HEARD_LATE_MS
+        assertEquals(mapOf(0 to 10_000L, 1 to 12_240L), SungTiming.linesMs(text, listOf(heard(9_000, listOf(word, music))), 40_000))
+        // With nothing heard after them, they take the rest of the while, as slow as a syllable is sung.
+        val slowest = 10_000L + 8 * SpokenWords.sungLetters("夢") * SungTiming.SPREAD_LETTER_MS.last
+        assertEquals(mapOf(0 to 10_000L, 1 to slowest), SungTiming.linesMs(text, listOf(heard(9_000, listOf(word))), 40_000))
+    }
+
+    @Test
+    fun linesHeardAsOnePhraseStartWhereTheyreSungAtAnyPace() {
+        // Made-up lines the speech model hears as one word, as it hears Japanese, then the music after them.
+        val text = listOf("さくらのはなびらまいおちて", "ゆめのなかであうひかりよ")
+        val syllables = text.map { it.length }
+        for (syllableMs in listOf(160L, 280L, 400L, 480L)) {
+            val second = 10_000L + syllables[0] * syllableMs
+            val heardSo = listOf("[Music]" to 9_000L, text.joinToString("") to 10_000L + SungTiming.HEARD_LATE_MS,
+                "[Music]" to second + syllables[1] * syllableMs + SungTiming.HEARD_LATE_MS)
+            val placed = SungTiming.linesMs(text, listOf(heard(9_000, heardSo)), 60_000)
+            assertEquals("$syllableMs ms a syllable", setOf(0, 1), placed.keys)
+            assertEquals("$syllableMs ms a syllable", 10_000.0, placed.getValue(0).toDouble(), 300.0)
+            // Its letters are spread over the phrase, so the second line starts where its first syllable is sung.
+            assertEquals("$syllableMs ms a syllable", second.toDouble(), placed.getValue(1).toDouble(), 300.0)
+        }
+    }
+
+    @Test
+    fun aPhraseHeardUpToTheNextWordSaysHowFastTheLettersBeforeItWent() {
+        // A made-up line sung slowly, 480 ms a syllable; its first three syllables go unheard, the rest heard as one word.
+        val text = listOf("さくらのはなびらまいおちて")
+        val syllableMs = 480L
+        val heardFrom = 10_000L + 3 * syllableMs
+        val heardSo = listOf("[Music]" to 9_000L, text[0].drop(3) to heardFrom + SungTiming.HEARD_LATE_MS,
+            "[Music]" to heardFrom + (text[0].length - 3) * syllableMs + SungTiming.HEARD_LATE_MS)
+        val placed = SungTiming.linesMs(text, listOf(heard(9_000, heardSo)), 60_000)
+        // The syllables before it went by as slowly as its own, so the line starts where its first is sung.
+        assertEquals(10_000.0, placed.getValue(0).toDouble(), 300.0)
     }
 
     @Test

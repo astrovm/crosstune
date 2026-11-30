@@ -8,9 +8,10 @@ internal data class HeardStretch(val fromMs: Long, val toMs: Long, val words: Li
 
 /**
  * A piece of a word heard: where it's sung, about, and where its word starts, with [within] letters of the word before it.
- * [opening] if its word is the first thing heard in its while.
+ * [letterMs] if its word is a phrase of unspaced writing, with its letters spread over it, and [followed] if another word
+ * was heard after it, so that's how fast they were sung. [opening] if its word is the first thing heard in its while.
  */
-internal class HeardPiece(val text: String, val ms: Long, val wordMs: Long, val within: Int, val opening: Boolean)
+internal class HeardPiece(val text: String, val ms: Long, val wordMs: Long, val within: Int, val opening: Boolean, val letterMs: Long?, val followed: Boolean)
 
 /** Words as they sound, near enough to tell the same word heard and written. */
 internal object SpokenWords {
@@ -19,12 +20,17 @@ internal object SpokenWords {
 
     /**
      * [text]'s pieces heard from [ms], each with where it starts: a word of unspaced writing is matched a letter
-     * at a time, and each letter is sung a little after the one before, not all at the word's start. [opening] if
-     * it's the first thing heard in its while.
+     * at a time, and each letter is sung a little after the one before, not all at the word's start. The speech
+     * model hears a Japanese line, or a whole while, as one word: a phrase of [PHRASE_LETTERS] or more takes the
+     * time till [untilMs], where the next word is heard, or the while ends, within [SungTiming.SPREAD_LETTER_MS].
+     * A shorter word heard alone is sung a letter each [SungTiming.LETTER_MS], as a rest or a word missed after it
+     * says nothing of its pace. [followed] if a word was heard after it; [opening] if it's the first thing heard in its while.
      */
-    fun heardFrom(text: String, ms: Long, opening: Boolean): List<HeardPiece> {
+    fun heardFrom(text: String, ms: Long, opening: Boolean, untilMs: Long, followed: Boolean): List<HeardPiece> {
+        val pieces = pieces(text)
+        val spread = if (pieces.count { unspaced.matches(it) } >= PHRASE_LETTERS) ((untilMs - ms) / pieces.sumOf { sungLetters(it) }).coerceIn(SungTiming.SPREAD_LETTER_MS) else null
         var before = 0
-        return pieces(text).map { piece -> HeardPiece(piece, ms + before * SungTiming.LETTER_MS, ms, before, opening).also { before += sungLetters(piece) } }
+        return pieces.map { piece -> HeardPiece(piece, ms + before * (spread ?: SungTiming.LETTER_MS), ms, before, opening, spread, followed).also { before += sungLetters(piece) } }
     }
 
     /**
@@ -35,6 +41,9 @@ internal object SpokenWords {
 
     /** Picked on the songs heard, as scripts/syncreplay/measurements.md has it: a Japanese letter, as whisper hears it, is near 300 ms. */
     private const val UNSPACED_LETTERS = 4
+
+    /** As many letters of unspaced writing as make a phrase, more than a word of a few syllables. */
+    private const val PHRASE_LETTERS = 5
 
     private val unspaced = phoneRegex("[\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Hangul}]")
     private val writing = phoneRegex("[\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Hangul}]|[^\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Hangul}]+")
@@ -76,7 +85,7 @@ internal object SungTiming {
         val candidates = byLine.flatMap { (line, pieces) ->
             val expected = lengthMs * (INTRO + (1 - INTRO - OUTRO) * pieces.first().letters / total)
             // Each while alone, as words heard at the end of one and the start of the next weren't sung together.
-            val each = stretches.map { found(sung(it.words, it.fromMs), pieces) }
+            val each = stretches.map { found(sung(it.words, it.fromMs, it.toMs), pieces) }
             each.withIndex().flatMap { (at, its) ->
                 its.map { (ms, score, alike, heardMs, owned) ->
                     val again = each.indices.any { other -> stretches[other].fromMs != stretches[at].fromMs && each[other].any { abs(it.ms - ms) <= AGAIN_MS } }
@@ -335,7 +344,7 @@ internal object SungTiming {
             val to = firstLetters.getValue(b.line)
             val put = between.map { line -> Placed(line, a.ms + (b.ms - a.ms) * (firstLetters.getValue(line) - from) / (to - from), 0.0, 0, HeardAt(1, 0)..HeardAt(0, 0), written.getValue(line).first().written) }
             // Heard in no one while from one to the other, no voice says anything is sung between.
-            val wordsHeard = heard.flatMap { sung(it.words, it.fromMs) }
+            val wordsHeard = heard.flatMap { sung(it.words, it.fromMs, it.toMs) }
             val fills = if (b.ms - a.ms > FILL_MS) farFills(put, a, b, written, wordsHeard)
                 else nearFills(put, a, b, written, wordsHeard)
             // Use the chain's minimum pace too. Conflicting words do not say which fill is right; keep neither.
@@ -466,12 +475,18 @@ internal object SungTiming {
             }
         }.ifEmpty { alike }
         val words = timed.groupBy { (heard, _) -> heard.wordMs }
-            .map { (ms, its) -> its.minBy { (_, written) -> written.before }.let { (heard, written) -> written.before - heard.within to ms } }
-            .sortedBy { it.first }
-        val (firstAt, firstMs) = words.first()
-        val (lastAt, lastMs) = words.last()
-        val pace = if (lastAt > firstAt) ((lastMs - firstMs).toDouble() / (lastAt - firstAt)).coerceIn(MIN_PACE_MS, LETTER_MS.toDouble()) else LETTER_MS.toDouble()
-        return words.minOf { (at, ms) -> ms - (at * pace).toLong() }
+            .map { (_, its) -> its.minBy { (_, written) -> written.before } }
+            .sortedBy { (heard, written) -> written.before - heard.within }
+        val (firstAt, firstMs) = words.first().let { (heard, written) -> written.before - heard.within to heard.wordMs }
+        val (lastAt, lastMs) = words.last().let { (heard, written) -> written.before - heard.within to heard.wordMs }
+        // A phrase heard up to the next word says how fast this singer goes, even through the letters before it.
+        val sung = words.first().first.takeIf { it.followed }?.letterMs?.coerceAtLeast(LETTER_MS) ?: LETTER_MS
+        val pace = if (lastAt > firstAt) ((lastMs - firstMs).toDouble() / (lastAt - firstAt)).coerceIn(MIN_PACE_MS, sung.toDouble()) else sung.toDouble()
+        return words.minOf { (heard, written) ->
+            val at = written.before - heard.within
+            // A line that starts inside a phrase heard as one word starts where that letter of it was heard.
+            if (at < 0 && heard.letterMs != null) heard.ms - written.before * heard.letterMs else heard.wordMs - (at * pace).toLong()
+        }
     }
 
     /**
@@ -510,13 +525,16 @@ internal object SungTiming {
     }
 
     /** Pieces of the words sung, with where they start, less the sounds the model tells of, as "[MUSIC]" or "♪". */
-    private fun sung(words: List<Pair<String, Long>>, fromMs: Long): List<HeardPiece> {
+    private fun sung(words: List<Pair<String, Long>>, fromMs: Long, toMs: Long): List<HeardPiece> {
         var told = false
         return words.mapIndexed { index, (text, ms) ->
             val sound = told || text.startsWith('[') || text.startsWith('(')
             told = sound && !text.endsWith(']') && !text.endsWith(')')
             // A sound told of first, as "[Music]", takes the while's start, so the first word after it is heard where it's sung.
-            if (sound) emptyList() else SpokenWords.heardFrom(text, ms - HEARD_LATE_MS, opening = index == 0 && ms - HEARD_LATE_MS <= fromMs + EDGE_MS)
+            if (sound) emptyList() else SpokenWords.heardFrom(
+                text, ms - HEARD_LATE_MS, opening = index == 0 && ms - HEARD_LATE_MS <= fromMs + EDGE_MS,
+                untilMs = (words.getOrNull(index + 1)?.second ?: toMs) - HEARD_LATE_MS, followed = index + 1 < words.size
+            )
         }.flatten()
     }
 
@@ -606,6 +624,12 @@ internal object SungTiming {
 
     /** About how long a letter takes to sing, to tell where a line starts by a word heard in it. */
     const val LETTER_MS = 70L
+
+    /**
+     * How long a letter of a phrase heard as one word takes, spread over the time to the next word heard: a Japanese
+     * syllable, 4 letters, from 160 ms to 500 ms. Picked on the songs heard, as scripts/syncreplay/measurements.md has it.
+     */
+    val SPREAD_LETTER_MS = 40L..125L
 
     /**
      * How fast a letter may go by, as the words heard in a line say: a rap's. Never slower than [LETTER_MS], as a
