@@ -883,6 +883,7 @@ internal class ExactMatcher(
             // A song's album may say what version it is, "Song" on "… Remix".
             val album = if (isSong) details.getOrNull(1).orEmpty() else ""
             if (isSong && !keepsRequestedRecording(recording, name, album)) return null
+            if (isSong && addsVersionToLiveLink(name, metadata)) return null
             val named = if (isSong && metadata.linkLengthMs != null) keepNotesAfterGuests(name) else name
             val same = if (loose) looselyMatches(metadata, named, artist) else matches(metadata, named, artist.ifEmpty { named }, album)
             if (!same) return null
@@ -999,11 +1000,17 @@ internal class ExactMatcher(
     /** [group] without the takes the link doesn't say: the live rows of a studio link, the studio rows of a live one. */
     private fun withoutOtherTakes(group: List<Row>, metadata: MusicMetadata, names: Names): List<Row> {
         val live = saysLive(metadata.title) || names.linkedEdition?.live == true || liveRelease(metadata.album.orEmpty())
-        // A live link's rows are live: only a version the link doesn't say itself, "Song (Live Remix)", is another.
-        val versioned = Takes.saysAnotherVersionBesidesLive(metadata.title)
-        fun another(row: Row) = if (live) !versioned && Takes.saysAnotherVersionBesidesLive(row.name) else pickerNamesDifferentSongTake(row, names)
+        fun another(row: Row) = if (live) anotherVersionThanLiveLink(row.name, metadata) else pickerNamesDifferentSongTake(row, names)
         return group.filter { rowIsLive(it) == live && !another(it) }
     }
+
+    /** A live link's rows are live: only a version the link doesn't say itself, "Song (Live Remix)", is another. */
+    private fun anotherVersionThanLiveLink(name: String, metadata: MusicMetadata): Boolean =
+        !Takes.saysAnotherVersionThanLive(metadata.title) && Takes.saysAnotherVersionThanLive(name)
+
+    /** [name] is another version than the live take a live link names, so no row of the link's live take. */
+    private fun addsVersionToLiveLink(name: String, metadata: MusicMetadata): Boolean =
+        saysLive(metadata.title) && anotherVersionThanLiveLink(name, metadata)
 
     private fun asLongAsLink(row: Row, sourceLength: Long?) = sourceLength == null || sameRecordingLength(row.lengthMs, sourceLength)
 
@@ -1306,7 +1313,7 @@ internal class ExactMatcher(
     }
 
     private fun appleSongRow(rows: List<Row>, names: Names, metadata: MusicMetadata, recording: RequestedRecording, disco: DiscoRequest): Row? {
-        val matching = rows.filter { isTheSong(it, names) && keepsRequestedRecording(recording, it) && !isAnotherTake(it, names) }
+        val matching = rows.filter { appleSongCandidate(it, names, metadata, recording) }
         val first = matching.firstOrNull() ?: return null
         val sourceLength = metadata.linkLengthMs
         val sameName = matching.filter { candidateName(it) == candidateName(first) && disco.allows(it) &&
@@ -1320,6 +1327,10 @@ internal class ExactMatcher(
             ?: sourceLength?.let { sourceNamesBilingualRelease(sameName, metadata.title, it) }
             ?: equivalentAlbumReleases(sameName, names, recording.live).singleOrNull()
     }
+
+    /** A row of the song Apple names, of the recording the link asks for, and no other take or version of it. */
+    private fun appleSongCandidate(row: Row, names: Names, metadata: MusicMetadata, recording: RequestedRecording): Boolean =
+        isTheSong(row, names) && keepsRequestedRecording(recording, row) && !isAnotherTake(row, names) && !addsVersionToLiveLink(row.name, metadata)
 
     /** A store's album, not the link's own, picks no row seconds off the link while another row is as long as it. */
     private fun anotherIsAsLong(row: Row?, rows: List<Row>, metadata: MusicMetadata): Boolean {

@@ -97,6 +97,10 @@ class TakesTest {
         assertFalse(Takes.saysAnotherVersionBesidesLive("Fake Song"))
         assertTrue(Takes.saysAnotherVersionBesidesLive("Fake Song Acoustic"))
         assertTrue(Takes.saysAnotherVersionBesidesLive("偽の歌 (カラオケ)"))
+        assertFalse(Takes.saysAnotherVersionThanLive("偽の歌 (ライブ)"))
+        assertFalse(Takes.saysAnotherVersionThanLive("Fake Song (Live)"))
+        assertTrue(Takes.saysAnotherVersionThanLive("Fake Song (Live Remix)"))
+        assertTrue(Takes.saysAnotherVersionThanLive("偽の歌 (ライブ・カラオケ)"))
     }
 
     @Test

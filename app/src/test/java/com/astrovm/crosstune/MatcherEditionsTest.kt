@@ -218,6 +218,20 @@ class MatcherEditionsTest {
         assertEquals("remix000000", opens(MusicMetadata("Song (Live Remix)", "Artist", lengthMs = 240_000), listOf(remix, live), emptyList(), ""))
     }
 
+    /** Issue #1308: a live link's live take opens, not a live remix listed before it, nor one listed alone. */
+    @Test
+    fun aLiveLinkOpensNoLiveRemix() {
+        val link = MusicMetadata("Song (Live)", "Artist", lengthMs = 240_000)
+        val live = row("Song (Live)", "Artist • Live at X • 4:00", "live0000000")
+        val remix = row("Song (Live Remix)", "Artist • Live at X • 4:00", "remix000000")
+        for (appleResults in listOf(null, "", apple("Song (Live)", "Artist", 240_000, 11, "Live at X"))) {
+            assertEquals("$appleResults", "live0000000", opens(link, listOf(remix, live), emptyList(), appleResults))
+            assertEquals("$appleResults", null, opens(link, listOf(remix), emptyList(), appleResults))
+        }
+        // The remix's own link still opens it.
+        assertEquals("remix000000", opens(link.copy(title = "Song (Live Remix)"), listOf(live, remix), emptyList(), ""))
+    }
+
     /** The review of 415710769: what picks among rows nothing else tells apart must not pick against the link. */
     @Test
     fun anAlbumPicksNoRowAgainstTheLink() {

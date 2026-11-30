@@ -35,6 +35,9 @@ internal object Takes {
      */
     fun saysAnotherVersionBesidesLive(title: String): Boolean = SongNames.saysAnotherVersion(title, "live", "")
 
+    /** As [saysAnotherVersionBesidesLive], with live written in Japanese or Korean as live too: "偽の歌 (ライブ)" is no other version. */
+    fun saysAnotherVersionThanLive(title: String): Boolean = SongNames.saysAnotherVersion(title, "live ライブ 라이브", "")
+
     /** Read only a disco note on a normalized copy. The matcher still needs the original title or album. */
     fun namesDisco(name: String): Boolean =
         tagsOf(Normalizer.normalize(name, Normalizer.Form.NFKC)).any { tag ->
