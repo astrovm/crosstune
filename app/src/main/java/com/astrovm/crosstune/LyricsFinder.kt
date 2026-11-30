@@ -1121,7 +1121,9 @@ internal class LyricsFinder(
             .build()
         val artists = (parse(search.toString()) as? JSONObject)?.optJSONArray("results").objects()
         // Namesakes go by the genre most of them share, as a DJ of a jazz trumpeter's name may be listed first; the first listed among equals.
-        artists.filter { SongNames.sameArtist(it.optString("artistName"), artist) }.groupingBy { it.optString("primaryGenreName") }.eachCount().maxByOrNull { it.value }?.key
+        // One that half of them don't share says nothing: a label's four namesakes in four genres aren't classical (Issue #1324).
+        val genres = artists.filter { SongNames.sameArtist(it.optString("artistName"), artist) }.map { it.optString("primaryGenreName") }
+        genres.groupingBy { it }.eachCount().maxByOrNull { it.value }?.takeIf { it.value * 2 >= genres.size }?.key
     }
 
     /**
