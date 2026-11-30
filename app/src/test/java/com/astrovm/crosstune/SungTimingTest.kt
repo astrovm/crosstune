@@ -96,6 +96,40 @@ class SungTimingTest {
     }
 
     @Test
+    fun aLineSungWhereOneWhileEndsAndTheNextStartsIsHeardOnce() {
+        // One play: one while hears the line's first three words, the next the rest, and each finds it at 21 s.
+        val text = listOf("Morning comes over the hill", "Coffee steaming by the window as the morning train goes by", "Paper boats along the gutter")
+        val line = sungAt(21_000, text[1])
+        val border = line[3].second - 100
+        val first = HeardStretch(border - 20_000, border, line.filter { it.second < border })
+        val next = HeardStretch(border, border + 20_000, line.filter { it.second >= border })
+        // Its first three words are heard at 52 s as well.
+        val there = HeardStretch(50_000, 70_000, sungAt(52_000, text[1]).take(3))
+        // That's one singing heard once: as likely at 52 s.
+        assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(text, listOf(first, next, there), 120_000))
+        // The next play's while, heard over some of the same time, finds it at 21 s again.
+        val again = HeardStretch(border - 1_000, border + 19_000, line.filter { it.second >= border })
+        assertEquals(mapOf(1 to 21_000L), SungTiming.linesMs(text, listOf(first, again, there), 120_000))
+    }
+
+    @Test
+    fun aMatchTooFarFromWhereTheLineIsLikelySungDoesNotFindItAgain() {
+        val words = listOf("Bicycles rattle along bakery", "Oh my we go on", "Lanterns glowing")
+        val clearly = HeardStretch(19_000, 39_000, heardAs(20_000, words[1], "Oh my we go on"))
+        val elsewhere = HeardStretch(79_000, 99_000, heardAs(80_000, words[1], "Oh my we go on"))
+        // Heard clearly at 20 s and at 80 s, nothing says which is right.
+        assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(words, listOf(clearly, elsewhere), 100_000))
+        // Half heard so far from where the line is likely sung, it's not found at 20 s at all.
+        val halfHeard = HeardStretch(13_000, 33_000, heardAs(20_000, words[1], "ah me wo ga an"))
+        assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(words, listOf(halfHeard), 100_000))
+        // So it doesn't say the line's heard there again either.
+        assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(words, listOf(clearly, halfHeard, elsewhere), 100_000))
+        // Heard clearly there, it does.
+        val again = HeardStretch(13_000, 33_000, heardAs(20_000, words[1], "Oh my we go on"))
+        assertEquals(mapOf(1 to 20_000L), SungTiming.linesMs(words, listOf(clearly, again, elsewhere), 100_000))
+    }
+
+    @Test
     fun wordsHalfHeardAreJustEnoughNearWhereTheLineIsLikelySung() {
         // The letters before put the second line halfway through the song; within a quarter of the song of there is near.
         val words = listOf("Bicycles rattle along bakery", "Oh my we go on", "Lanterns glowing")
@@ -978,9 +1012,9 @@ class SungTimingTest {
     fun aLineTwoWhilesAgreeOnIsUnsureOnlyWhereTwoWhilesAgreeElsewhereAsWell() {
         fun point(line: Int, ms: Long, support: Double, again: Boolean = true) = SungTiming.Placed(line, ms, support, 3,
             SungTiming.HeardAt(ms, 0)..SungTiming.HeardAt(ms + 500, 0), line * 10, heardAgain = again)
-        val durations = mapOf(0 to 1_000L, 1 to 1_000L)
+        val durations = mapOf(0 to 1_000L, 1 to 1_000L, 2 to 1_000L)
         fun sure(vararg elsewhere: SungTiming.Placed) =
-            SungTiming.sure(listOf(point(0, 10_000, 5.0), point(1, 14_000, 6.0), *elsewhere), 3, durations).map { it.line }
+            SungTiming.sure(listOf(point(0, 10_000, 5.0), point(1, 14_000, 6.0), *elsewhere), 4, durations).map { it.line }
         // The best chain weighs 11, so line 1 is sure while no chain with it elsewhere weighs 8 or more.
         assertEquals(listOf(0, 1), sure(point(1, 30_000, 2.0)))
         assertEquals(listOf(0), sure(point(1, 30_000, 4.0)))
@@ -989,6 +1023,12 @@ class SungTimingTest {
         assertEquals(listOf(0), sure(point(1, 25_000, 0.5), point(1, 30_000, 4.0)))
         // A place only one while found doesn't count against it.
         assertEquals(listOf(0, 1), sure(point(1, 30_000, 4.0, again = false)))
+        // Another line two whiles found at its place, as a line sung with about the same words, is as likely.
+        assertEquals(listOf(0), sure(point(2, 14_000, 6.0)))
+        assertEquals(listOf(0), sure(point(2, 14_500, 6.0)))
+        // Further than two whiles agree, it's another singing; one while finding it there says nothing either.
+        assertEquals(listOf(0, 1), sure(point(2, 13_400, 5.9)))
+        assertEquals(listOf(0, 1), sure(point(2, 14_000, 6.0, again = false)))
     }
 
     @Test
