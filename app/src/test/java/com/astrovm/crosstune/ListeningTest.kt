@@ -6134,11 +6134,11 @@ class ListeningTest {
         }
     }
 
-    /** Opens the readings palette with its sizes and alignment unfolded. */
+    /** Opens the readings palette with what waits under More unfolded. */
     private fun sizesMenu() {
         learnMenu()
         if (!described(string(R.string.lyrics_words_size))) {
-            composeRule.onNodeWithText(string(R.string.lyrics_size_and_alignment)).performScrollTo().performClick()
+            composeRule.onNodeWithText(string(R.string.more_button)).performScrollTo().performClick()
             composeRule.waitForIdle()
         }
     }
@@ -6244,7 +6244,9 @@ class ListeningTest {
     @Test
     fun howEarlyLinesLightIsSetOverTheWords() {
         wordsOf("[00:00.00] Night sky\\n[00:30.00] Stars", "Night sky\\nStars")
-        learnMenu()
+        sizesMenu()
+        // Words in Latin letters have one layer to add, which needs no caption.
+        assertFalse(shown(string(R.string.lyrics_add)))
         // A moment before the voice unless set otherwise, said beside it.
         assertTrue(shown("0.4 sec"))
         // With no translation showing, nothing about one to set.
@@ -6265,7 +6267,7 @@ class ListeningTest {
         // Right under the layer it changes, over the sizes.
         val row = composeRule.onNodeWithText(string(R.string.setting_translate_into)).getBoundsInRoot()
         assertTrue(row.top >= composeRule.onNodeWithContentDescription(string(R.string.lyrics_translation)).getBoundsInRoot().bottom)
-        assertTrue(row.bottom <= composeRule.onNodeWithText(string(R.string.lyrics_size_and_alignment)).getBoundsInRoot().top)
+        assertTrue(row.bottom <= composeRule.onNodeWithText(string(R.string.more_button)).getBoundsInRoot().top)
         into()
         // Each language by its flag.
         assertTrue(shown("🇦🇷"))
@@ -6296,7 +6298,10 @@ class ListeningTest {
         learnMenu()
         // Signed out, Google Translate is all there is, so there's no one to pick.
         assertFalse(shown(string(R.string.setting_translation_server)))
-        // None left alone at first, and it says so.
+        // The languages left alone are set once, so they wait with the sizes. None at first, and it says so.
+        assertFalse(shown(string(R.string.setting_untranslated)))
+        composeRule.onNodeWithText(string(R.string.more_button)).performScrollTo().performClick()
+        composeRule.waitForIdle()
         assertTrue(shown(string(R.string.untranslated_none)))
         composeRule.onNodeWithText(string(R.string.setting_untranslated)).performScrollTo().performClick()
         // As many as wanted, with the list staying open.
@@ -7312,16 +7317,20 @@ class ListeningTest {
         learnMenu()
         // Readings, Latin and the translation are chips with no page of their own.
         listOf(R.string.lyrics_readings, R.string.lyrics_romanized, R.string.lyrics_translation).forEach { assertTrue(described(string(it))) }
-        // Latin letters added as a line say so with a plus, apart from the words shown as Latin over them.
-        assertTrue(shown("+ ${string(R.string.lyrics_display_latin)}"))
-        // The sizes and the alignment wait folded under one row, so the palette stays short; tapped again, they fold back.
+        // The chips are named as what's added, apart from how the words show over them: Latin is in both.
+        val add = composeRule.onNodeWithText(string(R.string.lyrics_add)).getBoundsInRoot()
+        assertTrue(add.top >= composeRule.onNodeWithText(string(R.string.lyrics_show_as)).getBoundsInRoot().bottom)
+        assertTrue(add.bottom <= composeRule.onNodeWithContentDescription(string(R.string.lyrics_romanized)).getBoundsInRoot().top)
+        assertEquals(2, composeRule.onAllNodesWithText(string(R.string.lyrics_display_latin), useUnmergedTree = true).fetchSemanticsNodes().size)
+        // The sizes, the alignment and how early lines light wait folded under one row, so the palette stays short; tapped again, they fold back.
         assertFalse(described(string(R.string.lyrics_words_size)))
         assertFalse(described(string(R.string.lyrics_align_center)))
-        click(string(R.string.lyrics_size_and_alignment))
-        listOf(R.string.lyrics_words_size, R.string.lyrics_reading_size, R.string.lyrics_align_center).forEach { assertTrue(described(string(it))) }
+        assertFalse(described(string(R.string.setting_lines_early)))
+        click(string(R.string.more_button))
+        listOf(R.string.lyrics_words_size, R.string.lyrics_reading_size, R.string.lyrics_align_center, R.string.setting_lines_early).forEach { assertTrue(described(string(it))) }
         // A screen reader is told it's unfolded, and can fold it.
-        composeRule.onNodeWithText(string(R.string.lyrics_size_and_alignment)).assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse))
-        composeRule.onNodeWithText(string(R.string.lyrics_size_and_alignment)).performScrollTo().performClick()
+        composeRule.onNodeWithText(string(R.string.more_button)).assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse))
+        composeRule.onNodeWithText(string(R.string.more_button)).performScrollTo().performClick()
         composeRule.waitForIdle()
         assertFalse(described(string(R.string.lyrics_words_size)))
         val palette = composeRule.onNodeWithTag("lyrics-display-options").getBoundsInRoot()
