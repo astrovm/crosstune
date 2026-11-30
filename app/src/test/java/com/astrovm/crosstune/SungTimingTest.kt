@@ -87,6 +87,9 @@ class SungTimingTest {
         // Found twice at 52 s too, it's as likely there.
         val thereAgain = there.map { (word, ms) -> word to ms + 200 }
         assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(lines, listOf(heard(20_000, here), heard(14_000, again), heard(50_000, there), heard(44_000, thereAgain)), 120_000))
+        // Found 500 ms apart, they still agree, as the speech model's word starts move about that much.
+        val atTheEdge = here.map { (word, ms) -> word to ms + 500 }
+        assertEquals(setOf(1), SungTiming.linesMs(lines, listOf(heard(20_000, here), heard(14_000, atTheEdge), heard(50_000, there)), 120_000).keys)
         // Found 600 ms apart, the two whiles don't agree.
         val apart = here.map { (word, ms) -> word to ms + 600 }
         assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(lines, listOf(heard(20_000, here), heard(14_000, apart), heard(50_000, there)), 120_000))
@@ -612,6 +615,41 @@ class SungTimingTest {
     }
 
     @Test
+    fun aPhraseHeardLastInItsWhileSaysNothingOfHowFastTheLettersBeforeItWent() {
+        // The same, with nothing heard after it: it's spread over the rest of the while, but a rest there would be as long.
+        val text = listOf("さくらのはなびらまいおちて")
+        val heardFrom = 11_440L
+        val heardSo = listOf("[Music]" to 9_000L, text[0].drop(3) to heardFrom + SungTiming.HEARD_LATE_MS)
+        val placed = SungTiming.linesMs(text, listOf(heard(9_000, heardSo)), 60_000)
+        // So the three syllables before it go by a letter each LETTER_MS, as any word heard alone says.
+        assertEquals(mapOf(0 to heardFrom - 3 * SpokenWords.sungLetters("さ") * SungTiming.LETTER_MS), placed)
+    }
+
+    @Test
+    fun aLineWhoseFirstSyllableWasMisheardInAPhraseStartsWhereThatSyllableIsSung() {
+        // A made-up line at 400 ms a syllable, heard in one word after five syllables of another; its first is heard wrong.
+        val text = listOf("さくらのはなびらまいおちて")
+        val syllableMs = 400L
+        val phrase = "あえかけそ" + "ぬ" + text[0].drop(1)
+        val heardSo = listOf("[Music]" to 9_000L, phrase to 10_000L + SungTiming.HEARD_LATE_MS,
+            "[Music]" to 10_000L + phrase.length * syllableMs + SungTiming.HEARD_LATE_MS)
+        assertEquals(mapOf(0 to 10_000L + 5 * syllableMs), SungTiming.linesMs(text, listOf(heard(9_000, heardSo)), 60_000))
+    }
+
+    @Test
+    fun aWordHeardFromALetterOfAnotherStillSaysHowFastTheLineWent() {
+        // A made-up line, its first two syllables unheard; the second word heard starts with a syllable the line hasn't.
+        val text = listOf("かきくけこさくらのはな")
+        val unit = SpokenWords.sungLetters("か")
+        // 50 ms a letter: the second word starts 20 letters after the first, counting the syllable the line hasn't.
+        val first = "くけこ" to 10_000L + SungTiming.HEARD_LATE_MS
+        val second = "ぬのはな" to 10_000L + 20 * 50 + SungTiming.HEARD_LATE_MS
+        val placed = SungTiming.linesMs(text, listOf(heard(9_000, listOf("[Music]" to 9_000L, first, second))), 60_000)
+        // So the line's first two syllables, 8 letters, went by in 400 ms.
+        assertEquals(mapOf(0 to 10_000L - 2 * unit * 50), placed)
+    }
+
+    @Test
     fun repeatingTheSameHearingDoesNotChangeAnyLinePlacement() {
         val random = kotlin.random.Random(917)
         repeat(50) { song ->
@@ -931,6 +969,23 @@ class SungTimingTest {
         // The best chain weighs 12. Skipping line 1 still weighs 11, above its confidence cutoff of 10.5.
         val sure = SungTiming.sure(candidates, 4, mapOf(0 to 1_000L, 1 to 1_000L, 2 to 1_000L))
         assertEquals(mapOf(0 to 10_000L, 2 to 20_000L), sure.associate { it.line to it.ms })
+    }
+
+    @Test
+    fun aLineTwoWhilesAgreeOnIsUnsureOnlyWhereTwoWhilesAgreeElsewhereAsWell() {
+        fun point(line: Int, ms: Long, support: Double, again: Boolean = true) = SungTiming.Placed(line, ms, support, 3,
+            SungTiming.HeardAt(ms, 0)..SungTiming.HeardAt(ms + 500, 0), line * 10, heardAgain = again)
+        val durations = mapOf(0 to 1_000L, 1 to 1_000L)
+        fun sure(vararg elsewhere: SungTiming.Placed) =
+            SungTiming.sure(listOf(point(0, 10_000, 5.0), point(1, 14_000, 6.0), *elsewhere), 3, durations).map { it.line }
+        // The best chain weighs 11, so line 1 is sure while no chain with it elsewhere weighs 8 or more.
+        assertEquals(listOf(0, 1), sure(point(1, 30_000, 2.0)))
+        assertEquals(listOf(0), sure(point(1, 30_000, 4.0)))
+        // However many places two whiles agree on, the best of them counts.
+        assertEquals(listOf(0, 1), sure(point(1, 25_000, 0.5), point(1, 30_000, 2.0)))
+        assertEquals(listOf(0), sure(point(1, 25_000, 0.5), point(1, 30_000, 4.0)))
+        // A place only one while found doesn't count against it.
+        assertEquals(listOf(0, 1), sure(point(1, 30_000, 4.0, again = false)))
     }
 
     @Test

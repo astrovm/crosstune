@@ -482,11 +482,11 @@ internal object SungTiming {
         // A phrase heard up to the next word says how fast this singer goes, even through the letters before it.
         val sung = words.first().first.takeIf { it.followed }?.letterMs?.coerceAtLeast(LETTER_MS) ?: LETTER_MS
         val pace = if (lastAt > firstAt) ((lastMs - firstMs).toDouble() / (lastAt - firstAt)).coerceIn(MIN_PACE_MS, sung.toDouble()) else sung.toDouble()
-        return words.minOf { (heard, written) ->
+        return words.map { (heard, written) ->
             val at = written.before - heard.within
             // A line that starts inside a phrase heard as one word starts where that letter of it was heard.
             if (at < 0 && heard.letterMs != null) heard.ms - written.before * heard.letterMs else heard.wordMs - (at * pace).toLong()
-        }
+        }.min()
     }
 
     /**
