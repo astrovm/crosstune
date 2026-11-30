@@ -6064,6 +6064,13 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongPastedAsNowPlayingSharesItFillsInItsNameRatherThanItsSearch() {
+        val model = model()
+        model.pasteLink("Moon by Luna\nhttps://www.google.com/search?q=Moon+by+Luna")
+        assertEquals("Moon by Luna", model.uiState.linkText)
+    }
+
+    @Test
     fun openingAgainCancelsTheOpenAlreadyWaitingOnTheApp() = pendingOpen { model, answers, effects, _ ->
         model.openResult()
         idle()
@@ -7300,6 +7307,30 @@ class MainViewModelTest {
         model.openTrack(MusicMetadata("Moon", "Luna", url = spotify))
         until("opened without asking") { effects.size == before + 1 }
         assertNull(model.uiState.notFoundOffer)
+    }
+
+    @Test
+    fun aSongKnownByNameAndMissingFromItsAppWaitsHereWhenItCameInAndIsSearchedThereWhenTapped() {
+        shadowOf(app.packageManager).installPackage(installedApp(ytMusic, "YouTube Music"))
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").putBoolean("links_in_crosstune", false).commit()
+        // YouTube Music answers, with nothing by that name.
+        fake.handler = { request -> FakeSpotify.html(request, """{"title":"Dakare Ni Kita Onna","author_name":"Kingo Hamada"}""") }
+        val model = model()
+        model.refreshSystemState()
+        idle()
+        val effects = mutableListOf<Effect>()
+        model.viewModelScope.launch { model.effects.collect { effects += it } }
+        model.selectNotFoundAction(NotFoundAction.ASK)
+        // Come in from Now Playing, with no link of its own to open instead, it stays here to say so.
+        model.resolveIncoming("Moon by Luna\nhttps://www.google.com/search?q=Moon+by+Luna")
+        until("found missing") { model.uiState.resultMissing && !model.lookingUp }
+        idle()
+        assertEquals(emptyList<Effect>(), effects)
+        // A tap on its app searches there.
+        model.openResult()
+        until("searched") { effects.isNotEmpty() }
+        val opened = effects.single() as Effect.Open
+        assertEquals("https://music.youtube.com/search?q=Moon%20Luna" to ytMusic, opened.url to opened.packageName)
     }
 
     @Test
