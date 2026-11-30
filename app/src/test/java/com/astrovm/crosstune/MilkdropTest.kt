@@ -330,6 +330,38 @@ class MilkdropTest {
     }
 
     @Test
+    @Config(shadows = [AudibleMixVisualizer::class])
+    fun theActivitySharesThePhonesOutputMixThroughItsRealTap() {
+        val first = checkNotNull(MainActivity.soundTapFactory())
+        try {
+            val second = checkNotNull(MainActivity.soundTapFactory())
+            try {
+                val samples = ByteArray(OutputMixTap.SAMPLES)
+                assertEquals(OutputMixTap.SAMPLES, first.read(samples))
+                assertArrayEquals(ByteArray(OutputMixTap.SAMPLES) { 7 }, samples)
+
+                first.close()
+
+                assertEquals(0, first.read(samples))
+                assertEquals(OutputMixTap.SAMPLES, second.read(samples))
+            } finally {
+                second.close()
+            }
+        } finally {
+            first.close()
+        }
+    }
+
+    @Implements(Visualizer::class)
+    class AudibleMixVisualizer : ShadowVisualizer() {
+        @Implementation
+        override fun native_getWaveForm(waveform: ByteArray): Int {
+            waveform.fill(7)
+            return Visualizer.SUCCESS
+        }
+    }
+
+    @Test
     @Config(shadows = [SamplingRateVisualizer::class])
     fun theTapReportsHertzAndClosesTheVisualizerWhenDone() {
         for ((millihertz, hertz) in listOf(44_100_000 to 44_100, 1_000 to 1, 999 to 48_000, -1_000 to 48_000)) {
