@@ -1492,13 +1492,15 @@ internal object Readings {
     }
 
     /**
-     * The dictionary's own word at the start of [text] stays: a particle after a noun, where what follows it is a word
-     * too, 母はええ人 is 母は ええ人, not はええ; and an interjection drawn out, あれえ？ and あれー, huh, not あらい.
+     * The dictionary's own word at the start of [text] stays: a particle after a noun, where what follows it is an adjective
+     * or an interjection, 母はええ人 is 母は ええ人, not はええ, but a name or a verb by chance, みい in 今日ねみい or しい in
+     * まじやしい, is no word there; and an interjection drawn out, あれえ？ and あれー, huh, not あらい.
      */
     private fun dictionaryWordStays(first: Piece, before: Piece?, text: String): Boolean {
         val rest = text.drop(first.surface.length)
         return when (first.kind) {
-            "助詞" -> first.surface != "よ" && before?.kind == "名詞" && tokenizer.knownWord(rest) != null
+            "助詞" -> first.surface != "よ" && before?.kind == "名詞" &&
+                tokenizer.knownWord(rest)?.partOfSpeechLevel1 in setOf("形容詞", "感動詞")
             "感動詞" -> rest.all { it in "えー" }
             else -> false
         }

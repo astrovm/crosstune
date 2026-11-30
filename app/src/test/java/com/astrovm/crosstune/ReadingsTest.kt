@@ -571,6 +571,16 @@ class ReadingsTest {
     ))
 
     @Test
+    fun aShiftedAdjectiveAfterANounKeepsTheKanaThatCouldBeAParticle() = assertReadsInBothModes(listOf(
+        "今日ねみい" to ("kyoo nemii" to "今日=今日|ねみい=ねむい"),
+        "あいつさみい" to ("aitsu samii" to "あいつ=あいつ|さみい=さむい"),
+        "今日かてえ" to ("kyoo katee" to "今日=今日|かてえ=かたい"),
+        "まじやしい" to ("maji yashii" to "まじ=まじ|やしい=やすい"),
+        // ええ after は is still the word: mother is a good person.
+        "母はええ人" to ("haha wa ee hito" to "母=母|は=は|ええ=いい|人=人")
+    ))
+
+    @Test
     fun shiftedWordsStayAsTheDictionarySplitsThemWhereTheirPlaceDoesNotTell() {
         // Each word of a line and what it looks up, as before shifted words were read.
         val cases = listOf(
