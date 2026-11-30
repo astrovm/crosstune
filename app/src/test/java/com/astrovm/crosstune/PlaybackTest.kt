@@ -1274,6 +1274,23 @@ class PlaybackTest {
     }
 
     @Test
+    fun aShortVersionAskedForIsntTakenForAnAdThoughALongerOnePlayedBefore() {
+        allow()
+        // The album version played before, 4:13 long.
+        SteadyLengths(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)).of("Song 2", "Blur", 253_000)
+        val music = player("com.google.android.apps.youtube.music", "YouTube Music", "Song 2", "Blur", album = "Blur", position = 5_000, duration = 90_000)
+        shadowOf(sessions).addController(music)
+        // Asked for its 1:31 radio edit, by a link that says how long it is: YouTube Music's 1:30 is that edit, playing, not an ad.
+        val edit = MusicMetadata("Song 2", "Blur", lengthMs = 91_000)
+        val seen = followed(edit)
+        assertEquals(PlaybackClock(5_000, PLAYED_AT), checkNotNull(seen.last()).clock)
+        assertFalse(checkNotNull(seen.last()).ad)
+        assertEquals(90_000L, checkNotNull(seen.last()).durationMs)
+        // Not when nothing's asked: a short version heard without a link still waits for "its ad" to end (Issue #1222).
+        assertTrue(checkNotNull(followed(edit.copy(lengthMs = null)).last()).ad)
+    }
+
+    @Test
     fun anAdIsShorterThanTheLongestAdForASongNoShorterThanIt() {
         allow()
         val asked = MusicMetadata("Cross My Heart", "Jody Watley", lengthMs = 210_674)
