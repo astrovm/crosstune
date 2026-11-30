@@ -705,6 +705,15 @@ class MatcherCasesTest {
         assertEquals("song1", find(case))
     }
 
+    /** Two Apple editions as long as the link: a row of the Japanese name that names neither is only offered, never opened. */
+    @Test
+    fun twoEditionsAsLongAsTheLinkLeaveARowOfTheJapaneseNameToThePicker() {
+        val case = Case("two editions", null, lengthMs = 210_000, linkMs = 210_000, editions = listOf("Another Album" to 210_000),
+            songs = listOf(row("偽の歌", length = "3:30")))
+        assertEquals(null, find(case))
+        assertEquals(listOf("偽の歌"), offered(case))
+    }
+
     /** A row from a karaoke album is someone else's take: the picker doesn't offer it, unless the song's name says karaoke. */
     @Test
     fun thePickerLeavesOutAKaraokeAlbumsRow() {
