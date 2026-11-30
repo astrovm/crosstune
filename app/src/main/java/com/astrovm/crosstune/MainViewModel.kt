@@ -5183,7 +5183,8 @@ internal class MainViewModel(
             ?: when (val first = playback?.whatPlays()) {
                 is WhatPlays.Named -> first.song.clock?.let { Before(first.song.metadata, it.positionAt(now()), app = first.song.app) }
                 is WhatPlays.Nameless -> first.playing.takeIf { it.reportsState }?.let { Before(it.played, 0, it.app, songless = true) }
-                null -> null
+                // An ad is nothing to go back to: the song after it is the app's to play.
+                is WhatPlays.Ad, null -> null
             }
         cards.start(song, before)
     }

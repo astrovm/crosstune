@@ -1122,8 +1122,9 @@ internal class MediaSessionPlayback(
 
     override fun songForRecognition(): Heard.Song? = firstPlayingApp()?.let { playing(it, forRecognition = true) }
 
+    // An ad isn't listened to for a song: it has none.
     override fun playsHereWithoutSong(): Boolean = firstPlayingApp()?.let {
-        it.place() == Place.PHONE && playing(it, forRecognition = true) == null
+        it.place() == Place.PHONE && !it.playsAd() && playing(it, forRecognition = true) == null
     } == true
 
     override fun playingUnnamed(): Unnamed? = (whatPlays() as? WhatPlays.Nameless)?.playing
@@ -1131,7 +1132,8 @@ internal class MediaSessionPlayback(
     override fun whatPlays(): WhatPlays? =
         firstPlayingApp()?.let { app ->
             // Without playback state this is a station, not a song whose transport can be followed.
-            app.playbackState?.let { playing(app) }?.let(WhatPlays::Named) ?: WhatPlays.Nameless(app.unnamed())
+            if (app.playsAd()) WhatPlays.Ad(app.packageName)
+            else app.playbackState?.let { playing(app) }?.let(WhatPlays::Named) ?: WhatPlays.Nameless(app.unnamed())
         }
 
     private fun firstPlayingApp(): MediaController? =
@@ -1192,7 +1194,8 @@ internal class MediaSessionPlayback(
             .filter { sameApp(app, it.packageName, context::hasApp) }
             .firstNotNullOfOrNull { controller ->
                 val ended = controller.ended()
-                controller.takeIf { ended || (it.playbackState?.state ?: PlaybackState.STATE_NONE) !in NOT_PLAYING }
+                // An ad is no song the app plays, nor one it was asked to: what it plays after is.
+                controller.takeIf { !it.playsAd() && (ended || (it.playbackState?.state ?: PlaybackState.STATE_NONE) !in NOT_PLAYING) }
                     // A video that doesn't say it's music is still what the app was asked to play: YouTube
                     // names "Thriller" by "Michael Jackson" with no album, as it does any video.
                     ?.let { playing(it)?.metadata ?: it.named() }
@@ -1227,6 +1230,15 @@ internal class MediaSessionPlayback(
         // The one said last, of the song's versions, when not asked for one.
         return (listOfNotNull(asked) + known.asReversed()).firstOrNull { it >= LONGEST_AD_MS }
     }
+
+    /**
+     * Whether it plays an ad between songs, as it marks one: Spotify's free plan marks each with [ADVERTISEMENT], and
+     * names it as a song, by the advertiser (Issue #1323). Only the mark tells, as the rest is said in the phone's
+     * language, and an ad's length is a short song's too.
+     */
+    private fun MediaController.playsAd(): Boolean = metadata?.marksAd() == true
+
+    private fun MediaMetadata.marksAd(): Boolean = getLong(ADVERTISEMENT) != 0L
 
     /** What plays, as the app names it. */
     private fun MediaController.named(): MusicMetadata? =
@@ -1347,6 +1359,8 @@ internal class MediaSessionPlayback(
      */
     private fun said(controller: MediaController, asked: Long? = null, snapshot: MediaMetadata? = controller.metadata): MusicMetadata? {
         val metadata = snapshot ?: return null
+        // An ad says the advertiser's name where a song's title goes, and Spotify "Advertisement • 1 of 2" where its artist does.
+        if (metadata.marksAd()) return null
         val (said, by) = controller.names(metadata)
         val named = controller.songName(said, by) ?: return null
         if (named.unnamed) return named.takeUnless { controller.isVideo() }
@@ -1497,7 +1511,8 @@ internal class MediaSessionPlayback(
     private fun MediaController.plays(song: MusicMetadata): Boolean {
         if (packageName == RadioGarden.PACKAGE) return false
         val playing = metadata ?: return false
-        if (anotherRecording(playing, song)) return false
+        // An ad has no song, whatever it's named: one taken for a song before, as by an earlier Crosstune, is over.
+        if (playing.marksAd() || anotherRecording(playing, song)) return false
         val (title, artist) = names(playing)
         if (MetadataParsers.noArtist(artist)) return playsWithNoArtist(title, artist, song)
         return SongNames.names(title, artist, song)
@@ -1617,6 +1632,12 @@ internal const val SAYING_MS = 300L
 
 /** An app saying where it is to within this of where it was going is saying the same, and the timing log keeps it once. */
 private const val SAME_CLOCK_NOTE_MS = 20L
+
+/**
+ * Where an app marks what it plays as an ad, 1 for one, as AndroidX's media library has it: Spotify says 0 for each
+ * song, and its free plan 1 for each ad. Android's own [MediaMetadata] has no name for it.
+ */
+private const val ADVERTISEMENT = "android.media.metadata.ADVERTISEMENT"
 
 /** Longer than any free YouTube Music ad: the longest seen was 2:14. */
 internal const val LONGEST_AD_MS = 150_000L

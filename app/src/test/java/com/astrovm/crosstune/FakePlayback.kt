@@ -173,7 +173,7 @@ internal class FakePlayback : PlaybackSource {
     override fun playsHereWithoutSong(): Boolean = when (val first = whatPlays()) {
         is WhatPlays.Named -> songWhere == Place.PHONE && artistReadFromTitle
         is WhatPlays.Nameless -> !first.playing.away
-        null -> false
+        is WhatPlays.Ad, null -> false
     }
 
     override fun recording(song: MusicMetadata) = onThePhone?.metadata
@@ -207,7 +207,10 @@ internal class FakePlayback : PlaybackSource {
 
     override fun playingUnnamed() = (whatPlays() as? WhatPlays.Nameless)?.playing
 
-    override fun whatPlays() = ranked(onThePhone.takeUnless { quietYet })
+    /** The app, by package, playing an ad between songs, which comes before all else, as it's what plays now: see [WhatPlays.Ad]. */
+    var playsAd: String? = null
+
+    override fun whatPlays() = playsAd?.let(WhatPlays::Ad) ?: ranked(onThePhone.takeUnless { quietYet })
 
     // Ranked as the real source ranks them, by [playsFirst]; the song first when they tie.
     private fun ranked(song: Heard.Song?): WhatPlays? {

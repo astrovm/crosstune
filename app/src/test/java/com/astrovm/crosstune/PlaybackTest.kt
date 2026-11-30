@@ -1310,6 +1310,96 @@ class PlaybackTest {
     }
 
     /**
+     * Spotify's session on a free plan, as the Samsung logged it with SessionLogCheck (Spotify 9.2.2, 2026-11-30): each song
+     * says it's no ad. A song can't be moved in or gone back from there.
+     */
+    private fun spotify(title: String, artist: String, album: String?, lengthMs: Long, ad: Boolean = false, position: Long = 0, at: Long = PLAYED_AT,
+        actions: Long = SPOTIFY_FREE_ACTIONS, id: String = "spotify:track:0000000000000000000000"): MediaController =
+        player("com.spotify.music", "Spotify", title, artist, actions = actions, at = at, album = album, position = position, duration = lengthMs).also {
+            shadowOf(it).setMetadata(MediaMetadata.Builder(it.metadata).putLong(ADVERTISEMENT, if (ad) 1 else 0)
+                .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, id).build())
+        }
+
+    /**
+     * An ad, as it said of one between two songs: it's one, by the advertiser, here made up, with the artist in the phone's
+     * language, no album, an ad's id, and nothing to do but pause it. Reports 119, 146, 154, 155 and 156 were such ads.
+     */
+    private fun spotifyAd(at: Long = PLAYED_AT) = spotify("Fake Brand", "Advertisement • 1 of 1", "", 25_056, ad = true, position = 105, at = at,
+        actions = SPOTIFY_AD_ACTIONS, id = "spotify:ad:00000000000000000000000000000000")
+
+    /** [controller] goes on to what [next] says, as Spotify does from a song to an ad and on. */
+    private fun MediaController.goesOnTo(next: MediaController) {
+        shadowOf(this).setMetadata(next.metadata)
+        shadowOf(this).setPlaybackState(next.playbackState)
+        shadowOf(this).executeOnMetadataChanged(next.metadata)
+        shadowOf(this).executeOnPlaybackStateChanged(next.playbackState)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun anAdSpotifyPlaysIsNoSong() {
+        allow()
+        sounding()
+        shadowOf(sessions).addController(spotifyAd())
+        // Not shown, not looked up, not heard for a song, nor asked of the app as one.
+        assertNull(playback.nowPlaying())
+        assertEquals(WhatPlays.Ad("com.spotify.music"), playback.whatPlays())
+        assertNull(playback.playingUnnamed())
+        assertNull(playback.songForRecognition())
+        assertFalse(playback.playsHereWithoutSong())
+        assertNull(runBlocking { playback.plays("com.spotify.music").first() })
+        // Nor is it the song an earlier Crosstune took it for.
+        val ad = MusicMetadata("Fake Brand", "Advertisement • 1 of 1")
+        assertNull(followed(ad).last())
+        assertNull(playback.recording(ad))
+    }
+
+    @Test
+    fun theSongAfterASpotifyAdIsFollowedFromItsStart() {
+        allow()
+        sounding()
+        val music = spotify("Harder, Better, Faster, Stronger", "Daft Punk", "Discovery", 224_000, position = 200_000)
+        shadowOf(sessions).addController(music)
+        val seen = offered()
+        val before = MusicMetadata("Harder, Better, Faster, Stronger", "Daft Punk")
+        val following = followed(before)
+        assertEquals("Harder, Better, Faster, Stronger", seen.last()?.metadata?.title)
+        // The ad: nothing's offered, and the song before isn't followed into it.
+        music.goesOnTo(spotifyAd(at = PLAYED_AT + 24_000))
+        assertNull(seen.last())
+        assertNull(following.last())
+        // The song after it, from its start.
+        music.goesOnTo(spotify("Short Song", "Fake Band", "Fake Album", 31_000, position = 101, at = PLAYED_AT + 54_000))
+        val after = checkNotNull(seen.last()) { "Expected the song after the ad to be offered" }
+        assertEquals(MusicMetadata("Short Song", "Fake Band"), after.metadata.let { MusicMetadata(it.title, it.artist) })
+        assertEquals(101L, after.offsetMs)
+        assertEquals(PLAYED_AT + 54_000, after.startedAtMs)
+        assertEquals(PlaybackClock(101, PLAYED_AT + 54_000), checkNotNull(followed(MusicMetadata("Short Song", "Fake Band")).last()) { "Expected the song to be followed" }.clock)
+    }
+
+    @Test
+    fun noSongIsTakenForAnAdButOneMarkedSo() {
+        allow()
+        sounding()
+        fun said(controller: MediaController): WhatPlays? {
+            ShadowMediaSessionManager.reset()
+            shadowOf(sessions).addController(controller)
+            return playback.whatPlays()
+        }
+        // A song as short as an ad, said by Spotify as no ad, or by an app that doesn't say.
+        assertTrue(said(spotify("Short Song", "Fake Band", "Fake Album", 25_056)) is WhatPlays.Named)
+        assertTrue(said(player("com.example.player", "Fake Player", "Short Song", "Fake Band", album = "Fake Album", duration = 25_056)) is WhatPlays.Named)
+        // A podcast's episode, with no album, and a song with no artist, which is named by ear.
+        assertTrue(said(spotify("Episode 12", "Fake Show", "", 3_600_000, id = "spotify:episode:0000000000000000000000")) is WhatPlays.Named)
+        assertTrue(said(spotify("Fake Song", "", "", 200_000)) is WhatPlays.Nameless)
+        // A song in another app plays before an ad.
+        ShadowMediaSessionManager.reset()
+        shadowOf(sessions).addController(spotifyAd(at = PLAYED_AT + 5))
+        shadowOf(sessions).addController(player("com.example.player", "Fake Player", "Short Song", "Fake Band", album = "Fake Album", duration = 25_056))
+        assertEquals("Short Song", (playback.whatPlays() as? WhatPlays.Named)?.song?.metadata?.title)
+    }
+
+    /**
      * Free YouTube Music's session as a phone recorded it (the Samsung, 2026-11-26): what it [says] and where it [isAt],
      * each with the phone's own numbers, in the order and at the pace they came.
      */
@@ -6655,6 +6745,12 @@ class PlaybackTest {
     private fun WhatPlays?.sessionless() = if (this is WhatPlays.Nameless) WhatPlays.Nameless(playing.copy(session = null)) else this
 
     private companion object {
+        /** Where an app marks an ad, 1 for one, as AndroidX's media library has it. */
+        const val ADVERTISEMENT = "android.media.metadata.ADVERTISEMENT"
+        /** What free Spotify lets be done while it plays a song: play, pause, stop and skip, but no seek or going back. */
+        const val SPOTIFY_FREE_ACTIONS = 404_131L
+        /** And while it plays an ad: pause, play or stop it, and no skip. */
+        const val SPOTIFY_AD_ACTIONS = 141_827L
         const val NOW = 500_000L
         const val PLAYED_AT = 400_000L
     }

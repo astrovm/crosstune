@@ -2128,6 +2128,20 @@ class MainViewModelTest {
     }
 
     @Test
+    fun practiceOverAnAdKeepsNothingToGoBackTo() {
+        val playback = FakePlayback().apply {
+            access = true
+            playsAd = MusicService.SPOTIFY.packageName
+        }
+        val model = model(playback = playback)
+        idle()
+        model.startPractice()
+        idle()
+        assertNotNull(model.uiState.practice)
+        assertNull(model.uiState.practice?.before)
+    }
+
+    @Test
     fun practiceOverAStationKeepsItToPlayOnAfter() {
         val playback = FakePlayback().apply { playing.value = following(app = station.app) }
         val model = radioModel(EarsOnThePhone(Heard.Nothing), playback)
