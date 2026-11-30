@@ -24,6 +24,8 @@ import okhttp3.EventListener
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.buffer
 import java.time.Duration
 import java.net.ConnectException
 import java.net.InetSocketAddress
@@ -4143,6 +4145,55 @@ class MainViewModelTest {
             assertFalse(ask(1, "Before the explanation?").contains("What you said about it:"))
         } finally {
             release.countDown()
+        }
+    }
+
+    @Test
+    fun eachAnswerShowsAsChatGptWritesIt() {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val backend = FakeSpotify()
+        // Each answer stops before its end until the test has seen what was written of it.
+        val ending = java.util.concurrent.atomic.AtomicReference(CountDownLatch(1))
+        // Ahead of the fake service, which answers without passing the request on.
+        val holding = okhttp3.Interceptor { chain ->
+            val response = chain.proceed(chain.request())
+            if (chain.request().url.toString() != ChatGpt.RESPONSES_URL) return@Interceptor response
+            val events = response.body.string().split("\n\n").filter { it.isNotEmpty() }.toMutableList()
+            val source = object : okio.Source {
+                override fun read(sink: okio.Buffer, byteCount: Long): Long {
+                    val next = events.removeFirstOrNull() ?: return -1
+                    if ("response.completed" in next) check(ending.get().await(15, TimeUnit.SECONDS)) { "The test did not let the answer end" }
+                    val bytes = "$next\n\n".encodeToByteArray()
+                    sink.write(bytes)
+                    return bytes.size.toLong()
+                }
+
+                override fun timeout() = okio.Timeout.NONE
+
+                override fun close() = Unit
+            }
+            response.newBuilder().body(source.buffer().asResponseBody(response.body.contentType())).build()
+        }
+        val client = backend.client().newBuilder().apply { interceptors().add(0, holding) }.build()
+        val account = account(openAi, accountFile(), signedIn = true, backend = backend, client = client)
+        val cache = File.createTempFile("written-answers", ".json", app.cacheDir).apply { delete() }
+        val model = lyricsModel(FakePlayback(), chatGpt = account, tutor = ChatGptTutor(account, LookupCache(cache, Dispatchers.Unconfined)))
+
+        fun writes(what: String, ask: () -> Unit, written: () -> Pair<String, Boolean>?) {
+            ask()
+            until("wrote $what so far") { written() == ("Hello" to true) }
+            ending.getAndSet(CountDownLatch(1)).countDown()
+            until("finished $what") { written() == ("Hello" to false) }
+        }
+
+        try {
+            writes("the line", { model.tutoring.explainLine(0) }) { model.uiState.learning.explanation?.let { it.text to it.writing } }
+            writes("the line's answer", { model.tutoring.askAboutLine(0, "Why?") }) { model.uiState.learning.questions.lastOrNull()?.let { it.answer to it.writing } }
+            writes("the song", { model.tutoring.explainSong() }) { model.uiState.learning.songExplanation?.let { it.text to it.writing } }
+            writes("the song's answer", { model.tutoring.askAboutSong("Why?") }) { model.uiState.learning.songQuestions.lastOrNull()?.let { it.answer to it.writing } }
+            writes("the artist", { model.tutoring.aboutArtist() }) { model.uiState.learning.artist?.let { it.text to it.writing } }
+        } finally {
+            ending.get().countDown()
         }
     }
 
