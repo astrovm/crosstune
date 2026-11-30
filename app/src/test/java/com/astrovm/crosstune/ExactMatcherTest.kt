@@ -39,6 +39,7 @@ import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -5291,6 +5292,9 @@ class ExactMatcherTest {
         try {
             testScheduler.runCurrent()
             assertTrue("The first request reached the store", firstStarted.await(30, SECONDS))
+            // The first is only slow, so the retry waits for the timer. Seen here, before the wait on the first answer, which
+            // would never end if the first were taken for a failure and the retry went out at once.
+            assertFalse("The retry waited for the timer", retryStarted.await(200, MILLISECONDS))
             testScheduler.advanceTimeBy(retryAfter)
             testScheduler.runCurrent()
             assertTrue("The retry reached the store", retryStarted.await(30, SECONDS))
