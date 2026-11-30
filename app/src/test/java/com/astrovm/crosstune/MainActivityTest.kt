@@ -1703,6 +1703,52 @@ class MainActivityTest {
     }
 
     @Test
+    fun aPlaylistInSpotifyWaitsOutTheAdsBeforeItsFirstSong() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val phone = FakePlayback().apply { access = true }
+        MainActivity.playbackFactory = { phone }
+        prefs().edit().putString("default_target", "SPOTIFY").commit()
+        val ids = mapOf("First Song" to "1firstAAAAAAAAAAAAAAAA", "Second Song" to "2secondBBBBBBBBBBBBBBB")
+        fake.handler = { request ->
+            when (request.url.host) {
+                "api.deezer.com" -> FakeSpotify.html(
+                    request,
+                    """{"title":"Mix","picture_big":"","tracks":{"data":[{"title":"First Song","artist":{"name":"Band"}},{"title":"Second Song","artist":{"name":"Band"}}]}}"""
+                )
+                "labs.api.listenbrainz.org" -> FakeSpotify.html(
+                    request,
+                    """[{"spotify_track_ids":["${ids.entries.first { "\"${it.key}\"" in FakeSpotify.bodyOf(request) }.value}"]}]"""
+                )
+                "open.spotify.com" -> FakeSpotify.html(
+                    request, FakeSpotify.trackPage(ids.entries.first { it.value == request.url.pathSegments.last() }.key, "Band · Mix · Song · 2020")
+                )
+                else -> FakeSpotify.html(request, "", code = 404)
+            }
+        }
+        shadowOf(app.packageManager).installPackage(installedApp(spotify, "Spotify"))
+        launch()
+        resolveTyped("https://www.deezer.com/playlist/9")
+        waitForText("First Song")
+        click(string(R.string.play_all_in, string(MusicService.SPOTIFY.labelRes)))
+        waitUntil { phone.opened.isNotEmpty() }
+        // The free plan plays an ad first, marked as one, longer than a song takes to start.
+        composeRule.runOnIdle { phone.playsAd = spotify }
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.LOAD_SONG_MS + 13_000))
+        assertTrue(File(app.noBackupFilesDir, "play_queue.json").exists())
+        assertEquals(0, phone.cameBack)
+        // Then the first song: Crosstune comes back over it, and the list goes on.
+        composeRule.runOnIdle {
+            phone.playsAd = null
+            phone.playing.value = Following(PlaybackClock(101, SystemClock.elapsedRealtime()), "Spotify", canSeek = true, appPackage = spotify)
+        }
+        waitUntil { phone.cameBack == 1 }
+        composeRule.runOnIdle { phone.inApp(spotify).value = AppPlays(MusicMetadata("First Song", "Band"), 3) }
+        composeRule.runOnIdle { phone.inApp(spotify).value = AppPlays(MusicMetadata("Album Song", "Band"), 4) }
+        waitUntil { phone.opened.size == 2 }
+        assertEquals(spotify to "https://open.spotify.com/track/${ids["Second Song"]}", phone.opened.last())
+    }
+
+    @Test
     fun aPlaylistOfNewSongsPlaysInSpotifyFromAmongTheirArtistsMostPlayed() {
         val spotify = MusicService.SPOTIFY.packageName
         val phone = FakePlayback().apply { access = true }

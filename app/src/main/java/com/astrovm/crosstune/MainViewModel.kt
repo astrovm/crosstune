@@ -2257,15 +2257,15 @@ internal class MainViewModel(
     /**
      * What [app], opened on [song], is seen to do with it, see [seenPlaying], and, not seen to play it, whether it played
      * anything else meanwhile. Playing an ad first, YouTube without Premium names it the ad's way, or nothing, and gets
-     * to the song once it's over, even with nothing to say for a moment in between. Paused, or still on the song it was
-     * on before, it isn't getting anywhere.
+     * to the song once it's over, even with nothing to say for a moment in between. Spotify's free plan marks its ad as one,
+     * and names nothing it plays meanwhile. Paused, or still on the song it was on before, it isn't getting anywhere.
      */
     private suspend fun seenPlayingOrBusy(source: PlaybackSource, song: MusicMetadata, app: String?, link: String): Pair<Seen?, Boolean> = coroutineScope {
         val over = uiState.player?.over
         val anything = async {
             app != null && withTimeoutOrNull(LOAD_SONG_MS) {
-                combine(source.plays(app), source.unnamedUpdates()) { plays, unnamed ->
-                    plays?.takeIf { it.playing }?.song?.let { over == null || !sameSong(it, over) } == true ||
+                combine(source.plays(app), source.unnamedUpdates(), source.adUpdates(app)) { plays, unnamed, ad ->
+                    ad || plays?.takeIf { it.playing }?.song?.let { over == null || !sameSong(it, over) } == true ||
                         unnamed != null && sameApp(app, unnamed.app, interception::isInstalled)
                 }.first { it }
             } != null

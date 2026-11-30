@@ -4628,6 +4628,39 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aPlayTapOnASpotifySongWaitsOutTheAdsBeforeIt() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val link = "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8"
+        shadowOf(app.packageManager).installPackage(installedApp(spotify, "Spotify"))
+        prefs().edit().putString("default_target", MusicService.SPOTIFY.name).commit()
+        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage("Never Gonna Give You Up", "Rick Astley · Song · 1987")) }
+        val playback = FakePlayback().apply { access = true }
+        val model = model(playback = playback)
+        model.refreshSystemState()
+        idle()
+        model.onUrlChange(link)
+        model.resolveTypedInput()
+        until("looked the song up") { model.uiState.result != null && !model.uiState.isLoading }
+        until("Play offered, with the song's own link") { model.uiState.canPlayResult }
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        // The free plan plays two ads first, each marked as one, together longer than a song takes to start.
+        playback.playsAd = spotify
+        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        until("done playing it") { !model.uiState.playingResult }
+        assertNotNull(model.uiState.player)
+        assertEquals(0, playback.cameBack)
+        pass(30_000)
+        assertNotNull(model.uiState.player)
+        // Then the song, from its start: left once it plays, with the player on it.
+        playback.playsAd = null
+        playback.playing.value = Following(PlaybackClock(101, SystemClock.elapsedRealtime(), playing = true), "Music", canSeek = true, appPackage = spotify)
+        until("came back") { playback.cameBack == 1 }
+        assertEquals("Never Gonna Give You Up", model.uiState.player?.song?.title)
+        assertEquals(spotify to link, playback.opened.single())
+    }
+
+    @Test
     fun theOfficialYouTubeAppsOpenedOnTheSongAreLeftOnceTheyPlayAsAnyOtherIs() {
         val playback = FakePlayback().apply { access = true; canPlaySongs = false }
         val model = ytMusicModel(playback)

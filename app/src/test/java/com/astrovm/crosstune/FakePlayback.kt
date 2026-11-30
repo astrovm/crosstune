@@ -181,7 +181,7 @@ internal class FakePlayback : PlaybackSource {
     /** Whether what's on the phone is yet to be said, as by a session slow to answer: [nowPlayingUpdates] says nothing till it's false. */
     val nowPlayingLate = MutableStateFlow(false)
 
-    override fun nowPlayingUpdates(): Flow<Heard.Song?> = changes { (ranked(onThePhone) as? WhatPlays.Named)?.song }.onStart { nowPlayingLate.first { !it } }
+    override fun nowPlayingUpdates(): Flow<Heard.Song?> = changes { (firstOf(onThePhone) as? WhatPlays.Named)?.song }.onStart { nowPlayingLate.first { !it } }
 
     /** How many are listening for what's on the phone. */
     val nowPlayingWatchers get() = songs.subscriptionCount.value
@@ -207,10 +207,21 @@ internal class FakePlayback : PlaybackSource {
 
     override fun playingUnnamed() = (whatPlays() as? WhatPlays.Nameless)?.playing
 
-    /** The app, by package, playing an ad between songs, which comes before all else, as it's what plays now: see [WhatPlays.Ad]. */
-    var playsAd: String? = null
+    private val ad = MutableStateFlow<String?>(null)
 
-    override fun whatPlays() = playsAd?.let(WhatPlays::Ad) ?: ranked(onThePhone.takeUnless { quietYet })
+    /**
+     * The app, by package, playing an ad between songs, which comes before all else, as it's what plays now: see
+     * [WhatPlays.Ad]. Meanwhile that app plays no song, see [plays], and each change is said, as the real source's are.
+     */
+    var playsAd: String?
+        get() = ad.value
+        set(value) { ad.value = value }
+
+    override fun whatPlays() = firstOf(onThePhone.takeUnless { quietYet })
+
+    private fun firstOf(song: Heard.Song?): WhatPlays? = playsAd?.let(WhatPlays::Ad) ?: ranked(song)
+
+    override fun adUpdates(app: String): Flow<Boolean> = ad.map { it == app }.distinctUntilChanged()
 
     // Ranked as the real source ranks them, by [playsFirst]; the song first when they tie.
     private fun ranked(song: Heard.Song?): WhatPlays? {
@@ -221,11 +232,11 @@ internal class FakePlayback : PlaybackSource {
         return listOfNotNull(named, nameless).minWithOrNull(compareBy(playsFirst) { it.second })?.first
     }
 
-    override fun unnamedUpdates(): Flow<Unnamed?> = changes { (ranked(onThePhone) as? WhatPlays.Nameless)?.playing }
+    override fun unnamedUpdates(): Flow<Unnamed?> = changes { (firstOf(onThePhone) as? WhatPlays.Nameless)?.playing }
 
     /** [read] again each time the song, what names none, or how that app plays changes, as Android says any of them did. */
     private fun <T> changes(read: () -> T): Flow<T> = channelFlow {
-        combine(songs, unnamed) { _, now -> now }.collectLatest { now -> if (now == null) send(read()) else flowOf(now.app).collect { send(read()) } }
+        combine(songs, unnamed, ad) { _, now, _ -> now }.collectLatest { now -> if (now == null) send(read()) else flowOf(now.app).collect { send(read()) } }
     }.distinctUntilChanged()
 
     /** The app each seek was sent to, null for any. */
@@ -401,7 +412,10 @@ internal class FakePlayback : PlaybackSource {
     /** What [app] plays, as a test has it. */
     fun inApp(app: String): MutableStateFlow<AppPlays?> = inApps.getOrPut(app) { MutableStateFlow(null) }
 
-    override fun plays(app: String): Flow<AppPlays?> = inApp(app)
+    // Each song the test has the app play is said, even many at once, as the real source says each change.
+    override fun plays(app: String): Flow<AppPlays?> = channelFlow {
+        ad.collectLatest { adIn -> if (adIn == app) send(null) else inApp(app).collect { send(it) } }
+    }
 
     /** Each list an app was asked to play, and its link. */
     val listsAsked: MutableList<Pair<String, String>> = CopyOnWriteArrayList()

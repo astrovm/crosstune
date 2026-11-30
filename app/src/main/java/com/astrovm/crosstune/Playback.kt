@@ -356,6 +356,10 @@ internal interface PlaybackSource {
     @MainThread
     fun plays(app: String): Flow<AppPlays?>
 
+    /** Whether [app] plays an ad it marks as one, see [WhatPlays.Ad], as that changes: Spotify's free plan, between songs. */
+    @MainThread
+    fun adUpdates(app: String): Flow<Boolean>
+
     /** Has [app] play the list of songs at [link], from its first, in the background where it can; false with no app to ask, or, if [mustStart], see [playSong]. */
     suspend fun playList(app: String, link: String, mustStart: Boolean = false): Boolean
 
@@ -1208,6 +1212,12 @@ internal class MediaSessionPlayback(
             }
     }
 
+    override fun adUpdates(app: String): Flow<Boolean> = changes {
+        runCatching { activeSessions() }.getOrNull().orEmpty().any {
+            sameApp(app, it.packageName, context::hasApp) && it.playsAd() && it.playbackState?.state == PlaybackState.STATE_PLAYING
+        }
+    }.distinctUntilChanged()
+
     /**
      * How long the app says what it plays is, as it said before for the song; see [SteadyLengths]. Under
      * an ad, the song's: see [songUnderAd].
@@ -1236,9 +1246,16 @@ internal class MediaSessionPlayback(
      * names it as a song, by the advertiser (Issue #1323). Only the mark tells, as the rest is said in the phone's
      * language, and an ad's length is a short song's too.
      */
-    private fun MediaController.playsAd(): Boolean = metadata?.marksAd() == true
+    private fun MediaController.playsAd(): Boolean = metadata?.let { marksAd(it) } == true
 
-    private fun MediaMetadata.marksAd(): Boolean = getLong(ADVERTISEMENT) != 0L
+    /**
+     * Whether [metadata] is of an ad, as this app marks one. YouTube Music and YouTube have rules of their own for their
+     * ads, see [songUnderAd]: YouTube Music keeps the song's name through its ads, and the bar and the player keep the song.
+     * Neither was seen to mark one: two YouTube Music ads in a row on the Samsung (2026-11-30) said no mark. Should either
+     * start to, its own rules still hold.
+     */
+    private fun MediaController.marksAd(metadata: MediaMetadata): Boolean =
+        MusicService.ofPackage(packageName) !in YOUTUBE_APPS && metadata.getLong(ADVERTISEMENT) != 0L
 
     /** What plays, as the app names it. */
     private fun MediaController.named(): MusicMetadata? =
@@ -1360,7 +1377,7 @@ internal class MediaSessionPlayback(
     private fun said(controller: MediaController, asked: Long? = null, snapshot: MediaMetadata? = controller.metadata): MusicMetadata? {
         val metadata = snapshot ?: return null
         // An ad says the advertiser's name where a song's title goes, and Spotify "Advertisement • 1 of 2" where its artist does.
-        if (metadata.marksAd()) return null
+        if (controller.marksAd(metadata)) return null
         val (said, by) = controller.names(metadata)
         val named = controller.songName(said, by) ?: return null
         if (named.unnamed) return named.takeUnless { controller.isVideo() }
@@ -1512,7 +1529,7 @@ internal class MediaSessionPlayback(
         if (packageName == RadioGarden.PACKAGE) return false
         val playing = metadata ?: return false
         // An ad has no song, whatever it's named: one taken for a song before, as by an earlier Crosstune, is over.
-        if (playing.marksAd() || anotherRecording(playing, song)) return false
+        if (marksAd(playing) || anotherRecording(playing, song)) return false
         val (title, artist) = names(playing)
         if (MetadataParsers.noArtist(artist)) return playsWithNoArtist(title, artist, song)
         return SongNames.names(title, artist, song)
@@ -1638,6 +1655,9 @@ private const val SAME_CLOCK_NOTE_MS = 20L
  * song, and its free plan 1 for each ad. Android's own [MediaMetadata] has no name for it.
  */
 private const val ADVERTISEMENT = "android.media.metadata.ADVERTISEMENT"
+
+/** The apps whose ads Crosstune knows by rules of their own, not by a mark: see [MediaSessionPlayback]'s songUnderAd. */
+private val YOUTUBE_APPS = setOf(MusicService.YOUTUBE, MusicService.YOUTUBE_MUSIC)
 
 /** Longer than any free YouTube Music ad: the longest seen was 2:14. */
 internal const val LONGEST_AD_MS = 150_000L
