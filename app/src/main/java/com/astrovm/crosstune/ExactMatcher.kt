@@ -1433,7 +1433,7 @@ internal class ExactMatcher(
         appleSong?.let { return it }
         val abroad = rowsBesideAnArtistVideo(rows, videos, names, recording, metadata)
         val named = deezerSongRow(metadata, rows, names, recording, disco)
-        if (named != null) return linkedEditionInAnotherScript(named, abroad, names.linkedEdition)?.takeIf { disco.allows(it) } ?: named
+        if (named != null) return named
         abroad.singleOrNull { disco.allows(it) && catalogParenthesizedName(it, names) }?.let { return it }
         abroad.singleOrNull { disco.allows(it) && repeatsSourceTitle(it.name, metadata.title) }?.let { return it }
         val shorterList = abroad.takeUnless { hasNamedTake(rows, names, recording) }.orEmpty()
@@ -1798,8 +1798,7 @@ internal class ExactMatcher(
             val base = SongNames.bareTitle(first.name)
             return rows.singleOrNull { keepsRequestedRecording(recording, it) && SongNames.bareTitle(it.name) == base }
         }
-        return linkedEditionInAnotherScript(first, rows, names.linkedEdition)
-            ?: sourceEdition(rows.filter { sameDisplayedRows(listOf(first, it)) }, names.sourceExplicit)
+        return sourceEdition(rows.filter { sameDisplayedRows(listOf(first, it)) }, names.sourceExplicit)
     }
 
     /** An artist's video can name a store recording both ways, when its album and length also match. */
