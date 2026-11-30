@@ -484,8 +484,9 @@ internal object SungTiming {
         val pace = if (lastAt > firstAt) ((lastMs - firstMs).toDouble() / (lastAt - firstAt)).coerceIn(MIN_PACE_MS, sung.toDouble()) else sung.toDouble()
         return words.map { (heard, written) ->
             val at = written.before - heard.within
-            // A line that starts inside a phrase heard as one word starts where that letter of it was heard.
-            if (at < 0 && heard.letterMs != null) heard.ms - written.before * heard.letterMs else heard.wordMs - (at * pace).toLong()
+            // Letters heard before the line starts went by at their own word's pace, as a line can start inside a
+            // phrase heard as one word; the line's letters before the word heard go by at the line's.
+            heard.wordMs - (minOf(at, 0) * (heard.letterMs?.toDouble() ?: pace) + maxOf(at, 0) * pace).toLong()
         }.min()
     }
 
