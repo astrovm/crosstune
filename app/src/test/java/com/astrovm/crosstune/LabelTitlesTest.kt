@@ -181,6 +181,22 @@ class LabelTitlesTest {
     }
 
     @Test
+    fun aPartWithTheSingerAndAFeaturedNameIsStillAsked() {
+        // The title credits the player's singer with another, as a feature: the two are credited together, so it's asked.
+        val finder = finder(mapOf(("Fake Song" to "Fake Singer (feat. Other Singer)") to sung))
+        assertEquals("First fake line\nSecond fake line", finder.wordsOf("Fake Song Full Song | Fake Film | Fake Singer (feat. Other Singer)", "Fake Singer"))
+        assertEquals(listOf("Fake Singer", "Fake Film", "Fake Singer (feat. Other Singer)"), asked.filter { it.first == "Fake Song" }.map { it.second })
+    }
+
+    @Test
+    fun thePlayersArtistWrittenOtherwiseIsNotAskedTwiceAndANamelessPartNotAtAll() {
+        // The title writes the player's singer in capitals and with an accent, and has a part of notes alone.
+        val finder = finder(emptyMap())
+        assertEquals(null, finder.wordsOf("Fake Song Full Song | ♪ ♪ | FAKE SÍNGER | Fake Film", "Fake Singer"))
+        assertEquals(listOf("Fake Singer", "Fake Film"), asked.filter { it.first == "Fake Song" }.map { it.second })
+    }
+
+    @Test
     fun aPlayersArtistWithNoNameIsNotAskedAndLeavesEveryPart() {
         // Marks alone name no one: asked under them, another artist's song of that name could be taken.
         val finder = finder(mapOf(("Fake Song" to "Fake Singer") to sung))

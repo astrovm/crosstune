@@ -888,16 +888,18 @@ internal class LyricsFinder(
      * Singers", see [LabelTitles.song], on YouTube Music, where the reports' film songs had theirs and nothing else had
      * any (Issue #1325). Asked by the player's artist first, a singer or the channel that uploads it, then by the title's
      * other parts in turn, until one has words: a film's name may be credited with another take. A part that is the
-     * player's artist, written however, isn't asked twice; one that holds more names than it, or another name with it,
-     * is. A channel costs one lookup: the one report whose title names the player's artist names its channel, which had
-     * no take of its own. A player's artist with no letter or digit names no one, and asked under it, another artist's
-     * song of the same name could be taken: the title's parts alone are asked.
+     * player's artist, in any case, accents or punctuation, isn't asked twice; one that holds more names than it, or
+     * another name with it, "Singer (feat. Other)", is. A channel costs one lookup: the one report whose title names
+     * the player's artist names its channel, which had no take of its own. A player's artist or a part with no letter
+     * or digit names no one, and asked under it, another artist's song of the same name could be taken: it isn't asked.
      */
     private suspend fun labelSong(metadata: MusicMetadata, timeoutMs: Long): Lyrics.Found? {
         val parts = LabelTitles.parts(metadata.title)
         val song = parts.takeIf { it.size > 1 }?.let { LabelTitles.song(it.first()) } ?: return null
-        val player = listOf(metadata.artist).filter { SongNames.artists(it).isNotEmpty() }
-        val artists = player + parts.drop(1).filterNot { part -> player.any { SongNames.same(part, it) } }.take(MAX_TITLE_PARTS)
+        val named = { name: String -> SongNames.artists(name).isNotEmpty() }
+        val player = listOf(metadata.artist).filter(named)
+        val others = parts.drop(1).filter { part -> named(part) && player.none { SongNames.normalize(part) == SongNames.normalize(it) } }
+        val artists = player + others.take(MAX_TITLE_PARTS)
         return artists.firstNotNullOfOrNull { artist -> fromYouTubeMusic(metadata.copy(title = song, artist = artist, url = null, recordingId = null), timeoutMs) }
     }
 
