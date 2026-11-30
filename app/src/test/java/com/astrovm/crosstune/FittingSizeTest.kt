@@ -89,7 +89,7 @@ class FittingSizeTest {
         }
         val size = valueSize(value, style.copy(fontSize = 14.sp), 1000, 2f, widthOf, ends)
         assertEquals(12.5.sp, size)
-        assertTrue("it is asked with the hyphens off, as it is drawn: ${asks.first().hyphens}", asks.all { it.hyphens == Hyphens.None })
+        assertTrue("it is asked with the hyphens off, as they are drawn only where every word fits: ${asks.first().hyphens}", asks.all { it.hyphens == Hyphens.None })
         // Every line ends at a word, or there is one line: no size smaller.
         assertEquals(14.sp, valueSize(value, style.copy(fontSize = 14.sp), 1000, 2f, widthOf) { _, _, _ -> emptyList() })
         // Where nothing fits, it is the smallest.

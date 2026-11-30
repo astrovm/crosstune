@@ -22,7 +22,9 @@ internal fun rememberTextWidth(): (String, TextStyle) -> Int {
 
 /**
  * Where each line of a text drawn in a style in a room, in pixels, ends but the last: the index in the text of what the next line starts with.
- * Android decides it, as the text is drawn, so it is asked by drawing it.
+ * Android decides it, as the text is drawn, so it is asked by drawing it, in the [style] it is handed. [valueSize] hands it the style with no hyphenation,
+ * and the value is drawn with the hyphenation [valueHyphens] gives it after: where that is on, Android may break a line at a hyphen of its own that is not
+ * among these ends, so they are the ends of the lines drawn only where it is off, which is wherever every word fits its room.
  */
 @Composable
 internal fun rememberLineEnds(): (String, TextStyle, Int) -> List<Int> {
