@@ -312,7 +312,7 @@ Measured with probe tests on fake services in `ExactMatcherTest`, with a control
 
 ## 8. Branch
 
-1. `fix/matcher-cases`, head `f8cd28c2b90a3d64990e4e6f940a1ded40832721` (PR #1371). Sections 1 to 7 describe its first commit, `4481be42`. Section 9 has the follow-up commits `4fb45fd1`, `2d0230f8` and `fb659524`. Section "Review a" has the review commits `05b332f3`, `606ba517`, `d1619bd3` and `f8cd28c2`.
+1. `fix/matcher-cases`, head `c8b675875ca50a3c9473d72ea4f6c5dfbb813940` (PR #1371). Sections 1 to 7 describe its first commit, `4481be42`. Section 9 has the follow-up commits `4fb45fd1`, `2d0230f8` and `fb659524`. Section "Review a" has `05b332f3`, `606ba517`, `d1619bd3` and `f8cd28c2`. `fd1f547d` merges `main` `d7915a9d`. Section "Review b" has `a3078322`, `165e9c5a` and `c8b67587`.
 2. This report: `scratch/matcher-cases-report`. It holds only `REPORT.md`.
 
 ## 9. Follow-ups
@@ -495,6 +495,96 @@ No code change. Both checks call `SongNames.sameArtist`, which takes a name writ
       b. `MatcherCasesTest -PmatcherFull`: the "Main -> now" counts are the same as on `d1619bd3` (the files of counts differ in no line), so the same as the table in a.1.4. 0 "Right result changed" lines.
       c. `koverVerifyDebug` and `lintDebug` pass. `detekt` was up to date: it had passed on the same code in run 2.
       d. Kover on the lines of `SongNames.kt` that changed since `fb659524`: 14 lines hold code, and all 14 run. The empty-name branch in `firstNames` is gone. One branch is still not run: `short == long` in `writtenIn` (a.2.6.4).
+
+## Review b
+
+**`SongNames.kt` changed again (b.1). Please run the readings audit and the real-song replay on mr.** Only `leadInside` and its private helpers changed: `leadsInLead` is new, `writtenIn` is gone, and `firstNames` gives a list. No reading changed, and `NamePairs.kt` and the golden files are untouched.
+
+A second review of PR #1371 at `fd1f547d` had 4 items. New commits on `fix/matcher-cases`, with no rebase and no force push:
+
+| Item | Commit | Result |
+|---|---|---|
+| 4 | `a3078322` test(matcher): a duo with a guest is the duo written as one name | Test added for the equal-name branch. |
+| 1 and 3 | `165e9c5a` fix(matcher): count a name inside a longer one only when both lead | Fixed. The rule as written did not pass its own test case, so the kept rule is narrower (b.1.2). Both KDocs say what item 3 asks. |
+| 2 | none (PR body text in b.2) | |
+| 3, checked | `c8b67587` test(matcher): a first name of an emoji reads as nothing too | The new `firstNames` KDoc names an emoji. This tests it. |
+
+All song and artist names in the new tests and probes are made up. "Randy" and "Alex Gargolas" are in an existing test.
+
+### Review b.1 A later longer name counted as a lead
+
+1. **The claim is right (measured).** A temporary probe test on `fd1f547d` gave true for all 27 cases below, the 8 that should be false included.
+2. **The rule as written does not pass its own test case (measured).** "Each of the two is the first name of its credit, or its whole credit (`firstNames`)" left `leadInside("Randy", "Alex Gargolas, Randy Nota Loca")` and `leadInside("Corvo", "Fake Duo, Corvo Lantern")` true. The cause: `firstNames` holds the whole credit, "alexgargolasrandynotaloca", and "randy" is written inside it, in the later name's part. So the whole credit let a later name through as the longer name.
+3. **The kept rule.** A name written inside a longer one counts only when:
+   1. the shorter is the first name of its credit, or the whole of it, and
+   2. the longer is the first name of its own credit, and
+   3. the shorter has at least 5 letters (`MIN_PARTIAL_ARTIST`, unchanged).
+   Equal names still count wherever they are. This includes names that are equal only once the guests are cut, as "Al & Bo feat. Corvo" against "Al-Bo" (item 4).
+4. **Probe, `fd1f547d` against `165e9c5a`.** For each join `", "`, `" & "`, `" x "` and `" and "`:
+
+   | Case | `fd1f547d` | `165e9c5a` |
+   |---|---|---|
+   | `leadInside("Corvo", "Fake Duo{join}Corvo Lantern")` | true | false |
+   | `leadInside("Fake Duo{join}Corvo Lantern", "Corvo")` | true | false |
+   | `leadInside("Corvo", "Corvo Lantern{join}Fake Duo")` | true | true |
+   | `leadInside("Corvo Lantern{join}Fake Duo", "Corvo")` | true | true |
+   | `leadInside("Corvo Lantern", "Fake Duo{join}Corvo Lantern")` | true | true |
+   | `leadInside("Fake Duo{join}Corvo Lantern", "Corvo Lantern")` | true | true |
+
+   And: `leadInside("Al & Bo feat. Corvo", "Al-Bo")` and its mirror case are true on both. `leadInside("Randy", "Alex Gargolas, Randy Nota Loca")` goes from true to false. No other probe answer changed.
+5. **Existing test cases that change (a decision for you to confirm).** `leadInside("Randy", "Alex Gargolas, Randy Nota Loca")` was true and is now false. `ExactMatcherTest`'s queue line "Soy una Gargola" by "Alex Gargolas, Randy Nota Loca" against the row by "Randy" opened `video000000` and now opens nothing. It has the same shape as "Corvo" against "Fake Duo, Corvo Lantern", so no rule can keep one and reject the other. Review item 2 names its mirror case as part of the trade. So I changed both lines and moved the queue line next to the list cases, with a comment. `main` opens it. `LyricsFinderTest`'s Randy case uses `sameArtist`, not `leadInside`, and does not change.
+6. **New tests.**
+   1. `SongNamesEdgesTest.aGuestInsideALongerNameIsNoLeadInsideIt`: the 24 join cases in the table, as a loop over the 4 joins, and the Randy line as false.
+   2. `ExactMatcherTest.aQueueTakesTheClosestSongOfTheArtistWhenNoTitleIsTheSame`: the link "Fake Duo, Corvo Lantern" with the row "Corvo", and the mirror case, open nothing. The link "Corvo Lantern, Fake Duo" with the row "Corvo" opens it.
+   3. Before the fix (`a3078322` with the new tests): `SongNamesEdgesTest` 27 tests, 1 failure, at line 336 (Randy, the first line that should change). `ExactMatcherTest` 283 tests, 1 failure, at line 4618: "expected:<null> but was:<https://music.youtube.com/watch?v=video000000>" (the link "Fake Duo, Corvo Lantern", the row "Corvo"). A JUnit test stops at its first failure, so the probe in point 4 gives the answer of each later line.
+7. **Each part of the rule, taken out by hand, then put back (measured).** `SongNamesEdgesTest` and `ExactMatcherTest`, 27 and 283 tests:
+
+   | Change to `leadsInLead` or `leadInside` | `SongNamesEdgesTest` | `ExactMatcherTest` |
+   |---|---|---|
+   | drop the check on the longer name (`long == longNames.firstOrNull()`) | 1 failure, line 336: Randy | 1 failure, line 4618: "expected:<null> but was:<…video000000>", link "Fake Duo, Corvo Lantern", row "Corvo" |
+   | drop the check on the shorter name (`short in shortNames`) | 1 failure, line 332: `leadInside("Corvo Lantern", "Fake Duo, Corvo")` | 1 failure, line 4615: "expected:<null> but was:<…video000000>", link "Fake Duo, Corvo", row "Corvo Lantern" |
+   | the review's rule: the longer name may be the whole credit (`long in longNames`) | 1 failure, line 336: Randy | 1 failure, line 4618, as above |
+   | drop equal names (`lead == our ||`) | 1 failure, line 361: `leadInside("Al & Bo feat. Corvo", "Al-Bo")` | 0 failures |
+
+   After each run the file was put back, and `cmp` with the kept copy showed no difference.
+8. Item 3, the KDocs:
+   1. `leadInside` now says "a list joined by commas, "&", "and" or the like".
+   2. `firstNames` now says "None when the first name is nothing [artists] reads, as "!!!" or an emoji".
+   3. Commit `c8b67587` tests the emoji the KDoc names: `leadInside("Corvo Lantern", "🎸, Corvo")` and `leadInside("🎸 & Corvo", "Corvo Lantern")` are false. With the empty check in `firstNames` replaced by `false`: `SongNamesEdgesTest` 27 tests, 1 failure, at the first emoji line (346). Put back: 0 failures, and detekt passes.
+   4. Not checked: the other cases the review lists (a lone combining mark, a dash, a zero-width space, "The !!!"). The KDoc does not name them one by one.
+
+### Review b.2 Text for the PR body's **What changes**
+
+> A name written inside a longer one now proves the artist only when each is the first name of its credit: "Corvo" is in "Corvo Lantern", but not in "Fake Duo, Corvo Lantern". So the loose match turns down some pairs that `main` takes as one artist, as "Fake Duo, Corvo" or "Fake Duo and Corvo" against "Corvo Lantern", and "Corvo" against "Fake Duo, Corvo Lantern". A list joined by commas, "&" or "and" doesn't say whether a later name is a guest or a second lead, and a guest's song in place of the lead's is worse than none, so only a name written in full still matches wherever it is.
+
+### Review b.3 Item 4, the equal-name branch
+
+1. Commit `a3078322` adds `leadInside("Al & Bo feat. Corvo", "Al-Bo")` and its mirror case, both true. "albo" has 4 letters, so only the equal-name branch makes them true.
+2. With that branch taken out (`short == long` replaced by `false` in `writtenIn`, at `fd1f547d`): `SongNamesEdgesTest` 27 tests, 1 failure, at that line (353 then). Put back after the run.
+3. In `165e9c5a` that branch is `lead == our` in `leadInside`. The fourth row of b.1.7 shows the same test fails without it.
+
+### Review b.4 Checks on `165e9c5a`
+
+Run 1: `./gradlew :app:testDebugUnitTest --tests '*SongNames*' --tests '*ExactMatcherTest*' --tests '*MatcherCasesTest*' --tests '*MatcherEditionsTest*' --tests '*NamesGoldenTest*' --tests '*LinkResolverTest*' :app:koverXmlReportDebug :app:detekt -PmatcherFull --max-workers=2 --continue` on `165e9c5a`, "BUILD SUCCESSFUL in 14m 24s". `-PmatcherFull`, because CI runs the full matrix when `SongNames.kt` changes (`ci.yml` line 77, `matcher.yml`).
+
+1. Tests, all 0 failures:
+
+   | Class | Tests |
+   |---|---|
+   | `SongNamesEdgesTest` | 27 |
+   | `SongNamesSmallWordsTest`, `SongNamesSoundTest`, `SongNamesVersionTest` | 4, 3, 13 |
+   | `ExactMatcherTest` | 283 |
+   | `MatcherCasesTest` | 53 |
+   | `MatcherEditionsTest` | 16 |
+   | `NamesGoldenTest` | 1 |
+   | `LinkResolverTest` | 17 |
+
+   The filters also ran 5 tests of other classes whose names matched (`ChordFinderTest`, `ListeningTest`, `PlaybackTest`, `TakesTest`): 421 tests in all, 0 failures. There is no `SongNamesTest` class. The `SongNames*` classes above stand for it.
+2. `MatcherCasesTest -PmatcherFull`, "Main -> now": the counts are the same as on `f8cd28c2` (the count files differ in no line), so the same as the table in a.1.4. All 14 mode lines (7 for cells, 7 for made-up searches) have right → wrong, right → nothing, wrong → nothing, wrong → right and other at 0. 0 "Right result changed" lines. As in a.1.5 (an inference from the test's code), the matrix cannot reach this step of `leadInside`, so the test cases decide.
+3. `detekt`: 0 code smells.
+4. Kover, `SongNames.kt` lines changed since `fd1f547d`: 5 lines hold code (1209, 1210, 1212, 1221, 1230). All run, and every branch on them runs: 4 of 4 on 1212, 6 of 6 on 1221 (`leadsInLead`), 2 of 2 on 1230 (`firstNames`). This report comes from run 1's classes only. `koverVerifyDebug` needs the whole suite, which I did not run again. CI runs it.
+5. Run 2, on `c8b67587` (only the emoji test lines added): `SongNamesEdgesTest` and `:app:detekt`, 27 tests, 0 failures, detekt passes.
+6. Not changed: no reading (`withoutFeaturing`, `withoutGuests`, `artists`, titles), `NamePairs.kt`, the golden files, the stored `matcher-*-main.tsv.gz`. `origin/main` is still `d7915a9d`.
 
 ## Appendix: scripts
 
