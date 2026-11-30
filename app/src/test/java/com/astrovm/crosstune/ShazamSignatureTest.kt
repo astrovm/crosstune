@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
@@ -177,6 +178,17 @@ class ShazamSignatureTest {
     }
 
     @Test
+    fun theRecordingCutoffKeepsTheSameBytesAtAndPastTwelveSeconds() {
+        val recording = beeps(440.0, 12.0)
+        val full = ShazamSignature.create(recording)
+
+        assertArrayEquals(full, ShazamSignature.create(recording, recording.size))
+        assertArrayEquals(full, ShazamSignature.create(recording, recording.size + 1))
+        assertArrayEquals(ShazamSignature.create(ShortArray(0)), ShazamSignature.create(recording, 0))
+        assertThrows(IndexOutOfBoundsException::class.java) { ShazamSignature.create(recording, -1) }
+    }
+
+    @Test
     fun unevenNotesKeepTheirWireFingerprintAcrossSpectrumWraps() {
         // These notes fall between FFT bins and span each band. They start off a sample-block boundary.
         val notes = doubleArrayOf(443.5, 515.25, 1423.75, 2011.25, 3480.75, 4510.5, 1001.25, 5499.25)
@@ -194,7 +206,7 @@ class ShazamSignatureTest {
         assertEquals("83cc55d769b51ee562a0c22d6f6dc77c373bb349741a21ec5e9c35cc71f2371a", digest)
     }
 
-    @Test
+    @Test(timeout = 3_000)
     fun aDelayedImpulseGivesEveryFrequencyItsCorrectPhase() {
         val size = 2_048
         val signal = DoubleArray(size).apply { this[1] = 1.0 }
@@ -209,7 +221,7 @@ class ShazamSignatureTest {
         }
     }
 
-    @Test
+    @Test(timeout = 3_000)
     fun eachShortTransformMatchesTheDirectSpectrumAndDoesNotKeepOldSamples() {
         for (size in listOf(1, 2, 4, 8, 16, 64)) {
             val fft = Fft(size)

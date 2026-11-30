@@ -68,7 +68,7 @@ internal object ShazamSignature {
             for (i in 0 until BINS - 2) newest[i] = max(newest[i], max(newest[i + 1], newest[i + 2]))
             for (back in intArrayOf(1, 3, 6)) {
                 val older = spread[(position - back + RING) % RING]
-                for (i in 0 until BINS) if (older[i] < newest[i]) older[i] = newest[i]
+                for (i in 0 until BINS) older[i] = max(older[i], newest[i])
             }
             position = (position + 1) % RING
 
