@@ -48,6 +48,30 @@ public class ChangedLinesFactoryTest {
         String words = "removed call to androidx/compose/ui/text/AnnotatedString$Builder::append";
         assertTrue(AppMutationExclusions.ignore(changedCall(fix, "FixCenter.kt", "bold", emphasis)));
         assertFalse(AppMutationExclusions.ignore(changedCall(fix, "FixCenter.kt", "bold", words)));
+
+        String widget = "com/astrovm/crosstune/CrosstuneWidgetKt";
+        String gap = "removed call to androidx/glance/layout/SpacerKt::Spacer";
+        String logo = "removed call to com/astrovm/crosstune/CrosstuneWidgetKt::Logo";
+        assertTrue(AppMutationExclusions.ignore(changedCall(widget, "CrosstuneWidget.kt", "WidgetContent$lambda$0$0", gap)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(widget, "CrosstuneWidget.kt", "WidgetContent$lambda$0$0", logo)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(widget, "CrosstuneWidget.kt", "Logo", gap)));
+
+        String frame = "com/astrovm/crosstune/FloatingLyricsService$GestureFrame";
+        String floating = "FloatingLyricsService.kt";
+        String took = "replaced boolean return with true for " + frame + "::dispatchTouchEvent";
+        String boundary = "changed conditional boundary";
+        assertTrue(AppMutationExclusions.ignore(changedCall(frame, floating, "dispatchTouchEvent", took)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(frame, floating, "dispatchTouchEvent",
+            "replaced boolean return with false for " + frame + "::dispatchTouchEvent")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(frame, floating, "onMeasure", boundary)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(frame, floating, "drag", boundary)));
+        assertFalse(AppMutationExclusions.ignore(changedCall("com/astrovm/crosstune/FloatingLyricsService", floating, "onMeasure", boundary)));
+
+        String like = "com/astrovm/crosstune/AppAction";
+        assertTrue(AppMutationExclusions.ignore(changedCall(like, "Playback.kt", "getAction", "replaced return value with \"\" for " + like + "::getAction")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(like, "Playback.kt", "getName", "replaced return value with \"\" for " + like + "::getName")));
+        assertFalse(AppMutationExclusions.ignore(changedCall("com/astrovm/crosstune/Queued", "Playback.kt", "getAction",
+            "replaced return value with \"\" for com/astrovm/crosstune/AppAction::getAction")));
     }
 
     private static MutationDetails changedCall(String owner, String file, String method, String change) {
@@ -227,6 +251,53 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void onlyProjectMsOwnCallsAndTheAssetsClosingAreLeftToThePhone() {
+        String file = "Milkdrop.kt";
+        String projectM = "com/astrovm/crosstune/NativeMilkdrop";
+        assertTrue(AppMutationExclusions.ignore(changedCall(projectM, file, "start", "(II)Z", "negated conditional")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(projectM, file, "open", "(II)Z", "replaced boolean return with false for " + projectM + "::open")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(projectM, file, "size", "(II)V", "removed call to " + projectM + "::nativeResize")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(projectM, file, "hear", "([BI)V", "removed call to " + projectM + "::nativeHear")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(projectM, file, "draw", "()V", "removed call to " + projectM + "::nativeDraw")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(projectM, file, "finish", "()V", "removed call to android/opengl/GLES20::glFinish")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(projectM, file, "close", "()V", "removed call to " + projectM + "::nativeDestroy")));
+        for (boolean value : new boolean[] {false, true}) {
+            assertTrue(AppMutationExclusions.ignore(changedCall(projectM, file, "show", "(Ljava/lang/String;Z)Z",
+                "replaced boolean return with " + value + " for " + projectM + "::show")));
+        }
+        // Whether projectM loaded, and the shade drawn over it, stay in scope.
+        assertFalse(AppMutationExclusions.ignore(changedCall(projectM, file, "open", "(II)Z", "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(projectM, file, "open", "(II)Z", "replaced boolean return with true for " + projectM + "::open")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(projectM, file, "size", "(II)V", "removed call to " + projectM + "::nativeDraw")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(projectM, file, "darken", "(FF)V", "removed call to android/opengl/GLES30::glDrawArrays")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(projectM + "$Companion", file, "start", "(II)Z", "negated conditional")));
+        // The frames' size set through projectM, and what the window behind the words hands it.
+        String companion = projectM + "$Companion";
+        String buffers = "(Landroid/view/Surface;II)Z";
+        for (boolean value : new boolean[] {false, true}) {
+            assertTrue(AppMutationExclusions.ignore(changedCall(companion, file, "buffers", buffers, "replaced boolean return with " + value + " for " + companion + "::buffers")));
+        }
+        // Whether projectM loaded at all stays in scope.
+        assertFalse(AppMutationExclusions.ignore(changedCall(companion, file, "buffers", buffers, "negated conditional")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(companion, file, "nativeBuffers", buffers, "replaced boolean return with false for " + companion + "::nativeBuffers")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(companion, file, "buffers", buffers, "removed call to " + companion + "::nativeBuffers")));
+        String behind = "com/astrovm/crosstune/MilkdropBehind";
+        for (boolean value : new boolean[] {false, true}) {
+            assertTrue(AppMutationExclusions.ignore(changedCall(behind, file, "surfaceCreated$lambda$0", "(Landroid/view/Surface;II)Z",
+                "replaced boolean return with " + value + " for " + behind + "::surfaceCreated$lambda$0")));
+        }
+        assertFalse(AppMutationExclusions.ignore(changedCall(behind, file, "surfaceCreated", "(Landroid/view/SurfaceHolder;)V", "removed call to com/astrovm/crosstune/GlThread::pause")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(behind, file, "surfaceCreated$lambda$0", "(Landroid/view/Surface;II)Z", "removed call to com/astrovm/crosstune/GlThread::start")));
+        String assets = "com/astrovm/crosstune/MilkdropKt";
+        String close = "removed call to kotlin/io/CloseableKt::closeFinally";
+        assertTrue(AppMutationExclusions.ignore(changedCall(assets, file, "milkdropPreset", "(Landroid/content/res/AssetManager;Ljava/lang/String;)Ljava/lang/String;", close)));
+        assertTrue(AppMutationExclusions.ignore(changedCall(assets, file, "milkdropThumb", "(Landroid/content/res/AssetManager;Ljava/lang/String;)Landroidx/compose/ui/graphics/ImageBitmap;", close)));
+        assertTrue(AppMutationExclusions.ignore(changedCall(assets, file, "milkdropTextures", "(Landroid/content/Context;)Ljava/io/File;", close)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(assets, file, "milkdropPresets", "(Landroid/content/res/AssetManager;)Ljava/util/List;", close)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(assets, file, "milkdropTextures", "(Landroid/content/Context;)Ljava/io/File;", "removed call to kotlin/io/ByteStreamsKt::copyTo$default")));
+    }
+
+    @Test
     public void discardingTheStopResultDoesNotExcludeSendingTheStopRequest() {
         String owner = "com/astrovm/crosstune/ChatGptSignInService$Companion";
         String file = "ChatGptSignInService.kt";
@@ -254,6 +325,43 @@ public class ChangedLinesFactoryTest {
             "replaced return value with Collections.emptyList for " + companion + "::getSU")));
         assertFalse(AppMutationExclusions.ignore(changedCall(owner, file, "ready", "()Z",
             "replaced boolean return with true for " + owner + "::ready")));
+    }
+
+    @Test
+    public void theRealFilesAndTheRealStartOfSuDoNotHideWhatRootShellMakesOfThem() {
+        String owner = "com/astrovm/crosstune/RootShell";
+        String file = "RootShell.kt";
+        assertTrue(AppMutationExclusions.ignore(changedCall(owner + "$1", file, "invoke", "(Ljava/io/File;)Ljava/lang/Boolean;",
+            "replaced Boolean return with False for " + owner + "$1::invoke")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(owner + "$2", file, "invoke", "(Ljava/lang/ProcessBuilder;)Ljava/lang/Process;",
+            "replaced return value with null for " + owner + "$2::invoke")));
+        // Their generated bridges and any other function in them stay in scope, and so does RootShell itself.
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner + "$1", file, "invoke", "(Ljava/lang/Object;)Ljava/lang/Object;",
+            "replaced return value with null for " + owner + "$1::invoke")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner + "$3", file, "invoke", "(Ljava/io/File;)Ljava/lang/Boolean;",
+            "replaced Boolean return with False for " + owner + "$3::invoke")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner, file, "ready", "()Z",
+            "replaced boolean return with false for " + owner + "::ready")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner + "$run$2", file, "invokeSuspend", "(Ljava/lang/Object;)Ljava/lang/Object;",
+            "replaced Boolean return with True for " + owner + "$run$2::invokeSuspend")));
+    }
+
+    @Test
+    public void theCallsIntoTheSpeechLibraryDoNotHideHowTheModelIsUsed() {
+        String owner = "com/astrovm/crosstune/NativeWhisper";
+        String file = "NativeWhisper.kt";
+        assertTrue(AppMutationExclusions.ignore(changedCall(owner + "$Jni", file, "loadLibrary", "(Ljava/lang/String;)V",
+            "removed call to java/lang/System::loadLibrary")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(owner + "$Jni", file, "open", "(Ljava/lang/String;)J",
+            "replaced long return with 0 for " + owner + "$Jni::open")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(owner + "$Jni", file, "words", "(L" + owner + ";J[FLjava/lang/String;I)[B",
+            "replaced return value with null for " + owner + "$Jni::words")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(owner + "$Jni", file, "close", "(L" + owner + ";J)V",
+            "removed call to " + owner + "::access$nativeClose")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner, file, "close", "()V",
+            "removed call to " + owner + "$Engine::close")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner + "$Companion", file, "open", "(Ljava/lang/String;)L" + owner + ";",
+            "replaced return value with null for " + owner + "$Companion::open")));
     }
 
     @Test

@@ -109,14 +109,29 @@ final class AppMutationExclusions {
             case "MainViewModel.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MainViewModel") &&
                 method.equals("getUiState$delegate") && mutation.getId().getLocation().getMethodDesc().equals("(Lcom/astrovm/crosstune/MainViewModel;)Ljava/lang/Object;") &&
                 change.equals("replaced return value with null for com/astrovm/crosstune/MainViewModel::getUiState$delegate");
-            case "FloatingLyricsService.kt" -> SERVICE_LIFECYCLE.contains(change);
+            // The words' window takes every touch in its own onTouchEvent, so Android is told it took one anyway. At a top of 0
+            // the words are already at the top: only a drag moves them, and its end keeps where they are.
+            case "FloatingLyricsService.kt" -> SERVICE_LIFECYCLE.contains(change) ||
+                mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/FloatingLyricsService$GestureFrame") &&
+                    (method.equals("dispatchTouchEvent") &&
+                        change.equals("replaced boolean return with true for com/astrovm/crosstune/FloatingLyricsService$GestureFrame::dispatchTouchEvent") ||
+                        method.equals("onMeasure") && change.equals("changed conditional boundary"));
+            // These spacers only set the gaps between the widget's logo, name and buttons. Its words, pictures and actions stay in scope.
+            case "CrosstuneWidget.kt" -> method.startsWith("WidgetContent$lambda$") && change.equals(CALL + "androidx/glance/layout/SpacerKt::Spacer");
+            // Nothing reads a like's action but its equality, which reads the field: the like is pressed by the session's own action.
+            case "Playback.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/AppAction") && method.equals("getAction") &&
+                change.equals("replaced return value with \"\" for com/astrovm/crosstune/AppAction::getAction");
             // Android's Activity callback is separate from how the song is opened, which stays in scope.
             case "OpenSongActivity.kt" -> method.equals("onCreate") && change.equals(CALL + "android/app/Activity::onCreate");
             case "RootShell.kt" -> rootShell(mutation, method, change);
+            // The calls into the speech library itself. The machine that runs the tests has no such library, so each
+            // test gives its own Engine; how the model is opened, used and closed around these calls stays in scope.
+            case "NativeWhisper.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/NativeWhisper$Jni");
             // Shizuku never has the root flag. A true flag would choose the wrong setup path.
             case "ShizukuShell.kt" -> rootFlag(mutation, method, change, "com/astrovm/crosstune/ShizukuShell", false);
             case "SongRecognizers.kt" -> recognizerWiring(mutation, method, change);
-            case "Milkdrop.kt" -> visualVisibilityWiring(mutation, method, change);
+            case "Milkdrop.kt" -> visualVisibilityWiring(mutation, method, change) || projectMCall(mutation, method, change) ||
+                closedAsset(mutation, method, change);
             // The framework's tile callback is empty. The calls that open lyrics or paste a link are tested.
             case "LyricsTileService.kt", "ClipboardTileService.kt" -> change.equals(CALL + "android/service/quicksettings/TileService::onClick");
             default -> false;
@@ -137,6 +152,12 @@ final class AppMutationExclusions {
         // This adapter's root flag always starts true and cannot change. A false flag still matters to setup.
         if (owner.equals("com/astrovm/crosstune/RootShell")) {
             return rootFlag(mutation, method, change, owner, true);
+        }
+        // The real file system and the real start of su, used when a caller gives none. The machine that runs the
+        // tests has no su at these paths, so each test gives its own; what ready and run make of them stays in scope.
+        if (owner.equals("com/astrovm/crosstune/RootShell$1") || owner.equals("com/astrovm/crosstune/RootShell$2")) {
+            return method.equals("invoke") &&
+                (signature.equals("(Ljava/io/File;)Ljava/lang/Boolean;") || signature.equals("(Ljava/lang/ProcessBuilder;)Ljava/lang/Process;"));
         }
         // RootShell checks the actual paths by reading the field. No production call uses this generated getter.
         return owner.equals("com/astrovm/crosstune/RootShell$Companion") && method.equals("getSU") &&
@@ -170,6 +191,40 @@ final class AppMutationExclusions {
             case "com/astrovm/crosstune/MilkdropBehind" -> change.equals(CALL + "android/view/SurfaceView::onVisibilityAggregated");
             default -> false;
         };
+    }
+
+    private static boolean projectMCall(MutationDetails mutation, String method, String change) {
+        // projectM is built for phones, not for the computer the tests run on, so these calls can't run there.
+        String owner = mutation.getClassName().asInternalName();
+        // Whether projectM took the frames' size is its answer alone, and it's never loaded there.
+        if (owner.equals("com/astrovm/crosstune/NativeMilkdrop$Companion")) {
+            return method.equals("nativeBuffers") || method.equals("buffers") && change.startsWith("replaced boolean return with ") &&
+                change.endsWith(" for com/astrovm/crosstune/NativeMilkdrop$Companion::buffers");
+        }
+        if (owner.equals("com/astrovm/crosstune/MilkdropBehind")) {
+            return method.equals("surfaceCreated$lambda$0") &&
+                change.startsWith("replaced boolean return with ") && change.endsWith(" for com/astrovm/crosstune/MilkdropBehind::surfaceCreated$lambda$0");
+        }
+        if (!owner.equals("com/astrovm/crosstune/NativeMilkdrop")) return false;
+        return switch (method) {
+            case "start" -> true;
+            case "open" -> change.equals("replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop::open");
+            case "size" -> change.equals(CALL + "com/astrovm/crosstune/NativeMilkdrop::nativeResize");
+            case "hear" -> change.equals(CALL + "com/astrovm/crosstune/NativeMilkdrop::nativeHear");
+            case "draw" -> change.equals(CALL + "com/astrovm/crosstune/NativeMilkdrop::nativeDraw");
+            case "finish" -> change.equals(CALL + "android/opengl/GLES20::glFinish");
+            case "close" -> change.equals(CALL + "com/astrovm/crosstune/NativeMilkdrop::nativeDestroy");
+            case "show" -> change.equals("replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop::show") ||
+                change.equals("replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop::show");
+            default -> false;
+        };
+    }
+
+    private static boolean closedAsset(MutationDetails mutation, String method, String change) {
+        // Each asset's read whole before it's closed; an unclosed one gives the same text, image and files.
+        return mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MilkdropKt") &&
+            (method.equals("milkdropPreset") || method.equals("milkdropThumb") || method.equals("milkdropTextures")) &&
+            change.equals(CALL + "kotlin/io/CloseableKt::closeFinally");
     }
 
     private static boolean lyricsDecoration(String method, String change) {
