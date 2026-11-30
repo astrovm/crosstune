@@ -315,6 +315,15 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    fun aCreditsGuestIsCutAfterANumberToo() {
+        assertEquals("Fake Band 9", SongNames.withoutGuests("Fake Band 9 feat. Corvo"))
+        assertEquals("Fake Band 9", SongNames.withoutGuests("Fake Band 9 ft. Corvo"))
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band (feat. Corvo)"))
+        // A title still keeps what follows a number, as main reads it, for "6 ft. Under" (TitlesAgainstMainTest).
+        assertEquals("Song 2 feat. Corvo", SongNames.withoutFeaturing("Song 2 feat. Corvo"))
+    }
+
+    @Test
     fun aGuestInsideALongerNameIsNoLeadInsideIt() {
         // Leads, each written inside the other's, as artistInside takes them.
         assertTrue(SongNames.leadInside("Corvo", "Corvo Lantern"))
@@ -331,6 +340,11 @@ class SongNamesEdgesTest {
         assertFalse(SongNames.leadInside("Other Band ft. Corvo Lantern", "Corvo"))
         assertTrue(SongNames.leadInside("Corvo", "Fake Band feat. Corvo"))
         assertTrue(SongNames.leadInside("Fake Band feat. Corvo Lantern", "Fake Bandits feat. Corvo"))
+        // A lead that ends in a number has its guest too: a credit has no feet.
+        assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band 9 feat. Corvo"))
+        assertFalse(SongNames.leadInside("Corvo", "Fake Band 9 feat. Corvo Lantern"))
+        assertFalse(SongNames.leadInside("Corvo", "Fake Band 9 ft. Corvo Lantern"))
+        assertTrue(SongNames.leadInside("Corvo", "Fake Band 9 feat. Corvo"))
         // As artistInside: no name to look for is in nothing; nothing to look in has everything.
         assertFalse(SongNames.leadInside("", "Corvo"))
         assertTrue(SongNames.leadInside("Corvo", ""))

@@ -4609,6 +4609,8 @@ class ExactMatcherTest {
         // A guest's name inside a longer one is another artist's song, unless the leads hold each other (Issue #1355).
         assertEquals(null, queueFinds("Paper Lanterns (From Fake Movie)", "Fake Band feat. Corvo", "Paper Lanterns", "Corvo Lantern"))
         assertEquals(null, queueFinds("Paper Lanterns", "Corvo", "Paper Lanterns", "Other Band feat. Corvo Lantern"))
+        assertEquals(null, queueFinds("Paper Lanterns", "Fake Band 9 feat. Corvo", "Paper Lanterns", "Corvo Lantern"))
+        assertEquals(null, queueFinds("Paper Lanterns", "Fake Band 9 feat. Corvo Lantern", "Paper Lanterns", "Corvo"))
         assertEquals(played, queueFinds("Paper Lanterns", "Fake Band feat. Corvo", "Paper Lanterns", "Corvo"))
         // Nor a later name of a list, which may be a guest: TIDAL joins every credit with commas.
         assertEquals(null, queueFinds("Paper Lanterns", "Fake Duo, Corvo", "Paper Lanterns", "Corvo Lantern"))

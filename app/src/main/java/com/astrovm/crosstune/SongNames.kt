@@ -35,8 +35,13 @@ internal object SongNames {
      */
     fun withoutFeaturing(title: String): String = CutTitle(title).apply { cutEach(CutTitle.ALL) { at, word -> guestEnd(this, at, word) } }.toString()
 
+    /** [credit] without its guests, as [withoutFeaturing], but a credit has no feet: "112 feat. Guest" is 112's. */
+    fun withoutGuests(credit: String): String =
+        CutTitle(credit).apply { cutEach(CutTitle.ALL) { at, word -> guestEnd(this, at, word, credit = true) } }.toString()
+
     /** Where a guest from [at] in [title] ends, [word] being where the spaces from there end, or null. */
-    private fun guestEnd(title: CutTitle, at: Int, word: Int): Int? = guestInBrackets(title, word) ?: if (word > at) guestWrittenOut(title, at, word) else null
+    private fun guestEnd(title: CutTitle, at: Int, word: Int, credit: Boolean = false): Int? =
+        guestInBrackets(title, word) ?: if (word > at) guestWrittenOut(title, at, word, credit) else null
 
     /** "(feat. A)", at [open]: where it ends, or null. */
     private fun guestInBrackets(title: CutTitle, open: Int): Int? {
@@ -49,8 +54,8 @@ internal object SongNames {
     }
 
     /** " ft. A", from the spaces at [at] before [word]: up to the spaces before the next tag, or to the end. Where it ends, or null. */
-    private fun guestWrittenOut(title: CutTitle, at: Int, word: Int): Int? {
-        if (!title.beginsWith(word, 'f') || title.afterDigit(at)) return null
+    private fun guestWrittenOut(title: CutTitle, at: Int, word: Int, credit: Boolean): Int? {
+        if (!title.beginsWith(word, 'f') || !credit && title.afterDigit(at)) return null
         val said = featuringSaid.matchAt(title.letters(word, LONGEST_WORD), 0) ?: return null
         val guest = title.spacesEnd(title.after(word, said.value.length - 1))
         val bracket = title.nextBracket(guest)
@@ -1189,18 +1194,18 @@ internal object SongNames {
      * As [artistInside], but a name written inside another counts only when it's the first of its credit, or the whole
      * credit: "Randy" is in "Randy Nota Loca", while the guest of "Band feat. Nicki" is no "Nicki Minaj" (Issue #1355),
      * nor is the "Nicki" of "Band, Nicki", as a list joined by commas or "&" doesn't say whether a later name is a guest
-     * or a second lead. A name still counts by its whole name wherever it is, as a store may credit the song to the
-     * guest alone.
+     * or a second lead. A guest after a number is cut too, as a credit has no feet (see [withoutGuests]). A name still
+     * counts by its whole name wherever it is, as a store may credit the song to the guest alone.
      */
     fun leadInside(name: String, credit: String): Boolean {
         val theirs = artists(name)
         if (theirs.isEmpty()) return false
         val ours = artists(credit)
         if (ours.isEmpty() || ours.any(theirs::contains)) return true
-        val leads = artists(withoutFeaturing(name))
+        val leads = artists(withoutGuests(name))
         val firstLeads = firstNames(name)
         val firstOurs = firstNames(credit)
-        return artists(withoutFeaturing(credit)).any { our ->
+        return artists(withoutGuests(credit)).any { our ->
             leads.any { lead -> (writtenIn(lead, our) && lead in firstLeads) || (writtenIn(our, lead) && our in firstOurs) }
         }
     }
@@ -1210,7 +1215,7 @@ internal object SongNames {
 
     /** The first name of [credit] without its guests, and the whole of it, as [artists] reads them. */
     private fun firstNames(credit: String): Set<String> {
-        val leads = withoutFeaturing(credit)
+        val leads = withoutGuests(credit)
         val first = artistNames(leads).take(1).flatMap { it.split(conjunction).take(1) }
         return (first + leads).map { normalize(it.replace(leadingArticle, "")) }.filter { it.isNotEmpty() }.toSet()
     }
