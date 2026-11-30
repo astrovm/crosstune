@@ -2267,10 +2267,12 @@ internal class ExactMatcher(
 
     private fun linkedAppleEdition(metadata: MusicMetadata, editions: List<JSONObject>): LinkedEdition? {
         val length = metadata.linkLengthMs ?: return null
-        if (editions.size < 2 || !plainLinkedTitle(metadata)) return null
-        val timed = editions.filter { it.optLong("trackTimeMillis") > 0 && matches(metadata, it.optString("trackName"), it.optString("artistName")) }
-        if (timed.size < 2) return null
-        val chosen = timed.singleOrNull { sameRecordingLength(it.optLong("trackTimeMillis"), length) } ?: return null
+        if (!plainLinkedTitle(metadata)) return null
+        val named = editions.filter { matches(metadata, it.optString("trackName"), it.optString("artistName")) }
+        if (named.size < 2) return null
+        // An edition Apple lists without a length, as a live album's may be, is still another edition: the link's length
+        // names the one that has it.
+        val chosen = named.singleOrNull { sameRecordingLength(it.optLong("trackTimeMillis"), length) } ?: return null
         val title = chosen.optString("trackName")
         val album = chosen.optString("collectionName")
         if (!keepsRerecording(requestedRecording(metadata.title), title, album)) return null

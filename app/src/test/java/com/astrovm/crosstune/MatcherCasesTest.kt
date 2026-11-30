@@ -1009,15 +1009,16 @@ class MatcherCasesTest {
         assertEquals(listOf("song1", null), opens)
     }
 
-    // The link's length names one of Apple's editions only when two have a length. An edition Apple lists without one,
-    // here a live album's, leaves the live row as likely as the studio's, and the first opens; timed, it's told apart.
+    // The link's length names one of Apple's editions when it has two. One Apple lists without a length, here a live
+    // album's, is still the other: the studio edition, as long as the link, names the studio row, timed or not. With the
+    // studio edition alone, the live row isn't the song.
     @Test
-    fun anEditionWithoutALengthIsNoSecondTimedEdition() {
+    fun anEditionWithoutALengthIsStillAnotherEdition() {
         val rows = listOf(row("偽の歌 (ライブ)", length = "3:30"), row("偽の歌", length = "3:30"))
-        val opens = listOf(0L, 240_000L).map { live ->
-            find(Case("live edition at $live", null, lengthMs = 210_000, linkMs = 210_000, editions = listOf("Live at Budokan" to live), songs = rows))
+        val opens = listOf(listOf("Live at Budokan" to 0L), listOf("Live at Budokan" to 240_000L), emptyList()).map { editions ->
+            find(Case("live edition $editions", null, lengthMs = 210_000, linkMs = 210_000, editions = editions, songs = rows))
         }
-        assertEquals(listOf("song0", "song1"), opens)
+        assertEquals(listOf("song1", "song1", "song1"), opens)
     }
 
     // A title that is only its part, as Part 2, has no name to hold the row's part to.
