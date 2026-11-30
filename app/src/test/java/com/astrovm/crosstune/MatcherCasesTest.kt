@@ -1165,6 +1165,17 @@ class MatcherCasesTest {
         assertEquals(listOf(listOf("song1", "song1", "song0", "song0"), listOf("song0", "song0", "song1", "song1")), opens)
     }
 
+    // Apple's song is the studio take, as long as the link, and has a live edition on "Live at Budokan". The row it names
+    // is that live album's, so the other row of its name, as long as the link, opens instead: when its notes can be read.
+    @Test
+    fun anotherRowOfTheSongsNameOpensAtTheLinksLengthOnlyWhenItsNotesCanBeRead() {
+        val opens = listOf("偽の歌 (Mono)", "偽の歌 (Live]", "偽の歌 (Mono)\u0085\u001F (Live)").map { other ->
+            find(Case(other, null, lengthMs = 210_000, linkMs = 210_000, editions = listOf("Live at Budokan" to 240_000), japan = japanese("偽の歌"),
+                songs = listOf(row("偽の歌", "Live at Budokan", length = "4:00"), row(other, length = "3:30"))))
+        }
+        assertEquals(listOf("song1", null, null), opens)
+    }
+
     @Test
     fun takeNotesKeepTheRemasterAndRejectARemixAfterAGuestCredit() {
         val remaster = Case("studio remaster", "song1", lengthMs = 240_000, linkMs = 210_000, album = "Live at Budokan",
@@ -1200,6 +1211,10 @@ class MatcherCasesTest {
             Triple("Fake Song (Remaster Live) - Live", live, null),
             Triple("Fake Song\n- Live (Mono)", live, "song1"),
             Triple("Fake Song\n- Live (Mono) Tour", live, "song0"),
+            // A guest's name may have a dash in it, glued on one side; one with a space on each side parts notes.
+            Triple("Fake Song - Live (feat. Guest- Two)", live, "song1"),
+            Triple("Fake Song - Live (feat. Guest -Two)", live, "song1"),
+            Triple("Fake Song - Live (feat. Guest - Two)", live, null),
             // A line break at the very end, that trimming leaves, stays after the bare title, so the notes can't be read.
             Triple("Fake Song (Live)\u0085", live, null)
         )
