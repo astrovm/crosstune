@@ -2086,6 +2086,39 @@ class ExactMatcherTest {
         assertEquals("https://music.youtube.com/watch?v=fan00000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
     }
 
+    /** Issue #1302: only a tag that presents the video, as MV, is left off what's after the artist's 「Song」; other words stay. */
+    @Test
+    fun wordsAfterTheBracketedTitleKeepAFansVideoApart() = runBlocking {
+        val song = MusicMetadata("Song", "Artist", lengthMs = 240_000)
+        val own = youTubeMusicRow("Song", "Artist • 1M views • 4:00", videoId = "original000")
+        val fan = youTubeMusicRow("Artist「Song」Lyric Video", "Fan • 1M views • 4:00", videoId = "fan00000000")
+        namesAndTabs(videos = listOf(fan, own), apple = mapOf("US" to appleSong("Song", "Artist", 240_000)))
+        assertEquals("https://music.youtube.com/watch?v=fan00000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+    }
+
+    /** Issue #1302: a store that credits the artist with only a mark, as "♪", names no prefix: "「Song」MV" isn't plainly "Song". */
+    // Japan credits the song to a mark alone, which says nothing about where a video's title starts: the artist's
+    // 「Song」MV isn't the fan's Artist - Song, so it doesn't replace the fan's once the outage is over.
+    @Test
+    fun anArtistCreditedOnlyWithAMarkIsNoVideoPrefix() {
+        val song = MusicMetadata("Song", "Artist", lengthMs = 240_000)
+        val fan = youTubeMusicRow("Artist - Song", "Fan • 1M views • 4:00", videoId = "fan00000000")
+        val own = youTubeMusicRow("「Song」MV", "Artist • 1M views • 4:00", videoId = "original000")
+        val apple = mapOf("US" to appleSong("Song", "Artist", 240_000))
+        val elsewhere = mapOf("JP" to appleSong("Song", "♪", 240_000))
+        val file = kotlin.io.path.createTempDirectory("lookups").toFile().resolve("lookups.json")
+        var clock = 0L
+        val matcher = ExactMatcher(
+            fake.client(), "US", Dispatchers.Unconfined, LookupCache(file, Dispatchers.Unconfined), missingForMs = 60 * 60_000L, now = { clock }
+        )
+        namesAndTabs(videos = listOf(fan, own), apple = apple, elsewhere = elsewhere, failing = setOf("JP"))
+        val fanUrl = "https://music.youtube.com/watch?v=fan00000000"
+        assertEquals(ExactMatcher.Match.Found(fanUrl, lasting = false), runBlocking { matcher.lookFor(MusicService.YOUTUBE_MUSIC, song) })
+        namesAndTabs(videos = listOf(fan, own), apple = apple, elsewhere = elsewhere)
+        clock += ExactMatcher.UNSURE_FOR_MS
+        assertEquals(ExactMatcher.Match.Found(fanUrl), runBlocking { matcher.lookFor(MusicService.YOUTUBE_MUSIC, song) })
+    }
+
     @Test
     fun anArtistsVideoWithNoDurationCannotReplaceTheTimedFan() = runBlocking {
         val song = MusicMetadata("Song", "Artist", lengthMs = 240_000)
@@ -2417,6 +2450,53 @@ class ExactMatcherTest {
         val video = youTubeMusicRow("アーティスト - Song", "アーティスト • 1M views • 4:00", videoId = "video000000")
         namesAndTabs(songs = listOf(first, second), videos = listOf(video), apple = mapOf("US" to appleSong("Song", "アーティスト", 240_000)))
         assertEquals("https://music.youtube.com/watch?v=video000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+    }
+
+    /**
+     * Issue #1302: two rows nothing tells apart may be the song under another name, so beside them only a video as long
+     * as the song opens. Rows by someone else, or as long as no recording of the song, can't be it.
+     */
+    @Test
+    fun onlyRowsThatCouldBeTheSongHideALongerVideo() = runBlocking {
+        val song = MusicMetadata("Song", "アーティスト")
+        fun video(details: String) = youTubeMusicRow("アーティスト - Song", "アーティスト • 1M views$details", videoId = "video000000")
+        fun rows(artist: String, length: String) = listOf("Studio", "Live at Budokan").mapIndexed { i, album ->
+            youTubeMusicRow("別曲", listOf(artist, album, length).filter(String::isNotEmpty).joinToString(" • "), videoId = "other00000$i")
+        }
+        val opens = "https://music.youtube.com/watch?v=video000000"
+        class Search(val what: String, val songs: List<String>, val videoDetails: String, val opens: String?)
+        for (search in listOf(
+            Search("as long as the song", rows("アーティスト", "4:00"), " • 4:05", null),
+            Search("untimed", rows("アーティスト", ""), " • 4:05", null),
+            Search("by someone else", rows("他人", "4:00"), " • 4:05", opens),
+            Search("longer than the song", rows("アーティスト", "5:00"), " • 4:05", opens),
+            // With no length on the link, the catalog's says which video is as long as the song.
+            Search("the video as long as the song", rows("アーティスト", "4:00"), " • 4:00", opens),
+            Search("an untimed video", rows("アーティスト", "4:00"), "", null)
+        )) {
+            namesAndTabs(songs = search.songs, videos = listOf(video(search.videoDetails)), apple = mapOf("US" to appleSong("Song", "アーティスト", 240_000)))
+            assertEquals(search.what, search.opens, matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+        }
+    }
+
+    /** Issue #1302: the artist's video may run longer than the link, unless the first video, of another take, says to hold it to the link. */
+    @Test
+    fun aLongerArtistVideoOpensUnlessTheFirstVideoIsAnotherTake() = runBlocking {
+        val song = MusicMetadata("Song", "アーティスト", lengthMs = 240_000)
+        val long = youTubeMusicRow("アーティスト - Song", "アーティスト • 1M views • 4:30", videoId = "long0000000")
+        val apple = mapOf("US" to appleSong("Song", "アーティスト", 240_000))
+        namesAndTabs(videos = listOf(long), apple = apple)
+        assertEquals("https://music.youtube.com/watch?v=long0000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+        val teaser = youTubeMusicRow("アーティスト - Song", "アーティスト • 1M views • 1:30", videoId = "teaser00000")
+        namesAndTabs(videos = listOf(teaser, long), apple = apple)
+        assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+        // A link without a length holds it to the catalog's: the song's, or, untimed there, another edition's.
+        assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, song.copy(lengthMs = null)))
+        val untimed = mapOf("US" to appleSong("Song", "アーティスト", 0, id = 7) + "," + appleSong("Song", "アーティスト", 240_000, id = 8))
+        namesAndTabs(videos = listOf(long), apple = untimed)
+        assertEquals("https://music.youtube.com/watch?v=long0000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song.copy(lengthMs = null)))
+        namesAndTabs(videos = listOf(teaser, long), apple = untimed)
+        assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, song.copy(lengthMs = null)))
     }
 
     @Test
