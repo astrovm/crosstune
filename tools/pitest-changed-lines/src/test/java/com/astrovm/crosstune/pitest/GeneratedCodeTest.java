@@ -56,6 +56,24 @@ public class GeneratedCodeTest {
         }
     }
 
+    @Test
+    public void onlyTheLoopOverTheNewLineHasTheSingleLetterFallback() {
+        MethodNode method = new MethodNode();
+        for (int input : new int[] {0, 1}) {
+            method.visitVarInsn(Opcodes.ALOAD, input);
+            method.visitTypeInsn(Opcodes.CHECKCAST, "java/lang/CharSequence");
+            method.visitMethodInsn(Opcodes.INVOKEINTERFACE, "java/lang/CharSequence", "length", "()I", true);
+            method.visitInsn(Opcodes.ICONST_M1);
+            method.visitInsn(Opcodes.IADD);
+            method.visitVarInsn(Opcodes.ISTORE, 5);
+            method.visitInsn(Opcodes.ICONST_0);
+            method.visitVarInsn(Opcodes.ILOAD, 5);
+            method.visitJumpInsn(Opcodes.IF_ICMPGT, new Label());
+            if (input == 0) assertFalse(GeneratedCode.singleTargetLetter(method.instructions.getLast()));
+            else assertTrue(GeneratedCode.singleTargetLetter(method.instructions.getLast()));
+        }
+    }
+
     private static AbstractInsnNode lastCharacterComparison(char character) {
         MethodNode method = new MethodNode();
         method.visitIntInsn(Opcodes.BIPUSH, character);

@@ -145,10 +145,20 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
                 case "com/astrovm/crosstune/SettingsScreenKt" -> method.name.equals("cutLicenseLine") &&
                     method.desc.equals("(Ljava/lang/String;)Ljava/util/List;") &&
                     GeneratedCode.lastSpaceInTrimmedLine(method.instructions.get(mutation.getInstructionIndex()));
-                // lineNow already returns exact matches. With a two-letter word, a non-exact match is at most 2/3, below 0.7.
-                case "com/astrovm/crosstune/SavedLinesKt" -> method.name.equals("likeness") &&
-                    (method.access & Opcodes.ACC_PRIVATE) != 0 && method.desc.equals("(Ljava/lang/String;Ljava/lang/String;)D") &&
+                case "com/astrovm/crosstune/SavedLinesKt" -> savedLineCutoff(method, mutation);
+                default -> false;
+            };
+        }
+
+        private static boolean savedLineCutoff(MethodNode method, MutationDetails mutation) {
+            if ((method.access & Opcodes.ACC_PRIVATE) == 0) return false;
+            return switch (method.name) {
+                // Exact matches return first. A non-exact match to a two-letter line scores at most 2/3, below 0.7.
+                case "likeness" -> method.desc.equals("(Ljava/lang/String;Ljava/lang/String;)D") &&
                     GeneratedCode.shortWordPair(method.instructions.get(mutation.getInstructionIndex()));
+                // With only one target letter, both alignment and the unique-text fallback carry the first usable reading for it.
+                case "lettersMoved" -> method.desc.equals("(Ljava/lang/String;Ljava/lang/String;)[I") &&
+                    GeneratedCode.singleTargetLetter(method.instructions.get(mutation.getInstructionIndex()));
                 default -> false;
             };
         }

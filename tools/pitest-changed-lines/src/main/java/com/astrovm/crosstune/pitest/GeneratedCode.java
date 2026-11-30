@@ -155,6 +155,17 @@ final class GeneratedCode {
             methodCall(beforeOpcodes(instruction, Opcodes.ICONST_2), "java/lang/String", "length", "()I");
     }
 
+    /** Only skipping the backwards loop over one target letter, not the old line's own loop. */
+    static boolean singleTargetLetter(AbstractInsnNode instruction) {
+        if (instruction.getOpcode() != Opcodes.IF_ICMPGT) return false;
+        AbstractInsnNode length = beforeOpcodes(instruction, Opcodes.ILOAD, Opcodes.ICONST_0,
+            Opcodes.ISTORE, Opcodes.IADD, Opcodes.ICONST_M1);
+        return methodCall(length, "java/lang/CharSequence", "length", "()I") &&
+            previousCode(length) instanceof TypeInsnNode cast && cast.getOpcode() == Opcodes.CHECKCAST &&
+            cast.desc.equals("java/lang/CharSequence") && previousCode(cast) instanceof VarInsnNode target &&
+            target.getOpcode() == Opcodes.ALOAD && target.var == 1;
+    }
+
     private static AbstractInsnNode beforeOpcodes(AbstractInsnNode node, int... opcodes) {
         for (int opcode : opcodes) {
             node = previousCode(node);
