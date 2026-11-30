@@ -814,10 +814,13 @@ class MatcherCasesTest {
 
     // A spelling with ø or ü that matches no known title isn't the song. Nor is a row's name with its credit left off, or
     // with nothing left, when the song's title is only marks: those leave no letters to match. A row named by its credit
-    // alone, after a space YouTube Music leaves in, was the song of such a title, as its name cut down to nothing.
+    // alone, after a space YouTube Music leaves in, or after marks only, was the song of such a title, as its name cut down to
+    // nothing.
     @Test
     fun aLatinSpellingMustMatchAKnownTitle() {
-        val rows = listOf(row("Søng"), row("Søng(Mix)"), row("Søng (x) y)"), row(" (with Bjørk)"), row(" (tv anime \"Bjørk\" opening theme)"))
+        val theme = " (tv anime \"Bjørk\" opening theme)"
+        val credits = listOf(" (with Bjørk)", theme, "♪ (with Bjørk)", "★ (with Bjørk)", "- (with Bjørk)", "♪$theme")
+        val rows = listOf(row("Søng"), row("Søng(Mix)"), row("Søng (x) y)")) + credits.map { row(it) }
         val cases = rows.map { Case("only marks", null, title = "♪♪♪", songs = listOf(it)) } +
             Case("another title", null, songs = listOf(row("Other Søng")))
         assertEquals(cases.map { null }, cases.map(::find))

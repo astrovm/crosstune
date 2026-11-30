@@ -2444,8 +2444,9 @@ internal class ExactMatcher(
     /** A guest or a TV anime theme credit can follow the written-out Latin name. */
     private fun withoutLatinCredit(title: String): String {
         val name = title.substringBeforeLast('(', missingDelimiterValue = "")
-        // A credit with no name before it is all there is: cut, it would leave a blank name, which any title of marks only is.
-        if (name.isBlank() || !name.last().isWhitespace() || !title.endsWith(')')) return title
+        // A credit with no name before it, or only marks, as "♪ (with Guest)", is all there is: cut, it would leave a name with no
+        // letters, which any title of marks only is.
+        if (SongNames.normalize(name).isEmpty() || !name.last().isWhitespace() || !title.endsWith(')')) return title
         val credit = title.substring(name.length + 1, title.lastIndex)
         if (')' in credit) return title
         val guest = credit.startsWith("with ") && credit.drop("with ".length).isNotBlank()
