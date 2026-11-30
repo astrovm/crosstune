@@ -154,7 +154,8 @@ class MenuValuesNarrowTest {
         assertTrue("the widest word is ${menu.widest("App-Sprache", drawn.layoutInput.style)} px in the ${value.size.width} px its text has", menu.widest("App-Sprache", drawn.layoutInput.style) <= value.size.width)
         assertEquals(listOf("App-", "Sprache"), (0 until drawn.lineCount).map { "App-Sprache".substring(drawn.getLineStart(it), drawn.getLineEnd(it, visibleEnd = true)) })
         val row = rowOf(value).boundsInRoot
-        val chevron = with(composeRule.density) { 2.dp.roundToPx() + 16.dp.roundToPx() }
+        // The row's touch area reaches the focus ring's room past the card's padding, so the ring has its room and the words stay put.
+        val chevron = with(composeRule.density) { 2.dp.roundToPx() + 16.dp.roundToPx() + FOCUS_RING_ROOM.roundToPx() }
         assertEquals("the text and its chevron are not the row's width, a pixel is lost to a rounding", row.right, value.boundsInRoot.right + chevron, 0.5f)
     }
 
