@@ -132,7 +132,7 @@ class LyricsReportTest {
     private fun model() = ViewModelProvider(opened.get())[MainViewModel::class.java]
 
     private fun waitUntil(condition: () -> Boolean) =
-        composeRule.waitUntil(TIMEOUT_MS) { shadowOf(android.os.Looper.getMainLooper()).idle(); condition() }
+        composeRule.waitUntilRunningMain(TIMEOUT_MS, condition)
 
     /** Waits for the words' lookup to end: the problems with them are found in it, so one not sent by then never is. */
     private fun settled() = waitUntil { !model().findingWords }

@@ -37,3 +37,12 @@ internal fun ActivityController<MainActivity>.destroyAndSettle(timeoutMs: Long =
 internal fun ComposeTestRule.settle(activity: ComponentActivity?) {
     if (activity?.lifecycle?.currentState == Lifecycle.State.RESUMED) waitForIdle() else shadowOf(Looper.getMainLooper()).idle()
 }
+
+/**
+ * Waits for [condition], running the main thread's work before each look. Work that ends on another thread, as a
+ * lookup on the network does, hands its answer back as a task on the main thread, and Compose's own wait only sleeps
+ * between looks: under Robolectric nothing runs that task, so an answer that came after the test's last idle waited
+ * out the whole timeout. TvTest's card from Recent stayed matching that way, once in a few hundred runs under load.
+ */
+internal fun ComposeTestRule.waitUntilRunningMain(timeoutMs: Long = 5_000L, condition: () -> Boolean) =
+    waitUntil(timeoutMs) { shadowOf(Looper.getMainLooper()).idle(); condition() }

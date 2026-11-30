@@ -264,7 +264,7 @@ class MainActivityTest {
      * found in the background never reached the screen.
      */
     private fun waitUntil(timeoutMs: Long, condition: () -> Boolean) =
-        composeRule.waitUntil(timeoutMs) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); condition() }
+        composeRule.waitUntilRunningMain(timeoutMs, condition)
 
     private fun pasteIntent() =
         Intent(MainActivity.ACTION_PASTE_FROM_CLIPBOARD).setClassName(app, MainActivity.PASTE_ALIAS)
@@ -386,7 +386,7 @@ class MainActivityTest {
         fun shown() = resultActionText(text).let { action ->
             composeRule.onAllNodesWithTextCount(action) > 0 || composeRule.onAllNodes(hasContentDescription(action)).fetchSemanticsNodes().isNotEmpty()
         }
-        runCatching { composeRule.waitUntil(TIMEOUT_MS) { shown() } }
+        runCatching { composeRule.waitUntilRunningMain(TIMEOUT_MS) { shown() } }
         assertTrue("'$text' not shown", shown())
     }
 

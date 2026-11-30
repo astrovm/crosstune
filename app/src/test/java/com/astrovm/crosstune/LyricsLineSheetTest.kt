@@ -104,7 +104,7 @@ class LyricsLineSheetTest {
     @Test
     fun aWordInTheLineIsLookedUpWhereItIs() {
         open(base())
-        compose.waitUntil(5_000) { runCatching { compose.onNode(study and hasText("Night sky")).performFirstLinkClick() }.isSuccess }
+        compose.waitUntilRunningMain { runCatching { compose.onNode(study and hasText("Night sky")).performFirstLinkClick() }.isSuccess }
         assertEquals("look Night 0", calls.last())
     }
 
@@ -291,7 +291,7 @@ class LyricsLineSheetTest {
         val reading = LineReading(listOf(Ruby("Night", "nait"), Ruby(" sky")), "nait sky", "nait sky")
         open(base(Learning(readings = true, lines = listOf(reading)), lyrics = "Night sky\nStars"))
         // Its pieces are in the sheet and in the words behind it, and the sheet's is the last.
-        compose.waitUntil(5_000) {
+        compose.waitUntilRunningMain {
             runCatching { compose.onAllNodes(hasText("Night")).onLast().performFirstLinkClick() }.isSuccess
         }
         assertEquals("look Night 0", calls.last())
@@ -319,7 +319,7 @@ class LyricsLineSheetTest {
         compose.onNodeWithText("Save line").assertExists()
         state = base(lyrics = "Night sky")
         // It fades out rather than going at once.
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Save line").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntilRunningMain { compose.onAllNodesWithText("Save line").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test
