@@ -168,7 +168,7 @@
     ],
     [
       "p",
-      "De extensie voor Chrome, Edge, Brave en Firefox werkt alleen op de muzieksites die ze ondersteunt. Ze stuurt de titel en artiest van een link waarheen de app dat doet en, alleen zolang haar songtekstpaneel open is, naar LRCLIB, YouTube Music, NetEase Cloud Music, Letras en Genius. Haar instellingen blijven in je browser, en ze stuurt niets naar de ontwikkelaar."
+      "De extensie voor Chrome, Edge, Brave en Firefox werkt alleen op de muzieksites die ze ondersteunt. Ze stuurt de titel en artiest van een link waarheen de app dat doet en, alleen zolang haar songtekstpaneel open is, naar LRCLIB, YouTube Music, NetEase Cloud Music, Letras en Genius. Met vertaling aan in het paneel gaan de regels naar Google Translate of naar MyMemory, maar geen teksten die al in jouw taal zijn. Latijnse letters worden in je browser berekend. Haar instellingen blijven in je browser, en ze stuurt niets naar de ontwikkelaar."
     ],
     [
       "h2",

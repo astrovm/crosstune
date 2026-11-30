@@ -168,7 +168,7 @@
     ],
     [
       "p",
-      "Ekstensi untuk Chrome, Edge, Brave, dan Firefox hanya bekerja di situs musik yang didukungnya. Ekstensi mengirim judul dan artis link ke tempat yang sama dengan aplikasi, dan, hanya saat panel liriknya terbuka, ke LRCLIB, YouTube Music, NetEase Cloud Music, Letras, dan Genius. Setelannya tetap di browsermu, dan ekstensi tidak mengirim apa pun ke pengembang."
+      "Ekstensi untuk Chrome, Edge, Brave, dan Firefox hanya bekerja di situs musik yang didukungnya. Ekstensi mengirim judul dan artis link ke tempat yang sama dengan aplikasi, dan, hanya saat panel liriknya terbuka, ke LRCLIB, YouTube Music, NetEase Cloud Music, Letras, dan Genius. Dengan terjemahan dinyalakan di panel, baris-barisnya dikirim ke Google Translate atau MyMemory, tapi lirik yang sudah dalam bahasamu tidak dikirim. Huruf Latin dihitung di browser-mu. Setelannya tetap di browsermu, dan ekstensi tidak mengirim apa pun ke pengembang."
     ],
     [
       "h2",

@@ -22,6 +22,17 @@ const lrclibAfrica = await fixture("lrclib-search.json");
 const LENGTH_S = 295;
 const FIRST_LINE = "Paper boats along the river";
 const SECOND_LINE = "We sang until the morning came";
+/** The same song's words in Korean, for the Latin letters and the translation. */
+const KOREAN = [["Paper boats along the river", "강물 따라 종이배"], ["We sang until the morning came", "아침이 올 때까지 노래했어"], ["Every window holds a lantern", "창문마다 등불이 있어"], ["And the night forgets its name", "밤은 이름을 잊어"]];
+const lrclibKorean = KOREAN.reduce((body, [english, korean]) => body.replaceAll(english, korean), lrclibAfrica.replaceAll('"Africa"', '"Korean Song"'));
+const GOOGLE = "https://clients5.google.com/translate_a/t";
+const MYMEMORY = "https://api.mymemory.translated.net/get";
+/** Google Translate as it answers from a language it found: a row per line, here each line's English. */
+const google = (route) => {
+  const lines = new URLSearchParams(route.request().postData() ?? "").getAll("q");
+  const english = new Map(KOREAN.map(([from, to]) => [to, from]));
+  return route.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(lines.map((line) => [english.get(line) ?? `In English: ${line}`, "ko"])) });
+};
 
 /** A music site's page: it plays a silence as long as the song, and says what it plays as they do. */
 const musicPage = `<!doctype html><title>Player</title><body><script>
@@ -132,7 +143,7 @@ async function waitForMessage(panel, words) {
 }
 
 async function waitForWords(panel, line) {
-  await panel.waitForFunction((expected) => !document.getElementById("words").hidden && [...document.querySelectorAll("#words p")].some((p) => p.textContent === expected), line, { timeout: 15_000 });
+  await panel.waitForFunction((expected) => !document.getElementById("words").hidden && [...document.querySelectorAll("#words p")].some((p) => p.firstChild?.textContent === expected), line, { timeout: 15_000 });
 }
 
 async function shot(panel, name) {
@@ -148,11 +159,11 @@ async function fitsLargest(panel, name) {
   await panel.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   const look = await panel.evaluate(() => {
     const size = (node) => node.getBoundingClientRect();
-    const seen = [...document.querySelectorAll("#settings, #action, #message, #title, #artist, #words p")].filter((node) => !node.closest("[hidden]") && !node.hidden);
+    const seen = [...document.querySelectorAll(".tool, #action, #translate-failed, #message, #title, #artist, #words p, #words .layer")].filter((node) => !node.closest("[hidden]") && !node.hidden);
     return {
       sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       past: seen.filter((node) => size(node).right > innerWidth + 0.5 || size(node).left < -0.5).map((node) => node.id || node.textContent),
-      small: [...document.querySelectorAll("#settings, #action")].filter((node) => !node.hidden && size(node).height < 48).map((node) => node.id),
+      small: [...document.querySelectorAll(".tool, #action, #translate-failed")].filter((node) => !node.hidden && (size(node).height < 48 || (node.classList.contains("tool") && size(node).width < 48))).map((node) => node.id),
     };
   });
   await shot(panel, `${name}-largest`);
@@ -346,6 +357,81 @@ try {
     assert.equal(song?.playing, true);
     assert.equal(song?.lengthMs, LENGTH_S * 1000);
     await deezer.close();
+  });
+
+  await step("an English song for an English reader: nothing to translate, and nothing sent", async () => {
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibAfrica.replaceAll('"Africa"', '"English Song"') });
+    await music.evaluate(() => window.say("English Song", "Toto"));
+    await waitForWords(panel, FIRST_LINE);
+    await panel.waitForTimeout(1_000);
+    assert.equal(await panel.locator("#translate").isVisible(), false);
+    assert.equal(await panel.locator("#latin").isVisible(), false);
+  });
+
+  await step("Latin letters: a Korean song has the tool, off until it's pressed, then each line in Latin letters, sending nothing", async () => {
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibKorean });
+    await music.evaluate(() => window.say("Korean Song", "Toto"));
+    await waitForWords(panel, "강물 따라 종이배");
+    await panel.locator("#latin").waitFor({ state: "visible" });
+    assert.equal(await panel.locator("#latin").getAttribute("aria-pressed"), "false");
+    assert.equal(await panel.locator("#latin").getAttribute("aria-label"), "In Latin letters");
+    assert.equal(await panel.locator("#words .layer").count(), 0);
+    const before = asked.length;
+    await panel.locator("#latin").click();
+    assert.equal(await panel.locator("#latin").getAttribute("aria-pressed"), "true");
+    assert.deepEqual(await panel.locator("#words .latin").allInnerTexts(), ["gangmul ttara jongibae", "achimi ol ttaekkaji noraehaesseo", "changmunmada deungburi isseo", "bameun ireumeul ijeo"]);
+    assert.deepEqual(asked.slice(before), []);
+    await both(panel, "latin");
+  });
+
+  await step("translation: the tool sends nothing until it's pressed, then each line's translation is under it", async () => {
+    // A Korean song for an English reader: the tool is there, and nothing has gone to Google.
+    await panel.locator("#translate").waitFor({ state: "visible" });
+    assert.equal(await panel.locator("#translate").getAttribute("aria-pressed"), "false");
+    assert.ok(!asked.some((url) => url.startsWith(GOOGLE) || url.startsWith(MYMEMORY)), "nothing translated before it's asked");
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    lyricsSites.set(GOOGLE, async (route) => { await held; return google(route); });
+    await panel.locator("#translate").click();
+    // While it's on its way, the tool says so.
+    await panel.waitForFunction(() => document.getElementById("translate").getAttribute("aria-busy") === "true", null, { timeout: 5_000 });
+    release();
+    await panel.waitForFunction(() => document.querySelectorAll("#words .translation").length === 4, null, { timeout: 15_000 });
+    assert.deepEqual(await panel.locator("#words .translation").allInnerTexts(), KOREAN.map(([english]) => english));
+    assert.equal(await panel.locator("#words .translation").first().getAttribute("lang"), "en-US");
+    assert.equal(await panel.locator("#translate").getAttribute("aria-busy"), "false");
+    assert.equal(await panel.locator("#translate-failed").isVisible(), false);
+    // The words still follow the music, with what's under them.
+    await music.evaluate(() => window.go(15.4));
+    await panel.bringToFront();
+    await panel.waitForFunction((line) => document.querySelector("#words p.now")?.firstChild?.textContent === line, KOREAN[1][1], { timeout: 5_000 });
+    await both(panel, "translation");
+    assert.equal(await panel.evaluate(async () => (await chrome.storage.local.get("translate")).translate), true);
+  });
+
+  await step("translation that couldn't be had: it says so in words, and Retry asks again", async () => {
+    // Lines new to it, as lines translated a moment ago aren't sent again.
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibKorean.replaceAll('"Korean Song"', '"Another Korean Song"').replaceAll("종이배", "종이배야") });
+    lyricsSites.set(GOOGLE, (route) => route.abort());
+    lyricsSites.set(MYMEMORY, (route) => route.abort());
+    await music.evaluate(() => window.say("Another Korean Song", "Toto"));
+    await waitForWords(panel, "강물 따라 종이배야");
+    await panel.locator("#translate-failed").waitFor({ state: "visible", timeout: 15_000 });
+    assert.equal(await panel.locator("#translate-failed").innerText(), "Couldn't translate just now.");
+    assert.equal(await panel.locator("#words .translation").count(), 0);
+    assert.ok(asked.some((url) => url.startsWith(MYMEMORY)), "MyMemory is asked when Google won't answer");
+    await both(panel, "translation-failed");
+    lyricsSites.set(GOOGLE, google);
+    await panel.locator("#translate-failed").click();
+    await panel.waitForFunction(() => document.querySelectorAll("#words .translation").length > 0, null, { timeout: 15_000 });
+    assert.equal(await panel.locator("#translate-failed").isVisible(), false);
+    // Off again: the songs after this are sent nowhere.
+    await panel.locator("#translate").click();
+    await panel.locator("#latin").click();
+    assert.equal(await panel.locator("#words .layer").count(), 0);
   });
 
   await step("a video that isn't music: its name goes nowhere", async () => {

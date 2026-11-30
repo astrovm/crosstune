@@ -23,8 +23,14 @@
     #artist { font-size: 0.875rem; color: var(--dim); overflow-wrap: anywhere; }
     button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
     button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    #settings { width: 48px; height: 48px; flex: none; margin-left: auto; color: var(--dim); border-radius: 50%; display: grid; place-items: center; }
-    #settings:hover { color: var(--text); background: var(--faint); }
+    .tool { width: 48px; height: 48px; flex: none; color: var(--dim); border-radius: 50%; display: grid; place-items: center; }
+    .tool:hover { color: var(--text); background: var(--faint); }
+    .tool[aria-pressed="true"] { color: var(--accent); }
+    .tool[aria-busy="true"] svg { animation: pulse 1.4s ease-in-out infinite; }
+    #settings { margin-left: auto; }
+    #latin { font-weight: 700; font-size: 18px; }
+    #translate-failed { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 4px 16px; text-align: start; flex: none; }
+    #translate-failed svg { color: var(--accent); flex: none; }
     svg { fill: currentColor; display: block; }
     main { flex: 1; min-height: 0; overflow-y: auto; }
     #words { padding: 8px 16px 40vh; font-size: 1.25rem; line-height: 1.45; overflow-wrap: anywhere; }
@@ -32,6 +38,7 @@
     #words p.gap { min-height: 0.8em; }
     #words.following p { color: var(--dim); transition: color 120ms; }
     #words.following p.now { color: var(--text); font-weight: 600; }
+    #words .layer { display: block; font-size: 0.8em; color: var(--dim); font-weight: 400; }
     #state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 100%; padding: 24px; text-align: center; }
     #state svg { color: var(--dim); }
     #state .action { min-height: 48px; padding: 0 24px; border-radius: 24px; background: var(--accent); color: var(--on-accent); font-weight: 600; display: flex; align-items: center; gap: 8px; }
@@ -39,16 +46,24 @@
     #skeleton i { display: block; height: 1.25rem; border-radius: 6px; background: var(--faint); animation: pulse 1.4s ease-in-out infinite; }
     #skeleton i:nth-child(1) { width: 72%; } #skeleton i:nth-child(2) { width: 88%; } #skeleton i:nth-child(3) { width: 60%; } #skeleton i:nth-child(4) { width: 80%; }
     @keyframes pulse { 50% { opacity: 0.45; } }
-    @media (prefers-reduced-motion: reduce) { #skeleton i { animation: none; } #words.following p { transition: none; } }
+    @media (prefers-reduced-motion: reduce) { #skeleton i, .tool[aria-busy="true"] svg { animation: none; } #words.following p { transition: none; } }
   </style>
 </head>
 <body>
   <header>
     <div id="song" hidden><div id="title"></div><div id="artist"></div></div>
-    <button id="settings" type="button" data-i18n-label="lyricsSettings">
+    <button id="latin" class="tool" type="button" data-i18n-label="lyricsLatin" aria-pressed="false" hidden>Aa</button>
+    <button id="translate" class="tool" type="button" data-i18n-label="lyricsTranslation" aria-pressed="false" hidden>
+      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="m12.9 15.1-2.6-2.5A17.5 17.5 0 0 0 14.1 6H17V4h-7V2H8v2H1v2h11.2A15.8 15.8 0 0 1 9 11.4 15.6 15.6 0 0 1 6.7 8h-2a17.6 17.6 0 0 0 3 4.6l-5.1 5L4 19l5-5 3.1 3.1.8-2ZM18.5 10h-2L12 22h2l1.1-3h4.8l1.1 3h2l-4.5-12Zm-2.6 7 1.6-4.3 1.6 4.3h-3.2Z"/></svg>
+    </button>
+    <button id="settings" class="tool" type="button" data-i18n-label="lyricsSettings">
       <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6a.5.5 0 0 0 .1-.6l-1.9-3.3a.5.5 0 0 0-.6-.2l-2.4 1a7.3 7.3 0 0 0-1.7-1l-.4-2.5a.5.5 0 0 0-.5-.4h-3.8a.5.5 0 0 0-.5.4l-.4 2.5a7.3 7.3 0 0 0-1.7 1l-2.4-1a.5.5 0 0 0-.6.2L2.7 8.8a.5.5 0 0 0 .1.6L4.8 11a7.6 7.6 0 0 0 0 2l-2 1.6a.5.5 0 0 0-.1.6l1.9 3.3c.1.2.4.3.6.2l2.4-1a7.3 7.3 0 0 0 1.7 1l.4 2.5c0 .2.2.4.5.4h3.8c.2 0 .5-.2.5-.4l.4-2.5a7.3 7.3 0 0 0 1.7-1l2.4 1c.2.1.5 0 .6-.2l1.9-3.3a.5.5 0 0 0-.1-.6L19.4 13ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"/></svg>
     </button>
   </header>
+  <button id="translate-failed" type="button" hidden>
+    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.7 6.3A8 8 0 1 0 19.7 14h-2.1A6 6 0 1 1 12 6a6 6 0 0 1 4.2 1.8L13 11h7V4l-2.3 2.3Z"/></svg>
+    <span data-i18n="lyricsTranslationFailed"></span>
+  </button>
   <main id="scroller">
     <div id="words" hidden></div>
     <div id="state" role="status" hidden>

@@ -168,7 +168,7 @@
     ],
     [
       "p",
-      "Rozszerzenie do Chrome, Edge, Brave i Firefoksa działa tylko na obsługiwanych stronach muzycznych. Wysyła tytuł i wykonawcę z linku tam, gdzie aplikacja, a tylko gdy jego panel tekstu jest otwarty, także do LRCLIB, YouTube Music, NetEase Cloud Music, Letras i Genius. Jego ustawienia zostają w przeglądarce i nic nie wysyła deweloperowi."
+      "Rozszerzenie do Chrome, Edge, Brave i Firefoksa działa tylko na obsługiwanych stronach muzycznych. Wysyła tytuł i wykonawcę z linku tam, gdzie aplikacja, a tylko gdy jego panel tekstu jest otwarty, także do LRCLIB, YouTube Music, NetEase Cloud Music, Letras i Genius. Gdy tłumaczenie jest włączone w panelu, wiersze trafiają do Google Translate lub MyMemory, ale nie teksty, które są już w Twoim języku. Alfabet łaciński jest liczony w Twojej przeglądarce. Jego ustawienia zostają w przeglądarce i nic nie wysyła deweloperowi."
     ],
     [
       "h2",
