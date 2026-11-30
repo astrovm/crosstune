@@ -73,6 +73,19 @@ class SavedLinesFollowTest {
     }
 
     @Test
+    fun aSingleLetterKeepsItsFirstUsableReading() {
+        val parts = listOf(
+            Ruby("夜"), Ruby("山"), Ruby("夜", "よ", Reader.USER),
+            Ruby("夜", "よる", Reader.SUNG), Ruby("山", "やま", Reader.USER), Ruby("夜夜", "よよ", Reader.USER)
+        )
+        for (first in parts) for (second in parts) for (letter in listOf("夜", "山")) {
+            val kept = listOf(first, second)
+            val reading = kept.firstOrNull { it.text == letter && it.by != null } ?: Ruby(letter)
+            assertEquals(listOf(reading), movedTo(kept, first.text + second.text, letter))
+        }
+    }
+
+    @Test
     fun anyLineIsFoundAgainWrittenOtherwiseAndNothingIsEverOutOfTheWords() {
         val random = Random(248)
         val letters = "abcdefghijklmnopqrstuvwxyz"
