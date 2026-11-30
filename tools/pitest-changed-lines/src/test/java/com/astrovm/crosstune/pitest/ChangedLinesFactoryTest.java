@@ -195,6 +195,16 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void equivalentBoundariesDoNotHideTheRestOfTheirMethod() {
+        String timings = "com/astrovm/crosstune/BorrowedTimings";
+        String timeAt = "(ILjava/util/List;)J";
+        String boundary = "changed conditional boundary";
+        assertTrue(AppMutationExclusions.ignore(changedCall(timings, "BorrowedTimings.kt", "timeAt", timeAt, boundary)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(timings, "BorrowedTimings.kt", "timeAt", timeAt, "Replaced integer subtraction with addition")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(timings, "BorrowedTimings.kt", "lineUp", "(Ljava/lang/String;Ljava/lang/String;)[I", boundary)));
+    }
+
+    @Test
     public void recognizerFrameworkWiringDoesNotHideTheLabelOrTheLaunch() {
         String file = "SongRecognizers.kt";
         String recognizer = "com/astrovm/crosstune/SongRecognizer";

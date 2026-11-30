@@ -110,6 +110,9 @@ final class AppMutationExclusions {
             case "Milkdrop.kt" -> visualVisibilityWiring(mutation, method, change);
             // The framework's tile callback is empty. The calls that open lyrics or paste a link are tested.
             case "LyricsTileService.kt", "ClipboardTileService.kt" -> change.equals(CALL + "android/service/quicksettings/TileService::onClick");
+            // At an anchor's own letter, the anchors on either side give that anchor's time; `after == 0` is checked first.
+            case "BorrowedTimings.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/BorrowedTimings") &&
+                method.equals("timeAt") && change.equals("changed conditional boundary");
             default -> false;
         };
     }
