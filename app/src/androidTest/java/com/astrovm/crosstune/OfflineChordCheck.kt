@@ -222,11 +222,11 @@ class OfflineChordCheck : Instrumentation() {
 
     private fun observeOfflineFetch() = runOnMainSync {
         model?.let { current ->
-            offlineRound = current.keptOfflineRounds
+            offlineRound = current.offlineKeeping.rounds
             if (current.uiState.keptOffline.isEmpty()) emptyRound = offlineRound
             offlinePending = current.uiState.keptOffline.singleOrNull()?.done == false
-            val field = MainViewModel::class.java.getDeclaredField("keepingOffline").apply { isAccessible = true }
-            offlineIdle = (field.get(current) as? Job)?.isCompleted == true
+            val field = OfflineKeeping::class.java.getDeclaredField("keeping").apply { isAccessible = true }
+            offlineIdle = (field.get(current.offlineKeeping) as? Job)?.isCompleted == true
             failedFetchComplete = offlinePending && offlineRound > emptyRound && offlineIdle
         }
     }

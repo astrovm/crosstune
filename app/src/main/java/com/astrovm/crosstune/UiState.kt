@@ -644,3 +644,6 @@ internal enum class ReportStatus { SENDING, SENT, FAILED, RATE_LIMITED }
 
 /** The speech model, offered to be fetched by hand: [MISSING], [FETCHING] it, or the fetch [FAILED]. */
 internal enum class ModelOffer { MISSING, FETCHING, FAILED }
+
+/** The words shown, line by line: the timed ones, or else the plain ones. */
+internal val UiState.wordLines: List<String> get() = lyricLines.map { it.text }.ifEmpty { lyrics.lines() }

@@ -234,7 +234,7 @@ class MainViewModelTest {
         val song = MusicMetadata("Song", "Band")
         kept.keep(song)
         val model = model(offline = kept)
-        model.unmeteredChanged(true)
+        model.offlineKeeping.unmeteredChanged(true)
         idle()
         assertEquals(listOf(true), model.uiState.keptOffline.map { it.done })
         File(app.cacheDir, "kept-no-lyrics").deleteRecursively()
@@ -259,12 +259,12 @@ class MainViewModelTest {
         val lyrics = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
         val chords = ChordFinder(fake.inlineClient(), Dispatchers.Unconfined)
         val model = model(offline = kept, lyricsFinder = lyrics, chordFinder = chords)
-        model.unmeteredChanged(true)
+        model.offlineKeeping.unmeteredChanged(true)
         idle()
         assertTrue(fake.requestedUrls.toString(), fake.requestedUrls.any { "ultimate-guitar.com" in it })
         assertEquals(listOf(false), model.uiState.keptOffline.map { it.done })
         down = false
-        model.unmeteredChanged(true)
+        model.offlineKeeping.unmeteredChanged(true)
         idle()
         assertEquals(listOf(true), model.uiState.keptOffline.map { it.done })
         dir.deleteRecursively()
@@ -296,7 +296,7 @@ class MainViewModelTest {
             ""
         }, chordWikiPauseMs = 0)
         val model = model(offline = kept, lyricsFinder = lyrics, chordFinder = chords)
-        val watching = CoroutineScope(Dispatchers.Unconfined).launch { AndroidConnection(app).unmetered().collect(model::unmeteredChanged) }
+        val watching = CoroutineScope(Dispatchers.Unconfined).launch { AndroidConnection(app).unmetered().collect(model.offlineKeeping::unmeteredChanged) }
         val callback = shadowOf(connectivity).networkCallbacks.single()
         fake.handler = { request ->
             when (request.url.host) {
@@ -306,18 +306,18 @@ class MainViewModelTest {
                 else -> FakeSpotify.html(request, "")
             }
         }
-        val firstRound = model.keptOfflineRounds + 1
+        val firstRound = model.offlineKeeping.rounds + 1
         callback.onCapabilitiesChanged(first, free)
         idle()
         assertEquals(1, pages)
-        assertEquals(firstRound, model.keptOfflineRounds)
+        assertEquals(firstRound, model.offlineKeeping.rounds)
         callback.onCapabilitiesChanged(second, free)
         callback.onCapabilitiesChanged(second, free)
         idle()
-        assertEquals(firstRound, model.keptOfflineRounds)
+        assertEquals(firstRound, model.offlineKeeping.rounds)
         release.complete(Unit)
         idle()
-        assertEquals(firstRound + 1, model.keptOfflineRounds)
+        assertEquals(firstRound + 1, model.offlineKeeping.rounds)
         assertEquals(listOf(true), model.uiState.keptOffline.map { it.done })
         watching.cancel()
         dir.deleteRecursively()
@@ -347,12 +347,12 @@ class MainViewModelTest {
                 if (blocked) throw ChordWikiStopped(check) else ""
             }, chordWikiPauseMs = 0)
             val model = model(offline = kept, lyricsFinder = lyrics, chordFinder = chords)
-            model.unmeteredChanged(true)
+            model.offlineKeeping.unmeteredChanged(true)
             idle()
             assertTrue("$check: no wiki request", pages > 0)
             assertEquals("$check", listOf(false), model.uiState.keptOffline.map { it.done })
             blocked = false
-            model.unmeteredChanged(true)
+            model.offlineKeeping.unmeteredChanged(true)
             idle()
             assertEquals("$check", listOf(true), model.uiState.keptOffline.map { it.done })
             dir.deleteRecursively()
@@ -2800,18 +2800,18 @@ class MainViewModelTest {
     }
 
     private fun teachingCalls(model: MainViewModel) {
-        model.explainLine(0)
-        model.askAboutLine(0, "why")
-        model.explainSong()
-        model.askAboutSong("why")
-        model.findWordsToKnow()
-        model.aboutArtist()
-        model.findExamples(0)
-        model.lookUpWord(Word("a"), 0)
+        model.tutoring.explainLine(0)
+        model.tutoring.askAboutLine(0, "why")
+        model.tutoring.explainSong()
+        model.tutoring.askAboutSong("why")
+        model.tutoring.findWordsToKnow()
+        model.tutoring.aboutArtist()
+        model.tutoring.findExamples(0)
+        model.tutoring.lookUpWord(Word("a"), 0)
         model.toggleSavedLine(0)
         model.chooseLines(listOf(0), emptyList(), practise = true)
         model.practiseSong()
-        model.toggleSavedWord(KeyWord("a", null, "b"))
+        model.tutoring.toggleSavedWord(KeyWord("a", null, "b"))
         model.seekLyrics(1_000)
         model.syncLine(0)
         model.playPause()
@@ -3198,9 +3198,9 @@ class MainViewModelTest {
         assertEquals(listOf("Three"), model.uiState.savedLines.map { it.text })
         model.keepAgain(listOf(one))
         assertEquals(2, model.uiState.savedLines.size)
-        model.toggleSavedWord(KeyWord("Two", null, "dos"))
+        model.tutoring.toggleSavedWord(KeyWord("Two", null, "dos"))
         assertTrue(model.uiState.savedLines.any { it.text == "Two" && it.translation == "dos" })
-        model.toggleSavedWord(KeyWord("Absent", null, "ausente"))
+        model.tutoring.toggleSavedWord(KeyWord("Absent", null, "ausente"))
         assertTrue(model.uiState.savedLines.any { it.text == "Absent" })
         model.dismissLyrics()
         assertNull(model.uiState.lyricsFor)

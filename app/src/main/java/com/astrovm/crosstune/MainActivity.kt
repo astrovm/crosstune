@@ -642,7 +642,7 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) { connectionFactory(applicationContext).online().collect(viewModel::connectionChanged) }
         }
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { connectionFactory(applicationContext).unmetered().collect(viewModel::unmeteredChanged) }
+            repeatOnLifecycle(Lifecycle.State.STARTED) { connectionFactory(applicationContext).unmetered().collect(viewModel.offlineKeeping::unmeteredChanged) }
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -776,8 +776,8 @@ class MainActivity : ComponentActivity() {
         onRetryTranslation = viewModel::retryTranslation,
         onRetryChords = viewModel::retryChords,
         onToggleSavedLine = viewModel::toggleSavedLine,
-        onLookUpWord = viewModel::lookUpWord,
-        onExplainLine = viewModel::explainLine,
+        onLookUpWord = viewModel.tutoring::lookUpWord,
+        onExplainLine = viewModel.tutoring::explainLine,
         onStartPractice = { viewModel.startPractice() },
         onPractiseSong = { viewModel.uiState.lyricsFor?.let { viewModel.startPractice(it) } },
         onPractiseSongOf = { song -> viewModel.startPractice(song) },
@@ -790,18 +790,18 @@ class MainActivity : ComponentActivity() {
         onBackToBefore = viewModel::backToBefore,
         onChooseLines = viewModel::chooseLines,
         onKeepAgain = viewModel::keepAgain,
-        onAskAboutLine = viewModel::askAboutLine,
-        onExplainSong = viewModel::explainSong,
-        onAskAboutSong = viewModel::askAboutSong,
+        onAskAboutLine = viewModel.tutoring::askAboutLine,
+        onExplainSong = viewModel.tutoring::explainSong,
+        onAskAboutSong = viewModel.tutoring::askAboutSong,
         onWordsAsChange = viewModel::setWordsAs,
-        onFindWordsToKnow = viewModel::findWordsToKnow,
-        onToggleSavedWord = viewModel::toggleSavedWord,
-        onAboutArtist = viewModel::aboutArtist,
+        onFindWordsToKnow = viewModel.tutoring::findWordsToKnow,
+        onToggleSavedWord = viewModel.tutoring::toggleSavedWord,
+        onAboutArtist = viewModel.tutoring::aboutArtist,
         onSongsLike = viewModel::songsLike,
-        onFindExamples = viewModel::findExamples,
+        onFindExamples = viewModel.tutoring::findExamples,
         onOpenNamedSong = viewModel::openNamedSong,
         onPlaylistFromSearch = viewModel::playlistFromSearch,
-        onDismissWord = viewModel::dismissWord,
+        onDismissWord = viewModel.tutoring::dismissWord,
         onRepeatLine = viewModel::repeatLine,
         onStopRepeating = viewModel::stopRepeating,
         onChatGptTranslationChange = viewModel::setChatGptTranslation,
@@ -878,9 +878,9 @@ class MainActivity : ComponentActivity() {
         onOpenShizuku = { packageManager.getLaunchIntentForPackage(OneTapSetup.SHIZUKU_PACKAGE)?.let(::tryStartActivity) },
         onShowInCrosstuneFirstChange = viewModel::setShowInCrosstuneFirst,
         onPlayRightAwayChange = viewModel::setPlayRightAway,
-        onKeepOffline = viewModel::keepOffline,
-        onOfflineSpaceChange = viewModel::setOfflineSpace,
-        onOfflineLikesChange = viewModel::setOfflineLikes,
+        onKeepOffline = viewModel.offlineKeeping::keep,
+        onOfflineSpaceChange = viewModel.offlineKeeping::setSpace,
+        onOfflineLikesChange = viewModel.offlineKeeping::setLikes,
         onWakesForNextSongChange = viewModel::setWakesForNextSong,
         onOnlyMusicVideosChange = viewModel::setOnlyMusicVideos,
         onLanguageChange = { AppLanguage.set(this, it) },

@@ -319,8 +319,8 @@ internal class MainViewModel(
         UiState(
             linksInCrosstune = preferences.getBoolean(KEY_LINKS_IN_CROSSTUNE, false),
             playRightAway = preferences.getBoolean(KEY_PLAY_RIGHT_AWAY, true),
-            offlineSpaceMb = preferences.getInt(KEY_OFFLINE_SPACE, OFFLINE_SPACE_MB),
-            offlineLikes = preferences.getBoolean(KEY_OFFLINE_LIKES, true),
+            offlineSpaceMb = preferences.getInt(OfflineKeeping.KEY_OFFLINE_SPACE, OFFLINE_SPACE_MB),
+            offlineLikes = preferences.getBoolean(OfflineKeeping.KEY_OFFLINE_LIKES, true),
             wakesForNextSong = preferences.getBoolean(KEY_WAKES_FOR_NEXT_SONG, false),
             onlyMusicVideos = preferences.getBoolean(KEY_ONLY_MUSIC_VIDEOS, true),
             theme = ThemeMode.entries.firstOrNull { it.name == preferences.getString(KEY_THEME, null) } ?: ThemeMode.SYSTEM,
@@ -386,6 +386,15 @@ internal class MainViewModel(
 
     /** Kept lines practised as cards. */
     private val cards = PracticeCards(screen, viewModelScope, playback, matcher, savedLinesStore, AppTraitsStore(preferences, wallClock), wallClock, now, reminders, newPlayer = newLinePlayer, readDispatcher = systemDispatcher, clockLog = practiceClockLog)
+
+    /** Songs kept for offline, and what's fetched ahead for them. */
+    val offlineKeeping = OfflineKeeping(
+        screen, viewModelScope, offline, preferences, playback, lyricsFinder, artwork, translator, chordFinder, systemDispatcher,
+        ::translateInto, ::sameSong, { followedNow }, sings = sungReadings != null, ::sungReadingsOf
+    )
+
+    /** What's asked about the words, of ChatGPT or the translator. */
+    val tutoring = Tutoring(screen, viewModelScope, tutor, translator, savedLinesStore, ::translateInto, ::shown) { line, index -> line.timedAt(index) }
 
     /** Shizuku can start or stop at any time, which takes setting up in one tap with it. */
     private val stopWatchingOneTap = oneTap?.watch { uiState = uiState.withOneTap() }
@@ -524,7 +533,7 @@ internal class MainViewModel(
             preselectSources()
         }
         // What's kept for offline, and what's still to fetch for it.
-        if (offline != null) viewModelScope.launch { showKeptOffline() }
+        viewModelScope.launch { offlineKeeping.showKept() }
         // Read as the app starts, before anyone can open them, so they show at once as they were left.
         keptOnDisk?.let { disk ->
             viewModelScope.launch {
@@ -612,8 +621,7 @@ internal class MainViewModel(
         val account = chatGpt ?: return
         preferences.edit { putString(KEY_CHATGPT_MODEL, slug) }
         account.picked = slug
-        explanationJob?.cancel()
-        songExplanationJob?.cancel()
+        tutoring.stopExplaining()
         uiState = uiState.copy(chatGpt = uiState.chatGpt.copy(model = slug))
         translateAgain(uiState.learning.copy(explanation = null, songExplanation = null))
     }
@@ -1166,7 +1174,7 @@ internal class MainViewModel(
                         source.follow(song).collect { following ->
                             followedNow = following?.let { song to it }
                             showPlayingNow()
-                            likeKeptOffline(song, following)
+                            offlineKeeping.likeKept(song, following)
                         }
                     }
             }
@@ -4965,15 +4973,7 @@ internal class MainViewModel(
         readingsJob?.cancel()
         translationJob?.cancel()
         restoreJob?.cancel()
-        wordJob?.cancel()
-        explanationJob?.cancel()
-        songExplanationJob?.cancel()
-        songFactsJob?.cancel()
-        questionJob?.cancel()
-        songQuestionJob?.cancel()
-        wordsToKnowJob?.cancel()
-        artistJob?.cancel()
-        examplesJob?.cancel()
+        tutoring.stop()
         stopRepeating()
         uiState = uiState.copy(word = null)
     }
@@ -5237,235 +5237,9 @@ internal class MainViewModel(
 
     fun backToBefore() = cards.backToBefore()
 
-    private var wordJob: Job? = null
-
-    /**
-     * Finds what [word], in line [index], means in the app's language: as used in that line, from
-     * ChatGPT when signed in, or else the way the words are translated.
-     */
-    fun lookUpWord(word: Word, index: Int) {
-        val translator = translator ?: return
-        val line = wordLines().getOrNull(index)
-        wordJob?.cancel()
-        examplesJob?.cancel()
-        uiState = uiState.copy(word = WordMeaning(word, looking = true), learning = uiState.learning.copy(examples = null))
-        viewModelScope.launchKept({ wordJob = it }) {
-            val language = translateInto()
-            val inLine = if (usesChatGpt() && line != null) tutor?.meaning(word.lookup, line, language) else null
-            if (inLine != null) {
-                uiState = uiState.copy(word = WordMeaning(word, inLine.meaning, type = inLine.type))
-                return@launchKept
-            }
-            val translated = translator.translate(listOf(word.lookup), language)
-            // Already in the app's language, a word means what the dictionary says.
-            val definition = if (translated != null && translated.firstOrNull() == null) translator.define(word.lookup, language) else null
-            val meaning = translated?.firstOrNull() ?: definition?.meaning
-            uiState = uiState.copy(word = WordMeaning(word, meaning, failed = translated == null, type = definition?.type))
-        }
-    }
-
-    fun dismissWord() {
-        wordJob?.cancel()
-        examplesJob?.cancel()
-        uiState = uiState.copy(word = null, learning = uiState.learning.copy(examples = null))
-    }
-
     /** Signed in with ChatGPT, which the AI features ask. */
     private fun usesChatGpt() = tutor != null && uiState.chatGpt.email != null
 
-    private var explanationJob: Job? = null
-
-    /** Has ChatGPT explain line [index]: what it means in the song, its grammar and references. */
-    fun explainLine(index: Int) {
-        val tutor = tutor ?: return
-        val song = uiState.lyricsFor ?: return
-        val lines = wordLines()
-        val line = lines.getOrNull(index) ?: return
-        explanationJob?.cancel()
-        setExplanation(LineExplanation(index))
-        viewModelScope.launchKept({ explanationJob = it }) {
-            val reply = tutor.explain(song, lines, index, translateInto()) { text ->
-                // Written as it comes, unless it's done by the time this is shown.
-                viewModelScope.launch { if (uiState.learning.explanation?.let { it.index == index && it.writing } == true) setExplanation(LineExplanation(index, text)) }
-            }
-            val explanation = explained(index, reply)
-            setExplanation(explanation)
-            // A line kept already keeps its explanation too.
-            if (explanation.done) uiState = uiState.copy(savedLines = savedLinesStore.explain(line, song.title, song.artist, explanation.text))
-        }
-    }
-
-    private var questionJob: Job? = null
-
-    /** Asks ChatGPT [question] about line [index], after its explanation and what was asked before. */
-    fun askAboutLine(index: Int, question: String) {
-        val tutor = tutor ?: return
-        val song = uiState.lyricsFor ?: return
-        val asked = question.trim().takeIf { it.isNotEmpty() } ?: return
-        val learning = uiState.learning
-        // Questions about another line start over.
-        val before = if (learning.questionsAbout == index) learning.questions.filter { it.done } else emptyList()
-        val explanation = learning.explanation?.takeIf { it.index == index && it.done }?.text
-        questionJob?.cancel()
-        setQuestions(index, before + LineQuestion(asked))
-        viewModelScope.launchKept({ questionJob = it }) {
-            val reply = tutor.askAboutLine(song, wordLines(), index, explanation, before.map { it.question to it.answer }, asked, translateInto()) { text ->
-                viewModelScope.launch {
-                    if (uiState.learning.questions.lastOrNull()?.writing == true) setQuestions(index, before + LineQuestion(asked, text))
-                }
-            }
-            setQuestions(index, before + answered(asked, reply))
-        }
-    }
-
-    private fun setQuestions(index: Int, questions: List<LineQuestion>) {
-        uiState = uiState.copy(learning = uiState.learning.copy(questionsAbout = index, questions = questions))
-    }
-
-    private var songExplanationJob: Job? = null
-
-    /** Has ChatGPT explain what the whole song is about. */
-    fun explainSong() {
-        val tutor = tutor ?: return
-        val song = uiState.lyricsFor ?: return
-        val lines = wordLines().takeIf { it.isNotEmpty() } ?: return
-        findSongFacts(song)
-        // Already explained, or on its way, it's just shown.
-        if (uiState.learning.songExplanation?.let { it.done || it.writing } == true) return
-        songExplanationJob?.cancel()
-        setSongExplanation(LineExplanation(SONG))
-        viewModelScope.launchKept({ songExplanationJob = it }) {
-            val reply = tutor.explainSong(song, lines, translateInto()) { text ->
-                viewModelScope.launch { if (uiState.learning.songExplanation?.writing == true) setSongExplanation(LineExplanation(SONG, text)) }
-            }
-            setSongExplanation(explained(SONG, reply))
-        }
-    }
-
-    private var songFactsJob: Job? = null
-
-    /** Finds what the song covers or samples, unless it's known. */
-    private fun findSongFacts(song: MusicMetadata) {
-        val tutor = tutor ?: return
-        if (uiState.learning.songFacts != null || songFactsJob?.isActive == true) return
-        viewModelScope.launchKept({ songFactsJob = it }) {
-            val facts = tutor.songFacts(song) ?: return@launchKept
-            if (uiState.lyricsFor?.let { sameSong(it, song) } == true) uiState = uiState.copy(learning = uiState.learning.copy(songFacts = facts))
-        }
-    }
-
-    private var songQuestionJob: Job? = null
-
-    /** Asks ChatGPT [question] about the whole song, after what it said about it and what was asked before. */
-    fun askAboutSong(question: String) {
-        val tutor = tutor ?: return
-        val song = uiState.lyricsFor ?: return
-        val asked = question.trim().takeIf { it.isNotEmpty() } ?: return
-        val before = uiState.learning.songQuestions.filter { it.done }
-        val explanation = uiState.learning.songExplanation?.takeIf { it.done }?.text
-        songQuestionJob?.cancel()
-        setSongQuestions(before + LineQuestion(asked))
-        viewModelScope.launchKept({ songQuestionJob = it }) {
-            val reply = tutor.askAboutSong(song, wordLines(), explanation, before.map { it.question to it.answer }, asked, translateInto()) { text ->
-                viewModelScope.launch { if (uiState.learning.songQuestions.lastOrNull()?.writing == true) setSongQuestions(before + LineQuestion(asked, text)) }
-            }
-            setSongQuestions(before + answered(asked, reply))
-        }
-    }
-
-    private fun setSongQuestions(questions: List<LineQuestion>) {
-        uiState = uiState.copy(learning = uiState.learning.copy(songQuestions = questions))
-    }
-
-    private var wordsToKnowJob: Job? = null
-
-    /** Has ChatGPT pick the song's words most worth learning, unless it has or is. */
-    fun findWordsToKnow() {
-        val tutor = tutor ?: return
-        val song = uiState.lyricsFor ?: return
-        val lines = wordLines().takeIf { it.isNotEmpty() } ?: return
-        if (uiState.learning.wordsToKnow?.failed == false) return
-        setWordsToKnow(Asking())
-        viewModelScope.launchKept({ wordsToKnowJob = it }) {
-            val words = tutor.wordsToKnow(song, lines, translateInto())
-            setWordsToKnow(Asking(words, failed = words == null))
-        }
-    }
-
-    private fun setWordsToKnow(asking: Asking<List<KeyWord>>) {
-        uiState = uiState.copy(learning = uiState.learning.copy(wordsToKnow = asking))
-    }
-
-    /** Keeps [word], one of the song's words to know, to practise with the saved lines, or lets it go. */
-    fun toggleSavedWord(word: KeyWord) {
-        val song = uiState.lyricsFor ?: return
-        // With the line it's first sung in, to practise it there, played.
-        val index = wordLines().indexOfFirst { it.contains(word.word, ignoreCase = true) }
-        val kept = SavedLine(word.word, word.reading, translation = word.meaning, title = song.title, artist = song.artist, line = wordLines().getOrNull(index))
-        uiState = uiState.copy(savedLines = savedLinesStore.toggle(if (index >= 0) kept.timedAt(index) else kept))
-    }
-
-    private var artistJob: Job? = null
-
-    /** Has ChatGPT say who the song's artist is, unless it has or is. */
-    fun aboutArtist() {
-        val tutor = tutor ?: return
-        val song = uiState.lyricsFor ?: return
-        if (uiState.learning.artist?.let { it.done || it.writing } == true) return
-        setArtist(LineExplanation(SONG))
-        viewModelScope.launchKept({ artistJob = it }) {
-            val reply = tutor.aboutArtist(song, translateInto()) { text ->
-                viewModelScope.launch { if (uiState.learning.artist?.writing == true) setArtist(LineExplanation(SONG, text)) }
-            }
-            setArtist(explained(SONG, reply))
-        }
-    }
-
-    private fun setArtist(explanation: LineExplanation) {
-        uiState = uiState.copy(learning = uiState.learning.copy(artist = explanation))
-    }
-
-    private var examplesJob: Job? = null
-
-    /** Has ChatGPT write sentences using the word tapped in line [index], the way the line does. */
-    fun findExamples(index: Int) {
-        val tutor = tutor ?: return
-        val song = uiState.lyricsFor ?: return
-        val word = uiState.word?.word ?: return
-        val line = wordLines().getOrNull(index) ?: return
-        examplesJob?.cancel()
-        setExamples(WordExamples(word, index))
-        viewModelScope.launchKept({ examplesJob = it }) {
-            val examples = tutor.examples(word.lookup, line, song, translateInto())
-            setExamples(WordExamples(word, index, Asking(examples, failed = examples == null)))
-        }
-    }
-
-    private fun setExamples(examples: WordExamples?) {
-        uiState = uiState.copy(learning = uiState.learning.copy(examples = examples))
-    }
-
-    /** A question [asked], answered as [reply] says. */
-    private fun answered(asked: String, reply: ChatGptReply) = when (reply) {
-        is ChatGptReply.Answer -> LineQuestion(asked, reply.text.trim(), done = true)
-        ChatGptReply.LimitReached -> LineQuestion(asked, limitReached = true)
-        ChatGptReply.Failed -> LineQuestion(asked, failed = true)
-    }
-
-    /** Line [index], or the song, explained as [reply] says. */
-    private fun explained(index: Int, reply: ChatGptReply) = when (reply) {
-        is ChatGptReply.Answer -> LineExplanation(index, reply.text.trim(), done = true)
-        ChatGptReply.LimitReached -> LineExplanation(index, limitReached = true)
-        ChatGptReply.Failed -> LineExplanation(index, failed = true)
-    }
-
-    private fun setSongExplanation(explanation: LineExplanation) {
-        uiState = uiState.copy(learning = uiState.learning.copy(songExplanation = explanation))
-    }
-
-    private fun setExplanation(explanation: LineExplanation) {
-        uiState = uiState.copy(learning = uiState.learning.copy(explanation = explanation))
-    }
 
     private var repeatJob: Job? = null
 
@@ -5511,8 +5285,7 @@ internal class MainViewModel(
         uiState = uiState.copy(learning = uiState.learning.copy(readingsUnfinished = true))
     }
 
-    /** The words shown, line by line: the timed ones, or else the plain ones. */
-    private fun wordLines(): List<String> = uiState.lyricLines.map { it.text }.ifEmpty { uiState.lyrics.lines() }
+    private fun wordLines(): List<String> = uiState.wordLines
 
     private var uniDicJob: Job? = null
 
@@ -6202,141 +5975,6 @@ internal class MainViewModel(
         preferences.edit { putBoolean(KEY_WAKES_FOR_NEXT_SONG, enabled) }
     }
 
-    /** Whether the phone's on a network that costs no data, the only one songs kept offline are fetched on. */
-    private var unmetered = false
-
-    fun unmeteredChanged(unmetered: Boolean) {
-        this.unmetered = unmetered
-        if (unmetered) fetchKeptOffline()
-    }
-
-    /** Keeps the song, album or playlist shown for offline, or lets it go when it's kept already. */
-    fun keepOffline() {
-        val offline = offline ?: return
-        val item = uiState.result ?: return
-        viewModelScope.launch {
-            offline.has(item)?.let { offline.letGo(it.id) } ?: offline.keep(item)
-            showKeptOffline()
-            // Kept while it plays, it's liked there now, not the next time it plays.
-            followedNow?.let { (song, following) -> likeKeptOffline(song, following) }
-        }
-    }
-
-    /** Whether songs kept for offline are liked in the music app that plays them, so it downloads them too. */
-    fun setOfflineLikes(on: Boolean) {
-        uiState = uiState.copy(offlineLikes = on)
-        preferences.edit { putBoolean(KEY_OFFLINE_LIKES, on) }
-    }
-
-    /**
-     * Likes [song] in the app [following] it, when it's kept for offline and not liked there yet, so the
-     * app downloads it too, as it does what's liked once that's switched on there. Only where the app shows
-     * whether it's liked: its like goes on and off, so pressed blind it could unlike it. Once per song.
-     */
-    private suspend fun likeKeptOffline(song: MusicMetadata, following: Following?) {
-        if (!uiState.offlineLikes) return
-        val offline = offline ?: return
-        val liked = following?.like?.liked ?: return
-        if (offline.likeOnce { sameSong(it, song) } && !liked) playback?.like(song)
-    }
-
-    /** How many megabytes what's kept for offline may take: none more is fetched past it. */
-    fun setOfflineSpace(megabytes: Int) {
-        uiState = uiState.copy(offlineSpaceMb = megabytes)
-        preferences.edit { putInt(KEY_OFFLINE_SPACE, megabytes) }
-        fetchKeptOffline()
-    }
-
-    private suspend fun showKeptOffline() {
-        val offline = offline ?: return
-        showKeptOffline(offline)
-        fetchKeptOffline()
-    }
-
-    /** Read first, as reading waits on storage and the state may change meanwhile, e.g. going offline. */
-    private suspend fun showKeptOffline(offline: OfflineSongs) {
-        val kept = offline.all()
-        val used = offline.size()
-        uiState = uiState.copy(keptOffline = kept, offlineUsedBytes = used)
-    }
-
-    private var keepingOffline: Job? = null
-
-    /** Asked to fetch while fetching, as when a network comes back while the last one fails, it goes round again. */
-    private var fetchAgain = false
-
-    /**
-     * How many times what's kept for offline was gone round, so a test can tell a request of one time
-     * round from one of the next: their requests are the same, and the song's card asks its own too.
-     */
-    @VisibleForTesting
-    @Volatile
-    internal var keptOfflineRounds = 0
-        private set
-
-    /**
-     * Fetches what each song kept for offline needs and isn't saved yet, one at a time, on a network
-     * that costs no data, while there's room.
-     */
-    private fun fetchKeptOffline() {
-        val offline = offline ?: return
-        if (!unmetered) return
-        if (keepingOffline?.isActive == true) {
-            fetchAgain = true
-            return
-        }
-        viewModelScope.launchKept({ keepingOffline = it }) {
-            do {
-                fetchAgain = false
-                keptOfflineRounds++
-                fetchEachKept(offline)
-            } while (fetchAgain)
-        }
-    }
-
-    private suspend fun fetchEachKept(offline: OfflineSongs) {
-        for (kept in offline.all()) {
-            for (song in kept.songs.filter { OfflineSongs.keyOf(it).let { key -> key !in kept.saved || key in kept.unread } }) {
-                if (!unmetered || uiState.offlineUsedBytes >= uiState.offlineSpaceMb * BYTES_PER_MB) return
-                // Its words or chords unreachable for a moment, it's tried again on the next network. Only its sung
-                // readings, it's kept without them for now and the next songs are fetched, and they're asked for on the next.
-                when (withContext(Pinning(kept.id)) { fetchForOffline(song) }) {
-                    Fetched.NOT -> return
-                    Fetched.UNREAD -> offline.saved(kept.id, song, unread = true)
-                    Fetched.ALL -> offline.saved(kept.id, song)
-                }
-                showKeptOffline(offline)
-            }
-        }
-    }
-
-    /** What a song kept for offline could fetch: all it needs, all but its sung readings, or not its words or chords. */
-    private enum class Fetched { ALL, UNREAD, NOT }
-
-    /**
-     * Looks up all the song's words screen may need, as it's set to show them: the words and their
-     * timing, their translation, chords, how Japanese ones are sung, and its cover. How much it could.
-     */
-    private suspend fun fetchForOffline(song: MusicMetadata): Fetched {
-        val lyrics = lyricsFinder?.lyricsOf(song) ?: return Fetched.ALL
-        song.artworkUrl?.let { artwork.keep(it) }
-        if (lyrics == LyricsFinder.Lyrics.Unavailable) return Fetched.NOT
-        val found = lyrics as? LyricsFinder.Lyrics.Found ?: return Fetched.ALL
-        val lines = found.lines.map { it.text }.ifEmpty { found.words.lines() }
-        if (uiState.learning.translation) translator?.translate(lines, translateInto())
-        if (uiState.chords.on) {
-            when (chordFinder?.chordsOf(song, lines)) {
-                ChordFinder.Chords.Unavailable, ChordFinder.Chords.WikiTimedOut, ChordFinder.Chords.WikiCheck -> return Fetched.NOT
-                else -> Unit
-            }
-        }
-        val script = Readings.scriptOf(lines)
-        // Asked as when the words show: romaji and kana are made from the readings too.
-        val sung = if (uiState.learning.reads && script == Script.JAPANESE) sungReadingsOf(song, lines, withContext(systemDispatcher) { Readings.of(lines, script) }) else emptyList()
-        // Readings turned off while UtaTen was asked: none are wanted any more, so the song has all it needs.
-        return if (sung != null || sungReadings == null || !uiState.learning.reads) Fetched.ALL else Fetched.UNREAD
-    }
-
     /**
      * How [song]'s kanji are sung in its [lines], [read] as the dictionary reads them, from UtaTen: asked only while the
      * words are read, in readings, Latin letters or kana. Checked again before each request, so one already sent
@@ -6389,8 +6027,6 @@ internal class MainViewModel(
         private const val KEY_DISMISSED_NOTICES = "dismissed_notices"
         private const val KEY_ASK_EACH_TIME = "ask_each_time"
         private const val KEY_EXACT_MATCH = "exact_match"
-        private const val KEY_OFFLINE_SPACE = "offline_space_mb"
-        private const val KEY_OFFLINE_LIKES = "offline_likes"
 
         /** What's kept for offline may take this much by default, a few hundred songs' worth. */
         const val OFFLINE_SPACE_MB = 200
