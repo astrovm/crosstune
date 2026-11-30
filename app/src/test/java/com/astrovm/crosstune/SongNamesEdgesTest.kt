@@ -17,6 +17,8 @@ class SongNamesEdgesTest {
     fun aNameReadsASignNormalizeDropsAsASpace() {
         assertEquals("Song Title", SongNames.narrowName("Song™Title"))
         assertEquals(" -ute 5 ", SongNames.narrowName("℃-ute 5㎏"))
+        // A currency sign NFKC writes in letters is one too, though it isn't a symbol as "™" is.
+        assertEquals("Band ", SongNames.narrowName("Band₨"))
         // A sign that has no letters in it is left as it is, and so is a mark, a space or a sign between names.
         assertEquals("A❤B & C", SongNames.narrowName("A❤B & C"))
         assertEquals("Café", SongNames.narrowName("Café"))

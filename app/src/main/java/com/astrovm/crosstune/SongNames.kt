@@ -447,8 +447,9 @@ internal object SongNames {
      * Of 2,551 song names the iTunes Store gave, all that say so are instrumentals (Issue #861).
      */
     fun saysInstrumental(title: String, artist: String): Boolean {
-        // Written in full-width or half-width letters, "（Ｉｎｓｔ）" or "ｵﾌﾎﾞｰｶﾙ", it says the same.
-        val name = narrow(title)
+        // Written in full-width or half-width letters, "（Ｉｎｓｔ）" or "ｵﾌﾎﾞｰｶﾙ", it says the same. It's read as the artist's name is,
+        // so "℃-ute - Instrumental" by ℃-ute starts with their name.
+        val name = narrowName(title)
         if (sungAlong(name, artist) || coverOf(name) != null || voiceIn.containsMatchIn(name)) return false
         // A guest named before the tag is the song's, "Song (feat. Guest) [Instrumental]"; after it, they sing in this mix.
         val lastSinger = singerAfter.matchesIn(name).lastOrNull()?.range?.first ?: -1

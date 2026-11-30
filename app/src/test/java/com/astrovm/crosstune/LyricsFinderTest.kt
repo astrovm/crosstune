@@ -1174,7 +1174,7 @@ class LyricsFinderTest {
     }
 
     @Test
-    fun aSignOnlyOneSideWritesLeavesTheHeadingOutAsWithout() {
+    fun aHeadingIsLeftOutWhetherOrNotOneSideWritesASign() {
         val sung = listOf("五月雨は緑色", "悲しくさせたよ")
         fun cleaned(song: MusicMetadata, heading: String) =
             LyricsFinder.cleaned(Lyrics.Found((listOf(heading) + sung).joinToString("\n"), source = LyricsFinder.NETEASE), song).words
