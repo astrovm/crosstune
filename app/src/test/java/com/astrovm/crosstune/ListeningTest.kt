@@ -127,6 +127,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.onCompletion
@@ -1843,6 +1844,21 @@ class ListeningTest {
     fun beforeAndroid10SharingTheSoundIsNoNewWayToHear() {
         // Android 9 can't capture what other apps play, shared or not.
         assertEquals(1, listensWhenTheSoundIsShared())
+    }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.Q])
+    fun theActivityRequiresBothMicrophoneAndSharedSoundAccessToCapture() {
+        PhoneAppOps.projectMedia = AppOpsManager.MODE_ALLOWED
+        shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO)
+        launch()
+        val capture = ReflectionHelpers.getField<() -> Boolean>(controllerModel(), "mayCapture")
+
+        assertFalse("Shared sound alone can't be captured without microphone access", capture())
+        allowMicrophone()
+        assertTrue("With both grants the Activity offers capture", capture())
+        PhoneAppOps.projectMedia = AppOpsManager.MODE_IGNORED
+        assertFalse("Microphone access alone doesn't grant capture", capture())
     }
 
     @Test
