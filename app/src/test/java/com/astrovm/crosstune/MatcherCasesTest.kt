@@ -894,6 +894,23 @@ class MatcherCasesTest {
         assertEquals("video1", find(case))
     }
 
+    /**
+     * Where a row of the song's name runs another length, a video opens only as long as the link and named as the song,
+     * and the artist's own video named otherwise isn't offered. Another band's row says nothing about the song's length.
+     */
+    @Test
+    fun aRowOfAnotherLengthLeavesOnlyANamedVideoAsLongAsTheLink() {
+        val link = Case("row of another length", null, linkMs = 90_000)
+        assertEquals("no length", null, find(link.copy(songs = listOf(row("Fake Song", length = "4:00"), row("Fake Song (Live)")), videos = listOf(video("Fake Song", "")))))
+        assertEquals("named with the artist", "video0",
+            find(link.copy(songs = listOf(row("Fake Song", length = "4:00")), videos = listOf(video("Fake Band - Fake Song", channel = "Someone")))))
+        val live = Case("live edition", null, lengthMs = 240_000, linkMs = 240_000, album = "Live at Budokan", editions = listOf("Fake Album" to 210_000))
+        assertEquals("named otherwise", emptyList<String>(),
+            offered(live.copy(songs = listOf(row("偽の歌 Pt.2", length = "3:30")), videos = listOf(video("Something Else", "4:00")))))
+        assertEquals("another band's row", listOf("偽の歌"), offered(live.copy(
+            songs = listOf(row("偽の歌", artist = "Other Band", length = "3:30"), row("偽の歌", length = "4:00")), videos = listOf(video("偽の歌", "4:00")))))
+    }
+
     @Test
     fun aNamedVideoIsOfferedBeforeAnUnrelatedVideo() {
         val case = Case("known video before picker", null, title = "Kokoro",
