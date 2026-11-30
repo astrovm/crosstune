@@ -2648,11 +2648,12 @@ internal class ExactMatcher(
         return sharesLead(artist, SongNames.artists(metadata.artist), leadArtists(metadata.artist))
     }
 
-    /** As [matches], loosely: a guest both credits feature still leads neither. */
+    /** As [matches], loosely: a guest both credits feature still leads neither, if the leads are in one script. */
     private fun looselyMatches(metadata: MusicMetadata, name: String, artist: String): Boolean =
         SongNames.wordsMatch(name, metadata.title) && SongNames.artistInside(artist, metadata.artist) &&
             (SongNames.artistInside(SongNames.withoutFeaturing(artist), metadata.artist) ||
-                SongNames.artistInside(artist, SongNames.withoutFeaturing(metadata.artist)))
+                SongNames.artistInside(artist, SongNames.withoutFeaturing(metadata.artist)) ||
+                !leadsInOneScript(leadArtists(artist), leadArtists(metadata.artist)))
 
     internal companion object {
         private const val APPLE_PROOF_WAIT_MS = 500L
@@ -2773,13 +2774,20 @@ private fun leadArtists(credit: String): Set<String> = SongNames.artists(SongNam
 
 /**
  * [credit] shares an artist with [wanted], one that leads either credit: a guest both feature, "Other Band feat. Guest"
- * for "Band feat. Guest", is another band's song.
+ * for "Band feat. Guest", is another band's song. Unless the leads share no script, as "米津玄師" and "Kenshi Yonezu":
+ * those may be one artist written two ways, so the guest still matches, as before.
  */
 private fun sharesLead(credit: String, wanted: Set<String>, wantedLeads: Set<String>): Boolean {
     val shared = SongNames.artists(credit).filter(wanted::contains)
     if (shared.isEmpty()) return false
     val leads = wantedLeads + leadArtists(credit)
-    return shared.any(leads::contains)
+    return shared.any(leads::contains) || !leadsInOneScript(leadArtists(credit), wantedLeads)
+}
+
+/** Some letter of [one] and of [other] is in the same script, so the two names can be told apart. */
+private fun leadsInOneScript(one: Set<String>, other: Set<String>): Boolean {
+    fun scripts(names: Set<String>) = names.flatMap { name -> name.filter(Char::isLetter).map { Character.UnicodeScript.of(it.code) } }.toSet()
+    return scripts(one).any(scripts(other)::contains)
 }
 
 /** Compare already-normalized video titles and all known recording durations. */

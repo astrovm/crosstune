@@ -280,6 +280,28 @@ class MatcherEditionsTest {
         assertEquals("other000000", opens(link.copy(artist = "Guest"), listOf(other), emptyList(), ""))
     }
 
+    /**
+     * PR #1335's review: the link's lead written in another script, "米津玄師" for "Kenshi Yonezu", can't be told from another
+     * artist, so the guest both credits share still matches, as on main, on YouTube Music, Apple Music and Deezer.
+     */
+    @Test
+    fun aSharedGuestMatchesWhenTheLeadIsInAnotherScript() {
+        val link = MusicMetadata("Song", "Kenshi Yonezu feat. Guest", lengthMs = 240_000)
+        val credit = "米津玄師 feat. Guest"
+        val row = row("Song", "$credit • Album • 4:00", "jp000000000")
+        for (appleResults in listOf(null, "", apple("Song", credit, 240_000, 11, "Album"))) {
+            assertEquals("$appleResults", "jp000000000", opens(link, listOf(row), emptyList(), appleResults))
+        }
+        val appleHit = JSONObject(apple("Song", credit, 240_000, 11, "Album")).put("trackViewUrl", "https://music.apple.com/us/song/11").toString()
+        serve(emptyList(), emptyList(), appleHit)
+        assertEquals("https://music.apple.com/us/song/11", runBlocking { ExactMatcher(fake.client(), "US").find(MusicService.APPLE_MUSIC, link) })
+        serve(emptyList(), emptyList(), "", deezer = """[{"id":1,"title":"Song","artist":{"name":"$credit"},"duration":240,"link":"https://www.deezer.com/track/1"}]""")
+        assertEquals("https://www.deezer.com/track/1", runBlocking { ExactMatcher(fake.client(), "US").find(MusicService.DEEZER, link) })
+        // Two leads in one script are told apart: another band's song still isn't the link's.
+        val other = apple("Song", "Other Band feat. Guest", 240_000, 12, "Album")
+        assertEquals(null, opens(link.copy(artist = "Band feat. Guest"), listOf(row("Song", "Other Band feat. Guest • Album • 4:00", "other000000")), emptyList(), other))
+    }
+
     /** Issue #1250: for a plain link, an unmarked row as long as it beats a disco version's row listed before it. */
     @Test
     fun anUnmarkedRowAsLongAsTheLinkBeatsAnEarlierDiscoRow() {
