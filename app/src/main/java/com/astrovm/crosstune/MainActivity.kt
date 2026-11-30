@@ -131,6 +131,7 @@ class MainActivity : ComponentActivity() {
                     systemDispatcher,
                     listenAlongPauseMs,
                     quietPauseMs = quietPauseMs,
+                    now = clock,
                     // Each line translated is kept, so a song read again needs no translating.
                     translator = Translator(client, cache("translations.json")),
                     // Read each time, from the app rather than this screen, which a language change replaces.
@@ -527,6 +528,10 @@ class MainActivity : ComponentActivity() {
         /** How long listening along first rests after hearing nothing; tests don't wait. */
         @VisibleForTesting
         internal var quietPauseMs: Long = MainViewModel.LISTEN_ALONG_PAUSE_MS
+
+        /** The clock a song's place is kept on, so a test can hold it still at the millisecond it checks. */
+        @VisibleForTesting
+        internal var clock: () -> Long = SystemClock::elapsedRealtime
 
         /** Whether this copy looks for a newer Crosstune, so a test can say. */
         @VisibleForTesting

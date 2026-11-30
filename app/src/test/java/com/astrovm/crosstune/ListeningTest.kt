@@ -303,6 +303,7 @@ class ListeningTest {
         MainActivity.microphoneFactory = { AudioRecordMicrophone() }
         MainActivity.listenAlongPauseMs = MainViewModel.LISTEN_ALONG_PAUSE_MS
         MainActivity.quietPauseMs = MainViewModel.LISTEN_ALONG_PAUSE_MS
+        MainActivity.clock = SystemClock::elapsedRealtime
         MainActivity.hearingFactory = null
         MainActivity.playbackFactory = ::MediaSessionPlayback
         MainActivity.lyricsBusyPauseMs = LYRICS_BUSY_PAUSE_MS
@@ -4957,6 +4958,49 @@ class ListeningTest {
         phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(65_000, SystemClock.elapsedRealtime()))
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertTrue(controllerModel().uiState.following.toString(), checkNotNull(controllerModel().uiState.following) { "Expected controllerModel().uiState.following to be non-null" }.timingKnown)
+    }
+
+    @Test
+    fun withNotificationAccessTakenAwayTheWordsNoLongerFollowTheApp() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, video = false)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.following?.app == "YouTube" }
+        // Back from Android's settings with access taken away, what the app says no longer moves the words.
+        phone.access = false
+        composeRule.runOnIdle { controllerModel().refreshFollowing() }
+        composeRule.runOnIdle { phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(30_000, SystemClock.elapsedRealtime())) }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle {
+            assertFalse(controllerModel().uiState.canFollowApps)
+            assertNull(controllerModel().uiState.following.toString(), controllerModel().uiState.following?.app)
+        }
+    }
+
+    @Test
+    fun aVideoMayHaveStartedItsSongFromTheMomentItsAsFarInAsItsLongerThanTheSong() {
+        // Held still as the app says where it plays, so the check reads just that place, not one a frame on.
+        var held: Long? = null
+        MainActivity.clock = { held ?: SystemClock.elapsedRealtime() }
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        // Heard 5 seconds into a video 10 longer than the song, before its song may have started: no guess yet.
+        var heardAt = 0L
+        composeRule.runOnIdle {
+            heardAt = SystemClock.elapsedRealtime()
+            phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(5_000, heardAt))
+            hearing.song("Demo", 0.0)
+        }
+        waitUntil(TIMEOUT_MS) { hearing.listens == 2 }
+        // The app says where it plays a millisecond before the song may have started, then just as it may have.
+        for ((positionMs, guessed) in listOf(9_999L to false, 10_000L to true)) {
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(heardAt + positionMs - 5_000 - SystemClock.elapsedRealtime()))
+            held = SystemClock.elapsedRealtime()
+            phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(positionMs, checkNotNull(held)))
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            held = null
+            assertEquals("$positionMs ${TimingLog.lastMinute()}", guessed, TimingLog.lastMinute().contains("lead guessed"))
+        }
     }
 
     @Test
