@@ -79,6 +79,8 @@ class NoticesTest {
             listOf("Permission is hereby granted, free of charge.", "# Authors", "* Gaute\n* Masaru", "1. Definitions.\n(a) You must give"),
             licenseParagraphs("  Permission is hereby granted,\n  free of charge.\n\n# Authors\n\n* Gaute\n* Masaru\n \n1. Definitions.\n(a) You must\n    give\n\n\n")
         )
+        // A blank line marked only by carriage returns should not insert an extra space.
+        assertEquals(listOf("Permission is granted."), licenseParagraphs("Permission\r \ris granted."))
     }
 
     @Test
