@@ -172,7 +172,7 @@ void main() { color = shadeColor; }"""
          * Draws into [surface] at [width] by [height] from its next frame on, stretched by Android to
          * fill it; false when it can't. Only the thread drawing into it calls this.
          */
-        fun buffers(surface: Surface, width: Int, height: Int) = loaded && nativeBuffers(surface, width, height)
+        fun buffers(surface: Surface, width: Int, height: Int) = if (loaded) nativeBuffers(surface, width, height) else false
 
         @JvmStatic
         private external fun nativeBuffers(surface: Surface, width: Int, height: Int): Boolean
