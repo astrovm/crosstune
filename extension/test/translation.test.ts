@@ -76,6 +76,8 @@ test("a Chinese line that reads the same in both is written as its song is, and 
   assert.deepEqual(await linesToSend(traditional, "zh-CN", tell), traditional);
   // In a song in simplified, the same line goes with the rest for the reader in Taiwan.
   assert.deepEqual(await linesToSend(["我们这样说", "我想你"], "zh-TW", tell), ["我们这样说", "我想你"]);
+  // Which is why: "Are you happy" is written apart in the two, 你快樂嗎, with characters too rare to be told by.
+  assert.deepEqual(await linesToSend(["我们这样说", "你快乐吗"], "zh-TW", tell), ["我们这样说", "你快乐吗"]);
   // A song with none that tell reads the same to either, and is sent for neither; anyone else has it translated.
   assert.deepEqual(await linesToSend(["我想你", "你好"], "zh-TW", tell), []);
   assert.deepEqual(await linesToSend(["我想你", "你好"], "zh-CN", tell), []);
