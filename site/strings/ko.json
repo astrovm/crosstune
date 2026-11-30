@@ -168,7 +168,7 @@
     ],
     [
       "p",
-      "Chrome, Edge, Brave, Firefox용 확장 프로그램은 지원하는 음악 사이트에서만 작동해요. 링크의 제목과 아티스트를 앱과 같은 곳으로 보내고, 가사 패널이 열려 있는 동안에만 LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius로도 보내요. 설정은 브라우저에 남고, 개발자에게 아무것도 보내지 않아요."
+      "Chrome, Edge, Brave, Firefox용 확장 프로그램은 지원하는 음악 사이트에서만 작동해요. 링크의 제목과 아티스트를 앱과 같은 곳으로 보내고, 가사 패널이 열려 있는 동안에만 LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius로도 보내요. 패널에서 번역을 켜면 줄이 Google Translate나 MyMemory로 가요. 브라우저가 사용자의 언어라고 확실히 알아보는 줄은 보내지 않아요. 알아보지 못하는 줄은 사용자의 언어라도 보내요. 라틴 문자는 브라우저에서 만들어져요. 설정은 브라우저에 남고, 개발자에게 아무것도 보내지 않아요."
     ],
     [
       "h2",

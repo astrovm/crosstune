@@ -1,8 +1,10 @@
 name: Cache prune
 
-# Deletes the Actions caches nothing restores again: all but the newest CodeQL dependency cache of each branch, and a
-# closed pull request's caches (scripts/cache-prune/). CodeQL's default setup saves about 570 MB per push, and once the
-# repository passes its 10 GB GitHub evicts the small caches CI's jobs need, which then run out of time downloading.
+# Deletes the Actions caches nothing restores again: all but the newest CodeQL dependency cache of each branch, a
+# closed pull request's caches, and the Gradle cache the dependency submission saves for each branch
+# (scripts/cache-prune/). CodeQL's default setup saves about 570 MB per push and the dependency submission about
+# 330 MB per branch, and once the repository passes its 10 GB GitHub evicts the caches CI's jobs need, which then
+# download everything again.
 # Every hour, and when a pull request closes. A pull request that changes it runs it without deleting.
 on:
   schedule:
@@ -43,4 +45,17 @@ jobs:
             python3 scripts/cache-prune/prune_caches.py --dry-run
           else
             python3 scripts/cache-prune/prune_caches.py
+          fi
+
+      # Only CI's run on main saves the Gradle dependencies every job starts from. When GitHub has evicted them, or
+      # a month starts with none, this starts that run, so pull requests don't resolve from the network until a merge.
+      - name: Start CI on main when its Gradle dependencies are gone
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' }}
+        run: |
+          if [ "$DRY_RUN" = true ]; then
+            python3 scripts/cache-prune/warm_caches.py --dry-run
+          else
+            python3 scripts/cache-prune/warm_caches.py
           fi

@@ -485,6 +485,13 @@ internal class MediaSessionPlayback(
     /** Free YouTube Music plays its ads under the next song's name, with all of the song's details but its length. */
     private fun MediaController.namesAdsAsSongs(): Boolean = MusicService.ofPackage(packageName) == MusicService.YOUTUBE_MUSIC
 
+    /**
+     * YouTube without Premium plays its ad before a video under the video's name too, with the ad's length. Unlike a
+     * video, the ad can't be moved in, so only what can't be is taken for one: a video can be short too (Issue #1257).
+     */
+    private fun MediaController.playsUnmovableAd(): Boolean = MusicService.ofPackage(packageName) == MusicService.YOUTUBE &&
+        playbackState?.let { it.actions and PlaybackState.ACTION_SEEK_TO == 0L } == true
+
     private fun adItem(metadata: MediaMetadata?, state: PlaybackState?): YouTubeMusicAdEnd.Item =
         YouTubeMusicAdEnd.Item(metadata?.getString(MediaMetadata.METADATA_KEY_TITLE), metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST),
             metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0,
@@ -1218,11 +1225,15 @@ internal class MediaSessionPlayback(
      * How long the song is, when it's an ad that plays: free YouTube Music plays its ads under the next
      * song's name, with all of the song's details but its length, the ad's, then starts the song over
      * from 0. So shorter than the longest ad, said by YouTube Music for a song known to be longer, as [asked]
-     * or as said before, it's an ad. A short song of no longer length known is the song.
+     * or as said before, it's an ad. A short song of no longer length known is the song, and so is one as long as [asked].
+     * So is YouTube's ad before a video, which can't be moved in.
      */
     private fun MediaController.songUnderAd(metadata: MediaMetadata, asked: Long?): Long? {
-        if (!namesAdsAsSongs()) return null
-        if (metadata.getLong(MediaMetadata.METADATA_KEY_DURATION) !in 1 until LONGEST_AD_MS) return null
+        if (!namesAdsAsSongs() && !playsUnmovableAd()) return null
+        val length = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)
+        if (length !in 1 until LONGEST_AD_MS) return null
+        // As long as the song asked for, it's that song: a short version, e.g. a radio edit, of one heard longer before.
+        if (asked != null && abs(asked - length) <= ExactMatcher.SAME_LENGTH_MS) return null
         val known = lengths.known(metadata.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty(), metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty())
         // The one said last, of the song's versions, when not asked for one.
         return (listOfNotNull(asked) + known.asReversed()).firstOrNull { it >= LONGEST_AD_MS }
