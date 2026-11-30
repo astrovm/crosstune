@@ -302,7 +302,9 @@ class LyricsMenusOnTvTest {
         val card = "lyrics-display-options"
         show(learning = Learning(script = Script.JAPANESE, translation = true, romanized = true, wordsAs = WordsAs.KANA))
         open(R.string.lyrics_learn)
-        rowIn(card, R.string.more_button).performScrollTo().performClick()
+        // Opened by its action, not a tap: a tap's ripple fades on the platform's clock, not the test's, from about half a second after it
+        // and for another half, tinting the room the ring is drawn in, which is what the pixels below look at.
+        rowIn(card, R.string.more_button).performSemanticsAction(SemanticsActions.Expand)
         rule.waitForIdle()
         val rows = listOf(
             Row(R.string.setting_translate_into), Row(R.string.setting_translation_server), Row(R.string.more_button, icon = true),
