@@ -753,8 +753,11 @@ class PlayQueueTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     fun aLaterSongSpotifyNamesBeforeTheAdsItPlaysFirstIsWaitedForUntilItPlays() {
         spotifyOnSecond()
-        // As it loads the song, Spotify names it a moment before the ad comes, as the phone logged: named, not playing.
+        // As it loads the song, Spotify names it before the ad comes, as the phone logged: named, not playing. A slow load
+        // keeps it so for longer than a song has to play on to be taken.
         phone.inApp(spotify).value = AppPlays(MusicMetadata("Song 2", "Band"), 5, ended = false, playing = false)
+        time.advanceTimeBy(SONG_HELD_MS + 1)
+        assertEquals(0, phone.cameBack)
         phone.playsAd = spotify
         time.advanceTimeBy(MainViewModel.LOAD_SONG_MS + 1_000)
         phone.playsAd = null
