@@ -617,11 +617,12 @@ class MatcherCasesTest {
         assertEquals("song1", find(case))
     }
 
-    /** A dash before the song's own name is the title, not a take: "Short Hair" is no short version. */
+    /** A dash before the song's own name is the title, not a take: "Short Hair" is no short version, "Cover Me" no cover. */
     @Test
     fun aVideoOfASongNamedLikeATakeIsStillTheSong() {
         val case = Case("short hair", "video0", title = "Short Hair", picked = 0, videos = listOf(video("Fake Band - Short Hair", channel = "Fan")))
         assertEquals("video0", find(case))
+        assertEquals("video0", find(case.copy(title = "Cover Me", lengthMs = null, videos = listOf(video("Fake Band - Cover Me", channel = "Fan")))))
         assertEquals(null, find(case.copy(title = "Fake Song", videos = listOf(video("Fake Song - Short Version", channel = "Fan")))))
     }
 
