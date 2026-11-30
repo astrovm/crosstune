@@ -1843,14 +1843,14 @@ private fun PlayButton(result: MusicMetadata, state: UiState, actions: ScreenAct
     val main = cardActions(result, state, actions).first()
     val progress = state.queueProgress
     AnimatedVisibility(visible = visible, enter = Motion.appear, exit = Motion.disappear) {
+        // While it finds the songs, it says how far it got.
+        val text = progress?.let { stringResource(R.string.play_all_progress, it.first, it.second) } ?: main.label
         ExtendedFloatingActionButton(
             onClick = { if (main.enabled) main.onClick() },
+            // Material keeps the text from a screen reader, so the button says itself what it does.
+            modifier = Modifier.semantics { contentDescription = if (progress == null) main.description else text },
             icon = { DestinationIcon(state.resultDestination, state.installed, size = 24.dp) },
-            text = {
-                // While it finds the songs, it says how far it got.
-                val text = progress?.let { stringResource(R.string.play_all_progress, it.first, it.second) } ?: main.label
-                Text(text, modifier = if (progress == null && main.description != text) Modifier.clearAndSetSemantics { contentDescription = main.description } else Modifier)
-            }
+            text = { Text(text) }
         )
     }
 }
@@ -1988,7 +1988,8 @@ private fun HistorySection(history: List<HistoryEntry>, state: UiState, actions:
             AppIcon(R.drawable.ic_delete, contentDescription = stringResource(R.string.clear_history_button))
         }
     }
-    val words = query.trim().lowercase().split(" ").filter { it.isNotEmpty() }
+    // Spaces in a row leave empty words between them, which every row has, so they need no taking out.
+    val words = query.trim().lowercase().split(" ")
     val shown = history.filter { entry ->
         val text = "${entry.metadata.title} ${entry.metadata.artist}".lowercase()
         words.all { it in text }

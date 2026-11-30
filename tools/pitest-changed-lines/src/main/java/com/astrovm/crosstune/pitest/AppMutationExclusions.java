@@ -30,6 +30,9 @@ final class AppMutationExclusions {
     private static final Set<String> LABELLED_SETTINGS_ICONS = Set.of(
         "LinkOwnerRow", "FrontendSiteRow", "LanguageMark", "ChatGptRow", "ManageUsageRow", "StepsRow-0vH8DBg", "PageRow", "NoticeLink",
         "ExactReminderRow$lambda$0$0");
+    private static final Set<String> MAIN_SCREEN_GLYPHS = Set.of(
+        "lambda_603765026$lambda$0", "lambda__521640490$lambda$0", "lambda_1205451222$lambda$0", "lambda__1712586204$lambda$0");
+    private static final Set<String> LABELLED_MAIN_ICONS = Set.of("HistoryRow$lambda$2$3$3", "DestinationPicker$lambda$1");
 
     private AppMutationExclusions() {
     }
@@ -85,7 +88,8 @@ final class AppMutationExclusions {
             case "SettingsScreen.kt" -> LABELLED_SETTINGS_ICONS.contains(method) && appIcon(change);
             case "CrosstuneScreen.kt" -> (method.equals("NoticeStrip$lambda$0") || method.equals("ErrorCard$lambda$1")) && appIcon(change) ||
                 // Loading has a progress bar and a screen reader status. The logo adds no information.
-                method.equals("Handoff$lambda$0$0$1") && change.equals(CALL + "com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ");
+                method.equals("Handoff$lambda$0$0$1") && change.equals(CALL + "com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ") ||
+                mainScreenDecoration(mutation, method, change);
             // These transforms only draw transitions. The enterIn effect stays in scope because it makes new content visible.
             case "Motion.kt" -> transitionPaint(method);
             // The labelled button keeps its words and action. Do not exclude the icon that is the unlabelled button.
@@ -197,6 +201,26 @@ final class AppMutationExclusions {
         return mutation.getId().getLocation().getMethodDesc().startsWith(
             "(Landroidx/compose/material3/SwipeToDismissBoxState;Landroidx/compose/foundation/layout/RowScope;") &&
             (change.equals("negated conditional") || change.equals(CALL + "com/astrovm/crosstune/CrosstuneScreenKt::RemoveBackground"));
+    }
+
+    private static boolean mainScreenDecoration(MutationDetails mutation, String method, String change) {
+        String owner = mutation.getClassName().asInternalName();
+        // Stand-ins for a screen drawn without the app, as MainActivity always passes its own.
+        if (owner.equals("com/astrovm/crosstune/ScreenActions")) {
+            return (method.equals("_init_$lambda$37") || method.equals("_init_$lambda$39")) &&
+                change.equals("replaced boolean return with true for com/astrovm/crosstune/ScreenActions::" + method);
+        }
+        // The glyphs beside Make a playlist, in the Recent search, beside an album's Play all and beside More. Their words stay in scope.
+        if (owner.equals("com/astrovm/crosstune/ComposableSingletons$CrosstuneScreenKt")) {
+            return MAIN_SCREEN_GLYPHS.contains(method) && appIcon(change);
+        }
+        // The play glyph on a Recent row's button, which says what it opens, and the glyph beside More in the picker.
+        return owner.equals("com/astrovm/crosstune/CrosstuneScreenKt") && (LABELLED_MAIN_ICONS.contains(method) && appIcon(change) ||
+            // The line across the icon of an app a song is missing from. The icon and the words that say so stay in scope.
+            method.equals("ResultCard$lambda$2$2") && change.equals(CALL + "androidx/compose/foundation/layout/BoxKt::Box") ||
+            // What shows under a row while it's swiped away. The removal stays in scope.
+            method.equals("RemoveBackground") && (change.equals("negated conditional") || appIcon(change)) ||
+            swipedRowBackground(mutation, change));
     }
 
     private static boolean cardKindDecoration(String owner, String method, String change) {
