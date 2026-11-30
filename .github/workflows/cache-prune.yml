@@ -1,8 +1,10 @@
 name: Cache prune
 
-# Deletes the Actions caches nothing restores again: all but the newest CodeQL dependency cache of each branch, and a
-# closed pull request's caches (scripts/cache-prune/). CodeQL's default setup saves about 570 MB per push, and once the
-# repository passes its 10 GB GitHub evicts the small caches CI's jobs need, which then run out of time downloading.
+# Deletes the Actions caches nothing restores again: all but the newest CodeQL dependency cache of each branch, a
+# closed pull request's caches, and the Gradle cache the dependency submission saves for each branch
+# (scripts/cache-prune/). CodeQL's default setup saves about 570 MB per push and the dependency submission about
+# 330 MB per branch, and once the repository passes its 10 GB GitHub evicts the caches CI's jobs need, which then
+# download everything again.
 # Every hour, and when a pull request closes. A pull request that changes it runs it without deleting.
 on:
   schedule:
