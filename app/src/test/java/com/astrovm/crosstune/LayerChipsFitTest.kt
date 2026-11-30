@@ -53,12 +53,12 @@ private fun chipsOf(script: Script?): List<Chip> {
     )
 }
 
-/** The lyrics screen of a song in [script], with the readings and translation menu open. */
-private fun ComposeContentTestRule.openLearnMenu(script: Script?, actions: ScreenActions = ScreenActions(), phone: Phone = Phone.OTHER) {
+/** The lyrics screen of a song in [script], its words [fromRomaji] or not, with the readings and translation menu open. */
+internal fun ComposeContentTestRule.openLearnMenu(script: Script?, actions: ScreenActions = ScreenActions(), phone: Phone = Phone.OTHER, fromRomaji: Boolean = false) {
     val line = LyricLine(1_000, "A made up line")
     val state = UiState(
         lyricsFor = MusicMetadata("Night Song", "Band"), lyrics = line.text, lyricLines = listOf(line),
-        learning = Learning(script = script), phone = phone
+        learning = Learning(script = script, fromRomaji = fromRomaji), phone = phone
     )
     setContent {
         // A remote's, as a TV is: Robolectric starts as a touch screen, where a chip takes no focus.

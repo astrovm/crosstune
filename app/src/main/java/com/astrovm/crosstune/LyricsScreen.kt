@@ -60,6 +60,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SingleChoiceSegmentedButtonRowScope
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Tab
 import androidx.compose.material3.PrimaryTabRow
 import android.os.SystemClock
@@ -1045,14 +1047,13 @@ private fun LayerChips(learning: Learning, actions: ScreenActions, readings: Boo
         })
     }
     val label = MaterialTheme.typography.labelSmall
-    val measurer = rememberTextMeasurer()
+    val widthOf = rememberTextWidth()
     BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         val share = (maxWidth - CHIP_GAP * (layers.size - 1)) / layers.size
         // Side by side while each label fits whole in its share of the row, as at the usual font; else one under another,
         // each with the whole row and its label beside its icon, rather than a label cut short.
         val sideBySide = layers.all { layer ->
-            val words = with(LocalDensity.current) { measurer.measure(layer.label, label).size.width.toDp() }
-            maxOf(words, CHIP_GLYPH_WIDTH) + CHIP_SIDE_PADDING * 2 <= share
+            maxOf(widthOf(layer.label, label), CHIP_GLYPH_WIDTH) + CHIP_SIDE_PADDING * 2 <= share
         }
         if (sideBySide) {
             Row(horizontalArrangement = Arrangement.spacedBy(CHIP_GAP), modifier = Modifier.fillMaxWidth()) {
@@ -1064,6 +1065,14 @@ private fun LayerChips(learning: Learning, actions: ScreenActions, readings: Boo
             }
         }
     }
+}
+
+/** How wide a text is drawn in a style, at the font in use: to see whether it fits before it is laid out. */
+@Composable
+private fun rememberTextWidth(): (String, TextStyle) -> Dp {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return { text, style -> with(density) { measurer.measure(text, style).size.width.toDp() } }
 }
 
 /** Between the layers' chips, beside or under each other. */
@@ -1352,40 +1361,80 @@ private fun ChoiceRow(text: String, on: Boolean, onChange: (Boolean) -> Unit, be
 
 /**
  * How the words show, picked from written (文), kana (あ, Japanese only) and Latin letters (Aa); the
- * menu stays open, to switch on more.
+ * menu stays open, to switch on more. The choices share a row while each label fits whole in its share of it;
+ * else they go one under another, each across the row with its label beside its glyph, rather than a label cut short.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WordsAsPicker(script: Script?, selected: WordsAs, onChange: (WordsAs) -> Unit, fromRomaji: Boolean = false) {
     val choices = buildList {
-        add(Triple(WordsAs.WRITTEN, script?.glyph ?: "文", R.string.lyrics_as_written))
-        if (script == Script.JAPANESE) add(Triple(WordsAs.KANA, "あ", R.string.lyrics_only_kana))
-        add(Triple(WordsAs.LATIN, "Aa", R.string.lyrics_only_latin))
+        add(AsChoice(WordsAs.WRITTEN, script?.glyph ?: "文", stringResource(R.string.lyrics_as_written), stringResource(R.string.lyrics_display_original)))
+        if (script == Script.JAPANESE) add(AsChoice(WordsAs.KANA, "あ", stringResource(R.string.lyrics_only_kana), stringResource(R.string.lyrics_display_kana)))
+        add(AsChoice(WordsAs.LATIN, "Aa", stringResource(R.string.lyrics_only_latin), stringResource(R.string.lyrics_display_latin)))
     }
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(bottom = 8.dp)) {
-        choices.forEachIndexed { index, (wordsAs, glyph, label) ->
-            val name = stringResource(label)
-            SegmentedButton(
-                selected = selected == wordsAs,
-                onClick = { onChange(wordsAs) },
-                shape = SegmentedButtonDefaults.itemShape(index, choices.size),
-                icon = {},
-                modifier = Modifier.fillMaxHeight().semantics { contentDescription = name }
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(glyph)
-                    Text(stringResource(when (wordsAs) {
-                        WordsAs.WRITTEN -> R.string.lyrics_display_original
-                        WordsAs.KANA -> R.string.lyrics_display_kana
-                        WordsAs.LATIN -> R.string.lyrics_display_latin
-                    }), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                // Found in Latin letters, the words as written are ChatGPT's.
-                if (wordsAs == WordsAs.WRITTEN && fromRomaji) {
-                    val from = if (script == Script.KOREAN) R.string.lyrics_from_romanized_korean else R.string.lyrics_from_romaji
-                    AppIcon(R.drawable.ic_translator_chatgpt, contentDescription = stringResource(from), modifier = Modifier.padding(start = 4.dp).size(14.dp))
+    // Found in Latin letters, the words as written are ChatGPT's.
+    val from = if (fromRomaji) if (script == Script.KOREAN) R.string.lyrics_from_romanized_korean else R.string.lyrics_from_romaji else null
+    val widthOf = rememberTextWidth()
+    val label = MaterialTheme.typography.labelSmall
+    val glyph = MaterialTheme.typography.labelLarge
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        val share = maxWidth / choices.size
+        val sideBySide = choices.all { choice ->
+            val mark = if (choice.wordsAs == WordsAs.WRITTEN && from != null) FROM_MARK_ROOM else 0.dp
+            maxOf(widthOf(choice.label, label), widthOf(choice.glyph, glyph)) + mark + SEGMENT_SIDE_ROOM * 2 <= share
+        }
+        if (sideBySide) {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                choices.forEachIndexed { index, choice ->
+                    WordsAsButton(choice, selected, index, choices.size, from, stacked = false, Modifier.fillMaxHeight(), onChange)
                 }
             }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().selectableGroup()) {
+                choices.forEach { choice ->
+                    // One button to a row, so each is a whole pill of its own.
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        WordsAsButton(choice, selected, 0, 1, from, stacked = true, Modifier.heightIn(min = 48.dp), onChange)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One way the words can show: what it is, its glyph, what a screen reader calls it, and its short label. */
+private class AsChoice(val wordsAs: WordsAs, val glyph: String, val name: String, val label: String)
+
+/** What a segment keeps clear at each side of its words, as Material's own padding does. */
+private val SEGMENT_SIDE_ROOM = 12.dp
+
+/** What the mark of ChatGPT's words takes beside a segment's: its icon and the space before it. */
+private val FROM_MARK_ROOM = 18.dp
+
+/** A choice of [WordsAsPicker]: its glyph over its label, or, [stacked], beside it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SingleChoiceSegmentedButtonRowScope.WordsAsButton(
+    choice: AsChoice, selected: WordsAs, index: Int, count: Int, from: Int?, stacked: Boolean, modifier: Modifier, onChange: (WordsAs) -> Unit
+) {
+    SegmentedButton(
+        selected = selected == choice.wordsAs,
+        onClick = { onChange(choice.wordsAs) },
+        shape = SegmentedButtonDefaults.itemShape(index, count),
+        icon = {},
+        modifier = modifier.semantics { contentDescription = choice.name }
+    ) {
+        val words = @Composable {
+            Text(choice.glyph)
+            Text(choice.label, style = MaterialTheme.typography.labelSmall)
+        }
+        if (stacked) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { words() }
+        } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) { words() }
+        }
+        if (choice.wordsAs == WordsAs.WRITTEN && from != null) {
+            AppIcon(R.drawable.ic_translator_chatgpt, contentDescription = stringResource(from), modifier = Modifier.padding(start = 4.dp).size(14.dp))
         }
     }
 }

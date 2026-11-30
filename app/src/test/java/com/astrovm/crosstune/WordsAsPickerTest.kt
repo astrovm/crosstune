@@ -34,7 +34,7 @@ class WordsAsPickerTest {
     val compose = createComposeRule()
 
     @Test
-    fun longLabelsAtDoubleFontSizeKeepTheSegmentsAligned() {
+    fun longLabelsAtDoubleFontSizeGoOneUnderAnotherAcrossTheRowRatherThanBeCutShort() {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = 2f)) {
                 CrosstuneTheme {
@@ -47,9 +47,11 @@ class WordsAsPickerTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val bounds = listOf(R.string.lyrics_as_written, R.string.lyrics_only_kana, R.string.lyrics_only_latin)
             .map { compose.onNodeWithContentDescription(app.getString(it)).getBoundsInRoot() }
+        // Three labels of this length don't fit a third of 280 dp at this size, so each gets a row of its own, as wide as the picker.
+        bounds.zipWithNext().forEach { (above, below) -> assertTrue("$below is not under $above", below.top >= above.bottom) }
         bounds.drop(1).forEach {
-            assertEquals(bounds.first().top.value, it.top.value, 1f)
-            assertEquals(bounds.first().bottom.value, it.bottom.value, 1f)
+            assertEquals(bounds.first().left.value, it.left.value, 1f)
+            assertEquals(bounds.first().right.value, it.right.value, 1f)
         }
     }
     @Test
