@@ -949,6 +949,21 @@ class MatcherCasesTest {
         )))
     }
 
+    // A title that is only its part, as Part 2, has no name to hold the row's part to.
+    @Test
+    fun aPartWithNoNameIsNoPartToPick() {
+        assertEquals(null, find(Case("part alone", null, title = "Part 2", songs = listOf(row("Pt. 2")), picked = 0)))
+    }
+
+    // Apple's take is 1:30. A row named only in another script is the song up to 3 s off it.
+    @Test
+    fun aRowOnlyInAnotherScriptIsTheSongUpToThreeSecondsOff() {
+        val lengths = listOf("1:33" to "song0", "1:34" to null, "1:27" to "song0", "1:26" to null)
+        assertEquals(lengths.map { it.second }, lengths.map { (length) ->
+            find(Case("another script $length", null, songs = listOf(row("偽の歌", length = length))))
+        })
+    }
+
     @Test
     fun discoNotesOnSongsAlbumsAndVideosNeedLinkEvidenceInEveryPickerMode() {
         val title = "Fake Song (DISCOバージョン)"
