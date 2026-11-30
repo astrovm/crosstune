@@ -1779,7 +1779,7 @@ private fun BreathingButton(working: Boolean, @DrawableRes icon: Int, @StringRes
  * done with them. On but not let [hears] the music, its dot is red, as things to fix are.
  */
 @Composable
-private fun VisualsButton(on: Boolean, selected: Boolean = on, hears: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun VisualsButton(on: Boolean, selected: Boolean, hears: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Box {
         LitButton(selected, R.drawable.ic_visuals, stringResource(if (on) R.string.visuals_options else R.string.visuals_show), modifier, onClick)
         val dot = if (hears) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
