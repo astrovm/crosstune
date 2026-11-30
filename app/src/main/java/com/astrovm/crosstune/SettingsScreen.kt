@@ -1521,10 +1521,10 @@ private fun MenuRow(
     val oneLine = remember(widthOf, shown, usual) { widthOf(shown, usual) }
     // Where the row's content starts closer to its edge than its focus ring reaches, the row reaches out by the rest, as the card around it allows.
     val room = (FOCUS_RING_ROOM - inset).coerceAtLeast(0.dp)
-    Box(Modifier.fillMaxWidth().reachingBy(room).clickable(role = Role.Button) { expanded = true }.then(modifier)) {
+    Box(Modifier.fillMaxWidth().ringRoom(room) { clickable(role = Role.Button) { expanded = true }.then(modifier) }) {
         LabelAndValue(
             label = { LabelText(label, style = MaterialTheme.typography.bodyLarge) },
-            modifier = Modifier.padding(horizontal = inset + room, vertical = 16.dp)
+            modifier = Modifier.padding(horizontal = inset, vertical = 16.dp)
         ) {
             Box {
                 MarkedValue(
@@ -1654,9 +1654,7 @@ internal fun UntranslatedRow(untranslated: Set<String>, onChange: (Set<String>) 
         label = { LabelText(stringResource(R.string.setting_untranslated), style = MaterialTheme.typography.bodyLarge) },
         modifier = Modifier
             .fillMaxWidth()
-            .reachingBy(FOCUS_RING_ROOM)
-            .clickable(role = Role.Button) { expanded = true }
-            .padding(horizontal = FOCUS_RING_ROOM, vertical = 16.dp)
+            .ringRoom { clickable(role = Role.Button) { expanded = true }.padding(vertical = 16.dp) }
     ) {
         val none = stringResource(R.string.untranslated_none)
         Box {

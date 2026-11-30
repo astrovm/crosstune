@@ -33,9 +33,11 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -369,7 +371,7 @@ class LyricsMenusOnTvTest {
             val bottom = minOf(px(focusable.bottom - box.top), px(box.bottom - box.top - CARD_CORNER))
             val left = px(focusable.left - box.left)
             val right = px(focusable.right - box.left)
-            val room = px(FOCUS_RING_ROOM)
+            val room = ceil(FOCUS_RING_ROOM.value * density).toInt()
             val background = picture.getPixel(px(CARD_PADDING / 2), (top + bottom) / 2)
             for (y in top until bottom) {
                 for (x in (left until left + room) + (right - room until right)) {
@@ -450,9 +452,9 @@ class LyricsMenusOnTvTest {
         assertNoWordsLieUnderAFocusRing(card)
     }
 
-    // The room is what the ring takes: read off a row that has it focused, where its pixels stop being the ring's.
-    @Test
-    fun theFocusRingTakesNoMoreOfARowThanTheRoomItIsGiven() {
+    // The room is what the ring takes: read off a row that has it focused, where its pixels stop being the ring's. Material draws the ring in
+    // float pixels, 4 dp of them, so at a density of 1.33 it is 5.33 pixels, six of them touched.
+    private fun assertTheRingTakesNoMoreOfARowThanItsRoom() {
         show()
         open(R.string.lyrics_study)
         focusRow(R.string.lyrics_chords)
@@ -463,12 +465,23 @@ class LyricsMenusOnTvTest {
         val y = px(focusable.top - box.top + 6.dp)
         val left = px(focusable.left - box.left)
         // What Material draws, written out here rather than read off the room the app leaves, which would follow it wherever it went.
-        val drawn = px(4.dp)
+        val drawn = ceil(4 * density).toInt()
         val inside = picture.getPixel(left + drawn * 2, y)
         val ring = (0 until drawn * 2).count { picture.getPixel(left + it, y) != inside }
         assertEquals("The ring's width, in pixels", drawn, ring)
-        assertEquals("The room a row leaves it, in pixels", drawn, px(FOCUS_RING_ROOM))
+        assertEquals("The room a row leaves it, in pixels", drawn, with(Density(density)) { ringRoomPx() })
+        // And the row's words start past it, where the card's padding puts them.
+        val words = rule.onAllNodes(hasText(string(R.string.lyrics_chords)) and hasAnyAncestor(hasTestTag("lyrics-study-options")), useUnmergedTree = true)[0].getBoundsInRoot()
+        assertTrue("The words start at ${words.left}, under the ring's ${drawn}px from ${focusable.left}", px(words.left - focusable.left) >= drawn)
     }
+
+    @Test
+    fun theFocusRingTakesNoMoreOfARowThanTheRoomItIsGiven() = assertTheRingTakesNoMoreOfARowThanItsRoom()
+
+    // At 1.33, as a 720p TV has it.
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-tvdpi")
+    fun theFocusRingTakesNoMoreOfARowThanTheRoomItIsGivenAtTvDensity() = assertTheRingTakesNoMoreOfARowThanItsRoom()
 
     private companion object {
         val CARD_PADDING = 16.dp

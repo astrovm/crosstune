@@ -1208,10 +1208,11 @@ private fun WordsSizes(learning: Learning, actions: ScreenActions, centered: Boo
         Row(
             verticalAlignment = Alignment.CenterVertically,
             // The card's last row while it's folded, which is what Up from the bar is to land on; unfolded, the last of what it holds is.
-            modifier = Modifier.fillMaxWidth().then(if (last != null && !open) Modifier.focusRequester(last) else Modifier).reachingBy(FOCUS_RING_ROOM).heightIn(min = 48.dp).clickable(role = Role.Button) { open = !open }
-                // Said as folded or not, rather than as a switch that's on or off.
-                .semantics { if (open) collapse { open = false; true } else expand { open = true; true } }
-                .padding(horizontal = FOCUS_RING_ROOM)
+            modifier = Modifier.fillMaxWidth().then(if (last != null && !open) Modifier.focusRequester(last) else Modifier).ringRoom {
+                heightIn(min = 48.dp).clickable(role = Role.Button) { open = !open }
+                    // Said as folded or not, rather than as a switch that's on or off.
+                    .semantics { if (open) collapse { open = false; true } else expand { open = true; true } }
+            }
         ) {
             AppIcon(R.drawable.ic_tune, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
             Text(stringResource(R.string.more_button), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
@@ -1882,7 +1883,7 @@ private fun MenuCard(tag: String, vertical: Dp = 8.dp, content: @Composable () -
 private fun MenuAction(@DrawableRes icon: Int, @StringRes label: Int, trailing: String? = null, accent: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.fillMaxWidth().reachingBy(FOCUS_RING_ROOM).heightIn(min = 48.dp).clickable(onClick = onClick).padding(horizontal = FOCUS_RING_ROOM)
+        modifier = modifier.fillMaxWidth().ringRoom { heightIn(min = 48.dp).clickable(onClick = onClick) }
     ) {
         AppIcon(icon, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
         if (trailing == null) {
@@ -1904,7 +1905,7 @@ private fun MenuAction(@DrawableRes icon: Int, @StringRes label: Int, trailing: 
 internal fun MenuSwitch(@StringRes label: Int, on: Boolean, @DrawableRes icon: Int? = null, style: TextStyle = MaterialTheme.typography.bodyLarge, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.fillMaxWidth().reachingBy(FOCUS_RING_ROOM).heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange).padding(horizontal = FOCUS_RING_ROOM)
+        modifier = modifier.fillMaxWidth().ringRoom { heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange) }
     ) {
         if (icon != null) AppIcon(icon, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
         // Under its words where a word of theirs wouldn't fit beside it.

@@ -155,7 +155,7 @@ class MenuValuesNarrowTest {
         assertEquals(listOf("App-", "Sprache"), (0 until drawn.lineCount).map { "App-Sprache".substring(drawn.getLineStart(it), drawn.getLineEnd(it, visibleEnd = true)) })
         val row = rowOf(value).boundsInRoot
         // The row's touch area reaches the focus ring's room past the card's padding, so the ring has its room and the words stay put.
-        val chevron = with(composeRule.density) { 2.dp.roundToPx() + 16.dp.roundToPx() + FOCUS_RING_ROOM.roundToPx() }
+        val chevron = with(composeRule.density) { 2.dp.roundToPx() + 16.dp.roundToPx() + ringRoomPx() }
         assertEquals("the text and its chevron are not the row's width, a pixel is lost to a rounding", row.right, value.boundsInRoot.right + chevron, 0.5f)
     }
 

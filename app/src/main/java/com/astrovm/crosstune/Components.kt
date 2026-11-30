@@ -38,6 +38,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Density
+import kotlin.math.ceil
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -492,13 +494,27 @@ internal fun focusRing(shape: Shape): IndicationNodeFactory = ripple(focusRingSh
 internal val FOCUS_RING_ROOM = 4.dp
 
 /**
- * A row's way to leave its focus ring room without moving its content: it reaches [by] beyond the room it's given at both sides,
- * into the padding of the card around it, so the clickable after it is that much wider, and then pads its content back in by the
- * same, with `padding(horizontal = by)`. The ring lies in that padding then, and what's in the row stays where it was. A reach of nothing,
- * or less, leaves the row as it is.
+ * The pixels a focus ring takes of [by]: Material draws it with float pixels, 4 dp of them at a density of 1.33 being 5.33, so
+ * the room for it is rounded up, not to the nearest, or the ring's last pixel would lie on what's in the row.
  */
-internal fun Modifier.reachingBy(by: Dp): Modifier = layout { measurable, constraints ->
-    val room = by.roundToPx().coerceAtLeast(0)
+internal fun Density.ringRoomPx(by: Dp = FOCUS_RING_ROOM): Int = ceil(by.toPx()).toInt().coerceAtLeast(0)
+
+/**
+ * A row's way to leave its focus ring room without moving its content: [row], the row's own touch area and look, reaches [by] beyond
+ * the room it's given at both sides, into the padding of the card around it, so the clickable in it is that much wider, and the row
+ * then pads its content back in by the same. The ring lies in that padding then, and what's in the row stays where it was. Both are the
+ * same pixels, [ringRoomPx], which is what keeps them together. A reach of nothing, or less, leaves the row as it is.
+ */
+internal fun Modifier.ringRoom(by: Dp = FOCUS_RING_ROOM, row: Modifier.() -> Modifier): Modifier = reachingBy(by).row().paddedBy(by)
+
+private fun Modifier.reachingBy(by: Dp): Modifier = layout { measurable, constraints ->
+    val room = ringRoomPx(by)
     val placeable = measurable.measure(constraints.offset(horizontal = room * 2))
     layout((placeable.width - room * 2).coerceAtLeast(0), placeable.height) { placeable.place(-room, 0) }
+}
+
+private fun Modifier.paddedBy(by: Dp): Modifier = layout { measurable, constraints ->
+    val room = ringRoomPx(by)
+    val placeable = measurable.measure(constraints.offset(horizontal = -room * 2))
+    layout(placeable.width + room * 2, placeable.height) { placeable.place(room, 0) }
 }
