@@ -3470,6 +3470,50 @@ class MainViewModelTest {
     }
 
     @Test
+    fun wordsReadFromDiskWhileThePlayerLooksThemUpStayOverWhatTheLookupFindsLater() {
+        val disk = File(app.cacheDir, "kept-peek.json").apply { delete() }
+        val first = lyricsModel(FakePlayback(), keptOnDisk = LookupCache(disk, Dispatchers.Unconfined))
+        first.keep()
+        first.dismissLyrics()
+        idle()
+        val arrived = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        fake.handler = { request ->
+            if (request.url.host == "lrclib.net") {
+                arrived.countDown()
+                release.await()
+                FakeSpotify.html(request, """[{"trackName":"Hush","artistName":"Band","duration":60,"syncedLyrics":"[00:00.00] Fresh"}]""")
+            } else FakeSpotify.html(request, "")
+        }
+        // The kept words are still being read as the player opens, so it looks them up.
+        val reads = ArrayDeque<Runnable>()
+        val reading = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                reads.addLast(block)
+            }
+        }
+        val playback = FakePlayback().apply { playing.value = following() }
+        val finder = LyricsFinder(fake.client(), "test", Dispatchers.IO, busyPauseMs = 0)
+        val model = playingModel(playback, lyricsFinder = finder, keptOnDisk = LookupCache(disk, reading))
+        try {
+            assertTrue(arrived.await(5, TimeUnit.SECONDS))
+            val looking = MainViewModel::class.java.getDeclaredField("peekJob").apply { isAccessible = true }.get(model) as Job
+            while (reads.isNotEmpty()) {
+                reads.removeFirst().run()
+                idle()
+            }
+            model.peekPlayingNow()
+            idle()
+            assertEquals(listOf("One", "Two", "Three"), model.uiState.player?.lines?.map { it.text })
+            release.countDown()
+            until("the lookup was done") { looking.isCompleted }
+            assertEquals(listOf("One", "Two", "Three"), model.uiState.player?.lines?.map { it.text })
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
     fun timedWordsFollowTheAppAndItsButtonsMoveIt() {
         val playback = FakePlayback()
         val model = lyricsModel(playback)
