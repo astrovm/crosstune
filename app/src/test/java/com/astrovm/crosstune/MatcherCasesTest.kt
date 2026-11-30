@@ -815,6 +815,20 @@ class MatcherCasesTest {
         assertEquals(emptyList<String>(), wrong)
     }
 
+    // Live ver, Live ver. and Live Version at a title's end each say live, in any case. Another word before Version doesn't.
+    @Test
+    fun liveVerOrVersionAtTheEndSaysLive() {
+        val opens = listOf("Fake Song Live ver.", "Fake Song Live ver", "Fake Song Live Version", "Fake Song LIVE VER.", "Fake Song Studio Version").map { title ->
+            listOf(
+                find(Case(title, null, title = title, songs = listOf(row("偽の歌 (ライブ)"), row("偽の歌")))),
+                find(Case("$title plain first", null, title = title, songs = listOf(row("偽の歌"), row("偽の歌 (ライブ)")))),
+                find(Case("$title latin", null, title = title, songs = listOf(row("Fake Song (Live)"), row("Fake Song"), row(title))))
+            )
+        }
+        val live = listOf("song0", "song1", "song2")
+        assertEquals(listOf(live, live, live, live, listOf("song1", "song0", "song2")), opens)
+    }
+
     @Test
     fun thePickerCannotChooseALiveRecordingWhenSameNamedRowsAreAmbiguous() {
         val case = Case("ambiguous studio and live", null, album = "",
@@ -947,6 +961,12 @@ class MatcherCasesTest {
         assertEquals("colon after the number", "song0", find(Case(
             "colon after the number", "song0", title = "Fake Song Pt.2:", songs = listOf(row("Fake Song Pt.2")), picked = 0
         )))
+    }
+
+    // A length column that can't be read says nothing, so it is no reason to pass a row over for one that is far off.
+    @Test
+    fun aRowWhoseLengthCannotBeReadBeatsOneFarOff() {
+        assertEquals("song1", find(Case("unread length", null, songs = listOf(row("Fake Song", length = "4:00"), row("Fake Song", length = "x:30")))))
     }
 
     // A title that is only its part, as Part 2, has no name to hold the row's part to.
