@@ -4,7 +4,9 @@ import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import android.app.Service
+import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Looper
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
@@ -14,8 +16,10 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAppOpsManager
+import org.robolectric.shadows.ShadowSettings
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
@@ -64,4 +68,47 @@ class FloatingLyricsServiceTest {
     @Config(sdk = [34])
     fun android14AllowsBothFloatingAndListeningWhenTheMicrophoneIsAllowed() =
         checkStartup(microphone = true, type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+
+    @Test
+    fun theFloatingWordsSettleOnceMeasured() {
+        ShadowSettings.setCanDrawOverlays(true)
+        FloatingLyricsService.host = object : FloatingHost {
+            override val state = UiState()
+            override val dark = false
+            override val actions = ScreenActions()
+            override fun toggleListening() = Unit
+            override fun playPause() = Unit
+            override fun update(options: FloatingOptions, save: Boolean) = Unit
+            override fun closed() = Unit
+        }
+        val running = Robolectric.buildService(FloatingLyricsService::class.java).create()
+        try {
+            running.startSettled()
+        } finally {
+            running.destroy()
+            FloatingLyricsService.host = null
+        }
+    }
+}
+
+/**
+ * Starts the floating words as Android does, then lets the main thread finish what that posted, in a bounded number of steps.
+ * Not through the controller, which waits for the main thread to have nothing left to do: a window moved again from every measure
+ * would be laid out for ever, and the test would wait until it timed out. It settles in far fewer steps.
+ */
+internal fun ServiceController<FloatingLyricsService>.startSettled(started: Intent? = intent, startId: Int = 1): ServiceController<FloatingLyricsService> {
+    get().onStartCommand(started, 0, startId)
+    mainThreadSettles()
+    return this
+}
+
+/** Runs what the main thread has left to do now, failing fast rather than waiting for ever on work that keeps posting more. */
+internal fun mainThreadSettles() {
+    val looper = shadowOf(Looper.getMainLooper())
+    var steps = 0
+    while (!looper.isIdle && steps < 100) {
+        looper.runOneTask()
+        steps++
+    }
+    assertTrue("The main thread still had work after $steps steps", looper.isIdle)
 }

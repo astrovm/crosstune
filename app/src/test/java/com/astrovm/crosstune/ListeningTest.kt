@@ -5566,7 +5566,7 @@ class ListeningTest {
         val started = shadowOf(app).nextStartedService
         assertEquals(FloatingLyricsService::class.java.name, checkNotNull(started.component) { "Expected started.component to be non-null" }.className)
         checkNotNull(controller) { "Expected controller to be non-null" }.pause().stop()
-        return Robolectric.buildService(FloatingLyricsService::class.java, started).create().startCommand(0, 1).also { composeRule.waitForIdle() }
+        return Robolectric.buildService(FloatingLyricsService::class.java, started).create().startSettled().also { composeRule.waitForIdle() }
     }
 
     /** Floats Demo's words on [background], with Android letting them over other apps. */
@@ -5840,7 +5840,7 @@ class ListeningTest {
         val floating = Robolectric.buildService(FloatingLyricsService::class.java, started).create()
         floating.get().onStartCommand(started, 0, 1)
         assertEquals(0, shownAt(overlay(floating.get())).y)
-        shadowOf(Looper.getMainLooper()).idle()
+        mainThreadSettles()
         floating.destroy()
     }
 
@@ -6189,7 +6189,7 @@ class ListeningTest {
         assertFalse(model.uiState.handingOff)
 
         // A link reaching a new screen, over another app, leaves the words floating from the first.
-        val floating = Robolectric.buildService(FloatingLyricsService::class.java, Intent(app, FloatingLyricsService::class.java)).create().startCommand(0, 1)
+        val floating = Robolectric.buildService(FloatingLyricsService::class.java, Intent(app, FloatingLyricsService::class.java)).create().startSettled()
         composeRule.waitForIdle()
         val host = FloatingLyricsService.host
         val second = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_VIEW, Uri.parse(link))).setup()

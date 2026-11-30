@@ -119,8 +119,12 @@ final class AppMutationExclusions {
             // These spacers only set the gaps between the widget's logo, name and buttons. Its words, pictures and actions stay in scope.
             case "CrosstuneWidget.kt" -> method.startsWith("WidgetContent$lambda$") && change.equals(CALL + "androidx/glance/layout/SpacerKt::Spacer");
             // Nothing reads a like's action but its equality, which reads the field: the like is pressed by the session's own action.
+            // A refresh ends every wait over by its time just before it schedules the next, so no deadline left equals that time.
             case "Playback.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/AppAction") && method.equals("getAction") &&
-                change.equals("replaced return value with \"\" for com/astrovm/crosstune/AppAction::getAction");
+                change.equals("replaced return value with \"\" for com/astrovm/crosstune/AppAction::getAction") ||
+                mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MediaSessionPlayback") && method.equals("scheduleQueueRefresh") &&
+                    mutation.getId().getLocation().getMethodDesc().equals("(Ljava/util/List;Ljava/lang/Runnable;J)V") &&
+                    change.equals("changed conditional boundary");
             // Android's Activity callback is separate from how the song is opened, which stays in scope.
             case "OpenSongActivity.kt" -> method.equals("onCreate") && change.equals(CALL + "android/app/Activity::onCreate");
             case "RootShell.kt" -> rootShell(mutation, method, change);

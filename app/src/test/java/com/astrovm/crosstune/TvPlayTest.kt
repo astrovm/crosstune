@@ -189,7 +189,7 @@ class TvPlayTest {
         shadowOf(android.os.Looper.getMainLooper()).idle()
         watchersBehindTheCover = playback.nowPlayingWatchers
         ShadowSettings.setCanDrawOverlays(canDraw)
-        return Robolectric.buildService(FloatingLyricsService::class.java, started).create().startCommand(0, 1).also { composeRule.waitForIdle() }
+        return Robolectric.buildService(FloatingLyricsService::class.java, started).create().startSettled().also { composeRule.waitForIdle() }
     }
 
     private fun overlays(service: FloatingLyricsService): List<View> =
@@ -583,7 +583,7 @@ class TvPlayTest {
         shadowOf(android.os.Looper.getMainLooper()).idle()
         ShadowSettings.setCanDrawOverlays(true)
         // The words float already, so the service keeps them rather than cover the app.
-        val floating = Robolectric.buildService(FloatingLyricsService::class.java, Intent(app, FloatingLyricsService::class.java)).create().startCommand(0, 1)
+        val floating = Robolectric.buildService(FloatingLyricsService::class.java, Intent(app, FloatingLyricsService::class.java)).create().startSettled()
         floating.get().onStartCommand(cover, 0, 2)
         composeRule.waitForIdle()
         assertFalse(FloatingLyricsService.covering)
@@ -758,7 +758,7 @@ class TvPlayTest {
         val floating = playCovered()
         playing()
         waitUntil { shown("Demo one") }
-        floating.get().onStartCommand(Intent(app, FloatingLyricsService::class.java), 0, 2)
+        floating.startSettled(Intent(app, FloatingLyricsService::class.java), 2)
         composeRule.waitForIdle()
         // A window of their own, which lets the remote's keys go on to YouTube.
         assertTrue(params(floating.get()).flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
@@ -796,7 +796,7 @@ class TvPlayTest {
             assertFalse(model().uiState.coveringApp)
             val started = checkNotNull(shadowOf(app).nextStartedService)
             assertFalse(started.getBooleanExtra(FloatingLyricsService.EXTRA_COVER, false))
-            cover.get().onStartCommand(started, 0, 2)
+            cover.startSettled(started, 2)
             composeRule.waitForIdle()
             assertTrue(params(cover.get()).flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
         } finally {

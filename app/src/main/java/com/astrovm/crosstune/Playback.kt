@@ -528,8 +528,8 @@ internal class MediaSessionPlayback(
     private fun MediaController.clockMatches(state: PlaybackState): Boolean {
         val id = state.activeQueueItemId
         if (id == MediaSession.QueueItem.UNKNOWN_ID.toLong()) return true
-        synchronized(queueWatchers) {
-            if (sessionToken !in queueWatchers) return true
+        return synchronized(queueWatchers) {
+            if (sessionToken !in queueWatchers) return@synchronized true
             val metadata = metadata
             val first = QueueMetadata(id, metadata?.getString(MediaMetadata.METADATA_KEY_TITLE), metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST))
             val previous = queueMetadata[sessionToken]
@@ -539,11 +539,10 @@ internal class MediaSessionPlayback(
                 known.id == id -> known.copy(waitingId = null)
                 known.waitingId == null -> known.copy(waitingId = id, waitingAt = time)
                 time - known.waitingAt >= queueGraceMs -> known.copy(id = id, waitingId = null)
-                known.waitingId != id -> known.copy(waitingId = id)
-                else -> known
+                else -> known.copy(waitingId = id)
             }
             queueMetadata[sessionToken] = next
-            return next.id == id
+            next.id == id
         }
     }
 
@@ -1254,7 +1253,7 @@ internal class MediaSessionPlayback(
         fun update() { trySend(read()) }
         val refreshQueue = queueRefresh(guard, { watched.map { it.first } }, ::update)
         val refreshCover = Runnable { if (isActive) update() }
-        val coverChanges = launch {
+        launch {
             covers.updates.collect {
                 handler.removeCallbacks(refreshCover)
                 handler.post(refreshCover)
@@ -1280,7 +1279,7 @@ internal class MediaSessionPlayback(
                         scheduleQueueRefresh(watched.map { it.first }, refreshQueue)
                     }
                     override fun onAudioInfoChanged(info: MediaController.PlaybackInfo) = update()
-                    override fun onSessionDestroyed() { covers.forget(controller.sessionToken); update() }
+                    override fun onSessionDestroyed() = update()
                     override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) = update()
                 }
                 controller.registerCallback(callback, handler)
@@ -1295,16 +1294,15 @@ internal class MediaSessionPlayback(
         val sounding = object : AudioManager.AudioPlaybackCallback() {
             override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) = update()
         }
+        // A state flow, so it also says what plays first, even when Android won't let the sessions be watched.
         launch { radioNotices.collect { update() } }
-        val watching = runCatching {
+        runCatching {
             sessions.addOnActiveSessionsChangedListener(changed, listener, handler)
             audio.registerAudioPlaybackCallback(sounding, handler)
             watch(activeSessions())
-        }.isSuccess
-        if (!watching) update()
+        }
         awaitClose {
             guard.close {
-                coverChanges.cancel()
                 handler.removeCallbacks(refreshCover)
                 handler.removeCallbacks(refreshQueue)
                 sessions.removeOnActiveSessionsChangedListener(changed)
