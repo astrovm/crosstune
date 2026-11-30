@@ -897,7 +897,8 @@ internal class ExactMatcher(
         // An exact match anywhere in the results beats a close one at the top.
         fun named(loose: Boolean) = items.mapNotNull { item -> found(item, loose)?.let { it to row(item) } }
         val exact = named(false)
-        if (!isSong) return Answer(asLongAs(metadata, if (loosely && exact.isEmpty()) named(true) else exact) { it.second.lengthMs }?.first)
+        // Only a song is looked for loosely, for a queue.
+        if (!isSong) return Answer(asLongAs(metadata, exact) { it.second.lengthMs }?.first)
         val direct = chooseDirectSong(exact, metadata, disco)
         // Unsure of the row, the link's length is held to the one main opened: the first as long as the link.
         val nearest = direct ?: asLongAs(metadata, exact.filter { disco.allows(it.second) }) { it.second.lengthMs }

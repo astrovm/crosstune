@@ -1413,6 +1413,18 @@ class ExactMatcherTest {
         assertNull(runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, song) })
     }
 
+    /** Issue #1302: an album's link with a length opens the row as long as it, as a song's does. */
+    @Test
+    fun anAlbumLinksLengthPicksItsRow() {
+        respond(youTubeMusicPage(
+            youTubeMusicRow("After Hours", "Album • The Weeknd • 2020", browseId = "MPREb_year"),
+            youTubeMusicRow("After Hours", "Album • The Weeknd • 56:19", browseId = "MPREb_long")
+        ))
+        val album = MusicMetadata("After Hours", "The Weeknd", ItemType.ALBUM, lengthMs = 3_379_000)
+        assertEquals("https://music.youtube.com/browse/MPREb_long", runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, album) })
+        assertEquals("https://music.youtube.com/browse/MPREb_year", runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, album.copy(lengthMs = null)) })
+    }
+
     /** YouTube Music answers its songs tab with [songs] and its videos tab with [videos]. */
     private fun youTubeMusicTabs(songs: List<String>, videos: List<String>) {
         fake.handler = { request ->
@@ -4719,6 +4731,8 @@ class ExactMatcherTest {
         val album = MusicMetadata("After Hours", "The Weeknd", ItemType.ALBUM)
         assertNull(runBlocking { matcher().find(MusicService.YOUTUBE, album) })
         assertTrue(fake.requestedUrls.isEmpty())
+        // It isn't there, which says so, rather than a search that failed and is asked again.
+        assertEquals(ExactMatcher.Match.Missing, runBlocking { matcher().lookFor(MusicService.YOUTUBE, album) })
     }
 
     @Test
