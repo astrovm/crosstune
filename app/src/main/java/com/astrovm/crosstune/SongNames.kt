@@ -1186,9 +1186,11 @@ internal object SongNames {
     }
 
     /**
-     * As [artistInside], but a name written inside another counts only between the two credits' leads: "Randy" is in
-     * "Randy Nota Loca", while the guest of "Band feat. Nicki" is no "Nicki Minaj" (Issue #1355). A guest still counts
-     * by its whole name, as a store may credit the song to the guest alone.
+     * As [artistInside], but a name written inside another counts only when it's the first of its credit, or the whole
+     * credit: "Randy" is in "Randy Nota Loca", while the guest of "Band feat. Nicki" is no "Nicki Minaj" (Issue #1355),
+     * nor is the "Nicki" of "Band, Nicki", as a list joined by commas or "&" doesn't say whether a later name is a guest
+     * or a second lead. A name still counts by its whole name wherever it is, as a store may credit the song to the
+     * guest alone.
      */
     fun leadInside(name: String, credit: String): Boolean {
         val theirs = artists(name)
@@ -1196,6 +1198,20 @@ internal object SongNames {
         val ours = artists(credit)
         if (ours.isEmpty() || ours.any(theirs::contains)) return true
         val leads = artists(withoutFeaturing(name))
-        return artists(withoutFeaturing(credit)).any { isOneOf(it, leads) }
+        val firstLeads = firstNames(name)
+        val firstOurs = firstNames(credit)
+        return artists(withoutFeaturing(credit)).any { our ->
+            leads.any { lead -> (writtenIn(lead, our) && lead in firstLeads) || (writtenIn(our, lead) && our in firstOurs) }
+        }
+    }
+
+    /** Whether [short] is [long], or is written inside it, when it's long enough to say so. */
+    private fun writtenIn(short: String, long: String) = short == long || (short.length >= MIN_PARTIAL_ARTIST && short in long)
+
+    /** The first name of [credit] without its guests, and the whole of it, as [artists] reads them. */
+    private fun firstNames(credit: String): Set<String> {
+        val leads = withoutFeaturing(credit)
+        val first = artistNames(leads).take(1).flatMap { it.split(conjunction).take(1) }
+        return (first + leads).map { normalize(it.replace(leadingArticle, "")) }.filter { it.isNotEmpty() }.toSet()
     }
 }

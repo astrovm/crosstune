@@ -4610,7 +4610,9 @@ class ExactMatcherTest {
         assertEquals(null, queueFinds("Paper Lanterns (From Fake Movie)", "Fake Band feat. Corvo", "Paper Lanterns", "Corvo Lantern"))
         assertEquals(null, queueFinds("Paper Lanterns", "Corvo", "Paper Lanterns", "Other Band feat. Corvo Lantern"))
         assertEquals(played, queueFinds("Paper Lanterns", "Fake Band feat. Corvo", "Paper Lanterns", "Corvo"))
-        assertEquals(played, queueFinds("Paper Lanterns", "Fake Duo, Corvo", "Paper Lanterns", "Corvo Lantern"))
+        // Nor a later name of a list, which may be a guest: TIDAL joins every credit with commas.
+        assertEquals(null, queueFinds("Paper Lanterns", "Fake Duo, Corvo", "Paper Lanterns", "Corvo Lantern"))
+        assertEquals(null, queueFinds("Paper Lanterns", "Corvo Lantern", "Paper Lanterns", "Fake Duo, Corvo"))
         assertEquals(played, queueFinds("Paper Lanterns", "Fake Bandits feat. Corvo", "Paper Lanterns", "Fake Band feat. Corvo Lantern"))
         // The song of another artist, or one that shares too little, is not taken.
         assertEquals(null, queueFinds("Perfect", "The Smashing Pumpkins", "Perfect", "Simple Plan"))

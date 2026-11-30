@@ -318,7 +318,13 @@ class SongNamesEdgesTest {
     fun aGuestInsideALongerNameIsNoLeadInsideIt() {
         // Leads, each written inside the other's, as artistInside takes them.
         assertTrue(SongNames.leadInside("Corvo", "Corvo Lantern"))
-        assertTrue(SongNames.leadInside("Corvo Lantern", "Fake Duo, Corvo"))
+        assertTrue(SongNames.leadInside("Corvo Lantern", "Corvo"))
+        assertTrue(SongNames.leadInside("Randy", "Alex Gargolas, Randy Nota Loca"))
+        // A later name of a list counts only by its whole name, as it may be a guest.
+        assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Duo, Corvo"))
+        assertFalse(SongNames.leadInside("Fake Duo, Corvo", "Corvo Lantern"))
+        assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Duo & Corvo"))
+        assertTrue(SongNames.leadInside("Corvo", "Fake Duo, Corvo"))
         // A guest counts by its whole name only (Issue #1355).
         assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band feat. Corvo"))
         assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band (feat. Corvo)"))
