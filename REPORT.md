@@ -257,3 +257,82 @@ The 11 survivors with `main`'s filter, with the bytecode at the place (`javap -c
 The five tests that fail on the app's own mutants are all plain `@Config` methods; PIT cannot run the cases of a `ParameterizedRobolectricTestRunner` class (the earlier finding stands). The two mutants on my own `if (usual < largest)` showed on the first run with `main`'s filter (91 generated, 78 killed, 13 not): a comparison of two sizes that give the same value when they are equal, which I replaced with `minOf` (`486e731f`), so the run above has 11, all Compose's.
 
 Head of `fix/layer-chips-fit`: `486e731f`.
+
+## Third review (`764b6dad7..486e731f`, answered on `fix/layer-chips-fit`, head `4798fe68`)
+
+### Finding 1: the label checks could not fail. Measured, then fixed.
+
+**1a. Measurement.** I removed `autoSize` from the label `Text` by hand and ran `NarrowWindowTest` (7 tests then) and the German 3.2 chip test of `LayerChipsLayoutTest`. All 8 passed. The reviewer is right. A line limit of one line breaks a word where the room runs out and drops the rest, so `lineCount` is 1, `isLineEllipsized(0)` is false and line 0 fits whatever happens.
+
+**1b. Fix.** `assertWhole` (`LyricsLayersTestSupport.kt`) now also asks that the last line ends where the label does: `getLineEnd(lastLine, visibleEnd = true) == label.length`. `NarrowWindowTest` and the German 3.2 test use it. I did not use `didOverflowWidth`: I added it first, and it is true for "Original" at 296 dp, where the label is whole (the same false positive as before for Hindi). It is not in the tests. I did not use `assertWordsWhole`: it reads every text on the screen, and here only the labels of the two stacks matter.
+
+The shrinking is now gone from the app (finding 3 replaced `autoSize`), so "autoSize removed" means every label judged to fit at the largest size (`labels.all { true }`). Result, measured:
+
+| Test class | Tests that fail on it |
+|---|---|
+| `NarrowWindowTest` | 7 of 10: de 136 dp ("Original is cut short"), nl 136, en 136, pl 176, ru 176, de 176, and the too-narrow test (size 11 sp, not 5.5 sp). The other 3 (de at 296 dp at 2.0 and at 1.0, en at 0.85) pass, rightly: nothing there needs shrinking |
+| `LayerChipsLayoutTest`, German 3.2 at 360 dp | none. The labels fit at the full size in 296 dp (the stack picks 11 sp), so this test cannot see the shrinking. It keeps its job: the letters' slot, one line, and each label whole. The shrinking is held by `NarrowWindowTest`, which has the narrow windows |
+
+### Finding 2: no ellipsis. Fixed.
+
+The stacked label `Text` has `overflow = TextOverflow.Ellipsis` again. Test: `NarrowWindowTest.inAWindowTooNarrowForTheUsualSizeALabelEndsInAnEllipsisAndTheStackIsAsSmallAsItGoes`: German, 2.0, 90 dp of options (30 dp for a label). A label has `isLineEllipsized(0)`, every label is on one line, and every label is at 5.5 sp, the size at the usual font. By hand, without `overflow`: that test fails ("no label is cut").
+
+### Finding 3: one size for a stack. Fixed.
+
+`rememberStackedSize(labels, width)` (`LyricsScreen.kt`) picks the size once per stack: from `labelSmall` down in 0.25 sp steps to its size at the usual font (`labelSmall / fontScale`, never above `labelSmall`), the first at which every label fits on one line in the room the stack leaves it. That room is the stack's width less its padding twice, the glyph's slot and the gap (as the pixels the layout rounds them to), and less the mark (14 dp and 4 dp) for the written choice. If none fits, the smallest. `SideBySideIfTheyFit` now also tells its content how wide the row is, which is all the stack needed, so there is no second layout pass: the measuring is one `TextMeasurer` call per label and step, inside a `remember` keyed on the labels, the width, the style and the density. Layer chips and picker pills both take the size, and `StackedWords` draws its label at that size with `maxLines = 1` and the ellipsis; `autoSize` is gone. `rememberTextWidth` now returns a remembered lambda, so it can be a `remember` key.
+
+Sizes each stack chose (what the label's layout reports, `layoutInput.style.fontSize`; the sp are scaled by the font scale, 2.0 here):
+
+| Window (options), language | Choices (pills) | Chips |
+|---|---|---|
+| 200 dp (136), German | 6.75 sp | 5.75 sp |
+| 200 dp (136), Dutch | 6.25 sp | 8.25 sp |
+| 200 dp (136), English | 6.75 sp | 6.75 sp |
+| 240 dp (176), German | 11 sp | 9.25 sp |
+| 240 dp (176), Polish | 11 sp | 9.25 sp |
+| 240 dp (176), Russian | 10.25 sp | 11 sp |
+| 360 dp (296), German, 2.0 and 1.0 | 11 sp | 11 sp |
+
+(In Dutch the chips are bigger than the choices because "Origineel" with its mark is the stack's tightest label; the three choices are one size, and so are the three chips.) The pictures: `shots/1321/third-review-after-de-200dp-2.0-mark-menu.png` and `third-review-after-nl-200dp-2.0-mark-menu.png`.
+
+Tests (`NarrowWindowTest`, plain runner): in every case each stack's labels have one size and are whole, the mark is 14 dp and beside the label, and for a size below the usual one a step bigger would not fit one of the stack's labels (so it is the largest that fits: it fails on `<=` to `<` and on a start from the smallest). At 360 dp (296 dp of options) the German labels are `labelSmall` at 2.0 (stacked) and at 1.0 (a row). English 1.0: the menu has no differing pixel against `picker-before-en-1.0-menu.png`.
+
+### Finding 4: kept as it is. No change, nothing written about it in the code.
+
+### Finding 5: reworded.
+
+The KDoc of the 0.85 test says what it checks: below the usual font the label keeps its own size and does not grow. And it checks that now: both stacks' size is `labelSmall`, which fails without `minOf` (12.94 sp, the size at the usual font, which is bigger). Before, nothing checked it.
+
+### Test counts
+
+- The 10 related classes: 124 tests, 0 failed (`NarrowWindowTest` 10, `LayerChipsLayoutTest` 14, with the 2 parameterized fit classes, `WordsAsPickerLayoutTest`, `LayoutChoiceBoundaryTest`, `LayerChipLookTest`, `WordsAsPickerGlyphTest`, `FloatingWordsOptionsFitTest`, `WordsAsPickerTest`).
+- `:app:detekt`: 0 code smells. `:app:lintDebug`: passes. No `!!` in the files changed.
+- Kover (`reportDebug.xml` from those classes): all 133 instrumented changed lines of `LyricsScreen.kt` (against `main`) have `ci > 0`.
+
+### Mutants on this round's lines
+
+By hand, each in `rememberStackedSize` or `StackedWords`, with the plain-runner tests that failed (`NarrowWindowTest` and `LayerChipsLayoutTest` run):
+
+| Change | Tests that fail |
+|---|---|
+| every label judged to fit (`labels.all { true }`) | 7 of `NarrowWindowTest`, listed above |
+| `<= width - beside - after` to `<` | 2: en 136 dp ("a step bigger than 6.25 sp still fits"), pl 176 dp |
+| the room without `- after` (the mark) | 3: nl, en, ru ("cut short") |
+| the room without the glyph's slot, or with 2 gaps and not 3 | 6 each |
+| `minOf(...)` removed | 1: the 0.85 test (12.94 sp) |
+| the fallback `smallest` to `largest` | 1: the too-narrow test |
+| `overflow = Ellipsis` removed | 1: the too-narrow test |
+| `copy(fontSize = size)` removed (the label stays at 11 sp) | 7 |
+
+PIT on the changed lines (`origin/main`'s filter, `mutateTests` the 8 plain-runner classes): 104 generated, 95 killed. First run: 105 and 93 killed, with 2 TIMED_OUT and 1 survivor on the `generateSequence(...).takeWhile` of the sizes: `- step` to `+ step` or `takeWhile { true }` made the sequence endless. `4798fe68` builds the sizes as a list (`(0..steps).map { largest - it * STEP }`), so a changed step gives other sizes and the tests catch it, and there is no `>=` left to compare. Of the mutants on the lines this round changed (34), 32 are killed, all by plain-runner classes: `NarrowWindowTest` (the size, the room, the ellipsis, the width passed on), `LayerChipLookTest` (the stacked height, `stackedSize != null`), `LayoutChoiceBoundaryTest` (the fit check), `WordsAsPickerTest` (the mark's room and the remembered width). The other 2 and 7 more from before are Compose's, as in the section above (9 not KILLED in all):
+
+| Line, method | Mutant | Bytecode (`javap -c -p`) | Rule that covers it |
+|---|---|---|---|
+| 1480 `ChatGptMark`, 1206 `LayerChip`, 1464 `WordsAsPicker` | removed `updateScope`, 1464 also a negated conditional | `endRestartGroup` / `dup` / `ifnull` / `updateScope`: ChatGptMark `150`/`155`/`156`/`166`, LayerChip `537`/`542`/`543`, WordsAsPicker `960`/`965`/`966` | `isJunk` (`updateScope`) and `duplicatesRestartScope` (`ifnull`) |
+| 1085 `SideBySideIfTheyFit`, 1525 `WordsAsPill` | removed `updateScope`, no coverage | `333`/`338`/`339` and `342`/`347`/`348` | `isJunk` |
+| 1213 `StackedWords` | `iand` to `ior`, negated conditional | `iload 8` (the last int, `$default`) / `bipush 16` / `iand` / `ifeq 172` (`153`..`158`) | `maskParameter` |
+| 1488 `WordsAsButton` | `ior` to `iand` | `iload 9` / `ldc 3670016` / `iand` / `ldc 1048576` / `if_icmpne`, two `$dirty` comparisons ORed | the ternary rule of row 12 above |
+
+`tools/` is as `main` has it. The rules named are on the parent's PR #1315, not here.
+
+Head of `fix/layer-chips-fit`: `4798fe68`.
