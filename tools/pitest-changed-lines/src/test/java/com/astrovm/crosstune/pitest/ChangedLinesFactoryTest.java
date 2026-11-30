@@ -217,6 +217,11 @@ public class ChangedLinesFactoryTest {
         assertTrue(AppMutationExclusions.ignore(changedCall(choices, "Choices.kt", "PackageIcon-rAjV9yQ", icon, "removed call to androidx/compose/foundation/ImageKt::Image-5h-nEew")));
         assertFalse(AppMutationExclusions.ignore(changedCall(choices, "Choices.kt", "StepProgress", "(IILandroidx/compose/runtime/Composer;I)V",
             "removed call to androidx/compose/material3/ProgressIndicatorKt::LinearProgressIndicator-GJbTh5U")));
+        String names = "com/astrovm/crosstune/SongNames";
+        String words = "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z";
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(names, "SongNames.kt", "titleWordsMatch", words, boundary), 884)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(names, "SongNames.kt", "titleWordsMatch", words, boundary), 881)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(names, "SongNames.kt", "wordsMatch", "(Ljava/lang/String;Ljava/lang/String;)Z", boundary), 884)));
     }
 
     /** The same mutant, on [line] of its file. */

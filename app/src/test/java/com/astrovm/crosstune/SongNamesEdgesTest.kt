@@ -128,6 +128,8 @@ class SongNamesEdgesTest {
         }
         assertFalse(SongNames.wordsMatch("愛【カバーLive】", "恋【カバーLive】"))
         assertFalse(SongNames.wordsMatch("Hello (Live2024)", "Hello World (Live2024)"))
+        // Notes alone name no song, in whatever order.
+        assertFalse(SongNames.wordsMatch("(Live) (Acoustic)", "(Acoustic) (Live)"))
     }
 
     @Test

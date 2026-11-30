@@ -121,6 +121,9 @@ final class AppMutationExclusions {
             // An app's own icon sits beside its name, which the row says. An empty saved name matches no package, so no row changes.
             case "Choices.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/ChoicesKt") &&
                 (method.equals("PackageIcon-rAjV9yQ") || method.equals("appsToStop") && change.equals("changed conditional boundary"));
+            // Word sets of one size that hold each other are equal, so which is called the shorter changes nothing.
+            case "SongNames.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/SongNames") &&
+                method.equals("titleWordsMatch") && change.equals("changed conditional boundary") && mutation.getLineNumber() == 884;
             default -> false;
         };
     }
