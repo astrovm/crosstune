@@ -3664,6 +3664,11 @@ class MainActivityTest {
         launch()
         click(string(R.string.settings_button))
         composeRule.onNodeWithText(string(R.string.report_problem)).performScrollTo().performClick()
+        val dialog = hasAnyAncestor(isDialog())
+        composeRule.onNode(hasText(string(R.string.report_problem)) and dialog).assertIsDisplayed()
+        composeRule.onNode(hasText(string(R.string.report_problem_text)) and dialog).assertIsDisplayed()
+        composeRule.onNode(hasText(string(R.string.report_on_github)) and dialog).assertIsEnabled()
+        composeRule.onNode(hasText(string(R.string.report_by_email)) and dialog).assertIsEnabled()
         click(string(R.string.report_on_github))
         val issue = checkNotNull(checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.data) { "Expected nextStartedActivity().data to be non-null" }
         assertEquals("https://github.com/astrovm/crosstune/issues/new", issue.toString().substringBefore("?"))
