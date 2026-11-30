@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -242,10 +243,12 @@ class PlayerScreenTest {
         var likes = 0
         // Drawn with the app's own drawing; here Crosstune's, as the test has no other app's.
         player(ScreenActions(onPlayerLike = { likes++ })) { it.copy(appPackage = context.packageName, like = AppAction("thumbs_up_action", "Like", R.drawable.ic_bedtime)) }
+        val own = compose.onNodeWithContentDescription("Like").captureToImage().asAndroidBitmap()
         compose.onNodeWithContentDescription("Like").performClick()
         assertEquals(1, likes)
         // An app whose drawing can't be had gets a thumb up, still named as the app names it.
         showing { it.copy(player = checkNotNull(it.player) { "Expected it.player to be non-null" }.copy(following = checkNotNull(it.player.following) { "Expected it.player.following to be non-null" }.copy(appPackage = "com.example.gone", like = AppAction("thumbs_up_action", "Gefällt mir", 1)))) }
+        assertFalse(own.sameAs(compose.onNodeWithContentDescription("Gefällt mir").captureToImage().asAndroidBitmap()))
         compose.onNodeWithContentDescription("Gefällt mir").performClick()
         assertEquals(2, likes)
         showing { it.copy(player = checkNotNull(it.player) { "Expected it.player to be non-null" }.copy(following = checkNotNull(it.player.following) { "Expected it.player.following to be non-null" }.copy(like = null))) }
@@ -256,8 +259,9 @@ class PlayerScreenTest {
     fun theListItPlaysFromOpensWhatPlaysNext() {
         val played = mutableListOf<Pair<Long, Int>>()
         val later = mutableListOf<Int>()
-        player(ScreenActions(onPlayerPlayQueued = { id, session -> played += id to session }, onPlayerPlayLater = { later += it })) {
-            it.copy(from = "Road trip", upNext = listOf(Queued("Next Song", "Band", 7), Queued("Later Song", "")), session = 42)
+        val covers = mutableListOf<String>()
+        player(ScreenActions(onPlayerPlayQueued = { id, session -> played += id to session }, onPlayerPlayLater = { later += it }, loadArtwork = { covers += it; null })) {
+            it.copy(from = "Road trip", upNext = listOf(Queued("Next Song", "Next Band", 7, art = "https://example.com/next.jpg"), Queued("Later Song", "")), session = 42)
         }
         val upNext = context.getString(R.string.player_up_next)
         compose.onNodeWithContentDescription("$upNext, Road trip").performClick()
@@ -266,6 +270,9 @@ class PlayerScreenTest {
         compose.onNodeWithText(context.getString(R.string.player_playing_from)).assertExists()
         assertEquals(1, compose.onAllNodes(hasText("Road trip"), useUnmergedTree = true).fetchSemanticsNodes().size)
         assertEquals(2, compose.onAllNodes(hasText("Song"), useUnmergedTree = true).fetchSemanticsNodes().size)
+        // Each with its artist, when it has one, and its cover.
+        compose.onNodeWithText("Next Band", useUnmergedTree = true).assertExists()
+        assertTrue("https://example.com/next.jpg" in covers)
         // A song the app has plays at a tap, the list staying open, with it on its way till it plays.
         none(asked)
         compose.onNodeWithText("Next Song").performClick()

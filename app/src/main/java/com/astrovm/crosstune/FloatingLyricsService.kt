@@ -29,7 +29,6 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
-import androidx.activity.setViewTreeOnBackPressedDispatcherOwner
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.ComposeView
@@ -154,7 +153,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
 
     override fun onCreate() {
         super.onCreate()
-        savedState.performAttach()
+        // Restoring attaches the saved state to the service's lifecycle too.
         savedState.performRestore(null)
         registry.currentState = Lifecycle.State.CREATED
         getSystemService(AppOpsManager::class.java).startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, packageName, overlayAllowed)
@@ -309,7 +308,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
             addView(content)
             setViewTreeLifecycleOwner(this@FloatingLyricsService)
             setViewTreeSavedStateRegistryOwner(this@FloatingLyricsService)
-            setViewTreeOnBackPressedDispatcherOwner(this@FloatingLyricsService)
+            // Back needs no owner set here: Compose finds the service's dispatcher from the screen's context.
         }
         this.view = view
         registry.currentState = Lifecycle.State.RESUMED
