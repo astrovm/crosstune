@@ -63,7 +63,15 @@ final class AppMutationExclusions {
                     change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer")) ||
                 method.startsWith("FloatingGuide$lambda$") && (change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppLogo-") ||
                     change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-")) ||
-                method.startsWith("fixSteps$lambda$") && change.equals(CALL + "com/astrovm/crosstune/AndroidPicturesKt::PictureGap");
+                method.startsWith("fixSteps$lambda$") && change.equals(CALL + "com/astrovm/crosstune/AndroidPicturesKt::PictureGap") ||
+                // The bar's chevron and the icon beside Fix all's label only decorate words that say the same.
+                (method.equals("FixBar$lambda$0$0") || method.equals("FixAll$lambda$0$1")) && appIcon(change) ||
+                method.equals("FixAll$lambda$0$1") && change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer") ||
+                // A need's icon only pictures what its title already names, in the list and on its page.
+                method.equals("NeedIcon-rAjV9yQ") && (change.equals("negated conditional") || appIcon(change) ||
+                    change.equals(CALL + "com/astrovm/crosstune/ChoicesKt::PackageIcon-rAjV9yQ") ||
+                    change.equals(CALL + "com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ")) ||
+                method.startsWith("FixStepPage$lambda$") && change.equals(CALL + "com/astrovm/crosstune/FixCenterKt::NeedIcon-rAjV9yQ");
             // The app writes the gesture's inputs and reads their fields directly. Nothing calls these getters.
             // The disappearing layer's transform only draws it while it goes away, after the gesture is decided.
             case "LayerSwipe.kt" -> method.equals("getUp") || method.equals("getDistance") || method.equals("getFlick") ||

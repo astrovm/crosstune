@@ -301,6 +301,8 @@ private fun FixAll(state: UiState, actions: ScreenActions, left: List<Need>) {
     ) {
         // One tap can allow links, following, the microphone and alarms and reminders.
         val oneTap = state.canSetUpInOneTap && !state.oneTapFailed && left.isNotEmpty()
+        // One tap does it all; without it, Android's pages open one by one.
+        val (icon, label) = if (oneTap) R.drawable.ic_check to R.string.fix_all else R.drawable.ic_open_in_new to R.string.fix_one_by_one
         val press = rememberPress()
         Button(
             onClick = if (oneTap) actions.onSetUpInOneTap else { { actions.onFixSteps(left) } },
@@ -316,10 +318,10 @@ private fun FixAll(state: UiState, actions: ScreenActions, left: List<Need>) {
             if (state.settingUpInOneTap) {
                 CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(ButtonDefaults.IconSize))
             } else {
-                AppIcon(if (oneTap) R.drawable.ic_check else R.drawable.ic_open_in_new, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                AppIcon(icon, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
             }
             Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(stringResource(if (oneTap) R.string.fix_all else R.string.fix_one_by_one), style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(label), style = MaterialTheme.typography.labelLarge)
         }
         val note = if (state.oneTapFailed) R.string.fix_failed else if (!oneTap) null else if (state.oneTapRoot) R.string.fix_with_root else R.string.fix_with_shizuku
         note?.let {
@@ -785,7 +787,8 @@ internal fun Modifier.fitsHeight() = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
     val scale = if (constraints.hasBoundedHeight && placeable.height > 0) minOf(1f, constraints.maxHeight.toFloat() / placeable.height) else 1f
     val width = placeable.width.coerceIn(constraints.minWidth, constraints.maxWidth)
-    val height = (placeable.height * scale).roundToInt().coerceIn(constraints.minHeight, constraints.maxHeight)
+    // Shrunk by the scale, it's as tall as there's room for, or as it is where it fits.
+    val height = placeable.height.coerceIn(constraints.minHeight, constraints.maxHeight)
     layout(width, height) {
         placeable.placeWithLayer(((width - placeable.width * scale) / 2).roundToInt(), 0) {
             scaleX = scale
