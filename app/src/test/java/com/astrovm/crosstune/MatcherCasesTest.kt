@@ -680,6 +680,23 @@ class MatcherCasesTest {
         assertEquals("song1", find(editions))
     }
 
+    /** Two rows of the song's Japanese name nothing tells apart: the artist's own video of the song opens, not the first row. */
+    @Test
+    fun theArtistsVideoOpensBesideTwoRowsNothingTellsApart() {
+        val case = Case("best of beside the album", "video0", songs = listOf(row("偽の歌", "Best of Fake Band"), row("偽の歌")), videos = listOf(video("Fake Song")))
+        assertEquals("video0", find(case))
+    }
+
+    /** Apple's one edition tells a live album's row of the Japanese name from the studio one: by its album, or by its length. */
+    @Test
+    fun applesEditionTellsALiveAlbumsRowFromTheStudioOne() {
+        val live = Case("live album edition", "song0", album = "Live at Budokan", songs = listOf(row("偽の歌", "Live at Budokan"), row("偽の歌")))
+        assertEquals("song0", find(live))
+        val studio = Case("studio edition", "song1", lengthMs = 210_000, editions = listOf("Live at Budokan" to 240_000),
+            songs = listOf(row("偽の歌", "Live at Budokan", length = "3:30"), row("偽の歌", length = "3:30")))
+        assertEquals("song1", find(studio))
+    }
+
 
     /** Apple's album tells two rows of the song's Japanese name apart. */
     @Test
