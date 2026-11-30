@@ -426,7 +426,8 @@ internal const val PICKED_TAG = "picked"
 @Composable
 internal fun PickedChoice(text: String, picked: Boolean, onClick: () -> Unit, icon: (@Composable () -> Unit)? = null) {
     DropdownMenuItem(
-        text = { Text(text) },
+        // Room above and below, so two choices that each wrap at a large font don't run into one block of text.
+        text = { Text(text, modifier = Modifier.padding(vertical = 8.dp)) },
         leadingIcon = icon,
         trailingIcon = { PickedMark(picked) },
         modifier = Modifier.semantics { selected = picked },
