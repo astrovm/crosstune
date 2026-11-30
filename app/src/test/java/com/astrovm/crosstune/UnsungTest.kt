@@ -1197,7 +1197,6 @@ class UnsungTest {
     private fun openCard() {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java).putExtra(MainActivity.EXTRA_SHOW_SONG, true)
         controller = Robolectric.buildActivity(MainActivity::class.java, intent).setup()
-        composeRule.waitForIdle()
         waitUntil { model().uiState.result != null }
     }
 
