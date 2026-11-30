@@ -228,6 +228,8 @@ class PracticeCardsTest {
             assertTrue(attempt.all { it.getString("app") == request.getString("app") && it.getInt("session") == request.getInt("session") })
             assertEquals("reached", attempt.single { it.getString("event") == "reach_result" }.getString("result"))
             assertEquals("used", attempt.single { it.getString("event") == "native_result" }.getString("result"))
+            // The app could be moved to the line, so it was tried there.
+            assertEquals("line_attempt", attempt.single { it.getString("event") == "native_result" }.getString("reason"))
         }
     }
 
@@ -1349,8 +1351,11 @@ class PracticeCardsTest {
         cards.backToBefore()
         delay(401)
         assertEquals(listOf(ytMusic to "https://music.youtube.com/watch?v=demo0000000"), playback.opened.toList())
+        // Kept paused once asking it gave nothing, it's let play once it's opened.
+        val paused = playback.pausedApps.size
         playback.playing.value = Following(PlaybackClock(0, 0), "YouTube Music", canSeek = true, appPackage = ytMusic, durationMs = 200_000)
         delay(100)
+        assertEquals(paused, playback.pausedApps.size)
         assertEquals(listOf(4_000L), playback.seeks)
         assertEquals(true, playback.plays.lastOrNull())
         // Without Premium, YouTube Music plays only in front, so it's left there.
