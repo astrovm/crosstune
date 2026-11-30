@@ -349,6 +349,9 @@ class SongNamesEdgesTest {
         assertFalse(SongNames.leadInside("Corvo", "Fake Band 9 feat. Corvo Lantern"))
         assertFalse(SongNames.leadInside("Corvo", "Fake Band 9 ft. Corvo Lantern"))
         assertTrue(SongNames.leadInside("Corvo", "Fake Band 9 feat. Corvo"))
+        // A duo with a guest is the duo written as one name: the same name once the guest is cut, however short.
+        assertTrue(SongNames.leadInside("Al & Bo feat. Corvo", "Al-Bo"))
+        assertTrue(SongNames.leadInside("Al-Bo", "Al & Bo feat. Corvo"))
         // As artistInside: no name to look for is in nothing; nothing to look in has everything.
         assertFalse(SongNames.leadInside("", "Corvo"))
         assertTrue(SongNames.leadInside("Corvo", ""))
