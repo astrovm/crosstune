@@ -232,6 +232,27 @@ class MatcherEditionsTest {
         assertEquals("remix000000", opens(link.copy(title = "Song (Live Remix)"), listOf(live, remix), emptyList(), ""))
     }
 
+    /**
+     * PR #1335's review: a live link's take that says how or where it was played is the link's, alone or after a live
+     * remix, as main opened it alone. Another arrangement of the live take isn't.
+     */
+    @Test
+    fun aLiveLinkOpensItsTakeSaidAnotherWay() {
+        val link = MusicMetadata("Song (Live)", "Artist", lengthMs = 240_000)
+        val remix = row("Song (Live Remix)", "Artist • Live at X • 4:00", "remix000000")
+        for (appleResults in listOf(null, "", apple("Song (Live)", "Artist", 240_000, 11, "Live at X"))) {
+            for (name in listOf("Song (Live ver.)", "Song (En Vivo)", "Song (Ao Vivo)", "Song (En Directo)", "Song (Live) [MTV Unplugged]",
+                "Song (Live Session)", "Song (Live in Concert)", "Song (Live at Wembley, World Tour 2019)")) {
+                val take = row(name, "Artist • Live at X • 4:00", "take0000000")
+                assertEquals("$name, $appleResults", "take0000000", opens(link, listOf(take), emptyList(), appleResults))
+                assertEquals("$name, $appleResults", "take0000000", opens(link, listOf(remix, take), emptyList(), appleResults))
+            }
+            for (name in listOf("Song (Live Acoustic)", "Song (Live Cover)", "Song (Live Karaoke)", "Song (Live Instrumental)")) {
+                assertEquals("$name, $appleResults", null, opens(link, listOf(row(name, "Artist • Live at X • 4:00", "take0000000")), emptyList(), appleResults))
+            }
+        }
+    }
+
     /** Issue #1250: a song row whose video, the same ID, says it's a disco version is no plain link's cut. */
     @Test
     fun aRowWhoseVideoSaysDiscoVersionIsNotThePlainLinks() {
