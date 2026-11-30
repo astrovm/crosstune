@@ -1,19 +1,38 @@
 package com.astrovm.crosstune
 
+import android.icu.text.BreakIterator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 
 /** How wide a text is drawn in a style, in pixels, at the font in use: to see whether it fits before it is laid out. */
 @Composable
 internal fun rememberTextWidth(): (String, TextStyle) -> Int {
     val measurer = rememberTextMeasurer()
     return remember(measurer) { { text, style -> measurer.measure(text, style).size.width } }
+}
+
+/**
+ * Where each line of a text drawn in a style in a room, in pixels, ends but the last: the index in the text of what the next line starts with.
+ * Android decides it, as the text is drawn, so it is asked by drawing it.
+ */
+@Composable
+internal fun rememberLineEnds(): (String, TextStyle, Int) -> List<Int> {
+    val measurer = rememberTextMeasurer()
+    return remember(measurer) {
+        { text, style, room ->
+            val lines = measurer.measure(text, style, constraints = Constraints(maxWidth = room))
+            (0 until lines.lineCount - 1).map { lines.getLineEnd(it, visibleEnd = true) }
+        }
+    }
 }
 
 /**
@@ -42,9 +61,33 @@ private const val SIZE_STEP = 0.25f
 /**
  * The size a [value] is drawn in, so none of its words has to be broken to fit its [room] in pixels, as [widthOf] measures them: the size of [style], or
  * smaller, down to its size at the usual font. A word ends at a space, or after a hyphen, which it keeps; a text with neither, as Japanese, is one word.
+ * A text in letters Android breaks a line between, as Chinese, Japanese and Korean, also has none of its lines end inside a word, as [endsOf] says where
+ * they end: Android breaks those scripts where the room runs out, not only where a word ends, so a size where every word fits is not enough.
  */
-internal fun valueSize(value: String, style: TextStyle, room: Int, fontScale: Float, widthOf: (String, TextStyle) -> Int): TextUnit =
-    largestSize(style, fontScale) { sized -> wordsOf(value).all { widthOf(it, sized) <= room } }
+internal fun valueSize(value: String, style: TextStyle, room: Int, fontScale: Float, widthOf: (String, TextStyle) -> Int, endsOf: (String, TextStyle, Int) -> List<Int>): TextUnit =
+    largestSize(style, fontScale) { sized ->
+        wordsOf(value).all { widthOf(it, sized) <= room } && (!isBrokenBetweenLetters(value) || endsAtWords(value, endsOf(value, sized.copy(hyphens = Hyphens.None), room)))
+    }
+
+/** Whether some of a [text] is in a script Android breaks a line inside of, as the room runs out: Han, Hangul, Hiragana and Katakana. */
+internal fun isBrokenBetweenLetters(text: String): Boolean = text.codePoints().anyMatch { Character.UnicodeScript.of(it) in BROKEN_BETWEEN_LETTERS }
+
+private val BROKEN_BETWEEN_LETTERS = setOf(Character.UnicodeScript.HAN, Character.UnicodeScript.HANGUL, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA)
+
+/** Whether every line of a [text] ends where a word does, as Unicode has them, which Chinese and Japanese have without spaces: a hyphen ends one too. [ends] are where the lines end. */
+private fun endsAtWords(text: String, ends: List<Int>): Boolean {
+    val words = BreakIterator.getWordInstance(Locale.ROOT).apply { setText(text) }
+    return ends.all { words.isBoundary(it) }
+}
+
+/**
+ * How a [value] breaks its lines, drawn in [style]: Korean and Japanese by phrase, as Android 13 and later have it, so a line ends between the phrases
+ * of the words and not between two letters of one, as "시스템 기" / "본값" has it. Android before 13 ignores it. Any other has its own rule, so Latin breaks as it did.
+ */
+internal fun valueLineBreak(value: String, style: TextStyle): LineBreak =
+    if (value.codePoints().anyMatch { Character.UnicodeScript.of(it) in SAID_IN_PHRASES }) LineBreak.Simple.copy(wordBreak = LineBreak.WordBreak.Phrase) else style.lineBreak
+
+private val SAID_IN_PHRASES = setOf(Character.UnicodeScript.HANGUL, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA)
 
 /** The words of a [value]: each ends at a space, or after a hyphen, which it keeps; a text with neither, as Japanese, is one word. */
 private fun wordsOf(value: String): List<String> = value.replace("-", "- ").split(' ')
@@ -59,17 +102,19 @@ internal fun valueHyphens(value: String, style: TextStyle, room: Int, widthOf: (
     if ('-' in value || wordsOf(value).any { widthOf(it, style) > room }) Hyphens.Auto else Hyphens.None
 
 /**
- * The style a value is drawn in: its size by [valueSize], its line height with it, and its hyphenation by [valueHyphens]. It's worked out again only when
- * what that reads changes: the value, its room, the style, the font scale, or the text measurer, which holds the density, the layout direction and the font
- * family resolver, so a change of any of them gives a new one.
+ * The style a value is drawn in: its line break by [valueLineBreak], its size by [valueSize], its line height with it, and its hyphenation by [valueHyphens].
+ * It's worked out again only when what that reads changes: the value, its room, the style, the font scale, or the text measurer, which holds the density, the
+ * layout direction and the font family resolver, so a change of any of them gives a new one.
  */
 @Composable
 internal fun rememberValueStyle(value: String, style: TextStyle, room: Int): TextStyle {
     val widthOf = rememberTextWidth()
+    val endsOf = rememberLineEnds()
     val fontScale = LocalDensity.current.fontScale
-    return remember(widthOf, value, style, room, fontScale) {
-        val size = valueSize(value, style, room, fontScale, widthOf)
-        val sized = style.copy(fontSize = size, lineHeight = style.lineHeight * (size.value / style.fontSize.value))
+    return remember(widthOf, endsOf, value, style, room, fontScale) {
+        val phrased = style.copy(lineBreak = valueLineBreak(value, style))
+        val size = valueSize(value, phrased, room, fontScale, widthOf, endsOf)
+        val sized = phrased.copy(fontSize = size, lineHeight = style.lineHeight * (size.value / style.fontSize.value))
         sized.copy(hyphens = valueHyphens(value, sized, room, widthOf))
     }
 }

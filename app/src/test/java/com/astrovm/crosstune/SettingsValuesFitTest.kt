@@ -1,11 +1,13 @@
 package com.astrovm.crosstune
 
 import android.icu.text.BreakIterator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.Hyphens
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
@@ -22,7 +24,9 @@ import java.util.Locale
 /**
  * The values at the end of Settings' rows in every language the app speaks, in a 200 dp and a 240 dp window at the largest font and at the
  * usual one: hyphenation is on for a value only where a word of it does not fit its room, or it has a hyphen of its own; where every word
- * fits, none is broken inside a word, nor given a hyphen of Android's own.
+ * fits, none is broken inside a word, nor given a hyphen of Android's own. Chinese is the one script allowed a break between two of its letters, and
+ * only in a value already in the smallest size it is drawn in, which is the usual size at the usual font: 2 of the 64 cases (zh-rCN and zh-rTW at 240 dp at
+ * font 1.0, "中播" / "放"), as there is no smaller size to give it and Android has no phrase rule for Chinese. Korean and Japanese have a phrase rule, and are not.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -36,8 +40,10 @@ class SettingsValuesFitTest(private val language: String, private val window: In
         RuntimeEnvironment.setQualifiers("$language-w${window}dp-h2400dp-xxhdpi")
         RuntimeEnvironment.setFontScale(fontScale)
         lateinit var measurer: TextMeasurer
+        lateinit var usual: TextStyle
         composeRule.setContent {
             CrosstuneTheme {
+                usual = MaterialTheme.typography.bodyMedium
                 measurer = rememberTextMeasurer()
                 SettingsScreen(UiState(), ScreenActions(), onBack = {})
             }
@@ -57,9 +63,10 @@ class SettingsValuesFitTest(private val language: String, private val window: In
             val words = BreakIterator.getWordInstance(Locale.ROOT).apply { setText(text) }
             for (line in 0 until drawn.lineCount - 1) {
                 val end = drawn.getLineEnd(line, visibleEnd = true)
-                // Chinese, Japanese and Korean have Android break between their letters (4 cases at the largest font: ko at 200 and 240 dp, zh-rCN and zh-rTW at
-                // 240 dp, as "켜" / "짐"): it is how those scripts are broken and no hyphen is drawn, so it is held to the second assertion only, and listed in REPORT.md.
-                val betweenTheirLetters = end < text.length && isWrittenInLetters(text[end - 1]) && isWrittenInLetters(text[end])
+                // Chinese has Android break between its letters where the room runs out, and no phrase rule to hold a word together: the one break allowed, where the
+                // value is in the smallest size it has already.
+                val atTheSmallest = drawn.layoutInput.style.fontSize.value <= usual.fontSize.value / fontScale + 0.01f
+                val betweenTheirLetters = atTheSmallest && isChinese(text) && end < text.length && Character.UnicodeScript.of(text[end - 1].code) == Character.UnicodeScript.HAN && Character.UnicodeScript.of(text[end].code) == Character.UnicodeScript.HAN
                 assertTrue("$said breaks inside a word, at $end", words.isBoundary(end) || text.getOrNull(end - 1) == '-' || betweenTheirLetters)
                 assertTrue("$said is hyphenated at $end", drawn.getLineRight(line) - drawn.getLineLeft(line) <= drawn.lettersWide(line) + 0.5f)
             }
@@ -67,7 +74,9 @@ class SettingsValuesFitTest(private val language: String, private val window: In
         }
     }
 
-    private fun isWrittenInLetters(letter: Char) = Character.UnicodeScript.of(letter.code) in setOf(Character.UnicodeScript.HAN, Character.UnicodeScript.HANGUL, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA)
+    /** Whether [text] has Han letters and no Hangul or kana: Chinese, as Japanese and Korean have kanji or hanja among theirs. */
+    private fun isChinese(text: String) = text.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN } &&
+        text.none { Character.UnicodeScript.of(it.code) in setOf(Character.UnicodeScript.HANGUL, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA) }
 
     companion object {
         @JvmStatic
