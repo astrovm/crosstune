@@ -93,6 +93,9 @@ class MainViewModelTest {
     /** Lets [ms] pass for what waits on the clock. */
     private fun pass(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
+    /** Lets an app's song play on long enough to be taken for it, see [SONG_HELD_MS]. */
+    private fun playsOn() = pass(SONG_HELD_MS)
+
     private fun model(
         playback: PlaybackSource? = null,
         oneTap: OneTapSetup? = null,
@@ -4580,6 +4583,7 @@ class MainViewModelTest {
         // And it waits again for the app to play it there, before leaving it.
         assertEquals(0, playback.cameBack)
         appPlays(playback, packageName = morpheMusic)
+        playsOn()
         until("came back") { playback.cameBack == 1 }
         // Its app gone, there is no player: the app is opened by the system.
         model.closePlayer()
@@ -4615,6 +4619,7 @@ class MainViewModelTest {
         assertEquals(0, playback.cameBack)
         // Left once it plays the song.
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "Music", canSeek = true, appPackage = spotify)
+        playsOn()
         until("came back") { playback.cameBack == 1 }
         assertEquals("Never Gonna Give You Up", model.uiState.player?.song?.title)
         // Never playing there, as an app signed out, it's left in front, where it says why, with no player.
@@ -4663,9 +4668,44 @@ class MainViewModelTest {
         // Then the song, from its start: left once it plays, with the player on it.
         playback.playsAd = null
         playback.playing.value = Following(PlaybackClock(101, SystemClock.elapsedRealtime(), playing = true), "Music", canSeek = true, appPackage = spotify)
+        playsOn()
         until("came back") { playback.cameBack == 1 }
         assertEquals("Never Gonna Give You Up", model.uiState.player?.song?.title)
         assertEquals(spotify to link, playback.opened.single())
+    }
+
+    @Test
+    fun anAdsPlayingStateSaidUnderTheSongsNameBeforeItsMarkIsntTheSongAfterAPlayTap() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val link = "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8"
+        shadowOf(app.packageManager).installPackage(installedApp(spotify, "Spotify"))
+        prefs().edit().putString("default_target", MusicService.SPOTIFY.name).commit()
+        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage("Never Gonna Give You Up", "Rick Astley · Song · 1987")) }
+        val playback = FakePlayback().apply { access = true }
+        val model = model(playback = playback)
+        model.refreshSystemState()
+        idle()
+        model.onUrlChange(link)
+        model.resolveTypedInput()
+        until("Play offered, with the song's own link") { model.uiState.canPlayResult && !model.uiState.isLoading }
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        // As the phone logged: the ad's playing state, said under the song's name, and 0.27 s on, its mark.
+        playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "Music", canSeek = true, appPackage = spotify)
+        pass(270)
+        playback.playing.value = null
+        playback.playsAd = spotify
+        pass(30_000)
+        assertEquals(0, playback.cameBack)
+        assertNotNull(model.uiState.player)
+        // Then the song, come back to once it's played on.
+        playback.playsAd = null
+        playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "Music", canSeek = true, appPackage = spotify)
+        pass(SONG_HELD_MS - 1)
+        assertEquals(0, playback.cameBack)
+        pass(1)
+        until("came back") { playback.cameBack == 1 }
+        assertEquals("Never Gonna Give You Up", model.uiState.player?.song?.title)
     }
 
     @Test
@@ -4759,6 +4799,7 @@ class MainViewModelTest {
         until("opened there") { playback.opened.isNotEmpty() }
         assertEquals(ytMusic to ytLink, playback.opened.single())
         appPlays(playback)
+        playsOn()
         until("done playing it") { !model.uiState.playingResult }
         // With Premium it plays on behind Crosstune, as Morphe does; without, it's brought back in front once it stops.
         assertEquals(1, playback.cameBack)
@@ -4772,6 +4813,7 @@ class MainViewModelTest {
         model.playResult()
         until("opened there") { playback.opened.isNotEmpty() }
         appPlays(playback)
+        playsOn()
         until("left the playing app") { playback.cameBack == 1 && !model.uiState.playingResult }
         model.closePlayer()
         // Still within the wait to see if it stops now that Crosstune is in front.
@@ -4820,6 +4862,7 @@ class MainViewModelTest {
         model.playResult()
         until("opened there again") { playback.opened.isNotEmpty() }
         appPlays(playback)
+        playsOn()
         until("done playing it") { !model.uiState.playingResult }
         assertTrue(model.uiState.coveringApp)
         assertEquals("Dakare Ni Kita Onna", model.uiState.lyricsFor?.title)
@@ -4942,6 +4985,7 @@ class MainViewModelTest {
         model.playResult()
         until("opened there") { playback.opened.isNotEmpty() }
         appPlays(playback)
+        playsOn()
         until("done playing it") { !model.uiState.playingResult }
         assertTrue(model.uiState.coveringApp)
         assertEquals(1, kept)
@@ -4975,6 +5019,7 @@ class MainViewModelTest {
         assertNotNull(model.uiState.player)
         assertNull(model.uiState.lyricsFor)
         appPlays(playback)
+        playsOn()
         until("the words over it") { model.uiState.lyricsFor != null }
         assertEquals("Dakare Ni Kita Onna", model.uiState.lyricsFor?.title)
         assertTrue(model.uiState.coveringApp)
@@ -5005,6 +5050,7 @@ class MainViewModelTest {
         // Two ads, each as long as YouTube Music's longest.
         pass(2 * LONGEST_AD_MS - MainViewModel.LOAD_SONG_MS - 2_000)
         appPlays(playback)
+        playsOn()
         until("back once the song's on") { playback.cameBack == 1 }
         assertTrue(effects.isEmpty())
         assertEquals(ytMusic to ytLink, playback.opened.single())
@@ -5070,6 +5116,7 @@ class MainViewModelTest {
         model.playerPlayPause()
         pass(1_000)
         appPlays(playback)
+        playsOn()
         until("back once the song's on") { playback.cameBack == 1 }
     }
 
@@ -5087,6 +5134,7 @@ class MainViewModelTest {
         pass(MainViewModel.LOAD_SONG_MS + 1_000)
         until("done playing it again") { !model.uiState.playingResult }
         appPlays(playback)
+        playsOn()
         until("back once the song's on") { playback.cameBack >= 1 }
         pass(1_000)
         // The first wait went with the second Play.
@@ -5124,6 +5172,7 @@ class MainViewModelTest {
         // Left during it, YouTube Music would stop.
         assertEquals(0, playback.cameBack)
         playback.onThePhone = Heard.Song(asked, null, app = ytMusic)
+        playsOn()
         until("back once the song's on") { playback.cameBack == 1 }
     }
 
@@ -5141,6 +5190,7 @@ class MainViewModelTest {
         // The app names the song its own way once it's on, and the player follows it by that name, with no link.
         val named = MusicMetadata("抱かれにきた女", "浜田省吾")
         playback.onThePhone = Heard.Song(named, null, app = ytMusic)
+        playsOn()
         until("back once the song's on") { playback.cameBack == 1 }
         assertEquals(named, model.uiState.player?.song)
         // Never seen by the name it was asked for, it isn't taken for an app that let go of the song once left.
@@ -5718,6 +5768,7 @@ class MainViewModelTest {
         model.playAll()
         until("opened") { playback.opened.isNotEmpty() }
         assertEquals(ytMusic to queueLink, playback.opened.single())
+        playsOn()
         until("done opening") { model.uiState.queueProgress == null }
         // Where YouTube finds none of its songs there is nothing to play.
         val none = playlistModel(FakePlayback().apply { access = true }, MusicService.YOUTUBE_MUSIC, found = false)

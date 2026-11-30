@@ -155,9 +155,14 @@ class TvPlayTest {
         waitUntil { composeRule.onAllNodes((hasContentDescription(action) or hasText(action)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
     }
 
+    /** YouTube plays the song, on long enough to be taken for it, see [SONG_HELD_MS]. */
     private fun playing() {
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube", canSeek = true, appPackage = MusicService.YOUTUBE_TV)
+        playsOn()
     }
+
+    /** Lets an app's song play on long enough to be taken for it, see [SONG_HELD_MS]. */
+    private fun playsOn() = shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(SONG_HELD_MS))
 
     private class Listening : SongHearing {
         val started = CompletableDeferred<Unit>()
@@ -900,6 +905,7 @@ class TvPlayTest {
         waitUntil { playback.opened.size == 1 }
         // The phone's own app plays it, as it's installed.
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { playback.cameBack == 1 }
         playback.playing.value = null
         composeRule.waitForIdle()
@@ -936,6 +942,7 @@ class TvPlayTest {
         assertEquals(WindowManager.LayoutParams.MATCH_PARENT, params(floating.get()).height)
         // Once it plays there, its words show over it, and Crosstune stays behind.
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { shown("Demo one") }
         assertEquals(0, playback.cameBack)
         // Back goes back through Crosstune, then leaves it to the app, which plays on.
@@ -958,6 +965,7 @@ class TvPlayTest {
         composeRule.waitForIdle()
         waitUntil { playback.opened.size == 1 }
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         composeRule.waitForIdle()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertNull(shadowOf(app).peekNextStartedService())
@@ -1011,6 +1019,7 @@ class TvPlayTest {
         assertEquals(0, playback.cameBack)
         assertNull(shadowOf(app).peekNextStartedService())
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { playback.cameBack == 1 }
         // On to an ad under the song's name, it plays on, if not the song: nothing to bring back.
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = false), "YouTube Music", canSeek = true, appPackage = morpheMusic, ad = true)
@@ -1034,6 +1043,7 @@ class TvPlayTest {
         click(play)
         waitUntil { playback.opened.size == 1 }
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { playback.cameBack == 1 }
         // Left, YouTube without Premium stops altogether, with nothing paused to follow.
         playback.playing.value = null
@@ -1051,6 +1061,7 @@ class TvPlayTest {
         click(play)
         waitUntil { playback.opened.size == 1 }
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { playback.cameBack == 1 }
         // Paused from Crosstune, it isn't taken for one that stopped once left.
         click(string(R.string.lyrics_pause))
@@ -1171,6 +1182,7 @@ class TvPlayTest {
         val floating = Robolectric.buildService(FloatingLyricsService::class.java, started).create().startCommand(0, 1)
         composeRule.waitForIdle()
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { shown("Demo one") }
         // Any window beside the cover would be one with no token, which Android refuses.
         val windows = { Shadow.extract<ShadowWindowManagerImpl>(floating.get().getSystemService(WindowManager::class.java)).views.size }

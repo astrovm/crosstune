@@ -2275,16 +2275,20 @@ internal class MainViewModel(
     private data class Seen(val following: Following?, val playing: Heard.Song?)
 
     /**
-     * What [app] is seen, [withinMs], to do: to have [song], [mustPlay] it or not, or, whatever the app names it,
+     * What [app] is seen, [withinMs], to do: to have [song], or [mustPlay] it, played on for [SONG_HELD_MS], or, whatever the app names it,
      * to have gone on to play something other than what it played when asked. Null if neither.
      */
     private suspend fun seenPlaying(source: PlaybackSource, song: MusicMetadata, app: String?, link: String, mustPlay: Boolean, withinMs: Long = LOAD_SONG_MS): Seen? {
         val over = uiState.player?.over
+        val seen = { (following, playing): Pair<Following?, Heard.Song?> ->
+            following != null && (!mustPlay || following.clock.playing) && sameApp(app, following.appPackage, interception::isInstalled) ||
+                following == null && playing != null && startedAsked(playing, app, over, link)
+        }
         val (following, playing) = withTimeoutOrNull(withinMs) {
-            combine(source.follow(song), source.nowPlayingUpdates(), ::Pair).first { (following, playing) ->
-                following != null && (!mustPlay || following.clock.playing) && sameApp(app, following.appPackage, interception::isInstalled) ||
-                    following == null && playing != null && startedAsked(playing, app, over, link)
-            }
+            val both = combine(source.follow(song), source.nowPlayingUpdates(), ::Pair)
+            // Played on, not only playing: Spotify says an ad's playing state under the next song's name a moment before
+            // it marks the ad, see [SONG_HELD_MS].
+            if (mustPlay) both.firstHeld(SONG_HELD_MS, seen) else both.first(seen)
         } ?: return null
         // Seen to go on to it from another song, that's what the app calls the song at that link. Not from nothing, as an
         // app may show what it played last a moment first.

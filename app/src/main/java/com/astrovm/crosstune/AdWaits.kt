@@ -1,12 +1,11 @@
 package com.astrovm.crosstune
 
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -18,8 +17,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * Only this timing is shared by the waits for a song. Each caller says what's busy, what's seen, and what's done when
  * the song never comes: for the first song, an ad, another song playing or a session that names nothing is busy, and
- * the player closes; for a later song of a list, only an ad is, and the list plays on. Both see the song once it plays,
- * not once it's named, and a list's once it's played on for [SONG_HELD_MS].
+ * the player closes; for a later song of a list, only an ad is, and the list plays on. Both see the song once it's played
+ * on for [SONG_HELD_MS], not once it's named.
  */
 internal suspend fun <T : Any> seenOrBusy(busy: Flow<Boolean>?, seen: suspend () -> T?): Pair<T?, Boolean> = coroutineScope {
     val anything = async { busy != null && withTimeoutOrNull(MainViewModel.LOAD_SONG_MS) { busy.first { it } } != null }
@@ -39,7 +38,17 @@ internal suspend fun <T : Any> seenAfterAnyAds(busy: Flow<Boolean>, seen: suspen
  */
 internal const val SONG_HELD_MS = 1_000L
 
-/** Returns once this is true and stays so for [ms] straight. */
-internal suspend fun Flow<Boolean>.heldFor(ms: Long) {
-    channelFlow { distinctUntilChanged().collectLatest { if (it) { delay(ms); send(Unit) } } }.first()
-}
+/** The latest of these once [test] has held for each, without a break, for [ms]. */
+internal suspend fun <T : Any> Flow<T>.firstHeld(ms: Long, test: (T) -> Boolean): T = channelFlow {
+    var latest: T? = null
+    var holding: Job? = null
+    collect { value ->
+        latest = value
+        if (!test(value)) {
+            holding?.cancel()
+            holding = null
+        } else if (holding == null) {
+            launchKept({ holding = it }) { delay(ms); send(latest) }
+        }
+    }
+}.first()

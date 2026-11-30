@@ -280,7 +280,7 @@ internal class PlayQueue(
         // playing state under its name a moment before it marks the ad.
         scope.launchKept({ back = it }) {
             val plays = seenAfterAnyAds(playback.adUpdates(queue.app)) { withinMs ->
-                withTimeoutOrNull(withinMs) { playback.plays(queue.app).map { it != null && it.playing && sameEntry(song, it.song) }.heldFor(SONG_HELD_MS) }
+                withTimeoutOrNull(withinMs) { playback.plays(queue.app).map { it != null && it.playing && sameEntry(song, it.song) }.firstHeld(SONG_HELD_MS) { it } }
             }
             // Locked meanwhile, nobody's looking any more.
             if (plays != null && playback.unlocked()) playback.comesBack()

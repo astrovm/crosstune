@@ -190,6 +190,9 @@ class MainActivityTest {
 
     private fun prefs() = app.getSharedPreferences("crosstune_preferences", Context.MODE_PRIVATE)
 
+    /** Lets an app's song play on long enough to be taken for it, see [SONG_HELD_MS]. */
+    private fun playsOn() = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(SONG_HELD_MS))
+
     /** Buttons are found by their text, or by their accessibility label when they're icons. */
     private fun clickResultText() {
         composeRule.onNodeWithTag(RESULT_TEXT_TAG).performClick()
@@ -1210,6 +1213,7 @@ class MainActivityTest {
         assertEquals(listOf(music to queue), phone.opened)
         composeRule.runOnIdle { phone.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime()), "YouTube Music", canSeek = true, appPackage = music) }
         waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(hasTestTag(PLAYER_COVER_TAG)).fetchSemanticsNodes().isNotEmpty() }
+        playsOn()
         waitUntil(TIMEOUT_MS) { phone.cameBack == 1 }
         // With no app to ask or open, it opens the list there, as it did, with no player.
         composeRule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
@@ -1669,6 +1673,7 @@ class MainActivityTest {
         assertTrue(phone.songsAsked.isEmpty())
         composeRule.runOnIdle { phone.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime()), "Spotify", canSeek = true, appPackage = spotify) }
         // Playing there, Crosstune comes back over it, with the list going on and nothing else opened.
+        playsOn()
         waitUntil { phone.cameBack == 1 }
         assertNull(shadowOf(app).peekNextStartedActivity())
         composeRule.runOnIdle { phone.inApp(spotify).value = AppPlays(MusicMetadata("First Song", "Band"), 3) }
@@ -1741,6 +1746,7 @@ class MainActivityTest {
             phone.playsAd = null
             phone.playing.value = Following(PlaybackClock(101, SystemClock.elapsedRealtime()), "Spotify", canSeek = true, appPackage = spotify)
         }
+        playsOn()
         waitUntil { phone.cameBack == 1 }
         composeRule.runOnIdle { phone.inApp(spotify).value = AppPlays(MusicMetadata("First Song", "Band"), 3) }
         composeRule.runOnIdle { phone.inApp(spotify).value = AppPlays(MusicMetadata("Album Song", "Band"), 4) }
@@ -4519,6 +4525,7 @@ class MainActivityTest {
         assertEquals(youTubeMusic to link, phone.opened.single())
         assertEquals(0, phone.cameBack)
         playing()
+        playsOn()
         waitUntil { phone.cameBack == 1 }
 
         // An app that can't be asked is opened right away.
@@ -4528,6 +4535,7 @@ class MainActivityTest {
         waitUntil { phone.opened.size == 2 }
         assertEquals(2, phone.songsAsked.size)
         playing()
+        playsOn()
         waitUntil { phone.cameBack == 2 }
 
         // Unable to see it play, Crosstune opens it as Open does, and stays out of the way.
@@ -5007,6 +5015,7 @@ class MainActivityTest {
         waitUntil { phone.opened.size == 1 }
         assertEquals(0, phone.cameBack)
         phone.onThePhone = Heard.Song(MusicMetadata("黄昏のBAY CITY", "八神純子"), null, app = youTubeMusic)
+        playsOn()
         waitUntil { phone.cameBack == 1 }
     }
 
