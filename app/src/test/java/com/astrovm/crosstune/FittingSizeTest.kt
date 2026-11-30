@@ -57,14 +57,16 @@ class FittingSizeTest {
         assertEquals((style.fontSize.value / fontScale).sp, valueSize("Kingdom", style, 1, fontScale, widthOf))
     }
 
-    /** Android breaks at a value's own hyphen only with hyphenation on, and hyphenates a word of its own only where not even the smallest size fits it. */
+    /** Android breaks at a value's own hyphen only with hyphenation on, and hyphenates a word of its own only where it does not fit its room whole. */
     @Test
-    fun aValueIsHyphenatedAtItsOwnHyphenAndAtTheSmallestSizeAndNotOtherwise() {
+    fun aValueIsHyphenatedAtItsOwnHyphenAndWhereAWordDoesNotFitItsRoomAndNotOtherwise() {
         measure()
-        val smallest = smallestSize(style, fontScale)
-        assertEquals((style.fontSize.value / fontScale).sp, smallest)
-        assertEquals(Hyphens.Auto, valueHyphens("App-Sprache", style.fontSize, smallest))
-        assertEquals(Hyphens.Auto, valueHyphens("Kingdom", smallest, smallest))
-        assertEquals(Hyphens.None, valueHyphens("Kingdom", style.fontSize, smallest))
+        val kingdom = widthOf("Kingdom", style)
+        assertEquals(Hyphens.Auto, valueHyphens("App-Sprache", style, 100_000, widthOf))
+        assertEquals(Hyphens.None, valueHyphens("Kingdom", style, kingdom, widthOf))
+        assertEquals(Hyphens.Auto, valueHyphens("Kingdom", style, kingdom - 1, widthOf))
+        // Every word counts, not the whole value: "English (United Kingdom)" has no word wider than "Kingdom)".
+        assertEquals(Hyphens.None, valueHyphens("a Kingdom b", style, kingdom, widthOf))
+        assertEquals(Hyphens.Auto, valueHyphens("a Kingdom b", style, kingdom - 1, widthOf))
     }
 }

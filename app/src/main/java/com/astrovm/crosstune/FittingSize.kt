@@ -29,13 +29,10 @@ internal fun rememberLargestSize(style: TextStyle, key: Any?, fits: (TextStyle) 
 /** [rememberLargestSize] for a font that is [fontScale] times the usual. */
 internal fun largestSize(style: TextStyle, fontScale: Float, fits: (TextStyle) -> Boolean): TextUnit {
     val largest = style.fontSize.value
-    val smallest = smallestSize(style, fontScale).value
+    val smallest = minOf(largest / fontScale, largest)
     val sizes = (0..((largest - smallest) / SIZE_STEP).toInt()).map { largest - it * SIZE_STEP }
     return (sizes.firstOrNull { size -> fits(style.copy(fontSize = size.sp)) } ?: smallest).sp
 }
-
-/** The smallest size [largestSize] gives [style]: the one it has at the usual font, which is its own where the font is the usual or smaller. */
-internal fun smallestSize(style: TextStyle, fontScale: Float): TextUnit = minOf(style.fontSize.value / fontScale, style.fontSize.value).sp
 
 /** How much smaller each try at a size is, in sp. */
 private const val SIZE_STEP = 0.25f
@@ -45,19 +42,28 @@ private const val SIZE_STEP = 0.25f
  * smaller, down to its size at the usual font. A word ends at a space, or after a hyphen, which it keeps; a text with neither, as Japanese, is one word.
  */
 internal fun valueSize(value: String, style: TextStyle, room: Int, fontScale: Float, widthOf: (String, TextStyle) -> Int): TextUnit =
-    largestSize(style, fontScale) { sized -> value.replace("-", "- ").split(' ').all { widthOf(it, sized) <= room } }
+    largestSize(style, fontScale) { sized -> wordsOf(value).all { widthOf(it, sized) <= room } }
+
+/** The words of a [value]: each ends at a space, or after a hyphen, which it keeps; a text with neither, as Japanese, is one word. */
+private fun wordsOf(value: String): List<String> = value.replace("-", "- ").split(' ')
 
 /**
- * Whether a [value] drawn in [size] may be hyphenated by Android. Its own hyphen is a place to break only where hyphenation is on, as Android
- * keeps "App-Sprache" on one line otherwise, so a value with one has it on. Any other has it on only at the [smallest] size, where a word that
- * does not fit would be cut off: above that, its words fit whole, and no letter of one is to be left at a line's end.
+ * Whether a [value] drawn in [style] in a [room] may be hyphenated by Android. Its own hyphen is a place to break only where hyphenation is
+ * on, as Android keeps "App-Sprache" on one line otherwise, so a value with one has it on. Any other has it on only where a word of it does not
+ * fit the room whole, even in the smallest size: there it is hyphenated rather than cut off. Where every word fits, none is to be left at a
+ * line's end with a hyphen of Android's own, which it may draw, hyphenation on, to fill a line a word that would fit whole on the next.
  */
-internal fun valueHyphens(value: String, size: TextUnit, smallest: TextUnit): Hyphens = if (size == smallest || '-' in value) Hyphens.Auto else Hyphens.None
+internal fun valueHyphens(value: String, style: TextStyle, room: Int, widthOf: (String, TextStyle) -> Int): Hyphens =
+    if ('-' in value || wordsOf(value).any { widthOf(it, style) > room }) Hyphens.Auto else Hyphens.None
 
-/** [valueSize] for the font in use, worked out again only when the value, its room or the style changes. */
+/** The style a value is drawn in, worked out again only when the value, its room, the style or the font changes: its size by [valueSize], its line height with it, and its hyphenation by [valueHyphens]. */
 @Composable
-internal fun rememberValueSize(value: String, style: TextStyle, room: Int): TextUnit {
+internal fun rememberValueStyle(value: String, style: TextStyle, room: Int): TextStyle {
     val widthOf = rememberTextWidth()
     val fontScale = LocalDensity.current.fontScale
-    return remember(widthOf, value, style, room, fontScale) { valueSize(value, style, room, fontScale, widthOf) }
+    return remember(widthOf, value, style, room, fontScale) {
+        val size = valueSize(value, style, room, fontScale, widthOf)
+        val sized = style.copy(fontSize = size, lineHeight = style.lineHeight * (size.value / style.fontSize.value))
+        sized.copy(hyphens = valueHyphens(value, sized, room, widthOf))
+    }
 }
