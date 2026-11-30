@@ -756,6 +756,56 @@ test("filling a kind's day takes 50, 36 or 15 networks", async () => {
   assert.equal(await flood(realEnv(), keptTiming), 15);
 });
 
+/** The biggest report of [problem] the Worker takes, near 48 KiB, in letters of 3 and 4 bytes: what a flood sends. */
+function biggest(problem) {
+  const body = { version: "2.25.0", problem, comment: "😀".repeat(2000), song: { title: "日".repeat(300), artist: "日".repeat(300), log: "日".repeat(8192), timing: [] } };
+  while (new TextEncoder().encode(JSON.stringify(body)).length < 48 * 1024 - 400) body.song.timing.push({ line: "日".repeat(100), timedMs: 1, heardMs: 2 });
+  return body;
+}
+
+test("a flood of the biggest reports shuts a kind's table in 2 or 3 days, and it stays shut until the flood ages out (Issue #958)", async (t) => {
+  // Each day an honest report of the kind comes first, from a network of its own; then the flood sends the biggest
+  // reports from networks of its own until the day is full. How many days it takes until the honest one is turned away.
+  const day = 86400000;
+  const start = Math.floor((Date.now() - 190 * day) / day) * day;
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  for (const [problem, kind, days] of [[null, "user", 3], ["no_lyrics", "found", 2], ["kept_timing", "kept", 2]]) {
+    const e = realEnv();
+    const honest = (body = { version: "2.25.0", problem, song: { title: "Demo", artist: "Band" } }) => worker.fetch(from(anotherNetwork(), body), e);
+    const big = biggest(problem);
+    let flooded = 0;
+    t.mock.timers.setTime(start);
+    for (;;) {
+      t.mock.timers.setTime(start + flooded * day);
+      const answer = await honest();
+      if (answer.status !== 204) {
+        // Turned away for the table, not the day: no flood came yet today.
+        const today = new Date().toISOString().slice(0, 10);
+        assert.deepEqual(e.db.prepare("SELECT why, n FROM refusals WHERE day = ?").all(today).map((it) => `${it.why}=${it.n}`), [`kept_full:${kind}=1`]);
+        break;
+      }
+      let network = anotherNetwork();
+      for (;;) {
+        const sent = await worker.fetch(from(network, big), e);
+        if (sent.status === 204) continue;
+        if (sent.headers.get("X-Crosstune-Refused") !== "network") break;
+        network = anotherNetwork();
+      }
+      flooded++;
+    }
+    assert.equal(flooded, days, kind);
+    // A week after the flood stopped, still shut.
+    t.mock.timers.setTime(start + (days + 7) * day);
+    assert.equal((await honest()).headers.get("X-Crosstune-Refused"), "full", kind);
+    // Open again only once the daily clear-out deletes it, 180 days on: D1's clock is the real one, 190 days on.
+    t.mock.timers.setTime(start + 190 * day);
+    await worker.scheduled({}, e);
+    assert.equal(rows(e), 0, kind);
+    assert.equal((await honest()).status, 204, kind);
+    e.db.close();
+  }
+});
+
 test("a network is counted under keys that keep no address and are other ones each day", async () => {
   const e = realEnv();
   await worker.fetch(from("203.0.113.7"), e);
