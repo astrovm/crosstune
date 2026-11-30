@@ -2604,7 +2604,9 @@ class MainActivityTest {
         // Android shows them for any shared text, so they can be turned off, leaving the song.
         click(string(R.string.settings_button))
         openAdvanced()
-        composeRule.onNodeWithText(string(R.string.setting_share_sheet_apps)).performScrollTo().performClick()
+        val shareApps = composeRule.onNode(hasText(string(R.string.setting_share_sheet_apps)) and isToggleable())
+        shareApps.performScrollTo().assertIsOn().performClick()
+        shareApps.assertIsOff()
         waitUntil(TIMEOUT_MS) { dynamicShortcuts().size == 1 }
         assertEquals("No Cover", dynamicShortcuts().single().shortLabel)
         assertFalse(prefs().getBoolean("share_sheet_apps", true))
