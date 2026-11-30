@@ -131,6 +131,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -1028,22 +1029,54 @@ private fun LayerChips(learning: Learning, actions: ScreenActions, readings: Boo
     val script = learning.script
     // Named as "Show as" is, so Latin letters here read as a line added, not as the words shown another way.
     if (script != null) MenuCaption(R.string.lyrics_add)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+    val layers = buildList {
         if (readings) {
-            LayerChip(stringResource(R.string.lyrics_reading_options), R.string.lyrics_readings, learning.readings, actions.onReadingsChange, Modifier.weight(1f)) {
+            add(ChipLayer(stringResource(R.string.lyrics_reading_options), R.string.lyrics_readings, learning.readings, actions.onReadingsChange) {
                 Text(if (script == Script.JAPANESE) "あ" else "拼", style = MaterialTheme.typography.titleMedium)
-            }
+            })
         }
         if (script != null && learning.showsAs != WordsAs.LATIN) {
-            LayerChip(stringResource(R.string.lyrics_display_latin), R.string.lyrics_romanized, learning.romanized, actions.onRomanizedChange, Modifier.weight(1f)) {
+            add(ChipLayer(stringResource(R.string.lyrics_display_latin), R.string.lyrics_romanized, learning.romanized, actions.onRomanizedChange) {
                 Text("Aa", style = MaterialTheme.typography.titleMedium)
-            }
+            })
         }
-        LayerChip(stringResource(R.string.lyrics_translation), R.string.lyrics_translation, learning.translation, actions.onTranslationChange, Modifier.weight(1f)) {
+        add(ChipLayer(stringResource(R.string.lyrics_translation), R.string.lyrics_translation, learning.translation, actions.onTranslationChange) {
             AppIcon(R.drawable.ic_translate, contentDescription = null, modifier = Modifier.size(22.dp))
+        })
+    }
+    val label = MaterialTheme.typography.labelSmall
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        val share = (maxWidth - CHIP_GAP * (layers.size - 1)) / layers.size
+        // Side by side while each label fits whole in its share of the row, as at the usual font; else one under another,
+        // each with the whole row and its label beside its icon, rather than a label cut short.
+        val sideBySide = layers.all { layer ->
+            val words = with(LocalDensity.current) { measurer.measure(layer.label, label).size.width.toDp() }
+            maxOf(words, CHIP_GLYPH_WIDTH) + CHIP_SIDE_PADDING * 2 <= share
+        }
+        if (sideBySide) {
+            Row(horizontalArrangement = Arrangement.spacedBy(CHIP_GAP), modifier = Modifier.fillMaxWidth()) {
+                layers.forEach { LayerChip(it, stacked = false, Modifier.weight(1f)) }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(CHIP_GAP), modifier = Modifier.fillMaxWidth()) {
+                layers.forEach { LayerChip(it, stacked = true, Modifier.fillMaxWidth()) }
+            }
         }
     }
 }
+
+/** Between the layers' chips, beside or under each other. */
+private val CHIP_GAP = 8.dp
+
+/** What a chip keeps clear at each side of its label. */
+private val CHIP_SIDE_PADDING = 4.dp
+
+/** At least an icon's width, which a chip with a short label is as wide as. */
+private val CHIP_GLYPH_WIDTH = 24.dp
+
+/** A layer that can go over the words: what its chip says, what a screen reader calls it, and whether it's on. */
+private class ChipLayer(val label: String, @StringRes val name: Int, val on: Boolean, val onChange: (Boolean) -> Unit, val glyph: @Composable () -> Unit)
 
 /** How big each layer is and where the words sit, then [more]; [folded], behind one row until it's tapped, so the menu stays short. */
 @Composable
@@ -1093,24 +1126,33 @@ private fun AlignPicker(centered: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
-/** A layer over the words, switched by tapping it and lit while it's on; [name] is what a screen reader calls it. */
+/**
+ * A layer over the words, switched by tapping it and lit while it's on. Its label is under its icon, or [stacked], with the
+ * chip across the whole row, beside it, where the row has no room for the label under it.
+ */
 @Composable
-private fun LayerChip(label: String, @StringRes name: Int, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier, glyph: @Composable () -> Unit) {
+private fun LayerChip(layer: ChipLayer, stacked: Boolean, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
-    val description = stringResource(name)
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier.heightIn(min = 56.dp).clip(shape)
-            .then(if (on) Modifier.background(colors.secondaryContainer) else Modifier.border(1.dp, colors.outlineVariant, shape))
-            .toggleable(on, interactionSource = null, indication = focusRing(shape), role = Role.Switch, onValueChange = onChange)
-            .semantics { contentDescription = description }
-            .padding(horizontal = 4.dp, vertical = 8.dp)
-    ) {
-        CompositionLocalProvider(LocalContentColor provides if (on) colors.onSecondaryContainer else colors.onSurfaceVariant) {
-            // At least an icon's height, and taller with a letter at a large font, which a fixed height cuts off.
-            Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.Center) { glyph() }
-            Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val description = stringResource(layer.name)
+    // At least an icon's height, and taller with a letter at a large font, which a fixed height cuts off.
+    val icon = @Composable { Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.Center) { layer.glyph() } }
+    val words = @Composable { Text(layer.label, style = MaterialTheme.typography.labelSmall) }
+    val chip = modifier.heightIn(min = if (stacked) 48.dp else 56.dp).clip(shape)
+        .then(if (layer.on) Modifier.background(colors.secondaryContainer) else Modifier.border(1.dp, colors.outlineVariant, shape))
+        .toggleable(layer.on, interactionSource = null, indication = focusRing(shape), role = Role.Switch, onValueChange = layer.onChange)
+        .semantics { contentDescription = description }
+    CompositionLocalProvider(LocalContentColor provides if (layer.on) colors.onSecondaryContainer else colors.onSurfaceVariant) {
+        if (stacked) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = chip.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                icon()
+                words()
+            }
+        } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = chip.padding(horizontal = CHIP_SIDE_PADDING, vertical = 8.dp)) {
+                icon()
+                words()
+            }
         }
     }
 }
