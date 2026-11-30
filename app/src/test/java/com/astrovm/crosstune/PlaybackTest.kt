@@ -32,6 +32,7 @@ import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationManagerCompat
 import androidx.media3.common.Player
+import androidx.media3.common.SimpleBasePlayer
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -49,7 +50,6 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import java.io.File
-import java.lang.reflect.Proxy
 import java.net.URI
 import org.junit.After
 import org.junit.Before
@@ -286,6 +286,15 @@ class PlaybackTest {
         assertEquals(142_000L, seen.last()?.clock?.positionAt(NOW))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
         assertEquals(20_000L, seen.last()?.clock?.positionMs)
+    }
+
+    @Test
+    fun ofTwoAppsWithTheSongTheOnePlayingItSaysSo() {
+        allow()
+        shadowOf(sessions).addController(player("com.example.music", "Other", song.title, song.artist, state = PlaybackState.STATE_PAUSED))
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", song.title, song.artist))
+        // Practice plays a line in the app playing the song, of those that can move in it.
+        assertEquals(mapOf("com.example.music" to false, "com.spotify.music" to true), playback.matching(song).associate { it.app to it.playing })
     }
 
     @Test
@@ -6160,13 +6169,7 @@ class PlaybackTest {
     fun anAppIsAskedHowItShufflesAndRepeatsOnlyWhereItSaysItCanBeToldTo() {
         allow()
         // Its player, as Media3 shows it once connected: it shuffles, and repeats its whole list.
-        val connected = Proxy.newProxyInstance(Player::class.java.classLoader, arrayOf(Player::class.java)) { _, method, _ ->
-            when (method.name) {
-                "getShuffleModeEnabled" -> true
-                "getRepeatMode" -> Player.REPEAT_MODE_ALL
-                else -> null
-            }
-        } as Player
+        val connected = OwnPlayer(shuffles = true)
         val playback = MediaSessionPlayback(app, now = { NOW }, modes = SessionModes(app) { _, give -> give(connected) })
         // The support library's words for what an app can be told, which Android's own have none for.
         val shuffles = 1L shl 21
@@ -6190,6 +6193,36 @@ class PlaybackTest {
         says(PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_SKIP_TO_NEXT)
         assertEquals(listOf(null, null), listOf(seen.last()?.shuffle, seen.last()?.repeat))
         assertNotNull(seen.last())
+    }
+
+    @Test
+    fun howAnAppShufflesIsFollowedAsItChangesItOnceConnected() {
+        allow()
+        val own = OwnPlayer(shuffles = true)
+        val playback = MediaSessionPlayback(app, now = { NOW }, modes = SessionModes(app) { _, give -> give(own) })
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", song.title, song.artist, actions = PlaybackState.ACTION_SEEK_TO or (1L shl 21)))
+        val seen = mutableListOf<Following?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect { seen += it } }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(true, seen.last()?.shuffle)
+        // It stops shuffling, and says so to Crosstune's player of it, though its session's playback state stays the same.
+        own.shuffles = false
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(false, seen.last()?.shuffle)
+    }
+
+    @Test
+    fun anAppThatCanBeToldToShuffleIsConnectedToThroughMedia3() {
+        allow()
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", song.title, song.artist, actions = PlaybackState.ACTION_SEEK_TO or (1L shl 21)))
+        val seen = mutableListOf<Following?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { MediaSessionPlayback(app, now = { NOW }).follow(song).collect { seen += it } }
+        // Media3 finds the app's session on a thread of its own, then connects on the main thread.
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (seen.lastOrNull()?.shuffle == null && System.nanoTime() < deadline) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+        // Connected, it shows how the app shuffles: off, as a test's session says nothing through Media3, where
+        // unconnected it would show nothing.
+        assertEquals(false, seen.last()?.shuffle)
     }
 
     @Test
@@ -6834,4 +6867,18 @@ class PlaybackTest {
         const val YOUTUBE_AD = 8_359L
         const val YOUTUBE_VIDEO = YOUTUBE_AD or PlaybackState.ACTION_SEEK_TO
     }
+}
+
+/** An app's player, as Media3 shows it once connected: it repeats its whole list, and tells its listeners as it changes how it shuffles. */
+private class OwnPlayer(shuffles: Boolean) : SimpleBasePlayer(Looper.getMainLooper()) {
+    var shuffles = shuffles
+        set(value) {
+            field = value
+            invalidateState()
+        }
+
+    override fun getState(): State = State.Builder()
+        .setAvailableCommands(Player.Commands.Builder().addAll(Player.COMMAND_GET_TIMELINE, Player.COMMAND_SET_SHUFFLE_MODE, Player.COMMAND_SET_REPEAT_MODE).build())
+        .setPlaylist(listOf(MediaItemData.Builder("song").build()))
+        .setShuffleModeEnabled(shuffles).setRepeatMode(Player.REPEAT_MODE_ALL).build()
 }
