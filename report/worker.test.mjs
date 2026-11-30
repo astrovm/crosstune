@@ -642,6 +642,23 @@ test("one network sends 10 reports a person sends a day, 70 the app finds and 20
   assert.deepEqual(refusals(e), { "network:user": 2, "network:found": 1, "network:kept": 1 });
 });
 
+test("a 4th phone at the real peak on one network is turned away, behind one IPv4 /24 or one IPv6 /48 (Issue #958)", async () => {
+  // The busiest phone seen sent 3 reports of its own and found 22 problems in a day. A carrier's CGNAT puts many phones
+  // behind one /24; on IPv6 each phone has a /64 of its own, but many can share one /48.
+  for (const phone of [(i) => `203.0.113.${10 + i}`, (i) => `2001:db8:a:${i}::1`]) {
+    const e = realEnv();
+    const turned = [];
+    for (let i = 0; i < 4; i++) {
+      for (const [body, count] of [[song, 3], [found, 22]]) {
+        for (let j = 0; j < count; j++) if ((await worker.fetch(from(phone(i), body), e)).status !== 204) turned.push(`phone ${i + 1} ${kindOf(body.problem)}`);
+      }
+    }
+    // 3 phones fit: 9 and 66. The 4th has 1 of its own and 4 found kept, of 3 and 22.
+    assert.deepEqual(Object.entries(Object.groupBy(turned, (it) => it)).map(([it, all]) => `${it} x${all.length}`), ["phone 4 user x2", "phone 4 found x18"]);
+    assert.deepEqual(refusals(e), { "network:user": 2, "network:found": 18 });
+  }
+});
+
 test("reports sent at once from one network keep exactly its day's", async () => {
   const e = realEnv({ slow: true });
   const answers = await Promise.all(Array.from({ length: 60 }, (_, i) => worker.fetch(from(`203.0.113.${i}`), e)));
