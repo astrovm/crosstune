@@ -28,7 +28,7 @@ class ComposeIdleLimitTest {
                 // button: that's where it spun. Read inside, it's composed again on its own, and fails at once.
                 setContent {
                     val isBroken = broken.value
-                    BoxWithConstraints { Text(if (isBroken) error("broken") else "fine") }
+                    BoxWithConstraints { Text(if (isBroken) error("broken") else "fine in $maxWidth") }
                 }
                 waitForIdle()
                 broken.value = true
