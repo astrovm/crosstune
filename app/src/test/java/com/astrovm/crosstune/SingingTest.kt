@@ -1859,6 +1859,18 @@ class SingingTest {
     }
 
     @Test
+    fun aLineKeptFromOtherWordsMovesToWhereItsSungOnceCopiesTimeTheWordsAnew() {
+        remixWithCopies({ true })
+        // Kept from words since changed: only where it was sung says which line it is, and no line is there till they're timed anew.
+        SavedLinesStore(prefs()).addAll(listOf(SavedLine("Far from any words", title = "Demo (2018 Remix)", artist = "Band", startMs = 13_000)))
+        openLyrics()
+        assertEquals("Demo (2018 Remix)", model().uiState.lyricsFor?.title)
+        waitUntil { !model().findingWords && keptForGood() }
+        assertEquals(10_000L, model().uiState.lyricLines.first().timeMs)
+        waitUntil { model().uiState.savedLines.singleOrNull()?.text == "Under the yellow moon" }
+    }
+
+    @Test
     fun wordsPutInTimeByHandWhileCopiesAreLookedForStayAsTheyAre() {
         val asked = CountDownLatch(1)
         val answer = CountDownLatch(1)

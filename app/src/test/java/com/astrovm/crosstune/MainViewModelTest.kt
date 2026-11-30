@@ -5332,6 +5332,25 @@ class MainViewModelTest {
     }
 
     @Test
+    fun keptWordsTimedForAnotherReleaseThanTheOneOpenedAreStillOfferedToPutInTimeByHand() {
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") timed else "") }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        // A release longer than the minute the words are timed for, opened from its card, with nothing heard and no app to follow.
+        val longer = song.copy(lengthMs = 200_000)
+        val model = model(lyricsFinder = finder)
+        model.chooseSong(longer)
+        until("looked the song up") { model.uiState.result != null && !model.uiState.isLoading }
+        model.showLyrics()
+        until("found the words") { model.uiState.lyrics.isNotEmpty() }
+        assertTrue(model.uiState.lyricsOffTake)
+        model.dismissLyrics()
+        // Opened again, its words come back as they were kept, and so does the offer.
+        model.showLyrics()
+        until("the kept words") { model.uiState.lyrics.isNotEmpty() }
+        assertTrue(model.uiState.lyricsOffTake)
+    }
+
+    @Test
     fun wordsListenedAlongToFollowTheSongHeardItsSilenceItsSkipsAndTheNextSong() {
         val ears = ScriptedEars(heardNow())
         val playback = FakePlayback()
@@ -5772,6 +5791,21 @@ class MainViewModelTest {
         assertFalse(model.uiState.handlingIncomingLink)
         assertFalse(model.uiState.handingOff)
         until("looked the pasted song up") { !model.uiState.isLoading }
+    }
+
+    @Test
+    fun wordsTypedOverALinkFromAnotherAppAreNoLongerThatLink() {
+        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage("Never Gonna Give You Up", "Rick Astley · Song · 1987")) }
+        val model = model()
+        model.resolveIncoming("https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8", show = true)
+        until("looked the song up") { model.uiState.result != null && !model.uiState.isLoading }
+        assertTrue(model.uiState.handlingIncomingLink)
+        // Typed and sent, even words Crosstune can't open, turned or restored it doesn't look the other app's link up again.
+        model.onUrlChange("An unrelated name")
+        model.resolveTypedInput()
+        idle()
+        assertEquals(AppError.INVALID_URL, model.uiState.error)
+        assertFalse(model.uiState.handlingIncomingLink)
     }
 
     @Test
@@ -6859,10 +6893,15 @@ class MainViewModelTest {
     @Test
     fun onATvTheOneTapThatAllowsTheWordsOverTheAppGoesOnToPlay() {
         val playback = FakePlayback().apply { access = true }
-        val model = ytMusicModel(playback, phone = Phone.TV, oneTap = OneTapSetup(app, listOf(FakeShell())))
+        // Only the first ask to float over apps works, so play asking again would end rather than ask forever.
+        var floats = 0
+        val shell = FakeShell(does = { "SYSTEM_ALERT_WINDOW" !in it || ++floats == 1 })
+        val model = ytMusicModel(playback, phone = Phone.TV, oneTap = OneTapSetup(app, listOf(shell)))
         model.playResult()
         idle()
         pass(2_000)
+        // Allowed once, play goes on knowing it, rather than asking again.
+        assertEquals(1, floats)
         until("asked") { playback.songsAsked.isNotEmpty() }
         assertTrue(model.uiState.canFloatOverApps)
         assertNull(model.uiState.fixes)

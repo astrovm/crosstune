@@ -4085,6 +4085,26 @@ class ListeningTest {
     }
 
     @Test
+    fun anotherReleaseLinedUpByEarAgainBackInSightIsNotOfferedToPutInTimeByHandMeanwhile() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, video = false)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        // Out of sight, the listening stops, and the app going on finds the words timed for another release.
+        composeRule.runOnIdle {
+            controllerModel().pauseListeningAlong()
+            phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(14_000, SystemClock.elapsedRealtime()))
+        }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsOffTake }
+        // Back in sight, it's heard again, and meanwhile not offered.
+        composeRule.runOnIdle {
+            controllerModel().resumeListeningAlong()
+            assertFalse(controllerModel().uiState.lyricsOffTake)
+        }
+        waitUntil(TIMEOUT_MS) { hearing.listens == 2 }
+        assertFalse(controllerModel().uiState.lyricsOffTake)
+    }
+
+    @Test
     fun theReleaseTheWordsAreTimedForTeachesHowFarShazamsPlaceIsFromTheirs() {
         val hearing = FakeHearing()
         // As long as the words' take: where the app is, is where the words are.
