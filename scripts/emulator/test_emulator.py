@@ -333,6 +333,18 @@ class EmulatorScriptTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("android-30", result.stdout)
 
+    def test_check_reads_the_image_from_a_config_the_emulator_wrote_again(self):
+        # The emulator can write config.ini again with spaces around each "=", as crosstune-android8's was.
+        self.run_script("create", PHONE)
+        config = self.avds / f"{PHONE}.avd" / "config.ini"
+        config.write_text("".join(f"{key} = {value}\n" for key, value in (line.split("=", 1) for line in config.read_text().splitlines())))
+        result = self.run_script("check", PHONE)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        config.write_text("image.sysdir.1 = system-images/android-30/google_apis/x86_64/\n")
+        result = self.run_script("check", PHONE)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("runs on system-images/android-30/google_apis/x86_64,", result.stdout)
+
     # A machine without the tools
 
     def test_no_sdk_says_so_instead_of_failing_with_a_traceback(self):
