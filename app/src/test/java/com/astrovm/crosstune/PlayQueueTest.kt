@@ -770,6 +770,21 @@ class PlayQueueTest {
 
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
+    fun aLaterSongStartedAsItsLoadTimeEndsIsStillPlayedOnToBeComeBackTo() {
+        spotifyOnSecond()
+        // No ad, a slow start: Spotify plays the song half a second before a song should have started, and Crosstune's back
+        // once it's played on, after that time.
+        time.advanceTimeBy(MainViewModel.LOAD_SONG_MS - 500)
+        spotifyPlays("Song 2", 5)
+        time.advanceTimeBy(SONG_HELD_MS - 1)
+        assertEquals(0, phone.cameBack)
+        time.advanceTimeBy(1)
+        time.runCurrent()
+        assertEquals(1, phone.cameBack)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun anAdsPlayingStateSaidUnderTheSongsNameBeforeItsMarkIsntTheSong() {
         spotifyOnSecond()
         // As the phone logged: Spotify names the song as it loads it, says the ad's playing under that name, and marks
@@ -803,12 +818,13 @@ class PlayQueueTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     fun aSongThatNeverComesEndsTheWaitForItWithOrWithoutAds() {
         spotifyOnSecond()
-        // Nothing played meanwhile: given up on once a song should have started.
+        // Nothing played meanwhile: given up on 13 s after the open, so a song that starts just after 12 s can't play on in
+        // time to be taken for it.
         time.advanceTimeBy(MainViewModel.LOAD_SONG_MS + 1)
         spotifyPlays("Song 2", 5)
         playsOn()
         assertEquals(0, phone.cameBack)
-        // After ads, given up on once even two of the longest would be over.
+        // After ads, given up on 313 s after the open, once even two of the longest would be over.
         spotifyPlays("Album", 6)
         phone.playsAd = spotify
         time.advanceTimeBy(MainViewModel.LOAD_SONG_MS + MainViewModel.ADS_MS + 1)

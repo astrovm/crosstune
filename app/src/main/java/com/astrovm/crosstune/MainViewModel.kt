@@ -2268,7 +2268,7 @@ internal class MainViewModel(
                     unnamed != null && sameApp(it, unnamed.app, interception::isInstalled)
             }
         }
-        return seenOrBusy(busy) { seenPlaying(source, song, app, link, mustPlay = true) }
+        return seenOrBusy(busy) { seenPlaying(source, song, app, link, mustPlay = true, withinMs = START_SONG_MS) }
     }
 
     /** What an app was seen doing with a song it was asked for: playing it as that song, or something it calls otherwise. */

@@ -10,10 +10,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * What an app opened on a song is [seen] to do with it, given [MainViewModel.LOAD_SONG_MS] to start it, and, not seen to,
- * whether it was [busy] meanwhile with something it plays first, as the ads YouTube without Premium and Spotify's free
- * plan play before a song: the song may still come once they're over, up to [MainViewModel.ADS_MS] more, so 312 s from
- * the open at most. Neither, the app isn't getting anywhere. With nothing to tell it by, [busy] is null.
+ * What an app opened on a song is [seen] to do with it, given [START_SONG_MS] to start it, and, not seen to, whether it
+ * was [busy] within [MainViewModel.LOAD_SONG_MS] with something it plays first, as the ads YouTube without Premium and
+ * Spotify's free plan play before a song: the song may still come once they're over, up to [MainViewModel.ADS_MS] more,
+ * so 313 s from the open at most. Neither, the app isn't getting anywhere. With nothing to tell it by, [busy] is null.
  *
  * Only this timing is shared by the waits for a song. Each caller says what's busy, what's seen, and what's done when
  * the song never comes: for the first song, an ad, another song playing or a session that names nothing is busy, and
@@ -26,9 +26,9 @@ internal suspend fun <T : Any> seenOrBusy(busy: Flow<Boolean>?, seen: suspend ()
     (found to (found == null && anything.await())).also { anything.cancel() }
 }
 
-/** What [seen] gives within [MainViewModel.LOAD_SONG_MS], or, should the app be [busy] meanwhile, see [seenOrBusy], within [MainViewModel.ADS_MS] more. */
+/** What [seen] gives within [START_SONG_MS], or, should the app be [busy] meanwhile, see [seenOrBusy], within [MainViewModel.ADS_MS] more. */
 internal suspend fun <T : Any> seenAfterAnyAds(busy: Flow<Boolean>, seen: suspend (withinMs: Long) -> T?): T? {
-    val (found, wasBusy) = seenOrBusy(busy) { seen(MainViewModel.LOAD_SONG_MS) }
+    val (found, wasBusy) = seenOrBusy(busy) { seen(START_SONG_MS) }
     return found ?: if (wasBusy) seen(MainViewModel.ADS_MS) else null
 }
 
@@ -37,6 +37,12 @@ internal suspend fun <T : Any> seenAfterAnyAds(busy: Flow<Boolean>, seen: suspen
  * under the name of the song it plays after, 0.27 s apart on the phone.
  */
 internal const val SONG_HELD_MS = 1_000L
+
+/**
+ * How long an app opened on a song is given to start it and play it on: [MainViewModel.LOAD_SONG_MS], and the
+ * [SONG_HELD_MS] more a song started at its very end needs to be taken.
+ */
+internal const val START_SONG_MS = MainViewModel.LOAD_SONG_MS + SONG_HELD_MS
 
 /** The latest of these once [test] has held for each, without a break, for [ms]. */
 internal suspend fun <T : Any> Flow<T>.firstHeld(ms: Long, test: (T) -> Boolean): T = channelFlow {

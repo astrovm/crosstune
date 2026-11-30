@@ -599,7 +599,7 @@ class TvPlayTest {
         playCovered()
         assertFalse(listening.stopped.isCompleted)
         // Signed out, it shows that instead of playing: Crosstune lets go of it, behind it as it is.
-        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.LOAD_SONG_MS + 1_000))
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(START_SONG_MS + 1_000))
         composeRule.waitForIdle()
         assertEquals(FloatingLyricsService::class.java.name, checkNotNull(shadowOf(app).nextStoppedService.component) { "Expected a stopped service" }.className)
         assertFalse(model().uiState.coveringApp)
@@ -624,7 +624,7 @@ class TvPlayTest {
         composeRule.waitForIdle()
         assertFalse(FloatingLyricsService.covering)
         // The app plays nothing, and Crosstune lets go of it, but the words it never covered stay.
-        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.LOAD_SONG_MS + 1_000))
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(START_SONG_MS + 1_000))
         composeRule.waitForIdle()
         assertFalse(model().uiState.coveringApp)
         assertNull(shadowOf(app).nextStoppedService)

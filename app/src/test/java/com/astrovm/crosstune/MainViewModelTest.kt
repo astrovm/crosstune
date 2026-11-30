@@ -4629,7 +4629,7 @@ class MainViewModelTest {
         model.playResult()
         until("opened there again") { playback.opened.isNotEmpty() }
         assertNotNull(model.uiState.player)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("given up on it") { !model.uiState.playingResult }
         assertNull(model.uiState.player)
         assertEquals(1, playback.cameBack)
@@ -4654,7 +4654,7 @@ class MainViewModelTest {
         until("opened there") { playback.opened.isNotEmpty() }
         // The free plan plays two ads first, each marked as one, together longer than a song takes to start.
         playback.playsAd = spotify
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done playing it") { !model.uiState.playingResult }
         assertNotNull(model.uiState.player)
         assertEquals(0, playback.cameBack)
@@ -4672,6 +4672,32 @@ class MainViewModelTest {
         until("came back") { playback.cameBack == 1 }
         assertEquals("Never Gonna Give You Up", model.uiState.player?.song?.title)
         assertEquals(spotify to link, playback.opened.single())
+    }
+
+    @Test
+    fun aSongStartedAsItsLoadTimeEndsIsStillPlayedOnToBeComeBackTo() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val link = "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8"
+        shadowOf(app.packageManager).installPackage(installedApp(spotify, "Spotify"))
+        prefs().edit().putString("default_target", MusicService.SPOTIFY.name).commit()
+        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage("Never Gonna Give You Up", "Rick Astley · Song · 1987")) }
+        val playback = FakePlayback().apply { access = true }
+        val model = model(playback = playback)
+        model.refreshSystemState()
+        idle()
+        model.onUrlChange(link)
+        model.resolveTypedInput()
+        until("Play offered, with the song's own link") { model.uiState.canPlayResult && !model.uiState.isLoading }
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        // No ad, a slow start: the song plays half a second before a song should have started, and is played on after.
+        pass(MainViewModel.LOAD_SONG_MS - 500)
+        playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "Music", canSeek = true, appPackage = spotify)
+        pass(SONG_HELD_MS - 1)
+        assertEquals(0, playback.cameBack)
+        pass(1)
+        until("came back") { playback.cameBack == 1 }
+        assertEquals("Never Gonna Give You Up", model.uiState.player?.song?.title)
     }
 
     @Test
@@ -4729,7 +4755,7 @@ class MainViewModelTest {
             model.playResult()
             until("opened there") { playback.opened.size > opened }
             playback.playsAd = spotify
-            pass(MainViewModel.LOAD_SONG_MS + 1_000)
+            pass(START_SONG_MS + 1_000)
             until("done playing it") { !model.uiState.playingResult }
             assertNotNull(model.uiState.player)
         }
@@ -4853,7 +4879,7 @@ class MainViewModelTest {
         until("opened there") { playback.opened.isNotEmpty() }
         assertTrue(model.uiState.coveringApp)
         // Never playing, as signed out, it comes out from under the cover, where it says why.
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("given up on it") { !model.uiState.playingResult }
         assertNull(model.uiState.player)
         assertFalse(model.uiState.coveringApp)
@@ -4895,7 +4921,7 @@ class MainViewModelTest {
         model.playResult()
         until("opened there") { playback.opened.isNotEmpty() }
         assertFalse("kept" in went)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("given up on it") { !model.uiState.playingResult }
         went.clear()
         playback.opened.clear()
@@ -4906,7 +4932,7 @@ class MainViewModelTest {
         assertEquals(false, covered)
         assertTrue(model.uiState.coveringApp)
         // Never playing, it comes out from under the cover, and the sound is let go of.
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("given up on it again") { !model.uiState.playingResult }
         assertEquals("let go", went.last())
     }
@@ -4938,7 +4964,7 @@ class MainViewModelTest {
         model.playResult()
         until("opened there") { playback.opened.isNotEmpty() }
         assertEquals(listOf("kept", "let go", "kept"), went)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("given up on it") { !model.uiState.playingResult }
         assertEquals(listOf("kept", "let go", "kept", "let go"), went)
     }
@@ -5013,7 +5039,7 @@ class MainViewModelTest {
         until("opened there") { playback.opened.isNotEmpty() }
         // Without Premium, an ad plays first, by the ad's name, for longer than Crosstune waits for the song.
         playback.inApp(playback.opened.single().first).value = AppPlays(MusicMetadata("Calidad garantizada", "PedidosYa"), null)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done playing it") { !model.uiState.playingResult }
         assertTrue(model.uiState.coveringApp)
         assertNotNull(model.uiState.player)
@@ -5041,14 +5067,14 @@ class MainViewModelTest {
             }
         }
         playback.inApp(playback.opened.single().first).value = AppPlays(MusicMetadata("Calidad garantizada", "PedidosYa"), null)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done playing it") { !model.uiState.playingResult }
         assertFalse("Play failed while starting the ad wait", playFailure.isCompleted)
         // Left during the ad, YouTube without Premium would stop, with no song to see stop and bring it back for.
         assertEquals(0, playback.cameBack)
         assertNotNull(model.uiState.player)
         // Two ads, each as long as YouTube Music's longest.
-        pass(2 * LONGEST_AD_MS - MainViewModel.LOAD_SONG_MS - 2_000)
+        pass(2 * LONGEST_AD_MS - START_SONG_MS - 2_000)
         appPlays(playback)
         playsOn()
         until("back once the song's on") { playback.cameBack == 1 }
@@ -5069,7 +5095,7 @@ class MainViewModelTest {
             model.playResult()
             until("opened on the single song") { playback.opened.isNotEmpty() }
             playback.inApp(ytMusic).value = AppPlays(MusicMetadata("Calidad garantizada", "PedidosYa"), null)
-            pass(MainViewModel.LOAD_SONG_MS + 1_000)
+            pass(START_SONG_MS + 1_000)
             until("waiting out the ad") { !model.uiState.playingResult }
             assertNotNull(model.uiState.player)
 
@@ -5090,7 +5116,7 @@ class MainViewModelTest {
         model.playResult()
         until("opened there") { playback.opened.isNotEmpty() }
         playback.inApp(playback.opened.single().first).value = AppPlays(MusicMetadata("Calidad garantizada", "PedidosYa"), null)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done playing it") { !model.uiState.playingResult }
         pass(MainViewModel.ADS_MS - 2_000)
         assertNotNull(model.uiState.player)
@@ -5111,7 +5137,7 @@ class MainViewModelTest {
         playback.inApp(playback.opened.single().first).value = AppPlays(MusicMetadata("Calidad garantizada", "PedidosYa"), null)
         // YouTube Music says the ad is the song, not playing yet, so the player shows it paused.
         appPlays(playback, playing = false)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done playing it") { !model.uiState.playingResult }
         model.playerPlayPause()
         pass(1_000)
@@ -5127,11 +5153,11 @@ class MainViewModelTest {
         model.playResult()
         until("opened there") { playback.opened.isNotEmpty() }
         playback.inApp(playback.opened.single().first).value = AppPlays(MusicMetadata("Calidad garantizada", "PedidosYa"), null)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done playing it") { !model.uiState.playingResult }
         model.playResult()
         until("opened there again") { playback.opened.size == 2 }
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done playing it again") { !model.uiState.playingResult }
         appPlays(playback)
         playsOn()
@@ -5148,7 +5174,7 @@ class MainViewModelTest {
         model.playResult()
         until("opened there") { playback.opened.isNotEmpty() }
         playback.inApp(playback.opened.single().first).value = AppPlays(MusicMetadata("Calidad garantizada", "PedidosYa"), null)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done playing it") { !model.uiState.playingResult }
         model.closePlayer()
         appPlays(playback)
@@ -5167,7 +5193,7 @@ class MainViewModelTest {
         val asked = MusicMetadata("Dakare Ni Kita Onna", "Kingo Hamada")
         playback.inApp(ytMusic).value = AppPlays(asked, null)
         playback.onThePhone = Heard.Song(asked, null, app = ytMusic, ad = true)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done playing it") { !model.uiState.playingResult }
         // Left during it, YouTube Music would stop.
         assertEquals(0, playback.cameBack)
@@ -5185,7 +5211,7 @@ class MainViewModelTest {
         val asked = MusicMetadata("Dakare Ni Kita Onna", "Kingo Hamada")
         playback.inApp(ytMusic).value = AppPlays(asked, null)
         playback.onThePhone = Heard.Song(asked, null, app = ytMusic, ad = true)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done playing it") { !model.uiState.playingResult }
         // The app names the song its own way once it's on, and the player follows it by that name, with no link.
         val named = MusicMetadata("抱かれにきた女", "浜田省吾")
@@ -5207,7 +5233,7 @@ class MainViewModelTest {
         until("opened there") { playback.opened.isNotEmpty() }
         // Left paused on a song before, the app says so until it plays another; this one it never does, as signed out.
         playback.inApp(playback.opened.single().first).value = AppPlays(MusicMetadata("Old song", "Someone"), null, playing = false)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("given up on it") { !model.uiState.playingResult }
         assertNull(model.uiState.player)
         assertFalse(model.uiState.coveringApp)
@@ -5224,7 +5250,7 @@ class MainViewModelTest {
         until("opened there") { playback.opened.isNotEmpty() }
         // Asked for a link it doesn't go to, it plays on what it was on, which is no ad before the song.
         playback.inApp(ytMusic).value = AppPlays(before, null)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("given up on it") { !model.uiState.playingResult }
         assertNull(model.uiState.player)
         assertFalse(model.uiState.coveringApp)
@@ -5241,7 +5267,7 @@ class MainViewModelTest {
         playback.unnamed.value = Unnamed(playback.opened.single().first, label = null, name = null)
         pass(1_000)
         playback.unnamed.value = null
-        pass(MainViewModel.LOAD_SONG_MS)
+        pass(START_SONG_MS)
         until("done playing it") { !model.uiState.playingResult }
         assertTrue(model.uiState.coveringApp)
         assertNotNull(model.uiState.player)
@@ -5256,7 +5282,7 @@ class MainViewModelTest {
         until("opened through YouTube Music") { playback.opened.isNotEmpty() }
         assertEquals(ytMusic to ytLink, playback.opened.single())
         playback.unnamed.value = Unnamed(tv, label = null, name = null)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("waiting out the TV ad") { !model.uiState.playingResult }
         assertNotNull(model.uiState.player)
 
@@ -5267,7 +5293,7 @@ class MainViewModelTest {
         until("opened through YouTube Music again") { playback.opened.size == 2 }
         assertEquals(ytMusic to ytLink, playback.opened.last())
         playback.unnamed.value = Unnamed(tv, label = null, name = null)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done waiting for the music app") { !model.uiState.playingResult }
         assertNull(model.uiState.player)
         assertEquals(0, playback.cameBack)
@@ -5283,7 +5309,7 @@ class MainViewModelTest {
         assertEquals(ytMusic to ytLink, playback.opened.single())
         val named = MusicMetadata("抱かれにきた女", "浜田省吾")
         playback.onThePhone = Heard.Song(named, null, app = tv)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("accepted the song named by the TV app") { !model.uiState.playingResult }
         assertEquals(1, playback.cameBack)
         assertEquals(named, model.uiState.player?.song)
@@ -5295,7 +5321,7 @@ class MainViewModelTest {
         until("opened through YouTube Music again") { playback.opened.size == 2 }
         assertEquals(ytMusic to ytLink, playback.opened.last())
         playback.onThePhone = Heard.Song(named, null, app = tv)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done waiting for the music app") { !model.uiState.playingResult }
         assertEquals(1, playback.cameBack)
         assertNull(model.uiState.player)
@@ -5313,7 +5339,7 @@ class MainViewModelTest {
             until("opened on the list") { playback.opened.isNotEmpty() }
             assertNotNull(model.uiState.player)
             assertTrue(file.exists())
-            pass(MainViewModel.LOAD_SONG_MS + 1_000)
+            pass(START_SONG_MS + 1_000)
             until("given up on it") { model.uiState.player == null }
             // Nothing's kept to play on from, now or once Crosstune starts again.
             until("the list let go") { !file.exists() }
@@ -5323,7 +5349,7 @@ class MainViewModelTest {
             val single = ytMusicModel(playback, playQueue = queue)
             single.playResult()
             until("opened on the song") { playback.opened.size == 2 }
-            pass(MainViewModel.LOAD_SONG_MS + 1_000)
+            pass(START_SONG_MS + 1_000)
             until("given up on it") { !single.uiState.playingResult }
             assertTrue(file.exists())
         } finally {
