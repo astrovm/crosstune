@@ -3325,8 +3325,8 @@ internal class MainViewModel(
      */
     private fun learnsGap(app: Following): Boolean {
         val words = wordsMs ?: return false
-        val shown = uiState.lyricsFor ?: return false
-        return !app.video && app.durationMs != null && found?.timedFor(app.durationMs) == true && syncPoints.isEmpty() && !gapStore.knows(shown, words)
+        return !app.video && app.durationMs != null && found?.timedFor(app.durationMs) == true && syncPoints.isEmpty() &&
+            uiState.lyricsFor?.let { !gapStore.knows(it, words) } == true
     }
 
     /** How long the recording the words are timed for is, when they're timed and say. */
@@ -3831,8 +3831,9 @@ internal class MainViewModel(
 
     /** Whether [song] still plays as it did by [clock], with the same words: moved, paused or gone on, what was heard can't be placed. */
     private fun stillPlays(song: MusicMetadata, lines: List<LyricLine>, clock: PlaybackClock): Boolean {
-        val playing = uiState.following?.clock ?: return false
-        return uiState.lyricsFor == song && foundLines == lines && playing.playing && abs(playing.positionAt(now()) - clock.positionAt(now())) <= STEADY_CLOCK_MS
+        return uiState.following?.clock?.let { playing ->
+            uiState.lyricsFor == song && foundLines == lines && playing.playing && abs(playing.positionAt(now()) - clock.positionAt(now())) <= STEADY_CLOCK_MS
+        } == true
     }
 
     /**
