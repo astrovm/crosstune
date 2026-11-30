@@ -4471,6 +4471,72 @@ class MainViewModelTest {
     fun whatAnOlderAnswerWroteLastNeverLandsOnTheNextQuestionAboutTheSong() =
         askedWhileTheOneBeforeIsHalfWritten({ askAboutSong(it) }) { it.learning.songQuestions }
 
+    @Test
+    fun whatAnOlderExplanationWroteLastNeverLandsOnTheSameLineExplainedAgain() =
+        droppedWhileHalfWritten("the number of one line", { tutoring.explainLine(0) }, { tutoring.explainLine(0) }) { it.learning.explanation }
+
+    @Test
+    fun whatTheSongsExplanationWroteLastNeverLandsOnTheOneAnotherModelWrites() =
+        droppedWhileHalfWritten("explain the song in four parts", { tutoring.explainSong() }, { pickChatGptModel("gpt-6-terra"); tutoring.explainSong() }) { it.learning.songExplanation }
+
+    @Test
+    fun whatTheArtistsAnswerWroteLastNeverLandsOnTheOneAskedOnceTheWordsAreOpenedAgain() =
+        droppedWhileHalfWritten("get to know the artists", { tutoring.aboutArtist() }, { dismissLyrics(); playerLyrics(); tutoring.aboutArtist() }) { it.learning.artist }
+
+    /**
+     * Has an answer asked for with [ask], whose request holds [about], half written, with what was read of it not shown
+     * yet, as it's read on the network's thread and shown on the main one. [again] drops it and asks again: [shown] then
+     * holds the new answer, still to be written, not the older one's text.
+     */
+    private fun droppedWhileHalfWritten(about: String, ask: MainViewModel.() -> Unit, again: MainViewModel.() -> Unit, shown: (UiState) -> LineExplanation?) {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val backend = FakeSpotify()
+        val account = account(openAi, accountFile(), signedIn = true, backend = backend)
+        val cache = File.createTempFile("dropped-answers", ".json", app.cacheDir).apply { delete() }
+        val model = lyricsModel(FakePlayback(), chatGpt = account, tutor = ChatGptTutor(account, LookupCache(cache, Dispatchers.Unconfined)))
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val sent = CountDownLatch(1)
+        val start = CountDownLatch(1)
+        val read = CountDownLatch(1)
+        val rest = CountDownLatch(1)
+        val next = CountDownLatch(1)
+        backend.handler = { request ->
+            when {
+                request.url.toString() != ChatGpt.RESPONSES_URL || about !in FakeSpotify.bodyOf(request) -> openAi.answer(request) ?: FakeSpotify.html(request, "")
+                asked.incrementAndGet() == 1 -> {
+                    sent.countDown()
+                    check(start.await(15, TimeUnit.SECONDS)) { "The test did not let the answer start" }
+                    halfWritten(request, "Half an answer", read, rest)
+                }
+                else -> {
+                    check(next.await(15, TimeUnit.SECONDS)) { "The test did not let the next answer come" }
+                    checkNotNull(openAi.answer(request))
+                }
+            }
+        }
+        openAi.reply = { 200 to FakeOpenAi.stream("An answer") }
+        fun written() = shown(model.uiState)?.let { it.text to it.writing }
+
+        try {
+            until("read the account") { model.uiState.chatGpt.email != null }
+            model.ask()
+            until("sent the question") { sent.count == 0L }
+            // From here the main thread shows nothing until it's asked again: what's read is on its way.
+            start.countDown()
+            assertTrue(read.await(15, TimeUnit.SECONDS))
+
+            model.again()
+            idle()
+            assertEquals("" to true, written())
+
+            next.countDown()
+            until("answered again") { written()?.second == false }
+            assertEquals("An answer" to false, written())
+        } finally {
+            listOf(start, rest, next).forEach { it.countDown() }
+        }
+    }
+
     /**
      * Asks a question with [ask] while the one before is half written, with what was read of it not shown yet, as
      * it's read on the network's thread and shown on the main one. [questions] then hold the new one, still to be
