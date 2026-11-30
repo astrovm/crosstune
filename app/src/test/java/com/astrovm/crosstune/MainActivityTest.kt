@@ -7483,6 +7483,21 @@ class MainActivityTest {
     }
 
     @Test
+    fun aCustomDestinationWithNoInstalledHandlerShowsTheLinkError() {
+        DestinationStore(prefs()).apply { setDefault(addCustom("Player", "player://search/{query}")) }
+        shadowOf(app).checkActivities(true)
+        respondWithTrack("Scheme", "Artist · Song")
+        val activity = launch()
+        resolveTyped()
+
+        click(string(R.string.open_in_custom, "Player"))
+
+        waitForText(string(R.string.error_no_app_to_open))
+        assertFalse(activity.isFinishing)
+        assertNull(nextStartedActivity())
+    }
+
+    @Test
     fun addingACustomDestinationCanBeCancelled() {
         launch()
         click(string(R.string.settings_button))
