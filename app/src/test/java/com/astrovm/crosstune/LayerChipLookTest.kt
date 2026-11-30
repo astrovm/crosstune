@@ -1,0 +1,110 @@
+package com.astrovm.crosstune
+
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** How a layer chip and a stacked choice of the picker look: their height by what they hold, and lit with their own colors while on. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class LayerChipLookTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val translation get() = testApp.getString(R.string.lyrics_translation)
+
+    private fun height(description: String): Float = composeRule.named(description).getUnclippedBoundsInRoot().let { (it.bottom - it.top).value }
+
+    private fun Bitmap.has(color: Int): Boolean {
+        val pixels = IntArray(width * height)
+        getPixels(pixels, 0, width, 0, 0, width, height)
+        return color in pixels
+    }
+
+    @Test
+    @Config(qualifiers = "en-w1000dp-h800dp-mdpi")
+    fun aChipInAStackIsAsTallAsATouchTargetNeedsAndNoTaller() {
+        val host = OptionsHost(composeRule)
+        host.learning = Learning(script = Script.JAPANESE)
+        // Too narrow for three labels side by side, wide enough for one beside its icon.
+        host.show(150.dp)
+        assertTrue(!composeRule.labelIsUnder(translation, composeRule.named(translation), translation))
+        assertEquals(48f, height(translation), 0.01f)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w1000dp-h800dp-mdpi", fontScale = 0.85f)
+    fun aChipInARowAtASmallFontIsStillAsTallAsItWouldBeAtTheUsualOne() {
+        val host = OptionsHost(composeRule)
+        host.show(OPTIONS_WIDTH)
+        assertTrue("${height(translation)} tall", height(translation) >= 56f)
+    }
+
+    private fun chipLook(on: Boolean): Pair<OptionsHost, Bitmap> {
+        val host = OptionsHost(composeRule)
+        host.learning = Learning(script = null, translation = on)
+        host.show(300.dp)
+        return host to composeRule.named(translation).captureToImage().asAndroidBitmap()
+    }
+
+    @Test
+    @Config(qualifiers = "en-w1000dp-h800dp-xxhdpi")
+    fun aChipForALayerThatIsOnIsFilledAndItsWordsAndIconAreInTheColorOnThatFill() {
+        val (host, chip) = chipLook(on = true)
+        // Inside the chip at its top, clear of its icon and its words.
+        assertEquals(host.colors.secondaryContainer.toArgb(), chip.getPixel(chip.width / 2, 6))
+        assertTrue(chip.has(host.colors.onSecondaryContainer.toArgb()))
+        assertTrue(!chip.has(host.colors.onSurfaceVariant.toArgb()))
+    }
+
+    @Test
+    @Config(qualifiers = "en-w1000dp-h800dp-xxhdpi")
+    fun aChipForALayerThatIsOffHasAnOutlineAndAQuietIconAndWords() {
+        val (host, chip) = chipLook(on = false)
+        assertEquals(host.colors.outlineVariant.toArgb(), chip.getPixel(chip.width / 2, 0))
+        assertNotEquals(host.colors.secondaryContainer.toArgb(), chip.getPixel(chip.width / 2, 6))
+        assertTrue(chip.has(host.colors.onSurfaceVariant.toArgb()))
+        assertTrue(!chip.has(host.colors.onSecondaryContainer.toArgb()))
+    }
+
+    private fun pillLook(selected: Boolean): Pair<OptionsHost, Bitmap> {
+        val host = OptionsHost(composeRule)
+        host.learning = Learning(script = Script.JAPANESE, wordsAs = if (selected) WordsAs.WRITTEN else WordsAs.KANA)
+        // One under another: too narrow for the three side by side.
+        host.show(150.dp)
+        return host to composeRule.named(choicesOf(Script.JAPANESE).first().description).captureToImage().asAndroidBitmap()
+    }
+
+    @Test
+    @Config(qualifiers = "en-w1000dp-h800dp-xxhdpi")
+    fun theChoiceInUseOfAStackIsFilledAndOutlinedWithItsWordsInTheColorOnThatFill() {
+        val (host, pill) = pillLook(selected = true)
+        assertEquals(host.colors.outline.toArgb(), pill.getPixel(pill.width / 2, 0))
+        assertEquals(host.colors.secondaryContainer.toArgb(), pill.getPixel(pill.width / 2, 8))
+        assertTrue(pill.has(host.colors.onSecondaryContainer.toArgb()))
+    }
+
+    @Test
+    @Config(qualifiers = "en-w1000dp-h800dp-xxhdpi")
+    fun aChoiceNotInUseOfAStackIsOnlyOutlined() {
+        val (host, pill) = pillLook(selected = false)
+        assertEquals(host.colors.outline.toArgb(), pill.getPixel(pill.width / 2, 0))
+        assertNotEquals(host.colors.secondaryContainer.toArgb(), pill.getPixel(pill.width / 2, 8))
+        assertTrue(pill.has(host.colors.onSurface.toArgb()))
+        assertTrue(!pill.has(host.colors.onSecondaryContainer.toArgb()))
+    }
+}

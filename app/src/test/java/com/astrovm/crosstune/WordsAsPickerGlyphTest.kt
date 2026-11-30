@@ -1,0 +1,44 @@
+package com.astrovm.crosstune
+
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** What each choice of the Show as picker shows besides its label, whether the choices share a row or lie one under another. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "en-w1000dp-h800dp-mdpi")
+class WordsAsPickerGlyphTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private fun assertGlyphsOf(script: Script, width: Int, glyphs: List<String>) {
+        val host = OptionsHost(composeRule)
+        host.learning = Learning(script = script)
+        host.show(1000.dp)
+        host.widePx(width)
+        val choices = choicesOf(script)
+        assertEquals(glyphs, choices.map { it.glyph })
+        // Each is drawn, in its own choice and nowhere else.
+        for (choice in choices) composeRule.textIn(choice.description, choice.glyph).assertExists()
+    }
+
+    @Test
+    fun japaneseShowsItsWrittenGlyphKanaAndLatinInARow() = assertGlyphsOf(Script.JAPANESE, 1000, listOf("日", "あ", "Aa"))
+
+    @Test
+    fun japaneseShowsThemOneUnderAnotherToo() = assertGlyphsOf(Script.JAPANESE, 120, listOf("日", "あ", "Aa"))
+
+    @Test
+    fun koreanShowsItsOwnLetter() = assertGlyphsOf(Script.KOREAN, 1000, listOf("한", "Aa"))
+
+    @Test
+    fun chineseShowsItsOwnLetterStacked() = assertGlyphsOf(Script.CHINESE, 120, listOf("中", "Aa"))
+}

@@ -62,6 +62,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SingleChoiceSegmentedButtonRowScope
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Tab
 import androidx.compose.material3.PrimaryTabRow
 import android.os.SystemClock
@@ -1031,30 +1032,30 @@ private fun LayerChips(learning: Learning, actions: ScreenActions, readings: Boo
     val script = learning.script
     // Named as "Show as" is, so Latin letters here read as a line added, not as the words shown another way.
     if (script != null) MenuCaption(R.string.lyrics_add)
+    val widthOf = rememberTextWidth()
+    val glyph = MaterialTheme.typography.titleMedium
+    val iconWidth = with(LocalDensity.current) { CHIP_ICON.roundToPx() }
     val layers = buildList {
         if (readings) {
-            add(ChipLayer(stringResource(R.string.lyrics_reading_options), R.string.lyrics_readings, learning.readings, actions.onReadingsChange) {
-                Text(if (script == Script.JAPANESE) "あ" else "拼", style = MaterialTheme.typography.titleMedium)
+            val letter = if (script == Script.JAPANESE) "あ" else "拼"
+            add(ChipLayer(stringResource(R.string.lyrics_reading_options), R.string.lyrics_readings, learning.readings, actions.onReadingsChange, widthOf(letter, glyph)) { style ->
+                Text(letter, style = style)
             })
         }
         if (script != null && learning.showsAs != WordsAs.LATIN) {
-            add(ChipLayer(stringResource(R.string.lyrics_display_latin), R.string.lyrics_romanized, learning.romanized, actions.onRomanizedChange) {
-                Text("Aa", style = MaterialTheme.typography.titleMedium)
+            add(ChipLayer(stringResource(R.string.lyrics_display_latin), R.string.lyrics_romanized, learning.romanized, actions.onRomanizedChange, widthOf("Aa", glyph)) { style ->
+                Text("Aa", style = style)
             })
         }
-        add(ChipLayer(stringResource(R.string.lyrics_translation), R.string.lyrics_translation, learning.translation, actions.onTranslationChange) {
-            AppIcon(R.drawable.ic_translate, contentDescription = null, modifier = Modifier.size(22.dp))
+        add(ChipLayer(stringResource(R.string.lyrics_translation), R.string.lyrics_translation, learning.translation, actions.onTranslationChange, iconWidth) { _ ->
+            AppIcon(R.drawable.ic_translate, contentDescription = null, modifier = Modifier.size(CHIP_ICON))
         })
     }
     val label = MaterialTheme.typography.labelSmall
-    val widthOf = rememberTextWidth()
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-        val share = (maxWidth - CHIP_GAP * (layers.size - 1)) / layers.size
-        // Side by side while each label fits whole in its share of the row, as at the usual font; else one under another,
-        // each with the whole row and its label beside its icon, rather than a label cut short.
-        val sideBySide = layers.all { layer ->
-            maxOf(widthOf(layer.label, label), CHIP_GLYPH_WIDTH) + CHIP_SIDE_PADDING * 2 <= share
-        }
+    val sidePadding = with(LocalDensity.current) { CHIP_SIDE_PADDING.roundToPx() }
+    // Side by side while each label, or its glyph if that's wider, fits whole in its share of the row; else one under another,
+    // each with the whole row and its label beside its glyph, rather than a label cut short.
+    SideBySideIfTheyFit(layers.map { maxOf(widthOf(it.label, label), it.glyphWidth) + sidePadding * 2 }, CHIP_GAP, Modifier.fillMaxWidth().padding(bottom = 4.dp)) { sideBySide ->
         if (sideBySide) {
             Row(horizontalArrangement = Arrangement.spacedBy(CHIP_GAP), modifier = Modifier.fillMaxWidth()) {
                 layers.forEach { LayerChip(it, stacked = false, Modifier.weight(1f)) }
@@ -1067,12 +1068,26 @@ private fun LayerChips(learning: Learning, actions: ScreenActions, readings: Boo
     }
 }
 
-/** How wide a text is drawn in a style, at the font in use: to see whether it fits before it is laid out. */
+/**
+ * [content], told whether [needs], a width each in pixels, all fit side by side across the row, [gap] apart: each in its equal
+ * share of it, as a row of equal weights gives one. It counts in the pixels the layout works in, which round every gap and
+ * padding by themselves and give an item a pixel less than its share where the row doesn't divide, so a label a pixel short
+ * is never judged to fit and then drawn on two lines.
+ */
 @Composable
-private fun rememberTextWidth(): (String, TextStyle) -> Dp {
+private fun SideBySideIfTheyFit(needs: List<Int>, gap: Dp, modifier: Modifier, content: @Composable (sideBySide: Boolean) -> Unit) {
+    val gapWidth = with(LocalDensity.current) { gap.roundToPx() }
+    BoxWithConstraints(modifier) {
+        val share = (constraints.maxWidth - gapWidth * (needs.size - 1)) / needs.size
+        content(needs.all { it <= share })
+    }
+}
+
+/** How wide a text is drawn in a style, in pixels, at the font in use: to see whether it fits before it is laid out. */
+@Composable
+private fun rememberTextWidth(): (String, TextStyle) -> Int {
     val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    return { text, style -> with(density) { measurer.measure(text, style).size.width.toDp() } }
+    return { text, style -> measurer.measure(text, style).size.width }
 }
 
 /** Between the layers' chips, beside or under each other. */
@@ -1081,11 +1096,14 @@ private val CHIP_GAP = 8.dp
 /** What a chip keeps clear at each side of its label. */
 private val CHIP_SIDE_PADDING = 4.dp
 
-/** At least an icon's width, which a chip with a short label is as wide as. */
-private val CHIP_GLYPH_WIDTH = 24.dp
+/** What a stacked chip or choice keeps clear at its start, and between its glyph and its label. */
+private val STACKED_GAP = 12.dp
 
-/** A layer that can go over the words: what its chip says, what a screen reader calls it, and whether it's on. */
-private class ChipLayer(val label: String, @StringRes val name: Int, val on: Boolean, val onChange: (Boolean) -> Unit, val glyph: @Composable () -> Unit)
+/** How big the translate icon is: not text, so it keeps its own size. */
+private val CHIP_ICON = 22.dp
+
+/** A layer that can go over the words: what its chip says, what a screen reader calls it, whether it's on, and how wide its glyph is, in pixels. */
+private class ChipLayer(val label: String, @StringRes val name: Int, val on: Boolean, val onChange: (Boolean) -> Unit, val glyphWidth: Int, val glyph: @Composable (TextStyle) -> Unit)
 
 /** How big each layer is and where the words sit, then [more]; [folded], behind one row until it's tapped, so the menu stays short. */
 @Composable
@@ -1144,24 +1162,39 @@ private fun LayerChip(layer: ChipLayer, stacked: Boolean, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
     val description = stringResource(layer.name)
-    // At least an icon's height, and taller with a letter at a large font, which a fixed height cuts off.
-    val icon = @Composable { Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.Center) { layer.glyph() } }
-    val words = @Composable { Text(layer.label, style = MaterialTheme.typography.labelSmall) }
     val chip = modifier.heightIn(min = if (stacked) 48.dp else 56.dp).clip(shape)
         .then(if (layer.on) Modifier.background(colors.secondaryContainer) else Modifier.border(1.dp, colors.outlineVariant, shape))
         .toggleable(layer.on, interactionSource = null, indication = focusRing(shape), role = Role.Switch, onValueChange = layer.onChange)
         .semantics { contentDescription = description }
     CompositionLocalProvider(LocalContentColor provides if (layer.on) colors.onSecondaryContainer else colors.onSurfaceVariant) {
         if (stacked) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = chip.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                icon()
-                words()
-            }
+            StackedWords({ layer.glyph(MaterialTheme.typography.labelLarge) }, layer.label, chip)
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = chip.padding(horizontal = CHIP_SIDE_PADDING, vertical = 8.dp)) {
-                icon()
-                words()
+                // At least an icon's height, and taller with a letter at a large font, which a fixed height cuts off.
+                Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.Center) { layer.glyph(MaterialTheme.typography.titleMedium) }
+                Text(layer.label, style = MaterialTheme.typography.labelSmall)
             }
+        }
+    }
+}
+
+/**
+ * A glyph and its label from the start, one beside the other: how a stacked chip and a stacked choice both lie, so the two
+ * stacks one under the other line up on the glyphs' left edge and the labels'. [after] goes behind the label.
+ */
+@Composable
+private fun StackedWords(glyph: @Composable () -> Unit, label: String, modifier: Modifier, after: @Composable () -> Unit = {}) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(STACKED_GAP), modifier = modifier.padding(horizontal = STACKED_GAP, vertical = 8.dp)) {
+        // An icon's room whatever the glyph is, so the labels start at one place; a letter keeps its size at any font, as an icon
+        // does, so a large font's room goes to the label, which is what the words are.
+        val density = LocalDensity.current
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) { glyph() }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.labelSmall)
+            after()
         }
     }
 }
@@ -1360,15 +1393,15 @@ private fun ChoiceRow(text: String, on: Boolean, onChange: (Boolean) -> Unit, be
 }
 
 /**
- * How the words show, picked from written (文), kana (あ, Japanese only) and Latin letters (Aa); the
+ * How the words show, picked from written (the script's own glyph, as 日), kana (あ, Japanese only) and Latin letters (Aa); the
  * menu stays open, to switch on more. The choices share a row while each label fits whole in its share of it;
  * else they go one under another, each across the row with its label beside its glyph, rather than a label cut short.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun WordsAsPicker(script: Script?, selected: WordsAs, onChange: (WordsAs) -> Unit, fromRomaji: Boolean = false) {
+internal fun WordsAsPicker(script: Script, selected: WordsAs, onChange: (WordsAs) -> Unit, fromRomaji: Boolean = false) {
     val choices = buildList {
-        add(AsChoice(WordsAs.WRITTEN, script?.glyph ?: "文", stringResource(R.string.lyrics_as_written), stringResource(R.string.lyrics_display_original)))
+        add(AsChoice(WordsAs.WRITTEN, script.glyph, stringResource(R.string.lyrics_as_written), stringResource(R.string.lyrics_display_original)))
         if (script == Script.JAPANESE) add(AsChoice(WordsAs.KANA, "あ", stringResource(R.string.lyrics_only_kana), stringResource(R.string.lyrics_display_kana)))
         add(AsChoice(WordsAs.LATIN, "Aa", stringResource(R.string.lyrics_only_latin), stringResource(R.string.lyrics_display_latin)))
     }
@@ -1377,26 +1410,23 @@ internal fun WordsAsPicker(script: Script?, selected: WordsAs, onChange: (WordsA
     val widthOf = rememberTextWidth()
     val label = MaterialTheme.typography.labelSmall
     val glyph = MaterialTheme.typography.labelLarge
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-        val share = maxWidth / choices.size
-        val sideBySide = choices.all { choice ->
-            val mark = if (choice.wordsAs == WordsAs.WRITTEN && from != null) FROM_MARK_ROOM else 0.dp
-            maxOf(widthOf(choice.label, label), widthOf(choice.glyph, glyph)) + mark + SEGMENT_SIDE_ROOM * 2 <= share
-        }
+    val (markRoom, sideRoom) = with(LocalDensity.current) { (MARK_SIZE.roundToPx() + MARK_GAP.roundToPx()) to SEGMENT_SIDE_ROOM.roundToPx() }
+    val needs = choices.map { choice ->
+        val mark = if (choice.wordsAs == WordsAs.WRITTEN && from != null) markRoom else 0
+        maxOf(widthOf(choice.label, label), widthOf(choice.glyph, glyph)) + mark + sideRoom * 2
+    }
+    // A segmented row's buttons overlap by their border.
+    SideBySideIfTheyFit(needs, -SegmentedButtonDefaults.BorderWidth, Modifier.fillMaxWidth().padding(bottom = 8.dp)) { sideBySide ->
         if (sideBySide) {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                 choices.forEachIndexed { index, choice ->
-                    WordsAsButton(choice, selected, index, choices.size, from, stacked = false, Modifier.fillMaxHeight(), onChange)
+                    WordsAsButton(choice, selected, index, choices.size, from, onChange)
                 }
             }
         } else {
+            // One group, so a screen reader says "2 of 3" and not "1 of 1" for each.
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().selectableGroup()) {
-                choices.forEach { choice ->
-                    // One button to a row, so each is a whole pill of its own.
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        WordsAsButton(choice, selected, 0, 1, from, stacked = true, Modifier.heightIn(min = 48.dp), onChange)
-                    }
-                }
+                choices.forEach { choice -> WordsAsPill(choice, choice.wordsAs == selected, from, onChange) }
             }
         }
     }
@@ -1408,34 +1438,57 @@ private class AsChoice(val wordsAs: WordsAs, val glyph: String, val name: String
 /** What a segment keeps clear at each side of its words, as Material's own padding does. */
 private val SEGMENT_SIDE_ROOM = 12.dp
 
-/** What the mark of ChatGPT's words takes beside a segment's: its icon and the space before it. */
-private val FROM_MARK_ROOM = 18.dp
+/** ChatGPT's mark beside the written choice, and the space before it. */
+private val MARK_SIZE = 14.dp
+private val MARK_GAP = 4.dp
 
-/** A choice of [WordsAsPicker]: its glyph over its label, or, [stacked], beside it. */
+/** ChatGPT's mark, behind the written choice when its words were found in Latin letters. */
+@Composable
+private fun ChatGptMark(@StringRes from: Int) {
+    AppIcon(R.drawable.ic_translator_chatgpt, contentDescription = stringResource(from), modifier = Modifier.padding(start = MARK_GAP).size(MARK_SIZE))
+}
+
+/** A choice of [WordsAsPicker] in a row: its glyph over its label. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SingleChoiceSegmentedButtonRowScope.WordsAsButton(
-    choice: AsChoice, selected: WordsAs, index: Int, count: Int, from: Int?, stacked: Boolean, modifier: Modifier, onChange: (WordsAs) -> Unit
-) {
+private fun SingleChoiceSegmentedButtonRowScope.WordsAsButton(choice: AsChoice, selected: WordsAs, index: Int, count: Int, from: Int?, onChange: (WordsAs) -> Unit) {
     SegmentedButton(
         selected = selected == choice.wordsAs,
         onClick = { onChange(choice.wordsAs) },
         shape = SegmentedButtonDefaults.itemShape(index, count),
         icon = {},
-        modifier = modifier.semantics { contentDescription = choice.name }
+        modifier = Modifier.fillMaxHeight().semantics { contentDescription = choice.name }
     ) {
-        val words = @Composable {
-            Text(choice.glyph)
-            Text(choice.label, style = MaterialTheme.typography.labelSmall)
+        // The button lays its content's children over one another, so the mark has a row with the words to be beside them.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(choice.glyph, style = MaterialTheme.typography.labelLarge)
+                Text(choice.label, style = MaterialTheme.typography.labelSmall)
+            }
+            if (choice.wordsAs == WordsAs.WRITTEN && from != null) ChatGptMark(from)
         }
-        if (stacked) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { words() }
-        } else {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) { words() }
-        }
-        if (choice.wordsAs == WordsAs.WRITTEN && from != null) {
-            AppIcon(R.drawable.ic_translator_chatgpt, contentDescription = stringResource(from), modifier = Modifier.padding(start = 4.dp).size(14.dp))
-        }
+    }
+}
+
+/**
+ * A choice of [WordsAsPicker] on a row of its own: an outline, filled while it's the one in use, as a segment is, but with
+ * its glyph and label from the start, as a stacked layer chip has them, since the two stacks sit one under the other.
+ */
+@Composable
+private fun WordsAsPill(choice: AsChoice, selected: Boolean, from: Int?, onChange: (WordsAs) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = CircleShape
+    CompositionLocalProvider(LocalContentColor provides if (selected) colors.onSecondaryContainer else colors.onSurface) {
+        StackedWords(
+            glyph = { Text(choice.glyph, style = MaterialTheme.typography.labelLarge) },
+            label = choice.label,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape)
+                .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
+                .border(1.dp, colors.outline, shape)
+                .selectable(selected, interactionSource = null, indication = focusRing(shape), role = Role.RadioButton) { onChange(choice.wordsAs) }
+                .semantics { contentDescription = choice.name },
+            after = { if (choice.wordsAs == WordsAs.WRITTEN && from != null) ChatGptMark(from) }
+        )
     }
 }
 
