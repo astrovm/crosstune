@@ -2511,6 +2511,9 @@ class ReadingsTest {
             assertEquals(listOf("hinomaru jirushi", "marujirushi", "hitokuchi dake de"),
                 Readings.of(listOf("日の丸印", "丸印", "一口だけで"), Script.JAPANESE).map { it.romanized })
             assertEquals(listOf("丸印"), Readings.words("丸印", Script.JAPANESE).map { it.text })
+            // After katakana too, a small one or a long mark at its end; after kana, a number or a particle, it's a mark of its own.
+            assertEquals(listOf("haato jirushi", "sofa jirushi", "koohii jirushi", "maru shirushi", "san shirushi", "haato no shirushi"),
+                Readings.of(listOf("ハート印", "ソファ印", "コーヒー印", "まる印", "三印", "ハートの印"), Script.JAPANESE).map { it.romanized })
         }
         check()
         TestUniDic.reading(::check)

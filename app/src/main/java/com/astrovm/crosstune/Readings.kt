@@ -1471,7 +1471,7 @@ internal object Readings {
 
     private fun originalShiftedWordStays(text: String, span: List<Piece>, ahead: List<Piece>, after: List<Piece>) =
         objectPredicate(ahead, after) || particleBeforeEe(text, span.first(), ahead.lastOrNull()) ||
-            dictionaryWordStays(span.first(), ahead.lastOrNull(), text) || pastVerb(span)
+            interjectionStays(span.first(), text) || pastVerb(span)
 
     private fun shiftedWord(text: String, span: List<Piece>, ahead: List<Piece>, after: List<Piece>): Piece? {
         if (originalShiftedWordStays(text, span, ahead, after)) return null
@@ -1501,19 +1501,10 @@ internal object Readings {
     }
 
     /**
-     * The dictionary's own word at the start of [text] stays: a particle after a noun, where what follows it is an adjective
-     * or an interjection, 母はええ人 is 母は ええ人, not はええ, but a name or a verb by chance, みい in 今日ねみい or しい in
-     * まじやしい, is no word there; and an interjection drawn out, あれえ？ and あれー, huh, not あらい.
+     * An interjection drawn out stays: あれえ？ and あれー, huh, not あらい. A particle after a noun doesn't: みい in 今日ねみい
+     * and しい in まじやしい are no words there. The one particle that does stay, は or や before ええ, [particleBeforeEe] keeps.
      */
-    private fun dictionaryWordStays(first: Piece, before: Piece?, text: String): Boolean {
-        val rest = text.drop(first.surface.length)
-        return when (first.kind) {
-            "助詞" -> first.surface != "よ" && before?.kind == "名詞" &&
-                tokenizer.knownWord(rest)?.partOfSpeechLevel1 in setOf("形容詞", "感動詞")
-            "感動詞" -> rest.all { it in "えー" }
-            else -> false
-        }
-    }
+    private fun interjectionStays(first: Piece, text: String) = first.kind == "感動詞" && text.drop(first.surface.length).all { it in "えー" }
 
     private data class ShiftedMatch(val end: Int, val word: Piece, val particles: List<Piece> = emptyList())
 
@@ -1850,7 +1841,7 @@ internal object Readings {
                 // 印 right after a noun is the second half of a word, said with a voice: 日の丸印 ひのまるじるし, as 矢印 やじるし.
                 // A word JMdict lists, 丸印 まるじるし, it reads whole later.
                 piece.surface == "印" && piece.kana == "しるし" && last != null && last.kind == "名詞" && last.subkind !in NUMBERS &&
-                    last.surface.last().let { isHan(it) || it in 'ァ'..'ヺ' || it == 'ー' } && listed.orEmpty()[last.surface + "印"] == null ->
+                    endsInKanjiOrKatakana(last) && listed.orEmpty()[last.surface + "印"] == null ->
                     out += piece.read("じるし")
                 SAID_ELSEWHERE[piece.surface]?.first == piece.kana -> out += piece.read(SAID_ELSEWHERE.getValue(piece.surface).second)
                 // An adjective's stem can't go on with て or た: 愛して and 楽して are the verbs, あいして and らくして.
@@ -2127,7 +2118,10 @@ internal object Readings {
     private fun plosive(kana: String) = if (kana.first() in "はひふへほ") (kana.first() + 2) + kana.drop(1) else kana
 
     /** Whether 側 after [piece] is a side of it: after kanji or katakana, 反対側 and サーバー側, or a way, こっち側. */
-    private fun sideOf(piece: Piece) = piece.surface in SIDES || piece.surface.last().let { isHan(it) || it in 'ァ'..'ヺ' || it == 'ー' }
+    private fun sideOf(piece: Piece) = piece.surface in SIDES || endsInKanjiOrKatakana(piece)
+
+    /** Whether [piece] ends in kanji or katakana, as the first half of a compound does: 反対, サーバー, 日の丸. */
+    private fun endsInKanjiOrKatakana(piece: Piece) = piece.surface.last().let { isHan(it) || it in 'ァ'..'ヺ' || it == 'ー' }
 
     private val NUMBERS = setOf("数", "数詞")
     private const val RUN_INTO = "かきくけこさしすせそたちつてとはひふへほ"
