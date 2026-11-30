@@ -7,8 +7,10 @@ export const PROGRESS_BAR = '.playbackTimeline__progressWrapper, input[data-test
 
 /** A bar that moved this lately is playing; it moves at least once a second while it does. */
 const MOVING_MS = 1_500;
-/** Deezer's bar moves every 266 ms or so while it plays, 273 at most of 53 moves timed. Two moves this close are one song going on. */
+/** Deezer's bar moves every 266 ms or so while it plays, 273 at most of 53 moves timed. */
 const FINE_STEP_MS = 300;
+/** How far a move of the bar may be from the time since its move before, and still be the song going on. */
+const IN_STEP_SLACK_MS = 100;
 
 /** Where a player says it is, in seconds. */
 export interface Reading {
@@ -37,12 +39,17 @@ export class SecondsClock {
   #fine = false;
   /** Whether a bar in parts of a second moved in step with its move before, so the song is going on. */
   #inStep = false;
+  /** The place last said for a bar in parts of a second. */
+  #said = Number.NEGATIVE_INFINITY;
 
   /** The position in milliseconds, when the bar says [seconds] at [at] (a clock in milliseconds). */
   positionMs(seconds: number, playing: boolean, at: number): number {
     if (!Number.isInteger(seconds)) this.#fine = true;
     if (seconds !== this.#seconds) {
-      this.#inStep = at - this.#changedAt <= FINE_STEP_MS;
+      // In step, the bar went on by about the time since its last move, a step at most: the song plays. A seek
+      // doesn't, nor the bar dragged along while paused, nor the first move after a pause.
+      const since = at - this.#changedAt;
+      this.#inStep = since <= FINE_STEP_MS && Math.abs((seconds - this.#seconds) * 1_000 - since) <= IN_STEP_SLACK_MS;
       this.#changedAt = at;
     }
     // Paused, the part of a second isn't running; once it goes again, it starts over from the bar's next move.
@@ -52,10 +59,14 @@ export class SecondsClock {
     }
     if (!this.#fine) return seconds * 1_000 + Math.min(Math.max(at - this.#movedAt, 0), 999);
     // A bar in parts of a second, Deezer's, says where the song was at its last move, and the song has gone on
-    // since by one step at most. Only a bar moving in step is followed on, as nothing else says it plays: a move
-    // by itself is a seek, or the first after a pause. And never past a step, so once paused the place holds
-    // there, and the lit line doesn't step ahead and back.
-    return seconds * 1_000 + (this.#inStep ? Math.min(Math.max(at - this.#changedAt, 0), FINE_STEP_MS) : 0);
+    // since by one step at most. Only a bar moving in step is followed on, as nothing else says it plays, and
+    // never past a step: once paused the place holds there.
+    const place = seconds * 1_000 + (this.#inStep ? Math.min(Math.max(at - this.#changedAt, 0), FINE_STEP_MS) : 0);
+    // The place held through a pause can be a little past where the song stopped, and the bar's first move
+    // after says so. The place waits for the bar there, so the lit line doesn't step back and ahead again.
+    const ahead = this.#said - place;
+    if (ahead <= 0 || ahead > FINE_STEP_MS) this.#said = place;
+    return this.#said;
   }
 
   /** Whether the bar was moving at [at]: Deezer's says it plays only that way, as it tells the browser nothing. */

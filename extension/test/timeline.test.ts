@@ -89,6 +89,31 @@ test("a seek on Deezer while paused is where the bar says, and doesn't creep", (
   assert.equal(clock.positionMs(41.866, true, 20_366), 41_966);
 });
 
+test("playing again on Deezer after a pause, the position waits for the bar, and doesn't step back", () => {
+  const clock = new SecondsClock();
+  clock.positionMs(3.71, true, 1_000);
+  clock.positionMs(3.976, true, 1_266);
+  // Paused a moment after: the place holds a step on.
+  assert.equal(clock.positionMs(3.976, clock.moving(4_000), 4_000), 4_276);
+  // The bar's first move after says a place before it, and its next is past it.
+  assert.equal(clock.positionMs(4.026, clock.moving(5_000), 5_000), 4_276);
+  assert.equal(clock.positionMs(4.026, clock.moving(5_100), 5_100), 4_276);
+  assert.equal(clock.positionMs(4.292, clock.moving(5_266), 5_266), 4_292);
+  assert.equal(clock.positionMs(4.292, clock.moving(5_366), 5_366), 4_392);
+  // A seek back is a seek, however near: further back than a step, the place is the bar's.
+  assert.equal(clock.positionMs(3.9, clock.moving(5_400), 5_400), 3_900);
+});
+
+test("Deezer's bar dragged along while paused isn't the song going on", () => {
+  const clock = new SecondsClock();
+  clock.positionMs(10.2, false, 1_000);
+  clock.positionMs(15.7, clock.moving(1_030), 1_030);
+  clock.positionMs(22.4, clock.moving(1_060), 1_060);
+  assert.equal(clock.positionMs(30.1, clock.moving(1_090), 1_090), 30_100);
+  assert.equal(clock.positionMs(30.1, clock.moving(1_300), 1_300), 30_100);
+  assert.equal(clock.positionMs(30.1, clock.moving(6_000), 6_000), 30_100);
+});
+
 test("Deezer's bar on a whole second is still Deezer's: it runs on a step, not a second", () => {
   const clock = new SecondsClock();
   clock.positionMs(3.734, true, 1_000);
