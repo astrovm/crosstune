@@ -1056,6 +1056,33 @@ class MatcherCasesTest {
         assertEquals(listOf("song1", "song0"), listOf(find(remaster), find(guest)))
     }
 
+    // The link is as long as the second row, a take of the same title: it opens when its notes say live, on a live
+    // album, or say nothing on a studio one. A dash only parts notes with a space on each side, and a word after the
+    // notes, as after a line break, is no note.
+    @Test
+    fun eachNoteOfALinkedTakeIsReadOnItsOwn() {
+        fun opens(take: String, album: String) = find(Case("take $take", null, linkMs = 240_000, songs = listOf(
+            row("Fake Song", length = "3:30"), row(take, album, length = "4:00")
+        )))
+        val live = "Live at Budokan"
+        val studio = "Fake Album"
+        val takes = listOf(
+            Triple("Fake Song (2012 Remaster)(Live)", live, "song1"),
+            Triple("Fake Song (2012 Remaster)(Live)", studio, "song0"),
+            Triple("Fake Song - Live- 2012 Remaster - Mono", live, "song0"),
+            Triple("Fake Song - Live -2012 Remaster - Mono", live, "song0"),
+            Triple("Fake Song - Live - 2012 Remaster - Mono", live, "song1"),
+            Triple("Fake Song (Mono) - Live", live, "song1"),
+            Triple("Fake Song (Mono)", studio, "song1"),
+            Triple("Fake Song (2012 Remaster)", studio, "song1"),
+            Triple("Fake Song (Remastered 2012) - Live", live, "song1"),
+            Triple("Fake Song (Remaster Live) - Live", live, null),
+            Triple("Fake Song\n- Live (Mono)", live, "song1"),
+            Triple("Fake Song\n- Live (Mono) Tour", live, "song0")
+        )
+        assertEquals(takes.map { it.third }, takes.map { (take, album) -> opens(take, album) })
+    }
+
     @Test
     fun theNamesTheReviewsTriedReadAsMainReadThemOrBetter() {
         // The first review, 3: a sign is no letter, and 4: many songs in one, with a word run on.
