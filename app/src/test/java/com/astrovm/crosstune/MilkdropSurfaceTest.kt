@@ -199,29 +199,35 @@ class MilkdropSurfaceTest {
         val holder = object : SurfaceHolder by view.holder {
             override fun getSurface() = window
         }
-        val closer = Executors.newSingleThreadExecutor()
+        // A broken renderer lock must fail a callback deadline, not keep the test process alive.
+        val callbacks = Executors.newSingleThreadExecutor { task ->
+            Thread(task, "Test surface callbacks").apply { isDaemon = true }
+        }
+        fun changeWindow(change: () -> Unit) = callbacks.submit<Unit> { change() }.get(2, TimeUnit.SECONDS)
         var closing: Future<Unit>? = null
         try {
-            view.onVisibilityAggregated(false)
-            view.surfaceCreated(holder)
-            view.onVisibilityAggregated(true)
+            changeWindow {
+                view.onVisibilityAggregated(false)
+                view.surfaceCreated(holder)
+                view.onVisibilityAggregated(true)
+            }
             Windows.visible.release()
             assertEquals("open", nextCall())
             assertNull(calls.poll(500, TimeUnit.MILLISECONDS))
-            view.surfaceChanged(holder, 0, 220, 140)
+            changeWindow { view.surfaceChanged(holder, 0, 220, 140) }
             assertEquals("size 110×70", nextCall())
             assertEquals("frame", nextCall())
             assertTrue(Windows.swaps.tryAcquire(5, TimeUnit.SECONDS))
 
-            view.onVisibilityAggregated(false)
+            changeWindow { view.onVisibilityAggregated(false) }
             Windows.finished.release()
             assertNull(calls.poll(500, TimeUnit.MILLISECONDS))
-            view.onVisibilityAggregated(true)
+            changeWindow { view.onVisibilityAggregated(true) }
             assertEquals("frame", nextCall())
             assertTrue(Windows.swaps.tryAcquire(5, TimeUnit.SECONDS))
 
             val closeRequested = CountDownLatch(1)
-            val stopped = closer.submit<Unit> {
+            val stopped = callbacks.submit<Unit> {
                 closeRequested.countDown()
                 view.surfaceDestroyed(holder)
             }.also { closing = it }
@@ -232,14 +238,14 @@ class MilkdropSurfaceTest {
             stopped.get(2, TimeUnit.SECONDS)
             assertEquals("close", nextCall())
             assertEquals(listOf("unbind", "surface", "context", "display"), Windows.closed.toList())
-            view.surfaceDestroyed(holder)
+            changeWindow { view.surfaceDestroyed(holder) }
         } finally {
             Windows.visible.release()
             Windows.finished.release()
             try {
-                (closing ?: closer.submit<Unit> { view.surfaceDestroyed(holder) }).get(3, TimeUnit.SECONDS)
+                (closing ?: callbacks.submit<Unit> { view.surfaceDestroyed(holder) }).get(3, TimeUnit.SECONDS)
             } finally {
-                closer.shutdownNow()
+                callbacks.shutdownNow()
                 window.release()
                 surface.release()
             }
