@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import android.app.Service
+import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Looper
 import androidx.lifecycle.Lifecycle
@@ -15,6 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAppOpsManager
 import org.robolectric.shadows.ShadowSettings
@@ -81,19 +83,32 @@ class FloatingLyricsServiceTest {
         }
         val running = Robolectric.buildService(FloatingLyricsService::class.java).create()
         try {
-            // Not through the controller, which waits for the main thread to have nothing left to do.
-            running.get().onStartCommand(null, 0, 1)
-            val looper = shadowOf(Looper.getMainLooper())
-            // Moved again from every measure, the window would be laid out for ever: it settles in far fewer steps.
-            var steps = 0
-            while (!looper.isIdle && steps < 100) {
-                looper.runOneTask()
-                steps++
-            }
-            assertTrue(looper.isIdle)
+            running.startSettled()
         } finally {
             running.destroy()
             FloatingLyricsService.host = null
         }
     }
+}
+
+/**
+ * Starts the floating words as Android does, then lets the main thread finish what that posted, in a bounded number of steps.
+ * Not through the controller, which waits for the main thread to have nothing left to do: a window moved again from every measure
+ * would be laid out for ever, and the test would wait until it timed out. It settles in far fewer steps.
+ */
+internal fun ServiceController<FloatingLyricsService>.startSettled(started: Intent? = intent, startId: Int = 1): ServiceController<FloatingLyricsService> {
+    get().onStartCommand(started, 0, startId)
+    mainThreadSettles()
+    return this
+}
+
+/** Runs what the main thread has left to do now, failing fast rather than waiting for ever on work that keeps posting more. */
+internal fun mainThreadSettles() {
+    val looper = shadowOf(Looper.getMainLooper())
+    var steps = 0
+    while (!looper.isIdle && steps < 100) {
+        looper.runOneTask()
+        steps++
+    }
+    assertTrue("The main thread still had work after $steps steps", looper.isIdle)
 }
