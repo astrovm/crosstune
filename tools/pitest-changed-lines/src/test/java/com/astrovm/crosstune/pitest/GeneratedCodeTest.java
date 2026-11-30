@@ -120,6 +120,35 @@ public class GeneratedCodeTest {
     }
 
     @Test
+    public void aNullReturnIsEquivalentOnlyWhenEveryIncomingValueIsNull() {
+        assertTrue(onlyReturnsNull(false));
+        assertFalse(onlyReturnsNull(true));
+    }
+
+    private static boolean onlyReturnsNull(boolean otherReturnsAnswer) {
+        MethodNode method = new MethodNode(Opcodes.ACC_STATIC, "read", "(Z)Ljava/lang/String;", null, null);
+        Label other = new Label();
+        Label done = new Label();
+        method.visitInsn(Opcodes.ACONST_NULL);
+        method.visitVarInsn(Opcodes.ASTORE, 1);
+        method.visitVarInsn(Opcodes.ILOAD, 0);
+        method.visitJumpInsn(Opcodes.IFEQ, other);
+        method.visitVarInsn(Opcodes.ALOAD, 1);
+        method.visitJumpInsn(Opcodes.GOTO, done);
+        method.visitLabel(other);
+        if (otherReturnsAnswer) method.visitLdcInsn("answer");
+        else method.visitInsn(Opcodes.ACONST_NULL);
+        method.visitLabel(done);
+        method.visitTypeInsn(Opcodes.CHECKCAST, "java/lang/String");
+        method.visitVarInsn(Opcodes.ASTORE, 2);
+        method.visitVarInsn(Opcodes.ALOAD, 2);
+        method.visitInsn(Opcodes.ARETURN);
+        method.visitMaxs(1, 3);
+        GeneratedCode code = GeneratedCode.of(SCREEN, OBJECT, method);
+        return code != null && code.returnsOnlyNull(method.instructions.size() - 1);
+    }
+
+    @Test
     public void theDownloadEofCutoffNeedsARealNonemptyByteRead() {
         assertTrue(GeneratedCode.downloadEofBoundary(downloadRead(65_536, 2)));
         assertFalse(GeneratedCode.downloadEofBoundary(downloadRead(0, 2)));

@@ -82,31 +82,32 @@ final class GeneratedCode {
     boolean returnsOnlyNull(int index) {
         if (method.instructions.get(index).getOpcode() != Opcodes.ARETURN) return false;
         Frame<SourceValue> frame = frames[index];
-        if (frame == null || frame.getStackSize() != 1) return false;
-        var sources = frame.getStack(0).insns;
-        return !sources.isEmpty() && sources.stream().allMatch(source -> source.getOpcode() == Opcodes.ACONST_NULL);
+        return frame != null && frame.getStackSize() == 1 &&
+            onlyConstant(frame.getStack(0), Opcodes.ACONST_NULL, Opcodes.ALOAD, Opcodes.ASTORE, new HashSet<>());
     }
 
     /** A false return is unchanged even when Kotlin saves it in locals while closing files or running finally. */
     boolean returnsOnlyFalse(int index) {
         if (method.instructions.get(index).getOpcode() != Opcodes.IRETURN || !method.desc.endsWith(")Z")) return false;
         Frame<SourceValue> frame = frames[index];
-        return frame != null && frame.getStackSize() == 1 && onlyZero(frame.getStack(0), new HashSet<>());
+        return frame != null && frame.getStackSize() == 1 &&
+            onlyConstant(frame.getStack(0), Opcodes.ICONST_0, Opcodes.ILOAD, Opcodes.ISTORE, new HashSet<>());
     }
 
-    private boolean onlyZero(SourceValue value, Set<AbstractInsnNode> path) {
+    private boolean onlyConstant(SourceValue value, int constant, int load, int store, Set<AbstractInsnNode> path) {
         if (value.insns.isEmpty()) return false;
         for (AbstractInsnNode source : value.insns) {
-            if (source.getOpcode() == Opcodes.ICONST_0) continue;
-            if (!(source instanceof VarInsnNode local) || !path.add(source)) return false;
+            int opcode = source.getOpcode();
+            if (opcode == constant) continue;
+            if (!path.add(source)) return false;
             Frame<SourceValue> at = frames[method.instructions.indexOf(source)];
             if (at == null) return false;
-            SourceValue before = switch (local.getOpcode()) {
-                case Opcodes.ILOAD -> at.getLocal(local.var);
-                case Opcodes.ISTORE -> at.getStack(at.getStackSize() - 1);
-                default -> null;
-            };
-            if (before == null || !onlyZero(before, path)) return false;
+            SourceValue before;
+            if (opcode == load && source instanceof VarInsnNode local) before = at.getLocal(local.var);
+            else if (opcode == store || opcode == Opcodes.CHECKCAST && constant == Opcodes.ACONST_NULL) {
+                before = at.getStack(at.getStackSize() - 1);
+            } else return false;
+            if (!onlyConstant(before, constant, load, store, path)) return false;
             path.remove(source);
         }
         return true;
