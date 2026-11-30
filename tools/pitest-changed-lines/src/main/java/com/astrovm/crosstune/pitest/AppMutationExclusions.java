@@ -32,7 +32,6 @@ final class AppMutationExclusions {
         "ExactReminderRow$lambda$0$0");
     private static final Set<String> MAIN_SCREEN_GLYPHS = Set.of(
         "lambda_603765026$lambda$0", "lambda__521640490$lambda$0", "lambda_1205451222$lambda$0", "lambda__1712586204$lambda$0");
-    private static final Set<String> LABELLED_MAIN_ICONS = Set.of("HistoryRow$lambda$2$3$3", "DestinationPicker$lambda$1");
 
     private AppMutationExclusions() {
     }
@@ -256,15 +255,7 @@ final class AppMutationExclusions {
         // The glyph beside the all songs row's words, and the rule under that row. The rows and their taps stay in scope.
         return owner.equals("com/astrovm/crosstune/ComposableSingletons$PracticeListKt") && method.equals("lambda_1062934023$lambda$0") && appIcon(change) ||
             owner.equals("com/astrovm/crosstune/PracticeListKt") && method.startsWith("PracticeList$lambda$") &&
-                change.equals(CALL + "androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo") ||
-            swipedRowBackground(mutation, change);
-    }
-
-    private static boolean swipedRowBackground(MutationDetails mutation, String change) {
-        // What shows under a row only while it's swiped away. The removal, its undo and the screen reader action stay in scope.
-        return mutation.getId().getLocation().getMethodDesc().startsWith(
-            "(Landroidx/compose/material3/SwipeToDismissBoxState;Landroidx/compose/foundation/layout/RowScope;") &&
-            (change.equals("negated conditional") || change.equals(CALL + "com/astrovm/crosstune/CrosstuneScreenKt::RemoveBackground"));
+                change.equals(CALL + "androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo");
     }
 
     private static boolean mainScreenDecoration(MutationDetails mutation, String method, String change) {
@@ -278,23 +269,17 @@ final class AppMutationExclusions {
         if (owner.equals("com/astrovm/crosstune/ComposableSingletons$CrosstuneScreenKt")) {
             return MAIN_SCREEN_GLYPHS.contains(method) && appIcon(change);
         }
-        // The play glyph on a Recent row's button, which says what it opens, and the glyph beside More in the picker.
-        return owner.equals("com/astrovm/crosstune/CrosstuneScreenKt") && (LABELLED_MAIN_ICONS.contains(method) && appIcon(change) ||
+        // The glyph beside More in the picker.
+        return owner.equals("com/astrovm/crosstune/CrosstuneScreenKt") && (method.equals("DestinationPicker$lambda$1") && appIcon(change) ||
             // The line across the icon of an app a song is missing from. The icon and the words that say so stay in scope.
-            method.equals("ResultCard$lambda$2$2") && change.equals(CALL + "androidx/compose/foundation/layout/BoxKt::Box") ||
-            // What shows under a row while it's swiped away. The removal stays in scope.
-            method.equals("RemoveBackground") && (change.equals("negated conditional") || appIcon(change)) ||
-            swipedRowBackground(mutation, change));
+            method.equals("ResultCard$lambda$2$2") && change.equals(CALL + "androidx/compose/foundation/layout/BoxKt::Box"));
     }
 
     private static boolean cardKindDecoration(String owner, String method, String change) {
         // The glyphs beside Fix reading and New kind, and the space after the first. Their words and taps stay in scope.
-        if (owner.equals("com/astrovm/crosstune/ComposableSingletons$CardTypesPanelKt")) {
-            return (method.equals("lambda__367918779$lambda$0") || method.equals("lambda_1897824761$lambda$0")) &&
-                (appIcon(change) || change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer"));
-        }
-        // The fill and outline of a kind that's on. Its switch state stays in scope.
-        return owner.equals("com/astrovm/crosstune/CardTypesPanelKt") && method.equals("KindFrame") && change.equals("negated conditional");
+        return owner.equals("com/astrovm/crosstune/ComposableSingletons$CardTypesPanelKt") &&
+            (method.equals("lambda__367918779$lambda$0") || method.equals("lambda_1897824761$lambda$0")) &&
+            (appIcon(change) || change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer"));
     }
 
     private static boolean practiceDecoration(String method, String change) {
@@ -304,9 +289,8 @@ final class AppMutationExclusions {
             // The rule between a card's sides, and the space that centers the count done.
             method.equals("CardFace") && change.equals(CALL + "androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo") ||
             method.equals("Done$lambda$0") && change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer") ||
-            // The bars that move while a line plays. Its label and its stop tap are on their row, and stay in scope.
-            method.equals("Bars-kHDZbjc") && (change.equals("changed conditional boundary") || change.equals("negated conditional") ||
-                change.equals("Replaced integer multiplication with division") || change.equals(CALL + "androidx/compose/foundation/layout/BoxKt::Box")) ||
+            // How high each moving bar is at a moment, and one bar more. Whether the bars show at all stays in scope.
+            method.equals("Bars-kHDZbjc") && (change.equals("changed conditional boundary") || change.equals("Replaced integer multiplication with division")) ||
             method.equals("Bars_kHDZbjc$lambda$0$0$0") && change.equals("replaced float return with 0.0f for com/astrovm/crosstune/PracticeScreenKt::Bars_kHDZbjc$lambda$0$0$0") ||
             // No theme's surface is exactly halfway between dark and light, so dark or light there are both right.
             method.equals("Grades$lambda$1") && change.equals("changed conditional boundary");

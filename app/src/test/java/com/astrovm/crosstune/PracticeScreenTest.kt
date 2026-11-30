@@ -461,6 +461,32 @@ class PracticeScreenTest {
         assertEquals(1f, filled(), 0.001f)
     }
 
+    @Test
+    fun whileTheLinePlaysBarsAreDrawnInItsButtonAndOnceItStopsThereAreNone() {
+        composeRule.mainClock.autoAdvance = false
+        var sound by mutableStateOf(LineSound.PLAYING)
+        var bar = Color.Unspecified
+        composeRule.setContent {
+            CrosstuneTheme {
+                bar = MaterialTheme.colorScheme.onPrimaryContainer
+                PracticeScreen(UiState(practice = Practice(queue = listOf(heard), total = 2, sound = sound), cardTypes = hearing), ScreenActions())
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(200)
+        val stop = composeRule.onNodeWithContentDescription(string(R.string.practice_stop))
+        val bounds = stop.getBoundsInRoot()
+        val image = screen()
+        val color = bar.toArgb()
+        // The bars, in the button's own ink, where the play glyph would be.
+        val drawn = (px(bounds.left) until px(bounds.right)).sumOf { x ->
+            (px(bounds.top) until px(bounds.bottom)).count { y -> image.getPixel(x, y) == color }
+        }
+        assertTrue("no bars", drawn > px(3.dp) * px(3.dp))
+        sound = LineSound.PLAYED
+        composeRule.mainClock.advanceTimeBy(200)
+        stop.assertDoesNotExist()
+    }
+
     /** How many of the points round the line's button, where its ring would be, show something over the card. */
     private fun ringAround(sound: LineSound): Int {
         show(UiState(practice = Practice(queue = listOf(heard), total = 2, sound = sound), cardTypes = hearing))

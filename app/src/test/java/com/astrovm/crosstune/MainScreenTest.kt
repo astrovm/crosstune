@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -45,6 +46,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -207,6 +209,54 @@ class MainScreenTest {
         compose.waitForIdle()
         compose.onNodeWithText("Morning").fetchSemanticsNode()
         compose.onNodeWithContentDescription(string(R.string.search_recent)).fetchSemanticsNode()
+    }
+
+    @Test
+    fun aRecentRowsButtonShowsItsPlayGlyph() {
+        show(UiState(history = listOf(entry("Night", "Band"))))
+        // Its button has no words on screen, so the glyph is all there is to see of it.
+        val button = compose.onNodeWithContentDescription(string(R.string.history_open, "Night")).fetchSemanticsNode().boundsInRoot
+        assertTrue("$button", ink(button) > 0.5f)
+    }
+
+    @Test
+    // Dense enough that the magnifier's lens is wider than its edge's blur.
+    @Config(qualifiers = "+xxhdpi")
+    fun recentsSearchButtonShowsASearchGlyphWhileClosedAndACrossWhileOpen() {
+        show(UiState(history = listOf(entry("Night Sky", "Band"))))
+        // At an icon's middle, a cross is drawn and a magnifier's lens is empty: the middle against the button's corner.
+        fun middleDrawn(description: Int): Float {
+            val image = compose.onNodeWithContentDescription(string(description)).captureToImage().asAndroidBitmap()
+            val middle = Color(image.getPixel(image.width / 2, image.height / 2))
+            val corner = Color(image.getPixel(2, 2))
+            return abs(middle.red - corner.red) + abs(middle.green - corner.green) + abs(middle.blue - corner.blue)
+        }
+        middleDrawn(R.string.search_recent).let { assertTrue("closed: $it", it < 0.3f) }
+        compose.onNodeWithContentDescription(string(R.string.search_recent)).performClick()
+        compose.waitForIdle()
+        middleDrawn(R.string.close_recent_search).let { assertTrue("open: $it", it > 0.3f) }
+    }
+
+    @Test
+    fun aRecentRowHeldPartWaySwipedShowsTheErrorColorAndABinOnTheSideItLeaves() {
+        showTyped(UiState(history = listOf(entry("Night", "Band"))))
+        val row = compose.onNode(hasText("Night") and SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions))
+        val bounds = row.fetchSemanticsNode().boundsInRoot
+        assertSwipeShows(bounds, colors.errorContainer) { row.performTouchInput { it() } }
+    }
+
+    @Test
+    fun aPracticeListRowHeldPartWaySwipedShowsTheErrorColorAndABinOnTheSideItLeaves() {
+        val line = SavedLine("Night sky", translation = "Cielo", title = "Demo", artist = "Band")
+        compose.setContent {
+            CrosstuneTheme {
+                colors = MaterialTheme.colorScheme
+                PracticeList(UiState(savedLines = listOf(line), cardTypes = DEFAULT_CARD_TYPES), ScreenActions(), onBack = {})
+            }
+        }
+        compose.waitForIdle()
+        val row = compose.onNode(hasText("Demo") and hasClickAction())
+        assertSwipeShows(row.fetchSemanticsNode().boundsInRoot, colors.errorContainer) { row.performTouchInput { it() } }
     }
 
     @Test
@@ -418,6 +468,30 @@ class MainScreenTest {
     }
 
     /** How far what's drawn in [area] stands out from the pixel at its top left corner, at its strongest. */
+    /**
+     * At rest, nothing of [error] shows in the row at [bounds]. Held a third of the way swiped toward its start (a touch
+     * down and moves, no lift), the end it leaves is [error], with a bin 24 to 48dp in from that end.
+     */
+    private fun assertSwipeShows(bounds: Rect, error: Color, touch: (androidx.compose.ui.test.TouchInjectionScope.() -> Unit) -> Unit) {
+        fun near(pixel: Int) = Color(pixel).let { abs(it.red - error.red) + abs(it.green - error.green) + abs(it.blue - error.blue) < 0.08f }
+        // Across the row's middle, each pixel from [from] to [to] dp in from its end.
+        fun across(from: Int, to: Int): List<Int> {
+            val image = compose.onRoot().captureToImage().asAndroidBitmap()
+            return ((bounds.right - dp(to)).roundToInt() until (bounds.right - dp(from)).roundToInt()).map { image.getPixel(it, bounds.center.y.roundToInt()) }
+        }
+        assertEquals(0, across(2, 80).count(::near))
+        touch {
+            down(Offset(width - 10f, height / 2f))
+            // Past the touch slop first, then a third of the row.
+            moveBy(Offset(-20f, 0f))
+            moveBy(Offset(-width / 3f, 0f))
+        }
+        compose.waitForIdle()
+        val beside = across(52, 80) + across(2, 20)
+        assertTrue("no error color: ${beside.map { Integer.toHexString(it) }.distinct()}", beside.all(::near))
+        assertTrue("no bin", across(24, 48).any { !near(it) })
+    }
+
     private fun ink(area: Rect): Float {
         val image = compose.onRoot().captureToImage().asAndroidBitmap()
         val behind = Color(image.getPixel(area.left.roundToInt() + 1, area.top.roundToInt() + 1))

@@ -145,18 +145,19 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
-    public void theMainScreensLabelledGlyphsAndStandInsAreLeftOutButItsWordsAndIconsAreNot() {
+    public void theMainScreensLabelledGlyphsAndStandInsAreLeftOutButItsWordsIconsAndSwipeAreNot() {
         String screen = "com/astrovm/crosstune/CrosstuneScreenKt";
         String file = "CrosstuneScreen.kt";
         String glyph = "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc";
         String text = "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk";
-        for (String method : new String[] {"HistoryRow$lambda$2$3$3", "DestinationPicker$lambda$1", "RemoveBackground"}) {
-            assertTrue(method, AppMutationExclusions.ignore(changedCall(screen, file, method, glyph)));
-            assertFalse(method, AppMutationExclusions.ignore(changedCall(screen, file, method, text)));
-        }
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "DestinationPicker$lambda$1", glyph)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "DestinationPicker$lambda$1", text)));
+        // The Recent row's play glyph is all its button shows, and the bin is what a swipe shows it does: both in scope.
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "HistoryRow$lambda$2$3$3", glyph)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "RemoveBackground", glyph)));
         assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "SongSearchSheet$lambda$2", glyph)));
         assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "PlaylistSongs$lambda$2", "negated conditional")));
-        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "RemoveBackground", "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "RemoveBackground", "negated conditional")));
         String box = "removed call to androidx/compose/foundation/layout/BoxKt::Box";
         assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "ResultCard$lambda$2$2", box)));
         assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "ResultCard$lambda$2$2", "removed call to com/astrovm/crosstune/CrosstuneScreenKt::DestinationIcon-6a0pyJM")));
@@ -173,21 +174,23 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.ignore(changedCall(actions, file, "_init_$lambda$38", "replaced boolean return with true for com/astrovm/crosstune/ScreenActions::_init_$lambda$38")));
         assertFalse(AppMutationExclusions.ignore(changedCall(actions, file, "_init_$lambda$37", "replaced boolean return with false for com/astrovm/crosstune/ScreenActions::_init_$lambda$37")));
         assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "_init_$lambda$37", "replaced boolean return with true for com/astrovm/crosstune/ScreenActions::_init_$lambda$37")));
-        // A swiped Recent row's background, but not the row.
+        // A swiped Recent row's background is in scope, as the row is.
         String swiped = "(Landroidx/compose/material3/SwipeToDismissBoxState;Landroidx/compose/foundation/layout/RowScope;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;";
-        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "HistoryRow$lambda$0", swiped, "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "HistoryRow$lambda$0", swiped, "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "HistoryRow$lambda$0", swiped, "removed call to com/astrovm/crosstune/CrosstuneScreenKt::RemoveBackground")));
         assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "HistoryRow$lambda$2", "negated conditional")));
     }
 
     @Test
-    public void whatShowsUnderASwipedRowIsDecorationButTheRowIsNot() {
+    public void theAllSongsRowsRuleAndGlyphAreDecorationButASwipedRowsBackgroundIsNot() {
         String list = "com/astrovm/crosstune/PracticeListKt";
         String file = "PracticeList.kt";
         String swiped = "(Landroidx/compose/material3/SwipeToDismissBoxState;Landroidx/compose/foundation/layout/RowScope;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;";
         String row = "(Lcom/astrovm/crosstune/PracticeSong;Lcom/astrovm/crosstune/ScreenActions;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;";
         String under = "removed call to com/astrovm/crosstune/CrosstuneScreenKt::RemoveBackground";
-        assertTrue(AppMutationExclusions.ignore(changedCall(list, file, "PracticeList$lambda$19$1$1", swiped, under)));
-        assertTrue(AppMutationExclusions.ignore(changedCall(list, file, "PracticeList$lambda$19$1$1", swiped, "negated conditional")));
+        // The error color and the bin are the only sign of what the swipe does before it's done.
+        assertFalse(AppMutationExclusions.ignore(changedCall(list, file, "PracticeList$lambda$19$1$1", swiped, under)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(list, file, "PracticeList$lambda$19$1$1", swiped, "negated conditional")));
         assertFalse(AppMutationExclusions.ignore(changedCall(list, file, "PracticeList$lambda$19$1$3$3", row, "negated conditional")));
         assertFalse(AppMutationExclusions.ignore(changedCall(list, file, "PracticeList$lambda$19$1$3$3", row, "removed call to com/astrovm/crosstune/ComponentsKt::CoverArt-942rkJo")));
         String rule = "removed call to androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo";
@@ -200,11 +203,12 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
-    public void aKindOfCardsLitLookAndTheGlyphsBesideItsButtonsAreDecorationButItsSwitchIsNot() {
+    public void theGlyphsBesideTheKindsButtonsAreDecorationButAKindsLitLookAndSwitchAreNot() {
         String glyph = "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc";
         String kinds = "com/astrovm/crosstune/CardTypesPanelKt";
         String panel = "CardTypesPanel.kt";
-        assertTrue(AppMutationExclusions.ignore(changedCall(kinds, panel, "KindFrame", "negated conditional")));
+        // Lit and outlined is how a kind shows it's on, without a word.
+        assertFalse(AppMutationExclusions.ignore(changedCall(kinds, panel, "KindFrame", "negated conditional")));
         assertFalse(AppMutationExclusions.ignore(changedCall(kinds, panel, "KindRow$lambda$0", "negated conditional")));
         assertFalse(AppMutationExclusions.ignore(changedCall(kinds, panel, "KindFrame", "removed call to androidx/compose/material3/SurfaceKt::Surface-T9BRK9s")));
         String beside = "com/astrovm/crosstune/ComposableSingletons$CardTypesPanelKt";
@@ -217,7 +221,7 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
-    public void thePracticeScreensGlyphsRuleAndMovingBarsAreDecorationButItsGradesAndWordsAreNot() {
+    public void thePracticeScreensGlyphsRuleAndBarHeightsAreDecorationButItsBarsGradesAndWordsAreNot() {
         String screen = "com/astrovm/crosstune/PracticeScreenKt";
         String file = "PracticeScreen.kt";
         String icon = "removed call to androidx/compose/material3/IconKt::Icon-ww6aTOc";
@@ -233,8 +237,11 @@ public class ChangedLinesFactoryTest {
         String rule = "removed call to androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo";
         assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "CardFace", rule)));
         assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "CardFace", "negated conditional")));
-        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "Bars-kHDZbjc", "negated conditional")));
-        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "Bars-kHDZbjc", "removed call to androidx/compose/foundation/layout/BoxKt::Box")));
+        // The bars are what shows a line plays, so a change that leaves none is in scope; how high one is at a moment isn't.
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "Bars-kHDZbjc", "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "Bars-kHDZbjc", "removed call to androidx/compose/foundation/layout/BoxKt::Box")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "Bars-kHDZbjc", "changed conditional boundary")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "Bars-kHDZbjc", "Replaced integer multiplication with division")));
         assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "Bars_kHDZbjc$lambda$0$0$0", "replaced float return with 0.0f for com/astrovm/crosstune/PracticeScreenKt::Bars_kHDZbjc$lambda$0$0$0")));
         assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "SoundButton", "negated conditional")));
         assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "Grades$lambda$1", "changed conditional boundary")));

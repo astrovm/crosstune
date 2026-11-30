@@ -9,7 +9,11 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.platform.ViewRootForTest
@@ -90,10 +94,15 @@ class CardTypesPanelTest {
         )
         composeRule.setContent {
             back = checkNotNull(LocalOnBackPressedDispatcherOwner.current) { "Expected a back dispatcher" }.onBackPressedDispatcher
-            CrosstuneTheme { PracticeScreen(state, actions) }
+            CrosstuneTheme {
+                colors = MaterialTheme.colorScheme
+                PracticeScreen(state, actions)
+            }
         }
         composeRule.waitForIdle()
     }
+
+    private lateinit var colors: ColorScheme
 
     private fun openOptions() {
         composeRule.onNodeWithContentDescription(string(R.string.practice_card_options)).performClick()
@@ -183,6 +192,28 @@ class CardTypesPanelTest {
         // Between the words and how they read: what they mean, the arrow and the sound, each 14 dp with 4 dp around.
         assertEquals(4 * 4f + 3 * 14f, (kana.left - small.right).value, 1f)
         assertTrue("Latin letters come after the reading", latin.left > kana.right)
+    }
+
+    @Test
+    fun aKindThatsOnIsLitAndOutlinedAndOneThatsOffIsNeither() {
+        show()
+        openOptions()
+        val image = composeRule.onRoot().captureToImage().asAndroidBitmap()
+        fun px(dp: Dp) = with(composeRule.density) { dp.roundToPx() }
+        fun same(a: Int, b: Int) = Color(a).let { x -> Color(b).let { y -> kotlin.math.abs(x.red - y.red) + kotlin.math.abs(x.green - y.green) + kotlin.math.abs(x.blue - y.blue) < 0.03f } }
+        // The kind's fill beside its first mark, and its frame's own edge 12dp to the left of that.
+        fun look(title: Int): Pair<Int, Int> {
+            val row = composeRule.onNodeWithContentDescription(string(title)).getBoundsInRoot()
+            val y = px((row.top + row.bottom) / 2)
+            return image.getPixel(px(row.left) + 2, y) to image.getPixel(px(row.left - 12.dp) + 1, y)
+        }
+        // Read it is on, Hear it is off.
+        val (onFill, onEdge) = look(R.string.card_type_read)
+        val (offFill, offEdge) = look(R.string.card_type_hear)
+        assertTrue("off is lit: ${Integer.toHexString(offFill)}", same(offFill, colors.surfaceContainerHighest.toArgb()))
+        assertTrue("off is outlined", same(offEdge, offFill))
+        assertFalse("on isn't lit: ${Integer.toHexString(onFill)}", same(onFill, colors.surfaceContainerHighest.toArgb()))
+        assertFalse("on isn't outlined", same(onEdge, onFill))
     }
 
     @Test
