@@ -156,6 +156,54 @@ class ShazamSignatureTest {
     }
 
     @Test
+    fun theQuietestUsablePeakPassesUnlessTheSpreadHasAStrongerOneAtItsPitch() {
+        val pass = FirstPeakPass()
+        val minimumPower = 1.0 / 64
+        pass.spectrum[ONE_KHZ_BIN] = Math.nextDown(minimumPower)
+        pass.earliestSpread[ONE_KHZ_BIN - 1] = pass.spectrum[ONE_KHZ_BIN]
+        assertTrue(pass.peaks().isEmpty())
+
+        pass.spectrum[ONE_KHZ_BIN] = minimumPower
+        pass.earliestSpread[ONE_KHZ_BIN - 1] = minimumPower
+        val peak = pass.peaks().getValue(1).single()
+        assertEquals(0, peak.pass)
+        assertEquals(1000.0, hz(peak), 0.0)
+
+        pass.earliestSpread[ONE_KHZ_BIN - 1] = 2 * minimumPower
+        assertTrue(pass.peaks().isEmpty())
+    }
+
+    @Test
+    fun aRoundedFlatPeakStaysInItsFrequencyBin() {
+        val pass = FirstPeakPass()
+        // The center and upper power have the same magnitude. The lower magnitude is one step smaller.
+        // Their curvature rounds to zero, even though the difference between the neighbors does not.
+        val center = Double.fromBits(4_616_189_701_403_423_858L)
+        val upper = Double.fromBits(4_616_189_701_403_423_854L)
+        val lower = Double.fromBits(4_616_189_701_403_423_853L)
+        pass.spectrum[ONE_KHZ_BIN - 1] = lower
+        pass.spectrum[ONE_KHZ_BIN] = center
+        pass.spectrum[ONE_KHZ_BIN + 1] = upper
+        pass.earliestSpread[ONE_KHZ_BIN - 3] = lower
+        for (index in ONE_KHZ_BIN - 2..ONE_KHZ_BIN) pass.earliestSpread[index] = center
+        pass.earliestSpread[ONE_KHZ_BIN + 1] = upper
+
+        assertEquals(1000.0, hz(pass.peaks().getValue(1).single()), 0.0)
+    }
+
+    private class FirstPeakPass {
+        private val spectra = Array(256) { DoubleArray(1025) }
+        private val spread = Array(256) { DoubleArray(1025) }
+        val spectrum get() = spectra[0]
+        val earliestSpread get() = spread[253]
+
+        fun peaks() = sortedMapOf<Int, MutableList<SignaturePeak>>().apply {
+            ShazamSignature.pickPeaks(spectra, spread, position = 46, pass = 0, bands = this)
+        }
+    }
+
+
+    @Test
     fun silenceHasNoPeaks() {
         assertEquals(emptyMap<Int, List<SignaturePeak>>(), ShazamSignature.peaks(ShortArray(48_000)))
         // Nor does anything shorter than the delay before the first check.
@@ -257,5 +305,9 @@ class ShazamSignatureTest {
         val uri = ShazamSignature.uri(samples)
         assertTrue(uri.startsWith("data:audio/vnd.shazam.sig;base64,"))
         assertArrayEquals(ShazamSignature.create(samples), Base64.getDecoder().decode(uri.substringAfter(",")))
+    }
+
+    private companion object {
+        const val ONE_KHZ_BIN = 128
     }
 }

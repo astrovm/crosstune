@@ -78,7 +78,7 @@ internal object ShazamSignature {
         return bands
     }
 
-    private fun pickPeaks(
+    fun pickPeaks(
         spectra: Array<DoubleArray>,
         spread: Array<DoubleArray>,
         position: Int,
