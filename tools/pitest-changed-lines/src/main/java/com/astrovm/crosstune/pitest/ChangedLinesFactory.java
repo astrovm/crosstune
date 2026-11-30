@@ -163,6 +163,9 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
                 case "com/astrovm/crosstune/ShazamSignature" -> method.name.equals("pickPeaks") &&
                     method.desc.equals("([[D[[DIILjava/util/Map;)V") &&
                     GeneratedCode.shazamFirstPeakTie(method.instructions.get(mutation.getInstructionIndex()));
+                // At equality no silence is missing. Passing an empty array from this branch cannot add samples.
+                case "com/astrovm/crosstune/PlayedSound$open$1" -> method.name.equals("read") && method.desc.equals("([SII)I") &&
+                    GeneratedCode.emptyOutputMixGap(method.instructions.get(mutation.getInstructionIndex()));
                 default -> false;
             };
         }

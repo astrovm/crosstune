@@ -300,6 +300,29 @@ final class GeneratedCode {
         return false;
     }
 
+    /** At equality there are no missing samples. The resampler already drained every complete sample. */
+    static boolean emptyOutputMixGap(AbstractInsnNode instruction) {
+        if (!(instruction instanceof JumpInsnNode noGap) || noGap.getOpcode() != Opcodes.IF_ICMPLE ||
+            !(previousCode(noGap) instanceof VarInsnNode read) || read.getOpcode() != Opcodes.ILOAD ||
+            !(previousCode(read) instanceof VarInsnNode expected) || expected.getOpcode() != Opcodes.ILOAD) return false;
+        var size = nextCode(noGap);
+        for (int argument : new int[] {Opcodes.ALOAD, Opcodes.ALOAD, Opcodes.ALOAD, Opcodes.ILOAD, Opcodes.ALOAD, Opcodes.DLOAD, Opcodes.ALOAD}) {
+            if (size == null || size.getOpcode() != argument) return false;
+            size = nextCode(size);
+        }
+        if (!(size instanceof VarInsnNode count) || count.getOpcode() != Opcodes.ILOAD || count.var != expected.var ||
+            !(nextCode(count) instanceof VarInsnNode recorded) || recorded.getOpcode() != Opcodes.ILOAD || recorded.var != read.var) return false;
+        var subtract = nextCode(recorded);
+        if (subtract == null || subtract.getOpcode() != Opcodes.ISUB ||
+            !(nextCode(subtract) instanceof IntInsnNode array) || array.getOpcode() != Opcodes.NEWARRAY || array.operand != Opcodes.T_INT) return false;
+        var start = nextCode(array);
+        if (start == null || start.getOpcode() != Opcodes.ICONST_0) return false;
+        var take = nextCode(start);
+        return methodCall(take, "com/astrovm/crosstune/PlayedSound", "access$open$take",
+            "(Ljava/util/ArrayList;Lkotlin/jvm/internal/Ref$IntRef;Lkotlin/jvm/internal/Ref$IntRef;ILkotlin/jvm/internal/Ref$DoubleRef;DLkotlin/collections/ArrayDeque;[II)V") &&
+            take.getOpcode() == Opcodes.INVOKESTATIC && nextCode(take) == nextCode(noGap.label);
+    }
+
     private static AbstractInsnNode beforeOpcodes(AbstractInsnNode node, int... opcodes) {
         for (int opcode : opcodes) {
             node = previousCode(node);
