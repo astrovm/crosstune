@@ -74,7 +74,8 @@ final class GeneratedCode {
     /** Whether the instruction at [index] works on what Kotlin or Compose keep rather than on the app's own values. */
     boolean at(int index) {
         AbstractInsnNode instruction = method.instructions.get(index);
-        return returnsSuspended(instruction) || composeVarargCheck(instruction) || takesGenerated(instruction, new HashSet<>());
+        return returnsSuspended(instruction) || composeVarargCheck(instruction) || composeNullableEnumCheck(instruction) ||
+            takesGenerated(instruction, new HashSet<>());
     }
 
     /** A return is unchanged by replacing it with null only if all incoming paths already push null. */
@@ -112,6 +113,24 @@ final class GeneratedCode {
 
     private static boolean composerCall(AbstractInsnNode node, String name, String descriptor) {
         return node instanceof MethodInsnNode call && COMPOSER.equals(call.owner) && name.equals(call.name) && descriptor.equals(call.desc);
+    }
+
+    /** Compose converts a nullable enum to its ordinal or -1 only to compare the parameter with the previous frame. */
+    private static boolean composeNullableEnumCheck(AbstractInsnNode instruction) {
+        if (!(instruction instanceof JumpInsnNode present) || present.getOpcode() != Opcodes.IFNONNULL) return false;
+        AbstractInsnNode composer = beforeOpcodes(present, Opcodes.DUP, Opcodes.ALOAD);
+        if (composer == null || composer.getOpcode() != Opcodes.ALOAD) return false;
+        AbstractInsnNode pop = nextCode(present);
+        if (pop == null || pop.getOpcode() != Opcodes.POP) return false;
+        AbstractInsnNode missing = nextCode(pop);
+        if (missing == null || missing.getOpcode() != Opcodes.ICONST_M1) return false;
+        if (!(nextCode(missing) instanceof JumpInsnNode join) || join.getOpcode() != Opcodes.GOTO ||
+            !(nextCode(present.label) instanceof TypeInsnNode cast) || cast.getOpcode() != Opcodes.CHECKCAST ||
+            !cast.desc.equals("java/lang/Enum") || nextCode(join) != cast) return false;
+        AbstractInsnNode ordinal = nextCode(cast);
+        if (!methodCall(ordinal, "java/lang/Enum", "ordinal", "()I")) return false;
+        AbstractInsnNode compare = nextCode(ordinal);
+        return compare == nextCode(join.label) && composerCall(compare, "changed", "(I)Z");
     }
 
     /** The strictness of the minimum's tie check cannot change the date string it gives back. */

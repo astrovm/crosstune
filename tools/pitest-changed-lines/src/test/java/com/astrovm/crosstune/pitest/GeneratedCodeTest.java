@@ -108,6 +108,34 @@ public class GeneratedCodeTest {
     }
 
     @Test
+    public void aNullableEnumIsOnlyGeneratedWhenComparedWithThePreviousFrame() {
+        assertTrue(generated(nullableEnumOrdinal(true), Opcodes.IFNONNULL));
+        assertFalse(generated(nullableEnumOrdinal(false), Opcodes.IFNONNULL));
+    }
+
+    private static MethodNode nullableEnumOrdinal(boolean compose) {
+        MethodNode method = new MethodNode(Opcodes.ACC_STATIC, "status", "(Ljava/lang/Enum;L" + COMPOSER + ";I)Z", null, null);
+        Label present = new Label();
+        Label check = new Label();
+        method.visitVarInsn(Opcodes.ALOAD, 1);
+        method.visitVarInsn(Opcodes.ALOAD, 0);
+        method.visitInsn(Opcodes.DUP);
+        method.visitJumpInsn(Opcodes.IFNONNULL, present);
+        method.visitInsn(Opcodes.POP);
+        method.visitInsn(Opcodes.ICONST_M1);
+        method.visitJumpInsn(Opcodes.GOTO, check);
+        method.visitLabel(present);
+        method.visitTypeInsn(Opcodes.CHECKCAST, "java/lang/Enum");
+        method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/Enum", "ordinal", "()I", false);
+        method.visitLabel(check);
+        if (compose) method.visitMethodInsn(Opcodes.INVOKEINTERFACE, COMPOSER, "changed", "(I)Z", true);
+        else method.visitMethodInsn(Opcodes.INVOKESTATIC, SCREEN, "isError", "(Ljava/lang/Object;I)Z", false);
+        method.visitInsn(Opcodes.IRETURN);
+        method.visitMaxs(3, 3);
+        return method;
+    }
+
+    @Test
     public void theUnnamedDefaultArgumentMaskIsCompose() {
         MethodNode method = checking(m -> {
             m.visitVarInsn(Opcodes.ILOAD, 3);
