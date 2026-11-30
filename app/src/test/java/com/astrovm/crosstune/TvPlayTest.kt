@@ -243,6 +243,38 @@ class TvPlayTest {
     }
 
     @Test
+    fun homeOrTheAppsUsedLatelyTakeTheCoverAwayWithTheAppItCovers() {
+        launch()
+        val floating = playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+        fun closes(reason: String) {
+            app.sendBroadcast(Intent(FloatingLyricsService.CLOSE_SYSTEM_DIALOGS).putExtra(FloatingLyricsService.CLOSE_REASON, reason))
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        // Android closes what shows over apps for more than leaving the app, e.g. the power menu: the cover stays then.
+        closes("globalactions")
+        assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+        assertTrue(model().uiState.coveringApp)
+        // Home leaves the app for the launcher, and the cover goes with the app, as Back from the main screen would.
+        closes("homekey")
+        assertTrue(shadowOf(floating.get()).isStoppedBySelf)
+        assertFalse(model().uiState.coveringApp)
+    }
+
+    @Test
+    fun theAppsUsedLatelyTakeTheCoverAwayToo() {
+        launch()
+        val floating = playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+        app.sendBroadcast(Intent(FloatingLyricsService.CLOSE_SYSTEM_DIALOGS).putExtra(FloatingLyricsService.CLOSE_REASON, "recentapps"))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(shadowOf(floating.get()).isStoppedBySelf)
+        assertFalse(model().uiState.coveringApp)
+    }
+
+    @Test
     fun backThatTheKeyboardTookLeavesTheCoverAsItIs() {
         launch()
         val floating = playCovered()
