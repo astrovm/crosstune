@@ -1251,8 +1251,8 @@ internal class MediaSessionPlayback(
     /**
      * Whether [metadata] is of an ad, as this app marks one. YouTube Music and YouTube have rules of their own for their
      * ads, see [songUnderAd]: YouTube Music keeps the song's name through its ads, and the bar and the player keep the song.
-     * Neither was seen to mark one: two YouTube Music ads in a row on the Samsung (2026-11-30) said no mark. Should either
-     * start to, its own rules still hold.
+     * YouTube Music was seen not to mark its ads: two in a row on the Samsung (2026-11-30) said no mark. YouTube's weren't
+     * seen, as none came in 7 videos. Should either mark them, its own rules still hold.
      */
     private fun MediaController.marksAd(metadata: MediaMetadata): Boolean =
         MusicService.ofPackage(packageName) !in YOUTUBE_APPS && metadata.getLong(ADVERTISEMENT) != 0L
