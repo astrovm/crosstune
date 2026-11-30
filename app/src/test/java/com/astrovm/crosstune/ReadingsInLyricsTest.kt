@@ -5,7 +5,6 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Looper
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -153,8 +152,5 @@ class ReadingsInLyricsTest {
         }
     }
 
-    private fun waitUntil(condition: () -> Boolean) = composeRule.waitUntil(5_000) {
-        shadowOf(Looper.getMainLooper()).idle()
-        condition()
-    }
+    private fun waitUntil(condition: () -> Boolean) = composeRule.waitUntilRunningMain(condition = condition)
 }

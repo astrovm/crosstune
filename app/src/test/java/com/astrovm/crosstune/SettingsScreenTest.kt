@@ -479,7 +479,7 @@ class SettingsScreenTest {
         val works = Notices.all.map { it.name }
         fun row(name: String) = composeRule.onNode(hasText(name) and hasClickAction()).fetchSemanticsNode().boundsInRoot
         fun pixels() = composeRule.onRoot().captureToImage().toPixelMap()
-        composeRule.waitUntil(10_000) { composeRule.onAllNodes(hasText(works.first()) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitUntilRunningMain(10_000) { composeRule.onAllNodes(hasText(works.first()) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         var image = pixels()
         val top = row(works.first())
         // A pixel in from each side: outside a round corner, inside a square one.
@@ -505,7 +505,7 @@ class SettingsScreenTest {
         composeRule.onNode(hasText(works.last()) and hasClickAction()).performClick()
         val pieces = LicenseCache.split(Notices.all.last())
         // It's split off the main thread.
-        composeRule.waitUntil(10_000) { cache.pieces(works.last()) != null }
+        composeRule.waitUntilRunningMain(10_000) { cache.pieces(works.last()) != null }
         composeRule.waitForIdle()
         image = pixels()
         end = row(works.last())
@@ -538,7 +538,7 @@ class SettingsScreenTest {
         }
         val work = Notices.all.first().name
         val row = composeRule.onNode(hasText(work) and hasClickAction())
-        composeRule.waitUntil(10_000) { composeRule.onAllNodes(hasText(work) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitUntilRunningMain(10_000) { composeRule.onAllNodes(hasText(work) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         // At the row's end, inside its 20dp of padding.
         fun chevron(): IntRect {
             val bounds = row.fetchSemanticsNode().boundsInRoot
@@ -548,7 +548,7 @@ class SettingsScreenTest {
         assertTrue(image.drawsIn(chevron()))
         assertEquals(false to true, image.overAndUnder(chevron()))
         row.performClick()
-        composeRule.waitUntil(10_000) { cache.pieces(work) != null }
+        composeRule.waitUntilRunningMain(10_000) { cache.pieces(work) != null }
         composeRule.waitForIdle()
         image = composeRule.onRoot().captureToImage().toPixelMap()
         assertEquals(true to false, image.overAndUnder(chevron()))
