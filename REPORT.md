@@ -112,3 +112,71 @@ Japanese (3 choices), Chinese and Korean (2 choices), the `fromRomaji` mark, sel
 ## Other bugs
 
 None found and left open in this round.
+
+## Mutants (PIT, the 14 not caught on PR #1338)
+
+PIT ran on the changed lines of `LyricsScreen.kt` (`git diff origin/main -U0`, 196 lines), with `-PmutateTests=` set to the tests that can kill them, after `./gradlew --stop`.
+
+| Run | Generated | Killed | Not killed |
+|---|---|---|---|
+| 1, the new tests, parameterized ones included | 89 | 62 | 27 |
+| 2, the boundary test made plain `@Config` methods, `updateScope` and the ternary operand rules in the filter | 83 | 78 | 5 |
+| 3 (final), the restart-scope null check and unnamed `$default` mask rules in the filter | 69 | 69 (100%) | 0 |
+
+The final run is 756 tests for 69 mutants. Last commit it ran on: `1a651901` (plus `52d5e86e`, a test-only edit afterwards).
+
+Finding: PIT cannot run the cases of a `ParameterizedRobolectricTestRunner` class, so those cases killed nothing. Run 1 had 27 survivors for that reason. The exact-boundary checks are now plain `@Config` methods (`LayoutChoiceBoundaryTest`, commit `15105408`). The parameterized `*FitTest` classes stay as the 16-locale sweep.
+
+The 14, one by one (line numbers are from `a84e8b6a`; the lines moved):
+
+1. `layers.size - 1` (1052): the fit helper's gap count. Killed by `LayoutChoiceBoundaryTest`, which fails one pixel either side of the row/stack boundary with 1, 2 and 3 chips.
+2. `<=` (1056): same helper, the fit comparison. Killed by the same test at the exact width (row) and one pixel less (stack).
+3. `48.dp else 56.dp` (1150): the chip's minimum height. Killed by `LayerChipLookTest` (48 dp stacked, at least 56 dp in a row).
+4. Background versus border (1151): killed by `LayerChipLookTest`, which reads pixels: a chip that is on is filled, off is outlined.
+5. Content colour (1154): killed by `LayerChipLookTest` (the label and icon colours on and off, at xxhdpi).
+6. and 7. `script?.glyph ?: "文"` (1371, two mutants): gone. `WordsAsPicker` now takes a non-null `Script` (`WordsOptions` never shows it without one), so there is no fallback glyph to mutate. `WordsAsPickerGlyphTest` checks each script's own glyph.
+8. and 9. Mark condition (1383, two mutants): killed by `WordsAsPickerLayoutTest` (the ChatGPT mark is there with `fromRomaji = true` and only on the written choice, in both layouts).
+10. `<=` (1384): the picker's fit comparison. Killed by `LayoutChoiceBoundaryTest` at the exact width and one pixel less.
+11. `AsChoice.getGlyph` replaced by "" (1406): killed by `WordsAsPickerGlyphTest` and `WordsAsPickerLayoutTest`.
+12. "Replaced bitwise OR with AND" (1422): Compose's own `$changed | 1` code, not the app's. It was not covered by the existing filter. `GeneratedCode` now treats the last `int` parameter after the `Composer` as Compose's, even when it has no name in the local variable table (`$default`), and the ternary operand of a Compose check. Tests: `GeneratedCodeTest`.
+13. Removed glyph `Text` (1428): killed by `WordsAsPickerGlyphTest` and `LayerChipsLayoutTest` (the glyph and the letter are shown, in a row and in a stack).
+14. `updateScope` removed, no coverage (1440): Compose's restart of a composable, not the app's. `ChangedLinesFactory.isJunk` now drops `ScopeUpdateScope::updateScope`; `GeneratedCode` drops the `dup; ifnull` on the `endRestartGroup()` result. Tests: `ChangedLinesFactoryTest.composesRestartOfAComposableOnChangedLinesIsntMutatedButTheAppsOwnCallIs` and `GeneratedCodeTest` (the app's own call and the app's own null checks are still mutated).
+
+Note for the parent: `AppMutationExclusions.java` does not exist on `main` or on `fix/layer-chips-fit`. It is only on the unmerged `mutants/*` branches. I fixed the rule that does exist (`GeneratedCode` in `tools/pitest-changed-lines`, and `isJunk`) instead, narrowly, each with a test that keeps the app's own code mutated.
+
+## Review (9 items from the read-only review of PR #1338)
+
+All nine were real. None rejected.
+
+1. One `selectableGroup`: fixed, `c2c8d084`. The picker's row is one `SingleChoiceSegmentedButtonRow` (its buttons are selectable already) and the stack is one `Column(...).selectableGroup()` of `selectable(role = RadioButton)` pills, so a screen reader counts three in one group in both layouts. `assertOneGroup` (in `LyricsLayersTestSupport`) checks one parent, a selectable group, and exactly one selected, for the chips and the choices, in `WordsAsPickerLayoutTest` and `LayerChipsLayoutTest`.
+2. A pill look when stacked: fixed, `c2c8d084`. Stacked choices are `CircleShape` pills, outlined, the selected one filled with the container colour, glyph and label at the same x as a stacked chip's (24 dp glyph slot, then `STACKED_GAP`). Test: `stackedChipsAndChoicesStartTheirLabelsAtTheSameEdge`, and `LayerChipLookTest` reads the pixels. Picture: `shots/1321/review-after-de-2.0-both-stacks-menu.png` (German, 2.0, both stacks in view).
+3. One helper, chips measured by `widthOf`: fixed, `c2c8d084`. `SideBySideIfTheyFit(needs, gap, ...)` is used by `LayerChips` and `WordsAsPicker`; `CHIP_GLYPH_WIDTH` is gone; the chips' glyph is measured (`glyphWidth`). One finding on the way: a glyph slot as wide as the widest glyph made "Übersetzung" and "Tłumaczenie" break inside a word at 3.2 in de and pl, so the glyph sits in a fixed 24 dp slot and is drawn at font scale 1.
+4. The fit check in px, at a fractional density: fixed, `c2c8d084` and `15105408`. `rememberTextWidth()` returns px, and the helper's share is `(maxWidth - gapPx * (n - 1)) / n` in integers, as the layout rounds it (each `Dp.roundToPx()` rounded apart). `LayoutChoiceBoundaryTest` measures that a row at `whole` px fits and a stack at `whole - 1` px comes out stacked, at 1.0, 2.625 (420dpi) and 2.8125 (450dpi) px per dp, in English and German, and for Japanese at font 0.85 where the icon is wider than the label. Chips 1 to 3, and the picker with and without romaji.
+5. (a) The floating settings test: fixed, `c2c8d084`. `FloatingWordsOptionsFitTest` runs the real `FloatingOverApps` at German 2.0, taps `floating_customize` then `lyrics_learn`, and checks the choices stay inside the panel (the panel's edge is the right edge of the first choice). (b) The remote test: fixed. `WordsAsPickerLayoutTest` and `LayerChipsLayoutTest` press Down from the last chip and assert where focus lands (the next thing under the stack, not a chip).
+6. Segments share top and bottom: fixed, `c2c8d084`. `WordsAsPickerLayoutTest` at English 1.3 with `fromRomaji = true`: every segment has the same top and bottom. (Measured: the mark made one segment taller before I wrapped the label and the mark in a Row.)
+7. The ChatGPT mark beside the label, no overlap: fixed, `c2c8d084`. Measured first: on `main` the mark overlaps the label in the row layout (`SegmentedButton` puts its content's children over one another). The Column and the mark are now in a Row. The test asserts the mark's left edge is at or past the label's right edge in the row and the stack. Picture: `shots/1321/review-after-de-2.0-both-stacks-with-mark-menu.png`.
+8. Test time: fixed, `c2c8d084`. The fit classes use `WordsOptions` alone with `createComposeRule` (one case per locale and scale: 16 x 2 = 32 per class); the real-screen classes are plain and few.
+
+   | Class | Tests | Time |
+   |---|---|---|
+   | `LayerChipsFitTest` | 32 | 19.0 s |
+   | `WordsAsPickerFitTest` | 32 | 17.1 s |
+   | `LayerChipLookTest` | 8 | 13.4 s |
+   | `FloatingWordsOptionsFitTest` | 1 | 12.8 s |
+   | `LayerChipsLayoutTest` | 13 | 4.7 s |
+   | `LayoutChoiceBoundaryTest` | 6 | 2.6 s |
+   | `WordsAsPickerLayoutTest` | 13 | 1.8 s |
+   | `WordsAsPickerTest` | 4 | 1.7 s |
+   | `WordsAsPickerGlyphTest` | 4 | 0.3 s |
+
+   The nine together: 73 s of test time (class-by-class sums). Before, the four classes of the PR's first two commits took about 139 s (the old `LayerChipsFitTest` with 96 full-screen cases, the old picker fit class, and the two layout classes). So the PR adds about 66 s less than it did, not more, and the target (under 1 minute added to CI) holds: the new classes replace the old ones.
+9. Shared code, one class per file: fixed, `c2c8d084`. `LyricsLayersTestSupport.kt` holds `textLayout()`, the word-break check, `APP_LANGUAGES` (the 16 locales; `CardToolsFitTest` uses it too), `OptionsHost`, `assertChipsFit`, `assertChoicesFit` and `assertOneGroup`. Each test class is in its own file named after it.
+
+## Checks on the last commit (`52d5e86e`)
+
+1. PIT on the changed lines: 69 mutants, 69 killed.
+2. `:app:detekt`, `:app:lintDebug`, `:app:noUnsafeCalls`: BUILD SUCCESSFUL. The baseline did not grow; no `@Suppress`, no `!!` (the `assertOneGroup` helper had two, replaced by `checkNotNull`, in `52d5e86e`).
+3. The touched classes (LayerChips*, WordsAsPicker*, LayoutChoiceBoundary, FloatingWordsOptionsFit, LayerChipLook, LyricsWordsOptionsTest, TvTest, FloatingMenuTest, LyricsToolsTest, CardToolsFitTest, LyricsOptionsTest) and `:pitest-changed-lines:test` (23 tests): pass.
+4. Kover: not the whole suite (too long here). With the touched classes only, every changed line of `LyricsScreen.kt` has an instruction covered (115 instrumented changed lines, 0 uncovered). CI runs the real gate.
+5. English 1.0 picture: pixel-identical to the "before" picture (`review-after-en-1.0-menu.png` against `picker-before-en-1.0-menu.png`, no differing pixel; the PNG bytes differ only in encoding).
+6. Not checked: a real phone, light and pure black themes, RTL (no RTL locale), a real remote.
