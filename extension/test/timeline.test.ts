@@ -53,11 +53,14 @@ test("a seek lands on the new second", () => {
   assert.equal(clock.positionMs(120, true, 1_800), 120_500);
 });
 
-test("Deezer's bar, in parts of a second a few times one, adds only the time since its last move", () => {
+test("Deezer's bar, in parts of a second a few times one, is where the song is, and stays there once paused", () => {
   const clock = new SecondsClock();
   assert.equal(clock.positionMs(3.71316, true, 1_000), 3_713.16);
-  assert.equal(clock.positionMs(3.71316, true, 1_200), 3_913.16);
   assert.equal(clock.positionMs(3.973111, true, 1_260), 3_973.111);
+  // Paused: the bar stops, and it still counts as moving for a while, yet the position doesn't run on.
+  assert.equal(clock.positionMs(3.973111, clock.moving(2_000), 2_000), 3_973.111);
+  assert.equal(clock.moving(2_000), true);
+  assert.equal(clock.positionMs(3.973111, clock.moving(3_000), 3_000), 3_973.111);
 });
 
 test("a bar is moving while it changes, and stopped once it hasn't for a while", () => {

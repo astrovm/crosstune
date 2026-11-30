@@ -40,6 +40,9 @@ export class SecondsClock {
       this.#seconds = seconds;
       this.#movedAt = at;
     }
+    // A bar in parts of a second, Deezer's, says where it is by itself. Adding the time since it moved would
+    // run on past a pause until the bar is seen to have stopped, and the lit line would step ahead and back.
+    if (!Number.isInteger(seconds)) return seconds * 1_000;
     return seconds * 1_000 + Math.min(Math.max(at - this.#movedAt, 0), 999);
   }
 
