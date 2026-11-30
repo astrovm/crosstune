@@ -969,6 +969,17 @@ class MatcherCasesTest {
         assertEquals("song1", find(Case("unread length", null, songs = listOf(row("Fake Song", length = "4:00"), row("Fake Song", length = "x:30")))))
     }
 
+    // A title that names its part is explicit, so the link's length is no reason to open a live take of it, as it is
+    // for a plain title. With Apple's take 30 s off the link, neither row is sure.
+    @Test
+    fun theLinksLengthPicksNoLiveTakeOfANamedPart() {
+        val opens = listOf("Fake Song", "Fake Song Pt. 2").map { title ->
+            find(Case(title, null, title = title, lengthMs = 210_000, linkMs = 240_000,
+                songs = listOf(row(title, length = "3:30"), row("$title (Live)", "Live at Budokan", length = "4:00"))))
+        }
+        assertEquals(listOf("song1", null), opens)
+    }
+
     // A title that is only its part, as Part 2, has no name to hold the row's part to.
     @Test
     fun aPartWithNoNameIsNoPartToPick() {
@@ -999,6 +1010,14 @@ class MatcherCasesTest {
                 assertEquals(case.what, case.main, find(case.copy(linkMs = 447_000, picked = picked)))
             }
         }
+    }
+
+    // A song's album is read for a disco note even when the row runs as long as Apple's take. Only a video's second
+    // column, its views, isn't an album.
+    @Test
+    fun thePickerReadsADiscoNoteOnASongsAlbumAtAnyLength() {
+        val rows = listOf(listOf(row("Fake Song", "Album (Disco Ver.)")), listOf(row("偽の歌", "Album (Disco Ver.)")))
+        assertEquals(listOf(null, null), rows.map { find(Case("album note", null, songs = it, picked = 0)) })
     }
 
     @Test
