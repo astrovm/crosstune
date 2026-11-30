@@ -7,16 +7,25 @@ import android.icu.util.MeasureUnit
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.Hyphens
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
@@ -36,9 +45,21 @@ internal class MenuValues(private val rule: ComposeContentTestRule, private val 
         )
     )
 
+    /** What the values are drawn in, and what measures them, as the menu has them. */
+    lateinit var body: TextStyle
+    private lateinit var measurer: TextMeasurer
+    lateinit var density: Density
+
     fun show(phone: Phone = Phone.OTHER) {
         state = state.copy(phone = phone)
-        rule.setContent { CrosstuneTheme { LyricsScreen(state, ScreenActions()) } }
+        rule.setContent {
+            CrosstuneTheme {
+                body = MaterialTheme.typography.bodyMedium
+                measurer = rememberTextMeasurer()
+                density = LocalDensity.current
+                LyricsScreen(state, ScreenActions())
+            }
+        }
         rule.waitForIdle()
         rule.onAllNodes(hasContentDescription(testApp.getString(R.string.lyrics_learn)))[0].performClick()
         rule.waitForIdle()
@@ -50,6 +71,22 @@ internal class MenuValues(private val rule: ComposeContentTestRule, private val 
     fun into(tag: String?, chatGpt: Boolean) {
         state = state.copy(learning = state.learning.copy(into = tag, chatGptTranslation = chatGpt))
         rule.waitForIdle()
+    }
+
+    /** The widest word of [text] in [style], in pixels: a word ends at a space or a hyphen. */
+    fun widest(text: String, style: TextStyle): Int = text.split(Regex("(?<=-)|\\s+")).maxOf { measurer.measure(it, style).size.width }
+
+    /** The room the value [text] has at the end of its row when it is under the row's name, in pixels, less its [mark], if it has one: the menu's width less its padding and the chevron. */
+    fun roomOf(text: String, mark: String? = null): Float = with(density) {
+        val card = rule.onNodeWithTag(DISPLAY_OPTIONS_TAG).fetchSemanticsNode().size.width
+        val marked = mark?.let { flag -> rule.onAllNodes(hasText(flag) and hasAnyAncestor(hasTestTag(DISPLAY_OPTIONS_TAG)), useUnmergedTree = true).onFirst().fetchSemanticsNode().size.width + 6.dp.roundToPx() } ?: 0
+        (card - 32.dp.roundToPx() - 18.dp.roundToPx() - marked).toFloat()
+    }
+
+    /** The lines [text] is drawn in, with the layout of its value in the menu. */
+    fun layoutOf(text: String): TextLayoutResult {
+        val inMenu = hasAnyAncestor(hasTestTag(DISPLAY_OPTIONS_TAG))
+        return rule.onAllNodes(hasText(text) and inMenu, useUnmergedTree = true).onFirst().textLayout()
     }
 
     /** What each value says, as its row draws it, with [tag] picked to translate into. */

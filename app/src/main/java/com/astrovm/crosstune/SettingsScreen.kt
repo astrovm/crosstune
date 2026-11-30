@@ -1518,11 +1518,11 @@ private fun MenuRow(
     menu: @Composable (close: () -> Unit) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
-    // The mark's own width, as it is drawn, for what the value has left of the row.
+    // The mark's width with its gap, as it is drawn, for what the value has left of the row; none without a mark.
     var markWidth by remember { mutableIntStateOf(0) }
     BoxWithConstraints(Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = true }.then(modifier)) {
         val density = LocalDensity.current
-        val beside = with(density) { inset.roundToPx() * 2 + (VALUE_CHEVRON + VALUE_CHEVRON_GAP).roundToPx() + if (shownMark == null) 0 else markWidth + VALUE_MARK_GAP.roundToPx() }
+        val beside = with(density) { inset.roundToPx() * 2 + (VALUE_CHEVRON + VALUE_CHEVRON_GAP).roundToPx() + markWidth }
         // At the row's width, under the name, where the value is longest; beside it, it fits in one line.
         val size = rememberValueSize(shown, MaterialTheme.typography.bodyMedium, constraints.maxWidth - beside)
         LabelAndValue(
@@ -1531,7 +1531,7 @@ private fun MenuRow(
         ) {
             Box {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    shownMark?.let { Box(Modifier.padding(end = VALUE_MARK_GAP).onSizeChanged { markWidth = it.width }) { it() } }
+                    shownMark?.let { Box(Modifier.onSizeChanged { markWidth = it.width }.padding(end = VALUE_MARK_GAP)) { it() } }
                     // A word is never broken, but at a hyphen it has: in a size where the longest of them fits, its lines as close as that size has them.
                     val usual = MaterialTheme.typography.bodyMedium
                     Text(
