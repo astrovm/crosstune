@@ -48,6 +48,30 @@ public class ChangedLinesFactoryTest {
         String words = "removed call to androidx/compose/ui/text/AnnotatedString$Builder::append";
         assertTrue(AppMutationExclusions.ignore(changedCall(fix, "FixCenter.kt", "bold", emphasis)));
         assertFalse(AppMutationExclusions.ignore(changedCall(fix, "FixCenter.kt", "bold", words)));
+
+        String widget = "com/astrovm/crosstune/CrosstuneWidgetKt";
+        String gap = "removed call to androidx/glance/layout/SpacerKt::Spacer";
+        String logo = "removed call to com/astrovm/crosstune/CrosstuneWidgetKt::Logo";
+        assertTrue(AppMutationExclusions.ignore(changedCall(widget, "CrosstuneWidget.kt", "WidgetContent$lambda$0$0", gap)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(widget, "CrosstuneWidget.kt", "WidgetContent$lambda$0$0", logo)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(widget, "CrosstuneWidget.kt", "Logo", gap)));
+
+        String frame = "com/astrovm/crosstune/FloatingLyricsService$GestureFrame";
+        String floating = "FloatingLyricsService.kt";
+        String took = "replaced boolean return with true for " + frame + "::dispatchTouchEvent";
+        String boundary = "changed conditional boundary";
+        assertTrue(AppMutationExclusions.ignore(changedCall(frame, floating, "dispatchTouchEvent", took)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(frame, floating, "dispatchTouchEvent",
+            "replaced boolean return with false for " + frame + "::dispatchTouchEvent")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(frame, floating, "onMeasure", boundary)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(frame, floating, "drag", boundary)));
+        assertFalse(AppMutationExclusions.ignore(changedCall("com/astrovm/crosstune/FloatingLyricsService", floating, "onMeasure", boundary)));
+
+        String like = "com/astrovm/crosstune/AppAction";
+        assertTrue(AppMutationExclusions.ignore(changedCall(like, "Playback.kt", "getAction", "replaced return value with \"\" for " + like + "::getAction")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(like, "Playback.kt", "getName", "replaced return value with \"\" for " + like + "::getName")));
+        assertFalse(AppMutationExclusions.ignore(changedCall("com/astrovm/crosstune/Queued", "Playback.kt", "getAction",
+            "replaced return value with \"\" for com/astrovm/crosstune/AppAction::getAction")));
     }
 
     private static MutationDetails changedCall(String owner, String file, String method, String change) {

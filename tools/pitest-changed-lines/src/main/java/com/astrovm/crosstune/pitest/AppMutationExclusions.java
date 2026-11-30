@@ -100,7 +100,18 @@ final class AppMutationExclusions {
             case "MainViewModel.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MainViewModel") &&
                 method.equals("getUiState$delegate") && mutation.getId().getLocation().getMethodDesc().equals("(Lcom/astrovm/crosstune/MainViewModel;)Ljava/lang/Object;") &&
                 change.equals("replaced return value with null for com/astrovm/crosstune/MainViewModel::getUiState$delegate");
-            case "FloatingLyricsService.kt" -> SERVICE_LIFECYCLE.contains(change);
+            // The words' window takes every touch in its own onTouchEvent, so Android is told it took one anyway. At a top of 0
+            // the words are already at the top: only a drag moves them, and its end keeps where they are.
+            case "FloatingLyricsService.kt" -> SERVICE_LIFECYCLE.contains(change) ||
+                mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/FloatingLyricsService$GestureFrame") &&
+                    (method.equals("dispatchTouchEvent") &&
+                        change.equals("replaced boolean return with true for com/astrovm/crosstune/FloatingLyricsService$GestureFrame::dispatchTouchEvent") ||
+                        method.equals("onMeasure") && change.equals("changed conditional boundary"));
+            // These spacers only set the gaps between the widget's logo, name and buttons. Its words, pictures and actions stay in scope.
+            case "CrosstuneWidget.kt" -> method.startsWith("WidgetContent$lambda$") && change.equals(CALL + "androidx/glance/layout/SpacerKt::Spacer");
+            // Nothing reads a like's action but its equality, which reads the field: the like is pressed by the session's own action.
+            case "Playback.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/AppAction") && method.equals("getAction") &&
+                change.equals("replaced return value with \"\" for com/astrovm/crosstune/AppAction::getAction");
             // Android's Activity callback is separate from how the song is opened, which stays in scope.
             case "OpenSongActivity.kt" -> method.equals("onCreate") && change.equals(CALL + "android/app/Activity::onCreate");
             case "RootShell.kt" -> rootShell(mutation, method, change);

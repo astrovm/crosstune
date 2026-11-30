@@ -5586,6 +5586,20 @@ class ListeningTest {
 
     private fun overlay(service: FloatingLyricsService): View = overlays(service).single { it !is ImageView }
 
+    /** Where Android has [view]'s window, as the service last told it, rather than the service's own copy of it. */
+    private fun shownAt(view: View): WindowManager.LayoutParams = ReflectionHelpers.getField(view.parent, "mWindowAttributes")
+
+    /** One of the words' own buttons: [sizeDp] across, its icon white, a quarter in from the edge of a round [fill]. */
+    private fun assertFloatingButton(button: ImageView, sizeDp: Int, fill: Int) {
+        val size = (sizeDp * app.resources.displayMetrics.density).toInt()
+        assertEquals(size, button.layoutParams.width)
+        assertEquals(size / 4, button.paddingLeft)
+        assertEquals(android.graphics.PorterDuffColorFilter(android.graphics.Color.WHITE, android.graphics.PorterDuff.Mode.SRC_ATOP), button.colorFilter)
+        val spot = button.background as android.graphics.drawable.GradientDrawable
+        assertEquals(android.graphics.drawable.GradientDrawable.OVAL, spot.shape)
+        assertEquals(fill, spot.color?.defaultColor)
+    }
+
     /** The button beside locked words, which still takes a touch. */
     private fun unlockButton(service: FloatingLyricsService): ImageView? =
         overlays(service).filterIsInstance<ImageView>().singleOrNull { it.contentDescription == string(R.string.floating_unlock) }
@@ -5616,6 +5630,7 @@ class ListeningTest {
         shadowOf(Looper.getMainLooper()).idle()
         val window = view.layoutParams as WindowManager.LayoutParams
         assertEquals(app.resources.displayMetrics.heightPixels - view.measuredHeight, window.y)
+        assertEquals(window.y, shownAt(view).y)
         assertEquals(100_000, prefs().getInt("floating_top", -1))
     }
 
@@ -5629,11 +5644,12 @@ class ListeningTest {
         fun margin() = (32 * app.resources.displayMetrics.density).toInt()
         assertEquals(app.resources.displayMetrics.widthPixels - 2 * margin(), window.width)
         assertEquals(app.resources.displayMetrics.widthPixels - window.width, window.x)
-        // Turned narrower, they fit it.
-        org.robolectric.RuntimeEnvironment.setQualifiers("w300dp-h700dp")
+        // Turned narrower, on a sharper screen, they fit it.
+        org.robolectric.RuntimeEnvironment.setQualifiers("w300dp-h700dp-xhdpi")
         floating.get().onConfigurationChanged(app.resources.configuration)
         assertEquals(app.resources.displayMetrics.widthPixels - 2 * margin(), window.width)
         assertEquals(app.resources.displayMetrics.widthPixels - window.width, window.x)
+        assertEquals(window.width, shownAt(view).width)
         // On a big screen, they're no wider than reads at a glance.
         org.robolectric.RuntimeEnvironment.setQualifiers("w1200dp-h800dp-xhdpi")
         floating.get().onConfigurationChanged(app.resources.configuration)
@@ -5641,20 +5657,25 @@ class ListeningTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h2000dp-xhdpi")
     fun lockedWordsAlwaysHaveAWayOutEvenFloatingLockedFromLastTime() {
-        // Locked when they last floated, and with no notification to unlock them from.
-        prefs().edit().putBoolean("floating_locked", true).commit()
+        // Locked when they last floated, at the bottom, lower than they fit, and with no notification to unlock them from.
+        prefs().edit().putBoolean("floating_locked", true).putInt("floating_top", 100_000).commit()
         val floating = floatOverApps(FakeHearing())
         val service = floating.get()
-        assertTrue((overlay(service).layoutParams as WindowManager.LayoutParams).flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(shownAt(overlay(service)).flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
         val unlock = checkNotNull(unlockButton(service)) { "Expected unlockButton(service) to be non-null" }
         assertEquals(string(R.string.floating_unlock), unlock.contentDescription)
         assertTrue(unlock.drawable != null)
-        // It takes touches, at the words' top right corner.
+        assertFloatingButton(unlock, sizeDp = 48, fill = 0xCC000000.toInt())
+        // It takes touches, at the words' top right corner, moved up with them.
         val button = unlock.layoutParams as WindowManager.LayoutParams
         assertTrue(button.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE == 0)
         val words = overlay(service).layoutParams as WindowManager.LayoutParams
         assertEquals(words.y, button.y)
+        assertEquals(shownAt(overlay(service)).y, shownAt(unlock).y)
+        assertTrue(shownAt(unlock).y < 100_000)
         assertEquals(words.x + words.width - button.width, button.x)
 
         unlock.performClick()
@@ -5719,14 +5740,14 @@ class ListeningTest {
         // Locked, touches go through to the app below, and the notification can unlock them.
         click(string(R.string.floating_customize))
         click(string(R.string.floating_lock))
-        val window = overlay(service).layoutParams as WindowManager.LayoutParams
+        val window = shownAt(overlay(service))
         assertTrue(window.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
         assertEquals(0.8f, window.alpha)
         assertTrue(prefs().getBoolean("floating_locked", false))
         val locked = shadowOf(service.getSystemService(NotificationManager::class.java)).allNotifications.single()
         assertEquals(listOf(string(R.string.floating_unlock), string(R.string.floating_close)), locked.actions.map { it.title.toString() })
         floating.command(FloatingLyricsService.ACTION_UNLOCK)
-        assertTrue((overlay(service).layoutParams as WindowManager.LayoutParams).flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE == 0)
+        assertTrue(shownAt(overlay(service)).flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE == 0)
         assertFalse(prefs().getBoolean("floating_locked", true))
 
         // Open Crosstune, in their settings, brings it back, and back in sight they stop floating.
@@ -5766,14 +5787,18 @@ class ListeningTest {
         val view = overlay(floating.get())
         val top = (view.layoutParams as WindowManager.LayoutParams).y
         assertEquals(300, top)
-        fun touch(action: Int, y: Float) = MotionEvent.obtain(0, 0, action, 100f, y, 0).also { view.dispatchTouchEvent(it) }.recycle()
-        // On the words, a finger's wobble is still a tap; past it, a drag.
-        touch(MotionEvent.ACTION_DOWN, 20f)
-        touch(MotionEvent.ACTION_MOVE, 21f)
+        fun touch(action: Int, y: Float): Boolean = MotionEvent.obtain(0, 0, action, 100f, y, 0).let { view.dispatchTouchEvent(it).also { _ -> it.recycle() } }
+        // On the words, a finger's wobble, as far as Android's slop, is still a tap; past it, a drag. Android is told
+        // each touch was taken, by the words and then by their window, as it moves under the finger.
+        val slop = android.view.ViewConfiguration.get(view.context).scaledTouchSlop
+        assertTrue(touch(MotionEvent.ACTION_DOWN, 20f))
+        assertTrue(touch(MotionEvent.ACTION_MOVE, 20f + slop))
+        assertEquals(top, (view.layoutParams as WindowManager.LayoutParams).y)
         touch(MotionEvent.ACTION_MOVE, 320f)
-        touch(MotionEvent.ACTION_MOVE, 420f)
-        touch(MotionEvent.ACTION_UP, 420f)
+        assertTrue(touch(MotionEvent.ACTION_MOVE, 420f))
+        assertTrue(touch(MotionEvent.ACTION_UP, 420f))
         assertEquals(top + 400, (view.layoutParams as WindowManager.LayoutParams).y)
+        assertEquals(top + 400, shownAt(view).y)
         assertEquals(top + 400, prefs().getInt("floating_top", -1))
         // Never off the screen.
         touch(MotionEvent.ACTION_DOWN, 20f)
@@ -5802,11 +5827,31 @@ class ListeningTest {
     }
 
     @Test
+    fun floatingWordsLeftAtTheTopShowThereFromTheirFirstFrame() {
+        prefs().edit().putInt("floating_top", 0).commit()
+        demoWords(FakeHearing())
+        ShadowSettings.setCanDrawOverlays(true)
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        click(string(R.string.floating_float))
+        val started = shadowOf(app).nextStartedService
+        checkNotNull(controller) { "Expected controller to be non-null" }.pause().stop()
+        // Started as Android starts it, and looked at before Android measures them, which would only move them there after a frame elsewhere.
+        val floating = Robolectric.buildService(FloatingLyricsService::class.java, started).create()
+        floating.get().onStartCommand(started, 0, 1)
+        assertEquals(0, shownAt(overlay(floating.get())).y)
+        shadowOf(Looper.getMainLooper()).idle()
+        floating.destroy()
+    }
+
+    @Test
     fun floatingWordsAreMovedSidewaysOrPinchedBiggerWhereTheyAre() {
         val floating = floatOverApps(FakeHearing())
         val view = overlay(floating.get())
         val window = view.layoutParams as WindowManager.LayoutParams
         val screen = app.resources.displayMetrics.widthPixels
+        // Never moved, they float across the middle, a quarter down the screen.
+        assertEquals(app.resources.displayMetrics.heightPixels / 4, window.y)
+        assertEquals(window.y, shownAt(view).y)
         val (left, width) = window.x to window.width
         fun touch(action: Int, x: Float, y: Float = 20f) = MotionEvent.obtain(0, 0, action, x, y, 0).also { view.dispatchTouchEvent(it) }.recycle()
         // Dragged sideways, even from a side, they move, as wide as they were.
@@ -5835,6 +5880,12 @@ class ListeningTest {
         pinch(MotionEvent.ACTION_MOVE, 150f)
         composeRule.waitForIdle()
         assertEquals(1.5f, controllerModel().uiState.floating.scale, 0.01f)
+        // Put down on one spot, two fingers pinch nothing till they're put down apart.
+        pinch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 0f)
+        pinch(MotionEvent.ACTION_MOVE, 50f)
+        composeRule.waitForIdle()
+        assertEquals(1.5f, controllerModel().uiState.floating.scale, 0.01f)
+        pinch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 100f)
         pinch(MotionEvent.ACTION_MOVE, 10_000f)
         pinch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 0f)
         pinch(MotionEvent.ACTION_MOVE, 0f)
@@ -5875,6 +5926,7 @@ class ListeningTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h2000dp-xhdpi")
     fun floatingWordsDroppedOnTheCloseTargetClose() {
         val floating = floatOverApps(FakeHearing())
         val service = floating.get()
@@ -5892,6 +5944,11 @@ class ListeningTest {
         assertEquals(display.heightPixels - spot.height - (72 * display.density).toInt(), spot.y)
         assertTrue(spot.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
         assertTrue(target.drawable != null)
+        assertFloatingButton(target, sizeDp = 56, fill = 0xCC000000.toInt())
+        // Ringed in white, so it shows over a dark app too.
+        val ring = Shadow.extract<org.robolectric.shadows.ShadowGradientDrawable>(target.background)
+        assertEquals((2 * display.density).toInt(), ring.strokeWidth)
+        assertEquals(android.graphics.Color.WHITE, ring.strokeColor)
         fun fill() = checkNotNull((target.background as android.graphics.drawable.GradientDrawable).color) { "Expected (target.background as android.graphics.drawable.GradientDrawable).color to be non-null" }.defaultColor
         val idle = fill()
         // Over it, it turns red, with a tick felt once; off it again, it's back as it was.
