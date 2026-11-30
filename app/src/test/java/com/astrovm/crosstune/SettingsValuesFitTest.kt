@@ -1,6 +1,5 @@
 package com.astrovm.crosstune
 
-import android.icu.text.BreakIterator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasTestTag
@@ -19,7 +18,6 @@ import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.GraphicsMode
-import java.util.Locale
 
 /**
  * The values at the end of Settings' rows in every language the app speaks, in a 200 dp and a 240 dp window at the largest font and at the
@@ -30,7 +28,7 @@ import java.util.Locale
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class SettingsValuesFitTest(private val language: String, private val window: Int, private val fontScale: Float) {
+open class SettingsValuesFitTest(private val language: String, private val window: Int, private val fontScale: Float) {
 
     @get:Rule
     val composeRule = createComposeRule()
@@ -60,14 +58,13 @@ class SettingsValuesFitTest(private val language: String, private val window: In
             val fits = text.replace("-", "- ").split(' ').all { measurer.measure(it, drawn.layoutInput.style).size.width <= room }
             assertEquals("$said, in a room of $room px, hyphenation", if ('-' in text || !fits) Hyphens.Auto else Hyphens.None, drawn.layoutInput.style.hyphens)
             if (!fits) continue
-            val words = BreakIterator.getWordInstance(Locale.ROOT).apply { setText(text) }
             for (line in 0 until drawn.lineCount - 1) {
                 val end = drawn.getLineEnd(line, visibleEnd = true)
                 // Chinese has Android break between its letters where the room runs out, and no phrase rule to hold a word together: the one break allowed, where the
                 // value is in the smallest size it has already.
                 val atTheSmallest = drawn.layoutInput.style.fontSize.value <= usual.fontSize.value / fontScale + 0.01f
                 val betweenTheirLetters = atTheSmallest && isChinese(text) && end < text.length && Character.UnicodeScript.of(text[end - 1].code) == Character.UnicodeScript.HAN && Character.UnicodeScript.of(text[end].code) == Character.UnicodeScript.HAN
-                assertTrue("$said breaks inside a word, at $end", words.isBoundary(end) || text.getOrNull(end - 1) == '-' || betweenTheirLetters)
+                assertTrue("$said breaks inside a word, at $end", endsAtWords(text, listOf(end)) || text.getOrNull(end - 1) == '-' || betweenTheirLetters)
                 assertTrue("$said is hyphenated at $end", drawn.getLineRight(line) - drawn.getLineLeft(line) <= drawn.lettersWide(line) + 0.5f)
             }
             assertEquals("$said is cut short", 0, (0 until drawn.lineCount).count { drawn.isLineEllipsized(it) })

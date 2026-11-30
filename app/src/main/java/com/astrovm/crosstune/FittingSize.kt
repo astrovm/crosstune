@@ -75,11 +75,29 @@ internal fun isBrokenBetweenLetters(text: String): Boolean = text.codePoints().a
 
 private val BROKEN_BETWEEN_LETTERS = setOf(Character.UnicodeScript.HAN, Character.UnicodeScript.HANGUL, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA)
 
-/** Whether every line of a [text] ends where a word does, as Unicode has them, which Chinese and Japanese have without spaces: a hyphen ends one too. [ends] are where the lines end. */
-private fun endsAtWords(text: String, ends: List<Int>): Boolean {
+/**
+ * Whether every line of a [text] ends where a word does, as Unicode has them, which Chinese and Japanese have without spaces: a hyphen ends one too.
+ * [ends] are where the lines end. A line is not to end where Unicode has a boundary but the reader has none: inside a run of Hangul, between Latin
+ * or a number and the Hangul that follows it ("YouTube Music|에서", "150|개"), or before a Japanese particle or a small kana ("システム|のデフォルト").
+ */
+internal fun endsAtWords(text: String, ends: List<Int>): Boolean {
     val words = BreakIterator.getWordInstance(Locale.ROOT).apply { setText(text) }
-    return ends.all { words.isBoundary(it) }
+    return ends.all { words.isBoundary(it) && !splitsAWord(text, it) }
 }
+
+/** Whether a line that ends at [end] in a [text] with no space there splits a word of a reader's, as [endsAtWords] says. */
+private fun splitsAWord(text: String, end: Int): Boolean {
+    if (end <= 0 || end >= text.length) return false
+    val before = text.codePointBefore(end)
+    val after = text.codePointAt(end)
+    if (Character.isWhitespace(before) || Character.isWhitespace(after) || before == '-'.code) return false
+    val hangul = Character.UnicodeScript.of(after) == Character.UnicodeScript.HANGUL
+    val particle = Character.UnicodeScript.of(after) == Character.UnicodeScript.HIRAGANA || after == PROLONGED_SOUND || after in SMALL_KANA
+    return (hangul && Character.isLetterOrDigit(before)) || particle
+}
+
+private const val PROLONGED_SOUND = 'ー'.code
+private val SMALL_KANA = "ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ".codePoints().toArray().toSet()
 
 /**
  * How a [value] breaks its lines, drawn in [style]: Korean and Japanese by phrase, as Android 13 and later have it, so a line ends between the phrases

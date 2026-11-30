@@ -109,6 +109,34 @@ class FittingSizeTest {
         assertEquals(7.sp, valueSize(value, style.copy(fontSize = 14.sp), whole / 2, 2f, widthOf) { _, _, _ -> listOf(between + 1) })
     }
 
+    /** The size a [value] is given where, at a size above 12.5 sp, a line ends at [bad], and from there on at [good]. */
+    private fun sizeWhereALineEndsAt(value: String, bad: Int, good: Int) =
+        valueSize(value, style.copy(fontSize = 14.sp), 1000, 2f, widthOf) { _, sized, _ -> listOf(if (sized.fontSize.value > 12.5f) bad else good) }
+
+    /** Review h: Unicode has a word boundary between Latin or a number and Hangul, and before a Japanese particle, where a reader has none. */
+    @Test
+    fun aLineIsNotToEndInsideARunOfHangulBetweenLatinAndTheHangulAfterItOrBeforeAJapaneseParticle() {
+        measure()
+        // Where it ends at a space, or at a phrase, the size stays.
+        val music = "YouTube Music에서 재생"
+        assertEquals(14.sp, sizeWhereALineEndsAt(music, music.indexOf(' '), music.indexOf(' ')))
+        assertEquals(14.sp, sizeWhereALineEndsAt(music, music.indexOf('재') - 1, music.indexOf('재') - 1))
+        assertEquals(12.5.sp, sizeWhereALineEndsAt(music, music.indexOf('에'), music.indexOf(' ')))
+        val count = "150개 중 150개 켜짐"
+        assertEquals(12.5.sp, sizeWhereALineEndsAt(count, count.indexOf('개'), count.indexOf(' ')))
+        assertEquals(12.5.sp, sizeWhereALineEndsAt(count, count.lastIndexOf('개'), count.lastIndexOf(' ')))
+        val system = "システムのデフォルト"
+        assertEquals(12.5.sp, sizeWhereALineEndsAt(system, system.indexOf('の'), system.indexOf('デ')))
+        assertEquals(14.sp, sizeWhereALineEndsAt(system, system.indexOf('デ'), system.indexOf('デ')))
+        val long = "ロングー"
+        assertEquals(12.5.sp, sizeWhereALineEndsAt(long, long.indexOf('ー'), long.length))
+        val small = "アクセッス"
+        assertEquals(12.5.sp, sizeWhereALineEndsAt(small, small.indexOf('ッ'), small.length))
+        // Inside a run of Hangul.
+        val hangul = "시스템 기본값"
+        assertEquals(12.5.sp, sizeWhereALineEndsAt(hangul, hangul.indexOf('본'), 3))
+    }
+
     /** A value in the Latin script is never asked where its lines end: it is sized by its words, as it was. */
     @Test
     fun aLatinValueIsSizedByItsWordsAloneAndItsLinesAreNotAsked() {
