@@ -466,7 +466,6 @@ internal class ChatGpt(
                         socket.getOutputStream().apply {
                             write("HTTP/1.1 $status\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
                             write(body)
-                            flush()
                         }
                         url
                     } catch (_: IOException) {

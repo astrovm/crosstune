@@ -182,6 +182,22 @@ class ChatGptTest {
     }
 
     @Test
+    fun decliningPlanUseAfterSigningInDiscardsTheOldTokens() {
+        val chatGpt = signedIn()
+        assertEquals("access-1", runBlocking { chatGpt.accessToken() })
+        openAi.tokenAnswer = { form ->
+            200 to openAi.tokens(openAi.idToken(audience = form.getValue("client_id")), scope = "openid profile email")
+        }
+
+        assertEquals(ChatGptSignInResult.DECLINED, signIn(chatGpt))
+
+        assertEquals(FakeOpenAi.EMAIL, openAi.authorize.queryParameter("login_hint"))
+        assertFalse(saved().has("access_token"))
+        assertFalse(saved().has("refresh_token"))
+        assertNull(runBlocking { chatGpt.accessToken() })
+    }
+
+    @Test
     fun aBrowserComingBackWithAnythingButThisSignInsAnswerFails() {
         val answers = listOf<(HttpUrl) -> String>(
             { "code=c&state=someone-elses&client_id=oaiapp_1" },
@@ -231,6 +247,19 @@ class ChatGptTest {
         // An audience listing Crosstune's registration among others is one.
         openAi.jwks = { 200 to openAi.jwksJson() }
         openAi.tokenAnswer = { 200 to openAi.tokens(openAi.idToken(audience = JSONArray().put("other").put("oaiapp_1"))) }
+        assertEquals(ChatGptSignInResult.SIGNED_IN, signIn())
+    }
+
+    @Test
+    fun anIdTokenStopsBeingValidAtItsExactExpiryTime() {
+        val expires = clock / 1_000
+        openAi.tokenAnswer = { form ->
+            200 to openAi.tokens(openAi.idToken(audience = form.getValue("client_id"), expires = expires))
+        }
+        assertEquals(ChatGptSignInResult.FAILED, signIn())
+        assertFalse(saved().has("access_token"))
+
+        clock--
         assertEquals(ChatGptSignInResult.SIGNED_IN, signIn())
     }
 
