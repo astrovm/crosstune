@@ -209,7 +209,7 @@ class MetadataParsersTest {
             assertEquals(note, MusicMetadata(filmSong, singers), MetadataParsers.sessionSong(note, "$filmSong - $singers"))
             assertEquals(note, MusicMetadata(filmSong, singers), MetadataParsers.playerSong(note, "$filmSong - $singers"))
         }
-        assertEquals(MusicMetadata("METAMORPHOSIS", "FAKE BAND"), MetadataParsers.sessionSong("♪", "METAMORPHOSIS – FAKE BAND"))
+        assertEquals(MusicMetadata("FAKE TUNE", "FAKE BAND"), MetadataParsers.sessionSong("♪", "FAKE TUNE – FAKE BAND"))
         // A title with a letter or a digit names the song, whatever the artist is called.
         for (title in listOf("Fake Song", "1", "♪ A", "\uD840\uDC00", "٣")) {
             assertEquals(title, MusicMetadata(title.trim(), "Fake Song - Fake Singer"), MetadataParsers.sessionSong(title, "Fake Song - Fake Singer"))
