@@ -1706,6 +1706,9 @@ class LyricsFinderTest {
             Lyrics.Found("$sung\n貝斯：Player One", listOf(LyricLine(10_000, sung), LyricLine(11_000, "貝斯：Player One")), source = LyricsFinder.NETEASE),
             found(hatsukoi)
         )
+        // Who played, with nothing sung before them, leaves no words: the first line is a credit like the rest.
+        val players = listOf("Vocal, Rhythm, Synthesizer & String Arrangements : A Singer", "Lead Guitar And Backing Vocals : Another One")
+        assertEquals("", LyricsFinder.cleaned(Lyrics.Found(players.joinToString("\n"), source = LyricsFinder.NETEASE), hatsukoi).words)
         // A time is a number before the colon, even two of them at the end.
         val times = listOf(sung, "7:30 in the night", "When it's 11:30 in the night")
         japaneseSong(netEase = netEase, lyric = timed(times))
@@ -2320,10 +2323,11 @@ class LyricsFinderTest {
                 }
             }
         }
-        netEase("夢の歌", "[1000,2000](1000,900,0)真実の(1900,1100,0)瞬间は，\n[3000,2000](3000,900,0)仆や(3900,1100,0)君の(5000,500,0)，")
+        // The last line is one word, which ends with that comma too.
+        netEase("夢の歌", "[1000,2000](1000,900,0)真実の(1900,1100,0)瞬间は，\n[3000,2000](3000,900,0)仆や(3900,1100,0)君の(5000,500,0)，\n[6000,2000](6000,1500,0)梦は，")
         val japanese = found(MusicMetadata("夢の歌", "Band", lengthMs = 200_000)) as Lyrics.Found
-        assertEquals(listOf("真実の瞬間は", "僕や君の"), japanese.lines.map { it.text })
-        assertEquals(listOf(listOf("真実の", "瞬間は"), listOf("僕や", "君の", "")), japanese.lines.map { line -> line.words.map { it.text } })
+        assertEquals(listOf("真実の瞬間は", "僕や君の", "夢は"), japanese.lines.map { it.text })
+        assertEquals(listOf(listOf("真実の", "瞬間は"), listOf("僕や", "君の", ""), listOf("夢は")), japanese.lines.map { line -> line.words.map { it.text } })
         // Kept as found, before they're timed better, they show the same again.
         val file = File.createTempFile("lyrics", ".json").apply { delete(); deleteOnExit() }
         val kept = LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = LookupCache(file, Dispatchers.Unconfined))
@@ -2830,6 +2834,49 @@ class LyricsFinderTest {
         val sung = listOf(24_000L, 28_000L, 31_000L, 35_000L, 39_000L, 43_000L, 46_000L, 50_000L, 54_000L, 63_500L, 71_000L)
         assertEquals(SyncedLyrics.parse(guessed).map { it.text }, found.lines.map { it.text })
         found.lines.forEachIndexed { index, line -> assertTrue("${line.text} at ${line.timeMs}", abs(line.timeMs - sung[index]) <= 2_500) }
+    }
+
+    @Test
+    fun untimedWordsWithABlankLineBetweenTheirPartsTakeACopysTimesForTheSungLinesOnly() {
+        // LRCLIB has the song well timed in romaji, under its own name.
+        val song = MusicMetadata("Asphalt Lady", "S.Kiyotaka & Omega Tribe")
+        fake.handler = { request ->
+            FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[${answer(song.title, song.artist, "", synced = romaji)}]" else """{"results":[]}""")
+        }
+        // The words as another place has them: in Japanese, untimed, with a line of one space between their parts.
+        val sung = SyncedLyrics.parse(guessed).map { it.text }
+        val untimed = Lyrics.Found((sung.take(4) + " " + sung.drop(4)).joinToString("\n"), source = LyricsFinder.NETEASE)
+        val better = runBlocking { finder().retimed(song, untimed) } as Lyrics.Found
+        assertEquals(untimed.words, better.words)
+        // Each sung line gets a time, and the blank one is no line.
+        assertEquals(sung, better.lines.map { it.text })
+        assertEquals("${LyricsFinder.NETEASE}, timed by ${LyricsFinder.LRCLIB}", better.source)
+    }
+
+    @Test
+    fun aLineIsKeptWithItsWordTimesAndItsEndOnlyWhereItHasThemAndReadBackTheSame() {
+        val file = File.createTempFile("lyrics-lines", ".json").apply { delete(); deleteOnExit() }
+        val song = MusicMetadata("Song", "Band")
+        val found = Lyrics.Found(
+            "One\nTwo\nThree\nFour\nFive",
+            listOf(
+                // An end at the very start is still an end.
+                LyricLine(0, "One", endMs = 0),
+                LyricLine(1_000, "Two"),
+                LyricLine(2_000, "Three", listOf(TimedWord(2_000, "Three"))),
+                LyricLine(3_000, "Four", endMs = 3_500),
+                LyricLine(4_000, "Five", listOf(TimedWord(4_000, "Five")), endMs = 4_500)
+            ),
+            lengthMs = 5_000,
+            source = LyricsFinder.LRCLIB
+        )
+        fun kept() = LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = LookupCache(file, Dispatchers.Unconfined))
+        runBlocking { kept().keep(song, found) }
+        assertEquals(LyricsFinder.FirstLook(found, final = true), runBlocking { kept().firstLook(song) })
+        // A length of nothing is no length.
+        runBlocking { kept().keep(song, found.copy(lengthMs = 0)) }
+        assertEquals(LyricsFinder.FirstLook(found.copy(lengthMs = null), final = true), runBlocking { kept().firstLook(song) })
+        assertTrue(fake.requestedUrls.isEmpty())
     }
 
     @Test
