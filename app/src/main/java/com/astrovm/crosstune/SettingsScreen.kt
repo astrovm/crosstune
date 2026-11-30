@@ -676,9 +676,9 @@ internal fun VisualsChangeRow(changeMs: Long, onChange: (Long) -> Unit, modifier
  * before, with what it's set to beside it.
  */
 @Composable
-internal fun LinesEarlyRow(earlyMs: Long, onChange: (Long) -> Unit) {
+internal fun LinesEarlyRow(earlyMs: Long, onChange: (Long) -> Unit, modifier: Modifier = Modifier) {
     val format = android.icu.text.MeasureFormat.getInstance(LocalConfiguration.current.locales[0], android.icu.text.MeasureFormat.FormatWidth.SHORT)
-    StepsRow(stringResource(R.string.setting_lines_early), format.format(Measure(earlyMs / 1000.0, MeasureUnit.SECOND)), LINES_EARLY_STEPS, earlyMs, onChange, inset = 0.dp)
+    StepsRow(stringResource(R.string.setting_lines_early), format.format(Measure(earlyMs / 1000.0, MeasureUnit.SECOND)), LINES_EARLY_STEPS, earlyMs, onChange, modifier, inset = 0.dp)
 }
 
 /** A setting picked from [steps] on a slider, labeled, with what it's set to, [shown], beside it. */

@@ -82,12 +82,12 @@ class LyricsMenusOnTvTest {
         rule.waitForIdle()
     }
 
-    private fun show(hears: Boolean = true, learning: Learning = Learning(script = Script.JAPANESE, translation = true), words: Boolean = true) {
+    private fun show(hears: Boolean = true, learning: Learning = Learning(script = Script.JAPANESE, translation = true), words: Boolean = true, offer: ModelOffer? = null) {
         val state = UiState(
             phone = Phone.TV, lyricsFor = MusicMetadata("Night Song", "Band"),
             lyrics = if (words) "A made up line" else "", lyricLines = if (words) listOf(LyricLine(1_000, "A made up line")) else emptyList(),
             visuals = true, microphone = if (hears) MicAccess.ALLOWED else MicAccess.ASKABLE, learning = learning,
-            chatGpt = ChatGptState(email = "me@example.com"),
+            chatGpt = ChatGptState(email = "me@example.com"), singingModel = offer,
             savedLines = listOf(SavedLine(text = "A made up line", translation = "Una línea inventada", title = "Night Song", artist = "Band"))
         )
         val actions = ScreenActions(onNextVisual = { nextVisuals++ }, onDropVisual = { droppedVisuals++ }, onVisualsChange = { shown = it }, onPractiseSong = { practised++ })
@@ -226,6 +226,110 @@ class LyricsMenusOnTvTest {
         val last = focused.getBoundsInRoot()
         assertTrue("The last row, $last, is under the card's end, $card", last.bottom <= card.bottom + 0.5.dp)
         assertTrue("The last row, $last, is above the card's start, $card", last.top >= card.top - 0.5.dp)
+    }
+
+    private fun focused() = rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true))
+
+    private fun upFromTheBarButtonOfTheOpen(description: Int) {
+        open(description)
+        bar(description).requestFocus()
+        rule.waitForIdle()
+        press(Key.DirectionUp)
+    }
+
+    private fun assertOnTheCardsLastRow(card: String, last: SemanticsMatcher) {
+        focused().assert(last)
+        val box = rule.onNodeWithTag(card).getBoundsInRoot()
+        val row = focused().getBoundsInRoot()
+        assertTrue("The last row, $row, is under the card's end, $box", row.bottom <= box.bottom + 0.5.dp)
+        assertTrue("The last row, $row, is above the card's start, $box", row.top >= box.top - 0.5.dp)
+    }
+
+    private val more get() = hasText(string(R.string.more_button))
+    private val chords get() = hasText(string(R.string.lyrics_chords))
+    private val hide get() = hasText(string(R.string.visuals_hide))
+
+    // At the largest font the cards are taller than the 55% of the screen they get, so the row nearest the bar lies below their fold.
+    @Test
+    @Config(qualifiers = "w960dp-h540dp", fontScale = 2f)
+    fun upFromTheLearnButtonLandsOnMoreAtTheEndOfTheCardAtTheLargestFont() {
+        show()
+        upFromTheBarButtonOfTheOpen(R.string.lyrics_learn)
+        assertOnTheCardsLastRow("lyrics-display-options", more)
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp", fontScale = 2f)
+    fun upFromTheLearnButtonLandsOnTheLastSettingOnceMoreIsOpen() {
+        show()
+        open(R.string.lyrics_learn)
+        rowIn("lyrics-display-options", R.string.more_button).performSemanticsAction(SemanticsActions.Expand)
+        rule.waitForIdle()
+        bar(R.string.lyrics_learn).requestFocus()
+        rule.waitForIdle()
+        press(Key.DirectionUp)
+        assertOnTheCardsLastRow("lyrics-display-options", hasContentDescription(string(R.string.setting_lines_early)))
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp", fontScale = 2f)
+    fun upFromTheStudyButtonLandsOnTheChordsAtTheEndOfTheCardAtTheLargestFont() {
+        show()
+        upFromTheBarButtonOfTheOpen(R.string.lyrics_study)
+        assertOnTheCardsLastRow("lyrics-study-options", chords)
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp", fontScale = 2f)
+    fun upFromTheVisualsButtonLandsOnHideAtTheEndOfTheCardAtTheLargestFont() {
+        show(hears = false)
+        upFromTheBarButtonOfTheOpen(R.string.visuals_options)
+        assertOnTheCardsLastRow("lyrics-visuals-options", hide)
+    }
+
+    // With the speech model offered, over the bar, Up from the bar stops on its button first, whichever menu is open, then goes on to the card.
+    private fun assertUpGoesToTheOfferThenTheCard(opener: Int, card: String, last: SemanticsMatcher, hears: Boolean = true) {
+        show(hears = hears, offer = ModelOffer.MISSING)
+        upFromTheBarButtonOfTheOpen(opener)
+        focused().assert(hasText(string(R.string.singing_model_download)))
+        press(Key.DirectionUp)
+        assertOnTheCardsLastRow(card, last)
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp", fontScale = 2f)
+    fun upFromTheBarWithTheLearnMenuOpenGoesToTheSpeechModelOfferAndThenTheCard() =
+        assertUpGoesToTheOfferThenTheCard(R.string.lyrics_learn, "lyrics-display-options", more)
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp", fontScale = 2f)
+    fun upFromTheBarWithTheStudyMenuOpenGoesToTheSpeechModelOfferAndThenTheCard() =
+        assertUpGoesToTheOfferThenTheCard(R.string.lyrics_study, "lyrics-study-options", chords)
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp", fontScale = 2f)
+    fun upFromTheBarWithTheVisualsMenuOpenGoesToTheSpeechModelOfferAndThenTheCard() =
+        assertUpGoesToTheOfferThenTheCard(R.string.visuals_options, "lyrics-visuals-options", hide, hears = false)
+
+    // While it's being fetched the offer has no button to stop on but the one that puts it away.
+    @Test
+    @Config(qualifiers = "w960dp-h540dp", fontScale = 2f)
+    fun upFromTheBarWhileTheSpeechModelIsFetchedStopsOnItsCloseButtonAndThenGoesToTheCard() {
+        show(offer = ModelOffer.FETCHING)
+        upFromTheBarButtonOfTheOpen(R.string.lyrics_study)
+        focused().assert(hasContentDescription(string(R.string.singing_model_close)))
+        press(Key.DirectionUp)
+        assertOnTheCardsLastRow("lyrics-study-options", chords)
+    }
+
+    // With no menu open the offer is where Up from the bar goes by itself, and Up from it is the words'.
+    @Test
+    fun upFromTheBarWithNoMenuOpenStillGoesToTheSpeechModelOffer() {
+        show(offer = ModelOffer.MISSING)
+        bar(R.string.lyrics_study).requestFocus()
+        rule.waitForIdle()
+        press(Key.DirectionUp)
+        focused().assert(hasText(string(R.string.singing_model_download)))
     }
 
     // What a row's focus ring covers: a row's content starts, and ends, FOCUS_RING_ROOM inside it, while the content itself is where the card's padding puts it.

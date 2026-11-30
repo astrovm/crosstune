@@ -740,7 +740,7 @@ private fun LyricsActions(
     // A menu put away with the remote in it hands the remote back to the bar button that opened it, rather than to nowhere, where it lands
     // on the first thing on the screen. It's asked for before the menu goes, which is when its place is still there to leave.
     val learn = remember { FocusRequester() }
-    val visualsLast = remember { FocusRequester() }
+    val ends = remember { MenuEnds() }
     val openers = mapOf(BarMenu.LEARN to learn, BarMenu.STUDY to study, BarMenu.VISUALS to visuals)
     var menuFocused by remember(menu) { mutableStateOf(false) }
     val close = {
@@ -758,11 +758,11 @@ private fun LyricsActions(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     // Swiped back, a menu sinks into the bar it came from.
                     Column(Modifier.goingAway(closing, TransformOrigin(0.5f, 1f)).onFocusChanged { menuFocused = it.hasFocus }) {
-                        LearnMenu(menu == BarMenu.LEARN && state.lyrics.isNotEmpty(), state, actions)
-                        StudyMenu(menu == BarMenu.STUDY && state.lyrics.isNotEmpty(), state, actions, onChooseLines, close)
-                        VisualsMenu(menu == BarMenu.VISUALS && state.visuals, state, actions, onOnlyVisuals, close, last = visualsLast)
+                        LearnMenu(menu == BarMenu.LEARN && state.lyrics.isNotEmpty(), state, actions, ends.last)
+                        StudyMenu(menu == BarMenu.STUDY && state.lyrics.isNotEmpty(), state, actions, onChooseLines, close, ends.last)
+                        VisualsMenu(menu == BarMenu.VISUALS && state.visuals, state, actions, onOnlyVisuals, close, last = ends.last)
                     }
-                    state.singingModel?.let { SingingModelOffer(it, actions) }
+                    state.singingModel?.let { SingingModelOffer(it, actions, ends.offer, ends.fromOffer(menu)) }
                 }
             }
             // Not while a menu is open, which it would push up under a finger.
@@ -790,7 +790,7 @@ private fun LyricsActions(
                         shadowElevation = 6.dp,
                         modifier = Modifier.onSizeChanged { barHeight = maxOf(barHeight, it.height) }
                     ) {
-                        BarTools(state, actions, syncing, menu, onMenuChange, onSync, focus, study, learn, visuals, visualsLast)
+                        BarTools(state, actions, syncing, menu, onMenuChange, onSync, focus, study, learn, visuals, ends)
                     }
                 }
             }
@@ -799,6 +799,29 @@ private fun LyricsActions(
 }
 
 private enum class BarMenu { LEARN, STUDY, VISUALS }
+
+/**
+ * Where the remote goes Up while a menu is open, which its own search for what's above would miss: the card's last row, which can lie
+ * under the card's fold, and the speech model's offer over the bar, which it'd pass over to reach the card.
+ */
+private class MenuEnds {
+    /** The last row of the open card. */
+    val last = FocusRequester()
+
+    /** The offer's button. */
+    val offer = FocusRequester()
+
+    /** From the bar: the offer when it shows, else the card's last row. Its own search, with no menu. */
+    fun fromBar(menu: BarMenu?, model: ModelOffer?): FocusRequester = when {
+        menu == null -> FocusRequester.Default
+        model != null -> offer
+        else -> last
+    }
+
+    /** From the offer: the card's last row, with a menu open. */
+    fun fromOffer(menu: BarMenu?): FocusRequester = if (menu == null) FocusRequester.Default else last
+}
+
 
 /** The bar's tools in a row: what helps read the words, the visuals, floating, putting them in time, and what they follow. */
 @Composable
@@ -813,17 +836,17 @@ private fun BarTools(
     study: FocusRequester,
     learn: FocusRequester,
     visuals: FocusRequester,
-    /** The last row of the visuals' menu, which Up from the bar goes to while that menu is open. */
-    visualsLast: FocusRequester
+    /** Where Up from the bar goes while a menu is open. */
+    ends: MenuEnds
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.focusRequester(focus)
-            // The visuals' card scrolls on a short screen, and the row nearest the bar can lie below its fold, where Up from the bar,
-            // which looks for what's above it, goes past it to the one over. Up from the bar always lands on the row nearest it. After the
-            // group, so it's the bar's buttons it is for.
+            // A card scrolls on a short screen or at a large font, and the row nearest the bar can lie below its fold, where Up from the
+            // bar, which looks for what's above it, goes past it to the one over. Up from the bar always lands on what's nearest it: the
+            // speech model's offer, when it has a button, or else the card's last row. After the group, so it's the bar's buttons it is for.
             .focusGroup()
-            .focusProperties { if (menu == BarMenu.VISUALS && state.visuals) up = visualsLast }
+            .focusProperties { up = ends.fromBar(menu, state.singingModel) }
             .padding(horizontal = 6.dp, vertical = 2.dp)
     ) {
         // Offline, what needs the internet waits for it: said once, here, rather than by each part failing.
@@ -901,12 +924,13 @@ private const val OFFER_ARM_MS = 500L
  * which isn't fetched on mobile data by itself: fetched by hand, on any network.
  */
 @Composable
-private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions) {
+private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions, focus: FocusRequester, above: FocusRequester) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
         shape = MaterialTheme.shapes.extraLarge,
         shadowElevation = 6.dp,
-        modifier = Modifier.padding(bottom = 8.dp)
+        // What's in it goes Up to [above], the card's last row with a menu open.
+        modifier = Modifier.focusProperties { up = above }.padding(bottom = 8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 20.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
             Text(
@@ -918,13 +942,14 @@ private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions) {
             if (offer == ModelOffer.FETCHING) {
                 CircularProgressIndicator(strokeWidth = 3.dp, modifier = Modifier.padding(12.dp).size(24.dp))
             } else {
-                Button(onClick = actions.onFetchSingingModel) {
+                Button(onClick = actions.onFetchSingingModel, modifier = Modifier.focusRequester(focus)) {
                     AppIcon(R.drawable.ic_download, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
                     Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                     Text(stringResource(R.string.singing_model_download))
                 }
             }
-            IconButton(onClick = actions.onCloseSingingModel) { AppIcon(R.drawable.ic_close, contentDescription = stringResource(R.string.singing_model_close)) }
+            // Fetching, it has no button but this to stop on.
+            IconButton(onClick = actions.onCloseSingingModel, modifier = if (offer == ModelOffer.FETCHING) Modifier.focusRequester(focus) else Modifier) { AppIcon(R.drawable.ic_close, contentDescription = stringResource(R.string.singing_model_close)) }
         }
     }
 }
@@ -1006,16 +1031,16 @@ private val Learning.shows get() = translation || (script != null && reads)
  * three; and a translation, for any.
  */
 @Composable
-private fun LearnMenu(open: Boolean, state: UiState, actions: ScreenActions) {
+private fun LearnMenu(open: Boolean, state: UiState, actions: ScreenActions, last: FocusRequester) {
     if (!open) return
     val learning = state.learning
     MenuCard("lyrics-display-options", vertical = 16.dp) {
         WordsOptions(
-            learning, actions, state.wordsCentered, folded = true,
+            learning, actions, state.wordsCentered, folded = true, last = last,
             // What's set once and left waits with the sizes, so the menu fits over the words without scrolling.
             more = {
                 if (learning.translation) UntranslatedRow(learning.untranslated, actions.onUntranslatedChange)
-                LinesEarlyRow(state.linesEarlyMs, actions.onLinesEarlyChange)
+                LinesEarlyRow(state.linesEarlyMs, actions.onLinesEarlyChange, Modifier.focusRequester(last))
             }
         ) {
             // Under the layer they change: the language the words are put into, and who translates.
@@ -1042,6 +1067,7 @@ internal fun WordsOptions(
     centered: Boolean? = null,
     folded: Boolean = false,
     more: @Composable () -> Unit = {},
+    last: FocusRequester? = null,
     underLayers: @Composable () -> Unit = {}
 ) {
     val script = learning.script
@@ -1059,7 +1085,7 @@ internal fun WordsOptions(
         MenuSwitch(R.string.lyrics_katakana_as_hiragana, learning.katakanaAsHiragana, style = MaterialTheme.typography.bodyMedium, onChange = actions.onKatakanaAsHiraganaChange)
     }
     underLayers()
-    WordsSizes(learning, actions, centered, readings && learning.readings, folded, more)
+    WordsSizes(learning, actions, centered, readings && learning.readings, folded, last, more)
 }
 
 /** What can be added to the words, a chip each: [readings] over them, Latin letters over any that aren't in them, and a translation. */
@@ -1155,12 +1181,13 @@ private class ChipLayer(val label: String, @StringRes val name: Int, val on: Boo
 
 /** How big each layer is and where the words sit, then [more]; [folded], behind one row until it's tapped, so the menu stays short. */
 @Composable
-private fun WordsSizes(learning: Learning, actions: ScreenActions, centered: Boolean?, readings: Boolean, folded: Boolean, more: @Composable () -> Unit) {
+private fun WordsSizes(learning: Learning, actions: ScreenActions, centered: Boolean?, readings: Boolean, folded: Boolean, last: FocusRequester?, more: @Composable () -> Unit) {
     var open by rememberSaveable { mutableStateOf(!folded) }
     if (folded) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().reachingBy(FOCUS_RING_ROOM).heightIn(min = 48.dp).clickable(role = Role.Button) { open = !open }
+            // The card's last row while it's folded, which is what Up from the bar is to land on; unfolded, the last of what it holds is.
+            modifier = Modifier.fillMaxWidth().then(if (last != null && !open) Modifier.focusRequester(last) else Modifier).reachingBy(FOCUS_RING_ROOM).heightIn(min = 48.dp).clickable(role = Role.Button) { open = !open }
                 // Said as folded or not, rather than as a switch that's on or off.
                 .semantics { if (open) collapse { open = false; true } else expand { open = true; true } }
                 .padding(horizontal = FOCUS_RING_ROOM)
@@ -1302,7 +1329,7 @@ internal fun SizeSlider(@StringRes label: Int, scale: Float, range: ClosedFloati
  * practise, with how many are due; with none kept, practising it chooses them first. Then its chords.
  */
 @Composable
-private fun StudyMenu(open: Boolean, state: UiState, actions: ScreenActions, onChooseLines: (Boolean) -> Unit, onClose: () -> Unit) {
+private fun StudyMenu(open: Boolean, state: UiState, actions: ScreenActions, onChooseLines: (Boolean) -> Unit, onClose: () -> Unit, last: FocusRequester) {
     if (!open) return
     MenuCard("lyrics-study-options") {
         val song = state.lyricsFor
@@ -1326,7 +1353,7 @@ private fun StudyMenu(open: Boolean, state: UiState, actions: ScreenActions, onC
         }
         // Chords are learned like lines are, so they're switched on here.
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        MenuSwitch(R.string.lyrics_chords, state.chords.on, R.drawable.ic_chords, onChange = actions.onChordsChange)
+        MenuSwitch(R.string.lyrics_chords, state.chords.on, R.drawable.ic_chords, modifier = Modifier.focusRequester(last), onChange = actions.onChordsChange)
     }
 }
 
@@ -1853,10 +1880,10 @@ private fun MenuAction(@DrawableRes icon: Int, @StringRes label: Int, trailing: 
 
 /** A setting in a card, switched as soon as it changes, and the card stays open. */
 @Composable
-internal fun MenuSwitch(@StringRes label: Int, on: Boolean, @DrawableRes icon: Int? = null, style: TextStyle = MaterialTheme.typography.bodyLarge, onChange: (Boolean) -> Unit) {
+internal fun MenuSwitch(@StringRes label: Int, on: Boolean, @DrawableRes icon: Int? = null, style: TextStyle = MaterialTheme.typography.bodyLarge, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().reachingBy(FOCUS_RING_ROOM).heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange).padding(horizontal = FOCUS_RING_ROOM)
+        modifier = modifier.fillMaxWidth().reachingBy(FOCUS_RING_ROOM).heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange).padding(horizontal = FOCUS_RING_ROOM)
     ) {
         if (icon != null) AppIcon(icon, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
         // Under its words where a word of theirs wouldn't fit beside it.
