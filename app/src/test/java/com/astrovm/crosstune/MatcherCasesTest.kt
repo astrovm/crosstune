@@ -1053,6 +1053,18 @@ class MatcherCasesTest {
         assertEquals(listOf("song1", "song1", "song1"), opens)
     }
 
+    /** A row with no length opens for the linked edition only where its take fits it: live for a live one, studio for a studio one. */
+    @Test
+    fun aRowWithNoLengthOpensOnlyForTheEditionItsTakeFits() {
+        val rows = listOf(row("Fake Song", "Live at Budokan", length = ""), row("Fake Song", length = ""))
+        val live = Case("live edition", "song0", lengthMs = 240_000, linkMs = 240_000, album = "Live at Budokan", editions = listOf("Fake Album" to 210_000), songs = rows)
+        assertEquals("song0", find(live))
+        val studio = Case("studio edition", "song1", lengthMs = 210_000, linkMs = 210_000, editions = listOf("Live at Budokan" to 240_000), songs = rows)
+        assertEquals("song1", find(studio))
+        val kanji = studio.copy(japan = japanese("偽の歌"), songs = listOf(row("偽の歌", "Live at Budokan", length = ""), row("偽の歌", length = "4:00")))
+        assertEquals(null, find(kanji))
+    }
+
     // A title that is only its part, as Part 2, has no name to hold the row's part to.
     @Test
     fun aPartWithNoNameIsNoPartToPick() {
