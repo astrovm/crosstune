@@ -1084,13 +1084,6 @@ private fun SideBySideIfTheyFit(needs: List<Int>, gap: Dp, modifier: Modifier, c
     }
 }
 
-/** How wide a text is drawn in a style, in pixels, at the font in use: to see whether it fits before it is laid out. */
-@Composable
-private fun rememberTextWidth(): (String, TextStyle) -> Int {
-    val measurer = rememberTextMeasurer()
-    return remember(measurer) { { text, style -> measurer.measure(text, style).size.width } }
-}
-
 /**
  * The size the labels of one stack share: the largest, down to the size they have at the usual font, at which each of them fits
  * on one line in the room a stack of [width] pixels leaves it, less what comes after it ([labels] pair each with that).
@@ -1099,19 +1092,12 @@ private fun rememberTextWidth(): (String, TextStyle) -> Int {
 @Composable
 private fun rememberStackedSize(labels: List<Pair<String, Int>>, width: Int): TextUnit {
     val widthOf = rememberTextWidth()
-    val style = MaterialTheme.typography.labelSmall
     val density = LocalDensity.current
     val beside = with(density) { STACKED_GAP.roundToPx() * 3 + STACKED_GLYPH.roundToPx() }
-    return remember(widthOf, style, density, labels, width) {
-        val largest = style.fontSize.value
-        val smallest = minOf(largest / density.fontScale, largest)
-        val sizes = (0..((largest - smallest) / STACKED_STEP).toInt()).map { largest - it * STACKED_STEP }
-        sizes.firstOrNull { size -> labels.all { (label, after) -> widthOf(label, style.copy(fontSize = size.sp)) <= width - beside - after } }.let { (it ?: smallest).sp }
+    return rememberLargestSize(MaterialTheme.typography.labelSmall, labels, width) { sized ->
+        labels.all { (label, after) -> widthOf(label, sized) <= width - beside - after }
     }
 }
-
-/** How much smaller each try at a stack's labels is, in sp. */
-private const val STACKED_STEP = 0.25f
 
 /** The room a stacked chip or choice gives its glyph, whatever it is. */
 private val STACKED_GLYPH = 24.dp

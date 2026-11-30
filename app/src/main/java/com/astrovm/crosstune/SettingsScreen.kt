@@ -121,6 +121,10 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.em
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 
 @Composable
 internal fun SettingsScreen(
@@ -1514,28 +1518,40 @@ private fun MenuRow(
     menu: @Composable (close: () -> Unit) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
-    LabelAndValue(
-        label = { LabelText(label, style = MaterialTheme.typography.bodyLarge) },
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button) { expanded = true }
-            .then(modifier)
-            .padding(horizontal = inset, vertical = 16.dp)
-    ) {
-        Box {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                shownMark?.let { Box(Modifier.padding(end = 6.dp)) { it() } }
-                Text(
-                    text = shown,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = 2.dp).size(16.dp).flipWhen(expanded))
+    // The mark's own width, as it is drawn, for what the value has left of the row.
+    var markWidth by remember { mutableIntStateOf(0) }
+    BoxWithConstraints(Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = true }.then(modifier)) {
+        val density = LocalDensity.current
+        val beside = with(density) { inset.roundToPx() * 2 + (VALUE_CHEVRON + VALUE_CHEVRON_GAP).roundToPx() + if (shownMark == null) 0 else markWidth + VALUE_MARK_GAP.roundToPx() }
+        // At the row's width, under the name, where the value is longest; beside it, it fits in one line.
+        val size = rememberValueSize(shown, MaterialTheme.typography.bodyMedium, constraints.maxWidth - beside)
+        LabelAndValue(
+            label = { LabelText(label, style = MaterialTheme.typography.bodyLarge) },
+            modifier = Modifier.padding(horizontal = inset, vertical = 16.dp)
+        ) {
+            Box {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    shownMark?.let { Box(Modifier.padding(end = VALUE_MARK_GAP).onSizeChanged { markWidth = it.width }) { it() } }
+                    // A word is never broken, but at a hyphen it has: in a size where the longest of them fits.
+                    Text(
+                        text = shown,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = size, hyphens = Hyphens.Auto),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = VALUE_CHEVRON_GAP).size(VALUE_CHEVRON).flipWhen(expanded))
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { menu { expanded = false } }
             }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { menu { expanded = false } }
         }
     }
 }
+
+/** A value's chevron, and the room before it. */
+private val VALUE_CHEVRON = 16.dp
+private val VALUE_CHEVRON_GAP = 2.dp
+
+/** Between a value's mark and its words. */
+private val VALUE_MARK_GAP = 6.dp
 
 /**
  * The app's color, picked from swatches in the look it has now, dark or light. The wallpaper's is
