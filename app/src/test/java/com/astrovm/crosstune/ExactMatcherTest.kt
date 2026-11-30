@@ -4965,6 +4965,34 @@ class ExactMatcherTest {
         assertTrue(askedAtOnce)
     }
 
+    @Test
+    fun anArtistNoneOfWhoseSongsDeezerFindsByTheNameIsFoundByTheirOwnMostPlayed() {
+        // What Deezer and TIDAL answered for "Can" on 2026-11-30, trimmed: Deezer's 10 songs by the name are others'.
+        var artists = tidalFixture("deezer-search-artist-can")
+        var top = tidalFixture("deezer-artist-top-can")
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/track" -> tidalFixture("deezer-search-track-can")
+                "/search/artist" -> artists
+                "/artist/2344/top" -> top
+                "/track/75457546" -> tidalFixture("deezer-track-can")
+                else -> tidalFixture("tidal-tracks-isrc-can")
+            }
+            FakeSpotify.html(request, body)
+        }
+        val can = MusicMetadata("Can", "", ItemType.ARTIST)
+        assertEquals("https://tidal.com/browse/artist/3544811", find(MusicService.TIDAL, can))
+        assertEquals("DEX170420804", fake.requestedUrls.last().toHttpUrl().queryParameter("isrc"))
+        assertTrue(fake.requestedUrls.any { it.endsWith("/artist/2344/top?limit=1") })
+        // No artist of that name on Deezer, or none of their songs: TIDAL's search, with nothing more asked.
+        top = """{"data":[],"total":0}"""
+        assertNull(find(MusicService.TIDAL, can))
+        artists = """{"data":[{"id":196,"name":"The Cranberries"}],"total":1}"""
+        fake.requestedUrls.clear()
+        assertNull(find(MusicService.TIDAL, can))
+        assertTrue(fake.requestedUrls.none { "/top" in it || "api.tidal.com" in it })
+    }
+
     /** What Deezer or TIDAL really answered, trimmed, in test/resources/tidal/. */
     private fun tidalFixture(name: String) = requireNotNull(javaClass.getResource("/tidal/$name.json")) { name }.readText()
 

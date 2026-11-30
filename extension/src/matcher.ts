@@ -221,13 +221,28 @@ async function findAlbumOnTidal(metadata: Metadata, apis: Apis): Promise<string 
   return found === undefined ? undefined : `https://tidal.com/browse/album/${num(found["id"])}`;
 }
 
-/** An artist by one of their songs: the artist of that name on its most played copy. */
-async function findArtistOnTidal(metadata: Metadata, apis: Apis): Promise<string | undefined> {
+/**
+ * One of the artist's songs' ISRC, or blank: the first of Deezer's songs found by the name that's theirs, or else,
+ * as a name like "Can" finds others' songs, the most played song of Deezer's artist of that name, whose ISRC is on
+ * the song's own page only.
+ */
+async function artistIsrc(metadata: Metadata, apis: Apis): Promise<string> {
   const song = (await apis.deezerSearch("track", searchQuery(metadata))).find(
     (result) => str(result["isrc"]).trim() !== "" && matches(metadata, str(obj(result["artist"])?.["name"]), ""),
   );
-  if (song === undefined) return undefined;
-  for (const item of mostPlayed(await apis.tidalTracksByIsrc(str(song["isrc"]).trim()))) {
+  if (song !== undefined) return str(song["isrc"]).trim();
+  const artist = (await apis.deezerSearch("artist", searchQuery(metadata))).find((result) => matches(metadata, str(result["name"]), ""));
+  if (artist === undefined) return "";
+  const top = objects((await apis.deezer(`artist/${num(artist["id"])}/top`, { limit: "1" }))?.["data"])[0];
+  if (top === undefined) return "";
+  return str((await apis.deezer(`track/${num(top["id"])}`))?.["isrc"]).trim();
+}
+
+/** An artist by one of their songs: the artist of that name on its most played copy. */
+async function findArtistOnTidal(metadata: Metadata, apis: Apis): Promise<string | undefined> {
+  const isrc = await artistIsrc(metadata, apis);
+  if (isrc === "") return undefined;
+  for (const item of mostPlayed(await apis.tidalTracksByIsrc(isrc))) {
     const artist = objects(item["artists"]).find((credited) => matches(metadata, str(credited["name"]), ""));
     if (artist !== undefined) return `https://tidal.com/browse/artist/${num(artist["id"])}`;
   }

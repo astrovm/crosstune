@@ -240,6 +240,27 @@ test("an artist on TIDAL is found through one of their songs", async () => {
   assert.deepEqual(await run(ARTIST, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/1798" });
 });
 
+test("an artist none of whose songs Deezer finds by the name is found by their own most played", async () => {
+  // What Deezer and TIDAL answered for "Can" on 2026-11-30, trimmed: Deezer's 10 songs by the name are others'.
+  const can = (artists: string, top: string) =>
+    internet([
+      [ARTIST_EMBED, fixture("spotify-embed-artist.html").replaceAll("Rick Astley", "Can")],
+      ["https://api.deezer.com/search/track?q=Can", fixture("deezer-search-track-can.json")],
+      ["https://api.deezer.com/search/artist?q=Can", artists],
+      ["https://api.deezer.com/artist/2344/top?limit=1", top],
+      ["https://api.deezer.com/track/75457546", fixture("deezer-track-can.json")],
+      ["https://api.tidal.com/v1/tracks?isrc=DEX170420804&limit=100&countryCode=US", fixture("tidal-tracks-isrc-can.json")],
+    ]);
+  const found = can(fixture("deezer-search-artist-can.json"), fixture("deezer-artist-top-can.json"));
+  assert.deepEqual(await run(ARTIST, "tidal", found), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/3544811" });
+  // No artist of that name on Deezer, or none of their songs: TIDAL's search, with nothing more asked.
+  const search = { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Can" };
+  assert.deepEqual(await run(ARTIST, "tidal", can(fixture("deezer-search-artist-can.json"), JSON.stringify({ data: [], total: 0 }))), search);
+  const nobody = can(JSON.stringify({ data: [{ id: 196, name: "The Cranberries" }], total: 1 }), "");
+  assert.deepEqual(await run(ARTIST, "tidal", nobody), search);
+  assert.ok(!nobody.asked.some((url) => url.includes("/top") || url.includes("api.tidal.com")));
+});
+
 test("Spotify is found through ListenBrainz and the song's own page", async () => {
   const id = "4PTG3Z6ehGkBFwjybzWkR8";
   const net = internet([

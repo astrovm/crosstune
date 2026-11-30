@@ -688,11 +688,23 @@ internal class ExactMatcher(
         }?.let { "https://tidal.com/browse/album/${it.optLong("id")}" }
     }
 
+    /**
+     * One of the artist's songs' ISRC: the first of Deezer's songs found by the name that's theirs, or else, as a
+     * name like "Can" finds others' songs, the most played song of Deezer's artist of that name, whose ISRC is on
+     * the song's own page only.
+     */
+    private suspend fun artistIsrc(metadata: MusicMetadata): String? {
+        searchDeezer("search/track", searchQuery(metadata)).firstNotNullOfOrNull { song ->
+            song.nonBlankString("isrc")?.takeIf { matches(metadata, song.optJSONObject("artist")?.optString("name").orEmpty(), "") }
+        }?.let { return it }
+        val artist = searchDeezer(metadata).firstOrNull { matches(metadata, it.optString("name"), "") } ?: return null
+        val top = deezer("artist/${artist.optLong("id")}/top", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0) ?: return null
+        return deezer("track/${top.optLong("id")}").nonBlankString("isrc")
+    }
+
     /** An artist by one of their songs: the artist of that name on its most played copy. */
     private suspend fun findArtistOnTidal(metadata: MusicMetadata): String? {
-        val isrc = searchDeezer("search/track", searchQuery(metadata)).firstNotNullOfOrNull { song ->
-            song.nonBlankString("isrc")?.takeIf { matches(metadata, song.optJSONObject("artist")?.optString("name").orEmpty(), "") }
-        } ?: return null
+        val isrc = artistIsrc(metadata) ?: return null
         return mostPlayed(apis.tidalTracksByIsrc(isrc)).firstNotNullOfOrNull { item ->
             item.optJSONArray("artists").objects().firstOrNull { matches(metadata, it.optString("name"), "") }
         }?.let { "https://tidal.com/browse/artist/${it.optLong("id")}" }
