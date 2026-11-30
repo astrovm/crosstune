@@ -291,9 +291,28 @@ So the "Main -> now" counts a PR shows compare it with an older `main`, not with
 1. The stored files are `main`'s answers today, written as `CONTRIBUTING.md` says (`onMain`, or the **matcher** job's artifact).
 2. Optional: CI's **matcher** job on `main` fails, or warns, when `main`'s output differs from the stored files.
 
+### Draft issue D
+
+**Title:** Matcher: a guest's name inside a longer name still proves the artist in the Deezer and Apple home-store checks
+
+**Body:**
+
+PR #1371 stops a guest or a later name of a list from counting as a lead in `SongNames.leadInside` (Issue #1355). Two other checks still call `SongNames.sameArtist`, which takes a name written inside another in either direction. Names below are made up.
+
+1. `deezerArtistMatches`: the link "Paper Lanterns" by "Fake Band feat. Corvo". If Deezer's artist search answers "Corvo Lantern" first, with a track "Paper Lanterns" by that artist, YouTube Music's row by "Corvo Lantern" opens. The same for the link "Fake Band, Corvo".
+2. `namedAtHome`: the link "紙の灯籠" by "偽バンド feat. コルボラン". If Apple's first song of the right length is by "Corvo Lantern", and Japan's store names it "紙の灯籠" by "コルボランタン", that row opens.
+
+Measured with probe tests on fake services in `ExactMatcherTest`, with a control for each (another artist: nothing opens).
+
+## Done when
+
+1. Both checks use the same lead rule as `leadInside`, or a stricter one.
+2. `ExactMatcherTest` has both cases, expecting nothing.
+3. `MatcherCasesTest -PmatcherFull` shows no right → wrong and no right → nothing.
+
 ## 8. Branch
 
-1. `fix/matcher-cases`, head `fb6595241271e6e3b89ac3b1194a7a9d98deb1d7` (PR #1371). Sections 1 to 7 describe its first commit, `4481be42`. Section 9 has the later commits.
+1. `fix/matcher-cases`, head `f8cd28c2b90a3d64990e4e6f940a1ded40832721` (PR #1371). Sections 1 to 7 describe its first commit, `4481be42`. Section 9 has the follow-up commits `4fb45fd1`, `2d0230f8` and `fb659524`. Section "Review a" has the review commits `05b332f3`, `606ba517`, `d1619bd3` and `f8cd28c2`.
 2. This report: `scratch/matcher-cases-report`. It holds only `REPORT.md`.
 
 ## 9. Follow-ups
@@ -336,7 +355,146 @@ PR #1371 takes draft issues B and C as fixes. Three commits on `fix/matcher-case
 3. Runs, on `4481be42` with the two new files in the working tree (the script commits came later and touch no app code):
    1. `./gradlew :app:testDebugUnitTest --tests '*MatcherCasesTest*' -PmatcherFull`: 53 tests, 0 failures, 13 min 33 s. "Main -> now": all 580,258 cell-modes (82,894 cells × 7 modes) and all 28,000 made-up-search modes (4,000 × 7) are "same answer" (`X -> X`). Every other count is 0: no "different wrong row", no "different unproved row", no change of verdict. 0 "Right result changed" lines. `build/matcher-matrix-now.tsv` and `matcher-fuzz-now.tsv` are byte-identical to `main`'s output again. The right-losses file is empty.
    2. `./gradlew :app:testDebugUnitTest --tests '*MatcherCasesTest*'` (one in 20): 53 tests, 0 failures, 55 s. 29,015 cell-modes and 1,400 made-up-search modes, all "same answer", every other count 0.
-4. Signed out, `-PmatcherFull`, cells: right → right 37,570, wrong → wrong 30,763, nothing → nothing 14,561 (82,894 in all). Made-up searches: right → right 340, wrong → wrong 1,055, nothing → nothing 2,536, can't tell → can't tell 69 (4,000 in all). Section 2.1's counts against the old files read right → right 37,253 and wrong → nothing 9,924: those were the old `main`, not this branch.
+4. Signed out, `-PmatcherFull`, cells: right → right 37,570, wrong → wrong 30,763, nothing → nothing 14,561 (82,894 in all). Made-up searches: right → right 340, wrong → wrong 1,055, nothing → nothing 2,536, can't tell → can't tell 69 (4,000 in all). Section 2.1's counts (right → right 37,253, wrong → nothing 9,924) were measured against the older stored files from PR #1197, not against today's `main`. They are not a change this branch makes.
+
+## Review a
+
+**`SongNames.kt` changed (items 1 and 2, and a.5). Please run the readings audit on mr again.** These commits change `SongNames.leadInside`, add its helpers `writtenIn`, `firstNames` and `artistName`, and add `SongNames.withoutGuests`. `withoutFeaturing` and every title reading are unchanged.
+
+The review of PR #1371 at `fb659524` had 4 items. I checked each one before I changed code. A fifth commit fixes a gap I found in item 1's rule. New commits on `fix/matcher-cases`, with no rebase and no force push:
+
+| Item | Commit | Result |
+|---|---|---|
+| 1 | `606ba517` fix(matcher): count a later name of a list inside another name only whole | Confirmed and fixed with a narrower rule. The "first name only" rule loses a test case. |
+| 2 | `d1619bd3` fix(matcher): cut a credit's guest after a number too | Confirmed and fixed in credits only. The literal fix reads 205 titles worse than `main`. |
+| 3 | `05b332f3` test(matchcheck): a failed song search is not counted as an empty shelf | Test added. It fails when a failed search counts as empty. |
+| 4 | none (report only) | Issue #1355's own case opens through neither check. Variants of it open through both. Draft issue D, in section 7. |
+| extra | `f8cd28c2` fix(matcher): a first name of only punctuation makes no later name first | A gap in item 1's rule, found while checking Kover. Fixed. See a.5. |
+
+All song and artist names in the tests and probes are made up.
+
+### Review a.1 A guest joined by "," or "&" counts as a lead
+
+1. **The claim is right (measured).** On `fb659524`, `SongNames.leadInside("Corvo Lantern", "Fake Duo, Corvo")` is true, and the link "Paper Lanterns" by "Fake Duo, Corvo" opens the row "Paper Lanterns" by "Corvo Lantern" (`queueFinds`). `artists("Fake Duo, Corvo")` holds "corvo", and "corvo" is inside "corvolantern". The same is true for "&" and for the mirror case (link "Corvo Lantern", row "Fake Duo, Corvo").
+2. **Rule A, "only the first name of a list is a lead" (measured, then taken out).** In the last step of `leadInside`, both credits gave only their first name (after `withoutFeaturing`, split on the separators and on "and", "y", "und", "et").
+   1. Command: `./gradlew :app:testDebugUnitTest --tests '*ExactMatcherTest*' --tests '*MatcherCasesTest*' --tests '*SongNamesEdgesTest*' -PmatcherFull --max-workers=2 --continue`, 14 min 17 s.
+   2. `ExactMatcherTest`: 283 tests, 1 failure. Line 4600: "Soy una Gargola" by "Alex Gargolas, Randy Nota Loca" no longer opens the row by "Randy" ("expected:<…video000000> but was:<null>"). The lines after 4600 in that test method did not run.
+   3. `SongNamesEdgesTest`: 26 tests, 1 failure, at the `"Fake Duo, Corvo"` line, which this rule is meant to flip.
+   4. `MatcherCasesTest -PmatcherFull`: 53 tests, 0 failures. The counts are in the table in point 4. Every count is "same answer".
+   5. So rule A loses an existing test case. Not kept.
+3. **Rule C, the narrower rule (measured, kept).** A name written inside another name counts only when the shorter name is the first name of its credit, or the whole credit. A name that is the same whole name still counts wherever it is, as before.
+   1. "Randy" is the first (and only) name of the row "Randy", so it still finds "Randy Nota Loca", the later name of the link.
+   2. "Corvo" is the later name of "Fake Duo, Corvo", so it no longer finds "Corvo Lantern". The same for the mirror case and for "&".
+   3. This is the review's suggestion in another form: it asks which of the two names is the shorter one, and whether that one leads its credit.
+   4. Command: as for rule A, plus `--tests '*SongNames*' --tests '*TitlesReadAsMainTest*'`, 13 min 36 s. A soft copy of the `queueFinds` test method checked each of its 16 lines on its own.
+   5. `ExactMatcherTest`: 286 tests (3 of them temporary probes), 1 failure: the old `"Fake Duo, Corvo"` → played line. The soft copy: 15 of 16 lines pass. Only that line fails. Randy, La Secta, Monsta, Zion & Lennox, both "125 Rue Montmartre" lines and all #1355 lines pass.
+   6. `SongNamesEdgesTest`: 26 tests, 1 failure, at the same `"Fake Duo, Corvo"` line.
+   7. `MatcherCasesTest -PmatcherFull`: 53 tests, 0 failures. Counts in point 4: every count is "same answer".
+   8. `SongNamesSmallWordsTest`, `SongNamesSoundTest`, `SongNamesVersionTest`: 0 failures. `TitlesReadAsMainTest` failed only on a test line I had added for the first form of item 2 (a.2.3). That line is not committed.
+4. **Counts of both rules (measured).** "Main -> now" against the stored `main` answers. Rule A and rule C give the same numbers, and they equal the counts of `fb659524` (section 9.3.4).
+
+   | Mode | Cells R→R | W→W | N→N | R→W | R→N | W→N | W→R |
+   |---|---|---|---|---|---|---|---|
+   | signed out | 37,570 | 30,763 | 14,561 | 0 | 0 | 0 | 0 |
+   | picks the right one | 37,989 | 30,763 | 14,142 | 0 | 0 | 0 | 0 |
+   | picks the first | 37,753 | 31,174 | 13,967 | 0 | 0 | 0 | 0 |
+   | picks another | 37,570 | 31,179 | 14,145 | 0 | 0 | 0 | 0 |
+   | says none | 37,570 | 30,763 | 14,561 | 0 | 0 | 0 | 0 |
+   | too slow | 37,570 | 30,763 | 14,561 | 0 | 0 | 0 | 0 |
+   | link alone | 18,547 | 13,839 | 50,508 | 0 | 0 | 0 | 0 |
+
+   Made-up searches, signed out: right → right 340, wrong → wrong 1,055, nothing → nothing 2,536, can't tell → can't tell 69. In every mode, right → wrong, right → nothing, wrong → nothing and wrong → right are 0. No "different wrong row", no "Right result changed" line.
+5. **Why the matrix shows nothing (inference from the test's code).** The matrix's rows carry the song's own artist ("Fake Band", "偽バンド", "Fake Band & Live Crew"). The made-up searches draw "Fake Band" or "Other Band". No row credit has a name written inside a name of the link's credit, so `leadInside`'s last step never decides a cell. The matrix can only show that nothing else moved. The test cases decide.
+6. **Kept: rule C, commit `606ba517`.** It loses no right cell and no test case other than the line it is meant to flip.
+   1. `leadInside` reads it with `writtenIn` and `firstNames`. Its KDoc says that a list joined by commas or "&" does not say whether a later name is a guest or a second lead.
+   2. Tests:
+      a. `ExactMatcherTest`: the `"Fake Duo, Corvo"` line now expects nothing. A new mirror line, the link "Corvo Lantern" and the row "Fake Duo, Corvo", expects nothing.
+      b. `SongNamesEdgesTest`: new lines for "Randy" in "Alex Gargolas, Randy Nota Loca" (true), "Corvo" alone in "Corvo Lantern" (true), the list with "," and with "&" (false), the mirror case (false), and "Corvo" by its whole name in "Fake Duo, Corvo" (true).
+   3. Each new case on `fb659524`'s `SongNames.kt` and then on `606ba517`'s (a temporary probe test):
+
+      | Case | `fb659524` | `606ba517` |
+      |---|---|---|
+      | queue: link "Fake Duo, Corvo", row "Corvo Lantern" | opens | nothing |
+      | queue: link "Corvo Lantern", row "Fake Duo, Corvo" | opens | nothing |
+      | queue: link "Fake Band 9 feat. Corvo", row "Corvo Lantern" | opens | nothing |
+      | queue: Randy | opens | opens |
+      | `leadInside("Corvo Lantern", "Fake Duo, Corvo")` | true | false |
+      | `leadInside("Fake Duo, Corvo", "Corvo Lantern")` | true | false |
+      | `leadInside("Corvo Lantern", "Fake Duo & Corvo")` | true | false |
+      | `leadInside("Corvo Lantern", "Fake Band 9 feat. Corvo")` | true | false |
+      | `leadInside("Randy", "Alex Gargolas, Randy Nota Loca")` | true | true |
+      | `leadInside("Corvo Lantern", "Corvo")` | true | true |
+      | `leadInside("Corvo", "Fake Duo, Corvo")` | true | true |
+
+   4. `./gradlew :app:testDebugUnitTest --tests '*ExactMatcherTest*' --tests '*SongNames*' --tests '*TitlesReadAsMainTest*' --tests '*NamesGoldenTest*'` on `606ba517`: 348 tests, 0 failures.
+7. **Overlap with PR #1335 (`mutants/matcher`, head `45730772`).** A trial merge into `d1619bd3`, in a throwaway worktree, gives one conflict: the `looselyMatches` function in `ExactMatcher.kt`, which this PR already changed before the review (`SongNames.leadInside`) and PR #1335 changes another way. `SongNames.kt`, `ExactMatcherTest.kt` and `SongNamesEdgesTest.kt` merge with no conflict, and the merged `SongNames.kt` has one `withoutGuests`. Whichever PR merges second must pick one `looselyMatches`.
+
+### Review a.2 A lead that ends in a number keeps its guest
+
+1. **The claim is right (measured).** On `fb659524`, `withoutFeaturing("Fake Band 9 feat. Corvo")` is "Fake Band 9 feat. Corvo": `guestWrittenOut` returned null after any digit, for "feat." and "featuring" too, not only for "ft". So the link "Paper Lanterns" by "Fake Band 9 feat. Corvo" opened the row by "Corvo Lantern" (table in a.1.6.3).
+2. After item 1, that exact case no longer opens: "Corvo" is a later name, so it counts only whole. But a guest written in full still passed. On `606ba517`, the link by "Fake Band 9 feat. Corvo Lantern" opened the row by "Corvo" (`video000000`), and `leadInside("Corvo", "Fake Band 9 feat. Corvo Lantern")` was true, the same with "ft.". The guest stayed in the lead, and "Corvo" is the first name of the row's credit.
+3. **The literal fix, "keep the exception for ft only", in `withoutFeaturing` (measured, then taken out).** `withoutFeaturing` also reads titles, and the guards hold titles to `main`'s reading.
+   1. Command: the whole suite with `-PmatcherFull` (`:app:testDebugUnitTest`), 26 min 49 s. 5,452 tests, 2 failures, 4 skipped.
+   2. `CutTitleTest.aTitleIsCutAsMainCutIt`: "expected M/VMono2[feat  MAlbum Versionİ -]… but was M/VMono2[]…". The test compares with `main`'s regex.
+   3. `TitlesAgainstMainTest.noTitleReadsWorseThanOnMain`: "205 titles read worse than on main". All are titles with a digit before "feat" or "featuring": 98 by `featuring`, 98 by `withoutEditionTag`, 3 each by `musicVideo`, `youtubeVideo` and `playerSong`. Example: `main` reads "Song 2２ feat. X - （Audio）" as the song "（Audio）" by "Song 2２ feat. X". The literal fix reads it as the song "Song 2２ feat. X - （Audio）" by the channel.
+   4. `MatcherCasesTest -PmatcherFull`: 0 failures, and the "Main -> now" counts equal the table in a.1.4: no right cell lost.
+   5. So the literal fix loses 205 title readings. Not kept.
+4. **Kept: a credit-only fix, commit `d1619bd3` "fix(matcher): cut a credit's guest after a number too".**
+   1. New `SongNames.withoutGuests(credit)`: as `withoutFeaturing`, but with no digit exception at all, as a credit has no feet ("112 feat. Guest" is 112's). `leadInside` and its `firstNames` read both credits with it. `withoutFeaturing` and every title reading are as on `main`.
+   2. This is the narrower rule the review allows. It also differs from the literal suggestion in one point: in a credit, "ft." after a number is cut too ("Fake Band 9 ft. Corvo Lantern" → "Fake Band 9").
+   3. PR #1335 (`mutants/matcher`) adds a `withoutGuests(credit)` with the same rule. I wrote its function, its KDoc and the `guestEnd`/`guestWrittenOut` lines with the same text. The trial merge in a.1.7 confirms that `SongNames.kt` merges with no conflict.
+5. Tests:
+   1. `SongNamesEdgesTest.aCreditsGuestIsCutAfterANumberToo`: `withoutGuests` gives "Fake Band 9" for "Fake Band 9 feat. Corvo" and for "Fake Band 9 ft. Corvo", and "Fake Band" for "Fake Band (feat. Corvo)". `withoutFeaturing("Song 2 feat. Corvo")` stays whole, as `main` reads it.
+   2. `SongNamesEdgesTest.aGuestInsideALongerNameIsNoLeadInsideIt`: `leadInside("Corvo", "Fake Band 9 feat. Corvo Lantern")` and the "ft." version are false. `leadInside("Corvo", "Fake Band 9 feat. Corvo")` stays true: the whole name.
+   3. `ExactMatcherTest`: the link by "Fake Band 9 feat. Corvo Lantern" does not open the row by "Corvo".
+   4. Before and after, with a temporary probe test:
+
+      | Case | `606ba517` | `d1619bd3` |
+      |---|---|---|
+      | queue: link "Fake Band 9 feat. Corvo Lantern", row "Corvo" | opens | nothing |
+      | `leadInside("Corvo", "Fake Band 9 feat. Corvo Lantern")` | true | false |
+      | `leadInside("Corvo", "Fake Band 9 ft. Corvo Lantern")` | true | false |
+      | `leadInside("Corvo", "Fake Band 9 feat. Corvo")` | true | true |
+
+6. **Measured with the full matrix, items 1 and 2 together.** On `d1619bd3`: `./gradlew :app:testDebugUnitTest :app:koverXmlReportDebug :app:koverVerifyDebug :app:detekt :app:lintDebug -PmatcherFull --max-workers=2 --continue`, "BUILD SUCCESSFUL in 27m 32s".
+   1. 5,453 tests, 0 failures, 0 errors, 4 skipped. `ExactMatcherTest` 283, `SongNamesEdgesTest` 27, `MatcherCasesTest` 53, `TitlesAgainstMainTest` 4, `CutTitleTest` 7, `NamesGoldenTest` 1: all pass.
+   2. `MatcherCasesTest -PmatcherFull`, "Main -> now": the same numbers as the table in a.1.4, cell for cell and search for search. Right → wrong, right → nothing, wrong → nothing and wrong → right are 0 in every mode, and there are 0 "Right result changed" lines. So no right cell is lost.
+   3. `koverVerifyDebug`, `detekt` and `lintDebug` pass.
+   4. Kover on the lines of `SongNames.kt` that changed since `fb659524`: 13 lines hold code, and all 13 run. Two lines miss one branch each. One is `short == long` in `writtenIn`: the earlier whole-name check in `leadInside` takes every equal name first, in each case I tried. The other was the empty-name filter in `firstNames`. A probe of it found the gap that a.5 fixes.
+
+### Review a.3 A failed song search does not count as empty
+
+1. New test `test_a_failed_song_search_is_not_counted_as_an_empty_shelf` in `scripts/matchcheck/test_collect.py`, commit `05b332f3`.
+   1. 8 artists. The first 5 song searches fail (the fake answers `None`, as `fetch` does after its retries), and the 3 after them get an empty shelf. It runs all 8 searches and stops at the end: "no song rows for any of the 3 songs searched".
+   2. 8 artists, every song search fails: it runs all 8, does not stop and writes `songs.json`.
+2. Runs:
+   1. `python3 scripts/unittests.py scripts/matchcheck`: 25 tests, OK.
+   2. With `if songs_answer is not None:` changed to `if True:` in `collect.py` (a failed search counts as empty): 1 failure, the new test, "AssertionError: 8 != 5" (it stopped after 5). Then `collect.py` was restored (`git checkout`), and the run was OK again.
+   3. `ruff check` (0.17.6) on the test file: "All checks passed!". `ruff format --check` would reformat it, as it would the rest of the file; `ruff.toml` says formatting is not enforced.
+
+### Review a.4 Can Issue #1355's case open through `namedAtHome` or `deezerArtistMatches`?
+
+No code change. Both checks call `SongNames.sameArtist`, which takes a name written inside another in either direction (`isOneOf`), with no lead rule. I measured with temporary probe tests in `ExactMatcherTest` (fake services through `namesAndTabs`, `ExactMatcher` with country "US"). The results are the same on `fb659524` and on `606ba517`.
+
+1. **`namedAtHome` (`ExactMatcher.kt:2287`, the function; the reviewer's line 2291 is its return line): no for #1355's case (measured).** It returns false at once when `SongNames.homeStore(title + artist)` is null, and that is so for any title and artist in Latin letters. Probe: the link "Paper Lanterns (From Fake Movie)" by "Fake Band feat. Corvo", Apple US with "Paper Lanterns" by "Corvo Lantern", as long: nothing opens, and no Apple lookup was made.
+2. **`namedAtHome`, a variant in Japanese: yes (measured).** The link "紙の灯籠" by "偽バンド feat. コルボラン". Apple US's first song as long is "Kami no Toro" by "Corvo Lantern". Japan's lookup of the same id names it "紙の灯籠" by "コルボランタン". `sameArtist` finds the guest "コルボラン" inside "コルボランタン", and the row "Kami no Toro" by "Corvo Lantern" opens. Control: with Japan's lookup by "別のバンド", nothing opens. So it is `namedAtHome` that takes it.
+3. **`deezerArtistMatches` (`ExactMatcher.kt:2752`): not for #1355's exact title (measured).** With "Paper Lanterns (From Fake Movie)", Deezer's track "Paper Lanterns" is no `SongNames.same` title, so `deezerName` keeps no name, and nothing opens.
+4. **`deezerArtistMatches`, the plain title: yes (measured).** The link "Paper Lanterns" by "Fake Band feat. Corvo", as long. When Deezer's artist search answers "Corvo Lantern" first and its track search has "Paper Lanterns" by that artist, the row by "Corvo Lantern" opens. The link "Fake Band, Corvo" opens it too. Control: when Deezer answers "Other Band", nothing opens. Whether Deezer's real artist search puts "Corvo Lantern" first for "Fake Band feat. Corvo" is not measured: it needs real names.
+5. Points 2 and 4 are known bugs that this PR does not fix. Draft issue D, in section 7, is for them. I cannot open issues (`gh` is not signed in).
+
+### Review a.5 A first name of only punctuation (found while checking Kover)
+
+1. **The gap (measured).** On `d1619bd3`, `leadInside("Corvo Lantern", "!!!, Corvo")` is true. The first name "!!!" reads as nothing, so the whole credit reads as "corvo" and counts as a first name. So the later name "Corvo" finds "Corvo Lantern", which rule C (a.1.3) is meant to stop. I found it with a temporary probe test, written to run the one branch Kover showed as missed in `firstNames`.
+2. **Fix, commit `f8cd28c2` "fix(matcher): a first name of only punctuation makes no later name first".** `firstNames` gives no name when the first name reads as nothing. "Corvo" then counts in "!!!, Corvo" by its whole name only.
+3. Tests, in `SongNamesEdgesTest.aGuestInsideALongerNameIsNoLeadInsideIt`: `leadInside("Corvo Lantern", "!!!, Corvo")` and the mirror case are false. `leadInside("Corvo", "!!!, Corvo")` stays true.
+4. Runs:
+   1. Before the fix: `--tests '*SongNamesEdgesTest*'`, 27 tests, 1 failure, at the first new line (`SongNamesEdgesTest.kt:338`).
+   2. After the fix: `--tests '*SongNames*' --tests '*ExactMatcherTest*' --tests '*TitlesReadAsMainTest*' --tests '*NamesGoldenTest*'` and `:app:detekt`: 349 tests, 0 failures, detekt passes.
+   3. The whole suite on `f8cd28c2`: the same command as in a.2.6, "BUILD SUCCESSFUL in 25m 41s".
+      a. 5,453 tests, 0 failures, 0 errors, 4 skipped.
+      b. `MatcherCasesTest -PmatcherFull`: the "Main -> now" counts are the same as on `d1619bd3` (the files of counts differ in no line), so the same as the table in a.1.4. 0 "Right result changed" lines.
+      c. `koverVerifyDebug` and `lintDebug` pass. `detekt` was up to date: it had passed on the same code in run 2.
+      d. Kover on the lines of `SongNames.kt` that changed since `fb659524`: 14 lines hold code, and all 14 run. The empty-name branch in `firstNames` is gone. One branch is still not run: `short == long` in `writtenIn` (a.2.6.4).
 
 ## Appendix: scripts
 
