@@ -98,8 +98,11 @@ const deezerPage = `<!doctype html><title>Player</title><body>
   </script>`;
 
 const profile = await mkdtemp(join(tmpdir(), "crosstune-e2e-panel-"));
-const launch = (lang, extensionArgs = [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`]) =>
+// --lang picks the extension's strings. The browser's own language, which translations go into, is the system's:
+// [reads] sets it, as LANGUAGE does on Linux.
+const launch = (lang, extensionArgs = [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`], reads = undefined) =>
   chromium.launchPersistentContext(profile, {
+    ...(reads === undefined ? {} : { env: { ...process.env, LANGUAGE: reads } }),
     ...(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: "chromium" }),
     viewport: { width: 400, height: 720 },
     ignoreDefaultArgs: ["--disable-extensions"],
@@ -610,26 +613,30 @@ try {
     await wrapping.emulateMedia({ colorScheme: "light" });
     await wrapping.evaluate(() => document.querySelectorAll("#words p")[3].scrollIntoView());
     await shot(wrapping, "wrapping-largest-long-lines");
-    // A translation into Japanese under a Korean line breaks as Japanese does, not as the line it's under.
+    // A translation into Japanese under a Korean line breaks as Japanese does, not as the line it's under. Each
+    // run between its 、 is shorter than a row, so under the Korean line's own rule every row would end at one.
+    const japanese = "君の名前を、紙の舟を、川沿いを、何度も、".repeat(3);
     lyricsSites.set(GOOGLE, (route) => {
       const lines = new URLSearchParams(route.request().postData() ?? "").getAll("q");
-      return route.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(lines.map(() => [WRAPPING[3], "ko"])) });
+      return route.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(lines.map(() => [japanese, "ko"])) });
     });
     await wrapping.locator("#translate").click();
     await wrapping.locator("#words p.korean .translation").first().waitFor({ timeout: 15_000 });
     const under = await wrapping.evaluate(() => {
       const layer = document.querySelector("#words p.korean .translation");
       const row = (at) => { const range = document.createRange(); range.setStart(layer.firstChild, at); range.setEnd(layer.firstChild, at + 1); return range.getClientRects()[0]?.top ?? 0; };
-      const text = layer.textContent;
-      // The characters a row ends with: under the Korean line's own rule there's no breaking but after 、 and 。.
-      const ends = [...text].slice(0, -1).filter((_, at) => row(at + 1) > row(at) + 2);
-      return { wordBreak: getComputedStyle(layer).wordBreak, rowsNotEndedByPunctuation: ends.filter((one) => !/[、。]/u.test(one)).length, starts: [...text].filter((one, at) => at > 0 && row(at) > row(at - 1) + 2 && /[、。]/u.test(one)) };
+      const text = [...layer.textContent];
+      return {
+        rowEnds: text.slice(0, -1).filter((_, at) => row(at + 1) > row(at) + 2),
+        rowStarts: text.filter((_, at) => at > 0 && row(at) > row(at - 1) + 2),
+        wordBreak: getComputedStyle(layer).wordBreak,
+      };
     });
     await wrapping.locator("#translate").click();
     await wrapping.close();
+    assert.ok(under.rowEnds.some((one) => one !== "、"), `the translation under a Korean line breaks between characters: its rows end with ${under.rowEnds.join(" ")}`);
+    assert.deepEqual(under.rowStarts.filter((one) => one === "、"), []);
     assert.equal(under.wordBreak, "normal");
-    assert.ok(under.rowsNotEndedByPunctuation > 0, "the translation breaks between characters");
-    assert.deepEqual(under.starts, []);
     for (const [width, look] of Object.entries(looks)) {
       assert.deepEqual({ split: look.split, punctuationFirst: look.punctuationFirst, sideways: look.sideways, past: look.past }, { split: [], punctuationFirst: [], sideways: [0, 0, 0], past: [] }, `at ${width} px`);
       // The Japanese, Chinese and long Latin lines are long enough to need more than one row.
@@ -664,6 +671,47 @@ try {
       }, [key, action]);
       await fitsLargest(german, `${key}-de`);
     }
+  });
+
+  await context.close();
+  context = await launch("ko", undefined, "ko");
+  await context.route(/^https?:/, answer);
+  await step("a Korean reader: a translation into Korean keeps each word on one line", async () => {
+    const korean = await openPanel(context);
+    const playing = await context.newPage();
+    await playing.goto("https://music.youtube.com/watch?v=abc");
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibAfrica.replaceAll('"Africa"', '"English Song"') });
+    lyricsSites.set(GOOGLE, (route) => {
+      const lines = new URLSearchParams(route.request().postData() ?? "").getAll("q");
+      return route.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(lines.map(() => [WRAPPING.slice(0, 3).join(" "), "en"])) });
+    });
+    await playing.evaluate(() => { window.say("English Song", "Toto"); return window.go(1); });
+    await waitForWords(korean, FIRST_LINE);
+    await korean.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await korean.setViewportSize({ width: 300, height: 568 });
+    await korean.locator("#translate").click();
+    await korean.locator("#words .translation").first().waitFor({ timeout: 15_000 });
+    const look = await korean.evaluate(() => {
+      const layer = document.querySelector("#words .translation");
+      const text = layer.firstChild;
+      const split = [];
+      for (const word of text.textContent.matchAll(/\S+/g)) {
+        const range = document.createRange();
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+        if (range.getClientRects().length > 1) split.push(word[0]);
+      }
+      return { lang: layer.lang, split, rows: Math.round(layer.getBoundingClientRect().height / parseFloat(getComputedStyle(layer).lineHeight)), sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+    });
+    await shot(korean, "translation-ko-largest");
+    // Off again, as the choice is kept for the panels after this.
+    await korean.locator("#translate").click();
+    await playing.close();
+    assert.equal(look.lang, "ko");
+    assert.ok(look.rows > 2, `the translation wraps: ${look.rows} rows`);
+    assert.deepEqual(look.split, []);
+    assert.equal(look.sideways, 0);
   });
 
   await context.close();
