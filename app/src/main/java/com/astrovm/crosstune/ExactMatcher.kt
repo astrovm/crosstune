@@ -1714,12 +1714,12 @@ internal class ExactMatcher(
 
         /**
          * For a link that names no disco take, the row without the note that's nearest the link, within 3 seconds of it,
-         * over a marked one listed first; not when a marked row is nearer. With no length on the link, no marked row is
-         * the link's, so the first unmarked one.
+         * over a marked one listed first; not when a marked row is nearer. Only [allows]ed rows come here, and a marked
+         * row is allowed only by the link's length, so there's always one.
          */
         fun unmarkedAsLong(rows: List<Row>): Row? {
             val unmarked = rows.filterNot(::marked)
-            val wanted = length ?: return unmarked.firstOrNull()
+            val wanted = length ?: return null
             fun away(row: Row) = row.lengthMs?.let { kotlin.math.abs(it - wanted) } ?: Long.MAX_VALUE
             val nearest = unmarked.filter { sameRecordingLength(it.lengthMs, wanted) }.minByOrNull(::away) ?: return null
             return nearest.takeIf { rows.filter(::marked).none { away(it) < away(nearest) } }

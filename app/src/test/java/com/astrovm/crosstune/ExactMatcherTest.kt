@@ -1169,6 +1169,19 @@ class ExactMatcherTest {
         assertNull(find(listOf(youTubeMusicRow("Another Song", "Yoko Takahashi • Another Album • 4:06", videoId = "latin000000"))))
     }
 
+    /** Issue #1250: the link's artist as a row's guest still names the song; only a guest both credits feature doesn't. */
+    @Test
+    fun theLinksArtistAsARowsGuestIsStillTheArtist() {
+        val angel = MusicMetadata("A Cruel Angel's Thesis", "Yoko Takahashi")
+        fun find(artist: String) = runBlocking {
+            namesAndTabs(songs = listOf(youTubeMusicRow("残酷な天使のテーゼ", "$artist • 残酷な天使のテーゼ • 4:06", videoId = "guest000000")),
+                apple = mapOf("AR" to appleSong("A Cruel Angel's Thesis", "Yoko Takahashi", 245_000)))
+            matcher().find(MusicService.YOUTUBE_MUSIC, angel)
+        }
+        assertEquals("https://music.youtube.com/watch?v=guest000000", find("Other Band feat. Yoko Takahashi"))
+        assertNull(find("Other Band feat. Someone Else"))
+    }
+
     @Test
     fun aRowInAnotherScriptThatSaysItIsAnotherTakeIsNotTheSong() {
         val angel = MusicMetadata("A Cruel Angel's Thesis", "Yoko Takahashi")

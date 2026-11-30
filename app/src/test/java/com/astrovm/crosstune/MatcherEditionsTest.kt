@@ -270,6 +270,8 @@ class MatcherEditionsTest {
         assertEquals("single00000", opens(link, listOf(single, disco), emptyList(), ""))
         // An unmarked row 5 seconds off may be another cut: the first row opens, as main did.
         assertEquals("disco000000", opens(link, listOf(disco, row("Song", "Band • Single • 7:34", "single00000")), emptyList(), ""))
+        // As near as the disco row, the unmarked one is the plain link's.
+        assertEquals("single00000", opens(link.copy(lengthMs = 448_000), listOf(disco, single), emptyList(), ""))
         // A disco row nearer the link than the unmarked one is the link's.
         assertEquals("disco000000", opens(link.copy(lengthMs = 447_000), listOf(disco, single), emptyList(), ""))
         // With no length on the link, nothing says it's the disco cut: the unmarked row.
