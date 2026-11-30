@@ -670,7 +670,7 @@ internal class ExactMatcher(
 
     private suspend fun findSongOnTidal(metadata: MusicMetadata): String? {
         val named = searchDeezer(metadata).filter { matches(metadata, it.optString("title"), it.optJSONObject("artist")?.optString("name").orEmpty()) }
-        val codes = asLongFirst(metadata, named) { it.optLong("duration") * 1000 }.mapNotNull { it.nonBlankString("isrc") }.distinct()
+        val codes = asLongFirst(metadata, named) { it.optLong("duration") * 1000 }.mapNotNull { it.code("isrc") }.distinct()
         return firstFound(codes.take(TIDAL_CODES)) { isrc ->
             val copies = apis.tidalTracksByIsrc(isrc).filter { item -> ServiceApis.tidalTrack(item)?.let { matches(metadata, it.title, it.artist) } == true }
             asLongAs(metadata, mostPlayed(copies)) { it.optLong("duration") * 1000 }
@@ -680,13 +680,16 @@ internal class ExactMatcher(
     private suspend fun findAlbumOnTidal(metadata: MusicMetadata): String? {
         val named = searchDeezer(metadata).filter { matches(metadata, it.optString("title"), it.optJSONObject("artist")?.optString("name").orEmpty()) }
         return firstFound(named.take(TIDAL_CODES)) { album ->
-            deezer("album/${album.optLong("id")}").nonBlankString("upc")?.let { upc ->
+            deezer("album/${album.optLong("id")}").code("upc")?.let { upc ->
                 mostPlayed(apis.tidalAlbumsByUpc(upc)).firstOrNull { item ->
                     matches(metadata, item.optString("title"), item.optJSONArray("artists").objects().joinToString(", ") { it.optString("name") })
                 }
             }
         }?.let { "https://tidal.com/browse/album/${it.optLong("id")}" }
     }
+
+    /** The ISRC or barcode Deezer gives at [key], without the spaces around it, as TIDAL finds none with them. */
+    private fun JSONObject.code(key: String): String? = nonBlankString(key)?.trim()
 
     /**
      * One of the artist's songs' ISRC: the first of Deezer's songs found by the name that's theirs, or else, as a
@@ -695,11 +698,11 @@ internal class ExactMatcher(
      */
     private suspend fun artistIsrc(metadata: MusicMetadata): String? {
         searchDeezer("search/track", searchQuery(metadata)).firstNotNullOfOrNull { song ->
-            song.nonBlankString("isrc")?.takeIf { matches(metadata, song.optJSONObject("artist")?.optString("name").orEmpty(), "") }
+            song.code("isrc")?.takeIf { matches(metadata, song.optJSONObject("artist")?.optString("name").orEmpty(), "") }
         }?.let { return it }
         val artist = searchDeezer(metadata).firstOrNull { matches(metadata, it.optString("name"), "") } ?: return null
         val top = deezer("artist/${artist.optLong("id")}/top", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0) ?: return null
-        return deezer("track/${top.optLong("id")}").nonBlankString("isrc")
+        return deezer("track/${top.optLong("id")}").code("isrc")
     }
 
     /** An artist by one of their songs: the artist of that name on its most played copy. */

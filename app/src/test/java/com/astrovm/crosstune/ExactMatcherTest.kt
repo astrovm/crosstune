@@ -4873,14 +4873,14 @@ class ExactMatcherTest {
 
     @Test
     fun aTidalCodeWithNothingBehindItIsSkipped() {
-        // Deezer rows with no artist, no ISRC or no barcode, and TIDAL copies credited to someone else.
+        // Deezer rows with no artist, no ISRC or no barcode, codes with spaces around them, and TIDAL copies credited to someone else.
         fake.handler = { request ->
             val body = when (request.url.encodedPath) {
                 "/search/track" -> """{"data":[{"title":"Song","isrc":"X0"},{"title":"Song","artist":{"name":"Band"},"isrc":""},
-                    {"title":"Song","artist":{"name":"Band"},"isrc":"X1"},{"title":"Tune","artist":{"name":"Solo"},"isrc":"X2"}]}"""
+                    {"title":"Song","artist":{"name":"Band"},"isrc":" X1 "},{"title":"Tune","artist":{"name":"Solo"},"isrc":"X2"}]}"""
                 "/search/album" -> """{"data":[{"id":0,"title":"Record"},{"id":1,"title":"Record","artist":{"name":"Band"}},{"id":2,"title":"Record","artist":{"name":"Band"}}]}"""
                 "/album/1" -> """{"id":1,"upc":""}"""
-                "/album/2" -> """{"id":2,"upc":"123"}"""
+                "/album/2" -> """{"id":2,"upc":" 123\n"}"""
                 "/v1/albums" -> """{"items":[{"id":7,"title":"Other Record","artists":[{"name":"Band"}]},{"id":8,"title":"Record","artists":[{"name":"Band"}]}]}"""
                 else -> if (request.url.queryParameter("isrc") == "X2") """{"items":[{"id":11,"title":"Tune","artists":[{"id":5,"name":"Somebody"}]}]}"""
                 else """{"items":[{"id":10,"title":"Song","artists":[{"id":4,"name":"Other"}],"popularity":50},{"id":9,"title":"Song","artists":[{"id":3,"name":"Band"}],"popularity":1}]}"""
@@ -4891,6 +4891,7 @@ class ExactMatcherTest {
         assertEquals("X1", fake.requestedUrls.last().toHttpUrl().queryParameter("isrc"))
         assertEquals("https://tidal.com/browse/album/8", find(MusicService.TIDAL, MusicMetadata("Record", "Band", ItemType.ALBUM)))
         assertTrue(fake.requestedUrls.none { it.endsWith("/album/0") })
+        assertEquals(listOf("123"), fake.requestedUrls.mapNotNull { it.toHttpUrl().queryParameter("upc") })
         // The most played copy is credited to someone else, so the artist is taken from the next.
         assertEquals("https://tidal.com/browse/artist/3", find(MusicService.TIDAL, MusicMetadata("Band", "", ItemType.ARTIST)))
         // One whose song TIDAL credits to nobody of that name isn't found.
