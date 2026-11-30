@@ -5230,12 +5230,14 @@ class ExactMatcherTest {
     fun aDeezerArtistWithNoMostPlayedSongsIsFoundByTheirFirstAlbumsSong() {
         // What Deezer and TIDAL answered for Low from Argentina on 2026-11-30, trimmed: no most played songs, though the
         // albums were all there. TIDAL credits the first album's first song to the band.
+        var top = """{"data":[],"total":0}"""
         var albums = tidalFixture("deezer-artist-albums-low")
+        var tracks = tidalFixture("deezer-album-tracks-low")
         fake.handler = { request ->
             val body = when (request.url.encodedPath) {
-                "/artist/4377/top" -> """{"data":[],"total":0}"""
+                "/artist/4377/top" -> top
                 "/artist/4377/albums" -> albums
-                "/album/231399652/tracks" -> tidalFixture("deezer-album-tracks-low")
+                "/album/231399652/tracks" -> tracks
                 else -> if (request.url.queryParameter("isrc") == "USSUB2143501") tidalFixture("tidal-tracks-isrc-low-newest") else """{"items":[]}"""
             }
             FakeSpotify.html(request, body)
@@ -5247,11 +5249,19 @@ class ExactMatcherTest {
             listOf("/artist/4377/top", "/artist/4377/albums", "/album/231399652/tracks", "/v1/tracks"),
             fake.requestedUrls.map { it.toHttpUrl().encodedPath }
         )
-        // No album either: TIDAL's search, with TIDAL not asked.
-        albums = """{"data":[],"total":0}"""
-        fake.requestedUrls.clear()
-        assertEquals(ExactMatcher.Match.Missing, runBlocking { found() })
-        assertTrue(fake.requestedUrls.none { "api.tidal.com" in it })
+        // An answer with no list at all is no songs too.
+        top = "{}"
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), runBlocking { found() })
+        // No album, or an album with no songs: TIDAL's search, with TIDAL not asked.
+        for ((noAlbums, noTracks) in listOf(
+            """{"data":[],"total":0}""" to tracks, "{}" to tracks, albums to """{"data":[],"total":0}""", albums to "{}"
+        )) {
+            albums = noAlbums
+            tracks = noTracks
+            fake.requestedUrls.clear()
+            assertEquals("$noAlbums $noTracks".take(80), ExactMatcher.Match.Missing, runBlocking { found() })
+            assertTrue(fake.requestedUrls.none { "api.tidal.com" in it })
+        }
     }
 
     @Test
