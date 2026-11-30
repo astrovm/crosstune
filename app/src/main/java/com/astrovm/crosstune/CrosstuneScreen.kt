@@ -927,7 +927,7 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
 
 /**
  * The song a music app plays right now, or has paused: its buttons, where it is, and a tap opens its player. It reads
- * only what it's handed, so it's never redrawn alone; [PlayingBar] is, as what it shows moves on.
+ * only what it's handed, so it's never recomposed alone; [PlayingBar] is, as what it shows moves on.
  */
 @Composable
 @NonRestartableComposable
@@ -943,7 +943,7 @@ private fun NowPlayingBar(now: NowPlaying, actions: ScreenActions) {
 /**
  * What an app plays while it names no song, e.g. a radio station: the song heard in it, which a tap
  * shows like a link when that's safe, or until one is, what the app calls it, e.g. the station, never
- * as a song. Its buttons and where it is are the app's, as for a song. Never redrawn alone, as [NowPlayingBar] isn't.
+ * as a song. Its buttons and where it is are the app's, as for a song. Never recomposed alone, as [NowPlayingBar] isn't.
  */
 @Composable
 @NonRestartableComposable

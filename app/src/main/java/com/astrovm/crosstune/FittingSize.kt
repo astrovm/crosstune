@@ -18,7 +18,9 @@ internal fun rememberTextWidth(): (String, TextStyle) -> Int {
 
 /**
  * The largest size, from [style]'s own down to the size it has at the usual font, at which [fits] holds for it: the first of its
- * sizes, a step smaller each, that does; the smallest where none does. [key] is what [fits] depends on besides the style and the density, as the text measurer it asks.
+ * sizes, a step smaller each, that does; the smallest where none does. It's worked out again when [style], the density or [key] changes. [key]
+ * is what [fits] depends on besides those two: the text measurer it asks, which has more than the density in it (the layout direction and
+ * the font family resolver too), and what it asks the measurer about.
  */
 @Composable
 internal fun rememberLargestSize(style: TextStyle, key: Any?, fits: (TextStyle) -> Boolean): TextUnit {
@@ -56,7 +58,11 @@ private fun wordsOf(value: String): List<String> = value.replace("-", "- ").spli
 internal fun valueHyphens(value: String, style: TextStyle, room: Int, widthOf: (String, TextStyle) -> Int): Hyphens =
     if ('-' in value || wordsOf(value).any { widthOf(it, style) > room }) Hyphens.Auto else Hyphens.None
 
-/** The style a value is drawn in, worked out again only when the value, its room, the style or the font changes: its size by [valueSize], its line height with it, and its hyphenation by [valueHyphens]. */
+/**
+ * The style a value is drawn in: its size by [valueSize], its line height with it, and its hyphenation by [valueHyphens]. It's worked out again only when
+ * what that reads changes: the value, its room, the style, the font scale, or the text measurer, which holds the density, the layout direction and the font
+ * family resolver, so a change of any of them gives a new one.
+ */
 @Composable
 internal fun rememberValueStyle(value: String, style: TextStyle, room: Int): TextStyle {
     val widthOf = rememberTextWidth()

@@ -112,6 +112,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
@@ -1518,10 +1519,12 @@ private fun MenuRow(
     val usual = MaterialTheme.typography.bodyMedium
     val widthOf = rememberTextWidth()
     val oneLine = remember(widthOf, shown, usual) { widthOf(shown, usual) }
-    Box(Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = true }.then(modifier)) {
+    // Where the row's content starts closer to its edge than its focus ring reaches, the row reaches out by the rest, as the card around it allows.
+    val room = (FOCUS_RING_ROOM - inset).coerceAtLeast(0.dp)
+    Box(Modifier.fillMaxWidth().reachingBy(room).clickable(role = Role.Button) { expanded = true }.then(modifier)) {
         LabelAndValue(
             label = { LabelText(label, style = MaterialTheme.typography.bodyLarge) },
-            modifier = Modifier.padding(horizontal = inset, vertical = 16.dp)
+            modifier = Modifier.padding(horizontal = inset + room, vertical = 16.dp)
         ) {
             Box {
                 MarkedValue(
@@ -1540,12 +1543,12 @@ private fun MenuRow(
     }
 }
 
-/** A value's mark, with the gap before its words. It reads only what it's handed, so it's never redrawn alone. */
+/** A value's mark, with the gap before its words. It reads only what it's handed, so it's never recomposed alone. */
 @NonRestartableComposable
 @Composable
 private fun ValueMark(mark: @Composable () -> Unit) = Box(Modifier.padding(end = VALUE_MARK_GAP)) { mark() }
 
-/** A value's chevron, with the room before it. It reads only what it's handed, so it's never redrawn alone. */
+/** A value's chevron, with the room before it. It reads only what it's handed, so it's never recomposed alone. */
 @NonRestartableComposable
 @Composable
 private fun ValueChevron(expanded: Boolean) =
@@ -1651,8 +1654,9 @@ internal fun UntranslatedRow(untranslated: Set<String>, onChange: (Set<String>) 
         label = { LabelText(stringResource(R.string.setting_untranslated), style = MaterialTheme.typography.bodyLarge) },
         modifier = Modifier
             .fillMaxWidth()
+            .reachingBy(FOCUS_RING_ROOM)
             .clickable(role = Role.Button) { expanded = true }
-            .padding(vertical = 16.dp)
+            .padding(horizontal = FOCUS_RING_ROOM, vertical = 16.dp)
     ) {
         val none = stringResource(R.string.untranslated_none)
         Box {

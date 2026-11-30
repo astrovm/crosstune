@@ -37,6 +37,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -83,6 +84,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.dp
 
 internal const val ARTWORK_TAG = "artwork"
@@ -482,3 +484,20 @@ internal fun rememberRowButtonFocus(): RowButtonFocus = remember { RowButtonFocu
  * ripple the ring is square, and the clip cuts its corners off.
  */
 internal fun focusRing(shape: Shape): IndicationNodeFactory = ripple(focusRingShape = shape)
+
+/**
+ * How far in from a clickable's edge its focus ring reaches: Material's `RippleDefaults.InsetFocusRingThemeConfiguration`,
+ * the one the theme sets, draws an outer stroke 2 dp wide at the edge and an inner one 3 dp wide, 1 dp in. It draws inside the clickable, over what's there.
+ */
+internal val FOCUS_RING_ROOM = 4.dp
+
+/**
+ * A row's way to leave its focus ring room without moving its content: it reaches [by] beyond the room it's given at both sides,
+ * into the padding of the card around it, so the clickable after it is that much wider, and then pads its content back in by the
+ * same, with `padding(horizontal = by)`. The ring lies in that padding then, and what's in the row stays where it was.
+ */
+internal fun Modifier.reachingBy(by: Dp): Modifier = if (by <= 0.dp) this else layout { measurable, constraints ->
+    val room = by.roundToPx()
+    val placeable = measurable.measure(constraints.offset(horizontal = room * 2))
+    layout((placeable.width - room * 2).coerceAtLeast(0), placeable.height) { placeable.place(-room, 0) }
+}

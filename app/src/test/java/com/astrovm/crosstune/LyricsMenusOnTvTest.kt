@@ -1,0 +1,423 @@
+package com.astrovm.crosstune
+
+import android.app.Application
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import kotlin.math.roundToInt
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * The lyrics menus on a TV, driven by the remote: where it is when a menu closes, and where Up from the bar lands. The screen is the
+ * TV's, 960 x 540 dp, where a menu is at most 55% of its height, so the visuals' one scrolls.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w960dp-h540dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class LyricsMenusOnTvTest {
+    @get:Rule val rule = createRemoteComposeRule()
+    private var controller: ActivityController<ComponentActivity>? = null
+
+    @After
+    fun tearDown() {
+        controller?.pause()?.stop()?.destroy()
+    }
+
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+
+    private fun string(id: Int) = app.getString(id)
+
+    private var nextVisuals = 0
+    private var droppedVisuals = 0
+    private var shown = true
+    private var practised = 0
+
+    private fun show(hears: Boolean = true, learning: Learning = Learning(script = Script.JAPANESE, translation = true)) {
+        val state = UiState(
+            phone = Phone.TV, lyricsFor = MusicMetadata("Night Song", "Band"), lyrics = "A made up line", lyricLines = listOf(LyricLine(1_000, "A made up line")),
+            visuals = true, microphone = if (hears) MicAccess.ALLOWED else MicAccess.ASKABLE, learning = learning,
+            chatGpt = ChatGptState(email = "me@example.com"),
+            savedLines = listOf(SavedLine(text = "A made up line", translation = "Una línea inventada", title = "Night Song", artist = "Band"))
+        )
+        val actions = ScreenActions(onNextVisual = { nextVisuals++ }, onDropVisual = { droppedVisuals++ }, onVisualsChange = { shown = it }, onPractiseSong = { practised++ })
+        val started = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        controller = started
+        started.get().setContent { CompositionLocalProvider(LocalVisuals provides { _, _ -> }) { CrosstuneTheme { LyricsScreen(state, actions) } } }
+        rule.waitForIdle()
+        // The remote starts on the bar.
+        rule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
+        rule.waitForIdle()
+    }
+
+    private fun bar(description: Int) = rule.onNode(hasContentDescription(string(description)) and hasClickAction())
+
+    private fun open(description: Int) {
+        bar(description).performClick()
+        rule.waitForIdle()
+    }
+
+    private fun row(text: Int): SemanticsNodeInteraction = rule.onAllNodes(hasText(string(text)))[0]
+
+    private fun rowIn(card: String, text: Int): SemanticsNodeInteraction = rule.onAllNodes(hasText(string(text)) and hasAnyAncestor(hasTestTag(card)))[0]
+
+    private fun focusRow(text: Int) {
+        row(text).requestFocus()
+        rule.waitForIdle()
+    }
+
+    private fun press(key: Key) {
+        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)).performKeyInput { pressKey(key) }
+        rule.waitForIdle()
+    }
+
+    private fun back() {
+        rule.runOnIdle { checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+    }
+
+    private fun assertOnlyFocused(description: Int) {
+        assertEquals(1, rule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)).fetchSemanticsNodes().size)
+        bar(description).assertIsFocused()
+    }
+
+    @Test
+    fun backFromARowOfTheDisplayMenuLeavesTheRemoteOnTheBarButtonThatOpenedIt() {
+        show()
+        open(R.string.lyrics_learn)
+        focusRow(R.string.setting_translate_into)
+        back()
+        assertTrue(rule.onAllNodes(hasText(string(R.string.setting_translate_into))).fetchSemanticsNodes().isEmpty())
+        assertOnlyFocused(R.string.lyrics_learn)
+    }
+
+    @Test
+    fun backWithTheRemoteOnTheBarButtonClosesItsMenuAndKeepsItThere() {
+        show()
+        open(R.string.lyrics_learn)
+        bar(R.string.lyrics_learn).requestFocus()
+        rule.waitForIdle()
+        back()
+        assertTrue(rule.onAllNodes(hasText(string(R.string.setting_translate_into))).fetchSemanticsNodes().isEmpty())
+        assertOnlyFocused(R.string.lyrics_learn)
+    }
+
+    @Test
+    fun backFromARowOfTheStudyMenuLeavesTheRemoteOnTheBarButtonThatOpenedIt() {
+        show()
+        open(R.string.lyrics_study)
+        focusRow(R.string.lyrics_chords)
+        back()
+        assertTrue(rule.onAllNodes(hasText(string(R.string.lyrics_chords))).fetchSemanticsNodes().isEmpty())
+        assertOnlyFocused(R.string.lyrics_study)
+    }
+
+    @Test
+    fun backFromARowOfTheVisualsMenuLeavesTheRemoteOnTheBarButtonThatOpenedIt() {
+        show()
+        open(R.string.visuals_options)
+        focusRow(R.string.visuals_drop)
+        back()
+        assertTrue(rule.onAllNodes(hasText(string(R.string.visuals_drop))).fetchSemanticsNodes().isEmpty())
+        assertOnlyFocused(R.string.visuals_options)
+    }
+
+    @Test
+    fun nextVisualClosesTheVisualsMenuAndLeavesTheRemoteOnItsBarButton() {
+        show()
+        open(R.string.visuals_options)
+        focusRow(R.string.visuals_next)
+        press(Key.DirectionCenter)
+        assertEquals(1, nextVisuals)
+        assertTrue(rule.onAllNodes(hasText(string(R.string.visuals_next))).fetchSemanticsNodes().isEmpty())
+        assertOnlyFocused(R.string.visuals_options)
+    }
+
+    @Test
+    fun droppingAVisualClosesTheVisualsMenuAndLeavesTheRemoteOnItsBarButton() {
+        show()
+        open(R.string.visuals_options)
+        focusRow(R.string.visuals_drop)
+        press(Key.DirectionCenter)
+        assertEquals(1, droppedVisuals)
+        assertOnlyFocused(R.string.visuals_options)
+    }
+
+    @Test
+    fun hidingTheVisualsClosesTheMenuAndLeavesTheRemoteOnItsBarButton() {
+        show()
+        open(R.string.visuals_options)
+        focusRow(R.string.visuals_hide)
+        press(Key.DirectionCenter)
+        assertEquals(false, shown)
+        assertOnlyFocused(R.string.visuals_options)
+    }
+
+    @Test
+    fun fixingTheMicrophoneClosesTheVisualsMenuAndLeavesTheRemoteOnItsBarButton() {
+        show(hears = false)
+        open(R.string.visuals_options)
+        focusRow(R.string.fix_mic_title)
+        press(Key.DirectionCenter)
+        assertOnlyFocused(R.string.visuals_options)
+    }
+
+    @Test
+    fun upFromTheVisualsButtonLandsOnTheLastRowOfTheMenuEvenWhenItIsBelowTheFold() {
+        show()
+        open(R.string.visuals_options)
+        bar(R.string.visuals_options).requestFocus()
+        rule.waitForIdle()
+        press(Key.DirectionUp)
+        val focused = rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true))
+        focused.assert(hasText(string(R.string.visuals_hide)))
+        val card = rule.onNodeWithTag("lyrics-visuals-options").getBoundsInRoot()
+        val last = focused.getBoundsInRoot()
+        assertTrue("The last row, $last, is under the card's end, $card", last.bottom <= card.bottom + 0.5.dp)
+        assertTrue("The last row, $last, is above the card's start, $card", last.top >= card.top - 0.5.dp)
+    }
+
+    // What a row's focus ring covers: a row's content starts, and ends, FOCUS_RING_ROOM inside it, while the content itself is where the card's padding puts it.
+    private val density get() = app.resources.displayMetrics.density
+
+    private fun px(dp: androidx.compose.ui.unit.Dp) = (dp.value * density).roundToInt()
+
+    private data class Row(val id: Int, val icon: Boolean = false)
+
+    private fun assertRowsKeepTheirContentWhereItWasAndRoomForTheRing(card: String, rows: List<Row>) {
+        val box = rule.onNodeWithTag(card).getBoundsInRoot()
+        val start = box.left + CARD_PADDING
+        val end = box.right - CARD_PADDING
+        rows.forEach { (id, icon) ->
+            // A row out of the card's view has no place to measure.
+            rowIn(card, id).performScrollTo()
+            val name = string(id)
+            val focusable = rowIn(card, id).getBoundsInRoot()
+            assertEquals("$name: the row starts a ring's room before the card's padding", (start - FOCUS_RING_ROOM).value, focusable.left.value, 0.5f)
+            assertEquals("$name: the row ends a ring's room after the card's padding", (end + FOCUS_RING_ROOM).value, focusable.right.value, 0.5f)
+            val words = rule.onAllNodes(hasText(name) and hasAnyAncestor(hasTestTag(card)), useUnmergedTree = true)[0].getBoundsInRoot()
+            // After the icon, 22 dp and the 12 beside it, where there is one.
+            val where = start + if (icon) 34.dp else 0.dp
+            assertEquals("$name: its words stay where the card's padding puts them", where.value, words.left.value, 0.5f)
+            assertTrue("$name: its words start a ring's room inside the row", words.left - focusable.left >= FOCUS_RING_ROOM - 0.5.dp)
+        }
+    }
+
+    // What the row has in the columns its ring is drawn over, seen as it's drawn: only the card's own color.
+    private fun assertNothingUnderTheRing(card: String, rows: List<Row>) {
+        val picture = rule.onNodeWithTag(card).captureToImage().asAndroidBitmap()
+        val box = rule.onNodeWithTag(card).getBoundsInRoot()
+        rows.forEach { (id, _) ->
+            val focusable = rowIn(card, id).getBoundsInRoot()
+            // Not where the card's own corners, 16 dp round, are what's there.
+            val top = maxOf(px(focusable.top - box.top), px(CARD_CORNER))
+            val bottom = minOf(px(focusable.bottom - box.top), px(box.bottom - box.top - CARD_CORNER))
+            val left = px(focusable.left - box.left)
+            val right = px(focusable.right - box.left)
+            val room = px(FOCUS_RING_ROOM)
+            val background = picture.getPixel(px(CARD_PADDING / 2), (top + bottom) / 2)
+            for (y in top until bottom) {
+                for (x in (left until left + room) + (right - room until right)) {
+                    assertEquals("${string(id)}: the pixel at $x, $y, in the ring's room, is the card's color", background, picture.getPixel(x, y))
+                }
+            }
+        }
+    }
+
+    // Whatever the remote can stop on in a card, its words keep a ring's room from its edges, chips and pickers as rows: found by what's focusable, not by name.
+    private fun assertNoWordsLieUnderAFocusRing(card: String) {
+        val focusable = SemanticsMatcher.keyIsDefined(SemanticsProperties.Focused) and hasAnyAncestor(hasTestTag(card))
+        val count = rule.onAllNodes(focusable, useUnmergedTree = true).fetchSemanticsNodes().size
+        assertTrue("The $card has things to stop on", count > 0)
+        repeat(count) { at ->
+            val stop = rule.onAllNodes(focusable, useUnmergedTree = true)[at]
+            stop.performScrollTo()
+            val area = stop.fetchSemanticsNode()
+            // A slider has a ring of its own, round all of it, and its track is in from its edge.
+            if (SemanticsProperties.ProgressBarRangeInfo in area.config) return@repeat
+            val box = area.boundsInRoot
+            wordsIn(area).forEach { words ->
+                assertTrue("$words, in $box in the $card, starts under the ring", words.left - box.left >= px(FOCUS_RING_ROOM) - 0.5f)
+                assertTrue("$words, in $box in the $card, ends under the ring", box.right - words.right >= px(FOCUS_RING_ROOM) - 0.5f)
+            }
+        }
+    }
+
+    private fun wordsIn(node: SemanticsNode): List<androidx.compose.ui.geometry.Rect> =
+        node.children.flatMap { if (SemanticsProperties.Text in it.config) listOf(it.boundsInRoot) else wordsIn(it) }
+
+    @Test
+    fun theDisplayMenusRowsLeaveTheirFocusRingRoomWithoutMovingTheirContent() {
+        val card = "lyrics-display-options"
+        show(learning = Learning(script = Script.JAPANESE, translation = true, romanized = true, wordsAs = WordsAs.KANA))
+        open(R.string.lyrics_learn)
+        rowIn(card, R.string.more_button).performScrollTo().performClick()
+        rule.waitForIdle()
+        val rows = listOf(
+            Row(R.string.setting_translate_into), Row(R.string.setting_translation_server), Row(R.string.more_button, icon = true),
+            Row(R.string.setting_untranslated), Row(R.string.lyrics_romaji_typed), Row(R.string.lyrics_katakana_as_hiragana)
+        )
+        assertRowsKeepTheirContentWhereItWasAndRoomForTheRing(card, rows)
+        rows.forEach {
+            rowIn(card, it.id).performScrollTo()
+            assertNothingUnderTheRing(card, listOf(it))
+        }
+        assertNoWordsLieUnderAFocusRing(card)
+    }
+
+    @Test
+    fun theStudyMenusRowsLeaveTheirFocusRingRoomWithoutMovingTheirContent() {
+        val card = "lyrics-study-options"
+        show()
+        open(R.string.lyrics_study)
+        val rows = listOf(Row(R.string.choose_lines, icon = true), Row(R.string.practice_song, icon = true), Row(R.string.lyrics_chords, icon = true))
+        assertRowsKeepTheirContentWhereItWasAndRoomForTheRing(card, rows)
+        assertNothingUnderTheRing(card, rows)
+        assertNoWordsLieUnderAFocusRing(card)
+    }
+
+    @Test
+    fun theVisualsMenusRowsLeaveTheirFocusRingRoomWithoutMovingTheirContent() {
+        val card = "lyrics-visuals-options"
+        show(hears = false)
+        open(R.string.visuals_options)
+        val rows = listOf(
+            Row(R.string.fix_mic_title, icon = true), Row(R.string.visuals_next, icon = true), Row(R.string.visuals_drop, icon = true),
+            Row(R.string.visuals_only, icon = true), Row(R.string.visuals_hide, icon = true)
+        )
+        assertRowsKeepTheirContentWhereItWasAndRoomForTheRing(card, rows)
+        rows.forEach {
+            rowIn(card, it.id).performScrollTo()
+            assertNothingUnderTheRing(card, listOf(it))
+        }
+        assertNoWordsLieUnderAFocusRing(card)
+    }
+
+    // The room is what the ring takes: read off a row that has it focused, where its pixels stop being the ring's.
+    @Test
+    fun theFocusRingTakesNoMoreOfARowThanTheRoomItIsGiven() {
+        show()
+        open(R.string.lyrics_study)
+        focusRow(R.string.lyrics_chords)
+        val picture = rule.onNodeWithTag("lyrics-study-options").captureToImage().asAndroidBitmap()
+        val box = rule.onNodeWithTag("lyrics-study-options").getBoundsInRoot()
+        val focusable = row(R.string.lyrics_chords).getBoundsInRoot()
+        // Above the row's content, beside nothing, where only the ring and what the focus tints is.
+        val y = px(focusable.top - box.top + 6.dp)
+        val left = px(focusable.left - box.left)
+        val inside = picture.getPixel(left + px(FOCUS_RING_ROOM) * 2, y)
+        val ring = (0 until px(FOCUS_RING_ROOM) * 2).count { picture.getPixel(left + it, y) != inside }
+        assertEquals("The ring's width, in pixels", px(FOCUS_RING_ROOM), ring)
+    }
+
+    private companion object {
+        val CARD_PADDING = 16.dp
+        val CARD_CORNER = 16.dp
+    }
+
+    private fun onlyVisuals() {
+        show()
+        open(R.string.visuals_options)
+        focusRow(R.string.visuals_only)
+        press(Key.DirectionCenter)
+    }
+
+    // The bar goes with the words, so the remote goes to the one thing left on the screen, which brings the words back.
+    private fun assertOnTheWayBackToTheWords() {
+        assertTrue(rule.onAllNodes(hasContentDescription(string(R.string.visuals_options))).fetchSemanticsNodes().isEmpty())
+        val focused = rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true))
+        focused.assert(SemanticsMatcher("brings the words back") { it.config.getOrNull(SemanticsActions.OnClick)?.label == string(R.string.visuals_show_words) })
+    }
+
+    @Test
+    fun onlyVisualsLeavesTheRemoteOnTheWayBackToTheWordsAndSelectGivesItToTheVisualsButton() {
+        onlyVisuals()
+        assertOnTheWayBackToTheWords()
+        press(Key.DirectionCenter)
+        assertOnlyFocused(R.string.visuals_options)
+    }
+
+    @Test
+    fun backFromOnlyVisualsGivesTheRemoteToTheVisualsButton() {
+        onlyVisuals()
+        assertOnTheWayBackToTheWords()
+        back()
+        assertOnlyFocused(R.string.visuals_options)
+    }
+
+    @Test
+    fun afterTheWordsAreBackTheNextKeyMovesTheRemoteOnFromTheVisualsButton() {
+        onlyVisuals()
+        press(Key.DirectionCenter)
+        // The first key after the words are back moves it on from the button, as on any other screen.
+        press(Key.DirectionLeft)
+        assertTrue(focusedNodes().size == 1)
+        bar(R.string.visuals_options).assertIsNotFocused()
+    }
+
+    // The song's lines open over the words, in a sheet of their own; away again, the remote is where it came from.
+    @Test
+    fun chooseLinesAndBackLeavesTheRemoteOnTheStudyButton() {
+        show()
+        open(R.string.lyrics_study)
+        focusRow(R.string.choose_lines)
+        press(Key.DirectionCenter)
+        assertTrue(rule.onAllNodes(hasText(string(R.string.choose_lines))).fetchSemanticsNodes().isEmpty())
+        // The sheet is a window of its own, with the remote in it too, and put away as Back does it.
+        rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).performSemanticsAction(SemanticsActions.Dismiss)
+        rule.waitForIdle()
+        assertEquals(1, rule.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().size)
+        assertOnlyFocused(R.string.lyrics_study)
+    }
+
+    // Practice takes the screen over, and gives it back with the remote on Study (Issue #1137); until then it has somewhere to be.
+    @Test
+    fun practisingTheSongClosesTheStudyMenuAndLeavesTheRemoteOnItsBarButton() {
+        show()
+        open(R.string.lyrics_study)
+        focusRow(R.string.practice_song)
+        press(Key.DirectionCenter)
+        assertEquals(1, practised)
+        assertOnlyFocused(R.string.lyrics_study)
+    }
+
+    private fun focusedNodes() = rule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)).fetchSemanticsNodes()
+}

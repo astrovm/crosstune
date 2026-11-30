@@ -71,7 +71,7 @@ private class LabelAndValuePolicy(private val gap: Dp) : MultiContentMeasurePoli
  * A [LabelAndValue]'s value: its [mark] if it has one, its [words] and its [chevron] in a row, the mark and the chevron measured first, so
  * the words get what they leave of the row: [words] is handed that room, in pixels, and as many lines as it needs keep the chevron after
  * them. [oneLine] is how wide the words are on a line, for a row that is asked how wide it would like to be. It reads only what it's
- * handed, so it's never redrawn alone.
+ * handed, so it's never recomposed alone.
  */
 @NonRestartableComposable
 @Composable

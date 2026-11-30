@@ -116,6 +116,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -257,6 +258,18 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     val timedList = rememberSaveable(song, saver = LazyListState.Saver) { LazyListState() }
     // Only the visuals, full screen, until a tap, Back or a swipe in from a side brings the words back.
     var visualsOnly by rememberSaveable { mutableStateOf(false) }
+    // On a TV the remote starts on the bar, rather than walk every line to reach it, and Right from a line goes back there.
+    val tv = state.phone == Phone.TV
+    var focusBar by remember { mutableStateOf(tv) }
+    // The words back from the visuals alone give the remote to the bar's visuals button, which sent it away, rather than to nowhere.
+    var fromVisuals by remember { mutableStateOf(false) }
+    val showWords = {
+        visualsOnly = false
+        if (tv) {
+            fromVisuals = true
+            focusBar = true
+        }
+    }
     // Putting the words in time: a line tapped is the one being sung. Only while something says where the song is.
     var syncingAsked by rememberSaveable(song) { mutableStateOf(false) }
     val syncing = syncingAsked && state.lyricLines.isNotEmpty() && state.following != null && !state.lyricsTimedByEar
@@ -273,7 +286,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     // How far the words have come back, by Back, or by a swipe in from a side, which with Android's
     // bars hidden comes to the screen rather than as Back.
     val wordsBack = remember { Animatable(0f) }
-    swipedAway(enabled = onlyVisuals, away = wordsBack) { visualsOnly = false }
+    swipedAway(enabled = onlyVisuals, away = wordsBack, onBack = showWords)
     val tint by animateColorAsState(
         coverColor(cover, actions.loadArtwork) ?: MaterialTheme.colorScheme.primary,
         tween(durationMillis = 700),
@@ -289,11 +302,9 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
         awake = false
     }
     var barMenu by remember(song) { mutableStateOf<BarMenu?>(null) }
-    // On a TV the remote starts on the bar, rather than walk every line to reach it, and Right from a line goes back there.
-    val tv = state.phone == Phone.TV
     val bar = remember { FocusRequester() }
     val study = remember { FocusRequester() }
-    var focusBar by remember { mutableStateOf(tv) }
+    val visuals = remember { FocusRequester() }
     var infoFocused by remember { mutableStateOf(false) }
     // What the song's info and its report open on a TV give the remote back to.
     val info = remember { FocusRequester() }
@@ -318,7 +329,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     val toolsAway by rememberUpdatedState(!toolsShown)
     // Again once the words arrive, which put their own tools first on it; not while the bar is away, where it would only pull the remote back.
     if (tv) LaunchedEffect(state.lyrics.isEmpty()) { if (toolsShown) focusBar = true }
-    WithVisuals(state, onlyVisuals, wordsBack, barMenu != null, onShowWords = { visualsOnly = false }) { ground ->
+    WithVisuals(state, onlyVisuals, wordsBack, barMenu != null, onShowWords = showWords) { ground ->
     Surface(color = ground, contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxSize()) {
     Box(
         modifier = Modifier
@@ -335,6 +346,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
                     touches++
                     // The words send the remote to Study each time until it's used: they do more than once as they come back.
                     practised = false
+                    fromVisuals = false
                 }
                 false
             }
@@ -455,7 +467,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
             onChooseLines = { practise -> choosing = practise },
             menu = barMenu, onMenuChange = { barMenu = it }, focus = bar, study = study,
             // Study is on the bar only with the words.
-            landOn = if (practised && state.lyrics.isNotEmpty()) study else bar,
+            visuals = visuals, landOn = if (practised && state.lyrics.isNotEmpty()) study else if (fromVisuals) visuals else bar,
             focusBar = focusBar, onFocusBar = { focusBar = it }, onBarFocus = { barFocused = it },
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
         )
@@ -715,6 +727,8 @@ private fun LyricsActions(
     focus: FocusRequester,
     /** Study, on the bar. */
     study: FocusRequester,
+    /** Visuals, on the bar. */
+    visuals: FocusRequester,
     /** Where the remote lands when it's sent to the bar: [focus], or [study] back from Practice. */
     landOn: FocusRequester,
     /** Whether the remote is to land on the bar once it's there to take it. */
@@ -723,21 +737,30 @@ private fun LyricsActions(
     onBarFocus: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // A menu put away with the remote in it hands the remote back to the bar button that opened it, rather than to nowhere, where it lands
+    // on the first thing on the screen. It's asked for before the menu goes, which is when its place is still there to leave.
+    val learn = remember { FocusRequester() }
+    val visualsLast = remember { FocusRequester() }
+    val openers = mapOf(BarMenu.LEARN to learn, BarMenu.STUDY to study, BarMenu.VISUALS to visuals)
+    var menuFocused by remember(menu) { mutableStateOf(false) }
+    val close = {
+        if (menuFocused) menu?.let { openers.getValue(it) }?.requestFocus()
+        onMenuChange(null)
+    }
     // The readings page handles back first, while it's open, and returns to its card.
-    val closing = swipedAway(enabled = menu != null, shown = menu) { onMenuChange(null) }
+    val closing = swipedAway(enabled = menu != null, shown = menu, onBack = close)
     // The bar's place stays when it goes, so the offer over it doesn't move for it.
     var barHeight by remember { mutableIntStateOf(0) }
     var offerFocused by remember { mutableStateOf(false) }
     Box(modifier = modifier.widthIn(max = 392.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            val close = { onMenuChange(null) }
             AnimatedVisibility(visible = shown, enter = fadeIn(tween(TOOLS_FADE_MS)), exit = fadeOut(tween(TOOLS_FADE_MS))) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     // Swiped back, a menu sinks into the bar it came from.
-                    Column(Modifier.goingAway(closing, TransformOrigin(0.5f, 1f))) {
+                    Column(Modifier.goingAway(closing, TransformOrigin(0.5f, 1f)).onFocusChanged { menuFocused = it.hasFocus }) {
                         LearnMenu(menu == BarMenu.LEARN && state.lyrics.isNotEmpty(), state, actions)
                         StudyMenu(menu == BarMenu.STUDY && state.lyrics.isNotEmpty(), state, actions, onChooseLines, close)
-                        VisualsMenu(menu == BarMenu.VISUALS && state.visuals, state, actions, onOnlyVisuals, close)
+                        VisualsMenu(menu == BarMenu.VISUALS && state.visuals, state, actions, onOnlyVisuals, close, last = visualsLast)
                     }
                     state.singingModel?.let { SingingModelOffer(it, actions) }
                 }
@@ -767,7 +790,7 @@ private fun LyricsActions(
                         shadowElevation = 6.dp,
                         modifier = Modifier.onSizeChanged { barHeight = maxOf(barHeight, it.height) }
                     ) {
-                        BarTools(state, actions, syncing, menu, onMenuChange, onSync, focus, study)
+                        BarTools(state, actions, syncing, menu, onMenuChange, onSync, focus, study, learn, visuals, visualsLast)
                     }
                 }
             }
@@ -787,19 +810,32 @@ private fun BarTools(
     onMenuChange: (BarMenu?) -> Unit,
     onSync: () -> Unit,
     focus: FocusRequester,
-    study: FocusRequester
+    study: FocusRequester,
+    learn: FocusRequester,
+    visuals: FocusRequester,
+    /** The last row of the visuals' menu, which Up from the bar goes to while that menu is open. */
+    visualsLast: FocusRequester
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.focusRequester(focus).focusGroup().padding(horizontal = 6.dp, vertical = 2.dp)) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.focusRequester(focus)
+            // The visuals' card scrolls on a short screen, and the row nearest the bar can lie below its fold, where Up from the bar,
+            // which looks for what's above it, goes past it to the one over. Up from the bar always lands on the row nearest it. After the
+            // group, so it's the bar's buttons it is for.
+            .focusGroup()
+            .focusProperties { if (menu == BarMenu.VISUALS && state.visuals) up = visualsLast }
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    ) {
         // Offline, what needs the internet waits for it: said once, here, rather than by each part failing.
         if (state.offline) Offline(Modifier.size(48.dp))
         if (state.lyrics.isNotEmpty()) {
-            BreathingButton(state.learning.translating, R.drawable.ic_translate, R.string.lyrics_learn, selected = menu == BarMenu.LEARN, onClick = { onMenuChange(if (menu == BarMenu.LEARN) null else BarMenu.LEARN) })
+            BreathingButton(state.learning.translating, R.drawable.ic_translate, R.string.lyrics_learn, selected = menu == BarMenu.LEARN, modifier = Modifier.focusRequester(learn), onClick = { onMenuChange(if (menu == BarMenu.LEARN) null else BarMenu.LEARN) })
         }
         // The song's lines are learned, and lines kept are studied.
         if (state.lyrics.isNotEmpty()) {
             BreathingButton(state.chords.loading, R.drawable.ic_school, R.string.lyrics_study, selected = menu == BarMenu.STUDY, modifier = Modifier.focusRequester(study), onClick = { onMenuChange(if (menu == BarMenu.STUDY) null else BarMenu.STUDY) })
         }
-        VisualsButton(state.visuals, selected = menu == BarMenu.VISUALS, hears = state.visualsPlay.hears, onClick = { if (state.visuals) onMenuChange(if (menu == BarMenu.VISUALS) null else BarMenu.VISUALS) else actions.onVisualsChange(true) })
+        VisualsButton(state.visuals, selected = menu == BarMenu.VISUALS, hears = state.visualsPlay.hears, modifier = Modifier.focusRequester(visuals), onClick = { if (state.visuals) onMenuChange(if (menu == BarMenu.VISUALS) null else BarMenu.VISUALS) else actions.onVisualsChange(true) })
         // Floating shows the line being sung, which only timed words have.
         if (state.lyricLines.isNotEmpty()) {
             IconButton(onClick = actions.onFloat) { AppIcon(R.drawable.ic_float, contentDescription = stringResource(R.string.floating_float)) }
@@ -1124,9 +1160,10 @@ private fun WordsSizes(learning: Learning, actions: ScreenActions, centered: Boo
     if (folded) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { open = !open }
+            modifier = Modifier.fillMaxWidth().reachingBy(FOCUS_RING_ROOM).heightIn(min = 48.dp).clickable(role = Role.Button) { open = !open }
                 // Said as folded or not, rather than as a switch that's on or off.
                 .semantics { if (open) collapse { open = false; true } else expand { open = true; true } }
+                .padding(horizontal = FOCUS_RING_ROOM)
         ) {
             AppIcon(R.drawable.ic_tune, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
             Text(stringResource(R.string.more_button), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
@@ -1693,9 +1730,9 @@ private fun BreathingButton(working: Boolean, @DrawableRes icon: Int, @StringRes
  * done with them. On but not let [hears] the music, its dot is red, as things to fix are.
  */
 @Composable
-private fun VisualsButton(on: Boolean, selected: Boolean = on, hears: Boolean = true, onClick: () -> Unit) {
+private fun VisualsButton(on: Boolean, selected: Boolean = on, hears: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box {
-        LitButton(selected, R.drawable.ic_visuals, stringResource(if (on) R.string.visuals_options else R.string.visuals_show), onClick)
+        LitButton(selected, R.drawable.ic_visuals, stringResource(if (on) R.string.visuals_options else R.string.visuals_show), modifier, onClick)
         val dot = if (hears) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
         if (on && (!selected || !hears)) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).size(4.dp).background(dot, CircleShape))
     }
@@ -1703,10 +1740,10 @@ private fun VisualsButton(on: Boolean, selected: Boolean = on, hears: Boolean = 
 
 /** A button in the bar, lit while what it does is on. */
 @Composable
-private fun LitButton(on: Boolean, icon: Int, description: String, onClick: () -> Unit) {
+private fun LitButton(on: Boolean, icon: Int, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val background by animateColorAsState(if (on) MaterialTheme.colorScheme.primary else Color.Transparent, label = "button background")
     val tint by animateColorAsState(if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, label = "button tint")
-    IconButton(onClick = onClick, modifier = Modifier.semantics { selected = on }) {
+    IconButton(onClick = onClick, modifier = modifier.semantics { selected = on }) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(40.dp).background(background, CircleShape)) {
             Icon(painterResource(icon), contentDescription = description, tint = tint, modifier = Modifier.size(22.dp))
         }
@@ -1718,7 +1755,7 @@ private fun LitButton(on: Boolean, icon: Int, description: String, onClick: () -
  * each shows, from swapping fast to staying on one, the next, never this one again, them alone, or off.
  */
 @Composable
-private fun VisualsMenu(open: Boolean, state: UiState, actions: ScreenActions, onOnlyVisuals: () -> Unit, onClose: () -> Unit) {
+private fun VisualsMenu(open: Boolean, state: UiState, actions: ScreenActions, onOnlyVisuals: () -> Unit, onClose: () -> Unit, last: FocusRequester) {
     if (!open) return
     MenuCard("lyrics-visuals-options") {
         // Without the microphone they can't hear the music, so they don't move to it.
@@ -1769,7 +1806,7 @@ private fun VisualsMenu(open: Boolean, state: UiState, actions: ScreenActions, o
             onClose()
             onOnlyVisuals()
         }
-        MenuAction(R.drawable.ic_close, R.string.visuals_hide) {
+        MenuAction(R.drawable.ic_close, R.string.visuals_hide, modifier = Modifier.focusRequester(last)) {
             onClose()
             actions.onVisualsChange(false)
         }
@@ -1794,10 +1831,10 @@ private fun MenuCard(tag: String, vertical: Dp = 8.dp, content: @Composable () -
 
 /** One thing a card can do, with what it leads to on the right when there is any. */
 @Composable
-private fun MenuAction(@DrawableRes icon: Int, @StringRes label: Int, trailing: String? = null, accent: Boolean = false, onClick: () -> Unit) {
+private fun MenuAction(@DrawableRes icon: Int, @StringRes label: Int, trailing: String? = null, accent: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick)
+        modifier = modifier.fillMaxWidth().reachingBy(FOCUS_RING_ROOM).heightIn(min = 48.dp).clickable(onClick = onClick).padding(horizontal = FOCUS_RING_ROOM)
     ) {
         AppIcon(icon, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
         if (trailing == null) {
@@ -1819,7 +1856,7 @@ private fun MenuAction(@DrawableRes icon: Int, @StringRes label: Int, trailing: 
 internal fun MenuSwitch(@StringRes label: Int, on: Boolean, @DrawableRes icon: Int? = null, style: TextStyle = MaterialTheme.typography.bodyLarge, onChange: (Boolean) -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange)
+        modifier = Modifier.fillMaxWidth().reachingBy(FOCUS_RING_ROOM).heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange).padding(horizontal = FOCUS_RING_ROOM)
     ) {
         if (icon != null) AppIcon(icon, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
         // Under its words where a word of theirs wouldn't fit beside it.
