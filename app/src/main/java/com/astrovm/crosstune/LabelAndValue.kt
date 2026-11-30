@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.NonRestartableComposable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
@@ -85,9 +86,9 @@ private class MarkedValuePolicy(private val oneLine: Int) : MultiContentMeasureP
         val words = measurables[2].single().measure(Constraints(maxWidth = (constraints.maxWidth - taken).coerceAtLeast(0)))
         val height = maxOf(mark?.height ?: 0, chevron.height, words.height).coerceAtLeast(constraints.minHeight)
         return layout((taken + words.width).coerceIn(constraints.minWidth, constraints.maxWidth), height) {
-            mark?.placeRelative(0, (height - mark.height) / 2)
-            words.placeRelative(mark?.width ?: 0, (height - words.height) / 2)
-            chevron.placeRelative((mark?.width ?: 0) + words.width, (height - chevron.height) / 2)
+            mark?.placeRelative(0, Alignment.CenterVertically.align(mark.height, height))
+            words.placeRelative(mark?.width ?: 0, Alignment.CenterVertically.align(words.height, height))
+            chevron.placeRelative((mark?.width ?: 0) + words.width, Alignment.CenterVertically.align(chevron.height, height))
         }
     }
 
