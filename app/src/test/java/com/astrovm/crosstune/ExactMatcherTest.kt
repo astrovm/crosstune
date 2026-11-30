@@ -4932,8 +4932,8 @@ class ExactMatcherTest {
         // None found after one failed is no answer, not "not there", as the one that failed may have been it.
         failing = setOf("GBARL9300135", "GB5KW2103369")
         assertEquals(ExactMatcher.Match.Failed, matcher().lookFor(MusicService.TIDAL, song))
-        // Deezer failing for one album page in another way passes it over too.
-        firstAlbum = """{"error":{"type":"ParameterException","message":"empty parameter","code":500}}"""
+        // Deezer failing for one album page in another way, as it answers a bad request (2026-11-30), passes it over too.
+        firstAlbum = tidalFixture("deezer-bad-request")
         assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1550545"), matcher().lookFor(MusicService.TIDAL, album))
         // Deezer over its quota, or busy, would fail the rest too: the lookup fails, though the next album was found.
         for (busy in listOf(4, 700)) {

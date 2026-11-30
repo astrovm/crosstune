@@ -234,8 +234,8 @@ test("one TIDAL code that fails is passed over for the next, and none found then
       ["https://api.tidal.com/v1/albums?upc=724384960650&countryCode=US", fixture("tidal-albums-upc.json")],
     ]);
   assert.deepEqual(await run(ALBUM, "tidal", albums(fixture("deezer-album-gone.json"))), albumFound);
-  // Deezer failing for one album page in another way passes it over too.
-  const odd = JSON.stringify({ error: { type: "ParameterException", message: "empty parameter", code: 500 } });
+  // Deezer failing for one album page in another way, as it answers a bad request (2026-11-30), passes it over too.
+  const odd = fixture("deezer-bad-request.json");
   assert.deepEqual(await run(ALBUM, "tidal", albums(odd)), albumFound);
   // Deezer over its quota, or busy, would fail the rest too: the lookup fails, though the next album was found.
   for (const code of [4, 700]) {
