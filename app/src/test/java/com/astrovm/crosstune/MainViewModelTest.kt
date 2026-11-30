@@ -2953,6 +2953,25 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongFromAnotherAppStillGoesBackThereOnceItsPlayerClosesOnItsCard() {
+        val playback = FakePlayback()
+        playback.playing.value = following()
+        val model = playingModel(playback, open = false)
+        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage("Hush", "Band · Song · 2020")) }
+        model.resolveIncoming("https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8", show = true)
+        until("looked the song up") { model.uiState.result != null && !model.uiState.isLoading }
+        assertTrue(model.uiState.fromAnotherApp)
+        model.peekPlayingNow()
+        idle()
+        assertEquals(song, model.uiState.player?.song)
+        // Its card is the one under the player, so it isn't looked up again, which would forget where it came from.
+        model.playerCard()
+        idle()
+        assertNull(model.uiState.player)
+        assertTrue(model.uiState.fromAnotherApp)
+    }
+
+    @Test
     fun aPlayerWithAnAppSendsItsButtonsThere() {
         val playback = FakePlayback()
         val sleep = SleepTimer(playback, MainScope())
@@ -3517,6 +3536,34 @@ class MainViewModelTest {
         } finally {
             release.countDown()
         }
+    }
+
+    @Test
+    fun wordsStillLoadingAsThePlayerClosesShowOnceItsOpenedAgain() {
+        val arrived = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        fake.handler = { request ->
+            if (request.url.host == "lrclib.net") {
+                arrived.countDown()
+                release.await()
+                FakeSpotify.html(request, timed)
+            } else FakeSpotify.html(request, "")
+        }
+        val playback = FakePlayback().apply { playing.value = following() }
+        val model = playingModel(playback, lyricsFinder = LyricsFinder(fake.client(), "test", Dispatchers.IO, busyPauseMs = 0))
+        try {
+            assertTrue(arrived.await(5, TimeUnit.SECONDS))
+            model.closePlayer()
+            idle()
+            assertNull(model.uiState.player)
+            model.peekPlayingNow()
+            idle()
+            assertTrue(model.uiState.player?.lines.orEmpty().isEmpty())
+        } finally {
+            release.countDown()
+        }
+        until("the player's words") { model.uiState.player?.lines.orEmpty().isNotEmpty() }
+        assertEquals(listOf("One", "Two", "Three"), model.uiState.player?.lines?.map { it.text })
     }
 
     @Test
@@ -5498,6 +5545,13 @@ class MainViewModelTest {
         model.openPlayerApp()
         idle()
         assertEquals(listOf<Effect>(Effect.Show("com.tidal", finishAfterOpen = false, saysWhenItFails = false)), effects)
+        // Played on in another app than the one it was opened with, that one comes forward.
+        assertEquals("com.tidal", model.uiState.player?.app)
+        playback.playing.value = following(app = "com.deezer")
+        until("following the other app") { model.uiState.player?.following?.appPackage == "com.deezer" }
+        model.openPlayerApp()
+        idle()
+        assertEquals(Effect.Show("com.deezer", finishAfterOpen = false, saysWhenItFails = false), effects.last())
         // The app let go: the one the song plays in is still the one to open.
         playback.playing.value = null
         until("the app let go") { model.uiState.player?.following == null }
@@ -5506,7 +5560,7 @@ class MainViewModelTest {
         model.openPlayerApp()
         idle()
         assertEquals(Effect.Show(checkNotNull(opened) { "Expected opened to be non-null" }, finishAfterOpen = false, saysWhenItFails = false), effects.last())
-        assertEquals(2, effects.size)
+        assertEquals(3, effects.size)
     }
 
     @Test
