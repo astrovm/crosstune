@@ -20,6 +20,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.Request
+import okhttp3.Response
 import okhttp3.ResponseBody.Companion.asResponseBody
 import okio.Buffer
 import okio.ForwardingSource
@@ -5028,17 +5029,20 @@ class ExactMatcherTest {
     }
 
     @Test
-    fun theLikeliestCodeFoundAnswersWithoutWaitingForTheNext() = runBlocking {
-        // The next code's lookup hangs, as on a slow network, past the lookup's time limit.
+    fun theLikeliestAlbumFoundAnswersWithoutWaitingForTheNext() = runBlocking {
+        // The next album's barcode lookup hangs, as on a slow network, past the lookup's time limit.
         val secondAsked = CountDownLatch(1)
         val hangUp = CountDownLatch(1)
         fake.handler = { request ->
-            when (request.url.queryParameter("isrc")) {
-                null -> FakeSpotify.html(request, """{"data":[{"title":"Paper Lanterns","artist":{"name":"The Quiet Harbor"},"isrc":"QZ0000000001"},
-                    {"title":"Paper Lanterns","artist":{"name":"The Quiet Harbor"},"isrc":"QZ0000000002"}]}""")
-                "QZ0000000001" -> {
+            when (request.url.queryParameter("upc")) {
+                null -> FakeSpotify.html(request, when (request.url.encodedPath) {
+                    "/search/album" -> """{"data":[{"id":1,"title":"Harbor Lights","artist":{"name":"The Quiet Harbor"}},
+                        {"id":2,"title":"Harbor Lights","artist":{"name":"The Quiet Harbor"}}]}"""
+                    else -> """{"id":${request.url.pathSegments.last()},"upc":"000000000000${request.url.pathSegments.last()}"}"""
+                })
+                "0000000000001" -> {
                     secondAsked.await(5, SECONDS)
-                    FakeSpotify.html(request, """{"items":[{"id":1,"title":"Paper Lanterns","artists":[{"name":"The Quiet Harbor"}]}]}""")
+                    FakeSpotify.html(request, """{"items":[{"id":8,"title":"Harbor Lights","artists":[{"name":"The Quiet Harbor"}]}]}""")
                 }
                 else -> {
                     secondAsked.countDown()
@@ -5048,11 +5052,55 @@ class ExactMatcherTest {
             }
         }
         try {
+            val album = MusicMetadata("Harbor Lights", "The Quiet Harbor", ItemType.ALBUM)
+            assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/8"), matcher().lookFor(MusicService.TIDAL, album))
+            assertEquals(0, secondAsked.count)
+        } finally {
+            hangUp.countDown()
+        }
+    }
+
+    @Test
+    fun aTidalCodeThatHangsIsPassedOverForTheCopyTheOthersFound() = runBlocking {
+        // The next code's lookup hangs, as on a slow network, past the whole lookup's time limit.
+        val secondAsked = CountDownLatch(1)
+        val hangUp = CountDownLatch(1)
+        fake.handler = hangingSecondCode(secondAsked, hangUp, """{"items":[{"id":1,"title":"Paper Lanterns","artists":[{"name":"The Quiet Harbor"}]}]}""")
+        try {
             val song = MusicMetadata("Paper Lanterns", "The Quiet Harbor")
             assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/1"), matcher().lookFor(MusicService.TIDAL, song))
             assertEquals(0, secondAsked.count)
         } finally {
             hangUp.countDown()
+        }
+    }
+
+    @Test
+    fun aTidalCodeThatHangsWithNoneFoundUnderTheOthersIsNoAnswer() = runBlocking {
+        // The one that hung may have been the song, so it's not "not on TIDAL".
+        val hangUp = CountDownLatch(1)
+        fake.handler = hangingSecondCode(CountDownLatch(1), hangUp, """{"items":[]}""")
+        try {
+            assertEquals(ExactMatcher.Match.Failed, matcher().lookFor(MusicService.TIDAL, MusicMetadata("Paper Lanterns", "The Quiet Harbor")))
+        } finally {
+            hangUp.countDown()
+        }
+    }
+
+    /** Deezer's two codes for a song: TIDAL answers [first] for the first once the second is asked, and hangs for the second. */
+    private fun hangingSecondCode(secondAsked: CountDownLatch, hangUp: CountDownLatch, first: String): (Request) -> Response = { request ->
+        when (request.url.queryParameter("isrc")) {
+            null -> FakeSpotify.html(request, """{"data":[{"title":"Paper Lanterns","artist":{"name":"The Quiet Harbor"},"isrc":"QZ0000000001"},
+                {"title":"Paper Lanterns","artist":{"name":"The Quiet Harbor"},"isrc":"QZ0000000002"}]}""")
+            "QZ0000000001" -> {
+                secondAsked.await(5, SECONDS)
+                FakeSpotify.html(request, first)
+            }
+            else -> {
+                secondAsked.countDown()
+                hangUp.await(ExactMatcher.TIMEOUT_MS * 2, MILLISECONDS)
+                FakeSpotify.html(request, """{"items":[]}""")
+            }
         }
     }
 

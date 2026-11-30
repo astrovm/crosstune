@@ -334,6 +334,28 @@ test("TIDAL codes are looked up at once, and the most played copy wins over one 
   assert.deepEqual(decision, { kind: "go", how: "exact", url: "https://tidal.com/browse/track/491206012" });
 });
 
+test("a TIDAL code whose lookup hangs is passed over for the copy the others found, and with none found is no answer", async () => {
+  const hanging = (first: string): Internet => {
+    const net = internet([
+      spotifyTrackPage,
+      ["https://api.deezer.com/search/track", fixture("deezer-search-track-isrc.json")],
+      [TIDAL_ISRC, first],
+      ["https://api.tidal.com/v1/tracks?isrc=", JSON.stringify({ items: [], totalNumberOfItems: 0 })],
+    ]);
+    // The next code's lookup hangs, as on a slow network, past the whole lookup's time limit.
+    const fetch: Fetcher = (url, init) =>
+      url.startsWith("https://api.tidal.com/v1/tracks?isrc=GB5KW2103369") ? new Promise(() => {}) : net.fetch(url, init);
+    return { fetch, asked: net.asked };
+  };
+  assert.deepEqual(await run(TRACK, "tidal", hanging(fixture("tidal-tracks-isrc.json"))), {
+    kind: "go",
+    how: "exact",
+    url: "https://tidal.com/browse/track/491206012",
+  });
+  // The one that hung may have been the song, so it's not "not on TIDAL".
+  assert.deepEqual(await run(TRACK, "tidal", hanging(JSON.stringify({ items: [], totalNumberOfItems: 0 }))), { kind: "leave" });
+});
+
 test("an artist on TIDAL is found through one of their songs", async () => {
   const net = internet([
     [ARTIST_EMBED, fixture("spotify-embed-artist.html")],
