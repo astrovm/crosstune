@@ -3,6 +3,7 @@ package com.astrovm.crosstune
 import android.app.AlarmManager
 import android.app.Application
 import android.content.Context
+import android.content.pm.verify.domain.DomainVerificationUserState
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSession
@@ -237,6 +238,51 @@ class MainViewModelTest {
         assertTrue(model.uiState.systemStateKnown)
         assertTrue(model.uiState.hasDefault)
         assertEquals(Destination.Service(MusicService.YOUTUBE_MUSIC), model.uiState.defaultDestination)
+    }
+
+    @Test
+    fun aFreshInstallOpensTheStartingSourcesLinksAndAsksToAllowThemBeforeAndroidAnswers() {
+        prefs().edit().putBoolean("setup_complete", false).commit()
+        // Android's look at apps and links held, as it is for a while on a phone.
+        val model = model(systemDispatcher = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) = Unit
+        })
+        assertFalse(model.uiState.systemStateKnown)
+        assertTrue(MusicService.SPOTIFY in model.uiState.intercepted)
+        assertTrue(model.uiState.showLinkSettingsHelper)
+    }
+
+    @Test
+    fun aSourceTurnedOnAsksToAllowItsLinksAndAndroidIsAskedAgainWhatItAllows() {
+        val youtube = LinkInterception.HOSTS.getValue(MusicService.YOUTUBE)
+        var allowed = true
+        FakeDomainVerification.install(app) { if (allowed) youtube.associateWith { DomainVerificationUserState.DOMAIN_STATE_SELECTED } else emptyMap() }
+        prefs().edit().putBoolean("link_settings_helper_dismissed", true).commit()
+        val model = model()
+        model.refreshSystemState()
+        until("Android said YouTube's links open here") { model.uiState.unapprovedHosts?.get(MusicService.YOUTUBE)?.isEmpty() == true }
+        // Turned off, nothing more is asked of Android.
+        model.setIntercepted(MusicService.YOUTUBE, false)
+        assertFalse(model.uiState.showLinkSettingsHelper)
+        // Android forgot them meanwhile, so turned on again, they're asked for again.
+        allowed = false
+        model.setIntercepted(MusicService.YOUTUBE, true)
+        assertTrue(model.uiState.showLinkSettingsHelper)
+        until("Android said YouTube's links don't open here any more") { model.uiState.unapprovedHosts?.get(MusicService.YOUTUBE) == youtube }
+    }
+
+    @Test
+    fun aFrontendMovedToAnotherSiteForgetsTheLinksRecentKeptForTheOldOneAtOnce() {
+        val link = MusicLink(MusicService.SPOTIFY, ItemType.TRACK, "1", "https://open.spotify.com/track/1")
+        val kept = PreparedLink("https://music.youtube.com/watch?v=kept", exact = true, matchingEnabled = false)
+        val old = PreparedLink("https://yewtu.be/watch?v=kept", exact = true, matchingEnabled = false)
+        HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Track", "Band"), mapOf("YOUTUBE_MUSIC" to kept, "frontend:INVIDIOUS" to old)))
+        // Android's look at apps and links held, which would read Recent again.
+        val model = model(systemDispatcher = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) = Unit
+        })
+        assertTrue(model.setFrontendInstance(Frontend.INVIDIOUS, "https://inv.example.org"))
+        assertEquals(mapOf("YOUTUBE_MUSIC" to kept), model.uiState.history.single().destinationLinks)
     }
 
     @Test
@@ -5262,6 +5308,19 @@ class MainViewModelTest {
     }
 
     @Test
+    fun openingTheOriginalClosesTheAppsOfferedForTheLink() {
+        // Shared from the app links go to, it would only go back there, so the apps to open it in show.
+        prefs().edit().putString("default_target", "SPOTIFY").putBoolean("links_in_crosstune", false).commit()
+        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage("Never Gonna Give You Up", "Rick Astley · Song · 1987")) }
+        val model = model()
+        model.resolveIncoming("https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8")
+        model.refreshSystemState()
+        until("the apps to open it in") { model.uiState.showDestinationPicker }
+        model.openOriginal()
+        assertFalse(model.uiState.showDestinationPicker)
+    }
+
+    @Test
     fun searchingCancelsTheOpenAlreadyWaitingOnTheApp() = pendingOpen { model, answers, effects, _ ->
         model.searchResult()
         until("the old open stopped") { answers.subscriptionCount.value == 0 }
@@ -5290,6 +5349,16 @@ class MainViewModelTest {
         assertTrue(effects.filterIsInstance<Effect.Open>().single().url.contains("search"))
         // Copy and Share still have the song's link, though the wait that was to make it is over.
         until("the link made") { model.destinationUrl() != null }
+    }
+
+    @Test
+    fun aSongOpenedFromItsShortcutInRecentLeavesSettings() {
+        val link = MusicLink(MusicService.SPOTIFY, ItemType.TRACK, "1", "https://open.spotify.com/track/1")
+        HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Track", "Band")))
+        val model = model()
+        assertEquals(listOf(link.url), model.uiState.history.map { it.link.url })
+        model.openRecent(link.url)
+        assertTrue(model.uiState.leaveSettings)
     }
 
     @Test
@@ -6426,6 +6495,7 @@ class MainViewModelTest {
             assertTrue(effects.none { "Moon" in (it as? Effect.Open)?.url.orEmpty() })
         }
         dropped(ytMusicModel(FakePlayback().apply { access = true })) { it.playAll() }
+        dropped(ytMusicModel(FakePlayback().apply { access = true })) { it.openOriginal() }
         dropped(ytMusicModel(FakePlayback().apply { access = true })) { model ->
             model.selectResultDestination(model.uiState.destinations.first { it != model.uiState.resultDestination })
         }
@@ -6622,6 +6692,15 @@ class MainViewModelTest {
         model.resolveIncoming(video)
         until("video handed on") { effects.any { it is Effect.Open } }
         assertEquals(video, (effects.last() as Effect.Open).url)
+    }
+
+    @Test
+    fun onlyMusicVideosTurnedOffShowsOffAndStaysOff() {
+        val model = model()
+        assertTrue(model.uiState.onlyMusicVideos)
+        model.setOnlyMusicVideos(false)
+        assertFalse(model.uiState.onlyMusicVideos)
+        assertFalse(model().uiState.onlyMusicVideos)
     }
 
     @Test
