@@ -74,6 +74,25 @@ class SungTimingTest {
     }
 
     @Test
+    fun aLineFoundAsWellElsewhereIsPutWhenTwoWhilesFindItAtTheSameTime() {
+        // The second line's words are heard at 21 s and again at 52 s: on their own, nothing says which is right.
+        val here = sungAt(21_000, lines[1])
+        val there = sungAt(52_000, lines[1])
+        assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(lines, listOf(heard(20_000, here), heard(50_000, there)), 120_000))
+        // Heard twice from the same place, it's the same sound heard the same way: still nothing.
+        assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(lines, listOf(heard(20_000, here), heard(20_000, here), heard(50_000, there)), 120_000))
+        // A while heard from elsewhere in the song finds it at 21 s too: chance seldom matches twice at the same time.
+        val again = heardAs(21_000, lines[1], "Coffe steaming by the window").map { (word, ms) -> word to ms + 300 }
+        assertEquals(mapOf(1 to 21_000L), SungTiming.linesMs(lines, listOf(heard(20_000, here), heard(14_000, again), heard(50_000, there)), 120_000))
+        // Found twice at 52 s too, it's as likely there.
+        val thereAgain = there.map { (word, ms) -> word to ms + 200 }
+        assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(lines, listOf(heard(20_000, here), heard(14_000, again), heard(50_000, there), heard(44_000, thereAgain)), 120_000))
+        // Found 600 ms apart, the two whiles don't agree.
+        val apart = here.map { (word, ms) -> word to ms + 600 }
+        assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(lines, listOf(heard(20_000, here), heard(14_000, apart), heard(50_000, there)), 120_000))
+    }
+
+    @Test
     fun wordsHalfHeardAreJustEnoughNearWhereTheLineIsLikelySung() {
         // The letters before put the second line halfway through the song; within a quarter of the song of there is near.
         val words = listOf("Bicycles rattle along bakery", "Oh my we go on", "Lanterns glowing")

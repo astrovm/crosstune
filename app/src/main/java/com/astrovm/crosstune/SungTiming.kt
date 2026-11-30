@@ -76,8 +76,12 @@ internal object SungTiming {
         val candidates = byLine.flatMap { (line, pieces) ->
             val expected = lengthMs * (INTRO + (1 - INTRO - OUTRO) * pieces.first().letters / total)
             // Each while alone, as words heard at the end of one and the start of the next weren't sung together.
-            stretches.flatMap { found(sung(it.words, it.fromMs), pieces) }.map { (ms, score, alike, heardMs, owned) ->
-                Placed(line, ms, score - PRIOR * maxOf(0.0, abs(ms - expected) / lengthMs - TOLERANCE), alike, heardMs, pieces.first().written, owned)
+            val each = stretches.map { found(sung(it.words, it.fromMs), pieces) }
+            each.withIndex().flatMap { (at, its) ->
+                its.map { (ms, score, alike, heardMs, owned) ->
+                    val again = each.indices.any { other -> stretches[other].fromMs != stretches[at].fromMs && each[other].any { abs(it.ms - ms) <= AGAIN_MS } }
+                    Placed(line, ms, score - PRIOR * maxOf(0.0, abs(ms - expected) / lengthMs - TOLERANCE), alike, heardMs, pieces.first().written, owned, again)
+                }
             }
         }.filter { it.support >= MIN_SUPPORT }
         val firstLetters = byLine.mapValues { (_, its) -> its.first().letters }
@@ -107,8 +111,20 @@ internal object SungTiming {
         }
     }
 
-    /** A line put at [ms], by [words] heard alike, over [heardMs]. An empty span for a line filled between two. */
-    internal class Placed(val line: Int, val ms: Long, val support: Double, val words: Int, val heardMs: ClosedRange<HeardAt>, writtenBefore: Int, val owned: Set<HeardAt> = emptySet()) {
+    /**
+     * A line put at [ms], by [words] heard alike, over [heardMs]. An empty span for a line filled between two.
+     * [heardAgain] when another while, heard from elsewhere in the song, found it at about the same place too.
+     */
+    internal class Placed(
+        val line: Int,
+        val ms: Long,
+        val support: Double,
+        val words: Int,
+        val heardMs: ClosedRange<HeardAt>,
+        writtenBefore: Int,
+        val owned: Set<HeardAt> = emptySet(),
+        val heardAgain: Boolean = false,
+    ) {
         // b.ms - a.ms >= (b.writtenBefore - a.writtenBefore) * FAST_LETTER_MS, rearranged once.
         val orderMs = ms - writtenBefore * FAST_LETTER_MS
     }
@@ -119,7 +135,8 @@ internal object SungTiming {
     /**
      * The lines of the best chain of [candidates] that it can't do about as well without: with one gone,
      * another line found at its time often takes its place, as a chorus sung again has the same words.
-     * Of two such chains, nothing heard says which is right, so the line isn't put at all.
+     * Of two such chains, nothing heard says which is right, so the line isn't put at all, unless two whiles
+     * heard from different places found it at the same time: a chance match seldom is.
      */
     internal fun sure(candidates: List<Placed>, lines: Int, durations: Map<Int, Long>, text: List<String> = emptyList()): List<Placed> {
         val sorted = candidates.sortedBy { it.ms }
@@ -141,9 +158,16 @@ internal object SungTiming {
             val otherChorus = if (text.isEmpty() || placed.support < CHORUS_SUPPORT) 0.0 else sorted.indices
                 .filter { k -> unplacedCopy(placed, sorted[k], text, present) }
                 .maxOfOrNull { ending[it] + starting[it] - sorted[it].support } ?: 0.0
-            maxOf(elsewhere, skipped) < weight - placed.support * SURE_SHARE && otherChorus < weight * CHORUS_CHAIN_SHARE
+            // Two whiles finding it at once outweigh a place only one found: only another place found twice is as likely.
+            val alternative = if (placed.heardAgain) elsewhereAgain(placed, sorted, ending, starting, durations) else maxOf(elsewhere, skipped)
+            alternative < weight - placed.support * SURE_SHARE && otherChorus < weight * CHORUS_CHAIN_SHARE
         }
     }
+
+    /** The best chain with [placed]'s line elsewhere, where two whiles found it too. */
+    private fun elsewhereAgain(placed: Placed, sorted: List<Placed>, ending: DoubleArray, starting: DoubleArray, durations: Map<Int, Long>): Double =
+        sorted.indices.filter { sorted[it].heardAgain && sorted[it].line == placed.line && elsewhere(placed, sorted[it], durations.getValue(placed.line)) }
+            .maxOfOrNull { ending[it] + starting[it] - sorted[it].support } ?: 0.0
 
     private fun unplacedCopy(placed: Placed, other: Placed, text: List<String>, present: Set<Int>): Boolean =
         other.line !in present && abs(other.ms - placed.ms) < CHORUS_PLACE_MS && text[other.line].equals(text[placed.line], ignoreCase = true)
@@ -550,6 +574,9 @@ internal object SungTiming {
     private const val CHORUS_CHAIN_SHARE = 0.9
     private const val COMPLETE_MARGIN_MS = 1_000L
     private const val COMPLETE_GAP_MS = 10_000L
+
+    /** How near two whiles have to find a line to agree on it: the speech model's word starts move about this much between whiles. */
+    private const val AGAIN_MS = 500L
 
     /** How sure a line found has to be, by its words alike, as [matchScore] has them. */
     private const val MIN_SUPPORT = 1.0
