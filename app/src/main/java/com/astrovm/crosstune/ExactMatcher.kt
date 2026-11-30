@@ -188,14 +188,17 @@ internal class ExactMatcher(
     /** Recent can supply the retry and its provisional URL if the cache was cleared. [link] is what was opened, when it was a link. */
     suspend fun lookup(
         target: MusicService, metadata: MusicMetadata, retry: Retry? = null, provisionalUrl: String? = null, link: MusicLink? = null
-    ): Lookup = match(target, withDeezerLink(metadata, link), retry?.let { SavedAnswer(provisionalUrl, it) }).also { cache?.save() }
+    ): Lookup = match(target, withDeezerLink(target, metadata, link), retry?.let { SavedAnswer(provisionalUrl, it) }).also { cache?.save() }
 
     /**
-     * A Deezer link kept with what it names, as TIDAL finds a Deezer artist by the link's own songs: Deezer has other
-     * artists of most names, as the band Low's. Kept in [MusicMetadata.url], so it's remembered apart from the name.
+     * A Deezer artist's link kept with the artist on its way to TIDAL, which finds a Deezer artist by the link's own songs:
+     * Deezer has other artists of most names, as the band Low's. Kept in [MusicMetadata.url], so it's remembered apart from
+     * the name. Only there: a song or an album has its own code, and other apps look for the name, so they share the answer.
      */
-    private fun withDeezerLink(metadata: MusicMetadata, link: MusicLink?): MusicMetadata =
-        if (link?.service == MusicService.DEEZER) metadata.copy(url = link.url) else metadata
+    private fun withDeezerLink(target: MusicService, metadata: MusicMetadata, link: MusicLink?): MusicMetadata =
+        if (target == MusicService.TIDAL && link != null && isDeezerArtist(link)) metadata.copy(url = link.url) else metadata
+
+    private fun isDeezerArtist(link: MusicLink) = link.service == MusicService.DEEZER && link.type == ItemType.ARTIST
 
     private suspend fun match(target: MusicService, metadata: MusicMetadata, previous: SavedAnswer? = null): Lookup {
         // A playlist whose songs aren't known may be an album put up as one, e.g. a SoundCloud set,
@@ -706,7 +709,7 @@ internal class ExactMatcher(
      * finds others' songs, the most played song of Deezer's artist of that name, see [likeliestArtist].
      */
     private suspend fun artistIsrc(metadata: MusicMetadata): String? {
-        val artistId = metadata.url?.let(MusicLinks::linkFor)?.id ?: run {
+        val artistId = metadata.url?.let(MusicLinks::linkFor)?.takeIf(::isDeezerArtist)?.id ?: run {
             searchDeezer("search/track", searchQuery(metadata)).firstNotNullOfOrNull { song ->
                 song.code("isrc")?.takeIf { matches(metadata, song.optJSONObject("artist")?.optString("name").orEmpty(), "") }
             }?.let { return it }
@@ -720,10 +723,11 @@ internal class ExactMatcher(
      * The one of Deezer's [artists] of a name to take: the only one, or the one with at least [FANS_AHEAD] times the fans
      * of each other, as Deezer doesn't list the likeliest first, as two Lows. A link to the far less known one is far
      * rarer, though it then opens the famous one. Closer, or with anyone's fans untold, it's none, so TIDAL's search opens.
+     * The fans are read as a Double, as the extension reads them, so a count Deezer might send as 1.5 isn't cut to 1 here.
      */
     private fun likeliestArtist(artists: List<JSONObject>): JSONObject? {
         if (artists.size < 2) return artists.firstOrNull()
-        val ranked = artists.map { artist -> artist to ((artist.opt("nb_fan") as? Number)?.toLong() ?: return null) }.sortedByDescending { it.second }
+        val ranked = artists.map { artist -> artist to ((artist.opt("nb_fan") as? Number)?.toDouble() ?: return null) }.sortedByDescending { it.second }
         val (most, next) = ranked
         return most.first.takeIf { most.second > next.second && most.second >= FANS_AHEAD * next.second }
     }

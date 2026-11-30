@@ -264,7 +264,10 @@ function likeliestArtist(artists: Obj[]): Obj | undefined {
     ranked.push([artist, fans]);
   }
   ranked.sort((a, b) => b[1] - a[1]);
-  const [[artist, most], [, next]] = ranked as [[Obj, number], [Obj, number]];
+  const [first, second] = ranked;
+  if (first === undefined || second === undefined) return first?.[0];
+  const [artist, most] = first;
+  const next = second[1];
   return most > next && most >= FANS_AHEAD * next ? artist : undefined;
 }
 

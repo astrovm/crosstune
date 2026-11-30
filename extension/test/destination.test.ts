@@ -415,7 +415,8 @@ test("an artist with fewer than a hundred times the fans of another of the name 
   const exact = { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/100" };
   assert.deepEqual(await run(ARTIST, "tidal", harbor([10000, 100])), exact);
   const search = { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=The%20Quiet%20Harbor" };
-  for (const fans of [[9999, 100], [9900, 100], [0, 0], [10000, null], ["many", 1], [10000, undefined]]) {
+  // 149 is under 100 times 1.5, as the app reads it too.
+  for (const fans of [[9999, 100], [9900, 100], [0, 0], [10000, null], ["many", 1], [10000, undefined], [149, 1.5]]) {
     const net = harbor(fans);
     assert.deepEqual(await run(ARTIST, "tidal", net), search, `${fans[0]} against ${fans[1]}`);
     assert.ok(!net.asked.some((url) => new URL(url).pathname.endsWith("/top") || toTidal(url)), `${fans[0]} against ${fans[1]}`);

@@ -5154,8 +5154,9 @@ class ExactMatcherTest {
         }
         fans("10000", "100")
         assertEquals("https://tidal.com/browse/artist/100", find(MusicService.TIDAL, harbor))
-        // Under 100 times, either may be the one: TIDAL's search, with nothing more asked.
-        for ((first, second) in listOf("9999" to "100", "9900" to "100", "0" to "0", "10000" to "null", "\"many\"" to "1")) {
+        // Under 100 times, either may be the one: TIDAL's search, with nothing more asked. 149 is under 100 times 1.5,
+        // as the extension reads it too, though 1.5 cut to a whole 1 would make it over.
+        for ((first, second) in listOf("9999" to "100", "9900" to "100", "0" to "0", "10000" to "null", "\"many\"" to "1", "149" to "1.5")) {
             fans(first, second)
             assertNull("$first against $second", find(MusicService.TIDAL, harbor))
             assertTrue(fake.requestedUrls.none { "/top" in it || "api.tidal.com" in it })
@@ -5196,6 +5197,55 @@ class ExactMatcherTest {
             // The name without the link isn't given the link's answer: it's looked for, and offline, not found.
             assertEquals(ExactMatcher.Match.Failed, again.lookup(MusicService.TIDAL, low).match)
             assertTrue(fake.requestedUrls.isNotEmpty())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aLinkKeptWithAnArtistThatIsNoDeezerArtistsLeavesItToTheName() {
+        // A Spotify artist's link, or a Deezer song's, names no Deezer artist, so Low is found by the name: no ID in
+        // either is read as a Deezer artist's.
+        lowOnDeezer()
+        val found = ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151")
+        for (url in listOf("https://open.spotify.com/artist/0wz0jO9anccPzH04N7FLBH", "https://www.deezer.com/track/15067435")) {
+            fake.requestedUrls.clear()
+            assertEquals(url, found, runBlocking { matcher().lookFor(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST, url = url)) })
+            assertTrue(url, fake.requestedUrls.any { it.endsWith("/artist/4377/top?limit=1") })
+            assertTrue(url, fake.requestedUrls.none { "/artist/15067435/" in it || "/artist/0wz0jO9anccPzH04N7FLBH/" in it })
+        }
+    }
+
+    @Test
+    fun aDeezerLinkToASongOrOpenedInAnotherAppSharesTheNamesAnswer() = runBlocking {
+        // Only a Deezer artist on its way to TIDAL is looked up by the link. A Deezer song's link opened in TIDAL, and a
+        // Deezer artist's opened in SoundCloud, are found by the name, so their answers are the name's answers.
+        val directory = kotlin.io.path.createTempDirectory("lookups").toFile()
+        try {
+            fun launched() = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, LookupCache(directory.resolve("lookups.json"), Dispatchers.Unconfined))
+            fake.handler = { request ->
+                val body = when (request.url.encodedPath) {
+                    "/search/track" -> """{"data":[{"title":"Song","artist":{"name":"Band"},"isrc":"X1"}]}"""
+                    else -> """{"items":[{"id":9,"title":"Song","artists":[{"id":3,"name":"Band"}],"popularity":1}]}"""
+                }
+                FakeSpotify.html(request, body)
+            }
+            val song = MusicMetadata("Song", "Band")
+            val songFound = ExactMatcher.Match.Found("https://tidal.com/browse/track/9")
+            val songLink = requireNotNull(MusicLinks.linkFor("https://www.deezer.com/track/3135556"))
+            assertEquals(songFound, launched().lookup(MusicService.TIDAL, song, link = songLink).match)
+            soundCloud { """[{"username":"Band","verified":true,"permalink_url":"https://soundcloud.com/band"}]""" }
+            val band = MusicMetadata("Band", "", ItemType.ARTIST)
+            val bandFound = ExactMatcher.Match.Found("https://soundcloud.com/band")
+            val artistLink = requireNotNull(MusicLinks.linkFor("https://www.deezer.com/artist/4377"))
+            assertEquals(bandFound, launched().lookup(MusicService.SOUNDCLOUD, band, link = artistLink).match)
+            // Launched again, offline: the name alone gets both answers, with nothing asked.
+            fake.handler = { throw IOException("offline") }
+            fake.requestedUrls.clear()
+            val again = launched()
+            assertEquals(songFound, again.lookup(MusicService.TIDAL, song).match)
+            assertEquals(bandFound, again.lookup(MusicService.SOUNDCLOUD, band).match)
+            assertEquals(emptyList<String>(), fake.requestedUrls)
         } finally {
             directory.deleteRecursively()
         }
