@@ -77,7 +77,6 @@ import androidx.compose.material3.Button
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.Dispatchers
@@ -1056,31 +1055,32 @@ private fun LayerChips(learning: Learning, actions: ScreenActions, readings: Boo
     val sidePadding = with(LocalDensity.current) { CHIP_SIDE_PADDING.roundToPx() }
     // Side by side while each label, or its glyph if that's wider, fits whole in its share of the row; else one under another,
     // each with the whole row and its label beside its glyph, rather than a label cut short.
-    SideBySideIfTheyFit(layers.map { maxOf(widthOf(it.label, label), it.glyphWidth) + sidePadding * 2 }, CHIP_GAP, Modifier.fillMaxWidth().padding(bottom = 4.dp)) { sideBySide ->
+    SideBySideIfTheyFit(layers.map { maxOf(widthOf(it.label, label), it.glyphWidth) + sidePadding * 2 }, CHIP_GAP, Modifier.fillMaxWidth().padding(bottom = 4.dp)) { sideBySide, width ->
         if (sideBySide) {
             Row(horizontalArrangement = Arrangement.spacedBy(CHIP_GAP), modifier = Modifier.fillMaxWidth()) {
-                layers.forEach { LayerChip(it, stacked = false, Modifier.weight(1f)) }
+                layers.forEach { LayerChip(it, stackedSize = null, Modifier.weight(1f)) }
             }
         } else {
+            val size = rememberStackedSize(layers.map { it.label to 0 }, width)
             Column(verticalArrangement = Arrangement.spacedBy(CHIP_GAP), modifier = Modifier.fillMaxWidth()) {
-                layers.forEach { LayerChip(it, stacked = true, Modifier.fillMaxWidth()) }
+                layers.forEach { LayerChip(it, size, Modifier.fillMaxWidth()) }
             }
         }
     }
 }
 
 /**
- * [content], told whether [needs], a width each in pixels, all fit side by side across the row, [gap] apart: each in its equal
+ * [content], told whether [needs], a width each in pixels, all fit side by side across the row, [gap] apart, and how wide the row is: each in its equal
  * share of it, as a row of equal weights gives one. It counts in the pixels the layout works in, which round every gap and
  * padding by themselves and give an item a pixel less than its share where the row doesn't divide, so a label a pixel short
  * is never judged to fit and then drawn on two lines.
  */
 @Composable
-private fun SideBySideIfTheyFit(needs: List<Int>, gap: Dp, modifier: Modifier, content: @Composable (sideBySide: Boolean) -> Unit) {
+private fun SideBySideIfTheyFit(needs: List<Int>, gap: Dp, modifier: Modifier, content: @Composable (sideBySide: Boolean, width: Int) -> Unit) {
     val gapWidth = with(LocalDensity.current) { gap.roundToPx() }
     BoxWithConstraints(modifier) {
         val share = (constraints.maxWidth - gapWidth * (needs.size - 1)) / needs.size
-        content(needs.all { it <= share })
+        content(needs.all { it <= share }, constraints.maxWidth)
     }
 }
 
@@ -1088,8 +1088,33 @@ private fun SideBySideIfTheyFit(needs: List<Int>, gap: Dp, modifier: Modifier, c
 @Composable
 private fun rememberTextWidth(): (String, TextStyle) -> Int {
     val measurer = rememberTextMeasurer()
-    return { text, style -> measurer.measure(text, style).size.width }
+    return remember(measurer) { { text, style -> measurer.measure(text, style).size.width } }
 }
+
+/**
+ * The size the labels of one stack share: the largest, down to the size they have at the usual font, at which each of them fits
+ * on one line in the room a stack of [width] pixels leaves it, less what comes after it ([labels] pair each with that).
+ * One size for the stack, as its glyphs share one slot, so one label is never smaller than the next only because it is longer.
+ */
+@Composable
+private fun rememberStackedSize(labels: List<Pair<String, Int>>, width: Int): TextUnit {
+    val widthOf = rememberTextWidth()
+    val style = MaterialTheme.typography.labelSmall
+    val density = LocalDensity.current
+    val beside = with(density) { STACKED_GAP.roundToPx() * 3 + STACKED_GLYPH.roundToPx() }
+    return remember(widthOf, style, density, labels, width) {
+        val largest = style.fontSize.value
+        val smallest = minOf(largest / density.fontScale, largest)
+        val sizes = generateSequence(largest) { it - STACKED_STEP }.takeWhile { it >= smallest }
+        sizes.firstOrNull { size -> labels.all { (label, after) -> widthOf(label, style.copy(fontSize = size.sp)) <= width - beside - after } }.let { (it ?: smallest).sp }
+    }
+}
+
+/** How much smaller each try at a stack's labels is, in sp. */
+private const val STACKED_STEP = 0.25f
+
+/** The room a stacked chip or choice gives its glyph, whatever it is. */
+private val STACKED_GLYPH = 24.dp
 
 /** Between the layers' chips, beside or under each other. */
 private val CHIP_GAP = 8.dp
@@ -1159,17 +1184,17 @@ private fun AlignPicker(centered: Boolean, onChange: (Boolean) -> Unit) {
  * chip across the whole row, beside it, where the row has no room for the label under it.
  */
 @Composable
-private fun LayerChip(layer: ChipLayer, stacked: Boolean, modifier: Modifier) {
+private fun LayerChip(layer: ChipLayer, stackedSize: TextUnit?, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
     val description = stringResource(layer.name)
-    val chip = modifier.heightIn(min = if (stacked) 48.dp else 56.dp).clip(shape)
+    val chip = modifier.heightIn(min = if (stackedSize != null) 48.dp else 56.dp).clip(shape)
         .then(if (layer.on) Modifier.background(colors.secondaryContainer) else Modifier.border(1.dp, colors.outlineVariant, shape))
         .toggleable(layer.on, interactionSource = null, indication = focusRing(shape), role = Role.Switch, onValueChange = layer.onChange)
         .semantics { contentDescription = description }
     CompositionLocalProvider(LocalContentColor provides if (layer.on) colors.onSecondaryContainer else colors.onSurfaceVariant) {
-        if (stacked) {
-            StackedWords({ layer.glyph(MaterialTheme.typography.labelLarge) }, layer.label, chip)
+        if (stackedSize != null) {
+            StackedWords({ layer.glyph(MaterialTheme.typography.labelLarge) }, layer.label, stackedSize, chip)
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = chip.padding(horizontal = CHIP_SIDE_PADDING, vertical = 8.dp)) {
                 // At least an icon's height, and taller with a letter at a large font, which a fixed height cuts off.
@@ -1182,25 +1207,21 @@ private fun LayerChip(layer: ChipLayer, stacked: Boolean, modifier: Modifier) {
 
 /**
  * A glyph and its label from the start, one beside the other: how a stacked chip and a stacked choice both lie, so the two
- * stacks one under the other line up on the glyphs' left edge and the labels'. [after] goes behind the label.
+ * stacks one under the other line up on the glyphs' left edge and the labels'. The label is [size], the one its whole stack shares. [after] goes behind the label.
  */
 @Composable
-private fun StackedWords(glyph: @Composable () -> Unit, label: String, modifier: Modifier, after: @Composable () -> Unit = {}) {
+private fun StackedWords(glyph: @Composable () -> Unit, label: String, size: TextUnit, modifier: Modifier, after: @Composable () -> Unit = {}) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(STACKED_GAP), modifier = modifier.padding(horizontal = STACKED_GAP, vertical = 8.dp)) {
         // An icon's room whatever the glyph is, so the labels start at one place; a letter keeps its size at any font, as an icon
         // does, so a large font's room goes to the label, which is what the words are.
         val density = LocalDensity.current
-        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(STACKED_GLYPH), contentAlignment = Alignment.Center) {
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) { glyph() }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             // The mark is measured before the label, which takes what's left, so a narrow window never squeezes the mark out.
-            // A label that doesn't fit gets smaller, down to the size it has at the usual font, before it would break inside a word.
-            val largest = MaterialTheme.typography.labelSmall.fontSize
-            val usual = largest / density.fontScale
             Text(
-                label, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                autoSize = TextAutoSize.StepBased(minFontSize = minOf(usual.value, largest.value).sp, maxFontSize = largest, stepSize = 0.25.sp),
+                label, style = MaterialTheme.typography.labelSmall.copy(fontSize = size), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false)
             )
             after()
@@ -1425,7 +1446,7 @@ internal fun WordsAsPicker(script: Script, selected: WordsAs, onChange: (WordsAs
         maxOf(widthOf(choice.label, label), widthOf(choice.glyph, glyph)) + mark + sideRoom * 2
     }
     // A segmented row's buttons overlap by their border.
-    SideBySideIfTheyFit(needs, -SegmentedButtonDefaults.BorderWidth, Modifier.fillMaxWidth().padding(bottom = 8.dp)) { sideBySide ->
+    SideBySideIfTheyFit(needs, -SegmentedButtonDefaults.BorderWidth, Modifier.fillMaxWidth().padding(bottom = 8.dp)) { sideBySide, width ->
         if (sideBySide) {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                 choices.forEachIndexed { index, choice ->
@@ -1433,9 +1454,10 @@ internal fun WordsAsPicker(script: Script, selected: WordsAs, onChange: (WordsAs
                 }
             }
         } else {
+            val size = rememberStackedSize(choices.map { choice -> choice.label to if (choice.wordsAs == WordsAs.WRITTEN && from != null) markRoom else 0 }, width)
             // One group, so a screen reader says "2 of 3" and not "1 of 1" for each.
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().selectableGroup()) {
-                choices.forEach { choice -> WordsAsPill(choice, choice.wordsAs == selected, from, onChange) }
+                choices.forEach { choice -> WordsAsPill(choice, size, choice.wordsAs == selected, from, onChange) }
             }
         }
     }
@@ -1484,13 +1506,14 @@ private fun SingleChoiceSegmentedButtonRowScope.WordsAsButton(choice: AsChoice, 
  * its glyph and label from the start, as a stacked layer chip has them, since the two stacks sit one under the other.
  */
 @Composable
-private fun WordsAsPill(choice: AsChoice, selected: Boolean, from: Int?, onChange: (WordsAs) -> Unit) {
+private fun WordsAsPill(choice: AsChoice, size: TextUnit, selected: Boolean, from: Int?, onChange: (WordsAs) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val shape = CircleShape
     CompositionLocalProvider(LocalContentColor provides if (selected) colors.onSecondaryContainer else colors.onSurface) {
         StackedWords(
             glyph = { Text(choice.glyph, style = MaterialTheme.typography.labelLarge) },
             label = choice.label,
+            size = size,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape)
                 .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
                 .border(1.dp, colors.outline, shape)

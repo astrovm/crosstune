@@ -81,10 +81,15 @@ internal fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
     return layouts.single()
 }
 
-/** A label drawn whole: not cut short, not taller than its place, and, if it takes a second line, only between its words. */
+/**
+ * A label drawn whole: every letter of it drawn, not cut short, not taller than its place, and, if it takes a second line,
+ * only between its words. A line limit that breaks a word where it runs out leaves the rest undrawn without a trace on the
+ * line, so the last line has to end where the label does.
+ */
 internal fun assertWhole(said: String, label: String, drawn: TextLayoutResult) {
     assertFalse("$said is cut short", (0 until drawn.lineCount).any { drawn.isLineEllipsized(it) })
     assertFalse("$said overflows its height", drawn.didOverflowHeight)
+    assertEquals("$said stops at ${drawn.getLineEnd(drawn.lineCount - 1, visibleEnd = true)} of ${label.length} letters", label.length, drawn.getLineEnd(drawn.lineCount - 1, visibleEnd = true))
     for (line in 0 until drawn.lineCount - 1) {
         val end = drawn.getLineEnd(line, visibleEnd = true)
         assertTrue("$said breaks inside a word, at $end", label.getOrNull(end)?.isWhitespace() != false || label[end - 1].isWhitespace())

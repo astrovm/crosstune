@@ -60,12 +60,16 @@ class LayerChipsLayoutTest {
     @Config(qualifiers = "de-w360dp-h800dp", fontScale = 3.2f)
     fun inGermanAtThreeAndAFifthTheStackedChipsLettersStayInTheirSlotAndTheLabelsAreOnOneLine() {
         composeRule.openLearnMenu(Script.JAPANESE, actions)
-        for (chip in chipsOf(Script.JAPANESE)) {
+        val sizes = chipsOf(Script.JAPANESE).map { chip ->
             val chipBox = composeRule.inMenu(chip.description).getUnclippedBoundsInRoot()
             val label = composeRule.textIn(chip.description, chip.label)
-            assertEquals("${chip.label} is on more than a line", 1, label.textLayout().lineCount)
+            val drawn = label.textLayout()
+            assertEquals("${chip.label} is on more than a line", 1, drawn.lineCount)
+            assertWhole(chip.label, chip.label, drawn)
             assertTrue("${chip.label} is not beside a slot of 24 dp from the chip's start", label.getUnclippedBoundsInRoot().left - chipBox.left >= 12.dp + 24.dp + 12.dp - 0.5.dp)
+            drawn.layoutInput.style.fontSize
         }
+        assertEquals("the chips' labels are in more than one size: $sizes", 1, sizes.distinct().size)
         for (letter in listOf("あ", "Aa")) {
             val drawn = composeRule.onAllNodes(hasText(letter) and hasAnyAncestor(hasTestTag(DISPLAY_OPTIONS_TAG)), useUnmergedTree = true).onFirst()
             assertEquals("$letter is on more than a line", 1, drawn.textLayout().lineCount)
