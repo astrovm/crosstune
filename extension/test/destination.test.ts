@@ -13,6 +13,11 @@ const TRACK_EMBED = "https://open.spotify.com/embed/track/4cOdK2wGLETKBW3PvgPWqT
 const ALBUM_EMBED = "https://open.spotify.com/embed/album/2noRn2Aes5aoNVsU6iWThc";
 const ARTIST_EMBED = "https://open.spotify.com/embed/artist/0gxyHStUsqpMadRV0Di1Qt";
 
+/** Whether [url] was sent to TIDAL's API, by its host, not by text that could be anywhere in it. */
+function toTidal(url: string): boolean {
+  return new URL(url).host === "api.tidal.com";
+}
+
 function run(url: string, preferred: Service, net: Internet): Promise<Decision> {
   return decide(url, preferred, { fetch: net.fetch, country: "US" });
 }
@@ -189,7 +194,7 @@ test("a TIDAL code with nothing behind it is skipped, and nothing found opens TI
   const copies = [copy(10, "Never Gonna Give You Up", "Other", 50), copy(9, "Never Gonna Give You Up", "Rick Astley", 1)];
   const net = songs(rows, copies);
   assert.deepEqual(await run(TRACK, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/track/9" });
-  assert.deepEqual(net.asked.filter((url) => url.includes("api.tidal.com")).map((url) => new URL(url).searchParams.get("isrc")), ["X1"]);
+  assert.deepEqual(net.asked.filter(toTidal).map((url) => new URL(url).searchParams.get("isrc")), ["X1"]);
   // The most played copy is credited to someone else, so the artist is taken from the next.
   assert.deepEqual(await run(ARTIST, "tidal", songs(rows, copies)), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/90" });
   // Nobody of that name on TIDAL's copies, or no song of theirs on Deezer: TIDAL's search.
@@ -308,7 +313,7 @@ test("an artist none of whose songs Deezer finds by the name is found by their o
   assert.deepEqual(await run(ARTIST, "tidal", can(fixture("deezer-search-artist-can.json"), JSON.stringify({ data: [], total: 0 }))), search);
   const nobody = can(JSON.stringify({ data: [{ id: 196, name: "The Cranberries" }], total: 1 }), "");
   assert.deepEqual(await run(ARTIST, "tidal", nobody), search);
-  assert.ok(!nobody.asked.some((url) => url.includes("/top") || url.includes("api.tidal.com")));
+  assert.ok(!nobody.asked.some((url) => new URL(url).pathname.endsWith("/top") || toTidal(url)));
 });
 
 test("Spotify is found through ListenBrainz and the song's own page", async () => {
