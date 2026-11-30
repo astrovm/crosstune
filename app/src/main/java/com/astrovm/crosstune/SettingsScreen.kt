@@ -1532,10 +1532,11 @@ private fun MenuRow(
             Box {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     shownMark?.let { Box(Modifier.padding(end = VALUE_MARK_GAP).onSizeChanged { markWidth = it.width }) { it() } }
-                    // A word is never broken, but at a hyphen it has: in a size where the longest of them fits.
+                    // A word is never broken, but at a hyphen it has: in a size where the longest of them fits, its lines as close as that size has them.
+                    val usual = MaterialTheme.typography.bodyMedium
                     Text(
                         text = shown,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = size, hyphens = Hyphens.Auto),
+                        style = usual.copy(fontSize = size, lineHeight = usual.lineHeight * (size.value / usual.fontSize.value), hyphens = Hyphens.Auto),
                         color = MaterialTheme.colorScheme.primary
                     )
                     AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = VALUE_CHEVRON_GAP).size(VALUE_CHEVRON).flipWhen(expanded))
