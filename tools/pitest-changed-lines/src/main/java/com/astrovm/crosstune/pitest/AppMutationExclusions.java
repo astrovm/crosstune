@@ -101,6 +101,8 @@ final class AppMutationExclusions {
                 method.equals("getUiState$delegate") && mutation.getId().getLocation().getMethodDesc().equals("(Lcom/astrovm/crosstune/MainViewModel;)Ljava/lang/Object;") &&
                 change.equals("replaced return value with null for com/astrovm/crosstune/MainViewModel::getUiState$delegate");
             case "FloatingLyricsService.kt" -> SERVICE_LIFECYCLE.contains(change);
+            // These spacers only set the gaps between the widget's logo, name and buttons. Its words, pictures and actions stay in scope.
+            case "CrosstuneWidget.kt" -> method.startsWith("WidgetContent$lambda$") && change.equals(CALL + "androidx/glance/layout/SpacerKt::Spacer");
             // Android's Activity callback is separate from how the song is opened, which stays in scope.
             case "OpenSongActivity.kt" -> method.equals("onCreate") && change.equals(CALL + "android/app/Activity::onCreate");
             case "RootShell.kt" -> rootShell(mutation, method, change);

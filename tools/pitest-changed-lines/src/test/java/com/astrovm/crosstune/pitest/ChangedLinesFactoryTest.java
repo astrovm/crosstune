@@ -48,6 +48,13 @@ public class ChangedLinesFactoryTest {
         String words = "removed call to androidx/compose/ui/text/AnnotatedString$Builder::append";
         assertTrue(AppMutationExclusions.ignore(changedCall(fix, "FixCenter.kt", "bold", emphasis)));
         assertFalse(AppMutationExclusions.ignore(changedCall(fix, "FixCenter.kt", "bold", words)));
+
+        String widget = "com/astrovm/crosstune/CrosstuneWidgetKt";
+        String gap = "removed call to androidx/glance/layout/SpacerKt::Spacer";
+        String logo = "removed call to com/astrovm/crosstune/CrosstuneWidgetKt::Logo";
+        assertTrue(AppMutationExclusions.ignore(changedCall(widget, "CrosstuneWidget.kt", "WidgetContent$lambda$0$0", gap)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(widget, "CrosstuneWidget.kt", "WidgetContent$lambda$0$0", logo)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(widget, "CrosstuneWidget.kt", "Logo", gap)));
     }
 
     private static MutationDetails changedCall(String owner, String file, String method, String change) {
