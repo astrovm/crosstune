@@ -456,7 +456,7 @@ internal object MetadataParsers {
 
     private fun playerSong(said: String, artist: String, session: Boolean): MusicMetadata? {
         val title = withoutBlankSong(said)
-        val known = spotifyPageSplitAtItsDash(songLine(title), artist)
+        val known = spotifyPageSplitAtItsDash(songLine(title), artist) ?: songInArtist(title, artist)
         val named = known ?: if (noArtist(artist)) {
             val fileName = withoutAudioExtension(title)
             youtubeVideo(fileName, "", sessionCaption = session && fileName == title)
@@ -467,6 +467,18 @@ internal object MetadataParsers {
     }
 
     fun noArtist(artist: String) = artist.isBlank() || noOneArtist.matches(artist.trim())
+
+    /**
+     * A player that names a song with a note alone, "♪", and puts it all in the artist, "Song (From "Film") - Singer & Singer"
+     * (Reports 128 and 135): a title of marks alone, with no letter or digit, names no song, so the song is before the
+     * artist's dash. A blank title is no song at all.
+     */
+    private fun songInArtist(title: String, artist: String): MusicMetadata? {
+        if (title.isBlank() || title.codePoints().anyMatch(Character::isLetterOrDigit)) return null
+        val dash = artistSeparator(artist).takeIf { it > 0 } ?: return null
+        return MusicMetadata(artist.substring(0, dash).trim(), artist.substring(dash + SEPARATOR_WIDTH).trim())
+            .takeIf { it.title.isNotEmpty() && it.artist.isNotEmpty() }
+    }
 
     /** A radio app can leave the separator of its next empty field on the title, "Song - ". */
     private fun withoutPlayerSeparators(title: String): String {

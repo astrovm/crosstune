@@ -868,11 +868,32 @@ internal class LyricsFinder(
     /**
      * With no words under the names given, the words of the song a video's title names by itself, when
      * its channel isn't the artist: "Artist Song" by a fan's channel, or a label's "Song | Singer | Film".
+     * Also for one taken for an instrumental by its artist's genre alone, as a label's name is no artist (Issue #1324).
      */
     private suspend fun Best.orNamedInTitle(metadata: MusicMetadata, timeoutMs: Long): Best {
-        if (lyrics !is Lyrics.None) return this
-        val names = withTimeoutOrNull(timeoutMs) { namedInTitle(metadata) } ?: return this
-        return (anywhere(names, timeoutMs) as? Lyrics.Found)?.let(::Best) ?: this
+        if (lyrics !is Lyrics.None && lyrics !is Lyrics.LikelyInstrumental) return this
+        val names = withTimeoutOrNull(timeoutMs) { namedInTitle(metadata) }
+        val found = names?.let { anywhere(it, timeoutMs) as? Lyrics.Found } ?: withTimeoutOrNull(LABEL_SONG_MS) { labelSong(metadata, timeoutMs) }
+        return found?.let(::Best) ?: this
+    }
+
+    /**
+     * The words of the song a label's title names first, without what it says of the upload, "Film: Song Full Song |
+     * Singers", see [LabelTitles.song], by one of the title's next parts or the player's artist: its singers may be
+     * either. Looked up as any song is, YouTube Music too, as many film songs are only there (Issue #1325). Each
+     * artist is asked at once, and the first in that order with words wins.
+     */
+    private suspend fun labelSong(metadata: MusicMetadata, timeoutMs: Long): Lyrics.Found? = coroutineScope {
+        val parts = LabelTitles.parts(metadata.title)
+        val song = parts.takeIf { it.size > 1 }?.let { LabelTitles.song(it.first()) } ?: return@coroutineScope null
+        val asks = (parts.drop(1).take(MAX_TITLE_PARTS) + metadata.artist).distinct().map { artist ->
+            val ask = metadata.copy(title = song, artist = artist, url = null, recordingId = null)
+            async {
+                val own = async { fromYouTubeMusic(ask, timeoutMs) }
+                better(anywhere(ask, timeoutMs), own.await() ?: Lyrics.None) as? Lyrics.Found
+            }
+        }
+        asks.firstNotNullOfOrNull { it.await() }.also { asks.forEach { ask -> ask.cancel() } }
     }
 
     /**
@@ -882,7 +903,7 @@ internal class LyricsFinder(
      * title is one word.
      */
     private suspend fun namedInTitle(metadata: MusicMetadata): MusicMetadata? {
-        val parts = metadata.title.split(TITLE_BAR).map(String::trim).filter(String::isNotEmpty)
+        val parts = LabelTitles.parts(metadata.title)
         // A title of one word can't name both an artist and a song, so LRCLIB isn't asked again for it.
         if (parts.size < 2 && metadata.title.trim().split(whitespace).size < 2) return null
         val asks = if (parts.size > 1) parts.drop(1).take(MAX_TITLE_PARTS).map { listOf(parts.first(), it) } else listOf(listOf(metadata.title))
@@ -1793,11 +1814,11 @@ internal class LyricsFinder(
 
         const val SEARCH_URL = "https://lrclib.net/api/search"
 
-        /** What a label's video title puts between its song, singers, film and more. */
-        private const val TITLE_BAR = " | "
-
         /** How many of a title's other parts are asked about with its first, as its artist; the song's singers come early. */
         private const val MAX_TITLE_PARTS = 3
+
+        /** How long a label's song is looked for, its artists asked at once: about 3 s when none has words. */
+        private const val LABEL_SONG_MS = 10_000L
         const val ITUNES_SEARCH_URL = "https://itunes.apple.com/search"
         const val ITUNES_LOOKUP_URL = "https://itunes.apple.com/lookup"
         const val LETRAS_URL = "https://www.letras.com/"
