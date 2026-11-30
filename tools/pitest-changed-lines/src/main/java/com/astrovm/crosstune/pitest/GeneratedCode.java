@@ -4,7 +4,6 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.objectweb.asm.Opcodes;
-import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.LocalVariableNode;
@@ -82,36 +81,9 @@ final class GeneratedCode {
             if (kotlinsOwn(source) || composersOwn(source)) return true;
             if (source.getOpcode() == Opcodes.ILOAD && generated((VarInsnNode) source, seen)) return true;
             if (source.getOpcode() == Opcodes.ALOAD && heldKotlinsOwn((VarInsnNode) source)) return true;
-            if (source.getOpcode() == Opcodes.DUP && duplicatesRestartScope(source)) return true;
             if (arithmetic(source.getOpcode()) && takesGenerated(source, seen)) return true;
-            if (source.getOpcode() == Opcodes.ICONST_0 || source.getOpcode() == Opcodes.ICONST_1) {
-                AbstractInsnNode test = tested(source);
-                if (test != null && takesGenerated(test, seen)) return true;
-            }
         }
         return false;
-    }
-
-    /**
-     * The jump that decides a true or a false pushed by Kotlin's ternary for a comparison, as in
-     * "($dirty and 112) == 32": a jump over the 1, or the 0 after a 1 pushed and jumped past, when it comes first.
-     * Null where [push] isn't one of those.
-     */
-    private AbstractInsnNode tested(AbstractInsnNode push) {
-        AbstractInsnNode before = real(push.getPrevious());
-        if (before != null && before.getOpcode() == Opcodes.GOTO) before = real(before.getPrevious());
-        if (before != null && before.getOpcode() == Opcodes.ICONST_1) before = real(before.getPrevious());
-        return before != null && isJump(before.getOpcode()) ? before : null;
-    }
-
-    private static AbstractInsnNode real(AbstractInsnNode insn) {
-        AbstractInsnNode at = insn;
-        while (at != null && at.getOpcode() < 0) at = at.getPrevious();
-        return at;
-    }
-
-    private static boolean isJump(int opcode) {
-        return opcode >= Opcodes.IFEQ && opcode <= Opcodes.IF_ACMPNE || opcode == Opcodes.IFNULL || opcode == Opcodes.IFNONNULL;
     }
 
     /** Compose's: a call on the Composer, or whether a class is stable. */
@@ -137,7 +109,7 @@ final class GeneratedCode {
 
     /** A mask by its name, or an int kept in a local of its own, by what was stored there. */
     private boolean generated(VarInsnNode load, Set<AbstractInsnNode> seen) {
-        if (MASK.matcher(nameOf(load)).matches() || maskParameter(load)) return true;
+        if (MASK.matcher(nameOf(load)).matches()) return true;
         for (AbstractInsnNode store : storesTo(load)) {
             if (!seen.add(store)) continue;
             if (store.getOpcode() == Opcodes.ISTORE && takesGenerated(store, seen)) return true;
@@ -146,49 +118,18 @@ final class GeneratedCode {
     }
 
     /**
-     * An object local holding the coroutine's marker or Unit, or the composable's restart scope. Only those are
-     * followed into object locals, as the app's own values come from Compose's calls too, like what's remembered.
+     * An object local holding the coroutine's marker or Unit. Only those are followed into object
+     * locals, as the app's own values come from Compose's calls too, like what's remembered.
      */
     private boolean heldKotlinsOwn(VarInsnNode load) {
         for (AbstractInsnNode store : storesTo(load)) {
             Frame<SourceValue> frame = frames[method.instructions.indexOf(store)];
             if (store.getOpcode() != Opcodes.ASTORE || frame == null) continue;
             for (AbstractInsnNode source : frame.getStack(frame.getStackSize() - 1).insns) {
-                if (kotlinsOwn(source) || endsRestartGroup(source)) return true;
+                if (kotlinsOwn(source)) return true;
             }
         }
         return false;
-    }
-
-    /** The restart scope duplicated to be checked for null before it is used, as Compose writes "endRestartGroup()?.updateScope(...)". */
-    private boolean duplicatesRestartScope(AbstractInsnNode dup) {
-        Frame<SourceValue> frame = frames[method.instructions.indexOf(dup)];
-        if (frame == null) return false;
-        for (AbstractInsnNode source : frame.getStack(frame.getStackSize() - 1).insns) {
-            if (endsRestartGroup(source)) return true;
-        }
-        return false;
-    }
-
-    /**
-     * An int parameter after the Composer, which is $changed and $default. The compiler leaves the last, $default, out of the
-     * local variable table, so it can't be told by its name.
-     */
-    private boolean maskParameter(VarInsnNode load) {
-        Type[] arguments = Type.getArgumentTypes(method.desc);
-        int slot = (method.access & Opcodes.ACC_STATIC) == 0 ? 1 : 0;
-        boolean afterComposer = false;
-        for (Type argument : arguments) {
-            if (slot == load.var) return afterComposer && argument.getSort() == Type.INT;
-            afterComposer |= argument.getSort() == Type.OBJECT && argument.getInternalName().equals("androidx/compose/runtime/Composer");
-            slot += argument.getSize();
-        }
-        return false;
-    }
-
-    /** What a composable ends its restart group with: the scope to tell how to draw it again, or null when it read nothing. */
-    private static boolean endsRestartGroup(AbstractInsnNode source) {
-        return source instanceof MethodInsnNode && ((MethodInsnNode) source).name.equals("endRestartGroup") && COMPOSER.contains(((MethodInsnNode) source).owner);
     }
 
     private Set<AbstractInsnNode> storesTo(VarInsnNode load) {
