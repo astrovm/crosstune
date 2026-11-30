@@ -152,8 +152,9 @@ internal class SharedSessions(private val sessions: MediaSessionManager) {
         }
     }
 
-    /** As [MediaController.registerCallback] on the main thread, for [controller]'s session. */
-    fun listen(controller: MediaController, callback: MediaController.Callback) = synchronized(lock) {
+    /** As [MediaController.registerCallback] on the main thread, for [controller]'s session; none for no controller. */
+    fun listen(controller: MediaController?, callback: MediaController.Callback): Unit = synchronized(lock) {
+        if (controller == null) return
         val current = shared[controller.sessionToken]
         if (current == null) {
             val added = Shared(controller)
@@ -182,9 +183,9 @@ internal class SharedSessions(private val sessions: MediaSessionManager) {
     fun listening(controller: MediaController): List<MediaController.Callback> =
         synchronized(lock) { shared[controller.sessionToken]?.heard?.toList().orEmpty() }
 
-    /** As [MediaController.unregisterCallback], for [controller]'s session. */
-    fun stopListening(controller: MediaController, callback: MediaController.Callback) = synchronized(lock) {
-        val current = shared[controller.sessionToken] ?: return@synchronized
+    /** As [MediaController.unregisterCallback], for [controller]'s session; none for no controller. */
+    fun stopListening(controller: MediaController?, callback: MediaController.Callback): Unit = synchronized(lock) {
+        val current = controller?.let { shared[it.sessionToken] } ?: return
         current.heard -= callback
         if (current.heard.isEmpty()) {
             shared.remove(controller.sessionToken)

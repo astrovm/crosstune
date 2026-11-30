@@ -721,11 +721,11 @@ internal class MediaSessionPlayback(
             val playing = controllerToFollow(song, controllers, app, token, session)
             guard.act {
                 if (playing?.sessionToken != followed?.sessionToken) {
-                    followed?.let { shared.stopListening(it, callback) }
+                    shared.stopListening(followed, callback)
                     modesWatched()
                     followed = playing
                     clocks.switchTo(playing)
-                    playing?.let { shared.listen(it, callback) }
+                    shared.listen(playing, callback)
                     // An app's shuffle and repeat aren't in what Android says of how it plays, so they're watched apart.
                     modesWatched = playing?.let { app -> modes.watch(app, handler) { trySend(steadily(app)) } } ?: {}
                 }
@@ -786,7 +786,7 @@ internal class MediaSessionPlayback(
                 shared.stopListeningForSessions(changed)
                 handler.removeCallbacks(refreshQueue)
                 renamed.forEach { (controller, callback) -> shared.stopListening(controller, callback); unwatchQueue(controller.sessionToken) }
-                followed?.let { shared.stopListening(it, callback) }
+                shared.stopListening(followed, callback)
                 modesWatched()
                 clockLog.note("follow_end", now) { put("observer", clockObserver) }
             }

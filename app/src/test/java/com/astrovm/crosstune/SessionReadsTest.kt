@@ -222,6 +222,10 @@ class SessionReadsTest {
         assertEquals(0, shadowOf(again).callbacks.size)
         shared.stopListening(spotify, second)
         assertEquals(emptyList<MediaController.Callback>(), shared.listening(spotify))
+        // With no session to follow, there's nothing to listen to.
+        shared.listen(null, first)
+        shared.stopListening(null, first)
+        assertEquals(0, shadowOf(again).callbacks.size + shadowOf(spotify).callbacks.size)
     }
 
     @Test
