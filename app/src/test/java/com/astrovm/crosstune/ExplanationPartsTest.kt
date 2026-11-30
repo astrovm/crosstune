@@ -77,6 +77,8 @@ class ExplanationPartsTest {
         // In a code block, with quotes and slashes inside, and anything that isn't a string ends it.
         assertEquals(listOf("Say \"hi\"", "a\\b"), finishedStrings("```json\n[\"Say \\\"hi\\\"\", \"a\\\\b\"]\n```"))
         assertEquals(listOf("One"), finishedStrings("[\"One\", 2, \"Three\"]"))
+        // A broken escape in the next item must not hide a line that was already complete.
+        assertEquals(listOf("One"), finishedStrings("[\"One\", \"bad\\uZZZZ\"]"))
         assertEquals(emptyList<String>(), finishedStrings("No array here"))
     }
 }
