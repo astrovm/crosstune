@@ -6106,6 +6106,26 @@ class ListeningTest {
     }
 
     @Test
+    fun closingFloatingWordsStopsFollowingSongsUntilCrosstuneReturns() {
+        timedWordsOfAnySong()
+        inRecent("Demo")
+        val phone = appPlaying("Demo")
+        launch()
+        openWordsFromRecent("Demo")
+        val floating = floatNow()
+        phone.goesOnTo("Other")
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "Other" }
+
+        floating.command(FloatingLyricsService.ACTION_CLOSE)
+        phone.goesOnTo("Third")
+        composeRule.settle(controller?.get())
+        assertEquals("Other", controllerModel().uiState.lyricsFor?.title)
+
+        checkNotNull(controller).restart().resume()
+        waitForText("Third one")
+    }
+
+    @Test
     fun withoutAnythingToFloatOutOfOrAllowedTheWindowStopsAtOnce() {
         FloatingLyricsService.host = null
         FloatingLyricsService.covering = false
