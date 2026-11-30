@@ -79,6 +79,20 @@ class CollectTest(unittest.TestCase):
         self.assertIn("no song rows for any of the 2 songs searched", stopped)
         self.assertFalse(kept)
 
+    def test_a_failed_song_search_is_not_counted_as_an_empty_shelf(self):
+        artists = [f"Fake Band {at}" for at in range(collect.EMPTY_SHELVES_TO_STOP + 3)]
+        # The first searches fail (no answer after the retries), so only the 3 after them say the shelf is empty.
+        failed = collect.EMPTY_SHELVES_TO_STOP
+        searched, stopped, kept = self.collect(artists, lambda searched: None if searched <= failed else NO_RESULTS)
+        self.assertEqual(len(artists), searched)
+        self.assertIn("no song rows for any of the 3 songs searched", stopped)
+        self.assertFalse(kept)
+        # Searches that all fail say nothing about the shelf, so it goes on.
+        searched, stopped, kept = self.collect(artists, lambda _searched: None)
+        self.assertEqual(len(artists), searched)
+        self.assertIsNone(stopped)
+        self.assertTrue(kept)
+
     def test_one_shelf_with_a_row_is_enough_to_go_on(self):
         artists = [f"Fake Band {at}" for at in range(collect.EMPTY_SHELVES_TO_STOP + 3)]
         searched, stopped, kept = self.collect(artists, lambda searched: shelf("偽の歌") if searched == 2 else NO_RESULTS)
