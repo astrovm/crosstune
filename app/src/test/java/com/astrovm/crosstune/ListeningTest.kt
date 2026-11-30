@@ -6428,10 +6428,18 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { openAi.asked.last().getJSONArray("input").getJSONObject(0).getString("content").endsWith("Question: And stars?") }
         assertTrue(openAi.asked.last().getJSONArray("input").getJSONObject(0).getString("content").contains("Question: Why night?\nAnswer: Because it rhymes."))
         // Failing says so.
+        val answers = openAi.reply
         openAi.reply = { 500 to "" }
         composeRule.onNode(hasText(string(R.string.lyrics_ask_line))).performTextInput("Again?")
         click(string(R.string.lyrics_ask_send))
         waitUntil(TIMEOUT_MS) { shown(string(R.string.lyrics_ask_failed)) }
+        // An unanswered question is not part of the history sent on the next attempt.
+        openAi.reply = answers
+        composeRule.onNode(hasText(string(R.string.lyrics_ask_line))).performTextInput("Which words rhyme?")
+        click(string(R.string.lyrics_ask_send))
+        fun lastPrompt() = openAi.asked.last().getJSONArray("input").getJSONObject(0).getString("content")
+        waitUntil(TIMEOUT_MS) { lastPrompt().endsWith("Question: Which words rhyme?") }
+        assertFalse(lastPrompt().contains("Question: Again?"))
     }
 
     @Test
@@ -8585,7 +8593,9 @@ class ListeningTest {
         try {
             aboutSong(R.string.song_tab_artist)
             waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(progress).fetchSemanticsNodes().isNotEmpty() }
+            waitUntil(TIMEOUT_MS) { openAi.askedFor("get to know the artists") == 1 }
             assertFalse(shown("Night pop."))
+            click(string(R.string.song_tab_artist))
         } finally {
             stillWriting.countDown()
         }
@@ -8593,6 +8603,7 @@ class ListeningTest {
         openAi.reply = answers
         click(string(R.string.retry_button))
         waitForText("Night pop.")
+        assertEquals(2, openAi.askedFor("get to know the artists"))
         assertTrue(shown("Origin") && shown("Rome") && shown("Sunrise") && shown("2020"))
         composeRule.onNode(progress).assertDoesNotExist()
         // Asked about again, it's there already.
