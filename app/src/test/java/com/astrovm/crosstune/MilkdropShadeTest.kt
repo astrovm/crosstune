@@ -25,7 +25,7 @@ class MilkdropShadeTest {
 
     @Test
     fun theShadeDarkensAllColorsBeforeTheCeilingLimitsTheBrightest() {
-        val milkdrop = NativeMilkdrop(app)
+        val milkdrop = MainActivity.milkdropFactory(app)
         FrameGl.frame = listOf(0.875f, 0.25f, 0.625f)
         milkdrop.darken(shade = 0.25f, ceiling = 0.5f)
         assertEquals(listOf(0.5f, 0.1875f, 0.46875f), FrameGl.frame)
