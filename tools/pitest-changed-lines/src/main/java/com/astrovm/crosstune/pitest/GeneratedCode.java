@@ -149,6 +149,12 @@ final class GeneratedCode {
             character.getOpcode() == Opcodes.BIPUSH && character.operand == ' ';
     }
 
+    /** A length cutoff at exactly two letters, before counting adjacent pairs. */
+    static boolean shortWordPair(AbstractInsnNode instruction) {
+        return (instruction.getOpcode() == Opcodes.IF_ICMPLT || instruction.getOpcode() == Opcodes.IF_ICMPGE) &&
+            methodCall(beforeOpcodes(instruction, Opcodes.ICONST_2), "java/lang/String", "length", "()I");
+    }
+
     private static AbstractInsnNode beforeOpcodes(AbstractInsnNode node, int... opcodes) {
         for (int opcode : opcodes) {
             node = previousCode(node);

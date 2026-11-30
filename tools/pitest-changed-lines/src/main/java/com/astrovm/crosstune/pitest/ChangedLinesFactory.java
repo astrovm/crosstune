@@ -145,6 +145,10 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
                 case "com/astrovm/crosstune/SettingsScreenKt" -> method.name.equals("cutLicenseLine") &&
                     method.desc.equals("(Ljava/lang/String;)Ljava/util/List;") &&
                     GeneratedCode.lastSpaceInTrimmedLine(method.instructions.get(mutation.getInstructionIndex()));
+                // lineNow already returns exact matches. With a two-letter word, a non-exact match is at most 2/3, below 0.7.
+                case "com/astrovm/crosstune/SavedLinesKt" -> method.name.equals("likeness") &&
+                    (method.access & Opcodes.ACC_PRIVATE) != 0 && method.desc.equals("(Ljava/lang/String;Ljava/lang/String;)D") &&
+                    GeneratedCode.shortWordPair(method.instructions.get(mutation.getInstructionIndex()));
                 default -> false;
             };
         }

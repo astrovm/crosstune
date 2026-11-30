@@ -44,6 +44,18 @@ public class GeneratedCodeTest {
         assertFalse(GeneratedCode.lastSpaceInTrimmedLine(lastCharacterComparison('.')));
     }
 
+    @Test
+    public void thePairLengthRuleOnlyCoversTwoLetters() {
+        MethodNode method = new MethodNode();
+        for (int size : new int[] {Opcodes.ICONST_2, Opcodes.ICONST_3}) {
+            method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/String", "length", "()I", false);
+            method.visitInsn(size);
+            method.visitJumpInsn(Opcodes.IF_ICMPGE, new Label());
+            if (size == Opcodes.ICONST_2) assertTrue(GeneratedCode.shortWordPair(method.instructions.getLast()));
+            else assertFalse(GeneratedCode.shortWordPair(method.instructions.getLast()));
+        }
+    }
+
     private static AbstractInsnNode lastCharacterComparison(char character) {
         MethodNode method = new MethodNode();
         method.visitIntInsn(Opcodes.BIPUSH, character);
