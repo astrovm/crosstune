@@ -66,6 +66,21 @@ class SavedLinesEdgesTest {
     }
 
     @Test
+    fun keepingAReadingOnlyStoresWhatHelpsReadTheLine() {
+        val line = SavedLine("先生を", title = "Demo", artist = "Band", translation = "the teacher")
+        val fresh = line.copy(readWith = Readings.VERSION)
+        assertEquals(line, line.readBy(null))
+        assertEquals(fresh, line.readBy(LineReading(emptyList(), "先生を", "  ", "  ")))
+
+        val same = LineReading(listOf(Ruby("先生を")), "せんせいを", "せんせいを")
+        assertEquals(fresh.copy(reading = "せんせいを"), line.readBy(same))
+
+        val read = LineReading(listOf(Ruby("先生", "せんせい")), "せんせいを", "sensee o", "sensei wo")
+        assertEquals(fresh.copy(reading = "せんせいを", romanized = "sensee o", typed = "sensei wo", ruby = read.parts), line.readBy(read))
+        assertEquals(fresh.copy(reading = "せんせいを", romanized = "sensee o", ruby = read.parts), line.readBy(read.copy(typed = "sensee o")))
+    }
+
+    @Test
     fun aWordIsReadOnlyWhenItKnowsWhereItsSungAndHasAReading() {
         assertEquals(listOf(Ruby("都会", "とかい")), SavedLine("都会", reading = "とかい", title = "Demo", artist = "Band", line = "都会の夜").readable)
         // Without the line it's from, a reading is the line's whole, not a word's.
