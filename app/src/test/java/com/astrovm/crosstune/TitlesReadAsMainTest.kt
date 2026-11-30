@@ -76,6 +76,10 @@ class TitlesReadAsMainTest {
         assertEquals("Song 2\n", SongNames.withoutFeaturing("Song 2\n ft. X"))
         // A height is no guest.
         assertEquals("6 ft. Under", SongNames.withoutFeaturing("6 ft. Under"))
+        // A credit has no heights: its guest is cut after a number too.
+        assertEquals("112", SongNames.withoutGuests("112 feat. Guest"))
+        assertEquals("Blink-182", SongNames.withoutGuests("Blink-182 ft. Guest"))
+        assertEquals("Band", SongNames.withoutGuests("Band (feat. Guest)"))
     }
 
     @Test

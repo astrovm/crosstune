@@ -2769,13 +2769,13 @@ private val MusicMetadata.linkLengthMs: Long? get() = lengthMs?.takeIf { it > 0 
 private fun sameRecordingLength(time: Long?, wanted: Long): Boolean =
     time != null && kotlin.math.abs(time - wanted) <= SAME_RECORDING_LENGTH_MS
 
-/** The artists of [credit] before its guests: "Band" of "Band feat. Guest". */
-private fun leadArtists(credit: String): Set<String> = SongNames.artists(SongNames.withoutFeaturing(credit))
+/** The artists of [credit] before its guests: "Band" of "Band feat. Guest", "112" of "112 feat. Guest". */
+private fun leadArtists(credit: String): Set<String> = SongNames.artists(SongNames.withoutGuests(credit))
 
 /**
  * [credit] shares an artist with [wanted], one that leads either credit: a guest both feature, "Other Band feat. Guest"
  * for "Band feat. Guest", is another band's song. Unless the leads share no script, as "米津玄師" and "Kenshi Yonezu":
- * those may be one artist written two ways, so the guest still matches, as before.
+ * those may be one artist written two ways, so the guest is enough.
  */
 private fun sharesLead(credit: String, wanted: Set<String>, wantedLeads: Set<String>): Boolean {
     val shared = SongNames.artists(credit).filter(wanted::contains)
@@ -2784,11 +2784,20 @@ private fun sharesLead(credit: String, wanted: Set<String>, wantedLeads: Set<Str
     return shared.any(leads::contains) || !leadsInOneScript(leadArtists(credit), wantedLeads)
 }
 
-/** Some letter of [one] and of [other] is in the same script, so the two names can be told apart. */
+/**
+ * Some letter of [one] and of [other] is in the same script, so the two names can be told apart. A name with no script
+ * of its own, "112" or "!!!", or "ー" alone, has no other way to be written, so it's told apart too.
+ */
 private fun leadsInOneScript(one: Set<String>, other: Set<String>): Boolean {
-    fun scripts(names: Set<String>) = names.flatMap { name -> name.filter(Char::isLetter).map { Character.UnicodeScript.of(it.code) } }.toSet()
-    return scripts(one).any(scripts(other)::contains)
+    fun scripts(names: Set<String>) = names.flatMap { name -> name.filter(Char::isLetter).map { Character.UnicodeScript.of(it.code) } }.toSet() -
+        SHARED_SCRIPTS
+    val ours = scripts(one)
+    val theirs = scripts(other)
+    return ours.isEmpty() || theirs.isEmpty() || ours.any(theirs::contains)
 }
+
+/** The scripts of signs every script writes with, as the long vowel mark "ー": no sign of a name's own script. */
+private val SHARED_SCRIPTS = setOf(Character.UnicodeScript.COMMON, Character.UnicodeScript.INHERITED)
 
 /** Compare already-normalized video titles and all known recording durations. */
 internal fun sameVideoEvidence(

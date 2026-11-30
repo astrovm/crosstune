@@ -302,6 +302,45 @@ class MatcherEditionsTest {
         assertEquals(null, opens(link.copy(artist = "Band feat. Guest"), listOf(row("Song", "Other Band feat. Guest • Album • 4:00", "other000000")), emptyList(), other))
     }
 
+    /**
+     * PR #1335's second review: a title only the loose reading takes, "Hello World" for "Hello World (From Movie)", with the
+     * lead in another script and the guest shared, still opens: in a queue, by the row's loose name, and on its own, by
+     * the song Apple names loosely. Another band in the link's script doesn't.
+     */
+    @Test
+    fun aLooseTitleWithTheLeadInAnotherScriptStillOpens() {
+        val link = MusicMetadata("Hello World (From Movie)", "Kenshi Yonezu feat. Guest", lengthMs = 262_000)
+        val jp = row("Hello World", "米津玄師 feat. Guest • Album • 4:22", "jp000000000")
+        fun queue(metadata: MusicMetadata, songs: List<String>, appleResults: String?): String? {
+            serve(songs, emptyList(), appleResults)
+            return runBlocking { ExactMatcher(fake.client(), "US").youtubeQueue(MusicService.YOUTUBE_MUSIC, listOf(metadata)) {} }?.url?.removePrefix(WATCH)
+        }
+        assertEquals("jp000000000", queue(link, listOf(jp), ""))
+        assertEquals("jp000000000", queue(link, listOf(jp), null))
+        assertEquals("jp000000000", opens(link, listOf(jp), emptyList(), apple("Hello World", "米津玄師 feat. Guest", 262_000, 11, "Album")))
+        val other = row("Hello World", "Other Band feat. Guest • Album • 4:22", "other000000")
+        assertEquals(null, queue(link.copy(artist = "Band feat. Guest"), listOf(other), ""))
+    }
+
+    /**
+     * PR #1335's second review: a lead with no letters, "112", has no other script to be written in, so a guest both
+     * credits share is no match for another band's lead, either way round.
+     */
+    @Test
+    fun aLeadWithNoLettersIsToldApartFromAnother() {
+        for ((wanted, found) in listOf("Band feat. Guest" to "112 feat. Guest", "112 feat. Guest" to "Band feat. Guest", "112 feat. Guest" to "702 feat. Guest")) {
+            val link = MusicMetadata("Song", wanted, lengthMs = 240_000)
+            assertEquals(found, null, opens(link, listOf(row("Song", "$found • Album • 4:00", "other000000")), emptyList(), ""))
+            serve(emptyList(), emptyList(), JSONObject(apple("Song", found, 240_000, 11, "Album")).put("trackViewUrl", "https://music.apple.com/us/song/11").toString())
+            assertEquals(found, null, runBlocking { ExactMatcher(fake.client(), "US").find(MusicService.APPLE_MUSIC, link) })
+            serve(emptyList(), emptyList(), "", deezer = """[{"id":1,"title":"Song","artist":{"name":"$found"},"duration":240,"link":"https://www.deezer.com/track/1"}]""")
+            assertEquals(found, null, runBlocking { ExactMatcher(fake.client(), "US").find(MusicService.DEEZER, link) })
+        }
+        // The band's own row still opens.
+        assertEquals("own00000000", opens(MusicMetadata("Song", "112 feat. Guest", lengthMs = 240_000),
+            listOf(row("Song", "112 feat. Guest • Album • 4:00", "own00000000")), emptyList(), ""))
+    }
+
     /** Issue #1250: for a plain link, an unmarked row as long as it beats a disco version's row listed before it. */
     @Test
     fun anUnmarkedRowAsLongAsTheLinkBeatsAnEarlierDiscoRow() {
