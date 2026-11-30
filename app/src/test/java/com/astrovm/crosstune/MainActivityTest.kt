@@ -6515,6 +6515,39 @@ class MainActivityTest {
     }
 
     @Test
+    fun choosingTheAppAlreadyPlayingTheSongBringsItForwardAndClosesThePicker() {
+        val music = MusicService.APPLE_MUSIC.packageName
+        val phone = FakePlayback().apply {
+            access = true
+            playing.value = Following(PlaybackClock(60_000, SystemClock.elapsedRealtime(), playing = true), "Apple Music", canSeek = true, appPackage = music)
+        }
+        MainActivity.playbackFactory = { phone }
+        linksAskWhere()
+        shadowOf(app.packageManager).installPackage(installedApp(music, "Apple Music"))
+        val launcher = ComponentName(music, "AppleMusic")
+        installActivity(launcher, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+        fake.handler = { request ->
+            if (request.url.host == "itunes.apple.com") {
+                FakeSpotify.html(request, """{"results":[{"trackName":"Pick Me","artistName":"Artist","trackViewUrl":"https://music.apple.com/us/song/1"}]}""")
+            } else {
+                FakeSpotify.html(request, FakeSpotify.trackPage("Pick Me", "Artist · Song"))
+            }
+        }
+        val activity = launch(trackLink())
+        waitForText(string(R.string.picker_title))
+
+        click(string(R.string.open_in_apple_music))
+
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertTrue(activity.isFinishing)
+        val opened = checkNotNull(nextStartedActivity())
+        assertEquals(launcher, opened.component)
+        assertEquals(Intent.ACTION_MAIN, opened.action)
+        assertTrue(opened.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+        assertNull(opened.data)
+    }
+
+    @Test
     fun dismissingTheDestinationPickerKeepsTheResult() {
         linksAskWhere()
         respondWithTrack("Stay", "Artist · Song")
@@ -7142,6 +7175,23 @@ class MainActivityTest {
         val rest = checkNotNull(opened.getParcelableArrayExtra(Intent.EXTRA_INITIAL_INTENTS, Intent::class.java)) { "Expected opened.getParcelableArrayExtra(Intent.EXTRA_INITIAL_INTENTS, Intent::class.java) to be non-null" }.toList()
         assertEquals(setOf("com.example.browser", "com.example.other"), (rest + first).map { checkNotNull(it.component) { "Expected it.component to be non-null" }.packageName }.toSet())
         assertTrue((rest + first).all { it.dataString == "https://open.spotify.com/track/$TRACK_ID" })
+    }
+
+    @Test
+    fun aBrowserChoiceThatAndroidCannotOpenShowsTheLinkError() {
+        LinkInterception(app).setEnabled(MusicService.SPOTIFY, true)
+        shadowOf(app).checkActivities(true)
+        installActivity(ComponentName("com.example.browser", "com.example.browser.Browser"), browserFilter())
+        installActivity(ComponentName("com.example.other", "com.example.other.Browser"), browserFilter())
+        // With neither browser preferred, Android needs a chooser. It refuses to start it here.
+        respondWithTrack("Choose", "Artist · Song")
+        launch()
+        resolveTyped()
+
+        openInTheAppItCameFrom()
+
+        waitForText(string(R.string.error_no_app_to_open))
+        assertNull(nextStartedActivity())
     }
 
     @Test
