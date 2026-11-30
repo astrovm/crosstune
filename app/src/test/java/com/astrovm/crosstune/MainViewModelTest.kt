@@ -5785,11 +5785,19 @@ class MainViewModelTest {
         model.resolveIncoming("https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8", show = true)
         until("looked the song up") { model.uiState.result != null && !model.uiState.isLoading }
         assertTrue(model.uiState.handlingIncomingLink)
+        // The pasted song's lookup waits till the test has looked, as once it's found the field shows the song's own link.
+        val looked = CountDownLatch(1)
+        val page = FakeSpotify.trackPage("Never Gonna Give You Up", "Rick Astley · Song · 1987")
+        fake.handler = { request ->
+            looked.await(10, TimeUnit.SECONDS)
+            FakeSpotify.html(request, page)
+        }
         // Turned or restored, Crosstune would look the other app's link up again.
         model.pasteLink("https://www.google.com/search?q=Iris&kgmid=%2Fg%2F11c2p4p6vv")
         assertEquals("https://www.google.com/search?q=Iris&kgmid=%2Fg%2F11c2p4p6vv", model.uiState.linkText)
         assertFalse(model.uiState.handlingIncomingLink)
         assertFalse(model.uiState.handingOff)
+        looked.countDown()
         until("looked the pasted song up") { !model.uiState.isLoading }
     }
 
