@@ -335,7 +335,7 @@ internal object MetadataParsers {
         spotifyPageSplitAtItsDash(line, channel)?.let { return it }
         spotifyPage(line)?.let { return it }
         val song = youtubeVideo(title, channel) ?: return null
-        val says = channel.endsWith(" - Topic") || channel.endsWith("VEVO") || musicVideoSign.containsMatchIn(title) ||
+        val says = channel.endsWith(TOPIC) || channel.endsWith("VEVO") || musicVideoSign.containsMatchIn(title) ||
             bracketedSong(title) != null || (byDash && artistSeparator(title) > 0) ||
             bracketTags(title, TAG_OPENS, TAG_CLOSES).any { musicTagWords.containsMatchIn(title.substring(it)) } || trailingVideoNoiseRegex.containsMatchIn(title)
         return song.takeIf { says }
@@ -471,14 +471,17 @@ internal object MetadataParsers {
     /**
      * A player that names a song with a note alone, "♪", and puts it all in the artist, "Song (From "Film") - Singer & Singer"
      * (Reports 128 and 135): a title of marks alone, with no letter or digit, names no song, so the song is before the
-     * artist's dash. A blank title is no song at all.
+     * artist's dash. A blank title is no song at all, nor is a dash in a channel's name, "Singer - Topic", or a
+     * station's caption, "Fake FM - Hits 24/7": they name who plays it.
      */
     private fun songInArtist(title: String, artist: String): MusicMetadata? {
         if (title.isBlank() || title.codePoints().anyMatch(Character::isLetterOrDigit)) return null
         // Trimmed, a spaced dash has a name on each side of it.
         val named = artist.trim()
         val dash = artistSeparator(named).takeIf { it != -1 } ?: return null
-        return MusicMetadata(named.substring(0, dash).trim(), named.substring(dash + SEPARATOR_WIDTH).trim())
+        val song = named.substring(0, dash).trim()
+        val singers = named.substring(dash + SEPARATOR_WIDTH).trim()
+        return MusicMetadata(song, singers).takeUnless { named.endsWith(TOPIC) || Songless.isCaption(song, singers) }
     }
 
     /** A radio app can leave the separator of its next empty field on the title, "Song - ". */
@@ -621,7 +624,7 @@ internal object MetadataParsers {
 
     /** Split an artist credit without first discarding the title's bracketed words. */
     internal fun videoName(rawTitle: String, channel: String, sessionCaption: Boolean = false): MusicMetadata {
-        val author = channel.removeSuffix(" - Topic").removeSuffix("VEVO").trim()
+        val author = channel.removeSuffix(TOPIC).removeSuffix("VEVO").trim()
         // Japanese videos name the song in brackets after the artist, whatever follows them:
         // "YOASOBI「アイドル」 Official Music Video".
         bracketedSong(rawTitle)?.let { (artist, song) -> return MusicMetadata(song.trim(), artist.trim().ifEmpty { author }) }
@@ -629,7 +632,7 @@ internal object MetadataParsers {
         // anywhere, a dash before only such a tag is.
         val untagged = SongNames.withoutEditionTag(rawTitle)
         val tagOnly = untagged != rawTitle && " - " !in untagged
-        val separator = if (channel.endsWith(" - Topic") || tagOnly && !sessionCaption) null else artistSeparatorRange(rawTitle)
+        val separator = if (channel.endsWith(TOPIC) || tagOnly && !sessionCaption) null else artistSeparatorRange(rawTitle)
         if (separator == null) return MusicMetadata(rawTitle, author)
         val left = rawTitle.substring(0, separator.first).trim()
         val right = rawTitle.substring(separator.last + 1).trim()
@@ -682,6 +685,9 @@ internal object MetadataParsers {
     private val gluedDash = phoneRegex("""(?<=[\p{L}\p{N}.])[-–—]\s+(?=\S)""")
 
     private const val SEPARATOR_WIDTH = 3
+
+    /** What YouTube adds to an artist's name for the channel of their songs, "Singer - Topic". */
+    private const val TOPIC = " - Topic"
 
     /** Where "Artist - Song" splits, but not at a dash inside brackets: "NOFX [Reggae & Ska - 2014 Mixtape]" is one name. */
     private fun artistSeparator(title: String): Int {

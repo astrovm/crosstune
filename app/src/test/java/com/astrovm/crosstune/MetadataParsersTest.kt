@@ -220,6 +220,11 @@ class MetadataParsersTest {
         }
         // A blank title is still no song.
         assertNull(MetadataParsers.sessionSong(" ", "Fake Song - Fake Singer"))
+        // A channel's or a station's name has a dash of its own: a title of marks there is the song's own name.
+        for (artist in listOf("Fake Singer - Topic", "Fake Song - Fake Singer - Topic", "Fake FM - Hits 24/7", "Fake Radio - 24/7 Music")) {
+            assertEquals(artist, MusicMetadata("!!!!!!!", artist), MetadataParsers.playerSong("!!!!!!!", artist))
+        }
+        assertEquals(MusicMetadata("♪", "Fake FM - Hits 24/7"), MetadataParsers.sessionSong("♪", "Fake FM - Hits 24/7"))
     }
 
     @Test
