@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
@@ -8,7 +9,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.AccessibilityAction
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -26,6 +29,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -84,8 +88,13 @@ class LyricsMenusOnTvTest {
         rule.waitForIdle()
     }
 
-    private fun show(hears: Boolean = true, learning: Learning = Learning(script = Script.JAPANESE, translation = true), words: Boolean = true, offer: ModelOffer? = null) {
+    private fun show(
+        hears: Boolean = true, learning: Learning = Learning(script = Script.JAPANESE, translation = true), words: Boolean = true, offer: ModelOffer? = null,
+        problems: Set<SongProblem> = emptySet(), playing: Boolean = false
+    ) {
         val state = UiState(
+            reportOfferFor = problems,
+            following = if (playing) Following(PlaybackClock(1_000, SystemClock.elapsedRealtime(), playing = true), "Music", canSeek = true) else null,
             phone = Phone.TV, lyricsFor = MusicMetadata("Night Song", "Band"),
             lyrics = if (words) "A made up line" else "", lyricLines = if (words) listOf(LyricLine(1_000, "A made up line")) else emptyList(),
             visuals = true, microphone = if (hears) MicAccess.ALLOWED else MicAccess.ASKABLE, learning = learning,
@@ -608,5 +617,75 @@ class LyricsMenusOnTvTest {
         open(R.string.visuals_options)
         bar(R.string.visuals_options).assertIsSelected()
         bar(R.string.lyrics_study).assertIsNotSelected()
+    }
+
+    private fun moreAction(action: SemanticsPropertyKey<AccessibilityAction<() -> Boolean>>): Boolean {
+        val node = rowIn("lyrics-display-options", R.string.more_button).fetchSemanticsNode()
+        return rule.runOnIdle { checkNotNull(node.config[action].action).invoke() }.also { rule.waitForIdle() }
+    }
+
+    private fun lines() = rule.onAllNodes(hasContentDescription(string(R.string.setting_lines_early))).fetchSemanticsNodes()
+
+    // What a screen reader is told of More, folded or open, and that its action took.
+    @Test
+    fun moreIsExpandedAndCollapsedByItsActionsWhichSayTheyTook() {
+        show()
+        open(R.string.lyrics_learn)
+        assertTrue(lines().isEmpty())
+        assertTrue(moreAction(SemanticsActions.Expand))
+        assertTrue(lines().isNotEmpty())
+        assertTrue(moreAction(SemanticsActions.Collapse))
+        assertTrue(lines().isEmpty())
+    }
+
+    // The words go while a menu is open: a menu of the words has nothing to show for them, and goes with them.
+    @Test
+    fun theLearnMenuShowsNothingOnceTheWordsAreGone() {
+        show()
+        open(R.string.lyrics_learn)
+        assertTrue(rule.onAllNodes(hasText(string(R.string.setting_translate_into))).fetchSemanticsNodes().isNotEmpty())
+        change { it.copy(lyrics = "", lyricLines = emptyList()) }
+        assertTrue(rule.onAllNodes(hasText(string(R.string.setting_translate_into))).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun theStudyMenuShowsNothingOnceTheWordsAreGone() {
+        show()
+        open(R.string.lyrics_study)
+        assertTrue(rule.onAllNodes(hasText(string(R.string.lyrics_chords))).fetchSemanticsNodes().isNotEmpty())
+        change { it.copy(lyrics = "", lyricLines = emptyList()) }
+        assertTrue(rule.onAllNodes(hasText(string(R.string.lyrics_chords))).fetchSemanticsNodes().isEmpty())
+    }
+
+    // The offer to report problems answered with the remote on it gives it back to the bar, every time it is answered, the first included.
+    @Test
+    fun theRemoteOnTheReportOfferGoesBackToTheBarOnceItIsAnswered() {
+        show(problems = setOf(SongProblem.NO_LYRICS))
+        rule.mainClock.advanceTimeBy(1_000)
+        val yes = rule.onNodeWithText(string(R.string.auto_report_yes))
+        yes.requestFocus()
+        rule.waitForIdle()
+        yes.assertIsFocused()
+        press(Key.DirectionCenter)
+        bar(R.string.lyrics_learn).assertIsFocused()
+        // Again, from the bar.
+        yes.requestFocus()
+        rule.waitForIdle()
+        press(Key.DirectionCenter)
+        bar(R.string.lyrics_learn).assertIsFocused()
+    }
+
+    // The words arrive for a song whose bar is away: the remote is not pulled onto a bar that isn't there, only to find it on the first key.
+    @Test
+    fun wordsThatArriveWhileTheBarIsAwayDoNotTakeTheRemoteToItWhenItComesBack() {
+        show(words = false, playing = true)
+        rule.mainClock.advanceTimeBy(6_000)
+        change { it.copy(lyrics = "A made up line", lyricLines = listOf(LyricLine(1_000, "A made up line"))) }
+        rule.mainClock.advanceTimeBy(6_000)
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodes(hasContentDescription(string(R.string.lyrics_learn)) and hasClickAction()).fetchSemanticsNodes().isEmpty())
+        rule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        rule.waitForIdle()
+        bar(R.string.lyrics_learn).assertIsNotFocused()
     }
 }
