@@ -39,6 +39,7 @@ import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -4964,6 +4965,95 @@ class ExactMatcherTest {
         val song = MusicMetadata("Never Gonna Give You Up", "Rick Astley", lengthMs = 213_573)
         assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/491206012"), matcher().lookFor(MusicService.TIDAL, song))
         assertTrue(askedAtOnce)
+    }
+
+    @Test
+    fun theDeezerSongAsLongAsTheLinkIsLookedUpOnTidalFirst() = runBlocking {
+        // Two songs by the name, the first a longer edit: only their length says which is the link's.
+        fake.handler = { request ->
+            val body = when (request.url.queryParameter("isrc")) {
+                null -> """{"data":[{"title":"Paper Lanterns","artist":{"name":"The Quiet Harbor"},"isrc":"QZ0000000001","duration":260},
+                    {"title":"Paper Lanterns","artist":{"name":"The Quiet Harbor"},"isrc":"QZ0000000002","duration":208}]}"""
+                "QZ0000000001" -> """{"items":[{"id":1,"title":"Paper Lanterns","artists":[{"name":"The Quiet Harbor"}],"duration":260}]}"""
+                else -> """{"items":[{"id":2,"title":"Paper Lanterns","artists":[{"name":"The Quiet Harbor"}],"duration":208}]}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        suspend fun found(lengthMs: Long) = matcher().lookFor(MusicService.TIDAL, MusicMetadata("Paper Lanterns", "The Quiet Harbor", lengthMs = lengthMs))
+        val edit = ExactMatcher.Match.Found("https://tidal.com/browse/track/1")
+        val song = ExactMatcher.Match.Found("https://tidal.com/browse/track/2")
+        assertEquals(song, found(208_000))
+        // As long is up to SAME_LENGTH_MS apart, and no further.
+        assertEquals(song, found(208_000 - ExactMatcher.SAME_LENGTH_MS))
+        assertEquals(edit, found(208_000 - ExactMatcher.SAME_LENGTH_MS - 1))
+    }
+
+    @Test
+    fun theTidalCopyAsLongAsTheLinkWinsOverAMorePlayedEdit() = runBlocking {
+        // One recording's code, on TIDAL both as the song and as a more played radio edit under the same name.
+        fake.handler = { request ->
+            val body = if (request.url.queryParameter("isrc") == null) {
+                """{"data":[{"title":"Paper Lanterns","artist":{"name":"The Quiet Harbor"},"isrc":"QZ0000000001","duration":208}]}"""
+            } else {
+                """{"items":[{"id":3,"title":"Paper Lanterns","artists":[{"name":"The Quiet Harbor"}],"duration":180,"popularity":90},
+                    {"id":4,"title":"Paper Lanterns","artists":[{"name":"The Quiet Harbor"}],"duration":208,"popularity":10}]}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        val song = MusicMetadata("Paper Lanterns", "The Quiet Harbor", lengthMs = 208_000)
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/4"), matcher().lookFor(MusicService.TIDAL, song))
+        // With no length to go by, the most played.
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/3"), matcher().lookFor(MusicService.TIDAL, song.copy(lengthMs = null)))
+    }
+
+    @Test
+    fun anAlbumDeezerNoLongerHasIsPassedOverAndNoneLeftIsMissing() = runBlocking {
+        // Deezer's search still lists albums taken down, whose pages answer "no data" (code 800).
+        var secondAlbum = """{"id":2,"upc":"1234567890123"}"""
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/album" -> """{"data":[{"id":1,"title":"Harbor Lights","artist":{"name":"The Quiet Harbor"}},
+                    {"id":2,"title":"Harbor Lights","artist":{"name":"The Quiet Harbor"}}]}"""
+                "/album/1" -> tidalFixture("deezer-album-gone")
+                "/album/2" -> secondAlbum
+                else -> """{"items":[{"id":8,"title":"Harbor Lights","artists":[{"name":"The Quiet Harbor"}]}]}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        val album = MusicMetadata("Harbor Lights", "The Quiet Harbor", ItemType.ALBUM)
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/8"), matcher().lookFor(MusicService.TIDAL, album))
+        // None left on Deezer is an answer, that it isn't there, so TIDAL's search opens, not no answer.
+        secondAlbum = tidalFixture("deezer-album-gone")
+        assertEquals(ExactMatcher.Match.Missing, matcher().lookFor(MusicService.TIDAL, album))
+    }
+
+    @Test
+    fun theLikeliestCodeFoundAnswersWithoutWaitingForTheNext() = runBlocking {
+        // The next code's lookup hangs, as on a slow network, past the lookup's time limit.
+        val secondAsked = CountDownLatch(1)
+        val hangUp = CountDownLatch(1)
+        fake.handler = { request ->
+            when (request.url.queryParameter("isrc")) {
+                null -> FakeSpotify.html(request, """{"data":[{"title":"Paper Lanterns","artist":{"name":"The Quiet Harbor"},"isrc":"QZ0000000001"},
+                    {"title":"Paper Lanterns","artist":{"name":"The Quiet Harbor"},"isrc":"QZ0000000002"}]}""")
+                "QZ0000000001" -> {
+                    secondAsked.await(5, SECONDS)
+                    FakeSpotify.html(request, """{"items":[{"id":1,"title":"Paper Lanterns","artists":[{"name":"The Quiet Harbor"}]}]}""")
+                }
+                else -> {
+                    secondAsked.countDown()
+                    hangUp.await(ExactMatcher.TIMEOUT_MS * 2, MILLISECONDS)
+                    FakeSpotify.html(request, """{"items":[]}""")
+                }
+            }
+        }
+        try {
+            val song = MusicMetadata("Paper Lanterns", "The Quiet Harbor")
+            assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/1"), matcher().lookFor(MusicService.TIDAL, song))
+            assertEquals(0, secondAsked.count)
+        } finally {
+            hangUp.countDown()
+        }
     }
 
     @Test
