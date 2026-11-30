@@ -5454,6 +5454,19 @@ class MainViewModelTest {
     }
 
     @Test
+    fun withoutItsOwnAppWhatTheTvAppPlaysIsTheSongTheAskedAppWasOn() {
+        val tv = MusicService.YOUTUBE_TV
+        val playback = FakePlayback().apply { access = true }
+        val model = ytMusicModel(playback, packageName = tv)
+        // YouTube's TV app plays YouTube Music's songs, but is no app of its own to pick, so YouTube Music's stands for it.
+        assertEquals(Destination.Service(MusicService.YOUTUBE_MUSIC), model.uiState.resultDestination)
+        playback.onThePhone = Heard.Song(MusicMetadata("Other", "Someone"), null, app = tv)
+        model.playResult()
+        until("the player opened") { model.uiState.player != null }
+        assertEquals("Other", model.uiState.player?.over?.title)
+    }
+
+    @Test
     fun aSongAskedOfItsAppPlaysInThePlayerAndOnlyOpensTheAppWhenItWouldNot() {
         val playback = FakePlayback().apply { access = true }
         val model = ytMusicModel(playback, packageName = morpheMusic)
@@ -5548,6 +5561,20 @@ class MainViewModelTest {
         // With Premium it plays on behind Crosstune, as Morphe does; without, it's brought back in front once it stops.
         assertEquals(1, playback.cameBack)
         assertEquals("Dakare Ni Kita Onna", model.uiState.player?.song?.title)
+    }
+
+    @Test
+    fun anotherBuildOfTheAppPlayingTheSongIsNotTakenForTheAppItWasOpenedIn() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        val model = ytMusicModel(playback)
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        // YouTube Music's own app is there, so what Morphe plays isn't it playing the song.
+        appPlays(playback, packageName = morpheMusic)
+        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        until("given up on it") { !model.uiState.playingResult }
+        assertEquals(0, playback.cameBack)
+        assertNull(model.uiState.player)
     }
 
     @Test
