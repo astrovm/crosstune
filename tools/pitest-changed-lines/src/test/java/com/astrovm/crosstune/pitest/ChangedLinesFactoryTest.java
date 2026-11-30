@@ -66,6 +66,12 @@ public class ChangedLinesFactoryTest {
         assertTrue(AppMutationExclusions.ignore(changedCall(frame, floating, "onMeasure", boundary)));
         assertFalse(AppMutationExclusions.ignore(changedCall(frame, floating, "drag", boundary)));
         assertFalse(AppMutationExclusions.ignore(changedCall("com/astrovm/crosstune/FloatingLyricsService", floating, "onMeasure", boundary)));
+
+        String like = "com/astrovm/crosstune/AppAction";
+        assertTrue(AppMutationExclusions.ignore(changedCall(like, "Playback.kt", "getAction", "replaced return value with \"\" for " + like + "::getAction")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(like, "Playback.kt", "getName", "replaced return value with \"\" for " + like + "::getName")));
+        assertFalse(AppMutationExclusions.ignore(changedCall("com/astrovm/crosstune/Queued", "Playback.kt", "getAction",
+            "replaced return value with \"\" for com/astrovm/crosstune/AppAction::getAction")));
     }
 
     private static MutationDetails changedCall(String owner, String file, String method, String change) {
