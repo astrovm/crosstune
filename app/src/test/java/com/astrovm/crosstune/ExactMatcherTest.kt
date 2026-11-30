@@ -5178,6 +5178,30 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aDeezerLinksOwnArtistIsKeptForTheLinkAloneAcrossLaunches() = runBlocking {
+        val directory = kotlin.io.path.createTempDirectory("lookups").toFile()
+        try {
+            lowOnDeezer()
+            val link = requireNotNull(MusicLinks.linkFor("https://www.deezer.com/artist/4377"))
+            val low = MusicMetadata("Low", "", ItemType.ARTIST)
+            val found = ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151")
+            fun launched() = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, LookupCache(directory.resolve("lookups.json"), Dispatchers.Unconfined))
+            assertEquals(found, launched().lookup(MusicService.TIDAL, low, link = link).match)
+            // Launched again, offline: the link's answer is kept, so nothing is asked again.
+            fake.handler = { throw IOException("offline") }
+            fake.requestedUrls.clear()
+            val again = launched()
+            assertEquals(found, again.lookup(MusicService.TIDAL, low, link = link).match)
+            assertEquals(emptyList<String>(), fake.requestedUrls)
+            // The name without the link isn't given the link's answer: it's looked for, and offline, not found.
+            assertEquals(ExactMatcher.Match.Failed, again.lookup(MusicService.TIDAL, low).match)
+            assertTrue(fake.requestedUrls.isNotEmpty())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
     fun theOnlyArtistOfTheNameOnDeezerIsFoundOnTidal() {
         lowOnDeezer {
             val artists = JSONObject(tidalFixture("deezer-search-artist-low")).getJSONArray("data").objects()
