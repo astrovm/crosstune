@@ -1,6 +1,8 @@
 package com.astrovm.crosstune
 
 import android.content.Context
+import android.os.Looper
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -15,6 +17,10 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
@@ -36,6 +42,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
 
 /**
@@ -113,6 +120,51 @@ class CardButtonsLayoutTest {
         play.assertIsNotEnabled()
         assertTrue(fill() != primary.toArgb())
         composeRule.onNodeWithTag(DEFAULT_MENU_TAG).assertIsEnabled()
+    }
+
+    @Test
+    fun theFloatingPlayIsGreyWhileItCantBePressedAsTheCardsOwnIs() {
+        RuntimeEnvironment.setQualifiers("en-w411dp-h800dp")
+        RuntimeEnvironment.setFontScale(1f)
+        val url = "https://open.spotify.com/playlist/1"
+        val list = MusicMetadata("List", "", ItemType.PLAYLIST, url = url, tracks = List(40) { MusicMetadata("Song ${it + 1}", "Band") })
+        var state by mutableStateOf(
+            UiState(link = MusicLink(MusicService.SPOTIFY, ItemType.PLAYLIST, "1", url), result = list, installed = setOf(MusicService.YOUTUBE_MUSIC))
+        )
+        var plays = 0
+        var colors: ColorScheme? = null
+        composeRule.setContent {
+            CrosstuneTheme {
+                colors = MaterialTheme.colorScheme
+                CrosstuneScreen(state, ScreenActions(onPlayAll = { plays++ }))
+            }
+        }
+        val playAll = string(R.string.play_all_in, string(R.string.target_youtube_music))
+        // With the card scrolled away, the floating copy of its button stands in for it, and says what it does as that one does.
+        composeRule.onNode(hasText("Song 40")).performScrollTo()
+        // The card says it's out of sight as it's laid out again, which Robolectric runs on the main looper.
+        composeRule.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.onAllNodes(hasContentDescription(playAll) and hasClickAction()).fetchSemanticsNodes().size == 2
+        }
+        val floating = composeRule.onAllNodes(hasContentDescription(playAll) and hasClickAction()).onLast()
+        // Its start, before the icon, is the button's own color.
+        fun fill() = floating.captureToImage().asAndroidBitmap().let { it.getPixel(it.height / 8, it.height / 2) }
+        val scheme = checkNotNull(colors)
+        floating.assertIsEnabled()
+        assertEquals(scheme.primaryContainer.toArgb(), fill())
+        // While the match is looked for, it's grey and solid, said to be off, and a tap does nothing.
+        state = state.copy(isMatching = true)
+        floating.assertIsNotEnabled()
+        assertEquals(scheme.onSurface.copy(alpha = 0.12f).compositeOver(scheme.surface).toArgb(), fill())
+        floating.performClick()
+        composeRule.runOnIdle { assertEquals(0, plays) }
+        // Back to its color once it can be pressed, and a tap plays them.
+        state = state.copy(isMatching = false)
+        floating.assertIsEnabled()
+        assertEquals(scheme.primaryContainer.toArgb(), fill())
+        floating.performClick()
+        composeRule.runOnIdle { assertEquals(1, plays) }
     }
 
     @Test
