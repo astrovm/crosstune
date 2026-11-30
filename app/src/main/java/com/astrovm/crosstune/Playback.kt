@@ -881,13 +881,14 @@ internal class MediaSessionPlayback(
 
     /** What it plays, as what names no song is shown. */
     private fun MediaController.unnamed(): Unnamed {
-        val metadata = metadataNow
+        val told = SessionReads.said(this)
+        val metadata = told.metadata
         val named = said(this, snapshot = metadata)
         val (title, artist) = metadata.calls(named)
         val garden = packageName == RadioGarden.PACKAGE
         val state = playbackStateNow
         val queueSong = if (garden) RadioGarden.queueSong(title, SessionReads.queue(this, queueOf), state?.activeQueueItemId) else null
-        return Unnamed(packageName, labelOf(packageName), title.ifEmpty { null }, metadata?.let { coverOf(it, sessionToken) }, artist,
+        return Unnamed(packageName, labelOf(packageName), title.ifEmpty { null }, metadata?.let { coverOf(it, told.number, sessionToken) }, artist,
             where = place(), said = named != null, caption = garden || named?.unnamed == true, reportsState = state != null,
             session = sessionNumbers.of(sessionToken), queueSong = queueSong)
     }
@@ -1329,7 +1330,8 @@ internal class MediaSessionPlayback(
     /** What [controller] plays, as a song, unless it names none; [asked] is how long the song asked for is, when known. */
     private fun playing(controller: MediaController, asked: Long? = null, forRecognition: Boolean = false): Heard.Song? {
         if (controller.packageName == RadioGarden.PACKAGE) return null
-        val metadata = controller.metadataNow ?: return null
+        val told = SessionReads.said(controller)
+        val metadata = told.metadata ?: return null
         val title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
         val artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
         // A dash in a browser tab or stream title can look like an artist and song. For recognition,
@@ -1337,7 +1339,7 @@ internal class MediaSessionPlayback(
         if (forRecognition && MetadataParsers.noArtist(artist)) return null
         if (Songless.namesNoSong(title, artist, controller.songName(title, artist))) return null
         val named = said(controller, asked, metadata) ?: return null
-        val artwork = coverOf(metadata, controller.sessionToken)
+        val artwork = coverOf(metadata, told.number, controller.sessionToken)
         // Where a video is isn't where its song is, as it may open with more, so it isn't given.
         // Nor where a song waiting for an ad to end is, as it isn't playing yet.
         val follows = following(controller, asked)
@@ -1382,17 +1384,17 @@ internal class MediaSessionPlayback(
     }
 
     /** The cover the app shows: its link on the web, or the picture itself; see [ownCover]. */
-    private fun coverOf(metadata: MediaMetadata, session: MediaSession.Token): String? =
+    private fun coverOf(metadata: MediaMetadata, said: Long?, session: MediaSession.Token): String? =
         listOf(MediaMetadata.METADATA_KEY_ART_URI, MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
-            .mapNotNull(metadata::getString).firstOrNull { it.startsWith("https://") } ?: ownCover(metadata, session)
+            .mapNotNull(metadata::getString).firstOrNull { it.startsWith("https://") } ?: ownCover(metadata, said, session)
 
     /**
      * The cover the app shows, when it gives no link to one, e.g. YouTube Music for a song no other
      * store has: kept as a file with the covers downloaded, once a song, so it shows like those.
      */
-    private fun ownCover(metadata: MediaMetadata, session: MediaSession.Token?): String? = SessionReads.cover(metadata) {
+    private fun ownCover(metadata: MediaMetadata, said: Long?, session: MediaSession.Token?): String? = SessionReads.cover(metadata) {
         // Asking whether it has a picture doesn't take the picture out, as reading it does.
-        if (COVERS.none(metadata::containsKey)) null else covers.of(shared.said(session), session, listOf(MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_ARTIST,
+        if (COVERS.none(metadata::containsKey)) null else covers.of(said, session, listOf(MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_ARTIST,
             MediaMetadata.METADATA_KEY_ALBUM, MediaMetadata.METADATA_KEY_MEDIA_ID, MediaMetadata.METADATA_KEY_MEDIA_URI).map(metadata::getString)) {
             COVERS.firstNotNullOfOrNull(metadata::getBitmap)
         }

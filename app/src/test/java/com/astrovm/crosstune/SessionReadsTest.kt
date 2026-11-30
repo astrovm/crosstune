@@ -96,11 +96,15 @@ class SessionReadsTest {
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
-    /** Spotify playing with its own cover, YouTube Music paused, and the app's followers of them all at once. */
-    private fun followingSpotify(): Followers {
+    /**
+     * Spotify playing with its own cover, YouTube Music paused, and the app's followers of them all at once, after
+     * [first], which is told of Spotify before them.
+     */
+    private fun followingSpotify(first: MediaController.Callback? = null): Followers {
         val spotify = player(SPOTIFY, "Spotify", "Blinding Lights", PlaybackState.STATE_PLAYING, cover = Color.RED)
         val youtube = player("com.google.android.apps.youtube.music", "YouTube Music", "Save Your Tears", PlaybackState.STATE_PAUSED)
         shadowOf(sessions).addController(spotify)
+        first?.let { SharedSessions.of(app).listen(spotify, it) }
         shadowOf(sessions).addController(youtube)
         val (screen, queue, timer) = playbacks
         val followers = Followers(
@@ -178,6 +182,47 @@ class SessionReadsTest {
             idle()
         }
         assertTrue(followers.home.last()?.metadata?.artworkUrl.let { it != null && it != before })
+        // Saved, it's shown as each follower reads what plays again, then as Spotify says where it is, not read again.
+        val moved = state(PlaybackState.STATE_PLAYING, 42_250)
+        shadowOf(followers.spotify).setPlaybackState(moved)
+        shadowOf(followers.spotify).executeOnPlaybackStateChanged(moved)
+        idle()
+        assertEquals(CountedReads.counts(), 1, CountedReads.pictures.get())
+    }
+
+    @Test
+    fun aCoverReadAsItsAppSaysANewOneIsntTakenForTheNewOne() {
+        // Another thread's read of what plays, late to return Spotify's metadata, as Binder can be.
+        val read = java.util.concurrent.CountDownLatch(1)
+        val go = java.util.concurrent.CountDownLatch(1)
+        val done = java.util.concurrent.CountDownLatch(1)
+        // Told first, it lets that read finish once Spotify said its new metadata, before the followers read it.
+        val first = object : MediaController.Callback() {
+            override fun onMetadataChanged(metadata: MediaMetadata?) {
+                go.countDown()
+                done.await()
+            }
+        }
+        val followers = followingSpotify(first)
+        val red = followers.home.last()?.metadata?.artworkUrl
+        Thread {
+            CountedReads.afterMetadata.set { app -> if (app == SPOTIFY && read.count > 0) { read.countDown(); go.await() } }
+            try { SessionReads.together { playbacks[1].nowPlaying() } } finally { done.countDown() }
+        }.start()
+        read.await()
+        // The same song, with another picture: only the new metadata says so.
+        val next = metadata("Blinding Lights", Color.BLUE)
+        shadowOf(followers.spotify).setMetadata(next)
+        shadowOf(followers.spotify).executeOnMetadataChanged(next)
+        idle()
+        done.await()
+        val end = System.nanoTime() + 5_000_000_000L
+        while (followers.home.last()?.metadata?.artworkUrl == red && System.nanoTime() < end) {
+            Thread.sleep(5)
+            idle()
+        }
+        assertTrue("The new picture wasn't read: ${followers.home.last()}", followers.home.last()?.metadata?.artworkUrl.let { it != null && it != red })
+        SharedSessions.of(app).stopListening(followers.spotify, first)
     }
 
     /** A follower's callback that notes what it's told, by [name]. */

@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.annotation.VisibleForTesting
 import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -25,7 +26,7 @@ import java.util.concurrent.atomic.AtomicLong
 internal object SessionReads {
     private class Kept {
         var active: List<MediaController>? = null
-        val metadata = HashMap<MediaSession.Token, MediaMetadata?>()
+        val metadata = HashMap<MediaSession.Token, Said>()
         val states = HashMap<MediaSession.Token, PlaybackState?>()
         val routes = HashMap<MediaSession.Token, Int?>()
         val queues = HashMap<Pair<MediaSession.Token, Any>, List<MediaSession.QueueItem>?>()
@@ -34,6 +35,11 @@ internal object SessionReads {
     }
 
     private val kept = ThreadLocal<Kept?>()
+    private val news = AtomicLong()
+    private val numbers = ConcurrentHashMap<MediaSession.Token, Long>()
+
+    /** A session's metadata, with which it was as the session numbers it: see [said]. */
+    class Said(val metadata: MediaMetadata?, val number: Long?)
 
     /** Runs [read], with each session read at most once in it, and in what it calls. */
     fun <T> together(read: () -> T): T {
@@ -57,9 +63,31 @@ internal object SessionReads {
         return now.active ?: read().also { now.active = it }
     }
 
-    fun metadata(controller: MediaController): MediaMetadata? {
-        val now = kept.get() ?: return controller.metadata
-        return now.metadata.once(controller.sessionToken) { controller.metadata }
+    fun metadata(controller: MediaController): MediaMetadata? = said(controller).metadata
+
+    /**
+     * [controller]'s metadata, with a number that changes each time its session says another, so what's read from it,
+     * like its cover picture, can be kept till then. The number is read first: metadata read as the session says new
+     * metadata is the old one, and a number read after it would be the new one's. Null while the app isn't told of the
+     * session, as it can say another unheard.
+     */
+    fun said(controller: MediaController): Said {
+        fun read(): Said {
+            val number = numbers[controller.sessionToken]
+            return Said(controller.metadata, number)
+        }
+        val now = kept.get() ?: return read()
+        return now.metadata.once(controller.sessionToken, ::read)
+    }
+
+    /** [session] says new metadata, or the app is told of it from now on: what it says from now on has a new number. */
+    fun saysAnew(session: MediaSession.Token) {
+        numbers[session] = news.incrementAndGet()
+    }
+
+    /** The app isn't told of [session] any more, so what it says has no number. */
+    fun unheard(session: MediaSession.Token) {
+        numbers.remove(session)
     }
 
     fun state(controller: MediaController): PlaybackState? {
@@ -117,15 +145,16 @@ internal val MediaController.playbackStateNow: PlaybackState? get() = SessionRea
 internal class SharedSessions(private val sessions: MediaSessionManager) {
     private val handler = Handler(Looper.getMainLooper())
     private val lock = Any()
-    private val news = AtomicLong()
 
     /** One session's callback with Android, and the followers' callbacks it tells. */
     private inner class Shared(var controller: MediaController) {
         val heard = mutableListOf<MediaController.Callback>()
-        @Volatile var said = news.incrementAndGet()
+        init {
+            SessionReads.saysAnew(controller.sessionToken)
+        }
         val callback = object : MediaController.Callback() {
             override fun onMetadataChanged(metadata: MediaMetadata?) {
-                said = news.incrementAndGet()
+                SessionReads.saysAnew(controller.sessionToken)
                 tell { it.onMetadataChanged(metadata) }
             }
             override fun onPlaybackStateChanged(state: PlaybackState?) = tell { it.onPlaybackStateChanged(state) }
@@ -173,12 +202,6 @@ internal class SharedSessions(private val sessions: MediaSessionManager) {
         if (callback !in heard) heard += callback
     }
 
-    /**
-     * Which metadata [session] said last, as a number that changes each time it says another; null while no follower
-     * listens to it, so it can't be told.
-     */
-    fun said(session: MediaSession.Token?): Long? = synchronized(lock) { session?.let { shared[it]?.said } }
-
     /** The followers' own callbacks for [controller]'s session, in the order they're told. */
     @VisibleForTesting
     fun listening(controller: MediaController): List<MediaController.Callback> =
@@ -190,6 +213,7 @@ internal class SharedSessions(private val sessions: MediaSessionManager) {
         current.heard -= callback
         if (current.heard.isEmpty()) {
             shared.remove(controller.sessionToken)
+            SessionReads.unheard(controller.sessionToken)
             current.controller.unregisterCallback(current.callback)
         }
     }

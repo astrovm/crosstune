@@ -9,6 +9,7 @@ import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
@@ -31,6 +32,8 @@ public final class CountedReads {
     static final AtomicInteger pictures = new AtomicInteger();
     /** Set while a copy is made, which a phone makes in Binder, not by reading its picture. */
     private static final ThreadLocal<Boolean> copying = ThreadLocal.withInitial(() -> false);
+    /** Run with the app's package after each metadata read on the thread that sets it, as a read that's late to return. */
+    static final ThreadLocal<Consumer<String>> afterMetadata = ThreadLocal.withInitial(() -> app -> {});
 
     private CountedReads() {}
 
@@ -50,23 +53,28 @@ public final class CountedReads {
 
     @Implements(MediaController.class)
     public static class Controller extends ShadowMediaController {
+        @RealObject private MediaController real;
+
         @Implementation
         @Override
         protected MediaMetadata getMetadata() {
             metadata.incrementAndGet();
             MediaMetadata said = super.getMetadata();
             if (said == null) return null;
+            MediaMetadata copy;
             copying.set(true);
             try {
-                MediaMetadata.Builder copy = new MediaMetadata.Builder(said);
+                MediaMetadata.Builder making = new MediaMetadata.Builder(said);
                 for (String key : PICTURES) {
                     Bitmap picture = said.getBitmap(key);
-                    if (picture != null) copy.putBitmap(key, picture.copy(picture.getConfig(), false));
+                    if (picture != null) making.putBitmap(key, picture.copy(picture.getConfig(), false));
                 }
-                return copy.build();
+                copy = making.build();
             } finally {
                 copying.set(false);
             }
+            afterMetadata.get().accept(real.getPackageName());
+            return copy;
         }
 
         @Implementation

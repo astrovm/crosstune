@@ -25,7 +25,7 @@ internal class PlaybackCovers(private val directory: File) {
     private class SessionEntry(val name: List<String?>, bitmap: Bitmap, val entry: Entry) {
         val bitmap = WeakReference(bitmap)
         var said = false
-        /** Which metadata its session had said when its picture was read last, as [SharedSessions.said] numbers it. */
+        /** Which metadata its session had said when its picture was read last, as [SessionReads.said] numbers it. */
         var from: Long? = null
     }
     private val entries = WeakHashMap<Bitmap, Entry>()
@@ -69,7 +69,7 @@ internal class PlaybackCovers(private val directory: File) {
      * Spotify played (Issue #1370). A [said] of null can't tell, so the picture is read.
      */
     fun of(said: Long?, session: MediaSession.Token?, name: List<String?>, picture: () -> Bitmap?): String? = synchronized(entries) {
-        val last = session?.let { sessions[it] }?.takeIf { said != null && it.from == said && !it.said && it.name == name }
+        val last = session?.let { sessions[it] }?.takeIf { said != null && it.from == said && it.name == name }
         val file = last?.entry?.file
         if (last != null && (file == null || file.isFile)) return (file ?: last.entry.before)?.toURI()?.toString()
         picture()?.let { bitmap -> of(bitmap, session, name).also { session?.let { sessions[it] }?.from = said } }
