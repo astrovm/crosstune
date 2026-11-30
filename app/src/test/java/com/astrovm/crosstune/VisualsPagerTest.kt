@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -74,6 +75,33 @@ class VisualsPagerTest {
         assertEquals(listOf("Beta", "Gamma"), played)
         composeRule.onNode(isToggleable()).performClick()
         assertEquals(listOf("Gamma" to false), turned)
+    }
+
+    @Test
+    fun theFramesASecondAreOnlyEverTheOneInViews() {
+        composeRule.setContent {
+            CrosstuneTheme {
+                CompositionLocalProvider(LocalVisuals provides { play, _ -> LaunchedEffect(play.only) { if (play.only == "Beta") play.onFps(62) } }) {
+                    VisualsPager(kinds, 1, VisualsSettings(), canTurnOff = { true }, ScreenActions(), onBack = {})
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(string(R.string.visual_fps, 62)).assertExists()
+        // Gamma hasn't said yet, so nothing shows rather than Beta's.
+        composeRule.onRoot().performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(string(R.string.visuals_position, 3, 3)).assertExists()
+        composeRule.onNodeWithText(string(R.string.visual_fps, 62)).assertDoesNotExist()
+    }
+
+    @Test
+    fun eachShowsItsStillUnderWhereItPlays() {
+        // A visual that comes with the app, which has a still.
+        val name = "Eo.S. - glowsticks v2 04 music minimal"
+        swipeThrough(fps = 62, pages = listOf("dancers" to listOf(name)), start = 0)
+        // It's read off the main thread.
+        composeRule.waitUntilRunningMain { composeRule.onAllNodesWithTag(ARTWORK_TAG, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test

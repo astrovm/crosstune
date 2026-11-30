@@ -503,7 +503,7 @@ class FollowsTheSongTest {
     /** Which of the first line's chords is lit, once they're placed over it, which happens off the main thread. */
     private fun chordLit(text: String = lines[0].text): Int {
         fun placed() = lineOf(text).config.contains(ChordsShown)
-        compose.waitUntil(5_000) { placed() || run { settles(); placed() } }
+        compose.waitUntilRunningMain { placed() || run { settles(); placed() } }
         return lineOf(text).config[ChordLit]
     }
 

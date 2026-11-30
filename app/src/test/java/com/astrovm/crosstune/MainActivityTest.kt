@@ -264,7 +264,7 @@ class MainActivityTest {
      * found in the background never reached the screen.
      */
     private fun waitUntil(timeoutMs: Long, condition: () -> Boolean) =
-        composeRule.waitUntil(timeoutMs) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); condition() }
+        composeRule.waitUntilRunningMain(timeoutMs, condition)
 
     private fun pasteIntent() =
         Intent(MainActivity.ACTION_PASTE_FROM_CLIPBOARD).setClassName(app, MainActivity.PASTE_ALIAS)
@@ -386,7 +386,7 @@ class MainActivityTest {
         fun shown() = resultActionText(text).let { action ->
             composeRule.onAllNodesWithTextCount(action) > 0 || composeRule.onAllNodes(hasContentDescription(action)).fetchSemanticsNodes().isNotEmpty()
         }
-        runCatching { composeRule.waitUntil(TIMEOUT_MS) { shown() } }
+        runCatching { composeRule.waitUntilRunningMain(TIMEOUT_MS) { shown() } }
         assertTrue("'$text' not shown", shown())
     }
 
@@ -2801,31 +2801,28 @@ class MainActivityTest {
     }
 
     @Test
-    @Config(instrumentedPackages = ["com.astrovm.crosstune.MainActivity"])
-    fun comingBackLooksUpLinksCopiedNowOrExactlyTenMinutesAgo() {
+    fun comingBackLooksUpLinksCopiedNowOrMinutesAgoAndNoneFromAheadOfTheClock() {
         respondWithTrack("Copied Song", "Artist · Song")
-        // Set an exact age with the same paused clock the screen reads.
-        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(11))
         val screen = launch()
         val link = "https://open.spotify.com/track/$TRACK_ID"
 
+        // The screen reads the real clock, so each age has room to spare: the window's very ends are held above.
         fun returnToCopy(ageMs: Long) {
             screen.onWindowFocusChanged(false)
             val clip = ClipData.newPlainText("copied", link)
             app.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
-            val stamped = org.robolectric.shadows.ShadowSystem.currentTimeMillis() - ageMs
             ClipDescription::class.java.getDeclaredMethod("setTimestamp", Long::class.javaPrimitiveType)
-                .invoke(clip.description, stamped)
+                .invoke(clip.description, System.currentTimeMillis() - ageMs)
             screen.onWindowFocusChanged(true)
         }
 
-        returnToCopy(-1)
-        returnToCopy(600_001)
+        returnToCopy(-60_000)
+        returnToCopy(660_000)
         composeRule.waitForIdle()
         assertResultAbsent()
         assertTrue(fake.requestedUrls.isEmpty())
 
-        returnToCopy(600_000)
+        returnToCopy(540_000)
         waitForResult()
         click(string(R.string.clear_button))
         assertResultAbsent()

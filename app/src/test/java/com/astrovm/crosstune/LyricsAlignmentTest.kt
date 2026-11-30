@@ -197,7 +197,7 @@ class LyricsAlignmentTest {
     fun chordsStayOverTheirLettersWhenCentered() {
         val sheet = ChordSheet(listOf(SheetLine(lines[0].text, listOf(Chord(0, "G"), Chord(8, "C")))), capo = 0, site = ChordSite.ULTIMATE_GUITAR, url = "https://tabs.ultimate-guitar.com/tab/x-1")
         show(state(Learning(centered = true), chords = ChordsState(on = true, sheet = sheet)))
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Walking down", useUnmergedTree = true).fetchSemanticsNodes().any { it.config.contains(ChordsShown) } }
+        composeRule.waitUntilRunningMain { composeRule.onAllNodesWithText("Walking down", useUnmergedTree = true).fetchSemanticsNodes().any { it.config.contains(ChordsShown) } }
         val node = composeRule.onAllNodesWithText("Walking down", useUnmergedTree = true).fetchSemanticsNodes().first { it.config.contains(ChordsShown) }
         assertEquals(listOf("G", "C"), node.config[ChordsShown])
         assertCentered("Walking down")

@@ -327,6 +327,14 @@ final class GeneratedCode {
             take.getOpcode() == Opcodes.INVOKESTATIC && nextCode(take) == nextCode(noGap.label);
     }
 
+    /** Whether this is the check Kotlin puts before `for (i in list.indices.reversed())`, that skips the loop for an empty list. */
+    static boolean reversedIndicesEntry(AbstractInsnNode instruction) {
+        if (instruction.getOpcode() != Opcodes.IF_ICMPGT || !(previousCode(instruction) instanceof VarInsnNode last) ||
+            last.getOpcode() != Opcodes.ILOAD || !(beforeOpcodes(last, Opcodes.ICONST_0) instanceof VarInsnNode stored) ||
+            stored.getOpcode() != Opcodes.ISTORE || stored.var != last.var) return false;
+        return methodCall(beforeOpcodes(stored, Opcodes.IADD, Opcodes.ICONST_M1), "java/util/Collection", "size", "()I");
+    }
+
     private static AbstractInsnNode beforeOpcodes(AbstractInsnNode node, int... opcodes) {
         for (int opcode : opcodes) {
             node = previousCode(node);

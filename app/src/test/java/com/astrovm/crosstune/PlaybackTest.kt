@@ -14,7 +14,9 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.Context
 import android.content.pm.PackageInfo
+import android.content.pm.InstallSourceInfo
 import android.content.pm.PackageInstaller
+import android.content.pm.SigningInfo
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.media.AudioManager
@@ -60,6 +62,7 @@ import org.junit.Assert.assertTrue
 import java.time.Duration
 import org.junit.Test
 import org.json.JSONObject
+import org.robolectric.shadows.ShadowApplicationPackageManager
 import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowMediaController
 import org.junit.runner.RunWith
@@ -2862,6 +2865,21 @@ class PlaybackTest {
     }
 
     @Test
+    @Config(sdk = [33], shadows = [FromADownload::class])
+    fun fromAndroid13ItIsHeldBack() {
+        assertTrue(playback.restricted())
+    }
+
+    // Robolectric sets where an app came from with Android 14's constructor, which Android 13 hasn't, so this hands back Android 13's own.
+    @Implements(className = "android.app.ApplicationPackageManager", isInAndroidSdk = false)
+    class FromADownload : ShadowApplicationPackageManager() {
+        @Implementation
+        override fun getInstallSourceInfo(packageName: String): Any = InstallSourceInfo::class.java
+            .getConstructor(String::class.java, SigningInfo::class.java, String::class.java, String::class.java, Integer.TYPE)
+            .newInstance(null, null, null, null, PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE)
+    }
+
+    @Test
     @Config(sdk = [31])
     fun beforeAndroid13NothingIsHeldBack() {
         assertFalse(playback.restricted())
@@ -3397,6 +3415,17 @@ class PlaybackTest {
     }
 
     @Test
+    fun aSessionThatNamesNothingYetMatchesNoSong() {
+        allow()
+        // An app that says it plays, but not what.
+        val starting = player("com.spotify.music", "Spotify", song.title, song.artist)
+        shadowOf(starting).setMetadata(null)
+        shadowOf(sessions).addController(starting)
+        assertTrue(playback.matching(song).isEmpty())
+        assertNull(playback.recording(song))
+    }
+
+    @Test
     fun radioWithoutPlaybackStateDoesNotOfferASongOrTransport() {
         allow()
         sounding()
@@ -3530,6 +3559,17 @@ class PlaybackTest {
         assertEquals(song.copy(album = "Live"), playback.nowPlaying()?.metadata)
         assertNull(playback.nowPlaying()?.clock)
         assertNull(followed().last())
+        // Silent for no longer than that, or saying it's at the very start, it's still named.
+        for ((at, position) in listOf(NOW - LEFT_BEHIND_MS to -1L, NOW - LEFT_BEHIND_MS - 1 to 0L)) {
+            ShadowMediaSessionManager.reset()
+            shadowOf(sessions).addController(player("com.radio", "Radio", "Blinding Lights", "The Weeknd", album = "Live", at = at, position = position))
+            assertEquals("$at $position", song.copy(album = "Live"), playback.nowPlaying()?.metadata)
+        }
+        // As the phone's own clock counts it too, which the app keeps time by.
+        ShadowMediaSessionManager.reset()
+        shadowOf(sessions).addController(player("com.radio", "Radio", "Blinding Lights", "The Weeknd", album = "Live", at = android.os.SystemClock.elapsedRealtime(), position = -1))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(LEFT_BEHIND_MS + 1))
+        assertNull(MediaSessionPlayback(app).nowPlaying())
     }
 
     @Test
@@ -3803,6 +3843,7 @@ class PlaybackTest {
         shadowOf(sessions).addController(player(patched, "YouTube Music", "Other", "Band"))
         assertTrue(runBlocking { playback.playSong(song, official, "https://music.youtube.com/watch?v=other000000") })
         assertTrue(woken.isEmpty())
+        assertEquals("Other", runBlocking { playback.plays(official).first() }?.song?.title)
         // Only the patched build installed, the song's opened there.
         shadowOf(app).checkActivities(true)
         val opens = ComponentName(patched, "$patched.UrlActivity")
@@ -3813,6 +3854,11 @@ class PlaybackTest {
         assertTrue(playback.openSong(official, "https://music.youtube.com/watch?v=other000000"))
         assertEquals(patched, shadowOf(app).nextStartedActivity.`package`)
         assertFalse(playback.openSong("com.example.gone", "https://music.youtube.com/watch?v=other000000"))
+        // Installed, YouTube Music is an app of its own, and not running: it's woken to be asked, and what the build plays isn't its.
+        shadowOf(app.packageManager).installPackage(PackageInfo().apply { packageName = official })
+        assertFalse(runBlocking { playback.playSong(song, official, "https://music.youtube.com/watch?v=other000000") })
+        assertEquals(listOf(MusicService.YOUTUBE_MUSIC.packageNames), woken)
+        assertNull(runBlocking { playback.plays(official).first() })
     }
 
     @Test
@@ -6365,6 +6411,22 @@ class PlaybackTest {
     }
 
     @Test
+    @Config(shadows = [AskThrows::class])
+    fun anAppThatThrowsWhenAskedIsNotTakenToPlay() = runBlocking {
+        allow()
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Other", "Band"))
+        assertFalse(playback.playSong(song, "com.spotify.music"))
+        assertFalse(playback.playSong(song, "com.spotify.music", mustStart = true))
+    }
+
+    /** An app's controls that throw at a search, as asking it for a song by name does. */
+    @Implements(MediaController.TransportControls::class)
+    class AskThrows {
+        @Implementation
+        fun playFromSearch(query: String?, extras: android.os.Bundle?): Unit = throw IllegalStateException("The app is gone")
+    }
+
+    @Test
     fun withNoAppToAskTheOneThatPlayedLastIsAskedWhereverItIsListed() = runBlocking {
         allow()
         // The one that played last plays still, so it's started at once; one paused since earlier would never start.
@@ -6374,6 +6436,29 @@ class PlaybackTest {
             shadowOf(sessions).clearControllers()
             listed.forEach { shadowOf(sessions).addController(it()) }
             assertTrue(playback.playSong(song, null, mustStart = true))
+        }
+    }
+
+    @Test
+    @Config(shadows = [QueueShown::class])
+    fun theQueueIsTheOneTheAppsSessionShows() = runBlocking {
+        allow()
+        val music = MusicService.YOUTUBE_MUSIC.packageName
+        val youTubeMusic = player(music, "YouTube Music", "Blinding Lights", "The Weeknd", album = "After Hours")
+        shadowOf(youTubeMusic).setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f, PLAYED_AT).setActiveQueueItemId(108).build())
+        shadowOf(sessions).addController(youTubeMusic)
+        QueueShown.queue = listOf(155L, 108L).map { MediaSession.QueueItem(MediaDescription.Builder().setMediaId("TRACK::$it").build(), it) }
+        assertEquals(155L, MediaSessionPlayback(app).plays(music).first()?.previousId)
+    }
+
+    /** An app's queue, as its session shows it, which Robolectric's sessions never do. */
+    @Implements(MediaController::class)
+    class QueueShown : ShadowMediaController() {
+        @Implementation
+        fun getQueue(): List<MediaSession.QueueItem>? = queue
+
+        companion object {
+            var queue: List<MediaSession.QueueItem>? = null
         }
     }
 

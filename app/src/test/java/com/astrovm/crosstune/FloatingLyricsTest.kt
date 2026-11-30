@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -37,6 +38,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** The words floating over other apps: which lines show, what helps read them, and the buttons that come out when they're tapped. */
@@ -57,8 +59,8 @@ class FloatingLyricsTest {
 
     private fun actions(
         onPlayPause: () -> Unit = {}, onToggleListening: () -> Unit = {}, onEditorAt: (Rect?) -> Unit = {},
-        onLock: () -> Unit = {}, onChange: (FloatingOptions, Boolean) -> Unit = { _, _ -> }
-    ) = FloatingActions({}, onToggleListening, onPlayPause, onLock, {}, onChange, {}, onEditorAt)
+        onLock: () -> Unit = {}, onChange: (FloatingOptions, Boolean) -> Unit = { _, _ -> }, onSave: () -> Unit = {}
+    ) = FloatingActions({}, onToggleListening, onPlayPause, onLock, {}, onChange, onSave, onEditorAt)
 
     @Test
     fun withNothingToFollowTheSongItselfFloats() {
@@ -227,6 +229,13 @@ class FloatingLyricsTest {
         assertTrue(currentWeight > nextWeight)
     }
 
+    @Test
+    fun theLineBeforeTheOneSungIsSizedByTheWordsScaleAndTheFloatingScaleToo() {
+        val learning = Learning(wordsScale = 1.5f)
+        show(UiState(lyricsFor = song, lyricLines = lines, following = at(1_500), learning = learning, floating = FloatingOptions(scale = 1.2f, previousLine = true)))
+        assertEquals(14f * 1.2f * 1.5f, styleOf("First").fontSize.value, 0.01f)
+    }
+
     /** How bright [text] is drawn: 1 for the line sung, 0.9 for the one coming, 0.7 for the dim ones. */
     private fun brightness(text: String) = styleOf(text).color.alpha
 
@@ -308,6 +317,27 @@ class FloatingLyricsTest {
     }
 
     @Test
+    @Config(qualifiers = "xxhdpi")
+    fun withoutTheMicrophoneTheListenAlongButtonIsCrossedOut() {
+        var microphone by mutableStateOf(MicAccess.DENIED)
+        compose.setContent { CrosstuneTheme { FloatingOverApps(UiState(lyricsFor = song, microphone = microphone), actions(), true, {}) } }
+        val density = app.resources.displayMetrics.density
+        // Whether the 24 dp icon in the middle of the button is drawn where the line across it goes, between its bars.
+        fun crossedOut(): Boolean {
+            val button = compose.onNodeWithContentDescription(string(R.string.lyrics_listen_along))
+            val picture = button.captureToImage().asAndroidBitmap()
+            val corner = picture.width / 2f - 12 * density
+            // In the icon's own 960 units: on the line from 140,140 to 820,820, and a place well clear of the bars and the line.
+            fun at(units: Float) = (corner + units / 960f * 24 * density).toInt()
+            return picture.getPixel(at(230f), at(230f)) != picture.getPixel(at(60f), at(480f))
+        }
+        assertTrue(crossedOut())
+        microphone = MicAccess.ALLOWED
+        compose.waitForIdle()
+        assertTrue(!crossedOut())
+    }
+
+    @Test
     fun anAppFollowedIsPlayedAndPausedFromTheButtons() {
         var toggled = 0
         val playing = Following(PlaybackClock(0, 0, playing = true), "Spotify", false)
@@ -345,6 +375,17 @@ class FloatingLyricsTest {
         assertTrue(!controls)
         // Gone with the settings, so touches there move the words again.
         assertNull(editors.last())
+    }
+
+    @Test
+    fun aSlidSizeFollowsTheFingerAndIsKeptOnceLetGo() {
+        val done = mutableListOf<String>()
+        over(UiState(lyricsFor = song), actions(onChange = { chosen, save -> done += "size ${chosen.scale}, kept $save" }, onSave = { done += "kept" }))
+        compose.onNodeWithContentDescription(string(R.string.floating_customize)).performClick()
+        compose.onNodeWithContentDescription(string(R.string.floating_overlay_size)).performSemanticsAction(SemanticsActions.SetProgress) { it(1.4f) }
+        compose.waitForIdle()
+        // As it's slid, they're sized on the screen only; let go, how they are is kept.
+        assertEquals(listOf("size 1.4, kept false", "kept"), done)
     }
 
     @Test

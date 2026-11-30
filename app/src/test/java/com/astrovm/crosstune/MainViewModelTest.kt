@@ -22,6 +22,13 @@ import okhttp3.Call
 import okhttp3.EventListener
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.Buffer
+import okio.Source
+import okio.Timeout
+import okio.buffer
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.time.Duration
 import java.net.ConnectException
@@ -3941,6 +3948,91 @@ class MainViewModelTest {
         } finally {
             release.countDown()
         }
+    }
+
+    @Test
+    fun whatAnOlderAnswerWroteLastNeverLandsOnTheNextQuestionAboutALine() =
+        askedWhileTheOneBeforeIsHalfWritten({ askAboutLine(0, it) }) { it.learning.questions }
+
+    @Test
+    fun whatAnOlderAnswerWroteLastNeverLandsOnTheNextQuestionAboutTheSong() =
+        askedWhileTheOneBeforeIsHalfWritten({ askAboutSong(it) }) { it.learning.songQuestions }
+
+    /**
+     * Asks a question with [ask] while the one before is half written, with what was read of it not shown yet, as
+     * it's read on the network's thread and shown on the main one. [questions] then hold the new one, still to be
+     * answered, not the older one's text.
+     */
+    private fun askedWhileTheOneBeforeIsHalfWritten(ask: Tutoring.(String) -> Unit, questions: (UiState) -> List<LineQuestion>) {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val backend = FakeSpotify()
+        val account = account(openAi, accountFile(), signedIn = true, backend = backend)
+        val cache = File.createTempFile("line-answers", ".json", app.cacheDir).apply { delete() }
+        val model = lyricsModel(FakePlayback(), chatGpt = account, tutor = ChatGptTutor(account, LookupCache(cache, Dispatchers.Unconfined)))
+        val sent = CountDownLatch(1)
+        val start = CountDownLatch(1)
+        val read = CountDownLatch(1)
+        val rest = CountDownLatch(1)
+        val next = CountDownLatch(1)
+        fun asked(request: Request, question: String) = FakeSpotify.bodyOf(request).contains("Question: $question")
+        backend.handler = { request ->
+            when {
+                request.url.toString() != ChatGpt.RESPONSES_URL -> openAi.answer(request) ?: FakeSpotify.html(request, "")
+                asked(request, "Half written?") -> {
+                    sent.countDown()
+                    check(start.await(15, TimeUnit.SECONDS)) { "The test did not let the answer start" }
+                    halfWritten(request, "Half an answer", read, rest)
+                }
+                else -> {
+                    if (asked(request, "The next one?")) check(next.await(15, TimeUnit.SECONDS)) { "The test did not let the next answer come" }
+                    checkNotNull(openAi.answer(request))
+                }
+            }
+        }
+        openAi.reply = { 200 to FakeOpenAi.stream("An answer") }
+        fun shown() = questions(model.uiState)
+
+        try {
+            model.tutoring.ask("The first one?")
+            until("answered the first question") { shown().lastOrNull()?.done == true }
+            model.tutoring.ask("Half written?")
+            until("sent the question") { sent.count == 0L }
+            // From here the main thread shows nothing until the next question is asked: what's read is on its way.
+            start.countDown()
+            assertTrue(read.await(15, TimeUnit.SECONDS))
+
+            model.tutoring.ask("The next one?")
+            idle()
+            assertEquals(listOf("The first one?", "The next one?"), shown().map { it.question })
+            assertEquals(LineQuestion("The next one?"), shown().last())
+
+            next.countDown()
+            until("answered the next question") { shown().last().done }
+            assertEquals(LineQuestion("The next one?", "An answer", done = true), shown().last())
+        } finally {
+            listOf(start, rest, next).forEach { it.countDown() }
+        }
+    }
+
+    /**
+     * ChatGPT's answer to [request] with [written] and no more until [rest] counts down; [read] counts down once
+     * that much was read, so a test can act while an answer is half written.
+     */
+    private fun halfWritten(request: Request, written: String, read: CountDownLatch, rest: CountDownLatch): Response {
+        val first = Buffer().writeUtf8(FakeOpenAi.stream(written, end = null))
+        val source = object : Source {
+            override fun read(sink: Buffer, byteCount: Long): Long {
+                if (!first.exhausted()) return first.read(sink, byteCount)
+                read.countDown()
+                check(rest.await(15, TimeUnit.SECONDS)) { "The test did not let the answer end" }
+                return -1
+            }
+
+            override fun timeout(): Timeout = Timeout.NONE
+
+            override fun close() = Unit
+        }
+        return FakeSpotify.html(request, "").newBuilder().body(source.buffer().asResponseBody(null)).build()
     }
 
     @Test

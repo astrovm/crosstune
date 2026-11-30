@@ -45,7 +45,7 @@ class CoversTest {
                 }
             }
         }
-        composeRule.waitUntil(5_000) { color != null && coverShown() }
+        composeRule.waitUntilRunningMain { color != null && coverShown() }
         val first = color
         val asked = fake.requestedUrls.size
         shown = false
