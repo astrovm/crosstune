@@ -1286,6 +1286,8 @@ class PlaybackTest {
         assertEquals(PlaybackClock(5_000, PLAYED_AT), checkNotNull(seen.last()).clock)
         assertFalse(checkNotNull(seen.last()).ad)
         assertEquals(90_000L, checkNotNull(seen.last()).durationMs)
+        // A link's length may be off by as much as any two recordings of the song are.
+        assertFalse(checkNotNull(followed(edit.copy(lengthMs = 90_000 + ExactMatcher.SAME_LENGTH_MS)).last()).ad)
         // Not when nothing's asked: a short version heard without a link still waits for "its ad" to end (Issue #1222).
         assertTrue(checkNotNull(followed(edit.copy(lengthMs = null)).last()).ad)
     }
