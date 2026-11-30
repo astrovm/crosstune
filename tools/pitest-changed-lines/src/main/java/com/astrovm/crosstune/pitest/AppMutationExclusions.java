@@ -79,6 +79,7 @@ final class AppMutationExclusions {
                     change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-");
             case "LyricsScreen.kt" -> lyricsDecoration(method, change);
             case "PracticeList.kt" -> practiceListDecoration(mutation, method, change);
+            case "CardTypesPanel.kt" -> cardKindDecoration(mutation.getClassName().asInternalName(), method, change);
             // These glyphs mark already-labelled settings and alerts. Their words and actions stay in scope.
             case "SettingsScreen.kt" -> LABELLED_SETTINGS_ICONS.contains(method) && appIcon(change);
             case "CrosstuneScreen.kt" -> (method.equals("NoticeStrip$lambda$0") || method.equals("ErrorCard$lambda$1")) && appIcon(change) ||
@@ -195,6 +196,16 @@ final class AppMutationExclusions {
         return mutation.getId().getLocation().getMethodDesc().startsWith(
             "(Landroidx/compose/material3/SwipeToDismissBoxState;Landroidx/compose/foundation/layout/RowScope;") &&
             (change.equals("negated conditional") || change.equals(CALL + "com/astrovm/crosstune/CrosstuneScreenKt::RemoveBackground"));
+    }
+
+    private static boolean cardKindDecoration(String owner, String method, String change) {
+        // The glyphs beside Fix reading and New kind, and the space after the first. Their words and taps stay in scope.
+        if (owner.equals("com/astrovm/crosstune/ComposableSingletons$CardTypesPanelKt")) {
+            return (method.equals("lambda__367918779$lambda$0") || method.equals("lambda_1897824761$lambda$0")) &&
+                (appIcon(change) || change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer"));
+        }
+        // The fill and outline of a kind that's on. Its switch state stays in scope.
+        return owner.equals("com/astrovm/crosstune/CardTypesPanelKt") && method.equals("KindFrame") && change.equals("negated conditional");
     }
 
     private static boolean appIcon(String change) {

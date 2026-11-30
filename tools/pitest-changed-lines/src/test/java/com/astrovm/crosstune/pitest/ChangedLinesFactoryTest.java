@@ -141,6 +141,23 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void aKindOfCardsLitLookAndTheGlyphsBesideItsButtonsAreDecorationButItsSwitchIsNot() {
+        String glyph = "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc";
+        String kinds = "com/astrovm/crosstune/CardTypesPanelKt";
+        String panel = "CardTypesPanel.kt";
+        assertTrue(AppMutationExclusions.ignore(changedCall(kinds, panel, "KindFrame", "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(kinds, panel, "KindRow$lambda$0", "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(kinds, panel, "KindFrame", "removed call to androidx/compose/material3/SurfaceKt::Surface-T9BRK9s")));
+        String beside = "com/astrovm/crosstune/ComposableSingletons$CardTypesPanelKt";
+        String space = "removed call to androidx/compose/foundation/layout/SpacerKt::Spacer";
+        assertTrue(AppMutationExclusions.ignore(changedCall(beside, panel, "lambda__367918779$lambda$0", glyph)));
+        assertTrue(AppMutationExclusions.ignore(changedCall(beside, panel, "lambda__367918779$lambda$0", space)));
+        assertTrue(AppMutationExclusions.ignore(changedCall(beside, panel, "lambda_1897824761$lambda$0", glyph)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(beside, panel, "lambda_1897824761$lambda$0", "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(beside, panel, "lambda_1897824762$lambda$0", glyph)));
+    }
+
+    @Test
     public void aTestAccessorDoesNotExcludeTheAppsAccessToTheSameValue() {
         String activity = "com/astrovm/crosstune/MainActivity";
         String file = "MainActivity.kt";

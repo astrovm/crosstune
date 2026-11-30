@@ -1,10 +1,25 @@
 package com.astrovm.crosstune
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.view.KeyEvent
+import androidx.activity.BackEventCompat
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -12,15 +27,18 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
@@ -58,6 +76,7 @@ class CardTypesPanelTest {
     private val changes = mutableListOf<List<CardType>>()
     private val readAs = mutableListOf<List<String>>()
     private var replays = 0
+    private lateinit var back: OnBackPressedDispatcher
 
     private fun show(line: SavedLine = japanese, turned: Boolean = false, caughtUp: Boolean = false, sound: LineSound = LineSound.NONE, learning: Learning = Learning()) {
         state = UiState(
@@ -69,7 +88,10 @@ class CardTypesPanelTest {
             onReadCardAs = { readAs += it },
             onReplayLine = { replays++ }
         )
-        composeRule.setContent { CrosstuneTheme { PracticeScreen(state, actions) } }
+        composeRule.setContent {
+            back = checkNotNull(LocalOnBackPressedDispatcherOwner.current) { "Expected a back dispatcher" }.onBackPressedDispatcher
+            CrosstuneTheme { PracticeScreen(state, actions) }
+        }
         composeRule.waitForIdle()
     }
 
@@ -84,6 +106,43 @@ class CardTypesPanelTest {
     }
 
     private val read get() = state.cardTypes.first { it.id == READ_TYPE }
+
+    private fun pressBack() {
+        composeRule.runOnIdle { back.onBackPressed() }
+        composeRule.waitForIdle()
+    }
+
+    /** Back as Android gives it to the menu open over the screen, which has its own window. */
+    private fun pressBackOnTheMenu() {
+        val root = composeRule.onNode(isPopup()).fetchSemanticsNode().root
+        val window = (root as ViewRootForTest).view.rootView
+        composeRule.runOnUiThread {
+            window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+            window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
+        }
+        composeRule.waitForIdle()
+    }
+
+    private fun width(node: SemanticsNodeInteraction): Dp = node.getBoundsInRoot().let { it.right - it.left }
+
+    /** A swipe back held halfway, looked at, then let go of without going back. */
+    private fun halfSwipedBack(look: () -> Unit) {
+        val edge = { progress: Float -> BackEventCompat(10f, 500f, progress, BackEventCompat.EDGE_LEFT) }
+        composeRule.runOnIdle {
+            back.dispatchOnBackStarted(edge(0f))
+            back.dispatchOnBackProgressed(edge(0.5f))
+        }
+        composeRule.waitForIdle()
+        look()
+        composeRule.runOnIdle { back.dispatchOnBackCancelled() }
+        composeRule.waitForIdle()
+    }
+
+    /** How many of [image]'s pixels in its columns [from] to [to] aren't its top left corner's color. */
+    private fun ink(image: Bitmap, from: Int, to: Int): Int {
+        val ground = image.getPixel(0, 0)
+        return (from until to).sumOf { x -> (0 until image.height).count { y -> image.getPixel(x, y) != ground } }
+    }
 
     @Test
     @Config(fontScale = 2f)
@@ -107,6 +166,23 @@ class CardTypesPanelTest {
                 assertTrue("$mark is $letter", listOf(14.dp * 0.85f, 24.dp * 0.85f).any { (it - letter).value in -0.5f..0.5f })
             }
         }
+    }
+
+    @Test
+    fun eachSidesMarksAreInTheOrderTheSideShowsThemWithTheArrowBetweenTheSides() {
+        show(japanese)
+        // In front, the words and what they mean; behind, the sound, how they read and the same in Latin letters.
+        state = state.copy(cardTypes = listOf(CardType("marks", "Marks", true, CardOptions(CardSide(translation = true), CardSide(words = false, sound = true, readings = true, latin = true)))))
+        openOptions()
+        val glyphs = composeRule.onAllNodesWithText(Script.JAPANESE.glyph, useUnmergedTree = true)
+        // The first of the front's marks big at the start, then all of each side small.
+        assertEquals(2, glyphs.fetchSemanticsNodes().size)
+        val small = (0 until 2).map { glyphs[it].getBoundsInRoot() }.maxBy { it.left }
+        val kana = composeRule.onNodeWithText("あ", useUnmergedTree = true).getBoundsInRoot()
+        val latin = composeRule.onNodeWithText("a", useUnmergedTree = true).getBoundsInRoot()
+        // Between the words and how they read: what they mean, the arrow and the sound, each 14 dp with 4 dp around.
+        assertEquals(4 * 4f + 3 * 14f, (kana.left - small.right).value, 1f)
+        assertTrue("Latin letters come after the reading", latin.left > kana.right)
     }
 
     @Test
@@ -139,6 +215,14 @@ class CardTypesPanelTest {
         // Back in the list, a second new one takes the next free name.
         composeRule.onNodeWithText(string(R.string.card_type_new)).performClick()
         assertEquals("type1", state.cardTypes.last().id)
+        // With that one kept, the one after it.
+        composeRule.onNodeWithContentDescription(string(R.string.back_button)).performClick()
+        composeRule.onNodeWithText(string(R.string.card_type_new)).performClick()
+        assertEquals(listOf("type1", "type2"), state.cardTypes.map { it.id }.takeLast(2))
+        // Deleted, it's the list that's left, so one Back closes the options.
+        composeRule.onNodeWithContentDescription(string(R.string.card_type_delete)).performClick()
+        pressBack()
+        composeRule.onNodeWithTag("practice-card-options").assertDoesNotExist()
     }
 
     @Test
@@ -148,13 +232,18 @@ class CardTypesPanelTest {
         edit(string(R.string.card_type_read))
         composeRule.onNodeWithContentDescription(string(R.string.card_type_reset)).assertDoesNotExist()
         composeRule.onNodeWithContentDescription(string(R.string.card_type_delete)).assertDoesNotExist()
-        composeRule.onNodeWithContentDescription(string(R.string.lyrics_translation)).performClick()
+        val translation = composeRule.onNodeWithContentDescription(string(R.string.lyrics_translation))
+        translation.assertIsOff().performClick()
+        translation.assertIsOn()
         assertFalse(state.cardTypes.first().options.front.translation == DEFAULT_CARD_TYPES.first().options.front.translation)
         composeRule.onNodeWithContentDescription(string(R.string.card_type_reset)).performClick()
         assertEquals(DEFAULT_CARD_TYPES.first(), read)
-        // And back to the list.
+        // And back to the list, the card is itself again rather than the side that was being set.
+        val layer = composeRule.onNodeWithTag("card-layer-${R.string.lyrics_translation}", useUnmergedTree = true)
+        layer.assertExists()
         composeRule.onNodeWithContentDescription(string(R.string.back_button)).performClick()
         composeRule.onNodeWithContentDescription(string(R.string.card_type_hear)).assertExists()
+        layer.assertDoesNotExist()
     }
 
     @Test
@@ -162,13 +251,85 @@ class CardTypesPanelTest {
         show()
         openOptions()
         edit(string(R.string.card_type_read))
-        composeRule.onNodeWithText(string(R.string.practice_back)).performClick()
+        composeRule.onNodeWithText(string(R.string.practice_front)).assertIsSelected()
+        composeRule.onNodeWithText(string(R.string.practice_back)).assertIsNotSelected().performClick()
+        composeRule.onNodeWithText(string(R.string.practice_back)).assertIsSelected()
+        composeRule.onNodeWithText(string(R.string.practice_front)).assertIsNotSelected()
         composeRule.onNodeWithContentDescription(string(R.string.lyrics_translation)).performClick()
         assertEquals(DEFAULT_CARD_TYPES.first().options.front, read.options.front)
         assertFalse(DEFAULT_CARD_TYPES.first().options.back.translation == read.options.back.translation)
         composeRule.onNodeWithText(string(R.string.practice_front)).performClick()
         composeRule.onNodeWithContentDescription(string(R.string.lyrics_translation)).performClick()
         assertEquals(DEFAULT_CARD_TYPES.first().options.front.translation, !read.options.front.translation)
+    }
+
+    @Test
+    fun aSwipeBackTakesAwayOnlyWhatsOnTopInTheOptions() {
+        show(turned = true)
+        openOptions()
+        val panel = composeRule.onNodeWithTag("practice-card-options")
+        val whole = width(panel)
+        // In the list, it's the options that go, a tenth smaller all the way.
+        halfSwipedBack { assertEquals(whole.value * 0.95f, width(panel).value, 0.5f) }
+        assertEquals(whole.value, width(panel).value, 0.5f)
+        // Setting a kind, the options stay and the kind goes.
+        edit(string(R.string.card_type_read))
+        val name = composeRule.onNode(hasSetTextAction())
+        val field = width(name)
+        halfSwipedBack {
+            assertEquals(whole.value, width(panel).value, 0.5f)
+            assertEquals(field.value * 0.95f, width(name).value, 0.5f)
+        }
+        pressBack()
+        composeRule.onNodeWithContentDescription(string(R.string.card_type_hear)).assertExists()
+        // Fixing the reading, the same.
+        composeRule.onNodeWithText(string(R.string.practice_fix_reading)).performClick()
+        val title = composeRule.onNodeWithText(string(R.string.practice_fix_reading))
+        val words = width(title)
+        halfSwipedBack {
+            assertEquals(whole.value, width(panel).value, 0.5f)
+            assertEquals(words.value * 0.95f, width(title).value, 0.5f)
+        }
+        pressBack()
+        composeRule.onNodeWithContentDescription(string(R.string.card_type_hear)).assertExists()
+        pressBack()
+        panel.assertDoesNotExist()
+    }
+
+    @Test
+    fun theWayTheWordsAreWrittenShowsWithACheck() {
+        show()
+        openOptions()
+        edit(string(R.string.card_type_read))
+        val words = composeRule.onNodeWithContentDescription(string(R.string.visuals_show_words))
+        // The end of each choice, where the check goes.
+        fun mark(choice: Int): Int {
+            words.performTouchInput { longClick() }
+            val image = composeRule.onNodeWithText(string(choice)).captureToImage().asAndroidBitmap()
+            val end = with(composeRule.density) { 12.dp.roundToPx() }
+            val ink = ink(image, image.width - end - with(composeRule.density) { 24.dp.roundToPx() }, image.width - end)
+            pressBackOnTheMenu()
+            return ink
+        }
+        // As the lyrics write them at first, then as written, once picked.
+        val picked = mark(R.string.card_words_as_lyrics)
+        val other = mark(R.string.lyrics_display_original)
+        assertTrue("checked $picked, not $other", picked > other)
+        words.performTouchInput { longClick() }
+        composeRule.onNodeWithText(string(R.string.lyrics_display_original)).performClick()
+        assertTrue(mark(R.string.lyrics_display_original) > mark(R.string.card_words_as_lyrics))
+    }
+
+    @Test
+    fun aDragWithOneFingerOnALineChangesNothing() {
+        show()
+        openOptions()
+        edit(string(R.string.card_type_read))
+        changes.clear()
+        // Off the line, so it's not a tap either.
+        composeRule.onNodeWithContentDescription(string(R.string.lyrics_translation)).performTouchInput { swipe(center, Offset(width * 2f, centerY)) }
+        composeRule.waitForIdle()
+        assertEquals(emptyList<List<CardType>>(), changes)
     }
 
     @Test
@@ -185,10 +346,20 @@ class CardTypesPanelTest {
         show()
         openOptions()
         edit(string(R.string.card_type_read))
+        // How it reads goes over the words, written out on its line.
+        assertEquals(1, composeRule.onAllNodes(hasText("よぞらをみあげて"), useUnmergedTree = true).fetchSemanticsNodes().size)
         val words = composeRule.onNodeWithContentDescription(string(R.string.visuals_show_words))
+        // Held, it offers the ways to write it, and Back puts them away again with nothing picked.
+        words.performTouchInput { longClick() }
+        composeRule.onNodeWithText(string(R.string.lyrics_display_kana)).assertExists()
+        pressBackOnTheMenu()
+        composeRule.onNodeWithText(string(R.string.lyrics_display_kana)).assertDoesNotExist()
+        composeRule.onNodeWithTag("practice-card-options").assertExists()
         words.performTouchInput { longClick() }
         composeRule.onNodeWithText(string(R.string.lyrics_display_kana)).performClick()
         assertEquals(WordsAs.KANA, read.options.front.wordsAs)
+        // Picked, the choices go.
+        composeRule.onNodeWithText(string(R.string.lyrics_display_latin)).assertDoesNotExist()
         // Not as written any more, nothing goes over the words.
         composeRule.onNodeWithContentDescription(string(R.string.lyrics_readings)).assertDoesNotExist()
         composeRule.onNodeWithContentDescription(string(R.string.visuals_show_words)).performTouchInput { longClick() }
@@ -275,7 +446,7 @@ class CardTypesPanelTest {
         fun act(label: String, name: Int) {
             composeRule.runOnUiThread {
                 val node = composeRule.onNodeWithContentDescription(string(name)).fetchSemanticsNode()
-                node.config[SemanticsActions.CustomActions].first { it.label == label }.action()
+                assertTrue(label, node.config[SemanticsActions.CustomActions].first { it.label == label }.action())
             }
             composeRule.waitForIdle()
         }
@@ -326,6 +497,8 @@ class CardTypesPanelTest {
         show(turned = true)
         openOptions()
         composeRule.onNodeWithText(string(R.string.practice_fix_reading)).performClick()
+        // It says what it's for over the fields.
+        composeRule.onNodeWithText(string(R.string.practice_fix_reading)).assertExists()
         composeRule.onNodeWithText(string(R.string.save_button)).performClick()
         assertEquals(listOf(listOf("よぞら", "みあ")), readAs)
         // Back in the list.
