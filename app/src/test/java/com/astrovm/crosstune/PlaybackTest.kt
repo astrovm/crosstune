@@ -97,6 +97,8 @@ class PlaybackTest {
     @Before
     fun nothingAskedYet() {
         AppAsked.calls.clear()
+        // The phone's clock starts over: one left later by a test before would answer for times it never got to.
+        AnsweredByNow.phone = 0
     }
 
     @After
@@ -1326,6 +1328,9 @@ class PlaybackTest {
         // And a song as long as the longest ad is longer than any.
         said(17_066)
         assertEquals(LONGEST_AD_MS, playback.recording(asked.copy(lengthMs = LONGEST_AD_MS))?.lengthMs)
+        // However short it says it is, it's an ad.
+        said(1)
+        assertEquals(LONGEST_AD_MS, playback.recording(asked.copy(lengthMs = LONGEST_AD_MS))?.lengthMs)
     }
 
     @Test
@@ -2061,6 +2066,57 @@ class PlaybackTest {
             .setState(PlaybackState.STATE_PLAYING, 1_000, 2f, NOW + 1_000).build())
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS))
         assertEquals(1_000L, seen.now().clock.positionAt(NOW + 1_000))
+    }
+
+    /** A 10 s ad of Faded's, played at [speed] up to its end, then the song's length, [untimed] and its start, as the getter says it. */
+    private fun anAdEndsInto(speed: Float = 1f, untimed: PlaybackState? = null, start: PlaybackState): MutableList<Following?> {
+        val music = youTubeMusic("Faded", "Alan Walker", 10_000, updated = NOW, item = 26)
+        shadowOf(music).setPlaybackState(PlaybackState.Builder(recorded(PlaybackState.STATE_PLAYING, NOW - 10_000, 26, 0))
+            .setState(PlaybackState.STATE_PLAYING, 0, speed, NOW - 10_000).build())
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        shadowOf(music).executeOnPlaybackStateChanged(PlaybackState.Builder(recorded(PlaybackState.STATE_PLAYING, NOW, 26, 100))
+            .setState(PlaybackState.STATE_PLAYING, 100, speed, NOW).build())
+        shadowOf(Looper.getMainLooper()).idle()
+        music.says("Faded", "Alan Walker", 40_000)
+        untimed?.let {
+            shadowOf(music).executeOnPlaybackStateChanged(it)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        shadowOf(music).setPlaybackState(start)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS))
+        return seen
+    }
+
+    @Test
+    fun anAdSaidToPlayAtNoSpeedPlaysAtItsOwn() {
+        allow()
+        val start = PlaybackState.Builder(recorded(PlaybackState.STATE_PLAYING, NOW + 1_000, 26, 1_000))
+            .setState(PlaybackState.STATE_PLAYING, 1_000, 0f, NOW + 1_000).build()
+        assertEquals(1_000L, anAdEndsInto(speed = 0f, start = start).now().clock.positionAt(NOW + 1_000))
+    }
+
+    @Test
+    fun theStartOfAnotherQueueItemOfTheSameNameIsNoAdsEnd() {
+        allow()
+        // The same song next in the queue: what played before may well have been the song, so its length is kept.
+        anAdEndsInto(start = recorded(PlaybackState.STATE_PLAYING, NOW + 1_000, 27, 1_000))
+        assertEquals(listOf(10_000L, 40_000L), keptLengths("Faded", "Alan Walker"))
+    }
+
+    @Test
+    fun aStateSaidWithNoTimeCannotShowAnAdEnded() {
+        allow()
+        // With no time said, where it is can't be told, so the start that comes next proves nothing either.
+        val untimed = PlaybackState.Builder(recorded(PlaybackState.STATE_PLAYING, NOW, 26, 0)).setState(PlaybackState.STATE_PLAYING, 0, 1f, 0).build()
+        anAdEndsInto(untimed = untimed, start = recorded(PlaybackState.STATE_PLAYING, NOW + 1_000, 26, 1_000))
+        assertEquals(listOf(10_000L, 40_000L), keptLengths("Faded", "Alan Walker"))
+    }
+
+    @Test
+    fun theSongsStartAfterItsAdForgetsTheAdsLength() {
+        allow()
+        anAdEndsInto(start = recorded(PlaybackState.STATE_PLAYING, NOW + 1_000, 26, 1_000))
+        assertEquals(listOf(40_000L), keptLengths("Faded", "Alan Walker"))
     }
 
     @Test

@@ -72,6 +72,13 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.ignore(changedCall(like, "Playback.kt", "getName", "replaced return value with \"\" for " + like + "::getName")));
         assertFalse(AppMutationExclusions.ignore(changedCall("com/astrovm/crosstune/Queued", "Playback.kt", "getAction",
             "replaced return value with \"\" for com/astrovm/crosstune/AppAction::getAction")));
+
+        String sessions = "com/astrovm/crosstune/MediaSessionPlayback";
+        String after = "(Ljava/util/List;Ljava/lang/Runnable;J)V";
+        assertTrue(AppMutationExclusions.ignore(changedCall(sessions, "Playback.kt", "scheduleQueueRefresh", after, boundary)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(sessions, "Playback.kt", "scheduleQueueRefresh", after, "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(sessions, "Playback.kt", "scheduleQueueRefresh", "(Ljava/util/List;Ljava/lang/Runnable;)V", boundary)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(sessions, "Playback.kt", "expireQueueWaits", after, boundary)));
     }
 
     private static MutationDetails changedCall(String owner, String file, String method, String change) {
