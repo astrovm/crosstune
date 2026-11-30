@@ -167,7 +167,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -2127,7 +2126,7 @@ internal fun <T> whilePlaying(following: Following, of: Any?, changesAt: (Long) 
 }
 
 /**
- * As [produceState], but made afresh when [keys] change, from [initial]: the composition they change in
+ * As [androidx.compose.runtime.produceState], but made afresh when [keys] change, from [initial]: the composition they change in
  * reads what's made for them, never what was made for the ones before, such as a line of the song
  * before, which the next song may not have.
  */
@@ -2469,8 +2468,9 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
     val text = state.lyricLines.getOrNull(index)?.text ?: state.lyrics.lines().getOrNull(index) ?: return
     val learning = state.learning
     val reading = learning.lines.getOrNull(index)
-    // Japanese loads its dictionary the first time, a moment better spent away from the screen.
-    val words by produceState(emptyList<Word>(), text, learning.script) { value = withContext(Dispatchers.Default) { Readings.words(text, learning.script) } }
+    // Japanese loads its dictionary the first time, a moment better spent away from the screen. Until then, and
+    // when the line is written again while open, no word is a link: one read for the line before would look up a word it isn't.
+    val words by produceFreshState({ emptyList<Word>() }, text, learning.script) { value = withContext(Dispatchers.Default) { Readings.words(text, learning.script) } }
     // Each word read as it shows over the line, once UtaTen or ChatGPT put a reading right.
     val shownWords = remember(words, reading) { reading?.let { Readings.asShown(words, it.parts) } ?: words }
     // A word whose reading is being marked wrong, and the flag to give the remote back to.
