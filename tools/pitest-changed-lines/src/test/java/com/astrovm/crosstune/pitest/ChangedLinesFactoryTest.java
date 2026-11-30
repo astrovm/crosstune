@@ -207,6 +207,20 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void onlyTheStepOfTheRecentUndoIdIsExcluded() {
+        String file = "MainViewModel.kt";
+        String model = "com/astrovm/crosstune/MainViewModel";
+        String entry = "(Lcom/astrovm/crosstune/HistoryEntry;)V";
+        String step = "Replaced integer addition with subtraction";
+        assertTrue(AppMutationExclusions.ignore(changedCall(model, file, "clearHistory", step)));
+        assertTrue(AppMutationExclusions.ignore(changedCall(model, file, "removeHistoryEntry", entry, step)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(model, file, "clearHistory", "removed call to com/astrovm/crosstune/HistoryStore::clear")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(model, file, "removeHistoryEntry", entry, "removed call to com/astrovm/crosstune/MainViewModel::setUiState")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(model, file, "undoClearHistory", step)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(model + "$clearHistory$1", file, "clearHistory", step)));
+    }
+
+    @Test
     public void recognizerFrameworkWiringDoesNotHideTheLabelOrTheLaunch() {
         String file = "SongRecognizers.kt";
         String recognizer = "com/astrovm/crosstune/SongRecognizer";

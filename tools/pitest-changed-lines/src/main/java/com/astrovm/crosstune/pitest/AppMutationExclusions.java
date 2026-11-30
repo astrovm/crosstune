@@ -103,7 +103,12 @@ final class AppMutationExclusions {
                 // The scope's block ends on its last launch, whose Job watchPlayingNow drops: it waits for the children, not the value.
                 mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MainViewModel$watchPlayingNow$2") &&
                     method.equals("invokeSuspend") && mutation.getId().getLocation().getMethodDesc().equals("(Ljava/lang/Object;)Ljava/lang/Object;") &&
-                    change.equals("replaced return value with null for com/astrovm/crosstune/MainViewModel$watchPlayingNow$2::invokeSuspend");
+                    change.equals("replaced return value with null for com/astrovm/crosstune/MainViewModel$watchPlayingNow$2::invokeSuspend") ||
+                // The undo id only has to differ from the last one for the screen to offer undo again, and a step down does too.
+                mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MainViewModel") &&
+                    (method.equals("clearHistory") && mutation.getId().getLocation().getMethodDesc().equals("()V") ||
+                        method.equals("removeHistoryEntry") && mutation.getId().getLocation().getMethodDesc().equals("(Lcom/astrovm/crosstune/HistoryEntry;)V")) &&
+                    change.equals("Replaced integer addition with subtraction");
             case "FloatingLyricsService.kt" -> SERVICE_LIFECYCLE.contains(change);
             // Android's Activity callback is separate from how the song is opened, which stays in scope.
             case "OpenSongActivity.kt" -> method.equals("onCreate") && change.equals(CALL + "android/app/Activity::onCreate");
