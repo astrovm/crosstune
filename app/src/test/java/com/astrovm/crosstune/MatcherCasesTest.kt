@@ -762,6 +762,22 @@ class MatcherCasesTest {
         assertEquals(cases.map(Case::main), cases.map(::find))
     }
 
+    // A spelling with ø or ü that matches no known title isn't the song. Nor is a row's name with its credit left off, or
+    // with nothing left, when the song's title is only marks: those leave no letters to match.
+    @Test
+    fun aLatinSpellingMustMatchAKnownTitle() {
+        val cases = listOf(row("Søng"), row("Søng(Mix)"), row("Søng (x) y)")).map { Case("only marks", null, title = "♪♪♪", songs = listOf(it)) } +
+            Case("another title", null, songs = listOf(row("Other Søng")))
+        assertEquals(cases.map { null }, cases.map(::find))
+    }
+
+    // A Latin spelling is held to how the Japanese name reads only when it writes a long vowel with a macron, as ō or ū.
+    @Test
+    fun aLatinSpellingIsHeldToTheJapaneseReadingOnlyWithAMacron() {
+        val opens = listOf("Tōkyou", "Tøukyou").map { find(Case(it, null, title = "Tokyo", japan = japanese("東京"), songs = listOf(row(it)))) }
+        assertEquals(listOf("song0", null), opens)
+    }
+
     @Test
     fun anArtistsVideoCanNameTheSongInAnotherScript() {
         val search = Case(
