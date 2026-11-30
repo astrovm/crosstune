@@ -67,6 +67,48 @@ class SettingsValuesNarrowTest {
         assertEquals(body.lineHeight.value * style.fontSize.value / body.fontSize.value, style.lineHeight.value, 0.01f)
     }
 
+    /** The value is drawn in its final size from the first frame on, with a mark or without, in a row where the mark's width decides the size: the row measures what it leaves the value in the pass that draws it, and does not draw once, learn the mark's width, and draw again. */
+    @Test
+    @Config(qualifiers = "de-w280dp-h2400dp-xxhdpi", fontScale = 2f)
+    fun aValueIsDrawnInOneSizeFromTheFirstFrameWithAMarkOrWithout() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent { CrosstuneTheme { SettingsScreen(UiState(), ScreenActions(), onBack = {}) } }
+        val name = testApp.getString(R.string.language_system_default)
+        val sizes = mutableMapOf<String, MutableList<Float>>()
+        repeat(7) { step ->
+            if (step > 0) composeRule.mainClock.advanceTimeByFrame()
+            for (value in composeRule.onAllNodes(hasText(name), useUnmergedTree = true).fetchSemanticsNodes()) {
+                var row: SemanticsNode? = value
+                while (row != null && SemanticsProperties.Role !in row.config) row = row.parent
+                val title = listOf(R.string.setting_theme, R.string.setting_language).map(testApp::getString).single { row?.hasText(it) == true }
+                val layout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>().also { value.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.single()
+                sizes.getOrPut(title) { mutableListOf() } += layout.layoutInput.style.fontSize.value
+            }
+        }
+        assertEquals("a row of the two is not drawn: $sizes", 2, sizes.size)
+        for ((title, drawn) in sizes) assertEquals("the value of $title is drawn in ${drawn.distinct()} over the frames, $drawn", 1, drawn.distinct().size)
+    }
+
+    /** Where not even the smallest size fits a word of the value, Android hyphenates it, as a last resort: no letter is cut off, and the hyphen is drawn. */
+    @Test
+    fun whereNotEvenTheSmallestSizeFitsAWordItIsHyphenatedAndNotCutOff() {
+        composeRule.setContent { CrosstuneTheme { SettingsScreen(UiState(), ScreenActions(), onBack = {}) } }
+        composeRule.waitForIdle()
+        val name = testApp.getString(R.string.language_system_default)
+        val language = testApp.getString(R.string.setting_language)
+        val value = composeRule.onAllNodes(hasText(name), useUnmergedTree = true).fetchSemanticsNodes().single { node ->
+            var row: SemanticsNode? = node
+            while (row != null && SemanticsProperties.Role !in row.config) row = row.parent
+            row?.hasText(language) == true
+        }
+        val drawn = mutableListOf<androidx.compose.ui.text.TextLayoutResult>().also { value.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.single()
+        assertEquals("the value is not in the smallest size", 7f, drawn.layoutInput.style.fontSize.value, 0.01f)
+        assertTrue("$name is on ${drawn.lineCount} line, not hyphenated", drawn.lineCount > 1)
+        assertEquals("a letter of $name is cut off", name, (0 until drawn.lineCount).joinToString("") { name.substring(drawn.getLineStart(it), drawn.getLineEnd(it, visibleEnd = true)) })
+        assertTrue("no line of $name ends in a drawn hyphen", (0 until drawn.lineCount - 1).any { drawn.getLineRight(it) - drawn.getLineLeft(it) > drawn.lettersWide(it) + 0.5f })
+        assertTrue("$name is cut short", (0 until drawn.lineCount).none { drawn.isLineEllipsized(it) })
+    }
+
     private fun SemanticsNode.hasText(text: String): Boolean =
         (SemanticsProperties.Text in config && config[SemanticsProperties.Text].any { it.text == text }) || children.any { it.hasText(text) }
 }

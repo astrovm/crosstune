@@ -108,31 +108,49 @@ class MenuValuesNarrowTest {
         return checkNotNull(row) { "no row around ${value.config[SemanticsProperties.Text]}" }
     }
 
-    /** The chevron is not cut off at the row's end: it has its 18 dp after the value, in a row of the largest font too. */
-    @Test
-    fun theChevronHasItsRoomAfterTheValue() {
-        menu(null)
-        val value = composeRule.onAllNodes(hasText("ChatGPT") and hasAnyAncestor(hasTestTag(DISPLAY_OPTIONS_TAG)), useUnmergedTree = true).onFirst().fetchSemanticsNode()
-        val chevron = with(composeRule.density) { 18.dp.toPx() }
+    /** A value's chevron is drawn: it has its 18 dp after the value's words, in the row, and something other than the card's color is in them. */
+    private fun assertChevronAfter(into: String?, text: String, lines: Int) {
+        menu(into)
+        val value = composeRule.onAllNodes(hasText(text) and hasAnyAncestor(hasTestTag(DISPLAY_OPTIONS_TAG)), useUnmergedTree = true).onFirst().fetchSemanticsNode()
+        val dp = composeRule.density.density
+        assertEquals("$text is on ${value.textLines()} lines", lines, value.textLines())
         val end = rowOf(value).boundsInRoot.right
-        assertTrue("ChatGPT ends at ${value.boundsInRoot.right} px with no room for the chevron before the row's end, $end", value.boundsInRoot.right + chevron <= end + 0.5f)
-    }
-
-
-    /** The chevron is drawn: where it should be, 2 dp after the value, something other than the card's color is. */
-    @Test
-    fun theChevronIsDrawnRightAfterTheValue() {
-        menu(null)
-        val value = composeRule.onAllNodes(hasText("ChatGPT") and hasAnyAncestor(hasTestTag(DISPLAY_OPTIONS_TAG)), useUnmergedTree = true).onFirst().fetchSemanticsNode()
+        assertTrue("$text ends at ${value.boundsInRoot.right} px with no room for the chevron before the row's end, $end", value.boundsInRoot.right + 18 * dp <= end + 0.5f)
         val card = composeRule.onNodeWithTag(DISPLAY_OPTIONS_TAG)
         val image = card.captureToImage().asAndroidBitmap()
         val origin = card.fetchSemanticsNode().boundsInRoot
-        val dp = composeRule.density.density
         val from = (value.boundsInRoot.right - origin.left + 2 * dp).toInt()
         val middle = (value.boundsInRoot.center.y - origin.top).toInt()
         val background = image.getPixel(from + (18 * dp).toInt(), middle)
         val drawn = (from until from + (16 * dp).toInt()).any { x -> (middle - (6 * dp).toInt()..middle + (6 * dp).toInt()).any { y -> image.getPixel(x, y) != background } }
-        assertTrue("nothing is drawn after ChatGPT, at $from..${from + 16 * dp} px, $middle px down", drawn)
+        assertTrue("nothing is drawn after $text, at $from..${from + 16 * dp} px, $middle px down", drawn)
+    }
+
+    private fun SemanticsNode.textLines(): Int = mutableListOf<androidx.compose.ui.text.TextLayoutResult>().also { config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.single().lineCount
+
+    @Test
+    fun aValueOnALineHasItsChevronAfterIt() = assertChevronAfter(null, "ChatGPT", 1)
+
+    @Test
+    fun aValueOnTwoLinesHasItsChevronToo() = assertChevronAfter(null, "App-Sprache", 2)
+
+    @Test
+    fun theLongestValueOnThreeLinesWithItsFlagHasItsChevronToo() = assertChevronAfter("en-GB", "English (United Kingdom)", 3)
+
+    /** At a density that is not a whole number each part of a row rounds on its own: the room the value is sized for is the room its text has, to the pixel. */
+    @Test
+    @Config(qualifiers = "de-w200dp-h2400dp-208dpi", fontScale = 2f)
+    fun atADensityThatIsNotWholeTheValueIsSizedForTheRoomItsTextHas() {
+        val menu = menu(null)
+        val drawn = menu.layoutOf("App-Sprache")
+        val value = composeRule.onAllNodes(hasText("App-Sprache") and hasAnyAncestor(hasTestTag(DISPLAY_OPTIONS_TAG)), useUnmergedTree = true).onFirst().fetchSemanticsNode()
+        assertEquals("the density is 1.3", 1.3f, composeRule.density.density, 0.001f)
+        // The words are measured in the room the text is given, whatever rounding the row's parts have.
+        assertTrue("the widest word is ${menu.widest("App-Sprache", drawn.layoutInput.style)} px in the ${value.size.width} px its text has", menu.widest("App-Sprache", drawn.layoutInput.style) <= value.size.width)
+        assertEquals(listOf("App-", "Sprache"), (0 until drawn.lineCount).map { "App-Sprache".substring(drawn.getLineStart(it), drawn.getLineEnd(it, visibleEnd = true)) })
+        val row = rowOf(value).boundsInRoot
+        val chevron = with(composeRule.density) { 2.dp.roundToPx() + 16.dp.roundToPx() }
+        assertEquals("the text and its chevron are not the row's width, a pixel is lost to a rounding", row.right, value.boundsInRoot.right + chevron, 0.5f)
     }
 
     /** Tapping the row opens its choices, and picking one closes them. */
