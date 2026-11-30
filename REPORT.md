@@ -519,3 +519,109 @@ A second review read the review fixes at `14a4046d`. It gave 4 items. I checked 
     a. `2e6748e5` fix(matcher): open a Deezer artist link's own artist on TIDAL and search a name two artists share
     b. `e6281a5c` test(extension): open TIDAL's search when every album Deezer lists is gone
     c. `3629a842` docs(matcher): say what each of Deezer's error codes does to a lookup
+
+## 10. Most fans
+
+Your decision on item 88: from a name only, Deezer's artist of that name with the most fans is taken when it has at least 100 times the fans of every other artist of the name. The change is on `fix/tidal-search`, in the app and the extension, with the mutant left by CI's mutation testing on `3629a842`.
+
+### Result of each item
+
+92. **The rule: done in `2ee21329`, app and extension.**
+    a. App: `ExactMatcher.likeliestArtist`, used by `artistIsrc`. Extension: `likeliestArtist` in `extension/src/matcher.ts`, used by `artistIsrc`.
+    b. One artist of the name: that artist, as before. Its fans are not read.
+    c. Two or more: they are ranked by `nb_fan`. The first is taken only if it has more fans than the second and at least 100 times as many. Else no ISRC, so TIDAL's search opens, as before.
+    d. If any artist of the name has no `nb_fan`, or one that is not a number, no artist is taken, so TIDAL's search opens.
+    e. "More fans than the second" makes 0 against 0 a search, not a pick.
+    f. A Deezer artist link still uses its own ID, with no search by the name. Its tests did not change and still pass.
+    g. The 100 is one named constant in each code base: `FANS_AHEAD` in `ExactMatcher`'s companion and in `matcher.ts`. Its comment names the measurements of 2026-11-30.
+    h. The code's comment and README's TIDAL line say that a link to a far less known artist of the same name now opens the famous one.
+93. **`nb_fan` is in Deezer's artist search answer, measured live.** I asked `search/artist?q=NAME` (limit 10) for the 11 names on 2026-11-30. All 110 artists had `nb_fan` as a whole number. Both code bases read that same answer: the app through `searchDeezer`, the extension through `apis.deezerSearch`, and neither drops fields. The tests use the real trimmed answers and pass through both.
+94. **The fans today, measured live, each artist of the name:**
+
+    | Name | Of the name | Right artist (fans) | Others (fans) | Times the next |
+    |---|---|---|---|---|
+    | Low | 4 | 4377 (22,813) | 15067435 (66), 413552201 (2), 373235161 (1) | 345 |
+    | Can | 2 | 2344 (32,305) | 10671621 (61) | 529 |
+    | Yello | 3 | 3353 (46,509) | 72290522 (26), 99005492 (20) | 1,788 |
+    | Ride | 3 | 1303 (25,244) | 14054081 (22), 107311472 (19) | 1,147 |
+    | Lamb | 3 | 246 (38,199) | 6774319 (52), 381878991 (44) | 734 |
+    | shame | 1 | 11263136 (18,524) | none | |
+    | Queen | 1 | 412 (12,891,492) | none | |
+    | Free | 1 | 7525 (52,078) | none | |
+    | Live | 1 | 168 (87,629) | none | |
+    | Train | 3 | 685 (1,024,180) | 14370749 (25), 285618621 (6) | 40,967 |
+    | Bush | 4 | 1551 (218,130) | 328834751 (113), 11656353 (26), 150278862 (2) | 1,930 |
+
+    a. Low is 345 times its namesake, not 500. Your message said at least 500 times in all 6 names. 345 is still above 100, so the rule picks the band.
+    b. The smallest margin is Low's, at 3.5 times the rule's 100.
+    c. Queen, Free, Live, Train and Bush are found by the first path (a song by the name), so the rule does not run for them today. Train and Bush would pass it too.
+95. **Tests, app and extension: each new or changed case fails before the change, measured.** The before runs use the matcher of `3629a842` with the new tests.
+    a. Can from a name, the full artist search (2344 with 32,304 fans in the fixture, 10671621 with 61): opens 3544811, asks `artist/2344/top` and nothing of 10671621. Before, app: `expected:<https://tidal.com/browse/artist/3544811> but was:<null>`. The extension gave TIDAL's search for `Can`.
+    b. Yello, 3 of the name: opens 71663554 by ISRC DEUM70500258, from the real answers. New fixtures: `deezer-search-track-yello`, `deezer-search-artist-yello`, `deezer-artist-top-yello`, `deezer-track-yello` and `tidal-tracks-isrc-yello`, in both test folders. Before: the app got `null`, the extension TIDAL's search.
+    c. The reviewer's Low order (the namesake 15067435 listed first), from the name and from the Spotify link: opens the band's 19151, asks `artist/4377/top` and nothing of 15067435. The app test is now `anArtistNamedLikeOthersOnDeezerIsTheOneWithFarTheMostFans`. Before: `expected:<Found(url=https://tidal.com/browse/artist/19151)> but was:<Missing>`.
+    d. A made-up pair, "The Quiet Harbor", with the artist with more fans listed second: 10,000 against 100 opens TIDAL artist 100. 9,999 against 100, 9,900 against 100 (99 times), 0 against 0, a `null` count, a count that is not a number ("many") and no count at all each give TIDAL's search, with no `/top` and no TIDAL request. Before, 10,000 against 100 gave the search: `expected:<https://tidal.com/browse/artist/100> but was:<null>`.
+    e. Unchanged and still passing: one artist of the name opens (with no `nb_fan`, as in the one-CAN case), and a Deezer link opens its own artist.
+    f. Before, 4 app tests and 4 extension tests failed. Each extension test gave TIDAL's search where it expected the artist. After, all pass.
+96. **Hand mutants of the rule, all killed, measured.**
+    a. App: `most > next &&` removed, `>=` made `>`, `size < 2` made `< 1`, and the missing count made `0` instead of no artist. Each fails at least one new test.
+    b. Extension: the same 4, plus the sort removed and `FANS_AHEAD` made 99. Each fails at least one new test.
+97. **The mutant CI left, `ExactMatcher.kt:191`, the call to `LookupCache::save` in `lookup`: older than this PR, now killed in `eca87d9b`.**
+    a. The call is not the new path for a Deezer link's answer. `main` has the same `.also { cache?.save() }` on the same line, added in `ecd40205`. This PR only changed the line's parameters, so the mutant is new to CI's run but not to the code.
+    b. What keeps a Deezer link's answer apart from the name's is the cache key, which includes `MusicMetadata.url`. `save` writes the cache to disk for the next launch.
+    c. New test `aDeezerLinksOwnArtistIsKeptForTheLinkAloneAcrossLaunches`: a lookup of Deezer's link to Low 4377 finds TIDAL 19151 and is saved to a cache file. A new matcher on the same file, offline, gives the same answer from the link with no request. The name "Low" without the link is not given that answer: it is looked up, so it asks, and offline it fails.
+    d. With `cache?.save()` removed: `expected:<Found(url=https://tidal.com/browse/artist/19151, lasting=true)> but was:<Failed>`. With it: passes.
+
+### Measurements
+
+98. **Live, before and after, with `TRACE=1 node scripts/try.mjs LINK tidal`, the 11 Spotify artist links.** Before is section 9's after, at `3629a842`. After is this change. A 403 from Deezer was retried: shame, Lamb and Free needed a second try. The requests are those of the lookup. Each run also read the Spotify page first.
+
+    | Link | Before: TIDAL | Req | ms | After: TIDAL | Req | ms | After: lookup requests |
+    |---|---|---|---|---|---|---|---|
+    | Spotify Low | artist/19151 | 2 | 1446 | artist/19151 | 2 | 987 | search/track; v1/tracks |
+    | Spotify Can | search `CAN` | 2 | 930 | artist/3544811 | 5 | 2194 | search/track; search/artist; artist/2344/top; track/75457546; v1/tracks |
+    | Spotify Yello | search `Yello` | 2 | 1109 | artist/71663554 | 5 | 1484 | search/track; search/artist; artist/3353/top; track/131741644; v1/tracks |
+    | Spotify Ride | search `Ride` | 2 | 1228 | artist/3580102 | 5 | 1855 | search/track; search/artist; artist/1303/top; track/106804906; v1/tracks |
+    | Spotify shame | artist/8554178 | 5 | 1573 | artist/8554178 | 5 | 1609 | search/track; search/artist; artist/11263136/top; track/440367652; v1/tracks |
+    | Spotify Lamb | search `Lamb` | 2 | 929 | artist/211 | 5 | 1364 | search/track; search/artist; artist/246/top; track/1761412417; v1/tracks |
+    | Spotify Queen | artist/8992 | 2 | 701 | artist/8992 | 2 | 657 | search/track; v1/tracks |
+    | Spotify Free | artist/24196566 | 2 | 1478 | artist/24196566 | 2 | 1047 | search/track; v1/tracks |
+    | Spotify Live | artist/3425 | 2 | 542 | artist/3425 | 2 | 619 | search/track; v1/tracks |
+    | Spotify Train | artist/1186 | 2 | 767 | artist/1186 | 2 | 708 | search/track; v1/tracks |
+    | Spotify Bush | artist/14945 | 2 | 674 | artist/14945 | 2 | 942 | search/track; v1/tracks |
+
+    a. Can, Yello, Ride and Lamb open their TIDAL artist again, in 5 requests, as before the second review. Low, shame, Queen, Free, Live, Train and Bush open the same artist as before, in the same requests.
+    b. The times are single runs on a shared network. The Spotify page alone took up to 1.1 s here, so a difference under about 1 s says little.
+99. **Each TIDAL artist found, checked by its albums on TIDAL, measured again today:**
+    a. Low 19151: 21 albums, I Could Live In Hope (1994), Long Division (1995).
+    b. Can 3544811: 27 albums, Monster Movie (1969), Soundtracks (1970), Tago Mago (1971).
+    c. Yello 71663554: 14 albums, Solid Pleasure (1980), Claro Que Si (1981).
+    d. Ride 3580102: 12 albums, Smile (1990), Going Blank Again (1992).
+    e. shame 8554178: 5 albums, Songs of Praise (2018).
+    f. Lamb 211: 10 albums, Lamb (1996), Fear Of Fours (1999).
+    g. Queen 8992: 77 albums, Hot Space (1982), The Works (1984), the oldest of the first 50 listed.
+    h. Free 24196566: 21 albums, Tons Of Sobs (1968), Free (1969).
+    i. Live 3425: 12 albums, Mental Jewelry (1991), Throwing Copper (1994).
+    j. Train 1186: 19 albums, Train (1998), Drops Of Jupiter (2001).
+    k. Bush 14945: 25 albums, Sixteen Stone (1994), Razorblade Suitcase (1996).
+100. **Checks before the push, measured:**
+    a. `ExactMatcherTest` 297, `ServiceApisTest` 7, `LinkResolverTest` 17, `MatcherCasesTest` 53 and the 2 `MainActivityTest` Deezer artist tests: all pass.
+    b. `:app:detekt`: no findings. `:app:lintDebug`, run alone: 0 errors, and none of its 71 warnings is in a changed file.
+    c. Kover, from the same test run: all 5 changed app lines with code in `ExactMatcher.kt` are covered. The other changed lines are comments.
+    d. Extension: `npm test` 185 pass, `npm run typecheck` passes, `npm run package` builds the Chrome, Firefox and source zips.
+    e. No `!!`, `@Suppress`, `ts-ignore` or `as any` was added.
+101. **Privacy: no change.** The rule picks among the artists of the artist search the matcher already sends, and then asks the same `artist/ID/top`, `track/ID` and TIDAL requests as before. No new kind of request leaves the phone or the browser, and no new data goes in one. README's Privacy section, the `privacy_body` texts and `extension/store/README.md` stay as they are.
+102. **Docs:** README's TIDAL line now says that when one artist of the name has at least 100 times the fans of each other one on Deezer, Crosstune opens that artist, so a link to a far less known artist of the same name opens the famous one. The site cards and the store text did not change.
+
+### What could not be done
+
+103. **The app was not measured live.** `scripts/try.mjs` runs the extension's code. The app's rule is checked by the tests with the same real answers.
+104. **The rarer case is not measured.** I know of no real link to a far less known artist that shares a famous artist's name on both services. By the rule, such a link opens the famous artist (item 92h).
+105. **CI's mutation testing was not run here.** The mutants were checked by hand (items 96 and 97). CI runs on the push.
+
+### Branch after the most fans rule
+
+106. **Branch:** `fix/tidal-search`
+107. **Head:** `eca87d9b2c7e8e87299f4adf80fe912de6459bd2`
+108. **New commits:**
+    a. `2ee21329` fix(matcher): take the artist of a name with far the most fans on Deezer for TIDAL
+    b. `eca87d9b` test(matcher): keep a Deezer link's own artist across launches
