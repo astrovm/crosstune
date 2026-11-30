@@ -44,8 +44,11 @@ class MilkdropTest {
         }
         /** Presets this phone can't load. */
         var broken = emptySet<String>()
+        /** How many presets it may be asked to show: a renderer that keeps asking fails here, rather than once the memory's gone. */
+        var showsLeft = Int.MAX_VALUE
 
         override fun show(preset: String, smooth: Boolean): Boolean {
+            check(showsLeft-- > 0) { "Asked to show more presets than the test allows" }
             calls += "show $preset${if (smooth) " smoothly" else ""}"
             return preset !in broken
         }
@@ -565,7 +568,10 @@ class MilkdropTest {
         renderer.created()
         assertEquals(listOf("show ${order[0]}", "show ${order[1]}"), milkdrop.calls.filter { it.startsWith("show") })
         // None loading at all, each is tried once, and it still draws.
-        val none = FakeMilkdrop().apply { broken = setOf("a", "b", "c") }
+        val none = FakeMilkdrop().apply {
+            broken = setOf("a", "b", "c")
+            showsLeft = 3
+        }
         renderer(none).apply { created(); frame() }
         assertEquals(3, none.calls.count { it.startsWith("show") })
         assertEquals("draw", none.calls.last())

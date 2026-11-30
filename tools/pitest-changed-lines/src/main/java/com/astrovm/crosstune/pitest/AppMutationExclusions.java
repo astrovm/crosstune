@@ -166,7 +166,17 @@ final class AppMutationExclusions {
 
     private static boolean projectMCall(MutationDetails mutation, String method, String change) {
         // projectM is built for phones, not for the computer the tests run on, so these calls can't run there.
-        if (!mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/NativeMilkdrop")) return false;
+        String owner = mutation.getClassName().asInternalName();
+        // Whether projectM took the frames' size is its answer alone, and it's never loaded there.
+        if (owner.equals("com/astrovm/crosstune/NativeMilkdrop$Companion")) {
+            return method.equals("nativeBuffers") || method.equals("buffers") && change.startsWith("replaced boolean return with ") &&
+                change.endsWith(" for com/astrovm/crosstune/NativeMilkdrop$Companion::buffers");
+        }
+        if (owner.equals("com/astrovm/crosstune/MilkdropBehind")) {
+            return method.equals("surfaceCreated$lambda$0") &&
+                change.startsWith("replaced boolean return with ") && change.endsWith(" for com/astrovm/crosstune/MilkdropBehind::surfaceCreated$lambda$0");
+        }
+        if (!owner.equals("com/astrovm/crosstune/NativeMilkdrop")) return false;
         return switch (method) {
             case "start" -> true;
             case "open" -> change.equals("replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop::open");

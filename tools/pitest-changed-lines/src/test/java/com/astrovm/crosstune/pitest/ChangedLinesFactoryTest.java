@@ -247,6 +247,23 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.ignore(changedCall(projectM, file, "size", "(II)V", "removed call to " + projectM + "::nativeDraw")));
         assertFalse(AppMutationExclusions.ignore(changedCall(projectM, file, "darken", "(FF)V", "removed call to android/opengl/GLES30::glDrawArrays")));
         assertFalse(AppMutationExclusions.ignore(changedCall(projectM + "$Companion", file, "start", "(II)Z", "negated conditional")));
+        // The frames' size set through projectM, and what the window behind the words hands it.
+        String companion = projectM + "$Companion";
+        String buffers = "(Landroid/view/Surface;II)Z";
+        for (boolean value : new boolean[] {false, true}) {
+            assertTrue(AppMutationExclusions.ignore(changedCall(companion, file, "buffers", buffers, "replaced boolean return with " + value + " for " + companion + "::buffers")));
+        }
+        // Whether projectM loaded at all stays in scope.
+        assertFalse(AppMutationExclusions.ignore(changedCall(companion, file, "buffers", buffers, "negated conditional")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(companion, file, "nativeBuffers", buffers, "replaced boolean return with false for " + companion + "::nativeBuffers")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(companion, file, "buffers", buffers, "removed call to " + companion + "::nativeBuffers")));
+        String behind = "com/astrovm/crosstune/MilkdropBehind";
+        for (boolean value : new boolean[] {false, true}) {
+            assertTrue(AppMutationExclusions.ignore(changedCall(behind, file, "surfaceCreated$lambda$0", "(Landroid/view/Surface;II)Z",
+                "replaced boolean return with " + value + " for " + behind + "::surfaceCreated$lambda$0")));
+        }
+        assertFalse(AppMutationExclusions.ignore(changedCall(behind, file, "surfaceCreated", "(Landroid/view/SurfaceHolder;)V", "removed call to com/astrovm/crosstune/GlThread::pause")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(behind, file, "surfaceCreated$lambda$0", "(Landroid/view/Surface;II)Z", "removed call to com/astrovm/crosstune/GlThread::start")));
         String assets = "com/astrovm/crosstune/MilkdropKt";
         String close = "removed call to kotlin/io/CloseableKt::closeFinally";
         assertTrue(AppMutationExclusions.ignore(changedCall(assets, file, "milkdropPreset", "(Landroid/content/res/AssetManager;Ljava/lang/String;)Ljava/lang/String;", close)));

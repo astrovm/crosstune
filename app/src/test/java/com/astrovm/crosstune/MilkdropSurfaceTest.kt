@@ -102,11 +102,11 @@ class MilkdropSurfaceTest {
         }
         fun nextFrame(width: Int?, height: Int?, viewWidth: Int, viewHeight: Int) {
             Windows.physicalSize = width to height
-            view.onSurfaceTextureSizeChanged(surface, viewWidth, viewHeight)
+            changeWindow { view.onSurfaceTextureSizeChanged(surface, viewWidth, viewHeight) }
             Windows.finished.release()
         }
         try {
-            view.onVisibilityAggregated(true)
+            changeWindow { view.onVisibilityAggregated(true) }
             Windows.visible.release()
             assertEquals("open", nextCall())
             frameAt(160, 100)
@@ -126,7 +126,7 @@ class MilkdropSurfaceTest {
             frameAt(160, 100)
         } finally {
             Windows.visible.release()
-            val androidWillRelease = view.onSurfaceTextureDestroyed(surface)
+            val androidWillRelease = changeWindow { view.onSurfaceTextureDestroyed(surface) }
             Windows.finished.release()
             assertFalse(androidWillRelease)
             assertTrue(released.await(5, TimeUnit.SECONDS))
