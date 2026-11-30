@@ -129,6 +129,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -1492,8 +1494,36 @@ class ListeningTest {
         }
     }
 
-    private fun radioGardenWithWords(lengthMs: Long? = null): Pair<(String) -> Unit, FakeHearing> {
+    @Test
+    fun closingFloatingRadioLyricsStopsWatchingTheMusicApp() {
+        val watching = AtomicInteger()
+        radioGardenWithWords { playback ->
+            object : PlaybackSource by playback {
+                override fun nowPlayingUpdates() = playback.nowPlayingUpdates()
+                    .onStart { watching.incrementAndGet() }
+                    .onCompletion { watching.decrementAndGet() }
+            }
+        }
+        val floating = floatNow()
+        try {
+            assertTrue(controllerModel().followingRadioLyrics)
+            waitUntil(TIMEOUT_MS) { watching.get() > 0 }
+
+            floating.command(FloatingLyricsService.ACTION_CLOSE)
+
+            waitUntil(TIMEOUT_MS) { watching.get() == 0 }
+            assertTrue(shadowOf(floating.get()).isStoppedBySelf)
+        } finally {
+            floating.destroy()
+        }
+    }
+
+    private fun radioGardenWithWords(
+        lengthMs: Long? = null, observe: (PlaybackSource) -> PlaybackSource = { it }
+    ): Pair<(String) -> Unit, FakeHearing> {
         val queueSubtitle = radioGarden("1LIVE", "Band - First Song")
+        val factory = MainActivity.playbackFactory
+        MainActivity.playbackFactory = { observe(factory(it)) }
         val hearing = FakeHearing()
         MainActivity.hearingFactory = { hearing }
         MainActivity.listenAlongPauseMs = 0
