@@ -17,13 +17,13 @@ internal fun rememberTextWidth(): (String, TextStyle) -> Int {
 
 /**
  * The largest size, from [style]'s own down to the size it has at the usual font, at which [fits] holds for it: the first of its
- * sizes, a step smaller each, that does; the smallest where none does. [keys] are what [fits] depends on.
+ * sizes, a step smaller each, that does; the smallest where none does. [key] is what [fits] depends on besides the style.
  */
 @Composable
-internal fun rememberLargestSize(style: TextStyle, vararg keys: Any?, fits: (TextStyle) -> Boolean): TextUnit {
+internal fun rememberLargestSize(style: TextStyle, key: Any?, fits: (TextStyle) -> Boolean): TextUnit {
     val widthOf = rememberTextWidth()
     val density = LocalDensity.current
-    return remember(widthOf, style, density, *keys) {
+    return remember(widthOf, style, density, key) {
         val largest = style.fontSize.value
         val smallest = minOf(largest / density.fontScale, largest)
         val sizes = (0..((largest - smallest) / SIZE_STEP).toInt()).map { largest - it * SIZE_STEP }
@@ -41,5 +41,5 @@ private const val SIZE_STEP = 0.25f
 @Composable
 internal fun rememberValueSize(value: String, style: TextStyle, room: Int): TextUnit {
     val widthOf = rememberTextWidth()
-    return rememberLargestSize(style, value, room) { sized -> value.replace("-", "- ").split(' ').all { widthOf(it, sized) <= room } }
+    return rememberLargestSize(style, value to room) { sized -> value.replace("-", "- ").split(' ').all { widthOf(it, sized) <= room } }
 }

@@ -1,5 +1,15 @@
 package com.astrovm.crosstune
 
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import org.junit.Assert.assertEquals
@@ -84,5 +94,34 @@ class MenuValuesNarrowTest {
     fun belowTheUsualFontTheValueKeepsItsOwnSizeAndDoesNotGrow() {
         val menu = menu("en-GB")
         assertEquals(menu.body.fontSize, menu.layoutOf("English (United Kingdom)").layoutInput.style.fontSize)
+    }
+
+    /** The row a value is in: the button around it, wherever the value is drawn. */
+    private fun rowOf(value: SemanticsNode): SemanticsNode {
+        var row: SemanticsNode? = value
+        while (row != null && SemanticsProperties.Role !in row.config) row = row.parent
+        return checkNotNull(row) { "no row around ${value.config[SemanticsProperties.Text]}" }
+    }
+
+    /** The chevron is not cut off at the row's end: it has its 18 dp after the value, in a row of the largest font too. */
+    @Test
+    fun theChevronHasItsRoomAfterTheValue() {
+        menu(null)
+        val value = composeRule.onAllNodes(hasText("ChatGPT") and hasAnyAncestor(hasTestTag(DISPLAY_OPTIONS_TAG)), useUnmergedTree = true).onFirst().fetchSemanticsNode()
+        val chevron = with(composeRule.density) { 18.dp.toPx() }
+        val end = rowOf(value).boundsInRoot.right
+        assertTrue("ChatGPT ends at ${value.boundsInRoot.right} px with no room for the chevron before the row's end, $end", value.boundsInRoot.right + chevron <= end + 0.5f)
+    }
+
+    /** Tapping the row opens its choices, and picking one closes them. */
+    @Test
+    fun tappingTheRowOpensItsLanguagesAndPickingOneClosesThem() {
+        menu(null)
+        val french = AppLanguage.displayName("fr-FR")
+        composeRule.onAllNodes(hasText("App-Sprache") and hasAnyAncestor(hasTestTag(DISPLAY_OPTIONS_TAG)), useUnmergedTree = true).onFirst().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(french).assertExists().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(french).assertDoesNotExist()
     }
 }
