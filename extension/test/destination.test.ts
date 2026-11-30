@@ -113,9 +113,67 @@ test("a song matched on Deezer by name, artist and length, not by the remix abov
   assert.deepEqual(await run(TRACK, "deezer", net), { kind: "go", how: "exact", url: "https://www.deezer.com/track/14408104" });
 });
 
-test("a song on TIDAL is picked by name, not by its remixes", async () => {
-  const net = internet([spotifyTrackPage, ["https://api.tidal.com/v1/search/tracks", fixture("tidal-search-tracks.json")]]);
+/** TIDAL's lookup of the song's ISRC, which Deezer's search gives; TIDAL's own search wants a signed-in user. */
+const TIDAL_ISRC = "https://api.tidal.com/v1/tracks?isrc=GBARL9300135&limit=100&countryCode=US";
+
+test("a song on TIDAL is found by the ISRC Deezer gives, on its most played release, not by its remixes", async () => {
+  const tokens: string[] = [];
+  const net = internet([
+    spotifyTrackPage,
+    ["https://api.deezer.com/search/track", fixture("deezer-search-track-isrc.json")],
+    [TIDAL_ISRC, (_url, init) => {
+      tokens.push(init?.headers?.["x-tidal-token"] ?? "");
+      return fixture("tidal-tracks-isrc.json");
+    }],
+  ]);
   assert.deepEqual(await run(TRACK, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/track/491206012" });
+  assert.deepEqual(tokens, ["CzET4vdadNUFQ5JU"]);
+  assert.ok(!net.asked.some((url) => url.includes("/search/tracks")));
+});
+
+test("a recording TIDAL doesn't have under one ISRC is looked up under the next", async () => {
+  const net = internet([
+    spotifyTrackPage,
+    ["https://api.deezer.com/search/track", fixture("deezer-search-track-isrc.json")],
+    [TIDAL_ISRC, JSON.stringify({ items: [], totalNumberOfItems: 0 })],
+    // The 2022 remaster, the same song as long, under its own ISRC.
+    ["https://api.tidal.com/v1/tracks?isrc=GB5KW2103369", fixture("tidal-tracks-isrc.json")],
+  ]);
+  assert.deepEqual(await run(TRACK, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/track/491206012" });
+});
+
+test("a song Deezer or TIDAL doesn't know opens TIDAL's search", async () => {
+  const search = { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Never%20Gonna%20Give%20You%20Up%20Rick%20Astley" };
+  const noDeezer = internet([spotifyTrackPage, ["https://api.deezer.com/search/track", JSON.stringify({ data: [], total: 0 })]]);
+  assert.deepEqual(await run(TRACK, "tidal", noDeezer), search);
+  const noTidal = internet([
+    spotifyTrackPage,
+    ["https://api.deezer.com/search/track", fixture("deezer-search-track-isrc.json")],
+    ["https://api.tidal.com/v1/tracks?isrc=", JSON.stringify({ items: [], totalNumberOfItems: 0 })],
+  ]);
+  assert.deepEqual(await run(TRACK, "tidal", noTidal), search);
+  // Deezer busy is no answer, so the link stays where it was.
+  const busy = internet([spotifyTrackPage, ["https://api.deezer.com/search/track", JSON.stringify({ error: { type: "Exception" } })]]);
+  assert.deepEqual(await run(TRACK, "tidal", busy), { kind: "leave" });
+});
+
+test("an album on TIDAL is found by the barcode Deezer gives", async () => {
+  const net = internet([
+    [ALBUM_EMBED, fixture("spotify-embed-album.html")],
+    ["https://api.deezer.com/search/album", fixture("deezer-search-album.json")],
+    ["https://api.deezer.com/album/302127", fixture("deezer-album.json")],
+    ["https://api.tidal.com/v1/albums?upc=724384960650&countryCode=US", fixture("tidal-albums-upc.json")],
+  ]);
+  assert.deepEqual(await run(ALBUM, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/album/1550545" });
+});
+
+test("an artist on TIDAL is found through one of their songs", async () => {
+  const net = internet([
+    [ARTIST_EMBED, fixture("spotify-embed-artist.html")],
+    ["https://api.deezer.com/search/track?q=Rick+Astley", fixture("deezer-search-track-isrc.json")],
+    [TIDAL_ISRC, fixture("tidal-tracks-isrc.json")],
+  ]);
+  assert.deepEqual(await run(ARTIST, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/1798" });
 });
 
 test("Spotify is found through ListenBrainz and the song's own page", async () => {

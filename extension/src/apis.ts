@@ -22,6 +22,7 @@ export const YOUTUBE_MUSIC_ARTISTS = "EgWKAQIgAWoKEAoQAxAEEAkQBQ==";
 /** Songs (ATV), official music videos (OMV) and label uploads; someone's upload and podcasts aren't music. */
 const MUSIC_VIDEO_TYPES = new Set(["ATV", "OMV", "OFFICIAL_SOURCE_MUSIC"]);
 
+const DEEZER_API = "https://api.deezer.com";
 const TIDAL_API = "https://api.tidal.com/v1";
 /** The token TIDAL's own web player asks its API with. */
 const TIDAL_TOKEN = "CzET4vdadNUFQ5JU";
@@ -119,13 +120,37 @@ export class Apis {
     return str(obj(obj(obj(answer)?.["microformat"])?.["playerMicroformatRenderer"])?.["category"]) === "Music";
   }
 
-  // TIDAL
+  // Deezer
 
-  /** What TIDAL finds for [text] among its "tracks", "albums" or "artists". */
-  async tidalSearch(kind: "tracks" | "albums" | "artists", text: string): Promise<Obj[]> {
-    const params = query({ query: text, limit: "10", countryCode: this.country.length === 2 ? this.country : "US" });
-    const answer = await this.getJson(`${TIDAL_API}/search/${kind}?${params}`, { "x-tidal-token": TIDAL_TOKEN });
-    return objects(obj(answer)?.["items"]);
+  /** What Deezer's API answers at [path]. */
+  async deezer(path: string, params: Record<string, string> = {}): Promise<Obj | undefined> {
+    const asked = Object.keys(params).length === 0 ? path : `${path}?${query(params)}`;
+    const answer = obj(await this.getJson(`${DEEZER_API}/${asked}`));
+    // Deezer says it's busy, e.g. over its quota, with an error, not with no results.
+    if (answer !== undefined && "error" in answer) throw new Unreachable("Deezer answered with an error");
+    return answer;
+  }
+
+  /** What Deezer finds for [text] among its tracks, albums or artists. */
+  async deezerSearch(kind: "track" | "album" | "artist", text: string): Promise<Obj[]> {
+    return objects((await this.deezer(`search/${kind}`, { q: text, limit: "10" }))?.["data"]);
+  }
+
+  // TIDAL, whose search answers only a signed-in user, but whose lookups by ISRC and barcode answer anyone
+
+  private async tidal(path: string, params: Record<string, string>): Promise<Obj[]> {
+    const asked = query({ ...params, countryCode: this.country.length === 2 ? this.country : "US" });
+    return objects(obj(await this.getJson(`${TIDAL_API}/${path}?${asked}`, { "x-tidal-token": TIDAL_TOKEN }))?.["items"]);
+  }
+
+  /** TIDAL's copies of the recording [isrc], one on each release it's on. */
+  async tidalTracksByIsrc(isrc: string): Promise<Obj[]> {
+    return this.tidal("tracks", { isrc, limit: "100" });
+  }
+
+  /** TIDAL's albums with the barcode [upc]. */
+  async tidalAlbumsByUpc(upc: string): Promise<Obj[]> {
+    return this.tidal("albums", { upc });
   }
 
   // SoundCloud

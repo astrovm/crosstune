@@ -25,6 +25,8 @@ export const LOOKUP_TIMEOUT_MS = 5_000;
 const SAME_LENGTH_MS = 8_000;
 /** How many of the Spotify songs ListenBrainz knows by a name are read to find the one. */
 const SPOTIFY_PAGES = 6;
+/** How many of the recordings or albums Deezer finds by a name are looked up on TIDAL by their code, the likeliest first. */
+const TIDAL_CODES = 3;
 
 const YOUTUBE_MUSIC_WATCH_URL = "https://music.youtube.com/watch?v=";
 const YOUTUBE_MUSIC_ALBUM_URL = "https://music.youtube.com/browse/";
@@ -60,12 +62,18 @@ function matches(metadata: Metadata, name: string, artist: string, album = ""): 
  * the first.
  */
 function asLongAs<T>(metadata: Metadata, named: T[], lengthMs: (found: T) => number | undefined): T | undefined {
+  return asLongFirst(metadata, named, lengthMs)[0];
+}
+
+/** [named] with those as long as the song first, when its length is known, each in the order found. */
+function asLongFirst<T>(metadata: Metadata, named: T[], lengthMs: (found: T) => number | undefined): T[] {
   const wanted = metadata.lengthMs;
-  if (wanted === undefined) return named[0];
-  return named.find((found) => {
+  if (wanted === undefined) return named;
+  const asLong = (found: T): boolean => {
     const length = lengthMs(found);
     return length !== undefined && Math.abs(length - wanted) <= SAME_LENGTH_MS;
-  }) ?? named[0];
+  };
+  return [...named.filter(asLong), ...named.filter((found) => !asLong(found))];
 }
 
 /** This, when it's a link to [service]: an answer that has something else where its link goes has none. */
@@ -131,12 +139,8 @@ async function findOnAppleMusic(metadata: Metadata, apis: Apis): Promise<string 
 }
 
 async function findOnDeezer(metadata: Metadata, apis: Apis): Promise<string | undefined> {
-  const path = metadata.type === "track" ? "search/track" : metadata.type === "album" ? "search/album" : "search/artist";
-  const params = new URLSearchParams({ q: searchQuery(metadata), limit: "10" });
-  const answer = obj(await apis.getJson(`https://api.deezer.com/${path}?${params}`));
-  // Deezer says it's busy, e.g. over its quota, with an error, not with no results.
-  if (answer !== undefined && "error" in answer) throw new Unreachable("Deezer answered with an error");
-  const named = objects(answer?.["data"]).filter((result) => {
+  const kind = metadata.type === "track" ? "track" : metadata.type === "album" ? "album" : "artist";
+  const named = (await apis.deezerSearch(kind, searchQuery(metadata))).filter((result) => {
     const name = str(result["title"]) || str(result["name"]);
     const artist = str(obj(result["artist"])?.["name"]) || name;
     return matches(metadata, name, artist);
@@ -145,22 +149,65 @@ async function findOnDeezer(metadata: Metadata, apis: Apis): Promise<string | un
   return found === undefined ? undefined : (linkTo(str(found["link"]), "deezer") ?? undefined);
 }
 
-/** TIDAL's catalogue is the labels' own, so a match by name and artist is the item itself. */
+/**
+ * TIDAL's search answers only a signed-in user, but anyone can look up a recording there by its ISRC
+ * and an album by its barcode, which Deezer's search gives. TIDAL's catalogue is the labels' own, so
+ * what it has under them is the item itself. Not on Deezer, or under another code, it may still be
+ * on TIDAL, so none found opens TIDAL's search.
+ */
 async function findOnTidal(metadata: Metadata, apis: Apis): Promise<string | undefined> {
-  const [kind, path] = metadata.type === "track" ? (["tracks", "track"] as const) : metadata.type === "album" ? (["albums", "album"] as const) : (["artists", "artist"] as const);
-  const results = await apis.tidalSearch(kind, searchQuery(metadata));
-  const named = results.filter((result) => {
-    if (metadata.type === "track") {
-      const song = tidalTrack(result);
+  if (metadata.type === "track") return findSongOnTidal(metadata, apis);
+  if (metadata.type === "album") return findAlbumOnTidal(metadata, apis);
+  return findArtistOnTidal(metadata, apis);
+}
+
+/** [items] with TIDAL's most played first: a song is on its own album and on compilations, and its album's is played most. */
+function mostPlayed(items: Obj[]): Obj[] {
+  return [...items].sort((a, b) => num(b["popularity"]) - num(a["popularity"]));
+}
+
+async function findSongOnTidal(metadata: Metadata, apis: Apis): Promise<string | undefined> {
+  const named = (await apis.deezerSearch("track", searchQuery(metadata))).filter((result) =>
+    matches(metadata, str(result["title"]), str(obj(result["artist"])?.["name"])),
+  );
+  const codes = asLongFirst(metadata, named, (result) => num(result["duration"]) * 1000).map((result) => str(result["isrc"]).trim());
+  for (const isrc of [...new Set(codes.filter((code) => code !== ""))].slice(0, TIDAL_CODES)) {
+    const copies = (await apis.tidalTracksByIsrc(isrc)).filter((item) => {
+      const song = tidalTrack(item);
       return song !== null && matches(metadata, song.title, song.artist);
-    }
-    if (metadata.type === "album") {
-      return matches(metadata, str(result["title"]), objects(result["artists"]).map((artist) => str(artist["name"])).join(", "));
-    }
-    return matches(metadata, str(result["name"]), "");
-  });
-  const found = asLongAs(metadata, named, (result) => num(result["duration"]) * 1000);
-  return found === undefined ? undefined : `https://tidal.com/browse/${path}/${num(found["id"])}`;
+    });
+    const found = asLongAs(metadata, mostPlayed(copies), (item) => num(item["duration"]) * 1000);
+    if (found !== undefined) return `https://tidal.com/browse/track/${num(found["id"])}`;
+  }
+  return undefined;
+}
+
+async function findAlbumOnTidal(metadata: Metadata, apis: Apis): Promise<string | undefined> {
+  const named = (await apis.deezerSearch("album", searchQuery(metadata))).filter((result) =>
+    matches(metadata, str(result["title"]), str(obj(result["artist"])?.["name"])),
+  );
+  for (const album of named.slice(0, TIDAL_CODES)) {
+    const upc = str((await apis.deezer(`album/${num(album["id"])}`))?.["upc"]).trim();
+    if (upc === "") continue;
+    const found = mostPlayed(await apis.tidalAlbumsByUpc(upc)).find((item) =>
+      matches(metadata, str(item["title"]), objects(item["artists"]).map((artist) => str(artist["name"])).join(", ")),
+    );
+    if (found !== undefined) return `https://tidal.com/browse/album/${num(found["id"])}`;
+  }
+  return undefined;
+}
+
+/** An artist by one of their songs: the artist of that name on its most played copy. */
+async function findArtistOnTidal(metadata: Metadata, apis: Apis): Promise<string | undefined> {
+  const song = (await apis.deezerSearch("track", searchQuery(metadata))).find(
+    (result) => str(result["isrc"]).trim() !== "" && matches(metadata, str(obj(result["artist"])?.["name"]), ""),
+  );
+  if (song === undefined) return undefined;
+  for (const item of mostPlayed(await apis.tidalTracksByIsrc(str(song["isrc"]).trim()))) {
+    const artist = objects(item["artists"]).find((credited) => matches(metadata, str(credited["name"]), ""));
+    if (artist !== undefined) return `https://tidal.com/browse/artist/${num(artist["id"])}`;
+  }
+  return undefined;
 }
 
 /**
