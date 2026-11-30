@@ -576,6 +576,43 @@ public class GeneratedCodeTest {
     }
 
     @Test
+    public void onlyTheEntryCheckOfALoopDownAListsIndicesIsTheReversedIndicesEntry() {
+        assertTrue(GeneratedCode.reversedIndicesEntry(reversedIndices("java/util/Collection", "size", Opcodes.ICONST_M1, 6)[0]));
+        // The check that goes round again is the loop's own.
+        assertFalse(GeneratedCode.reversedIndicesEntry(reversedIndices("java/util/Collection", "size", Opcodes.ICONST_M1, 6)[1]));
+        // Another count, another offset or another local is another loop.
+        assertFalse(GeneratedCode.reversedIndicesEntry(reversedIndices("java/lang/String", "length", Opcodes.ICONST_M1, 6)[0]));
+        assertFalse(GeneratedCode.reversedIndicesEntry(reversedIndices("java/util/Collection", "isEmpty", Opcodes.ICONST_M1, 6)[0]));
+        assertFalse(GeneratedCode.reversedIndicesEntry(reversedIndices("java/util/Collection", "size", Opcodes.ICONST_1, 6)[0]));
+        assertFalse(GeneratedCode.reversedIndicesEntry(reversedIndices("java/util/Collection", "size", Opcodes.ICONST_M1, 7)[0]));
+    }
+
+    /** `for (i in list.indices.reversed())` as Kotlin writes it: its entry check, then the check at its end. */
+    private static AbstractInsnNode[] reversedIndices(String owner, String count, int offset, int loaded) {
+        MethodNode method = new MethodNode();
+        Label body = new Label();
+        Label done = new Label();
+        method.visitVarInsn(Opcodes.ALOAD, 1);
+        method.visitTypeInsn(Opcodes.CHECKCAST, owner);
+        method.visitMethodInsn(Opcodes.INVOKEINTERFACE, owner, count, "()I", true);
+        method.visitInsn(offset);
+        method.visitInsn(Opcodes.IADD);
+        method.visitVarInsn(Opcodes.ISTORE, 6);
+        method.visitInsn(Opcodes.ICONST_0);
+        method.visitVarInsn(Opcodes.ILOAD, loaded);
+        method.visitJumpInsn(Opcodes.IF_ICMPGT, done);
+        method.visitLabel(body);
+        method.visitIincInsn(6, -1);
+        method.visitInsn(Opcodes.ICONST_0);
+        method.visitVarInsn(Opcodes.ILOAD, 6);
+        method.visitJumpInsn(Opcodes.IF_ICMPGT, body);
+        method.visitLabel(done);
+        return new AbstractInsnNode[] {
+            method.instructions.get(index(method, Opcodes.IF_ICMPGT, false)), method.instructions.get(index(method, Opcodes.IF_ICMPGT, true))
+        };
+    }
+
+    @Test
     public void checkingForARestartScopeIsComposeEvenThroughALocalAndDup() {
         assertTrue(generated(nullCheck("endRestartGroup", "Landroidx/compose/runtime/ScopeUpdateScope;"), Opcodes.IFNULL));
         assertFalse(generated(nullCheck("rememberedValue", "Ljava/lang/Object;"), Opcodes.IFNULL));
