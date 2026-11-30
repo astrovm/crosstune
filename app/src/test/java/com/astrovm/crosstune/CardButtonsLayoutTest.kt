@@ -23,8 +23,10 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assert
@@ -167,6 +169,19 @@ class CardButtonsLayoutTest {
         floating.assertIsEnabled()
         assertEquals(scheme.primaryContainer.toArgb(), fill())
         assertTrue(inked())
+        // It shows the app it plays in, as the card's button does at its end, and its word. Both are nodes of their own
+        // under the button, which keeps its word from screen readers as it says what it does instead.
+        val app = hasTestTag("destination-icon:" + state.resultDestination.key)
+        fun floatingSays(word: String, said: String) =
+            composeRule.onNode(hasContentDescription(said) and hasClickAction() and hasAnyDescendant(app) and hasAnyDescendant(hasText(word)), useUnmergedTree = true)
+        floatingSays(string(R.string.play_all_button), playAll).assertExists()
+        // While it finds the songs, it says how far it got, in its word and to screen readers. The card has the same
+        // words over its bar, so only the floating button can show it does.
+        val finding = string(R.string.play_all_progress, 3, 40)
+        state = state.copy(queueProgress = 3 to 40)
+        floatingSays(finding, finding).assertExists()
+        state = state.copy(queueProgress = null)
+        floatingSays(string(R.string.play_all_button), playAll).assertExists()
         // While the match is looked for, it's grey and solid, said to be off, and a tap does nothing.
         state = state.copy(isMatching = true)
         floating.assertIsNotEnabled()
