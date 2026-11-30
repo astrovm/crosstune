@@ -232,6 +232,42 @@ final class GeneratedCode {
                 Opcodes.ICONST_0, Opcodes.GOTO, Opcodes.ICONST_1, Opcodes.IFEQ), "java/io/File", "renameTo", "(Ljava/io/File;)Z");
     }
 
+    /** Kotlin emits descending-range guards for the FFT's nonempty forward range too. */
+    static boolean fftRangeDirection(AbstractInsnNode instruction, boolean boundaryOnly) {
+        var direction = switch (instruction.getOpcode()) {
+            case Opcodes.IFLE -> boundaryOnly ? instruction : null;
+            case Opcodes.IFGE -> beforeOpcodes(instruction, Opcodes.ILOAD, Opcodes.IF_ICMPLE, Opcodes.ILOAD, Opcodes.ILOAD);
+            case Opcodes.IF_ICMPGT -> beforeOpcodes(instruction, Opcodes.ILOAD, Opcodes.ILOAD, Opcodes.IFGE,
+                Opcodes.ILOAD, Opcodes.IF_ICMPLE, Opcodes.ILOAD, Opcodes.ILOAD);
+            default -> null;
+        };
+        if (direction == null || direction.getOpcode() != Opcodes.IFLE ||
+            !methodCall(beforeOpcodes(direction, Opcodes.ILOAD, Opcodes.ISTORE), "kotlin/ranges/IntProgression", "getStep", "()I")) return false;
+        var step = beforeOpcodes(direction, Opcodes.ILOAD, Opcodes.ISTORE, Opcodes.INVOKEVIRTUAL, Opcodes.ALOAD,
+            Opcodes.ISTORE, Opcodes.INVOKEVIRTUAL, Opcodes.ALOAD, Opcodes.ISTORE, Opcodes.INVOKEVIRTUAL, Opcodes.ALOAD, Opcodes.ASTORE);
+        String ranges = "kotlin/ranges/RangesKt";
+        if (!methodCall(step, ranges, "step", "(Lkotlin/ranges/IntProgression;I)Lkotlin/ranges/IntProgression;")) return false;
+        var until = beforeOpcodes(step, Opcodes.ILOAD, Opcodes.CHECKCAST);
+        if (!methodCall(until, ranges, "until", "(II)Lkotlin/ranges/IntRange;")) return false;
+        // step() only returns for a positive stride. The same size and stride already passed length <= size,
+        // so 0 until size cannot be empty. The positive range's own bound is not one of these guards.
+        var precheck = beforeOpcodes(until, Opcodes.GETFIELD, Opcodes.ALOAD, Opcodes.ICONST_0,
+            Opcodes.ISTORE, Opcodes.IDIV, Opcodes.ILOAD, Opcodes.GETFIELD, Opcodes.ALOAD,
+            Opcodes.ISTORE, Opcodes.IDIV, Opcodes.ICONST_2, Opcodes.ILOAD);
+        return precheck != null && precheck.getOpcode() == Opcodes.IF_ICMPGT &&
+            previousCode(until) instanceof FieldInsnNode rangeSize && fftSize(rangeSize) &&
+            previousCode(precheck) instanceof FieldInsnNode checkedSize && fftSize(checkedSize) &&
+            beforeOpcodes(precheck, Opcodes.GETFIELD, Opcodes.ALOAD) instanceof VarInsnNode checkedStride &&
+            checkedStride.getOpcode() == Opcodes.ILOAD && previousCode(step) instanceof VarInsnNode usedStride &&
+            checkedStride.var == usedStride.var;
+    }
+
+    private static boolean fftSize(FieldInsnNode field) {
+        return field.getOpcode() == Opcodes.GETFIELD && field.owner.equals("com/astrovm/crosstune/Fft") &&
+            field.name.equals("size") && field.desc.equals("I") && previousCode(field) instanceof VarInsnNode self &&
+            self.getOpcode() == Opcodes.ALOAD && self.var == 0;
+    }
+
     private static AbstractInsnNode beforeOpcodes(AbstractInsnNode node, int... opcodes) {
         for (int opcode : opcodes) {
             node = previousCode(node);

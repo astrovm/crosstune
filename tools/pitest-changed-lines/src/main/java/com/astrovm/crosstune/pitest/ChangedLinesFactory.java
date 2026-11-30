@@ -128,6 +128,7 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
             if (equivalentDownload(method, mutation)) return true;
             if (linePlayerPageDirection(method, mutation)) return true;
             if (readingProgressGuard(method, mutation)) return true;
+            if (fftLoweredStrideGuard(method, mutation)) return true;
             return methods.computeIfAbsent(method, node -> Optional.ofNullable(GeneratedCode.of(clazz.name().asInternalName(), clazz.rawNode().superName, node)))
                 .map(generated -> generated.at(mutation.getInstructionIndex()) ||
                     mutation.getDescription().startsWith("replaced return value with null for ") &&
@@ -135,6 +136,15 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
                     mutation.getDescription().startsWith("replaced boolean return with false for ") &&
                         generated.returnsOnlyFalse(mutation.getInstructionIndex()))
                 .orElse(false);
+        }
+
+        private static boolean fftLoweredStrideGuard(MethodNode method, MutationDetails mutation) {
+            var change = mutation.getDescription();
+            boolean boundary = change.equals("changed conditional boundary");
+            return (boundary || change.equals("negated conditional")) &&
+                mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/Fft") &&
+                method.name.equals("transform") && method.desc.equals("([D[D[D)V") &&
+                GeneratedCode.fftRangeDirection(method.instructions.get(mutation.getInstructionIndex()), boundary);
         }
 
         private static boolean equivalentCutoff(MethodNode method, MutationDetails mutation) {

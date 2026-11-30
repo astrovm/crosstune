@@ -125,6 +125,71 @@ public class GeneratedCodeTest {
         assertFalse(onlyReturnsNull(true));
     }
 
+    @Test
+    public void anFftForwardRangeKeepsItsOwnChecksButNotKotlinsDescendingChecks() {
+        var forward = fftRange(Opcodes.IF_ICMPGT, 4);
+        assertTrue(GeneratedCode.fftRangeDirection(forward[0], true));
+        assertFalse(GeneratedCode.fftRangeDirection(forward[0], false));
+        assertFalse(GeneratedCode.fftRangeDirection(forward[1], true));
+        assertTrue(GeneratedCode.fftRangeDirection(forward[2], false));
+        assertTrue(GeneratedCode.fftRangeDirection(forward[3], true));
+        assertFalse(GeneratedCode.fftRangeDirection(fftRange(Opcodes.IF_ICMPLT, 4)[2], true));
+        assertFalse(GeneratedCode.fftRangeDirection(fftRange(Opcodes.IF_ICMPGT, 6)[3], false));
+    }
+
+    private static AbstractInsnNode[] fftRange(int check, int usedStride) {
+        String progression = "kotlin/ranges/IntProgression";
+        String ranges = "kotlin/ranges/RangesKt";
+        MethodNode method = new MethodNode();
+        Label done = new Label();
+        Label body = new Label();
+        Label descending = new Label();
+        method.visitVarInsn(Opcodes.ILOAD, 4);
+        readFftSize(method);
+        method.visitJumpInsn(check, done);
+        method.visitVarInsn(Opcodes.ILOAD, 4);
+        method.visitInsn(Opcodes.ICONST_2);
+        method.visitInsn(Opcodes.IDIV);
+        method.visitVarInsn(Opcodes.ISTORE, 5);
+        readFftSize(method);
+        method.visitVarInsn(Opcodes.ILOAD, 4);
+        method.visitInsn(Opcodes.IDIV);
+        method.visitVarInsn(Opcodes.ISTORE, 6);
+        method.visitInsn(Opcodes.ICONST_0);
+        readFftSize(method);
+        method.visitMethodInsn(Opcodes.INVOKESTATIC, ranges, "until", "(II)Lkotlin/ranges/IntRange;", false);
+        method.visitTypeInsn(Opcodes.CHECKCAST, progression);
+        method.visitVarInsn(Opcodes.ILOAD, usedStride);
+        method.visitMethodInsn(Opcodes.INVOKESTATIC, ranges, "step", "(L" + progression + ";I)L" + progression + ";", false);
+        method.visitVarInsn(Opcodes.ASTORE, 7);
+        int local = 8;
+        for (String getter : new String[] {"getFirst", "getLast", "getStep"}) {
+            method.visitVarInsn(Opcodes.ALOAD, 7);
+            method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, progression, getter, "()I", false);
+            method.visitVarInsn(Opcodes.ISTORE, local++);
+        }
+        method.visitVarInsn(Opcodes.ILOAD, 10);
+        method.visitJumpInsn(Opcodes.IFLE, descending);
+        var direction = method.instructions.getLast();
+        method.visitVarInsn(Opcodes.ILOAD, 8);
+        method.visitVarInsn(Opcodes.ILOAD, 9);
+        method.visitJumpInsn(Opcodes.IF_ICMPLE, body);
+        var upper = method.instructions.getLast();
+        method.visitLabel(descending);
+        method.visitVarInsn(Opcodes.ILOAD, 10);
+        method.visitJumpInsn(Opcodes.IFGE, done);
+        var reverseDirection = method.instructions.getLast();
+        method.visitVarInsn(Opcodes.ILOAD, 9);
+        method.visitVarInsn(Opcodes.ILOAD, 8);
+        method.visitJumpInsn(Opcodes.IF_ICMPGT, done);
+        return new AbstractInsnNode[] {direction, upper, reverseDirection, method.instructions.getLast()};
+    }
+
+    private static void readFftSize(MethodNode method) {
+        method.visitVarInsn(Opcodes.ALOAD, 0);
+        method.visitFieldInsn(Opcodes.GETFIELD, "com/astrovm/crosstune/Fft", "size", "I");
+    }
+
     private static boolean onlyReturnsNull(boolean otherReturnsAnswer) {
         MethodNode method = new MethodNode(Opcodes.ACC_STATIC, "read", "(Z)Ljava/lang/String;", null, null);
         Label other = new Label();
