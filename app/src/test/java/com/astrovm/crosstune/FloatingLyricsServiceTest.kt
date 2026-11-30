@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.NotificationManager
 import android.app.Service
 import android.content.pm.ServiceInfo
+import android.os.Looper
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
@@ -16,6 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAppOpsManager
+import org.robolectric.shadows.ShadowSettings
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
@@ -64,4 +66,34 @@ class FloatingLyricsServiceTest {
     @Config(sdk = [34])
     fun android14AllowsBothFloatingAndListeningWhenTheMicrophoneIsAllowed() =
         checkStartup(microphone = true, type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+
+    @Test
+    fun theFloatingWordsSettleOnceMeasured() {
+        ShadowSettings.setCanDrawOverlays(true)
+        FloatingLyricsService.host = object : FloatingHost {
+            override val state = UiState()
+            override val dark = false
+            override val actions = ScreenActions()
+            override fun toggleListening() = Unit
+            override fun playPause() = Unit
+            override fun update(options: FloatingOptions, save: Boolean) = Unit
+            override fun closed() = Unit
+        }
+        val running = Robolectric.buildService(FloatingLyricsService::class.java).create()
+        try {
+            // Not through the controller, which waits for the main thread to have nothing left to do.
+            running.get().onStartCommand(null, 0, 1)
+            val looper = shadowOf(Looper.getMainLooper())
+            // Moved again from every measure, the window would be laid out for ever: it settles in far fewer steps.
+            var steps = 0
+            while (!looper.isIdle && steps < 100) {
+                looper.runOneTask()
+                steps++
+            }
+            assertTrue(looper.isIdle)
+        } finally {
+            running.destroy()
+            FloatingLyricsService.host = null
+        }
+    }
 }
