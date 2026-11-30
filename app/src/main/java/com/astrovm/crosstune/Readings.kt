@@ -1400,7 +1400,16 @@ internal object Readings {
         return Piece(surface, hiragana(surface), "名詞", token.partOfSpeechLevel2, token.baseForm, reader = Reader.RULES)
     }
 
-    private fun shiftedAdjective(surface: String): Piece? {
+    /** A colloquial adjective JMdict writes in kana and IPADIC lacks, said as written: まじうざい is まじ うざい, not まじう ざい. */
+    private fun kanaAdjective(surface: String): Piece? =
+        if (surface in shiftedKanaAdjectives && tokenizer.knownWord(surface)?.partOfSpeechLevel1 != "形容詞") {
+            Piece(surface, surface, "形容詞", "自立", surface, reader = Reader.RULES)
+        } else null
+
+    private fun shiftedAdjective(surface: String): Piece? = kanaAdjective(surface) ?: rootAdjective(surface)
+
+    /** The adjective a shifted [surface] says, from the roots its ending can come from. */
+    private fun rootAdjective(surface: String): Piece? {
         for (root in shiftedRoots(surface)) {
             // The adjective itself, not a form of a longer one: かわい is part of かわいい.
             val ipadic = tokenizer.knownWord(root)?.takeIf { it.partOfSpeechLevel1 == "形容詞" && it.baseForm == root }
@@ -1519,8 +1528,10 @@ internal object Readings {
 
     private fun shiftedWithParticles(pieces: List<Piece>, at: Int, end: Int, text: String, cut: Int): ShiftedMatch? {
         val prefix = text + pieces[end].surface.take(cut)
-        // The particles split after the adjective first: after 抑え, the よ of おせえよな reads as the verb 抑えよ.
-        val suffix = listOfNotNull(shiftedAdjective(prefix)?.base, shiftedNoun(prefix)?.base)
+        // The particles split after the adjective first: after 抑え, the よ of おせえよな reads as the verb 抑えよ. One IPADIC
+        // lacks, うざい, takes them as 高い does.
+        val adjective = kanaAdjective(prefix)?.let { "高い" } ?: rootAdjective(prefix)?.base
+        val suffix = listOfNotNull(adjective, shiftedNoun(prefix)?.base)
             .firstNotNullOfOrNull { adjectiveParticles(pieces, end, it, inLine = true, cut = cut) } ?: return null
         val particles = suffix.second.map { token ->
             Piece(token.surface, hiragana(token.reading), token.partOfSpeechLevel1, token.partOfSpeechLevel2, token.baseForm, reader = Reader.RULES)

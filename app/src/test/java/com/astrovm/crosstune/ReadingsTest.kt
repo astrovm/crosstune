@@ -581,6 +581,16 @@ class ReadingsTest {
     ))
 
     @Test
+    fun majiBeforeAKanaAdjectiveIsAWordOfItsOwn() = assertReadsInBothModes(listOf(
+        "まじうざい" to ("maji uzai" to "まじ=まじ|うざい=うざい"),
+        "マジうざい" to ("maji uzai" to "マジ=マジ|うざい=うざい"),
+        "まじうざいよ" to ("maji uzai yo" to "まじ=まじ|うざい=うざい|よ=よ"),
+        "うざい" to ("uzai" to "うざい=うざい"),
+        "ださい" to ("dasai" to "ださい=ださい"),
+        "まじう" to ("majiu" to "まじう=まじ")
+    ))
+
+    @Test
     fun shiftedWordsStayAsTheDictionarySplitsThemWhereTheirPlaceDoesNotTell() {
         // Each word of a line and what it looks up, as before shifted words were read.
         val cases = listOf(
