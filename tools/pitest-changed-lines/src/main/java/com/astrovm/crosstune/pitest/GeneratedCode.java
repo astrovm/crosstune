@@ -137,6 +137,11 @@ final class GeneratedCode {
             nextCode(again.label) == previousCode(bound) && nextCode(again) == after;
     }
 
+    /** Whether [instruction] is Compose's test of whether a function's default arguments must be worked out again. */
+    static boolean defaultsInvalidTest(AbstractInsnNode instruction) {
+        return instruction instanceof JumpInsnNode test && test.getOpcode() == Opcodes.IFEQ && composerCall(previousCode(test), "getDefaultsInvalid", "()Z");
+    }
+
     private static boolean composerCall(AbstractInsnNode node, String name, String descriptor) {
         return node instanceof MethodInsnNode call && COMPOSER.equals(call.owner) && name.equals(call.name) && descriptor.equals(call.desc);
     }

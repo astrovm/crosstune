@@ -232,6 +232,9 @@ public class ChangedLinesFactoryTest {
         String songsLike = "lambda__688929502$lambda$0";
         assertTrue(AppMutationExclusions.ignore(changedCall(singletons, file, songsLike, "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc")));
         assertFalse(AppMutationExclusions.ignore(changedCall(singletons, file, songsLike, "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk")));
+        String translation = "lambda_2043844921$lambda$0";
+        assertTrue(AppMutationExclusions.ignore(changedCall(singletons, file, translation, "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(singletons, file, "lambda__304170741$lambda$0", "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk")));
     }
 
     @Test
@@ -615,6 +618,31 @@ public class ChangedLinesFactoryTest {
             changed.begin(new ClassTree(code));
             List<MutationDetails> kept = owner.endsWith("/LyricsScreenKt") ? List.of(removed, other) : List.of(flipped, removed, other);
             assertEquals(kept, List.copyOf(changed.intercept(List.of(flipped, removed, other), null)));
+            changed.end();
+        }
+    }
+
+    @Test
+    public void aMenuSwitchsDefaultsTestFlippedIsLeftOutButNotAnotherFunctionsOrAnotherTest() throws IOException {
+        String file = "LyricsScreen.kt";
+        String negated = "negated conditional";
+        MutationInterceptor changed = interceptor(List.of("com/astrovm/crosstune/" + file + ":" + LINE));
+        String owner = "com/astrovm/crosstune/LyricsScreenKt";
+        for (String asked : List.of("getDefaultsInvalid", "getOther")) {
+            MethodNode menuSwitch = GeneratedCodeTest.menuSwitch(asked, Opcodes.IFEQ);
+            MethodNode other = GeneratedCodeTest.menuSwitch(asked, Opcodes.IFEQ);
+            other.name = "MenuCard";
+            ClassNode code = new ClassNode();
+            code.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, owner, null, "java/lang/Object", null);
+            code.methods.add(menuSwitch);
+            code.methods.add(other);
+            code.visitEnd();
+            int jump = menuSwitch.instructions.indexOf(GeneratedCodeTest.jumpOf(menuSwitch)) + 1;
+            MutationDetails flipped = new MutationDetails(new MutationIdentifier(Location.location(ClassName.fromString(owner), menuSwitch.name, menuSwitch.desc), jump, "NEGATE_CONDITIONALS"), file, negated, LINE, 0);
+            MutationDetails elsewhere = new MutationDetails(new MutationIdentifier(Location.location(ClassName.fromString(owner), other.name, other.desc), jump, "NEGATE_CONDITIONALS"), file, negated, LINE, 0);
+            changed.begin(new ClassTree(code));
+            List<MutationDetails> kept = asked.equals("getDefaultsInvalid") ? List.of(elsewhere) : List.of(flipped, elsewhere);
+            assertEquals(kept, List.copyOf(changed.intercept(List.of(flipped, elsewhere), null)));
             changed.end();
         }
     }

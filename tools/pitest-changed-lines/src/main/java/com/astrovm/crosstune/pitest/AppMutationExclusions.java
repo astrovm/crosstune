@@ -28,7 +28,9 @@ final class AppMutationExclusions {
     private static final Set<String> LABELLED_LYRIC_ICONS = Set.of(
         "SizeSlider", "VisualsMenu$lambda$1", "MenuAction", "MenuSwitch", "LineAction$lambda$1", "SongsNamed",
         // The songs-like button's glyph, beside its label, and those beside Yes on the offer to report and Download on the speech model's.
-        "lambda__688929502$lambda$0", "lambda__2130154271$lambda$0", "lambda__2031180022$lambda$0");
+        "lambda__688929502$lambda$0", "lambda__2130154271$lambda$0", "lambda__2031180022$lambda$0",
+        // The translation chip's glyph, over its label.
+        "lambda_2043844921$lambda$0");
     private static final Set<String> BAR_TOOL_LOOKS = Set.of(
         "ListenAlongButton$lambda$1", "ListenAlongButton$lambda$3$0", "BreathingButton$lambda$0", "BreathingButton$lambda$2$0$0$0",
         "LitButton$lambda$0", "LitButton$lambda$1");

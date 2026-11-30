@@ -8,6 +8,7 @@ import org.junit.Test;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.VarInsnNode;
 
@@ -37,6 +38,41 @@ public class GeneratedCodeTest {
         method.visitVarInsn(Opcodes.ILOAD, 10);
         method.visitJumpInsn(Opcodes.IF_ICMPLE, new Label());
         assertFalse(GeneratedCode.maximumCountTie(method.instructions.getLast()));
+    }
+
+    @Test
+    public void onlyComposesTestOfWhetherDefaultsAreWorkedOutAgainIsADefaultsTest() {
+        assertTrue(GeneratedCode.defaultsInvalidTest(defaultsTest("getDefaultsInvalid", Opcodes.IFEQ)));
+        assertFalse(GeneratedCode.defaultsInvalidTest(defaultsTest("getDefaultsInvalid", Opcodes.IFNE)));
+        assertFalse(GeneratedCode.defaultsInvalidTest(defaultsTest("getSkipping", Opcodes.IFEQ)));
+        assertFalse(GeneratedCode.defaultsInvalidTest(defaultsTest("getDefaultsInvalid", Opcodes.IFEQ).getPrevious()));
+    }
+
+    /** The jump of `if (composer.[asked]) ...`, by [opcode]. */
+    static JumpInsnNode defaultsTest(String asked, int opcode) {
+        return jumpOf(menuSwitch(asked, opcode));
+    }
+
+    /** The first jump in [method]. */
+    static JumpInsnNode jumpOf(MethodNode method) {
+        for (AbstractInsnNode node : method.instructions) if (node instanceof JumpInsnNode jump) return jump;
+        throw new IllegalArgumentException("No jump in " + method.name);
+    }
+
+    /** A function asking its composer [asked], then jumping by [opcode] past a return. */
+    static MethodNode menuSwitch(String asked, int opcode) {
+        MethodNode method = new MethodNode(Opcodes.ACC_STATIC, "MenuSwitch", "(Landroidx/compose/runtime/Composer;)V", null, null);
+        Label after = new Label();
+        method.visitCode();
+        method.visitVarInsn(Opcodes.ALOAD, 0);
+        method.visitMethodInsn(Opcodes.INVOKEINTERFACE, COMPOSER, asked, "()Z", true);
+        method.visitJumpInsn(opcode, after);
+        method.visitInsn(Opcodes.RETURN);
+        method.visitLabel(after);
+        method.visitInsn(Opcodes.RETURN);
+        method.visitMaxs(1, 1);
+        method.visitEnd();
+        return method;
     }
 
     @Test
