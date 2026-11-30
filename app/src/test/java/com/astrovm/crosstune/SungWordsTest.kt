@@ -188,6 +188,17 @@ class SungWordsTest {
     }
 
     @Test
+    fun aPhraseSpreadPastTheNextWordHeardStillFindsItsLastLine() {
+        // Heard as one word, with the next word 200 ms on: as fast as anyone sings, 160 ms a syllable, the phrase's
+        // second line is sung 10 syllables in, past that word.
+        val lines = listOf(LyricLine(1_000, "あおいそらのしたで"), LyricLine(2_800, "しろいくもがながれる"))
+        val late = SungAlignment.HEARD_LATE_MS
+        val sung = Sung(0, listOf(HeardWord("あおいそらのしたでしろいくもがながれる", 1_000 + late), HeardWord("うみ", 1_200 + late)))
+        val syllableMs = SpokenWords.sungLetters("さ") * SungTiming.SPREAD_LETTER_MS.first
+        assertEquals(mapOf(0 to 1_000L, 1 to 1_000 + 9 * syllableMs), SungAlignment.linesMs(sung, fromTheStart, lines, 0))
+    }
+
+    @Test
     fun aLineOpeningWithSomethingNotSungIsTimedByItsFirstWordSung() {
         val written = song.map { it.copy(text = "♪ - " + it.text) }
         assertEquals(-400L, SungAlignment.shiftMs(heard(song, -400), fromTheStart, written))
