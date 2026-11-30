@@ -75,7 +75,7 @@ internal class MenuValues(private val rule: ComposeContentTestRule, private val 
     }
 
     /** The widest word of [text] in [style], in pixels: a word ends at a space or a hyphen. */
-    fun widest(text: String, style: TextStyle): Int = text.split(Regex("(?<=-)|\\s+")).maxOf { measurer.measure(it, style).size.width }
+    fun widest(text: String, style: TextStyle): Int = text.replace("-", "- ").split(' ').maxOf { measurer.measure(it, style).size.width }
 
     /** The room the value [text] has at the end of its row when it is under the row's name, in pixels, less its [mark], if it has one: the menu's width less its padding and the chevron. */
     fun roomOf(text: String, mark: String? = null): Float = with(density) {

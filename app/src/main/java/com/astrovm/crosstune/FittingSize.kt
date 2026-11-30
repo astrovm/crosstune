@@ -36,13 +36,10 @@ private const val SIZE_STEP = 0.25f
 
 /**
  * The size a [value] is drawn in, so none of its words has to be broken to fit its [room] in pixels: the size of [style], or
- * smaller, down to its size at the usual font. A word ends at a space or a hyphen; a text with neither, as Japanese, is one word.
+ * smaller, down to its size at the usual font. A word ends at a space, or after a hyphen, which it keeps; a text with neither, as Japanese, is one word.
  */
 @Composable
 internal fun rememberValueSize(value: String, style: TextStyle, room: Int): TextUnit {
     val widthOf = rememberTextWidth()
-    return rememberLargestSize(style, value, room) { sized -> value.split(WORD_END).all { widthOf(it, sized) <= room } }
+    return rememberLargestSize(style, value, room) { sized -> value.replace("-", "- ").split(' ').all { widthOf(it, sized) <= room } }
 }
-
-/** Where a word ends: after a hyphen, or at a space. */
-private val WORD_END = Regex("(?<=-)|\\s+")
