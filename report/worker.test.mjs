@@ -642,6 +642,23 @@ test("one network sends 10 reports a person sends a day, 70 the app finds and 20
   assert.deepEqual(refusals(e), { "network:user": 2, "network:found": 1, "network:kept": 1 });
 });
 
+test("a 4th phone at the real peak on one network is turned away, behind one IPv4 /24 or one IPv6 /48 (Issue #958)", async () => {
+  // The busiest phone seen sent 3 reports of its own and found 22 problems in a day. A carrier's CGNAT puts many phones
+  // behind one /24; on IPv6 each phone has a /64 of its own, but many can share one /48.
+  for (const phone of [(i) => `203.0.113.${10 + i}`, (i) => `2001:db8:a:${i}::1`]) {
+    const e = realEnv();
+    const turned = [];
+    for (let i = 0; i < 4; i++) {
+      for (const [body, count] of [[song, 3], [found, 22]]) {
+        for (let j = 0; j < count; j++) if ((await worker.fetch(from(phone(i), body), e)).status !== 204) turned.push(`phone ${i + 1} ${kindOf(body.problem)}`);
+      }
+    }
+    // 3 phones fit: 9 and 66. The 4th has 1 of its own and 4 found kept, of 3 and 22.
+    assert.deepEqual(Object.entries(Object.groupBy(turned, (it) => it)).map(([it, all]) => `${it} x${all.length}`), ["phone 4 user x2", "phone 4 found x18"]);
+    assert.deepEqual(refusals(e), { "network:user": 2, "network:found": 18 });
+  }
+});
+
 test("reports sent at once from one network keep exactly its day's", async () => {
   const e = realEnv({ slow: true });
   const answers = await Promise.all(Array.from({ length: 60 }, (_, i) => worker.fetch(from(`203.0.113.${i}`), e)));
@@ -734,7 +751,10 @@ test("a phone sending the timings it kept from before leaves room for a problem 
   assert.equal((await send(song)).status, 204);
 });
 
-/** Fills a kind's share of the day as someone with as many networks as they like would: a new one when one is turned away. How many it took. */
+/**
+ * Fills a kind's share of the day as someone with as many networks as they like would: a new one when one is turned
+ * away, until one that sent none yet is turned away as full. How many it took.
+ */
 async function flood(e, body) {
   let network = anotherNetwork();
   const used = new Set();
@@ -744,16 +764,117 @@ async function flood(e, body) {
       used.add(network);
       continue;
     }
-    if (answer.headers.get("X-Crosstune-Refused") === "full") return used.size;
+    if (!used.has(network) && answer.headers.get("X-Crosstune-Refused") === "full") return used.size;
     network = anotherNetwork();
   }
 }
 
-test("filling a kind's day takes 50, 36 or 15 networks", async () => {
-  // The share over a network's day: 500/10, 2500/70 and 3000/200.
-  assert.equal(await flood(realEnv(), song), 50);
+test("filling a kind's day takes 275, 36 or 15 networks", async () => {
+  // What people send: 25 networks of 10 for the first half, then 250 more of one each for the half kept for a
+  // network's first. The others, the share over a network's day: 2500/70 and 3000/200.
+  assert.equal(await flood(realEnv(), song), 275);
   assert.equal(await flood(realEnv(), found), 36);
   assert.equal(await flood(realEnv(), keptTiming), 15);
+});
+
+/** The biggest report of [problem] the Worker takes, near 48 KiB, in letters of 3 and 4 bytes: what a flood sends. */
+function biggest(problem) {
+  const body = { version: "2.25.0", problem, comment: "😀".repeat(2000), song: { title: "日".repeat(300), artist: "日".repeat(300), log: "日".repeat(8192), timing: [] } };
+  while (new TextEncoder().encode(JSON.stringify(body)).length < 48 * 1024 - 400) body.song.timing.push({ line: "日".repeat(100), timedMs: 1, heardMs: 2 });
+  return body;
+}
+
+test("a flood of the biggest reports shuts a kind's table in 2 or 3 days, and it stays shut until the flood ages out (Issue #958)", async (t) => {
+  // Each day an honest report of the kind comes first, from a network of its own; then the flood sends the biggest
+  // reports from networks of its own until the day is full. How many days it takes until the honest one is turned away.
+  const day = 86400000;
+  const start = Math.floor((Date.now() - 190 * day) / day) * day;
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  for (const [problem, kind, days] of [[null, "user", 3], ["no_lyrics", "found", 2], ["kept_timing", "kept", 2]]) {
+    const e = realEnv();
+    const honest = (body = { version: "2.25.0", problem, song: { title: "Demo", artist: "Band" } }) => worker.fetch(from(anotherNetwork(), body), e);
+    const big = biggest(problem);
+    let flooded = 0;
+    t.mock.timers.setTime(start);
+    for (;;) {
+      t.mock.timers.setTime(start + flooded * day);
+      const answer = await honest();
+      if (answer.status !== 204) {
+        // Turned away for the table, not the day: no flood came yet today.
+        const today = new Date().toISOString().slice(0, 10);
+        assert.deepEqual(e.db.prepare("SELECT why, n FROM refusals WHERE day = ?").all(today).map((it) => `${it.why}=${it.n}`), [`kept_full:${kind}=1`]);
+        break;
+      }
+      let network = anotherNetwork();
+      let fresh = true;
+      for (;;) {
+        const sent = await worker.fetch(from(network, big), e);
+        if (sent.status === 204) {
+          fresh = false;
+          continue;
+        }
+        if (fresh && sent.headers.get("X-Crosstune-Refused") === "full") break;
+        network = anotherNetwork();
+        fresh = true;
+      }
+      flooded++;
+    }
+    assert.equal(flooded, days, kind);
+    // A week after the flood stopped, still shut.
+    t.mock.timers.setTime(start + (days + 7) * day);
+    assert.equal((await honest()).headers.get("X-Crosstune-Refused"), "full", kind);
+    // Open again only once the daily clear-out deletes it, 180 days on: D1's clock is the real one, 190 days on.
+    t.mock.timers.setTime(start + 190 * day);
+    await worker.scheduled({}, e);
+    assert.equal(rows(e), 0, kind);
+    assert.equal((await honest()).status, 204, kind);
+    e.db.close();
+  }
+});
+
+test("past half the day's share of what people send, only a network's first of the day is kept", async () => {
+  const e = realEnv();
+  const send = (address, body = song) => worker.fetch(from(address, body), e);
+  // One network sends its first before the half.
+  assert.equal((await send("192.0.2.1")).status, 204);
+  fill(e, 248);
+  // The 250th goes to a network that sent one already: the half isn't in yet.
+  assert.equal((await send("192.0.2.2")).status, 204);
+  // Past it, a network that sent one waits, said full, as the day is for it; one that sent none has its first kept.
+  const waits = await send("192.0.2.3");
+  assert.equal(waits.status, 429);
+  assert.equal(waits.headers.get("X-Crosstune-Refused"), "full");
+  assert.equal((await send("2001:db8:c::1")).status, 204);
+  assert.equal((await send("2001:db8:c::2")).status, 429);
+  assert.deepEqual(refusals(e), { "day_full:user": 2 });
+  // What the app finds and the timings kept from before keep no such half.
+  for (let i = 0; i < 3; i++) assert.equal((await send("192.0.2.1", found)).status, 204);
+  fill(e, 2000, "+0 seconds", "no_lyrics");
+  for (let i = 0; i < 3; i++) assert.equal((await send("192.0.2.1", found)).status, 204);
+  // Each network's first still goes until the day is full, then none does.
+  fill(e, 248);
+  assert.equal((await send(anotherNetwork())).status, 204);
+  assert.equal(counted(e, `${today()}:user`), 500);
+  assert.equal((await send(anotherNetwork())).headers.get("X-Crosstune-Refused"), "full");
+  assert.deepEqual(refusals(e), { "day_full:user": 3 });
+});
+
+test("reports sent at once from one network past the half keep exactly its first, and the rest write only their refusals", async () => {
+  const e = realEnv({ slow: true });
+  fill(e, 300);
+  const before = changed(e);
+  const answers = await Promise.all(Array.from({ length: 20 }, (_, i) => worker.fetch(from(`203.0.113.${i}`), e)));
+  assert.equal(answers.filter((it) => it.status === 204).length, 1);
+  assert.ok(answers.filter((it) => it.status === 429).every((it) => it.headers.get("X-Crosstune-Refused") === "full"));
+  assert.equal(rows(e), 301);
+  assert.deepEqual(e.db.prepare("SELECT n FROM network_days").all().map((it) => it.n), [1]);
+  assert.deepEqual(refusals(e), { "day_full:user": 19 });
+  // The one kept: itself, two counts and its network. Each turned away: its refusal only.
+  assert.equal(changed(e) - before, 4 + 19);
+  // Sent one after the other, the first read turns it away, before anything is written.
+  const from1 = e.statements.length;
+  assert.equal((await worker.fetch(from("203.0.113.99"), e)).status, 429);
+  assert.deepEqual(e.statements.slice(from1).map((it) => it.sql.split(" ").slice(0, 3).join(" ")), ["SELECT CASE WHEN", "INSERT INTO refusals"]);
 });
 
 test("a network is counted under keys that keep no address and are other ones each day", async () => {

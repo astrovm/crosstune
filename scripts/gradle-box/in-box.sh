@@ -11,6 +11,10 @@
 # GRADLE_BOX_MEMORY_HIGH's slowing, so only a box that reached its limit is told to ask for more.
 # GRADLE_BOX_CGROUP reads another folder, for the tests.
 #
+# On Apple Silicon the box is amd64 Linux. Podman's machine runs it through Rosetta, which names the processor
+# VirtualApple, or else through qemu, which took 13 min 32 s on an M1 to compile the app's Kotlin where Rosetta took
+# 3 min 39 s (Issue #936). So a box that runs through qemu says so first. GRADLE_BOX_CPUINFO reads another file, for the tests.
+#
 # Where Linux keeps no pressure (the pi's kernel, without psi=1), the waits read 0 and only a kill is told.
 #
 # The exit code is the command's. This runs as the box's first process, which ignores a stop it doesn't
@@ -19,6 +23,9 @@ main() {
 set -uo pipefail
 
 cgroup=${GRADLE_BOX_CGROUP:-/sys/fs/cgroup}
+if [[ -n ${GRADLE_BOX_AMD64_ON_ARM:-} ]] && ! grep -q VirtualApple "${GRADLE_BOX_CPUINFO:-/proc/cpuinfo}" 2>/dev/null; then
+    echo "gradle-box: podman's machine runs this amd64 box through qemu, about 4 times slower than through Rosetta. For Rosetta, podman's machine has to be an applehv one (podman machine init --provider applehv NAME makes one), with rosetta = true under [machine] in containers.conf, which podman reads at each start." >&2
+fi
 before=$(waited)
 child=
 stopped=

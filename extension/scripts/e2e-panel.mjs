@@ -1,6 +1,6 @@
 // Every state of the lyrics panel, in Chromium with the built extension: no song, looking, words that
 // follow the music, an ad, no lyrics, an instrumental, sites that won't answer, offline, a video that
-// isn't music, and the panel closed, in light and dark and in another language. Nothing leaves the
+// isn't music, Korean, Japanese and Chinese lines in the narrowest panel, and the panel closed, in light and dark and in another language. Nothing leaves the
 // computer: a page playing silence stands in for the music site and recorded answers for the lyrics
 // sites, and a request nobody planned for fails the test. Screenshots land in dist/panel-shots/.
 //   npm run build && node scripts/e2e-panel.mjs
@@ -22,6 +22,30 @@ const lrclibAfrica = await fixture("lrclib-search.json");
 const LENGTH_S = 295;
 const FIRST_LINE = "Paper boats along the river";
 const SECOND_LINE = "We sang until the morning came";
+/** The same song's words in Korean, for the Latin letters and the translation. */
+const KOREAN = [["Paper boats along the river", "강물 따라 종이배"], ["We sang until the morning came", "아침이 올 때까지 노래했어"], ["Every window holds a lantern", "창문마다 등불이 있어"], ["And the night forgets its name", "밤은 이름을 잊어"]];
+const lrclibKorean = KOREAN.reduce((body, [english, korean]) => body.replaceAll(english, korean), lrclibAfrica.replaceAll('"Africa"', '"Korean Song"'));
+/** An English song with a Spanish verse, each line long enough for the browser to be sure of its language. */
+const MIXED = [["Paper boats along the river", "I will wait for you until the end of time and the river runs dry"], ["We sang until the morning came", "Quiero que bailes conmigo esta noche bajo las estrellas"], ["Every window holds a lantern", "Every single night I dream of you and the summer we spent by the sea"], ["And the night forgets its name", "Cuando la luna se esconde detrás de las montañas del sur"]];
+const lrclibMixed = MIXED.reduce((body, [english, mixed]) => body.replaceAll(english, mixed), lrclibAfrica.replaceAll('"Africa"', '"Mixed Song"'));
+/** Lines to wrap in the narrowest panel: Korean, which breaks only between words, then Japanese and Chinese, which break between characters but never start a row with 、 or 。, and a Latin word with no spaces, which must still fit. */
+const WRAPPING = [
+  "강물 따라 종이배야",
+  "아침이 올 때까지 노래했어",
+  "창문마다 등불이 있어",
+  "夜明けまで川沿いを歩いて、紙の舟を流しながら、君の名前を何度も呼んでいた。",
+  "我们沿着河边一直唱到天亮，每一扇窗户都挂着一盏灯笼，照亮回家的路。",
+  "Supercalifragilisticexpialidociousandthensomemorewithoutanyspacesatall",
+];
+const lrclibWrapping = JSON.stringify([{ id: 1, name: "Wrapping Song", trackName: "Wrapping Song", artistName: "Toto", albumName: "Toto IV", duration: LENGTH_S, instrumental: false, hasWordSync: false, plainLyrics: WRAPPING.join("\n"), syncedLyrics: WRAPPING.map((line, at) => `[00:${String(10 + at * 5).padStart(2, "0")}.50] ${line}`).join("\n") }]);
+const GOOGLE = "https://clients5.google.com/translate_a/t";
+const MYMEMORY = "https://api.mymemory.translated.net/get";
+/** Google Translate as it answers from a language it found: a row per line, here each line's English. */
+const google = (route) => {
+  const lines = new URLSearchParams(route.request().postData() ?? "").getAll("q");
+  const english = new Map(KOREAN.map(([from, to]) => [to, from]));
+  return route.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(lines.map((line) => [english.get(line) ?? `In English: ${line}`, "ko"])) });
+};
 
 /** A music site's page: it plays a silence as long as the song, and says what it plays as they do. */
 const musicPage = `<!doctype html><title>Player</title><body><script>
@@ -56,13 +80,33 @@ const soundcloudPage = `<!doctype html><title>Player</title><body>
     };
   </script>`;
 
+/** Deezer's page: its audio kept out of the page, a bar that says where it is in parts of a second, and nothing told the browser of playing. */
+const deezerPage = `<!doctype html><title>Player</title><body>
+  <input type="range" data-testid="progress_bar" aria-valuemin="0" aria-valuenow="0" aria-valuemax="${LENGTH_S}">
+  <script>
+    let timer;
+    window.say = (title, artist) => { navigator.mediaSession.metadata = new MediaMetadata({ title, artist, album: "" }); };
+    // As Deezer's does, the bar moves on about four times a second from [seconds].
+    window.go = (seconds) => {
+      clearInterval(timer);
+      const bar = document.querySelector("input");
+      const started = performance.now();
+      const move = () => bar.setAttribute("aria-valuenow", String(seconds + (performance.now() - started) / 1000));
+      move();
+      timer = setInterval(move, 260);
+    };
+  </script>`;
+
 const profile = await mkdtemp(join(tmpdir(), "crosstune-e2e-panel-"));
-const launch = (lang, extensionArgs = [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`]) =>
+// --lang picks the extension's strings. The browser's own language, which translations go into, is the system's:
+// [reads] sets it, as LANGUAGE does on Linux.
+const launch = (lang, extensionArgs = [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`], reads = undefined) =>
   chromium.launchPersistentContext(profile, {
+    ...(reads === undefined ? {} : { env: { ...process.env, LANGUAGE: reads } }),
     ...(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: "chromium" }),
     viewport: { width: 400, height: 720 },
     ignoreDefaultArgs: ["--disable-extensions"],
-    args: [...extensionArgs, "--autoplay-policy=no-user-gesture-required", `--lang=${lang}`],
+    args: [...extensionArgs, "--autoplay-policy=no-user-gesture-required", "--mute-audio", `--lang=${lang}`],
   });
 
 let context = await launch("en-US");
@@ -76,6 +120,7 @@ async function answer(route) {
   const url = request.url();
   if (/^https:\/\/(music|www)\.youtube\.com\/watch/.test(url)) return route.fulfill({ contentType: "text/html", body: musicPage });
   if (/^https:\/\/soundcloud\.com\/some-uploader\//.test(url)) return route.fulfill({ contentType: "text/html", body: soundcloudPage });
+  if (/^https:\/\/www\.deezer\.com\/track\//.test(url)) return route.fulfill({ contentType: "text/html", body: deezerPage });
   asked.push(url);
   for (const [start, reply] of lyricsSites) {
     if (url.startsWith(start)) return typeof reply === "function" ? reply(route) : route.fulfill(reply);
@@ -114,7 +159,7 @@ async function waitForMessage(panel, words) {
 }
 
 async function waitForWords(panel, line) {
-  await panel.waitForFunction((expected) => !document.getElementById("words").hidden && [...document.querySelectorAll("#words p")].some((p) => p.textContent === expected), line, { timeout: 15_000 });
+  await panel.waitForFunction((expected) => !document.getElementById("words").hidden && [...document.querySelectorAll("#words p")].some((p) => p.firstChild?.textContent === expected), line, { timeout: 15_000 });
 }
 
 async function shot(panel, name) {
@@ -130,11 +175,11 @@ async function fitsLargest(panel, name) {
   await panel.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   const look = await panel.evaluate(() => {
     const size = (node) => node.getBoundingClientRect();
-    const seen = [...document.querySelectorAll("#settings, #action, #message, #title, #artist, #words p")].filter((node) => !node.closest("[hidden]") && !node.hidden);
+    const seen = [...document.querySelectorAll(".tool, #action, #translate-failed, #message, #title, #artist, #words p, #words .layer")].filter((node) => !node.closest("[hidden]") && !node.hidden);
     return {
       sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       past: seen.filter((node) => size(node).right > innerWidth + 0.5 || size(node).left < -0.5).map((node) => node.id || node.textContent),
-      small: [...document.querySelectorAll("#settings, #action")].filter((node) => !node.hidden && size(node).height < 48).map((node) => node.id),
+      small: [...document.querySelectorAll(".tool, #action, #translate-failed")].filter((node) => !node.hidden && (size(node).height < 48 || (node.classList.contains("tool") && size(node).width < 48))).map((node) => node.id),
     };
   });
   await shot(panel, `${name}-largest`);
@@ -161,7 +206,7 @@ async function step(name, run) {
 
 let failed = false;
 try {
-  const panel = await openPanel(context);
+  let panel = await openPanel(context);
 
   await step("no song: it says to play one", async () => {
     await waitForMessage(panel, "Play a song on a music site");
@@ -309,6 +354,181 @@ try {
     await sound.close();
   });
 
+  await step("Deezer, with no media element and a bar in parts of a second: the words follow it", async () => {
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibAfrica.replaceAll('"Africa"', '"Deezer Song"') });
+    // Deezer's own API is asked about the track too, to open it in the service picked; it has no such track.
+    lyricsSites.set("https://api.deezer.com/", { contentType: "application/json", body: '{"error":{"type":"DataException","message":"no data","code":800}}' });
+    const deezer = await context.newPage();
+    await deezer.goto("https://www.deezer.com/track/123");
+    assert.equal(await deezer.locator("audio, video").count(), 0);
+    await deezer.evaluate(() => { window.say("Deezer Song", "Toto"); window.go(1); });
+    await waitForWords(panel, FIRST_LINE);
+    await panel.bringToFront();
+    await panel.waitForFunction(() => document.getElementById("words")?.classList.contains("following"), null, { timeout: 5_000 });
+    await deezer.evaluate(() => window.go(14.5));
+    await panel.waitForFunction((line) => document.querySelector("#words p.now")?.textContent === line, SECOND_LINE, { timeout: 5_000 });
+    // Playing, as its bar moves, though the page told the browser nothing.
+    const song = await panel.evaluate(async () => Object.values(await chrome.storage.session.get(null)).find((kept) => kept?.title === "Deezer Song"));
+    assert.equal(song?.playing, true);
+    assert.equal(song?.lengthMs, LENGTH_S * 1000);
+    await deezer.close();
+  });
+
+  await step("an English song for an English reader: nothing to translate, and nothing sent", async () => {
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibAfrica.replaceAll('"Africa"', '"English Song"') });
+    await music.evaluate(() => window.say("English Song", "Toto"));
+    await waitForWords(panel, FIRST_LINE);
+    await panel.waitForTimeout(1_000);
+    assert.equal(await panel.locator("#translate").isVisible(), false);
+    assert.equal(await panel.locator("#latin").isVisible(), false);
+  });
+
+  await step("Latin letters: a Korean song has the tool, off until it's pressed, then each line in Latin letters, sending nothing", async () => {
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibKorean });
+    await music.evaluate(() => window.say("Korean Song", "Toto"));
+    await waitForWords(panel, "강물 따라 종이배");
+    await panel.locator("#latin").waitFor({ state: "visible" });
+    assert.equal(await panel.locator("#latin").getAttribute("aria-pressed"), "false");
+    assert.equal(await panel.locator("#latin").getAttribute("aria-label"), "In Latin letters");
+    assert.equal(await panel.locator("#words .layer").count(), 0);
+    const before = asked.length;
+    await panel.locator("#latin").click();
+    assert.equal(await panel.locator("#latin").getAttribute("aria-pressed"), "true");
+    assert.deepEqual(await panel.locator("#words .latin").allInnerTexts(), ["gangmul ttara jongibae", "achimi ol ttaekkaji noraehaesseo", "changmunmada deungburi isseo", "bameun ireumeul ijeo"]);
+    assert.deepEqual(asked.slice(before), []);
+    await both(panel, "latin");
+  });
+
+  await step("translation: the tool sends nothing until it's pressed, then each line's translation is under it", async () => {
+    // A Korean song for an English reader: the tool is there, and nothing has gone to Google.
+    await panel.locator("#translate").waitFor({ state: "visible" });
+    assert.equal(await panel.locator("#translate").getAttribute("aria-pressed"), "false");
+    assert.ok(!asked.some((url) => url.startsWith(GOOGLE) || url.startsWith(MYMEMORY)), "nothing translated before it's asked");
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    lyricsSites.set(GOOGLE, async (route) => { await held; return google(route); });
+    await panel.locator("#translate").click();
+    // While it's on its way, the tool says so.
+    await panel.waitForFunction(() => document.getElementById("translate").getAttribute("aria-busy") === "true", null, { timeout: 5_000 });
+    release();
+    await panel.waitForFunction(() => document.querySelectorAll("#words .translation").length === 4, null, { timeout: 15_000 });
+    assert.deepEqual(await panel.locator("#words .translation").allInnerTexts(), KOREAN.map(([english]) => english));
+    assert.equal(await panel.locator("#words .translation").first().getAttribute("lang"), "en-US");
+    assert.equal(await panel.locator("#translate").getAttribute("aria-busy"), "false");
+    assert.equal(await panel.locator("#translate-failed").isVisible(), false);
+    // The words still follow the music, with what's under them.
+    await music.evaluate(() => window.go(15.4));
+    await panel.bringToFront();
+    await panel.waitForFunction((line) => document.querySelector("#words p.now")?.firstChild?.textContent === line, KOREAN[1][1], { timeout: 5_000 });
+    await both(panel, "translation");
+    assert.equal(await panel.evaluate(async () => (await chrome.storage.local.get("translate")).translate), true);
+  });
+
+  await step("translation on, a song in the reader's own language: nothing is sent, nor once the panel is reopened", async () => {
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibAfrica.replaceAll('"Africa"', '"English Song Again"') });
+    const before = asked.length;
+    const translated = () => asked.slice(before).filter((url) => url.startsWith(GOOGLE) || url.startsWith(MYMEMORY));
+    await music.evaluate(() => window.say("English Song Again", "Toto"));
+    await waitForWords(panel, FIRST_LINE);
+    await panel.waitForTimeout(1_500);
+    assert.equal(await panel.locator("#translate").isVisible(), false);
+    assert.deepEqual(translated(), []);
+    await panel.close();
+    panel = await openPanel(context);
+    await waitForWords(panel, FIRST_LINE);
+    await panel.waitForTimeout(1_500);
+    assert.equal(await panel.evaluate(async () => (await chrome.storage.local.get("translate")).translate), true);
+    assert.equal(await panel.locator("#translate").isVisible(), false);
+    assert.deepEqual(translated(), []);
+  });
+
+  await step("translation on, a song mixing languages: only the lines not sure to be in the reader's go", async () => {
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibMixed });
+    const sent = [];
+    lyricsSites.set(GOOGLE, (route) => { sent.push(...new URLSearchParams(route.request().postData() ?? "").getAll("q")); return google(route); });
+    await music.evaluate(() => window.say("Mixed Song", "Toto"));
+    await waitForWords(panel, MIXED[0][1]);
+    await panel.waitForFunction(() => document.querySelectorAll("#words .translation").length === 2, null, { timeout: 15_000 });
+    assert.deepEqual(sent, [MIXED[1][1], MIXED[3][1]]);
+    assert.ok(!asked.some((url) => url.startsWith(MYMEMORY)), "MyMemory isn't asked while Google answers");
+  });
+
+  await step("translation that couldn't be had: it says so in words, and Retry asks again", async () => {
+    // Lines new to it, as lines translated a moment ago aren't sent again.
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibKorean.replaceAll('"Korean Song"', '"Another Korean Song"').replaceAll("종이배", "종이배야") });
+    lyricsSites.set(GOOGLE, (route) => route.abort());
+    lyricsSites.set(MYMEMORY, (route) => route.abort());
+    await music.evaluate(() => window.say("Another Korean Song", "Toto"));
+    await waitForWords(panel, "강물 따라 종이배야");
+    await panel.locator("#translate-failed").waitFor({ state: "visible", timeout: 15_000 });
+    assert.equal(await panel.locator("#translate-failed").innerText(), "Couldn't translate just now.");
+    assert.equal(await panel.locator("#words .translation").count(), 0);
+    assert.ok(asked.some((url) => url.startsWith(MYMEMORY)), "MyMemory is asked when Google won't answer");
+    await both(panel, "translation-failed");
+    lyricsSites.set(GOOGLE, google);
+    await panel.locator("#translate-failed").focus();
+    await panel.keyboard.press("Enter");
+    await panel.waitForFunction(() => document.querySelectorAll("#words .translation").length > 0, null, { timeout: 15_000 });
+    assert.equal(await panel.locator("#translate-failed").isVisible(), false);
+    // The row is gone: focus is on the tool it belonged to, not lost.
+    assert.equal(await panel.evaluate(() => document.activeElement?.id), "translate");
+    // Off again: the songs after this are sent nowhere.
+    await panel.locator("#translate").click();
+    await panel.locator("#latin").click();
+    assert.equal(await panel.locator("#words .layer").count(), 0);
+  });
+
+  await step("translation pressed offline: it says so in words, and translates once back", async () => {
+    await context.setOffline(true);
+    // A song the panel already has the words of.
+    await music.evaluate(() => window.say("Mixed Song", "Toto"));
+    await waitForWords(panel, MIXED[0][1]);
+    await panel.locator("#translate").click();
+    await panel.locator("#translate-failed").waitFor({ state: "visible", timeout: 5_000 });
+    assert.equal(await panel.locator("#translate-failed").innerText(), "You're offline");
+    assert.equal(await panel.locator("#translate").getAttribute("aria-pressed"), "true");
+    assert.equal(await panel.locator("#translate").getAttribute("aria-busy"), "false");
+    await both(panel, "translation-offline");
+    // Asked again offline, it says so again, and focus stays.
+    await panel.locator("#translate-failed").focus();
+    await panel.keyboard.press("Enter");
+    assert.equal(await panel.evaluate(() => document.activeElement?.id), "translate");
+    await panel.locator("#translate-failed").waitFor({ state: "visible", timeout: 5_000 });
+    assert.equal(await panel.locator("#translate-failed").innerText(), "You're offline");
+    await context.setOffline(false);
+    await panel.waitForFunction(() => document.querySelectorAll("#words .translation").length === 2, null, { timeout: 15_000 });
+    assert.equal(await panel.locator("#translate-failed").isVisible(), false);
+    await panel.locator("#translate").click();
+    assert.equal(await panel.locator("#words .layer").count(), 0);
+  });
+
+  await step("the network gone while translation is asked: it says offline, and translates once back", async () => {
+    // Lines new to it, so they're asked for.
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibKorean.replaceAll('"Korean Song"', '"A Third Korean Song"').replaceAll("종이배", "종이배는") });
+    await music.evaluate(() => window.say("A Third Korean Song", "Toto"));
+    await waitForWords(panel, "강물 따라 종이배는");
+    const dropped = async (route) => { await context.setOffline(true); return route.abort(); };
+    lyricsSites.set(GOOGLE, dropped);
+    lyricsSites.set(MYMEMORY, dropped);
+    await panel.locator("#translate").click();
+    await panel.locator("#translate-failed").waitFor({ state: "visible", timeout: 15_000 });
+    assert.equal(await panel.locator("#translate-failed").innerText(), "You're offline");
+    assert.equal(await panel.locator("#words .translation").count(), 0);
+    lyricsSites.set(GOOGLE, google);
+    await context.setOffline(false);
+    await panel.waitForFunction(() => document.querySelectorAll("#words .translation").length > 0, null, { timeout: 15_000 });
+    assert.equal(await panel.locator("#translate-failed").isVisible(), false);
+    await panel.locator("#translate").click();
+    assert.equal(await panel.locator("#words .layer").count(), 0);
+  });
+
   await step("a video that isn't music: its name goes nowhere", async () => {
     const video = await context.newPage();
     await video.goto("https://www.youtube.com/watch?v=def");
@@ -334,6 +554,94 @@ try {
     await waitForWords(again, FIRST_LINE);
     assert.equal(await again.locator("#title").innerText(), "Song With The Panel Closed");
     await again.close();
+  });
+
+  await step("lines in Korean, Japanese and Chinese at the largest text: a Korean word stays on one line, and the rest still wrap", async () => {
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibWrapping });
+    const wrapping = await openPanel(context);
+    await music.evaluate(() => window.say("Wrapping Song", "Toto"));
+    await waitForWords(wrapping, WRAPPING[0]);
+    await wrapping.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    // 320 px is the narrowest side panel; 300 px is where Japanese and Chinese rows, broken anywhere, start with 、 or 。.
+    const looks = {};
+    for (const width of [300, 320]) {
+      await wrapping.setViewportSize({ width, height: 568 });
+      looks[width] = await wrapping.evaluate(() => {
+        const lines = [...document.querySelectorAll("#words p")];
+        const split = [];
+        for (const line of lines.filter((p) => /\p{Script=Hangul}/u.test(p.firstChild?.textContent ?? ""))) {
+          const text = line.firstChild;
+          for (const word of text.textContent.matchAll(/\S+/g)) {
+            const range = document.createRange();
+            range.setStart(text, word.index);
+            range.setEnd(text, word.index + word[0].length);
+            if (range.getClientRects().length > 1) split.push(word[0]);
+          }
+        }
+        // The characters that start a row after the first, of each Japanese and Chinese line.
+        const starts = lines.slice(3, 5).flatMap((line) => {
+          const text = line.firstChild;
+          const found = [];
+          let top = null;
+          for (let at = 0; at < text.length; at++) {
+            const range = document.createRange();
+            range.setStart(text, at);
+            range.setEnd(text, at + 1);
+            const rect = range.getClientRects()[0];
+            if (rect === undefined) continue;
+            if (top !== null && rect.top > top + 2) found.push(text.data[at]);
+            top = rect.top;
+          }
+          return found;
+      });
+      const words = document.getElementById("words");
+      const scroller = document.querySelector("main");
+      return {
+        split,
+        punctuationFirst: starts.filter((one) => /[、。，]/u.test(one)),
+        sideways: [document.documentElement, scroller, words].map((node) => node.scrollWidth - node.clientWidth),
+        past: lines.filter((p) => p.getBoundingClientRect().right > innerWidth + 0.5).map((p) => p.firstChild?.textContent),
+        rows: lines.map((p) => Math.round(p.getBoundingClientRect().height / parseFloat(getComputedStyle(p).lineHeight))),
+      };
+      });
+      console.log(`  rows of each line at ${width} px and the largest text: ${looks[width].rows.join(", ")}`);
+    }
+    await shot(wrapping, "wrapping-largest");
+    await wrapping.emulateMedia({ colorScheme: "dark" });
+    await shot(wrapping, "wrapping-largest-dark");
+    await wrapping.emulateMedia({ colorScheme: "light" });
+    await wrapping.evaluate(() => document.querySelectorAll("#words p")[3].scrollIntoView());
+    await shot(wrapping, "wrapping-largest-long-lines");
+    // A translation into Japanese under a Korean line breaks as Japanese does, not as the line it's under. Each
+    // run between its 、 is shorter than a row, so under the Korean line's own rule every row would end at one.
+    const japanese = "君の名前を、紙の舟を、川沿いを、何度も、".repeat(3);
+    lyricsSites.set(GOOGLE, (route) => {
+      const lines = new URLSearchParams(route.request().postData() ?? "").getAll("q");
+      return route.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(lines.map(() => [japanese, "ko"])) });
+    });
+    await wrapping.locator("#translate").click();
+    await wrapping.locator("#words p.korean .translation").first().waitFor({ timeout: 15_000 });
+    const under = await wrapping.evaluate(() => {
+      const layer = document.querySelector("#words p.korean .translation");
+      const row = (at) => { const range = document.createRange(); range.setStart(layer.firstChild, at); range.setEnd(layer.firstChild, at + 1); return range.getClientRects()[0]?.top ?? 0; };
+      const text = [...layer.textContent];
+      return {
+        rowEnds: text.slice(0, -1).filter((_, at) => row(at + 1) > row(at) + 2),
+        rowStarts: text.filter((_, at) => at > 0 && row(at) > row(at - 1) + 2),
+        wordBreak: getComputedStyle(layer).wordBreak,
+      };
+    });
+    await wrapping.locator("#translate").click();
+    await wrapping.close();
+    assert.ok(under.rowEnds.some((one) => one !== "、"), `the translation under a Korean line breaks between characters: its rows end with ${under.rowEnds.join(" ")}`);
+    assert.deepEqual(under.rowStarts.filter((one) => one === "、"), []);
+    assert.equal(under.wordBreak, "normal");
+    for (const [width, look] of Object.entries(looks)) {
+      assert.deepEqual({ split: look.split, punctuationFirst: look.punctuationFirst, sideways: look.sideways, past: look.past }, { split: [], punctuationFirst: [], sideways: [0, 0, 0], past: [] }, `at ${width} px`);
+      // The Japanese, Chinese and long Latin lines are long enough to need more than one row.
+      assert.ok(look.rows.slice(3).every((rows) => rows > 1), `each long line wraps at ${width} px: ${look.rows}`);
+    }
   });
 
   assert.deepEqual(unplanned, [], "a request nobody planned for");
@@ -363,6 +671,47 @@ try {
       }, [key, action]);
       await fitsLargest(german, `${key}-de`);
     }
+  });
+
+  await context.close();
+  context = await launch("ko", undefined, "ko");
+  await context.route(/^https?:/, answer);
+  await step("a Korean reader: a translation into Korean keeps each word on one line", async () => {
+    const korean = await openPanel(context);
+    const playing = await context.newPage();
+    await playing.goto("https://music.youtube.com/watch?v=abc");
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibAfrica.replaceAll('"Africa"', '"English Song"') });
+    lyricsSites.set(GOOGLE, (route) => {
+      const lines = new URLSearchParams(route.request().postData() ?? "").getAll("q");
+      return route.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(lines.map(() => [WRAPPING.slice(0, 3).join(" "), "en"])) });
+    });
+    await playing.evaluate(() => { window.say("English Song", "Toto"); return window.go(1); });
+    await waitForWords(korean, FIRST_LINE);
+    await korean.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await korean.setViewportSize({ width: 300, height: 568 });
+    await korean.locator("#translate").click();
+    await korean.locator("#words .translation").first().waitFor({ timeout: 15_000 });
+    const look = await korean.evaluate(() => {
+      const layer = document.querySelector("#words .translation");
+      const text = layer.firstChild;
+      const split = [];
+      for (const word of text.textContent.matchAll(/\S+/g)) {
+        const range = document.createRange();
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+        if (range.getClientRects().length > 1) split.push(word[0]);
+      }
+      return { lang: layer.lang, split, rows: Math.round(layer.getBoundingClientRect().height / parseFloat(getComputedStyle(layer).lineHeight)), sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+    });
+    await shot(korean, "translation-ko-largest");
+    // Off again, as the choice is kept for the panels after this.
+    await korean.locator("#translate").click();
+    await playing.close();
+    assert.equal(look.lang, "ko");
+    assert.ok(look.rows > 2, `the translation wraps: ${look.rows} rows`);
+    assert.deepEqual(look.split, []);
+    assert.equal(look.sideways, 0);
   });
 
   await context.close();
