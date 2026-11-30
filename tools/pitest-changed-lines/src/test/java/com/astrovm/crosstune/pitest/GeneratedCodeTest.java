@@ -131,6 +131,50 @@ public class GeneratedCodeTest {
     }
 
     @Test
+    public void aRestartScopeDuplicatedToBeCheckedForNullIsCompose() {
+        MethodNode method = checking(m -> {
+            Label none = new Label();
+            m.visitVarInsn(Opcodes.ALOAD, 1);
+            m.visitMethodInsn(Opcodes.INVOKEINTERFACE, "androidx/compose/runtime/Composer", "endRestartGroup", "()Landroidx/compose/runtime/ScopeUpdateScope;", true);
+            m.visitInsn(Opcodes.DUP);
+            m.visitJumpInsn(Opcodes.IFNULL, none);
+            m.visitLabel(none);
+            m.visitInsn(Opcodes.POP);
+            m.visitInsn(Opcodes.ICONST_0);
+        });
+        assertTrue(generated(method, Opcodes.IFNULL));
+    }
+
+    @Test
+    public void theLastIntAfterTheComposerIsComposesDefaultsEvenWithoutAName() {
+        MethodNode method = unnamed(3);
+        assertTrue(generated(method, Opcodes.IAND));
+    }
+
+    @Test
+    public void anIntBeforeTheComposerIsTheAppsEvenWithoutAName() {
+        MethodNode method = unnamed(0);
+        assertFalse(generated(method, Opcodes.IAND));
+    }
+
+    /** A composable with no local variable table, as the compiler leaves the mask of defaults out of it: loads local [local], ands it, checks it. */
+    private static MethodNode unnamed(int local) {
+        MethodNode m = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "Screen", "(ILandroidx/compose/runtime/Composer;II)V", null, null);
+        Label skip = new Label();
+        m.visitCode();
+        m.visitVarInsn(Opcodes.ILOAD, local);
+        m.visitIntInsn(Opcodes.BIPUSH, 8);
+        m.visitInsn(Opcodes.IAND);
+        m.visitJumpInsn(Opcodes.IFEQ, skip);
+        m.visitInsn(Opcodes.NOP);
+        m.visitLabel(skip);
+        m.visitInsn(Opcodes.RETURN);
+        m.visitMaxs(2, 4);
+        m.visitEnd();
+        return m;
+    }
+
+    @Test
     public void whatsRememberedAndCheckedForNullIsTheApps() {
         MethodNode method = checking(m -> {
             Label none = new Label();
