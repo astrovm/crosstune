@@ -227,6 +227,36 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void onlyProjectMsOwnCallsAndTheAssetsClosingAreLeftToThePhone() {
+        String file = "Milkdrop.kt";
+        String projectM = "com/astrovm/crosstune/NativeMilkdrop";
+        assertTrue(AppMutationExclusions.ignore(changedCall(projectM, file, "start", "(II)Z", "negated conditional")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(projectM, file, "open", "(II)Z", "replaced boolean return with false for " + projectM + "::open")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(projectM, file, "size", "(II)V", "removed call to " + projectM + "::nativeResize")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(projectM, file, "hear", "([BI)V", "removed call to " + projectM + "::nativeHear")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(projectM, file, "draw", "()V", "removed call to " + projectM + "::nativeDraw")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(projectM, file, "finish", "()V", "removed call to android/opengl/GLES20::glFinish")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(projectM, file, "close", "()V", "removed call to " + projectM + "::nativeDestroy")));
+        for (boolean value : new boolean[] {false, true}) {
+            assertTrue(AppMutationExclusions.ignore(changedCall(projectM, file, "show", "(Ljava/lang/String;Z)Z",
+                "replaced boolean return with " + value + " for " + projectM + "::show")));
+        }
+        // Whether projectM loaded, and the shade drawn over it, stay in scope.
+        assertFalse(AppMutationExclusions.ignore(changedCall(projectM, file, "open", "(II)Z", "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(projectM, file, "open", "(II)Z", "replaced boolean return with true for " + projectM + "::open")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(projectM, file, "size", "(II)V", "removed call to " + projectM + "::nativeDraw")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(projectM, file, "darken", "(FF)V", "removed call to android/opengl/GLES30::glDrawArrays")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(projectM + "$Companion", file, "start", "(II)Z", "negated conditional")));
+        String assets = "com/astrovm/crosstune/MilkdropKt";
+        String close = "removed call to kotlin/io/CloseableKt::closeFinally";
+        assertTrue(AppMutationExclusions.ignore(changedCall(assets, file, "milkdropPreset", "(Landroid/content/res/AssetManager;Ljava/lang/String;)Ljava/lang/String;", close)));
+        assertTrue(AppMutationExclusions.ignore(changedCall(assets, file, "milkdropThumb", "(Landroid/content/res/AssetManager;Ljava/lang/String;)Landroidx/compose/ui/graphics/ImageBitmap;", close)));
+        assertTrue(AppMutationExclusions.ignore(changedCall(assets, file, "milkdropTextures", "(Landroid/content/Context;)Ljava/io/File;", close)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(assets, file, "milkdropPresets", "(Landroid/content/res/AssetManager;)Ljava/util/List;", close)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(assets, file, "milkdropTextures", "(Landroid/content/Context;)Ljava/io/File;", "removed call to kotlin/io/ByteStreamsKt::copyTo$default")));
+    }
+
+    @Test
     public void discardingTheStopResultDoesNotExcludeSendingTheStopRequest() {
         String owner = "com/astrovm/crosstune/ChatGptSignInService$Companion";
         String file = "ChatGptSignInService.kt";

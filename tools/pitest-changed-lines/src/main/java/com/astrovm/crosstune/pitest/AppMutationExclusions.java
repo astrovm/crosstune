@@ -110,7 +110,8 @@ final class AppMutationExclusions {
             // Shizuku never has the root flag. A true flag would choose the wrong setup path.
             case "ShizukuShell.kt" -> rootFlag(mutation, method, change, "com/astrovm/crosstune/ShizukuShell", false);
             case "SongRecognizers.kt" -> recognizerWiring(mutation, method, change);
-            case "Milkdrop.kt" -> visualVisibilityWiring(mutation, method, change);
+            case "Milkdrop.kt" -> visualVisibilityWiring(mutation, method, change) || projectMCall(mutation, method, change) ||
+                closedAsset(mutation, method, change);
             // The framework's tile callback is empty. The calls that open lyrics or paste a link are tested.
             case "LyricsTileService.kt", "ClipboardTileService.kt" -> change.equals(CALL + "android/service/quicksettings/TileService::onClick");
             default -> false;
@@ -170,6 +171,30 @@ final class AppMutationExclusions {
             case "com/astrovm/crosstune/MilkdropBehind" -> change.equals(CALL + "android/view/SurfaceView::onVisibilityAggregated");
             default -> false;
         };
+    }
+
+    private static boolean projectMCall(MutationDetails mutation, String method, String change) {
+        // projectM is built for phones, not for the computer the tests run on, so these calls can't run there.
+        if (!mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/NativeMilkdrop")) return false;
+        return switch (method) {
+            case "start" -> true;
+            case "open" -> change.equals("replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop::open");
+            case "size" -> change.equals(CALL + "com/astrovm/crosstune/NativeMilkdrop::nativeResize");
+            case "hear" -> change.equals(CALL + "com/astrovm/crosstune/NativeMilkdrop::nativeHear");
+            case "draw" -> change.equals(CALL + "com/astrovm/crosstune/NativeMilkdrop::nativeDraw");
+            case "finish" -> change.equals(CALL + "android/opengl/GLES20::glFinish");
+            case "close" -> change.equals(CALL + "com/astrovm/crosstune/NativeMilkdrop::nativeDestroy");
+            case "show" -> change.equals("replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop::show") ||
+                change.equals("replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop::show");
+            default -> false;
+        };
+    }
+
+    private static boolean closedAsset(MutationDetails mutation, String method, String change) {
+        // Each asset's read whole before it's closed; an unclosed one gives the same text, image and files.
+        return mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MilkdropKt") &&
+            (method.equals("milkdropPreset") || method.equals("milkdropThumb") || method.equals("milkdropTextures")) &&
+            change.equals(CALL + "kotlin/io/CloseableKt::closeFinally");
     }
 
     private static boolean lyricsDecoration(String method, String change) {

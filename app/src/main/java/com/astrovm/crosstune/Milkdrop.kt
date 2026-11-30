@@ -69,8 +69,10 @@ internal interface Milkdrop {
 internal class NativeMilkdrop(private val context: Context) : Milkdrop {
     private var instance = 0L
 
-    override fun open(width: Int, height: Int): Boolean {
-        if (!loaded) return false
+    override fun open(width: Int, height: Int) = if (loaded) start(width, height) else false
+
+    /** projectM made for this GL context, drawing at [width] by [height] with the presets' images; false when it can't be. */
+    private fun start(width: Int, height: Int): Boolean {
         // A new GL context, which has none of the last one's programs.
         shadeProgram = 0
         this.width = width
@@ -509,11 +511,11 @@ internal class MilkdropRenderer(
 
     /** How dark they're drawn, from the main thread. */
     @Volatile
-    var shade = 0f
+    private var shade = 0f
 
     /** How bright the brightest of them can be, from the main thread; 1 as bright as they get. */
     @Volatile
-    var ceiling = 1f
+    private var ceiling = 1f
 
     /** Found too slow, once or twice, dropped, or sized, till [settings] have caught up. */
     private val slowOnce = mutableSetOf<String>()
@@ -584,7 +586,7 @@ internal class MilkdropRenderer(
 
     private fun listen() {
         val heard = sound?.read(samples) ?: 0
-        if (heard > 0 && !silent(samples, heard)) {
+        if (!silent(samples, heard)) {
             milkdrop.hear(samples, heard)
         } else {
             // Many presets fade to black in silence, so with nothing playing a soft wave keeps them alive.
@@ -805,7 +807,7 @@ internal class MilkdropRenderer(
     }
 
     companion object {
-        /** Whether the first [count] of [samples] are all within a hair of the centre, 128. */
+        /** Whether the first [count] of [samples] are all within a hair of the centre, 128; none at all is silence too. */
         fun silent(samples: ByteArray, count: Int): Boolean =
             (0 until count).all { (samples[it].toInt() and 0xFF) in 126..130 }
 
