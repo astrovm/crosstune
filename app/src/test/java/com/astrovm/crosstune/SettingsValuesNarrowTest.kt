@@ -109,6 +109,34 @@ class SettingsValuesNarrowTest {
         assertTrue("$name is cut short", (0 until drawn.lineCount).none { drawn.isLineEllipsized(it) })
     }
 
+    /** The size is worked out again when the font changes under a row that is on screen, where the room and the words are the same. */
+    @Test
+    fun whenTheFontChangesTheValueIsSizedAgain() {
+        val scale = androidx.compose.runtime.mutableFloatStateOf(1f)
+        composeRule.setContent {
+            val density = LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = scale.floatValue)) {
+                CrosstuneTheme { SettingsScreen(UiState(), ScreenActions(), onBack = {}) }
+            }
+        }
+        composeRule.waitForIdle()
+        val name = testApp.getString(R.string.language_system_default)
+        val language = testApp.getString(R.string.setting_language)
+        fun size(): Float {
+            val value = composeRule.onAllNodes(hasText(name), useUnmergedTree = true).fetchSemanticsNodes().single { node ->
+                var row: SemanticsNode? = node
+                while (row != null && SemanticsProperties.Role !in row.config) row = row.parent
+                row?.hasText(language) == true
+            }
+            return mutableListOf<androidx.compose.ui.text.TextLayoutResult>().also { value.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.single().layoutInput.style.fontSize.value
+        }
+        // At the usual font a value is never drawn smaller than its own size, so it keeps it, and the largest font, where it has to shrink, takes it down.
+        assertEquals(14f, size(), 0.01f)
+        composeRule.runOnIdle { scale.floatValue = 2f }
+        composeRule.waitForIdle()
+        assertTrue("the value is still ${size()} sp after the font grew", size() < 14f)
+    }
+
     private fun SemanticsNode.hasText(text: String): Boolean =
         (SemanticsProperties.Text in config && config[SemanticsProperties.Text].any { it.text == text }) || children.any { it.hasText(text) }
 }
