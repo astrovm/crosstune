@@ -144,6 +144,17 @@ class LyricsKeepScreenTest {
     }
 
     @Test
+    fun aSongTimedForAnotherTakeOffersSyncOnceWhereItIsIsKnownNotJustOnceItsFollowed() {
+        val unknown = following(playing = true).copy(timingKnown = false)
+        var shown by mutableStateOf(state(unknown).copy(lyricsOffTake = true))
+        composeRule.setContent { CrosstuneTheme { LyricsScreen(shown, ScreenActions()) } }
+        val strip = composeRule.onNodeWithText(composeRule.activity.getString(R.string.lyrics_sync_hint))
+        strip.assertDoesNotExist()
+        shown = shown.copy(following = unknown.copy(timingKnown = true))
+        strip.assertExists()
+    }
+
+    @Test
     fun theScreenSleepsWhenNothingIsFollowed() {
         show(state())
         assertFalse(screenStaysOn())
