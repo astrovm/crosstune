@@ -243,6 +243,17 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.ignore(at(changedCall(parsers, "MetadataParsers.kt", "beforeDescription", text, boundary), 442)));
         assertFalse(AppMutationExclusions.ignore(at(changedCall(parsers, "MetadataParsers.kt", "beforeItInJapanese", text, "negated conditional"), 648)));
         assertFalse(AppMutationExclusions.ignore(at(changedCall(parsers, "MetadataParsers.kt", "splitBy", text, boundary), 441)));
+        String sheets = "com/astrovm/crosstune/ChordSheets";
+        String letterAt = "(Ljava/lang/String;IZ)I";
+        String offsets = "(Ljava/lang/String;)[J";
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(sheets, "Chords.kt", "letterAt", letterAt, boundary), 412)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(sheets, "Chords.kt", "letterAt", letterAt, boundary), 414)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(sheets, "Chords.kt", "estimatedOffsets", offsets, boundary), 883)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(sheets + "$Letters", "Chords.kt", "key", "(C)C", boundary), 933)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(sheets, "Chords.kt", "letterAt", letterAt, boundary), 413)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(sheets, "Chords.kt", "letterAt", letterAt, "negated conditional"), 412)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(sheets, "Chords.kt", "key", "(C)C", boundary), 933)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(sheets + "$Letters", "Chords.kt", "firstOf", "(I)I", boundary), 933)));
     }
 
     /** The same mutant, on [line] of its file. */

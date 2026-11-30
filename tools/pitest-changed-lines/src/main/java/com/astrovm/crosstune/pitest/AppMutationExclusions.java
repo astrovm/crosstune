@@ -135,6 +135,15 @@ final class AppMutationExclusions {
             case "MetadataParsers.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MetadataParsers") &&
                 change.equals("changed conditional boundary") && (method.equals("beforeDescription") && mutation.getLineNumber() == 441 ||
                     method.equals("beforeItInJapanese") && (mutation.getLineNumber() == 645 || mutation.getLineNumber() == 647));
+            // No letters add 0.001 to 0.006 columns, as none is that narrow, so a start is never just that far past the best.
+            // The offset at a letter's end is set again right after its loop. Only letters and digits are keyed, and both
+            // ends of the full-width range are marks.
+            case "Chords.kt" -> change.equals("changed conditional boundary") && (
+                mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/ChordSheets") && (
+                    method.equals("letterAt") && (mutation.getLineNumber() == 412 || mutation.getLineNumber() == 414) ||
+                    method.equals("estimatedOffsets") && mutation.getLineNumber() == 883) ||
+                mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/ChordSheets$Letters") &&
+                    method.equals("key") && mutation.getLineNumber() == 933);
             default -> false;
         };
     }

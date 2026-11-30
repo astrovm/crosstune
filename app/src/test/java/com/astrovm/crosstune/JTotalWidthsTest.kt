@@ -148,6 +148,8 @@ class JTotalWidthsTest {
         // Five half-width kana end at 40 px. The next pair of starts is 40 and 56 px.
         // Three full-width spaces put the chord at 48 px, in the middle on the page.
         assertEquals(6, landsOn("　".repeat(3), "ｶ".repeat(5) + "あい"))
+        // ᵗ and ჲ are 1.497 columns: 0.006 nearer b than c is still as near, so c.
+        assertEquals(2, landsOn("\u1D57\u10F2", "abc"))
     }
 
     @Test
