@@ -103,7 +103,9 @@ class LyricsFinderTest {
         file.delete()
         // Half of them is no more than a copy with words, as above.
         respond("[${instrumentalCopy()},${instrumentalCopy()},${answer("Song", "Band", "Sung after all")},${answer("Song", "Band", "Sung after all")}]")
-        assertEquals("Sung after all", words(song))
+        val half = found(song)
+        assertEquals("Sung after all", (half as? Lyrics.Found)?.words)
+        assertNull(heldBack(half))
     }
 
     @Test
@@ -506,6 +508,14 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun aVideosTitleThatsOnlyASongsTitleOrOnlyItsArtistDoesntNameIt() {
+        // Names of nothing but signs, as the band !!! and the song "?" have, are nothing once read without them.
+        lrclibHas("Wild Ones" to "!!!", "?" to "Arctic Monkeys")
+        assertEquals(Lyrics.None, found(MusicMetadata("Wild Ones", "Fan Pics")))
+        assertEquals(Lyrics.None, found(MusicMetadata("Arctic Monkeys", "Fan Pics")))
+    }
+
+    @Test
     fun aLabelsTitleInPartsFindsTheSongByWhicheverPartIsItsSinger() {
         val searches = mutableListOf<String>()
         lrclibHas("Fake Tune" to "Fake Singer", "Fake Tune" to "Fake Film", searches = searches)
@@ -641,6 +651,11 @@ class LyricsFinderTest {
         assertEquals("Live", words(MusicMetadata("Song", "Band", lengthMs = 100_000)))
         // Copies about as long as each other are the same take, so nothing's asked.
         fake.handler = { request -> FakeSpotify.html(request, "[${copy("One", 245)},${copy("Two", 247)}]") }
+        fake.requestedUrls.clear()
+        assertEquals("One", words(MusicMetadata("Song", "Band")))
+        assertTrue(fake.requestedUrls.none { "itunes.apple.com" in it })
+        // Three seconds apart still is.
+        fake.handler = { request -> FakeSpotify.html(request, "[${copy("One", 245)},${copy("Two", 248)}]") }
         fake.requestedUrls.clear()
         assertEquals("One", words(MusicMetadata("Song", "Band")))
         assertTrue(fake.requestedUrls.none { "itunes.apple.com" in it })
@@ -1853,6 +1868,32 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun lrclibsUntimedWordsUnderOwnNamesDontBetterItsUntimedOnesUnderTheGivenOnes() {
+        japaneseSong(lrclib = { title ->
+            when (title) {
+                "Hatsukoi" -> """[${answer("Hatsukoi", "Hiroko Mita", "LRCLIB's plain words")}]"""
+                "初恋" -> """[${answer("初恋", "三田 寛子", "五月雨は緑色")}]"""
+                else -> "[]"
+            }
+        })
+        assertEquals(Lyrics.Found("LRCLIB's plain words", source = LyricsFinder.LRCLIB), found(hatsukoi))
+    }
+
+    @Test
+    fun wordsTimedALineAtATimeUnderOwnNamesEndTheSearchForBetterTimedOnes() {
+        japaneseSong(lrclib = { title ->
+            when (title) {
+                "Hatsukoi" -> """[${answer("Hatsukoi", "Hiroko Mita", "LRCLIB's plain words")}]"""
+                "初恋" -> """[${answer("初恋", "三田 寛子", "五月雨は緑色\n悲しくさせたよ", "[00:16.00] 五月雨は緑色\n[00:23.08] 悲しくさせたよ")}]"""
+                else -> "[]"
+            }
+        })
+        assertEquals(listOf(LyricLine(16_000, "五月雨は緑色"), LyricLine(23_080, "悲しくさせたよ")), (found(hatsukoi) as Lyrics.Found).lines)
+        // Timed well enough, so NetEase isn't asked under those names for words timed word by word.
+        assertTrue(fake.requestedUrls.none { it.startsWith("https://music.163.com/") && it.toHttpUrl().queryParameter("s") == "初恋 三田 寛子" })
+    }
+
+    @Test
     fun ownNamesThatAreTheGivenOnesArentAskedAgain() {
         fake.handler = { request ->
             val url = request.url
@@ -1988,6 +2029,13 @@ class LyricsFinderTest {
         }
         // LRCLIB has most songs' words, so it isn't known the song has none.
         assertEquals(Lyrics.Unavailable, found(MusicMetadata("Song", "Band")))
+        // Back once the others have been asked, with none either, it is.
+        val down = fake.handler
+        fake.handler = { request ->
+            if (request.url.host == "lrclib.net" && fake.requestedUrls.any { it.startsWith("https://genius.com/") }) FakeSpotify.html(request, "[]") else down(request)
+        }
+        fake.requestedUrls.clear()
+        assertEquals(Lyrics.None, found(MusicMetadata("Song", "Band")))
     }
 
     @Test
@@ -2504,6 +2552,10 @@ class LyricsFinderTest {
         assertEquals(false, isRomaji("sakura sakura yayoi no sora"))
         assertEquals(false, isRomaji("空は青い から 君と 歩く ni wa ga wo"))
         assertEquals(false, isRomaji(""))
+        // Japanese is the kana blocks, U+3040 to U+30FF, and the kanji's, U+4E00 to U+9FFF, from end to end; just past them it isn't.
+        val romaji = "ashita no sora wa aoi kara kimi to aruku michi de boku wa zutto matte iru yo"
+        assertEquals(listOf(false, false, false, false), listOf('぀', 'ヿ', '一', '鿿').map { isRomaji("$romaji $it") })
+        assertEquals(listOf(true, true, true, true), listOf('〿', '㄀', '䷿', 'ꀀ').map { isRomaji("$romaji $it") })
         // Just under half the words read as Japanese is enough, with three of its little words.
         val english = "street night black dream lights think world green stand river shout"
         assertEquals(true, isRomaji("ni wa ga sora kaze yume hana michi namida $english"))
@@ -2528,6 +2580,9 @@ class LyricsFinderTest {
         assertEquals(false, isRomanizedKorean("넌 내 맘을 nae neon geu uri"))
         assertEquals(false, isRomanizedKorean("君と nae neon geu uri"))
         assertEquals(false, isRomanizedKorean(""))
+        // Hangul is its syllables from the first, 가, to the last, 힣; just past them it isn't.
+        assertEquals(listOf(false, false), listOf('가', '힣').map { isRomanizedKorean("$korean $it") })
+        assertEquals(listOf(true, true), listOf('꯿', '힤').map { isRomanizedKorean("$korean $it") })
         // Just under half the words read as Korean is enough, with three of its little words.
         val english = "street night black dream lights think world green stand river shout"
         assertEquals(true, isRomanizedKorean("nae neon geu saram haneul baram kkum sarang nunmul $english"))
@@ -3306,6 +3361,22 @@ class LyricsFinderTest {
         // Five lines are too few to tell a take from words timed badly, so NetEase's, as long as the recording, stay.
         twoSheets(lines(5), jumping(5))
         assertEquals(jumping(5), takenLines())
+        // A line LRCLIB's open with that NetEase's lack leaves all six in common.
+        val counted = listOf(6_000L to "Count us in before we start") + lines(6)
+        twoSheets(counted, jumping(6))
+        assertEquals(counted, takenLines())
+    }
+
+    @Test
+    fun ofTwoLinesInTheOtherOrderOnlyOneIsLinedUpTheLaterOfLrclibs() {
+        // NetEase has LRCLIB's last two lines the other way around, so only one of them lines up, for six in common either
+        // way: LRCLIB's later one, with NetEase's first. Then the gap jumps twice in five, from 3 s to 0.5 s and back, and
+        // NetEase's stay; lined up by the other line, it would jump a third time.
+        val lrclib = sungWords.take(7).mapIndexed { line, text -> 10_000L + line * 4_000L to text }
+        val later = listOf(3_000L, 500, 3_000, 3_000, 3_000).mapIndexed { line, by -> lrclib[line].first + by to lrclib[line].second }
+        val netEase = later + (37_000L to sungWords[6]) + (41_000L to sungWords[5])
+        twoSheets(lrclib, netEase)
+        assertEquals(netEase, takenLines())
     }
 
     @Test
@@ -3322,6 +3393,10 @@ class LyricsFinderTest {
         // 5 of 8: more often than not, so no take is sung like that.
         twoSheets(lrclib, netEase(listOf(6_000L, 6_000, 6_000, 6_000, 9_000, 6_000, 9_000, 6_000, 9_000)))
         assertEquals(lrclib, takenLines())
+        // A gap that moves by exactly 1.5 s doesn't jump.
+        val close = netEase(listOf(6_000L, 6_000, 6_000, 6_000, 7_500, 6_000, 7_500, 6_000, 7_500))
+        twoSheets(lrclib, close)
+        assertEquals(close, takenLines())
     }
 
     @Test
@@ -3369,6 +3444,43 @@ class LyricsFinderTest {
             else others(request)
         }
         assertEquals(308_500L, (found(MusicMetadata("Song", "Band", lengthMs = 308_600)) as Lyrics.Found).lengthMs)
+    }
+
+    @Test
+    fun withNoLengthGivenTheStoresSaysWhichRecordingOnNetEaseIsPlaying() {
+        var store = """"trackTimeMillis":308500"""
+        fake.handler = { request ->
+            val url = request.url
+            when {
+                url.host == "lrclib.net" -> FakeSpotify.html(request, "[]")
+                url.host == "itunes.apple.com" -> FakeSpotify.html(request, """{"results":[{"trackId":7,"trackName":"Song","artistName":"Band",$store}]}""")
+                url.encodedPath == "/api/search/get" -> FakeSpotify.html(
+                    request,
+                    """{"result":{"songs":[{"id":1,"name":"Song","artists":[{"name":"Band"}],"duration":295000},{"id":2,"name":"Song","artists":[{"name":"Band"}],"duration":308500},{"id":3,"name":"Song","artists":[{"name":"Band"}]}]}}"""
+                )
+                url.encodedPath == "/api/song/lyric" -> FakeSpotify.html(request, """{"lrc":{"lyric":${quote("[00:02.000]Take ${url.queryParameter("id")}")}}}""")
+                else -> FakeSpotify.html(request, """{"results":[]}""")
+            }
+        }
+        assertEquals("Take 2", words(MusicMetadata("Song", "Band")))
+        // A store's song with no length says nothing of it, so the first is taken, not one NetEase gives no length either.
+        store = """"trackTimeMillis":0"""
+        assertEquals("Take 1", words(MusicMetadata("Song", "Band")))
+    }
+
+    @Test
+    fun aStoresSongWithoutAnIdIsntARecordingSoItsNamesArentAskedFor() {
+        fake.handler = { request ->
+            val url = request.url
+            when {
+                url.host == "lrclib.net" -> FakeSpotify.html(request, if (url.queryParameter("track_name") == "初恋") """[${answer("初恋", "三田 寛子", "五月雨は緑色")}]""" else "[]")
+                url.encodedPath == "/search" -> FakeSpotify.html(request, """{"results":[{"trackName":"Hatsukoi","artistName":"Hiroko Mita"}]}""")
+                url.encodedPath == "/lookup" -> FakeSpotify.html(request, """{"results":[{"trackName":"初恋","artistName":"三田 寛子"}]}""")
+                else -> FakeSpotify.html(request, """{"result":{"songs":[]}}""")
+            }
+        }
+        assertEquals(Lyrics.None, found(hatsukoi))
+        assertTrue(fake.requestedUrls.none { it.startsWith("https://itunes.apple.com/lookup") })
     }
 
     private companion object {

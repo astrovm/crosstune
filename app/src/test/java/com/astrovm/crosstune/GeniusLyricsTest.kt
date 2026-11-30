@@ -145,6 +145,11 @@ class GeniusLyricsTest {
             }
         }
         assertEquals(Lyrics.None, lookup())
+        // So is the song's with no page to read.
+        val others = fake.handler
+        fake.handler = { request -> if (request.url.host == "genius.com") FakeSpotify.html(request, search(hit(path = ""))) else others(request) }
+        fake.requestedUrls.clear()
+        assertEquals(Lyrics.None, lookup())
     }
 
     @Test
@@ -225,6 +230,29 @@ class GeniusLyricsTest {
     }
 
     @Test
+    fun timedWordsInRomajiGiveWayToItsInTheSongsOwnScriptUnderItsOwnNames() {
+        val romaji = JSONObject().put("trackName", song.title).put("artistName", song.artist)
+            .put("plainLyrics", "ashita no sora wa aoi kara\nkimi to aruku michi de\nboku wa zutto matte iru yo")
+            .put("syncedLyrics", "[00:01.00] ashita no sora wa aoi kara\n[00:05.00] kimi to aruku michi de\n[00:09.00] boku wa zutto matte iru yo")
+        val results = search(hit(title = "川の道", artists = "歩く人", path = "/Walkers-kawa-lyrics"))
+        respond(results, page = """<div data-lyrics-container="true">川の道 Lyrics<br/>明日の空は青いから<br/>君と歩く道で</div>""")
+        val others = fake.handler
+        fake.handler = { request ->
+            when {
+                request.url.host == "lrclib.net" -> FakeSpotify.html(request, if ("River" in request.url.toString()) "[$romaji]" else "[]")
+                request.url.host == "genius.com" && request.url.encodedPath == "/api/search/multi" ->
+                    FakeSpotify.html(request, if (request.url.queryParameter("q")?.contains("川の道") == true) results else search())
+                request.url.host == "itunes.apple.com" && request.url.encodedPath == "/search" -> FakeSpotify.html(request, """{"results":[{"trackId":42,"trackName":"River Road","artistName":"The Walkers"}]}""")
+                request.url.encodedPath == "/lookup" -> FakeSpotify.html(request, """{"results":[{"trackName":"川の道","artistName":"歩く人"}]}""")
+                else -> others(request)
+            }
+        }
+        val found = lookup() as Lyrics.Found
+        assertEquals("明日の空は青いから\n君と歩く道で", found.words)
+        assertEquals(LyricsFinder.GENIUS, found.source)
+    }
+
+    @Test
     fun theLanguageMenuAndNameAPageOpensItsWordsWithAreNotWords() {
         // A song with translations opens with a menu in a box marked as not part of the words, then the name and its note.
         respond(
@@ -250,6 +278,9 @@ class GeniusLyricsTest {
         val unnamed = JSONObject().put("type", "song").put("result", JSONObject().put("title", song.title).put("artist_names", "Someone Else").put("path", "/x"))
         respond(search(unnamed))
         assertEquals(Lyrics.None, lookup())
+        // Not even for a band named in signs only, as !!! is, which reads as no name at all.
+        respond(search(hit(artists = "")))
+        assertEquals(Lyrics.None, lookup(of = MusicMetadata(song.title, "!!!")))
     }
 
     @Test

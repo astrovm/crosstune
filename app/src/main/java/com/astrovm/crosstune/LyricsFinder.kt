@@ -1384,8 +1384,8 @@ internal class LyricsFinder(
                 .addQueryParameter("limit", "10")
                 .build()
             val result = (fromNetEaseOnce(search.toString()) as? JSONObject)?.optJSONObject("result")
-                ?: return@withTimeoutOrNull Lyrics.Unavailable
-            val songs = result.optJSONArray("songs") ?: return@withTimeoutOrNull Lyrics.None
+                ?: return@answeredOr Lyrics.Unavailable
+            val songs = result.optJSONArray("songs") ?: return@answeredOr Lyrics.None
             val credits = listOf(SongNames.withGuests(metadata.artist, metadata.title), alsoBy).distinct()
             val matching = songs.objects().filter { song ->
                 val artists = song.optJSONArray("artists")?.let { list -> (0 until list.length()).map { list.optJSONObject(it)?.optString("name").orEmpty() } }.orEmpty()
@@ -1409,7 +1409,7 @@ internal class LyricsFinder(
             // Of the same song, the recording as long as the one playing is the one timed for it.
             val wanted = lengthMs ?: metadata.lengthMs
             val chosen = matching.firstOrNull { song -> wanted != null && abs(song.optLong("duration") - wanted) <= SAME_LENGTH_MS } ?: matching.firstOrNull()
-                ?: return@withTimeoutOrNull Lyrics.None
+                ?: return@answeredOr Lyrics.None
             val id = chosen.optLong("id")
             val recordingMs = chosen.optLong("duration").takeIf { it > 0 }
             val lyric = NETEASE_LYRIC_URL.toHttpUrl().newBuilder()
@@ -1425,7 +1425,7 @@ internal class LyricsFinder(
             val lrc = answer?.optJSONObject("lrc")?.optString("lyric").orEmpty()
             // It flags an instrumental itself, and its note, "Pure music, please enjoy", takes the words' place. Its
             // credits go on to name the players, so they're not looked at once it says so.
-            if (answer?.optBoolean("pureMusic") == true || lrc.contains(NETEASE_INSTRUMENTAL)) return@withTimeoutOrNull Lyrics.Instrumental
+            if (answer?.optBoolean("pureMusic") == true || lrc.contains(NETEASE_INSTRUMENTAL)) return@answeredOr Lyrics.Instrumental
             netEaseRead(lrc, byWord, metadata, recordingMs)
         }
     } ?: Lyrics.Unavailable
@@ -1445,17 +1445,17 @@ internal class LyricsFinder(
                 .addQueryParameter("callback", "letras")
                 .build()
             val docs = JSONObject(browserPage(search.toString()).substringAfter('(').substringBeforeLast(')')).optJSONObject("response")?.optJSONArray("docs")
-                ?: return@withTimeoutOrNull Lyrics.Unavailable
+                ?: return@answeredOr Lyrics.Unavailable
             val song = docs.objects().firstOrNull { doc ->
                 doc.optString("t") == LETRAS_SONG && SongNames.sameVersion(metadata.title, doc.optString("txt")) &&
                     doc.optString("art").let { SongNames.sameArtist(it, metadata.artist) || SongNames.artistInside(it, SongNames.withGuests(metadata.artist, metadata.title)) }
-            } ?: return@withTimeoutOrNull Lyrics.None
+            } ?: return@answeredOr Lyrics.None
             val page = LETRAS_URL.toHttpUrl().newBuilder().addPathSegment(song.optString("dns")).addPathSegment(song.optString("url")).build()
             val shown = withoutLetrasAds(browserPage(page.toString()))
             // A song in another language has Letras's own translation beside it: its words are the ones on the left.
             val content = letrasOriginal(shown) ?: letrasWords.firstBetween(shown)
             // An instrumental's page says so where the words would be, in the page's language.
-            if (content?.contains(LETRAS_INSTRUMENTAL) == true) return@withTimeoutOrNull Lyrics.Instrumental
+            if (content?.contains(LETRAS_INSTRUMENTAL) == true) return@answeredOr Lyrics.Instrumental
             val words = content
                 ?.replace(letrasStanza, "\n\n")?.replace(letrasBreak, "\n")?.let(::withoutTags)
                 ?.let { ChordFinder.unescape(it).trim() }?.takeIf { it.isNotEmpty() }
@@ -1473,7 +1473,7 @@ internal class LyricsFinder(
         answeredOr(Lyrics.Unavailable) {
             val search = GENIUS_SEARCH_URL.toHttpUrl().newBuilder().addQueryParameter("q", "${metadata.title} ${metadata.artist}").build()
             val sections = JSONObject(browserPage(search.toString())).optJSONObject("response")?.optJSONArray("sections")
-                ?: return@withTimeoutOrNull Lyrics.Unavailable
+                ?: return@answeredOr Lyrics.Unavailable
             val credit = SongNames.withGuests(metadata.artist, metadata.title)
             val songs = sections.objects().flatMap { it.optJSONArray("hits").objects() }
                 .filter { it.optString("type") == "song" }.mapNotNull { it.optJSONObject("result") }
@@ -1484,9 +1484,9 @@ internal class LyricsFinder(
                 }
             val song = songs.firstOrNull { SongNames.sameVersion(metadata.title, it.optString("title")) }
                 ?: songs.filter { geniusAlternateTitle(metadata, it.optString("title")) }.distinctBy { it.optString("path") }.singleOrNull()
-                ?: return@withTimeoutOrNull Lyrics.None
-            if (song.optBoolean("instrumental")) return@withTimeoutOrNull Lyrics.Instrumental
-            val page = GENIUS_URL.toHttpUrl().newBuilder().encodedPath(song.optString("path").ifEmpty { return@withTimeoutOrNull Lyrics.None }).build()
+                ?: return@answeredOr Lyrics.None
+            if (song.optBoolean("instrumental")) return@answeredOr Lyrics.Instrumental
+            val page = GENIUS_URL.toHttpUrl().newBuilder().encodedPath(song.optString("path").ifEmpty { return@answeredOr Lyrics.None }).build()
             geniusWords(browserPage(page.toString()), song.optString("title"))?.let { Lyrics.Found(it, source = GENIUS) } ?: Lyrics.None
         }
     } ?: Lyrics.Unavailable
@@ -1625,8 +1625,9 @@ internal class LyricsFinder(
         return SongNames.normalize(latin) == SongNames.normalize(reading)
     }
 
+    /** NetEase's answer at [url], asked once in a lookup however many of its names ask for it. */
     private suspend fun fromNetEaseOnce(url: String): Any =
-        currentCoroutineContext()[Answers]?.of(url) { parse(url, NETEASE_REFERER) } ?: parse(url, NETEASE_REFERER)
+        (currentCoroutineContext()[Answers] ?: Answers()).of(url) { parse(url, NETEASE_REFERER) }
 
     /** What each address answered in one lookup, and the [copies] of the words found in it. */
     private class Answers : AbstractCoroutineContextElement(Answers) {
