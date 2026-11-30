@@ -2451,7 +2451,7 @@ internal class MainViewModel(
         adJob?.cancel()
         playerJob?.cancel()
         playerJob = null
-        peekJob?.cancel()
+        // Its words still loading are left to the next player, which stops them first; none shows them here.
         uiState = uiState.copy(player = null)
     }
 
