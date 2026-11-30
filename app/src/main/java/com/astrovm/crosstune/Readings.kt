@@ -1458,20 +1458,35 @@ internal object Readings {
     }
 
     /**
-     * よ, は or や before ええ, as in 友よええ歌 and 母はええ人, where a word before makes it a particle. は is one after a particle
-     * it goes after too: 君にはええ, ここではええ, 見てはええ. Starting the line, after a mark, after この, or after a particle
-     * nothing goes after, が, を or も, it can't be one: はええ, 足がはええ and このよええ are 早い and 弱い.
+     * よ, は or や before ええ, as in 友よええ歌 and 母はええ人, where the word before makes it a particle, unless
+     * [cantBeParticle] says it can't be one there.
      */
-    private fun particleBeforeEe(text: String, first: Piece, before: Piece?): Boolean =
+    private fun particleBeforeEe(text: String, first: Piece, ahead: List<Piece>, after: Piece?): Boolean =
         first.kind == "助詞" && first.surface in setOf("よ", "は", "や") && text.removePrefix(first.surface).startsWith("え") &&
-            before != null && before.kind != "連体詞" && before.surface.any(Char::isLetterOrDigit) &&
-            (before.kind != "助詞" || (first.surface == "は" && before.surface in BEFORE_TOPIC))
+            !cantBeParticle(first, ahead, after)
 
-    /** The particles は goes after: にはええ, からはええ, てはええ. */
-    private val BEFORE_TOPIC = setOf("に", "で", "と", "から", "まで", "へ", "より", "て", "の")
+    /**
+     * Whether [first], a よ, は or や before ええ, can't be a particle after the pieces [ahead] of it, so its kana start a
+     * shifted adjective. It can't start the line, or come after a mark or a word that only goes before a noun (この, そんな,
+     * 大きな): はええ and このよええ are 早い and 弱い. After another particle, only は can, and only after one listed in
+     * [BEFORE_TOPIC]: 君にはええ is は and ええ, 足がはええ is 早い. Between a noun and its noun, after の, it's the adjective
+     * too: 足のはええ奴 is a quick guy, where 走るのはええ is は and ええ.
+     */
+    private fun cantBeParticle(first: Piece, ahead: List<Piece>, after: Piece?): Boolean {
+        val before = ahead.lastOrNull() ?: return true
+        val betweenNouns = before.surface == "の" && ahead.getOrNull(ahead.lastIndex - 1)?.kind == "名詞" && after?.kind == "名詞"
+        return before.kind == "連体詞" || before.surface.none(Char::isLetterOrDigit) || betweenNouns ||
+            (before.kind == "助詞" && !(first.surface == "は" && before.surface in BEFORE_TOPIC))
+    }
+
+    /**
+     * Particles は goes after, in lines where ええ comes next: にはええ, からはええ, てはええ, 今度こそはええ. Not all of them:
+     * the others, が, を and も above all, leave はええ to be 早い.
+     */
+    private val BEFORE_TOPIC = setOf("に", "で", "と", "から", "まで", "へ", "より", "て", "ばかり", "こそ")
 
     private fun originalShiftedWordStays(text: String, span: List<Piece>, ahead: List<Piece>, after: List<Piece>) =
-        objectPredicate(ahead, after) || particleBeforeEe(text, span.first(), ahead.lastOrNull()) ||
+        objectPredicate(ahead, after) || particleBeforeEe(text, span.first(), ahead, after.firstOrNull()) ||
             interjectionStays(span.first(), text) || pastVerb(span)
 
     /**

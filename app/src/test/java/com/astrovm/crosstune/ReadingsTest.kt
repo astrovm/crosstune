@@ -575,9 +575,25 @@ class ReadingsTest {
         "ここではええ" to ("koko de wa ee" to "ここ=ここ|で=で|は=は|ええ=いい"),
         "今日からはええ子になる" to ("kyoo kara wa ee ko ni naru" to "今日=今日|から=から|は=は|ええ=いい|子=子|に=に|なる=なる"),
         "見てはええって" to ("mite wa ee tte" to "見て=見る|は=は|ええ=いい|って=って"),
+        "学校へはええ" to ("gakkoo e wa ee" to "学校=学校|へ=へ|は=は|ええ=いい"),
+        "家まではええ" to ("ie made wa ee" to "家=家|まで=まで|は=は|ええ=いい"),
+        "友達とはええ" to ("tomodachi to wa ee" to "友達=友達|と=と|は=は|ええ=いい"),
+        "今日ばかりはええ" to ("kyoo bakari wa ee" to "今日=今日|ばかり=ばかり|は=は|ええ=いい"),
+        "今度こそはええ曲を" to ("kondo koso wa ee kyoku o" to "今度=今度|こそ=こそ|は=は|ええ=いい|曲=曲|を=を"),
         // は can't go after が or を, so there it's 早い.
         "足がはええ" to ("ashi ga haee" to "足=足|が=が|はええ=はやい"),
         "金をはええ奴" to ("kin o haee yatsu" to "金=金|を=を|はええ=はやい|奴=奴")
+    ))
+
+    @Test
+    fun haeeBetweenANounWithNoAndANounIsTheAdjective() = assertReadsInBothModes(listOf(
+        "足のはええ奴" to ("ashi no haee yatsu" to "足=足|の=の|はええ=はやい|奴=奴"),
+        "仕事のはええ奴" to ("shigoto no haee yatsu" to "仕事=仕事|の=の|はええ=はやい|奴=奴"),
+        "手のはええ男" to ("te no haee otoko" to "手=手|の=の|はええ=はやい|男=男"),
+        // After a verb and の, or with no noun after, は is the topic: going is fine, yours is fine.
+        "走るのはええ" to ("hashiru no wa ee" to "走る=走る|の=の|は=は|ええ=いい"),
+        "行くのはええ" to ("iku no wa ee" to "行く=行く|の=の|は=は|ええ=いい"),
+        "君のはええ" to ("kimi no wa ee" to "君=君|の=の|は=は|ええ=いい")
     ))
 
     @Test
