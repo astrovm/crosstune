@@ -917,6 +917,12 @@ class ExactMatcherTest {
             """{"auto":{"results":[{"type":"t","name":"Round Midnight","band_name":"Thelonious Monk","item_url_root":"https://loniousmonk.bandcamp.com","item_url_path":"https://loniousmonk.bandcamp.com/track/round-midnight"}]}}"""
         )
         assertNull(runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Round Midnight", "Thelonious Monk")) })
+
+        // A partner credited with a mark alone leaves no page name: "music" is anyone's.
+        respond(
+            """{"auto":{"results":[{"type":"t","name":"Song","band_name":"Band & ♪","item_url_root":"https://music.bandcamp.com","item_url_path":"https://music.bandcamp.com/track/song"}]}}"""
+        )
+        assertNull(runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "Band & ♪")) })
     }
 
     @Test
@@ -4680,6 +4686,27 @@ class ExactMatcherTest {
         assertEquals(listOf(1, 2, 3, 4), looked.sorted())
     }
 
+    @Test
+    fun aQueuedYouTubeVideoKeepsItselfAndTheQueueIsSaved() = runBlocking {
+        var asked = ""
+        fake.handler = { request ->
+            if (request.url.encodedPath == "/watch_videos") {
+                asked = checkNotNull(request.url.queryParameter("video_ids")) { "Expected the queue's videos" }
+                FakeSpotify.html(request, "").newBuilder().code(303).header("Location", "https://www.youtube.com/watch?v=a&list=TLGGq").build()
+            } else {
+                FakeSpotify.html(request, youTubeMusicPage(youTubeMusicRow("Fine", "Band • Album • 3:00", videoId = "fine0000000")))
+            }
+        }
+        val file = kotlin.io.path.createTempDirectory("lookups").toFile().resolve("lookups.json")
+        val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, LookupCache(file, Dispatchers.Unconfined))
+        // Shared from YouTube, a song is already its video, even when a search would find another.
+        val tracks = listOf(MusicMetadata("Fine", "Band", url = "https://www.youtube.com/watch?v=own00000000"), MusicMetadata("Fine", "Band", album = "Album"))
+        matcher.youtubeQueue(MusicService.YOUTUBE_MUSIC, tracks) {}
+        assertEquals("own00000000,fine0000000", asked)
+        // What the searches found is kept for the next queue.
+        assertTrue(file.readText().contains("fine0000000"))
+    }
+
     private fun Request.requestBodyText(): String =
         okio.Buffer().also { body?.writeTo(it) }.readUtf8()
 
@@ -4791,8 +4818,12 @@ class ExactMatcherTest {
         fake.handler = { request -> asked.incrementAndGet(); FakeSpotify.html(request, """{"contents":{}}""") }
         assertNull(runBlocking { matcher().youtubeQueue(MusicService.YOUTUBE_MUSIC, listOf(MusicMetadata("Missing", "Nobody"))) {} })
         assertEquals(5, asked.get())
+        // A third ask would find it, so asking on and on shows at once.
         asked.set(0)
-        fake.handler = { asked.incrementAndGet(); throw IOException("offline") }
+        fake.handler = { request ->
+            if (asked.incrementAndGet() <= 2) throw IOException("offline")
+            FakeSpotify.html(request, youTubeMusicPage(youTubeMusicRow("Missing", "Nobody • Album • 3:00", videoId = "late0000000")))
+        }
         assertNull(runBlocking { matcher().youtubeQueue(MusicService.YOUTUBE_MUSIC, listOf(MusicMetadata("Missing", "Nobody"))) {} })
         assertEquals(2, asked.get())
 
