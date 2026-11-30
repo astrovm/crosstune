@@ -4386,6 +4386,32 @@ class ListeningTest {
     }
 
     /** A video first named by its fingerprint, as opening lyrics of what is playing does. */
+    @Test
+    fun aPausedVideoOfASongHeardGoesByWhereItWasHeardTillItsLinedUp() {
+        val hearing = FakeHearing()
+        listeningAlong(hearing)
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band","duration":52,"syncedLyrics":"[00:00.00] Demo one\n[00:10.00] Demo two\n[00:40.00] Demo three"}]""" else "{}") }
+        val phone = FakePlayback().apply {
+            access = true
+            onThePhone = Heard.Song(MusicMetadata("Demo", "Band", recordingId = "video:demo"), null)
+            // Paused, the video isn't heard to line it up, so how far it's ahead stays unknown.
+            playing.value = Following(PlaybackClock(12_000, SystemClock.elapsedRealtime(), playing = false), "YouTube", canSeek = true, video = true, durationMs = 62_000)
+        }
+        MainActivity.playbackFactory = { phone }
+        allowMicrophone()
+        launch()
+        composeRule.runOnIdle { controllerModel().listen(lyrics = true) }
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        hearing.next.trySend(Heard.Song(MusicMetadata("Demo", "Band"), null, 2_000, SystemClock.elapsedRealtime(), "reference"))
+        waitForText("Demo one")
+        composeRule.runOnIdle {
+            val following = checkNotNull(controllerModel().uiState.following) { "Expected the words to follow the song" }
+            // Where Shazam heard it, not the video's own place, which says nothing of the words.
+            assertNull(following.app)
+            assertTrue(following.timingKnown)
+        }
+    }
+
     private fun heardVideo(hearing: FakeHearing, recognizedMs: Long? = null, heardSeconds: Double = 2.0, playerMs: Long = 12_000, playerSpeed: Float = 1f): FakePlayback {
         listeningAlong(hearing)
         fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band","duration":52,"syncedLyrics":"[00:00.00] Demo one\n[00:10.00] Demo two\n[00:40.00] Demo three"}]""" else "{}") }
