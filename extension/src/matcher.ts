@@ -28,6 +28,12 @@ const SAME_LENGTH_MS = 8_000;
 const SPOTIFY_PAGES = 6;
 /** How many of the recordings or albums Deezer finds by a name are looked up on TIDAL by their code, the likeliest first. */
 const TIDAL_CODES = 3;
+/**
+ * How many times the fans of each other artist of a name on Deezer the one taken for it must have, as in the app.
+ * Measured live on 2026-11-30, the right one had at least 500 times each other's in Can, Yello, Ride and Lamb, and the
+ * band Low 345 times the Low a reviewer saw listed first.
+ */
+const FANS_AHEAD = 100;
 
 const YOUTUBE_MUSIC_WATCH_URL = "https://music.youtube.com/watch?v=";
 const YOUTUBE_MUSIC_ALBUM_URL = "https://music.youtube.com/browse/";
@@ -224,8 +230,7 @@ async function findAlbumOnTidal(metadata: Metadata, apis: Apis): Promise<string 
 /**
  * One of the artist's songs' ISRC, or blank. A Deezer artist's link gives it by the link's own artist, with no search
  * by the name. Else it's the first of Deezer's songs found by the name that's theirs, or else, as a name like "Can"
- * finds others' songs, the most played song of Deezer's one artist of that name. Two of the name, as two Lows, give
- * none, so TIDAL's search opens: Deezer doesn't list the likeliest first.
+ * finds others' songs, the most played song of Deezer's artist of that name, see likeliestArtist.
  */
 async function artistIsrc(metadata: Metadata, apis: Apis): Promise<string> {
   let artistId = metadata.deezerId;
@@ -234,15 +239,33 @@ async function artistIsrc(metadata: Metadata, apis: Apis): Promise<string> {
       (result) => str(result["isrc"]).trim() !== "" && matches(metadata, str(obj(result["artist"])?.["name"]), ""),
     );
     if (song !== undefined) return str(song["isrc"]).trim();
-    const [artist, ...others] = (await apis.deezerSearch("artist", searchQuery(metadata))).filter((result) =>
-      matches(metadata, str(result["name"]), ""),
+    const artist = likeliestArtist(
+      (await apis.deezerSearch("artist", searchQuery(metadata))).filter((result) => matches(metadata, str(result["name"]), "")),
     );
-    if (artist === undefined || others.length > 0) return "";
+    if (artist === undefined) return "";
     artistId = String(num(artist["id"]));
   }
   const top = objects((await apis.deezer(`artist/${artistId}/top`, { limit: "1" }))?.["data"])[0];
   if (top === undefined) return "";
   return str((await apis.deezer(`track/${num(top["id"])}`))?.["isrc"]).trim();
+}
+
+/**
+ * The one of Deezer's [artists] of a name to take: the only one, or the one with at least FANS_AHEAD times the fans of
+ * each other, as Deezer doesn't list the likeliest first, as two Lows. A link to the far less known one is far rarer,
+ * though it then opens the famous one. Closer, or with anyone's fans untold, it's none, so TIDAL's search opens.
+ */
+function likeliestArtist(artists: Obj[]): Obj | undefined {
+  if (artists.length < 2) return artists[0];
+  const ranked: [Obj, number][] = [];
+  for (const artist of artists) {
+    const fans = artist["nb_fan"];
+    if (typeof fans !== "number") return undefined;
+    ranked.push([artist, fans]);
+  }
+  ranked.sort((a, b) => b[1] - a[1]);
+  const [[artist, most], [, next]] = ranked as [[Obj, number], [Obj, number]];
+  return most > next && most >= FANS_AHEAD * next ? artist : undefined;
 }
 
 /** An artist by one of their songs: the first artist of that name credited on TIDAL's copies of it, most played first. */

@@ -314,7 +314,7 @@ test("an artist on TIDAL is found through one of their songs", async () => {
 
 test("an artist none of whose songs Deezer finds by the name is found by their own most played", async () => {
   // What Deezer and TIDAL answered for "Can" on 2026-11-30, trimmed: Deezer's 10 songs by the name are others',
-  // and its artist search has two of the name, "CAN" and "Can".
+  // and its artist search has two of the name, "CAN" with 32,304 fans and "Can" with 61. One alone opens, its fans untold.
   const can = (artists: string, top: string) =>
     internet([
       [ARTIST_EMBED, fixture("spotify-embed-artist.html").replaceAll("Rick Astley", "Can")],
@@ -322,17 +322,19 @@ test("an artist none of whose songs Deezer finds by the name is found by their o
       ["https://api.deezer.com/search/artist?q=Can", artists],
       ["https://api.deezer.com/artist/2344/top?limit=1", top],
       ["https://api.deezer.com/artist/2344", JSON.stringify({ id: 2344, name: "CAN", type: "artist" })],
+      ["https://api.deezer.com/artist/10671621", JSON.stringify({ data: [], total: 0 })],
       ["https://api.deezer.com/track/75457546", fixture("deezer-track-can.json")],
       ["https://api.tidal.com/v1/tracks?isrc=DEX170420804&limit=100&countryCode=US", fixture("tidal-tracks-isrc-can.json")],
     ]);
   const oneCan = JSON.stringify({ data: [{ id: 196, name: "The Cranberries" }, { id: 2344, name: "CAN" }], total: 2 });
   const found = can(oneCan, fixture("deezer-artist-top-can.json"));
   assert.deepEqual(await run(ARTIST, "tidal", found), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/3544811" });
-  // Two artists of the name: either may be the one, so TIDAL's search, with nothing more asked.
+  // Two artists of the name: CAN, with over 500 times the fans of the other, is the one.
   const search = { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Can" };
   const two = can(fixture("deezer-search-artist-can.json"), fixture("deezer-artist-top-can.json"));
-  assert.deepEqual(await run(ARTIST, "tidal", two), search);
-  assert.ok(!two.asked.some((url) => new URL(url).pathname.endsWith("/top") || toTidal(url)));
+  assert.deepEqual(await run(ARTIST, "tidal", two), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/3544811" });
+  assert.ok(two.asked.some((url) => url.startsWith("https://api.deezer.com/artist/2344/top?limit=1")));
+  assert.ok(!two.asked.some((url) => url.startsWith("https://api.deezer.com/artist/10671621")));
   // The link names which: Deezer's own link to CAN finds them, with no search by the name.
   const linked = can(fixture("deezer-search-artist-can.json"), fixture("deezer-artist-top-can.json"));
   const exact = { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/3544811" };
@@ -366,10 +368,58 @@ function low(artists = fixture("deezer-search-artist-low.json")): Internet {
   ]);
 }
 
-test("an artist named like others on Deezer is searched for on TIDAL", async () => {
+test("an artist named like others on Deezer is the one with far the most fans", async () => {
+  // The band, with 22,813 fans, against 66, 2 and 1, though another Low is listed first.
   const net = low();
-  assert.deepEqual(await run(ARTIST, "tidal", net), { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Low" });
-  assert.ok(!net.asked.some((url) => new URL(url).pathname.endsWith("/top") || toTidal(url)));
+  assert.deepEqual(await run(ARTIST, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/19151" });
+  assert.ok(net.asked.some((url) => url.startsWith("https://api.deezer.com/artist/4377/top?limit=1")));
+  assert.ok(!net.asked.some((url) => url.startsWith("https://api.deezer.com/artist/15067435")));
+});
+
+test("Yello is found among three artists of the name", async () => {
+  // What Deezer and TIDAL answered for "Yello" on 2026-11-30, trimmed: none of Deezer's 10 songs by the name is
+  // theirs, and its artist search has three Yellos, with 46,509, 20 and 26 fans.
+  const net = internet([
+    [ARTIST_EMBED, fixture("spotify-embed-artist.html").replaceAll("Rick Astley", "Yello")],
+    ["https://api.deezer.com/search/track?q=Yello", fixture("deezer-search-track-yello.json")],
+    ["https://api.deezer.com/search/artist?q=Yello", fixture("deezer-search-artist-yello.json")],
+    ["https://api.deezer.com/artist/3353/top?limit=1", fixture("deezer-artist-top-yello.json")],
+    ["https://api.deezer.com/track/131741644", fixture("deezer-track-yello.json")],
+    ["https://api.tidal.com/v1/tracks?isrc=DEUM70500258&", fixture("tidal-tracks-isrc-yello.json")],
+  ]);
+  assert.deepEqual(await run(ARTIST, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/71663554" });
+});
+
+test("an artist with fewer than a hundred times the fans of another of the name is searched for", async () => {
+  // Made up: two of the name, the one listed second with more fans, and TIDAL's 100 for the one with more.
+  const harbor = (fans: unknown[]) =>
+    internet([
+      [ARTIST_EMBED, fixture("spotify-embed-artist.html").replaceAll("Rick Astley", "The Quiet Harbor")],
+      ["https://api.deezer.com/search/track?q=The+Quiet+Harbor", JSON.stringify({ data: [], total: 0 })],
+      [
+        "https://api.deezer.com/search/artist?q=The+Quiet+Harbor",
+        JSON.stringify({
+          data: [
+            { id: 1, name: "The Quiet Harbor", ...(fans[1] === undefined ? {} : { nb_fan: fans[1] }) },
+            { id: 2, name: "The Quiet Harbor", nb_fan: fans[0] },
+          ],
+        }),
+      ],
+      ["https://api.deezer.com/artist/2/top?limit=1", JSON.stringify({ data: [{ id: 20, title: "Tide" }] })],
+      ["https://api.deezer.com/track/20", JSON.stringify({ id: 20, title: "Tide", isrc: "QZHARBOR0001" })],
+      [
+        "https://api.tidal.com/v1/tracks?isrc=QZHARBOR0001&",
+        JSON.stringify({ items: [{ id: 200, title: "Tide", isrc: "QZHARBOR0001", artists: [{ id: 100, name: "The Quiet Harbor" }] }] }),
+      ],
+    ]);
+  const exact = { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/100" };
+  assert.deepEqual(await run(ARTIST, "tidal", harbor([10000, 100])), exact);
+  const search = { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=The%20Quiet%20Harbor" };
+  for (const fans of [[9999, 100], [9900, 100], [0, 0], [10000, null], ["many", 1], [10000, undefined]]) {
+    const net = harbor(fans);
+    assert.deepEqual(await run(ARTIST, "tidal", net), search, `${fans[0]} against ${fans[1]}`);
+    assert.ok(!net.asked.some((url) => new URL(url).pathname.endsWith("/top") || toTidal(url)), `${fans[0]} against ${fans[1]}`);
+  }
 });
 
 test("a Deezer artist link finds its own artist on TIDAL though another of the name is listed first", async () => {

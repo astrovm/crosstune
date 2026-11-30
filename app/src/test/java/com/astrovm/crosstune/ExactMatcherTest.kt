@@ -5059,7 +5059,7 @@ class ExactMatcherTest {
     @Test
     fun anArtistNoneOfWhoseSongsDeezerFindsByTheNameIsFoundByTheirOwnMostPlayed() {
         // What Deezer and TIDAL answered for "Can" on 2026-11-30, trimmed: Deezer's 10 songs by the name are others',
-        // and its artist search has two of the name, "CAN" and "Can".
+        // and its artist search has two of the name, "CAN" with 32,304 fans and "Can" with 61. One alone opens, its fans untold.
         var artists = """{"data":[{"id":196,"name":"The Cranberries"},{"id":2344,"name":"CAN"}],"total":2}"""
         var top = tidalFixture("deezer-artist-top-can")
         fake.handler = { request ->
@@ -5076,11 +5076,12 @@ class ExactMatcherTest {
         assertEquals("https://tidal.com/browse/artist/3544811", find(MusicService.TIDAL, can))
         assertEquals("DEX170420804", fake.requestedUrls.last().toHttpUrl().queryParameter("isrc"))
         assertTrue(fake.requestedUrls.any { it.endsWith("/artist/2344/top?limit=1") })
-        // Two artists of the name: either may be the one, so TIDAL's search, with nothing more asked.
+        // Two artists of the name: CAN, with over 100 times the other Can's fans, is the one.
         artists = tidalFixture("deezer-search-artist-can")
         fake.requestedUrls.clear()
-        assertNull(find(MusicService.TIDAL, can))
-        assertTrue(fake.requestedUrls.none { "/top" in it || "api.tidal.com" in it })
+        assertEquals("https://tidal.com/browse/artist/3544811", find(MusicService.TIDAL, can))
+        assertTrue(fake.requestedUrls.any { it.endsWith("/artist/2344/top?limit=1") })
+        assertTrue(fake.requestedUrls.none { "/artist/10671621" in it })
         // The link names which: Deezer's own link to CAN finds them, with no search by the name.
         val link = requireNotNull(MusicLinks.linkFor("https://www.deezer.com/artist/2344"))
         fake.requestedUrls.clear()
@@ -5100,15 +5101,68 @@ class ExactMatcherTest {
     }
 
     @Test
-    fun anArtistNamedLikeOthersOnDeezerIsSearchedForOnTidal() {
+    fun anArtistNamedLikeOthersOnDeezerIsTheOneWithFarTheMostFans() {
+        // The band Low, with 22,813 fans, against another Low listed first with 66, and two more with 2 and 1.
         lowOnDeezer()
-        assertEquals(ExactMatcher.Match.Missing, runBlocking { matcher().lookFor(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST)) })
-        assertTrue(fake.requestedUrls.none { "/top" in it || "api.tidal.com" in it })
+        val found = ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151")
+        assertEquals(found, runBlocking { matcher().lookFor(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST)) })
+        assertTrue(fake.requestedUrls.any { it.endsWith("/artist/4377/top?limit=1") })
+        assertTrue(fake.requestedUrls.none { "/artist/15067435" in it })
         // Spotify's link to Low names no Deezer artist, so it's the name alone there too.
         val spotify = requireNotNull(MusicLinks.linkFor("https://open.spotify.com/artist/0wz0jO9anccPzH04N7FLBH"))
-        val lookup = runBlocking { matcher().lookup(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST), link = spotify) }
-        assertEquals(ExactMatcher.Match.Missing, lookup.match)
-        assertTrue(fake.requestedUrls.none { "/top" in it || "api.tidal.com" in it })
+        fake.requestedUrls.clear()
+        assertEquals(found, runBlocking { matcher().lookup(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST), link = spotify) }.match)
+        assertTrue(fake.requestedUrls.any { it.endsWith("/artist/4377/top?limit=1") })
+    }
+
+    @Test
+    fun yelloIsFoundAmongThreeArtistsOfTheName() {
+        // What Deezer and TIDAL answered for "Yello" on 2026-11-30, trimmed: none of Deezer's songs by the name is
+        // Yello's; its artist search has Yello with 46,509 fans and two others named so with 20 and 26. TIDAL credits
+        // the song to three artists named Yello; its most played copy is the band's.
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/track" -> tidalFixture("deezer-search-track-yello")
+                "/search/artist" -> tidalFixture("deezer-search-artist-yello")
+                "/artist/3353/top" -> tidalFixture("deezer-artist-top-yello")
+                "/track/131741644" -> tidalFixture("deezer-track-yello")
+                else -> tidalFixture("tidal-tracks-isrc-yello")
+            }
+            FakeSpotify.html(request, body)
+        }
+        assertEquals("https://tidal.com/browse/artist/71663554", find(MusicService.TIDAL, MusicMetadata("Yello", "", ItemType.ARTIST)))
+        assertEquals("DEUM70500258", fake.requestedUrls.last().toHttpUrl().queryParameter("isrc"))
+    }
+
+    @Test
+    fun anArtistWithFewerThanAHundredTimesTheFansOfAnotherOfTheNameIsSearchedFor() {
+        var artists = ""
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/track" -> """{"data":[]}"""
+                "/search/artist" -> artists
+                "/artist/1/top" -> """{"data":[{"id":10}]}"""
+                "/track/10" -> """{"id":10,"isrc":"QZ0000000010"}"""
+                else -> """{"items":[{"id":5,"popularity":1,"artists":[{"id":100,"name":"The Quiet Harbor"}]}]}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        val harbor = MusicMetadata("The Quiet Harbor", "", ItemType.ARTIST)
+        fun fans(first: String, second: String) {
+            artists = """{"data":[{"id":2,"name":"The Quiet Harbor","nb_fan":$second},{"id":1,"name":"The Quiet Harbor","nb_fan":$first}]}"""
+            fake.requestedUrls.clear()
+        }
+        fans("10000", "100")
+        assertEquals("https://tidal.com/browse/artist/100", find(MusicService.TIDAL, harbor))
+        // Under 100 times, either may be the one: TIDAL's search, with nothing more asked.
+        for ((first, second) in listOf("9999" to "100", "9900" to "100", "0" to "0", "10000" to "null", "\"many\"" to "1")) {
+            fans(first, second)
+            assertNull("$first against $second", find(MusicService.TIDAL, harbor))
+            assertTrue(fake.requestedUrls.none { "/top" in it || "api.tidal.com" in it })
+        }
+        // Deezer telling no fans for one: TIDAL's search.
+        artists = """{"data":[{"id":1,"name":"The Quiet Harbor","nb_fan":10000},{"id":2,"name":"The Quiet Harbor"}]}"""
+        assertNull(find(MusicService.TIDAL, harbor))
     }
 
     @Test

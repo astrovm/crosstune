@@ -703,18 +703,29 @@ internal class ExactMatcher(
     /**
      * One of the artist's songs' ISRC. A Deezer artist's link gives it by the link's own artist, with no search by the
      * name. Else it's the first of Deezer's songs found by the name that's theirs, or else, as a name like "Can"
-     * finds others' songs, the most played song of Deezer's one artist of that name. Two of the name, as two Lows,
-     * give none, so TIDAL's search opens: Deezer doesn't list the likeliest first.
+     * finds others' songs, the most played song of Deezer's artist of that name, see [likeliestArtist].
      */
     private suspend fun artistIsrc(metadata: MusicMetadata): String? {
         val artistId = metadata.url?.let(MusicLinks::linkFor)?.id ?: run {
             searchDeezer("search/track", searchQuery(metadata)).firstNotNullOfOrNull { song ->
                 song.code("isrc")?.takeIf { matches(metadata, song.optJSONObject("artist")?.optString("name").orEmpty(), "") }
             }?.let { return it }
-            searchDeezer(metadata).filter { matches(metadata, it.optString("name"), "") }.singleOrNull()?.optLong("id")?.toString() ?: return null
+            likeliestArtist(searchDeezer(metadata).filter { matches(metadata, it.optString("name"), "") })?.optLong("id")?.toString() ?: return null
         }
         val top = deezer("artist/$artistId/top", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0) ?: return null
         return deezer("track/${top.optLong("id")}").code("isrc")
+    }
+
+    /**
+     * The one of Deezer's [artists] of a name to take: the only one, or the one with at least [FANS_AHEAD] times the fans
+     * of each other, as Deezer doesn't list the likeliest first, as two Lows. A link to the far less known one is far
+     * rarer, though it then opens the famous one. Closer, or with anyone's fans untold, it's none, so TIDAL's search opens.
+     */
+    private fun likeliestArtist(artists: List<JSONObject>): JSONObject? {
+        if (artists.size < 2) return artists.firstOrNull()
+        val ranked = artists.map { artist -> artist to ((artist.opt("nb_fan") as? Number)?.toLong() ?: return null) }.sortedByDescending { it.second }
+        val (most, next) = ranked
+        return most.first.takeIf { most.second > next.second && most.second >= FANS_AHEAD * next.second }
     }
 
     /** An artist by one of their songs: the first artist of that name credited on TIDAL's copies of it, most played first. */
@@ -2744,6 +2755,13 @@ internal class ExactMatcher(
 
         /** How many of the recordings or albums Deezer finds by a name are looked up on TIDAL by their code, the likeliest first. */
         const val TIDAL_CODES = 3
+
+        /**
+         * How many times the fans of each other artist of a name on Deezer the one taken for it must have. Measured live on
+         * 2026-11-30, the right one had at least 500 times each other's in Can, Yello, Ride and Lamb, and the band Low 345
+         * times the Low a reviewer saw listed first.
+         */
+        private const val FANS_AHEAD = 100L
 
         /** Deezer's errors for over its quota and for busy: any other question fails too, so they fail the lookup. */
         private val DEEZER_BUSY = setOf(4, 700)
