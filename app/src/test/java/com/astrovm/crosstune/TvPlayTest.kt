@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import android.Manifest
 import android.app.AppOpsManager
 import android.app.Application
 import android.content.Context
@@ -759,6 +760,44 @@ class TvPlayTest {
         assertTrue(params(floating.get()).flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
         // The cover gone, closing the words closes nothing else.
         assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+    }
+
+    @Test
+    fun bringingCrosstuneForwardEndsItsCoverOfTheMusicApp() {
+        launch()
+        val cover = playCovered()
+        try {
+            assertTrue(model().uiState.coveringApp)
+            checkNotNull(controller).restart().resume()
+
+            assertFalse(model().uiState.coveringApp)
+            assertNull(FloatingLyricsService.host)
+        } finally {
+            cover.destroy()
+        }
+    }
+
+    @Test
+    fun theFloatButtonLeavesOnlyTheLyricsOverTheMusicApp() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        launch()
+        val cover = playCovered()
+        try {
+            playing()
+            waitUntil { shown("Demo one") }
+            assertTrue(model().uiState.coveringApp)
+
+            click(string(R.string.floating_float))
+
+            assertFalse(model().uiState.coveringApp)
+            val started = checkNotNull(shadowOf(app).nextStartedService)
+            assertFalse(started.getBooleanExtra(FloatingLyricsService.EXTRA_COVER, false))
+            cover.get().onStartCommand(started, 0, 2)
+            composeRule.waitForIdle()
+            assertTrue(params(cover.get()).flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+        } finally {
+            cover.destroy()
+        }
     }
 
     @Test
