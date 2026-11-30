@@ -580,6 +580,10 @@ class ReadingsTest {
         "友達とはええ" to ("tomodachi to wa ee" to "友達=友達|と=と|は=は|ええ=いい"),
         "今日ばかりはええ" to ("kyoo bakari wa ee" to "今日=今日|ばかり=ばかり|は=は|ええ=いい"),
         "今度こそはええ曲を" to ("kondo koso wa ee kyoku o" to "今度=今度|こそ=こそ|は=は|ええ=いい|曲=曲|を=を"),
+        "この時ばかりはええ" to ("kono toki bakari wa ee" to "この=この|時=時|ばかり=ばかり|は=は|ええ=いい"),
+        "次こそはええ" to ("tsugi koso wa ee" to "次=次|こそ=こそ|は=は|ええ=いい"),
+        // こそ after a person stands on them: that one is the quick one.
+        "あいつこそはええよ" to ("aitsu koso haee yo" to "あいつ=あいつ|こそ=こそ|はええ=はやい|よ=よ"),
         // は can't go after が or を, so there it's 早い.
         "足がはええ" to ("ashi ga haee" to "足=足|が=が|はええ=はやい"),
         "金をはええ奴" to ("kin o haee yatsu" to "金=金|を=を|はええ=はやい|奴=奴")
@@ -590,7 +594,13 @@ class ReadingsTest {
         "足のはええ奴" to ("ashi no haee yatsu" to "足=足|の=の|はええ=はやい|奴=奴"),
         "仕事のはええ奴" to ("shigoto no haee yatsu" to "仕事=仕事|の=の|はええ=はやい|奴=奴"),
         "手のはええ男" to ("te no haee otoko" to "手=手|の=の|はええ=はやい|男=男"),
-        // After a verb and の, or with no noun after, は is the topic: going is fine, yours is fine.
+        "足のはええのが好き" to ("ashi no haee no ga suki" to "足=足|の=の|はええ=はやい|の=の|が=が|好き=好き"),
+        "足のよええ奴" to ("ashi no yoee yatsu" to "足=足|の=の|よええ=よわい|奴=奴"),
+        // An explaining ん or の after it, or a verb before の, keeps は: that one's fine, watching is a good thing.
+        "今のはええんちゃう" to ("ima no wa ee n chau" to "今=今|の=の|は=は|ええ=いい|ん=ん|ちゃう=ちゃう"),
+        "君のはええのだ" to ("kimi no wa ee noda" to "君=君|の=の|は=は|ええ=いい|のだ=の"),
+        "見るのはええこと" to ("miru no wa ee koto" to "見る=見る|の=の|は=は|ええ=いい|こと=こと"),
+        // With no noun after, は is the topic: going is fine, yours is fine.
         "走るのはええ" to ("hashiru no wa ee" to "走る=走る|の=の|は=は|ええ=いい"),
         "行くのはええ" to ("iku no wa ee" to "行く=行く|の=の|は=は|ええ=いい"),
         "君のはええ" to ("kimi no wa ee" to "君=君|の=の|は=は|ええ=いい")
