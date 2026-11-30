@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -45,5 +46,31 @@ class MarkedValueTest {
         assertEquals((16 * px).toInt() + 50, composeRule.onNodeWithTag("row").fetchSemanticsNode().size.width)
         // What the words get is what the mark and the chevron leave of that.
         assertEquals(50, room)
+    }
+
+    @Test
+    fun theMarkTheWordsAndTheChevronSitInARowEachCenteredOnTheLine() {
+        composeRule.setContent {
+            Box(Modifier.testTag("row")) {
+                MarkedValue(
+                    oneLine = 0,
+                    mark = { Box(Modifier.size(width = 10.dp, height = 12.dp).testTag("mark")) },
+                    chevron = { Box(Modifier.size(width = 6.dp, height = 8.dp).testTag("chevron")) }
+                ) { Box(Modifier.size(width = 20.dp, height = 30.dp).testTag("words")) }
+            }
+        }
+        composeRule.waitForIdle()
+        fun box(tag: String) = composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+        val dp = with(composeRule.density) { 1.dp.toPx() }
+        val row = box("row")
+        assertEquals(36f * dp, row.width, 0.5f)
+        assertEquals(30f * dp, row.height, 0.5f)
+        // The words are the tallest, so the line is as tall as they are; the others are centered on it.
+        assertEquals(0f, box("words").top - row.top, 0.5f)
+        assertEquals(9f * dp, box("mark").top - row.top, 0.5f)
+        assertEquals(11f * dp, box("chevron").top - row.top, 0.5f)
+        assertEquals(0f, box("mark").left - row.left, 0.5f)
+        assertEquals(10f * dp, box("words").left - row.left, 0.5f)
+        assertEquals(30f * dp, box("chevron").left - row.left, 0.5f)
     }
 }

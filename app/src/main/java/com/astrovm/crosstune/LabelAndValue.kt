@@ -3,6 +3,7 @@ package com.astrovm.crosstune
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
@@ -70,6 +71,7 @@ private class LabelAndValuePolicy(private val gap: Dp) : MultiContentMeasurePoli
  * the words get what they leave of the row: [words] is handed that room, in pixels, and as many lines as it needs keep the chevron after
  * them. [oneLine] is how wide the words are on a line, for a row that is asked how wide it would like to be.
  */
+@NonRestartableComposable
 @Composable
 internal fun MarkedValue(oneLine: Int, mark: (@Composable () -> Unit)?, chevron: @Composable () -> Unit, words: @Composable (room: Int) -> Unit) {
     Layout(contents = listOf(mark ?: {}, chevron, { BoxWithConstraints { words(constraints.maxWidth) } }), measurePolicy = MarkedValuePolicy(oneLine))
