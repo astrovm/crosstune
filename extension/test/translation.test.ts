@@ -40,6 +40,14 @@ test("a song is in the language the browser is sure of, Chinese by how it's writ
   assert.equal(untranslatedTag("ko"), "ko");
 });
 
+test("Hebrew and Norwegian, told by their old codes, are the reader's own as the browser writes its language", () => {
+  // What Chrome 150 answered for a Hebrew and a Norwegian line, while its own language was "he" and "nb".
+  assert.equal(sungIn({ isReliable: true, languages: [{ language: "iw", percentage: 100 }] }, ["אני אוהב אותך"]), untranslatedTag(translationTarget("he")));
+  assert.equal(sungIn({ isReliable: true, languages: [{ language: "no", percentage: 100 }] }, ["Jeg elsker deg"]), untranslatedTag(translationTarget("nb")));
+  // Filipino it tells as "fil", as its own language is written too.
+  assert.equal(sungIn({ isReliable: true, languages: [{ language: "fil", percentage: 100 }] }, ["Mahal kita"]), untranslatedTag(translationTarget("fil")));
+});
+
 test("only lines with letters are read for their language, and only so many", () => {
   assert.equal(wordsToDetect(["Hola", "", "1, 2, 3", "amigo"]), "Hola\namigo");
   assert.equal(wordsToDetect(["a".repeat(3_000)]).length, 1_000);

@@ -64,6 +64,8 @@ export interface Detected {
 
 /** Only a sure answer counts, so a song mixing languages isn't taken for one of them. */
 const SURE_PERCENT = 80;
+/** Languages the browser tells by their old codes, as its own language is written: Hebrew and Norwegian. */
+const TOLD_AS: Record<string, string> = { iw: "he", no: "nb" };
 
 /** The language [lines] are in, as a song is told to be in, e.g. "en"; null when the browser isn't sure. */
 export function sungIn(detected: Detected, lines: readonly string[]): string | null {
@@ -77,7 +79,8 @@ export function sungIn(detected: Detected, lines: readonly string[]): string | n
     const count = (set: string) => [...text].filter((letter) => set.includes(letter)).length;
     return count(TRADITIONAL) > count(SIMPLIFIED) ? "zh-TW" : "zh-CN";
   }
-  return language.split("-")[0] ?? language;
+  const base = language.split("-")[0] ?? language;
+  return TOLD_AS[base] ?? base;
 }
 
 /** Enough of the words to tell their language, and no more for the browser to read through. */
