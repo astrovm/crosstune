@@ -61,9 +61,15 @@ internal class ServiceApis(
         return getObject(url, mapOf("x-tidal-token" to TIDAL_TOKEN))
     }
 
-    /** What TIDAL finds for [query] among its "tracks", "albums" or "artists". */
-    suspend fun tidalSearch(kind: String, query: String): List<JSONObject> =
-        tidal("search/$kind", mapOf("query" to query, "limit" to "10")).optJSONArray("items").objects()
+    /**
+     * TIDAL's copies of the recording [isrc], one on each release it's on, all of them: TIDAL gives 10
+     * unless asked. Its search answers only a signed-in user; its lookups by code answer anyone.
+     */
+    suspend fun tidalTracksByIsrc(isrc: String): List<JSONObject> =
+        tidal("tracks", mapOf("isrc" to isrc, "limit" to "100")).optJSONArray("items").objects()
+
+    /** TIDAL's albums with the barcode [upc]. */
+    suspend fun tidalAlbumsByUpc(upc: String): List<JSONObject> = tidal("albums", mapOf("upc" to upc)).optJSONArray("items").objects()
 
     /** An album's or playlist's songs, a page at a time, as far as [MAX_TRACKS]. */
     suspend fun tidalTracks(type: ItemType, id: String): List<MusicMetadata> {

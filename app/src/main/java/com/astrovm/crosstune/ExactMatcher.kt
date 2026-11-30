@@ -537,9 +537,13 @@ internal class ExactMatcher(
      * when its length is known, as the same name is often on an edit or another mix of it; or else
      * the first.
      */
-    private fun <T> asLongAs(metadata: MusicMetadata, named: List<T>, lengthMs: (T) -> Long?): T? {
-        val wanted = metadata.linkLengthMs ?: return named.firstOrNull()
-        return named.firstOrNull { found -> lengthMs(found)?.let { kotlin.math.abs(it - wanted) <= SAME_LENGTH_MS } == true } ?: named.firstOrNull()
+    private fun <T> asLongAs(metadata: MusicMetadata, named: List<T>, lengthMs: (T) -> Long?): T? = asLongFirst(metadata, named, lengthMs).firstOrNull()
+
+    /** [named] with those as long as the song first, when its length is known, each in the order found. */
+    private fun <T> asLongFirst(metadata: MusicMetadata, named: List<T>, lengthMs: (T) -> Long?): List<T> {
+        val wanted = metadata.linkLengthMs ?: return named
+        val (asLong, others) = named.partition { found -> lengthMs(found)?.let { kotlin.math.abs(it - wanted) <= SAME_LENGTH_MS } == true }
+        return asLong + others
     }
 
     private suspend fun searchDeezer(metadata: MusicMetadata): List<JSONObject> {
@@ -551,15 +555,18 @@ internal class ExactMatcher(
         return searchDeezer(path, searchQuery(metadata))
     }
 
-    private suspend fun searchDeezer(path: String, query: String): List<JSONObject> {
+    private suspend fun searchDeezer(path: String, query: String): List<JSONObject> =
+        deezer(path, mapOf("q" to query, "limit" to "10")).optJSONArray("data")?.objects().orEmpty()
+
+    /** What Deezer's API answers at [path]. */
+    private suspend fun deezer(path: String, params: Map<String, String> = emptyMap()): JSONObject {
         val url = "https://api.deezer.com/$path".toHttpUrl().newBuilder()
-            .addQueryParameter("q", query)
-            .addQueryParameter("limit", "10")
+            .apply { params.forEach { (name, value) -> addQueryParameter(name, value) } }
             .build()
         val answer = fetchJson(url.toString())
         // Deezer says it's busy, e.g. over its quota, with an error, not with no results.
         if (answer.has("error")) throw IOException("Deezer answered ${answer.optJSONObject("error")?.optInt("code")}")
-        return answer.optJSONArray("data")?.objects().orEmpty()
+        return answer
     }
 
     /**
@@ -644,22 +651,50 @@ internal class ExactMatcher(
         }?.optJSONObject("album")?.let { it.optString("cover_big").ifBlank { null } }
     }
 
-    /** TIDAL's catalogue is the labels' own, so a match by name and artist is the item itself. */
-    private suspend fun findOnTidal(metadata: MusicMetadata): String? {
-        val (kind, path) = when (metadata.type) {
-            ItemType.TRACK -> "tracks" to "track"
-            ItemType.ALBUM -> "albums" to "album"
-            else -> "artists" to "artist"
-        }
-        val named = apis.tidalSearch(kind, searchQuery(metadata)).filter { result ->
-            when (metadata.type) {
-                ItemType.TRACK -> ServiceApis.tidalTrack(result)?.let { matches(metadata, it.title, it.artist) } == true
-                ItemType.ALBUM -> matches(metadata, result.optString("title"), result.optJSONArray("artists").objects().joinToString(", ") { it.optString("name") })
-                else -> matches(metadata, result.optString("name"), "")
-            }
-        }
-        return asLongAs(metadata, named) { it.optLong("duration") * 1000 }?.let { "https://tidal.com/browse/$path/${it.optLong("id")}" }
+    /**
+     * TIDAL's search answers only a signed-in user, but anyone can look up a recording there by its ISRC
+     * and an album by its barcode, which Deezer's search gives. TIDAL's catalogue is the labels' own, so
+     * what it has under them is the item itself. Not on Deezer, or under another code, it may still be on
+     * TIDAL, so none found is searched for there, see [partlyKnown].
+     */
+    private suspend fun findOnTidal(metadata: MusicMetadata): String? = when (metadata.type) {
+        ItemType.TRACK -> findSongOnTidal(metadata)
+        ItemType.ALBUM -> findAlbumOnTidal(metadata)
+        else -> findArtistOnTidal(metadata)
     }
+
+    private suspend fun findSongOnTidal(metadata: MusicMetadata): String? {
+        val named = searchDeezer(metadata).filter { matches(metadata, it.optString("title"), it.optJSONObject("artist")?.optString("name").orEmpty()) }
+        val codes = asLongFirst(metadata, named) { it.optLong("duration") * 1000 }.mapNotNull { it.nonBlankString("isrc") }.distinct()
+        return codes.take(TIDAL_CODES).firstNotNullOfOrNull { isrc ->
+            val copies = apis.tidalTracksByIsrc(isrc).filter { item -> ServiceApis.tidalTrack(item)?.let { matches(metadata, it.title, it.artist) } == true }
+            asLongAs(metadata, mostPlayed(copies)) { it.optLong("duration") * 1000 }
+        }?.let { "https://tidal.com/browse/track/${it.optLong("id")}" }
+    }
+
+    private suspend fun findAlbumOnTidal(metadata: MusicMetadata): String? {
+        val named = searchDeezer(metadata).filter { matches(metadata, it.optString("title"), it.optJSONObject("artist")?.optString("name").orEmpty()) }
+        return named.take(TIDAL_CODES).firstNotNullOfOrNull { album ->
+            deezer("album/${album.optLong("id")}").nonBlankString("upc")?.let { upc ->
+                mostPlayed(apis.tidalAlbumsByUpc(upc)).firstOrNull { item ->
+                    matches(metadata, item.optString("title"), item.optJSONArray("artists").objects().joinToString(", ") { it.optString("name") })
+                }
+            }
+        }?.let { "https://tidal.com/browse/album/${it.optLong("id")}" }
+    }
+
+    /** An artist by one of their songs: the artist of that name on its most played copy. */
+    private suspend fun findArtistOnTidal(metadata: MusicMetadata): String? {
+        val isrc = searchDeezer("search/track", searchQuery(metadata)).firstNotNullOfOrNull { song ->
+            song.nonBlankString("isrc")?.takeIf { matches(metadata, song.optJSONObject("artist")?.optString("name").orEmpty(), "") }
+        } ?: return null
+        return mostPlayed(apis.tidalTracksByIsrc(isrc)).firstNotNullOfOrNull { item ->
+            item.optJSONArray("artists").objects().firstOrNull { matches(metadata, it.optString("name"), "") }
+        }?.let { "https://tidal.com/browse/artist/${it.optLong("id")}" }
+    }
+
+    /** [items] with TIDAL's most played first: a song is on its own album and on compilations, and its album's is played most. */
+    private fun mostPlayed(items: List<JSONObject>): List<JSONObject> = items.sortedByDescending { it.optInt("popularity") }
 
     /**
      * Spotify's search needs an account, but ListenBrainz knows which Spotify songs go by a name, and
@@ -2640,6 +2675,9 @@ internal class ExactMatcher(
         /** How many of the Spotify songs ListenBrainz knows by a name are read to find the one. */
         const val SPOTIFY_PAGES = 6
 
+        /** How many of the recordings or albums Deezer finds by a name are looked up on TIDAL by their code, the likeliest first. */
+        const val TIDAL_CODES = 3
+
         /** How long ChatGPT has to pick a song, after the searches it picks from; it takes a few seconds. */
         const val PICK_TIMEOUT_MS = 8_000L
 
@@ -2782,10 +2820,12 @@ internal fun canBeMissing(target: MusicService, item: MusicMetadata): Boolean =
 
 /**
  * The apps where a song not found may still be there: on Bandcamp, SoundCloud and Audiomack only its
- * artist's own page or a verified account counts, ListenBrainz doesn't know every Spotify song, and Presto Music
- * may find more than one edition of the same album.
+ * artist's own page or a verified account counts, ListenBrainz doesn't know every Spotify song, TIDAL is
+ * looked up by the codes Deezer gives, and Presto Music may find more than one edition of the same album.
  */
-private val partlyKnown = setOf(MusicService.BANDCAMP, MusicService.SOUNDCLOUD, MusicService.AUDIOMACK, MusicService.SPOTIFY, MusicService.PRESTO_MUSIC)
+private val partlyKnown = setOf(
+    MusicService.BANDCAMP, MusicService.SOUNDCLOUD, MusicService.AUDIOMACK, MusicService.SPOTIFY, MusicService.TIDAL, MusicService.PRESTO_MUSIC
+)
 
 /** [name] with what's in brackets put as a space, of any kind a title uses: "Song (An Endless Song (1987))" is "Song  ". */
 internal fun outsideBrackets(name: String) = replacingBracketTags(name, "([（【「『［", ")]）】」』］", " ")

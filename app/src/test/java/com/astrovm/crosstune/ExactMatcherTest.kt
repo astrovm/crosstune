@@ -677,9 +677,14 @@ class ExactMatcherTest {
                         {"trackName":"Love Triangle","artistName":"Band","trackViewUrl":"https://music.apple.com/album"},
                         {"trackName":"Love Triangle","artistName":"Band","trackViewUrl":"https://music.apple.com/song","trackTimeMillis":261987}]}"""
                     "api.deezer.com" -> """{"data":[
-                        {"title":"Love Triangle","artist":{"name":"Band"},"link":"https://www.deezer.com/track/1","duration":174},
-                        {"title":"Love Triangle","artist":{"name":"Band"},"link":"https://www.deezer.com/track/2","duration":263}]}"""
-                    "api.tidal.com" -> """{"items":[{"id":1,"title":"Love Triangle","artists":[{"name":"Band"}],"duration":174},{"id":2,"title":"Love Triangle","artists":[{"name":"Band"}],"duration":270}]}"""
+                        {"title":"Love Triangle","artist":{"name":"Band"},"link":"https://www.deezer.com/track/1","duration":174,"isrc":"EDIT"},
+                        {"title":"Love Triangle","artist":{"name":"Band"},"link":"https://www.deezer.com/track/2","duration":263,"isrc":"SONG"}]}"""
+                    // TIDAL by the ISRC Deezer gives.
+                    "api.tidal.com" -> if (request.url.queryParameter("isrc") == "EDIT") {
+                        """{"items":[{"id":1,"title":"Love Triangle","artists":[{"name":"Band"}],"duration":174}]}"""
+                    } else {
+                        """{"items":[{"id":2,"title":"Love Triangle","artists":[{"name":"Band"}],"duration":270}]}"""
+                    }
                     else -> youTubeMusicPage(
                         youTubeMusicRow("Love Triangle", "Band • Singles • 2:54", videoId = "edit0000000"),
                         youTubeMusicRow("Love Triangle", "Band • Album • 4:22", videoId = "song0000000")
@@ -4817,29 +4822,79 @@ class ExactMatcherTest {
     private fun find(target: MusicService, item: MusicMetadata) = runBlocking { matcher().find(target, item) }
 
     @Test
-    fun tidalFindsSongsAlbumsAndArtistsInItsCatalogue() {
+    fun tidalFindsSongsAlbumsAndArtistsByTheCodesDeezerGives() {
+        // What Deezer and TIDAL answered on 2026-11-30, trimmed. TIDAL's search wants a signed-in user now.
+        var missingIsrc = ""
+        fake.handler = { request ->
+            val url = request.url
+            when {
+                url.host == "api.deezer.com" && url.encodedPath == "/search/track" -> FakeSpotify.html(request, tidalFixture("deezer-search-track-isrc"))
+                url.host == "api.deezer.com" && url.encodedPath == "/search/album" -> FakeSpotify.html(request, tidalFixture("deezer-search-album"))
+                url.host == "api.deezer.com" && url.encodedPath == "/album/302127" -> FakeSpotify.html(request, tidalFixture("deezer-album"))
+                url.encodedPath.startsWith("/v1/search") ->
+                    FakeSpotify.html(request, """{"status":401,"subStatus":6007,"userMessage":"A user is required for this endpoint"}""", code = 401)
+                url.encodedPath == "/v1/tracks" && url.queryParameter("isrc") != missingIsrc && url.queryParameter("isrc") in setOf("GBARL9300135", "GB5KW2103369") ->
+                    FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc"))
+                url.encodedPath == "/v1/albums" && url.queryParameter("upc") == "724384960650" -> FakeSpotify.html(request, tidalFixture("tidal-albums-upc"))
+                else -> FakeSpotify.html(request, """{"items":[],"totalNumberOfItems":0}""")
+            }
+        }
+        val song = MusicMetadata("Never Gonna Give You Up", "Rick Astley", lengthMs = 213_573)
+        // The song on its own album, the one played most, of the 8 releases TIDAL has it on.
+        assertEquals("https://tidal.com/browse/track/491206012", find(MusicService.TIDAL, song))
+        assertTrue(fake.requestedUrls.none { "/v1/search" in it })
+        assertEquals("GBARL9300135", fake.requestedUrls.last().toHttpUrl().queryParameter("isrc"))
+        // A recording TIDAL doesn't have under one ISRC is looked up under the next one as long: its 2022 remaster.
+        missingIsrc = "GBARL9300135"
+        assertEquals("https://tidal.com/browse/track/491206012", find(MusicService.TIDAL, song))
+        assertEquals("GB5KW2103369", fake.requestedUrls.last().toHttpUrl().queryParameter("isrc"))
+        missingIsrc = ""
+        // A remix is another recording, under its own ISRC, which TIDAL doesn't know here.
+        assertNull(find(MusicService.TIDAL, MusicMetadata("Never Gonna Give You Up (Cake Mix)", "Rick Astley", lengthMs = 347_000)))
+        assertEquals("GBARL8700068", fake.requestedUrls.last().toHttpUrl().queryParameter("isrc"))
+        assertEquals("https://tidal.com/browse/album/1550545", find(MusicService.TIDAL, MusicMetadata("Discovery", "Daft Punk", ItemType.ALBUM)))
+        assertNull(find(MusicService.TIDAL, MusicMetadata("Discovery", "Someone Else", ItemType.ALBUM)))
+        assertEquals("https://tidal.com/browse/artist/1798", find(MusicService.TIDAL, MusicMetadata("Rick Astley", "", ItemType.ARTIST)))
+        // An artist Deezer has no song of, or whose song TIDAL doesn't have, isn't found.
+        assertNull(find(MusicService.TIDAL, MusicMetadata("Daft Punk", "", ItemType.ARTIST)))
+        // Deezer busy, offline, or an error page: nothing's found, and a search stands in.
+        respond("""{"error":{"type":"Exception","code":4}}""")
+        assertNull(find(MusicService.TIDAL, song))
+        fake.handler = { throw IOException("offline") }
+        assertNull(find(MusicService.TIDAL, song))
+        respond("<html>Busy</html>")
+        assertNull(find(MusicService.TIDAL, song))
+    }
+
+    @Test
+    fun aTidalCodeWithNothingBehindItIsSkipped() {
+        // Deezer rows with no artist, no ISRC or no barcode, and TIDAL copies credited to someone else.
         fake.handler = { request ->
             val body = when (request.url.encodedPath) {
-                "/v1/search/tracks" -> """{"items":[
-                    {"id":1,"title":"Song","version":"Remix","artists":[{"name":"Band"}]},
-                    {"id":2,"title":"Song","artists":[{"name":"Band"},{"name":"Guest"}]}
-                ]}"""
-                "/v1/search/albums" -> """{"items":[{"id":3,"title":"Record","artists":[{"name":"Band"}]}]}"""
-                else -> """{"items":[{"id":4,"name":"Other"},{"id":5,"name":"Band"}]}"""
+                "/search/track" -> """{"data":[{"title":"Song","isrc":"X0"},{"title":"Song","artist":{"name":"Band"},"isrc":""},
+                    {"title":"Song","artist":{"name":"Band"},"isrc":"X1"},{"title":"Tune","artist":{"name":"Solo"},"isrc":"X2"}]}"""
+                "/search/album" -> """{"data":[{"id":0,"title":"Record"},{"id":1,"title":"Record","artist":{"name":"Band"}},{"id":2,"title":"Record","artist":{"name":"Band"}}]}"""
+                "/album/1" -> """{"id":1,"upc":""}"""
+                "/album/2" -> """{"id":2,"upc":"123"}"""
+                "/v1/albums" -> """{"items":[{"id":7,"title":"Other Record","artists":[{"name":"Band"}]},{"id":8,"title":"Record","artists":[{"name":"Band"}]}]}"""
+                else -> if (request.url.queryParameter("isrc") == "X2") """{"items":[{"id":11,"title":"Tune","artists":[{"id":5,"name":"Somebody"}]}]}"""
+                else """{"items":[{"id":10,"title":"Song","artists":[{"id":4,"name":"Other"}],"popularity":50},{"id":9,"title":"Song","artists":[{"id":3,"name":"Band"}],"popularity":1}]}"""
             }
             FakeSpotify.html(request, body)
         }
-        // The remix is another recording.
-        assertEquals("https://tidal.com/browse/track/2", find(MusicService.TIDAL, MusicMetadata("Song", "Band")))
-        assertEquals("https://tidal.com/browse/album/3", find(MusicService.TIDAL, MusicMetadata("Record", "Band", ItemType.ALBUM)))
-        assertEquals("https://tidal.com/browse/artist/5", find(MusicService.TIDAL, MusicMetadata("Band", "", ItemType.ARTIST)))
-        assertNull(find(MusicService.TIDAL, MusicMetadata("Record", "Someone Else", ItemType.ALBUM)))
-        // Offline, or answered with something else, e.g. an error page, nothing's found, and a search stands in.
-        fake.handler = { throw IOException("offline") }
-        assertNull(find(MusicService.TIDAL, MusicMetadata("Other Song", "Band")))
-        respond("<html>Busy</html>")
-        assertNull(find(MusicService.TIDAL, MusicMetadata("Third Song", "Band")))
+        assertEquals("https://tidal.com/browse/track/9", find(MusicService.TIDAL, MusicMetadata("Song", "Band")))
+        assertEquals("X1", fake.requestedUrls.last().toHttpUrl().queryParameter("isrc"))
+        assertEquals("https://tidal.com/browse/album/8", find(MusicService.TIDAL, MusicMetadata("Record", "Band", ItemType.ALBUM)))
+        assertTrue(fake.requestedUrls.none { it.endsWith("/album/0") })
+        // The most played copy is credited to someone else, so the artist is taken from the next.
+        assertEquals("https://tidal.com/browse/artist/3", find(MusicService.TIDAL, MusicMetadata("Band", "", ItemType.ARTIST)))
+        // One whose song TIDAL credits to nobody of that name isn't found.
+        assertNull(find(MusicService.TIDAL, MusicMetadata("Solo", "", ItemType.ARTIST)))
+        assertEquals("X2", fake.requestedUrls.last().toHttpUrl().queryParameter("isrc"))
     }
+
+    /** What Deezer or TIDAL really answered, trimmed, in test/resources/tidal/. */
+    private fun tidalFixture(name: String) = requireNotNull(javaClass.getResource("/tidal/$name.json")) { name }.readText()
 
     /** SoundCloud with its key already read, answering searches with [results]. */
     private fun soundCloud(results: (String) -> String) {
@@ -5191,11 +5246,12 @@ class ExactMatcherTest {
         assertEquals(false, canMatchExactly(MusicService.QOBUZ, ItemType.ARTIST))
         assertEquals(true, canMatchExactly(MusicService.QOBUZ, ItemType.ALBUM))
         // Where only the artist's own page counts, a release on a label's isn't found, so it isn't said
-        // not to be there, nor is a Spotify song ListenBrainz doesn't know; a playlist with no songs
-        // known is someone's own, so it is, anywhere.
+        // not to be there, nor is a Spotify song ListenBrainz doesn't know, nor a TIDAL one Deezer
+        // doesn't know; a playlist with no songs known is someone's own, so it is, anywhere.
         val song = MusicMetadata("Song", "Band")
         assertEquals(true, canBeMissing(MusicService.DEEZER, song))
-        listOf(MusicService.BANDCAMP, MusicService.SOUNDCLOUD, MusicService.AUDIOMACK, MusicService.SPOTIFY).forEach { assertEquals(it.name, false, canBeMissing(it, song)) }
+        listOf(MusicService.BANDCAMP, MusicService.SOUNDCLOUD, MusicService.AUDIOMACK, MusicService.SPOTIFY, MusicService.TIDAL)
+            .forEach { assertEquals(it.name, false, canBeMissing(it, song)) }
         assertEquals(true, canBeMissing(MusicService.BANDCAMP, MusicMetadata("Mix", "", ItemType.PLAYLIST)))
         fake.handler = { request -> FakeSpotify.html(request, "busy", code = 503) }
         assertNull(find(MusicService.QOBUZ, MusicMetadata("Other", "Band")))
@@ -5238,7 +5294,11 @@ class ExactMatcherTest {
             Triple(MusicService.APPLE_MUSIC, "music.apple.com", { _ -> """{"results":[{"trackName":"Song","artistName":"Band","trackViewUrl":"https://music.apple.com/us/song/1"}]}""" }),
             Triple(MusicService.DEEZER, "www.deezer.com", { _ -> """{"data":[{"title":"Song","artist":{"name":"Band"},"link":"https://www.deezer.com/track/1"}]}""" }),
             Triple(MusicService.BANDCAMP, "band.bandcamp.com", { _ -> """{"auto":{"results":[{"type":"t","name":"Song","band_name":"Band","item_url_root":"https://band.bandcamp.com","item_url_path":"https://band.bandcamp.com/track/song"}]}}""" }),
-            Triple(MusicService.TIDAL, "tidal.com", { _ -> """{"items":[{"id":2,"title":"Song","artists":[{"name":"Band"}]}]}""" }),
+            // TIDAL by the ISRC Deezer gives.
+            Triple(MusicService.TIDAL, "tidal.com", { request ->
+                if (request.url.host == "api.deezer.com") """{"data":[{"title":"Song","artist":{"name":"Band"},"isrc":"X1"}]}"""
+                else """{"items":[{"id":2,"title":"Song","artists":[{"name":"Band"}]}]}"""
+            }),
             Triple(MusicService.SOUNDCLOUD, "soundcloud.com", { request ->
                 when {
                     request.url.toString() == ServiceApis.SOUNDCLOUD_URL -> """<script crossorigin src="https://a-v2.sndcdn.com/assets/1.js"></script>"""
