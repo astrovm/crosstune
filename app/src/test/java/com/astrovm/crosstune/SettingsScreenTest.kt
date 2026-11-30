@@ -608,8 +608,11 @@ class SettingsScreenTest {
         // Each answer changes only what differs.
         pick(string(R.string.link_shows))
         assertEquals(listOf(true) to listOf(false), shows to plays)
+        // The row says the answer picked, not the one that also plays.
+        row.assert(hasText(string(R.string.link_shows)))
         pick(string(R.string.link_shows_and_plays))
         assertEquals(listOf(true) to listOf(false, true), shows to plays)
+        row.assert(hasText(string(R.string.link_shows_and_plays)))
         pick(string(R.string.link_plays_in, app))
         assertEquals(listOf(true, false) to listOf(false, true), shows to plays)
         // A search in the app isn't offered, though one set before shows, and stays an answer till another is picked.
