@@ -124,6 +124,7 @@ import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.ui.unit.TextUnit
 
 @Composable
@@ -1520,8 +1521,8 @@ private fun MenuRow(
     var expanded by remember { mutableStateOf(false) }
     val usual = MaterialTheme.typography.bodyMedium
     val widthOf = rememberTextWidth()
-    // What the value's size is for a room, kept while the style and the font stay: the search tries a size at a time.
-    val sizes = remember(widthOf, usual, LocalDensity.current.fontScale) { HashMap<Pair<String, Int>, TextUnit>() }
+    // What the value's size is for a room, kept while how its words are measured, the style and the font stay (one key, so any of them clears it): the search tries a size at a time.
+    val sizes = remember(listOf(widthOf, usual, LocalDensity.current.fontScale)) { HashMap<Pair<String, Int>, TextUnit>() }
     // The row measures the mark and the chevron first, as they are drawn, so the value's room is what they leave of the row, in the pass that draws it.
     SubcomposeLayout(Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = true }.then(modifier)) { constraints ->
         val accessories = subcompose(ValueSlot.ACCESSORIES) {
@@ -1564,10 +1565,12 @@ private fun MenuRow(
 private enum class ValueSlot { ACCESSORIES, ROW }
 
 /** A value's mark, with the gap before its words. */
+@NonRestartableComposable
 @Composable
 private fun ValueMark(mark: @Composable () -> Unit) = Box(Modifier.padding(end = VALUE_MARK_GAP)) { mark() }
 
 /** A value's chevron, with the room before it. */
+@NonRestartableComposable
 @Composable
 private fun ValueChevron(expanded: Boolean) =
     AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = VALUE_CHEVRON_GAP).size(VALUE_CHEVRON).flipWhen(expanded))
