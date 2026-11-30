@@ -518,7 +518,9 @@ internal class LyricsFinder(
      * song's hundred namesakes were gone through, and one at a time as the main thread did them, so
      * what's asked, and in which order, stays the same.
      */
-    private val matching: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
+    private val matching: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
+    /** How long a song's whole lookup may take; tests pass less, so they don't wait. */
+    private val totalTimeoutMs: Long = TOTAL_TIMEOUT_MS
 ) {
     /** A song's words, or why there are none to show. */
     internal sealed interface Lyrics {
@@ -593,7 +595,11 @@ internal class LyricsFinder(
         val checkCredit = previous?.first?.source?.startsWith(NETEASE) == true
         previous?.takeUnless { checkCredit }?.let { (words, provisional) -> return FirstLook(asKept(words, metadata), final = !provisional) }
         val lookup = Answers()
-        val (best, own) = withTimeoutOrNull(TOTAL_TIMEOUT_MS) { withContext(lookup + matching) { best(metadata, timeoutMs).orOriginal(metadata, timeoutMs).orNamedInTitle(metadata, timeoutMs) } } ?: Best(Lyrics.Unavailable)
+        // The song named in the title is looked for in the time that's left: out of time, what was found before stays.
+        var before = Best(Lyrics.Unavailable)
+        val (best, own) = withTimeoutOrNull(totalTimeoutMs) {
+            withContext(lookup + matching) { best(metadata, timeoutMs).orOriginal(metadata, timeoutMs).also { before = it }.orNamedInTitle(metadata, timeoutMs) }
+        } ?: before
         val found = (best as? Lyrics.Found)?.let { cleaned(it, metadata, lookup.copies.toList()) } ?: best
         if (found == Lyrics.Unavailable) keptUnderName(metadata)?.let { return FirstLook(asKept(it, metadata), final = true, fallback = true) }
         // Once this recording is confirmed instrumental, its old lyrics must not return offline.
@@ -868,32 +874,26 @@ internal class LyricsFinder(
     /**
      * With no words under the names given, the words of the song a video's title names by itself, when
      * its channel isn't the artist: "Artist Song" by a fan's channel, or a label's "Song | Singer | Film".
-     * Also for one taken for an instrumental by its artist's genre alone, as a label's name is no artist (Issue #1324).
      */
     private suspend fun Best.orNamedInTitle(metadata: MusicMetadata, timeoutMs: Long): Best {
-        if (lyrics !is Lyrics.None && lyrics !is Lyrics.LikelyInstrumental) return this
+        if (lyrics !is Lyrics.None) return this
         val names = withTimeoutOrNull(timeoutMs) { namedInTitle(metadata) }
-        val found = names?.let { anywhere(it, timeoutMs) as? Lyrics.Found } ?: withTimeoutOrNull(LABEL_SONG_MS) { labelSong(metadata, timeoutMs) }
+        val found = names?.let { anywhere(it, timeoutMs) as? Lyrics.Found } ?: labelSong(metadata, timeoutMs)
         return found?.let(::Best) ?: this
     }
 
     /**
      * The words of the song a label's title names first, without what it says of the upload, "Film: Song Full Song |
-     * Singers", see [LabelTitles.song], by one of the title's next parts or the player's artist: its singers may be
-     * either. Looked up as any song is, YouTube Music too, as many film songs are only there (Issue #1325). Each
-     * artist is asked at once, and the first in that order with words wins.
+     * Singers", see [LabelTitles.song], on YouTube Music, where the reports' film songs had theirs and nothing else had
+     * any (Issue #1325). Asked by the player's artist first, the singer unless the title names it, as a channel, then by
+     * the title's next parts in turn, until one has words: a film's or a label's name may be credited with another take.
      */
-    private suspend fun labelSong(metadata: MusicMetadata, timeoutMs: Long): Lyrics.Found? = coroutineScope {
+    private suspend fun labelSong(metadata: MusicMetadata, timeoutMs: Long): Lyrics.Found? {
         val parts = LabelTitles.parts(metadata.title)
-        val song = parts.takeIf { it.size > 1 }?.let { LabelTitles.song(it.first()) } ?: return@coroutineScope null
-        val asks = (parts.drop(1).take(MAX_TITLE_PARTS) + metadata.artist).distinct().map { artist ->
-            val ask = metadata.copy(title = song, artist = artist, url = null, recordingId = null)
-            async {
-                val own = async { fromYouTubeMusic(ask, timeoutMs) }
-                better(anywhere(ask, timeoutMs), own.await() ?: Lyrics.None) as? Lyrics.Found
-            }
-        }
-        asks.firstNotNullOfOrNull { it.await() }.also { asks.forEach { ask -> ask.cancel() } }
+        val song = parts.takeIf { it.size > 1 }?.let { LabelTitles.song(it.first()) } ?: return null
+        val named = parts.drop(1).take(MAX_TITLE_PARTS)
+        val artists = if (named.any { SongNames.sameArtist(it, metadata.artist) }) named else listOf(metadata.artist) + named
+        return artists.firstNotNullOfOrNull { artist -> fromYouTubeMusic(metadata.copy(title = song, artist = artist, url = null, recordingId = null), timeoutMs) }
     }
 
     /**
@@ -1820,8 +1820,6 @@ internal class LyricsFinder(
         /** How many of a title's other parts are asked about with its first, as its artist; the song's singers come early. */
         private const val MAX_TITLE_PARTS = 3
 
-        /** How long a label's song is looked for, its artists asked at once: about 3 s when none has words. */
-        private const val LABEL_SONG_MS = 10_000L
         const val ITUNES_SEARCH_URL = "https://itunes.apple.com/search"
         const val ITUNES_LOOKUP_URL = "https://itunes.apple.com/lookup"
         const val LETRAS_URL = "https://www.letras.com/"
