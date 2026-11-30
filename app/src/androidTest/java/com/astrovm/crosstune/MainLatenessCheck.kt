@@ -27,7 +27,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * It plays nothing and sends nothing: start a song in a music app first, and allow Crosstune Dev's notification access.
  * With the followers the app has with a song's player open, the screen's, the play queue's and the sleep timer's, each
  * collecting on the main thread as the app does, it waits 1 s there again and again for `seconds` (30 by default) and
- * gives back how late each wait ended. `-e flows off` waits without the followers, for the phone's own lateness.
+ * gives back how late each wait ended. `-e flows off` waits without the followers, for the phone's own lateness. It
+ * fails when it measured nothing: no update of the playing app's session seen, or a follower that never said anything.
  *
  * `scripts/device-check-build.sh --dirty MainLatenessCheck latenesscheck` builds it, then
  * `adb shell am instrument -w -e seconds 30 com.astrovm.crosstune.dev.test/com.astrovm.crosstune.MainLatenessCheck`
@@ -47,7 +48,8 @@ class MainLatenessCheck : Instrumentation() {
 
     override fun onStart() {
         try {
-            finish(0, runBlocking { measure() })
+            val result = runBlocking { measure() }
+            finish(if (result.containsKey("error")) 1 else 0, result)
         } catch (error: Throwable) {
             finish(1, Bundle().apply { putString("error", error.toString()) })
         }
@@ -71,14 +73,20 @@ class MainLatenessCheck : Instrumentation() {
             .firstOrNull { it.packageName == app }
         controller?.registerCallback(told, Handler(counting.looper))
         val followers = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        // How many times each follower said what plays, by name.
+        val said = LinkedHashMap<String, AtomicInteger>()
         try {
             if (flows) {
                 val queue = MediaSessionPlayback(targetContext)
                 val timer = MediaSessionPlayback(targetContext)
-                listOf<Flow<*>>(
-                    screen.nowPlayingUpdates(), screen.unnamedUpdates(), screen.unnamedUpdates(), screen.follow(song), screen.plays(app),
-                    queue.plays(app), timer.follow(song),
-                ).forEach { flow -> followers.launch { flow.collect {} } }
+                listOf<Pair<String, Flow<*>>>(
+                    "screen now playing" to screen.nowPlayingUpdates(), "screen unnamed" to screen.unnamedUpdates(),
+                    "screen unnamed again" to screen.unnamedUpdates(), "screen follow" to screen.follow(song), "screen plays" to screen.plays(app),
+                    "queue plays" to queue.plays(app), "timer follow" to timer.follow(song),
+                ).forEach { (name, flow) ->
+                    val count = AtomicInteger().also { said[name] = it }
+                    followers.launch { flow.collect { count.incrementAndGet() } }
+                }
             }
             val late = withContext(Dispatchers.Main) {
                 // A first wait for the followers to start, not counted.
@@ -90,15 +98,18 @@ class MainLatenessCheck : Instrumentation() {
                     SystemClock.elapsedRealtime() - asked - WAIT_MS
                 }
             }
-            val sorted = late.sorted()
+            val lateness = Lateness(late, updates.get(), said.mapValues { it.value.get() })
             return Bundle().apply {
                 putString("app", app)
                 putString("flows", if (flows) "on" else "off")
-                putInt("updates", updates.get())
-                putLong("median_late_ms", sorted[sorted.size / 2])
-                putLong("max_late_ms", sorted.last())
+                putInt("updates", lateness.updates)
+                putLong("median_late_ms", lateness.median)
+                putLong("max_late_ms", lateness.max)
                 putString("late_ms", late.joinToString(","))
-                putBoolean("within_100_ms", sorted.last() <= PASS_MS)
+                putString("said", lateness.said.entries.joinToString(", ") { "${it.key} ${it.value}" })
+                putString("summary", lateness.summary)
+                putBoolean("within_100_ms", lateness.within(PASS_MS))
+                lateness.unmeasured?.let { putString("error", it) }
             }
         } finally {
             followers.cancel()
@@ -111,4 +122,27 @@ class MainLatenessCheck : Instrumentation() {
         const val WAIT_MS = 1_000L
         const val PASS_MS = 100L
     }
+}
+
+/**
+ * What [MainLatenessCheck] measured: how late each wait ended, in ms, with how many times the playing app updated its
+ * session meanwhile and how many times each follower of what plays said anything. Kept apart from Android, so it can be
+ * checked off a phone, and in the runner's own file, as scripts/device-check-build.sh --at takes only that file.
+ */
+internal class Lateness(late: List<Long>, val updates: Int, val said: Map<String, Int>) {
+    private val sorted = late.sorted()
+    val median = sorted[sorted.size / 2]
+    val max = sorted.last()
+
+    /** Why nothing was measured, or null when something was: a lateness with no update to read is the phone's own. */
+    val unmeasured: String? = when {
+        updates == 0 -> "Measured nothing: the playing app's session said no update during the waits"
+        said.any { it.value == 0 } -> "Measured nothing: followers that never said anything: " + said.filterValues { it == 0 }.keys.joinToString(", ")
+        else -> null
+    }
+
+    val summary = "$max ms late at most, $median ms in the middle, over ${sorted.size} waits with $updates session updates"
+
+    /** Whether every wait ended at most [limit] ms late, with something measured. */
+    fun within(limit: Long) = unmeasured == null && max <= limit
 }

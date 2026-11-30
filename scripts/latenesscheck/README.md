@@ -30,9 +30,25 @@ It plays nothing and sends nothing. It changes no setting.
    ```
 
    Add `-e flows off` for a run without the followers: the phone's own lateness, to compare with.
-7. Uninstall the test APK and release the lock.
+7. Uninstall the test APK and release the lock:
+
+   ```bash
+   adb -s "$ANDROID_SERIAL" uninstall com.astrovm.crosstune.dev.test
+   python3 scripts/devicelock.py release samsung --who "lateness check"
+   ```
 
 `am instrument` restarts the dev app's process, so an open Crosstune Dev starts over.
+
+## Compare with main
+
+The same check on `main` gives the number before the fix. `main` has no `MainLatenessCheck`, so the build script copies this checkout's runner into a checkout of `main`. The app's code is `main`'s alone. `build/latenesscheck-main/head.txt` names the commit and the runner's SHA-256.
+
+```bash
+git fetch origin main
+scripts/device-check-build.sh --at origin/main MainLatenessCheck latenesscheck-main
+```
+
+Install `build/latenesscheck-main/app-debug.apk` and `build/latenesscheck-main/app-debug-androidTest.apk` as in step 3, and run steps 4 to 6 again. Then install the fix's APKs again for the next run.
 
 ## Read it
 
@@ -43,7 +59,12 @@ The result has these values:
 3. `updates`: how many times the app updated its session during the waits. Spotify updates about 4 times a second while it plays.
 4. `median_late_ms` and `max_late_ms`: how late the waits ended, in milliseconds.
 5. `late_ms`: each wait's lateness, in order.
-6. `within_100_ms`: true when every wait ended at most 100 ms late.
+6. `said`: how many times each follower said what plays. Empty with `flows` `off`.
+7. `summary`: the lateness and the update count in one line.
+8. `within_100_ms`: true when every wait ended at most 100 ms late, and something was measured.
+9. `error`: why the check failed, if it did.
+
+The check fails with `INSTRUMENTATION_CODE` 1 when it measured nothing: `updates` is 0, or a follower never said anything. The lateness is then the phone's own, not the app's. Check that the song plays and that notification access is allowed, and run it again.
 
 The check passes when `within_100_ms` is true and `INSTRUMENTATION_CODE` is 0, with Spotify playing in front and `updates` near 4 a second. Before the fix, on a Samsung SM-S908E with Spotify 9.2.2, a 1 s timer fired 1.26 to 3.40 s late, with a median of 2.66 s.
 
