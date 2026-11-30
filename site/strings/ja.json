@@ -168,7 +168,7 @@
     ],
     [
       "p",
-      "Chrome、Edge、Brave、Firefox 向けの拡張機能は、対応する音楽サイトでだけ動作します。アプリと同じ送信先に、リンクのタイトルとアーティストを送り、歌詞パネルを開いている間だけ、LRCLIB、YouTube Music、NetEase Cloud Music、Letras、Genius にも送ります。設定はブラウザ内に保存され、開発者には何も送りません。"
+      "Chrome、Edge、Brave、Firefox 向けの拡張機能は、対応する音楽サイトでだけ動作します。アプリと同じ送信先に、リンクのタイトルとアーティストを送り、歌詞パネルを開いている間だけ、LRCLIB、YouTube Music、NetEase Cloud Music、Letras、Genius にも送ります。パネルで翻訳をオンにすると、行は Google Translate か MyMemory に送られます。ブラウザがあなたの言語だと確実に判断できる行は送られません。判断できない行は、あなたの言語でも送られます。ローマ字はブラウザ内で作られます。設定はブラウザ内に保存され、開発者には何も送りません。"
     ],
     [
       "h2",

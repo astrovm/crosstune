@@ -168,7 +168,7 @@
     ],
     [
       "p",
-      "L'estensione per Chrome, Edge, Brave e Firefox funziona solo sui siti musicali che supporta. Invia titolo e artista di un link dove lo fa l'app e, solo mentre il suo pannello dei testi è aperto, a LRCLIB, YouTube Music, NetEase Cloud Music, Letras e Genius. Le sue impostazioni restano nel browser, e non invia nulla allo sviluppatore."
+      "L'estensione per Chrome, Edge, Brave e Firefox funziona solo sui siti musicali che supporta. Invia titolo e artista di un link dove lo fa l'app e, solo mentre il suo pannello dei testi è aperto, a LRCLIB, YouTube Music, NetEase Cloud Music, Letras e Genius. Con la traduzione attiva nel pannello, le righe vanno a Google Translate o a MyMemory. Una riga che il tuo browser riconosce con certezza nella tua lingua non viene inviata. Una riga che non riconosce viene inviata, anche se è nella tua lingua. Le lettere latine vengono calcolate nel tuo browser. Le sue impostazioni restano nel browser, e non invia nulla allo sviluppatore."
     ],
     [
       "h2",

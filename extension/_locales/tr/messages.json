@@ -13,5 +13,8 @@
   "lyricsOffline": { "message": "Çevrimdışısın" },
   "lyricsUnavailable": { "message": "Söz sitelerine ulaşılamadı" },
   "lyricsRetry": { "message": "Yeniden dene" },
-  "lyricsSettings": { "message": "Ayarlar" }
+  "lyricsSettings": { "message": "Ayarlar" },
+  "lyricsTranslation": { "message": "Çeviri" },
+  "lyricsTranslationFailed": { "message": "Şu an çevrilemedi." },
+  "lyricsLatin": { "message": "Latin harfleriyle" }
 }
