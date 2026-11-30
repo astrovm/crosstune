@@ -25,6 +25,12 @@ class OneTapSetupTest {
     private val app: Application = ApplicationProvider.getApplicationContext()
 
     @Test
+    fun theAppOffersShizukuBeforeRootWhenEitherCanSetItUp() {
+        // One-tap setup takes the first ready adapter. The app must offer the non-root choice first.
+        assertEquals(listOf(false, true), MainActivity.shellFactory().map(Shell::root))
+    }
+
+    @Test
     @Config(sdk = [28, 30])
     fun beforeAndroid12OneTapDoesNotRunAnyPrivilegedCommands() = runBlocking {
         val shell = FakeShell()
