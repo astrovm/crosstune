@@ -257,6 +257,43 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void theRealFilesAndTheRealStartOfSuDoNotHideWhatRootShellMakesOfThem() {
+        String owner = "com/astrovm/crosstune/RootShell";
+        String file = "RootShell.kt";
+        assertTrue(AppMutationExclusions.ignore(changedCall(owner + "$1", file, "invoke", "(Ljava/io/File;)Ljava/lang/Boolean;",
+            "replaced Boolean return with False for " + owner + "$1::invoke")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(owner + "$2", file, "invoke", "(Ljava/lang/ProcessBuilder;)Ljava/lang/Process;",
+            "replaced return value with null for " + owner + "$2::invoke")));
+        // Their generated bridges and any other function in them stay in scope, and so does RootShell itself.
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner + "$1", file, "invoke", "(Ljava/lang/Object;)Ljava/lang/Object;",
+            "replaced return value with null for " + owner + "$1::invoke")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner + "$3", file, "invoke", "(Ljava/io/File;)Ljava/lang/Boolean;",
+            "replaced Boolean return with False for " + owner + "$3::invoke")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner, file, "ready", "()Z",
+            "replaced boolean return with false for " + owner + "::ready")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner + "$run$2", file, "invokeSuspend", "(Ljava/lang/Object;)Ljava/lang/Object;",
+            "replaced Boolean return with True for " + owner + "$run$2::invokeSuspend")));
+    }
+
+    @Test
+    public void theCallsIntoTheSpeechLibraryDoNotHideHowTheModelIsUsed() {
+        String owner = "com/astrovm/crosstune/NativeWhisper";
+        String file = "NativeWhisper.kt";
+        assertTrue(AppMutationExclusions.ignore(changedCall(owner + "$Jni", file, "loadLibrary", "(Ljava/lang/String;)V",
+            "removed call to java/lang/System::loadLibrary")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(owner + "$Jni", file, "open", "(Ljava/lang/String;)J",
+            "replaced long return with 0 for " + owner + "$Jni::open")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(owner + "$Jni", file, "words", "(L" + owner + ";J[FLjava/lang/String;I)[B",
+            "replaced return value with null for " + owner + "$Jni::words")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(owner + "$Jni", file, "close", "(L" + owner + ";J)V",
+            "removed call to " + owner + "::access$nativeClose")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner, file, "close", "()V",
+            "removed call to " + owner + "$Engine::close")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(owner + "$Companion", file, "open", "(Ljava/lang/String;)L" + owner + ";",
+            "replaced return value with null for " + owner + "$Companion::open")));
+    }
+
+    @Test
     public void theShizukuFlagStaysFalseWithoutHidingItsReadinessOrAFlagThatWouldSayRoot() {
         String owner = "com/astrovm/crosstune/ShizukuShell";
         String file = "ShizukuShell.kt";

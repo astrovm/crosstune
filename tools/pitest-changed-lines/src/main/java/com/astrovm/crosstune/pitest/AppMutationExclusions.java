@@ -104,6 +104,9 @@ final class AppMutationExclusions {
             // Android's Activity callback is separate from how the song is opened, which stays in scope.
             case "OpenSongActivity.kt" -> method.equals("onCreate") && change.equals(CALL + "android/app/Activity::onCreate");
             case "RootShell.kt" -> rootShell(mutation, method, change);
+            // The calls into the speech library itself. The machine that runs the tests has no such library, so each
+            // test gives its own Engine; how the model is opened, used and closed around these calls stays in scope.
+            case "NativeWhisper.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/NativeWhisper$Jni");
             // Shizuku never has the root flag. A true flag would choose the wrong setup path.
             case "ShizukuShell.kt" -> rootFlag(mutation, method, change, "com/astrovm/crosstune/ShizukuShell", false);
             case "SongRecognizers.kt" -> recognizerWiring(mutation, method, change);
@@ -128,6 +131,12 @@ final class AppMutationExclusions {
         // This adapter's root flag always starts true and cannot change. A false flag still matters to setup.
         if (owner.equals("com/astrovm/crosstune/RootShell")) {
             return rootFlag(mutation, method, change, owner, true);
+        }
+        // The real file system and the real start of su, used when a caller gives none. The machine that runs the
+        // tests has no su at these paths, so each test gives its own; what ready and run make of them stays in scope.
+        if (owner.equals("com/astrovm/crosstune/RootShell$1") || owner.equals("com/astrovm/crosstune/RootShell$2")) {
+            return method.equals("invoke") &&
+                (signature.equals("(Ljava/io/File;)Ljava/lang/Boolean;") || signature.equals("(Ljava/lang/ProcessBuilder;)Ljava/lang/Process;"));
         }
         // RootShell checks the actual paths by reading the field. No production call uses this generated getter.
         return owner.equals("com/astrovm/crosstune/RootShell$Companion") && method.equals("getSU") &&
