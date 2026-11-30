@@ -475,9 +475,10 @@ internal object MetadataParsers {
      */
     private fun songInArtist(title: String, artist: String): MusicMetadata? {
         if (title.isBlank() || title.codePoints().anyMatch(Character::isLetterOrDigit)) return null
-        val dash = artistSeparator(artist).takeIf { it > 0 } ?: return null
-        return MusicMetadata(artist.substring(0, dash).trim(), artist.substring(dash + SEPARATOR_WIDTH).trim())
-            .takeIf { it.title.isNotEmpty() && it.artist.isNotEmpty() }
+        // Trimmed, a spaced dash has a name on each side of it.
+        val named = artist.trim()
+        val dash = artistSeparator(named).takeIf { it != -1 } ?: return null
+        return MusicMetadata(named.substring(0, dash).trim(), named.substring(dash + SEPARATOR_WIDTH).trim())
     }
 
     /** A radio app can leave the separator of its next empty field on the title, "Song - ". */

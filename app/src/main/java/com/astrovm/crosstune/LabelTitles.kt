@@ -26,7 +26,7 @@ internal object LabelTitles {
     /**
      * The song [part], a label title's first part, names, without what says what the upload is: "Film: Song Full Song",
      * "Full Video: Song" and "Song Song With Telugu Lyrics" are each "Song". Null when there's nothing of the kind to
-     * leave out, or nothing else.
+     * leave out, or nothing else: "Full Video Song" alone names none.
      */
     fun song(part: String): String? {
         // A film, or "Full Video", before a colon: the song is after the last one.
@@ -39,7 +39,7 @@ internal object LabelTitles {
 
     /** Whether [words] end on [upload], each word of it ignoring case, [ANY] being any word. */
     private fun saysUpload(words: List<String>, upload: List<String>): Boolean =
-        words.size > upload.size && upload.indices.all { at ->
+        words.size >= upload.size && upload.indices.all { at ->
             upload[at] == ANY || words[words.size - upload.size + at].equals(upload[at], ignoreCase = true)
         }
 }
