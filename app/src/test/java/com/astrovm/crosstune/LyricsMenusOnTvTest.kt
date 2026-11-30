@@ -688,4 +688,17 @@ class LyricsMenusOnTvTest {
         rule.waitForIdle()
         bar(R.string.lyrics_learn).assertIsNotFocused()
     }
+
+    // The bar goes while the remote is on it: the remote is handed Up, to what is above the bar, and not left for Android to put anywhere.
+    @Test
+    fun theRemoteOnTheBarGoesUpWhenTheBarGoes() {
+        show(playing = true)
+        assertOnlyFocused(R.string.lyrics_learn)
+        rule.mainClock.advanceTimeBy(6_000)
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodes(hasContentDescription(string(R.string.lyrics_learn)) and hasClickAction()).fetchSemanticsNodes().isEmpty())
+        assertEquals(1, focusedNodes().size)
+        // Up from the bar, which is what is above it, and not the screen's Dismiss at the far corner, where focus lands when nothing hands it on.
+        rule.onNodeWithText(string(R.string.follow_turn_on)).assertIsFocused()
+    }
 }
