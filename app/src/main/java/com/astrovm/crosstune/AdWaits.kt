@@ -9,8 +9,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * What an app opened on a song is [seen] to do with it, given [MainViewModel.LOAD_SONG_MS] to start it, and, not seen to,
  * whether it was [busy] meanwhile with something it plays first, as the ads YouTube without Premium and Spotify's free
- * plan play before a song: the song may still come once they're over, up to [MainViewModel.ADS_MS] later. Neither, the
- * app isn't getting anywhere. With nothing to tell it by, [busy] is null.
+ * plan play before a song: the song may still come once they're over, up to [MainViewModel.ADS_MS] more, so 312 s from
+ * the open at most. Neither, the app isn't getting anywhere. With nothing to tell it by, [busy] is null.
+ *
+ * Only this timing is shared by the waits for a song. Each caller says what's busy, what's seen, and what's done when
+ * the song never comes: for the first song, an ad, another song playing or a session that names nothing is busy, and
+ * the player closes; for a later song of a list, only an ad is, and the list plays on. Both see the song once it plays,
+ * not once it's named.
  */
 internal suspend fun <T : Any> seenOrBusy(busy: Flow<Boolean>?, seen: suspend () -> T?): Pair<T?, Boolean> = coroutineScope {
     val anything = async { busy != null && withTimeoutOrNull(MainViewModel.LOAD_SONG_MS) { busy.first { it } } != null }

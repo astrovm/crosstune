@@ -41,6 +41,9 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -4707,6 +4710,43 @@ class MainViewModelTest {
         until("looked the other up") { !model.uiState.isLoading }
         songStarts()
         assertEquals(0, playback.cameBack)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun closingThePlayerDuringTheAdsBeforeAListsLaterSongDropsOnlyTheComeBackForIt() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val playback = FakePlayback()
+        val tracks = (1..3).map { MusicMetadata("List $it", "Band") }
+        val time = TestCoroutineScheduler()
+        val scope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(time))
+        val queue = PlayQueue(playback, { _, _ -> null }, { _, song -> "https://open.spotify.com/track/${song.title}" }, File(app.noBackupFilesDir, "play_queue_ads.json"), scope, Dispatchers.Unconfined)
+        fun plays(title: String, id: Long) {
+            playback.inApp(spotify).value = AppPlays(MusicMetadata(title, "Band"), id)
+        }
+        try {
+            plays("Before", 2)
+            runBlocking { queue.play(tracks, MusicService.SPOTIFY, spotify, 1, tracks.take(1)) }
+            val model = model(playback = playback, playQueue = queue)
+            plays("List 1", 3)
+            plays("Album", 4)
+            assertEquals("https://open.spotify.com/track/List 2", playback.opened.last().second)
+            // Back from the player, or another link, during the ads before the list's next song: not come back to.
+            playback.playsAd = spotify
+            time.advanceTimeBy(MainViewModel.LOAD_SONG_MS + 1_000)
+            model.closePlayer()
+            playback.playsAd = null
+            plays("List 2", 5)
+            assertEquals(0, playback.cameBack)
+            // The list goes on all the same, and comes back for its songs after.
+            plays("Album", 6)
+            assertEquals("https://open.spotify.com/track/List 3", playback.opened.last().second)
+            plays("List 3", 7)
+            assertEquals(1, playback.cameBack)
+        } finally {
+            queue.stop()
+            scope.cancel()
+        }
     }
 
     @Test

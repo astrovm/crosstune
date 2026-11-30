@@ -275,16 +275,26 @@ internal class PlayQueue(
         if (!inUse) return
         // Back over the app once it plays the song, as the words are Crosstune's, after any ads it plays first, as Spotify's
         // free plan does. Waited for apart, so the list still goes on meanwhile, as to a song picked from it.
+        // Playing, not only named: Spotify names the song as it loads it, before the ads it plays first.
         scope.launchKept({ back = it }) {
             val plays = seenAfterAnyAds(playback.adUpdates(queue.app)) { withinMs ->
-                withTimeoutOrNull(withinMs) { playback.plays(queue.app).first { it != null && sameEntry(song, it.song) } }
+                withTimeoutOrNull(withinMs) { playback.plays(queue.app).first { it != null && it.playing && sameEntry(song, it.song) } }
             }
-            if (plays != null) playback.comesBack()
+            // Locked meanwhile, nobody's looking any more.
+            if (plays != null && playback.unlocked()) playback.comesBack()
         }
     }
 
-    /** Waiting for the song last opened to play, to come back over its app then: none once another's opened, or the list stops. */
+    /**
+     * Waiting for the song last opened to play, to come back over its app then: none once another's opened, the list
+     * stops, or the player's closed, see [leaveBe].
+     */
     private var back: Job? = null
+
+    /** Doesn't come back over the app for the song last opened, as the user's left the player: the list plays on. */
+    fun leaveBe() {
+        back?.cancel()
+    }
 
     private suspend fun save(queue: Playing) {
         playing = queue

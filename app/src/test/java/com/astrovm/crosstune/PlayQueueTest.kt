@@ -738,6 +738,33 @@ class PlayQueueTest {
 
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
+    fun aLaterSongSpotifyNamesBeforeTheAdsItPlaysFirstIsWaitedForUntilItPlays() {
+        spotifyOnSecond()
+        // As it loads the song, Spotify names it a moment before the ad comes, as the phone logged: named, not playing.
+        phone.inApp(spotify).value = AppPlays(MusicMetadata("Song 2", "Band"), 5, ended = false, playing = false)
+        phone.playsAd = spotify
+        time.advanceTimeBy(MainViewModel.LOAD_SONG_MS + 1_000)
+        phone.playsAd = null
+        assertEquals(0, phone.cameBack)
+        // Crosstune's back once it plays it.
+        spotifyPlays("Song 2", 5)
+        assertEquals(1, phone.cameBack)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aPhoneLockedDuringTheAdsBeforeALaterSongIsntComeBackTo() {
+        spotifyOnSecond()
+        phone.playsAd = spotify
+        time.advanceTimeBy(MainViewModel.LOAD_SONG_MS + 1_000)
+        phone.unlocked = false
+        phone.playsAd = null
+        spotifyPlays("Song 2", 5)
+        assertEquals(0, phone.cameBack)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun aSongThatNeverComesEndsTheWaitForItWithOrWithoutAds() {
         spotifyOnSecond()
         // Nothing played meanwhile: given up on once a song should have started.
