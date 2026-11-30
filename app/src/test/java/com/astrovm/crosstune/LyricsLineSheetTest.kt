@@ -157,7 +157,7 @@ class LyricsLineSheetTest {
     fun aLineWrittenAgainInItsOwnScriptWhileOpenNeverLinksTheWordsItHadBefore() {
         // Korean in Latin letters, open to study, as ChatGPT reads it before writing it again in Hangul.
         open(base(lyrics = "saranghae baby\nStars"), line = "saranghae baby")
-        compose.waitUntil(5_000) { runCatching { compose.onNode(study and hasText("saranghae baby")).performFirstLinkClick() }.isSuccess }
+        compose.waitUntilRunningMain(5_000) { runCatching { compose.onNode(study and hasText("saranghae baby")).performFirstLinkClick() }.isSuccess }
         assertEquals(Word("saranghae"), looked.last())
         looked.clear()
         // Written again in its own script, as the view model does once ChatGPT says what it is, with the line still open.
@@ -173,7 +173,7 @@ class LyricsLineSheetTest {
         assertEquals(emptyList<Word>(), looked.filterNot { it in now })
         // Then its words, read in Hangul, are the links.
         compose.mainClock.autoAdvance = true
-        compose.waitUntil(5_000) { runCatching { compose.onNode(study and hasText(written)).performFirstLinkClick() }.isSuccess && looked.isNotEmpty() }
+        compose.waitUntilRunningMain(5_000) { runCatching { compose.onNode(study and hasText(written)).performFirstLinkClick() }.isSuccess && looked.isNotEmpty() }
         assertEquals(now.first(), looked.last())
     }
 
