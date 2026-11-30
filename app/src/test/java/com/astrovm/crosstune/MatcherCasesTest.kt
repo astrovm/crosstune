@@ -1182,7 +1182,9 @@ class MatcherCasesTest {
             Triple("Fake Song (Remastered 2012) - Live", live, "song1"),
             Triple("Fake Song (Remaster Live) - Live", live, null),
             Triple("Fake Song\n- Live (Mono)", live, "song1"),
-            Triple("Fake Song\n- Live (Mono) Tour", live, "song0")
+            Triple("Fake Song\n- Live (Mono) Tour", live, "song0"),
+            // A line break at the very end, that trimming leaves, stays after the bare title, so the notes can't be read.
+            Triple("Fake Song (Live)\u0085", live, null)
         )
         assertEquals(takes.map { it.third }, takes.map { (take, album) -> opens(take, album) })
     }
