@@ -5058,8 +5058,9 @@ class ExactMatcherTest {
 
     @Test
     fun anArtistNoneOfWhoseSongsDeezerFindsByTheNameIsFoundByTheirOwnMostPlayed() {
-        // What Deezer and TIDAL answered for "Can" on 2026-11-30, trimmed: Deezer's 10 songs by the name are others'.
-        var artists = tidalFixture("deezer-search-artist-can")
+        // What Deezer and TIDAL answered for "Can" on 2026-11-30, trimmed: Deezer's 10 songs by the name are others',
+        // and its artist search has two of the name, "CAN" and "Can".
+        var artists = """{"data":[{"id":196,"name":"The Cranberries"},{"id":2344,"name":"CAN"}],"total":2}"""
         var top = tidalFixture("deezer-artist-top-can")
         fake.handler = { request ->
             val body = when (request.url.encodedPath) {
@@ -5075,17 +5076,63 @@ class ExactMatcherTest {
         assertEquals("https://tidal.com/browse/artist/3544811", find(MusicService.TIDAL, can))
         assertEquals("DEX170420804", fake.requestedUrls.last().toHttpUrl().queryParameter("isrc"))
         assertTrue(fake.requestedUrls.any { it.endsWith("/artist/2344/top?limit=1") })
+        // Two artists of the name: either may be the one, so TIDAL's search, with nothing more asked.
+        artists = tidalFixture("deezer-search-artist-can")
+        fake.requestedUrls.clear()
+        assertNull(find(MusicService.TIDAL, can))
+        assertTrue(fake.requestedUrls.none { "/top" in it || "api.tidal.com" in it })
+        // The link names which: Deezer's own link to CAN finds them, with no search by the name.
+        val link = requireNotNull(MusicLinks.linkFor("https://www.deezer.com/artist/2344"))
+        fake.requestedUrls.clear()
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/3544811"), runBlocking { matcher().lookup(MusicService.TIDAL, can, link = link) }.match)
+        assertTrue(fake.requestedUrls.none { "/search/" in it })
         // No artist of that name on Deezer, or none of their songs: TIDAL's search, with nothing more asked.
         top = """{"data":[],"total":0}"""
-        assertNull(find(MusicService.TIDAL, can))
+        assertEquals(ExactMatcher.Match.Missing, runBlocking { matcher().lookup(MusicService.TIDAL, can, link = link) }.match)
         artists = """{"data":[{"id":196,"name":"The Cranberries"}],"total":1}"""
         fake.requestedUrls.clear()
         assertNull(find(MusicService.TIDAL, can))
         assertTrue(fake.requestedUrls.none { "/top" in it || "api.tidal.com" in it })
     }
 
-    /** What Deezer or TIDAL really answered, trimmed, in test/resources/tidal/. */
-    private fun tidalFixture(name: String) = requireNotNull(javaClass.getResource("/tidal/$name.json")) { name }.readText()
+    private fun lowOnDeezer(artists: () -> String = { tidalFixture("deezer-search-artist-low") }) {
+        fake.handler = { request -> FakeSpotify.html(request, lowOnDeezer(request, artists())) }
+    }
+
+    @Test
+    fun anArtistNamedLikeOthersOnDeezerIsSearchedForOnTidal() {
+        lowOnDeezer()
+        assertEquals(ExactMatcher.Match.Missing, runBlocking { matcher().lookFor(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST)) })
+        assertTrue(fake.requestedUrls.none { "/top" in it || "api.tidal.com" in it })
+        // Spotify's link to Low names no Deezer artist, so it's the name alone there too.
+        val spotify = requireNotNull(MusicLinks.linkFor("https://open.spotify.com/artist/0wz0jO9anccPzH04N7FLBH"))
+        val lookup = runBlocking { matcher().lookup(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST), link = spotify) }
+        assertEquals(ExactMatcher.Match.Missing, lookup.match)
+        assertTrue(fake.requestedUrls.none { "/top" in it || "api.tidal.com" in it })
+    }
+
+    @Test
+    fun aDeezerArtistLinkFindsItsOwnArtistOnTidalThoughAnotherOfTheNameIsListedFirst() {
+        lowOnDeezer()
+        val link = requireNotNull(MusicLinks.linkFor("https://www.deezer.com/en/artist/4377"))
+        val lookup = runBlocking { matcher().lookup(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST), link = link) }
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), lookup.match)
+        assertEquals(
+            listOf("/artist/4377/top", "/track/1928552717", "/v1/tracks"),
+            fake.requestedUrls.map { it.toHttpUrl().encodedPath }
+        )
+    }
+
+    @Test
+    fun theOnlyArtistOfTheNameOnDeezerIsFoundOnTidal() {
+        lowOnDeezer {
+            val artists = JSONObject(tidalFixture("deezer-search-artist-low")).getJSONArray("data").objects()
+            """{"data":${JSONArray(artists.filter { it.optString("name") != "Low" || it.optLong("id") == 4377L })}}"""
+        }
+        assertEquals("https://tidal.com/browse/artist/19151", find(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST)))
+        assertTrue(fake.requestedUrls.any { it.endsWith("/artist/4377/top?limit=1") })
+    }
+
 
     /** SoundCloud with its key already read, answering searches with [results]. */
     private fun soundCloud(results: (String) -> String) {
@@ -5519,3 +5566,23 @@ class ExactMatcherTest {
         assertEquals(emptyList<String>(), odd)
     }
 }
+
+/** What Deezer or TIDAL really answered, trimmed, in test/resources/tidal/. */
+internal fun tidalFixture(name: String) = requireNotNull(ExactMatcherTest::class.java.getResource("/tidal/$name.json")) { name }.readText()
+
+/**
+ * What Deezer and TIDAL answered for the band Low (Deezer's 4377, TIDAL's 19151) on 2026-11-30, trimmed: Low's own two
+ * songs taken out of the song search and another Low (15067435, with 66 fans) listed first in the [artists] search,
+ * as Deezer answered when a reviewer asked.
+ */
+internal fun lowOnDeezer(request: Request, artists: String = tidalFixture("deezer-search-artist-low")): String =
+    when (request.url.encodedPath) {
+        "/artist/4377" -> """{"id":4377,"name":"Low","nb_fan":22813,"type":"artist"}"""
+        "/search/track" -> tidalFixture("deezer-search-track-low")
+        "/search/artist" -> artists
+        "/artist/4377/top" -> tidalFixture("deezer-artist-top-low")
+        "/track/1928552717" -> tidalFixture("deezer-track-low")
+        "/artist/15067435/top" -> tidalFixture("deezer-artist-top-low-namesake")
+        "/track/4008642241" -> tidalFixture("deezer-track-low-namesake")
+        else -> tidalFixture(if (request.url.queryParameter("isrc") == "QM24S2204917") "tidal-tracks-isrc-low" else "tidal-tracks-isrc-low-namesake")
+    }

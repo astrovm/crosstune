@@ -296,24 +296,83 @@ test("an artist on TIDAL is found through one of their songs", async () => {
 });
 
 test("an artist none of whose songs Deezer finds by the name is found by their own most played", async () => {
-  // What Deezer and TIDAL answered for "Can" on 2026-11-30, trimmed: Deezer's 10 songs by the name are others'.
+  // What Deezer and TIDAL answered for "Can" on 2026-11-30, trimmed: Deezer's 10 songs by the name are others',
+  // and its artist search has two of the name, "CAN" and "Can".
   const can = (artists: string, top: string) =>
     internet([
       [ARTIST_EMBED, fixture("spotify-embed-artist.html").replaceAll("Rick Astley", "Can")],
       ["https://api.deezer.com/search/track?q=Can", fixture("deezer-search-track-can.json")],
       ["https://api.deezer.com/search/artist?q=Can", artists],
       ["https://api.deezer.com/artist/2344/top?limit=1", top],
+      ["https://api.deezer.com/artist/2344", JSON.stringify({ id: 2344, name: "CAN", type: "artist" })],
       ["https://api.deezer.com/track/75457546", fixture("deezer-track-can.json")],
       ["https://api.tidal.com/v1/tracks?isrc=DEX170420804&limit=100&countryCode=US", fixture("tidal-tracks-isrc-can.json")],
     ]);
-  const found = can(fixture("deezer-search-artist-can.json"), fixture("deezer-artist-top-can.json"));
+  const oneCan = JSON.stringify({ data: [{ id: 196, name: "The Cranberries" }, { id: 2344, name: "CAN" }], total: 2 });
+  const found = can(oneCan, fixture("deezer-artist-top-can.json"));
   assert.deepEqual(await run(ARTIST, "tidal", found), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/3544811" });
-  // No artist of that name on Deezer, or none of their songs: TIDAL's search, with nothing more asked.
+  // Two artists of the name: either may be the one, so TIDAL's search, with nothing more asked.
   const search = { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Can" };
-  assert.deepEqual(await run(ARTIST, "tidal", can(fixture("deezer-search-artist-can.json"), JSON.stringify({ data: [], total: 0 }))), search);
+  const two = can(fixture("deezer-search-artist-can.json"), fixture("deezer-artist-top-can.json"));
+  assert.deepEqual(await run(ARTIST, "tidal", two), search);
+  assert.ok(!two.asked.some((url) => new URL(url).pathname.endsWith("/top") || toTidal(url)));
+  // The link names which: Deezer's own link to CAN finds them, with no search by the name.
+  const linked = can(fixture("deezer-search-artist-can.json"), fixture("deezer-artist-top-can.json"));
+  const exact = { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/3544811" };
+  assert.deepEqual(await run("https://www.deezer.com/artist/2344", "tidal", linked), exact);
+  assert.ok(!linked.asked.some((url) => new URL(url).pathname.startsWith("/search/")));
+  // No artist of that name on Deezer, or none of their songs: TIDAL's search, with nothing more asked.
+  const noSongs = can(oneCan, JSON.stringify({ data: [], total: 0 }));
+  assert.deepEqual(await run("https://www.deezer.com/artist/2344", "tidal", noSongs), { ...search, url: "https://listen.tidal.com/search?q=CAN" });
   const nobody = can(JSON.stringify({ data: [{ id: 196, name: "The Cranberries" }], total: 1 }), "");
   assert.deepEqual(await run(ARTIST, "tidal", nobody), search);
   assert.ok(!nobody.asked.some((url) => new URL(url).pathname.endsWith("/top") || toTidal(url)));
+});
+
+/**
+ * What Deezer and TIDAL answered for the band Low (Deezer's 4377, TIDAL's 19151) on 2026-11-30, trimmed: Low's own
+ * two songs taken out of the song search and another Low (15067435, with 66 fans) listed first in the [artists]
+ * search, as Deezer answered when a reviewer asked.
+ */
+function low(artists = fixture("deezer-search-artist-low.json")): Internet {
+  return internet([
+    [ARTIST_EMBED, fixture("spotify-embed-artist.html").replaceAll("Rick Astley", "Low")],
+    ["https://api.deezer.com/search/track?q=Low", fixture("deezer-search-track-low.json")],
+    ["https://api.deezer.com/search/artist?q=Low", artists],
+    ["https://api.deezer.com/artist/4377/top?limit=1", fixture("deezer-artist-top-low.json")],
+    ["https://api.deezer.com/artist/4377", JSON.stringify({ id: 4377, name: "Low", nb_fan: 22813, type: "artist" })],
+    ["https://api.deezer.com/track/1928552717", fixture("deezer-track-low.json")],
+    ["https://api.deezer.com/artist/15067435/top?limit=1", fixture("deezer-artist-top-low-namesake.json")],
+    ["https://api.deezer.com/track/4008642241", fixture("deezer-track-low-namesake.json")],
+    ["https://api.tidal.com/v1/tracks?isrc=QM24S2204917&", fixture("tidal-tracks-isrc-low.json")],
+    ["https://api.tidal.com/v1/tracks?isrc=USUM72505123&", fixture("tidal-tracks-isrc-low-namesake.json")],
+  ]);
+}
+
+test("an artist named like others on Deezer is searched for on TIDAL", async () => {
+  const net = low();
+  assert.deepEqual(await run(ARTIST, "tidal", net), { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Low" });
+  assert.ok(!net.asked.some((url) => new URL(url).pathname.endsWith("/top") || toTidal(url)));
+});
+
+test("a Deezer artist link finds its own artist on TIDAL though another of the name is listed first", async () => {
+  const net = low();
+  assert.deepEqual(await run("https://www.deezer.com/en/artist/4377", "tidal", net), {
+    kind: "go",
+    how: "exact",
+    url: "https://tidal.com/browse/artist/19151",
+  });
+  assert.deepEqual(
+    net.asked.map((url) => new URL(url).pathname),
+    ["/artist/4377", "/artist/4377/top", "/track/1928552717", "/v1/tracks"],
+  );
+});
+
+test("the only artist of the name on Deezer is found on TIDAL", async () => {
+  const all = JSON.parse(fixture("deezer-search-artist-low.json")) as { data: { id: number; name: string }[] };
+  const net = low(JSON.stringify({ data: all.data.filter((artist) => artist.name !== "Low" || artist.id === 4377) }));
+  assert.deepEqual(await run(ARTIST, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/19151" });
+  assert.ok(net.asked.some((url) => url.startsWith("https://api.deezer.com/artist/4377/top?limit=1")));
 });
 
 test("Spotify is found through ListenBrainz and the song's own page", async () => {

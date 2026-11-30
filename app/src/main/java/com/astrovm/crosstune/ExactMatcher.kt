@@ -185,10 +185,17 @@ internal class ExactMatcher(
     /** What [target] has for [metadata], telling a song that isn't there from one that couldn't be looked for. */
     suspend fun lookFor(target: MusicService, metadata: MusicMetadata): Match = lookup(target, metadata).match
 
-    /** Recent can supply the retry and its provisional URL if the cache was cleared. */
+    /** Recent can supply the retry and its provisional URL if the cache was cleared. [link] is what was opened, when it was a link. */
     suspend fun lookup(
-        target: MusicService, metadata: MusicMetadata, retry: Retry? = null, provisionalUrl: String? = null
-    ): Lookup = match(target, metadata, retry?.let { SavedAnswer(provisionalUrl, it) }).also { cache?.save() }
+        target: MusicService, metadata: MusicMetadata, retry: Retry? = null, provisionalUrl: String? = null, link: MusicLink? = null
+    ): Lookup = match(target, withDeezerLink(metadata, link), retry?.let { SavedAnswer(provisionalUrl, it) }).also { cache?.save() }
+
+    /**
+     * A Deezer link kept with what it names, as TIDAL finds a Deezer artist by the link's own songs: Deezer has other
+     * artists of most names, as the band Low's. Kept in [MusicMetadata.url], so it's remembered apart from the name.
+     */
+    private fun withDeezerLink(metadata: MusicMetadata, link: MusicLink?): MusicMetadata =
+        if (link?.service == MusicService.DEEZER) metadata.copy(url = link.url) else metadata
 
     private suspend fun match(target: MusicService, metadata: MusicMetadata, previous: SavedAnswer? = null): Lookup {
         // A playlist whose songs aren't known may be an album put up as one, e.g. a SoundCloud set,
@@ -692,16 +699,19 @@ internal class ExactMatcher(
     private fun JSONObject.code(key: String): String? = nonBlankString(key)?.trim()
 
     /**
-     * One of the artist's songs' ISRC: the first of Deezer's songs found by the name that's theirs, or else, as a
-     * name like "Can" finds others' songs, the most played song of Deezer's artist of that name, whose ISRC is on
-     * the song's own page only.
+     * One of the artist's songs' ISRC. A Deezer artist's link gives it by the link's own artist, with no search by the
+     * name. Else it's the first of Deezer's songs found by the name that's theirs, or else, as a name like "Can"
+     * finds others' songs, the most played song of Deezer's one artist of that name. Two of the name, as two Lows,
+     * give none, so TIDAL's search opens: Deezer doesn't list the likeliest first.
      */
     private suspend fun artistIsrc(metadata: MusicMetadata): String? {
-        searchDeezer("search/track", searchQuery(metadata)).firstNotNullOfOrNull { song ->
-            song.code("isrc")?.takeIf { matches(metadata, song.optJSONObject("artist")?.optString("name").orEmpty(), "") }
-        }?.let { return it }
-        val artist = searchDeezer(metadata).firstOrNull { matches(metadata, it.optString("name"), "") } ?: return null
-        val top = deezer("artist/${artist.optLong("id")}/top", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0) ?: return null
+        val artistId = metadata.url?.let(MusicLinks::linkFor)?.id ?: run {
+            searchDeezer("search/track", searchQuery(metadata)).firstNotNullOfOrNull { song ->
+                song.code("isrc")?.takeIf { matches(metadata, song.optJSONObject("artist")?.optString("name").orEmpty(), "") }
+            }?.let { return it }
+            searchDeezer(metadata).filter { matches(metadata, it.optString("name"), "") }.singleOrNull()?.optLong("id")?.toString() ?: return null
+        }
+        val top = deezer("artist/$artistId/top", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0) ?: return null
         return deezer("track/${top.optLong("id")}").code("isrc")
     }
 
