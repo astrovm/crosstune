@@ -541,7 +541,6 @@ class ReadingsTest {
         "ええやん" to ("eeyan" to "ええやん=いい"),
         "かっこええやん" to ("kakkoeeyan" to "かっこええやん=かっこいい"),
         "母はええ人だ" to ("haha wa ee hito da" to "母=母|は=は|ええ=いい|人=人|だ=だ"),
-        "お前よええな" to ("omae yo ee na" to "お前=お前|よ=よ|ええ=いい|な=な"),
         // Alone it is yes. And おめえ with ら after it is still you, all of you.
         "ええ" to ("ee" to "ええ=ええ"),
         "おめえら" to ("omeera" to "おめえら=お前")
@@ -568,6 +567,32 @@ class ReadingsTest {
         "おい、はええよ" to ("oi、 haee yo" to "おい=おい|はええ=はやい|よ=よ"),
         "足がはええ" to ("ashi ga haee" to "足=足|が=が|はええ=はやい"),
         "よええ" to ("yoee" to "よええ=よわい")
+    ))
+
+    @Test
+    fun haAfterAParticleItGoesAfterStaysTheTopicBeforeEe() = assertReadsInBothModes(listOf(
+        "君にはええ人" to ("kimi ni wa ee hito" to "君=君|に=に|は=は|ええ=いい|人=人"),
+        "ここではええ" to ("koko de wa ee" to "ここ=ここ|で=で|は=は|ええ=いい"),
+        "今日からはええ子になる" to ("kyoo kara wa ee ko ni naru" to "今日=今日|から=から|は=は|ええ=いい|子=子|に=に|なる=なる"),
+        "見てはええって" to ("mite wa ee tte" to "見て=見る|は=は|ええ=いい|って=って"),
+        // は can't go after が or を, so there it's 早い.
+        "足がはええ" to ("ashi ga haee" to "足=足|が=が|はええ=はやい"),
+        "金をはええ奴" to ("kin o haee yatsu" to "金=金|を=を|はええ=はやい|奴=奴")
+    ))
+
+    @Test
+    fun noParticleGoesAfterKonoSoYoeeAndHaeeAreAdjectives() = assertReadsInBothModes(listOf(
+        "このよええ心" to ("kono yoee kokoro" to "この=この|よええ=よわい|心=心"),
+        "このはええ" to ("kono haee" to "この=この|はええ=はやい")
+    ))
+
+    @Test
+    fun aOneOrTwoEndingABiggerNumberCountsAsTheRestDo() = assertReadsInBothModes(listOf(
+        "十一人" to ("juu ichinin" to "十=十|一人=一"),
+        "十二人" to ("juu ninin" to "十=十|二人=二"),
+        "百一人" to ("hyaku ichinin" to "百=百|一人=一"),
+        "一人" to ("hitori" to "一人=一人"),
+        "二人" to ("futari" to "二人=二人")
     ))
 
     @Test

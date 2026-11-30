@@ -1458,21 +1458,26 @@ internal object Readings {
     }
 
     /**
-     * The word [text] over [span] of the dictionary's pieces. A real split stays unless its place marks a
-     * phrase-final adjective. Null keeps the dictionary's pieces.
-     */
-    /**
-     * よ, は or や before ええ, as in 友よええ歌 and 母はええ人, where a word before makes it a particle. Starting the line, or
-     * after a mark or another particle, it can't be one: はええ and 足がはええ are 早い.
+     * よ, は or や before ええ, as in 友よええ歌 and 母はええ人, where a word before makes it a particle. は is one after a particle
+     * it goes after too: 君にはええ, ここではええ, 見てはええ. Starting the line, after a mark, after この, or after a particle
+     * nothing goes after, が, を or も, it can't be one: はええ, 足がはええ and このよええ are 早い and 弱い.
      */
     private fun particleBeforeEe(text: String, first: Piece, before: Piece?): Boolean =
         first.kind == "助詞" && first.surface in setOf("よ", "は", "や") && text.removePrefix(first.surface).startsWith("え") &&
-            before != null && before.kind != "助詞" && before.surface.any(Char::isLetterOrDigit)
+            before != null && before.kind != "連体詞" && before.surface.any(Char::isLetterOrDigit) &&
+            (before.kind != "助詞" || (first.surface == "は" && before.surface in BEFORE_TOPIC))
+
+    /** The particles は goes after: にはええ, からはええ, てはええ. */
+    private val BEFORE_TOPIC = setOf("に", "で", "と", "から", "まで", "へ", "より", "て", "の")
 
     private fun originalShiftedWordStays(text: String, span: List<Piece>, ahead: List<Piece>, after: List<Piece>) =
         objectPredicate(ahead, after) || particleBeforeEe(text, span.first(), ahead.lastOrNull()) ||
             interjectionStays(span.first(), text) || pastVerb(span)
 
+    /**
+     * The word [text] over [span] of the dictionary's pieces. A real split stays unless its place marks a
+     * phrase-final adjective. Null keeps the dictionary's pieces.
+     */
     private fun shiftedWord(text: String, span: List<Piece>, ahead: List<Piece>, after: List<Piece>): Piece? {
         if (originalShiftedWordStays(text, span, ahead, after)) return null
         val adjective = shiftedAdjective(text)
@@ -1681,7 +1686,9 @@ internal object Readings {
         for ((index, piece) in pieces.withIndex()) {
             if (index < skipUntil) continue
             val last = out.lastOrNull()
-            val word = last?.let { TOGETHER[(it.surface + piece.surface).map { c -> KANJI_DIGITS[c] ?: c }.joinToString("")] }
+            // A 一 or 二 after a number ends it, so it joins nothing: 十一人 is じゅういちにん, as 十三人 is じゅうさんにん.
+            val word = last?.takeUnless { out.getOrNull(out.lastIndex - 1)?.subkind in NUMBERS }
+                ?.let { TOGETHER[(it.surface + piece.surface).map { c -> KANJI_DIGITS[c] ?: c }.joinToString("")] }
             // 分 after a number after 寸 or 割 is a tenth of it, ぶ: 四寸四分, 五割五分. Elsewhere, minutes.
             val tenth = piece.surface == "分" && last?.subkind in NUMBERS && out.getOrNull(out.lastIndex - 1)?.surface?.lastOrNull()?.let { it in TENTHS } == true
             val count = last?.takeUnless { tenth }?.let { counted(it, piece) }
