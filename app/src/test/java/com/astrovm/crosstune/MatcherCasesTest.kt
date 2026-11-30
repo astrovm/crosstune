@@ -904,6 +904,17 @@ class MatcherCasesTest {
         }
     }
 
+    // A picked video can name the part in one half of its title, and a picked song on its album.
+    @Test
+    fun aPickedPartCanBeNamedInAVideosHalfOrASongsAlbum() {
+        val title = "Fake Song, Pt. 2"
+        assertEquals(listOf("video0", "song0", "song0"), listOf(
+            find(Case("video half", null, title = title, videos = listOf(video("Other Band - Fake Song Pt. 2")), picked = 0)),
+            find(Case("album", null, title = title, songs = listOf(row("Fake Song", "Fake Song (Part 2)")), picked = 0)),
+            find(Case("album without brackets", null, title = title, songs = listOf(row("Fake Song", "Fake Song Pt. 2")), picked = 0))
+        ))
+    }
+
     @Test
     fun aTranslatedTitleCannotReplaceThePartsNumber() {
         assertEquals(null, find(Case(
