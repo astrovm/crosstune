@@ -3,6 +3,7 @@ import contextlib
 import gzip
 import hashlib
 import os
+import select
 import shlex
 import shutil
 import signal
@@ -181,6 +182,22 @@ class GradleBoxTest(unittest.TestCase):
                 self.fail(f"{name} never showed up: exit {process.returncode}\n{output}")
             self.assertLess(time.monotonic(), deadline, f"{name} never showed up")
             time.sleep(0.02)
+
+    def said(self, process, words):
+        """Reads what a build says until it says `words`. A build says it waits before it waits, so it waits from here.
+
+        A wait of a fixed time instead lets a build on a busy machine come too late to wait at all. Read from the pipe
+        itself, so communicate() later gets the rest.
+        """
+        heard = b""
+        deadline = time.monotonic() + 20
+        while words.encode() not in heard:
+            ready, _, _ = select.select([process.stdout], [], [], max(deadline - time.monotonic(), 0))
+            self.assertTrue(ready, f"never said {words!r}, only: {heard.decode()}")
+            more = os.read(process.stdout.fileno(), 4096)
+            self.assertTrue(more, f"ended without saying {words!r}, only: {heard.decode()}")
+            heard += more
+        return heard.decode()
 
     def hold(self, run):
         (self.dir / f"hold.{run}").touch()
@@ -381,13 +398,12 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
         first = self.start("first", "help")
         self.wait_for("started.first")
         second = self.start("second", "help")
-        time.sleep(0.5)
+        self.said(second, "waiting, 1 ahead of you")
         self.assertFalse((self.dir / "started.second").exists())
         self.release("first")
         first.communicate(timeout=20)
         output, _ = second.communicate(timeout=20)
         self.assertEqual(second.returncode, 0, output)
-        self.assertIn("waiting, 1 ahead of you", output)
         self.assertTrue((self.dir / "started.second").exists())
 
     def test_builds_start_in_the_order_they_asked(self):
@@ -395,9 +411,9 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
         first = self.start("first", "help")
         self.wait_for("started.first")
         second = self.start("second", "second")
-        time.sleep(0.5)
+        self.said(second, "waiting, 1 ahead of you")
         third = self.start("third", "third")
-        time.sleep(0.5)
+        self.said(third, "waiting, 2 ahead of you")
         self.release("first")
         for box in (first, second, third):
             box.communicate(timeout=20)
@@ -450,13 +466,12 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
         first = self.start("first", "help", slots="2", checkout="shared")
         self.wait_for("started.first")
         second = self.start("second", "help", slots="2", checkout="shared")
-        time.sleep(0.5)
+        self.said(second, "checkout is already in use")
         self.assertFalse((self.dir / "started.second").exists())
         self.release("first")
         first.communicate(timeout=20)
         output, _ = second.communicate(timeout=20)
         self.assertEqual(0, second.returncode, output)
-        self.assertIn("checkout is already in use", output)
 
     def test_a_build_cannot_overtake_a_ticket_before_it_is_published(self):
         publish = self.dir / "hold-publish"
@@ -799,13 +814,12 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         old.write_text(f"1\n{root}\n")
         box = self.start("second", "help", slots="2", checkout="shared")
         try:
-            time.sleep(0.5)
+            self.said(box, "checkout is already in use")
             self.assertFalse((self.dir / "started.second").exists())
         finally:
             old.unlink(missing_ok=True)
         output, _ = box.communicate(timeout=20)
         self.assertEqual(0, box.returncode, output)
-        self.assertIn("checkout is already in use", output)
 
     def test_also_checkout_overlap_waits_in_both_directions(self):
         for first_also in (True, False):
@@ -817,13 +831,12 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
             first = self.start(first_name, *first_args, "help", slots="2", checkout="other" if first_also else "shared")
             self.wait_for("started." + first_name)
             second = self.start(second_name, *second_args, "help", slots="2", checkout="shared" if first_also else "other")
-            time.sleep(0.5)
+            self.said(second, "checkout is already in use")
             self.assertFalse((self.dir / ("started." + second_name)).exists())
             self.release(first_name)
             first.communicate(timeout=20)
             output, _ = second.communicate(timeout=20)
             self.assertEqual(0, second.returncode, output)
-            self.assertIn("checkout is already in use", output)
 
     def test_two_slots_build_at_once_each_with_its_own_gradle_home(self):
         self.hold("first")
@@ -844,12 +857,11 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         first = self.start("first", "help", slots="2", GRADLE_BOX_MEMORY="100000")
         self.wait_for("started.first")
         second = self.start("second", "help", slots="2", GRADLE_BOX_MEMORY="100000")
-        time.sleep(0.5)
+        self.said(second, "waiting, 1 ahead of you")
         self.assertFalse((self.dir / "started.second").exists())
         self.release("first")
         first.communicate(timeout=20)
-        output, _ = second.communicate(timeout=20)
-        self.assertIn("waiting, 1 ahead of you", output)
+        second.communicate(timeout=20)
         self.assertTrue((self.dir / "started.second").exists())
 
     def test_builds_run_side_by_side_while_what_they_ask_for_fits(self):
@@ -861,7 +873,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         second = self.start("second", "help", slots=None, GRADLE_BOX_MEMORY="16")
         self.wait_for("started.second")
         third = self.start("third", "help", slots=None, GRADLE_BOX_MEMORY="32")
-        time.sleep(0.5)
+        self.said(third, "waiting, 2 ahead of you")
         self.assertFalse((self.dir / "started.third").exists())
         self.release("first")
         first.communicate(timeout=20)
@@ -869,8 +881,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.release("second")
         self.release("third")
         second.communicate(timeout=20)
-        output, _ = third.communicate(timeout=20)
-        self.assertIn("waiting, 2 ahead of you", output)
+        third.communicate(timeout=20)
 
     def test_a_small_build_waits_behind_a_big_one_that_asked_first(self):
         for run in ("first", "big", "small"):
@@ -878,9 +889,9 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         first = self.start("first", "help", slots=None, GRADLE_BOX_MEMORY="32")
         self.wait_for("started.first")
         big = self.start("big", "help", slots=None, GRADLE_BOX_MEMORY="32")
-        time.sleep(0.3)
+        self.said(big, "waiting, 1 ahead of you")
         small = self.start("small", "help", slots=None, GRADLE_BOX_MEMORY="8")
-        time.sleep(0.5)
+        self.said(small, "waiting, 2 ahead of you")
         # It would fit beside the first, and then the big one would never get its turn.
         self.assertFalse((self.dir / "started.small").exists())
         self.assertFalse((self.dir / "started.big").exists())
@@ -923,7 +934,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         fits.communicate(timeout=20)
         self.assertTrue((self.dir / "started.fits").exists())
         waits = self.start("waits", "help", slots=None, GRADLE_BOX_MEMORY="33")
-        time.sleep(0.5)
+        self.said(waits, "waiting, 1 ahead of you")
         self.assertFalse((self.dir / "started.waits").exists())
         old.unlink()
         waits.communicate(timeout=20)
@@ -1167,7 +1178,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         first = self.start("first", "help")
         self.wait_for("started.first")
         second = self.start("second", "help")
-        time.sleep(0.5)
+        self.said(second, "waiting, 1 ahead of you")
         self.assertFalse((self.dir / "started.second").exists())
         self.release("first")
         output, _ = first.communicate(timeout=20)
