@@ -170,6 +170,8 @@ class UpdatesTest {
         // Tests run the dev build, which GitHub doesn't have.
         assertEquals("com.astrovm.crosstune.dev", app.packageName)
         assertFalse(isRelease(app))
+        val checks = MainActivity.checksForUpdates
+        assertFalse(checks(app))
         // Simulate the released package as well as its release flags.
         val release = object : android.content.ContextWrapper(app) {
             override fun getPackageName() = "com.astrovm.crosstune"
@@ -180,11 +182,11 @@ class UpdatesTest {
         assertTrue(isRelease(release))
         // And only from a file.
         shadowOf(app.packageManager).setInstallSourceInfo(release.packageName, null, null, null, "com.android.vending", null, PackageInstaller.PACKAGE_SOURCE_STORE)
-        assertFalse(looksForUpdates(release))
+        assertFalse(checks(release))
         shadowOf(app.packageManager).setInstallSourceInfo(release.packageName, null, null, null, null, null, PackageInstaller.PACKAGE_SOURCE_UNSPECIFIED)
-        assertTrue(looksForUpdates(release))
+        assertTrue(checks(release))
         app.applicationInfo.flags = app.applicationInfo.flags or ApplicationInfo.FLAG_DEBUGGABLE
-        assertFalse(looksForUpdates(release))
+        assertFalse(checks(release))
     }
 
     private companion object {
