@@ -457,14 +457,19 @@ Singing to the morning light</div>"""
                 mapOf(
                     "https://www.ultimate-guitar.com/search.php" to ugSearch(
                         ugResult("https://tabs.ultimate-guitar.com/tab/other-1", "我的少女時代 Our Times - 幸運草", "Misc Soundtrack", 900),
-                        ugResult("https://tabs.ultimate-guitar.com/tab/film-1", "我的少女時代 Our Times - 小幸運 Xiao Xing Yun A Little Happiness", "Misc Soundtrack", 50)
+                        ugResult("https://tabs.ultimate-guitar.com/tab/film-1", "我的少女時代 Our Times - 小幸運 Xiao Xing Yun A Little Happiness", "Misc Soundtrack", 50),
+                        ugResult("https://tabs.ultimate-guitar.com/tab/film-2", "電影 The Film - 幸運 Xing Yun", "Misc Soundtrack", 40)
                     ),
-                    "https://tabs.ultimate-guitar.com/tab/film-1" to ugTab(sheet, capo = null)
+                    "https://tabs.ultimate-guitar.com/tab/film-1" to ugTab(sheet, capo = null),
+                    "https://tabs.ultimate-guitar.com/tab/film-2" to ugTab(sheet, capo = null)
                 )
             )
         }
-        val found = chords(MusicMetadata("小幸运", "田馥甄"), listOf("我听见雨滴落在青青草地", "有一句没一句地听不懂")) as ChordFinder.Chords.Found
+        val words = listOf("我听见雨滴落在青青草地", "有一句没一句地听不懂")
+        val found = chords(MusicMetadata("小幸运", "田馥甄"), words) as ChordFinder.Chords.Found
         assertEquals("https://tabs.ultimate-guitar.com/tab/film-1", found.sheet.url)
+        val short = chords(MusicMetadata("幸运", "田馥甄"), words) as ChordFinder.Chords.Found
+        assertEquals("https://tabs.ultimate-guitar.com/tab/film-2", short.sheet.url)
         // One character is too little to say a song by.
         assertFalse(chords(MusicMetadata("运", "田馥甄"), listOf("我听见雨滴落在青青草地")) is ChordFinder.Chords.Found)
     }
@@ -1556,6 +1561,19 @@ Singing to the morning light</div>"""
         fake.handler = { request -> answer(request, mapOf("https://www.ultimate-guitar.com/search.php" to ugSearch())) }
         chords(river, english, withWiki(ChordWikiPages { asked = true; error("ChordWiki was asked") }))
         assertFalse(asked)
+    }
+
+    @Test
+    fun titlesAtTheKanaAndKanjiLimitsStillAskChordWiki() {
+        noOtherChordSites()
+        for (range in listOf(0x3040..0x30ff, 0x4e00..0x9fff)) {
+            for (code in listOf(range.first - 1, range.first, range.last, range.last + 1)) {
+                var asked = false
+                val song = river.copy(title = "${code.toChar()} ${river.title}")
+                chords(song, english, withWiki(ChordWikiPages { asked = true; "" }))
+                assertEquals("Title starts with U+${code.toString(16)}", code in range, asked)
+            }
+        }
     }
 
     @Test
