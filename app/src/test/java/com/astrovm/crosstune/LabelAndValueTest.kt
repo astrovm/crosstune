@@ -204,13 +204,16 @@ class LabelAndValueTest {
                 LabelAndValue(label = { Box(Modifier.size(40.dp, 20.dp).testTag(LABEL)) }, gap = 10.dp) {
                     Box(Modifier.size(50.dp, 20.dp).testTag(VALUE))
                 }
-                LeadAndWords(lead = { Box(Modifier.size(40.dp, 20.dp).testTag(ICON)) }, gap = 10.dp) {
+                LeadAndWords(lead = { Box(Modifier.size(40.dp, 20.dp).testTag(ICON)) }, modifier = Modifier.testTag("lead-and-words"), gap = 10.dp) {
                     Box(Modifier.size(50.dp, 20.dp).testTag(WORDS))
                 }
             }
         }
         assertEquals(100f, (bounds(VALUE).right - bounds(LABEL).left).value, 0.5f)
         assertEquals(100f, (bounds(WORDS).right - bounds(ICON).left).value, 0.5f)
+        // The row itself takes that width. Its children can draw outside it if it reports less.
+        val row = bounds("lead-and-words")
+        assertEquals(100f, (row.right - row.left).value, 0.5f)
     }
 
     @Test
