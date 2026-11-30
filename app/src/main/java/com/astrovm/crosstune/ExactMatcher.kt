@@ -1867,7 +1867,7 @@ internal class ExactMatcher(
             val label = note.trim { !it.isLetterOrDigit() }.lowercase(Locale.ROOT)
             when {
                 label in liveLabels -> live = true
-                bracket >= 0 && SongNames.withGuests("", note).isNotBlank() && (at + 1 until end).none { takeDash(title, it) } -> Unit
+                bracket >= 0 && SongNames.withGuests("", note).isNotBlank() && (at until end).none { takeDash(title, it) } -> Unit
                 neutralTakeNote(label) -> Unit
                 else -> return null
             }
@@ -1877,7 +1877,7 @@ internal class ExactMatcher(
     }
 
     private fun takeNoteEnd(title: String, at: Int, bracket: Int): Int? {
-        if (bracket >= 0) return title.indexOf(TitleDelimiters.CLOSES[bracket], at + 1).takeIf { it >= 0 }?.plus(1)
+        if (bracket >= 0) return title.indexOf(TitleDelimiters.CLOSES[bracket], at + 1).takeIf { it != -1 }?.plus(1)
         if (!takeDash(title, at)) return null
         return (at + 1 until title.length).firstOrNull { takeDash(title, it) || title[it] in TitleDelimiters.OPENS } ?: title.length
     }
