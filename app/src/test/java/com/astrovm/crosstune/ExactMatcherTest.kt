@@ -2781,6 +2781,17 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun theHomeStoreItsOwnSearchAnsweredIsNotAskedAgain() {
+        // Korea's store is the one searched, and it names the song You're Under Arrest by ILLIT: that is its name at home,
+        // not the link's, so it's another song, and Korea isn't asked for it again.
+        val song = MusicMetadata("체포하겠어", "아일릿", lengthMs = 181_912)
+        val songs = listOf(youTubeMusicRow("You're Under Arrest", "ILLIT • You're Under Arrest • 3:02", videoId = "arrest00000"))
+        namesAndTabs(songs = songs, apple = mapOf("KR" to appleSong("You're Under Arrest", "ILLIT", 181_912, id = 42)))
+        assertNull(runBlocking { matcher("KR").find(MusicService.YOUTUBE_MUSIC, song) })
+        assertTrue(fake.requestedUrls.none { "/lookup" in it && "country=KR" in it })
+    }
+
+    @Test
     fun appleIsAskedInTheUsStoreWhenTheLocalOneOnlyNamesItInAnotherScript() {
         val song = MusicMetadata("Yoru ni Kakeru", "YOASOBI")
         namesAndTabs(
