@@ -4,6 +4,8 @@ import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasProgressBarRangeInfo
@@ -26,6 +28,9 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.text.style.TextDecoration
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -106,6 +111,41 @@ class LyricsLineSheetTest {
         open(base())
         compose.waitUntilRunningMain { runCatching { compose.onNode(study and hasText("Night sky")).performFirstLinkClick() }.isSuccess }
         assertEquals("look Night 0", calls.last())
+    }
+
+    /** Where [node]'s words are links, once they're found, which happens off the main thread. */
+    private fun links(node: SemanticsMatcher): List<IntRange> = compose.onNode(node).fetchSemanticsNode().config[SemanticsProperties.Text].first()
+        .let { text -> text.getLinkAnnotations(0, text.length) }.map { it.start until it.end }
+
+    @Test
+    fun aWordSungTwiceIsATapAwayBothTimes() {
+        open(base(lyrics = "la la\nStars"), line = "la la")
+        val line = study and hasText("la la")
+        compose.waitUntil(5_000) { links(line).isNotEmpty() }
+        assertEquals(listOf(0 until 2, 3 until 5), links(line))
+    }
+
+    @Test
+    fun theWordLookedUpStandsOutAndTheOthersAreUnderlined() {
+        open(base(word = WordMeaning(Word("Night"), "the dark hours")))
+        val line = study and hasText("Night sky")
+        compose.waitUntil(5_000) { links(line).size == 2 }
+        val styles = compose.onNode(line).fetchSemanticsNode().config[SemanticsProperties.Text].first()
+            .let { text -> text.getLinkAnnotations(0, text.length) }.map { it.item.styles?.style }
+        assertEquals(listOf(null, TextDecoration.Underline), styles.map { it?.textDecoration })
+        assertEquals(true, styles[0]?.background?.isSpecified)
+        assertEquals(Color.Unspecified, styles[1]?.background)
+    }
+
+    @Test
+    fun aWordSungTwiceInALineWithReadingsIsATapAwayBothTimes() {
+        val reading = LineReading(listOf(Ruby("空", "そら"), Ruby("と"), Ruby("空", "そら")), "そらとそら", "sora to sora")
+        open(base(Learning(readings = true, lines = listOf(reading), script = Script.JAPANESE), lyrics = "空と空\nStars"), line = "空と空")
+        val pieces = compose.onAllNodes(hasText("空") and hasAnyAncestor(study))
+        compose.waitUntil(5_000) { pieces.fetchSemanticsNodes().size == 2 && links(hasText("と") and hasAnyAncestor(study)).isNotEmpty() }
+        pieces.fetchSemanticsNodes().forEach { piece ->
+            assertEquals(listOf(0 until 1), piece.config[SemanticsProperties.Text].first().let { it.getLinkAnnotations(0, it.length) }.map { it.start until it.end })
+        }
     }
 
     @Test

@@ -137,6 +137,11 @@ final class GeneratedCode {
             nextCode(again.label) == previousCode(bound) && nextCode(again) == after;
     }
 
+    /** Whether [instruction] is Compose's test of whether a function's default arguments must be worked out again. */
+    static boolean defaultsInvalidTest(AbstractInsnNode instruction) {
+        return instruction instanceof JumpInsnNode test && test.getOpcode() == Opcodes.IFEQ && composerCall(previousCode(test), "getDefaultsInvalid", "()Z");
+    }
+
     private static boolean composerCall(AbstractInsnNode node, String name, String descriptor) {
         return node instanceof MethodInsnNode call && COMPOSER.equals(call.owner) && name.equals(call.name) && descriptor.equals(call.desc);
     }
@@ -345,6 +350,40 @@ final class GeneratedCode {
 
     private static boolean methodCall(AbstractInsnNode node, String owner, String name, String descriptor) {
         return node instanceof MethodInsnNode call && call.owner.equals(owner) && call.name.equals(name) && call.desc.equals(descriptor);
+    }
+
+    /**
+     * A yes or no made only to be a key of a LaunchedEffect. Flipped, it changes at the same moments, so the effect starts
+     * again at the same moments. Only this test leads to its no, and up to the effect only Compose and the effect's own
+     * block are given anything.
+     */
+    static boolean effectKeyOnly(AbstractInsnNode instruction) {
+        if (!(instruction instanceof JumpInsnNode test) || !EFFECT_KEY_TESTS.contains(test.getOpcode())) return false;
+        AbstractInsnNode yes = nextCode(test);
+        if (!(nextCode(yes) instanceof JumpInsnNode join) || join.getOpcode() != Opcodes.GOTO) return false;
+        AbstractInsnNode no = nextCode(join);
+        if (no != nextCode(test.label) || !oneOrZero(yes) || !oneOrZero(no) || yes.getOpcode() == no.getOpcode()) return false;
+        AbstractInsnNode box = nextCode(no);
+        if (box != nextCode(join.label) || !methodCall(box, "java/lang/Boolean", "valueOf", "(Z)Ljava/lang/Boolean;")) return false;
+        AbstractInsnNode first = instruction;
+        while (first.getPrevious() != null) first = first.getPrevious();
+        for (AbstractInsnNode node = first; node != null; node = node.getNext()) {
+            if (node != test && node instanceof JumpInsnNode other && other.label == test.label) return false;
+        }
+        for (AbstractInsnNode node = nextCode(box); node != null; node = nextCode(node)) {
+            if (!(node instanceof MethodInsnNode call)) continue;
+            if (call.owner.equals("androidx/compose/runtime/EffectsKt") && call.name.equals("LaunchedEffect")) return true;
+            boolean block = call.name.equals("<init>") && call.owner.contains("$") &&
+                !call.desc.contains("Ljava/lang/Boolean;") && !call.desc.contains("Ljava/lang/Object;");
+            if (!block && !call.owner.startsWith(COMPOSER)) return false;
+        }
+        return false;
+    }
+
+    private static final Set<Integer> EFFECT_KEY_TESTS = Set.of(Opcodes.IFNULL, Opcodes.IFNONNULL, Opcodes.IFEQ, Opcodes.IFNE);
+
+    private static boolean oneOrZero(AbstractInsnNode node) {
+        return node != null && (node.getOpcode() == Opcodes.ICONST_0 || node.getOpcode() == Opcodes.ICONST_1);
     }
 
     /** Whether the arithmetic does nothing but advance the given long field by one. */

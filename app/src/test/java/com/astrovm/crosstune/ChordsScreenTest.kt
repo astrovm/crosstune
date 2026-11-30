@@ -172,6 +172,29 @@ class ChordsScreenTest {
     }
 
     @Test
+    fun onlyTheChordPlayedIsDrawnInTheChordColor() {
+        var following by mutableStateOf<Following?>(null)
+        composeRule.setContent { CrosstuneTheme { LyricsScreen(state(ChordsState(on = true, sheet = sheet), following), ScreenActions()) } }
+        val line = composeRule.onNode(hasText(lines[0].text) and SemanticsMatcher.keyIsDefined(ChordsShown), useUnmergedTree = true)
+        // The chord color is the theme's deep violet, far bluer than green; the words, the dimmed chords and the pale ground behind them aren't.
+        fun chordPixels(): Int {
+            val image = line.captureToImage().asAndroidBitmap()
+            val pixels = IntArray(image.width * image.height).also { image.getPixels(it, 0, image.width, 0, 0, image.width, image.height) }
+            return pixels.count { (it and 0xFF) - ((it shr 8) and 0xFF) > 110 }
+        }
+        // Not followed, every chord is drawn in it. A screen not yet drawn can't be captured, so it's drawn first.
+        composeRule.waitForIdle()
+        composeRule.waitUntil(5_000) { chordPixels() > 0 }
+        val all = chordPixels()
+        // Into "Walking", the G is played: only it is.
+        following = pausedAt(1_200)
+        composeRule.waitUntil(5_000) { lineOf(lines[0].text).config[ChordLit] == 0 }
+        composeRule.waitForIdle()
+        val played = chordPixels()
+        assertTrue("$played of $all chord pixels", played in 1 until all / 2)
+    }
+
+    @Test
     fun withChordsOffTheWordsSungStillLight() {
         composeRule.setContent { CrosstuneTheme { LyricsScreen(state(ChordsState(), pausedAt(2_100)), ScreenActions()) } }
         composeRule.waitForIdle()
@@ -290,6 +313,28 @@ class ChordsScreenTest {
         composeRule.waitUntilRunningMain { composeRule.onAllNodesWithText("Am", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         composeRule.waitUntilRunningMain { readingsOver(text) != null }
         assertEquals(listOf("よぞら", "ほし"), readingsOver(text))
+    }
+
+    @Test
+    fun aChordedLineSpacesOutAPieceWhoseReadingIsWiderThanIt() {
+        val text = "承る星を見上げて君を想う夜"
+        // Five kana over one kanji: it's spaced out so they fit over it.
+        val learning = Learning(readings = true, script = Script.JAPANESE, lines = listOf(LineReading(listOf(Ruby("承", "うけたまわ"), Ruby("る星を見上げて君を想う夜")), "うけたまわるほしをみあげてきみをおもうよる", "uketamawaru hoshi")))
+        val sheet = ChordSheet(listOf(SheetLine(text, listOf(Chord(0, "C")))), capo = 0, site = ChordSite.ULTIMATE_GUITAR, url = "https://tabs.ultimate-guitar.com/tab/x-1")
+        composeRule.setContent { CrosstuneTheme { LyricsScreen(UiState(lyricsFor = song, lyrics = text, lyricLines = listOf(LyricLine(1_000, text)), canFollowApps = true, chords = ChordsState(on = true, sheet = sheet), learning = learning), ScreenActions()) } }
+        assertEquals(listOf("C"), chordsOver(text))
+        val spaced = lineOf(text).config[SemanticsProperties.Text].first().spanStyles.filter { it.item.letterSpacing.isEm && it.item.letterSpacing.value > 0f }
+        assertEquals(listOf(0 to 1), spaced.map { it.start to it.end })
+    }
+
+    @Test
+    fun aLineWithChordsOnlyBeforeItKeepsItsWords() {
+        val text = "夜空の星を見上げて君を想う夜"
+        val sheet = ChordSheet(listOf(SheetLine("", listOf(Chord(0, "Am"))), SheetLine(text, emptyList())), capo = 0, site = ChordSite.ULTIMATE_GUITAR, url = "https://tabs.ultimate-guitar.com/tab/x-1")
+        val state = japanese(LyricLine(1_000, text), sheet).let { it.copy(learning = it.learning.copy(readings = false)) }
+        composeRule.setContent { CrosstuneTheme { LyricsScreen(state, ScreenActions()) } }
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Am", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText(text, useUnmergedTree = true).assertExists()
     }
 
     @Test
