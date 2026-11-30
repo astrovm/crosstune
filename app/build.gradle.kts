@@ -257,6 +257,8 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("androidx.test:core:1.7.0")
     testImplementation("androidx.compose.ui:ui-test-junit4")
+    // Already what ui-test-junit4 runs with; named so tests can bound how long they wait for a screen to settle.
+    testImplementation("androidx.test.espresso:espresso-core:3.7.0")
     testImplementation("androidx.glance:glance-appwidget-testing:1.2.0")
 
     pitest(project(":pitest-changed-lines"))
