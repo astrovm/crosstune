@@ -50,12 +50,14 @@ class MenuValuesNarrowTest {
     }
 
     @Test
-    fun aWordWithAHyphenBreaksAtItInTheUsualSize() {
+    fun aWordWithAHyphenBreaksAtItAndKeepsAlmostTheUsualSize() {
         val menu = menu(null)
         val drawn = menu.layoutOf("App-Sprache")
         assertEquals(listOf("App-", "Sprache"), (0 until drawn.lineCount).map { "App-Sprache".substring(drawn.getLineStart(it), drawn.getLineEnd(it, visibleEnd = true)) })
-        assertEquals(menu.body.fontSize, drawn.layoutInput.style.fontSize)
-        assertEquals(menu.body.lineHeight, drawn.layoutInput.style.lineHeight)
+        // "Sprache" beside the globe asks for a shade less than the usual size, not for the half of it a whole word on a line would.
+        val size = drawn.layoutInput.style.fontSize
+        assertTrue("$size is not a shade less than the usual ${menu.body.fontSize}", size < menu.body.fontSize && size.value >= menu.body.fontSize.value - 1f)
+        assertEquals(menu.body.lineHeight.value * size.value / menu.body.fontSize.value, drawn.layoutInput.style.lineHeight.value, 0.01f)
     }
 
     @Test
