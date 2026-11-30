@@ -863,7 +863,7 @@ internal class MainViewModel(
      * link had been pasted.
      */
     fun chooseSong(song: MusicMetadata) {
-        dismissSongSearch()
+        // Resolving it closes the search.
         // The field shows the link about to be resolved, so a chosen song reads like a pasted one.
         song.url?.let { MusicLinks.parse(it) }?.let { parsed ->
             uiState = uiState.copy(linkText = (parsed as? LinkInput.Link)?.link?.url ?: song.url)
@@ -1597,7 +1597,8 @@ internal class MainViewModel(
     private suspend fun untilByEar() {
         while (now() < nextByEarAtMs) {
             val with = unheardWith ?: return delay(nextByEarAtMs - now())
-            delay(minOf(EARS_CHECK_MS, nextByEarAtMs - now()))
+            // Never a wait of nothing, which would check the ears again and again with no time gone by.
+            delay(minOf(EARS_CHECK_MS, nextByEarAtMs - now()).coerceAtLeast(1))
             if (with != earsNow()) {
                 quietByEar = 0
                 nextByEarAtMs = now()

@@ -2843,8 +2843,19 @@ class MainActivityTest {
             waitUntil { fake.requestedUrls.any { it.startsWith("https://music.youtube.com/") } && !viewModel.lookingUp }
         }
         // Someone's own upload, like a vlog, is left alone, as is one YouTube Music can't tell about.
+        // Its own lookup, held, is dropped rather than waited for.
         respondNotMusic()
-        copiedVideo("jNQXAC9IVRw")
+        val held = CountDownLatch(1)
+        val notMusic = fake.handler
+        fake.handler = { request ->
+            if (request.url.encodedPath == "/oembed") held.await(2 * TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            notMusic(request)
+        }
+        try {
+            copiedVideo("jNQXAC9IVRw")
+        } finally {
+            held.countDown()
+        }
         fake.handler = { request -> FakeSpotify.html(request, "{}") }
         copiedVideo("jNQXAC9IVRx")
         assertEquals("", viewModel.uiState.linkText)
@@ -4973,7 +4984,7 @@ class MainActivityTest {
         fake.handler = { request -> FakeSpotify.html(request, """{"title":"Dakare Ni Kita Onna","author_name":"Kingo Hamada"}""") }
         shadowOf(app.packageManager).installPackage(installedApp(youTubeMusic, "YouTube Music"))
         prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
-        launch()
+        val activity = launch()
         resolveTyped("https://music.youtube.com/watch?v=sPmul8b17AU")
         val play = string(R.string.play_in_background, "YouTube Music")
         waitUntil { composeRule.onAllNodes(hasContentDescription(play) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
@@ -5006,6 +5017,8 @@ class MainActivityTest {
         val shown = checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }
         assertEquals(Intent.ACTION_MAIN, shown.action)
         assertNull(shown.data)
+        // Crosstune stays open behind it, with the player.
+        assertFalse(activity.isFinishing)
 
         // Up opens its words, down goes back to the player and then to the song.
         composeRule.onRoot().performTouchInput { swipeUp() }
@@ -5020,6 +5033,8 @@ class MainActivityTest {
         composeRule.onRoot().performTouchInput { swipeDown() }
         waitForDescription(play)
         assertTrue(composeRule.onAllNodes(hasContentDescription(playingIn)).fetchSemanticsNodes().isEmpty())
+        // Nor did the tap with nothing to open it with leave an error on the song.
+        assertTextAbsent(string(R.string.error_no_app_to_open))
 
         // Open with closes the player on the song, with its apps to choose from.
         waitUntil { composeRule.onAllNodes(hasContentDescription(play) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
@@ -6878,7 +6893,10 @@ class MainActivityTest {
         respondWithTrack("Typed Link", "Artist · Song")
         click(string(R.string.retry_button))
         waitForText("Typed Link")
+        composeRule.waitForIdle()
         assertTrue(phone.songsAsked.isEmpty())
+        // Nor is it opened in TIDAL: a typed link waits for a tap, tried again or not.
+        assertNull(nextStartedActivity())
         checkNotNull(controller) { "Expected controller to be non-null" }.destroyAndSettle()
 
         fake.handler = { throw IOException("lookup failed") }
@@ -7365,14 +7383,27 @@ class MainActivityTest {
     @Test
     fun aYouTubeVideoThatIsntMusicOpensInYouTubeAsUsual() {
         respondNotMusic()
-        val activity = launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=jNQXAC9IVRw")))
-        waitUntil { activity.isFinishing }
-        val opened = checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }
-        assertEquals(MusicService.YOUTUBE.packageName, opened.`package`)
-        assertEquals("https://www.youtube.com/watch?v=jNQXAC9IVRw", opened.dataString)
-        // YouTube Music was asked. The video's own lookup runs alongside, so a music video waits once,
-        // and is dropped once it isn't music.
-        assertTrue(fake.requestedUrls.any { it.startsWith("https://music.youtube.com/") })
+        // The video's own lookup is held, to see it dropped.
+        val held = CountDownLatch(1)
+        val notMusic = fake.handler
+        fake.handler = { request ->
+            if (request.url.encodedPath == "/oembed") held.await(2 * TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            notMusic(request)
+        }
+        try {
+            val activity = launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=jNQXAC9IVRw")))
+            val viewModel = ViewModelProvider(activity)[MainViewModel::class.java]
+            waitUntil { activity.isFinishing }
+            val opened = checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }
+            assertEquals(MusicService.YOUTUBE.packageName, opened.`package`)
+            assertEquals("https://www.youtube.com/watch?v=jNQXAC9IVRw", opened.dataString)
+            // YouTube Music was asked. The video's own lookup runs alongside, so a music video waits once,
+            // and is dropped once it isn't music.
+            assertTrue(fake.requestedUrls.any { it.startsWith("https://music.youtube.com/") })
+            waitUntil { !viewModel.lookingUp }
+        } finally {
+            held.countDown()
+        }
 
         checkNotNull(controller) { "Expected controller to be non-null" }.destroyAndSettle()
 

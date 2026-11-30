@@ -99,7 +99,11 @@ final class AppMutationExclusions {
             // Kotlin emits this helper for reflective access to the delegate. The app reads and writes the state itself.
             case "MainViewModel.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MainViewModel") &&
                 method.equals("getUiState$delegate") && mutation.getId().getLocation().getMethodDesc().equals("(Lcom/astrovm/crosstune/MainViewModel;)Ljava/lang/Object;") &&
-                change.equals("replaced return value with null for com/astrovm/crosstune/MainViewModel::getUiState$delegate");
+                change.equals("replaced return value with null for com/astrovm/crosstune/MainViewModel::getUiState$delegate") ||
+                // The scope's block ends on its last launch, whose Job watchPlayingNow drops: it waits for the children, not the value.
+                mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MainViewModel$watchPlayingNow$2") &&
+                    method.equals("invokeSuspend") && mutation.getId().getLocation().getMethodDesc().equals("(Ljava/lang/Object;)Ljava/lang/Object;") &&
+                    change.equals("replaced return value with null for com/astrovm/crosstune/MainViewModel$watchPlayingNow$2::invokeSuspend");
             case "FloatingLyricsService.kt" -> SERVICE_LIFECYCLE.contains(change);
             // Android's Activity callback is separate from how the song is opened, which stays in scope.
             case "OpenSongActivity.kt" -> method.equals("onCreate") && change.equals(CALL + "android/app/Activity::onCreate");

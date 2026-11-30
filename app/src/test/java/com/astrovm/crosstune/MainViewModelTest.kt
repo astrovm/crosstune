@@ -213,6 +213,28 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aDefaultChangedWhileAwayFindsTheShownSongWhereItNowGoes() {
+        shadowOf(app.packageManager).installPackage(installedApp(MusicService.SPOTIFY.packageName, "Spotify"))
+        shadowOf(app.packageManager).installPackage(installedApp(MusicService.YOUTUBE_MUSIC.packageName, "YouTube Music"))
+        prefs().edit().putString("default_target", MusicService.SPOTIFY.name).commit()
+        fake.handler = { request ->
+            if (request.url.host == "music.youtube.com") FakeSpotify.html(request, "{}")
+            else FakeSpotify.html(request, FakeSpotify.trackPage("Never Gonna Give You Up", "Rick Astley · Song · 1987"))
+        }
+        val model = model()
+        model.refreshSystemState()
+        idle()
+        model.onUrlChange("https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8")
+        model.resolveTypedInput()
+        until("looked the song up") { model.uiState.result != null && !model.uiState.isLoading }
+        assertTrue(fake.requestedUrls.none { "music.youtube.com" in it })
+        // Another of Crosstune's screens made YouTube Music where songs go.
+        prefs().edit().putString("default_target", MusicService.YOUTUBE_MUSIC.name).commit()
+        model.refreshSystemState()
+        until("looked for the song in YouTube Music") { fake.requestedUrls.any { "music.youtube.com" in it } }
+    }
+
+    @Test
     @Config(sdk = [34])
     fun aReminderKeptIsOnTheBellFromTheFirstFrameAndNoneKeptIsOff() {
         assertFalse(model().uiState.reminder.on)
@@ -488,8 +510,10 @@ class MainViewModelTest {
         assertTrue(model.uiState.settingUpInOneTap)
         idle()
         assertTrue(model.uiState.settingUpInOneTap)
-        // Android never lets it: it stops waiting after a second, and says it worked.
-        pass(1_500)
+        // Android never lets it: it stops waiting after a second, not a moment later, and says it worked.
+        pass(950)
+        assertTrue(model.uiState.settingUpInOneTap)
+        pass(100)
         assertFalse(model.uiState.settingUpInOneTap)
         assertFalse(model.uiState.oneTapFailed)
         assertEquals(1, shell.ran.count { "allow_listener" in it })
@@ -1847,6 +1871,19 @@ class MainViewModelTest {
         playback.playing.value = Following(PlaybackClock(2_000, 0, playing = false), "VRadio", canSeek = false)
         idle()
         assertEquals(false, model.uiState.playingUnnamed?.following?.clock?.playing)
+    }
+
+    @Test
+    fun aSongIsOfferedAsSoonAsItsAppNamesItBeforeItSaysHowItPlays() {
+        val playback = FakePlayback()
+        playback.playing.value = following()
+        playback.said = CompletableDeferred()
+        val model = playingModel(playback, open = false)
+        assertEquals(song, model.uiState.playingNow?.song)
+        assertNull(model.uiState.playingNow?.following)
+        playback.said?.complete(Unit)
+        idle()
+        assertNotNull(model.uiState.playingNow?.following)
     }
 
     @Test
@@ -4186,6 +4223,24 @@ class MainViewModelTest {
     }
 
     @Test
+    fun signingOutWhileTheBrowserIsOpenStopsWaitingForIt() {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val model = model(chatGpt = account(openAi, accountFile(), signedIn = false))
+        val effects = mutableListOf<Effect>()
+        model.viewModelScope.launch { model.effects.collect { effects += it } }
+        var done = 0
+        try {
+            model.signInWithChatGpt { done++ }
+            until("opened the browser") { effects.isNotEmpty() }
+            model.signOutOfChatGpt()
+            until("stopped") { done == 1 }
+            assertEquals(ChatGptState(), model.uiState.chatGpt)
+        } finally {
+            model.viewModelScope.cancel()
+        }
+    }
+
+    @Test
     fun aSignInTheBrowserRefusesShowsWhyAndSignsNobodyIn() {
         val openAi = FakeOpenAi(System::currentTimeMillis)
         val model = model(chatGpt = account(openAi, accountFile(), signedIn = false))
@@ -4241,6 +4296,27 @@ class MainViewModelTest {
             assertTrue(model.uiState.songSearch.isEmpty())
             assertFalse(model.uiState.isSearchingSongs)
         }
+    }
+
+    @Test
+    fun wordsThatNameNothingStopTheLookupTheyReplace() {
+        val model = model()
+        val held = CountDownLatch(1)
+        val answer = fake.handler
+        fake.handler = { request -> held.await(5, TimeUnit.SECONDS); answer(request) }
+        try {
+            model.chooseSong(MusicMetadata("Moon", "Luna"))
+            assertTrue(model.lookingUp)
+            model.onUrlChange("An unrelated name")
+            model.resolveTypedInput()
+            assertFalse(model.uiState.isLoading)
+            assertFalse(model.lookingUp)
+        } finally {
+            held.countDown()
+        }
+        pass(1_000)
+        assertEquals(AppError.INVALID_URL, model.uiState.error)
+        assertNull(model.uiState.result)
     }
 
     @Test
@@ -4301,6 +4377,28 @@ class MainViewModelTest {
             coverHeld.countDown()
         }
         until("looked the song up") { !model.uiState.isLoading }
+    }
+
+    @Test
+    fun aSongSearchStopsTheLookupItReplaces() {
+        searchableCatalogue(FakeOpenAi(System::currentTimeMillis))
+        val model = model(songSearcher = SongSearcher(fake.client(), country = "AR", ioDispatcher = Dispatchers.Unconfined))
+        val held = CountDownLatch(1)
+        val answer = fake.handler
+        fake.handler = { request -> held.await(5, TimeUnit.SECONDS); answer(request) }
+        try {
+            model.chooseSong(MusicMetadata("Moon", "Luna"))
+            assertTrue(model.uiState.isLoading)
+            model.searchSongs("Hush")
+            assertFalse(model.uiState.isLoading)
+        } finally {
+            held.countDown()
+        }
+        until("found") { model.uiState.songSearch.isNotEmpty() }
+        // The song looked up before never shows over what was searched.
+        pass(1_000)
+        assertNull(model.uiState.result)
+        assertFalse(model.uiState.isLoading)
     }
 
     @Test
@@ -4420,9 +4518,16 @@ class MainViewModelTest {
         assertFalse(model.uiState.isLoading)
         assertEquals(listOf("Moon", "Stars"), model.uiState.result?.tracks?.map { it.title })
         assertEquals("Hush", model.uiState.result?.title)
-        // None of them in the catalogue is an error to read, not an empty list.
-        openAi.reply = { _ -> 200 to FakeOpenAi.stream("""[{"title":"Made Up","artist":"Nobody"}]""") }
-        model.songsLike(MusicMetadata("Other", "Band"))
+        // None of them in the catalogue is an error to read, not an empty list. While ChatGPT thinks, the last list is gone.
+        val release = CountDownLatch(1)
+        openAi.reply = { _ -> release.await(5, TimeUnit.SECONDS); 200 to FakeOpenAi.stream("""[{"title":"Made Up","artist":"Nobody"}]""") }
+        try {
+            model.songsLike(MusicMetadata("Other", "Band"))
+            assertTrue(model.uiState.isLoading)
+            assertNull(model.uiState.result)
+        } finally {
+            release.countDown()
+        }
         until("failed") { model.uiState.error == AppError.NO_SONGS_LIKE }
         assertFalse(model.uiState.isLoading)
         // Without ChatGPT or a catalogue there is nothing to ask.
@@ -4456,6 +4561,21 @@ class MainViewModelTest {
         first.dismissLyrics()
         idle()
         // Another session whose services have nothing shows the words it kept.
+        val second = lyricsModel(FakePlayback(), answer = "[]", keptOnDisk = LookupCache(disk, Dispatchers.Unconfined))
+        assertEquals("One\nTwo\nThree", second.uiState.lyrics)
+    }
+
+    @Test
+    fun theWordsOfTwentySongsAreKeptTheOldestOneIncluded() = runBlocking {
+        val disk = File(app.cacheDir, "kept-twenty.json").apply { delete() }
+        val first = lyricsModel(FakePlayback(), keptOnDisk = LookupCache(disk, Dispatchers.Unconfined))
+        first.keep()
+        first.dismissLyrics()
+        idle()
+        // Nineteen songs' words kept after this one's.
+        val cache = LookupCache(disk, Dispatchers.Unconfined)
+        val words = cache.entries().single().second
+        (1..19).forEach { cache.keep("other $it", words) }
         val second = lyricsModel(FakePlayback(), answer = "[]", keptOnDisk = LookupCache(disk, Dispatchers.Unconfined))
         assertEquals("One\nTwo\nThree", second.uiState.lyrics)
     }
@@ -4532,6 +4652,28 @@ class MainViewModelTest {
 
     private fun heardNow(of: MusicMetadata = song, at: Long = 12_000, match: String? = "m1", appleMusicId: String? = null) =
         Heard.Song(of, appleMusicId, offsetMs = at, startedAtMs = android.os.SystemClock.elapsedRealtime(), matchId = match)
+
+    @Test
+    fun aListenThatHearsNothingLeavesWhereTheSongBeforeWasHeardOutOfTheWordsPutInTimeByHand() {
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") timed else "") }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val model = model(lyricsFinder = finder, listener = ScriptedEars(heardNow(), Heard.Nothing))
+        model.listen(lyrics = true)
+        until("found the words") { model.uiState.lyrics.isNotEmpty() }
+        model.dismissLyrics()
+        // Listened to again, nothing is heard.
+        model.listen()
+        until("listened") { !model.uiState.listening }
+        // The song's words opened from its card, with nothing to say where it is.
+        model.chooseSong(song)
+        until("looked the song up") { model.uiState.result != null && !model.uiState.isLoading }
+        model.showLyrics()
+        until("found the words again") { model.uiState.lyrics.isNotEmpty() }
+        val before = model.uiState.lyricLines.map { it.timeMs }
+        // Put later by hand, the lines move, rather than Shazam's place in what was heard before.
+        model.nudgeSync(500)
+        assertNotEquals(before, model.uiState.lyricLines.map { it.timeMs })
+    }
 
     @Test
     fun wordsListenedAlongToFollowTheSongHeardItsSilenceItsSkipsAndTheNextSong() {
@@ -4904,6 +5046,21 @@ class MainViewModelTest {
     }
 
     @Test
+    fun theNameOfASongInRecentByItsLinkIsNotTakenForThatSong() {
+        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage("Never Gonna Give You Up", "Rick Astley · Song · 1987")) }
+        val model = model()
+        model.onUrlChange("https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8")
+        model.resolveTypedInput()
+        until("looked the song up") { model.uiState.result != null && !model.uiState.isLoading }
+        val song = model.uiState.history.single().metadata
+        // Only a song named without a link reads back by its name; this one's name is just words.
+        model.onUrlChange(MusicLinks.recognizedSong(song).text)
+        model.resolveTypedInput()
+        idle()
+        assertEquals(AppError.INVALID_URL, model.uiState.error)
+    }
+
+    @Test
     fun theWordsStayForALinkOnlyHandedOnWhileTheyFloatAndMakeWayForOneShown() {
         // Links go straight to YouTube Music.
         prefs().edit().putString("default_target", "YOUTUBE_MUSIC").putBoolean("links_in_crosstune", false).commit()
@@ -4926,6 +5083,20 @@ class MainViewModelTest {
         model.resolveIncoming("see https://soundcloud.com/discover.", show = true, keepWords = true)
         idle()
         assertNull(model.uiState.lyricsFor)
+    }
+
+    @Test
+    fun aSongPastedByNameAfterALinkFromAnotherAppIsNoLongerThatLink() {
+        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage("Never Gonna Give You Up", "Rick Astley · Song · 1987")) }
+        val model = model()
+        model.resolveIncoming("https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8", show = true)
+        until("looked the song up") { model.uiState.result != null && !model.uiState.isLoading }
+        assertTrue(model.uiState.handlingIncomingLink)
+        // Turned or restored, Crosstune would look the other app's link up again.
+        model.pasteLink(MusicLinks.recognizedSong(MusicMetadata("Moon", "Luna")).url)
+        assertFalse(model.uiState.handlingIncomingLink)
+        assertFalse(model.uiState.handingOff)
+        until("looked the pasted song up") { !model.uiState.isLoading }
     }
 
     @Test
