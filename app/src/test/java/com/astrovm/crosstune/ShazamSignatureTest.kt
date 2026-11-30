@@ -240,6 +240,18 @@ class ShazamSignatureTest {
     }
 
     @Test
+    fun anEmptyTransformLeavesItsOutputAlone() {
+        val real = doubleArrayOf(2.0)
+        val imaginary = doubleArrayOf(-3.0)
+
+        Fft(0).transform(DoubleArray(0), real, imaginary)
+
+        assertArrayEquals(doubleArrayOf(2.0), real, 0.0)
+        assertArrayEquals(doubleArrayOf(-3.0), imaginary, 0.0)
+        assertThrows(NegativeArraySizeException::class.java) { Fft(-1) }
+    }
+
+    @Test
     fun theUriCarriesTheBytesInBase64() {
         val samples = beeps(1000.0, 3.0)
         val uri = ShazamSignature.uri(samples)

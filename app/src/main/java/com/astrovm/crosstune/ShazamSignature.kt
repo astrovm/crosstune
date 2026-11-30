@@ -153,8 +153,14 @@ internal class Fft(private val size: Int) {
         val bits = Integer.numberOfTrailingZeros(size)
         for (i in 0 until size) table[i] = Integer.reverse(i) ushr (32 - bits)
     }
-    private val cosines = DoubleArray(size / 2) { cos(2 * PI * it / size) }
-    private val sines = DoubleArray(size / 2) { -sin(2 * PI * it / size) }
+    // The real and imaginary parts of each factor are read together.
+    private val factors = DoubleArray(size).also { table ->
+        for (i in 0 until size / 2) {
+            val phase = 2 * PI * i / size
+            table[2 * i] = cos(phase)
+            table[2 * i + 1] = -sin(phase)
+        }
+    }
 
     fun transform(input: DoubleArray, re: DoubleArray, im: DoubleArray) {
         for (i in 0 until size) {
@@ -167,8 +173,9 @@ internal class Fft(private val size: Int) {
             val step = size / length
             for (start in 0 until size step length) {
                 for (j in 0 until half) {
-                    val wr = cosines[j * step]
-                    val wi = sines[j * step]
+                    val factor = 2 * j * step
+                    val wr = factors[factor]
+                    val wi = factors[factor + 1]
                     val a = start + j
                     val b = a + half
                     val tr = re[b] * wr - im[b] * wi
