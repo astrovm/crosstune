@@ -342,7 +342,9 @@ class SongNamesEdgesTest {
             assertTrue(join, SongNames.leadInside("Corvo Lantern", "Fake Duo${join}Corvo Lantern"))
             assertTrue(join, SongNames.leadInside("Fake Duo${join}Corvo Lantern", "Corvo Lantern"))
         }
-        // A first name that's only punctuation reads as nothing, which leaves the later name a later name.
+        // A first name that reads as nothing, as an emoji or "!!!", leaves the later name a later name.
+        assertFalse(SongNames.leadInside("Corvo Lantern", "🎸, Corvo"))
+        assertFalse(SongNames.leadInside("🎸 & Corvo", "Corvo Lantern"))
         assertFalse(SongNames.leadInside("Corvo Lantern", "!!!, Corvo"))
         assertFalse(SongNames.leadInside("!!!, Corvo", "Corvo Lantern"))
         assertTrue(SongNames.leadInside("Corvo", "!!!, Corvo"))
