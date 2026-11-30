@@ -3879,6 +3879,71 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aLineQuestionUsesOnlyFinishedAnswersAndTheExplanationOfThatLine() {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val backend = FakeSpotify()
+        val release = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
+        val client = backend.client().newBuilder().eventListener(object : EventListener() {
+            override fun canceled(call: Call) {
+                if (call.request().url.toString() == ChatGpt.RESPONSES_URL) cancelled.countDown()
+            }
+        }).build()
+        val account = account(openAi, accountFile(), signedIn = true, backend = backend, client = client)
+        val cache = File.createTempFile("line-answers", ".json", app.cacheDir).apply { delete() }
+        val tutor = ChatGptTutor(account, LookupCache(cache, Dispatchers.Unconfined))
+        val model = lyricsModel(FakePlayback(), chatGpt = account, tutor = tutor)
+        fun prompt(request: JSONObject) = request.getJSONArray("input").getJSONObject(0).getString("content")
+        openAi.reply = { request ->
+            val text = prompt(request)
+            val answer = when {
+                text.endsWith("Question: Still waiting?") || text.endsWith("Line 2: Two") -> {
+                    check(release.await(15, TimeUnit.SECONDS)) { "The test did not release an older request" }
+                    "An old reply"
+                }
+                text.endsWith("Line 1: One") -> "The first line's explanation"
+                else -> "A finished answer"
+            }
+            200 to FakeOpenAi.stream(answer)
+        }
+
+        fun ask(index: Int, question: String): String {
+            model.askAboutLine(index, question)
+            until("answered $question") { model.uiState.learning.questions.lastOrNull()?.let { it.question == question && it.done } == true }
+            return openAi.asked.map(::prompt).single { it.endsWith("Question: $question") }
+        }
+
+        try {
+            model.askAboutLine(0, "  ")
+            assertTrue(model.uiState.learning.questions.isEmpty())
+            model.explainLine(0)
+            until("explained the first line") { model.uiState.learning.explanation?.done == true }
+            ask(0, "First question?")
+            model.askAboutLine(0, "Still waiting?")
+            assertTrue(model.uiState.learning.questions.last().writing)
+            until("sent the question that is still waiting") { openAi.asked.any { prompt(it).endsWith("Question: Still waiting?") } }
+
+            val sameLine = ask(0, "Next question?")
+            assertEquals("The previous question is cancelled", 0L, cancelled.count)
+            assertTrue(sameLine.contains("What you said about it:\nThe first line's explanation"))
+            assertTrue(sameLine.contains("Question: First question?\nAnswer: A finished answer"))
+            assertFalse(sameLine.contains("Still waiting?"))
+            assertEquals(listOf("First question?", "Next question?"), model.uiState.learning.questions.map { it.question })
+
+            val anotherLine = ask(1, "New line?")
+            assertFalse(anotherLine.contains("What you said about it:"))
+            assertFalse(anotherLine.contains("Next question?"))
+            assertEquals(listOf("New line?"), model.uiState.learning.questions.map { it.question })
+
+            model.explainLine(1)
+            assertTrue(model.uiState.learning.explanation?.writing == true)
+            assertFalse(ask(1, "Before the explanation?").contains("What you said about it:"))
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
     fun closingLyricsStopsEveryAnswerStillBeingWrittenForThoseWords() {
         val openAi = FakeOpenAi(System::currentTimeMillis)
         val backend = FakeSpotify()
@@ -4977,6 +5042,43 @@ class MainViewModelTest {
         assertTrue(effects.filterIsInstance<Effect.Open>().single().url.contains("search"))
         // Copy and Share still have the song's link, though the wait that was to make it is over.
         until("the link made") { model.destinationUrl() != null }
+    }
+
+    @Test
+    fun copyKeepsTheSameYouTubeVideoOrUsesThePreparedAndFallbackLinks() {
+        val target = Destination.Service(MusicService.YOUTUBE_MUSIC)
+        prefs().edit().putString("default_target", target.key).commit()
+        val model = model(lookAhead = false)
+        val original = "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"
+        val source = MusicLink(MusicService.SPOTIFY, ItemType.TRACK, "4uLU6hMCjMI75M1A2tKUQC", original)
+        val search = "https://music.youtube.com/search?q=Hush+Band"
+        fun show(link: MusicLink, prepared: PreparedLink) {
+            model.showHistoryEntry(HistoryEntry(link, song, mapOf(target.key to prepared)))
+            idle()
+        }
+
+        assertNull(model.destinationUrl())
+        show(source, PreparedLink("$ytLink&si=tracking", exact = true, matchingEnabled = true))
+        assertFalse(model.uiState.resultMissing)
+        assertEquals(ytLink, model.destinationUrl())
+
+        val notFound = PreparedLink(search, exact = false, matchingEnabled = true)
+        show(source, notFound)
+        assertTrue(model.uiState.resultMissing)
+        assertEquals(original, model.destinationUrl())
+        model.selectNotFoundAction(NotFoundAction.SEARCH)
+        assertEquals(search, model.destinationUrl())
+
+        model.selectNotFoundAction(NotFoundAction.ASK)
+        val named = MusicLinks.recognizedSong(song).url
+        show(MusicLink(null, ItemType.TRACK, named, named), notFound)
+        assertTrue(model.uiState.resultMissing)
+        assertEquals(search, model.destinationUrl())
+
+        val video = MusicLink(MusicService.YOUTUBE, ItemType.TRACK, "sPmul8b17AU", "https://www.youtube.com/watch?v=sPmul8b17AU")
+        val differentVideo = "https://music.youtube.com/watch?v=VDuDQNkSC6g"
+        show(video, PreparedLink(differentVideo, exact = true, matchingEnabled = true))
+        assertEquals(ytLink, model.destinationUrl())
     }
 
     @Test
