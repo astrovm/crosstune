@@ -983,6 +983,23 @@ class LyricsFinderTest {
     }
 
     @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun lrclibBusyIsAskedAgainAMomentLaterNotAtOnce() = kotlinx.coroutines.test.runTest {
+        // LRCLIB busy all along: each try comes a pause after the one before, on the test's clock.
+        val tries = mutableListOf<Long>()
+        fake.handler = { request ->
+            if (request.url.host == "lrclib.net") {
+                tries += testScheduler.currentTime
+                FakeSpotify.html(request, """{"message":"The server is busy","statusCode":503}""")
+            } else FakeSpotify.html(request, """{"results":[]}""")
+        }
+        val clock = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+        val finder = LyricsFinder(fake.inlineClient(), "test", clock, busyPauseMs = 1_000, matching = clock)
+        assertEquals(Lyrics.Unavailable, finder.lyricsOf(MusicMetadata("Song", "Band")))
+        assertEquals(listOf(0L, 1_000, 2_000, 3_000, 4_000), tries.distinct().take(5))
+    }
+
+    @Test
     fun wordsFoundAreKeptSoASongShownAgainNeedsNoLookup() {
         val file = File.createTempFile("lyrics", ".json").apply { delete(); deleteOnExit() }
         val kept = LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = LookupCache(file, Dispatchers.Unconfined))
@@ -1018,6 +1035,8 @@ class LyricsFinderTest {
         // Played from another app, as another recording, with nothing reachable.
         fake.handler = { throw IOException("offline") }
         assertEquals(first, runBlocking { kept.lyricsOf(MusicMetadata("song", "BAND", lengthMs = 201_000, recordingId = "app:7")) })
+        // Said to be another recording's, so they aren't shown as if they were this one's own.
+        assertTrue(runBlocking { kept.firstLook(MusicMetadata("song", "BAND", lengthMs = 201_000, recordingId = "app:7")) }.fallback)
         // Not another song whose name starts the same.
         assertEquals(Lyrics.Unavailable, runBlocking { kept.lyricsOf(MusicMetadata("Song", "Ban")) })
         // Reachable, the recording's own are looked up.

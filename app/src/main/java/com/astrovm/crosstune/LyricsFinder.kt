@@ -1204,19 +1204,20 @@ internal class LyricsFinder(
     private suspend fun fromLrclib(metadata: MusicMetadata, timeoutMs: Long): Lyrics =
         withTimeoutOrNull(LRCLIB_TIMEOUT_MS) { lrclib(metadata, timeoutMs) } ?: Lyrics.Unavailable
 
-    private suspend fun lrclib(metadata: MusicMetadata, timeoutMs: Long): Lyrics {
+    /** LRCLIB's answer, or null when it was busy for every try. */
+    private suspend fun lrclib(metadata: MusicMetadata, timeoutMs: Long): Lyrics? {
         for (pause in generateSequence(0L) { busyPauseMs }.take(TRIES)) {
             delay(pause)
             val answer = withTimeoutOrNull(timeoutMs) {
                 answeredOr(Lyrics.Unavailable) {
                     // No list at all means it wouldn't answer, which is not a song without words.
-                    val answers = answersFor(metadata) ?: return@withTimeoutOrNull Lyrics.Unavailable
+                    val answers = answersFor(metadata) ?: return@answeredOr Lyrics.Unavailable
                     wordsOf(answers, metadata, timeoutMs) ?: Lyrics.None
                 }
             } ?: Lyrics.Unavailable
             if (answer !is Lyrics.Unavailable) return answer
         }
-        return Lyrics.Unavailable
+        return null
     }
 
     /** The song's words among [answers], or that it's an instrumental; null for neither. */
@@ -1663,8 +1664,8 @@ internal class LyricsFinder(
 
         suspend fun of(url: String, ask: suspend () -> Any): Any {
             val mine = CompletableDeferred<Any>()
-            val asked = synchronized(answers) { answers.getOrPut(url) { mine } }
-            if (asked !== mine) return asked.await()
+            val asked = synchronized(answers) { answers.putIfAbsent(url, mine) }
+            if (asked != null) return asked.await()
             return try {
                 ask().also { mine.complete(it) }
             } catch (e: Throwable) {
