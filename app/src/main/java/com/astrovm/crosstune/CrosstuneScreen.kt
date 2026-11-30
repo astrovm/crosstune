@@ -636,6 +636,11 @@ internal fun CrosstuneScreen(state: UiState, actions: ScreenActions) {
         }
     }
     }
+    // A link can ask where to go while the previous song's words are still open.
+    // Wait for Android's list of installed apps before putting the choices in reach.
+    if (state.showDestinationPicker && state.systemStateKnown) {
+        DestinationPicker(state, actions.loadArtwork, onPick = actions.onOpenWith, onDismiss = actions.onDismissPicker)
+    }
     state.notFoundOffer?.let { NotFoundDialog(it, state, actions) }
     }
     }
@@ -795,11 +800,6 @@ private fun PageFrame(
 
 @Composable
 private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: () -> Unit, onOpenPractice: () -> Unit) {
-    // The picker lists installed apps first, so it waits for Android to say which those are rather
-    // than move a row from under the user's finger.
-    if (state.showDestinationPicker && state.systemStateKnown) {
-        DestinationPicker(state, actions.loadArtwork, onPick = actions.onOpenWith, onDismiss = actions.onDismissPicker)
-    }
     // Only while a name is being looked up: a song picked or dismissed leaves nothing to show.
     if (state.isSearchingSongs || state.songSearch.isNotEmpty() || state.songSearchQuery.isNotBlank()) {
         SongSearchSheet(state, actions.loadArtwork, actions.onPickSong, actions.onDismissSongSearch, actions.onPlaylistFromSearch)

@@ -6099,6 +6099,45 @@ class ListeningTest {
     }
 
     @Test
+    fun bringingForwardTheChosenMusicAppCanLeaveThePreviousLyricsFloating() {
+        val apple = MusicService.APPLE_MUSIC.packageName
+        val launcher = ComponentName(apple, "ExamplePlayer")
+        shadowOf(app.packageManager).apply {
+            installPackage(installedApp(apple, "Apple Music"))
+            addActivityIfNotPresent(launcher)
+            addIntentFilterForActivity(launcher, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+        }
+        val phone = FakePlayback().apply { access = true }
+        MainActivity.playbackFactory = { phone }
+        prefs().edit().putString("default_target", "SPOTIFY").commit()
+        val link = "https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl"
+        HistoryStore(prefs()).add(HistoryEntry((MusicLinks.parse(link) as LinkInput.Link).link, MusicMetadata("Iris", "Band")))
+        val floating = floatOverApps(FakeHearing())
+        val screen = checkNotNull(controller)
+        try {
+            phone.playing.value = Following(PlaybackClock(60_000, SystemClock.elapsedRealtime()), "Apple Music", canSeek = true, appPackage = apple)
+            fake.handler = { request ->
+                FakeSpotify.html(request, """{"results":[{"trackName":"Iris","artistName":"Band","trackViewUrl":"https://music.apple.com/us/song/1"}]}""")
+            }
+            screen.start().newIntent(Intent(Intent.ACTION_VIEW, Uri.parse(link))).resume()
+            waitUntil(TIMEOUT_MS) { controllerModel().uiState.showDestinationPicker }
+            waitForText(string(R.string.picker_title))
+            assertNull(FloatingLyricsService.host)
+
+            click(string(R.string.open_in_apple_music))
+
+            waitUntil(TIMEOUT_MS) { shadowOf(app).peekNextStartedActivity() != null }
+            assertEquals(launcher, shadowOf(app).nextStartedActivity.component)
+            assertFalse(screen.get().isFinishing)
+            val service = checkNotNull(shadowOf(app).nextStartedService)
+            assertEquals(FloatingLyricsService::class.java.name, service.component?.className)
+            assertEquals("Demo", controllerModel().uiState.lyricsFor?.title)
+        } finally {
+            floating.destroy()
+        }
+    }
+
+    @Test
     fun floatingWordsCloseFromThemselvesTheNotificationOrCrosstuneClosing() {
         prefs().edit().putString("theme", "LIGHT").commit()
         val floating = floatOverApps(FakeHearing(), background = 0.6f)
