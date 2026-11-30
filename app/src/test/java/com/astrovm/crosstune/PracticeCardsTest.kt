@@ -1193,7 +1193,9 @@ class PracticeCardsTest {
         playback.plays.clear()
         cards.backToBefore()
         assertNull(practice)
-        waitFor("it went back") { playback.seeks == listOf(4_000L) && playback.plays == listOf(true) }
+        waitFor("it asked the player to go back", seconds = 5) { playback.seeks.isNotEmpty() && playback.plays.isNotEmpty() }
+        assertEquals(listOf(4_000L), playback.seeks.toList())
+        assertEquals(listOf(true), playback.plays.toList())
     }
 
     @Test
