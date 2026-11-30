@@ -591,6 +591,13 @@ class ReadingsTest {
     ))
 
     @Test
+    fun theSkullAloneIsZugaiAsInItsCompounds() = assertReadsInBothModes(listOf(
+        "頭蓋" to ("zugai" to "頭蓋=頭蓋"),
+        "頭蓋の中" to ("zugai no naka" to "頭蓋=頭蓋|の=の|中=中"),
+        "頭蓋骨" to ("zugaikotsu" to "頭蓋骨=頭蓋骨")
+    ))
+
+    @Test
     fun shiftedWordsStayAsTheDictionarySplitsThemWhereTheirPlaceDoesNotTell() {
         // Each word of a line and what it looks up, as before shifted words were read.
         val cases = listOf(

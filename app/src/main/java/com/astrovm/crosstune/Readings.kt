@@ -1847,6 +1847,7 @@ internal object Readings {
                 // 等 after a verb, an adjective or a particle can't be a name, ひとし: it's など.
                 piece.surface == "等" && piece.kana == "ひとし" && last != null && (last.kind in INFLECTED || last.kind in GRAMMAR) ->
                     out += piece.read("など", "名詞", "一般")
+                SAID_ELSEWHERE[piece.surface]?.first == piece.kana -> out += piece.read(SAID_ELSEWHERE.getValue(piece.surface).second)
                 // An adjective's stem can't go on with て or た: 愛して and 楽して are the verbs, あいして and らくして.
                 last != null && stemOfVerb(last, piece) -> {
                     out[out.lastIndex] = last.read(tokenizer.tokenize(last.surface.dropLast(1)).joinToString("") { hiragana(it.reading ?: it.surface) } + "し", "動詞", "自立")
@@ -2139,6 +2140,12 @@ internal object Readings {
     private val SIDES = setOf("こっち", "そっち", "あっち", "どっち", "こちら", "そちら", "あちら", "どちら", "向こう")
 
     private val TOGETHER = mapOf("一人" to "ひとり", "二人" to "ふたり")
+
+    /**
+     * Words both dictionaries read as one field says them, where people say them another way: 頭蓋 is とうがい in
+     * medicine, but ずがい alone, as in 頭蓋骨, 頭蓋内 and 頭蓋外, and JMdict gives ずがい first.
+     */
+    private val SAID_ELSEWHERE = mapOf("頭蓋" to ("とうがい" to "ずがい"))
 
     /**
      * [read] with [fixes] made: each kanji takes its new reading, on the line and in its kana and
