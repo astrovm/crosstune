@@ -250,23 +250,24 @@ internal class ExactMatcher(
      * answer of "none" is final, unless what would have proved the song failed: then it's no answer,
      * and not asked again at once, as the store that failed is likely still down.
      */
-    private suspend fun lookUp(target: MusicService, metadata: MusicMetadata, loosely: Boolean = false, retrying: Boolean = false): Looked {
-        repeat(if (retrying) 2 else 1) {
-            val start = lookupTime.markNow()
-            val answer = withTimeoutOrNull(timeoutMs) {
-                answeredOr(null) { findOn(target, metadata, loosely) }
-            }
-            if (answer != null) {
-                // A stalled localized search spends only what's left of the search time and doesn't lose the picker.
-                val url = answer.url ?: answer.localizedUrl?.let { localize ->
-                    withTimeoutOrNull(timeoutMs - start.elapsedNow().inWholeMilliseconds) { localize() }
-                }
-                val match = url?.let { Match.Found(it, answer.lasting) } ?: answer.toPick?.let { picked(it, answer.lasting) } ?: Match.Missing
-                return if (match == Match.Missing && !answer.final) Looked(Match.Failed, unsure = true)
-                else Looked(match, unsure = !answer.lasting, waitForNames = answer.waitForNames, artistVideo = answer.artistVideo)
-            }
+    private suspend fun lookUp(target: MusicService, metadata: MusicMetadata, loosely: Boolean = false, retrying: Boolean = false): Looked =
+        lookUpOnce(target, metadata, loosely)
+            ?: (if (retrying) lookUpOnce(target, metadata, loosely) else null)
+            ?: Looked(Match.Failed)
+
+    /** One search of [lookUp]: null when it failed or timed out, which is no answer. */
+    private suspend fun lookUpOnce(target: MusicService, metadata: MusicMetadata, loosely: Boolean): Looked? {
+        val start = lookupTime.markNow()
+        val answer = withTimeoutOrNull(timeoutMs) {
+            answeredOr(null) { findOn(target, metadata, loosely) }
+        } ?: return null
+        // A stalled localized search spends only what's left of the search time and doesn't lose the picker.
+        val url = answer.url ?: answer.localizedUrl?.let { localize ->
+            withTimeoutOrNull(timeoutMs - start.elapsedNow().inWholeMilliseconds) { localize() }
         }
-        return Looked(Match.Failed)
+        val match = url?.let { Match.Found(it, answer.lasting) } ?: answer.toPick?.let { picked(it, answer.lasting) } ?: Match.Missing
+        return if (match == Match.Missing && !answer.final) Looked(Match.Failed, unsure = true)
+        else Looked(match, unsure = !answer.lasting, waitForNames = answer.waitForNames, artistVideo = answer.artistVideo)
     }
 
     private suspend fun findOn(target: MusicService, metadata: MusicMetadata, loosely: Boolean): Answer = when (target) {

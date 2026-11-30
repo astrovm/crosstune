@@ -4821,6 +4821,15 @@ class ExactMatcherTest {
         }
         assertEquals("https://music.youtube.com/watch?v=video000000", runBlocking { matcher().youtubeQueue(MusicService.YOUTUBE_MUSIC, listOf(MusicMetadata("Song", "Band"))) {} }?.url)
         assertEquals(2, asked.get())
+        // The second ask matches as loosely as the first: here a title in another script, written out in letters.
+        asked.set(0)
+        fake.handler = { request ->
+            if (request.url.encodedPath == "/watch_videos") FakeSpotify.html(request, "").newBuilder().code(303).header("Location", "https://www.youtube.com/watch?v=x").build()
+            else if (asked.incrementAndGet() == 1) throw IOException("slow moment")
+            else FakeSpotify.html(request, youTubeMusicPage(youTubeMusicRow("GLASS NO PALM TREE", "Band • Album • 3:00", videoId = "video000000")))
+        }
+        assertEquals("https://music.youtube.com/watch?v=video000000", runBlocking { matcher().youtubeQueue(MusicService.YOUTUBE_MUSIC, listOf(MusicMetadata("ガラスのPALM TREE", "Band"))) {} }?.url)
+        assertEquals(2, asked.get())
 
         // Nothing found is an answer, so it is not asked twice: once among the songs, once among the
         // videos, Apple in two stores, and Deezer for its tracks. Failing twice gives up.
