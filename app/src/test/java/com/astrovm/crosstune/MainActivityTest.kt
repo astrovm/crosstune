@@ -2481,6 +2481,15 @@ class MainActivityTest {
     }
 
     @Test
+    fun theWidgetsPlayOnAYouTubeMusicPlaylistOpensItAsItselfInYouTube() {
+        prefs().edit().putString("default_target", "YOUTUBE").putBoolean("play_right_away", true).commit()
+        val url = "https://music.youtube.com/playlist?list=PLabc123"
+        savePlaylist(listOf(MusicMetadata("First Song", "Band")), MusicLink(MusicService.YOUTUBE_MUSIC, ItemType.PLAYLIST, "PLabc123", url))
+        assertEquals("https://www.youtube.com/playlist?list=PLabc123", widgetPlays(url))
+        assertTrue(fake.requestedUrls.isEmpty())
+    }
+
+    @Test
     fun theWidgetsPlayOpensASavedAlbumAsTheAlbumNotAsAQueue() {
         prefs().edit().putString("default_target", "YOUTUBE_MUSIC").putBoolean("play_right_away", true).putString("not_found", "SEARCH").commit()
         collectionWithSongs(type = "album")

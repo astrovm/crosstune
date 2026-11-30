@@ -6148,6 +6148,24 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aVideoFromTheWidgetGoingStraightToItsAppOpensAsItselfThereAndStopsTheOpenAlreadyWaiting() {
+        // Straight to the app: the widget's ▶ hands the song off, with nothing left here to finish after it.
+        prefs().edit().putBoolean("links_in_crosstune", false).commit()
+        val url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        HistoryStore(prefs()).add(HistoryEntry(MusicLink(MusicService.YOUTUBE, ItemType.TRACK, "dQw4w9WgXcQ", url), MusicMetadata("Saved", "Band")))
+        pendingOpen { model, answers, effects, _ ->
+            val asked = fake.requestedUrls.size
+            model.openRecent(url)
+            assertTrue(model.uiState.handingOff)
+            until("the open waiting before stopped") { answers.subscriptionCount.value == 0 }
+            until("the video opened") { effects.isNotEmpty() }
+            // YouTube Music plays the same videos, so it opens as itself there, not as a search for its name.
+            assertEquals(listOf("https://music.youtube.com/watch?v=dQw4w9WgXcQ"), effects.filterIsInstance<Effect.Open>().map { it.url })
+            assertEquals(asked, fake.requestedUrls.size)
+        }
+    }
+
+    @Test
     fun copyKeepsTheSameYouTubeVideoOrUsesThePreparedAndFallbackLinks() {
         val target = Destination.Service(MusicService.YOUTUBE_MUSIC)
         prefs().edit().putString("default_target", target.key).commit()
