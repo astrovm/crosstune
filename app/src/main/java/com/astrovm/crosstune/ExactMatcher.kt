@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -685,24 +686,40 @@ internal class ExactMatcher(
      * The most played of TIDAL's copies of the song as long as the link, under any of the likeliest codes. A song is on its own
      * album and on compilations, each perhaps under a code of its own, and Deezer may list a compilation's first, as it does
      * for some songs asked from Argentina: TIDAL had only that compilation under its code, so the first code alone opened it.
-     * Each code has [TIDAL_CODE_TIMEOUT_MS], so one that hangs, as on a slow network, is passed over for what the others
-     * found, not waited for until the whole lookup gives up.
+     * The codes are asked at once, see [copiesUnder] for how long each is waited for.
      */
     private suspend fun findSongOnTidal(metadata: MusicMetadata): String? {
         val named = searchDeezer(metadata).filter { matches(metadata, it.optString("title"), it.optJSONObject("artist")?.optString("name").orEmpty()) }
         val codes = asLongFirst(metadata, named) { it.optLong("duration") * 1000 }.mapNotNull { it.code("isrc") }.distinct()
-        val answers = coroutineScope {
-            codes.take(TIDAL_CODES).map { isrc ->
-                async {
-                    tried { withTimeoutOrNull(TIDAL_CODE_TIMEOUT_MS) { copiesOnTidal(metadata, isrc) } ?: throw InterruptedIOException("TIDAL was late for $isrc") }
-                }
-            }.awaitAll()
-        }
+        val answers = copiesUnder(codes.take(TIDAL_CODES)) { isrc -> copiesOnTidal(metadata, isrc) }
         val copies = answers.flatMap { it.getOrNull().orEmpty() }
         // None found after one failed is no answer, not "not there", as the one that failed may have been it.
         if (copies.isEmpty()) answers.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
         return asLongAs(metadata, mostPlayed(copies)) { it.optLong("duration") * 1000 }?.let { "https://tidal.com/browse/track/${it.optLong("id")}" }
     }
+
+    /**
+     * What TIDAL has under each of [codes], all asked at once. Until one finds a copy, all are waited for, so only the
+     * lookup's own time limit cuts a slow one off, as on a slow network, where a queue waits longer. Once one has found a
+     * copy, the rest have half the lookup's time to find a more played one, then they're cut off and count as failed.
+     */
+    private suspend fun copiesUnder(codes: List<String>, find: suspend (String) -> List<JSONObject>): List<Result<List<JSONObject>?>> =
+        coroutineScope {
+            val firstFound = CompletableDeferred<Unit>()
+            val asks = codes.associateWith { code ->
+                async { tried { find(code) }.also { if (!it.getOrNull().isNullOrEmpty()) firstFound.complete(Unit) } }
+            }
+            val cutOff = launch {
+                firstFound.await()
+                delay(timeoutMs / 2)
+                asks.values.forEach { it.cancel() }
+            }
+            asks.map { (code, ask) ->
+                // Joining doesn't throw for an ask that was cut off, only when the whole lookup is.
+                ask.join()
+                if (ask.isCancelled) Result.failure(InterruptedIOException("TIDAL was late for $code")) else ask.await()
+            }.also { cutOff.cancel() }
+        }
 
     /** TIDAL's copies of the recording [isrc] that are the song by its name and artist. */
     private suspend fun copiesOnTidal(metadata: MusicMetadata, isrc: String): List<JSONObject> =
@@ -2787,9 +2804,6 @@ internal class ExactMatcher(
 
         /** How many of the recordings or albums Deezer finds by a name are looked up on TIDAL by their code, the likeliest first. */
         const val TIDAL_CODES = 3
-
-        /** How long TIDAL has to answer for one of those codes: half the lookup's time, so what the others found still opens. */
-        const val TIDAL_CODE_TIMEOUT_MS = TIMEOUT_MS / 2
 
         /**
          * How many times the fans of each other artist of a name on Deezer the one taken for it must have. Measured live on

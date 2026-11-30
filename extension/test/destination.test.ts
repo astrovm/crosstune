@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { decide, type Decision } from "../src/destination.ts";
 import type { Fetcher } from "../src/http.ts";
 import type { Service } from "../src/services.ts";
-import { fixture, internet, spotifyEmbed, type Answer, type Internet } from "./support.ts";
+import { fixture, internet, spotifyAlbumEmbed, spotifyEmbed, type Answer, type Internet } from "./support.ts";
 
 const TRACK = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT";
 const ALBUM = "https://open.spotify.com/album/2noRn2Aes5aoNVsU6iWThc";
@@ -167,7 +167,7 @@ test("a song on a compilation under Deezer's first code opens the most played co
   );
 });
 
-test("a TIDAL lookup that fails as a bug, not as the network, is no answer passed over", async () => {
+test("a TIDAL lookup that fails as a bug, not as the network, fails the whole lookup", async () => {
   const net = internet([
     spotifyTrackPage,
     ["https://api.deezer.com/search/track", fixture("deezer-search-track-isrc.json")],
@@ -310,50 +310,115 @@ test("one TIDAL code that fails is passed over for the next, and none found then
   assert.deepEqual(await run(TRACK, "tidal", songs({ status: 503 }, { status: 503 })), { kind: "leave" });
 });
 
-test("TIDAL codes are looked up at once, and the most played copy wins over one that answered sooner", async () => {
-  let secondAsked = (): void => {};
-  const asked = new Promise<void>((resolve) => {
-    secondAsked = resolve;
-  });
+/**
+ * Made up: a song whose songs on Deezer are under [codes], the likeliest first, each answered on TIDAL with [copies] after
+ * [ms] on the test's clock, or never.
+ */
+function paperLanterns(codes: [isrc: string, copies: string, ms: number | "hangs"][], seconds = (_isrc: string): number => 208): Internet {
   const net = internet([
-    spotifyTrackPage,
-    ["https://api.deezer.com/search/track", fixture("deezer-search-track-isrc.json")],
-    [TIDAL_ISRC, fixture("tidal-tracks-isrc.json")],
-    ["https://api.tidal.com/v1/tracks?isrc=GB5KW2103369", () => {
-      secondAsked();
-      return JSON.stringify({ items: [{ id: 7, title: "Never Gonna Give You Up", artists: [{ name: "Rick Astley" }], duration: 213 }] });
-    }],
-    ["https://api.tidal.com/v1/tracks?isrc=", JSON.stringify({ items: [], totalNumberOfItems: 0 })],
+    [TRACK_EMBED, spotifyEmbed("Paper Lanterns", "The Quiet Harbor", 208_000)],
+    [
+      "https://api.deezer.com/search/track",
+      JSON.stringify({ data: codes.map(([isrc]) => ({ title: "Paper Lanterns", artist: { name: "The Quiet Harbor" }, isrc, duration: seconds(isrc) })) }),
+    ],
+    ...codes.map(([isrc, copies]): [string, string] => [`https://api.tidal.com/v1/tracks?isrc=${isrc}&`, copies]),
   ]);
-  // The likeliest ISRC answers only once the next was asked, so they're asked at once, and after it.
   const fetch: Fetcher = async (url, init) => {
-    if (url.startsWith(TIDAL_ISRC)) await asked;
+    const wait = codes.find(([isrc]) => url.startsWith(`https://api.tidal.com/v1/tracks?isrc=${isrc}&`))?.[2] ?? 0;
+    if (wait === "hangs") return new Promise(() => {});
+    await new Promise((resolve) => setTimeout(resolve, wait));
     return net.fetch(url, init);
   };
-  const decision = await run(TRACK, "tidal", { fetch, asked: net.asked });
-  assert.deepEqual(decision, { kind: "go", how: "exact", url: "https://tidal.com/browse/track/491206012" });
+  return { fetch, asked: net.asked };
+}
+
+/** TIDAL's answer of one copy of Paper Lanterns, played [popularity], [seconds] long. */
+function tidalCopy(id: number, popularity: number, seconds = 208): string {
+  return JSON.stringify({ items: [{ id, title: "Paper Lanterns", artists: [{ name: "The Quiet Harbor" }], duration: seconds, popularity }] });
+}
+
+const NO_TIDAL_COPY = JSON.stringify({ items: [] });
+
+/** What TIDAL is chosen for TRACK with [net], on a made-up clock moved on 10 ms at a time, and when, on that clock. */
+async function onClock(t: TestContext, net: Internet): Promise<{ decision: Decision; ms: number }> {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let decided = false;
+  const decision = run(TRACK, "tidal", net).finally(() => {
+    decided = true;
+  });
+  for (let ms = 0; ; ms += 10) {
+    await new Promise((resolve) => setImmediate(resolve));
+    if (decided) return { decision: await decision, ms };
+    t.mock.timers.tick(10);
+  }
+}
+
+const track = (id: number): Decision => ({ kind: "go", how: "exact", url: `https://tidal.com/browse/track/${id}` });
+
+test("a song whose only TIDAL code answers late is found within the lookup's own time", async (t) => {
+  // A slow network: the one code answers after half the lookup's time.
+  const { decision } = await onClock(t, paperLanterns([["QZ0000000001", tidalCopy(1, 50), 3_000]]));
+  assert.deepEqual(decision, track(1));
 });
 
-test("a TIDAL code whose lookup hangs is passed over for the copy the others found, and with none found is no answer", async () => {
-  const hanging = (first: string): Internet => {
-    const net = internet([
-      spotifyTrackPage,
-      ["https://api.deezer.com/search/track", fixture("deezer-search-track-isrc.json")],
-      [TIDAL_ISRC, first],
-      ["https://api.tidal.com/v1/tracks?isrc=", JSON.stringify({ items: [], totalNumberOfItems: 0 })],
-    ]);
-    // The next code's lookup hangs, as on a slow network, past the whole lookup's time limit.
-    const fetch: Fetcher = (url, init) =>
-      url.startsWith("https://api.tidal.com/v1/tracks?isrc=GB5KW2103369") ? new Promise(() => {}) : net.fetch(url, init);
-    return { fetch, asked: net.asked };
-  };
-  assert.deepEqual(await run(TRACK, "tidal", hanging(fixture("tidal-tracks-isrc.json"))), {
-    kind: "go",
-    how: "exact",
-    url: "https://tidal.com/browse/track/491206012",
-  });
+test("the likeliest TIDAL code answering late is waited for while the others find nothing", async (t) => {
+  const net = paperLanterns([
+    ["QZ0000000001", tidalCopy(1, 50), 3_000],
+    ["QZ0000000002", NO_TIDAL_COPY, 0],
+    ["QZ0000000003", NO_TIDAL_COPY, 0],
+  ]);
+  assert.deepEqual((await onClock(t, net)).decision, track(1));
+});
+
+test("the song's own copy found soon after a compilation's opens over it", async (t) => {
+  // The next code finds a compilation's copy at once; the likeliest, the song's own album, a second later.
+  const net = paperLanterns([
+    ["QZ0000000001", tidalCopy(1, 70), 1_000],
+    ["QZ0000000002", tidalCopy(2, 20), 0],
+  ]);
+  assert.deepEqual((await onClock(t, net)).decision, track(1));
+});
+
+test("a more played copy found under a later TIDAL code wins over the likeliest code's own, found sooner", async (t) => {
+  const net = paperLanterns([
+    ["QZ0000000001", tidalCopy(1, 20), 0],
+    ["QZ0000000002", tidalCopy(2, 80), 200],
+  ]);
+  assert.deepEqual((await onClock(t, net)).decision, track(2));
+});
+
+test("a TIDAL code that hangs is passed over for the copy the others found, once half the lookup's time has passed", async (t) => {
+  // The next code's lookup hangs, as on a slow network, past the whole lookup's time limit.
+  const { decision, ms } = await onClock(t, paperLanterns([["QZ0000000001", tidalCopy(1, 50), 0], ["QZ0000000002", NO_TIDAL_COPY, "hangs"]]));
+  assert.deepEqual(decision, track(1));
+  assert.ok(ms >= 2_500 && ms < 5_000, `decided at ${ms} ms`);
+});
+
+test("the TIDAL code of Deezer's song as long as the link is asked, though Deezer lists it after more than are asked", async () => {
+  // Deezer lists three songs of the name of another length first, as live takes, each on TIDAL in a more played copy.
+  const others = [1, 2, 3].map((id): [string, string, number] => [`QZ000000000${id}`, tidalCopy(id, 90, 260), 0]);
+  const net = paperLanterns([...others, ["QZ0000000004", tidalCopy(4, 10), 0]], (isrc) => (isrc === "QZ0000000004" ? 208 : 260));
+  assert.deepEqual(await run(TRACK, "tidal", net), track(4));
+});
+
+test("an album whose TIDAL barcode lookup fails, with none found for the next, is no answer", async () => {
+  // TIDAL failing for the likeliest album's barcode: it may have been the album, so it's not "not on TIDAL".
+  const album = { title: "Harbor Lights", artist: { name: "The Quiet Harbor" } };
+  const net = internet([
+    [ALBUM_EMBED, spotifyAlbumEmbed("Harbor Lights", "The Quiet Harbor")],
+    ["https://api.deezer.com/search/album", JSON.stringify({ data: [{ id: 1, ...album }, { id: 2, ...album }] })],
+    ["https://api.deezer.com/album/1", JSON.stringify({ id: 1, upc: "0000000000001" })],
+    ["https://api.deezer.com/album/2", JSON.stringify({ id: 2, upc: "0000000000002" })],
+    ["https://api.tidal.com/v1/albums?upc=0000000000001&", { status: 503 }],
+    ["https://api.tidal.com/v1/albums?upc=0000000000002&", JSON.stringify({ items: [] })],
+  ]);
+  assert.deepEqual(await run(ALBUM, "tidal", net), { kind: "leave" });
+});
+
+test("a TIDAL code that hangs while the others find nothing is no answer", async (t) => {
   // The one that hung may have been the song, so it's not "not on TIDAL".
-  assert.deepEqual(await run(TRACK, "tidal", hanging(JSON.stringify({ items: [], totalNumberOfItems: 0 }))), { kind: "leave" });
+  const net = paperLanterns([["QZ0000000001", NO_TIDAL_COPY, 0], ["QZ0000000002", NO_TIDAL_COPY, "hangs"]]);
+  assert.deepEqual((await onClock(t, net)).decision, { kind: "leave" });
 });
 
 test("an artist on TIDAL is found through one of their songs", async () => {

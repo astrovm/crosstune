@@ -49,6 +49,7 @@ import java.io.IOException
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 
 /** Runs under Robolectric for the real org.json implementation. */
 @RunWith(RobolectricTestRunner::class)
@@ -4945,30 +4946,6 @@ class ExactMatcherTest {
     }
 
     @Test
-    fun tidalCodesAreLookedUpAtOnceAndTheMostPlayedCopyWinsOverOneThatAnsweredSooner() = runBlocking {
-        val secondAsked = CountDownLatch(1)
-        var askedAtOnce = false
-        fake.handler = { request ->
-            when (request.url.queryParameter("isrc")) {
-                null -> FakeSpotify.html(request, tidalFixture("deezer-search-track-isrc"))
-                // The likeliest ISRC answers only once the next was asked, so they're asked at once, and after it.
-                "GBARL9300135" -> {
-                    askedAtOnce = secondAsked.await(5, SECONDS)
-                    FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc"))
-                }
-                "GB5KW2103369" -> {
-                    secondAsked.countDown()
-                    FakeSpotify.html(request, """{"items":[{"id":7,"title":"Never Gonna Give You Up","artists":[{"name":"Rick Astley"}],"duration":213}]}""")
-                }
-                else -> FakeSpotify.html(request, """{"items":[],"totalNumberOfItems":0}""")
-            }
-        }
-        val song = MusicMetadata("Never Gonna Give You Up", "Rick Astley", lengthMs = 213_573)
-        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/491206012"), matcher().lookFor(MusicService.TIDAL, song))
-        assertTrue(askedAtOnce)
-    }
-
-    @Test
     fun theDeezerSongAsLongAsTheLinkIsLookedUpOnTidalFirst() = runBlocking {
         // Two songs by the name, the first a longer edit: only their length says which is the link's.
         fake.handler = { request ->
@@ -5029,6 +5006,24 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun anAlbumWhoseTidalBarcodeLookupFailsWithNoneFoundForTheNextIsNoAnswer() = runBlocking {
+        // TIDAL failing for the likeliest album's barcode, as offline: it may have been the album, so it's not "not on TIDAL".
+        fake.handler = { request ->
+            when (request.url.queryParameter("upc")) {
+                null -> FakeSpotify.html(request, when (request.url.encodedPath) {
+                    "/search/album" -> """{"data":[{"id":1,"title":"Harbor Lights","artist":{"name":"The Quiet Harbor"}},
+                        {"id":2,"title":"Harbor Lights","artist":{"name":"The Quiet Harbor"}}]}"""
+                    else -> """{"id":${request.url.pathSegments.last()},"upc":"000000000000${request.url.pathSegments.last()}"}"""
+                })
+                "0000000000001" -> throw IOException("offline")
+                else -> FakeSpotify.html(request, NO_TIDAL_COPY)
+            }
+        }
+        val album = MusicMetadata("Harbor Lights", "The Quiet Harbor", ItemType.ALBUM)
+        assertEquals(ExactMatcher.Match.Failed, matcher().lookFor(MusicService.TIDAL, album))
+    }
+
+    @Test
     fun theLikeliestAlbumFoundAnswersWithoutWaitingForTheNext() = runBlocking {
         // The next album's barcode lookup hangs, as on a slow network, past the lookup's time limit.
         val secondAsked = CountDownLatch(1)
@@ -5061,15 +5056,55 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aSongWhoseOnlyTidalCodeAnswersLateIsFoundWithinTheLookupsOwnTime() = runBlocking {
+        // A slow network, as for a queue, whose lookups have longer: the one code answers after half the lookup's time.
+        fake.handler = tidalCodes("QZ0000000001" to { Thread.sleep(1_200); tidalCopy(1, 50) })
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/1"), quickMatcher().lookFor(MusicService.TIDAL, paperLanterns))
+    }
+
+    @Test
+    fun theLikeliestTidalCodeAnsweringLateIsWaitedForWhileTheOthersFindNothing() = runBlocking {
+        fake.handler = tidalCodes(
+            "QZ0000000001" to { Thread.sleep(1_200); tidalCopy(1, 50) },
+            "QZ0000000002" to { NO_TIDAL_COPY },
+            "QZ0000000003" to { NO_TIDAL_COPY },
+        )
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/1"), quickMatcher().lookFor(MusicService.TIDAL, paperLanterns))
+    }
+
+    @Test
+    fun theSongsOwnCopyFoundSoonAfterACompilationsOpensOverIt() = runBlocking {
+        // The next code finds a compilation's copy at once; the likeliest, the song's own album, a little later.
+        fake.handler = tidalCodes(
+            "QZ0000000001" to { Thread.sleep(300); tidalCopy(1, 70) },
+            "QZ0000000002" to { tidalCopy(2, 20) },
+        )
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/1"), quickMatcher().lookFor(MusicService.TIDAL, paperLanterns))
+    }
+
+    @Test
+    fun tidalCodesAreLookedUpAtOnceAndAMorePlayedCopyFoundLaterWinsOverTheLikeliestCodesOwn() = runBlocking {
+        val secondAsked = CountDownLatch(1)
+        var askedAtOnce = false
+        fake.handler = tidalCodes(
+            // The likeliest code answers first, though only once the next was asked, so they're asked at once.
+            "QZ0000000001" to { askedAtOnce = secondAsked.await(5, SECONDS); tidalCopy(1, 20) },
+            "QZ0000000002" to { secondAsked.countDown(); Thread.sleep(200); tidalCopy(2, 80) },
+        )
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/2"), quickMatcher().lookFor(MusicService.TIDAL, paperLanterns))
+        assertTrue(askedAtOnce)
+    }
+
+    @Test
     fun aTidalCodeThatHangsIsPassedOverForTheCopyTheOthersFound() = runBlocking {
         // The next code's lookup hangs, as on a slow network, past the whole lookup's time limit.
-        val secondAsked = CountDownLatch(1)
         val hangUp = CountDownLatch(1)
-        fake.handler = hangingSecondCode(secondAsked, hangUp, """{"items":[{"id":1,"title":"Paper Lanterns","artists":[{"name":"The Quiet Harbor"}]}]}""")
+        fake.handler = tidalCodes("QZ0000000001" to { tidalCopy(1, 50) }, "QZ0000000002" to { hangUp.await(10, SECONDS); NO_TIDAL_COPY })
         try {
-            val song = MusicMetadata("Paper Lanterns", "The Quiet Harbor")
-            assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/1"), matcher().lookFor(MusicService.TIDAL, song))
-            assertEquals(0, secondAsked.count)
+            val start = TimeSource.Monotonic.markNow()
+            assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/1"), quickMatcher().lookFor(MusicService.TIDAL, paperLanterns))
+            // It waited half the lookup's time for a more played copy.
+            assertTrue(start.elapsedNow().inWholeMilliseconds >= 1_000)
         } finally {
             hangUp.countDown()
         }
@@ -5079,29 +5114,35 @@ class ExactMatcherTest {
     fun aTidalCodeThatHangsWithNoneFoundUnderTheOthersIsNoAnswer() = runBlocking {
         // The one that hung may have been the song, so it's not "not on TIDAL".
         val hangUp = CountDownLatch(1)
-        fake.handler = hangingSecondCode(CountDownLatch(1), hangUp, """{"items":[]}""")
+        fake.handler = tidalCodes("QZ0000000001" to { NO_TIDAL_COPY }, "QZ0000000002" to { hangUp.await(10, SECONDS); NO_TIDAL_COPY })
         try {
-            assertEquals(ExactMatcher.Match.Failed, matcher().lookFor(MusicService.TIDAL, MusicMetadata("Paper Lanterns", "The Quiet Harbor")))
+            assertEquals(ExactMatcher.Match.Failed, quickMatcher(1_000).lookFor(MusicService.TIDAL, paperLanterns))
         } finally {
             hangUp.countDown()
         }
     }
 
-    /** Deezer's two codes for a song: TIDAL answers [first] for the first once the second is asked, and hangs for the second. */
-    private fun hangingSecondCode(secondAsked: CountDownLatch, hangUp: CountDownLatch, first: String): (Request) -> Response = { request ->
-        when (request.url.queryParameter("isrc")) {
-            null -> FakeSpotify.html(request, """{"data":[{"title":"Paper Lanterns","artist":{"name":"The Quiet Harbor"},"isrc":"QZ0000000001"},
-                {"title":"Paper Lanterns","artist":{"name":"The Quiet Harbor"},"isrc":"QZ0000000002"}]}""")
-            "QZ0000000001" -> {
-                secondAsked.await(5, SECONDS)
-                FakeSpotify.html(request, first)
-            }
-            else -> {
-                secondAsked.countDown()
-                hangUp.await(ExactMatcher.TIMEOUT_MS * 2, MILLISECONDS)
-                FakeSpotify.html(request, """{"items":[]}""")
-            }
+    /** A matcher whose lookup has [timeoutMs], so a test of how long TIDAL's codes are waited for takes a second or two. */
+    private fun quickMatcher(timeoutMs: Long = 2_000) = ExactMatcher(fake.client(), "AR", timeoutMs = timeoutMs, artistAliases = ::artistAliases)
+
+    @Test
+    fun theTidalCodeOfDeezersSongAsLongAsTheLinkIsAskedThoughDeezerListsItAfterMoreThanAreAsked() = runBlocking {
+        // Deezer lists three songs of the name of another length first, as live takes, each on TIDAL in a more played copy.
+        val others = (1..3).map { id -> "QZ000000000$id" to { tidalCopy(id, 90, seconds = 260) } }
+        fake.handler = tidalCodes(*others.toTypedArray(), "QZ0000000004" to { tidalCopy(4, 10) }, seconds = { if (it == "QZ0000000004") 208 else 260 })
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/4"), matcher().lookFor(MusicService.TIDAL, paperLanterns))
+    }
+
+    /**
+     * Deezer's songs of [paperLanterns] under [codes], the likeliest first, each [seconds] long, and what TIDAL answers
+     * under each.
+     */
+    private fun tidalCodes(vararg codes: Pair<String, () -> String>, seconds: (String) -> Int = { 208 }): (Request) -> Response = { request ->
+        val isrc = request.url.queryParameter("isrc")
+        val songs = codes.joinToString(",") { (code, _) ->
+            """{"title":"Paper Lanterns","artist":{"name":"The Quiet Harbor"},"isrc":"$code","duration":${seconds(code)}}"""
         }
+        FakeSpotify.html(request, if (isrc == null) """{"data":[$songs]}""" else codes.toMap().getValue(isrc)())
     }
 
     @Test
@@ -5822,3 +5863,12 @@ internal fun lowOnDeezer(request: Request, artists: String = tidalFixture("deeze
         "/track/4008642241" -> tidalFixture("deezer-track-low-namesake")
         else -> tidalFixture(if (request.url.queryParameter("isrc") == "QM24S2204917") "tidal-tracks-isrc-low" else "tidal-tracks-isrc-low-namesake")
     }
+
+/** Made up: a song TIDAL's codes are looked up for, as long as Deezer's songs of it. */
+private val paperLanterns = MusicMetadata("Paper Lanterns", "The Quiet Harbor", lengthMs = 208_000)
+
+private const val NO_TIDAL_COPY = """{"items":[]}"""
+
+/** TIDAL's answer of one copy of [paperLanterns], played [popularity], [seconds] long. */
+private fun tidalCopy(id: Int, popularity: Int, seconds: Int = 208) =
+    """{"items":[{"id":$id,"title":"Paper Lanterns","artists":[{"name":"The Quiet Harbor"}],"duration":$seconds,"popularity":$popularity}]}"""

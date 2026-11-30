@@ -28,8 +28,6 @@ const SAME_LENGTH_MS = 8_000;
 const SPOTIFY_PAGES = 6;
 /** How many of the recordings or albums Deezer finds by a name are looked up on TIDAL by their code, the likeliest first. */
 const TIDAL_CODES = 3;
-/** How long TIDAL has to answer for one of those codes: half the lookup's time, so what the others found still opens. */
-const TIDAL_CODE_TIMEOUT_MS = LOOKUP_TIMEOUT_MS / 2;
 /**
  * How many times the fans of each other artist of a name on Deezer the one taken for it must have, as in the app.
  * Measured live on 2026-11-30, the right one had at least 500 times each other's in Can, Yello, Ride and Lamb, and the
@@ -200,14 +198,25 @@ function mostPlayed(items: Obj[]): Obj[] {
   return [...items].sort((a, b) => num(b["popularity"]) - num(a["popularity"]));
 }
 
-/** What [ask] answers, or no answer, as from a network that failed, once [timeoutMs] pass without one. */
-async function within<T>(timeoutMs: number, late: string, ask: () => Promise<T>): Promise<T> {
+/**
+ * What TIDAL has under each of [codes], all asked at once. Until one finds a copy, all are waited for, so only the lookup's own
+ * time limit cuts a slow one off, as on a slow network. Once one has found a copy, the rest have half the lookup's time to find
+ * a more played one, then they're cut off and count as failed.
+ */
+async function copiesUnder(codes: string[], find: (code: string) => Promise<Obj[]>): Promise<PromiseSettledResult<Obj[]>[]> {
+  let cutOff = (): void => {};
+  const late = new Promise<"late">((resolve) => {
+    cutOff = () => resolve("late");
+  });
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Unreachable(late)), timeoutMs);
+  const asks = codes.map(async (code) => {
+    const copies = await Promise.race([find(code), late]);
+    if (copies === "late") throw new Unreachable(`TIDAL was late for ${code}`);
+    if (copies.length > 0) timer ??= setTimeout(cutOff, LOOKUP_TIMEOUT_MS / 2);
+    return copies;
   });
   try {
-    return await Promise.race([ask(), limit]);
+    return await Promise.allSettled(asks);
   } finally {
     clearTimeout(timer);
   }
@@ -217,23 +226,18 @@ async function within<T>(timeoutMs: number, late: string, ask: () => Promise<T>)
  * The most played of TIDAL's copies of the song as long as the link, under any of the likeliest codes. A song is on its own
  * album and on compilations, each perhaps under a code of its own, and Deezer may list a compilation's first, as it does
  * for some songs asked from Argentina: TIDAL had only that compilation under its code, so the first code alone opened it.
- * Each code has [TIDAL_CODE_TIMEOUT_MS], so one that hangs, as on a slow network, is passed over for what the others
- * found, not waited for until the whole lookup gives up.
+ * The codes are asked at once, see copiesUnder for how long each is waited for.
  */
 async function findSongOnTidal(metadata: Metadata, apis: Apis): Promise<string | undefined> {
   const named = (await apis.deezerSearch("track", searchQuery(metadata))).filter((result) =>
     matches(metadata, str(result["title"]), str(obj(result["artist"])?.["name"])),
   );
   const codes = asLongFirst(metadata, named, (result) => num(result["duration"]) * 1000).map((result) => str(result["isrc"]).trim());
-  const answers = await Promise.allSettled(
-    [...new Set(codes.filter((code) => code !== ""))].slice(0, TIDAL_CODES).map((isrc) =>
-      within(TIDAL_CODE_TIMEOUT_MS, `TIDAL was late for ${isrc}`, async () =>
-        (await apis.tidalTracksByIsrc(isrc)).filter((item) => {
-          const song = tidalTrack(item);
-          return song !== null && matches(metadata, song.title, song.artist);
-        }),
-      ),
-    ),
+  const answers = await copiesUnder([...new Set(codes.filter((code) => code !== ""))].slice(0, TIDAL_CODES), async (isrc) =>
+    (await apis.tidalTracksByIsrc(isrc)).filter((item) => {
+      const song = tidalTrack(item);
+      return song !== null && matches(metadata, song.title, song.artist);
+    }),
   );
   const failures = answers.flatMap((answer) => (answer.status === "rejected" ? [answer.reason as unknown] : []));
   // A failure that isn't the network's or a service's is a bug, not an answer to pass over.
