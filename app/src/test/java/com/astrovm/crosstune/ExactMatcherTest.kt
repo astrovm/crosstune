@@ -39,6 +39,7 @@ import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -917,6 +918,12 @@ class ExactMatcherTest {
             """{"auto":{"results":[{"type":"t","name":"Round Midnight","band_name":"Thelonious Monk","item_url_root":"https://loniousmonk.bandcamp.com","item_url_path":"https://loniousmonk.bandcamp.com/track/round-midnight"}]}}"""
         )
         assertNull(runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Round Midnight", "Thelonious Monk")) })
+
+        // A partner credited with a mark alone leaves no page name: "music" is anyone's.
+        respond(
+            """{"auto":{"results":[{"type":"t","name":"Song","band_name":"Band & ♪","item_url_root":"https://music.bandcamp.com","item_url_path":"https://music.bandcamp.com/track/song"}]}}"""
+        )
+        assertNull(runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "Band & ♪")) })
     }
 
     @Test
@@ -1413,6 +1420,18 @@ class ExactMatcherTest {
         assertNull(runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, song) })
     }
 
+    /** Issue #1302: an album's link with a length opens the row as long as it, as a song's does. */
+    @Test
+    fun anAlbumLinksLengthPicksItsRow() {
+        respond(youTubeMusicPage(
+            youTubeMusicRow("After Hours", "Album • The Weeknd • 2020", browseId = "MPREb_year"),
+            youTubeMusicRow("After Hours", "Album • The Weeknd • 56:19", browseId = "MPREb_long")
+        ))
+        val album = MusicMetadata("After Hours", "The Weeknd", ItemType.ALBUM, lengthMs = 3_379_000)
+        assertEquals("https://music.youtube.com/browse/MPREb_long", runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, album) })
+        assertEquals("https://music.youtube.com/browse/MPREb_year", runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, album.copy(lengthMs = null)) })
+    }
+
     /** YouTube Music answers its songs tab with [songs] and its videos tab with [videos]. */
     private fun youTubeMusicTabs(songs: List<String>, videos: List<String>) {
         fake.handler = { request ->
@@ -1652,15 +1671,23 @@ class ExactMatcherTest {
     @Test
     fun aSongNamedOtherwiseAtHomeIsItUpToTheSameLengthGiveOrTakeEightSeconds() {
         val song = MusicMetadata("Stay With Me", "Miki Matsubara")
-        fun finds(length: String): String? {
+        fun finds(length: String, id: Long = 7): String? {
             namesAndTabs(
                 songs = listOf(youTubeMusicRow("真夜中のドア", "松原みき • Pocket Park • $length", videoId = "stay0000000")),
-                apple = mapOf("AR" to appleSong("Stay With Me", "Miki Matsubara", 250_000)), elsewhere = mapOf("JP" to appleSong("真夜中のドア", "松原みき", 250_000))
+                apple = mapOf("AR" to appleSong("Stay With Me", "Miki Matsubara", 250_000, id = id)), elsewhere = mapOf("JP" to appleSong("真夜中のドア", "松原みき", 250_000))
             )
             return runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, song) }
         }
         assertEquals("https://music.youtube.com/watch?v=stay0000000", finds("4:18"))
         assertNull(finds("4:19"))
+        // An answer without its track's ID can't be looked up in Japan's store, so the name there stays unknown.
+        assertNull(finds("4:18", id = 0))
+        // Nor can Japan's search of the row's own name prove it the same recording, with no ID on either side to compare.
+        namesAndTabs(
+            songs = listOf(youTubeMusicRow("真夜中のドア", "松原みき • Pocket Park • 4:10", videoId = "stay0000000")),
+            apple = mapOf("AR" to appleSong("Stay With Me", "Miki Matsubara", 250_000, id = 0), "JP" to appleSong("真夜中のドア", "松原みき", 250_000, id = 0))
+        )
+        assertNull(runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, song) })
         // Its length known nowhere, Deezer's 0 for a song it hasn't timed isn't one, so it's found at any length.
         namesAndTabs(
             songs = listOf(youTubeMusicRow("真夜中のドア", "松原みき • Pocket Park • 4:19", videoId = "stay0000000")),
@@ -2074,6 +2101,39 @@ class ExactMatcherTest {
         assertEquals("https://music.youtube.com/watch?v=fan00000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
     }
 
+    /** Issue #1302: only a tag that presents the video, as MV, is left off what's after the artist's 「Song」; other words stay. */
+    @Test
+    fun wordsAfterTheBracketedTitleKeepAFansVideoApart() = runBlocking {
+        val song = MusicMetadata("Song", "Artist", lengthMs = 240_000)
+        val own = youTubeMusicRow("Song", "Artist • 1M views • 4:00", videoId = "original000")
+        val fan = youTubeMusicRow("Artist「Song」Lyric Video", "Fan • 1M views • 4:00", videoId = "fan00000000")
+        namesAndTabs(videos = listOf(fan, own), apple = mapOf("US" to appleSong("Song", "Artist", 240_000)))
+        assertEquals("https://music.youtube.com/watch?v=fan00000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+    }
+
+    /** Issue #1302: a store that credits the artist with only a mark, as "♪", names no prefix: "「Song」MV" isn't plainly "Song". */
+    // Japan credits the song to a mark alone, which says nothing about where a video's title starts: the artist's
+    // 「Song」MV isn't the fan's Artist - Song, so it doesn't replace the fan's once the outage is over.
+    @Test
+    fun anArtistCreditedOnlyWithAMarkIsNoVideoPrefix() {
+        val song = MusicMetadata("Song", "Artist", lengthMs = 240_000)
+        val fan = youTubeMusicRow("Artist - Song", "Fan • 1M views • 4:00", videoId = "fan00000000")
+        val own = youTubeMusicRow("「Song」MV", "Artist • 1M views • 4:00", videoId = "original000")
+        val apple = mapOf("US" to appleSong("Song", "Artist", 240_000))
+        val elsewhere = mapOf("JP" to appleSong("Song", "♪", 240_000))
+        val file = kotlin.io.path.createTempDirectory("lookups").toFile().resolve("lookups.json")
+        var clock = 0L
+        val matcher = ExactMatcher(
+            fake.client(), "US", Dispatchers.Unconfined, LookupCache(file, Dispatchers.Unconfined), missingForMs = 60 * 60_000L, now = { clock }
+        )
+        namesAndTabs(videos = listOf(fan, own), apple = apple, elsewhere = elsewhere, failing = setOf("JP"))
+        val fanUrl = "https://music.youtube.com/watch?v=fan00000000"
+        assertEquals(ExactMatcher.Match.Found(fanUrl, lasting = false), runBlocking { matcher.lookFor(MusicService.YOUTUBE_MUSIC, song) })
+        namesAndTabs(videos = listOf(fan, own), apple = apple, elsewhere = elsewhere)
+        clock += ExactMatcher.UNSURE_FOR_MS
+        assertEquals(ExactMatcher.Match.Found(fanUrl), runBlocking { matcher.lookFor(MusicService.YOUTUBE_MUSIC, song) })
+    }
+
     @Test
     fun anArtistsVideoWithNoDurationCannotReplaceTheTimedFan() = runBlocking {
         val song = MusicMetadata("Song", "Artist", lengthMs = 240_000)
@@ -2407,6 +2467,53 @@ class ExactMatcherTest {
         assertEquals("https://music.youtube.com/watch?v=video000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
     }
 
+    /**
+     * Issue #1302: two rows nothing tells apart may be the song under another name, so beside them only a video as long
+     * as the song opens. Rows by someone else, or as long as no recording of the song, can't be it.
+     */
+    @Test
+    fun onlyRowsThatCouldBeTheSongHideALongerVideo() = runBlocking {
+        val song = MusicMetadata("Song", "アーティスト")
+        fun video(details: String) = youTubeMusicRow("アーティスト - Song", "アーティスト • 1M views$details", videoId = "video000000")
+        fun rows(artist: String, length: String) = listOf("Studio", "Live at Budokan").mapIndexed { i, album ->
+            youTubeMusicRow("別曲", listOf(artist, album, length).filter(String::isNotEmpty).joinToString(" • "), videoId = "other00000$i")
+        }
+        val opens = "https://music.youtube.com/watch?v=video000000"
+        class Search(val what: String, val songs: List<String>, val videoDetails: String, val opens: String?)
+        for (search in listOf(
+            Search("as long as the song", rows("アーティスト", "4:00"), " • 4:05", null),
+            Search("untimed", rows("アーティスト", ""), " • 4:05", null),
+            Search("by someone else", rows("他人", "4:00"), " • 4:05", opens),
+            Search("longer than the song", rows("アーティスト", "5:00"), " • 4:05", opens),
+            // With no length on the link, the catalog's says which video is as long as the song.
+            Search("the video as long as the song", rows("アーティスト", "4:00"), " • 4:00", opens),
+            Search("an untimed video", rows("アーティスト", "4:00"), "", null)
+        )) {
+            namesAndTabs(songs = search.songs, videos = listOf(video(search.videoDetails)), apple = mapOf("US" to appleSong("Song", "アーティスト", 240_000)))
+            assertEquals(search.what, search.opens, matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+        }
+    }
+
+    /** Issue #1302: the artist's video may run longer than the link, unless the first video, of another take, says to hold it to the link. */
+    @Test
+    fun aLongerArtistVideoOpensUnlessTheFirstVideoIsAnotherTake() = runBlocking {
+        val song = MusicMetadata("Song", "アーティスト", lengthMs = 240_000)
+        val long = youTubeMusicRow("アーティスト - Song", "アーティスト • 1M views • 4:30", videoId = "long0000000")
+        val apple = mapOf("US" to appleSong("Song", "アーティスト", 240_000))
+        namesAndTabs(videos = listOf(long), apple = apple)
+        assertEquals("https://music.youtube.com/watch?v=long0000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+        val teaser = youTubeMusicRow("アーティスト - Song", "アーティスト • 1M views • 1:30", videoId = "teaser00000")
+        namesAndTabs(videos = listOf(teaser, long), apple = apple)
+        assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+        // A link without a length holds it to the catalog's: the song's, or, untimed there, another edition's.
+        assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, song.copy(lengthMs = null)))
+        val untimed = mapOf("US" to appleSong("Song", "アーティスト", 0, id = 7) + "," + appleSong("Song", "アーティスト", 240_000, id = 8))
+        namesAndTabs(videos = listOf(long), apple = untimed)
+        assertEquals("https://music.youtube.com/watch?v=long0000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song.copy(lengthMs = null)))
+        namesAndTabs(videos = listOf(teaser, long), apple = untimed)
+        assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, song.copy(lengthMs = null)))
+    }
+
     @Test
     fun unrelatedAmbiguousSongsDoNotHideTheDeezerSong() = runBlocking {
         val song = MusicMetadata("Song", "アーティスト", lengthMs = 240_000)
@@ -2671,6 +2778,17 @@ class ExactMatcherTest {
         fake.requestedUrls.clear()
         assertNull(runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Arrest", "Some Band", lengthMs = 181_912)) })
         assertTrue(fake.requestedUrls.none { "/lookup" in it })
+    }
+
+    @Test
+    fun theHomeStoreItsOwnSearchAnsweredIsNotAskedAgain() {
+        // Korea's store is the one searched, and it names the song You're Under Arrest by ILLIT: that is its name at home,
+        // not the link's, so it's another song, and Korea isn't asked for it again.
+        val song = MusicMetadata("체포하겠어", "아일릿", lengthMs = 181_912)
+        val songs = listOf(youTubeMusicRow("You're Under Arrest", "ILLIT • You're Under Arrest • 3:02", videoId = "arrest00000"))
+        namesAndTabs(songs = songs, apple = mapOf("KR" to appleSong("You're Under Arrest", "ILLIT", 181_912, id = 42)))
+        assertNull(runBlocking { matcher("KR").find(MusicService.YOUTUBE_MUSIC, song) })
+        assertTrue(fake.requestedUrls.none { "/lookup" in it && "country=KR" in it })
     }
 
     @Test
@@ -4569,11 +4687,18 @@ class ExactMatcherTest {
 
     @Test
     fun aQueueSkipsSongsWhoseSearchFailsAndPlaylistsInsideIt() {
+        val brokenAsked = AtomicInteger()
+        val garbledAsked = AtomicInteger()
         fake.handler = { request ->
             when {
                 request.url.encodedPath == "/watch_videos" -> FakeSpotify.html(request, "").newBuilder().code(303).header("Location", "https://www.youtube.com/watch?v=ok&list=TLGGq").build()
-                request.requestBodyText().contains("Broken") -> throw IOException("offline")
-                request.requestBodyText().contains("Garbled") -> FakeSpotify.html(request, "not json")
+                // Each is asked twice. A third ask would find it, so asking on and on shows at once.
+                request.requestBodyText().contains("Broken") && brokenAsked.incrementAndGet() <= 2 -> throw IOException("offline")
+                request.requestBodyText().contains("Garbled") && garbledAsked.incrementAndGet() <= 2 -> FakeSpotify.html(request, "not json")
+                request.requestBodyText().contains("Broken") ->
+                    FakeSpotify.html(request, youTubeMusicPage(youTubeMusicRow("Broken", "Band • Album • 3:00", videoId = "broken00000")))
+                request.requestBodyText().contains("Garbled") ->
+                    FakeSpotify.html(request, youTubeMusicPage(youTubeMusicRow("Garbled", "Band • Album • 3:00", videoId = "garbled0000")))
                 else -> FakeSpotify.html(request, youTubeMusicPage(youTubeMusicRow("Fine", "Band • Album • 3:00", videoId = "fine0000000")))
             }
         }
@@ -4586,6 +4711,28 @@ class ExactMatcherTest {
         assertEquals("https://music.youtube.com/watch?v=fine0000000&list=TLGGq", queue?.url)
         assertEquals(listOf(MusicMetadata("Fine", "Band")), queue?.songs)
         assertEquals(listOf(1, 2, 3, 4), looked.sorted())
+        assertEquals(listOf(2, 2), listOf(brokenAsked.get(), garbledAsked.get()))
+    }
+
+    @Test
+    fun aQueuedYouTubeVideoKeepsItselfAndTheQueueIsSaved() = runBlocking {
+        var asked = ""
+        fake.handler = { request ->
+            if (request.url.encodedPath == "/watch_videos") {
+                asked = checkNotNull(request.url.queryParameter("video_ids")) { "Expected the queue's videos" }
+                FakeSpotify.html(request, "").newBuilder().code(303).header("Location", "https://www.youtube.com/watch?v=a&list=TLGGq").build()
+            } else {
+                FakeSpotify.html(request, youTubeMusicPage(youTubeMusicRow("Fine", "Band • Album • 3:00", videoId = "fine0000000")))
+            }
+        }
+        val file = kotlin.io.path.createTempDirectory("lookups").toFile().resolve("lookups.json")
+        val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, LookupCache(file, Dispatchers.Unconfined))
+        // Shared from YouTube, a song is already its video, even when a search would find another.
+        val tracks = listOf(MusicMetadata("Fine", "Band", url = "https://www.youtube.com/watch?v=own00000000"), MusicMetadata("Fine", "Band", album = "Album"))
+        matcher.youtubeQueue(MusicService.YOUTUBE_MUSIC, tracks) {}
+        assertEquals("own00000000,fine0000000", asked)
+        // What the searches found is kept for the next queue.
+        assertTrue(file.readText().contains("fine0000000"))
     }
 
     private fun Request.requestBodyText(): String =
@@ -4692,6 +4839,15 @@ class ExactMatcherTest {
         }
         assertEquals("https://music.youtube.com/watch?v=video000000", runBlocking { matcher().youtubeQueue(MusicService.YOUTUBE_MUSIC, listOf(MusicMetadata("Song", "Band"))) {} }?.url)
         assertEquals(2, asked.get())
+        // The second ask matches as loosely as the first: here a title in another script, written out in letters.
+        asked.set(0)
+        fake.handler = { request ->
+            if (request.url.encodedPath == "/watch_videos") FakeSpotify.html(request, "").newBuilder().code(303).header("Location", "https://www.youtube.com/watch?v=x").build()
+            else if (asked.incrementAndGet() == 1) throw IOException("slow moment")
+            else FakeSpotify.html(request, youTubeMusicPage(youTubeMusicRow("GLASS NO PALM TREE", "Band • Album • 3:00", videoId = "video000000")))
+        }
+        assertEquals("https://music.youtube.com/watch?v=video000000", runBlocking { matcher().youtubeQueue(MusicService.YOUTUBE_MUSIC, listOf(MusicMetadata("ガラスのPALM TREE", "Band"))) {} }?.url)
+        assertEquals(2, asked.get())
 
         // Nothing found is an answer, so it is not asked twice: once among the songs, once among the
         // videos, Apple in two stores, and Deezer for its tracks. Failing twice gives up.
@@ -4699,8 +4855,12 @@ class ExactMatcherTest {
         fake.handler = { request -> asked.incrementAndGet(); FakeSpotify.html(request, """{"contents":{}}""") }
         assertNull(runBlocking { matcher().youtubeQueue(MusicService.YOUTUBE_MUSIC, listOf(MusicMetadata("Missing", "Nobody"))) {} })
         assertEquals(5, asked.get())
+        // A third ask would find it, so asking on and on shows at once.
         asked.set(0)
-        fake.handler = { asked.incrementAndGet(); throw IOException("offline") }
+        fake.handler = { request ->
+            if (asked.incrementAndGet() <= 2) throw IOException("offline")
+            FakeSpotify.html(request, youTubeMusicPage(youTubeMusicRow("Missing", "Nobody • Album • 3:00", videoId = "late0000000")))
+        }
         assertNull(runBlocking { matcher().youtubeQueue(MusicService.YOUTUBE_MUSIC, listOf(MusicMetadata("Missing", "Nobody"))) {} })
         assertEquals(2, asked.get())
 
@@ -4719,6 +4879,8 @@ class ExactMatcherTest {
         val album = MusicMetadata("After Hours", "The Weeknd", ItemType.ALBUM)
         assertNull(runBlocking { matcher().find(MusicService.YOUTUBE, album) })
         assertTrue(fake.requestedUrls.isEmpty())
+        // It isn't there, which says so, rather than a search that failed and is asked again.
+        assertEquals(ExactMatcher.Match.Missing, runBlocking { matcher().lookFor(MusicService.YOUTUBE, album) })
     }
 
     @Test
@@ -5147,6 +5309,9 @@ class ExactMatcherTest {
         try {
             testScheduler.runCurrent()
             assertTrue("The first request reached the store", firstStarted.await(30, SECONDS))
+            // The first is only slow, so the retry waits for the timer. Seen here, before the wait on the first answer, which
+            // would never end if the first were taken for a failure and the retry went out at once.
+            assertFalse("The retry waited for the timer", retryStarted.await(200, MILLISECONDS))
             testScheduler.advanceTimeBy(retryAfter)
             testScheduler.runCurrent()
             assertTrue("The retry reached the store", retryStarted.await(30, SECONDS))

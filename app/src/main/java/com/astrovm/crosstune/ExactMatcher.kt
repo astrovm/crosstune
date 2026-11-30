@@ -250,23 +250,24 @@ internal class ExactMatcher(
      * answer of "none" is final, unless what would have proved the song failed: then it's no answer,
      * and not asked again at once, as the store that failed is likely still down.
      */
-    private suspend fun lookUp(target: MusicService, metadata: MusicMetadata, loosely: Boolean = false, retrying: Boolean = false): Looked {
-        repeat(if (retrying) 2 else 1) {
-            val start = lookupTime.markNow()
-            val answer = withTimeoutOrNull(timeoutMs) {
-                answeredOr(null) { findOn(target, metadata, loosely) }
-            }
-            if (answer != null) {
-                // A stalled localized search spends only what's left of the search time and doesn't lose the picker.
-                val url = answer.url ?: answer.localizedUrl?.let { localize ->
-                    withTimeoutOrNull(timeoutMs - start.elapsedNow().inWholeMilliseconds) { localize() }
-                }
-                val match = url?.let { Match.Found(it, answer.lasting) } ?: answer.toPick?.let { picked(it, answer.lasting) } ?: Match.Missing
-                return if (match == Match.Missing && !answer.final) Looked(Match.Failed, unsure = true)
-                else Looked(match, unsure = !answer.lasting, waitForNames = answer.waitForNames, artistVideo = answer.artistVideo)
-            }
+    private suspend fun lookUp(target: MusicService, metadata: MusicMetadata, loosely: Boolean = false, retrying: Boolean = false): Looked =
+        lookUpOnce(target, metadata, loosely)
+            ?: (if (retrying) lookUpOnce(target, metadata, loosely) else null)
+            ?: Looked(Match.Failed)
+
+    /** One search of [lookUp]: null when it failed or timed out, which is no answer. */
+    private suspend fun lookUpOnce(target: MusicService, metadata: MusicMetadata, loosely: Boolean): Looked? {
+        val start = lookupTime.markNow()
+        val answer = withTimeoutOrNull(timeoutMs) {
+            answeredOr(null) { findOn(target, metadata, loosely) }
+        } ?: return null
+        // A stalled localized search spends only what's left of the search time and doesn't lose the picker.
+        val url = answer.url ?: answer.localizedUrl?.let { localize ->
+            withTimeoutOrNull(timeoutMs - start.elapsedNow().inWholeMilliseconds) { localize() }
         }
-        return Looked(Match.Failed)
+        val match = url?.let { Match.Found(it, answer.lasting) } ?: answer.toPick?.let { picked(it, answer.lasting) } ?: Match.Missing
+        return if (match == Match.Missing && !answer.final) Looked(Match.Failed, unsure = true)
+        else Looked(match, unsure = !answer.lasting, waitForNames = answer.waitForNames, artistVideo = answer.artistVideo)
     }
 
     private suspend fun findOn(target: MusicService, metadata: MusicMetadata, loosely: Boolean): Answer = when (target) {
@@ -897,7 +898,8 @@ internal class ExactMatcher(
         // An exact match anywhere in the results beats a close one at the top.
         fun named(loose: Boolean) = items.mapNotNull { item -> found(item, loose)?.let { it to row(item) } }
         val exact = named(false)
-        if (!isSong) return Answer(asLongAs(metadata, if (loosely && exact.isEmpty()) named(true) else exact) { it.second.lengthMs }?.first)
+        // Only a song is looked for loosely, for a queue.
+        if (!isSong) return Answer(asLongAs(metadata, exact) { it.second.lengthMs }?.first)
         val direct = chooseDirectSong(exact, metadata, disco)
         // Unsure of the row, the link's length is held to the one main opened: the first as long as the link.
         val nearest = direct ?: asLongAs(metadata, exact.filter { disco.allows(it.second) }) { it.second.lengthMs }
@@ -1324,8 +1326,7 @@ internal class ExactMatcher(
         val edition = linkedEditionInAnotherScript(base, abroad, names.linkedEdition)?.takeIf { disco.allows(it) }
         val named = chooseNamedRecording(sameName, metadata.album ?: names.corroboratingAlbum, metadata.title, disco, names.sourceExplicit)
             .takeUnless { anotherIsAsLong(it, sameName, metadata) }
-        return edition ?: named ?: pickKnownStudioBesideLive(sameName, names)
-            ?: sourceLength?.let { sourceNamesBilingualRelease(sameName, metadata.title, it) }
+        return edition ?: named
             ?: equivalentAlbumReleases(sameName, names, recording.live).singleOrNull()
     }
 
@@ -1337,19 +1338,6 @@ internal class ExactMatcher(
     private fun anotherIsAsLong(row: Row?, rows: List<Row>, metadata: MusicMetadata): Boolean {
         val sourceLength = metadata.linkLengthMs?.takeIf { metadata.album == null } ?: return false
         return !sameRecordingLength(row?.lengthMs, sourceLength) && rows.any { sameRecordingLength(it.lengthMs, sourceLength) }
-    }
-
-    private fun sourceNamesBilingualRelease(rows: List<Row>, title: String, length: Long): Row? {
-        if (rows.size < 2) return null
-        if (rows.any { rowIsLive(it) || saysTake(it.name) || saysTake(it.details.getOrNull(1).orEmpty()) }) return null
-        if (rows.any { row -> !namedInAnotherScript(row.name) || SongNames.titleNames(row.name).drop(1).none { SongNames.same(it, title) } }) return null
-        return rows.singleOrNull { fitsSource(it, length) }
-    }
-
-    private fun pickKnownStudioBesideLive(rows: List<Row>, names: Names): Row? {
-        if (names.corroboratingAlbum == null || names.takeOnAlbum || names.titles.any(::saysLive)) return null
-        if (rows.none(::rowIsLive)) return null
-        return rows.singleOrNull { !rowIsLive(it) && namesTitleInRow(it, names) }
     }
 
     private fun fitsNamedSong(row: Row, metadata: MusicMetadata, names: Names, sourceLength: Long?): Boolean {
@@ -1445,7 +1433,7 @@ internal class ExactMatcher(
         appleSong?.let { return it }
         val abroad = rowsBesideAnArtistVideo(rows, videos, names, recording, metadata)
         val named = deezerSongRow(metadata, rows, names, recording, disco)
-        if (named != null) return linkedEditionInAnotherScript(named, abroad, names.linkedEdition)?.takeIf { disco.allows(it) } ?: named
+        if (named != null) return named
         abroad.singleOrNull { disco.allows(it) && catalogParenthesizedName(it, names) }?.let { return it }
         abroad.singleOrNull { disco.allows(it) && repeatsSourceTitle(it.name, metadata.title) }?.let { return it }
         val shorterList = abroad.takeUnless { hasNamedTake(rows, names, recording) }.orEmpty()
@@ -1810,8 +1798,7 @@ internal class ExactMatcher(
             val base = SongNames.bareTitle(first.name)
             return rows.singleOrNull { keepsRequestedRecording(recording, it) && SongNames.bareTitle(it.name) == base }
         }
-        return linkedEditionInAnotherScript(first, rows, names.linkedEdition)
-            ?: sourceEdition(rows.filter { sameDisplayedRows(listOf(first, it)) }, names.sourceExplicit)
+        return sourceEdition(rows.filter { sameDisplayedRows(listOf(first, it)) }, names.sourceExplicit)
     }
 
     /** An artist's video can name a store recording both ways, when its album and length also match. */
@@ -1850,7 +1837,8 @@ internal class ExactMatcher(
 
     /** Read each note on its own so a guest credit cannot hide a later recording label. */
     private fun takeSaysLive(name: String): Boolean? {
-        val title = name.trim()
+        // A line break at the end that trimming leaves, U+0085, would stay after the bare title and hide its notes.
+        val title = name.trim { it.isWhitespace() || it.isISOControl() }
         val base = SongNames.bareTitle(title)
         if (!title.startsWith(base)) return null
         var at = base.length
@@ -1866,7 +1854,7 @@ internal class ExactMatcher(
             val label = note.trim { !it.isLetterOrDigit() }.lowercase(Locale.ROOT)
             when {
                 label in liveLabels -> live = true
-                bracket >= 0 && SongNames.withGuests("", note).isNotBlank() && (at + 1 until end).none { takeDash(title, it) } -> Unit
+                bracket >= 0 && SongNames.withGuests("", note).isNotBlank() && (at until end).none { takeDash(title, it) } -> Unit
                 neutralTakeNote(label) -> Unit
                 else -> return null
             }
@@ -1876,7 +1864,7 @@ internal class ExactMatcher(
     }
 
     private fun takeNoteEnd(title: String, at: Int, bracket: Int): Int? {
-        if (bracket >= 0) return title.indexOf(TitleDelimiters.CLOSES[bracket], at + 1).takeIf { it >= 0 }?.plus(1)
+        if (bracket >= 0) return title.indexOf(TitleDelimiters.CLOSES[bracket], at + 1).takeIf { it != -1 }?.plus(1)
         if (!takeDash(title, at)) return null
         return (at + 1 until title.length).firstOrNull { takeDash(title, it) || title[it] in TitleDelimiters.OPENS } ?: title.length
     }
@@ -2279,10 +2267,12 @@ internal class ExactMatcher(
 
     private fun linkedAppleEdition(metadata: MusicMetadata, editions: List<JSONObject>): LinkedEdition? {
         val length = metadata.linkLengthMs ?: return null
-        if (editions.size < 2 || !plainLinkedTitle(metadata)) return null
-        val timed = editions.filter { it.optLong("trackTimeMillis") > 0 && matches(metadata, it.optString("trackName"), it.optString("artistName")) }
-        if (timed.size < 2) return null
-        val chosen = timed.singleOrNull { sameRecordingLength(it.optLong("trackTimeMillis"), length) } ?: return null
+        if (!plainLinkedTitle(metadata)) return null
+        val named = editions.filter { matches(metadata, it.optString("trackName"), it.optString("artistName")) }
+        if (named.size < 2) return null
+        // An edition Apple lists without a length, as a live album's may be, is still another edition: the link's length
+        // names the one that has it.
+        val chosen = named.singleOrNull { sameRecordingLength(it.optLong("trackTimeMillis"), length) } ?: return null
         val title = chosen.optString("trackName")
         val album = chosen.optString("collectionName")
         if (!keepsRerecording(requestedRecording(metadata.title), title, album)) return null
@@ -2453,14 +2443,14 @@ internal class ExactMatcher(
 
     /** A guest or a TV anime theme credit can follow the written-out Latin name. */
     private fun withoutLatinCredit(title: String): String {
-        val open = title.lastIndexOf('(')
-        if (open < 1 || !title.endsWith(')')) return title
-        if (!title[open - 1].isWhitespace()) return title
-        val credit = title.substring(open + 1, title.lastIndex)
+        val name = title.substringBeforeLast('(', missingDelimiterValue = "")
+        // A credit with no name before it is all there is: cut, it would leave a blank name, which any title of marks only is.
+        if (name.isBlank() || !name.last().isWhitespace() || !title.endsWith(')')) return title
+        val credit = title.substring(name.length + 1, title.lastIndex)
         if (')' in credit) return title
         val guest = credit.startsWith("with ") && credit.drop("with ".length).isNotBlank()
         val theme = credit.startsWith("tv anime \"") && credit.endsWith("\" opening theme")
-        return if (guest || theme) title.substring(0, open) else title
+        return if (guest || theme) name else title
     }
 
     /**
