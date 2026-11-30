@@ -114,4 +114,13 @@ class FittingSizeTest {
         val own = style.copy(lineBreak = LineBreak.Paragraph)
         for (value in listOf("在 YouTube", "Kingdom")) assertEquals(value, LineBreak.Paragraph, valueLineBreak(value, own))
     }
+
+    /** The line ends are where Android draws them: after "Kingdom" in a room as wide as it, none in a room for all of it. */
+    @Test
+    fun theLineEndsAreWhereTheTextIsDrawnToEndItsLines() {
+        measure()
+        val kingdom = widthOf("Kingdom", style)
+        assertEquals(listOf(7, 14), endsOf("Kingdom United States", style, kingdom).take(2))
+        assertEquals(emptyList<Int>(), endsOf("Kingdom United States", style, 100_000))
+    }
 }
