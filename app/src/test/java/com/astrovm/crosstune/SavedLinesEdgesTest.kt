@@ -97,6 +97,15 @@ class SavedLinesEdgesTest {
         assertFalse(read.getValue("夜").readByOlder)
     }
 
+    @Test(timeout = 5_000)
+    fun aStoredReadingWithNoTextIsNotCarriedToTheNextVersionOfTheLine() {
+        prefs.edit().putString("saved_lines", """[{"text":"夜朝","title":"Demo","ruby":[["","よ","user"],["夜",null,null],["朝","あさ","user"]]}]""").commit()
+        val parts = SavedLinesStore(prefs).load().single().ruby.orEmpty()
+        val morning = Ruby("朝", "あさ", Reader.USER)
+        assertEquals(listOf(Ruby("", "よ", Reader.USER), Ruby("夜"), morning), parts)
+        assertEquals(listOf(Ruby("夜"), Ruby("の"), Ruby("歌"), morning), movedTo(parts, "夜朝", "夜の歌朝"))
+    }
+
     @Test
     fun keepingRemovingAndExplainingALineReturnsTheWholeUpdatedList() {
         val store = SavedLinesStore(prefs)
