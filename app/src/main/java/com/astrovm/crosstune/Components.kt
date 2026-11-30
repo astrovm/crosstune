@@ -494,10 +494,11 @@ internal val FOCUS_RING_ROOM = 4.dp
 /**
  * A row's way to leave its focus ring room without moving its content: it reaches [by] beyond the room it's given at both sides,
  * into the padding of the card around it, so the clickable after it is that much wider, and then pads its content back in by the
- * same, with `padding(horizontal = by)`. The ring lies in that padding then, and what's in the row stays where it was.
+ * same, with `padding(horizontal = by)`. The ring lies in that padding then, and what's in the row stays where it was. A reach of nothing,
+ * or less, leaves the row as it is.
  */
-internal fun Modifier.reachingBy(by: Dp): Modifier = if (by <= 0.dp) this else layout { measurable, constraints ->
-    val room = by.roundToPx()
+internal fun Modifier.reachingBy(by: Dp): Modifier = layout { measurable, constraints ->
+    val room = by.roundToPx().coerceAtLeast(0)
     val placeable = measurable.measure(constraints.offset(horizontal = room * 2))
     layout((placeable.width - room * 2).coerceAtLeast(0), placeable.height) { placeable.place(-room, 0) }
 }

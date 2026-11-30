@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -14,6 +15,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
@@ -71,9 +74,18 @@ class LyricsMenusOnTvTest {
     private var shown = true
     private var practised = 0
 
-    private fun show(hears: Boolean = true, learning: Learning = Learning(script = Script.JAPANESE, translation = true)) {
+    // What the screen shows, so a test can change it as the app does: the words come, or go, and the practice opens and closes.
+    private val screen = mutableStateOf(UiState())
+
+    private fun change(to: (UiState) -> UiState) {
+        rule.runOnIdle { screen.value = to(screen.value) }
+        rule.waitForIdle()
+    }
+
+    private fun show(hears: Boolean = true, learning: Learning = Learning(script = Script.JAPANESE, translation = true), words: Boolean = true) {
         val state = UiState(
-            phone = Phone.TV, lyricsFor = MusicMetadata("Night Song", "Band"), lyrics = "A made up line", lyricLines = listOf(LyricLine(1_000, "A made up line")),
+            phone = Phone.TV, lyricsFor = MusicMetadata("Night Song", "Band"),
+            lyrics = if (words) "A made up line" else "", lyricLines = if (words) listOf(LyricLine(1_000, "A made up line")) else emptyList(),
             visuals = true, microphone = if (hears) MicAccess.ALLOWED else MicAccess.ASKABLE, learning = learning,
             chatGpt = ChatGptState(email = "me@example.com"),
             savedLines = listOf(SavedLine(text = "A made up line", translation = "Una línea inventada", title = "Night Song", artist = "Band"))
@@ -81,7 +93,8 @@ class LyricsMenusOnTvTest {
         val actions = ScreenActions(onNextVisual = { nextVisuals++ }, onDropVisual = { droppedVisuals++ }, onVisualsChange = { shown = it }, onPractiseSong = { practised++ })
         val started = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         controller = started
-        started.get().setContent { CompositionLocalProvider(LocalVisuals provides { _, _ -> }) { CrosstuneTheme { LyricsScreen(state, actions) } } }
+        screen.value = state
+        started.get().setContent { CompositionLocalProvider(LocalVisuals provides { _, _ -> }) { CrosstuneTheme { LyricsScreen(screen.value, actions) } } }
         rule.waitForIdle()
         // The remote starts on the bar.
         rule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
@@ -343,9 +356,12 @@ class LyricsMenusOnTvTest {
         // Above the row's content, beside nothing, where only the ring and what the focus tints is.
         val y = px(focusable.top - box.top + 6.dp)
         val left = px(focusable.left - box.left)
-        val inside = picture.getPixel(left + px(FOCUS_RING_ROOM) * 2, y)
-        val ring = (0 until px(FOCUS_RING_ROOM) * 2).count { picture.getPixel(left + it, y) != inside }
-        assertEquals("The ring's width, in pixels", px(FOCUS_RING_ROOM), ring)
+        // What Material draws, written out here rather than read off the room the app leaves, which would follow it wherever it went.
+        val drawn = px(4.dp)
+        val inside = picture.getPixel(left + drawn * 2, y)
+        val ring = (0 until drawn * 2).count { picture.getPixel(left + it, y) != inside }
+        assertEquals("The ring's width, in pixels", drawn, ring)
+        assertEquals("The room a row leaves it, in pixels", drawn, px(FOCUS_RING_ROOM))
     }
 
     private companion object {
@@ -420,4 +436,58 @@ class LyricsMenusOnTvTest {
     }
 
     private fun focusedNodes() = rule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)).fetchSemanticsNodes()
+
+    // The remote's first key after the words are back moves it on from the visuals button, so the bar it comes back to later,
+    // as the words arrive for the song, is given it from its first button, not from the one the words came back to.
+    @Test
+    fun theBarTheRemoteComesBackToIsTheFirstButtonOnceAKeyHasMovedItOnFromTheVisualsButton() {
+        show(words = false)
+        open(R.string.visuals_options)
+        focusRow(R.string.visuals_only)
+        press(Key.DirectionCenter)
+        press(Key.DirectionCenter)
+        bar(R.string.visuals_options).assertIsFocused()
+        press(Key.DirectionLeft)
+        change { it.copy(lyrics = "A made up line", lyricLines = listOf(LyricLine(1_000, "A made up line"))) }
+        bar(R.string.lyrics_learn).assertIsFocused()
+    }
+
+    // Practice closed with the words gone has no Study button to give the remote back to, so it goes to the bar.
+    @Test
+    fun practiceClosedWithNoWordsLeftLeavesTheRemoteOnTheBar() {
+        show()
+        change { it.copy(practice = Practice()) }
+        change { it.copy(practice = null, lyrics = "", lyricLines = emptyList()) }
+        bar(R.string.visuals_options).assertIsFocused()
+    }
+
+    // The remote that isn't in a menu is left where it is when the menu goes, rather than taken to the button that opened it.
+    @Test
+    fun aMenuTheRemoteIsNotInLeavesItWhereItIsWhenItCloses() {
+        show()
+        open(R.string.lyrics_study)
+        bar(R.string.lyrics_learn).requestFocus()
+        rule.waitForIdle()
+        back()
+        assertOnlyFocused(R.string.lyrics_learn)
+    }
+
+    // What a remote or a screen reader is told of the bar's tools: which of them is lit.
+    @Test
+    fun theBarButtonOfTheOpenMenuIsSelectedAndNoOtherIs() {
+        show()
+        listOf(R.string.lyrics_learn, R.string.lyrics_study, R.string.visuals_options).forEach { bar(it).assertIsNotSelected() }
+        open(R.string.lyrics_study)
+        bar(R.string.lyrics_study).assertIsSelected()
+        bar(R.string.lyrics_learn).assertIsNotSelected()
+        bar(R.string.visuals_options).assertIsNotSelected()
+        open(R.string.lyrics_study)
+        bar(R.string.lyrics_study).assertIsNotSelected()
+        open(R.string.lyrics_learn)
+        bar(R.string.lyrics_learn).assertIsSelected()
+        open(R.string.lyrics_learn)
+        open(R.string.visuals_options)
+        bar(R.string.visuals_options).assertIsSelected()
+        bar(R.string.lyrics_study).assertIsNotSelected()
+    }
 }
