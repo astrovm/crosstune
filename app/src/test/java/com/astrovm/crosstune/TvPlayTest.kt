@@ -268,10 +268,15 @@ class TvPlayTest {
         val floating = playCovered()
         playing()
         waitUntil { shown("Demo one") }
+        fun listening() = shadowOf(app).registeredReceivers.any { it.intentFilter.hasAction(FloatingLyricsService.CLOSE_SYSTEM_DIALOGS) }
+        assertTrue(listening())
         app.sendBroadcast(Intent(FloatingLyricsService.CLOSE_SYSTEM_DIALOGS).putExtra(FloatingLyricsService.CLOSE_REASON, "recentapps"))
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertTrue(shadowOf(floating.get()).isStoppedBySelf)
         assertFalse(model().uiState.coveringApp)
+        // Gone, the cover stops listening for where the user went.
+        floating.destroy()
+        assertFalse(listening())
     }
 
     @Test
