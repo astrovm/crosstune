@@ -5151,6 +5151,34 @@ class MainViewModelTest {
         until("translated") { model.uiState.learning.let { it.translations.isNotEmpty() || it.translationFailed } }
     }
 
+    @Test
+    fun keptWordsOpenedAgainLookUpChordsTurnedOnSince() {
+        val playback = FakePlayback()
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") timed else "") }
+        playback.playing.value = following()
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val model = playingModel(playback, lyricsFinder = finder, chordFinder = ChordFinder(fake.inlineClient(), Dispatchers.Unconfined))
+        model.playerLyrics()
+        until("found the words") { model.uiState.lyrics.isNotEmpty() }
+        model.dismissLyrics()
+        model.setChords(true)
+        model.playerLyrics()
+        assertEquals("One\nTwo\nThree", model.uiState.lyrics)
+        // Looked up, or tried: these services answer nothing.
+        until("looked the chords up") { model.uiState.chords.tried }
+    }
+
+    @Test
+    fun aLineKeptBeforeItCouldBeTimedIsTimedByKeptWordsOpenedInTheNextSession() {
+        val disk = File(app.cacheDir, "kept-then-timed.json").apply { delete() }
+        lyricsModel(FakePlayback(), keptOnDisk = LookupCache(disk, Dispatchers.Unconfined)).dismissLyrics()
+        idle()
+        // Kept with no timing, as from words that had none.
+        prefs().edit().putString("saved_lines", """[{"text":"Two","title":"Hush","artist":"Band"}]""").commit()
+        val model = lyricsModel(FakePlayback(), answer = "[]", keptOnDisk = LookupCache(disk, Dispatchers.Unconfined))
+        assertEquals(10_000L, model.uiState.savedLines.single().startMs)
+    }
+
     /** A translator these services answer nothing to, so every translation fails. */
     private fun failingTranslator(name: String) =
         Translator(fake.client(), LookupCache(File(app.cacheDir, "$name.json").apply { delete() }, Dispatchers.Unconfined), Dispatchers.Unconfined)
