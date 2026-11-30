@@ -42,7 +42,9 @@ internal class UniDic(
     private val url: String = URL,
     private val sha256: String = SHA256,
     /** The room it needs on the phone: the jar and its files unpacked, with some to spare. */
-    private val room: Long = 250L * 1024 * 1024
+    private val room: Long = 250L * 1024 * 1024,
+    private val availableSpace: (File) -> Long = File::getUsableSpace,
+    private val openArchive: (File) -> ZipFile = ::ZipFile
 ) {
     private val files get() = File(dir, "files")
 
@@ -60,13 +62,13 @@ internal class UniDic(
 
     /** Fetches the jar Maven Central has UniDic in, and unpacks its files, when there's room for them. */
     private fun fetched(): Boolean {
-        if (dir.apply { mkdirs() }.usableSpace < room) return false
+        if (availableSpace(dir.apply { mkdirs() }) < room) return false
         val jar = File(dir, "unidic.jar")
         val unpacking = File(dir, "files.part")
         try {
             if (!client.fetchChecked(url, sha256, jar)) return false
             unpacking.mkdirs()
-            ZipFile(jar).use { zip ->
+            openArchive(jar).use { zip ->
                 // Only the dictionary's own files, by the names known here, so nothing in the jar picks where one lands.
                 for (name in NAMES) {
                     // A jar without all of them is no use.
