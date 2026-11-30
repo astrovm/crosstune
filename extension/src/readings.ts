@@ -11,14 +11,21 @@ const hangul = /[가-힣]/u;
 const kana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const han = /\p{Script=Han}/u;
 const cyrillicLetter = /\p{Script=Cyrillic}/u;
+/** Hangul's letters, its loose jamo too, as in ㅋㅋ, which the reading leaves as they are. */
+const hangulLetter = /\p{Script=Hangul}/u;
 const letter = /\p{L}/u;
 
 /**
  * The script [lines] are in, when the extension can write it in Latin letters: Korean for any Hangul,
  * Cyrillic when most of the letters are, so a Russian word in an English song doesn't make it Russian.
+ * Null when no line can be written, as a Kazakh song, whose own letters only the app has.
  */
 export function scriptOf(lines: readonly string[]): Script | null {
-  const text = lines.join("");
+  const script = scriptIn(lines.join(""));
+  return script !== null && lines.some((line) => latinLine(line, script) !== "") ? script : null;
+}
+
+function scriptIn(text: string): Script | null {
   if (kana.test(text)) return null;
   if (hangul.test(text)) return "korean";
   if (han.test(text)) return null;
@@ -27,9 +34,13 @@ export function scriptOf(lines: readonly string[]): Script | null {
   return cyrillic * 2 > letters.length ? "cyrillic" : null;
 }
 
-/** [line] in Latin letters; "" for a line that already is, as an English one in a Korean song. */
+/**
+ * [line] in Latin letters; "" for a line that already is, as an English one in a Korean song, and for
+ * one that can't all be: a line half in Latin letters, as Kazakh's қ and ү left, reads worse than none.
+ */
 export function latinLine(line: string, script: Script): string {
   const latin = script === "korean" ? romaja(line) : cyrillicInLatin(line);
+  if ((script === "korean" ? hangulLetter : cyrillicLetter).test(latin)) return "";
   return lettersOf(latin) === lettersOf(line) ? "" : latin;
 }
 

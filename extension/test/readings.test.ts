@@ -60,6 +60,19 @@ test("Russian, Ukrainian and the rest read as they're said", () => {
   assert.equal(cyrillicInLatin("мой"), "moy");
 });
 
+test("a line with letters left that only the app can write gets no Latin letters, nor a song with no other", () => {
+  // Kazakh's қ, ү, і and Mongolian's ө, ү aren't in the map: the app writes them with Android's letters-to-Latin.
+  assert.equal(latinLine("Мен сені сүйемін, Қазақстан", "cyrillic"), "");
+  assert.equal(latinLine("Миний хайртай Монгол орон, өндөр уул", "cyrillic"), "");
+  assert.equal(scriptOf(["Мен сені сүйемін, Қазақстан", "Қазақ елі"]), null);
+  // A Mongolian line in Russian's letters alone is still written.
+  assert.equal(latinLine("Би чамд хайртай", "cyrillic"), "Bi chamd khayrtay");
+  assert.equal(scriptOf(["Миний хайртай Монгол орон, өндөр уул", "Би чамд хайртай"]), "cyrillic");
+  // Korean's loose jamo, as in ㅋㅋ, aren't syllables the reading knows.
+  assert.equal(romaja("좋아ㅋㅋ"), "joaㅋㅋ");
+  assert.equal(latinLine("좋아ㅋㅋ", "korean"), "");
+});
+
 test("a line already in Latin letters isn't written out again", () => {
   assert.equal(latinLine("baby, I love you", "korean"), "");
   assert.equal(latinLine("Oh, baby", "cyrillic"), "");
