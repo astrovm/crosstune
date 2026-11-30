@@ -113,6 +113,34 @@ public class GeneratedCodeTest {
         assertFalse(generated(nullableEnumOrdinal(false), Opcodes.IFNONNULL));
     }
 
+    @Test
+    public void aFalseReturnIsEquivalentOnlyWhenEveryIncomingValueIsZero() {
+        assertTrue(onlyReturnsFalse(Opcodes.ICONST_0));
+        assertFalse(onlyReturnsFalse(Opcodes.ICONST_1));
+    }
+
+    private static boolean onlyReturnsFalse(int otherResult) {
+        MethodNode method = new MethodNode(Opcodes.ACC_STATIC, "fetch", "(Z)Z", null, null);
+        Label other = new Label();
+        Label done = new Label();
+        method.visitVarInsn(Opcodes.ILOAD, 0);
+        method.visitJumpInsn(Opcodes.IFEQ, other);
+        method.visitInsn(Opcodes.ICONST_0);
+        method.visitVarInsn(Opcodes.ISTORE, 1);
+        method.visitJumpInsn(Opcodes.GOTO, done);
+        method.visitLabel(other);
+        method.visitInsn(otherResult);
+        method.visitVarInsn(Opcodes.ISTORE, 1);
+        method.visitLabel(done);
+        method.visitVarInsn(Opcodes.ILOAD, 1);
+        method.visitVarInsn(Opcodes.ISTORE, 2);
+        method.visitVarInsn(Opcodes.ILOAD, 2);
+        method.visitInsn(Opcodes.IRETURN);
+        method.visitMaxs(1, 3);
+        GeneratedCode code = GeneratedCode.of(SCREEN, OBJECT, method);
+        return code != null && code.returnsOnlyFalse(method.instructions.size() - 1);
+    }
+
     private static MethodNode nullableEnumOrdinal(boolean compose) {
         MethodNode method = new MethodNode(Opcodes.ACC_STATIC, "status", "(Ljava/lang/Enum;L" + COMPOSER + ";I)Z", null, null);
         Label present = new Label();

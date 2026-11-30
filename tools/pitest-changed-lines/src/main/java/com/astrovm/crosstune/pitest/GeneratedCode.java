@@ -87,6 +87,31 @@ final class GeneratedCode {
         return !sources.isEmpty() && sources.stream().allMatch(source -> source.getOpcode() == Opcodes.ACONST_NULL);
     }
 
+    /** A false return is unchanged even when Kotlin saves it in locals while closing files or running finally. */
+    boolean returnsOnlyFalse(int index) {
+        if (method.instructions.get(index).getOpcode() != Opcodes.IRETURN || !method.desc.endsWith(")Z")) return false;
+        Frame<SourceValue> frame = frames[index];
+        return frame != null && frame.getStackSize() == 1 && onlyZero(frame.getStack(0), new HashSet<>());
+    }
+
+    private boolean onlyZero(SourceValue value, Set<AbstractInsnNode> path) {
+        if (value.insns.isEmpty()) return false;
+        for (AbstractInsnNode source : value.insns) {
+            if (source.getOpcode() == Opcodes.ICONST_0) continue;
+            if (!(source instanceof VarInsnNode local) || !path.add(source)) return false;
+            Frame<SourceValue> at = frames[method.instructions.indexOf(source)];
+            if (at == null) return false;
+            SourceValue before = switch (local.getOpcode()) {
+                case Opcodes.ILOAD -> at.getLocal(local.var);
+                case Opcodes.ISTORE -> at.getStack(at.getStackSize() - 1);
+                default -> null;
+            };
+            if (before == null || !onlyZero(before, path)) return false;
+            path.remove(source);
+        }
+        return true;
+    }
+
     /** The compiler visits every vararg to update its change mask. The later loop that uses the arguments stays in scope. */
     private static boolean composeVarargCheck(AbstractInsnNode instruction) {
         if (!(instruction instanceof JumpInsnNode done) || done.getOpcode() != Opcodes.IF_ICMPGE) return false;

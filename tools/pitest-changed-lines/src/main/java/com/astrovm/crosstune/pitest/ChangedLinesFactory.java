@@ -130,7 +130,9 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
             return methods.computeIfAbsent(method, node -> Optional.ofNullable(GeneratedCode.of(clazz.name().asInternalName(), clazz.rawNode().superName, node)))
                 .map(generated -> generated.at(mutation.getInstructionIndex()) ||
                     mutation.getDescription().startsWith("replaced return value with null for ") &&
-                        generated.returnsOnlyNull(mutation.getInstructionIndex()))
+                        generated.returnsOnlyNull(mutation.getInstructionIndex()) ||
+                    mutation.getDescription().startsWith("replaced boolean return with false for ") &&
+                        generated.returnsOnlyFalse(mutation.getInstructionIndex()))
                 .orElse(false);
         }
 
