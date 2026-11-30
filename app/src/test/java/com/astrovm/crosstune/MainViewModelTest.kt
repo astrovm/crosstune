@@ -4650,8 +4650,13 @@ class MainViewModelTest {
         until("done playing it") { !model.uiState.playingResult }
         assertNotNull(model.uiState.player)
         assertEquals(0, playback.cameBack)
+        // Between the two, Spotify buffers for about a second with nothing marked, as the phone logged.
+        playback.playsAd = null
+        pass(1_000)
+        playback.playsAd = spotify
         pass(30_000)
         assertNotNull(model.uiState.player)
+        assertEquals(0, playback.cameBack)
         // Then the song, from its start: left once it plays, with the player on it.
         playback.playsAd = null
         playback.playing.value = Following(PlaybackClock(101, SystemClock.elapsedRealtime(), playing = true), "Music", canSeek = true, appPackage = spotify)
