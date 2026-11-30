@@ -52,6 +52,9 @@ class SongNamesVersionTest {
         }
         // "Inst." and "MR" are short for other words too, and a word holding "instrumental" is another word.
         for (album in listOf("Album", "", "Live at MIT Inst.", "Mr. Album", "Instrumentalists")) assertFalse(album, SongNames.albumOfInstrumentals(album))
+        // With other words in its tag, a short form says something else; with "Ver." alone it still says so.
+        assertFalse(SongNames.albumOfInstrumentals("Album (Inst. Tokyo)"))
+        assertTrue(SongNames.albumOfInstrumentals("Album (Inst. Ver.)"))
     }
 
     @Test

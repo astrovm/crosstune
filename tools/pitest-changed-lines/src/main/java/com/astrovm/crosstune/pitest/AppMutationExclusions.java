@@ -147,6 +147,43 @@ final class AppMutationExclusions {
                 closedAsset(mutation, method, change);
             // The framework's tile callback is empty. The calls that open lyrics or paste a link are tested.
             case "LyricsTileService.kt", "ClipboardTileService.kt" -> change.equals(CALL + "android/service/quicksettings/TileService::onClick");
+            // At an anchor's own letter, the anchors on either side give that anchor's time; `after == 0` is checked first.
+            case "BorrowedTimings.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/BorrowedTimings") &&
+                method.equals("timeAt") && change.equals("changed conditional boundary");
+            // Pass 0 sees one block at the window's far edge, which the next blocks always outweigh, so it never holds a peak.
+            // Bin 1015 is near 7.9 kHz, above every band, so a peak there is dropped anyway.
+            case "ShazamSignature.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/ShazamSignature") &&
+                change.equals("changed conditional boundary") &&
+                (method.equals("peaks") && mutation.getLineNumber() == 76 || method.equals("pickPeaks") && mutation.getLineNumber() == 90);
+            // An app's own icon sits beside its name, which the row says. An empty saved name matches no package, so no row changes.
+            case "Choices.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/ChoicesKt") &&
+                (method.equals("PackageIcon-rAjV9yQ") || method.equals("appsToStop") && change.equals("changed conditional boundary"));
+            // Word sets of one size that hold each other are equal, so which is called the shorter changes nothing.
+            case "SongNames.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/SongNames") &&
+                method.equals("titleWordsMatch") && change.equals("changed conditional boundary") && mutation.getLineNumber() == 884;
+            // A chain has each line once, so two beside are never one line. With one word heard or written no two pairs line
+            // up, and a line needs two, so found's loops may skip it. Words likeness compares have two letters at least.
+            case "SungTiming.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/SungTiming") &&
+                change.equals("changed conditional boundary") && (method.equals("backed") && mutation.getLineNumber() == 293 ||
+                    method.equals("found") && mutation.getLineNumber() == 378 ||
+                    method.equals("likeness") && (mutation.getLineNumber() == 504 || mutation.getLineNumber() == 507));
+            // A page's title is trimmed, so a spaced dash never starts it, and of two dashes found at one place either is the last.
+            // A dash or a Japanese letter at the very start leaves no song before it, which is none too.
+            case "MetadataParsers.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MetadataParsers") &&
+                change.equals("changed conditional boundary") && (method.equals("beforeDescription") && mutation.getLineNumber() == 441 ||
+                    method.equals("beforeItInJapanese") && (mutation.getLineNumber() == 645 || mutation.getLineNumber() == 647));
+            // No letters add 0.001 to 0.006 columns, as none is that narrow, so a start is never just that far past the best.
+            // The offset at a letter's end is set again right after its loop. Only letters and digits are keyed, and both
+            // ends of the full-width range are marks.
+            case "Chords.kt" -> change.equals("changed conditional boundary") && (
+                mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/ChordSheets") && (
+                    method.equals("letterAt") && (mutation.getLineNumber() == 412 || mutation.getLineNumber() == 414) ||
+                    method.equals("estimatedOffsets") && mutation.getLineNumber() == 883) ||
+                mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/ChordSheets$Letters") &&
+                    method.equals("key") && mutation.getLineNumber() == 933);
+            // Both returns inside the recording's use already return null.
+            case "SungWords.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/SingingListener") &&
+                method.equals("hear") && change.startsWith("replaced return value with null") && mutation.getLineNumber() == 131;
             default -> false;
         };
     }

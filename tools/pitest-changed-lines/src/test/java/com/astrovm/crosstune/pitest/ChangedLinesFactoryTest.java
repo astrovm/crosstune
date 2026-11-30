@@ -359,6 +359,80 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void equivalentBoundariesDoNotHideTheRestOfTheirMethod() {
+        String timings = "com/astrovm/crosstune/BorrowedTimings";
+        String timeAt = "(ILjava/util/List;)J";
+        String boundary = "changed conditional boundary";
+        assertTrue(AppMutationExclusions.ignore(changedCall(timings, "BorrowedTimings.kt", "timeAt", timeAt, boundary)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(timings, "BorrowedTimings.kt", "timeAt", timeAt, "Replaced integer subtraction with addition")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(timings, "BorrowedTimings.kt", "lineUp", "(Ljava/lang/String;Ljava/lang/String;)[I", boundary)));
+        String shazam = "com/astrovm/crosstune/ShazamSignature";
+        String peaks = "([[D[[DIILjava/util/Map;)V";
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(shazam, "ShazamSignature.kt", "pickPeaks", peaks, boundary), 90)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(shazam, "ShazamSignature.kt", "pickPeaks", peaks, boundary), 92)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(shazam, "ShazamSignature.kt", "pickPeaks", peaks, "negated conditional"), 90)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(shazam, "ShazamSignature.kt", "peaks", "([S)Ljava/util/Map;", boundary), 76)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(shazam, "ShazamSignature.kt", "peaks", "([S)Ljava/util/Map;", boundary), 90)));
+        String choices = "com/astrovm/crosstune/ChoicesKt";
+        String apps = "(Lcom/astrovm/crosstune/UiState;Landroidx/compose/runtime/Composer;I)Ljava/util/List;";
+        assertTrue(AppMutationExclusions.ignore(changedCall(choices, "Choices.kt", "appsToStop", apps, boundary)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(choices, "Choices.kt", "appsToStop", apps, "negated conditional")));
+        String icon = "(Ljava/lang/String;FLandroidx/compose/runtime/Composer;II)V";
+        assertTrue(AppMutationExclusions.ignore(changedCall(choices, "Choices.kt", "PackageIcon-rAjV9yQ", icon, "removed call to androidx/compose/foundation/ImageKt::Image-5h-nEew")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(choices, "Choices.kt", "StepProgress", "(IILandroidx/compose/runtime/Composer;I)V",
+            "removed call to androidx/compose/material3/ProgressIndicatorKt::LinearProgressIndicator-GJbTh5U")));
+        String names = "com/astrovm/crosstune/SongNames";
+        String words = "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z";
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(names, "SongNames.kt", "titleWordsMatch", words, boundary), 884)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(names, "SongNames.kt", "titleWordsMatch", words, boundary), 881)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(names, "SongNames.kt", "wordsMatch", "(Ljava/lang/String;Ljava/lang/String;)Z", boundary), 884)));
+        String timing = "com/astrovm/crosstune/SungTiming";
+        String chain = "(Ljava/util/List;Ljava/util/Map;)Ljava/util/List;";
+        String found = "(Ljava/util/List;Ljava/util/List;)Ljava/util/List;";
+        String alike = "(Ljava/lang/String;Ljava/lang/String;)D";
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "backed", chain, boundary), 293)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "found", found, boundary), 378)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 504)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 507)));
+        // Their other boundaries, and other changes on those lines, are still listed.
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "backed", chain, boundary), 296)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "found", found, boundary), 388)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 502)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "found", found, "negated conditional"), 378)));
+        String parsers = "com/astrovm/crosstune/MetadataParsers";
+        String text = "(Ljava/lang/String;)Ljava/lang/String;";
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(parsers, "MetadataParsers.kt", "beforeDescription", text, boundary), 441)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(parsers, "MetadataParsers.kt", "beforeItInJapanese", text, boundary), 645)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(parsers, "MetadataParsers.kt", "beforeItInJapanese", text, boundary), 647)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(parsers, "MetadataParsers.kt", "beforeDescription", text, boundary), 442)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(parsers, "MetadataParsers.kt", "beforeItInJapanese", text, "negated conditional"), 648)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(parsers, "MetadataParsers.kt", "splitBy", text, boundary), 441)));
+        String sheets = "com/astrovm/crosstune/ChordSheets";
+        String letterAt = "(Ljava/lang/String;IZ)I";
+        String offsets = "(Ljava/lang/String;)[J";
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(sheets, "Chords.kt", "letterAt", letterAt, boundary), 412)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(sheets, "Chords.kt", "letterAt", letterAt, boundary), 414)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(sheets, "Chords.kt", "estimatedOffsets", offsets, boundary), 883)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(sheets + "$Letters", "Chords.kt", "key", "(C)C", boundary), 933)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(sheets, "Chords.kt", "letterAt", letterAt, boundary), 413)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(sheets, "Chords.kt", "letterAt", letterAt, "negated conditional"), 412)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(sheets, "Chords.kt", "key", "(C)C", boundary), 933)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(sheets + "$Letters", "Chords.kt", "firstOf", "(I)I", boundary), 933)));
+        String listener = "com/astrovm/crosstune/SingingListener";
+        String hear = "(Ljava/lang/String;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;";
+        String nullHear = "replaced return value with null for com/astrovm/crosstune/SingingListener::hear";
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(listener, "SungWords.kt", "hear", hear, nullHear), 131)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(listener, "SungWords.kt", "hear", hear, nullHear), 149)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(listener, "SungWords.kt", "hear", hear, "negated conditional"), 131)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(listener, "SungWords.kt", "hearAgain", hear, nullHear), 131)));
+    }
+
+    /** The same mutant, on [line] of its file. */
+    private static MutationDetails at(MutationDetails mutation, int line) {
+        return new MutationDetails(mutation.getId(), mutation.getFilename(), mutation.getDescription(), line, 0);
+    }
+
+    @Test
     public void recognizerFrameworkWiringDoesNotHideTheLabelOrTheLaunch() {
         String file = "SongRecognizers.kt";
         String recognizer = "com/astrovm/crosstune/SongRecognizer";

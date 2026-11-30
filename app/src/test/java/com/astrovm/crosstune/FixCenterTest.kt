@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Looper
 import android.provider.Settings
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -145,6 +146,11 @@ class FixCenterTest {
     private fun shown(text: String) = composeRule.onAllNodes(hasText(text) or hasContentDescription(text)).fetchSemanticsNodes().isNotEmpty()
 
     private fun assertShown(vararg texts: String) = texts.forEach { assertTrue("'$it' not shown", shown(it)) }
+
+    /** Whether the steps' bar is filled to [part]. */
+    private fun barAt(part: Float) =
+        composeRule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(part, 0f..1f)))
+            .fetchSemanticsNodes().isNotEmpty()
 
     private fun assertAbsent(vararg texts: String) = texts.forEach { assertFalse("'$it' shown", shown(it)) }
 
@@ -306,6 +312,8 @@ class FixCenterTest {
         openFixes()
         click(string(R.string.fix_one_by_one))
         assertShown(string(R.string.setup_step, 1, 3), string(R.string.setup_check_app, "Spotify"))
+        // The bar is a third of the way.
+        waitUntil { barAt(1 / 3f) }
         click(string(R.string.open_app_link_settings_button, "Spotify"))
         val started = checkNotNull(nextStarted()) { "Expected nextStarted() to be non-null" }
         assertEquals(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, started.action)
@@ -314,6 +322,7 @@ class FixCenterTest {
         appKeepsLinks = false
         comeBack()
         waitUntil { shown(string(R.string.setup_step, 2, 3)) }
+        waitUntil { barAt(2 / 3f) }
     }
 
     @Test
