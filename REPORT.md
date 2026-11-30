@@ -293,8 +293,50 @@ So the "Main -> now" counts a PR shows compare it with an older `main`, not with
 
 ## 8. Branch
 
-1. `fix/matcher-cases`, head `4481be428e7361b6d0508090e7a19d51fa617a88`.
+1. `fix/matcher-cases`, head `fb6595241271e6e3b89ac3b1194a7a9d98deb1d7` (PR #1371). Sections 1 to 7 describe its first commit, `4481be42`. Section 9 has the later commits.
 2. This report: `scratch/matcher-cases-report`. It holds only `REPORT.md`.
+
+## 9. Follow-ups
+
+PR #1371 takes draft issues B and C as fixes. Three commits on `fix/matcher-cases`, on top of `4481be42`, with no rebase and no force push. `origin/main` was still `120956a6` at each push.
+
+### 9.1 `4fb45fd1` fix(matchcheck): stop collecting when YouTube Music gives no song rows (draft issue B)
+
+1. `collect.py` counts the song rows in each song search's answer (`song_rows`). It stops after 5 searches answered with an empty songs shelf and none with a row (`EMPTY_SHELVES_TO_STOP`), or at the end when fewer were made. It writes no `songs.json` then. The message says that a datacenter IP gets no song rows, and to collect from a home connection into a new OUT folder, as `OUT/raw` keeps the empty answers.
+2. A search that fails (no answer) does not count as empty.
+3. The docstring says that collection needs a home connection.
+4. New `scripts/matchcheck/test_collect.py`, with made-up answers and no network (`collect.fetch` patched; songs "Fake Song" and `偽の歌` by "Fake Band 0" and so on):
+   1. `song_rows` counts 0 in a "No results" answer and in no answer, and 2 in a shelf of 2 rows.
+   2. 8 artists, every shelf empty: it stops after 5 song searches, with the message, and writes no `songs.json`.
+   3. 2 artists, every shelf empty: it stops at the end, after 2.
+   4. 8 artists, a row in the second search only: it runs all 8 and writes `songs.json`.
+5. Runs:
+   1. The 4 new tests on the old `collect.py`: 4 errors (the names they test do not exist yet).
+   2. `python3 scripts/unittests.py scripts/matchcheck`: 24 tests, OK.
+   3. `ruff check scripts/matchcheck/collect.py scripts/matchcheck/test_collect.py` with the pinned ruff 0.17.6 (a venv from `scripts/ruff-requirements.txt`): "All checks passed!". `ruff check .`: "All checks passed!".
+
+### 9.2 `2d0230f8` fix(scripts): name a test folder under scripts/ by its name in unittests.py
+
+1. Found while running the asked command: `python3 scripts/unittests.py matchcheck` failed with "ImportError: Start directory is not importable: '/home/user/crosstune/matchcheck'". The script read each name only as a path from where it runs.
+2. Now a name that is no folder from there is looked for under `scripts/` (`named_folder`). A path that is a folder still wins. A name that is neither stays the path it says, so the run names it as failed, as before. The docstring shows the short form.
+3. New test `test_a_folder_is_named_by_its_path_or_by_its_name_under_scripts` in `scripts/test_unittests.py`.
+4. Runs:
+   1. The new test on the old `unittests.py`: 1 error.
+   2. `python3 scripts/unittests.py scripts`: 64 tests, OK.
+   3. `python3 scripts/unittests.py matchcheck`: runs `scripts/matchcheck`, 24 tests, OK.
+   4. `ruff check` (0.17.6) on `scripts/unittests.py` and `scripts/test_unittests.py`: "All checks passed!".
+
+### 9.3 `fb659524` test(matcher): store main's answers of today for MatcherCasesTest (draft issue C)
+
+1. `app/src/test/resources/matcher-matrix-main.tsv.gz` and `matcher-fuzz-main.tsv.gz` are now `gzip -n` of `app/build/matcher-matrix-now.tsv` and `matcher-fuzz-now.tsv` from this branch's `-PmatcherFull` run at `4481be42`. Before gzip, each was compared with `origin/main` `120956a6`'s own output from section 2.1: byte-identical. So the files hold `main`'s answers today. This is the second way `CONTRIBUTING.md` gives, the `-now.tsv` files gzipped. `onMain` writes the same lines.
+2. The other files the test reads or writes:
+   1. `matcher-snapshot.tsv.gz` is read. `aFewSearchesOpenWhatThisBranchOpened` asserts it equals what the branch opens, and it passes on both runs below. So it is current. Not written again.
+   2. `matcher-right-losses` is only written (`build/matcher-right-losses-now.tsv`), never read. Nothing to store.
+   3. `app/src/test/resources/matcher/*.json.gz` are captured service answers for other tests (`ExactMatcherTest`, `MatcherRealAnswersTest`, `MatcherRecordingEvidenceTest`), not `main`'s answers. Not touched.
+3. Runs, on `4481be42` with the two new files in the working tree (the script commits came later and touch no app code):
+   1. `./gradlew :app:testDebugUnitTest --tests '*MatcherCasesTest*' -PmatcherFull`: 53 tests, 0 failures, 13 min 33 s. "Main -> now": all 580,258 cell-modes (82,894 cells × 7 modes) and all 28,000 made-up-search modes (4,000 × 7) are "same answer" (`X -> X`). Every other count is 0: no "different wrong row", no "different unproved row", no change of verdict. 0 "Right result changed" lines. `build/matcher-matrix-now.tsv` and `matcher-fuzz-now.tsv` are byte-identical to `main`'s output again. The right-losses file is empty.
+   2. `./gradlew :app:testDebugUnitTest --tests '*MatcherCasesTest*'` (one in 20): 53 tests, 0 failures, 55 s. 29,015 cell-modes and 1,400 made-up-search modes, all "same answer", every other count 0.
+4. Signed out, `-PmatcherFull`, cells: right → right 37,570, wrong → wrong 30,763, nothing → nothing 14,561 (82,894 in all). Made-up searches: right → right 340, wrong → wrong 1,055, nothing → nothing 2,536, can't tell → can't tell 69 (4,000 in all). Section 2.1's counts against the old files read right → right 37,253 and wrong → nothing 9,924: those were the old `main`, not this branch.
 
 ## Appendix: scripts
 
