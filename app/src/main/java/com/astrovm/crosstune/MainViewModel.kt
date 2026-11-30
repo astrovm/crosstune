@@ -319,10 +319,8 @@ internal class MainViewModel(
         UiState(
             linksInCrosstune = preferences.getBoolean(KEY_LINKS_IN_CROSSTUNE, false),
             playRightAway = preferences.getBoolean(KEY_PLAY_RIGHT_AWAY, true),
-            cleanLinks = preferences.getBoolean(KEY_CLEAN_LINKS, true),
             offlineSpaceMb = preferences.getInt(KEY_OFFLINE_SPACE, OFFLINE_SPACE_MB),
             offlineLikes = preferences.getBoolean(KEY_OFFLINE_LIKES, true),
-            shareSheetApps = preferences.getBoolean(KEY_SHARE_SHEET_APPS, true),
             wakesForNextSong = preferences.getBoolean(KEY_WAKES_FOR_NEXT_SONG, false),
             onlyMusicVideos = preferences.getBoolean(KEY_ONLY_MUSIC_VIDEOS, true),
             theme = ThemeMode.entries.firstOrNull { it.name == preferences.getString(KEY_THEME, null) } ?: ThemeMode.SYSTEM,
@@ -330,7 +328,6 @@ internal class MainViewModel(
             pureBlack = preferences.getBoolean(KEY_PURE_BLACK, false),
             playingBar = preferences.getBoolean(KEY_PLAYING_BAR, true),
             linesEarlyMs = preferences.getLong(KEY_LINES_EARLY, LINES_EARLY_MS),
-            nextLineAheadMs = preferences.getLong(KEY_NEXT_LINE_AHEAD, nextLineAheadBefore()),
             visuals = preferences.getBoolean(KEY_VISUALS, true),
             visualsShade = preferences.getFloat(KEY_VISUALS_SHADE, DEFAULT_VISUALS_SHADE),
             visualsSettings = VisualsStore(preferences).load(),
@@ -2669,11 +2666,12 @@ internal class MainViewModel(
         }
     }
 
-    /** The offer's way: where the song is, or a search where it was going. */
-    fun takeNotFoundOffer(original: Boolean) {
+    /** The offer's way: where the song is, or a search where it was going; with [remember], the way taken from then on. */
+    fun takeNotFoundOffer(original: Boolean, remember: Boolean = false) {
         val offer = uiState.notFoundOffer ?: return
         uiState = uiState.copy(notFoundOffer = null)
         val link = offer.original
+        if (remember) selectNotFoundAction(if (original && link != null) NotFoundAction.ORIGINAL else NotFoundAction.SEARCH)
         effectChannel.trySend(
             if (original && link != null) opening(link.url, link.service?.packageName, finishAfterOpen = false, song = offer.song)
             else opening(offer.searchUrl.forSharing(), offer.destination.packageName, finishAfterOpen = false, song = offer.song)
@@ -4367,21 +4365,6 @@ internal class MainViewModel(
     fun setLinesEarly(ms: Long) {
         preferences.edit { putLong(KEY_LINES_EARLY, ms) }
         uiState = uiState.copy(linesEarlyMs = ms)
-    }
-
-    /**
-     * How far ahead the next line brightens for one who hasn't set it since it could be set. Before, it
-     * was only on or off: on is the second it was then, off stays off, and never touched gets the default.
-     */
-    private fun nextLineAheadBefore(): Long = when {
-        !preferences.contains(KEY_NEXT_LINE_FIRST) -> NEXT_LINE_AHEAD_DEFAULT_MS
-        preferences.getBoolean(KEY_NEXT_LINE_FIRST, false) -> NEXT_LINE_AHEAD_MS
-        else -> 0
-    }
-
-    fun setNextLineAhead(ms: Long) {
-        preferences.edit { putLong(KEY_NEXT_LINE_AHEAD, ms) }
-        uiState = uiState.copy(nextLineAheadMs = ms)
     }
 
     /** Kept only once let go, [save], rather than at every step of the slider. */
@@ -6219,16 +6202,6 @@ internal class MainViewModel(
         preferences.edit { putBoolean(KEY_WAKES_FOR_NEXT_SONG, enabled) }
     }
 
-    fun setShareSheetApps(enabled: Boolean) {
-        uiState = uiState.copy(shareSheetApps = enabled)
-        preferences.edit { putBoolean(KEY_SHARE_SHEET_APPS, enabled) }
-    }
-
-    fun setCleanLinks(enabled: Boolean) {
-        uiState = uiState.copy(cleanLinks = enabled)
-        preferences.edit { putBoolean(KEY_CLEAN_LINKS, enabled) }
-    }
-
     /** Whether the phone's on a network that costs no data, the only one songs kept offline are fetched on. */
     private var unmetered = false
 
@@ -6373,7 +6346,7 @@ internal class MainViewModel(
         sungReadings?.takeIf { uiState.learning.reads }?.of(song, lines, read) { uiState.learning.reads }
 
     /** Saved links keep what the service returned, so turning the setting off brings it back. */
-    private fun String.forSharing(): String = if (uiState.cleanLinks) TrackingLinks.clean(this) else this
+    private fun String.forSharing(): String = TrackingLinks.clean(this)
 
     fun dismissLinkSettingsHelper() {
         uiState = uiState.copy(showLinkSettingsHelper = false)
@@ -6416,7 +6389,6 @@ internal class MainViewModel(
         private const val KEY_DISMISSED_NOTICES = "dismissed_notices"
         private const val KEY_ASK_EACH_TIME = "ask_each_time"
         private const val KEY_EXACT_MATCH = "exact_match"
-        private const val KEY_CLEAN_LINKS = "clean_links"
         private const val KEY_OFFLINE_SPACE = "offline_space_mb"
         private const val KEY_OFFLINE_LIKES = "offline_likes"
 
@@ -6424,7 +6396,6 @@ internal class MainViewModel(
         const val OFFLINE_SPACE_MB = 200
         /** As Android counts them when it shows a size. */
         const val BYTES_PER_MB = 1000L * 1000
-        private const val KEY_SHARE_SHEET_APPS = "share_sheet_apps"
         /** Read by the play queue too, which plays on with no screen open. */
         const val KEY_WAKES_FOR_NEXT_SONG = "wakes_for_next_song"
         private const val KEY_SHOW_SONG_FIRST = "show_song_first"
@@ -6436,8 +6407,6 @@ internal class MainViewModel(
         private const val KEY_PURE_BLACK = "pure_black"
         private const val KEY_PLAYING_BAR = "playing_bar"
         private const val KEY_LINES_EARLY = "lines_early_ms"
-        private const val KEY_NEXT_LINE_FIRST = "next_line_first"
-        private const val KEY_NEXT_LINE_AHEAD = "next_line_ahead_ms"
         private const val KEY_VISUALS = "visuals"
         private const val KEY_VISUALS_SHADE = "visuals_shade"
         private const val KEY_READINGS = "lyrics_readings"

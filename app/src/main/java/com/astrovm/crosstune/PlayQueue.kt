@@ -36,7 +36,7 @@ internal class PlayQueue(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     /** Whether an app is installed; see [sameApp]. */
     private val installed: (String) -> Boolean = { false },
-    /** Whether the screen's turned on for Spotify to play the next song, as set in Advanced. */
+    /** Whether the screen's turned on for Spotify to play the next song, as set in Settings. */
     private val wakes: () -> Boolean = { false }
 ) {
     private var playing: Playing? = null
