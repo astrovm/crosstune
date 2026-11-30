@@ -22,9 +22,11 @@
     <string name="settings_button">設定</string>
     <string name="settings_title">設定</string>
     <string name="settings_where_you_listen">聴いているアプリ</string>
-    <string name="settings_links_section">リンク</string>
     <string name="settings_default_label">音楽アプリ</string>
-    <string name="setting_show_in_crosstune_first">先に Crosstune で表示</string>
+    <string name="setting_link_opens">リンクを開いたとき</string>
+    <string name="link_plays_in">%1$sで再生</string>
+    <string name="link_shows">Crosstune で表示</string>
+    <string name="link_shows_and_plays">表示してから再生</string>
     <string name="settings_about_title">アプリ情報</string>
     <string name="settings_licenses">ライセンス</string>
     <string name="license_show">ライセンスを表示</string>
@@ -41,8 +43,6 @@
     <string name="custom_template_label">検索 URL</string>
     <string name="custom_template_hint">曲名を入れる場所に {query} を書きます（例: https://example.com/search?q={query}）</string>
     <string name="custom_template_invalid">名前と、{query} を含む URL を入力してください。</string>
-    <string name="settings_advanced_title">詳細設定</string>
-    <string name="settings_appearance_title">表示</string>
     <string name="chatgpt_use_plan">ChatGPT の有料プランを使う</string>
     <string name="chatgpt_continue">ChatGPT で続行</string>
     <string name="chatgpt_manage_usage">使用状況を管理</string>
@@ -75,22 +75,16 @@
     <string name="type_artist">アーティスト</string>
     <string name="type_playlist">プレイリスト</string>
 
-    <string name="setting_play_right_away">すぐに再生</string>
     <string name="show_song_short">曲を表示</string>
-    <string name="setting_play_right_away_search">対応していなければ検索します。</string>
     <string name="setting_not_found">曲が見つからないとき</string>
     <string name="not_found_ask">確認する</string>
     <string name="not_found_original">元のアプリで開く</string>
     <string name="not_found_search">とにかく検索する</string>
+    <string name="not_found_remember">次回から確認しない</string>
     <string name="not_found_on">%1$s にはありません</string>
     <string name="search_anyway">%1$s でとにかく検索</string>
-    <string name="setting_clean_links">リンクからトラッキングを削除</string>
-    <string name="setting_clean_links_description">\?si= や utm_ などを取り除きます。</string>
-    <string name="setting_share_sheet_apps">共有メニューのアプリ</string>
-    <string name="setting_share_sheet_apps_description">共有メニューに音楽アプリを表示します。</string>
-    <string name="settings_playing_section">再生</string>
     <string name="setting_wakes_for_next_song">Spotify の次の曲のために画面をつける</string>
-    <string name="setting_wakes_for_next_song_description">画面がオフのとき、Spotify は画面がつくまでリストの次の曲を再生しません。曲が終わるたびに画面をつけ、時間がたつとまた消えます。</string>
+    <string name="setting_wakes_for_next_song_description">曲が終わるたびに画面をつけ、Spotify が次の曲を再生できるようにします。</string>
     <string name="setting_language">言語</string>
     <string name="language_system_default">システムのデフォルト</string>
     <string name="matching_text">一致する項目を探しています…</string>
@@ -106,7 +100,7 @@
     <string name="offline_out_of_space">オフライン用の空きがありません。設定で上限を上げてください</string>
     <string name="setting_offline_space">オフラインの曲に使う容量</string>
     <string name="setting_offline_likes">音楽アプリにもダウンロード</string>
-    <string name="setting_offline_likes_description">オフライン用に保存した曲を、再生されたときに音楽アプリで「いいね」します。アプリ側で「いいね」した曲のダウンロードをオンにしてください。</string>
+    <string name="setting_offline_likes_description">保存した曲を音楽アプリで「いいね」します。アプリ側で「いいね」した曲のダウンロードをオンにしてください。</string>
     <string name="setting_offline_space_used">%1$s 使用中</string>
     <string name="more_button">もっと見る</string>
     <string name="history_title">最近</string>
@@ -242,7 +236,6 @@
     <string name="setting_skip_heavy_visuals_description">この端末でカクつくもの。</string>
     <string name="setting_visuals_change">切り替え間隔</string>
     <string name="visuals_change_never">しない</string>
-    <string name="setting_visuals_list">表示するビジュアル</string>
     <string name="visuals_list_summary">%2$d 個中 %1$d 個オン</string>
     <string name="visual_heavy">この端末には重すぎます</string>
     <string name="visual_show">これを表示</string>
@@ -275,12 +268,8 @@
     <string name="setting_pure_black">純黒</string>
     <string name="setting_playing_bar">再生中の曲を表示</string>
     <string name="setting_lines_early">行を早めに表示</string>
-    <string name="setting_next_line_first">次の行を先に明るくする</string>
-    <string name="setting_off">オフ</string>
     <string name="follow_help_title">歌詞を音楽に合わせる</string>
     <string name="follow_turn_on">オンにする</string>
-    <string name="setting_lyrics_follow">歌詞を音楽アプリに合わせる</string>
-    <string name="setting_lyrics_follow_description">通知へのアクセスが必要です。</string>
     <string name="follow_help_app_info">アプリ情報</string>
     <string name="song_search_title">曲</string>
     <string name="song_search_none">「%1$s」に一致する曲がありません。</string>
@@ -310,6 +299,7 @@
     <string name="lyrics_align_center">歌詞を中央にそろえる</string>
     <string name="lyrics_translation_size">翻訳のサイズ</string>
     <string name="lyrics_show_as">表示形式</string>
+    <string name="lyrics_add">追加</string>
     <string name="report_problem">問題を報告</string>
     <string name="report_problem_text">歌詞の間違い、タイミングのずれなど。問題を書いて送信してください。</string>
     <string name="report_by_email">メール</string>

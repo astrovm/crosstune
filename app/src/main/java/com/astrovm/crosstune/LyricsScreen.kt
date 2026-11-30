@@ -190,6 +190,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -731,7 +733,7 @@ private fun LyricsActions(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     // Swiped back, a menu sinks into the bar it came from.
                     Column(Modifier.goingAway(closing, TransformOrigin(0.5f, 1f))) {
-                        LearnMenu(menu == BarMenu.LEARN && state.lyrics.isNotEmpty(), state.learning, state.wordsCentered, actions)
+                        LearnMenu(menu == BarMenu.LEARN && state.lyrics.isNotEmpty(), state, actions)
                         StudyMenu(menu == BarMenu.STUDY && state.lyrics.isNotEmpty(), state, actions, onChooseLines, close)
                         VisualsMenu(menu == BarMenu.VISUALS && state.visuals, state, actions, onOnlyVisuals, close)
                     }
@@ -966,53 +968,111 @@ private val Learning.shows get() = translation || (script != null && reads)
  * three; and a translation, for any.
  */
 @Composable
-private fun LearnMenu(open: Boolean, learning: Learning, centered: Boolean, actions: ScreenActions) {
+private fun LearnMenu(open: Boolean, state: UiState, actions: ScreenActions) {
     if (!open) return
-    MenuCard("lyrics-display-options", vertical = 16.dp) { WordsOptions(learning, actions, centered) }
+    val learning = state.learning
+    MenuCard("lyrics-display-options", vertical = 16.dp) {
+        WordsOptions(
+            learning, actions, state.wordsCentered, folded = true,
+            // What's set once and left waits with the sizes, so the menu fits over the words without scrolling.
+            more = {
+                if (learning.translation) UntranslatedRow(learning.untranslated, actions.onUntranslatedChange)
+                LinesEarlyRow(state.linesEarlyMs, actions.onLinesEarlyChange)
+            }
+        ) {
+            // Under the layer they change: the language the words are put into, and who translates.
+            if (learning.translation) {
+                TranslateIntoRow(learning.into, actions.onTranslateIntoChange)
+                // Signed in with ChatGPT, it or Google Translate; without, Google Translate is all there is.
+                if (state.chatGpt.email != null) TranslationSourceRow(learning.chatGptTranslation, actions.onChatGptTranslationChange)
+            }
+        }
+    }
 }
 
 /** Whether the words are centered: as picked, else on a TV, where they read better from the couch. */
 internal val UiState.wordsCentered get() = learning.centered ?: (phone == Phone.TV)
 
-/** The same display controls in the lyrics menu and in the floating lyrics' settings; [centered] is null where words have no alignment to pick. */
+/**
+ * The same display controls in the lyrics menu and in the floating lyrics' settings; [centered] is null where words have no
+ * alignment to pick. [folded], the sizes, the alignment and [more] wait behind one row; [underLayers] goes right under the layers.
+ */
 @Composable
-internal fun WordsOptions(learning: Learning, actions: ScreenActions, centered: Boolean? = null) {
+internal fun WordsOptions(
+    learning: Learning,
+    actions: ScreenActions,
+    centered: Boolean? = null,
+    folded: Boolean = false,
+    more: @Composable () -> Unit = {},
+    underLayers: @Composable () -> Unit = {}
+) {
     val script = learning.script
     if (script != null) {
         MenuCaption(R.string.lyrics_show_as)
         WordsAsPicker(script, learning.showsAs, actions.onWordsAsChange, learning.fromRomaji)
     }
-    // Readings go over words as written, in the scripts that read otherwise; Latin letters, over any that aren't in them.
+    // Readings go over words as written, in the scripts that read otherwise.
     val readings = (script == Script.JAPANESE || script == Script.CHINESE) && learning.showsAs == WordsAs.WRITTEN
-    val latin = script != null && learning.showsAs != WordsAs.LATIN
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-        if (readings) {
-            LayerChip(R.string.lyrics_reading_options, R.string.lyrics_readings, learning.readings, actions.onReadingsChange, Modifier.weight(1f)) {
-                Text(if (script == Script.JAPANESE) "あ" else "拼", style = MaterialTheme.typography.titleMedium)
-            }
-        }
-        if (latin) {
-            LayerChip(R.string.lyrics_display_latin, R.string.lyrics_romanized, learning.romanized, actions.onRomanizedChange, Modifier.weight(1f)) {
-                Text("Aa", style = MaterialTheme.typography.titleMedium)
-            }
-        }
-        LayerChip(R.string.lyrics_translation, R.string.lyrics_translation, learning.translation, actions.onTranslationChange, Modifier.weight(1f)) {
-            AppIcon(R.drawable.ic_translate, contentDescription = null, modifier = Modifier.size(22.dp))
-        }
-    }
+    LayerChips(learning, actions, readings)
     if (script == Script.JAPANESE && (learning.romanized || learning.showsAs == WordsAs.LATIN)) {
         MenuSwitch(R.string.lyrics_romaji_typed, learning.romajiTyped, style = MaterialTheme.typography.bodyMedium, onChange = actions.onRomajiTypedChange)
     }
     if (script == Script.JAPANESE && learning.showsAs == WordsAs.KANA) {
         MenuSwitch(R.string.lyrics_katakana_as_hiragana, learning.katakanaAsHiragana, style = MaterialTheme.typography.bodyMedium, onChange = actions.onKatakanaAsHiraganaChange)
     }
-    SizeSlider(R.string.lyrics_words_size, learning.wordsScale, MIN_WORDS_SCALE..MAX_WORDS_SCALE, actions.onWordsScaleChange)
-    if (centered != null) AlignPicker(centered, actions.onWordsCenteredChange)
-    if (readings && learning.readings) {
-        SizeSlider(R.string.lyrics_reading_size, learning.readingScale, MIN_READING_SCALE..MAX_READING_SCALE, actions.onReadingScaleChange)
+    underLayers()
+    WordsSizes(learning, actions, centered, readings && learning.readings, folded, more)
+}
+
+/** What can be added to the words, a chip each: [readings] over them, Latin letters over any that aren't in them, and a translation. */
+@Composable
+private fun LayerChips(learning: Learning, actions: ScreenActions, readings: Boolean) {
+    val script = learning.script
+    // Named as "Show as" is, so Latin letters here read as a line added, not as the words shown another way.
+    if (script != null) MenuCaption(R.string.lyrics_add)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        if (readings) {
+            LayerChip(stringResource(R.string.lyrics_reading_options), R.string.lyrics_readings, learning.readings, actions.onReadingsChange, Modifier.weight(1f)) {
+                Text(if (script == Script.JAPANESE) "あ" else "拼", style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        if (script != null && learning.showsAs != WordsAs.LATIN) {
+            LayerChip(stringResource(R.string.lyrics_display_latin), R.string.lyrics_romanized, learning.romanized, actions.onRomanizedChange, Modifier.weight(1f)) {
+                Text("Aa", style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        LayerChip(stringResource(R.string.lyrics_translation), R.string.lyrics_translation, learning.translation, actions.onTranslationChange, Modifier.weight(1f)) {
+            AppIcon(R.drawable.ic_translate, contentDescription = null, modifier = Modifier.size(22.dp))
+        }
     }
-    if (learning.translation) {
-        SizeSlider(R.string.lyrics_translation_size, learning.translationScale, MIN_WORDS_SCALE..MAX_WORDS_SCALE, actions.onTranslationScaleChange)
+}
+
+/** How big each layer is and where the words sit, then [more]; [folded], behind one row until it's tapped, so the menu stays short. */
+@Composable
+private fun WordsSizes(learning: Learning, actions: ScreenActions, centered: Boolean?, readings: Boolean, folded: Boolean, more: @Composable () -> Unit) {
+    var open by rememberSaveable { mutableStateOf(!folded) }
+    if (folded) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { open = !open }
+                // Said as folded or not, rather than as a switch that's on or off.
+                .semantics { if (open) collapse { open = false; true } else expand { open = true; true } }
+        ) {
+            AppIcon(R.drawable.ic_tune, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
+            Text(stringResource(R.string.more_button), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.size(20.dp).flipWhen(open))
+        }
+    }
+    if (open) {
+        SizeSlider(R.string.lyrics_words_size, learning.wordsScale, MIN_WORDS_SCALE..MAX_WORDS_SCALE, actions.onWordsScaleChange)
+        if (centered != null) AlignPicker(centered, actions.onWordsCenteredChange)
+        if (readings) {
+            SizeSlider(R.string.lyrics_reading_size, learning.readingScale, MIN_READING_SCALE..MAX_READING_SCALE, actions.onReadingScaleChange)
+        }
+        if (learning.translation) {
+            SizeSlider(R.string.lyrics_translation_size, learning.translationScale, MIN_WORDS_SCALE..MAX_WORDS_SCALE, actions.onTranslationScaleChange)
+        }
+        more()
     }
 }
 
@@ -1037,7 +1097,7 @@ private fun AlignPicker(centered: Boolean, onChange: (Boolean) -> Unit) {
 
 /** A layer over the words, switched by tapping it and lit while it's on; [name] is what a screen reader calls it. */
 @Composable
-private fun LayerChip(@StringRes label: Int, @StringRes name: Int, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier, glyph: @Composable () -> Unit) {
+private fun LayerChip(label: String, @StringRes name: Int, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier, glyph: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
     val (paint, ink) = layerChipPaint(on, colors, shape)
@@ -1051,8 +1111,9 @@ private fun LayerChip(@StringRes label: Int, @StringRes name: Int, on: Boolean, 
             .padding(horizontal = 4.dp, vertical = 8.dp)
     ) {
         CompositionLocalProvider(LocalContentColor provides ink) {
-            Box(Modifier.height(24.dp), contentAlignment = Alignment.Center) { glyph() }
-            Text(stringResource(label), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // At least an icon's height, and taller with a letter at a large font, which a fixed height cuts off.
+            Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.Center) { glyph() }
+            Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

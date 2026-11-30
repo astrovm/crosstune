@@ -49,6 +49,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -259,11 +261,9 @@ internal data class ScreenActions(
     /** Where tapped and shared links go: an app, or null for Crosstune. */
     val onShowInCrosstuneFirstChange: (Boolean) -> Unit = {},
     val onPlayRightAwayChange: (Boolean) -> Unit = {},
-    val onCleanLinksChange: (Boolean) -> Unit = {},
     val onKeepOffline: () -> Unit = {},
     val onOfflineSpaceChange: (Int) -> Unit = {},
     val onOfflineLikesChange: (Boolean) -> Unit = {},
-    val onShareSheetAppsChange: (Boolean) -> Unit = {},
     val onWakesForNextSongChange: (Boolean) -> Unit = {},
     val onOnlyMusicVideosChange: (Boolean) -> Unit = {},
     val onLanguageChange: (String?) -> Unit = {},
@@ -406,7 +406,6 @@ internal data class ScreenActions(
     val onAllowFollowing: () -> Unit = {},
     /** Lets Crosstune show over other apps, so it comes back over a music app it opens: in one tap with Shizuku or root, otherwise the steps show how. */
     /** Opens Android's page for Crosstune seeing what music apps play, where it's turned off too. */
-    val onOpenFollowAccess: () -> Unit = {},
     /** Opens Crosstune's App info, where restricted settings are allowed. */
     val onOpenAppInfo: () -> Unit = {},
     val onThemeChange: (ThemeMode) -> Unit = {},
@@ -414,7 +413,7 @@ internal data class ScreenActions(
     val onSearchResult: () -> Unit = {},
     val onNotFoundActionChange: (NotFoundAction) -> Unit = {},
     /** Takes the not-found offer's way: where the song is, or a search where it was going. */
-    val onTakeNotFoundOffer: (original: Boolean) -> Unit = {},
+    val onTakeNotFoundOffer: (original: Boolean, remember: Boolean) -> Unit = { _, _ -> },
     val onDismissNotFoundOffer: () -> Unit = {},
     val onPaletteChange: (Palette) -> Unit = {},
     val onPureBlackChange: (Boolean) -> Unit = {},
@@ -427,7 +426,6 @@ internal data class ScreenActions(
     val onPlayingBarChange: (Boolean) -> Unit = {},
     /** How far ahead of the voice a line lights, one of [LINES_EARLY_STEPS]. */
     val onLinesEarlyChange: (Long) -> Unit = {},
-    val onNextLineAheadChange: (Long) -> Unit = {},
     /** Floats the words over other apps now, asking Android first if need be. */
     val onFloat: () -> Unit = {},
     /** Visuals on or off behind the words; on asks for the microphone, which Android needs to share what plays. */
@@ -2349,18 +2347,32 @@ internal fun CrosstuneScreenPreview() {
 @Composable
 private fun NotFoundDialog(offer: NotFoundOffer, state: UiState, actions: ScreenActions) {
     val app = offer.destination.label()
+    // Ticked, the way taken is the one taken from then on, without asking; Settings has it to change back.
+    var remember by rememberSaveable { mutableStateOf(false) }
     ScreenAlert(
         onDismissRequest = actions.onDismissNotFoundOffer,
         icon = { DestinationIcon(offer.destination, state.installed) },
         title = { Text(offer.song.title) },
-        text = { Text(stringResource(R.string.not_found_on, app)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.not_found_on, app))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp)
+                        .toggleable(remember, role = Role.Checkbox, onValueChange = { remember = it })
+                ) {
+                    Checkbox(checked = remember, onCheckedChange = null)
+                    Text(stringResource(R.string.not_found_remember), modifier = Modifier.padding(start = 12.dp))
+                }
+            }
+        },
         confirmButton = {
             offer.original?.service?.let { service ->
-                TextButton(onClick = { actions.onTakeNotFoundOffer(true) }) { Text(stringResource(service.openLabelRes)) }
+                TextButton(onClick = { actions.onTakeNotFoundOffer(true, remember) }) { Text(stringResource(service.openLabelRes)) }
             }
         },
         dismissButton = {
-            TextButton(onClick = { actions.onTakeNotFoundOffer(false) }) { Text(stringResource(R.string.search_anyway, app)) }
+            TextButton(onClick = { actions.onTakeNotFoundOffer(false, remember) }) { Text(stringResource(R.string.search_anyway, app)) }
         }
     )
 }

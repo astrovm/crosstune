@@ -35,8 +35,6 @@ internal data class UiState(
      * in Crosstune's player; opening straight in an app, whether the song itself opens there, or a search.
      */
     val playRightAway: Boolean = true,
-    /** Drops tracking parameters from links Crosstune opens, copies or shares. */
-    val cleanLinks: Boolean = true,
     /** The songs, albums and playlists kept for offline, and how much they take, about. */
     val keptOffline: List<KeptOffline> = emptyList(),
     val offlineUsedBytes: Long = 0,
@@ -44,8 +42,6 @@ internal data class UiState(
     val offlineSpaceMb: Int = MainViewModel.OFFLINE_SPACE_MB,
     /** Whether a song kept for offline is liked in the music app that plays it, so the app downloads it too. */
     val offlineLikes: Boolean = true,
-    /** Whether the share sheet offers "Open in" an app; Android shows those for any shared text. */
-    val shareSheetApps: Boolean = true,
     /** Whether the screen's turned on at a list song's end, so Spotify plays the next. */
     val wakesForNextSong: Boolean = false,
     /** Whether the phone has no PIN, pattern or password, the only phones where [wakesForNextSong] works. */
@@ -300,7 +296,7 @@ internal data class UiState(
 
     /** Whether the share sheet's top row offers Crosstune's entries; Android shows them for any shared text. */
     val shareSheetEntries: Boolean
-        get() = hasDefault && shareSheetApps
+        get() = hasDefault
 
     /** Nothing shown, looked up or gone wrong: the main screen with just its field. */
     val idle: Boolean
@@ -370,14 +366,8 @@ internal const val LINES_EARLY_MS = 400L
 /** How far ahead of the voice a line can be set to light, from on the voice to a second and a half before. */
 internal val LINES_EARLY_STEPS = (0L..1500L step 100L).toList()
 
-/** How long before it's lit the line coming next brightens once switched on, as it did before it could be set. */
-internal const val NEXT_LINE_AHEAD_MS = 1000L
-
-/** How long before it's lit the line coming next brightens unless set otherwise: enough to see where the eyes go next. */
+/** How long before it's lit the line coming next brightens: enough to see where the eyes go next. */
 internal const val NEXT_LINE_AHEAD_DEFAULT_MS = 600L
-
-/** How long before it's lit the line coming next can be set to brighten: not at all, or half a second to three. */
-internal val NEXT_LINE_AHEAD_STEPS = listOf(0L) + (500L..3000L step 100L)
 
 /**
  * A [word] and its [meaning], once found; null while [looking], or when it [failed] or needs none.
@@ -654,3 +644,6 @@ internal enum class ReportStatus { SENDING, SENT, FAILED, RATE_LIMITED }
 
 /** The speech model, offered to be fetched by hand: [MISSING], [FETCHING] it, or the fetch [FAILED]. */
 internal enum class ModelOffer { MISSING, FETCHING, FAILED }
+
+/** The words shown, line by line: the timed ones, or else the plain ones. */
+internal val UiState.wordLines: List<String> get() = lyricLines.map { it.text }.ifEmpty { lyrics.lines() }

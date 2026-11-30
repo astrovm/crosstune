@@ -21,9 +21,11 @@
     <string name="settings_button">Настройки</string>
     <string name="settings_title">Настройки</string>
     <string name="settings_where_you_listen">Здесь вы слушаете</string>
-    <string name="settings_links_section">Ссылки</string>
     <string name="settings_default_label">Музыкальное приложение</string>
-    <string name="setting_show_in_crosstune_first">Сначала показывать в Crosstune</string>
+    <string name="setting_link_opens">Когда я открываю ссылку</string>
+    <string name="link_plays_in">Включить в %1$s</string>
+    <string name="link_shows">Показать в Crosstune</string>
+    <string name="link_shows_and_plays">Показать, затем включить</string>
     <string name="settings_about_title">О приложении</string>
     <string name="settings_licenses">Лицензии</string>
     <string name="license_show">Показать лицензию</string>
@@ -40,8 +42,6 @@
     <string name="custom_template_label">URL поиска</string>
     <string name="custom_template_hint">Вместо названия песни укажите {query}, например https://example.com/search?q={query}</string>
     <string name="custom_template_invalid">Введите название и URL с {query}.</string>
-    <string name="settings_advanced_title">Дополнительно</string>
-    <string name="settings_appearance_title">Оформление</string>
     <string name="chatgpt_use_plan">Использовать платный план ChatGPT</string>
     <string name="chatgpt_continue">Продолжить с ChatGPT</string>
     <string name="chatgpt_manage_usage">Управлять использованием</string>
@@ -74,22 +74,16 @@
     <string name="type_artist">Исполнитель</string>
     <string name="type_playlist">Плейлист</string>
 
-    <string name="setting_play_right_away">Сразу воспроизводить</string>
     <string name="show_song_short">Показать трек</string>
-    <string name="setting_play_right_away_search">Иначе ищет.</string>
     <string name="setting_not_found">Если песня не найдена</string>
     <string name="not_found_ask">Спрашивать</string>
     <string name="not_found_original">Открывать там, откуда она</string>
     <string name="not_found_search">Всё равно искать</string>
+    <string name="not_found_remember">Больше не спрашивать</string>
     <string name="not_found_on">Нет в %1$s</string>
     <string name="search_anyway">Всё равно искать в %1$s</string>
-    <string name="setting_clean_links">Убирать отслеживание из ссылок</string>
-    <string name="setting_clean_links_description">Удаляет ?si=, utm_ и подобное.</string>
-    <string name="setting_share_sheet_apps">Приложения в меню «Поделиться»</string>
-    <string name="setting_share_sheet_apps_description">Показывать музыкальные приложения в меню «Поделиться».</string>
-    <string name="settings_playing_section">Воспроизведение</string>
     <string name="setting_wakes_for_next_song">Будить экран для следующей песни Spotify</string>
-    <string name="setting_wakes_for_next_song_description">При выключенном экране Spotify включает следующую песню из списка, только когда экран загорится. Эта настройка включает его в конце каждой песни, пока он сам не погаснет.</string>
+    <string name="setting_wakes_for_next_song_description">Включает экран в конце каждой песни, чтобы Spotify включил следующую.</string>
     <string name="setting_language">Язык</string>
     <string name="language_system_default">Как в системе</string>
     <string name="matching_text">Ищем точное совпадение…</string>
@@ -105,7 +99,7 @@
     <string name="offline_out_of_space">Нет места для офлайна. Увеличьте лимит в настройках</string>
     <string name="setting_offline_space">Место для песен офлайн</string>
     <string name="setting_offline_likes">Скачивать и в музыкальном приложении</string>
-    <string name="setting_offline_likes_description">Ставит лайк офлайн-песне в вашем музыкальном приложении, когда она играет. Включите там скачивание понравившихся песен.</string>
+    <string name="setting_offline_likes_description">Ставит лайк каждой песне там. Включите там скачивание понравившихся песен.</string>
     <string name="setting_offline_space_used">Занято %1$s</string>
     <string name="more_button">Ещё</string>
     <string name="history_title">Недавние</string>
@@ -241,7 +235,6 @@
     <string name="setting_skip_heavy_visuals_description">Те, что дёргаются на этом телефоне.</string>
     <string name="setting_visuals_change">Менять каждые</string>
     <string name="visuals_change_never">Никогда</string>
-    <string name="setting_visuals_list">Какие визуализации</string>
     <string name="visuals_list_summary">Включено %1$d из %2$d</string>
     <string name="visual_heavy">Слишком тяжёлая для этого телефона</string>
     <string name="visual_show">Показывать эту</string>
@@ -274,12 +267,8 @@
     <string name="setting_pure_black">Чистый чёрный</string>
     <string name="setting_playing_bar">Показывать, что играет</string>
     <string name="setting_lines_early">Показывать строки раньше</string>
-    <string name="setting_next_line_first">Заранее подсвечивать следующую строку</string>
-    <string name="setting_off">Выкл.</string>
     <string name="follow_help_title">Текст в такт вашей музыке</string>
     <string name="follow_turn_on">Включить</string>
-    <string name="setting_lyrics_follow">Текст следует за музыкальным приложением</string>
-    <string name="setting_lyrics_follow_description">Нужен доступ к уведомлениям.</string>
     <string name="follow_help_app_info">О приложении</string>
     <string name="song_search_title">Треки</string>
     <string name="song_search_none">Треки для «%1$s» не найдены.</string>
@@ -309,6 +298,7 @@
     <string name="lyrics_align_center">Выровнять текст по центру</string>
     <string name="lyrics_translation_size">Размер перевода</string>
     <string name="lyrics_show_as">Показывать как</string>
+    <string name="lyrics_add">Добавить</string>
     <string name="report_problem">Сообщить о проблеме</string>
     <string name="report_problem_text">Неверный текст, плохая синхронизация или что-то ещё. Опишите проблему и отправьте.</string>
     <string name="report_by_email">Почта</string>

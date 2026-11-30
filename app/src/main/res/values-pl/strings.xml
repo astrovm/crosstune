@@ -21,9 +21,11 @@
     <string name="settings_button">Ustawienia</string>
     <string name="settings_title">Ustawienia</string>
     <string name="settings_where_you_listen">Tu słuchasz</string>
-    <string name="settings_links_section">Linki</string>
     <string name="settings_default_label">Aplikacja muzyczna</string>
-    <string name="setting_show_in_crosstune_first">Najpierw pokazuj w Crosstune</string>
+    <string name="setting_link_opens">Gdy otwieram link</string>
+    <string name="link_plays_in">Odtwórz w %1$s</string>
+    <string name="link_shows">Pokaż w Crosstune</string>
+    <string name="link_shows_and_plays">Pokaż, potem odtwórz</string>
     <string name="settings_about_title">Informacje</string>
     <string name="settings_licenses">Licencje</string>
     <string name="license_show">Pokaż licencję</string>
@@ -40,8 +42,6 @@
     <string name="custom_template_label">Adres wyszukiwania</string>
     <string name="custom_template_hint">Wpisz {query} w miejscu nazwy utworu, np. https://example.com/search?q={query}</string>
     <string name="custom_template_invalid">Wpisz nazwę i adres URL zawierający {query}.</string>
-    <string name="settings_advanced_title">Zaawansowane</string>
-    <string name="settings_appearance_title">Wygląd</string>
     <string name="chatgpt_use_plan">Używaj płatnego planu ChatGPT</string>
     <string name="chatgpt_continue">Kontynuuj z ChatGPT</string>
     <string name="chatgpt_manage_usage">Zarządzaj użyciem</string>
@@ -74,22 +74,16 @@
     <string name="type_artist">Wykonawca</string>
     <string name="type_playlist">Playlista</string>
 
-    <string name="setting_play_right_away">Odtwarzaj od razu</string>
     <string name="show_song_short">Pokaż utwór</string>
-    <string name="setting_play_right_away_search">W przeciwnym razie wyszukuje.</string>
     <string name="setting_not_found">Gdy utwór nie zostanie znaleziony</string>
     <string name="not_found_ask">Pytaj</string>
     <string name="not_found_original">Otwórz tam, skąd pochodzi</string>
     <string name="not_found_search">Szukaj mimo to</string>
+    <string name="not_found_remember">Nie pytaj ponownie</string>
     <string name="not_found_on">Brak w %1$s</string>
     <string name="search_anyway">Szukaj mimo to w %1$s</string>
-    <string name="setting_clean_links">Usuwaj śledzenie z linków</string>
-    <string name="setting_clean_links_description">Usuwa ?si=, utm_ i podobne.</string>
-    <string name="setting_share_sheet_apps">Aplikacje w menu udostępniania</string>
-    <string name="setting_share_sheet_apps_description">Pokazuj aplikacje muzyczne w menu udostępniania.</string>
-    <string name="settings_playing_section">Odtwarzanie</string>
     <string name="setting_wakes_for_next_song">Wybudzaj dla następnego utworu w Spotify</string>
-    <string name="setting_wakes_for_next_song_description">Przy wyłączonym ekranie Spotify odtwarza następny utwór z listy dopiero, gdy ekran się włączy. To włącza go na końcu każdego utworu, aż sam zgaśnie.</string>
+    <string name="setting_wakes_for_next_song_description">Włącza ekran na końcu każdego utworu, żeby Spotify odtworzył następny.</string>
     <string name="setting_language">Język</string>
     <string name="language_system_default">Domyślny systemu</string>
     <string name="matching_text">Szukanie dokładnego dopasowania…</string>
@@ -105,7 +99,7 @@
     <string name="offline_out_of_space">Brak miejsca na offline. Zwiększ limit w Ustawieniach</string>
     <string name="setting_offline_space">Miejsce na utwory offline</string>
     <string name="setting_offline_likes">Pobieraj też w aplikacji muzycznej</string>
-    <string name="setting_offline_likes_description">Polubia utwór zachowany offline w twojej aplikacji muzycznej, gdy gra. Włącz tam pobieranie polubionych utworów.</string>
+    <string name="setting_offline_likes_description">Polubia tam każdy utwór. Włącz tam pobieranie polubionych utworów.</string>
     <string name="setting_offline_space_used">Zajęte: %1$s</string>
     <string name="more_button">Więcej</string>
     <string name="history_title">Ostatnie</string>
@@ -241,7 +235,6 @@
     <string name="setting_skip_heavy_visuals_description">Te, które zacinają się na tym telefonie.</string>
     <string name="setting_visuals_change">Zmieniaj co</string>
     <string name="visuals_change_never">Nigdy</string>
-    <string name="setting_visuals_list">Które wizualizacje</string>
     <string name="visuals_list_summary">Włączone: %1$d z %2$d</string>
     <string name="visual_heavy">Za ciężka na ten telefon</string>
     <string name="visual_show">Pokazuj tę</string>
@@ -274,12 +267,8 @@
     <string name="setting_pure_black">Czysta czerń</string>
     <string name="setting_playing_bar">Pokazuj, co gra</string>
     <string name="setting_lines_early">Pokazuj wiersze wcześniej</string>
-    <string name="setting_next_line_first">Rozjaśniaj wcześniej następny wiersz</string>
-    <string name="setting_off">Wyłączone</string>
     <string name="follow_help_title">Niech tekst podąża za Twoją muzyką</string>
     <string name="follow_turn_on">Włącz</string>
-    <string name="setting_lyrics_follow">Tekst podąża za aplikacją muzyczną</string>
-    <string name="setting_lyrics_follow_description">Wymaga dostępu do powiadomień.</string>
     <string name="follow_help_app_info">Informacje o aplikacji</string>
     <string name="song_search_title">Utwory</string>
     <string name="song_search_none">Nie znaleziono utworów dla „%1$s”.</string>
@@ -309,6 +298,7 @@
     <string name="lyrics_align_center">Wyśrodkuj tekst</string>
     <string name="lyrics_translation_size">Rozmiar tłumaczenia</string>
     <string name="lyrics_show_as">Pokaż jako</string>
+    <string name="lyrics_add">Dodaj</string>
     <string name="report_problem">Zgłoś problem</string>
     <string name="report_problem_text">Zły tekst, złe tempo lub coś innego. Opisz, co jest nie tak, i wyślij.</string>
     <string name="report_by_email">E-mail</string>

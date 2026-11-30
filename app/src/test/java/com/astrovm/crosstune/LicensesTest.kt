@@ -127,6 +127,8 @@ class LicensesTest {
         composeRule.waitForIdle()
         composeRule.onNode(hasContentDescription(string(R.string.settings_button))).performClick()
         composeRule.waitForIdle()
+        composeRule.onNode(hasText(string(R.string.settings_about_title)) and hasClickAction()).performScrollTo().performClick()
+        composeRule.waitForIdle()
         showLicenses()
     }
 

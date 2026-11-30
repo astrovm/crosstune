@@ -21,9 +21,11 @@
     <string name="settings_button">Ayarlar</string>
     <string name="settings_title">Ayarlar</string>
     <string name="settings_where_you_listen">Dinlediğin yer</string>
-    <string name="settings_links_section">Bağlantılar</string>
     <string name="settings_default_label">Müzik uygulaması</string>
-    <string name="setting_show_in_crosstune_first">Önce Crosstune\'da göster</string>
+    <string name="setting_link_opens">Bir bağlantı açtığımda</string>
+    <string name="link_plays_in">%1$s uygulamasında çal</string>
+    <string name="link_shows">Crosstune\'da göster</string>
+    <string name="link_shows_and_plays">Göster, sonra çal</string>
     <string name="settings_about_title">Hakkında</string>
     <string name="settings_licenses">Lisanslar</string>
     <string name="license_show">Lisansı göster</string>
@@ -40,8 +42,6 @@
     <string name="custom_template_label">Arama URL\'si</string>
     <string name="custom_template_hint">Şarkı adının geleceği yere {query} yazın, ör. https://example.com/search?q={query}</string>
     <string name="custom_template_invalid">Bir ad ve {query} içeren bir URL girin.</string>
-    <string name="settings_advanced_title">Gelişmiş</string>
-    <string name="settings_appearance_title">Görünüm</string>
     <string name="chatgpt_use_plan">Ücretli ChatGPT planını kullan</string>
     <string name="chatgpt_continue">ChatGPT ile devam et</string>
     <string name="chatgpt_manage_usage">Kullanımı yönet</string>
@@ -74,22 +74,16 @@
     <string name="type_artist">Sanatçı</string>
     <string name="type_playlist">Çalma listesi</string>
 
-    <string name="setting_play_right_away">Hemen oynat</string>
     <string name="show_song_short">Şarkıyı göster</string>
-    <string name="setting_play_right_away_search">Desteklemiyorsa arar.</string>
     <string name="setting_not_found">Bir şarkı bulunamadığında</string>
     <string name="not_found_ask">Bana sor</string>
     <string name="not_found_original">Geldiği yerde aç</string>
     <string name="not_found_search">Yine de ara</string>
+    <string name="not_found_remember">Bir daha sorma</string>
     <string name="not_found_on">%1$s içinde yok</string>
     <string name="search_anyway">Yine de %1$s içinde ara</string>
-    <string name="setting_clean_links">Bağlantılardan izlemeyi kaldır</string>
-    <string name="setting_clean_links_description">\?si=, utm_ gibi kısımları kaldırır.</string>
-    <string name="setting_share_sheet_apps">Paylaşım menüsünde uygulamalar</string>
-    <string name="setting_share_sheet_apps_description">Paylaşım menüsünde müzik uygulamalarını göster.</string>
-    <string name="settings_playing_section">Oynatma</string>
     <string name="setting_wakes_for_next_song">Spotify\'ın sonraki şarkısı için uyandır</string>
-    <string name="setting_wakes_for_next_song_description">Ekran kapalıyken Spotify, bir listenin sonraki şarkısını ancak ekran açılınca çalar. Bu, her şarkının sonunda ekranı açar; ekran süresi dolunca yine kapanır.</string>
+    <string name="setting_wakes_for_next_song_description">Her şarkının sonunda ekranı açar, böylece Spotify sonrakini çalar.</string>
     <string name="setting_language">Dil</string>
     <string name="language_system_default">Sistem varsayılanı</string>
     <string name="matching_text">Tam eşleşme bulunuyor…</string>
@@ -105,7 +99,7 @@
     <string name="offline_out_of_space">Çevrimdışı için yer kalmadı. Sınırı Ayarlar\'dan yükselt</string>
     <string name="setting_offline_space">Çevrimdışı şarkılar için alan</string>
     <string name="setting_offline_likes">Müzik uygulamanda da indir</string>
-    <string name="setting_offline_likes_description">Çevrimdışı saklanan bir şarkıyı çalarken müzik uygulamanda beğenir. Orada beğenilen şarkıların indirilmesini aç.</string>
+    <string name="setting_offline_likes_description">Her şarkıyı orada beğenir. Orada beğenilen şarkıların indirilmesini aç.</string>
     <string name="setting_offline_space_used">%1$s kullanılıyor</string>
     <string name="more_button">Daha fazla</string>
     <string name="history_title">Son kullanılanlar</string>
@@ -241,7 +235,6 @@
     <string name="setting_skip_heavy_visuals_description">Bu telefonda takılanlar.</string>
     <string name="setting_visuals_change">Değiştirme sıklığı</string>
     <string name="visuals_change_never">Asla</string>
-    <string name="setting_visuals_list">Hangi görseller</string>
     <string name="visuals_list_summary">%2$d görselden %1$d açık</string>
     <string name="visual_heavy">Bu telefon için fazla ağır</string>
     <string name="visual_show">Bunu göster</string>
@@ -274,12 +267,8 @@
     <string name="setting_pure_black">Saf siyah</string>
     <string name="setting_playing_bar">Çalanı göster</string>
     <string name="setting_lines_early">Satırları erken göster</string>
-    <string name="setting_next_line_first">Sonraki satırı önceden aydınlat</string>
-    <string name="setting_off">Kapalı</string>
     <string name="follow_help_title">Sözler müziğini takip etsin</string>
     <string name="follow_turn_on">Aç</string>
-    <string name="setting_lyrics_follow">Sözler müzik uygulamanı takip eder</string>
-    <string name="setting_lyrics_follow_description">Bildirim erişimi gerekir.</string>
     <string name="follow_help_app_info">Uygulama bilgileri</string>
     <string name="song_search_title">Şarkılar</string>
     <string name="song_search_none">“%1$s” için şarkı bulunamadı.</string>
@@ -309,6 +298,7 @@
     <string name="lyrics_align_center">Sözleri ortala</string>
     <string name="lyrics_translation_size">Çeviri boyutu</string>
     <string name="lyrics_show_as">Şöyle göster</string>
+    <string name="lyrics_add">Ekle</string>
     <string name="report_problem">Sorun bildir</string>
     <string name="report_problem_text">Yanlış sözler, kötü zamanlama ya da başka bir şey. Sorunu yaz ve gönder.</string>
     <string name="report_by_email">E-posta</string>

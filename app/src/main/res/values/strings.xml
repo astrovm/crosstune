@@ -33,9 +33,11 @@
     <string name="settings_button">Settings</string>
     <string name="settings_title">Settings</string>
     <string name="settings_where_you_listen">Where you listen</string>
-    <string name="settings_links_section">Links</string>
     <string name="settings_default_label">Music app</string>
-    <string name="setting_show_in_crosstune_first">Show in Crosstune first</string>
+    <string name="setting_link_opens">When I open a link</string>
+    <string name="link_plays_in">Play it in %1$s</string>
+    <string name="link_shows">Show it in Crosstune</string>
+    <string name="link_shows_and_plays">Show it, then play</string>
     <string name="settings_about_title">About</string>
     <!-- Settings → About: the works by others in the app, with their licences. -->
     <string name="settings_licenses">Licenses</string>
@@ -54,8 +56,6 @@
     <string name="custom_template_label">Search URL</string>
     <string name="custom_template_hint">Write {query} where the song name goes, e.g. https://example.com/search?q={query}</string>
     <string name="custom_template_invalid">Enter a name and a URL that contains {query}.</string>
-    <string name="settings_advanced_title">Advanced</string>
-    <string name="settings_appearance_title">Appearance</string>
     <string name="settings_chatgpt_title" translatable="false">ChatGPT</string>
     <string name="chatgpt_use_plan">Use your paid ChatGPT plan</string>
     <string name="chatgpt_continue">Continue with ChatGPT</string>
@@ -93,22 +93,16 @@
     <string name="type_artist">Artist</string>
     <string name="type_playlist">Playlist</string>
 
-    <string name="setting_play_right_away">Play right away</string>
     <string name="show_song_short">Show song</string>
-    <string name="setting_play_right_away_search">Otherwise it searches.</string>
     <string name="setting_not_found">When a song isn\'t found</string>
     <string name="not_found_ask">Ask me</string>
     <string name="not_found_original">Open it where it\'s from</string>
     <string name="not_found_search">Search anyway</string>
+    <string name="not_found_remember">Don\'t ask again</string>
     <string name="not_found_on">Not on %1$s</string>
     <string name="search_anyway">Search %1$s anyway</string>
-    <string name="setting_clean_links">Remove tracking from links</string>
-    <string name="setting_clean_links_description">Drops ?si=, utm_ and the like.</string>
-    <string name="setting_share_sheet_apps">Apps in the share sheet</string>
-    <string name="setting_share_sheet_apps_description">Show music apps as options when sharing.</string>
-    <string name="settings_playing_section">Playing</string>
     <string name="setting_wakes_for_next_song">Wake for Spotify\'s next song</string>
-    <string name="setting_wakes_for_next_song_description">With the screen off, Spotify only plays a list\'s next song once the screen is on. This turns it on at each song\'s end, until it times out.</string>
+    <string name="setting_wakes_for_next_song_description">Turns the screen on at each song\'s end, so Spotify plays the next one.</string>
     <string name="setting_language">Language</string>
     <string name="language_system_default">System default</string>
     <string name="matching_text">Finding the exact match…</string>
@@ -124,7 +118,7 @@
     <string name="offline_out_of_space">Out of space for offline. Raise the limit in Settings</string>
     <string name="setting_offline_space">Space for offline songs</string>
     <string name="setting_offline_likes">Download in your music app too</string>
-    <string name="setting_offline_likes_description">Likes a song kept for offline in your music app when it plays. Turn on downloading liked songs there.</string>
+    <string name="setting_offline_likes_description">Likes each song there. Turn on downloads of liked songs in that app.</string>
     <string name="setting_offline_space_used">%1$s used</string>
     <string name="more_button">More</string>
     <string name="history_title">Recent</string>
@@ -190,7 +184,6 @@
     <string name="setting_skip_heavy_visuals_description">Ones that stutter on this phone.</string>
     <string name="setting_visuals_change">Change every</string>
     <string name="visuals_change_never">Never</string>
-    <string name="setting_visuals_list">Which visuals</string>
     <string name="visuals_list_summary">%1$d of %2$d on</string>
     <string name="visual_heavy">Too heavy for this phone</string>
     <string name="visual_show">Show this one</string>
@@ -224,12 +217,8 @@
     <string name="setting_pure_black">Pure black</string>
     <string name="setting_playing_bar">Show what\'s playing</string>
     <string name="setting_lines_early">Show lines early</string>
-    <string name="setting_next_line_first">Brighten the next line ahead</string>
-    <string name="setting_off">Off</string>
     <string name="follow_help_title">Let lyrics follow your music</string>
     <string name="follow_turn_on">Turn on</string>
-    <string name="setting_lyrics_follow">Lyrics follow your music app</string>
-    <string name="setting_lyrics_follow_description">Needs notification access.</string>
     <string name="follow_help_app_info">App info</string>
     <string name="song_search_title">Songs</string>
     <string name="song_search_none">No songs found for “%1$s”.</string>
@@ -333,6 +322,7 @@
     <string name="lyrics_align_center">Center words</string>
     <string name="lyrics_translation_size">Translation size</string>
     <string name="lyrics_show_as">Show as</string>
+    <string name="lyrics_add">Add</string>
     <string name="report_problem">Report a problem</string>
     <string name="report_problem_text">Wrong words, bad timing or anything else. Say what\'s wrong, and send it.</string>
     <string name="report_by_email">Email</string>

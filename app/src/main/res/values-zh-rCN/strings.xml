@@ -21,9 +21,11 @@
     <string name="settings_button">设置</string>
     <string name="settings_title">设置</string>
     <string name="settings_where_you_listen">你收听的地方</string>
-    <string name="settings_links_section">链接</string>
     <string name="settings_default_label">音乐应用</string>
-    <string name="setting_show_in_crosstune_first">先在 Crosstune 中显示</string>
+    <string name="setting_link_opens">打开链接时</string>
+    <string name="link_plays_in">在 %1$s 中播放</string>
+    <string name="link_shows">在 Crosstune 中显示</string>
+    <string name="link_shows_and_plays">先显示，再播放</string>
     <string name="settings_about_title">关于</string>
     <string name="settings_licenses">许可证</string>
     <string name="license_show">显示许可证</string>
@@ -40,8 +42,6 @@
     <string name="custom_template_label">搜索网址</string>
     <string name="custom_template_hint">在歌曲名称的位置写上 {query}，例如 https://example.com/search?q={query}</string>
     <string name="custom_template_invalid">请输入名称和包含 {query} 的网址。</string>
-    <string name="settings_advanced_title">高级</string>
-    <string name="settings_appearance_title">外观</string>
     <string name="chatgpt_use_plan">使用你的 ChatGPT 付费套餐</string>
     <string name="chatgpt_continue">继续使用 ChatGPT</string>
     <string name="chatgpt_manage_usage">管理用量</string>
@@ -74,22 +74,16 @@
     <string name="type_artist">艺人</string>
     <string name="type_playlist">播放列表</string>
 
-    <string name="setting_play_right_away">立即播放</string>
     <string name="show_song_short">查看歌曲</string>
-    <string name="setting_play_right_away_search">否则进行搜索。</string>
     <string name="setting_not_found">找不到歌曲时</string>
     <string name="not_found_ask">询问我</string>
     <string name="not_found_original">在来源处打开</string>
     <string name="not_found_search">仍然搜索</string>
+    <string name="not_found_remember">不再询问</string>
     <string name="not_found_on">%1$s 上没有</string>
     <string name="search_anyway">仍在 %1$s 中搜索</string>
-    <string name="setting_clean_links">去除链接中的跟踪参数</string>
-    <string name="setting_clean_links_description">去掉 ?si=、utm_ 等参数。</string>
-    <string name="setting_share_sheet_apps">分享菜单中的应用</string>
-    <string name="setting_share_sheet_apps_description">在分享菜单中显示音乐应用。</string>
-    <string name="settings_playing_section">播放</string>
     <string name="setting_wakes_for_next_song">为 Spotify 的下一首歌点亮屏幕</string>
-    <string name="setting_wakes_for_next_song_description">屏幕关闭时，Spotify 要等屏幕亮起才会播放列表的下一首歌。此选项会在每首歌结束时点亮屏幕，直到它自动熄灭。</string>
+    <string name="setting_wakes_for_next_song_description">在每首歌结束时点亮屏幕，让 Spotify 播放下一首。</string>
     <string name="setting_language">语言</string>
     <string name="language_system_default">跟随系统</string>
     <string name="matching_text">正在查找精确匹配…</string>
@@ -105,7 +99,7 @@
     <string name="offline_out_of_space">离线空间已满。请在设置中提高上限</string>
     <string name="setting_offline_space">离线歌曲可用空间</string>
     <string name="setting_offline_likes">也在音乐 App 中下载</string>
-    <string name="setting_offline_likes_description">离线保存的歌曲播放时，会在你的音乐 App 中点赞。请在那里开启下载已点赞的歌曲。</string>
+    <string name="setting_offline_likes_description">在你的音乐 App 中为每首歌点赞。请在那里开启下载已点赞的歌曲。</string>
     <string name="setting_offline_space_used">已用 %1$s</string>
     <string name="more_button">更多</string>
     <string name="history_title">最近</string>
@@ -241,7 +235,6 @@
     <string name="setting_skip_heavy_visuals_description">在这部手机上会卡顿的。</string>
     <string name="setting_visuals_change">切换间隔</string>
     <string name="visuals_change_never">从不</string>
-    <string name="setting_visuals_list">显示哪些视觉效果</string>
     <string name="visuals_list_summary">已开启 %1$d / %2$d</string>
     <string name="visual_heavy">对这部手机太繁重</string>
     <string name="visual_show">显示这个</string>
@@ -274,12 +267,8 @@
     <string name="setting_pure_black">纯黑</string>
     <string name="setting_playing_bar">显示正在播放的内容</string>
     <string name="setting_lines_early">提前显示歌词行</string>
-    <string name="setting_next_line_first">提前点亮下一行</string>
-    <string name="setting_off">关闭</string>
     <string name="follow_help_title">让歌词跟随你的音乐</string>
     <string name="follow_turn_on">开启</string>
-    <string name="setting_lyrics_follow">歌词跟随音乐应用</string>
-    <string name="setting_lyrics_follow_description">需要通知使用权。</string>
     <string name="follow_help_app_info">应用信息</string>
     <string name="song_search_title">歌曲</string>
     <string name="song_search_none">没有找到与“%1$s”匹配的歌曲。</string>
@@ -309,6 +298,7 @@
     <string name="lyrics_align_center">歌词居中对齐</string>
     <string name="lyrics_translation_size">翻译大小</string>
     <string name="lyrics_show_as">显示方式</string>
+    <string name="lyrics_add">添加</string>
     <string name="report_problem">报告问题</string>
     <string name="report_problem_text">歌词错误、时间不准或其他问题。写下问题后发送。</string>
     <string name="report_by_email">电子邮件</string>

@@ -21,9 +21,11 @@
     <string name="settings_button">설정</string>
     <string name="settings_title">설정</string>
     <string name="settings_where_you_listen">듣는 곳</string>
-    <string name="settings_links_section">링크</string>
     <string name="settings_default_label">음악 앱</string>
-    <string name="setting_show_in_crosstune_first">먼저 Crosstune에서 보기</string>
+    <string name="setting_link_opens">링크를 열 때</string>
+    <string name="link_plays_in">%1$s에서 재생</string>
+    <string name="link_shows">Crosstune에서 보기</string>
+    <string name="link_shows_and_plays">보고 나서 재생</string>
     <string name="settings_about_title">정보</string>
     <string name="settings_licenses">라이선스</string>
     <string name="license_show">라이선스 보기</string>
@@ -40,8 +42,6 @@
     <string name="custom_template_label">검색 URL</string>
     <string name="custom_template_hint">노래 이름이 들어갈 자리에 {query}를 입력하세요. 예: https://example.com/search?q={query}</string>
     <string name="custom_template_invalid">이름과 {query}가 포함된 URL을 입력하세요.</string>
-    <string name="settings_advanced_title">고급</string>
-    <string name="settings_appearance_title">화면 표시</string>
     <string name="chatgpt_use_plan">ChatGPT 유료 요금제 사용</string>
     <string name="chatgpt_continue">ChatGPT로 계속하기</string>
     <string name="chatgpt_manage_usage">사용량 관리</string>
@@ -74,22 +74,16 @@
     <string name="type_artist">아티스트</string>
     <string name="type_playlist">플레이리스트</string>
 
-    <string name="setting_play_right_away">바로 재생</string>
     <string name="show_song_short">노래 보기</string>
-    <string name="setting_play_right_away_search">아니면 검색해요.</string>
     <string name="setting_not_found">곡을 찾지 못했을 때</string>
     <string name="not_found_ask">물어보기</string>
     <string name="not_found_original">원래 앱에서 열기</string>
     <string name="not_found_search">그래도 검색</string>
+    <string name="not_found_remember">다시 묻지 않기</string>
     <string name="not_found_on">%1$s에 없음</string>
     <string name="search_anyway">그래도 %1$s에서 검색</string>
-    <string name="setting_clean_links">링크에서 추적 정보 제거</string>
-    <string name="setting_clean_links_description">\?si=, utm_ 같은 부분을 지워요.</string>
-    <string name="setting_share_sheet_apps">공유 메뉴의 앱</string>
-    <string name="setting_share_sheet_apps_description">공유할 때 음악 앱을 표시해요.</string>
-    <string name="settings_playing_section">재생</string>
     <string name="setting_wakes_for_next_song">Spotify 다음 곡을 위해 화면 켜기</string>
-    <string name="setting_wakes_for_next_song_description">화면이 꺼져 있으면 Spotify는 화면이 켜질 때까지 목록의 다음 곡을 재생하지 않아요. 곡이 끝날 때마다 화면을 켜고, 시간이 지나면 다시 꺼져요.</string>
+    <string name="setting_wakes_for_next_song_description">곡이 끝날 때마다 화면을 켜서 Spotify가 다음 곡을 재생하게 해요.</string>
     <string name="setting_language">언어</string>
     <string name="language_system_default">시스템 기본값</string>
     <string name="matching_text">정확한 항목을 찾는 중…</string>
@@ -105,7 +99,7 @@
     <string name="offline_out_of_space">오프라인용 공간이 없어요. 설정에서 한도를 늘리세요</string>
     <string name="setting_offline_space">오프라인 노래용 공간</string>
     <string name="setting_offline_likes">음악 앱에도 다운로드</string>
-    <string name="setting_offline_likes_description">오프라인용으로 저장한 노래가 재생되면 음악 앱에서 좋아요를 눌러요. 그 앱에서 좋아요한 노래 다운로드를 켜 주세요.</string>
+    <string name="setting_offline_likes_description">저장한 노래에 음악 앱에서 좋아요를 눌러요. 그 앱에서 좋아요한 노래 다운로드를 켜 주세요.</string>
     <string name="setting_offline_space_used">%1$s 사용 중</string>
     <string name="more_button">더보기</string>
     <string name="history_title">최근</string>
@@ -241,7 +235,6 @@
     <string name="setting_skip_heavy_visuals_description">이 폰에서 끊기는 것.</string>
     <string name="setting_visuals_change">바꾸는 간격</string>
     <string name="visuals_change_never">안 함</string>
-    <string name="setting_visuals_list">표시할 비주얼</string>
     <string name="visuals_list_summary">%2$d개 중 %1$d개 켜짐</string>
     <string name="visual_heavy">이 폰에는 너무 무거움</string>
     <string name="visual_show">이것 표시</string>
@@ -274,12 +267,8 @@
     <string name="setting_pure_black">완전한 검정</string>
     <string name="setting_playing_bar">재생 중인 곡 표시</string>
     <string name="setting_lines_early">가사 줄 미리 표시</string>
-    <string name="setting_next_line_first">다음 줄 미리 밝게 표시</string>
-    <string name="setting_off">끔</string>
     <string name="follow_help_title">가사가 음악을 따라가게 하기</string>
     <string name="follow_turn_on">켜기</string>
-    <string name="setting_lyrics_follow">가사가 음악 앱을 따라감</string>
-    <string name="setting_lyrics_follow_description">알림 접근이 필요합니다.</string>
     <string name="follow_help_app_info">앱 정보</string>
     <string name="song_search_title">노래</string>
     <string name="song_search_none">“%1$s”에 해당하는 노래가 없어요.</string>
@@ -309,6 +298,7 @@
     <string name="lyrics_align_center">가사 가운데 정렬</string>
     <string name="lyrics_translation_size">번역 크기</string>
     <string name="lyrics_show_as">표시 방식</string>
+    <string name="lyrics_add">추가</string>
     <string name="report_problem">문제 신고</string>
     <string name="report_problem_text">가사 오류, 싱크 문제 등 무엇이든요. 무엇이 잘못됐는지 적어서 보내 주세요.</string>
     <string name="report_by_email">이메일</string>

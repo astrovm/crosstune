@@ -22,9 +22,11 @@
     <string name="settings_button">Impostazioni</string>
     <string name="settings_title">Impostazioni</string>
     <string name="settings_where_you_listen">Dove ascolti</string>
-    <string name="settings_links_section">Link</string>
     <string name="settings_default_label">App di musica</string>
-    <string name="setting_show_in_crosstune_first">Mostra prima in Crosstune</string>
+    <string name="setting_link_opens">Quando apro un link</string>
+    <string name="link_plays_in">Riproduci in %1$s</string>
+    <string name="link_shows">Mostra in Crosstune</string>
+    <string name="link_shows_and_plays">Mostra, poi riproduci</string>
     <string name="settings_about_title">Informazioni</string>
     <string name="settings_licenses">Licenze</string>
     <string name="license_show">Mostra licenza</string>
@@ -41,8 +43,6 @@
     <string name="custom_template_label">URL di ricerca</string>
     <string name="custom_template_hint">Scrivi {query} dove va il nome del brano, ad es. https://example.com/search?q={query}</string>
     <string name="custom_template_invalid">Inserisci un nome e un URL che contenga {query}.</string>
-    <string name="settings_advanced_title">Avanzate</string>
-    <string name="settings_appearance_title">Aspetto</string>
     <string name="chatgpt_use_plan">Usa il tuo piano ChatGPT a pagamento</string>
     <string name="chatgpt_continue">Continua con ChatGPT</string>
     <string name="chatgpt_manage_usage">Gestisci utilizzo</string>
@@ -75,22 +75,16 @@
     <string name="type_artist">Artista</string>
     <string name="type_playlist">Playlist</string>
 
-    <string name="setting_play_right_away">Riproduci subito</string>
     <string name="show_song_short">Vedi brano</string>
-    <string name="setting_play_right_away_search">Altrimenti lo cerca.</string>
     <string name="setting_not_found">Quando un brano non viene trovato</string>
     <string name="not_found_ask">Chiedimi</string>
     <string name="not_found_original">Aprilo da dove viene</string>
     <string name="not_found_search">Cerca comunque</string>
+    <string name="not_found_remember">Non chiedere più</string>
     <string name="not_found_on">Non è su %1$s</string>
     <string name="search_anyway">Cerca comunque su %1$s</string>
-    <string name="setting_clean_links">Rimuovi il tracciamento dai link</string>
-    <string name="setting_clean_links_description">Toglie ?si=, utm_ e simili.</string>
-    <string name="setting_share_sheet_apps">App nel menu di condivisione</string>
-    <string name="setting_share_sheet_apps_description">Mostra le app musicali nel menu di condivisione.</string>
-    <string name="settings_playing_section">Riproduzione</string>
     <string name="setting_wakes_for_next_song">Riattiva per il prossimo brano di Spotify</string>
-    <string name="setting_wakes_for_next_song_description">A schermo spento, Spotify riproduce il brano successivo di una lista solo quando lo schermo si accende. Questo lo accende alla fine di ogni brano, finché non si spegne da solo.</string>
+    <string name="setting_wakes_for_next_song_description">Accende lo schermo alla fine di ogni brano, così Spotify riproduce il successivo.</string>
     <string name="setting_language">Lingua</string>
     <string name="language_system_default">Predefinita di sistema</string>
     <string name="matching_text">Ricerca del risultato esatto…</string>
@@ -106,7 +100,7 @@
     <string name="offline_out_of_space">Spazio offline esaurito. Alza il limite nelle Impostazioni</string>
     <string name="setting_offline_space">Spazio per i brani offline</string>
     <string name="setting_offline_likes">Scarica anche nella tua app di musica</string>
-    <string name="setting_offline_likes_description">Mette mi piace a un brano offline nella tua app di musica quando suona. Attiva lì il download dei brani che ti piacciono.</string>
+    <string name="setting_offline_likes_description">Mette mi piace a ogni brano lì. Attiva lì il download dei brani che ti piacciono.</string>
     <string name="setting_offline_space_used">%1$s usati</string>
     <string name="more_button">Altro</string>
     <string name="history_title">Recenti</string>
@@ -242,7 +236,6 @@
     <string name="setting_skip_heavy_visuals_description">Quelli che scattano su questo telefono.</string>
     <string name="setting_visuals_change">Cambia ogni</string>
     <string name="visuals_change_never">Mai</string>
-    <string name="setting_visuals_list">Quali visual</string>
     <string name="visuals_list_summary">%1$d di %2$d attivi</string>
     <string name="visual_heavy">Troppo pesante per questo telefono</string>
     <string name="visual_show">Mostra questo</string>
@@ -275,12 +268,8 @@
     <string name="setting_pure_black">Nero puro</string>
     <string name="setting_playing_bar">Mostra cosa è in riproduzione</string>
     <string name="setting_lines_early">Mostra le righe in anticipo</string>
-    <string name="setting_next_line_first">Illumina in anticipo la riga successiva</string>
-    <string name="setting_off">Disattivato</string>
     <string name="follow_help_title">Fai seguire la tua musica al testo</string>
     <string name="follow_turn_on">Attiva</string>
-    <string name="setting_lyrics_follow">Il testo segue la tua app di musica</string>
-    <string name="setting_lyrics_follow_description">Richiede l\'accesso alle notifiche.</string>
     <string name="follow_help_app_info">Informazioni app</string>
     <string name="song_search_title">Brani</string>
     <string name="song_search_none">Nessun brano trovato per «%1$s».</string>
@@ -310,6 +299,7 @@
     <string name="lyrics_align_center">Centra il testo</string>
     <string name="lyrics_translation_size">Dimensione della traduzione</string>
     <string name="lyrics_show_as">Mostra come</string>
+    <string name="lyrics_add">Aggiungi</string>
     <string name="report_problem">Segnala un problema</string>
     <string name="report_problem_text">Testo sbagliato, tempi sballati o altro. Scrivi cosa non va e invialo.</string>
     <string name="report_by_email">Email</string>

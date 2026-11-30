@@ -21,9 +21,11 @@
     <string name="settings_button">Paramètres</string>
     <string name="settings_title">Paramètres</string>
     <string name="settings_where_you_listen">Là où vous écoutez</string>
-    <string name="settings_links_section">Liens</string>
     <string name="settings_default_label">App de musique</string>
-    <string name="setting_show_in_crosstune_first">Afficher d\'abord dans Crosstune</string>
+    <string name="setting_link_opens">Quand j\'ouvre un lien</string>
+    <string name="link_plays_in">Lire dans %1$s</string>
+    <string name="link_shows">Afficher dans Crosstune</string>
+    <string name="link_shows_and_plays">Afficher, puis lire</string>
     <string name="settings_about_title">À propos</string>
     <string name="settings_licenses">Licences</string>
     <string name="license_show">Afficher la licence</string>
@@ -40,8 +42,6 @@
     <string name="custom_template_label">URL de recherche</string>
     <string name="custom_template_hint">Écrivez {query} à l\'endroit du nom du morceau, par ex. https://example.com/search?q={query}</string>
     <string name="custom_template_invalid">Saisissez un nom et une URL contenant {query}.</string>
-    <string name="settings_advanced_title">Avancé</string>
-    <string name="settings_appearance_title">Apparence</string>
     <string name="chatgpt_use_plan">Utiliser votre forfait ChatGPT payant</string>
     <string name="chatgpt_continue">Continuer avec ChatGPT</string>
     <string name="chatgpt_manage_usage">Gérer l\'utilisation</string>
@@ -74,22 +74,16 @@
     <string name="type_artist">Artiste</string>
     <string name="type_playlist">Playlist</string>
 
-    <string name="setting_play_right_away">Lire tout de suite</string>
     <string name="show_song_short">Voir le titre</string>
-    <string name="setting_play_right_away_search">Sinon, lance une recherche.</string>
     <string name="setting_not_found">Quand une chanson est introuvable</string>
     <string name="not_found_ask">Me demander</string>
     <string name="not_found_original">L\'ouvrir là d\'où elle vient</string>
     <string name="not_found_search">Rechercher quand même</string>
+    <string name="not_found_remember">Ne plus demander</string>
     <string name="not_found_on">Pas sur %1$s</string>
     <string name="search_anyway">Rechercher sur %1$s quand même</string>
-    <string name="setting_clean_links">Retirer le pistage des liens</string>
-    <string name="setting_clean_links_description">Retire ?si=, utm_ et autres.</string>
-    <string name="setting_share_sheet_apps">Applis dans le menu de partage</string>
-    <string name="setting_share_sheet_apps_description">Afficher les applis de musique dans le menu de partage.</string>
-    <string name="settings_playing_section">Lecture</string>
     <string name="setting_wakes_for_next_song">Réveiller pour le titre suivant de Spotify</string>
-    <string name="setting_wakes_for_next_song_description">Écran éteint, Spotify ne lit le titre suivant d\'une liste qu\'une fois l\'écran allumé. Ceci l\'allume à la fin de chaque titre, jusqu\'à ce qu\'il se rééteigne.</string>
+    <string name="setting_wakes_for_next_song_description">Allume l\'écran à la fin de chaque titre, pour que Spotify lise le suivant.</string>
     <string name="setting_language">Langue</string>
     <string name="language_system_default">Langue du système</string>
     <string name="matching_text">Recherche du résultat exact…</string>
@@ -105,7 +99,7 @@
     <string name="offline_out_of_space">Plus de place hors ligne. Augmentez la limite dans les Réglages</string>
     <string name="setting_offline_space">Espace pour les titres hors ligne</string>
     <string name="setting_offline_likes">Télécharger aussi dans ton appli de musique</string>
-    <string name="setting_offline_likes_description">Aime un titre gardé hors ligne dans ton appli de musique quand il passe. Active-y le téléchargement des titres aimés.</string>
+    <string name="setting_offline_likes_description">Aime chaque titre là-bas. Active-y le téléchargement des titres aimés.</string>
     <string name="setting_offline_space_used">%1$s utilisés</string>
     <string name="more_button">Plus</string>
     <string name="history_title">Récents</string>
@@ -241,7 +235,6 @@
     <string name="setting_skip_heavy_visuals_description">Ceux qui saccadent sur ce téléphone.</string>
     <string name="setting_visuals_change">Changer toutes les</string>
     <string name="visuals_change_never">Jamais</string>
-    <string name="setting_visuals_list">Quels visuels</string>
     <string name="visuals_list_summary">%1$d sur %2$d activés</string>
     <string name="visual_heavy">Trop lourd pour ce téléphone</string>
     <string name="visual_show">Afficher celui-ci</string>
@@ -274,12 +267,8 @@
     <string name="setting_pure_black">Noir pur</string>
     <string name="setting_playing_bar">Afficher ce qui est en lecture</string>
     <string name="setting_lines_early">Afficher les lignes en avance</string>
-    <string name="setting_next_line_first">Éclairer la ligne suivante en avance</string>
-    <string name="setting_off">Désactivé</string>
     <string name="follow_help_title">Faire suivre votre musique aux paroles</string>
     <string name="follow_turn_on">Activer</string>
-    <string name="setting_lyrics_follow">Les paroles suivent votre app de musique</string>
-    <string name="setting_lyrics_follow_description">Nécessite l\'accès aux notifications.</string>
     <string name="follow_help_app_info">Infos sur l\'appli</string>
     <string name="song_search_title">Titres</string>
     <string name="song_search_none">Aucun titre trouvé pour « %1$s ».</string>
@@ -309,6 +298,7 @@
     <string name="lyrics_align_center">Centrer les paroles</string>
     <string name="lyrics_translation_size">Taille de la traduction</string>
     <string name="lyrics_show_as">Afficher en</string>
+    <string name="lyrics_add">Ajouter</string>
     <string name="report_problem">Signaler un problème</string>
     <string name="report_problem_text">Paroles fausses, mauvais timing ou autre chose. Dites ce qui ne va pas, puis envoyez.</string>
     <string name="report_by_email">E-mail</string>

@@ -21,9 +21,11 @@
     <string name="settings_button">सेटिंग</string>
     <string name="settings_title">सेटिंग</string>
     <string name="settings_where_you_listen">जहां आप सुनते हैं</string>
-    <string name="settings_links_section">लिंक</string>
     <string name="settings_default_label">म्यूज़िक ऐप</string>
-    <string name="setting_show_in_crosstune_first">पहले Crosstune में दिखाएं</string>
+    <string name="setting_link_opens">जब मैं कोई लिंक खोलूं</string>
+    <string name="link_plays_in">%1$s में चलाएं</string>
+    <string name="link_shows">Crosstune में दिखाएं</string>
+    <string name="link_shows_and_plays">दिखाएं, फिर चलाएं</string>
     <string name="settings_about_title">जानकारी</string>
     <string name="settings_licenses">लाइसेंस</string>
     <string name="license_show">लाइसेंस दिखाएं</string>
@@ -40,8 +42,6 @@
     <string name="custom_template_label">सर्च URL</string>
     <string name="custom_template_hint">गाने के नाम की जगह {query} लिखें, जैसे https://example.com/search?q={query}</string>
     <string name="custom_template_invalid">कोई नाम और {query} वाला URL डालें।</string>
-    <string name="settings_advanced_title">उन्नत</string>
-    <string name="settings_appearance_title">दिखावट</string>
     <string name="chatgpt_use_plan">अपना पेड ChatGPT प्लान इस्तेमाल करें</string>
     <string name="chatgpt_continue">ChatGPT के साथ जारी रखें</string>
     <string name="chatgpt_manage_usage">इस्तेमाल प्रबंधित करें</string>
@@ -74,22 +74,16 @@
     <string name="type_artist">कलाकार</string>
     <string name="type_playlist">प्लेलिस्ट</string>
 
-    <string name="setting_play_right_away">तुरंत चलाएं</string>
     <string name="show_song_short">गाना देखें</string>
-    <string name="setting_play_right_away_search">वरना खोजता है।</string>
     <string name="setting_not_found">जब कोई गाना न मिले</string>
     <string name="not_found_ask">मुझसे पूछें</string>
     <string name="not_found_original">जहाँ से आया वहीं खोलें</string>
     <string name="not_found_search">फिर भी खोजें</string>
+    <string name="not_found_remember">दोबारा न पूछें</string>
     <string name="not_found_on">%1$s पर नहीं है</string>
     <string name="search_anyway">फिर भी %1$s पर खोजें</string>
-    <string name="setting_clean_links">लिंक से ट्रैकिंग हटाएँ</string>
-    <string name="setting_clean_links_description">\?si=, utm_ जैसे हिस्से हटाता है।</string>
-    <string name="setting_share_sheet_apps">शेयर शीट में ऐप</string>
-    <string name="setting_share_sheet_apps_description">शेयर करते समय संगीत ऐप दिखाएँ।</string>
-    <string name="settings_playing_section">चलाना</string>
     <string name="setting_wakes_for_next_song">Spotify के अगले गाने के लिए स्क्रीन जगाएं</string>
-    <string name="setting_wakes_for_next_song_description">स्क्रीन बंद होने पर Spotify सूची का अगला गाना तभी चलाता है जब स्क्रीन चालू हो। यह हर गाने के अंत में स्क्रीन चालू करता है, जब तक वह अपने आप बंद न हो जाए।</string>
+    <string name="setting_wakes_for_next_song_description">हर गाने के अंत में स्क्रीन चालू करता है, ताकि Spotify अगला गाना चलाए।</string>
     <string name="setting_language">भाषा</string>
     <string name="language_system_default">सिस्टम डिफ़ॉल्ट</string>
     <string name="matching_text">सटीक मैच खोजा जा रहा है…</string>
@@ -105,7 +99,7 @@
     <string name="offline_out_of_space">ऑफ़लाइन के लिए जगह नहीं बची। सेटिंग में सीमा बढ़ाएँ</string>
     <string name="setting_offline_space">ऑफ़लाइन गानों के लिए जगह</string>
     <string name="setting_offline_likes">अपने म्यूज़िक ऐप में भी डाउनलोड करें</string>
-    <string name="setting_offline_likes_description">ऑफ़लाइन रखा गाना चलने पर उसे आपके म्यूज़िक ऐप में लाइक करता है। वहाँ लाइक किए गानों की डाउनलोडिंग चालू करें।</string>
+    <string name="setting_offline_likes_description">हर गाने को वहाँ लाइक करता है। वहाँ लाइक किए गानों की डाउनलोडिंग चालू करें।</string>
     <string name="setting_offline_space_used">%1$s इस्तेमाल हुई</string>
     <string name="more_button">और</string>
     <string name="history_title">हाल के</string>
@@ -241,7 +235,6 @@
     <string name="setting_skip_heavy_visuals_description">जो इस फ़ोन पर अटकते हैं।</string>
     <string name="setting_visuals_change">हर इतने में बदलें</string>
     <string name="visuals_change_never">कभी नहीं</string>
-    <string name="setting_visuals_list">कौन से विज़ुअल</string>
     <string name="visuals_list_summary">%2$d में से %1$d चालू</string>
     <string name="visual_heavy">इस फ़ोन के लिए बहुत भारी</string>
     <string name="visual_show">इसे दिखाएँ</string>
@@ -274,12 +267,8 @@
     <string name="setting_pure_black">गहरा काला</string>
     <string name="setting_playing_bar">जो चल रहा है, वह दिखाएँ</string>
     <string name="setting_lines_early">पंक्तियाँ पहले दिखाएँ</string>
-    <string name="setting_next_line_first">अगली पंक्ति पहले से चमकाएँ</string>
-    <string name="setting_off">बंद</string>
     <string name="follow_help_title">बोल को अपने संगीत के साथ चलाएँ</string>
     <string name="follow_turn_on">चालू करें</string>
-    <string name="setting_lyrics_follow">बोल आपके म्यूज़िक ऐप के साथ चलें</string>
-    <string name="setting_lyrics_follow_description">सूचना ऐक्सेस चाहिए।</string>
     <string name="follow_help_app_info">ऐप की जानकारी</string>
     <string name="song_search_title">गाने</string>
     <string name="song_search_none">“%1$s” के लिए कोई गाना नहीं मिला।</string>
@@ -309,6 +298,7 @@
     <string name="lyrics_align_center">बोलों को बीच में रखें</string>
     <string name="lyrics_translation_size">अनुवाद का आकार</string>
     <string name="lyrics_show_as">इस रूप में दिखाएँ</string>
+    <string name="lyrics_add">जोड़ें</string>
     <string name="report_problem">समस्या की रिपोर्ट करें</string>
     <string name="report_problem_text">गलत बोल, गलत टाइमिंग या कुछ और। बताएं क्या गलत है और भेजें।</string>
     <string name="report_by_email">ईमेल</string>

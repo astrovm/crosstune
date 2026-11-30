@@ -13,7 +13,9 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextClearance
@@ -2748,7 +2750,7 @@ class ListeningTest {
         click(string(R.string.keep_offline))
         waitForKeeping(R.string.offline_out_of_space)
         // Given room, it's fetched at once.
-        controllerModel().setOfflineSpace(200)
+        controllerModel().offlineKeeping.setSpace(200)
         waitForKeeping(R.string.kept_offline)
     }
 
@@ -2788,7 +2790,7 @@ class ListeningTest {
         assertFalse(keepingSays(R.string.kept_offline))
         // The next network it tries again.
         down.set(false)
-        controllerModel().unmeteredChanged(true)
+        controllerModel().offlineKeeping.unmeteredChanged(true)
         waitForKeeping(R.string.kept_offline)
     }
 
@@ -2827,7 +2829,7 @@ class ListeningTest {
         assertEquals(1, org.json.JSONArray(songs.readText()).getJSONObject(0).getJSONArray("unread").length())
         // The next network costing no data, they're asked for again, and kept.
         down.set(false)
-        controllerModel().unmeteredChanged(true)
+        controllerModel().offlineKeeping.unmeteredChanged(true)
         waitUntil(TIMEOUT_MS) { pinned.isFile && "まち" in pinned.readText() && org.json.JSONArray(songs.readText()).getJSONObject(0).getJSONArray("unread").length() == 0 }
     }
 
@@ -2842,7 +2844,7 @@ class ListeningTest {
         val told = CountDownLatch(1)
         MainActivity.hearingFactory = { FakeHearing().apply { song("Demo", 2.0) } }
         fake.handler = { request ->
-            val round = model.get()?.keptOfflineRounds ?: 0
+            val round = model.get()?.offlineKeeping?.rounds ?: 0
             when {
                 round < keeping.get() -> throw IOException("offline")
                 round == keeping.get() -> {
@@ -2868,12 +2870,12 @@ class ListeningTest {
         recognize()
         waitForText("Demo")
         composeRule.waitForIdle()
-        keeping.set(model.get().keptOfflineRounds + 1)
+        keeping.set(model.get().offlineKeeping.rounds + 1)
         click(string(R.string.keep_offline))
         waitForKeeping(R.string.kept_offline)
         // Told while the first time round failed, and kept the next time round, which that started.
         assertTrue(telling.get())
-        assertEquals(keeping.get() + 1, model.get().keptOfflineRounds)
+        assertEquals(keeping.get() + 1, model.get().offlineKeeping.rounds)
     }
 
     /**
@@ -2881,10 +2883,10 @@ class ListeningTest {
      * fails: told after, it'd only start over, and going round again wouldn't be what's tried.
      */
     private fun networkBackNow() {
-        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return controllerModel().unmeteredChanged(true)
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return controllerModel().offlineKeeping.unmeteredChanged(true)
         val told = java.util.concurrent.CountDownLatch(1)
         android.os.Handler(android.os.Looper.getMainLooper()).post {
-            controllerModel().unmeteredChanged(true)
+            controllerModel().offlineKeeping.unmeteredChanged(true)
             told.countDown()
         }
         assertTrue(told.await(TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS))
@@ -2952,8 +2954,7 @@ class ListeningTest {
         fake.requestedUrls.clear()
         click(string(R.string.keep_offline))
         waitUntil(TIMEOUT_MS) { fake.requestedUrls.any { "ultimate-guitar.com" in it } }
-        val field = MainViewModel::class.java.getDeclaredField("keepingOffline").apply { isAccessible = true }
-        val job = composeRule.runOnIdle { field.get(controllerModel()) as kotlinx.coroutines.Job }
+        val job = composeRule.runOnIdle { checkNotNull(controllerModel().offlineKeeping.keeping) { "Expected the fetching to have started" } }
         waitUntil(TIMEOUT_MS) { job.isCompleted }
         assertFalse(composeRule.runOnIdle { controllerModel().uiState.keptOffline.single().done })
         assertFalse(keepingSays(R.string.kept_offline))
@@ -6343,6 +6344,15 @@ class ListeningTest {
         }
     }
 
+    /** Opens the readings palette with what waits under More unfolded. */
+    private fun sizesMenu() {
+        learnMenu()
+        if (!described(string(R.string.lyrics_words_size))) {
+            composeRule.onNodeWithText(string(R.string.more_button)).performScrollTo().performClick()
+            composeRule.waitForIdle()
+        }
+    }
+
     /** Opens the study card. Tapping its button again closes it, so a second call stays put. */
     private fun studyMenu() {
         if (composeRule.onAllNodesWithTag("lyrics-study-options").fetchSemanticsNodes().isEmpty()) {
@@ -6432,18 +6442,91 @@ class ListeningTest {
         val openAi = signedInWithChatGpt()
         wordsOf(null, "Night sky\\nStars", openAi = openAi)
         waitUntil(TIMEOUT_MS) { shown("«Stars»") }
-        // Back to the song, then to Settings, where ChatGPT is picked.
-        checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
-        click(string(R.string.settings_button))
+        // Over the words, where Google Translate is picked instead.
+        learnMenu()
         composeRule.onNodeWithText(string(R.string.setting_translation_server)).performScrollTo()
         click(string(R.string.setting_translation_server))
         click("Google Translate")
         assertFalse(prefs().getBoolean("translation_chatgpt", true))
-        assertTrue(shown("Google Translate"))
         // The words are translated again, by Google Translate now.
-        checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
-        click(string(R.string.lyrics_button))
         waitUntil(TIMEOUT_MS) { shown("[Stars]") }
+    }
+
+    @Test
+    fun howEarlyLinesLightIsSetOverTheWords() {
+        wordsOf("[00:00.00] Night sky\\n[00:30.00] Stars", "Night sky\\nStars")
+        sizesMenu()
+        // Words in Latin letters have one layer to add, which needs no caption.
+        assertFalse(shown(string(R.string.lyrics_add)))
+        // A moment before the voice unless set otherwise, said beside it.
+        assertTrue(shown("0.4 sec"))
+        // With no translation showing, nothing about one to set.
+        assertFalse(shown(string(R.string.setting_translate_into)))
+        composeRule.onNode(hasContentDescription(string(R.string.setting_lines_early))).performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(LINES_EARLY_STEPS.indexOf(1_000L).toFloat()) }
+        composeRule.waitForIdle()
+        assertEquals(1_000L, prefs().getLong("lines_early_ms", 0))
+        assertTrue(shown("1 sec"))
+    }
+
+    @Test
+    fun lyricsCanBeTranslatedIntoALanguageOtherThanTheApps() {
+        prefs().edit().putBoolean("lyrics_translation", true).commit()
+        wordsOf(null, "Night sky\\nStars")
+        learnMenu()
+        fun into() = composeRule.onNodeWithText(string(R.string.setting_translate_into)).performScrollTo().performClick()
+        // Right under the layer it changes, over the sizes.
+        val row = composeRule.onNodeWithText(string(R.string.setting_translate_into)).getBoundsInRoot()
+        assertTrue(row.top >= composeRule.onNodeWithContentDescription(string(R.string.lyrics_translation)).getBoundsInRoot().bottom)
+        assertTrue(row.bottom <= composeRule.onNodeWithText(string(R.string.more_button)).getBoundsInRoot().top)
+        into()
+        // Each language by its flag.
+        assertTrue(shown("🇦🇷"))
+        assertTrue(shown("🇯🇵"))
+        composeRule.onNodeWithText("日本語").performClick()
+        composeRule.waitForIdle()
+        assertEquals("ja", prefs().getString("translate_into", null))
+        composeRule.onNodeWithText("日本語").assertExists()
+
+        // Or into one as it's spoken somewhere; the menu marks the one it's set to.
+        into()
+        composeRule.onNode(hasText("日本語") and isSelected()).assertExists()
+        composeRule.onNodeWithText("Español (Argentina)").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals("es-AR", prefs().getString("translate_into", null))
+
+        // Back to the app's own language.
+        into()
+        composeRule.onAllNodesWithText(string(R.string.translate_into_app_language)).onLast().performClick()
+        composeRule.waitForIdle()
+        assertNull(prefs().getString("translate_into", null))
+    }
+
+    @Test
+    fun whatTheWordsAreTranslatedIntoAndTheLanguagesLeftAloneAreSetOverTheWords() {
+        prefs().edit().putBoolean("lyrics_translation", true).commit()
+        wordsOf(null, "Night sky\\nStars")
+        learnMenu()
+        // Signed out, Google Translate is all there is, so there's no one to pick.
+        assertFalse(shown(string(R.string.setting_translation_server)))
+        // The languages left alone are set once, so they wait with the sizes. None at first, and it says so.
+        assertFalse(shown(string(R.string.setting_untranslated)))
+        composeRule.onNodeWithText(string(R.string.more_button)).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(shown(string(R.string.untranslated_none)))
+        composeRule.onNodeWithText(string(R.string.setting_untranslated)).performScrollTo().performClick()
+        // As many as wanted, with the list staying open.
+        composeRule.onNodeWithText("English").performClick()
+        composeRule.onNodeWithText("Français").performClick()
+        composeRule.waitForIdle()
+        assertEquals(setOf("en", "fr"), prefs().getStringSet("untranslated_languages", null))
+        // Picked again, one is translated again.
+        composeRule.onNodeWithText("English").performClick()
+        composeRule.waitForIdle()
+        assertEquals(setOf("fr"), prefs().getStringSet("untranslated_languages", null))
+        // Beside the setting, the ones picked, as well as in the list.
+        composeRule.onAllNodesWithText("Français").assertCountEquals(2)
+        composeRule.onAllNodesWithText("English").assertCountEquals(1)
     }
 
     @Test
@@ -6456,11 +6539,14 @@ class ListeningTest {
         assertEquals("gpt-6.1-luna", openAi.asked.last().getString("model"))
         checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
         click(string(R.string.settings_button))
+        click(string(R.string.settings_chatgpt_title))
         composeRule.onNodeWithText(string(R.string.chatgpt_model)).performScrollTo()
         click(string(R.string.chatgpt_model))
         click("gpt-6.1-sol")
         assertEquals("gpt-6.1-sol", prefs().getString("chatgpt_model", null))
         // Translated again, by the model picked.
+        checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
+        composeRule.waitForIdle()
         checkNotNull(controller) { "Expected controller to be non-null" }.get().onBackPressedDispatcher.onBackPressed()
         click(string(R.string.lyrics_button))
         waitUntil(TIMEOUT_MS) { openAi.asked.last().getString("model") == "gpt-6.1-sol" }
@@ -7421,7 +7507,7 @@ class ListeningTest {
         waitForText("Sky full of stars")
         assertEquals(MAX_WORDS_SCALE, controllerModel().uiState.learning.wordsScale)
         val big = composeRule.onNodeWithText("Sky full of stars").getBoundsInRoot().let { it.bottom - it.top }
-        learnMenu()
+        sizesMenu()
         composeRule.onNode(hasContentDescription(string(R.string.lyrics_words_size))).performSemanticsAction(SemanticsActions.SetProgress) { it(MIN_WORDS_SCALE) }
         composeRule.waitForIdle()
         assertEquals(MIN_WORDS_SCALE, prefs().getFloat("words_scale", 0f), 0.01f)
@@ -7435,7 +7521,7 @@ class ListeningTest {
         wordsOf("[00:00.00] Sky full of stars\\n[00:30.00] Eat", "Sky full of stars\\nEat")
         waitForText("Sky full of stars")
         assertEquals(1.5f, controllerModel().uiState.learning.translationScale, 0f)
-        learnMenu()
+        sizesMenu()
         composeRule.onNode(hasContentDescription(string(R.string.lyrics_translation_size))).performSemanticsAction(SemanticsActions.SetProgress) { it(MAX_WORDS_SCALE) }
         composeRule.waitForIdle()
         assertEquals(MAX_WORDS_SCALE, prefs().getFloat("translation_scale", 0f), 0.01f)
@@ -7450,8 +7536,24 @@ class ListeningTest {
         wordsOf("[00:00.00] 夜空に星が\\n[00:30.00] 食べる", "夜空に星が\\n食べる")
         waitForText("食べる")
         learnMenu()
-        // Readings, Latin and the translation are chips beside the sizes, with no page of their own.
-        listOf(R.string.lyrics_readings, R.string.lyrics_romanized, R.string.lyrics_translation, R.string.lyrics_words_size).forEach { assertTrue(described(string(it))) }
+        // Readings, Latin and the translation are chips with no page of their own.
+        listOf(R.string.lyrics_readings, R.string.lyrics_romanized, R.string.lyrics_translation).forEach { assertTrue(described(string(it))) }
+        // The chips are named as what's added, apart from how the words show over them: Latin is in both.
+        val add = composeRule.onNodeWithText(string(R.string.lyrics_add)).getBoundsInRoot()
+        assertTrue(add.top >= composeRule.onNodeWithText(string(R.string.lyrics_show_as)).getBoundsInRoot().bottom)
+        assertTrue(add.bottom <= composeRule.onNodeWithContentDescription(string(R.string.lyrics_romanized)).getBoundsInRoot().top)
+        assertEquals(2, composeRule.onAllNodesWithText(string(R.string.lyrics_display_latin), useUnmergedTree = true).fetchSemanticsNodes().size)
+        // The sizes, the alignment and how early lines light wait folded under one row, so the palette stays short; tapped again, they fold back.
+        assertFalse(described(string(R.string.lyrics_words_size)))
+        assertFalse(described(string(R.string.lyrics_align_center)))
+        assertFalse(described(string(R.string.setting_lines_early)))
+        click(string(R.string.more_button))
+        listOf(R.string.lyrics_words_size, R.string.lyrics_reading_size, R.string.lyrics_align_center, R.string.setting_lines_early).forEach { assertTrue(described(string(it))) }
+        // A screen reader is told it's unfolded, and can fold it.
+        composeRule.onNodeWithText(string(R.string.more_button)).assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse))
+        composeRule.onNodeWithText(string(R.string.more_button)).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertFalse(described(string(R.string.lyrics_words_size)))
         val palette = composeRule.onNodeWithTag("lyrics-display-options").getBoundsInRoot()
         assertTrue(composeRule.onAllNodesWithTag(LYRIC_LINE_TAG)[0].getBoundsInRoot().bottom <= palette.top)
         // Back closes them without leaving the song.
@@ -7541,7 +7643,7 @@ class ListeningTest {
         wordsOf("[00:00.00] 夜空に星が\\n[00:30.00] 食べる", "夜空に星が\\nたべる")
         waitForText("夜空に星が")
         assertEquals(MAX_READING_SCALE, controllerModel().uiState.learning.readingScale)
-        learnMenu()
+        sizesMenu()
         val size = hasContentDescription(string(R.string.lyrics_reading_size))
         composeRule.onNode(size).performSemanticsAction(SemanticsActions.SetProgress) { it(0.6f) }
         composeRule.waitForIdle()
@@ -9019,7 +9121,7 @@ class ListeningTest {
         waitForText("Sky full of stars")
         assertEquals(null, controllerModel().uiState.learning.centered)
         assertTrue(wordsAtStart("Sky full of stars"))
-        learnMenu()
+        sizesMenu()
         alignOption(R.string.lyrics_align_start).assertIsSelected()
         alignOption(R.string.lyrics_align_center).assertIsNotSelected()
         click(string(R.string.lyrics_align_center))
@@ -9030,7 +9132,7 @@ class ListeningTest {
         controller = checkNotNull(controller) { "Expected controller to be non-null" }.recreate()
         composeRule.waitForIdle()
         assertTrue(wordsCentered("Sky full of stars"))
-        learnMenu()
+        sizesMenu()
         click(string(R.string.lyrics_align_start))
         assertTrue(wordsAtStart("Sky full of stars"))
         assertEquals(false, prefs().getBoolean("words_centered", true))
@@ -9045,7 +9147,7 @@ class ListeningTest {
         assertTrue(wordsCentered("Sky full of stars"))
         // Nothing is kept until picked.
         assertFalse(prefs().contains("words_centered"))
-        learnMenu()
+        sizesMenu()
         alignOption(R.string.lyrics_align_center).assertIsSelected()
         // The remote can reach and press both, at a size it can hit.
         listOf(R.string.lyrics_align_start, R.string.lyrics_align_center).forEach {

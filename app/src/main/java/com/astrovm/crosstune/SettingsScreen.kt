@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import androidx.annotation.DrawableRes
+import androidx.annotation.VisibleForTesting
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -106,6 +107,7 @@ import androidx.compose.ui.semantics.stateDescription
 import kotlin.math.roundToInt
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.tooling.preview.Preview
@@ -133,40 +135,72 @@ internal fun SettingsScreen(
     val sources = sourceSettings(state, actions)
     // Kept out here, so a list is where it was on coming back from a page.
     val listScroll = rememberScrollState()
+    val aboutScroll = rememberScrollState()
     val sourcesScroll = rememberScrollState()
-    val page = openSource?.takeIf { key -> key in PAGES || sources.any { it.key == key } }
-    // The page just left for the list, so the row that opened it has the remote again.
+    val page = openSource?.takeIf { key -> key in PARENTS || sources.any { it.key == key } }
+    // The page just left for the one it opened from, so the row that opened it has the remote again.
     val previous = remember { arrayOfNulls<String>(1) }
-    val backFrom = remember(page) { previous[0].takeIf { page == null } }
+    val backFrom = remember(page) { previous[0]?.takeIf { parent(it) == page } }
     SideEffect { previous[0] = page }
-    // Back from a page: the list, or the sources' from a source's own.
-    val up = SOURCES_PAGE.takeIf { depth(page) == 2 }
+    // Back from a page: the one it opened from, or the list.
+    val up = page?.let(::parent)
     SwipedBackPages(page, back = up, label = "source", forward = { from, to -> depth(to) > depth(from) }, onBack = { onOpenSource(up) }) { key ->
         val item = sources.firstOrNull { it.key == key }
-        if (key == VISUALS_PAGE) {
-            VisualsPage(state.visualsSettings, actions, onBack = { onOpenSource(null) })
-        } else if (key == ADVANCED_PAGE) {
-            AdvancedPage(state, actions, onBack = { onOpenSource(null) })
+        val back = { onOpenSource(key?.let(::parent)) }
+        if (key == CHATGPT_PAGE) {
+            ChatGptPage(state, actions, onBack = back)
+        } else if (key == ABOUT_PAGE) {
+            AboutPage(state, actions, aboutScroll, onBack = back, onOpen = onOpenSource, backFrom)
+        } else if (key == VISUALS_PAGE) {
+            VisualsPage(state.visualsSettings, actions, onBack = back)
+        } else if (key == OFFLINE_PAGE) {
+            OfflinePage(state, actions, onBack = back)
         } else if (key == LICENSES_PAGE) {
-            LicensesPage(licenseCache, onBack = { onOpenSource(null) })
+            LicensesPage(licenseCache, onBack = back)
         } else if (key == SOURCES_PAGE) {
-            SourcesPage(state, actions, sources, sourcesScroll, onOpen = onOpenSource, onBack = { onOpenSource(null) })
+            SourcesPage(state, actions, sources, sourcesScroll, onOpen = onOpenSource, onBack = back)
         } else if (item != null) {
-            SourcePage(item, state.destinations, state.installed, state.claimingAppsBySource.orEmpty(), state.onlyMusicVideos, actions, fixingLinks = state.fixingInOneTap == OneTapFix.LINKS, onBack = { onOpenSource(SOURCES_PAGE) })
+            SourcePage(item, state.destinations, state.installed, state.claimingAppsBySource.orEmpty(), state.onlyMusicVideos, actions, fixingLinks = state.fixingInOneTap == OneTapFix.LINKS, onBack = back)
         } else {
             SettingsList(state, actions, sources, listScroll, onBack, onOpenSource, backFrom)
         }
     }
+    // Over whichever page is open, as the sign-in comes back to any of them.
+    if (state.chatGpt.welcome) ChatGptWelcome(onDismiss = actions.onDismissChatGptWelcome)
 }
 
-/** The pages the list opens, each from a row of its own. */
-private val PAGES = setOf(VISUALS_PAGE, ADVANCED_PAGE, SOURCES_PAGE, LICENSES_PAGE)
+/** The pages the list opens, besides the sources' and the visuals'. */
+private const val CHATGPT_PAGE = "chatgpt"
+private const val ABOUT_PAGE = "about"
 
-/** How deep a page is: the list, a page it opens, or a source's own page, opened from the sources'. */
-private fun depth(key: String?) = when (key) {
-    null -> 0
-    in PAGES -> 1
-    else -> 2
+/** Each page with the page its row is on: none for the list's own. A source's own page, not here, opens from the sources'. */
+private val PARENTS = mapOf(
+    SOURCES_PAGE to null,
+    CHATGPT_PAGE to null,
+    VISUALS_PAGE to null,
+    OFFLINE_PAGE to null,
+    ABOUT_PAGE to null,
+    LICENSES_PAGE to ABOUT_PAGE
+)
+
+/** The page [key]'s row is on, which Back returns to; none for the list. */
+private fun parent(key: String): String? = if (key in PARENTS) PARENTS[key] else SOURCES_PAGE
+
+/** How many pages down from the list [key] is, which says the way a page slides in. */
+@VisibleForTesting
+internal fun depth(key: String?): Int = if (key == null) 0 else 1 + depth(parent(key))
+
+/** A modifier for each row that opens one of [pages]; the row of the page gone [backFrom] has the remote again. */
+@Composable
+private fun pageOpeners(pages: List<String>, backFrom: String?): (String) -> Modifier {
+    val openers = remember { pages.associateWith { FocusRequester() } }
+    LaunchedEffect(backFrom) { openers[backFrom.orEmpty()]?.requestFocus() }
+    return { page -> Modifier.focusRequester(openers.getValue(page)) }
+}
+
+@Composable
+private fun BackButton(onBack: () -> Unit) = IconButton(onClick = onBack) {
+    AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
 }
 
 /** Once there's been a session to take the time from; the time is set from the bell on the practice list. */
@@ -222,83 +256,137 @@ private fun ExactReminderRow(state: UiState, onClick: () -> Unit) {
     }
 }
 
+/**
+ * Every setting on one list, in the order they're met: where songs open and what a link does, the
+ * words' language, how the app looks, what's playing, and the app itself. What's set where it's used,
+ * like who translates or when a line lights, is on the lyrics, not here.
+ */
 @Composable
-private fun SettingsList(
-    state: UiState,
-    actions: ScreenActions,
-    sources: List<SourceSettings>,
-    scroll: ScrollState,
-    onBack: () -> Unit,
-    onOpenSource: (String?) -> Unit,
-    backFrom: String?
-) {
-    val openWebPage = rememberWebOpener()
-    // Each page's row, which has the remote again when its page goes back to the list.
-    val openers = remember { PAGES.associateWith { FocusRequester() } }
-    LaunchedEffect(backFrom) { backFrom?.let { openers.getValue(it).requestFocus() } }
-    fun opener(page: String) = Modifier.focusRequester(openers.getValue(page))
-    val githubUrl = stringResource(R.string.github_repo_url)
-    val privacyUrl = stringResource(R.string.privacy_policy_url)
-
-    Page(
-        title = stringResource(R.string.settings_title),
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-            }
-        },
-        scrollState = scroll
-    ) {
-
-        // How songs come in and go out: the app they open in, what a link does with it, and whose links Crosstune opens.
-        SectionHeader(stringResource(R.string.settings_links_section))
-        Group {
+private fun SettingsList(state: UiState, actions: ScreenActions, sources: List<SourceSettings>, scroll: ScrollState, onBack: () -> Unit, onOpen: (String?) -> Unit, backFrom: String?) {
+    val opener = pageOpeners(listOf(SOURCES_PAGE, VISUALS_PAGE, OFFLINE_PAGE, CHATGPT_PAGE, ABOUT_PAGE), backFrom)
+    Page(title = stringResource(R.string.settings_title), navigationIcon = { BackButton(onBack) }, scrollState = scroll) {
+        Group(modifier = Modifier.padding(top = 8.dp)) {
             DefaultDestinationRow(state, actions.onTargetChange)
-            SettingSwitch(
-                label = stringResource(R.string.setting_show_in_crosstune_first),
-                description = null,
-                checked = state.linksInCrosstune,
-                onCheckedChange = actions.onShowInCrosstuneFirstChange
-            )
-            // Opened straight in the app, the song itself plays there; switched off, a search opens, so nothing starts.
-            SettingSwitch(
-                label = stringResource(R.string.setting_play_right_away),
-                description = if (state.linksInCrosstune) null else stringResource(R.string.setting_play_right_away_search),
-                checked = state.playRightAway,
-                onCheckedChange = actions.onPlayRightAwayChange
-            )
-            // A TV has nowhere to allow links in, so they can't open here.
-            if (state.phone != Phone.TV) {
-                SourcesRow(sources, opener(SOURCES_PAGE), onOpen = { onOpenSource(SOURCES_PAGE) })
+            LinkOpensRow(state, actions)
+            // Always here: the main card asks with no tick to keep the answer, so this is where it's kept from there.
+            NotFoundRow(state.notFoundAction, actions.onNotFoundActionChange)
+            // A TV has nowhere to allow links in, so they can't open here: its page has only the apps and sites added by hand.
+            if (state.phone == Phone.TV) {
+                PageRow(stringResource(R.string.settings_custom_title), opener(SOURCES_PAGE), onOpen = { onOpen(SOURCES_PAGE) })
+            } else {
+                SourcesRow(sources, opener(SOURCES_PAGE), onOpen = { onOpen(SOURCES_PAGE) })
             }
-        }
-
-        // What the words are translated into, and whether they follow the music app.
-        SectionHeader(stringResource(R.string.lyrics_button))
-        Group {
-            TranslateIntoRow(state.learning.into, actions.onTranslateIntoChange)
-            UntranslatedRow(state.learning.untranslated, actions.onUntranslatedChange)
-            // Signed in with ChatGPT, it or Google Translate; without, Google Translate is all there is.
-            if (state.chatGpt.email != null) {
-                TranslationSourceRow(state.learning.chatGptTranslation, actions.onChatGptTranslationChange)
-            }
-            // On, or off, in Android's settings: switching it opens them, with the steps where there are some.
-            // What it needs is said only while it's missing, never once it's allowed.
-            SettingSwitch(
-                label = stringResource(R.string.setting_lyrics_follow),
-                description = if (state.canFollowApps) null else stringResource(R.string.setting_lyrics_follow_description),
-                checked = state.canFollowApps,
-                onCheckedChange = { on -> if (on) actions.onAllowFollowing() else actions.onOpenFollowAccess() }
-            )
-            LinesEarlyRow(state.linesEarlyMs, actions.onLinesEarlyChange)
-            NextLineAheadRow(state.nextLineAheadMs, actions.onNextLineAheadChange)
         }
 
         ReminderSetting(state, actions)
 
-        // The AI features run on the user's ChatGPT plan, once signed in.
-        SectionHeader(stringResource(R.string.settings_chatgpt_title))
+        Spacer(Modifier.height(16.dp))
         Group {
+            ThemeRow(state.theme, state.pureBlack, actions)
+            PaletteRow(state.palette, actions.onPaletteChange)
+            LanguageRow(actions.onLanguageChange)
+            VisualsListRow(state.visualsSettings, opener(VISUALS_PAGE), onOpen = { onOpen(VISUALS_PAGE) })
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Group {
+            SettingSwitch(
+                label = stringResource(R.string.setting_playing_bar),
+                description = null,
+                checked = state.playingBar,
+                onCheckedChange = actions.onPlayingBarChange
+            )
+            // With a PIN, pattern or password, the screen turned on shows the lock, and Spotify still waits.
+            if (state.lockless) {
+                SettingSwitch(
+                    label = stringResource(R.string.setting_wakes_for_next_song),
+                    description = stringResource(R.string.setting_wakes_for_next_song_description),
+                    checked = state.wakesForNextSong,
+                    onCheckedChange = actions.onWakesForNextSongChange
+                )
+            }
+            // Nothing kept, there's nothing to say: the row is its name alone.
+            PageRow(stringResource(R.string.offline), opener(OFFLINE_PAGE), value = offlineUsed(state.offlineUsedBytes).takeIf { state.offlineUsedBytes > 0 }, onOpen = { onOpen(OFFLINE_PAGE) })
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Group {
+            // Signed in, the account says so.
+            PageRow(stringResource(R.string.settings_chatgpt_title), opener(CHATGPT_PAGE), value = state.chatGpt.email, onOpen = { onOpen(CHATGPT_PAGE) })
+            ReportRow()
+            // Beside the report made by hand, the ones made without asking.
+            SettingSwitch(
+                label = stringResource(R.string.setting_auto_report),
+                // Turned on, it also sends what was put in time by hand before, which waited on the phone.
+                description = stringResource(R.string.setting_auto_report_hint),
+                checked = state.autoReports == true,
+                onCheckedChange = actions.onAllowAutoReports
+            )
+            PageRow(stringResource(R.string.settings_about_title), opener(ABOUT_PAGE), onOpen = { onOpen(ABOUT_PAGE) })
+        }
+    }
+}
+
+/** What a link that comes in does. Searching the app, set before it was one of these, shows only while it's still set. */
+private enum class LinkOpens { PLAYS, SHOWS, SHOWS_AND_PLAYS, SEARCHES }
+
+/**
+ * "When I open a link": the song plays in the music app, by its name; or shows in Crosstune first,
+ * to play from there or right away.
+ */
+@Composable
+private fun LinkOpensRow(state: UiState, actions: ScreenActions) {
+    val app = state.defaultDestination.label()
+    val now = when {
+        state.linksInCrosstune && state.playRightAway -> LinkOpens.SHOWS_AND_PLAYS
+        state.linksInCrosstune -> LinkOpens.SHOWS
+        state.playRightAway -> LinkOpens.PLAYS
+        else -> LinkOpens.SEARCHES
+    }
+    ChoiceRow(
+        label = stringResource(R.string.setting_link_opens),
+        choices = listOfNotNull(
+            LinkOpens.PLAYS to stringResource(R.string.link_plays_in, app),
+            LinkOpens.SHOWS to stringResource(R.string.link_shows),
+            LinkOpens.SHOWS_AND_PLAYS to stringResource(R.string.link_shows_and_plays),
+            (LinkOpens.SEARCHES to stringResource(R.string.search_in_destination, app)).takeIf { now == LinkOpens.SEARCHES }
+        ),
+        selected = now,
+        onSelect = { picked ->
+            val shows = picked == LinkOpens.SHOWS || picked == LinkOpens.SHOWS_AND_PLAYS
+            if (shows != state.linksInCrosstune) actions.onShowInCrosstuneFirstChange(shows)
+            // The search, picked again where it's set, stays a search.
+            val plays = picked == LinkOpens.PLAYS || picked == LinkOpens.SHOWS_AND_PLAYS
+            if (plays != state.playRightAway) actions.onPlayRightAwayChange(plays)
+        }
+    )
+}
+
+/** Opens the form to say what went wrong; closed, its row has the remote again. */
+@Composable
+private fun ReportRow() {
+    var reporting by rememberSaveable { mutableStateOf(false) }
+    val reportRow = remember { FocusRequester() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusRequester(reportRow)
+            .clickable { reporting = true }
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        LabelText(stringResource(R.string.report_problem), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        AppIcon(R.drawable.ic_feedback, contentDescription = null, modifier = Modifier.size(20.dp))
+    }
+    if (reporting) ReportDialog(Report(appVersion()), onDismiss = { reporting = false }, opener = reportRow)
+}
+
+/** The AI features run on the user's ChatGPT plan, once signed in. */
+@Composable
+private fun ChatGptPage(state: UiState, actions: ScreenActions, onBack: () -> Unit) {
+    val openWebPage = rememberWebOpener()
+    Page(title = stringResource(R.string.settings_chatgpt_title), navigationIcon = { BackButton(onBack) }, scrollState = rememberScrollState()) {
+        Group(modifier = Modifier.padding(top = 8.dp)) {
             ChatGptRow(state.chatGpt, actions)
             if (state.chatGpt.email != null) {
                 ManageUsageRow(onClick = { openWebPage(ChatGpt.USAGE_URL) })
@@ -314,40 +402,18 @@ private fun SettingsList(
                 )
             }
         }
-        if (state.chatGpt.welcome) ChatGptWelcome(onDismiss = actions.onDismissChatGptWelcome)
+    }
+}
 
-        // Which visuals move behind the words, and how long each shows; how dark they are is set over them.
-        SectionHeader(stringResource(R.string.settings_visuals_title))
-        Group {
-            VisualsListRow(state.visualsSettings, opener(VISUALS_PAGE), onOpen = { onOpenSource(VISUALS_PAGE) })
-            VisualsChangeRow(state.visualsSettings.changeMs, actions.onVisualsChangeEveryChange)
-        }
-
-        SectionHeader(stringResource(R.string.settings_appearance_title))
-        Group {
-            ThemeRow(state.theme, actions.onThemeChange)
-            PaletteRow(state.palette, actions.onPaletteChange)
-            SettingSwitch(
-                label = stringResource(R.string.setting_pure_black),
-                description = null,
-                checked = state.pureBlack,
-                onCheckedChange = actions.onPureBlackChange
-            )
-            SettingSwitch(
-                label = stringResource(R.string.setting_playing_bar),
-                description = null,
-                checked = state.playingBar,
-                onCheckedChange = actions.onPlayingBarChange
-            )
-            LanguageRow(actions.onLanguageChange)
-        }
-
-        // What few change, out of the way.
-        Spacer(Modifier.height(16.dp))
-        Group { PageRow(stringResource(R.string.settings_advanced_title), opener(ADVANCED_PAGE), onOpen = { onOpenSource(ADVANCED_PAGE) }) }
-
-        SectionHeader(stringResource(R.string.settings_about_title))
-        Group {
+/** The version, the privacy policy, the licences, and where the code is. */
+@Composable
+private fun AboutPage(state: UiState, actions: ScreenActions, scroll: ScrollState, onBack: () -> Unit, onOpen: (String?) -> Unit, backFrom: String?) {
+    val openWebPage = rememberWebOpener()
+    val opener = pageOpeners(listOf(LICENSES_PAGE), backFrom)
+    val githubUrl = stringResource(R.string.github_repo_url)
+    val privacyUrl = stringResource(R.string.privacy_policy_url)
+    Page(title = stringResource(R.string.settings_about_title), navigationIcon = { BackButton(onBack) }, scrollState = scroll) {
+        Group(modifier = Modifier.padding(top = 8.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -358,27 +424,6 @@ private fun SettingsList(
                     Text(text = appVersion(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            var reporting by rememberSaveable { mutableStateOf(false) }
-            val reportRow = remember { FocusRequester() }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(reportRow)
-                    .clickable { reporting = true }
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                LabelText(stringResource(R.string.report_problem), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                AppIcon(R.drawable.ic_feedback, contentDescription = null, modifier = Modifier.size(20.dp))
-            }
-            if (reporting) ReportDialog(Report(appVersion()), onDismiss = { reporting = false }, opener = reportRow)
-            SettingSwitch(
-                label = stringResource(R.string.setting_auto_report),
-                // Turned on, it also sends what was put in time by hand before, which waited on the phone.
-                description = stringResource(R.string.setting_auto_report_hint),
-                checked = state.autoReports == true,
-                onCheckedChange = actions.onAllowAutoReports
-            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -389,7 +434,7 @@ private fun SettingsList(
                 LabelText(stringResource(R.string.privacy_policy), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 AppIcon(R.drawable.ic_open_in_new, contentDescription = null, modifier = Modifier.size(20.dp))
             }
-            PageRow(stringResource(R.string.settings_licenses), opener(LICENSES_PAGE), onOpen = { onOpenSource(LICENSES_PAGE) })
+            PageRow(stringResource(R.string.settings_licenses), opener(LICENSES_PAGE), onOpen = { onOpen(LICENSES_PAGE) })
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -472,11 +517,12 @@ private fun FrontendSiteRow(web: Destination.Alternative, onChange: (String) -> 
 
 /** Where lyrics are translated, signed in with ChatGPT: by ChatGPT, or by Google Translate. */
 @Composable
-private fun TranslationSourceRow(chatGpt: Boolean, onSelect: (Boolean) -> Unit) = ChoiceRow(
+internal fun TranslationSourceRow(chatGpt: Boolean, onSelect: (Boolean) -> Unit) = ChoiceRow(
     label = stringResource(R.string.setting_translation_server),
     choices = listOf(true to CHATGPT, false to GOOGLE_TRANSLATE),
     selected = chatGpt,
     onSelect = onSelect,
+    inset = 0.dp,
     mark = { chatGpt, inList ->
         AppIcon(if (chatGpt) R.drawable.ic_translator_chatgpt else R.drawable.ic_translator_google, contentDescription = null, modifier = Modifier.size(if (inList) 20.dp else 18.dp))
     }
@@ -589,7 +635,7 @@ private const val VISUALS_PAGE = "visuals"
 private fun VisualsListRow(settings: VisualsSettings, modifier: Modifier, onOpen: () -> Unit) {
     val names = presetNames()
     LabelAndValue(
-        label = { LabelText(stringResource(R.string.setting_visuals_list), style = MaterialTheme.typography.bodyLarge) },
+        label = { LabelText(stringResource(R.string.settings_visuals_title), style = MaterialTheme.typography.bodyLarge) },
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
         Text(
@@ -628,17 +674,9 @@ internal fun VisualsChangeRow(changeMs: Long, onChange: (Long) -> Unit, modifier
  * before, with what it's set to beside it.
  */
 @Composable
-private fun LinesEarlyRow(earlyMs: Long, onChange: (Long) -> Unit) {
+internal fun LinesEarlyRow(earlyMs: Long, onChange: (Long) -> Unit) {
     val format = android.icu.text.MeasureFormat.getInstance(LocalConfiguration.current.locales[0], android.icu.text.MeasureFormat.FormatWidth.SHORT)
-    StepsRow(stringResource(R.string.setting_lines_early), format.format(Measure(earlyMs / 1000.0, MeasureUnit.SECOND)), LINES_EARLY_STEPS, earlyMs, onChange)
-}
-
-/** How long before it's lit the line coming next brightens, on a slider from off to three seconds, with what it's set to beside it. */
-@Composable
-private fun NextLineAheadRow(aheadMs: Long, onChange: (Long) -> Unit) {
-    val format = android.icu.text.MeasureFormat.getInstance(LocalConfiguration.current.locales[0], android.icu.text.MeasureFormat.FormatWidth.SHORT)
-    val shown = if (aheadMs == 0L) stringResource(R.string.setting_off) else format.format(Measure(aheadMs / 1000.0, MeasureUnit.SECOND))
-    StepsRow(stringResource(R.string.setting_next_line_first), shown, NEXT_LINE_AHEAD_STEPS, aheadMs, onChange)
+    StepsRow(stringResource(R.string.setting_lines_early), format.format(Measure(earlyMs / 1000.0, MeasureUnit.SECOND)), LINES_EARLY_STEPS, earlyMs, onChange, inset = 0.dp)
 }
 
 /** A setting picked from [steps] on a slider, labeled, with what it's set to, [shown], beside it. */
@@ -673,14 +711,27 @@ private fun StepsRow(
     }
 }
 
-/** A row that opens a page of its own. */
+/** A row that opens a page of its own, with what that page is set to as [value], when it's worth a glance. */
 @Composable
-private fun PageRow(label: String, modifier: Modifier, onOpen: () -> Unit) {
+private fun PageRow(label: String, modifier: Modifier, value: String? = null, onOpen: () -> Unit) {
     Row(
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        // The name takes the room it needs; with a value, that takes the rest, at the row's end.
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = if (value == null) Modifier.weight(1f) else Modifier)
+        if (value != null) {
+            // An account's address can be long: it gives way, never the row's name.
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.MiddleEllipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)
+            )
+        }
         AppIcon(R.drawable.ic_chevron_right, contentDescription = null, modifier = Modifier.size(20.dp))
     }
 }
@@ -720,7 +771,7 @@ private fun SourcesRow(sources: List<SourceSettings>, modifier: Modifier, onOpen
 @Composable
 private fun SourcesPage(state: UiState, actions: ScreenActions, sources: List<SourceSettings>, scroll: ScrollState, onOpen: (String) -> Unit, onBack: () -> Unit) {
     Page(
-        title = stringResource(R.string.settings_links_title),
+        title = stringResource(if (state.phone == Phone.TV) R.string.settings_custom_title else R.string.settings_links_title),
         navigationIcon = {
             IconButton(onClick = onBack) {
                 AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
@@ -728,11 +779,14 @@ private fun SourcesPage(state: UiState, actions: ScreenActions, sources: List<So
         },
         scrollState = scroll
     ) {
-        Group(modifier = Modifier.padding(top = 4.dp)) {
-            sources.forEachIndexed { index, item ->
-                SourceSummaryRow(item, state.installed, onOpen = { onOpen(item.key) })
+        // A TV has nowhere to allow links in, so no source's links can open here.
+        if (state.phone != Phone.TV) {
+            Group(modifier = Modifier.padding(top = 4.dp)) {
+                sources.forEach { item -> SourceSummaryRow(item, state.installed, onOpen = { onOpen(item.key) }) }
             }
+            SectionHeader(stringResource(R.string.settings_custom_title))
         }
+        CustomDestinations(state.destinations, state.installed, actions)
     }
 }
 
@@ -1044,57 +1098,18 @@ internal fun licenseParagraphs(text: String): List<String> =
 /** A line that starts an item of a list: "* Name", "- Name", "1. Definitions", "(a) You must". */
 private val LIST_ITEM = phoneRegex("^([*•-]|\\(?([0-9]{1,3}|[a-z])[.)])\\s")
 
-/** The page of advanced settings. */
-private const val ADVANCED_PAGE = "advanced"
+/** The page of what's kept offline: how much room it may take, and whether its app keeps it too. */
+private const val OFFLINE_PAGE = "offline"
 
-/**
- * What few change: whether a link opens the exact match, and what's done when there's none; tracking
- * dropped from links; the music apps in the share sheet; other apps and sites to open songs in; and,
- * on a phone with nothing to unlock, the screen turned on for Spotify's next song.
- */
+/** How much room what's kept offline takes now, as "12 MB used". */
 @Composable
-private fun AdvancedPage(state: UiState, actions: ScreenActions, onBack: () -> Unit) {
-    Page(
-        title = stringResource(R.string.settings_advanced_title),
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-            }
-        },
-        scrollState = rememberScrollState()
-    ) {
-        SectionHeader(stringResource(R.string.settings_links_section))
-        Group {
-            NotFoundRow(state.notFoundAction, actions.onNotFoundActionChange)
-            SettingSwitch(
-                label = stringResource(R.string.setting_clean_links),
-                description = stringResource(R.string.setting_clean_links_description),
-                checked = state.cleanLinks,
-                onCheckedChange = actions.onCleanLinksChange
-            )
-            SettingSwitch(
-                label = stringResource(R.string.setting_share_sheet_apps),
-                description = stringResource(R.string.setting_share_sheet_apps_description),
-                checked = state.shareSheetApps,
-                onCheckedChange = actions.onShareSheetAppsChange
-            )
-        }
-        SectionHeader(stringResource(R.string.settings_custom_title))
-        CustomDestinations(state.destinations, state.installed, actions)
-        // With a PIN, pattern or password, the screen turned on shows the lock, and Spotify still waits.
-        if (state.lockless) {
-            SectionHeader(stringResource(R.string.settings_playing_section))
-            Group {
-                SettingSwitch(
-                    label = stringResource(R.string.setting_wakes_for_next_song),
-                    description = stringResource(R.string.setting_wakes_for_next_song_description),
-                    checked = state.wakesForNextSong,
-                    onCheckedChange = actions.onWakesForNextSongChange
-                )
-            }
-        }
-        SectionHeader(stringResource(R.string.offline))
-        Group {
+private fun offlineUsed(bytes: Long): String =
+    stringResource(R.string.setting_offline_space_used, android.text.format.Formatter.formatShortFileSize(LocalContext.current, bytes))
+
+@Composable
+private fun OfflinePage(state: UiState, actions: ScreenActions, onBack: () -> Unit) {
+    Page(title = stringResource(R.string.offline), navigationIcon = { BackButton(onBack) }, scrollState = rememberScrollState()) {
+        Group(modifier = Modifier.padding(top = 8.dp)) {
             OfflineSpaceRow(state, actions.onOfflineSpaceChange)
             SettingSwitch(
                 label = stringResource(R.string.setting_offline_likes),
@@ -1118,12 +1133,15 @@ private fun OfflineSpaceRow(state: UiState, onChange: (Int) -> Unit) = Column {
         state.offlineSpaceMb.toLong(),
         { onChange(it.toInt()) }
     )
-    Text(
-        stringResource(R.string.setting_offline_space_used, size(state.offlineUsedBytes)),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
-    )
+    // Nothing kept, there's nothing to say.
+    if (state.offlineUsedBytes > 0) {
+        Text(
+            offlineUsed(state.offlineUsedBytes),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
+        )
+    }
 }
 
 /** From a few dozen songs' worth to a couple of thousand, in megabytes. */
@@ -1210,7 +1228,7 @@ private fun VisualsList(
 ) {
     val names = kinds.flatMap { it.second }
     Page(
-        title = stringResource(R.string.setting_visuals_list),
+        title = stringResource(R.string.settings_visuals_title),
         navigationIcon = {
             IconButton(onClick = onBack) {
                 AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
@@ -1225,6 +1243,7 @@ private fun VisualsList(
                 checked = settings.skipHeavy,
                 onCheckedChange = actions.onSkipHeavyVisualsChange
             )
+            VisualsChangeRow(settings.changeMs, actions.onVisualsChangeEveryChange)
         }
         kinds.forEach { (kind, inKind) ->
             SectionHeader(
@@ -1417,18 +1436,30 @@ private fun NotFoundRow(action: NotFoundAction, onSelect: (NotFoundAction) -> Un
     onSelect
 )
 
-/** Picks light or dark, or the phone's with "System default". */
+/** Picks light, dark or pure black, which is dark with nothing lit behind the words, or the phone's with "System default". */
 @Composable
-private fun ThemeRow(theme: ThemeMode, onSelect: (ThemeMode) -> Unit) = ChoiceRow(
-    stringResource(R.string.setting_theme),
-    listOf(
-        ThemeMode.SYSTEM to stringResource(R.string.language_system_default),
-        ThemeMode.LIGHT to stringResource(R.string.theme_light),
-        ThemeMode.DARK to stringResource(R.string.theme_dark)
-    ),
-    theme,
-    onSelect
-)
+private fun ThemeRow(theme: ThemeMode, pureBlack: Boolean, actions: ScreenActions) {
+    // Black is a kind of dark: set before with another look, it's that look that shows as picked.
+    val shown = theme to (pureBlack && theme == ThemeMode.DARK)
+    ChoiceRow(
+        stringResource(R.string.setting_theme),
+        listOf(
+            (ThemeMode.SYSTEM to false) to stringResource(R.string.language_system_default),
+            (ThemeMode.LIGHT to false) to stringResource(R.string.theme_light),
+            (ThemeMode.DARK to false) to stringResource(R.string.theme_dark),
+            (ThemeMode.DARK to true) to stringResource(R.string.setting_pure_black)
+        ),
+        shown,
+        { picked ->
+            // The one showing picked again changes nothing, so the phone's look keeps a black set before.
+            if (picked != shown) {
+                val (look, black) = picked
+                if (black != pureBlack) actions.onPureBlackChange(black)
+                if (look != theme) actions.onThemeChange(look)
+            }
+        }
+    )
+}
 
 /**
  * A setting picked from a short list, with the one picked shown beside its name as [shown]. [mark], when there's
@@ -1443,8 +1474,9 @@ private fun <T> ChoiceRow(
     selected: T,
     onSelect: (T) -> Unit,
     shown: String = choices.first { it.first == selected }.second,
+    inset: Dp = 20.dp,
     mark: (@Composable (choice: T, inList: Boolean) -> Unit)? = null
-) = MenuRow(label, shown, shownMark = mark?.let { { it(selected, false) } }) { close ->
+) = MenuRow(label, shown, inset = inset, shownMark = mark?.let { { it(selected, false) } }) { close ->
     choices.forEach { (choice, name) ->
         PickedChoice(name, choice == selected, onClick = { close(); onSelect(choice) }, icon = mark?.let { { it(choice, true) } })
     }
@@ -1477,6 +1509,7 @@ private fun MenuRow(
     label: String,
     shown: String,
     modifier: Modifier = Modifier,
+    inset: Dp = 20.dp,
     shownMark: (@Composable () -> Unit)? = null,
     menu: @Composable (close: () -> Unit) -> Unit
 ) {
@@ -1487,7 +1520,7 @@ private fun MenuRow(
             .fillMaxWidth()
             .clickable(role = Role.Button) { expanded = true }
             .then(modifier)
-            .padding(horizontal = 20.dp, vertical = 16.dp)
+            .padding(horizontal = inset, vertical = 16.dp)
     ) {
         Box {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1576,7 +1609,7 @@ private val Palette.labelRes: Int
 
 /** Picks the language lyrics are translated into, or the app's own. */
 @Composable
-private fun TranslateIntoRow(into: String?, onSelect: (String?) -> Unit) {
+internal fun TranslateIntoRow(into: String?, onSelect: (String?) -> Unit) {
     val appLanguage = stringResource(R.string.translate_into_app_language)
     ChoiceRow(
         label = stringResource(R.string.setting_translate_into),
@@ -1584,20 +1617,21 @@ private fun TranslateIntoRow(into: String?, onSelect: (String?) -> Unit) {
         selected = into,
         onSelect = onSelect,
         shown = into?.let(AppLanguage::displayName) ?: appLanguage,
+        inset = 0.dp,
         mark = { tag, _ -> LanguageMark(tag) }
     )
 }
 
 /** Picks the languages the user reads, whose songs aren't translated: as many as they like, so the list stays open. */
 @Composable
-private fun UntranslatedRow(untranslated: Set<String>, onChange: (Set<String>) -> Unit) {
+internal fun UntranslatedRow(untranslated: Set<String>, onChange: (Set<String>) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     LabelAndValue(
         label = { LabelText(stringResource(R.string.setting_untranslated), style = MaterialTheme.typography.bodyLarge) },
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button) { expanded = true }
-            .padding(horizontal = 20.dp, vertical = 16.dp)
+            .padding(vertical = 16.dp)
     ) {
         val none = stringResource(R.string.untranslated_none)
         Box {

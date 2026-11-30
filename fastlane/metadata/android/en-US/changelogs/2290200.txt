@@ -1,0 +1,1 @@
+A practice card plays its line when no music app has the song open, even if YouTube has the song a few seconds longer.

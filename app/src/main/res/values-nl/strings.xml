@@ -21,9 +21,11 @@
     <string name="settings_button">Instellingen</string>
     <string name="settings_title">Instellingen</string>
     <string name="settings_where_you_listen">Waar je luistert</string>
-    <string name="settings_links_section">Links</string>
     <string name="settings_default_label">Muziek-app</string>
-    <string name="setting_show_in_crosstune_first">Eerst in Crosstune tonen</string>
+    <string name="setting_link_opens">Als ik een link open</string>
+    <string name="link_plays_in">Afspelen in %1$s</string>
+    <string name="link_shows">In Crosstune tonen</string>
+    <string name="link_shows_and_plays">Tonen, dan afspelen</string>
     <string name="settings_about_title">Over</string>
     <string name="settings_licenses">Licenties</string>
     <string name="license_show">Licentie tonen</string>
@@ -40,8 +42,6 @@
     <string name="custom_template_label">Zoek-URL</string>
     <string name="custom_template_hint">Zet {query} waar de titel van het nummer moet komen, bijv. https://example.com/search?q={query}</string>
     <string name="custom_template_invalid">Vul een naam in en een URL met {query}.</string>
-    <string name="settings_advanced_title">Geavanceerd</string>
-    <string name="settings_appearance_title">Weergave</string>
     <string name="chatgpt_use_plan">Je betaalde ChatGPT-abonnement gebruiken</string>
     <string name="chatgpt_continue">Doorgaan met ChatGPT</string>
     <string name="chatgpt_manage_usage">Gebruik beheren</string>
@@ -74,22 +74,16 @@
     <string name="type_artist">Artiest</string>
     <string name="type_playlist">Afspeellijst</string>
 
-    <string name="setting_play_right_away">Meteen afspelen</string>
     <string name="show_song_short">Nummer tonen</string>
-    <string name="setting_play_right_away_search">Anders wordt er gezocht.</string>
     <string name="setting_not_found">Als een nummer niet wordt gevonden</string>
     <string name="not_found_ask">Vraag het mij</string>
     <string name="not_found_original">Open het waar het vandaan komt</string>
     <string name="not_found_search">Toch zoeken</string>
+    <string name="not_found_remember">Niet meer vragen</string>
     <string name="not_found_on">Niet op %1$s</string>
     <string name="search_anyway">Toch zoeken op %1$s</string>
-    <string name="setting_clean_links">Tracking uit links halen</string>
-    <string name="setting_clean_links_description">Haalt ?si=, utm_ en dergelijke weg.</string>
-    <string name="setting_share_sheet_apps">Apps in het deelmenu</string>
-    <string name="setting_share_sheet_apps_description">Muziekapps tonen bij het delen.</string>
-    <string name="settings_playing_section">Afspelen</string>
     <string name="setting_wakes_for_next_song">Wekken voor het volgende nummer in Spotify</string>
-    <string name="setting_wakes_for_next_song_description">Met het scherm uit speelt Spotify het volgende nummer van een lijst pas als het scherm aangaat. Dit zet het aan het eind van elk nummer aan, tot het vanzelf weer uitgaat.</string>
+    <string name="setting_wakes_for_next_song_description">Zet het scherm aan het eind van elk nummer aan, zodat Spotify het volgende afspeelt.</string>
     <string name="setting_language">Taal</string>
     <string name="language_system_default">Systeemstandaard</string>
     <string name="matching_text">Exacte match zoeken…</string>
@@ -105,7 +99,7 @@
     <string name="offline_out_of_space">Geen ruimte meer voor offline. Verhoog de limiet in Instellingen</string>
     <string name="setting_offline_space">Ruimte voor offline nummers</string>
     <string name="setting_offline_likes">Ook downloaden in je muziekapp</string>
-    <string name="setting_offline_likes_description">Liket een offline nummer in je muziekapp als het speelt. Zet daar het downloaden van gelikete nummers aan.</string>
+    <string name="setting_offline_likes_description">Liket elk nummer daar. Zet daar het downloaden van gelikete nummers aan.</string>
     <string name="setting_offline_space_used">%1$s gebruikt</string>
     <string name="more_button">Meer</string>
     <string name="history_title">Recent</string>
@@ -241,7 +235,6 @@
     <string name="setting_skip_heavy_visuals_description">Die op deze telefoon haperen.</string>
     <string name="setting_visuals_change">Wisselen elke</string>
     <string name="visuals_change_never">Nooit</string>
-    <string name="setting_visuals_list">Welke visuals</string>
     <string name="visuals_list_summary">%1$d van %2$d aan</string>
     <string name="visual_heavy">Te zwaar voor deze telefoon</string>
     <string name="visual_show">Deze tonen</string>
@@ -274,12 +267,8 @@
     <string name="setting_pure_black">Puur zwart</string>
     <string name="setting_playing_bar">Laten zien wat er speelt</string>
     <string name="setting_lines_early">Regels eerder tonen</string>
-    <string name="setting_next_line_first">Volgende regel vooraf oplichten</string>
-    <string name="setting_off">Uit</string>
     <string name="follow_help_title">Laat de songtekst je muziek volgen</string>
     <string name="follow_turn_on">Aanzetten</string>
-    <string name="setting_lyrics_follow">Songtekst volgt je muziek-app</string>
-    <string name="setting_lyrics_follow_description">Heeft toegang tot meldingen nodig.</string>
     <string name="follow_help_app_info">App-info</string>
     <string name="song_search_title">Nummers</string>
     <string name="song_search_none">Geen nummers gevonden voor “%1$s”.</string>
@@ -309,6 +298,7 @@
     <string name="lyrics_align_center">Tekst centreren</string>
     <string name="lyrics_translation_size">Vertaalgrootte</string>
     <string name="lyrics_show_as">Toon als</string>
+    <string name="lyrics_add">Toevoegen</string>
     <string name="report_problem">Probleem melden</string>
     <string name="report_problem_text">Verkeerde tekst, slechte timing of iets anders. Zeg wat er mis is en stuur het.</string>
     <string name="report_by_email">E-mail</string>

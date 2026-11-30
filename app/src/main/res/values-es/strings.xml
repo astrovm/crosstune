@@ -21,9 +21,11 @@
     <string name="settings_button">Configuración</string>
     <string name="settings_title">Configuración</string>
     <string name="settings_where_you_listen">Donde escuchás</string>
-    <string name="settings_links_section">Links</string>
     <string name="settings_default_label">App de música</string>
-    <string name="setting_show_in_crosstune_first">Mostrar primero en Crosstune</string>
+    <string name="setting_link_opens">Cuando abro un link</string>
+    <string name="link_plays_in">Reproducir en %1$s</string>
+    <string name="link_shows">Mostrar en Crosstune</string>
+    <string name="link_shows_and_plays">Mostrar y después reproducir</string>
     <string name="settings_about_title">Acerca de</string>
     <string name="settings_licenses">Licencias</string>
     <string name="license_show">Mostrar licencia</string>
@@ -40,8 +42,6 @@
     <string name="custom_template_label">URL de búsqueda</string>
     <string name="custom_template_hint">Escribí {query} donde va el nombre de la canción, por ej. https://example.com/search?q={query}</string>
     <string name="custom_template_invalid">Ingresá un nombre y una URL que contenga {query}.</string>
-    <string name="settings_advanced_title">Avanzado</string>
-    <string name="settings_appearance_title">Apariencia</string>
     <string name="chatgpt_use_plan">Usá tu plan pago de ChatGPT</string>
     <string name="chatgpt_continue">Continuar con ChatGPT</string>
     <string name="chatgpt_manage_usage">Gestionar el uso</string>
@@ -74,22 +74,16 @@
     <string name="type_artist">Artista</string>
     <string name="type_playlist">Playlist</string>
 
-    <string name="setting_play_right_away">Reproducir al instante</string>
     <string name="show_song_short">Ver canción</string>
-    <string name="setting_play_right_away_search">Si no, la busca.</string>
     <string name="setting_not_found">Cuando no se encuentra una canción</string>
     <string name="not_found_ask">Preguntarme</string>
     <string name="not_found_original">Abrirla donde está</string>
     <string name="not_found_search">Buscar igual</string>
+    <string name="not_found_remember">No preguntar de nuevo</string>
     <string name="not_found_on">No está en %1$s</string>
     <string name="search_anyway">Buscar igual en %1$s</string>
-    <string name="setting_clean_links">Quitar el rastreo de los links</string>
-    <string name="setting_clean_links_description">Saca ?si=, utm_ y similares.</string>
-    <string name="setting_share_sheet_apps">Apps al compartir</string>
-    <string name="setting_share_sheet_apps_description">Mostrá apps de música al compartir.</string>
-    <string name="settings_playing_section">Reproducción</string>
     <string name="setting_wakes_for_next_song">Despertar para la siguiente canción de Spotify</string>
-    <string name="setting_wakes_for_next_song_description">Con la pantalla apagada, Spotify pone la siguiente canción de una lista recién cuando se prende. Esto la prende al final de cada canción, hasta que se vuelve a apagar sola.</string>
+    <string name="setting_wakes_for_next_song_description">Prende la pantalla al final de cada canción, así Spotify pone la siguiente.</string>
     <string name="setting_language">Idioma</string>
     <string name="language_system_default">Predeterminado del sistema</string>
     <string name="matching_text">Buscando la coincidencia exacta…</string>
@@ -105,7 +99,7 @@
     <string name="offline_out_of_space">Sin espacio para usar sin conexión. Subí el límite en Ajustes</string>
     <string name="setting_offline_space">Espacio para canciones sin conexión</string>
     <string name="setting_offline_likes">Descargar también en tu app de música</string>
-    <string name="setting_offline_likes_description">Le da me gusta en tu app de música a una canción sin conexión cuando suena. Activá ahí la descarga de las canciones que te gustan.</string>
+    <string name="setting_offline_likes_description">Le da me gusta a cada canción ahí. Activá en esa app la descarga de las canciones que te gustan.</string>
     <string name="setting_offline_space_used">%1$s en uso</string>
     <string name="more_button">Más</string>
     <string name="history_title">Recientes</string>
@@ -241,7 +235,6 @@
     <string name="setting_skip_heavy_visuals_description">Los que se traban en este teléfono.</string>
     <string name="setting_visuals_change">Cambiar cada</string>
     <string name="visuals_change_never">Nunca</string>
-    <string name="setting_visuals_list">Qué visuales</string>
     <string name="visuals_list_summary">%1$d de %2$d activados</string>
     <string name="visual_heavy">Muy pesado para este teléfono</string>
     <string name="visual_show">Mostrar este</string>
@@ -274,12 +267,8 @@
     <string name="setting_pure_black">Negro puro</string>
     <string name="setting_playing_bar">Mostrar lo que suena</string>
     <string name="setting_lines_early">Mostrar las líneas antes</string>
-    <string name="setting_next_line_first">Iluminar antes la línea siguiente</string>
-    <string name="setting_off">Desactivado</string>
     <string name="follow_help_title">Hacé que la letra siga tu música</string>
     <string name="follow_turn_on">Activar</string>
-    <string name="setting_lyrics_follow">La letra sigue a tu app de música</string>
-    <string name="setting_lyrics_follow_description">Necesita acceso a notificaciones.</string>
     <string name="follow_help_app_info">Info. de la app</string>
     <string name="song_search_title">Canciones</string>
     <string name="song_search_none">No se encontraron canciones para «%1$s».</string>
@@ -309,6 +298,7 @@
     <string name="lyrics_align_center">Centrar la letra</string>
     <string name="lyrics_translation_size">Tamaño de la traducción</string>
     <string name="lyrics_show_as">Mostrar como</string>
+    <string name="lyrics_add">Sumar</string>
     <string name="report_problem">Reportar un problema</string>
     <string name="report_problem_text">Letra equivocada, mal sincronizada o lo que sea. Contá qué está mal y envialo.</string>
     <string name="report_by_email">Email</string>

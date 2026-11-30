@@ -66,7 +66,7 @@ class BigFontRowsTest {
     fun whatToAllowKeepsItsWordsWholeInSpanish() = firstAsksWhole()
 
     private fun aboutWhole() {
-        composeRule.setContent { CrosstuneTheme { SettingsScreen(UiState(), ScreenActions(), onBack = {}) } }
+        composeRule.setContent { CrosstuneTheme { SettingsScreen(UiState(), ScreenActions(), onBack = {}, openSource = "about") } }
         // "Made with ♥ by astro", however the language puts it, is read as one line of words.
         val made = composeRule.onNode(hasText("astro", substring = true), useUnmergedTree = true).performScrollTo()
         made.assertIsDisplayed()
