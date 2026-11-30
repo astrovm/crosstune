@@ -190,7 +190,7 @@ async function step(name, run) {
 
 let failed = false;
 try {
-  const panel = await openPanel(context);
+  let panel = await openPanel(context);
 
   await step("no song: it says to play one", async () => {
     await waitForMessage(panel, "Play a song on a music site");
@@ -409,6 +409,25 @@ try {
     await panel.waitForFunction((line) => document.querySelector("#words p.now")?.firstChild?.textContent === line, KOREAN[1][1], { timeout: 5_000 });
     await both(panel, "translation");
     assert.equal(await panel.evaluate(async () => (await chrome.storage.local.get("translate")).translate), true);
+  });
+
+  await step("translation on, a song in the reader's own language: nothing is sent, nor once the panel is reopened", async () => {
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibAfrica.replaceAll('"Africa"', '"English Song Again"') });
+    const before = asked.length;
+    const translated = () => asked.slice(before).filter((url) => url.startsWith(GOOGLE) || url.startsWith(MYMEMORY));
+    await music.evaluate(() => window.say("English Song Again", "Toto"));
+    await waitForWords(panel, FIRST_LINE);
+    await panel.waitForTimeout(1_500);
+    assert.equal(await panel.locator("#translate").isVisible(), false);
+    assert.deepEqual(translated(), []);
+    await panel.close();
+    panel = await openPanel(context);
+    await waitForWords(panel, FIRST_LINE);
+    await panel.waitForTimeout(1_500);
+    assert.equal(await panel.evaluate(async () => (await chrome.storage.local.get("translate")).translate), true);
+    assert.equal(await panel.locator("#translate").isVisible(), false);
+    assert.deepEqual(translated(), []);
   });
 
   await step("translation that couldn't be had: it says so in words, and Retry asks again", async () => {
