@@ -9,6 +9,7 @@ import org.objectweb.asm.Label;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.VarInsnNode;
 
 /** Methods shaped like the ones Kotlin and Compose write, each with one check or return that's either theirs or the app's. */
 public class GeneratedCodeTest {
@@ -36,6 +37,40 @@ public class GeneratedCodeTest {
         method.visitVarInsn(Opcodes.ILOAD, 10);
         method.visitJumpInsn(Opcodes.IF_ICMPLE, new Label());
         assertFalse(GeneratedCode.maximumCountTie(method.instructions.getLast()));
+    }
+
+    @Test
+    public void onlyAYesOrNoThatIsAnEffectsKeyAndNothingElseIsLeftOut() {
+        String block = "com/astrovm/crosstune/ScreenKt$Screen$1";
+        String waits = "(Lkotlin/coroutines/Continuation;)V";
+        Consumer<MethodNode> asked = m -> {
+            m.visitVarInsn(Opcodes.ALOAD, 1);
+            m.visitMethodInsn(Opcodes.INVOKEINTERFACE, COMPOSER, "changed", "(Ljava/lang/Object;)Z", true);
+            m.visitInsn(Opcodes.POP);
+        };
+        assertTrue(GeneratedCode.effectKeyOnly(key(effectKey(false, Opcodes.ICONST_1, asked, block, waits, "LaunchedEffect"))));
+        assertTrue(GeneratedCode.effectKeyOnly(key(effectKey(false, Opcodes.ICONST_1, m -> { }, block, waits, "LaunchedEffect"))));
+        // Another test that also leads to the no: flipping this one alone would not flip the key.
+        assertFalse(GeneratedCode.effectKeyOnly(key(effectKey(true, Opcodes.ICONST_1, asked, block, waits, "LaunchedEffect"))));
+        MethodNode shared = effectKey(true, Opcodes.ICONST_1, asked, block, waits, "LaunchedEffect");
+        assertFalse(GeneratedCode.effectKeyOnly(shared.instructions.get(index(shared, Opcodes.IFNULL, false))));
+        assertFalse(GeneratedCode.effectKeyOnly(key(effectKey(false, Opcodes.ICONST_0, asked, block, waits, "LaunchedEffect"))));
+        assertFalse(GeneratedCode.effectKeyOnly(key(effectKey(false, Opcodes.ICONST_2, asked, block, waits, "LaunchedEffect"))));
+        // The app is given something before the effect, or the effect's block could be given the key.
+        Consumer<MethodNode> app = m -> m.visitMethodInsn(Opcodes.INVOKESTATIC, SCREEN, "remembered", "()V", false);
+        assertFalse(GeneratedCode.effectKeyOnly(key(effectKey(false, Opcodes.ICONST_1, app, block, waits, "LaunchedEffect"))));
+        assertFalse(GeneratedCode.effectKeyOnly(key(effectKey(false, Opcodes.ICONST_1, asked, block, "(Ljava/lang/Object;)V", "LaunchedEffect"))));
+        assertFalse(GeneratedCode.effectKeyOnly(key(effectKey(false, Opcodes.ICONST_1, asked, block, "(Ljava/lang/Boolean;)V", "LaunchedEffect"))));
+        assertFalse(GeneratedCode.effectKeyOnly(key(effectKey(false, Opcodes.ICONST_1, asked, "com/astrovm/crosstune/Block", waits, "LaunchedEffect"))));
+        assertFalse(GeneratedCode.effectKeyOnly(key(effectKey(false, Opcodes.ICONST_1, asked, block, waits, null))));
+        assertFalse(GeneratedCode.effectKeyOnly(key(effectKey(false, Opcodes.ICONST_1, asked, block, waits, "DisposableEffect"))));
+        MethodNode method = effectKey(false, Opcodes.ICONST_1, asked, block, waits, "LaunchedEffect");
+        assertFalse(GeneratedCode.effectKeyOnly(method.instructions.get(index(method, Opcodes.GOTO, false))));
+        assertFalse(GeneratedCode.effectKeyOnly(method.instructions.get(index(method, Opcodes.ICONST_0, false))));
+        MethodNode stored = effectKey(false, Opcodes.ICONST_1, asked, block, waits, "LaunchedEffect");
+        AbstractInsnNode box = stored.instructions.get(index(stored, Opcodes.INVOKESTATIC, false));
+        stored.instructions.set(box, new VarInsnNode(Opcodes.ISTORE, 2));
+        assertFalse(GeneratedCode.effectKeyOnly(key(stored)));
     }
 
     @Test
@@ -769,6 +804,49 @@ public class GeneratedCodeTest {
         m.visitLocalVariable("kept", "I", null, start, end, 4);
         m.visitLocalVariable("$changed\\1", "I", null, start, end, 5);
         m.visitMaxs(4, 6);
+        m.visitEnd();
+        return m;
+    }
+
+    /** The test of [method]'s key: the last null check. */
+    static AbstractInsnNode key(MethodNode method) {
+        return method.instructions.get(index(method, Opcodes.IFNULL, true));
+    }
+
+    /**
+     * As Compose writes LaunchedEffect(thing != null) { ... }: the yes or no boxed, [between] run, the effect's block made, and
+     * then [effect] called with them. With [sharedNo], an earlier null check leads to the same no.
+     */
+    static MethodNode effectKey(boolean sharedNo, int yes, Consumer<MethodNode> between, String block, String blockDescriptor, String effect) {
+        MethodNode m = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "LyricsScreen", "(Ljava/lang/Object;L" + COMPOSER + ";)V", null, null);
+        m.visitCode();
+        Label no = new Label();
+        Label join = new Label();
+        if (sharedNo) {
+            m.visitVarInsn(Opcodes.ALOAD, 0);
+            m.visitJumpInsn(Opcodes.IFNULL, no);
+        }
+        m.visitVarInsn(Opcodes.ALOAD, 0);
+        m.visitJumpInsn(Opcodes.IFNULL, no);
+        m.visitInsn(yes);
+        m.visitJumpInsn(Opcodes.GOTO, join);
+        m.visitLabel(no);
+        m.visitInsn(Opcodes.ICONST_0);
+        m.visitLabel(join);
+        m.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Boolean", "valueOf", "(Z)Ljava/lang/Boolean;", false);
+        between.accept(m);
+        m.visitTypeInsn(Opcodes.NEW, block);
+        m.visitInsn(Opcodes.DUP);
+        m.visitInsn(Opcodes.ACONST_NULL);
+        m.visitMethodInsn(Opcodes.INVOKESPECIAL, block, "<init>", blockDescriptor, false);
+        m.visitVarInsn(Opcodes.ALOAD, 1);
+        m.visitInsn(Opcodes.ICONST_0);
+        if (effect != null) {
+            m.visitMethodInsn(Opcodes.INVOKESTATIC, "androidx/compose/runtime/EffectsKt", effect,
+                "(Ljava/lang/Object;Lkotlin/jvm/functions/Function2;L" + COMPOSER + ";I)V", false);
+        }
+        m.visitInsn(Opcodes.RETURN);
+        m.visitMaxs(6, 3);
         m.visitEnd();
         return m;
     }

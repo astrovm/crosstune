@@ -188,11 +188,11 @@ public class ChangedLinesFactoryTest {
         String singletons = "com/astrovm/crosstune/ComposableSingletons$LyricsScreenKt";
         String file = "LyricsScreen.kt";
         String add = "Replaced integer addition with subtraction";
-        assertTrue(AppMutationExclusions.ignore(changedCall(screen + "$1$1$1$1", file, "invokeSuspend", add)));
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen + "$1$1$1", file, "invokeSuspend", add)));
         assertTrue(AppMutationExclusions.ignore(changedCall(screen + "$2$1", file, "invoke-ZmokQxo", add)));
         assertTrue(AppMutationExclusions.ignore(changedCall(singletons, file, "lambda__2089500128$lambda$0",
             "removed call to com/astrovm/crosstune/LyricsScreenKt::access$LoadingLines")));
-        assertFalse(AppMutationExclusions.ignore(changedCall(screen + "$1$1$1$1", file, "invokeSuspend", "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen + "$1$1$1", file, "invokeSuspend", "negated conditional")));
         assertFalse(AppMutationExclusions.ignore(changedCall(screen + "$2$1", file, "invoke-ZmokQxo", "negated conditional")));
         assertFalse(AppMutationExclusions.ignore(changedCall(screen + "$2$1", file, "invoke", add)));
         assertFalse(AppMutationExclusions.ignore(changedCall("com/astrovm/crosstune/LyricsScreenKt", file, "invokeSuspend", add)));
@@ -221,6 +221,12 @@ public class ChangedLinesFactoryTest {
         assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, chords, "Replaced float division with multiplication")));
         assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, chords, "negated conditional")));
         assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "ChordedLine$lambda$14$0$4", "Replaced float division with multiplication")));
+        String cached = "(Landroidx/compose/ui/draw/CacheDrawScope;)Landroidx/compose/ui/draw/DrawResult;";
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, chords, cached, "replaced return value with null for " + screen + "::" + chords)));
+        String ruby = "RubyLine_jA1GFJw$lambda$7$0";
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, ruby, cached, "replaced return value with null for " + screen + "::" + ruby)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, ruby, cached, "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "RubyLine_jA1GFJw$lambda$7$0$2", "replaced return value with null for " + screen + "::RubyLine_jA1GFJw$lambda$7$0$2")));
 
         String singletons = "com/astrovm/crosstune/ComposableSingletons$LyricsScreenKt";
         String songsLike = "lambda__688929502$lambda$0";
@@ -587,6 +593,30 @@ public class ChangedLinesFactoryTest {
         changed.begin(new ClassTree(words()));
         assertEquals(List.of(), List.copyOf(changed.intercept(List.of(returning("length"), returning("getLength")), null)));
         changed.end();
+    }
+
+    @Test
+    public void aLyricsEffectsKeyFlippedIsLeftOutButNotAnotherTestOrAnotherScreen() throws IOException {
+        String file = "LyricsScreen.kt";
+        String negated = "negated conditional";
+        MutationInterceptor changed = interceptor(List.of("com/astrovm/crosstune/" + file + ":" + LINE));
+        for (String owner : List.of("com/astrovm/crosstune/LyricsScreenKt", "com/astrovm/crosstune/ScreenKt")) {
+            MethodNode screen = GeneratedCodeTest.effectKey(false, Opcodes.ICONST_1, m -> { }, owner + "$LyricsScreen$1",
+                "(Lkotlin/coroutines/Continuation;)V", "LaunchedEffect");
+            ClassNode code = new ClassNode();
+            code.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, owner, null, "java/lang/Object", null);
+            code.methods.add(screen);
+            code.visitEnd();
+            Location where = Location.location(ClassName.fromString(owner), screen.name, screen.desc);
+            int key = screen.instructions.indexOf(GeneratedCodeTest.key(screen)) + 1;
+            MutationDetails flipped = new MutationDetails(new MutationIdentifier(where, key, "NEGATE_CONDITIONALS"), file, negated, LINE, 0);
+            MutationDetails removed = new MutationDetails(new MutationIdentifier(where, key, "VOID_METHOD_CALLS"), file, "removed call", LINE, 0);
+            MutationDetails other = new MutationDetails(new MutationIdentifier(where, key + 1, "NEGATE_CONDITIONALS"), file, negated, LINE, 0);
+            changed.begin(new ClassTree(code));
+            List<MutationDetails> kept = owner.endsWith("/LyricsScreenKt") ? List.of(removed, other) : List.of(flipped, removed, other);
+            assertEquals(kept, List.copyOf(changed.intercept(List.of(flipped, removed, other), null)));
+            changed.end();
+        }
     }
 
     @Test

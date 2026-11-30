@@ -255,6 +255,9 @@ final class AppMutationExclusions {
         if (method.equals("lineAlpha") && change.equals("changed conditional boundary")) return true;
         // The least room between chords on a row. Which chords show, over which words, stays in scope.
         if (method.equals("ChordedLine$lambda$14$0") && change.equals("Replaced float division with multiplication")) return true;
+        // What drawWithCache's block returns is dropped: Compose draws what its onDrawBehind or onDrawWithContent set.
+        if ((method.equals("ChordedLine$lambda$14$0") || method.equals("RubyLine_jA1GFJw$lambda$7$0")) &&
+            change.equals("replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::" + method)) return true;
         // The bar's tools: the microphone beating and its lit ground, a tool breathing while what it brings is on its way, and the
         // colors of a lit tool or a menu row's value. Each tool's selected state, description and action stay in scope.
         if (BAR_TOOL_LOOKS.contains(method)) return true;
@@ -291,7 +294,7 @@ final class AppMutationExclusions {
     private static boolean lyricsWaitAndPlaceholders(String owner, String method, String change) {
         String screen = "com/astrovm/crosstune/LyricsScreenKt$LyricsScreen$10$1";
         // A touch or a key only has to change the count to start the tools' wait again, and one counted down changes it all the same.
-        return change.equals("Replaced integer addition with subtraction") && (owner.equals(screen + "$1$1$1$1") && method.equals("invokeSuspend") ||
+        return change.equals("Replaced integer addition with subtraction") && (owner.equals(screen + "$1$1$1") && method.equals("invokeSuspend") ||
                 owner.equals(screen + "$2$1") && method.equals("invoke-ZmokQxo")) ||
             // The grey lines drawn while the words load. What a screen reader is told of it stays in scope.
             owner.equals("com/astrovm/crosstune/ComposableSingletons$LyricsScreenKt") && method.equals("lambda__2089500128$lambda$0") &&
