@@ -1682,6 +1682,12 @@ class ExactMatcherTest {
         assertNull(finds("4:19"))
         // An answer without its track's ID can't be looked up in Japan's store, so the name there stays unknown.
         assertNull(finds("4:18", id = 0))
+        // Nor can Japan's search of the row's own name prove it the same recording, with no ID on either side to compare.
+        namesAndTabs(
+            songs = listOf(youTubeMusicRow("真夜中のドア", "松原みき • Pocket Park • 4:10", videoId = "stay0000000")),
+            apple = mapOf("AR" to appleSong("Stay With Me", "Miki Matsubara", 250_000, id = 0), "JP" to appleSong("真夜中のドア", "松原みき", 250_000, id = 0))
+        )
+        assertNull(runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, song) })
         // Its length known nowhere, Deezer's 0 for a song it hasn't timed isn't one, so it's found at any length.
         namesAndTabs(
             songs = listOf(youTubeMusicRow("真夜中のドア", "松原みき • Pocket Park • 4:19", videoId = "stay0000000")),

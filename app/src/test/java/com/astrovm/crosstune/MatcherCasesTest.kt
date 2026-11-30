@@ -905,6 +905,20 @@ class MatcherCasesTest {
         }
     }
 
+    /** Apple has the song but gives no length: a first video of another edition still leaves the song's own video to open. */
+    @Test
+    fun aFirstVideoOfAnotherEditionLeavesTheSongsVideoWhereAppleGivesNoLength() {
+        val case = Case("no length at Apple", "video1", lengthMs = 0, videos = listOf(video("Fake Song (English Version)"), video("Fake Song")))
+        assertEquals("video1", find(case))
+    }
+
+    /** THE FIRST TAKE's video is the song only where the link names that take, in brackets or not. */
+    @Test
+    fun theFirstTakesVideoIsTheSongOnlyWhereTheLinkNamesIt() {
+        assertEquals("video0", find(Case("first take named", "video0", title = "Fake Song From THE FIRST TAKE", videos = listOf(video("Fake Song (From THE FIRST TAKE)")))))
+        assertEquals(null, find(Case("first take not named", null, videos = listOf(video("Fake Song (THE FIRST TAKE)")))))
+    }
+
     @Test
     fun anAmbiguousSongCannotFallThroughToAShortTeaser() {
         val case = Case("ambiguous songs and teaser", null, album = "",
