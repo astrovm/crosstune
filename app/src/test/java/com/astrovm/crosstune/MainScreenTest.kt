@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import android.app.Application
+import android.graphics.drawable.ColorDrawable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +59,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -514,5 +516,17 @@ class MainScreenTest {
             }
         }
         listOf("L", "I", "Z").forEach { compose.onNodeWithText(it, useUnmergedTree = true).fetchSemanticsNode() }
+    }
+
+    @Test
+    fun anAppOnThePhoneShowsItsOwnIconNotTheServicesLogo() {
+        // The phone's icon for the app, a plain green here.
+        shadowOf(app.packageManager).setApplicationIcon(MusicService.YOUTUBE.packageName, ColorDrawable(android.graphics.Color.GREEN))
+        compose.setContent {
+            CrosstuneTheme { DestinationIcon(Destination.Service(MusicService.YOUTUBE), installed = setOf(MusicService.YOUTUBE), size = 48.dp) }
+        }
+        val icon = compose.onNodeWithTag("destination-icon:YOUTUBE", useUnmergedTree = true).captureToImage().asAndroidBitmap()
+        // Green to its edge, where the service's logo would sit on a white tile with a margin.
+        listOf(icon.width / 2, 3).forEach { x -> assertEquals(android.graphics.Color.GREEN, icon.getPixel(x, icon.height / 2)) }
     }
 }
