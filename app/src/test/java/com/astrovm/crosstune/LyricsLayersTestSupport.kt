@@ -238,8 +238,9 @@ internal fun ComposeContentTestRule.assertChoicesFit(script: Script, right: Dp, 
 /** The chips or choices [descriptions] are children of one selectable group, which a screen reader counts them in, and only [selected] is selected. */
 internal fun ComposeContentTestRule.assertOneGroup(descriptions: List<String>, selected: String) {
     val nodes = descriptions.map { named(it).fetchSemanticsNode() }
-    val group = nodes.first().parent!!
-    assertEquals("not one parent: ${nodes.map { it.parent?.id }}", listOf(group.id), nodes.map { it.parent!!.id }.distinct())
+    val parents = nodes.map { it.parent }
+    val group = checkNotNull(parents.first()) { "${descriptions.first()} has no parent" }
+    assertEquals("not one parent: ${parents.map { it?.id }}", listOf(group.id), parents.map { it?.id }.distinct())
     assertTrue("the parent is no selectable group", SemanticsProperties.SelectableGroup in group.config)
     assertEquals(descriptions.size, group.children.count { SemanticsProperties.Selected in it.config })
     assertEquals(listOf(selected), nodes.filter { it.config[SemanticsProperties.Selected] }.map { it.config[SemanticsProperties.ContentDescription].single() })
