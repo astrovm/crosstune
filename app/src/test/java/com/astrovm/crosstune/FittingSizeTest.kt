@@ -96,6 +96,19 @@ class FittingSizeTest {
         assertEquals(7.sp, valueSize(value, style.copy(fontSize = 14.sp), 1000, 2f, widthOf) { _, _, _ -> listOf(inside) })
     }
 
+    /** Review h: a value with no space, as Japanese has it, is one word wider than any room, and that is no reason to give it the smallest size where its lines end between phrases. */
+    @Test
+    fun aValueWithNoSpaceIsSizedByWhereItsLinesEndAndNotByItsWholeWidth() {
+        measure()
+        val value = "システムのデフォルト"
+        val whole = widthOf(value, style.copy(fontSize = 14.sp))
+        val between = value.indexOf('デ')
+        assertEquals(14.sp, valueSize(value, style.copy(fontSize = 14.sp), whole / 2, 2f, widthOf) { _, _, _ -> listOf(between) })
+        // Where a line ends inside a phrase it is a step off, down to the smallest.
+        assertEquals(12.5.sp, valueSize(value, style.copy(fontSize = 14.sp), whole / 2, 2f, widthOf) { _, sized, _ -> if (sized.fontSize.value > 12.5f) listOf(between + 1) else listOf(between) })
+        assertEquals(7.sp, valueSize(value, style.copy(fontSize = 14.sp), whole / 2, 2f, widthOf) { _, _, _ -> listOf(between + 1) })
+    }
+
     /** A value in the Latin script is never asked where its lines end: it is sized by its words, as it was. */
     @Test
     fun aLatinValueIsSizedByItsWordsAloneAndItsLinesAreNotAsked() {

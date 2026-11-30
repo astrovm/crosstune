@@ -60,13 +60,14 @@ private const val SIZE_STEP = 0.25f
 
 /**
  * The size a [value] is drawn in, so none of its words has to be broken to fit its [room] in pixels, as [widthOf] measures them: the size of [style], or
- * smaller, down to its size at the usual font. A word ends at a space, or after a hyphen, which it keeps; a text with neither, as Japanese, is one word.
- * A text in letters Android breaks a line between, as Chinese, Japanese and Korean, also has none of its lines end inside a word, as [endsOf] says where
- * they end: Android breaks those scripts where the room runs out, not only where a word ends, so a size where every word fits is not enough.
+ * smaller, down to its size at the usual font. A word ends at a space, or after a hyphen, which it keeps. A text in letters Android breaks a line between,
+ * as Chinese, Japanese and Korean, is asked instead where its lines end, as [endsOf] says: none may end inside a word. Those scripts have no space to
+ * make a word of, so a text of one is as wide as the whole of it, and that is no reason for a smaller size where its lines end between phrases. Android
+ * breaks them where the room runs out, not only where a word ends, so a size where every word fits is not enough, and the ends decide alone.
  */
 internal fun valueSize(value: String, style: TextStyle, room: Int, fontScale: Float, widthOf: (String, TextStyle) -> Int, endsOf: (String, TextStyle, Int) -> List<Int>): TextUnit =
     largestSize(style, fontScale) { sized ->
-        wordsOf(value).all { widthOf(it, sized) <= room } && (!isBrokenBetweenLetters(value) || endsAtWords(value, endsOf(value, sized.copy(hyphens = Hyphens.None), room)))
+        if (isBrokenBetweenLetters(value)) endsAtWords(value, endsOf(value, sized.copy(hyphens = Hyphens.None), room)) else wordsOf(value).all { widthOf(it, sized) <= room }
     }
 
 /** Whether some of a [text] is in a script Android breaks a line inside of, as the room runs out: Han, Hangul, Hiragana and Katakana. */

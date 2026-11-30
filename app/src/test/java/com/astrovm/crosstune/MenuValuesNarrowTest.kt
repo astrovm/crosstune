@@ -82,12 +82,12 @@ class MenuValuesNarrowTest {
 
     @Test
     @Config(qualifiers = "ja-w240dp-h2400dp-xxhdpi", fontScale = 2f)
-    fun aValueWithNoSpacesIsOneWordAndIsDrawnWholeOnALineInASmallerSize() {
+    fun aValueWithNoSpacesEndsItsLinesBetweenItsPhrasesInTheUsualSizeAndIsNotMadeSmallerForItsWholeWidth() {
         val menu = menu(null)
         val name = "アプリの言語"
         val drawn = menu.layoutOf(name)
-        assertEquals(1, drawn.lineCount)
-        assertTrue("${drawn.layoutInput.style.fontSize} is as big as the usual ${menu.body.fontSize}", drawn.layoutInput.style.fontSize < menu.body.fontSize)
+        assertEquals(listOf("アプリの", "言語"), (0 until drawn.lineCount).map { name.substring(drawn.getLineStart(it), drawn.getLineEnd(it, visibleEnd = true)) })
+        assertEquals(menu.body.fontSize, drawn.layoutInput.style.fontSize)
     }
 
     @Test
