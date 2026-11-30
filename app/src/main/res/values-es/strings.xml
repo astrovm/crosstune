@@ -294,11 +294,11 @@
     <string name="lyrics_readings">Lectura sobre las palabras</string>
     <string name="lyrics_reading_size">Tamaño de la lectura</string>
     <string name="lyrics_words_size">Tamaño de la letra</string>
-    <string name="lyrics_size_and_alignment">Tamaño y alineación</string>
     <string name="lyrics_align_start">Alinear la letra al inicio</string>
     <string name="lyrics_align_center">Centrar la letra</string>
     <string name="lyrics_translation_size">Tamaño de la traducción</string>
     <string name="lyrics_show_as">Mostrar como</string>
+    <string name="lyrics_add">Sumar</string>
     <string name="report_problem">Reportar un problema</string>
     <string name="report_problem_text">Letra equivocada, mal sincronizada o lo que sea. Contá qué está mal y envialo.</string>
     <string name="report_by_email">Email</string>

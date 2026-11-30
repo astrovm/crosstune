@@ -294,11 +294,11 @@
     <string name="lyrics_readings">Kelimelerin üstünde okunuş</string>
     <string name="lyrics_reading_size">Okunuş boyutu</string>
     <string name="lyrics_words_size">Söz boyutu</string>
-    <string name="lyrics_size_and_alignment">Boyut ve hizalama</string>
     <string name="lyrics_align_start">Sözleri başa hizala</string>
     <string name="lyrics_align_center">Sözleri ortala</string>
     <string name="lyrics_translation_size">Çeviri boyutu</string>
     <string name="lyrics_show_as">Şöyle göster</string>
+    <string name="lyrics_add">Ekle</string>
     <string name="report_problem">Sorun bildir</string>
     <string name="report_problem_text">Yanlış sözler, kötü zamanlama ya da başka bir şey. Sorunu yaz ve gönder.</string>
     <string name="report_by_email">E-posta</string>

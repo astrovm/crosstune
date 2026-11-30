@@ -970,17 +970,21 @@ private fun LearnMenu(open: Boolean, state: UiState, actions: ScreenActions) {
     if (!open) return
     val learning = state.learning
     MenuCard("lyrics-display-options", vertical = 16.dp) {
-        // Sizes fold away, so the menu fits over the words without scrolling.
-        WordsOptions(learning, actions, state.wordsCentered, folded = true) {
-            // Under the layer they change: the language the words are put into, the ones read as they are, and who translates.
+        WordsOptions(
+            learning, actions, state.wordsCentered, folded = true,
+            // What's set once and left waits with the sizes, so the menu fits over the words without scrolling.
+            more = {
+                if (learning.translation) UntranslatedRow(learning.untranslated, actions.onUntranslatedChange, inset = 0.dp)
+                LinesEarlyRow(state.linesEarlyMs, actions.onLinesEarlyChange, inset = 0.dp)
+            }
+        ) {
+            // Under the layer they change: the language the words are put into, and who translates.
             if (learning.translation) {
                 TranslateIntoRow(learning.into, actions.onTranslateIntoChange, inset = 0.dp)
-                UntranslatedRow(learning.untranslated, actions.onUntranslatedChange, inset = 0.dp)
                 // Signed in with ChatGPT, it or Google Translate; without, Google Translate is all there is.
                 if (state.chatGpt.email != null) TranslationSourceRow(learning.chatGptTranslation, actions.onChatGptTranslationChange, inset = 0.dp)
             }
         }
-        LinesEarlyRow(state.linesEarlyMs, actions.onLinesEarlyChange, inset = 0.dp)
     }
 }
 
@@ -989,10 +993,17 @@ internal val UiState.wordsCentered get() = learning.centered ?: (phone == Phone.
 
 /**
  * The same display controls in the lyrics menu and in the floating lyrics' settings; [centered] is null where words have no
- * alignment to pick. [folded], the sizes and the alignment wait behind one row; [underLayers] goes right under the layers.
+ * alignment to pick. [folded], the sizes, the alignment and [more] wait behind one row; [underLayers] goes right under the layers.
  */
 @Composable
-internal fun WordsOptions(learning: Learning, actions: ScreenActions, centered: Boolean? = null, folded: Boolean = false, underLayers: @Composable () -> Unit = {}) {
+internal fun WordsOptions(
+    learning: Learning,
+    actions: ScreenActions,
+    centered: Boolean? = null,
+    folded: Boolean = false,
+    more: @Composable () -> Unit = {},
+    underLayers: @Composable () -> Unit = {}
+) {
     val script = learning.script
     if (script != null) {
         MenuCaption(R.string.lyrics_show_as)
@@ -1001,6 +1012,8 @@ internal fun WordsOptions(learning: Learning, actions: ScreenActions, centered: 
     // Readings go over words as written, in the scripts that read otherwise; Latin letters, over any that aren't in them.
     val readings = (script == Script.JAPANESE || script == Script.CHINESE) && learning.showsAs == WordsAs.WRITTEN
     val latin = script != null && learning.showsAs != WordsAs.LATIN
+    // Named as "Show as" is, so Latin letters here read as a line added, not as the words shown another way.
+    if (script != null) MenuCaption(R.string.lyrics_add)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         if (readings) {
             LayerChip(stringResource(R.string.lyrics_reading_options), R.string.lyrics_readings, learning.readings, actions.onReadingsChange, Modifier.weight(1f)) {
@@ -1008,8 +1021,7 @@ internal fun WordsOptions(learning: Learning, actions: ScreenActions, centered: 
             }
         }
         if (latin) {
-            // A line added in Latin letters, told from the words shown as Latin just above by its plus.
-            LayerChip("+ ${stringResource(R.string.lyrics_display_latin)}", R.string.lyrics_romanized, learning.romanized, actions.onRomanizedChange, Modifier.weight(1f)) {
+            LayerChip(stringResource(R.string.lyrics_display_latin), R.string.lyrics_romanized, learning.romanized, actions.onRomanizedChange, Modifier.weight(1f)) {
                 Text("Aa", style = MaterialTheme.typography.titleMedium)
             }
         }
@@ -1024,12 +1036,12 @@ internal fun WordsOptions(learning: Learning, actions: ScreenActions, centered: 
         MenuSwitch(R.string.lyrics_katakana_as_hiragana, learning.katakanaAsHiragana, style = MaterialTheme.typography.bodyMedium, onChange = actions.onKatakanaAsHiraganaChange)
     }
     underLayers()
-    WordsSizes(learning, actions, centered, readings && learning.readings, folded)
+    WordsSizes(learning, actions, centered, readings && learning.readings, folded, more)
 }
 
-/** How big each layer is and where the words sit; [folded], behind one row until it's tapped, so the menu stays short. */
+/** How big each layer is and where the words sit, then [more]; [folded], behind one row until it's tapped, so the menu stays short. */
 @Composable
-private fun WordsSizes(learning: Learning, actions: ScreenActions, centered: Boolean?, readings: Boolean, folded: Boolean) {
+private fun WordsSizes(learning: Learning, actions: ScreenActions, centered: Boolean?, readings: Boolean, folded: Boolean, more: @Composable () -> Unit) {
     var open by rememberSaveable { mutableStateOf(!folded) }
     if (folded) {
         Row(
@@ -1038,8 +1050,8 @@ private fun WordsSizes(learning: Learning, actions: ScreenActions, centered: Boo
                 // Said as folded or not, rather than as a switch that's on or off.
                 .semantics { if (open) collapse { open = false; true } else expand { open = true; true } }
         ) {
-            AppIcon(R.drawable.ic_format_size, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
-            Text(stringResource(R.string.lyrics_size_and_alignment), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            AppIcon(R.drawable.ic_tune, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
+            Text(stringResource(R.string.more_button), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.size(20.dp).flipWhen(open))
         }
     }
@@ -1052,6 +1064,7 @@ private fun WordsSizes(learning: Learning, actions: ScreenActions, centered: Boo
         if (learning.translation) {
             SizeSlider(R.string.lyrics_translation_size, learning.translationScale, MIN_WORDS_SCALE..MAX_WORDS_SCALE, actions.onTranslationScaleChange)
         }
+        more()
     }
 }
 

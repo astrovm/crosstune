@@ -294,11 +294,11 @@
     <string name="lyrics_readings">Lecture au-dessus des mots</string>
     <string name="lyrics_reading_size">Taille de la lecture</string>
     <string name="lyrics_words_size">Taille des paroles</string>
-    <string name="lyrics_size_and_alignment">Taille et alignement</string>
     <string name="lyrics_align_start">Aligner les paroles au début</string>
     <string name="lyrics_align_center">Centrer les paroles</string>
     <string name="lyrics_translation_size">Taille de la traduction</string>
     <string name="lyrics_show_as">Afficher en</string>
+    <string name="lyrics_add">Ajouter</string>
     <string name="report_problem">Signaler un problème</string>
     <string name="report_problem_text">Paroles fausses, mauvais timing ou autre chose. Dites ce qui ne va pas, puis envoyez.</string>
     <string name="report_by_email">E-mail</string>
