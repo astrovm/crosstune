@@ -3189,6 +3189,42 @@ class MainViewModelTest {
         assertNull(model.uiState.lyricsFor)
     }
 
+    @Test
+    fun chordsSwitchedOffWhileTheyreLookedUpStopBeingLookedUp() {
+        prefs().edit().putBoolean("lyrics_chords", true).commit()
+        val asked = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
+        fake.handler = { request ->
+            when (request.url.host) {
+                "lrclib.net" -> FakeSpotify.html(request, timed)
+                "www.ultimate-guitar.com" -> {
+                    asked.countDown()
+                    answer.await(5, TimeUnit.SECONDS)
+                    FakeSpotify.html(request, "")
+                }
+                else -> FakeSpotify.html(request, "")
+            }
+        }
+        val client = fake.client().newBuilder().eventListener(object : EventListener() {
+            override fun canceled(call: Call) {
+                if (call.request().url.host == "www.ultimate-guitar.com") cancelled.countDown()
+            }
+        }).build()
+        val playback = FakePlayback().apply { playing.value = following() }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val model = playingModel(playback, lyricsFinder = finder, chordFinder = ChordFinder(client, Dispatchers.Unconfined))
+        try {
+            model.playerLyrics()
+            until("asked for the chords") { asked.count == 0L }
+            model.setChords(false)
+            assertTrue("The chords' lookup was stopped", cancelled.await(1, TimeUnit.SECONDS))
+            assertFalse(model.uiState.chords.loading)
+        } finally {
+            answer.countDown()
+        }
+    }
+
     private fun lrclibAsked() = fake.requestedUrls.count { "lrclib.net" in it }
 
     /**
@@ -3545,6 +3581,21 @@ class MainViewModelTest {
         model.lyricsToPlayer()
         assertNull(model.uiState.lyricsFor)
         assertEquals(song, model.uiState.player?.song)
+    }
+
+    @Test
+    fun repeatingAnotherLineStopsRepeatingTheOneBefore() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        model.repeatLine(0)
+        model.repeatLine(1)
+        assertEquals(listOf(0L, 10_000L), playback.seeks.toList())
+        // Past the first line, in the second: it plays on.
+        playback.playing.value = following().copy(clock = PlaybackClock(12_000, android.os.SystemClock.elapsedRealtime()))
+        idle()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2_000))
+        assertEquals(listOf(0L, 10_000L), playback.seeks.toList())
+        assertEquals(1, model.uiState.repeating)
     }
 
     @Test
@@ -4267,7 +4318,8 @@ class MainViewModelTest {
         val client = backend.client().newBuilder().apply { interceptors().add(0, holding) }.build()
         val account = account(openAi, accountFile(), signedIn = true, backend = backend, client = client)
         val cache = File.createTempFile("written-answers", ".json", app.cacheDir).apply { delete() }
-        val model = lyricsModel(FakePlayback(), chatGpt = account, tutor = ChatGptTutor(account, LookupCache(cache, Dispatchers.Unconfined)))
+        val translator = Translator(backend.client(), LookupCache(File(app.cacheDir, "written-translations.json").apply { delete() }, Dispatchers.Unconfined), Dispatchers.Unconfined)
+        val model = lyricsModel(FakePlayback(), chatGpt = account, tutor = ChatGptTutor(account, LookupCache(cache, Dispatchers.Unconfined)), translator = translator)
 
         fun writes(what: String, ask: () -> Unit, written: () -> Pair<String, Boolean>?) {
             ask()
@@ -4284,6 +4336,12 @@ class MainViewModelTest {
             writes("the song", { model.tutoring.explainSong() }) { model.uiState.learning.songExplanation?.let { it.text to it.writing } }
             writes("the song's answer", { model.tutoring.askAboutSong("Why?") }) { model.uiState.learning.songQuestions.lastOrNull()?.let { it.answer to it.writing } }
             writes("the artist", { model.tutoring.aboutArtist() }) { model.uiState.learning.artist?.let { it.text to it.writing } }
+            // The words' translation, each line as it's written.
+            openAi.reply = { 200 to FakeOpenAi.stream("[\"Uno\", ", "\"Dos\", \"Tres\"]") }
+            model.setTranslation(true)
+            until("translated the lines so far") { model.uiState.learning.let { it.translating && it.translations == listOf("Uno", "Dos", "Tres") } }
+            ending.getAndSet(CountDownLatch(1)).countDown()
+            until("translated the lines") { model.uiState.learning.let { !it.translating && it.translations == listOf("Uno", "Dos", "Tres") } }
         } finally {
             ending.get().countDown()
         }
@@ -4986,6 +5044,98 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aLineKeptFromOtherWordsMovesToItsLineInTheKeptWordsOpenedAgain() {
+        val disk = File(app.cacheDir, "kept-other-words.json").apply { delete() }
+        lyricsModel(FakePlayback(), answer = timed.replace("Two", "Two again"), keptOnDisk = LookupCache(disk, Dispatchers.Unconfined)).dismissLyrics()
+        idle()
+        lyricsModel(FakePlayback()).toggleSavedLine(1)
+        val model = lyricsModel(FakePlayback(), answer = "[]", keptOnDisk = LookupCache(disk, Dispatchers.Unconfined))
+        assertEquals(listOf("One", "Two again", "Three"), model.uiState.lyricLines.map { it.text })
+        until("the kept line moved") { model.uiState.savedLines.single().text == "Two again" }
+    }
+
+    @Test
+    fun keptWordsOpenedAgainAreTranslatedWhenTranslationWasTurnedOnSince() {
+        val model = lyricsModel(FakePlayback(), translator = failingTranslator("kept-then-translated"))
+        model.dismissLyrics()
+        model.setTranslation(true)
+        model.playerLyrics()
+        assertEquals("One\nTwo\nThree", model.uiState.lyrics)
+        // Translated, or tried: these services answer nothing.
+        until("translated") { model.uiState.learning.let { it.translations.isNotEmpty() || it.translationFailed } }
+    }
+
+    /** A translator these services answer nothing to, so every translation fails. */
+    private fun failingTranslator(name: String) =
+        Translator(fake.client(), LookupCache(File(app.cacheDir, "$name.json").apply { delete() }, Dispatchers.Unconfined), Dispatchers.Unconfined)
+
+    @Test
+    fun aTranslationThatFailedIsAskedForAgainOnRetry() {
+        val model = lyricsModel(FakePlayback(), translator = failingTranslator("retried-translation"))
+        model.setTranslation(true)
+        until("failed") { model.uiState.learning.translationFailed && !model.uiState.learning.translating }
+        val asked = fake.requestedUrls.size
+        model.retryTranslation()
+        until("failed again") { model.uiState.learning.translationFailed && fake.requestedUrls.size > asked }
+    }
+
+    @Test
+    fun aSongWithNoWordsFoundHasNothingTranslatedNotEvenItsName() {
+        val model = lyricsModel(FakePlayback(), answer = "[]", words = false, translator = failingTranslator("nothing-translated"))
+        fake.requestedUrls.clear()
+        model.setTranslation(true)
+        idle()
+        assertEquals(emptyList<String>(), fake.requestedUrls.toList())
+        assertFalse(model.uiState.learning.translating)
+    }
+
+    @Test
+    fun aWordLookedUpClosesWhenTheLanguageTranslatedIntoChanges() {
+        val model = lyricsModel(FakePlayback(), translator = failingTranslator("word-then-language"))
+        model.tutoring.lookUpWord(Word("One"), 0)
+        assertEquals("One", model.uiState.word?.word?.text)
+        model.setTranslateInto("es")
+        assertNull(model.uiState.word)
+    }
+
+    private val japanese = timed.replace("One", "夜の歌").replace("Two", "君の声").replace("Three", "星の光")
+
+    @Test
+    fun japaneseWordsAreReadOnceRomajiIsTurnedOn() {
+        // Not read at all, with readings switched off.
+        prefs().edit().putBoolean("lyrics_readings", false).commit()
+        val model = lyricsModel(FakePlayback(), answer = japanese)
+        assertTrue(model.uiState.learning.lines.isEmpty())
+        model.setRomanized(true)
+        until("read") { model.uiState.learning.lines.isNotEmpty() }
+    }
+
+    @Test
+    fun japaneseWordsAreReadOnceTheyShowInKana() {
+        // Not read at all, with readings switched off.
+        prefs().edit().putBoolean("lyrics_readings", false).commit()
+        val model = lyricsModel(FakePlayback(), answer = japanese)
+        assertTrue(model.uiState.learning.lines.isEmpty())
+        model.setWordsAs(WordsAs.KANA)
+        until("read") { model.uiState.learning.lines.isNotEmpty() }
+    }
+
+    @Test
+    fun wordsLeftForTheNextSongTheAppPlaysAreKeptLikeWordsClosed() {
+        val disk = File(app.cacheDir, "kept-moved-on.json").apply { delete() }
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, keptOnDisk = LookupCache(disk, Dispatchers.Unconfined))
+        val next = MusicMetadata("Moon", "Luna")
+        playback.playing.value = null
+        playback.onThePhone = Heard.Song(next, null, app = "com.spotify")
+        until("the next song's words") { model.uiState.lyricsFor == next && !model.uiState.isLoadingLyrics }
+        idle()
+        // Another session whose services have nothing shows the words left.
+        val second = lyricsModel(FakePlayback(), answer = "[]", keptOnDisk = LookupCache(disk, Dispatchers.Unconfined))
+        assertEquals("One\nTwo\nThree", second.uiState.lyrics)
+    }
+
+    @Test
     fun theWordsOfTwentySongsAreKeptTheOldestOneIncluded() = runBlocking {
         val disk = File(app.cacheDir, "kept-twenty.json").apply { delete() }
         val first = lyricsModel(FakePlayback(), keptOnDisk = LookupCache(disk, Dispatchers.Unconfined))
@@ -5321,6 +5471,17 @@ class MainViewModelTest {
         idle()
         assertEquals(Effect.Show(checkNotNull(opened) { "Expected opened to be non-null" }, finishAfterOpen = false, saysWhenItFails = false), effects.last())
         assertEquals(2, effects.size)
+    }
+
+    @Test
+    fun theVisualsShadeShowsAtEachStepOfTheSliderAndIsKeptOnceItsLetGo() {
+        val model = model()
+        val before = model.uiState.visualsShade
+        model.setVisualsShade(0.3f, save = false)
+        assertEquals(0.3f, model.uiState.visualsShade)
+        assertEquals(before, model().uiState.visualsShade)
+        model.setVisualsShade(0.4f, save = true)
+        assertEquals(0.4f, model().uiState.visualsShade)
     }
 
     @Test
