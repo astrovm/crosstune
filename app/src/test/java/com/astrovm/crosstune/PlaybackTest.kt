@@ -1350,6 +1350,9 @@ class PlaybackTest {
         // Just before each song, YouTube Music says it's 0 long for a moment: the song, where it says.
         said(0)
         assertEquals(PlaybackClock(1_000, PLAYED_AT), checkNotNull(followed(asked).last()) { "Expected followed(asked).last() to be non-null" }.clock)
+        // Once it says a length, however short, that's the ad's, and the song is as long as asked.
+        said(1)
+        assertEquals(210_674L, playback.recording(asked)?.lengthMs)
         // As long as the longest ad, it's a version of the song, though a longer one played before.
         SteadyLengths(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)).of("Cross My Heart", "Jody Watley", 210_674)
         said(LONGEST_AD_MS)
