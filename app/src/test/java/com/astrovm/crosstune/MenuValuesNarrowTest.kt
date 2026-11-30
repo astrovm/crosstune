@@ -2,10 +2,16 @@ package com.astrovm.crosstune
 
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import android.view.KeyEvent
+import android.view.View
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -112,6 +118,23 @@ class MenuValuesNarrowTest {
         assertTrue("ChatGPT ends at ${value.boundsInRoot.right} px with no room for the chevron before the row's end, $end", value.boundsInRoot.right + chevron <= end + 0.5f)
     }
 
+
+    /** The chevron is drawn: where it should be, 2 dp after the value, something other than the card's color is. */
+    @Test
+    fun theChevronIsDrawnRightAfterTheValue() {
+        menu(null)
+        val value = composeRule.onAllNodes(hasText("ChatGPT") and hasAnyAncestor(hasTestTag(DISPLAY_OPTIONS_TAG)), useUnmergedTree = true).onFirst().fetchSemanticsNode()
+        val card = composeRule.onNodeWithTag(DISPLAY_OPTIONS_TAG)
+        val image = card.captureToImage().asAndroidBitmap()
+        val origin = card.fetchSemanticsNode().boundsInRoot
+        val dp = composeRule.density.density
+        val from = (value.boundsInRoot.right - origin.left + 2 * dp).toInt()
+        val middle = (value.boundsInRoot.center.y - origin.top).toInt()
+        val background = image.getPixel(from + (18 * dp).toInt(), middle)
+        val drawn = (from until from + (16 * dp).toInt()).any { x -> (middle - (6 * dp).toInt()..middle + (6 * dp).toInt()).any { y -> image.getPixel(x, y) != background } }
+        assertTrue("nothing is drawn after ChatGPT, at $from..${from + 16 * dp} px, $middle px down", drawn)
+    }
+
     /** Tapping the row opens its choices, and picking one closes them. */
     @Test
     fun tappingTheRowOpensItsLanguagesAndPickingOneClosesThem() {
@@ -120,6 +143,26 @@ class MenuValuesNarrowTest {
         composeRule.onAllNodes(hasText("App-Sprache") and hasAnyAncestor(hasTestTag(DISPLAY_OPTIONS_TAG)), useUnmergedTree = true).onFirst().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText(french).assertExists().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(french).assertDoesNotExist()
+    }
+
+    /** The back key, sent to the window the choices are in, as a keyboard or a remote sends it. */
+    private fun backOutOfThePopup() {
+        var window = composeRule.onNode(isPopup()).fetchSemanticsNode().root as View
+        while (window.parent is View) window = window.parent as View
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) window.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK))
+    }
+
+    /** Backing out of the choices closes them and leaves the row as it was. */
+    @Test
+    fun backingOutOfTheChoicesClosesThem() {
+        menu(null)
+        val french = AppLanguage.displayName("fr-FR")
+        composeRule.onAllNodes(hasText("App-Sprache") and hasAnyAncestor(hasTestTag(DISPLAY_OPTIONS_TAG)), useUnmergedTree = true).onFirst().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(french).assertExists()
+        backOutOfThePopup()
         composeRule.waitForIdle()
         composeRule.onNodeWithText(french).assertDoesNotExist()
     }
