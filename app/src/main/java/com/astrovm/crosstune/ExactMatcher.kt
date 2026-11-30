@@ -1837,7 +1837,8 @@ internal class ExactMatcher(
 
     /** Read each note on its own so a guest credit cannot hide a later recording label. */
     private fun takeSaysLive(name: String): Boolean? {
-        val title = name.trim()
+        // A line break at the end that trimming leaves, U+0085, would stay after the bare title and hide its notes.
+        val title = name.trim { it.isWhitespace() || it.isISOControl() }
         val base = SongNames.bareTitle(title)
         if (!title.startsWith(base)) return null
         var at = base.length
