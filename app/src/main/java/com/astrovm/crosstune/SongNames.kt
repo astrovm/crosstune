@@ -205,6 +205,9 @@ internal object SongNames {
     /** Letters and digits only, no marks and no case: "Édition" and "Edition" are one word. */
     fun normalize(text: String): String = unaccented(text).replace(lettersAndDigits, "")
 
+    /** [text] with its compatibility forms read as their plain ones: a wide "１１２" as "112", "＆" as "&", "℃" as "°C", "™" as "TM". */
+    fun narrow(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFKC)
+
     /** [text] with no case and without the [marks] its letters take apart into: "Édition" as "edition". */
     fun unaccented(text: String, marks: Regex = this.marks): String =
         Normalizer.normalize(text, Normalizer.Form.NFD).replace(marks, "").lowercase(Locale.ROOT)
@@ -324,10 +327,11 @@ internal object SongNames {
     /**
      * "A & B feat. C" is credited as just "A" on some services, so each name counts on its own,
      * and "The" doesn't count. The whole credit counts too, for a name that holds a separator:
-     * "125, Rue Montmartre" is one artist, not a "125" and a "Rue Montmartre". Written wide, "１１２" is "112".
+     * "125, Rue Montmartre" is one artist, not a "125" and a "Rue Montmartre". The credit is read [narrow], so a wide "１１２"
+     * is "112" and "Ａ ＆ Ｂ" is two. Compare these with text read the same way.
      */
     fun artists(credit: String): Set<String> {
-        val narrow = Normalizer.normalize(credit, Normalizer.Form.NFKC)
+        val narrow = narrow(credit)
         return (artistNames(narrow).flatMap { it.split(conjunction) } + narrow)
             .map { name -> normalize(name.replace(leadingArticle, "")) }.filter { it.isNotEmpty() }.toSet()
     }
@@ -434,7 +438,7 @@ internal object SongNames {
      */
     fun saysInstrumental(title: String, artist: String): Boolean {
         // Written in full-width or half-width letters, "（Ｉｎｓｔ）" or "ｵﾌﾎﾞｰｶﾙ", it says the same.
-        val name = Normalizer.normalize(title, Normalizer.Form.NFKC)
+        val name = narrow(title)
         if (sungAlong(name, artist) || coverOf(name) != null || voiceIn.containsMatchIn(name)) return false
         // A guest named before the tag is the song's, "Song (feat. Guest) [Instrumental]"; after it, they sing in this mix.
         val lastSinger = singerAfter.matchesIn(name).lastOrNull()?.range?.first ?: -1
@@ -565,7 +569,7 @@ internal object SongNames {
     }
 
     /** Whether [title] or [artist] says it's a track to sing along to, which shows the song's words: see [singAlong]. */
-    fun sungAlong(title: String, artist: String): Boolean = listOf(Normalizer.normalize(title, Normalizer.Form.NFKC), artist).any(singAlong::containsMatchIn)
+    fun sungAlong(title: String, artist: String): Boolean = listOf(narrow(title), artist).any(singAlong::containsMatchIn)
 
     /**
      * Whether an [album]'s name says it's of instrumentals, "Album (Instrumentals)", "Album (Off Vocal Ver.)", "专辑 (伴奏版)",
@@ -573,7 +577,7 @@ internal object SongNames {
      * for other words too, say so only as a whole tag, "Album (Inst.)", "Album (MR)".
      */
     fun albumOfInstrumentals(album: String): Boolean {
-        val name = Normalizer.normalize(album, Normalizer.Form.NFKC).replace(instrumentals, "")
+        val name = narrow(album).replace(instrumentals, "")
         return instrumentalWord.matchesIn(name).any { !shortForm.matches(it.value) } || accompaniment.containsMatchIn(name) ||
             (bracketTag.matchesIn(name) + dashTag.matchesIn(name)).any { onlyInstrumental(it.groupValues[1]) }
     }

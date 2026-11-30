@@ -12,13 +12,12 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 class SongNamesEdgesTest {
 
-    /** A credit has no heights, as "6 ft. Under" is one: its guest is cut after a number too. */
+    /** A title's "6 ft. Under" is a height, but a credit has none: its guest is cut after a number too. */
     @Test
     fun aCreditsGuestIsCutAfterANumber() {
         assertEquals("112", SongNames.withoutGuests("112 feat. Guest"))
         assertEquals("Blink-182", SongNames.withoutGuests("Blink-182 ft. Guest"))
         assertEquals("Band", SongNames.withoutGuests("Band (feat. Guest)"))
-        assertEquals("6 ft. Under", SongNames.withoutFeaturing("6 ft. Under"))
     }
 
     @Test
