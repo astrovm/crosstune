@@ -149,8 +149,14 @@ class CiTest(unittest.TestCase):
             )
 
     def test_the_start_asks_for_no_matcher_test_by_an_input_ci_has(self):
+        # The input is there, on unless asked off, so a start by hand still runs the matcher's test, and the job
+        # that decides reads it. Without either, each start of the prune would run that whole test again.
         ci = (ROOT / ".github/workflows/ci.yml").read_text()
-        self.assertRegex(ci, r"workflow_dispatch:\n +inputs:\n +matcher:\n")
+        (ask,) = re.findall(r"^  workflow_dispatch:\n((?:    .*\n)+)", ci, re.MULTILINE)
+        self.assertIn("      matcher:\n", ask)
+        self.assertIn("        type: boolean\n", ask)
+        self.assertIn("        default: true\n", ask)
+        self.assertIn("MATCHER: ${{ inputs.matcher }}\n", ci)
         self.assertIn('[ "$MATCHER" != false ]', ci)
 
 
@@ -171,7 +177,7 @@ class MainTest(unittest.TestCase):
                     "-f",
                     "branch=main",
                     "-f",
-                    "per_page=20",
+                    "per_page=100",
                 ),
             )
             return {"workflow_runs": runs}
@@ -183,25 +189,25 @@ class MainTest(unittest.TestCase):
             mock.patch.object(warm_caches.subprocess, "run") as ran,
             contextlib.redirect_stdout(said),
         ):
-            self.assertEqual(warm_caches.main(argv), 0)
+            self.assertEqual(warm_caches.main(argv, NOW), 0)
+        # A start's output isn't captured, so the log has gh's reason when GitHub refuses.
+        for call in ran.call_args_list:
+            self.assertEqual(call.kwargs, {"check": True})
         return said.getvalue().splitlines(), [
             call.args[0] for call in ran.call_args_list
         ]
 
-    def month(self):
-        return datetime.now(UTC).strftime("%Y-%m")
-
     def test_with_both_kinds_saved_it_starts_nothing_and_asks_for_no_runs(self):
         caches = [
-            cache(MAIN, f"gradle-mirror-dependencies-v3-Linux-{self.month()}-aa"),
-            cache(MAIN, f"gradle-central-dependencies-v3-Linux-{self.month()}-bb"),
+            cache(MAIN, "gradle-mirror-dependencies-v3-Linux-2026-12-aa"),
+            cache(MAIN, "gradle-central-dependencies-v3-Linux-2026-12-bb"),
         ]
         said, ran = self.main([], caches, runs=None)
         self.assertEqual(said, ["main has this month's Gradle dependencies"])
         self.assertEqual(ran, [])
 
     def test_with_one_gone_it_starts_ci_on_main_without_the_matcher_test(self):
-        caches = [cache(MAIN, f"gradle-mirror-dependencies-v3-Linux-{self.month()}-aa")]
+        caches = [cache(MAIN, "gradle-mirror-dependencies-v3-Linux-2026-12-aa")]
         said, ran = self.main([], caches, runs=[])
         self.assertEqual(
             said,

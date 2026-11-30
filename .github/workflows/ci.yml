@@ -52,7 +52,7 @@ jobs:
             echo "app=true" >> "$GITHUB_OUTPUT"
             echo "extension=true" >> "$GITHUB_OUTPUT"
             # A push to main ran it in its pull request already, and the weekly mutants workflow runs it too.
-            # The cache prune's start is only there to save the Gradle dependencies, and asks for none.
+            # The cache prune's start is only there to save the Gradle dependencies, and asks for no matcher test.
             if [ "$EVENT" = workflow_dispatch ] && [ "$MATCHER" != false ]; then
               echo "matcher=true" >> "$GITHUB_OUTPUT"
             else

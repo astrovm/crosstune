@@ -63,13 +63,13 @@ def waits_for(runs: list[dict], now: datetime) -> str | None:
     return None
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str], now: datetime | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument(
         "--dry-run", action="store_true", help="say what it would do, start nothing"
     )
     args = parser.parse_args(argv)
-    now = datetime.now(UTC)
+    now = now or datetime.now(UTC)
     branch = gh_json("api", "repos/{owner}/{repo}")["default_branch"]
     gone = missing(all_caches(), f"refs/heads/{branch}", now.strftime("%Y-%m"))
     if not gone:
@@ -83,7 +83,8 @@ def main(argv: list[str]) -> int:
         "-f",
         f"branch={branch}",
         "-f",
-        "per_page=20",
+        # More than a day of them, so the day's starts are all in it: 28 was the most in a day of the last 100.
+        "per_page=100",
     )["workflow_runs"]
     wait = waits_for(runs, now)
     print(f"{branch} has no {' or '.join(gone)} Gradle dependencies for this month")
