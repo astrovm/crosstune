@@ -574,3 +574,65 @@ The 12 menu pictures and the four Settings pictures (unfocused) retaken at `0054
 ### Heads
 
 `fix/layer-chips-fit`: `00549b3b`. `scratch/1321-shots`: its head commit.
+
+## Issue #1357: Korean, Japanese and Chinese values broken inside a word (`00549b3b..c2df25d6`, `fix/layer-chips-fit`)
+
+### What I measured first (`00549b3b`, Robolectric native layout, `SettingsValuesFitTest`'s way)
+
+I drew every Settings value (5 per window) for the 16 languages, 200 and 240 dp, at font 2.0 and 1.0 (320 rows), and every value of the lyrics menu with each of the 21 translation languages and both translators (4185 rows), and kept each row's size and lines. A line "ends inside a word" where Unicode (ICU word break) has no boundary there.
+
+| Case | At `00549b3b` | Why the test let it pass |
+|---|---|---|
+| ko 200 dp, 240 dp, font 2.0, "시스템 기본값" | "시스템 기" / "본값", "시스템 기본" / "값" | allowance for any Hangul, Han or kana |
+| zh-rCN, zh-rTW 240 dp, font 2.0, "在 YouTube Music 中播放" | "…中播" / "放" | same |
+| ko 200 dp, 240 dp, font 1.0, "YouTube Music에서 재생" | "Music에" / "서 재생", "에서 재" / "생" | same (not in the issue) |
+| zh-rCN, zh-rTW 240 dp, font 1.0, same value | "中播" / "放" | same (not in the issue) |
+| ja 200 dp, 240 dp, both fonts, "システムのデフォルト" | "システムのデ" / "フォルト" and others | the word is wider than its room at the smallest size, so the test skipped it |
+
+So the issue's four cases are right, and there are ten more rows of the same cause. The lyrics menu's values are not broken anywhere (`MenuValuesFitTest` has no allowance and passes; 0 rows broken inside a word).
+
+### Cause
+
+Android breaks Chinese, Japanese and Korean where the room runs out, as the scripts allow. The app picks a size where each word between spaces fits, and that does not decide where a line ends in those scripts.
+
+### Fix (`FittingSize.kt`, used by every `MenuRow`, so Settings and the lyrics menu)
+
+1. Korean and Japanese: a value with Hangul or kana gets `LineBreak.Simple.copy(wordBreak = Phrase)` (`valueLineBreak`). Chinese and Latin values keep the style's own rule, so Latin breaks as before.
+2. Chinese (a value in Han, Hangul or kana, `isBrokenBetweenLetters`): `valueSize` also asks where the lines end (`rememberLineEnds` draws the text in the room) and takes the largest size, a step of 0.25 sp at a time, down to the usual size at the usual font, where none ends inside a word (ICU word boundary). A Latin value is never asked: it is sized by its words as before.
+
+### What it costs and keeps (measured after, same 320 + 4185 rows)
+
+- Lyrics menu: 0 rows changed.
+- Settings: 14 rows changed. 12 changed only their line break (ko, ja by phrase). 2 changed size: zh-rCN and zh-rTW at 240 dp at font 2.0, 14.0 sp to 12.75 sp (5 steps; 25.5 sp on screen, still 1.8 times the usual 14 sp): "在 YouTube" / "Music 中播放". Every other value, in the 16 languages and both fonts, has the same size and the same lines, and every Latin value has the same bytes of layout.
+- Result: no value of ko or ja breaks inside a word, in any of the 16 x 5 x 4 Settings rows. Chinese is whole at font 2.0.
+
+### Still allowed, and why (`SettingsValuesFitTest`)
+
+2 of 64 cases: zh-rCN and zh-rTW at 240 dp at font 1.0 ("中播" / "放"). The value is already in the usual size, the smallest it is given, and Android has no phrase rule for Chinese. `SettingsValuesFitTest` now allows a break between letters only for Chinese (Han with no Hangul or kana) in the smallest size; before, any of the four scripts at any size. ko and ja are held to no break inside a word.
+
+Not changed, seen in the pictures: names of rows (labels, not values) in Chinese, Japanese and Korean also wrap between letters ("找不到歌曲" / "时"). That is how the script is set, and it is not what the issue is about.
+
+### Tests
+
+- `ValuesInLettersTest` (11 cases, Robolectric): the lines of each fixed value, phrase only for ko and ja, a smaller size only for the Chinese ones. **All 11 fail on `00549b3b`.**
+- `SettingsValuesFitTest`, tightened: 6 cases fail on `00549b3b` (ko 200 and 240 dp, both fonts; zh-rCN and zh-rTW 240 dp, font 2.0). The ja cases are skipped by its own "every word fits" guard, so `ValuesInLettersTest` holds them.
+- `FittingSizeTest`: the size rule with a fake line-end function (a line ends inside a word above 12.5 sp, so the size is 12.5 sp; none ends there, so the size is kept; the smallest where none fits), a Latin value never asks, the phrase rule by script, the real line ends.
+
+### What Robolectric can show, and what it cannot
+
+It runs Android's real native text layout (minikin and ICU), and it does apply the phrase rule: with it, "시스템 기본값" is "시스템" / "기본값" and "システムのデフォルト" is "システムの" / "デフォルト" (measured with and without the rule on the same input). It does not show: the phrase dictionary and fonts of a real phone (the test font is not Noto CJK, so 12.75 sp is Robolectric's width, and the phone may give another size or break); that Android before 13 ignores the rule (then Korean and Japanese break as they did, and nothing else changes); whether the phone's Korean phrase rule is the same as the one Robolectric has, which the issue also calls open. **The phone check is the parent's:** ko, ja, zh-rCN, zh-rTW, Settings, at the largest font in a narrow window (about 200 and 240 dp), on Android 13 or later, and once on Android 12 or earlier.
+
+### Pictures (`shots9`)
+
+16 pictures of Settings (ko, ja, zh-rCN, zh-rTW; 200 and 240 dp; font 2.0 and 1.0) before and after: 10 differ (ko 4, ja 4, zh-rCN and zh-rTW at 240 dp, font 2.0), 6 are byte-identical (the two Chinese languages at 200 dp, both fonts, and at 240 dp, font 1.0). In ko at 200 dp the difference is the one value row: "시스템 기" / "본값" is "시스템" / "기본값". In Chinese at 240 dp the value is on two lines, "在 YouTube" / "Music 中播放", and the rows under it move up.
+
+### Checks
+
+- At `ed94fa6a`, full chain with one Gradle at a time: `:app:testDebugUnitTest` 5748 tests, 4 skipped, 0 failed. Kover: 0 missed lines in the whole app. `:app:detekt` and `:app:lintDebug` pass. No `!!`, no `@Suppress`, no function of `config/detekt/baseline.xml` touched.
+- PIT on the changed lines of `FittingSize.kt` (`FittingSizeTest`, `ValuesInLettersTest`, `SettingsValuesFitTest`, `SettingsValuesNarrowTest`, `SettingsValuesHyphensTest`, `MenuValuesNarrowTest`, `LabelAndValueTest`, `MarkedValueTest`): the first run killed 19 of 20; the survivor was "`rememberLineEnds` returns an empty list". `FittingSizeTest.theLineEndsAreWhereTheTextIsDrawnToEndItsLines` kills it: 20 of 20.
+- `c2df25d6` adds that one test only; I ran `FittingSizeTest` and PIT on it, not the whole chain again. The PR's own CI runs the whole chain on it.
+
+### Closes or Part of
+
+Part of #1357. The issue's four cases are fixed in the layout I can run, but the Korean and Japanese phrase rule and the Chinese size are not seen on a phone yet, and two cases of the same cause (Chinese at 240 dp, font 1.0) are left, with the reason above. "Closes #1357" is fair once the phone check shows ko, ja and zh whole at the largest font and the two Chinese cases at the usual font are accepted.
+
