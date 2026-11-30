@@ -213,7 +213,11 @@ final class GeneratedCode {
 
     /** Reads of a nonempty byte array return a positive count or EOF. Only match the allocation and its own read. */
     static boolean downloadEofBoundary(AbstractInsnNode instruction) {
-        if (instruction.getOpcode() != Opcodes.IFLT || !(previousCode(instruction) instanceof VarInsnNode count) ||
+        if (!(instruction instanceof JumpInsnNode eof)) return false;
+        var fallthrough = nextCode(eof);
+        boolean earlyReturn = eof.getOpcode() == Opcodes.IFGE && fallthrough != null &&
+            fallthrough.getOpcode() == Opcodes.RETURN && nextCode(fallthrough) == nextCode(eof.label);
+        if (eof.getOpcode() != Opcodes.IFLT && !earlyReturn || !(previousCode(eof) instanceof VarInsnNode count) ||
             count.getOpcode() != Opcodes.ILOAD || !(previousCode(count) instanceof VarInsnNode stored) ||
             stored.getOpcode() != Opcodes.ISTORE || stored.var != count.var) return false;
         AbstractInsnNode read = previousCode(stored);

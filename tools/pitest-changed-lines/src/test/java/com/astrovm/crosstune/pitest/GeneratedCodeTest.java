@@ -289,12 +289,13 @@ public class GeneratedCodeTest {
 
     @Test
     public void theDownloadEofCutoffNeedsARealNonemptyByteRead() {
-        assertTrue(GeneratedCode.downloadEofBoundary(downloadRead(65_536, 2)));
-        assertFalse(GeneratedCode.downloadEofBoundary(downloadRead(0, 2)));
-        assertFalse(GeneratedCode.downloadEofBoundary(downloadRead(65_536, 1)));
+        assertTrue(GeneratedCode.downloadEofBoundary(downloadRead(65_536, 2, false)));
+        assertTrue(GeneratedCode.downloadEofBoundary(downloadRead(65_536, 2, true)));
+        assertFalse(GeneratedCode.downloadEofBoundary(downloadRead(0, 2, false)));
+        assertFalse(GeneratedCode.downloadEofBoundary(downloadRead(65_536, 1, true)));
     }
 
-    private static AbstractInsnNode downloadRead(int size, int argument) {
+    private static AbstractInsnNode downloadRead(int size, int argument, boolean earlyReturn) {
         MethodNode method = new MethodNode();
         method.visitLdcInsn(size);
         method.visitIntInsn(Opcodes.NEWARRAY, Opcodes.T_BYTE);
@@ -305,8 +306,13 @@ public class GeneratedCodeTest {
         method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/io/InputStream", "read", "([B)I", false);
         method.visitVarInsn(Opcodes.ISTORE, 3);
         method.visitVarInsn(Opcodes.ILOAD, 3);
-        method.visitJumpInsn(Opcodes.IFLT, new Label());
-        return method.instructions.getLast();
+        Label again = new Label();
+        method.visitJumpInsn(earlyReturn ? Opcodes.IFGE : Opcodes.IFLT, again);
+        var cutoff = method.instructions.getLast();
+        if (earlyReturn) method.visitInsn(Opcodes.RETURN);
+        method.visitLabel(again);
+        method.visitInsn(Opcodes.NOP);
+        return cutoff;
     }
 
     @Test

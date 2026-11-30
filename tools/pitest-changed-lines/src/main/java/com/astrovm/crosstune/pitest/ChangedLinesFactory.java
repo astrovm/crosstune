@@ -171,13 +171,15 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
         }
 
         private static boolean equivalentDownload(MethodNode method, MutationDetails mutation) {
-            if (!mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/FetchedKt") ||
-                !method.name.equals("fetchChecked") ||
-                !method.desc.equals("(Lokhttp3/OkHttpClient;Ljava/lang/String;Ljava/lang/String;Ljava/io/File;Lkotlin/jvm/functions/Function1;)Z")) return false;
+            if (!mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/FetchedKt")) return false;
             var instruction = method.instructions.get(mutation.getInstructionIndex());
             return switch (mutation.getDescription()) {
-                case "changed conditional boundary" -> GeneratedCode.downloadEofBoundary(instruction);
-                case "removed call to kotlin/io/CloseableKt::closeFinally" -> GeneratedCode.downloadCloseAfterValidation(instruction);
+                case "changed conditional boundary" -> method.name.equals("copyWithDigest") &&
+                    method.desc.equals("(Ljava/io/InputStream;Ljava/io/OutputStream;Ljava/security/MessageDigest;)V") &&
+                    GeneratedCode.downloadEofBoundary(instruction);
+                case "removed call to kotlin/io/CloseableKt::closeFinally" -> method.name.equals("fetchChecked") &&
+                    method.desc.equals("(Lokhttp3/OkHttpClient;Ljava/lang/String;Ljava/lang/String;Ljava/io/File;Lkotlin/jvm/functions/Function1;)Z") &&
+                    GeneratedCode.downloadCloseAfterValidation(instruction);
                 default -> false;
             };
         }
