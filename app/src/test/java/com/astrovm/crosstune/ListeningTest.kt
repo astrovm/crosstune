@@ -3201,9 +3201,9 @@ class ListeningTest {
             return next.receive()
         }
 
-        /** [title] by [artist], heard [seconds] into it, just now, in the recording Shazam calls [matchId]. */
-        fun song(title: String, seconds: Double, matchId: String? = null, artist: String = "Band") =
-            next.trySend(Heard.Song(MusicMetadata(title, artist), null, (seconds * 1000).toLong(), SystemClock.elapsedRealtime(), matchId))
+        /** [title] by [artist], heard [seconds] into it, just now, in the recording Shazam calls [matchId], [lengthMs] long. */
+        fun song(title: String, seconds: Double, matchId: String? = null, artist: String = "Band", lengthMs: Long? = null) =
+            next.trySend(Heard.Song(MusicMetadata(title, artist, lengthMs = lengthMs), null, (seconds * 1000).toLong(), SystemClock.elapsedRealtime(), matchId))
     }
 
     /**
@@ -3859,9 +3859,15 @@ class ListeningTest {
         assertFalse(shown(string(R.string.lyrics_sync_hint)))
     }
 
-    private fun videoWithWords(hearing: FakeHearing, permission: Boolean = true, video: Boolean = true, durationMs: Long? = 62_000): FakePlayback {
+    private fun videoWithWords(
+        hearing: FakeHearing,
+        permission: Boolean = true,
+        video: Boolean = true,
+        durationMs: Long? = 62_000,
+        synced: String = "[00:00.00] Demo one\\n[00:10.00] Demo two\\n[00:40.00] Demo three",
+    ): FakePlayback {
         listeningAlong(hearing)
-        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band","duration":52,"syncedLyrics":"[00:00.00] Demo one\n[00:10.00] Demo two\n[00:40.00] Demo three"}]""" else "{}") }
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band","duration":52,"syncedLyrics":"$synced"}]""" else "{}") }
         val song = MusicMetadata("Demo", "Band", recordingId = "video:demo")
         val phone = FakePlayback().apply {
             access = true
@@ -3900,14 +3906,47 @@ class ListeningTest {
     }
 
     /** The song heard at [hearings], 10 seconds apart, while the video, [leadMs] ahead of it, plays. */
-    private fun hearIntro(phone: FakePlayback, hearing: FakeHearing, hearings: IntRange, leadMs: Long = 10_000) {
+    private fun hearIntro(phone: FakePlayback, hearing: FakeHearing, hearings: IntRange, leadMs: Long = 10_000, lengthMs: Long? = null) {
         for (index in hearings) {
             composeRule.runOnIdle {
                 val position = 2_000L + index * 10_000
                 phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(position + leadMs, SystemClock.elapsedRealtime()))
-                hearing.song("Demo", position / 1000.0)
+                hearing.song("Demo", position / 1000.0, lengthMs = lengthMs)
             }
             if (index < hearings.last) waitUntil(TIMEOUT_MS) { hearing.listens == index + 2 }
+        }
+    }
+
+    @Test
+    fun aVideoShazamPlacedInTheWordsRecordingIsntDoubtedByMusicAloneHeardWhereTheyreTimed() = musicAloneHeardWithALeadFrom(52_000, doubted = false)
+
+    @Test
+    fun aVideoShazamPlacedInAnotherTakeIsStillDoubtedByMusicAloneHeardWhereTheyreTimed() = musicAloneHeardWithALeadFrom(100_000, doubted = true)
+
+    /**
+     * Issue #689: the speech model heard a sung while as music alone, and the lines went dark for a minute, though every
+     * fingerprint put the song where the words are timed, in a recording as long as theirs, [lengthMs]. One of another
+     * length may be another take, with more before the song than the one they're timed for: there they're still [doubted].
+     */
+    private fun musicAloneHeardWithALeadFrom(lengthMs: Long, doubted: Boolean) {
+        val realSinging = MainActivity.singingFactory
+        val singing = NoVoice()
+        MainActivity.singingFactory = { _, _ -> singing }
+        try {
+            val hearing = FakeHearing()
+            // Lines sung after where the song's placed, enough of them to be heard for.
+            val phone = videoWithWords(hearing, synced = "[00:00.00] Demo one\\n[00:10.00] Demo two\\n[00:30.00] Sing to me tonight\\n[00:33.00] Under the bright stars\\n[00:36.00] Hold the morning light")
+            waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+            val song = checkNotNull(controllerModel().uiState.lyricsFor) { "Expected controllerModel().uiState.lyricsFor to be non-null" }
+            hearIntro(phone, hearing, 0..2, lengthMs = lengthMs)
+            waitUntil(TIMEOUT_MS) { LeadStore(prefs()).load(song) != null }
+            // The singing's heard where the next line is sung, some seconds on.
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(20))
+            waitUntil(TIMEOUT_MS) { singing.hears > 0 }
+            composeRule.waitForIdle()
+            assertEquals(!doubted, controllerModel().uiState.following?.timingKnown)
+        } finally {
+            MainActivity.singingFactory = realSinging
         }
     }
 

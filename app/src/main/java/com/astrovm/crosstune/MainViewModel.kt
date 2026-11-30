@@ -2741,8 +2741,9 @@ internal class MainViewModel(
 
     /** How fast each hearing of the video said it goes, wherever it said it is: a part played again is heard elsewhere, but at this speed. */
     private val leadSpeeds = mutableListOf<Float>()
-    /** The recording Shazam matched the hearings [appLeadMs] was learnt from to, this time. */
+    /** The recording Shazam matched the hearings [appLeadMs] was learnt from to, this time, and how long it is. */
     private var leadMatch: String? = null
+    private var leadLengthMs: Long? = null
 
     /**
      * Shazam's gap for the recording it [match]ed, as it was before the words were put in time by hand
@@ -3257,10 +3258,13 @@ internal class MainViewModel(
                 appLeadMs = lead
                 leadFromMs = app.clock.positionAt(now())
                 leadMatch = hearing.matchId
+                leadLengthMs = hearing.metadata.lengthMs
                 TimingLog.note("lead $lead from hearing at ${hearing.offsetMs}")
                 leadStore.save(shown, lead)
                 if (app.video) leadSavedLines(shown, app.appPackage, lead)
                 if (autoCalibrating) stopListeningAlong()
+                // Where the song is now known, a doubt from music alone heard where the words are timed may go.
+                doubtTiming(unheard)
             }
         }
     }
@@ -4079,11 +4083,23 @@ internal class MainViewModel(
      */
     private fun playingLinedUp() = uiState.following?.let { it.app != null && it.clock.playing && (it.timingKnown || unheard || !songMayNotHaveStarted()) } == true
 
-    /** Whether to [doubt] where the words are timed, with no singing heard there, so no line's shown sung till it's found. */
+    /**
+     * Whether to [doubt] where the words are timed, with no singing heard there, so no line's shown sung till it's found.
+     * Not once Shazam has placed the song in what the app plays, in a recording as long as the one the words are timed
+     * for: they're timed into no intro, wherever the speech model heard music alone, as it sometimes hears singing
+     * (Issue #689).
+     */
     private fun doubtTiming(doubt: Boolean) {
-        if (unheard == doubt) return
-        unheard = doubt
+        val doubted = doubt && !placedByShazam()
+        if (unheard == doubted) return
+        unheard = doubted
         uiState = uiState.copy(following = inSong(appFollowing) ?: uiState.following)
+    }
+
+    /** Whether Shazam put where the song is in what the app plays this time, in a recording as long as the one the words are timed for. */
+    private fun placedByShazam(): Boolean {
+        val heard = leadLengthMs ?: return false
+        return wordsMs?.let { abs(heard - it) <= SAME_RECORDING_LENGTH_MS } == true
     }
 
     /** [untilSung] from where [clock] has the song now. */
@@ -4317,6 +4333,7 @@ internal class MainViewModel(
         appLeadMs = null
         guessedLeadMs = null
         leadMatch = null
+        leadLengthMs = null
         uiState = uiState.copy(following = null)
     }
 
