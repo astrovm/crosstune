@@ -46,7 +46,8 @@ internal object SessionReads {
         }
     }
 
-    private inline fun <K, V> MutableMap<K, V>.once(key: K, read: () -> V): V {
+    // Not inline: Kotlin would copy it into each read, where no test could tell it changed (PIT's "no coverage").
+    private fun <K, V> MutableMap<K, V>.once(key: K, read: () -> V): V {
         if (key in this) return getValue(key)
         return read().also { put(key, it) }
     }

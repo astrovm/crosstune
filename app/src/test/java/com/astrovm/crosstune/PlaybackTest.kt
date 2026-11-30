@@ -31,6 +31,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationManagerCompat
+import androidx.media3.common.Player
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -48,6 +49,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import java.io.File
+import java.lang.reflect.Proxy
 import java.net.URI
 import org.junit.After
 import org.junit.Before
@@ -6131,6 +6133,81 @@ class PlaybackTest {
             watching += changed
             return { watching -= changed }
         }
+    }
+
+    @Test
+    fun anAppIsAskedHowItShufflesAndRepeatsOnlyWhereItSaysItCanBeToldTo() {
+        allow()
+        // Its player, as Media3 shows it once connected: it shuffles, and repeats its whole list.
+        val connected = Proxy.newProxyInstance(Player::class.java.classLoader, arrayOf(Player::class.java)) { _, method, _ ->
+            when (method.name) {
+                "getShuffleModeEnabled" -> true
+                "getRepeatMode" -> Player.REPEAT_MODE_ALL
+                else -> null
+            }
+        } as Player
+        val playback = MediaSessionPlayback(app, now = { NOW }, modes = SessionModes(app) { _, give -> give(connected) })
+        // The support library's words for what an app can be told, which Android's own have none for.
+        val shuffles = 1L shl 21
+        val repeats = 1L shl 18
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = PlaybackState.ACTION_SEEK_TO or shuffles)
+        shadowOf(sessions).addController(spotify)
+        val seen = mutableListOf<Following?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect { seen += it } }
+        shadowOf(Looper.getMainLooper()).idle()
+        fun says(actions: Long) {
+            shadowOf(spotify).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 42_000, 1f, PLAYED_AT).setActions(actions).build())
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        // It says it can be told to shuffle, and nothing more: how it shuffles shows, and how it repeats doesn't.
+        assertEquals(true, seen.last()?.shuffle)
+        assertNull(seen.last()?.repeat)
+        says(PlaybackState.ACTION_SEEK_TO or repeats)
+        assertNull(seen.last()?.shuffle)
+        assertEquals(Repeat.ALL, seen.last()?.repeat)
+        // Saying neither, it shows neither, though it can be told other things.
+        says(PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_SKIP_TO_NEXT)
+        assertEquals(listOf(null, null), listOf(seen.last()?.shuffle, seen.last()?.repeat))
+        assertNotNull(seen.last())
+    }
+
+    @Test
+    fun anAppSayingNothingOfWhatItPlaysIsntTheOneThatHasTheSong() {
+        allow()
+        val silent = player("com.example.silent", "Silent", song.title, song.artist)
+        shadowOf(silent).setMetadata(null)
+        val paused = player("com.example.music", "Music", song.title, song.artist, state = PlaybackState.STATE_PAUSED)
+        shadowOf(sessions).addController(silent)
+        shadowOf(sessions).addController(paused)
+        // The one playing names nothing, so it's the paused one that's played, paused and followed.
+        assertEquals(paused, playback.appFor(song))
+    }
+
+    @Test
+    fun radioGardenNamesTheSongItsStationPlaysFromItsQueueWhenAskedStraightAway() {
+        allow()
+        sounding()
+        val station = "1LIVE"
+        shadowOf(sessions).addController(player(RadioGarden.PACKAGE, "Radio Garden", station, "Cologne", album = "Radio Garden"))
+        queues[RadioGarden.PACKAGE] = listOf(MediaSession.QueueItem(MediaDescription.Builder().setTitle(station).setSubtitle("The Kid LAROI - A PLACE TO GO").build(), 0))
+        // Asked outside any screen's watch, its queue is read as one is.
+        assertEquals(MusicMetadata("A PLACE TO GO", "The Kid LAROI"), checkNotNull(playback.playingUnnamed()).queueSong)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(shadows = [CoverBitmap::class])
+    fun aPictureChangedUnderTheSameNameIsReadAgainOnceItsAppSaysSoWhileItsFollowed() {
+        val controller = aBitmapCover()
+        shadowOf(sessions).addController(controller)
+        // Followed, its session is listened to, so its picture is read again only when it says new metadata.
+        followed(MusicMetadata("Fake Song", "Fake Artist"))
+        val first = coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl }
+        requireNotNull(requireNotNull(controller.metadata).getBitmap(MediaMetadata.METADATA_KEY_ART)).eraseColor(Color.BLUE)
+        shadowOf(controller).executeOnMetadataChanged(controller.metadata)
+        shadowOf(Looper.getMainLooper()).idle()
+        val second = coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl?.takeIf { it != first } }
+        assertNotEquals(first, second)
     }
 
     @Test

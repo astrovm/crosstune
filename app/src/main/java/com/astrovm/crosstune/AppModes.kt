@@ -38,9 +38,12 @@ internal interface AppModes {
  * asked and told its own way through the app's session, which Media3 speaks. That needs a real app's
  * session, on a phone, where it's checked; what's shown of it and asked is tested.
  */
-internal class SessionModes(private val context: Context) : AppModes {
+internal class SessionModes(
+    context: Context,
+    /** Connects to an app's session, and gives its player on the main thread once connected; never, for one that won't let Crosstune in. */
+    private val connect: (MediaSession.Token, (Player) -> Unit) -> Unit = { token, connected -> connectThroughMedia3(context, token, connected) },
+) : AppModes {
     private val main = Handler(Looper.getMainLooper())
-    private val onMain = Executor { main.post(it) }
 
     /** One for each app's session, as each first connects to the app, which takes a moment. */
     private val apps = ConcurrentHashMap<MediaSession.Token, Session>()
@@ -76,7 +79,7 @@ internal class SessionModes(private val context: Context) : AppModes {
      * app last said is kept here for any thread to read.
      */
     private inner class Session(token: MediaSession.Token) : Player.Listener {
-        private var controller: Media3Controller? = null
+        private var controller: Player? = null
 
         /** Null until connected, or when it doesn't say. */
         @Volatile
@@ -88,17 +91,11 @@ internal class SessionModes(private val context: Context) : AppModes {
         val watchers = CopyOnWriteArrayList<() -> Unit>()
 
         init {
-            val made = SessionToken.createSessionToken(context, token)
-            made.addListener({
-                // An app that won't let Crosstune in, or is gone meanwhile, says nothing.
-                val connecting = runCatching { Media3Controller.Builder(context, made.get()).setApplicationLooper(Looper.getMainLooper()).buildAsync() }.getOrNull()
-                connecting?.addListener({
-                    controller = runCatching { connecting.get() }.getOrNull()?.also {
-                        it.addListener(this)
-                        read(it)
-                    }
-                }, onMain)
-            }, onMain)
+            connect(token) {
+                controller = it
+                it.addListener(this)
+                read(it)
+            }
         }
 
         /** Has the app do [what], once connected. */
@@ -121,6 +118,18 @@ internal class SessionModes(private val context: Context) : AppModes {
             watchers.forEach { it() }
         }
     }
+}
+
+/** Connects to [token]'s app through Media3, and gives its player to [connected] on the main thread. */
+private fun connectThroughMedia3(context: Context, token: MediaSession.Token, connected: (Player) -> Unit) {
+    val main = Handler(Looper.getMainLooper())
+    val onMain = Executor { main.post(it) }
+    val made = SessionToken.createSessionToken(context, token)
+    made.addListener({
+        // An app that won't let Crosstune in, or is gone meanwhile, says nothing.
+        val connecting = runCatching { Media3Controller.Builder(context, made.get()).setApplicationLooper(Looper.getMainLooper()).buildAsync() }.getOrNull()
+        connecting?.addListener({ runCatching { connecting.get() }.getOrNull()?.let(connected) }, onMain)
+    }, onMain)
 }
 
 // The support library's words, in what an app says it can be told, which Android's own have none for.
