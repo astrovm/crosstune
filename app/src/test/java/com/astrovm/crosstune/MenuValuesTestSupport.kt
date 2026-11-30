@@ -46,28 +46,28 @@ internal class MenuValues(private val rule: ComposeContentTestRule, private val 
         rule.waitForIdle()
     }
 
-    /** Translates into [tag], or the app's own language for null. */
-    fun into(tag: String?) {
-        state = state.copy(learning = state.learning.copy(into = tag))
+    /** Translates into [tag], or the app's own language for null, by ChatGPT or Google Translate. */
+    fun into(tag: String?, chatGpt: Boolean) {
+        state = state.copy(learning = state.learning.copy(into = tag, chatGptTranslation = chatGpt))
         rule.waitForIdle()
     }
 
     /** What each value says, as its row draws it, with [tag] picked to translate into. */
-    private fun values(tag: String?): List<String> {
+    private fun values(tag: String?, chatGpt: Boolean): List<String> {
         val measure = MeasureFormat.getInstance(Locale.getDefault(), MeasureFormat.FormatWidth.SHORT)
         return listOf(
             tag?.let(AppLanguage::displayName) ?: testApp.getString(R.string.translate_into_app_language),
-            "ChatGPT",
+            if (chatGpt) "ChatGPT" else "Google Translate",
             measure.format(Measure(LINES_EARLY_MS / 1000.0, MeasureUnit.SECOND)),
             AppLanguage.untranslatedTags.filter { it in untranslated }.joinToString { AppLanguage.displayName(it) }
         )
     }
 
     /** Every value of the menu, with [tag] picked, in the lines it is laid out in. */
-    private fun layouts(tag: String?): List<TextLayoutResult> {
-        into(tag)
+    private fun layouts(tag: String?, chatGpt: Boolean): List<TextLayoutResult> {
+        into(tag, chatGpt)
         val inMenu = hasAnyAncestor(hasTestTag(DISPLAY_OPTIONS_TAG))
-        val values = values(tag)
+        val values = values(tag, chatGpt)
         return values.map { value ->
             val nodes = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and inMenu, useUnmergedTree = true).fetchSemanticsNodes()
                 .filter { node -> node.config[SemanticsProperties.Text].joinToString("") { it.text } == value }
@@ -77,12 +77,12 @@ internal class MenuValues(private val rule: ComposeContentTestRule, private val 
         }
     }
 
-    /** Asserts no value of the menu is broken inside a word, cut short, or given a hyphen of its own, with each of [tags] picked. Returns how many values it looked at. */
+    /** Asserts no value of the menu is broken inside a word, cut short, or given a hyphen of its own, with each of [tags] picked. Returns how many values it looked at, each with both translators. */
     fun assertValuesWhole(tags: List<String?>, where: String): Int {
         var looked = 0
-        for (tag in tags) for (drawn in layouts(tag)) {
+        for (chatGpt in listOf(true, false)) for (tag in tags) for (drawn in layouts(tag, chatGpt)) {
             val text = drawn.layoutInput.text.text
-            val said = "$where, translating into $tag: \"$text\" as ${(0 until drawn.lineCount).map { text.substring(drawn.getLineStart(it), drawn.getLineEnd(it, visibleEnd = true)) }}"
+            val said = "$where, translating into $tag by ${if (chatGpt) "ChatGPT" else "Google"}: \"$text\" as ${(0 until drawn.lineCount).map { text.substring(drawn.getLineStart(it), drawn.getLineEnd(it, visibleEnd = true)) }}"
             // The untranslated languages' list is the one value that runs out at the row's end, on a line, by design: its first language stays whole.
             if (drawn.layoutInput.maxLines == 1) {
                 assertEquals("$said is on more than a line", 1, drawn.lineCount)

@@ -27,7 +27,7 @@ class MenuValuesFitTest(private val language: String, private val window: Int) {
         val menu = MenuValues(composeRule)
         menu.show()
         val tags = listOf<String?>(null) + AppLanguage.translationTags
-        assertEquals(tags.size * 4, menu.assertValuesWhole(tags, "$language in $window dp"))
+        assertEquals(tags.size * 4 * 2, menu.assertValuesWhole(tags, "$language in $window dp"))
     }
 
     companion object {
