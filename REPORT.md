@@ -85,3 +85,79 @@ Maven Central answered HTTP 429 to this sandbox, so Gradle ran with an init scri
 2. **Real Binder behavior.** The tests count reads through Robolectric shadows that act like Binder (a new metadata copy and picture for each read). They do not measure time. Whether the lateness drops below 100 ms is a guess until the device check runs.
 3. **Other per-follower reads.** A saved cover file and a queue deadline still make each `changes` follower read every session on its own. This happens about once a song, not 4 times a second. Issue #1378 tracks it.
 4. **Main-thread work outside the reads.** The app's screens add their own work on the main thread, and the check does not include it.
+
+## Mutants
+
+CI's mutation job on 423ba19 left 11 of 212 changes alive. All 11 reproduced in a local PIT run first. Each new test was checked by hand: I applied the mutant to the source, ran the test, saw it fail, and restored the file.
+
+| # | Mutant | Cause | What I did | Commit | Test that fails with the mutant |
+|---|---|---|---|---|---|
+| 1 | `AppModes.kt:51`, `lets`: `and` replaced by `or` | No test asked a connected player for shuffle or repeat. Media3 cannot connect to a Robolectric session. | `SessionModes` takes a `connect` seam, by default the Media3 connection as before. The test gives it a fake `Player` and follows Spotify with three action sets: shuffle only, repeat only, neither. | 691aff1 | `PlaybackTest.anAppIsAskedHowItShufflesAndRepeatsOnlyWhereItSaysItCanBeToldTo` |
+| 2 | `AppModes.kt:51`: negated conditional (`!= 0L` to `== 0L`) | Same as 1. | Same test. | 691aff1 | Same test. |
+| 3 | `AppModes.kt:51`: negated conditional (no state read as `?: 0L`) | Same as 1. | Same test. By hand I took the state's actions as 0. | 691aff1 | Same test. |
+| 4 | `AppModes.kt:51`: return true | Same as 1. | Same test. | 691aff1 | Same test. |
+| 5 | `Playback.kt:1509`, `plays`: `metadataNow ?: return false` returns true. No coverage | No test had a session without metadata reach `plays`. | A playing app that says no metadata, and a paused app that has the song: `appFor` must give the paused one. | 691aff1 | `PlaybackTest.anAppSayingNothingOfWhatItPlaysIsntTheOneThatHasTheSong` |
+| 6 | `PlaybackCovers.kt:72`: negated `!it.said` in the reuse check | Equivalent while every follower forgets before it reads. It also hid review item 2. | Removed `!it.said` from the check. The metadata number alone says when the picture must be read again. This is the fix for review item 2. | d4072c1 | `SessionReadsTest.aNewSongIsReadOnceForAllTheFollowersWithItsCover`: with `!it.said` back, it reads 2 pictures, not 1. |
+| 7 | `SessionReads.kt:50`, `once`: negated `key in this`. No coverage | `once` was `inline`. Kotlin copied its body into each caller, so PIT saw no test run line 50. | `once` is not inline now. | 691aff1 | `SessionReadsTest`: 3 tests fail (`aSessionIsAskedOnceTogetherAndEachTimeApart`, `aNewSongIsReadOnce...`, `whereSpotifyIsIsReadOnce...`). |
+| 8 | `SessionReads.kt:50`: null return of the cached value | Same as 7. | Same. | 691aff1 | The same 3 tests. |
+| 9 | `SessionReads.kt:51`: null return of the new read | Same as 7. | Same. | 691aff1 | `aNewSongIsReadOnce...` and `whereSpotifyIsIsReadOnce...` |
+| 10 | `SessionReads.kt:82`, `queue`: `emptyList` returned outside `together` | Only screens' watches read Radio Garden's queue, and always inside `together`. | Radio Garden's song is asked straight away (`playingUnnamed()`), outside a watch: its queue names the song. | 691aff1 | `PlaybackTest.radioGardenNamesTheSongItsStationPlaysFromItsQueueWhenAskedStraightAway` |
+| 11 | `SessionReads.kt:124`: `getSaid` returns 0 | No test changed a picture under the same name while the session was followed. | A test does that, and the new picture must show once the app says new metadata. In d4072c1 the number moved from `SharedSessions.Shared.said` into `SessionReads`, so this line is gone. The same test covers the new read, `numbers[controller.sessionToken]`. | 691aff1, d4072c1 | `PlaybackTest.aPictureChangedUnderTheSameNameIsReadAgainOnceItsAppSaysSoWhileItsFollowed` |
+
+No threshold changed. There is no `@Suppress`, no `!!`, no new baseline entry and no new exclusion in `ChangedLinesFactory`.
+
+## Review a
+
+| # | Item | What I did | Commit | Test, and how I checked it fails before the fix |
+|---|---|---|---|---|
+| 1 | Direct `playbackState` and `metadata` reads | The 13 `playbackState` reads in `Playback.kt` (commands and checks) read `playbackStateNow` now. The `.metadata` hits there are `Heard.Song` values, not controllers. detekt here runs without type resolution: the task gives the CLI `--input` only. So `ForbiddenMethodCall` cannot tell a controller's `metadata` from a `HistoryEntry`'s. `SessionReadsOnlyTest` reads the compiled app instead, from the jar the unit tests load. It fails on any class outside `SessionReads*` whose constant pool names `MediaController.getMetadata` or `getPlaybackState`. It runs in `noUnsafeCalls`, which `detekt` depends on, and in `testDebugUnitTest`. A second test checks the reader on its own class, which calls both. | 79e4cc1 | `SessionReadsOnlyTest`. With `Playback.kt` before the rename, `:app:noUnsafeCalls` failed: `MediaSessionPlayback.class` and `MediaSessionPlayback$special$$inlined$thenByDescending$1.class` call `getPlaybackState`. With only `nearestFirst` put back to `playbackState`, it failed on that one class. With it removed, it passed. |
+| 2 | A new song's picture read and saved twice | Confirmed: followers 2 and later forget the cover, then hit the `SessionReads.cover` cache, so the flag stays set and the next update reads the picture again. The reuse check now keys on the metadata number alone (the forget flag is out of it). | d4072c1 | `SessionReadsTest.aNewSongIsReadOnceForAllTheFollowersWithItsCover` now goes on past the save, with a state update after it, and wants 1 picture read in all. Before the fix: "pictures 2, expected 1". |
+| 3 | Sessions listener after access is taken and given back | Checked in Android 14's source. `MediaSessionService.updateActiveSessionListeners` (line 471) removes a listener that fails `enforceMediaPermissions` and calls it with an empty list. `MediaSessionManager.addOnActiveSessionsChangedListener` (line 382) ignores a listener object it already has. Fix: each follower starting gives Android a new listener for all followers, added before the old one is removed. The last follower to stop removes it. | 76d38da | `PlaybackTest.anAppThatStartsOnceNotificationAccessIsBackIsSeenByEachFollower`, with `TakenAccess`, a fake that drops listeners as the service does and ignores a repeat as the manager does. Before the fix: the follower started after access came back saw null. `SessionReadsTest.whichSessionsThereAreIsToldToEachFollowerStillListening` now also wants 1 listener with Android for 2 followers, and 0 after both stop. Hand checks: not removing the old listener, not removing it at the end, and reusing the same listener object each fail their test. |
+| 4 | Read the number before the metadata | Done another way: the number moved into `SessionReads` (`saysAnew`, `unheard`, `said(controller)`). `said` reads the number first, then the metadata, and caches both together. `playing` and `unnamed` pass that number to `ownCover`. | d4072c1 | `SessionReadsTest.aCoverReadAsItsAppSaysANewOneIsntTakenForTheNewOne`, with latches and no sleeps for the race: another thread's read stops after `getMetadata` (a new per-thread hook in `CountedReads`). A follower told first lets it finish after the session's new number and before the other followers read. A wait for the cover save polls, as the other cover tests do. On 423ba19 the test passes, because the forget flag hid the race. With item 2's fix alone, it fails: the old red cover stays for the blue picture. With the number read first, it passes. Hand check: reading the number after the metadata fails it. |
+| 5 | `MainLatenessCheck` passing when it measured nothing | It counts each follower's emissions. It fails with `INSTRUMENTATION_CODE` 1 and an `error` when the session said no update, or a follower never emitted. It gives `said` per follower and a `summary` line with the lateness and the update count. The verdict is a class, `Lateness`, with no Android types, in the runner's own file. | aa67d48 | No phone here, so the runner itself did not run. I compiled `Lateness` with the repo's Kotlin compiler (`scripts/kotlinc`) and ran a throwaway check on the JVM. The old rule passes a run with 0 updates. The new one fails it, and fails a follower with 0 emissions too. The runner builds: `:app:assembleDebugAndroidTest -PcrosstuneTestRunner=com.astrovm.crosstune.MainLatenessCheck`. |
+| 6 | README: the number on `main`, and the lock release | Added "Compare with main" with `git fetch origin main` and `scripts/device-check-build.sh --at origin/main MainLatenessCheck latenesscheck-main`. Step 7 now uninstalls the test APK and runs `python3 scripts/devicelock.py release samsung --who "lateness check"`. | aa67d48 | `--at` copies only `RUNNER.kt` into the commit's tree, so `Lateness` stays in that file. I ran the script's two Gradle tasks on a worktree of origin/main with the runner copied in, as the script does, but directly: gradle-box fails here on the sandbox proxy (PKIX). Both APKs built, and the test APK's manifest names `com.astrovm.crosstune.MainLatenessCheck` with target `com.astrovm.crosstune.dev`. |
+
+Item 8 (two callbacks for a moment while a controller is replaced) is unchanged, as asked.
+
+### `main` and the followers that were listening
+
+Yes, `main` had the same problem for followers that were already listening. On `main`, each follower registered its own listener at its start. Android drops it when access goes, and nothing adds it again. I ran two tests with the same `TakenAccess` fake on a worktree of origin/main:
+
+1. A follower started after access came back sees a new app: passes.
+2. A follower that was listening before access was taken sees it: fails, it stays at null.
+
+On this branch, the first follower that starts after access comes back gives Android a new listener for all followers, so the older ones hear again too. The screen's followers start each time Crosstune resumes (`MainActivity` runs `watchPlayingNow` on `RESUMED`). So going to Android's settings and back brings back the play queue's and the sleep timer's followers as well. Access given back while Crosstune stays in front, and a follower that started without access, are still not heard: Issue #1382.
+
+### Checks run on aa67d48
+
+1. `SessionReadsTest` (7), `PlaybackTest` (308), `PlayGoldenTest` (1), `PlayQueueTest` (41), `MainViewModelTest` (245) and `SessionReadsOnlyTest` (2): all 604 pass.
+2. `:app:lintDebug` and `:app:detekt` (with `noUnsafeCalls`): pass.
+3. `scripts/mutants.py` on the branch's changed lines: 265 of 275 caught on aa67d48, the same as CI's run 46527482595. The 10 left are handled in "Mutants on aa67d48" below.
+
+## Mutants on aa67d48
+
+CI's mutation job on aa67d48 (run 46527482595) caught 265 of 275 changes. The local run caught the same 265 and left the same 10. Eight are in the Media3 connection that 691aff1 moved behind `SessionModes`' `connect` seam. Two are in `matching`, a line that changed only by the `playbackStateNow` rename.
+
+Robolectric does not link a `MediaController` to its session: its `ShadowMediaController` keeps metadata, state and callbacks in the shadow, and no command reaches the session. I tried a real Media3 `MediaSession` in the test process, connected through its platform token. Media3 fell back to a legacy connection and heard nothing of the session's shuffle mode. But the connection itself does complete in Robolectric: the legacy Media3 controller connects and says "no shuffle". Unconnected, Crosstune shows nothing for shuffle. That difference is what the first test below holds. The seam stays for what the app says after it connects, with a fake `Player` (`OwnPlayer`, a Media3 `SimpleBasePlayer`) in place of the old `Proxy`.
+
+Each mutant was applied to the source by hand, its test was run, and the file was restored.
+
+| # | Mutant | What I did | Test that fails with the mutant, and its message |
+|---|---|---|---|
+| 12 | `AppModes.kt:44`: removed call to `connectThroughMedia3` in the default `connect` | Test through `follow`: Spotify says it can be told to shuffle, and Crosstune connects to it through Media3 on its own. The test waits for Media3's own thread, idling the main looper, up to 10 s. | `PlaybackTest.anAppThatCanBeToldToShuffleIsConnectedToThroughMedia3`: "expected:<false> but was:<null>" |
+| 13 | `AppModes.kt:96`: removed `Player.addListener` in `Session`'s init | Test through `follow`: the connected player stops shuffling, and says so to its listeners only, with the session's playback state unchanged. The follower must show it. | `PlaybackTest.howAnAppShufflesIsFollowedAsItChangesItOnceConnected`: "expected:<false> but was:<true>" |
+| 14 | `AppModes.kt:128`: removed `ListenableFuture.addListener` (the session token) | Same test as 12. By hand: the listener added only if the token future was cancelled. | Test 12: "expected:<false> but was:<null>" |
+| 15 | `AppModes.kt:130`: negated conditional (the built controller future) | Same test as 12. By hand: the future taken only if cancelled. | Test 12: "expected:<false> but was:<null>" |
+| 16 | `AppModes.kt:131`: removed `ListenableFuture.addListener` (the controller) | Same test as 12. By hand: the listener added only if the future was cancelled. | Test 12: "expected:<false> but was:<null>" |
+| 17 | `AppModes.kt:131`, `lambda$1`: negated conditional | Same test as 12. | Test 12: "expected:<false> but was:<null>" |
+| 18, 19 | `AppModes.kt:131`, `lambda$1$1`: negated conditionals (indexes 38 and 49) | Same test as 12. By hand: the connected player given on only if it is not connected, and only if it has a command that does not exist. | Test 12: "expected:<false> but was:<null>" for each |
+| 20 | `Playback.kt:672`, `matching`: negated `== STATE_PLAYING` | Test of `matching`, the entry practice uses to pick the app it plays a line in (`Practice.kt:286` prefers the playing one): one app pauses the song, another plays it. | `PlaybackTest.ofTwoAppsWithTheSongTheOnePlayingItSaysSo`: "expected:<{com.example.music=false, com.spotify.music=true}> but was:<{com.example.music=true, com.spotify.music=false}>" |
+| 21 | `Playback.kt:672`: negated null check on `playbackStateNow` | Same test. By hand: the state taken as missing. | Same test: "... but was:<{com.example.music=false, com.spotify.music=false}>" |
+
+No exclusion, no threshold change, no `@Suppress`, no `!!`, no new baseline entry. Commit: 857492c.
+
+### Checks run on 857492c
+
+1. `SessionReadsTest`, `PlaybackTest` (311), `PlayGoldenTest`, `PlayQueueTest`, `MainViewModelTest` and `SessionReadsOnlyTest`: all 607 pass.
+2. `:app:detekt` (with `noUnsafeCalls`) and `:app:lintDebug`: pass.
+3. `scripts/mutants.py`: 275 of 275 changes caught, exit 0. A first try ran out of memory while Gradle daemons from the test run were still alive. I stopped them and ran it again.
