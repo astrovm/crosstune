@@ -567,8 +567,12 @@ class SettingsScreenTest {
         return chevronAt(text.right + with(composeRule.density) { 2.dp.toPx() }, text.center.y, 16.dp)
     }
 
-    /** Whether something is drawn in [square]: a pixel that isn't the color of its corner, which a chevron never reaches. */
+    /**
+     * Whether something is drawn in [square]: a pixel that isn't the color of its corner, which a chevron never reaches.
+     * The square has to be on screen: past an edge, a pixel map reads on into its next row.
+     */
     private fun PixelMap.drawsIn(square: IntRect): Boolean {
+        assertTrue("$square is off the screen", square.left >= 0 && square.top >= 0 && square.right <= width && square.bottom <= height)
         val ground = this[square.left, square.top]
         return (square.left until square.right).any { x -> (square.top until square.bottom).any { y -> this[x, y] != ground } }
     }
