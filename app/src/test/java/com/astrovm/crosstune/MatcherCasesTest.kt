@@ -950,6 +950,11 @@ class MatcherCasesTest {
             offered(live.copy(songs = listOf(row("偽の歌 Pt.2", length = "3:30")), videos = listOf(video("Something Else", "4:00")))))
         assertEquals("another band's row", listOf("偽の歌"), offered(live.copy(
             songs = listOf(row("偽の歌", artist = "Other Band", length = "3:30"), row("偽の歌", length = "4:00")), videos = listOf(video("偽の歌", "4:00")))))
+        // The Japanese name's row is as long as another edition: the artist's own video named before a tilde is offered, another's isn't.
+        val edition = Case("another edition's length", null, linkMs = 90_000, editions = listOf("Other Album" to 240_000), japan = japanese("偽の歌"),
+            songs = listOf(row("偽の歌", length = "4:00")))
+        assertEquals("own video", listOf("Fake Song～Something"), offered(edition.copy(videos = listOf(video("Fake Song～Something")))))
+        assertEquals("someone's video", emptyList<String>(), offered(edition.copy(videos = listOf(video("Fake Song～Something", channel = "Someone")))))
     }
 
     @Test
