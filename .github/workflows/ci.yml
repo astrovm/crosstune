@@ -5,7 +5,13 @@ on:
   # A run on main saves the Gradle and native caches, which only main can save and every pull request starts from.
   push:
     branches: [main]
+  # Started by hand, or by the cache prune when main's Gradle dependencies are gone: on main it saves them too.
   workflow_dispatch:
+    inputs:
+      matcher:
+        description: Run the whole matcher test too
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -40,12 +46,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           EVENT: ${{ github.event_name }}
+          MATCHER: ${{ inputs.matcher }}
         run: |
           if [ -z "$PR" ]; then
             echo "app=true" >> "$GITHUB_OUTPUT"
             echo "extension=true" >> "$GITHUB_OUTPUT"
             # A push to main ran it in its pull request already, and the weekly mutants workflow runs it too.
-            if [ "$EVENT" = workflow_dispatch ]; then
+            # The cache prune's start is only there to save the Gradle dependencies, and asks for no matcher test.
+            if [ "$EVENT" = workflow_dispatch ] && [ "$MATCHER" != false ]; then
               echo "matcher=true" >> "$GITHUB_OUTPUT"
             else
               echo "matcher=false" >> "$GITHUB_OUTPUT"
@@ -229,12 +237,12 @@ jobs:
       # Lint, release builds and PIT resolve artifacts the unit tests do not. Run the real tasks so
       # every job starts from their dependencies too; a dry run would not download them.
       - name: Resolve the other jobs' dependencies
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.jdk.outputs.dependencies-hit != 'true'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.jdk.outputs.dependencies-hit != 'true'
         run: ./gradlew :app:lintDebug :app:detekt :app:assembleDebug :app:assembleRelease :app:bundleRelease :app:cachePitestDependencies --build-cache --configuration-cache
 
       # The cache is immutable. An exact hit needs no save; a new build-file hash gets a new key.
       - name: Save Gradle dependencies
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.jdk.outputs.dependencies-hit != 'true'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.jdk.outputs.dependencies-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -446,7 +454,7 @@ jobs:
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-26.04
     # Main also fills the Central-only release cache on a miss.
-    timeout-minutes: ${{ github.event_name == 'push' && 60 || 20 }}
+    timeout-minutes: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 60 || 20 }}
     env:
       CROSSTUNE_MAVEN_MIRROR: ${{ github.event_name == 'pull_request' && 'true' || 'false' }}
     steps:
@@ -471,7 +479,7 @@ jobs:
         with:
           key: native
           max-size: 1G
-          save: ${{ github.event_name == 'push' }}
+          save: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
           evict-old-files: job
           # ccache's own release, checked against the action's SHA-256, not apt: the runners could not
           # look up Ubuntu's mirrors for hours on 2026-11-11, and every build failed before it began.
@@ -492,7 +500,7 @@ jobs:
 
       # The release runs the full checks and bundle; save their Central dependencies for it on main.
       - name: Resolve release dependencies
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.jdk.outputs.dependencies-hit != 'true'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.jdk.outputs.dependencies-hit != 'true'
         run: ./gradlew :app:ci :app:bundleRelease :app:cachePitestDependencies --build-cache --configuration-cache
         env:
           CMAKE_C_COMPILER_LAUNCHER: ${{ steps.ccache.outcome == 'success' && 'ccache' || '' }}
@@ -500,7 +508,7 @@ jobs:
           CCACHE_COMPILERCHECK: content
 
       - name: Save Central dependencies
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.jdk.outputs.dependencies-hit != 'true'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.jdk.outputs.dependencies-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |

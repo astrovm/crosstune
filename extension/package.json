@@ -1,7 +1,7 @@
 {
   "name": "crosstune-extension",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "description": "Opens music links in the service you prefer, and shows the lyrics of what's playing.",
   "scripts": {
@@ -10,6 +10,7 @@
     "test": "node --test \"test/*.test.ts\"",
     "try": "node scripts/try.mjs",
     "try:lyrics": "node scripts/try-lyrics.mjs",
+    "try:sites": "node scripts/build.mjs && node scripts/try-sites.mjs",
     "e2e": "node scripts/e2e.mjs",
     "e2e:firefox": "node scripts/e2e-firefox.mjs",
     "e2e:panel": "node scripts/e2e-panel.mjs",

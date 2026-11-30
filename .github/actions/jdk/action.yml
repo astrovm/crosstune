@@ -71,7 +71,10 @@ runs:
     - if: inputs.gradle == 'read-write' || inputs.gradle == 'read-only' || inputs.gradle == 'central'
       id: cache-period
       shell: bash
-      run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      run: |
+        month=$(date -u +%Y-%m)
+        echo "month=$month" >> "$GITHUB_OUTPUT"
+        echo "last-month=$(date -u -d "$month-01 1 day ago" +%Y-%m)" >> "$GITHUB_OUTPUT"
 
     # Restore the shared set after setup-gradle's other caches.
     - if: inputs.gradle == 'read-write' || inputs.gradle == 'read-only' || inputs.gradle == 'central'
@@ -85,7 +88,10 @@ runs:
         # A changed build file or gradle.properties gets a fresh key. Bump v3 if a repository
         # changes an artifact without changing those files, since an exact hit cannot be updated.
         key: gradle-${{ inputs.gradle == 'central' && 'central' || 'mirror' }}-dependencies-v3-${{ runner.os }}-${{ steps.cache-period.outputs.month }}-${{ hashFiles('**/*.gradle*', '**/gradle.properties', '**/gradle-wrapper.properties', 'gradle/*.versions.toml', '**/versions.properties', '.github/workflows/*.yml', '.github/actions/jdk/action.yml') }}
-        restore-keys: gradle-${{ inputs.gradle == 'central' && 'central' || 'mirror' }}-dependencies-v3-${{ runner.os }}-${{ steps.cache-period.outputs.month }}-
+        # A pull request saves nothing, so it may start from last month's until main has saved this month's.
+        restore-keys: |
+          gradle-${{ inputs.gradle == 'central' && 'central' || 'mirror' }}-dependencies-v3-${{ runner.os }}-${{ steps.cache-period.outputs.month }}-
+          ${{ github.event_name == 'pull_request' && format('gradle-{0}-dependencies-v3-{1}-{2}-', inputs.gradle == 'central' && 'central' || 'mirror', runner.os, steps.cache-period.outputs.last-month) || '' }}
 
     - if: inputs.gradle == 'disabled'
       uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1

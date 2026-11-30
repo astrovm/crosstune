@@ -1,12 +1,16 @@
 // The lyrics panel: the words of what's playing. Chrome, Edge and Brave show it in their side panel,
 // Firefox in its sidebar. It asks the lyrics sites only while it's open and only for the song
-// playing, so nothing is looked up until someone wants to read it.
+// playing, so nothing is looked up until someone wants to read it. The words can be shown in Latin
+// letters, worked out here, and translated, which sends them to Google Translate only once someone
+// turns that on, and never when they're in the language they'd go into.
 
 import { HOST_PERMISSIONS } from "./hosts.ts";
 import { realFetcher } from "./http.ts";
 import { findLyrics, type Lyrics } from "./lyrics.ts";
-import { activeLine, fitsLength, follows, viewOf, type View } from "./panelview.ts";
+import { activeLine, fitsLength, follows, translates, viewOf, type View } from "./panelview.ts";
+import { isKorean, latinLine, scriptOf, type Script } from "./readings.ts";
 import { POSITION_MESSAGE, currentSong, songsIn, type Position, type TabSong } from "./song.ts";
+import { linesToSend, sungIn, translate, translationTarget, untoldChinese, wordsToDetect, type Detected, type Kept } from "./translation.ts";
 
 const REQUEST_TIMEOUT_MS = 5_000;
 const POSITION_MS = 300;
@@ -47,6 +51,10 @@ const nodes = {
   skeleton: element("skeleton"),
   message: element("message"),
   action: element("action"),
+  latin: element("latin"),
+  translate: element("translate"),
+  translateFailed: element("translate-failed"),
+  translateProblem: element("translate-problem"),
 };
 
 const icons: Partial<Record<View, SVGElement>> = {
@@ -79,6 +87,22 @@ let lit = -1;
 let following = false;
 let scrolledAt = 0;
 const remembered = new Map<string, Lyrics>();
+let view: View = "noSong";
+
+/** What's added under each line, off until someone turns it on, as in the app; kept on this device. */
+const layers = { latin: false, translate: false };
+const target = translationTarget(chrome.i18n.getUILanguage());
+/** Lines translated lately, so a song heard again isn't sent again. */
+const kept: Kept = new Map();
+/** The lines shown, and what's worked out from them. */
+let texts: string[] = [];
+let script: Script | null = null;
+/** The language the lines are in, e.g. "en"; null when the browser isn't sure, undefined while it reads them. */
+let language: string | null | undefined;
+let translations: (string | null)[] | null = null;
+/** Where the translation is: "offline" when it was asked for with no network, and waits for it. */
+let translating: "idle" | "asking" | "failed" | "offline" = "idle";
+let translatingFor: AbortController | undefined;
 
 const songKey = (of: TabSong) => JSON.stringify([of.title, of.artist]);
 
@@ -88,20 +112,117 @@ function drawWords(): void {
   if (drawn === key) return;
   drawn = key;
   lit = -1;
-  const texts = lyrics.lines.length > 0 ? lyrics.lines.map((line) => line.text) : lyrics.words.split("\n");
+  texts = lyrics.lines.length > 0 ? lyrics.lines.map((line) => line.text) : lyrics.words.split("\n");
+  script = scriptOf(texts);
+  language = undefined;
+  translations = null;
+  translating = "idle";
+  translatingFor?.abort();
   nodes.words.replaceChildren(
     ...texts.map((text) => {
       const line = document.createElement("p");
       line.textContent = text;
       if (text === "") line.className = "gap";
+      else if (isKorean(text)) line.className = "korean";
       return line;
     }),
   );
   nodes.scroller.scrollTop = 0;
+  drawLayers();
+  void readLanguage(key);
+}
+
+/** Under each line, what's turned on: the line in Latin letters, and its translation once it's come. */
+function drawLayers(): void {
+  [...nodes.words.children].forEach((line, at) => {
+    for (const layer of line.querySelectorAll(".layer")) layer.remove();
+    const text = texts[at] ?? "";
+    const latin = layers.latin && script !== null ? latinLine(text, script) : "";
+    const translation = layers.translate ? (translations?.[at] ?? null) : null;
+    if (latin !== "") line.append(layerOf("latin", latin));
+    if (translation !== null) line.append(layerOf("translation", translation, target));
+  });
+}
+
+function layerOf(kind: string, text: string, lang?: string): HTMLElement {
+  const layer = document.createElement("span");
+  layer.className = `layer ${kind}`;
+  layer.textContent = text;
+  if (lang !== undefined) layer.lang = lang;
+  return layer;
+}
+
+/** The tools for what can be added: each only where it can add something, and pressed while it does. */
+function drawTools(): void {
+  const words = view === "words";
+  nodes.latin.hidden = !words || script === null;
+  nodes.latin.setAttribute("aria-pressed", String(layers.latin));
+  nodes.translate.hidden = !words || !translates(language, target);
+  nodes.translate.setAttribute("aria-pressed", String(layers.translate));
+  nodes.translate.setAttribute("aria-busy", String(layers.translate && translating === "asking"));
+  // Said once, in words, under the tools: it couldn't be had, or there's no network to ask with.
+  const problem = translating === "failed" || translating === "offline";
+  nodes.translateFailed.hidden = nodes.translate.hidden || !layers.translate || !problem;
+  if (problem) nodes.translateProblem.textContent = say(translating === "offline" ? "lyricsOffline" : "lyricsTranslationFailed");
+}
+
+/** Which language the words are in, worked out by the browser itself, so a song in the reader's own isn't sent. */
+async function readLanguage(key: string): Promise<void> {
+  const detected = await tell(wordsToDetect(texts));
+  const found = detected === null ? null : sungIn(detected, texts, untoldChinese(target));
+  if (drawn !== key) return;
+  language = found;
+  drawTools();
+  void translateWords();
+}
+
+/** What the browser tells of [text]'s language, on the device; null when it can't say. */
+async function tell(text: string): Promise<Detected | null> {
+  try {
+    return await chrome.i18n.detectLanguage(text);
+  } catch {
+    return null;
+  }
+}
+
+async function translateWords(): Promise<void> {
+  if (!layers.translate || !translates(language, target) || translations !== null || translating === "asking") return;
+  if (!navigator.onLine) {
+    // Asked again once back online.
+    translating = "offline";
+    drawTools();
+    return;
+  }
+  const key = drawn;
+  const mine = new AbortController();
+  translatingFor = mine;
+  translating = "asking";
+  drawTools();
+  // A line the browser is sure is in the reader's own language stays here, even in a song it can't tell.
+  const sending = await linesToSend(texts, target, tell);
+  if (mine.signal.aborted || drawn !== key) return;
+  const rows = await translate(sending, target, realFetcher(REQUEST_TIMEOUT_MS, mine.signal), kept);
+  if (mine.signal.aborted || drawn !== key) return;
+  translations = rows === null ? null : texts.map((line) => rows[sending.indexOf(line)] ?? null);
+  // The network can go while it's asked: that's said as it is, and asked again once back.
+  translating = rows !== null ? "idle" : navigator.onLine ? "failed" : "offline";
+  drawLayers();
+  drawTools();
+}
+
+function setLayers(change: Partial<typeof layers>): void {
+  Object.assign(layers, change);
+  if (!layers.translate && translating === "asking") {
+    translatingFor?.abort();
+    translating = "idle";
+  }
+  drawLayers();
+  drawTools();
+  void translateWords();
 }
 
 function draw(): void {
-  const view = viewOf({ access, online: navigator.onLine, song, lyrics });
+  view = viewOf({ access, online: navigator.onLine, song, lyrics });
   nodes.song.hidden = song === null;
   nodes.title.textContent = song?.title ?? "";
   nodes.artist.textContent = song?.artist ?? "";
@@ -122,6 +243,7 @@ function draw(): void {
   nodes.action.dataset["view"] = view;
   if (view === "words") drawWords();
   else drawn = "";
+  drawTools();
 }
 
 async function look(forSong: TabSong): Promise<void> {
@@ -210,14 +332,40 @@ nodes.action.addEventListener("click", () => {
   if (nodes.action.dataset["view"] === "access") void chrome.permissions.request({ origins: HOST_PERMISSIONS }).then(readAccess);
   else retry();
 });
+for (const kind of ["latin", "translate"] as const) {
+  nodes[kind].addEventListener("click", () => {
+    const change = { [kind]: !layers[kind] };
+    setLayers(change);
+    void chrome.storage.local.set(change);
+  });
+}
+nodes.translateFailed.addEventListener("click", () => {
+  translating = "idle";
+  // The row goes once it's asked again: focus stays on the tool it belongs to.
+  nodes.translate.focus();
+  void translateWords();
+});
 for (const event of ["wheel", "touchmove", "keydown"]) nodes.scroller.addEventListener(event, () => { scrolledAt = Date.now(); }, { passive: true });
-window.addEventListener("online", retry);
+window.addEventListener("online", () => {
+  retry();
+  if (translating === "failed" || translating === "offline") translating = "idle";
+  void translateWords();
+});
 window.addEventListener("offline", draw);
-chrome.storage.onChanged.addListener((_changes, area) => {
+chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "session") void readSong();
+  // Turned on or off in another window's panel.
+  if (area === "local" && ("latin" in changes || "translate" in changes)) {
+    const now = (kind: keyof typeof layers) => (kind in changes ? changes[kind]?.newValue === true : layers[kind]);
+    setLayers({ latin: now("latin"), translate: now("translate") });
+  }
 });
 chrome.permissions.onAdded?.addListener(() => void readAccess());
 chrome.permissions.onRemoved?.addListener(() => void readAccess());
 setInterval(() => void followMusic(), POSITION_MS);
 
-void readAccess().then(readSong);
+void chrome.storage.local
+  .get({ latin: false, translate: false })
+  .then((stored) => setLayers({ latin: stored["latin"] === true, translate: stored["translate"] === true }))
+  .then(readAccess)
+  .then(readSong);

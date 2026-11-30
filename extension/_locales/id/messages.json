@@ -13,5 +13,8 @@
   "lyricsOffline": { "message": "Kamu sedang offline" },
   "lyricsUnavailable": { "message": "Tidak bisa menghubungi situs lirik" },
   "lyricsRetry": { "message": "Coba lagi" },
-  "lyricsSettings": { "message": "Setelan" }
+  "lyricsSettings": { "message": "Setelan" },
+  "lyricsTranslation": { "message": "Terjemahan" },
+  "lyricsTranslationFailed": { "message": "Tidak bisa menerjemahkan sekarang." },
+  "lyricsLatin": { "message": "Dalam huruf Latin" }
 }
