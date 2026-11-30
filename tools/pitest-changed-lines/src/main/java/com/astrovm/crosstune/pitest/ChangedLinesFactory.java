@@ -124,6 +124,7 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
             // MusicBrainz asks for the minimum date string, not its object. Either copy of an equal date is the same answer.
             if (mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MusicBrainz") && method.name.equals("albumOf") &&
                 mutation.getDescription().equals("changed conditional boundary") && GeneratedCode.minimumDateTie(method.instructions.get(mutation.getInstructionIndex()))) return true;
+            if (equivalentCutoff(method, mutation)) return true;
             if (linePlayerPageDirection(method, mutation)) return true;
             if (readingProgressGuard(method, mutation)) return true;
             return methods.computeIfAbsent(method, node -> Optional.ofNullable(GeneratedCode.of(clazz.name().asInternalName(), clazz.rawNode().superName, node)))
@@ -131,6 +132,21 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
                     mutation.getDescription().startsWith("replaced return value with null for ") &&
                         generated.returnsOnlyNull(mutation.getInstructionIndex()))
                 .orElse(false);
+        }
+
+        private static boolean equivalentCutoff(MethodNode method, MutationDetails mutation) {
+            if (!mutation.getDescription().equals("changed conditional boundary")) return false;
+            return switch (mutation.getClassName().asInternalName()) {
+                // Two scripts with the same count cannot both have more than half the letters.
+                case "com/astrovm/crosstune/Readings" -> method.name.equals("mostlyIn") &&
+                    method.desc.equals("(Ljava/lang/String;)Lcom/astrovm/crosstune/Script;") &&
+                    GeneratedCode.maximumCountTie(method.instructions.get(mutation.getInstructionIndex()));
+                // The only caller trims each line. Every remainder is trimmed too, so the last space cannot be at zero.
+                case "com/astrovm/crosstune/SettingsScreenKt" -> method.name.equals("cutLicenseLine") &&
+                    method.desc.equals("(Ljava/lang/String;)Ljava/util/List;") &&
+                    GeneratedCode.lastSpaceInTrimmedLine(method.instructions.get(mutation.getInstructionIndex()));
+                default -> false;
+            };
         }
 
         /** Compose skips a null disposal. That is equivalent only if the returned object does nothing. */

@@ -19,6 +19,54 @@ public class GeneratedCodeTest {
     private static final String COMPOSER = "androidx/compose/runtime/Composer";
 
     @Test
+    public void theTieBetweenScriptCountsDoesNotHideTheMajorityTest() {
+        MethodNode method = new MethodNode();
+        method.visitMethodInsn(Opcodes.INVOKEINTERFACE, "java/util/Map$Entry", "getValue", "()Ljava/lang/Object;", true);
+        method.visitTypeInsn(Opcodes.CHECKCAST, "java/lang/Number");
+        method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/Number", "intValue", "()I", false);
+        method.visitVarInsn(Opcodes.ISTORE, 11);
+        method.visitVarInsn(Opcodes.ILOAD, 9);
+        method.visitVarInsn(Opcodes.ILOAD, 11);
+        method.visitJumpInsn(Opcodes.IF_ICMPGE, new Label());
+        assertTrue(GeneratedCode.maximumCountTie(method.instructions.getLast()));
+
+        method.visitVarInsn(Opcodes.ILOAD, 11);
+        method.visitInsn(Opcodes.ICONST_2);
+        method.visitInsn(Opcodes.IMUL);
+        method.visitVarInsn(Opcodes.ILOAD, 10);
+        method.visitJumpInsn(Opcodes.IF_ICMPLE, new Label());
+        assertFalse(GeneratedCode.maximumCountTie(method.instructions.getLast()));
+    }
+
+    @Test
+    public void theLastSpaceRuleOnlyAppliesToASpaceNotOtherCharacters() {
+        assertTrue(GeneratedCode.lastSpaceInTrimmedLine(lastCharacterComparison(' ')));
+        assertFalse(GeneratedCode.lastSpaceInTrimmedLine(lastCharacterComparison('.')));
+    }
+
+    private static AbstractInsnNode lastCharacterComparison(char character) {
+        MethodNode method = new MethodNode();
+        method.visitIntInsn(Opcodes.BIPUSH, character);
+        method.visitInsn(Opcodes.ICONST_0);
+        method.visitInsn(Opcodes.ICONST_0);
+        method.visitIntInsn(Opcodes.BIPUSH, 6);
+        method.visitInsn(Opcodes.ACONST_NULL);
+        method.visitMethodInsn(Opcodes.INVOKESTATIC, "kotlin/text/StringsKt", "lastIndexOf$default",
+            "(Ljava/lang/CharSequence;CIZILjava/lang/Object;)I", false);
+        method.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", false);
+        method.visitVarInsn(Opcodes.ASTORE, 7);
+        method.visitVarInsn(Opcodes.ALOAD, 7);
+        method.visitTypeInsn(Opcodes.CHECKCAST, "java/lang/Number");
+        method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/Number", "intValue", "()I", false);
+        method.visitVarInsn(Opcodes.ISTORE, 8);
+        method.visitInsn(Opcodes.ICONST_0);
+        method.visitVarInsn(Opcodes.ISTORE, 9);
+        method.visitVarInsn(Opcodes.ILOAD, 8);
+        method.visitJumpInsn(Opcodes.IFLE, new Label());
+        return method.instructions.getLast();
+    }
+
+    @Test
     public void aMaskOfWhatChangedIsCompose() {
         MethodNode method = checking(m -> {
             m.visitVarInsn(Opcodes.ILOAD, 2);

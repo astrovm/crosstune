@@ -11,6 +11,7 @@ import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.IntInsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.LocalVariableNode;
@@ -125,6 +126,39 @@ final class GeneratedCode {
             previousCode(cast) instanceof MethodInsnNode read && read.owner.equals("org/json/JSONObject") && read.name.equals("getString") &&
             read.desc.equals("(Ljava/lang/String;)Ljava/lang/String;") &&
             previousCode(read) instanceof LdcInsnNode key && "first-release-date".equals(key.cst);
+    }
+
+    /** Only Kotlin's choice among equally large map entries, not the majority test that follows it. */
+    static boolean maximumCountTie(AbstractInsnNode instruction) {
+        if (instruction.getOpcode() != Opcodes.IF_ICMPGE) return false;
+        AbstractInsnNode candidate = beforeOpcodes(instruction, Opcodes.ILOAD, Opcodes.ILOAD, Opcodes.ISTORE);
+        return methodCall(candidate, "java/lang/Number", "intValue", "()I") &&
+            methodCall(beforeOpcodes(candidate, Opcodes.CHECKCAST), "java/util/Map$Entry", "getValue", "()Ljava/lang/Object;");
+    }
+
+    /** Only the check on lastIndexOf(' '), not the line width or the sentence break. */
+    static boolean lastSpaceInTrimmedLine(AbstractInsnNode instruction) {
+        if (instruction.getOpcode() != Opcodes.IFLE) return false;
+        AbstractInsnNode value = beforeOpcodes(instruction, Opcodes.ILOAD, Opcodes.ISTORE, Opcodes.ICONST_0, Opcodes.ISTORE);
+        if (!methodCall(value, "java/lang/Number", "intValue", "()I")) return false;
+        AbstractInsnNode boxed = beforeOpcodes(value, Opcodes.CHECKCAST, Opcodes.ALOAD, Opcodes.ASTORE);
+        if (!methodCall(boxed, "java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;")) return false;
+        AbstractInsnNode found = previousCode(boxed);
+        return methodCall(found, "kotlin/text/StringsKt", "lastIndexOf$default", "(Ljava/lang/CharSequence;CIZILjava/lang/Object;)I") &&
+            beforeOpcodes(found, Opcodes.ACONST_NULL, Opcodes.BIPUSH, Opcodes.ICONST_0, Opcodes.ICONST_0) instanceof IntInsnNode character &&
+            character.getOpcode() == Opcodes.BIPUSH && character.operand == ' ';
+    }
+
+    private static AbstractInsnNode beforeOpcodes(AbstractInsnNode node, int... opcodes) {
+        for (int opcode : opcodes) {
+            node = previousCode(node);
+            if (node == null || node.getOpcode() != opcode) return null;
+        }
+        return previousCode(node);
+    }
+
+    private static boolean methodCall(AbstractInsnNode node, String owner, String name, String descriptor) {
+        return node instanceof MethodInsnNode call && call.owner.equals(owner) && call.name.equals(name) && call.desc.equals(descriptor);
     }
 
     /** Whether the arithmetic does nothing but advance the given long field by one. */
