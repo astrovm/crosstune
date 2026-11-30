@@ -48,6 +48,9 @@
 # SDK and its default NDK and CMake paths; Android Studio still reads the checkout's own local.properties.
 # Emulated, the box runs several times slower, a full :app:ci for hours, so the growth tests (Growth.kt)
 # measure how much slower the JVM runs and give the threads beside a reading that much more processor time.
+# Rosetta runs it about 4 times faster than qemu (Issue #936), and the box says when it runs through qemu. Podman 6
+# makes a libkrun machine by default, which has no Rosetta: make one with `podman machine init --provider applehv`,
+# and set `rosetta = true` under `[machine]` in containers.conf, which podman reads each time the machine starts.
 # GRADLE_BOX_KEYSTORE names a debug key to mount instead of ~/.android/debug.keystore. Set it empty to
 # leave the host key alone and let the box make its own.
 #
@@ -337,6 +340,8 @@ fi
 box=(--rm "${platform[@]+"${platform[@]}"}" --cpus "$cpus" --memory "$limit" --memory-swap "$limit"
     -v "$root:$root" -v "$sdk:$sdk:ro" -v "$home:$home"
     -w "$root" -e "ANDROID_HOME=$sdk" -e "GRADLE_USER_HOME=$home")
+# So the box can tell how the machine runs amd64 (in-box.sh).
+((${#platform[@]} == 0)) || box+=(-e GRADLE_BOX_AMD64_ON_ARM=1)
 if [[ -n ${GRADLE_BOX_MEMORY_HIGH:-} ]]; then
     box+=(--cgroup-conf "memory.high=$(awk -v gib="$GRADLE_BOX_MEMORY_HIGH" 'BEGIN { printf "%d", gib * 1073741824 }')")
 fi

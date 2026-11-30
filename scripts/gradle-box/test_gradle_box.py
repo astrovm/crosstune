@@ -330,6 +330,7 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
         self.assertIn("--memory-swap", command)
         self.assertIn(self.image(), command)
         self.assertNotIn("/usr/bin/git", command)
+        self.assertNotIn("GRADLE_BOX_AMD64_ON_ARM", command)
         self.assertTrue(command.endswith(
             f"bash {self.checkout('a')}/scripts/gradle-box/in-box.sh ./gradlew --no-daemon :app:assembleDebug --stacktrace"), command)
         mounted = [part.split(":")[0] for part in command.split() if part.startswith("/") and ":" in part]
@@ -1004,6 +1005,21 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertEqual(3, box.returncode, output)
         self.assertEqual("built\n", output)
 
+    def test_in_the_box_an_amd64_box_on_apple_silicon_says_when_it_runs_through_qemu(self):
+        cpuinfo = self.dir / "cpuinfo"
+        for processor, on_arm, told in (("VirtualApple", "1", False), ("Intel(R) Xeon(R)", "1", True), ("Intel(R) Xeon(R)", None, False)):
+            with self.subTest(processor=processor, on_arm=on_arm):
+                cpuinfo.write_text(f"processor\t: 0\nmodel name\t: {processor} @ 2.50GHz\n")
+                extra = {"GRADLE_BOX_CPUINFO": str(cpuinfo), "GRADLE_BOX_CGROUP": str(self.cgroup)}
+                if on_arm:
+                    extra["GRADLE_BOX_AMD64_ON_ARM"] = on_arm
+                box = self.start_script(BOX.with_name("in-box.sh"), "sh", "-c", "echo built; exit 3", **extra)
+                output, _ = box.communicate(timeout=20)
+                self.assertEqual(3, box.returncode, output)
+                self.assertTrue(output.endswith("built\n"), output)
+                self.assertEqual(told, "runs this amd64 box through qemu, about 4 times slower than through Rosetta" in output, output)
+                self.assertEqual(told, "rosetta = true under [machine] in containers.conf" in output, output)
+
     def test_in_the_box_a_stop_reaches_the_build(self):
         self.box_memory(waited_s=0)
         # The build takes a moment to stop, and stops well: its own 0, not the stop's 143.
@@ -1137,6 +1153,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertIn(f"-v {linux_sdk}:{linux_sdk}:ro", run)
         self.assertIn(f"ANDROID_HOME={linux_sdk}", run)
         self.assertNotIn(f"-v {self.sdk}:", run)
+        self.assertIn("-e GRADLE_BOX_AMD64_ON_ARM=1", run)
 
     def test_the_sdk_override_applies_when_each_checkout_names_a_host_sdk(self):
         roots = (self.checkout("a"), self.checkout("b"))
