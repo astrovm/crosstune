@@ -55,6 +55,17 @@ public class ChangedLinesFactoryTest {
         assertTrue(AppMutationExclusions.ignore(changedCall(widget, "CrosstuneWidget.kt", "WidgetContent$lambda$0$0", gap)));
         assertFalse(AppMutationExclusions.ignore(changedCall(widget, "CrosstuneWidget.kt", "WidgetContent$lambda$0$0", logo)));
         assertFalse(AppMutationExclusions.ignore(changedCall(widget, "CrosstuneWidget.kt", "Logo", gap)));
+
+        String frame = "com/astrovm/crosstune/FloatingLyricsService$GestureFrame";
+        String floating = "FloatingLyricsService.kt";
+        String took = "replaced boolean return with true for " + frame + "::dispatchTouchEvent";
+        String boundary = "changed conditional boundary";
+        assertTrue(AppMutationExclusions.ignore(changedCall(frame, floating, "dispatchTouchEvent", took)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(frame, floating, "dispatchTouchEvent",
+            "replaced boolean return with false for " + frame + "::dispatchTouchEvent")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(frame, floating, "onMeasure", boundary)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(frame, floating, "drag", boundary)));
+        assertFalse(AppMutationExclusions.ignore(changedCall("com/astrovm/crosstune/FloatingLyricsService", floating, "onMeasure", boundary)));
     }
 
     private static MutationDetails changedCall(String owner, String file, String method, String change) {
