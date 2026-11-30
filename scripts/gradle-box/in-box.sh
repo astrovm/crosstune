@@ -24,7 +24,7 @@ set -uo pipefail
 
 cgroup=${GRADLE_BOX_CGROUP:-/sys/fs/cgroup}
 if [[ -n ${GRADLE_BOX_AMD64_ON_ARM:-} ]] && ! grep -q VirtualApple "${GRADLE_BOX_CPUINFO:-/proc/cpuinfo}" 2>/dev/null; then
-    echo "gradle-box: podman's machine runs this amd64 box through qemu, about 4 times slower than through Rosetta. For Rosetta, make the machine with podman machine init --provider applehv, and set rosetta = true under [machine] in containers.conf, which podman reads at each start." >&2
+    echo "gradle-box: podman's machine runs this amd64 box through qemu, about 4 times slower than through Rosetta. For Rosetta, podman's machine has to be an applehv one (podman machine init --provider applehv NAME makes one), with rosetta = true under [machine] in containers.conf, which podman reads at each start." >&2
 fi
 before=$(waited)
 child=

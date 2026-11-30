@@ -49,8 +49,10 @@
 # Emulated, the box runs several times slower, a full :app:ci for hours, so the growth tests (Growth.kt)
 # measure how much slower the JVM runs and give the threads beside a reading that much more processor time.
 # Rosetta runs it about 4 times faster than qemu (Issue #936), and the box says when it runs through qemu. Podman 6
-# makes a libkrun machine by default, which has no Rosetta: make one with `podman machine init --provider applehv`,
+# makes a libkrun machine by default, which has no Rosetta: make one with `podman machine init --provider applehv NAME`,
 # and set `rosetta = true` under `[machine]` in containers.conf, which podman reads each time the machine starts.
+# A machine made beside another is the one the box uses with CONTAINER_CONNECTION=NAME. On an M1 with 8 GB one
+# :app:ci was killed for memory each time, while its tasks passed in runs of their own (Issue #936).
 # GRADLE_BOX_KEYSTORE names a debug key to mount instead of ~/.android/debug.keystore. Set it empty to
 # leave the host key alone and let the box make its own.
 #
@@ -341,9 +343,10 @@ box=(--rm "${platform[@]+"${platform[@]}"}" --cpus "$cpus" --memory "$limit" --m
     -v "$root:$root" -v "$sdk:$sdk:ro" -v "$home:$home"
     -w "$root" -e "ANDROID_HOME=$sdk" -e "GRADLE_USER_HOME=$home")
 # So the box can tell how the machine runs amd64 (in-box.sh). Under Rosetta each Java process's threads also take
-# malloc arenas of their own, which Gradle on an M1 filled with 1.4 GiB. Two arenas took the daemon's peak during R8
-# from 5.2 to 5.7 GiB down to 4.5 GiB in the same time, and the unit tests ran to the end in an 8 GiB machine, if only
-# 70 MiB under its limit, where without them the test process was killed for memory (Issue #936).
+# malloc arenas of their own, which Gradle on an M1 filled with 1.4 GiB. With two arenas the daemon's peak during R8
+# was 4.5 GiB in one run, where three runs without them had 5.2 to 5.7 GiB, in the same time, and the unit tests ran
+# to the end in an 8 GiB machine, if only 70 MiB under its limit, where without them the test process was killed for
+# memory (Issue #936). Measured under Rosetta only: through qemu the box gets them too, unmeasured.
 ((${#platform[@]} == 0)) || box+=(-e GRADLE_BOX_AMD64_ON_ARM=1 -e MALLOC_ARENA_MAX=2)
 if [[ -n ${GRADLE_BOX_MEMORY_HIGH:-} ]]; then
     box+=(--cgroup-conf "memory.high=$(awk -v gib="$GRADLE_BOX_MEMORY_HIGH" 'BEGIN { printf "%d", gib * 1073741824 }')")
