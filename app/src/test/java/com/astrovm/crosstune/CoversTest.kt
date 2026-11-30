@@ -78,12 +78,12 @@ class CoversTest {
         var color: Color? = null
         composeRule.setContent { color = coverColor(url) { covers[it] } }
         fun hsv(): FloatArray = FloatArray(3).also { android.graphics.Color.colorToHSV(checkNotNull(color) { "Expected a color" }.toArgb(), it) }
-        composeRule.waitUntil(5_000) { color != null }
+        composeRule.waitUntilRunningMain(5_000) { color != null }
         // Pure red, toned down a little.
         hsv().let { assertEquals(0f, it[0], 1f); assertEquals(0.9f, it[1], 0.01f); assertEquals(0.95f, it[2], 0.01f) }
         url = "night"
         composeRule.waitForIdle()
-        composeRule.waitUntil(5_000) { hsv()[0] > 200f }
+        composeRule.waitUntilRunningMain(5_000) { hsv()[0] > 200f }
         // A dark blue keeps its hue, lit up enough to show.
         hsv().let { assertEquals(240f, it[0], 1f); assertEquals(0.75f, it[1], 0.01f); assertEquals(0.55f, it[2], 0.01f) }
     }

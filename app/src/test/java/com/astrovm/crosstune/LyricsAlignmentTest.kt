@@ -200,7 +200,7 @@ class LyricsAlignmentTest {
         val learning = Learning(readings = true, script = Script.JAPANESE, lines = listOf(LineReading(listOf(Ruby("Walking down")), "Walking down", "wokingu daun")))
         show(state(learning, chords = ChordsState(on = true, sheet = sheet)))
         fun chorded() = composeRule.onAllNodesWithText("Walking down", useUnmergedTree = true).fetchSemanticsNodes().firstOrNull { it.config.contains(ChordsShown) }
-        composeRule.waitUntil(5_000) { chorded() != null }
+        composeRule.waitUntilRunningMain(5_000) { chorded() != null }
         assertFalse(checkNotNull(chorded()).config.contains(ReadingsShown))
     }
 

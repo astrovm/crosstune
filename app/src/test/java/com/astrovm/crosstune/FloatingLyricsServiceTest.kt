@@ -26,6 +26,9 @@ import org.robolectric.util.ReflectionHelpers
 class FloatingLyricsServiceTest {
     private fun checkStartup(microphone: Boolean, type: Int) {
         val app = ApplicationProvider.getApplicationContext<Application>()
+        // Before Android 13, a receiver kept to the app is guarded by the app's own permission, which AndroidX declares in
+        // the manifest and a phone gives the app as it's installed. Robolectric doesn't, so it's given here as on a phone.
+        shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
         if (microphone) shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
         else shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO)
         val running = Robolectric.buildService(FloatingLyricsService::class.java).create()

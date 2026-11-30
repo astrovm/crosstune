@@ -184,11 +184,11 @@ class ChordsScreenTest {
         }
         // Not followed, every chord is drawn in it. A screen not yet drawn can't be captured, so it's drawn first.
         composeRule.waitForIdle()
-        composeRule.waitUntil(5_000) { chordPixels() > 0 }
+        composeRule.waitUntilRunningMain(5_000) { chordPixels() > 0 }
         val all = chordPixels()
         // Into "Walking", the G is played: only it is.
         following = pausedAt(1_200)
-        composeRule.waitUntil(5_000) { lineOf(lines[0].text).config[ChordLit] == 0 }
+        composeRule.waitUntilRunningMain(5_000) { lineOf(lines[0].text).config[ChordLit] == 0 }
         composeRule.waitForIdle()
         val played = chordPixels()
         assertTrue("$played of $all chord pixels", played in 1 until all / 2)
@@ -333,7 +333,7 @@ class ChordsScreenTest {
         val sheet = ChordSheet(listOf(SheetLine("", listOf(Chord(0, "Am"))), SheetLine(text, emptyList())), capo = 0, site = ChordSite.ULTIMATE_GUITAR, url = "https://tabs.ultimate-guitar.com/tab/x-1")
         val state = japanese(LyricLine(1_000, text), sheet).let { it.copy(learning = it.learning.copy(readings = false)) }
         composeRule.setContent { CrosstuneTheme { LyricsScreen(state, ScreenActions()) } }
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Am", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitUntilRunningMain(5_000) { composeRule.onAllNodesWithText("Am", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithText(text, useUnmergedTree = true).assertExists()
     }
 

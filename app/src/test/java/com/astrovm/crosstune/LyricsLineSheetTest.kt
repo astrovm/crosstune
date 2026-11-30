@@ -121,7 +121,7 @@ class LyricsLineSheetTest {
     fun aWordSungTwiceIsATapAwayBothTimes() {
         open(base(lyrics = "la la\nStars"), line = "la la")
         val line = study and hasText("la la")
-        compose.waitUntil(5_000) { links(line).isNotEmpty() }
+        compose.waitUntilRunningMain(5_000) { links(line).isNotEmpty() }
         assertEquals(listOf(0 until 2, 3 until 5), links(line))
     }
 
@@ -129,7 +129,7 @@ class LyricsLineSheetTest {
     fun theWordLookedUpStandsOutAndTheOthersAreUnderlined() {
         open(base(word = WordMeaning(Word("Night"), "the dark hours")))
         val line = study and hasText("Night sky")
-        compose.waitUntil(5_000) { links(line).size == 2 }
+        compose.waitUntilRunningMain(5_000) { links(line).size == 2 }
         val styles = compose.onNode(line).fetchSemanticsNode().config[SemanticsProperties.Text].first()
             .let { text -> text.getLinkAnnotations(0, text.length) }.map { it.item.styles?.style }
         assertEquals(listOf(null, TextDecoration.Underline), styles.map { it?.textDecoration })
@@ -142,7 +142,7 @@ class LyricsLineSheetTest {
         val reading = LineReading(listOf(Ruby("空", "そら"), Ruby("と"), Ruby("空", "そら")), "そらとそら", "sora to sora")
         open(base(Learning(readings = true, lines = listOf(reading), script = Script.JAPANESE), lyrics = "空と空\nStars"), line = "空と空")
         val pieces = compose.onAllNodes(hasText("空") and hasAnyAncestor(study))
-        compose.waitUntil(5_000) { pieces.fetchSemanticsNodes().size == 2 && links(hasText("と") and hasAnyAncestor(study)).isNotEmpty() }
+        compose.waitUntilRunningMain(5_000) { pieces.fetchSemanticsNodes().size == 2 && links(hasText("と") and hasAnyAncestor(study)).isNotEmpty() }
         pieces.fetchSemanticsNodes().forEach { piece ->
             assertEquals(listOf(0 until 1), piece.config[SemanticsProperties.Text].first().let { it.getLinkAnnotations(0, it.length) }.map { it.start until it.end })
         }
