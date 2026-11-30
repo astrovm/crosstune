@@ -1452,11 +1452,16 @@ internal object Readings {
      * The word [text] over [span] of the dictionary's pieces. A real split stays unless its place marks a
      * phrase-final adjective. Null keeps the dictionary's pieces.
      */
-    private fun particleBeforeEe(text: String, first: Piece): Boolean =
-        first.kind == "助詞" && first.surface in setOf("よ", "は", "や") && text.removePrefix(first.surface).startsWith("え")
+    /**
+     * よ, は or や before ええ, as in 友よええ歌 and 母はええ人, where a word before makes it a particle. Starting the line, or
+     * after a mark or another particle, it can't be one: はええ and 足がはええ are 早い.
+     */
+    private fun particleBeforeEe(text: String, first: Piece, before: Piece?): Boolean =
+        first.kind == "助詞" && first.surface in setOf("よ", "は", "や") && text.removePrefix(first.surface).startsWith("え") &&
+            before != null && before.kind != "助詞" && before.surface.any(Char::isLetterOrDigit)
 
     private fun originalShiftedWordStays(text: String, span: List<Piece>, ahead: List<Piece>, after: List<Piece>) =
-        objectPredicate(ahead, after) || particleBeforeEe(text, span.first()) ||
+        objectPredicate(ahead, after) || particleBeforeEe(text, span.first(), ahead.lastOrNull()) ||
             dictionaryWordStays(span.first(), ahead.lastOrNull(), text) || pastVerb(span)
 
     private fun shiftedWord(text: String, span: List<Piece>, ahead: List<Piece>, after: List<Piece>): Piece? {

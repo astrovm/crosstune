@@ -392,11 +392,12 @@ class ReadingsTest {
 
     @Test
     fun eeSaidForIiLooksUpTheAdjectiveWithIi() {
-        // Kansai's ええ for いい: かわええ is かわいい, not JMdict's slang かわよい. え said for わ, や or よ stays.
+        // Kansai's ええ for いい: かわええ is かわいい, not JMdict's slang かわよい. え said for わ, や or よ stays,
+        // but a line can't start with a particle, so はええ and よええ are 早い and 弱い.
         val cases = listOf(
             "かわええ" to "かわええ=かわいい", "かわええな" to "かわええ=かわいい|な=な", "かわええ子" to "かわええ=かわいい|子=子",
             "かわえー" to "かわえー=かわいい", "かっこええ" to "かっこええ=かっこいい",
-            "こええ" to "こええ=こわい", "はええ" to "は=は|え=え|え=え", "つええ" to "つええ=つよい", "よええ" to "よ=よ|え=え|え=え",
+            "こええ" to "こええ=こわい", "はええ" to "はええ=はやい", "つええ" to "つええ=つよい", "よええ" to "よええ=よわい",
             "かええ" to "か=か|え=え|え=え"
         )
         fun check() {
@@ -439,9 +440,6 @@ class ReadingsTest {
     @Test
     fun revisedColloquialBoundariesMatchMain() {
         val cases = listOf(
-            "はええ" to "は=は|え=え|え=え",
-            "はええよ" to "は=は|ええ=ええ|よ=よ",
-            "よええ" to "よ=よ|え=え|え=え",
             "俺よええ" to "俺=俺|よ=よ|え=え|え=え",
             "コーヒーがあめえ" to "コーヒー=コーヒー|が=が|あめ=あめ|え=え",
             "犬のなめえ" to "犬=犬|の=の|なめ=なめ|え=え",
@@ -468,7 +466,6 @@ class ReadingsTest {
             "まったくおせえ" to "まったく=まったく|おせ=おす|え=え",
             "本当におせえ" to "本当に=本当に|おせ=おす|え=え",
             "針で、マジいてえ" to "針=針|で=で|マジ=マジ|いて=いる|え=え",
-            "おい、はええよ" to "おい=おい|は=は|ええ=ええ|よ=よ",
             "一時間ぐれえ待った" to "一時間=一|ぐれえ=ぐれる|待った=待つ",
             "百ぐれえ" to "百=百|ぐれ=ぐれる|え=え",
             "それぐれえなら大丈夫" to "それ=それ|ぐれえ=ぐれる|なら=だ|大丈夫=大丈夫",
@@ -562,6 +559,15 @@ class ReadingsTest {
         // A verb after its place stays the verb, and ぇ said with the kana before it, ちぇ, stays a sound of its own.
         "ここにいてぇ" to ("koko ni itee" to "ここ=ここ|に=に|いてぇ=いる"),
         "ちぇっ" to ("che" to "ちぇっ=ちぇっ")
+    ))
+
+    @Test
+    fun haeeAndYoeeAreAdjectivesWhereNoParticleCanStand() = assertReadsInBothModes(listOf(
+        "はええ" to ("haee" to "はええ=はやい"),
+        "はええよ" to ("haee yo" to "はええ=はやい|よ=よ"),
+        "おい、はええよ" to ("oi、 haee yo" to "おい=おい|はええ=はやい|よ=よ"),
+        "足がはええ" to ("ashi ga haee" to "足=足|が=が|はええ=はやい"),
+        "よええ" to ("yoee" to "よええ=よわい")
     ))
 
     @Test
