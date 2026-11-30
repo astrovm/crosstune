@@ -80,6 +80,7 @@ final class AppMutationExclusions {
             case "LyricsScreen.kt" -> lyricsDecoration(method, change);
             case "PracticeList.kt" -> practiceListDecoration(mutation, method, change);
             case "CardTypesPanel.kt" -> cardKindDecoration(mutation.getClassName().asInternalName(), method, change);
+            case "PracticeScreen.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/PracticeScreenKt") && practiceDecoration(method, change);
             // These glyphs mark already-labelled settings and alerts. Their words and actions stay in scope.
             case "SettingsScreen.kt" -> LABELLED_SETTINGS_ICONS.contains(method) && appIcon(change);
             case "CrosstuneScreen.kt" -> (method.equals("NoticeStrip$lambda$0") || method.equals("ErrorCard$lambda$1")) && appIcon(change) ||
@@ -206,6 +207,21 @@ final class AppMutationExclusions {
         }
         // The fill and outline of a kind that's on. Its switch state stays in scope.
         return owner.equals("com/astrovm/crosstune/CardTypesPanelKt") && method.equals("KindFrame") && change.equals("negated conditional");
+    }
+
+    private static boolean practiceDecoration(String method, String change) {
+        String icon = CALL + "androidx/compose/material3/IconKt::Icon-ww6aTOc";
+        // The checks beside All caught up and the count done, and the play glyph beside the song to go back to. Their words and taps stay in scope.
+        return (method.equals("CaughtUp") || method.equals("Done$lambda$0")) && change.equals(icon) || method.equals("Done$lambda$1$1$0$0") && appIcon(change) ||
+            // The rule between a card's sides, and the space that centers the count done.
+            method.equals("CardFace") && change.equals(CALL + "androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo") ||
+            method.equals("Done$lambda$0") && change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer") ||
+            // The bars that move while a line plays. Its label and its stop tap are on their row, and stay in scope.
+            method.equals("Bars-kHDZbjc") && (change.equals("changed conditional boundary") || change.equals("negated conditional") ||
+                change.equals("Replaced integer multiplication with division") || change.equals(CALL + "androidx/compose/foundation/layout/BoxKt::Box")) ||
+            method.equals("Bars_kHDZbjc$lambda$0$0$0") && change.equals("replaced float return with 0.0f for com/astrovm/crosstune/PracticeScreenKt::Bars_kHDZbjc$lambda$0$0$0") ||
+            // No theme's surface is exactly halfway between dark and light, so dark or light there are both right.
+            method.equals("Grades$lambda$1") && change.equals("changed conditional boundary");
     }
 
     private static boolean appIcon(String change) {

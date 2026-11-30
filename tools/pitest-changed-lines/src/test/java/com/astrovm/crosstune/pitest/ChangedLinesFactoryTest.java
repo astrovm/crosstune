@@ -158,6 +158,32 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void thePracticeScreensGlyphsRuleAndMovingBarsAreDecorationButItsGradesAndWordsAreNot() {
+        String screen = "com/astrovm/crosstune/PracticeScreenKt";
+        String file = "PracticeScreen.kt";
+        String icon = "removed call to androidx/compose/material3/IconKt::Icon-ww6aTOc";
+        String text = "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk";
+        String space = "removed call to androidx/compose/foundation/layout/SpacerKt::Spacer";
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "CaughtUp", icon)));
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "Done$lambda$0", icon)));
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "Done$lambda$0", space)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "Done$lambda$0", text)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "PracticeScreen$lambda$11", space)));
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "Done$lambda$1$1$0$0", "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "Done$lambda$1$1$0$0", "removed call to com/astrovm/crosstune/ComponentsKt::CoverArt-942rkJo")));
+        String rule = "removed call to androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo";
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "CardFace", rule)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "CardFace", "negated conditional")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "Bars-kHDZbjc", "negated conditional")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "Bars-kHDZbjc", "removed call to androidx/compose/foundation/layout/BoxKt::Box")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "Bars_kHDZbjc$lambda$0$0$0", "replaced float return with 0.0f for com/astrovm/crosstune/PracticeScreenKt::Bars_kHDZbjc$lambda$0$0$0")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "SoundButton", "negated conditional")));
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "Grades$lambda$1", "changed conditional boundary")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "Grades$lambda$1", "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall("com/astrovm/crosstune/OtherKt", file, "CaughtUp", icon)));
+    }
+
+    @Test
     public void aTestAccessorDoesNotExcludeTheAppsAccessToTheSameValue() {
         String activity = "com/astrovm/crosstune/MainActivity";
         String file = "MainActivity.kt";

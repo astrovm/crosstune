@@ -105,5 +105,13 @@ class PracticeSessionTest {
         assertEquals("1 mth", waitText(30 * day, Locale.US))
         assertEquals("4 mths", waitText(130 * day, Locale.US))
         assertEquals("1 yr", waitText(400 * day, Locale.US))
+        // Each unit starts at its first whole one.
+        assertEquals("59m", waitText(59 * 60_000L, Locale.US))
+        assertEquals("1h", waitText(60 * 60_000L, Locale.US))
+        assertEquals("23h", waitText(23 * 60 * 60_000L, Locale.US))
+        assertEquals("1d", waitText(day, Locale.US))
+        assertEquals("29d", waitText(29 * day, Locale.US))
+        assertEquals("12 mths", waitText(364 * day, Locale.US))
+        assertEquals("1 yr", waitText(365 * day, Locale.US))
     }
 }

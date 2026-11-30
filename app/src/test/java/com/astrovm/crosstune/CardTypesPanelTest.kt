@@ -247,6 +247,39 @@ class CardTypesPanelTest {
     }
 
     @Test
+    fun aSideBeingSetShowsOnTheCardOnlyWhileTheOptionsAreOpenAndANewCardPutsThemAway() {
+        show()
+        val layer = composeRule.onNodeWithTag("card-layer-${R.string.lyrics_translation}", useUnmergedTree = true)
+        val panel = composeRule.onNodeWithTag("practice-card-options")
+        openOptions()
+        edit(string(R.string.card_type_read))
+        layer.assertExists()
+        // Put away with a side open, the card is itself again, and still once they open again.
+        openOptions()
+        panel.assertDoesNotExist()
+        layer.assertDoesNotExist()
+        openOptions()
+        panel.assertExists()
+        layer.assertDoesNotExist()
+        // The next card starts with them away.
+        state = state.copy(practice = checkNotNull(state.practice).copy(queue = listOf(japanese.copy(text = "星が見える")), done = 1))
+        composeRule.waitForIdle()
+        panel.assertDoesNotExist()
+        openOptions()
+        panel.assertExists()
+    }
+
+    @Test
+    fun aKindBeingSetShowsOnTheCardInPlaceOfTheLinesOwn() {
+        show()
+        val meaning = composeRule.onNodeWithTag("card-layer-${R.string.lyrics_translation}", useUnmergedTree = true)
+        openOptions()
+        // The line is Read it's, but Translate it's front is the one set: what the line means is on.
+        edit(string(R.string.card_type_translate))
+        meaning.assertIsOn()
+    }
+
+    @Test
     fun theBackOfACardIsSetSeparatelyFromItsFront() {
         show()
         openOptions()
