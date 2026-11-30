@@ -1077,6 +1077,15 @@ class MainViewModelTest {
     }
 
     @Test
+    fun closedWordsSkipNeitherWayTillTheAppLetsThemAgain() {
+        val model = lyricsModel(FakePlayback(), app = following(skipNext = true, skipPrevious = true))
+        until("the app lets it skip both ways") { model.uiState.canSkipNext && model.uiState.canSkipPrevious }
+        model.dismissLyrics()
+        assertFalse(model.uiState.canSkipNext)
+        assertFalse(model.uiState.canSkipPrevious)
+    }
+
+    @Test
     fun aFollowThatSaysNoPositionDropsTheSongHeardSoNeitherATapNorTheWordsButtonOpenIt() {
         fun now() = SystemClock.elapsedRealtime()
         for (words in listOf(false, true)) {
@@ -2366,6 +2375,21 @@ class MainViewModelTest {
         idle()
         assertEquals(song, model.uiState.practice?.before?.song)
         assertEquals(packageName, model.uiState.practice?.before?.app)
+    }
+
+    @Test
+    fun practiceOverTheWordsOfASongPlayingGoesBackToItInItsAppAndStopsRepeatingALine() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        model.repeatLine(0)
+        assertEquals(0, model.uiState.repeating)
+        // Another app's song is what the phone says plays, but the words follow the one their app plays.
+        playback.onThePhone = Heard.Song(MusicMetadata("Elsewhere", "Other"), null, 4_000, SystemClock.elapsedRealtime(), app = "com.other")
+        model.startPractice()
+        idle()
+        assertNull(model.uiState.repeating)
+        assertEquals(song, model.uiState.practice?.before?.song)
+        assertEquals("com.spotify", model.uiState.practice?.before?.app)
     }
 
     @Test
@@ -5206,7 +5230,9 @@ class MainViewModelTest {
 
     @Test
     fun aSongWithNoWordsFoundHasNothingTranslatedNotEvenItsName() {
-        val model = lyricsModel(FakePlayback(), answer = "[]", words = false, translator = failingTranslator("nothing-translated"))
+        // Answered on the thread that asks, so a request made is counted before the test looks.
+        val translator = Translator(fake.inlineClient(), LookupCache(File(app.cacheDir, "nothing-translated.json").apply { delete() }, Dispatchers.Unconfined), Dispatchers.Unconfined)
+        val model = lyricsModel(FakePlayback(), answer = "[]", words = false, translator = translator)
         fake.requestedUrls.clear()
         model.setTranslation(true)
         idle()

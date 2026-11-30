@@ -2658,6 +2658,14 @@ class ListeningTest {
         assertFalse(utaTenAskedOnceTurnedOff(offline = true))
     }
 
+    @Test
+    fun wordsReadAsReadingsAreTurnedOffShowNoReadingAndAreReadAgainOnceOn() {
+        assertFalse(utaTenAskedOnceTurnedOff(offline = false))
+        assertTrue(controllerModel().uiState.learning.lines.isEmpty())
+        composeRule.runOnIdle { controllerModel().setReadings(true) }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.learning.lines.isNotEmpty() }
+    }
+
     /** How many requests reached UtaTen. */
     private fun utatenRequests() = fake.requestedUrls.count { it.toHttpUrl().host == "utaten.com" }
 
