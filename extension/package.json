@@ -1,7 +1,7 @@
 {
   "name": "crosstune-extension",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.4.1",
   "type": "module",
   "description": "Opens music links in the service you prefer, and shows the lyrics of what's playing.",
   "scripts": {
