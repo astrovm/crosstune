@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
@@ -47,11 +48,15 @@ class LyricsLineSheetTest {
 
     private val song = MusicMetadata("Night Song", "The Band")
     private val calls = mutableListOf<String>()
+    private val looked = mutableListOf<Word>()
     private val waiting = hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)
     private var state by mutableStateOf(UiState())
 
     private val actions = ScreenActions(
-        onLookUpWord = { word, index -> calls += "look ${word.text} $index" },
+        onLookUpWord = { word, index ->
+            calls += "look ${word.text} $index"
+            looked += word
+        },
         onFindExamples = { calls += "examples $it" },
         onExplainLine = { calls += "explain $it" },
         onRepeatLine = { calls += "repeat $it" },
@@ -146,6 +151,30 @@ class LyricsLineSheetTest {
         pieces.fetchSemanticsNodes().forEach { piece ->
             assertEquals(listOf(0 until 1), piece.config[SemanticsProperties.Text].first().let { it.getLinkAnnotations(0, it.length) }.map { it.start until it.end })
         }
+    }
+
+    @Test
+    fun aLineWrittenAgainInItsOwnScriptWhileOpenNeverLinksTheWordsItHadBefore() {
+        // Korean in Latin letters, open to study, as ChatGPT reads it before writing it again in Hangul.
+        open(base(lyrics = "saranghae baby\nStars"), line = "saranghae baby")
+        compose.waitUntil(5_000) { runCatching { compose.onNode(study and hasText("saranghae baby")).performFirstLinkClick() }.isSuccess }
+        assertEquals(Word("saranghae"), looked.last())
+        looked.clear()
+        // Written again in its own script, as the view model does once ChatGPT says what it is, with the line still open.
+        val written = "사랑해 baby"
+        compose.mainClock.autoAdvance = false
+        state = state.copy(lyrics = "$written\nStars", learning = state.learning.fresh(Script.KOREAN).copy(fromRomaji = true))
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeByFrame()
+        // The first frame shows the line as it's written now, and no word of how it was written before is a link in it.
+        compose.onNode(study and hasText(written)).assertExists()
+        runCatching { compose.onNode(study).performFirstLinkClick() }
+        val now = Readings.words(written, Script.KOREAN)
+        assertEquals(emptyList<Word>(), looked.filterNot { it in now })
+        // Then its words, read in Hangul, are the links.
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil(5_000) { runCatching { compose.onNode(study and hasText(written)).performFirstLinkClick() }.isSuccess && looked.isNotEmpty() }
+        assertEquals(now.first(), looked.last())
     }
 
     @Test

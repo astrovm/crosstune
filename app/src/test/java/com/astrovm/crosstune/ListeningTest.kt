@@ -1984,6 +1984,39 @@ class ListeningTest {
     }
 
     @Test
+    fun thePlayersPeekGoesOnToANextSongWithFewerLinesThanTheOneBeforeHadSung() {
+        // Each song's words have a line each 3 s: the long song 60, the next one 42.
+        fake.handler = { request ->
+            val title = request.url.queryParameter("track_name")
+            val synced = (0 until if (title == "Long") 60 else 42).joinToString("\\n") { "[%02d:%02d.00] $title line $it".format(it * 3 / 60, it * 3 % 60) }
+            FakeSpotify.html(request, """[{"trackName":"$title","artistName":"Band","syncedLyrics":"$synced"}]""")
+        }
+        // The player's peek looks the words up ahead, as on a phone.
+        MainActivity.lookAheadLyrics = true
+        // Far into the long song, past where the next song's words end, as when Spotify went on in issue 1358.
+        val started = SystemClock.elapsedRealtime()
+        val phone = FakePlayback().apply {
+            access = true
+            onThePhone = Heard.Song(MusicMetadata("Long", "Band"), null, 158_000, started)
+            playing.value = Following(PlaybackClock(158_000, started), "Music", canSeek = true)
+        }
+        MainActivity.playbackFactory = { phone }
+        launch()
+        waitUntil(TIMEOUT_MS) { barShown() }
+        composeRule.onNodeWithTag(NOW_PLAYING_TAG).performTouchInput { swipe(center, center - Offset(0f, 1500f)) }
+        waitForText("Long line 52")
+        // The app goes on to the next song, whose words are found at once, all before the next frame: the peek shows its first line.
+        composeRule.runOnIdle {
+            val now = SystemClock.elapsedRealtime()
+            phone.playing.value = null
+            phone.onThePhone = Heard.Song(MusicMetadata("Short", "Band"), null, 0, now)
+            phone.playing.value = Following(PlaybackClock(0, now), "Music", canSeek = true)
+        }
+        waitForText("Short line 0")
+        assertFalse(shown("Long line 52"))
+    }
+
+    @Test
     fun theSongsCardFoundUnderThePlayerLeavesThePlayerAsItWas() {
         val playing = MusicMetadata("Iris", "The Goo Goo Dolls")
         val phone = FakePlayback().apply { access = true; onThePhone = Heard.Song(playing, null, 42_000, SystemClock.elapsedRealtime()) }
