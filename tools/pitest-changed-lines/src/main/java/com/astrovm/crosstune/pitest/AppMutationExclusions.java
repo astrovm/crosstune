@@ -126,7 +126,20 @@ final class AppMutationExclusions {
             // Kotlin emits this helper for reflective access to the delegate. The app reads and writes the state itself.
             case "MainViewModel.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MainViewModel") &&
                 method.equals("getUiState$delegate") && mutation.getId().getLocation().getMethodDesc().equals("(Lcom/astrovm/crosstune/MainViewModel;)Ljava/lang/Object;") &&
-                change.equals("replaced return value with null for com/astrovm/crosstune/MainViewModel::getUiState$delegate");
+                change.equals("replaced return value with null for com/astrovm/crosstune/MainViewModel::getUiState$delegate") ||
+                // The scope's block ends on its last launch, whose Job watchPlayingNow drops: it waits for the children, not the value.
+                mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MainViewModel$watchPlayingNow$2") &&
+                    method.equals("invokeSuspend") && mutation.getId().getLocation().getMethodDesc().equals("(Ljava/lang/Object;)Ljava/lang/Object;") &&
+                    change.equals("replaced return value with null for com/astrovm/crosstune/MainViewModel$watchPlayingNow$2::invokeSuspend") ||
+                // The undo id only has to differ from the last one for the screen to offer undo again, and a step down does too.
+                mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MainViewModel") &&
+                    (method.equals("clearHistory") && mutation.getId().getLocation().getMethodDesc().equals("()V") ||
+                        method.equals("removeHistoryEntry") && mutation.getId().getLocation().getMethodDesc().equals("(Lcom/astrovm/crosstune/HistoryEntry;)V")) &&
+                    change.equals("Replaced integer addition with subtraction");
+            // The song is explained again only once its last explanation is over, so there's no ask left to stop.
+            case "Tutoring.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/Tutoring") &&
+                method.equals("explainSong") && mutation.getId().getLocation().getMethodDesc().equals("()V") &&
+                change.equals(CALL + "kotlinx/coroutines/Job::cancel$default");
             // The words' window takes every touch in its own onTouchEvent, so Android is told it took one anyway. At a top of 0
             // the words are already at the top: only a drag moves them, and its end keeps where they are.
             case "FloatingLyricsService.kt" -> SERVICE_LIFECYCLE.contains(change) ||

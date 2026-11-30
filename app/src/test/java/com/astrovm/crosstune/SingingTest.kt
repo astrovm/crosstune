@@ -630,6 +630,43 @@ class SingingTest {
     }
 
     @Test
+    fun aStartSaidJustLateEnoughIsStillSure() {
+        // The app says it started from the start, as late as Crosstune can still take it for the start.
+        singing.answer = { sung(SHIFT_MS) }
+        openLyrics()
+        startedAt = SystemClock.elapsedRealtime() - MainViewModel.SURE_START_MS
+        startedFromMs = 0
+        playback.playing.value = Following(PlaybackClock(0, startedAt), "YouTube Music", canSeek = true)
+        waitUntil { singing.hears == 1 }
+        composeRule.waitForIdle()
+        assertTrue(model().uiState.lyricsSynced)
+    }
+
+    @Test
+    fun aStartSaidJustFarEnoughInIsStillSure() {
+        // The app says it starts as far into the song as Crosstune still takes for the start.
+        singing.answer = { sung(SHIFT_MS) }
+        openLyrics()
+        plays(positionMs = MainViewModel.SURE_START_MS)
+        waitUntil { singing.hears == 1 }
+        composeRule.waitForIdle()
+        assertTrue(model().uiState.lyricsSynced)
+    }
+
+    @Test
+    fun aClockSaidJustCloseEnoughToWhereItPlayedOnToHasntJumped() {
+        singing.answer = { sung(SHIFT_MS) }
+        openLyrics()
+        plays(positionMs = 1_000)
+        waitUntil { model().uiState.lyricsSynced }
+        passes(5_000)
+        // Said again, as far ahead of where it played on to as can still be the same clock: the singing isn't heard again.
+        plays(positionMs = startedFromMs + (SystemClock.elapsedRealtime() - startedAt) + MainViewModel.SAME_CLOCK_MS)
+        passes(1_000)
+        assertEquals(1, singing.hears)
+    }
+
+    @Test
     fun withoutTheSpeechModelItsOfferedByHandThenTheSingingIsHeard() {
         singing.missing = true
         singing.answer = { sung(SHIFT_MS) }
@@ -1856,6 +1893,18 @@ class SingingTest {
         waitUntil { !model().findingWords && keptForGood() }
         assertEquals(corrected, model().uiState.lyricLines.map { it.timeMs })
         assertTrue(model().uiState.lyricsSynced)
+    }
+
+    @Test
+    fun aLineKeptFromOtherWordsMovesToWhereItsSungOnceCopiesTimeTheWordsAnew() {
+        remixWithCopies({ true })
+        // Kept from words since changed: only where it was sung says which line it is, and no line is there till they're timed anew.
+        SavedLinesStore(prefs()).addAll(listOf(SavedLine("Far from any words", title = "Demo (2018 Remix)", artist = "Band", startMs = 13_000)))
+        openLyrics()
+        assertEquals("Demo (2018 Remix)", model().uiState.lyricsFor?.title)
+        waitUntil { !model().findingWords && keptForGood() }
+        assertEquals(10_000L, model().uiState.lyricLines.first().timeMs)
+        waitUntil { model().uiState.savedLines.singleOrNull()?.text == "Under the yellow moon" }
     }
 
     @Test

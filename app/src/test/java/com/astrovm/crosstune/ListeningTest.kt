@@ -985,6 +985,25 @@ class ListeningTest {
     }
 
     @Test
+    fun radioGardenLogsAnUnverifiedTitleAsForgottenWhenItsPlaybackGoesAway() {
+        ShadowLog.setLoggable(TIMING_LOG, android.util.Log.DEBUG)
+        val station = Unnamed(RadioGarden.PACKAGE, "Radio Garden", "1LIVE", session = 1,
+            queueSong = MusicMetadata("First Song", "Band"))
+        val radio = FakePlayback().apply { access = true; unnamed.value = station }
+        val hearing = FakeHearing()
+        MainActivity.playbackFactory = { radio }
+        MainActivity.hearingFactory = { hearing }
+        allowMicrophone()
+        launch()
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        radioGardenPlaybackWentAway(radio)
+        val decisions = ShadowLog.getLogsForTag(TIMING_LOG).map { it.msg }.filter {
+            "station=1LIVE session=1 title=First Song artist=Band" in it
+        }
+        assertEquals("forgotten", decisions.last().substringAfter("check=").substringBefore(' '))
+    }
+
+    @Test
     fun radioGardenChecksAShorterSongAtItsOwnDeadlineWhenTheCatalogAnswersLate() {
         val hearing = FakeHearing()
         MainActivity.hearingFactory = { hearing }
@@ -2672,6 +2691,14 @@ class ListeningTest {
         assertFalse(utaTenAskedOnceTurnedOff(offline = true))
     }
 
+    @Test
+    fun wordsReadAsReadingsAreTurnedOffShowNoReadingAndAreReadAgainOnceOn() {
+        assertFalse(utaTenAskedOnceTurnedOff(offline = false))
+        assertTrue(controllerModel().uiState.learning.lines.isEmpty())
+        composeRule.runOnIdle { controllerModel().setReadings(true) }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.learning.lines.isNotEmpty() }
+    }
+
     /** How many requests reached UtaTen. */
     private fun utatenRequests() = fake.requestedUrls.count { it.toHttpUrl().host == "utaten.com" }
 
@@ -3592,6 +3619,60 @@ class ListeningTest {
     }
 
     @Test
+    fun aHearingUpToTwoSecondsOffChangesNothingAndOneFurtherOffOnlyOnceTheNextAgrees() {
+        val hearing = FakeHearing()
+        listeningAlong(hearing)
+        allowMicrophone()
+        launch()
+        // Every hearing says where the song was at the same moment, so time passing changes none of them.
+        val at = SystemClock.elapsedRealtime()
+        fun heard(ms: Long) = hearing.next.trySend(Heard.Song(MusicMetadata("Demo", "Band"), null, ms, at))
+        fun place() = controllerModel().uiState.following?.clock?.positionAt(at)
+        heard(10_000)
+        recognize()
+        waitForText("Demo")
+        click(string(R.string.lyrics_button))
+        waitUntil(TIMEOUT_MS) { hearing.listens == 2 && place() != null }
+        val start = checkNotNull(place())
+        fun hearAgain(ms: Long): Long? {
+            val listens = hearing.listens
+            heard(ms)
+            waitUntil(TIMEOUT_MS) { hearing.listens == listens + 1 }
+            composeRule.waitForIdle()
+            return place()
+        }
+        // Two seconds off, twice, is still where the words are.
+        assertEquals(start, hearAgain(12_000))
+        assertEquals(start, hearAgain(12_000))
+        // Five seconds off is believed once a second hearing agrees, two seconds from it.
+        assertEquals(start, hearAgain(15_000))
+        assertEquals(start + 7_000, hearAgain(17_000))
+    }
+
+    @Test
+    fun hearingNothingAgainRestsTheMicrophoneTwiceAsLongEachTime() {
+        val hearing = FakeHearing()
+        listeningAlong(hearing)
+        MainActivity.quietPauseMs = 1_000
+        allowMicrophone()
+        launch()
+        hearing.song("Demo", 2.0)
+        recognize()
+        waitForText("Demo")
+        click(string(R.string.lyrics_button))
+        waitUntil(TIMEOUT_MS) { lit("Demo one") && hearing.listens == 2 }
+        val main = shadowOf(android.os.Looper.getMainLooper())
+        listOf(1_000L, 2_000L, 4_000L).forEachIndexed { index, rest ->
+            hearing.next.trySend(Heard.Nothing)
+            composeRule.waitForIdle()
+            main.idleFor(java.time.Duration.ofMillis(rest - 100))
+            assertEquals(2 + index, hearing.listens)
+            main.idleFor(java.time.Duration.ofMillis(100))
+            waitUntil(TIMEOUT_MS) { hearing.listens == 3 + index }
+        }
+    }
+
+    @Test
     fun listeningAlongASongHeardOfflineOrShazamBusyIsListenedForAgainAfterALongerPause() {
         val hearing = FakeHearing()
         listeningAlong(hearing)
@@ -4045,6 +4126,26 @@ class ListeningTest {
     }
 
     @Test
+    fun anotherReleaseLinedUpByEarAgainBackInSightIsNotOfferedToPutInTimeByHandMeanwhile() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, video = false)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        // Out of sight, the listening stops, and the app going on finds the words timed for another release.
+        composeRule.runOnIdle {
+            controllerModel().pauseListeningAlong()
+            phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(14_000, SystemClock.elapsedRealtime()))
+        }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsOffTake }
+        // Back in sight, it's heard again, and meanwhile not offered.
+        composeRule.runOnIdle {
+            controllerModel().resumeListeningAlong()
+            assertFalse(controllerModel().uiState.lyricsOffTake)
+        }
+        waitUntil(TIMEOUT_MS) { hearing.listens == 2 }
+        assertFalse(controllerModel().uiState.lyricsOffTake)
+    }
+
+    @Test
     fun theReleaseTheWordsAreTimedForTeachesHowFarShazamsPlaceIsFromTheirs() {
         val hearing = FakeHearing()
         // As long as the words' take: where the app is, is where the words are.
@@ -4193,6 +4294,14 @@ class ListeningTest {
     }
 
     @Test
+    fun aGapAsFarAsOneCanBeIsStillLearntByHand() {
+        videoLinedUpByShazam()
+        // Put a whole minute earlier by hand: as far off as Shazam's place can be believed to be.
+        composeRule.runOnIdle { controllerModel().nudgeSync(-MainViewModel.MAX_GAP_MS) }
+        assertEquals(MainViewModel.MAX_GAP_MS, ShazamGapStore(prefs()).load(52_000, "longer"))
+    }
+
+    @Test
     fun aGapMovedByHandOffersToReportByItselfAndTheOfferStaysOnceTheBarGoes() {
         val (phone, _) = videoLinedUpByShazam()
         composeRule.runOnIdle { phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(20_000, SystemClock.elapsedRealtime())) }
@@ -4318,6 +4427,32 @@ class ListeningTest {
     }
 
     /** A video first named by its fingerprint, as opening lyrics of what is playing does. */
+    @Test
+    fun aPausedVideoOfASongHeardGoesByWhereItWasHeardTillItsLinedUp() {
+        val hearing = FakeHearing()
+        listeningAlong(hearing)
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band","duration":52,"syncedLyrics":"[00:00.00] Demo one\n[00:10.00] Demo two\n[00:40.00] Demo three"}]""" else "{}") }
+        val phone = FakePlayback().apply {
+            access = true
+            onThePhone = Heard.Song(MusicMetadata("Demo", "Band", recordingId = "video:demo"), null)
+            // Paused, the video isn't heard to line it up, so how far it's ahead stays unknown.
+            playing.value = Following(PlaybackClock(12_000, SystemClock.elapsedRealtime(), playing = false), "YouTube", canSeek = true, video = true, durationMs = 62_000)
+        }
+        MainActivity.playbackFactory = { phone }
+        allowMicrophone()
+        launch()
+        composeRule.runOnIdle { controllerModel().listen(lyrics = true) }
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        hearing.next.trySend(Heard.Song(MusicMetadata("Demo", "Band"), null, 2_000, SystemClock.elapsedRealtime(), "reference"))
+        waitForText("Demo one")
+        composeRule.runOnIdle {
+            val following = checkNotNull(controllerModel().uiState.following) { "Expected the words to follow the song" }
+            // Where Shazam heard it, not the video's own place, which says nothing of the words.
+            assertNull(following.app)
+            assertTrue(following.timingKnown)
+        }
+    }
+
     private fun heardVideo(hearing: FakeHearing, recognizedMs: Long? = null, heardSeconds: Double = 2.0, playerMs: Long = 12_000, playerSpeed: Float = 1f): FakePlayback {
         listeningAlong(hearing)
         fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band","duration":52,"syncedLyrics":"[00:00.00] Demo one\n[00:10.00] Demo two\n[00:40.00] Demo three"}]""" else "{}") }
@@ -4711,6 +4846,20 @@ class ListeningTest {
     }
 
     @Test
+    fun aLeadKeptAsFarAheadAsAVideoOfTheseWordsCouldBeIsKeptTo() {
+        LeadStore(prefs()).save(MusicMetadata("Demo", "Band", recordingId = "video:demo"), 18_000)
+        val phone = heardVideo(FakeHearing())
+        composeRule.runOnIdle { assertEquals(18_000.0, followedBehind(phone).toDouble(), 100.0) }
+    }
+
+    @Test
+    fun aLeadKeptAsFarBehindAsAVideoOfTheseWordsCouldBeIsKeptTo() {
+        LeadStore(prefs()).save(MusicMetadata("Demo", "Band", recordingId = "video:demo"), -8_000)
+        val phone = heardVideo(FakeHearing())
+        composeRule.runOnIdle { assertEquals(-8_000.0, followedBehind(phone).toDouble(), 100.0) }
+    }
+
+    @Test
     fun aVideoDoesNotStartAtAnImpossibleFingerprintPosition() {
         heardVideo(FakeHearing(), heardSeconds = 39.0)
         assertFalse(controllerModel().uiState.following.toString(), checkNotNull(controllerModel().uiState.following) { "Expected controllerModel().uiState.following to be non-null" }.timingKnown)
@@ -4787,6 +4936,27 @@ class ListeningTest {
         }
         waitUntil(TIMEOUT_MS) { hearing.listens == 2 }
         assertFalse(controllerModel().uiState.following.toString(), checkNotNull(controllerModel().uiState.following) { "Expected controllerModel().uiState.following to be non-null" }.timingKnown)
+    }
+
+    @Test
+    fun aHearingAMinuteOldStillGuessesHowFarTheVideoIsAhead() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        // Heard 5 seconds into a video 10 longer than the song, before its song may have started: no guess yet.
+        var heardAt = 0L
+        composeRule.runOnIdle {
+            heardAt = SystemClock.elapsedRealtime()
+            phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(5_000, heardAt))
+            hearing.song("Demo", 0.0)
+        }
+        waitUntil(TIMEOUT_MS) { hearing.listens == 2 }
+        assertFalse(checkNotNull(controllerModel().uiState.following) { "Expected controllerModel().uiState.following to be non-null" }.timingKnown)
+        // A minute after it was heard, the app says it plays on: that hearing is still fresh enough to guess by.
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(heardAt + MainViewModel.HEARD_LATELY_MS - SystemClock.elapsedRealtime()))
+        phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(65_000, SystemClock.elapsedRealtime()))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(controllerModel().uiState.following.toString(), checkNotNull(controllerModel().uiState.following) { "Expected controllerModel().uiState.following to be non-null" }.timingKnown)
     }
 
     @Test
@@ -6950,6 +7120,31 @@ class ListeningTest {
     }
 
     @Test
+    fun wordsWaitForUniDicOnThePhoneToBeReadRatherThanBeingReadWithoutItFirst() {
+        prefs().edit().putBoolean("lyrics_readings", true).commit()
+        TestUniDic.files.copyRecursively(File(app.noBackupFilesDir, "unidic/files"))
+        val loading = Gate().apply { held = true }
+        MainActivity.uniDicFactory = { _, client -> UniDic(client, File(app.noBackupFilesDir, "unidic"), mayFetch = { false }, ioDispatcher = loading) }
+        wordsOf(null, "君が溢した涙", sites = { request -> utaTenHasNone(request).takeIf { request.url.host == "utaten.com" } })
+        waitUntil(TIMEOUT_MS) { loading.queued.isNotEmpty() }
+        settle()
+        assertTrue(controllerModel().uiState.learning.lines.isEmpty())
+        loading.letGo()
+        waitUntil(UNIDIC_MS) { readingShown("こぼ") }
+        assertFalse(controllerModel().uiState.learning.readingsUnfinished)
+    }
+
+    @Test
+    fun linesKeptReadAgainAsTheAppStartsAreReadWithUniDicOnThePhone() {
+        TestUniDic.files.copyRecursively(File(app.noBackupFilesDir, "unidic/files"))
+        MainActivity.uniDicFactory = { _, client -> UniDic(client, File(app.noBackupFilesDir, "unidic"), mayFetch = { false }) }
+        prefs().edit().putString("saved_lines", """[{"text":"君が溢した涙","reading":"きみがあふしたなみだ","title":"Demo","artist":"Band","readWith":3}]""").commit()
+        launch()
+        waitUntil(UNIDIC_MS) { readWith("君が溢した涙", "Demo") == Readings.VERSION }
+        assertTrue("こぼ" in SavedLinesStore(prefs()).load().single().reading.orEmpty())
+    }
+
+    @Test
     fun aLineKeptFollowsItsWordsWhenTheyChangeWithWhatWasPutRightInIt() {
         prefs().edit().putBoolean("lyrics_readings", true).putString(
             "saved_lines",
@@ -8001,7 +8196,7 @@ class ListeningTest {
     fun chordsNoSiteHasAreNotACouldntLoad() {
         prefs().edit().putBoolean("lyrics_chords", true).commit()
         wordsOf(null, "Walking down the river road\\nSinging to the morning light", sites = chordSitesWithNone())
-        waitUntil(TIMEOUT_MS) { composeRule.runOnIdle { controllerModel().uiState.chords.tried } }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.chords.let { it.loading || it.tried } }
         assertFalse(composeRule.runOnIdle { controllerModel().uiState.chords.failed })
         assertFalse(shown(string(R.string.lyrics_chords_failed)))
     }
@@ -8052,7 +8247,7 @@ class ListeningTest {
         val none = chordSitesWithNone()
         val some = chordSitesThatAreUp { true }
         wordsOf(null, "Walking down the river road\\nSinging to the morning light", sites = { request -> if (listed) some(request) else none(request) })
-        waitUntil(TIMEOUT_MS) { composeRule.runOnIdle { controllerModel().uiState.chords.tried } }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.chords.let { it.loading || it.tried } }
         assertNull(chordsOver("Walking down the river road"))
         // A site has the song's chords by now: switched off and on, they're found.
         listed = true
@@ -8634,6 +8829,8 @@ class ListeningTest {
         composeRule.waitForIdle()
         assertFalse(shown("[Stars]"))
         assertTrue(fake.requestedUrls.toString(), fake.requestedUrls.none { GOOGLE_TRANSLATE_HOST in it || "api.mymemory.translated.net" in it })
+        // Done with, not still translating.
+        assertFalse(controllerModel().uiState.learning.translating)
         // One in a language not picked is.
         language = "es"
         controllerModel().setUntranslated(setOf("en"))
@@ -9112,6 +9309,38 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { shown("よるにきみは") }
         click(string(R.string.lyrics_as_written))
         waitUntil(TIMEOUT_MS) { shown("夜に君は") }
+    }
+
+    @Test
+    fun japaneseWrittenFromRomajiIsReadAndHasItsChordsLookedUpAgain() {
+        prefs().edit().putBoolean("lyrics_readings", true).putBoolean("lyrics_chords", true).commit()
+        val openAi = signedInWithChatGpt()
+        val chordSites = chordSitesWithNone()
+        wordsOf(ROMAJI, "yoru ni kimi wa", openAi = openAi, sites = { request -> chordSites(request) ?: utaTenHasNone(request).takeIf { request.url.host == "utaten.com" } })
+        waitUntil(TIMEOUT_MS) { shown("夜に君は") }
+        // Read as Japanese now, and the chords looked for again, for these words.
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.learning.lines.isNotEmpty() }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.chords.let { it.loading || it.tried } }
+    }
+
+    @Test
+    fun aWordLookedUpInTheRomajiClosesOnceTheyreWrittenInJapanese() {
+        val openAi = signedInWithChatGpt()
+        val answers = openAi.reply
+        val written = CountDownLatch(1)
+        openAi.reply = { body ->
+            // Written in Japanese only once a word of the romaji is looked up.
+            if ("restore song lyrics written in romaji" in body.getString("instructions")) written.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            answers(body)
+        }
+        wordsOf(ROMAJI, "yoru ni kimi wa", openAi = openAi)
+        waitUntil(TIMEOUT_MS) { shown("yoru ni kimi wa") }
+        composeRule.runOnIdle { controllerModel().tutoring.lookUpWord(Word("yoru"), 0) }
+        assertEquals("yoru", controllerModel().uiState.word?.word?.text)
+        written.countDown()
+        waitUntil(TIMEOUT_MS) { shown("夜に君は") }
+        // A word of words no longer shown means nothing here.
+        assertNull(controllerModel().uiState.word)
     }
 
     @Test

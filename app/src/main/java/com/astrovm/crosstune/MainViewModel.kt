@@ -41,7 +41,6 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -863,7 +862,7 @@ internal class MainViewModel(
      * link had been pasted.
      */
     fun chooseSong(song: MusicMetadata) {
-        dismissSongSearch()
+        // Resolving it closes the search.
         // The field shows the link about to be resolved, so a chosen song reads like a pasted one.
         song.url?.let { MusicLinks.parse(it) }?.let { parsed ->
             uiState = uiState.copy(linkText = (parsed as? LinkInput.Link)?.link?.url ?: song.url)
@@ -1597,7 +1596,8 @@ internal class MainViewModel(
     private suspend fun untilByEar() {
         while (now() < nextByEarAtMs) {
             val with = unheardWith ?: return delay(nextByEarAtMs - now())
-            delay(minOf(EARS_CHECK_MS, nextByEarAtMs - now()))
+            // Never a wait of nothing, which would check the ears again and again with no time gone by.
+            delay(minOf(EARS_CHECK_MS, nextByEarAtMs - now()).coerceAtLeast(1))
             if (with != earsNow()) {
                 quietByEar = 0
                 nextByEarAtMs = now()
@@ -1925,7 +1925,7 @@ internal class MainViewModel(
      * it in Recent, so it shows them all straight away next time.
      */
     private fun loadTrackCovers() {
-        coverJob?.cancel()
+        // No covers are being looked for here: what shows a link stopped the ones before first, in cancelContentWork.
         val link = uiState.link ?: return
         val result = uiState.result?.takeIf { it.type == ItemType.PLAYLIST } ?: return
         val missing = result.tracks.indices.filter { result.tracks[it].artworkUrl == null }.take(MAX_COVER_LOOKUPS)
@@ -1956,10 +1956,10 @@ internal class MainViewModel(
 
     /** A destination or exact-match preference change prepares the current result again. */
     private fun prepareResultDestination() {
+        // Stopping the track work also says nothing is being matched any more.
         cancelTrackWork()
         if (uiState.result == null || uiState.showDestinationPicker) return
         job?.cancel()
-        uiState = uiState.copy(isMatching = false)
         viewModelScope.launchKept({ job = it }) { prepareResult() }
     }
 
@@ -2451,7 +2451,7 @@ internal class MainViewModel(
         adJob?.cancel()
         playerJob?.cancel()
         playerJob = null
-        peekJob?.cancel()
+        // Its words still loading are left to the next player, which stops them first; none shows them here.
         uiState = uiState.copy(player = null)
     }
 
@@ -2998,8 +2998,9 @@ internal class MainViewModel(
      * them is worked out, as it still is while Android lets the app run, e.g. timing them better.
      */
     fun keep() {
-        val busy = listOfNotNull(lyricsJob, readingsJob, restoreJob, translationJob, chordsJob).filter { it.isActive }
-        if (busy.isEmpty()) keepShown() else viewModelScope.launch { busy.joinAll(); keep() }
+        // One at a time, as one that ends can start another, e.g. the translation once the words are found.
+        val busy = listOfNotNull(lyricsJob, readingsJob, restoreJob, translationJob, chordsJob).firstOrNull { it.isActive }
+        if (busy == null) keepShown() else viewModelScope.launch { busy.join(); keep() }
     }
 
     /**
@@ -5540,7 +5541,7 @@ internal class MainViewModel(
 
     /** Asks for the translation again, after it couldn't be done. */
     fun retryTranslation() {
-        uiState = uiState.copy(learning = uiState.learning.copy(translationFailed = false))
+        // The translation starts at once, and says it's no longer failed as it does.
         learn()
     }
 

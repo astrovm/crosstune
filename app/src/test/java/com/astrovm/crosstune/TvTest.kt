@@ -378,7 +378,9 @@ class TvTest {
         retry.performClick()
         composeRule.waitUntilRunningMain { shown(string(R.string.loading_text)) }
         again.countDown()
-        composeRule.waitUntilRunningMain { shown("Kingo Hamada") }
+        // The song was on screen before, so it's done looking up once it's no longer busy.
+        composeRule.waitUntilRunningMain { !shown(string(R.string.loading_text)) }
+        assertTrue(shown("Kingo Hamada"))
         composeRule.waitForIdle()
         settings().assertIsFocused()
     }

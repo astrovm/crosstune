@@ -538,6 +538,44 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void theDroppedJobOfWatchingWhatPlaysDoesNotExcludeItsWork() {
+        String file = "MainViewModel.kt";
+        String scope = "com/astrovm/crosstune/MainViewModel$watchPlayingNow$2";
+        String resume = "(Ljava/lang/Object;)Ljava/lang/Object;";
+        String nullReturn = "replaced return value with null for " + scope + "::invokeSuspend";
+        assertTrue(AppMutationExclusions.ignore(changedCall(scope, file, "invokeSuspend", resume, nullReturn)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(scope + "$1$1", file, "invokeSuspend", resume, "replaced return value with null for " + scope + "$1$1::invokeSuspend")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(scope, file, "invokeSuspend", resume, "removed call to kotlinx/coroutines/BuildersKt::launch$default")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(scope, file, "create", "(Ljava/lang/Object;Lkotlin/coroutines/Continuation;)Lkotlin/coroutines/Continuation;", nullReturn)));
+    }
+
+    @Test
+    public void onlyTheStepOfTheRecentUndoIdIsExcluded() {
+        String file = "MainViewModel.kt";
+        String model = "com/astrovm/crosstune/MainViewModel";
+        String entry = "(Lcom/astrovm/crosstune/HistoryEntry;)V";
+        String step = "Replaced integer addition with subtraction";
+        assertTrue(AppMutationExclusions.ignore(changedCall(model, file, "clearHistory", step)));
+        assertTrue(AppMutationExclusions.ignore(changedCall(model, file, "removeHistoryEntry", entry, step)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(model, file, "clearHistory", "removed call to com/astrovm/crosstune/HistoryStore::clear")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(model, file, "removeHistoryEntry", entry, "removed call to com/astrovm/crosstune/MainViewModel::setUiState")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(model, file, "undoClearHistory", step)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(model + "$clearHistory$1", file, "clearHistory", step)));
+    }
+
+    @Test
+    public void onlyStoppingTheLastSongExplanationIsExcluded() {
+        String file = "Tutoring.kt";
+        String tutoring = "com/astrovm/crosstune/Tutoring";
+        String stop = "removed call to kotlinx/coroutines/Job::cancel$default";
+        assertTrue(AppMutationExclusions.ignore(changedCall(tutoring, file, "explainSong", stop)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(tutoring, file, "explainLine", "(I)V", stop)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(tutoring, file, "askAboutSong", "(Ljava/lang/String;)V", stop)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(tutoring, file, "explainSong", "removed call to com/astrovm/crosstune/Tutoring::setSongExplanation")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(tutoring + "$explainSong$2", file, "explainSong", stop)));
+    }
+
+    @Test
     public void recognizerFrameworkWiringDoesNotHideTheLabelOrTheLaunch() {
         String file = "SongRecognizers.kt";
         String recognizer = "com/astrovm/crosstune/SongRecognizer";
