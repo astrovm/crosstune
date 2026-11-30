@@ -208,3 +208,126 @@ To decide:
     b. `1fecd43e` chore(extension): release 0.4.1 with TIDAL matching back
     c. `09dfdd75` docs(privacy): say TIDAL is found through Deezer's search, by ISRC and barcode
     d. `be099c02` fix(matcher): find songs, albums and artists on TIDAL by ISRC and barcode
+
+## 7. Review fixes
+
+An agent review of PR #1361 found 8 items. This section gives the result of each, with the measurements. All live measurements were made on 2026-11-30 from this cloud machine, with public links and no account. Each fix is in the app and in the extension, with one commit per item, on `fix/tidal-search`.
+
+### Result of each finding
+
+38. **Finding 1, one bad candidate stopped the lookup:** fixed in `f2207823`, with a fixture in `14a4046d`.
+    a. A Deezer error on one album page, or a TIDAL error on one ISRC or barcode, now skips that candidate. The next candidate is tried.
+    b. Deezer code 4 (quota) and code 700 (busy) still fail the whole lookup, as on `main`.
+    c. Deezer code 800 ("no data") means the item is gone. That candidate is skipped and is not a failure.
+    d. Any other error counts as a failure for that candidate. If no candidate is found after a failure, the lookup gives no answer (`Failed` in the app, `leave` in the extension), not "missing", because the failed one may have been the match.
+    e. Deezer's real error codes, measured live:
+       - A deleted album (`album/9`): `{"type":"DataException","message":"no data","code":800}`. Fixture: `deezer-album-gone.json`.
+       - A bad request (`search/track?q=`): `{"type":"ParameterException","message":"empty parameter","code":500}`. Fixture: `deezer-bad-request.json`.
+       - An unknown path (`search/foo`): `{"type":"InvalidQueryException",...,"code":600}`. Not kept as a fixture: the app never asks such a path.
+       - Code 4 could not be caused on purpose. Its value comes from Deezer's documentation and from `main`, which already treats it as busy.
+    f. Tests: `oneTidalCodeThatFailsIsPassedOverForTheNext` (app) and "one TIDAL code that fails is passed over for the next, and none found then is no answer" (extension). Both failed before the fix and pass after.
+39. **Finding 2, cost:** fixed in `7e1d0562`.
+    a. The candidates are now looked up at the same time. The first candidate in order of preference that matches wins, not the first to answer.
+    b. Tests hold the likeliest candidate's answer until the next one is asked. They check that both are asked at once and that the likeliest still wins. Both tests failed on the old sequential code and pass now.
+    c. Live times are in "Measurements" below.
+40. **Finding 3, an artist was not found:** fixed in `1635d458`.
+    a. When no song in Deezer's top 10 for the name is by the artist, the lookup now uses Deezer's artist search. It takes the first artist with that name, then that artist's most played song (`artist/ID/top?limit=1`), then that song's page for its ISRC (`track/ID`). Deezer's top-songs list gives no ISRC, so the song's page is needed. TIDAL is then asked by that ISRC, as before.
+    b. Found now, and checked by their albums on TIDAL: Can (TIDAL artist 3544811), Yello (71663554), Ride (3580102), shame (8554178), Lamb (211).
+    c. The reviewer's case, Love (Arthur Lee's band), is still not found. Love is not on Deezer: "Forever Changes" and "Alone Again Or" by Love give no result, and Deezer's artist search shows only other artists named Love, at position 46 or lower of 100. TIDAL's search opens, as before. See the draft issue below.
+    d. Tests use Deezer's and TIDAL's real answers for Can: `anArtistNoneOfWhoseSongsDeezerFindsByTheNameIsFoundByTheirOwnMostPlayed` (app) and "an artist none of whose songs Deezer finds by the name is found by their own most played" (extension). Both failed before the fix and pass after.
+41. **Finding 4, a clean album opens the explicit edition:** not fixed. A draft issue is below.
+    a. Deezer says which edition is explicit. `search/album` rows have `explicit_lyrics`. `album/ID` has `explicit_lyrics` and `explicit_content_lyrics`. For DAMN., album 39949511 is explicit and 39941941 is clean.
+    b. TIDAL says it too. `albums?upc=` gives `explicit`: 72694579 is `true` (UPC 602557608717) and 72694621 is `false` (UPC 602557608724).
+    c. The link's own album does not say it. `MusicMetadata` in the app and `Metadata` in the extension have no explicit flag. The app's `linkExplicitness` is for songs only, through Apple's editions. So the brief's condition is not met, and the code did not change.
+42. **Finding 5, store privacy text:** fixed in `ad40d31f`. `extension/store/README.md` now says, in the host permissions and in the data usage text, that TIDAL is found through Deezer's search, and that TIDAL gets the song's ISRC or the album's barcode.
+43. **Finding 6, trim:** fixed in `5b2fdc58`. The app now trims the ISRC and the barcode, as the extension does. Measured: TIDAL gives 8 copies for `GBARL9300135` and 0 for the same code with spaces around it. The app's test gives the codes with spaces. It failed before the fix (`expected:<[X1]> but was:<[ X1 ]>`) and passes after.
+44. **Finding 7, comments:** fixed in `ce8affb6`.
+    a. `ServiceApis.kt` and `apis.ts`: the ISRC lookup takes "the first 100" copies, not "all of them".
+    b. `findArtistOnTidal` in both: "the first artist of that name credited on TIDAL's copies of it, most played first".
+    c. README: "What Deezer doesn't have, or TIDAL doesn't have under Deezer's code, opens TIDAL's search."
+45. **Finding 8, missing tests:** fixed in `2c924705` for the extension. The app's tests already had these cases.
+    a. A blank ISRC or UPC is skipped, and a code with spaces is trimmed.
+    b. TIDAL copies credited to someone else are passed over.
+    c. A song, album or artist that is not found opens TIDAL's search.
+    d. An error in the middle of the loop is the finding 1 test.
+    e. Each case was checked by changing the code: no trim of the ISRC, no trim of the barcode, no skip of a blank barcode, and no check of the credited name. The new test failed for each change.
+
+### Measurements
+
+46. **Finding 2, worst album case, live, measured:** the extension's `decide()` for the Deezer album link of DAMN. (`https://www.deezer.com/album/39941941`) to TIDAL, with the request trace of `scripts/try.mjs`. TIDAL's answers were emptied so that every candidate is tried, which is the worst case. Five runs each. The time is from the first Deezer search to the end of the last request.
+
+    | Candidates | Before (ms) | Median before | After (ms) | Median after | Requests |
+    |---|---|---|---|---|---|
+    | 2 | 837, 770, 900, 892, 748 | 837 | 756, 588, 511, 657, 581 | 588 | 5 |
+    | 3 (third: real album 58993682) | 992, 1068, 920, 997, 909 | 992 | 725, 574, 945, 628, 519 | 628 | 7 |
+
+47. **Finding 2, at the reviewer's latency, inferred:** with the reviewer's per-request times on mr (Deezer 0.7 s, TIDAL 0.35 s), 3 candidates take about 3.85 s before and about 1.75 s after. This is computed from those times, not measured.
+48. **Finding 3, live, measured:** the extension's `lookFor("tidal", ...)` for an artist name.
+
+    | Artist | Before: result, requests, ms | After: result, requests, ms |
+    |---|---|---|
+    | Can | search, 1 | artist/3544811, 5 |
+    | Yello | search, 1 | artist/71663554, 5 |
+    | Ride | search, 1 | artist/3580102, 5 |
+    | shame | search, 1 | artist/8554178, 5 |
+    | Lamb | search, 1 | artist/211, 5 |
+    | Love | search, 1 | search, 2, 643 |
+    | Queen (control) | found, 2, 659 | found, 2, 446 |
+
+    a. "search" means the lookup found nothing and TIDAL's search page opens. Before the fix, each "search" took 250 to 460 ms. After the fix, each of the 5 artists found took 1141 to 1405 ms.
+    b. The 5 requests after the fix are: Deezer track search, Deezer artist search, the artist's top song, that song's page, and TIDAL by ISRC. They run one after the other, because each needs the one before.
+    c. An artist that a song by the name already finds keeps its 2 requests.
+49. **Finding 3, at the reviewer's latency, inferred:** 4 Deezer requests at 0.7 s and 1 TIDAL request at 0.35 s is about 3.15 s. This is under the matcher's 5 s limit. If the fallback times out, the result is TIDAL's search, as before the fix.
+50. **Checks run before the push:**
+    a. App: `ExactMatcherTest` (287), `ServiceApisTest` (7), `LinkResolverTest` (17) and `MatcherCasesTest` (53) pass. `:app:detekt` reports 0 code smells. `:app:lintDebug`, run on its own, passes.
+    b. Kover, on the lines changed since `be099c02` in `ExactMatcher.kt` and `ServiceApis.kt`: no line is missed. Two lines miss one branch each (a Deezer top-songs answer with no `data` key, and a Deezer error with no code). The gate is line coverage, so it holds.
+    c. Extension: `npm test` (179 pass), `npm run typecheck` and `npm run package` pass.
+    d. Gradle ran with JDK 25 and Maven Central through Google's mirror, from an init script in the scratch folder, because Maven Central answered this machine's Gradle with 429. The project's build files did not change.
+
+### What could not be done
+
+51. No phone check. This machine has no device.
+52. Deezer's quota error (code 4) could not be caused on purpose, so its fixture is written by hand.
+53. Love cannot be found through Deezer, because Deezer does not have the band.
+54. In this sandbox, Akamai sometimes answered 403 to Node's fetch on `api.deezer.com`. The measurement scripts sent a browser user agent and retried, and runs with a 403 were left out. `scripts/try.mjs` did not change for this, because the browser extension sends a browser user agent.
+55. No PR comment and no issue were opened, because `gh` is not signed in here.
+
+### Draft issues
+
+```markdown
+Title: A clean album link can open the explicit edition on TIDAL
+
+A link to the clean edition of an album (for example Kendrick Lamar's DAMN., Deezer album 39941941) can open the explicit edition on TIDAL, and the other way round. This was so before PR #1361, too.
+
+Measured on 2026-11-30:
+1. Deezer says which edition is explicit: `explicit_lyrics` on search rows, and `explicit_lyrics` and `explicit_content_lyrics` on `album/ID`.
+2. TIDAL says it: `explicit` on `albums?upc=` (72694579 true, 72694621 false).
+3. The link's own album does not: `MusicMetadata` (app) and `Metadata` (extension) carry no explicit flag. The app's `linkExplicitness` covers songs only.
+
+Possible fix:
+1. Read the edition from the link where the service gives it, and carry it in the metadata.
+2. For a Deezer album link, look up its own barcode on TIDAL directly, which gives the same edition with no search.
+3. Prefer the candidate whose `explicit_lyrics` matches.
+```
+
+```markdown
+Title: Artists that Deezer doesn't have open TIDAL's search
+
+TIDAL artists are found through Deezer (PR #1361). An artist that Deezer does not have, such as Love (Arthur Lee's band, "Forever Changes"), cannot be found that way, so TIDAL's search opens. Measured on 2026-11-30: Deezer finds no song or album by that Love, and its artist search lists only other artists named Love.
+
+A fix needs another public source of an ISRC for the artist, such as MusicBrainz recordings, and a check that it is the same artist.
+```
+
+### Branch after the review fixes
+
+56. **Branch:** `fix/tidal-search`
+57. **Head:** `14a4046d0d49579fc3edf92b1cf79df8d3b8bad0`
+58. **Commits after `be099c02`:**
+    a. `f2207823` fix(matcher): pass over one TIDAL candidate that fails, not the whole lookup
+    b. `7e1d0562` perf(matcher): look up the TIDAL candidates at once
+    c. `1635d458` fix(matcher): find a TIDAL artist through Deezer's artist search when no song by the name is theirs
+    d. `ad40d31f` docs(extension): say in the store's privacy text that TIDAL is found through Deezer
+    e. `5b2fdc58` fix(matcher): trim the ISRC and barcode Deezer gives before asking TIDAL
+    f. `ce8affb6` docs(matcher): say what the TIDAL lookups do in their comments and README
+    g. `2c924705` test(extension): cover TIDAL codes that are blank, spaced or credited to someone else
+    h. `14a4046d` test(matcher): keep Deezer's real answer to a bad request as a fixture
