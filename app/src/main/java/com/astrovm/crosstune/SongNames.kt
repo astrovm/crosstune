@@ -208,6 +208,14 @@ internal object SongNames {
     /** [text] with its compatibility forms read as their plain ones: a wide "１１２" as "112", "＆" as "&", "℃" as "°C", "™" as "TM". */
     fun narrow(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFKC)
 
+    /**
+     * A name read [narrow], with each sign a space first. [normalize] drops a sign, so "Song™" reads as "Song" and "℃-ute" as
+     * "ute" whether the other side writes the sign or not, where [narrow] alone reads "SongTM" and "°C-ute".
+     */
+    fun narrowName(text: String): String = narrow(text.replace(sign, " "))
+
+    private val sign = Regex("""\p{So}""")
+
     /** [text] with no case and without the [marks] its letters take apart into: "Édition" as "edition". */
     fun unaccented(text: String, marks: Regex = this.marks): String =
         Normalizer.normalize(text, Normalizer.Form.NFD).replace(marks, "").lowercase(Locale.ROOT)
@@ -327,11 +335,11 @@ internal object SongNames {
     /**
      * "A & B feat. C" is credited as just "A" on some services, so each name counts on its own,
      * and "The" doesn't count. The whole credit counts too, for a name that holds a separator:
-     * "125, Rue Montmartre" is one artist, not a "125" and a "Rue Montmartre". The credit is read [narrow], so a wide "１１２"
-     * is "112" and "Ａ ＆ Ｂ" is two. Compare these with text read the same way.
+     * "125, Rue Montmartre" is one artist, not a "125" and a "Rue Montmartre". The credit is read [narrowName], so a wide "１１２"
+     * is "112", "Ａ ＆ Ｂ" is two and "Name™" is "Name". Compare these with text read the same way.
      */
     fun artists(credit: String): Set<String> {
-        val narrow = narrow(credit)
+        val narrow = narrowName(credit)
         return (artistNames(narrow).flatMap { it.split(conjunction) } + narrow)
             .map { name -> normalize(name.replace(leadingArticle, "")) }.filter { it.isNotEmpty() }.toSet()
     }

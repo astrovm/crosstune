@@ -220,7 +220,7 @@ class MusicBrainzTest {
     fun anOtherNameWrittenWideIsReadAsTheCreditIs() {
         answering(listOf(recording("a", "1979", credit = "松原みき", aliases = listOf("Ｍｉｋｉ Ｍａｔｓｕｂａｒａ"))), mapOf("a" to listOf(group("Pocket Park", "1980"))))
         assertEquals(ReleaseFacts(1979, "Pocket Park"), facts(MusicMetadata("De música ligera", "Ｍｉｋｉ Ｍａｔｓｕｂａｒａ")))
-        assertEquals(ReleaseFacts(1979, "Pocket Park"), facts(MusicMetadata("De música ligera", "Miki Matsubara"), brainz(File(folder.root, "narrow.json"))))
+        assertEquals(ReleaseFacts(1979, "Pocket Park"), facts(MusicMetadata("De música ligera", "Miki Matsubara")))
     }
 
     @Test
