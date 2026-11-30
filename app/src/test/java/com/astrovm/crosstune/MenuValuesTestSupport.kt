@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import android.icu.text.BreakIterator
 import android.icu.text.MeasureFormat
 import android.icu.util.Measure
 import android.icu.util.MeasureUnit
@@ -27,7 +28,7 @@ import java.util.Locale
  * The lyrics menu of a translated song, signed in with ChatGPT and with a language left untranslated, its More row open: every
  * row that has a value at its end, whose language a test changes.
  */
-internal class MenuValues(private val rule: ComposeContentTestRule, private val untranslated: Set<String> = setOf("de")) {
+internal class MenuValues(private val rule: ComposeContentTestRule, private val untranslated: Set<String> = setOf("de", "ja")) {
     private var state by mutableStateOf(
         UiState(
             lyricsFor = MusicMetadata("Night Song", "Band"), lyrics = "A made up line", lyricLines = listOf(LyricLine(1_000, "A made up line")),
@@ -85,9 +86,11 @@ internal class MenuValues(private val rule: ComposeContentTestRule, private val 
             assertFalse("$said is cut off", drawn.didOverflowHeight)
             // A value that is cut with an ellipsis is the untranslated languages': it ends where the row does.
             if (drawn.layoutInput.maxLines == 1) assertEquals("$said is on more than a line", 1, drawn.lineCount) else assertFalse("$said is cut short", (0 until drawn.lineCount).any { drawn.isLineEllipsized(it) })
+            // Where a word ends, as Unicode has it: Japanese and Chinese have no spaces, but have words.
+            val words = BreakIterator.getWordInstance(Locale.ROOT).apply { setText(text) }
             for (line in 0 until drawn.lineCount - 1) {
                 val end = drawn.getLineEnd(line, visibleEnd = true)
-                val between = text.getOrNull(end)?.isWhitespace() != false || text.getOrNull(end - 1)?.let { it.isWhitespace() || it == '-' } == true
+                val between = words.isBoundary(end) || text.getOrNull(end - 1) == '-'
                 assertTrue("$said breaks inside a word, at $end", between)
                 // A hyphen of its own, drawn where Android hyphenates a word, is a break inside it too.
                 assertFalse("$said is hyphenated at $end", drawn.layoutInput.style.hyphens == Hyphens.Auto && drawn.getLineRight(line) - drawn.getLineLeft(line) > drawn.lettersWide(line) + 0.5f)
