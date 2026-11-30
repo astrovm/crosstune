@@ -63,7 +63,15 @@ final class AppMutationExclusions {
                     change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer")) ||
                 method.startsWith("FloatingGuide$lambda$") && (change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppLogo-") ||
                     change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-")) ||
-                method.startsWith("fixSteps$lambda$") && change.equals(CALL + "com/astrovm/crosstune/AndroidPicturesKt::PictureGap");
+                method.startsWith("fixSteps$lambda$") && change.equals(CALL + "com/astrovm/crosstune/AndroidPicturesKt::PictureGap") ||
+                // The icon beside Fix all's label only decorates words that say the same.
+                method.equals("FixAll$lambda$0$1") && appIcon(change) ||
+                method.equals("FixAll$lambda$0$1") && change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer") ||
+                // A need's icon only pictures what its title already names, in the list and on its page.
+                method.equals("NeedIcon-rAjV9yQ") && (change.equals("negated conditional") || appIcon(change) ||
+                    change.equals(CALL + "com/astrovm/crosstune/ChoicesKt::PackageIcon-rAjV9yQ") ||
+                    change.equals(CALL + "com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ")) ||
+                method.startsWith("FixStepPage$lambda$") && change.equals(CALL + "com/astrovm/crosstune/FixCenterKt::NeedIcon-rAjV9yQ");
             // The app writes the gesture's inputs and reads their fields directly. Nothing calls these getters.
             // The disappearing layer's transform only draws it while it goes away, after the gesture is decided.
             case "LayerSwipe.kt" -> method.equals("getUp") || method.equals("getDistance") || method.equals("getFlick") ||
@@ -79,7 +87,8 @@ final class AppMutationExclusions {
                     change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-");
             case "LyricsScreen.kt" -> lyricsDecoration(method, change);
             // These glyphs mark already-labelled settings and alerts. Their words and actions stay in scope.
-            case "SettingsScreen.kt" -> LABELLED_SETTINGS_ICONS.contains(method) && appIcon(change);
+            case "SettingsScreen.kt" -> LABELLED_SETTINGS_ICONS.contains(method) && appIcon(change) ||
+                settingsDecoration(mutation.getClassName().asInternalName(), method, change);
             case "CrosstuneScreen.kt" -> (method.equals("NoticeStrip$lambda$0") || method.equals("ErrorCard$lambda$1")) && appIcon(change) ||
                 // Loading has a progress bar and a screen reader status. The logo adds no information.
                 method.equals("Handoff$lambda$0$0$1") && change.equals(CALL + "com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ");
@@ -249,6 +258,24 @@ final class AppMutationExclusions {
             method.equals("lambda__799765584$lambda$0") && appIcon(change) ||
             owner.equals("com/astrovm/crosstune/FeedbackKt") && method.equals("SendDialog$lambda$2$1") &&
                 (appIcon(change) || change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer"));
+    }
+
+    private static boolean settingsDecoration(String owner, String method, String change) {
+        String file = "com/astrovm/crosstune/SettingsScreenKt::";
+        // Blank space between the list's groups, and glyphs beside a name or label that says the same.
+        return method.equals("SettingsList$lambda$1") && change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer") ||
+            method.equals("SourceSummaryRow") && change.startsWith(CALL + "com/astrovm/crosstune/CrosstuneScreenKt::DestinationIcon-") ||
+            owner.endsWith("/ComposableSingletons$SettingsScreenKt") &&
+                (method.equals("lambda__754636508$lambda$0") || method.equals("lambda__1104828535$lambda$0")) && appIcon(change) ||
+            // Compose's own record of which arguments changed. The menu's choices and picks stay in scope.
+            method.equals("ChoiceRow_PfoAEA0$lambda$1$0") && (change.equals("Replaced bitwise AND with OR") ||
+                change.equals("Replaced bitwise OR with AND") || change.equals("Replaced Shift Right with Shift Left")) ||
+            // No surface is exactly half bright, so < and <= pick the same look.
+            method.equals("PaletteRow") && change.equals("changed conditional boundary") ||
+            // scrollToItem has measured the list before the flow first looks, so the row is already in it.
+            method.equals("returnToLicenceRow$lambda$1") && change.equals("replaced boolean return with true for " + file + "returnToLicenceRow$lambda$1") ||
+            // The row then takes focus, which records the same key. Back and the page made again read it the same way.
+            method.equals("LicensesPage$lambda$21$0") && change.equals(CALL + file + "LicensesPage$lambda$5");
     }
 
     private static boolean transitionPaint(String method) {

@@ -7,14 +7,20 @@ import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -120,9 +126,17 @@ class FixStepsTest {
         composeRule.waitForIdle()
     }
 
+    /** The theme's colors, once a page is shown. */
+    private var colors: ColorScheme? = null
+
     private fun showList(change: UiState.() -> UiState = { this }) {
         state = broken.copy(microphone = MicAccess.ASKABLE, fixes = Fixes(list = true)).change()
-        composeRule.setContent { CrosstuneTheme { FixesPage(state, actions) } }
+        composeRule.setContent {
+            CrosstuneTheme {
+                colors = MaterialTheme.colorScheme
+                FixesPage(state, actions)
+            }
+        }
         composeRule.waitForIdle()
     }
 
@@ -148,6 +162,9 @@ class FixStepsTest {
     fun allowingLinksShowsEachPhonesOwnPageAndOtherPhonesInWords() {
         showSteps(Need.Links)
         assertShown("1", "2", tap(R.string.android_add_link), string(R.string.fix_step_tick_then, string(R.string.android_add)))
+        // Each number is drawn in its circle.
+        composeRule.onNode(hasText("1")).assertIsDisplayed()
+        composeRule.onNode(hasText("2")).assertIsDisplayed()
         assertEquals(2, pictures())
         // Android's own page, which the one button opens.
         click(string(R.string.fix_open_settings))
@@ -358,6 +375,10 @@ class FixStepsTest {
         steps(Need.StopApp(spotify)) { copy(unapprovedHosts = null, blockingApps = null) }
         composeRule.waitForIdle()
         assertShown(string(R.string.fix_step_set, string(R.string.android_open_supported_links), string(R.string.android_dont_open_in_this_app)))
+        // Its test link is tried too.
+        done.clear()
+        click(string(R.string.fix_try_link))
+        assertEquals(listOf("try app:${spotify.packageName}"), done)
 
         // Nothing to test with when no links are opened.
         steps(Need.Links) { copy(intercepted = emptySet(), unapprovedHosts = null) }
@@ -382,10 +403,11 @@ class FixStepsTest {
         composeRule.waitForIdle()
         assertEquals(listOf("next"), done)
 
-        // Alone, there's nothing to count.
+        // Alone, there's nothing to count, and with no one tap that failed, nothing failed to say.
         steps(Need.Follow)
         composeRule.waitForIdle()
         assertFalse(shown(string(R.string.setup_step, 1, 1)))
+        assertFalse(shown(string(R.string.fix_failed)))
     }
 
     @Test
@@ -415,9 +437,67 @@ class FixStepsTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun eachRowHasARedDotUntilItsDoneAndACheckOnceItIsAndNoMarkWhereAndroidCantTell() {
+        val checks = listOf(Check(Need.Links, false), Check(Need.StopApp(spotify), null), Check(Need.Follow, true))
+        composeRule.setContent {
+            CrosstuneTheme {
+                colors = MaterialTheme.colorScheme
+                FixList(checks) {}
+            }
+        }
+        composeRule.waitForIdle()
+        val image = composeRule.onRoot().captureToImage().toPixelMap()
+        // The colors at the end of the row, where its mark is.
+        fun mark(title: String): Set<Color> {
+            val row = composeRule.onNode(hasText(title)).fetchSemanticsNode().boundsInRoot
+            val end = with(composeRule.density) { 56.dp.toPx() }
+            return ((row.right - end).toInt() until row.right.toInt()).flatMap { x ->
+                (row.top.toInt() until row.bottom.toInt()).map { y -> image[x, y] }
+            }.toSet()
+        }
+        val scheme = checkNotNull(colors)
+        val broken = mark(string(R.string.setup_check_allow))
+        assertTrue(scheme.error in broken)
+        assertFalse(scheme.primary in broken)
+        val unknown = mark(string(R.string.setup_check_app, "Spotify"))
+        assertFalse(scheme.error in unknown)
+        assertFalse(scheme.primary in unknown)
+        val fixed = mark(string(R.string.follow_help_title))
+        assertTrue(scheme.primary in fixed)
+        assertFalse(scheme.error in fixed)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theBarEndsInAChevronThatSaysItOpensTheList() {
+        composeRule.setContent {
+            CrosstuneTheme {
+                colors = MaterialTheme.colorScheme
+                FixBar(2, onClick = {})
+            }
+        }
+        composeRule.waitForIdle()
+        val image = composeRule.onRoot().captureToImage().toPixelMap()
+        // Past the title and the 12dp between them, a 24dp chevron.
+        val title = composeRule.onNodeWithText(string(R.string.fix_title), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val (gap, side) = with(composeRule.density) { 12.dp.toPx() to 24.dp.toPx() }
+        val start = (title.right + gap).toInt()
+        val chevron = (start until (start + side).toInt()).flatMap { x ->
+            (title.top.toInt() until title.bottom.toInt()).map { y -> image[x, y] }
+        }.toSet()
+        // The bar's own color around it, and the chevron drawn over it.
+        val bar = checkNotNull(colors).errorContainer
+        assertTrue(bar in chevron)
+        assertTrue(chevron.any { it != bar })
+    }
+
+    @Test
     fun withShizukuOrRootItsAllFixedInOneTapAndSaysWhatDidIt() {
         showList { copy(canSetUpInOneTap = true) }
         assertShown(string(R.string.fix_with_shizuku))
+        assertEquals(checkNotNull(colors).onSurfaceVariant, textColor(string(R.string.fix_with_shizuku)))
+        assertEquals(0, working())
         click(string(R.string.fix_all))
         assertEquals(listOf("one tap"), done)
 
@@ -425,16 +505,30 @@ class FixStepsTest {
         composeRule.waitForIdle()
         assertShown(string(R.string.fix_with_root))
 
-        // Busy, it waits.
+        // Busy, it waits, and shows that it's at work.
         state = state.copy(settingUpInOneTap = true)
         composeRule.waitForIdle()
         composeRule.onNodeWithText(string(R.string.fix_all)).assertIsNotEnabled()
+        assertEquals(1, working())
 
         // What it couldn't is left to do one by one, which it says.
         state = state.copy(settingUpInOneTap = false, oneTapFailed = true)
         composeRule.waitForIdle()
         assertShown(string(R.string.fix_failed), string(R.string.fix_one_by_one))
         assertFalse(shown(string(R.string.fix_all)))
+        assertEquals(0, working())
+        // A problem, so in the error's color.
+        assertEquals(checkNotNull(colors).error, textColor(string(R.string.fix_failed)))
+    }
+
+    /** How many things show they're at work. */
+    private fun working() = composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo), useUnmergedTree = true).fetchSemanticsNodes().size
+
+    /** The color [text] is drawn in. */
+    private fun textColor(text: String): Color {
+        val layouts = mutableListOf<TextLayoutResult>()
+        composeRule.onNode(hasText(text), useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        return layouts.single().layoutInput.style.color
     }
 
     @Test
@@ -654,5 +748,9 @@ class FixStepsTest {
         assertEquals(MusicService.SPOTIFY, old.testService(Need.StopApp(spotify)))
         assertEquals(MusicService.SPOTIFY, old.testService(Need.Links))
         assertNull(UiState().testService(Need.Links))
+        // An app in the way is tried with a link of its own, when Crosstune opens those, else the first it does.
+        val deezer = LinkApp(MusicService.DEEZER.packageName, "Deezer")
+        assertEquals(MusicService.DEEZER, old.copy(intercepted = setOf(MusicService.SPOTIFY, MusicService.DEEZER)).testService(Need.StopApp(deezer)))
+        assertEquals(MusicService.SPOTIFY, old.testService(Need.StopApp(deezer)))
     }
 }
