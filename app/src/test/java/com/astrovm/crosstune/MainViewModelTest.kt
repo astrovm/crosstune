@@ -4379,6 +4379,49 @@ class MainViewModelTest {
     }
 
     @Test
+    fun sentencesStillOnTheirWayStopOnceAnotherWordIsLookedUpOrTheWordIsClosed() {
+        val leaving = mapOf<String, (Tutoring) -> Unit>("another word" to { it.lookUpWord(Word("Two"), 1) }, "the word closed" to { it.dismissWord() })
+        for ((name, leave) in leaving) {
+            val openAi = FakeOpenAi(System::currentTimeMillis)
+            val backend = FakeSpotify()
+            val release = CountDownLatch(1)
+            val cancelled = java.util.concurrent.atomic.AtomicInteger()
+            val client = backend.client().newBuilder().eventListener(object : EventListener() {
+                override fun canceled(call: Call) {
+                    if (call.request().url.toString() == ChatGpt.RESPONSES_URL) cancelled.incrementAndGet()
+                }
+            }).build()
+            val account = account(openAi, accountFile(), signedIn = true, backend = backend, client = client)
+            val answers = LookupCache(File.createTempFile("left-sentences", ".json", app.cacheDir).apply { delete() }, Dispatchers.Unconfined)
+            val translator = Translator(fake.client(), answers, Dispatchers.Unconfined)
+            val model = lyricsModel(FakePlayback(), translator = translator, chatGpt = account, tutor = ChatGptTutor(account, answers))
+            until("read the account") { model.uiState.chatGpt.email != null }
+            val asked = CountDownLatch(1)
+            openAi.reply = { request ->
+                val instructions = request.getString("instructions")
+                if ("example sentences" in instructions) {
+                    asked.countDown()
+                    check(release.await(15, TimeUnit.SECONDS)) { "The test did not release the sentences" }
+                }
+                200 to FakeOpenAi.stream(if ("a word in it" in instructions) """{"meaning": "uno", "type": "number"}""" else "An answer")
+            }
+            try {
+                model.tutoring.lookUpWord(Word("One"), 0)
+                until("found what the word means") { model.uiState.word?.meaning == "uno" }
+                model.tutoring.findExamples(0)
+                assertTrue(name, asked.await(15, TimeUnit.SECONDS))
+                leave(model.tutoring)
+                assertNull(name, model.uiState.learning.examples)
+                until("stopped the sentences for $name") { cancelled.get() == 1 }
+            } finally {
+                release.countDown()
+            }
+            idle()
+            assertNull(name, model.uiState.learning.examples)
+        }
+    }
+
+    @Test
     fun whatTheSongCoversIsAskedOnceAtATimeAndAgainOnlyIfItWasntFound() {
         val openAi = FakeOpenAi(System::currentTimeMillis)
         val account = account(openAi, accountFile(), signedIn = true, backend = FakeSpotify())
