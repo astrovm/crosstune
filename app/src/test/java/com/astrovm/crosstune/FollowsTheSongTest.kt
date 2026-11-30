@@ -702,6 +702,32 @@ class FollowsTheSongTest {
     }
 
     @Test
+    fun theLineLitCatchesUpWithASongThatPassedALineBeforeTheScreenStartedFollowingIt() {
+        val lines = linesOf("Song", 10)
+        val lit = mutableListOf<Int>()
+        var slowFor = 0L
+        following = pausedAt(0)
+        show {
+            lit += rememberSungLine(lines, following, byEar = false)
+            // The rest of a screen, slow to compose this once: the song plays on before what's composed starts following it.
+            if (slowFor > 0) {
+                HeldSystemClock.moveOn(slowFor)
+                slowFor = 0
+            }
+        }
+        // The song starts playing 100 ms before its second line, and the screen takes 200 ms to compose.
+        following = playingFrom(2_900 - FRAME_MS)
+        slowFor = 200
+        nextFrame()
+        // Composed with the line the song was on as composing started.
+        assertEquals(listOf(0, 0), lit)
+        // Once it follows the song, the line the song is on now is lit, before any wait for a line ends: a frame is far
+        // less than the 2.8 s till the third line, or the 100 ms the second was away as composing started.
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(listOf(0, 0, 1), lit)
+    }
+
+    @Test
     fun theFloatingWordsShowTheNextSongsLineFromTheFirstFrame() {
         lyricLines = linesOf("Old", 60)
         following = pausedAt(158_000)
