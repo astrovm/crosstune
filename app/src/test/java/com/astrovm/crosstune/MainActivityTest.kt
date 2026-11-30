@@ -3383,6 +3383,22 @@ class MainActivityTest {
     }
 
     @Test
+    fun pasteWithAClipThatHasNoItemsExplains() {
+        launch()
+        val clipboard = app.getSystemService(ClipboardManager::class.java)
+        val clip = ClipData.newPlainText("Music link", "https://open.spotify.com/track/$TRACK_ID")
+        // The public constructor adds an item. Model a clip read back with an empty item list.
+        org.robolectric.util.ReflectionHelpers.getField<MutableList<ClipData.Item>>(clip, "mItems").clear()
+        clipboard.setPrimaryClip(clip)
+        assertEquals(0, clipboard.primaryClip?.itemCount)
+
+        click(string(R.string.paste_button))
+
+        assertTextShown(string(R.string.error_clipboard_empty))
+        assertTrue(fake.requestedUrls.isEmpty())
+    }
+
+    @Test
     fun resultShowsTheCoverWhenItLoads() {
         fake.handler = { request ->
             if (request.url.host == "img.example") {
