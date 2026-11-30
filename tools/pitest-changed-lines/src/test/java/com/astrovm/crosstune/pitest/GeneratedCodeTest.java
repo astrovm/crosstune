@@ -79,6 +79,72 @@ public class GeneratedCodeTest {
         assertTrue(generated(method, Opcodes.IFEQ));
     }
 
+    /** As Kotlin writes "(mask and 112) == 32" for Compose: a jump over a 1, then a 0, left on the stack to be or-ed. */
+    private static void compared(MethodNode m, int local) {
+        Label other = new Label();
+        Label join = new Label();
+        m.visitVarInsn(Opcodes.ILOAD, local);
+        m.visitIntInsn(Opcodes.BIPUSH, 112);
+        m.visitInsn(Opcodes.IAND);
+        m.visitIntInsn(Opcodes.BIPUSH, 32);
+        m.visitJumpInsn(Opcodes.IF_ICMPNE, other);
+        m.visitInsn(Opcodes.ICONST_1);
+        m.visitJumpInsn(Opcodes.GOTO, join);
+        m.visitLabel(other);
+        m.visitInsn(Opcodes.ICONST_0);
+        m.visitLabel(join);
+    }
+
+    @Test
+    public void aMaskComparedAndOrdWithAnotherCheckIsCompose() {
+        MethodNode method = checking(m -> {
+            compared(m, 2);
+            m.visitInsn(Opcodes.ICONST_0);
+            m.visitInsn(Opcodes.IOR);
+        });
+        assertTrue(generated(method, Opcodes.IOR));
+    }
+
+    @Test
+    public void theAppsOwnNumberComparedAndOrdIsntCompose() {
+        MethodNode method = checking(m -> {
+            compared(m, 0);
+            m.visitInsn(Opcodes.ICONST_0);
+            m.visitInsn(Opcodes.IOR);
+        });
+        assertFalse(generated(method, Opcodes.IOR));
+    }
+
+    @Test
+    public void whetherAComposableReadAnythingToBeDrawnAgainIsCompose() {
+        MethodNode method = checking(m -> {
+            Label none = new Label();
+            m.visitVarInsn(Opcodes.ALOAD, 1);
+            m.visitMethodInsn(Opcodes.INVOKEINTERFACE, "androidx/compose/runtime/Composer", "endRestartGroup", "()Landroidx/compose/runtime/ScopeUpdateScope;", true);
+            m.visitVarInsn(Opcodes.ASTORE, 3);
+            m.visitVarInsn(Opcodes.ALOAD, 3);
+            m.visitJumpInsn(Opcodes.IFNULL, none);
+            m.visitLabel(none);
+            m.visitInsn(Opcodes.ICONST_0);
+        });
+        assertTrue(generated(method, Opcodes.IFNULL));
+    }
+
+    @Test
+    public void whatsRememberedAndCheckedForNullIsTheApps() {
+        MethodNode method = checking(m -> {
+            Label none = new Label();
+            m.visitVarInsn(Opcodes.ALOAD, 1);
+            m.visitMethodInsn(Opcodes.INVOKEINTERFACE, "androidx/compose/runtime/Composer", "rememberedValue", "()Ljava/lang/Object;", true);
+            m.visitVarInsn(Opcodes.ASTORE, 3);
+            m.visitVarInsn(Opcodes.ALOAD, 3);
+            m.visitJumpInsn(Opcodes.IFNULL, none);
+            m.visitLabel(none);
+            m.visitInsn(Opcodes.ICONST_0);
+        });
+        assertFalse(generated(method, Opcodes.IFNULL));
+    }
+
     @Test
     public void whetherACallSuspendedIsKotlins() {
         MethodNode method = returning(m -> {

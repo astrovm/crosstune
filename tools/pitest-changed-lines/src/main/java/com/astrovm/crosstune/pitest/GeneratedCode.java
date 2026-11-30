@@ -82,8 +82,34 @@ final class GeneratedCode {
             if (source.getOpcode() == Opcodes.ILOAD && generated((VarInsnNode) source, seen)) return true;
             if (source.getOpcode() == Opcodes.ALOAD && heldKotlinsOwn((VarInsnNode) source)) return true;
             if (arithmetic(source.getOpcode()) && takesGenerated(source, seen)) return true;
+            if (source.getOpcode() == Opcodes.ICONST_0 || source.getOpcode() == Opcodes.ICONST_1) {
+                AbstractInsnNode test = tested(source);
+                if (test != null && takesGenerated(test, seen)) return true;
+            }
         }
         return false;
+    }
+
+    /**
+     * The jump that decides a true or a false pushed by Kotlin's ternary for a comparison, as in
+     * "($dirty and 112) == 32": a jump over the 1, or the 0 after a 1 pushed and jumped past, when it comes first.
+     * Null where [push] isn't one of those.
+     */
+    private AbstractInsnNode tested(AbstractInsnNode push) {
+        AbstractInsnNode before = real(push.getPrevious());
+        if (before != null && before.getOpcode() == Opcodes.GOTO) before = real(before.getPrevious());
+        if (before != null && before.getOpcode() == Opcodes.ICONST_1) before = real(before.getPrevious());
+        return before != null && isJump(before.getOpcode()) ? before : null;
+    }
+
+    private static AbstractInsnNode real(AbstractInsnNode insn) {
+        AbstractInsnNode at = insn;
+        while (at != null && at.getOpcode() < 0) at = at.getPrevious();
+        return at;
+    }
+
+    private static boolean isJump(int opcode) {
+        return opcode >= Opcodes.IFEQ && opcode <= Opcodes.IF_ACMPNE || opcode == Opcodes.IFNULL || opcode == Opcodes.IFNONNULL;
     }
 
     /** Compose's: a call on the Composer, or whether a class is stable. */
@@ -118,18 +144,23 @@ final class GeneratedCode {
     }
 
     /**
-     * An object local holding the coroutine's marker or Unit. Only those are followed into object
-     * locals, as the app's own values come from Compose's calls too, like what's remembered.
+     * An object local holding the coroutine's marker or Unit, or the composable's restart scope. Only those are
+     * followed into object locals, as the app's own values come from Compose's calls too, like what's remembered.
      */
     private boolean heldKotlinsOwn(VarInsnNode load) {
         for (AbstractInsnNode store : storesTo(load)) {
             Frame<SourceValue> frame = frames[method.instructions.indexOf(store)];
             if (store.getOpcode() != Opcodes.ASTORE || frame == null) continue;
             for (AbstractInsnNode source : frame.getStack(frame.getStackSize() - 1).insns) {
-                if (kotlinsOwn(source)) return true;
+                if (kotlinsOwn(source) || endsRestartGroup(source)) return true;
             }
         }
         return false;
+    }
+
+    /** What a composable ends its restart group with: the scope to tell how to draw it again, or null when it read nothing. */
+    private static boolean endsRestartGroup(AbstractInsnNode source) {
+        return source instanceof MethodInsnNode && ((MethodInsnNode) source).name.equals("endRestartGroup") && COMPOSER.contains(((MethodInsnNode) source).owner);
     }
 
     private Set<AbstractInsnNode> storesTo(VarInsnNode load) {

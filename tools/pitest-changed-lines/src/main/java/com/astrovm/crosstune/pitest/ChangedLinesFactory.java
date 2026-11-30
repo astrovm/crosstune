@@ -95,7 +95,8 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
         /**
          * What Kotlin and Compose add to the app's code, which no test of the app's behavior can tell
          * is changed: Kotlin's null checks and a coroutine's checks on its result, and what Compose
-         * adds to a composable to skip it and trace it, which only makes it slower. Calls are named in
+         * adds to a composable to skip it, trace it and say how to draw it again when what it read changes, which only
+         * makes it slower, and a composable that reads nothing never has it drawn again. Calls are named in
          * their mutants' descriptions; the rest is told by GeneratedCode.
          */
         private boolean isJunk(MutationDetails mutation) {
@@ -104,6 +105,7 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
                 || description.contains("kotlin/ResultKt")
                 || description.contains("androidx/compose/runtime/Composer")
                 || description.contains("androidx/compose/runtime/ComposerKt")
+                || description.contains("androidx/compose/runtime/ScopeUpdateScope::updateScope")
                 || isBridge(mutation)
                 || isGenerated(mutation);
         }

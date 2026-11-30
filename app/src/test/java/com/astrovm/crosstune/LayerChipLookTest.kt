@@ -107,4 +107,29 @@ class LayerChipLookTest {
         assertTrue(pill.has(host.colors.onSurface.toArgb()))
         assertTrue(!pill.has(host.colors.onSecondaryContainer.toArgb()))
     }
+
+    /** Whether [bitmap] has [color] in the part of the chip [fromX] to [toX] across and [fromY] to [toY] down, in dp at [scale] pixels each. */
+    private fun Bitmap.hasIn(color: Int, scale: Int, fromX: Int, toX: Int, fromY: Int, toY: Int): Boolean =
+        (fromY * scale until minOf(toY * scale, height)).any { y -> (fromX * scale until minOf(toX * scale, width)).any { x -> getPixel(x, y) == color } }
+
+    @Test
+    @Config(qualifiers = "en-w1000dp-h800dp-xxhdpi")
+    fun theTranslationIconIsDrawnOverItsLabelInARow() {
+        val (host, chip) = chipLook(on = false)
+        val color = host.colors.onSurfaceVariant.toArgb()
+        // In a row an icon is 8 dp under the chip's top and 24 dp tall; its label is under that.
+        val middle = chip.width / 6
+        assertTrue(chip.hasIn(color, 3, middle - 15, middle + 15, 8, 30))
+    }
+
+    @Test
+    @Config(qualifiers = "en-w1000dp-h800dp-xxhdpi")
+    fun theTranslationIconIsDrawnBesideItsLabelInAStack() {
+        val host = OptionsHost(composeRule)
+        host.learning = Learning(script = Script.JAPANESE)
+        host.show(150.dp)
+        val chip = composeRule.named(translation).captureToImage().asAndroidBitmap()
+        // In a stack the icon is 12 dp from the chip's start, in a box of 24 dp, and the label starts 12 dp after that.
+        assertTrue(chip.hasIn(host.colors.onSurfaceVariant.toArgb(), 3, 12, 36, 8, 40))
+    }
 }

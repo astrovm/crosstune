@@ -46,6 +46,18 @@ public class ChangedLinesFactoryTest {
         changed.end();
     }
 
+    @Test
+    public void composesRestartOfAComposableOnChangedLinesIsntMutatedButTheAppsOwnCallIs() throws IOException {
+        MutationInterceptor changed = interceptor(List.of("com/astrovm/crosstune/Words.kt:" + LINE));
+        changed.begin(new ClassTree(words()));
+        List<MutationDetails> kept = List.copyOf(changed.intercept(List.of(
+            described("getLength", "removed call to androidx/compose/runtime/ScopeUpdateScope::updateScope"),
+            described("getLength", "removed call to com/astrovm/crosstune/Songs::play")
+        ), null));
+        changed.end();
+        assertEquals(List.of("removed call to com/astrovm/crosstune/Songs::play"), kept.stream().map(MutationDetails::getDescription).collect(Collectors.toList()));
+    }
+
     private static MutationInterceptor interceptor(List<String> lines) throws IOException {
         Path file = Files.createTempFile("changed", ".txt");
         file.toFile().deleteOnExit();
@@ -56,8 +68,13 @@ public class ChangedLinesFactoryTest {
 
     /** A mutant of [method]'s return, on [LINE]. */
     private static MutationDetails returning(String method) {
+        return described(method, "replaced int return with 0");
+    }
+
+    /** A mutant of [method], described as [description], on [LINE]. */
+    private static MutationDetails described(String method, String description) {
         Location location = Location.location(ClassName.fromString(WORDS), method, "()I");
-        return new MutationDetails(new MutationIdentifier(location, 1, "PRIMITIVE_RETURNS"), "Words.kt", "replaced int return with 0", LINE, 0);
+        return new MutationDetails(new MutationIdentifier(location, 1, "PRIMITIVE_RETURNS"), "Words.kt", description, LINE, 0);
     }
 
     /** As Kotlin writes it: getLength(), the app's, and length(), a public final bridge to it, not synthetic, both on [LINE]. */

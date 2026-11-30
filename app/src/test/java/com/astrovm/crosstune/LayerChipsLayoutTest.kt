@@ -127,4 +127,33 @@ class LayerChipsLayoutTest {
         composeRule.waitForIdle()
         chips[2].assertIsFocused()
     }
+
+    /** Each chip shows its label and its letter, whichever way the chips lie; the translation chip's icon has no words to find. */
+    private fun assertWordsShown(script: Script, letters: List<String>) {
+        composeRule.openLearnMenu(script, actions)
+        chipsOf(script).zip(letters + listOf("")).forEach { (chip, letter) ->
+            composeRule.textIn(chip.description, chip.label).assertExists()
+            if (letter.isNotEmpty()) composeRule.textIn(chip.description, letter).assertExists()
+        }
+    }
+
+    @Test
+    fun inARowEachJapaneseChipShowsItsLabelAndLetter() = assertWordsShown(Script.JAPANESE, listOf("あ", "Aa"))
+
+    @Test
+    @Config(qualifiers = "de-w360dp-h800dp", fontScale = 2f)
+    fun inAStackEachJapaneseChipShowsItsLabelAndLetter() = assertWordsShown(Script.JAPANESE, listOf("あ", "Aa"))
+
+    @Test
+    fun inARowEachChineseChipShowsItsLabelAndLetter() = assertWordsShown(Script.CHINESE, listOf("拼", "Aa"))
+
+    @Test
+    @Config(qualifiers = "de-w360dp-h800dp", fontScale = 2f)
+    fun inAStackEachChineseChipShowsItsLabelAndLetter() = assertWordsShown(Script.CHINESE, listOf("拼", "Aa"))
+
+    @Test
+    fun wordsInLatinLettersHaveOnlyTheTranslationChipWithItsLabel() {
+        composeRule.openLearnMenu(null, actions)
+        chipsOf(null).single().let { composeRule.textIn(it.description, it.label).assertExists() }
+    }
 }
