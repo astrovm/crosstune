@@ -99,7 +99,10 @@ internal class OfflineKeeping(
         uiState = uiState.copy(keptOffline = kept, offlineUsedBytes = used)
     }
 
-    private var keeping: Job? = null
+    /** The fetching going on, which a test waits to be over. */
+    @VisibleForTesting
+    internal var keeping: Job? = null
+        private set
 
     /** Asked to fetch while fetching, as when a network comes back while the last one fails, it goes round again. */
     private var fetchAgain = false

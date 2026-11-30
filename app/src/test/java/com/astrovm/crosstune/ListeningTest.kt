@@ -2901,8 +2901,7 @@ class ListeningTest {
         fake.requestedUrls.clear()
         click(string(R.string.keep_offline))
         waitUntil(TIMEOUT_MS) { fake.requestedUrls.any { "ultimate-guitar.com" in it } }
-        val field = MainViewModel::class.java.getDeclaredField("keepingOffline").apply { isAccessible = true }
-        val job = composeRule.runOnIdle { field.get(controllerModel()) as kotlinx.coroutines.Job }
+        val job = composeRule.runOnIdle { checkNotNull(controllerModel().offlineKeeping.keeping) { "Expected the fetching to have started" } }
         waitUntil(TIMEOUT_MS) { job.isCompleted }
         assertFalse(composeRule.runOnIdle { controllerModel().uiState.keptOffline.single().done })
         assertFalse(keepingSays(R.string.kept_offline))
