@@ -1105,7 +1105,7 @@ private fun rememberStackedSize(labels: List<Pair<String, Int>>, width: Int): Te
     return remember(widthOf, style, density, labels, width) {
         val largest = style.fontSize.value
         val smallest = minOf(largest / density.fontScale, largest)
-        val sizes = generateSequence(largest) { it - STACKED_STEP }.takeWhile { it >= smallest }
+        val sizes = (0..((largest - smallest) / STACKED_STEP).toInt()).map { largest - it * STACKED_STEP }
         sizes.firstOrNull { size -> labels.all { (label, after) -> widthOf(label, style.copy(fontSize = size.sp)) <= width - beside - after } }.let { (it ?: smallest).sp }
     }
 }
