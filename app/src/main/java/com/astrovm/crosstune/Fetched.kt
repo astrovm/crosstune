@@ -11,7 +11,10 @@ import java.security.MessageDigest
  * Fetches [url] into [file], and keeps it only when it's the very file it was tried with, by its
  * [sha256]: one cut short or changed is no use. Written to a part first, so [file] is whole or not there.
  */
-internal fun OkHttpClient.fetchChecked(url: String, sha256: String, file: File, openPart: (File) -> OutputStream = File::outputStream): Boolean {
+internal fun OkHttpClient.fetchChecked(url: String, sha256: String, file: File): Boolean =
+    fetchChecked(url, sha256, file, File::outputStream)
+
+internal fun OkHttpClient.fetchChecked(url: String, sha256: String, file: File, openPart: (File) -> OutputStream): Boolean {
     file.parentFile?.mkdirs()
     val part = File(file.path + ".part")
     try {
