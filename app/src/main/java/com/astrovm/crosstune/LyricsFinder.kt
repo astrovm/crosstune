@@ -766,15 +766,22 @@ internal class LyricsFinder(
             copiesNamed(metadata, metadata.title, timeoutMs).firstNotNullOfOrNull { timedAs(it) }?.let { return borrowing(found, it) }
         }
         if (bare == null || rough.isEmpty()) return null
-        val lengthMs = withTimeoutOrNull(timeoutMs) { inStore(metadata) }?.lengthMs
-        val timings = TimingEvidence.independent(copiesNamed(metadata, bare, timeoutMs)
-            .filter { copy -> lengthMs == null || copy.lengthMs()?.let { abs(it - lengthMs) <= SAME_TAKE_LENGTH_MS } != false }
-            .distinctBy { copy -> copy.synced().filter { it.text.isNotBlank() }.map { it.timeMs } }
-            .mapNotNull { timedAs(it) })
+        val timings = TimingEvidence.independent(takesNamed(metadata, bare, timeoutMs).mapNotNull { timedAs(it) })
         if (!wellTimed) return timings.firstOrNull { BorrowedTimings.agrees(rough, it) }?.let { borrowing(found, it) }
         // Well timed, the words are kept unless two copies agree with each other, and neither with them.
         val agreed = timings.firstOrNull { one -> timings.count { BorrowedTimings.agrees(one, it, CLOSE_MS) } >= 2 } ?: return null
         return if (BorrowedTimings.agrees(rough, agreed, CLOSE_MS * 2)) null else borrowing(found, agreed)
+    }
+
+    /**
+     * LRCLIB's copies of [metadata]'s song under its [bare] name that may be the same take: about as long
+     * as the song, where a store says how long it is, and one for each timing.
+     */
+    private suspend fun takesNamed(metadata: MusicMetadata, bare: String, timeoutMs: Long): List<Answer> {
+        val lengthMs = withTimeoutOrNull(timeoutMs) { inStore(metadata) }?.lengthMs
+        return copiesNamed(metadata, bare, timeoutMs)
+            .filter { copy -> lengthMs == null || copy.lengthMs()?.let { abs(it - lengthMs) <= SAME_TAKE_LENGTH_MS } != false }
+            .distinctBy { copy -> copy.synced().filter { it.text.isNotBlank() }.map { it.timeMs } }
     }
 
     /** [found]'s words with [lines], LRCLIB's timing for them. */
