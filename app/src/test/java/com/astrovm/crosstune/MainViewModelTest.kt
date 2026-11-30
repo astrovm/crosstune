@@ -3599,6 +3599,20 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aRepeatedLineGoesBackRightAtItsEndOnceTheAppHadASecondToMove() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        model.repeatLine(0)
+        // Held right where the line ends, as the next starts: back to its start, but not before the app had a second to move.
+        playback.playing.value = following().copy(clock = PlaybackClock(10_000, android.os.SystemClock.elapsedRealtime(), playing = false))
+        idle()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(900))
+        assertEquals(listOf(0L), playback.seeks.toList())
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+        assertEquals(listOf(0L, 0L), playback.seeks.toList())
+    }
+
+    @Test
     fun linesOfTheWordsAreKeptAndLetGo() {
         val playback = FakePlayback()
         val model = lyricsModel(playback)
@@ -7103,7 +7117,7 @@ class MainViewModelTest {
     }
 
     @Test
-    fun aPlaylistsSongsShowTheirCoversAsFoundAndKeepThemInRecentWhenLeftPartway() {
+    fun aPlaylistsSongsShowTheirCoversAsFoundKeepThemInRecentWhenLeftPartwayAndFindTheRestWhenOpenedAgain() {
         val embed = """<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{"trackList":[
             {"title":"First Song","subtitle":"Band"},{"title":"Second Song","subtitle":"Band"}]}}}}}}</script>"""
         fun deezer(title: String) = """{"data":[{"title":"$title","artist":{"name":"Band"},"album":{"cover_big":"https://covers.test/$title"}}]}"""
@@ -7130,6 +7144,9 @@ class MainViewModelTest {
         Thread.sleep(200)
         pass(1_000)
         assertEquals(listOf("https://covers.test/First Song", null), model.uiState.history.single().metadata.tracks.map { it.artworkUrl })
+        // Opened again from Recent, the cover still missing is looked for.
+        model.showHistoryEntry(model.uiState.history.single())
+        until("the second cover shows") { model.uiState.result?.tracks?.getOrNull(1)?.artworkUrl == "https://covers.test/Second Song" }
     }
 
     /** The old watch must stop even when the chosen app keeps playing the same song. */

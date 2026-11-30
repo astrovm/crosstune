@@ -8699,6 +8699,8 @@ class ListeningTest {
         composeRule.waitForIdle()
         assertFalse(shown("[Stars]"))
         assertTrue(fake.requestedUrls.toString(), fake.requestedUrls.none { GOOGLE_TRANSLATE_HOST in it || "api.mymemory.translated.net" in it })
+        // Done with, not still translating.
+        assertFalse(controllerModel().uiState.learning.translating)
         // One in a language not picked is.
         language = "es"
         controllerModel().setUntranslated(setOf("en"))
