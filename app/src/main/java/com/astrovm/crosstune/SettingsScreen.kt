@@ -27,7 +27,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.focusable
-import androidx.compose.ui.draw.rotate
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.fillMaxSize
@@ -840,7 +839,7 @@ private fun LicensesPage(cache: LicenseCache?, onBack: () -> Unit) {
         val next = open - closing
         open = next
         focusedKey = "work:$closing"
-        scope.launch { returnToLicenceRow(closing, next, cache, listState, requesters) }
+        scope.launch { returnToLicenceRow(closing, next, units, listState, requesters) }
     }
     LazyPage(
         title = stringResource(R.string.settings_licenses),
@@ -889,17 +888,16 @@ private fun licenseWords(cache: LicenseCache?): Map<String, NoticeWords>? {
     return words
 }
 
-/** Scrolls to [name]'s row, once the licence under it has gone, and puts the remote there. */
+/** Scrolls to [name]'s row, once the licence under it has gone, and puts the remote there; [units] are the open licences' pieces. */
 private suspend fun returnToLicenceRow(
     name: String,
     open: List<String>,
-    cache: LicenseCache?,
+    units: Map<String, List<LicenseUnit>>,
     listState: LazyListState,
     requesters: Map<String, FocusRequester>
 ) {
     // The list still has the pieces until the next frame. The row's place is the one after they go.
     withFrameNanos { }
-    val units = open.associateWith { cache?.pieces(it).orEmpty() }
     listState.scrollToItem(licenseWorkIndex(name, open, units))
     val key = "work:$name"
     snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { it.key == key } }.first { it }
@@ -908,7 +906,7 @@ private suspend fun returnToLicenceRow(
 }
 
 /** How the licences' group looks: its color, its hairlines' and its rounded corners. */
-private class LicenseLook(val color: Color, val hairline: Color, val corner: CornerBasedShape) {
+private class LicenseLook(private val color: Color, val hairline: Color, val corner: CornerBasedShape) {
     private val square = CornerSize(0)
 
     /** The group's rounded box, drawn a row at a time, as only the rows on screen are drawn. */
@@ -982,8 +980,7 @@ private fun NoticeRow(notice: NoticeWords, open: Boolean, modifier: Modifier, on
                 )
             }
         }
-        val turn by animateFloatAsState(if (open) 180f else 0f, label = "license")
-        AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = 12.dp).size(20.dp).rotate(turn))
+        AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = 12.dp).size(20.dp).flipWhen(open))
     }
 }
 
@@ -1368,7 +1365,6 @@ internal fun VisualsPager(
             state = pager,
             contentPadding = PaddingValues(horizontal = 16.dp),
             pageSpacing = 8.dp,
-            key = { names[it] },
             modifier = Modifier.padding(padding).fillMaxSize()
         ) { page ->
             Box(Modifier.fillMaxSize().clip(MaterialTheme.shapes.large).background(Color.Black)) {
@@ -1702,8 +1698,7 @@ private class SourceSettings(
     /** YouTube and its frontends, which are mostly videos that aren't music. */
     val video: Boolean = false,
     /** For web frontends, the site they open videos on when picked as where to open things. */
-    val site: Destination.Alternative? = null,
-    val onSite: (String) -> Boolean = { false }
+    val site: Destination.Alternative? = null
 )
 
 @Composable
@@ -1754,8 +1749,7 @@ private fun sourceSettings(state: UiState, actions: ScreenActions): List<SourceS
             onToggle = null,
             onRule = { actions.onFrontendRuleChange(frontend, it) },
             video = true,
-            site = state.destinations.filterIsInstance<Destination.Alternative>().firstOrNull { it.frontend == frontend },
-            onSite = { actions.onFrontendInstanceChange(frontend, it) }
+            site = state.destinations.filterIsInstance<Destination.Alternative>().firstOrNull { it.frontend == frontend }
         )
     }
     return services + frontends
@@ -1880,7 +1874,7 @@ private fun SourcePage(
             }
             RuleMenu(item.rule, item.fallback, destinations, installed, item.onRule)
             item.site?.let { site ->
-                FrontendSiteRow(site, item.onSite)
+                FrontendSiteRow(site) { actions.onFrontendInstanceChange(site.frontend, it) }
             }
         }
         // Kept here even once they let Crosstune open the links, so the choice can be undone.

@@ -543,12 +543,13 @@ internal fun movedTo(kept: List<Ruby>, was: String, now: String): List<Ruby> {
         while (at < now.length) {
             val part = laid[at] ?: Ruby(now[at].toString())
             add(part)
-            at += part.text.length
+            // Each part laid has a letter. A step at the least, so no part could ever hold the line where it is.
+            at += maxOf(part.text.length, 1)
         }
     }
 }
 
-/** A saved reading with no letters has nowhere to go and would stop the new line from advancing. */
+/** A saved reading with no letters has nowhere to go, and would take a letter's place in the new line. */
 private fun List<Ruby>.readingsToMove() = placed().filter { (_, part) ->
     part.text.isNotEmpty() && part.by != null && part.reading != null
 }

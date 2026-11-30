@@ -576,6 +576,43 @@ public class GeneratedCodeTest {
     }
 
     @Test
+    public void onlyTheEntryCheckOfALoopDownAListsIndicesIsTheReversedIndicesEntry() {
+        assertTrue(GeneratedCode.reversedIndicesEntry(reversedIndices("java/util/Collection", "size", Opcodes.ICONST_M1, 6)[0]));
+        // The check that goes round again is the loop's own.
+        assertFalse(GeneratedCode.reversedIndicesEntry(reversedIndices("java/util/Collection", "size", Opcodes.ICONST_M1, 6)[1]));
+        // Another count, another offset or another local is another loop.
+        assertFalse(GeneratedCode.reversedIndicesEntry(reversedIndices("java/lang/String", "length", Opcodes.ICONST_M1, 6)[0]));
+        assertFalse(GeneratedCode.reversedIndicesEntry(reversedIndices("java/util/Collection", "isEmpty", Opcodes.ICONST_M1, 6)[0]));
+        assertFalse(GeneratedCode.reversedIndicesEntry(reversedIndices("java/util/Collection", "size", Opcodes.ICONST_1, 6)[0]));
+        assertFalse(GeneratedCode.reversedIndicesEntry(reversedIndices("java/util/Collection", "size", Opcodes.ICONST_M1, 7)[0]));
+    }
+
+    /** `for (i in list.indices.reversed())` as Kotlin writes it: its entry check, then the check at its end. */
+    private static AbstractInsnNode[] reversedIndices(String owner, String count, int offset, int loaded) {
+        MethodNode method = new MethodNode();
+        Label body = new Label();
+        Label done = new Label();
+        method.visitVarInsn(Opcodes.ALOAD, 1);
+        method.visitTypeInsn(Opcodes.CHECKCAST, owner);
+        method.visitMethodInsn(Opcodes.INVOKEINTERFACE, owner, count, "()I", true);
+        method.visitInsn(offset);
+        method.visitInsn(Opcodes.IADD);
+        method.visitVarInsn(Opcodes.ISTORE, 6);
+        method.visitInsn(Opcodes.ICONST_0);
+        method.visitVarInsn(Opcodes.ILOAD, loaded);
+        method.visitJumpInsn(Opcodes.IF_ICMPGT, done);
+        method.visitLabel(body);
+        method.visitIincInsn(6, -1);
+        method.visitInsn(Opcodes.ICONST_0);
+        method.visitVarInsn(Opcodes.ILOAD, 6);
+        method.visitJumpInsn(Opcodes.IF_ICMPGT, body);
+        method.visitLabel(done);
+        return new AbstractInsnNode[] {
+            method.instructions.get(index(method, Opcodes.IF_ICMPGT, false)), method.instructions.get(index(method, Opcodes.IF_ICMPGT, true))
+        };
+    }
+
+    @Test
     public void checkingForARestartScopeIsComposeEvenThroughALocalAndDup() {
         assertTrue(generated(nullCheck("endRestartGroup", "Landroidx/compose/runtime/ScopeUpdateScope;"), Opcodes.IFNULL));
         assertFalse(generated(nullCheck("rememberedValue", "Ljava/lang/Object;"), Opcodes.IFNULL));
@@ -611,6 +648,116 @@ public class GeneratedCodeTest {
             m.visitVarInsn(Opcodes.ILOAD, 4);
         });
         assertTrue(generated(method, Opcodes.IFEQ));
+    }
+
+    /** As Kotlin writes "(mask and 112) == 32" for Compose: a jump over a 1, then a 0, left on the stack to be or-ed. */
+    private static void compared(MethodNode m, int local) {
+        Label other = new Label();
+        Label join = new Label();
+        m.visitVarInsn(Opcodes.ILOAD, local);
+        m.visitIntInsn(Opcodes.BIPUSH, 112);
+        m.visitInsn(Opcodes.IAND);
+        m.visitIntInsn(Opcodes.BIPUSH, 32);
+        m.visitJumpInsn(Opcodes.IF_ICMPNE, other);
+        m.visitInsn(Opcodes.ICONST_1);
+        m.visitJumpInsn(Opcodes.GOTO, join);
+        m.visitLabel(other);
+        m.visitInsn(Opcodes.ICONST_0);
+        m.visitLabel(join);
+    }
+
+    @Test
+    public void aMaskComparedAndOrdWithAnotherCheckIsCompose() {
+        MethodNode method = checking(m -> {
+            compared(m, 2);
+            m.visitInsn(Opcodes.ICONST_0);
+            m.visitInsn(Opcodes.IOR);
+        });
+        assertTrue(generated(method, Opcodes.IOR));
+    }
+
+    @Test
+    public void theAppsOwnNumberComparedAndOrdIsntCompose() {
+        MethodNode method = checking(m -> {
+            compared(m, 0);
+            m.visitInsn(Opcodes.ICONST_0);
+            m.visitInsn(Opcodes.IOR);
+        });
+        assertFalse(generated(method, Opcodes.IOR));
+    }
+
+    @Test
+    public void whetherAComposableReadAnythingToBeDrawnAgainIsCompose() {
+        MethodNode method = checking(m -> {
+            Label none = new Label();
+            m.visitVarInsn(Opcodes.ALOAD, 1);
+            m.visitMethodInsn(Opcodes.INVOKEINTERFACE, "androidx/compose/runtime/Composer", "endRestartGroup", "()Landroidx/compose/runtime/ScopeUpdateScope;", true);
+            m.visitVarInsn(Opcodes.ASTORE, 3);
+            m.visitVarInsn(Opcodes.ALOAD, 3);
+            m.visitJumpInsn(Opcodes.IFNULL, none);
+            m.visitLabel(none);
+            m.visitInsn(Opcodes.ICONST_0);
+        });
+        assertTrue(generated(method, Opcodes.IFNULL));
+    }
+
+    @Test
+    public void aRestartScopeDuplicatedToBeCheckedForNullIsCompose() {
+        MethodNode method = checking(m -> {
+            Label none = new Label();
+            m.visitVarInsn(Opcodes.ALOAD, 1);
+            m.visitMethodInsn(Opcodes.INVOKEINTERFACE, "androidx/compose/runtime/Composer", "endRestartGroup", "()Landroidx/compose/runtime/ScopeUpdateScope;", true);
+            m.visitInsn(Opcodes.DUP);
+            m.visitJumpInsn(Opcodes.IFNULL, none);
+            m.visitLabel(none);
+            m.visitInsn(Opcodes.POP);
+            m.visitInsn(Opcodes.ICONST_0);
+        });
+        assertTrue(generated(method, Opcodes.IFNULL));
+    }
+
+    @Test
+    public void theLastIntAfterTheComposerIsComposesDefaultsEvenWithoutAName() {
+        MethodNode method = unnamed(3);
+        assertTrue(generated(method, Opcodes.IAND));
+    }
+
+    @Test
+    public void anIntBeforeTheComposerIsTheAppsEvenWithoutAName() {
+        MethodNode method = unnamed(0);
+        assertFalse(generated(method, Opcodes.IAND));
+    }
+
+    /** A composable with no local variable table, as the compiler leaves the mask of defaults out of it: loads local [local], ands it, checks it. */
+    private static MethodNode unnamed(int local) {
+        MethodNode m = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "Screen", "(ILandroidx/compose/runtime/Composer;II)V", null, null);
+        Label skip = new Label();
+        m.visitCode();
+        m.visitVarInsn(Opcodes.ILOAD, local);
+        m.visitIntInsn(Opcodes.BIPUSH, 8);
+        m.visitInsn(Opcodes.IAND);
+        m.visitJumpInsn(Opcodes.IFEQ, skip);
+        m.visitInsn(Opcodes.NOP);
+        m.visitLabel(skip);
+        m.visitInsn(Opcodes.RETURN);
+        m.visitMaxs(2, 4);
+        m.visitEnd();
+        return m;
+    }
+
+    @Test
+    public void whatsRememberedAndCheckedForNullIsTheApps() {
+        MethodNode method = checking(m -> {
+            Label none = new Label();
+            m.visitVarInsn(Opcodes.ALOAD, 1);
+            m.visitMethodInsn(Opcodes.INVOKEINTERFACE, "androidx/compose/runtime/Composer", "rememberedValue", "()Ljava/lang/Object;", true);
+            m.visitVarInsn(Opcodes.ASTORE, 3);
+            m.visitVarInsn(Opcodes.ALOAD, 3);
+            m.visitJumpInsn(Opcodes.IFNULL, none);
+            m.visitLabel(none);
+            m.visitInsn(Opcodes.ICONST_0);
+        });
+        assertFalse(generated(method, Opcodes.IFNULL));
     }
 
     @Test

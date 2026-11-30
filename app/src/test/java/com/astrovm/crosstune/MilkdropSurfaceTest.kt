@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import android.graphics.PixelFormat
 import android.graphics.SurfaceTexture
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -21,10 +22,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
@@ -74,6 +77,19 @@ class MilkdropSurfaceTest {
 
     private fun nextCall() = calls.poll(5, TimeUnit.SECONDS)
 
+    // A broken renderer lock must fail a callback deadline, not keep the test process alive.
+    private val callbacks = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "Test surface callbacks").apply { isDaemon = true }
+    }
+
+    /** What Android tells the view, on a thread of its own, as from the screen. */
+    private fun <T> changeWindow(change: () -> T): T = callbacks.submit<T> { change() }.get(2, TimeUnit.SECONDS)
+
+    @After
+    fun stopCallbacks() {
+        callbacks.shutdownNow()
+    }
+
     @Test(timeout = 20_000)
     fun itDrawsAtTheSurfaceSizeOrTheRequestedSizeWhenAndroidDoesNotKnowIt() {
         Windows.waitForVisibility = true
@@ -86,11 +102,11 @@ class MilkdropSurfaceTest {
         }
         fun nextFrame(width: Int?, height: Int?, viewWidth: Int, viewHeight: Int) {
             Windows.physicalSize = width to height
-            view.onSurfaceTextureSizeChanged(surface, viewWidth, viewHeight)
+            changeWindow { view.onSurfaceTextureSizeChanged(surface, viewWidth, viewHeight) }
             Windows.finished.release()
         }
         try {
-            view.onVisibilityAggregated(true)
+            changeWindow { view.onVisibilityAggregated(true) }
             Windows.visible.release()
             assertEquals("open", nextCall())
             frameAt(160, 100)
@@ -110,7 +126,7 @@ class MilkdropSurfaceTest {
             frameAt(160, 100)
         } finally {
             Windows.visible.release()
-            val androidWillRelease = view.onSurfaceTextureDestroyed(surface)
+            val androidWillRelease = changeWindow { view.onSurfaceTextureDestroyed(surface) }
             Windows.finished.release()
             assertFalse(androidWillRelease)
             assertTrue(released.await(5, TimeUnit.SECONDS))
@@ -131,7 +147,7 @@ class MilkdropSurfaceTest {
         try {
             assertEquals(100 to 60, bufferSizes.last())
             val before = bufferSizes.size
-            view.onVisibilityAggregated(true)
+            changeWindow { view.onVisibilityAggregated(true) }
             assertEquals(before + 1, bufferSizes.size)
             assertEquals(110 to 70, bufferSizes.last())
             Windows.visible.release()
@@ -140,21 +156,33 @@ class MilkdropSurfaceTest {
             assertEquals("frame", nextCall())
             assertTrue(Windows.swaps.tryAcquire(5, TimeUnit.SECONDS))
 
-            view.onVisibilityAggregated(false)
+            changeWindow { view.onVisibilityAggregated(false) }
             Windows.finished.release()
             assertNull(calls.poll(500, TimeUnit.MILLISECONDS))
             assertEquals(before + 1, bufferSizes.size)
 
-            view.onVisibilityAggregated(true)
+            changeWindow { view.onVisibilityAggregated(true) }
             assertEquals(before + 2, bufferSizes.size)
             assertEquals("frame", nextCall())
             assertTrue(Windows.swaps.tryAcquire(5, TimeUnit.SECONDS))
         } finally {
             Windows.visible.release()
-            view.onSurfaceTextureDestroyed(surface)
+            changeWindow { view.onSurfaceTextureDestroyed(surface) }
             Windows.finished.release()
             assertTrue(released.await(5, TimeUnit.SECONDS))
         }
+    }
+
+    @Test(timeout = 15_000)
+    fun aPreviewOutOfSightDrawsNothingAndGoneMeanwhileStillLetsItsSurfaceGo() {
+        // Not on the screen at all, it's out of sight.
+        val view = MilkdropView(ApplicationProvider.getApplicationContext(), renderer)
+        changeWindow { view.onSurfaceTextureAvailable(surface, 200, 120) }
+        assertEquals("open", nextCall())
+        assertNull(calls.poll(500, TimeUnit.MILLISECONDS))
+        assertFalse(changeWindow { view.onSurfaceTextureDestroyed(surface) })
+        assertTrue(released.await(5, TimeUnit.SECONDS))
+        assertEquals("close", nextCall())
     }
 
     @Test(timeout = 15_000)
@@ -199,11 +227,8 @@ class MilkdropSurfaceTest {
         val holder = object : SurfaceHolder by view.holder {
             override fun getSurface() = window
         }
-        // A broken renderer lock must fail a callback deadline, not keep the test process alive.
-        val callbacks = Executors.newSingleThreadExecutor { task ->
-            Thread(task, "Test surface callbacks").apply { isDaemon = true }
-        }
-        fun changeWindow(change: () -> Unit) = callbacks.submit<Unit> { change() }.get(2, TimeUnit.SECONDS)
+        // Opaque, so nothing under the window shows through.
+        assertEquals(PixelFormat.RGBX_8888, shadowOf(view).fakeSurfaceHolder.requestedFormat)
         var closing: Future<Unit>? = null
         try {
             changeWindow {
@@ -214,7 +239,8 @@ class MilkdropSurfaceTest {
             Windows.visible.release()
             assertEquals("open", nextCall())
             assertNull(calls.poll(500, TimeUnit.MILLISECONDS))
-            changeWindow { view.surfaceChanged(holder, 0, 220, 140) }
+            // Android tells the view through the callback it added to its holder.
+            changeWindow { shadowOf(view).fakeSurfaceHolder.emitSurfaceChanged(0, 220, 140) }
             assertEquals("size 110×70", nextCall())
             assertEquals("frame", nextCall())
             assertTrue(Windows.swaps.tryAcquire(5, TimeUnit.SECONDS))
@@ -245,10 +271,30 @@ class MilkdropSurfaceTest {
             try {
                 (closing ?: callbacks.submit<Unit> { view.surfaceDestroyed(holder) }).get(3, TimeUnit.SECONDS)
             } finally {
-                callbacks.shutdownNow()
                 window.release()
                 surface.release()
             }
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun theBehindWindowOutOfSightDrawsNothing() {
+        val view = MilkdropBehind(ApplicationProvider.getApplicationContext(), renderer)
+        val window = Surface(surface)
+        val holder = object : SurfaceHolder by view.holder {
+            override fun getSurface() = window
+        }
+        try {
+            // Not on the screen at all, it's out of sight, though it's been given its size.
+            changeWindow { view.surfaceCreated(holder) }
+            assertEquals("open", nextCall())
+            changeWindow { view.surfaceChanged(holder, 0, 220, 140) }
+            assertNull(calls.poll(500, TimeUnit.MILLISECONDS))
+            changeWindow { view.surfaceDestroyed(holder) }
+            assertEquals("close", nextCall())
+        } finally {
+            window.release()
+            surface.release()
         }
     }
 
