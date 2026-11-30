@@ -10,7 +10,7 @@ import { findLyrics, type Lyrics } from "./lyrics.ts";
 import { activeLine, fitsLength, follows, translates, viewOf, type View } from "./panelview.ts";
 import { isKorean, latinLine, scriptOf, type Script } from "./readings.ts";
 import { POSITION_MESSAGE, currentSong, songsIn, type Position, type TabSong } from "./song.ts";
-import { linesToSend, sungIn, translate, translationTarget, wordsToDetect, type Detected, type Kept } from "./translation.ts";
+import { linesToSend, sungIn, translate, translationTarget, untoldChinese, wordsToDetect, type Detected, type Kept } from "./translation.ts";
 
 const REQUEST_TIMEOUT_MS = 5_000;
 const POSITION_MS = 300;
@@ -169,7 +169,7 @@ function drawTools(): void {
 /** Which language the words are in, worked out by the browser itself, so a song in the reader's own isn't sent. */
 async function readLanguage(key: string): Promise<void> {
   const detected = await tell(wordsToDetect(texts));
-  const found = detected === null ? null : sungIn(detected, texts);
+  const found = detected === null ? null : sungIn(detected, texts, untoldChinese(target));
   if (drawn !== key) return;
   language = found;
   drawTools();

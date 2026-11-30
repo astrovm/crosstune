@@ -29,6 +29,9 @@ const TRANSLATION_TAGS = ["en-US", "en-GB", "es-AR", "es-ES", "es-MX", "pt-BR", 
 /** The languages a song can be told to be in, Chinese by how it's written. */
 const UNTRANSLATED_TAGS = ["en", "es", "pt", "de", "fr", "it", "nl", "pl", "ru", "tr", "id", "hi", "ja", "ko", "zh-CN", "zh-TW"];
 
+/** Languages a browser can name by their old codes, and how they're written now: Indonesian, Hebrew and Norwegian. */
+const WRITTEN_AS: Record<string, string> = { in: "id", iw: "he", no: "nb" };
+
 /** Each line translated, kept under the service and the language it went into. */
 export type Kept = Map<string, string>;
 
@@ -38,7 +41,8 @@ export type Kept = Map<string, string>;
  */
 export function translationTarget(uiLanguage: string): string {
   const [first = "", ...rest] = uiLanguage.replace(/_/g, "-").split("-");
-  const language = first.toLowerCase() === "in" ? "id" : first.toLowerCase();
+  // The same name as a song's language is told by, so a song in the reader's own is known for it.
+  const language = WRITTEN_AS[first.toLowerCase()] ?? first.toLowerCase();
   const region = rest.find((part) => /^[a-z]{2}$/i.test(part))?.toUpperCase() ?? "";
   const script = rest.find((part) => /^[a-z]{4}$/i.test(part))?.toLowerCase() ?? "";
   // Traditional Chinese is written in Taiwan, Hong Kong and Macao.
@@ -64,23 +68,40 @@ export interface Detected {
 
 /** Only a sure answer counts, so a song mixing languages isn't taken for one of them. */
 const SURE_PERCENT = 80;
-/** Languages the browser tells by their old codes, as its own language is written: Hebrew and Norwegian. */
-const TOLD_AS: Record<string, string> = { iw: "he", no: "nb" };
 
-/** The language [lines] are in, as a song is told to be in, e.g. "en"; null when the browser isn't sure. */
-export function sungIn(detected: Detected, lines: readonly string[]): string | null {
+/** Which Chinese [lines] are written in, by the characters the two write apart; null with none of them, or as many of each. */
+function chineseOf(lines: readonly string[]): string | null {
+  const text = lines.join("\n");
+  const count = (set: string) => [...text].filter((letter) => set.includes(letter)).length;
+  const [simplified, traditional] = [count(SIMPLIFIED), count(TRADITIONAL)];
+  if (simplified === traditional) return null;
+  return traditional > simplified ? "zh-TW" : "zh-CN";
+}
+
+/**
+ * What Chinese that its characters don't tell is taken for by someone reading in [target]: their own
+ * when that's Chinese, as it reads the same to them and needs sending nowhere; simplified for anyone else.
+ */
+export function untoldChinese(target: string): string {
+  const reader = untranslatedTag(target);
+  return reader.startsWith("zh-") ? reader : "zh-CN";
+}
+
+/**
+ * The language [lines] are in, as a song is told to be in, e.g. "en"; null when the browser isn't sure.
+ * Chinese is told by how it's written, and is [untold] where its characters don't say.
+ */
+export function sungIn(detected: Detected, lines: readonly string[], untold = "zh-CN"): string | null {
   const top = detected.languages[0];
   if (!detected.isReliable || top === undefined || top.percentage < SURE_PERCENT) return null;
   const language = top.language.toLowerCase();
   if (language.startsWith("zh")) {
     if (language === "zh-tw" || language === "zh-hant") return "zh-TW";
     if (language === "zh-cn" || language === "zh-hans") return "zh-CN";
-    const text = lines.join("\n");
-    const count = (set: string) => [...text].filter((letter) => set.includes(letter)).length;
-    return count(TRADITIONAL) > count(SIMPLIFIED) ? "zh-TW" : "zh-CN";
+    return chineseOf(lines) ?? untold;
   }
   const base = language.split("-")[0] ?? language;
-  return TOLD_AS[base] ?? base;
+  return WRITTEN_AS[base] ?? base;
 }
 
 /**
@@ -90,9 +111,11 @@ export function sungIn(detected: Detected, lines: readonly string[]): string | n
 export async function linesToSend(lines: readonly string[], target: string, tell: (line: string) => Promise<Detected | null>): Promise<string[]> {
   const reader = untranslatedTag(target);
   const words = [...new Set(lines.filter(worthTranslating))];
+  // A Chinese line with none of the characters the two write apart is written as the rest of the song is.
+  const untold = chineseOf(words) ?? untoldChinese(target);
   const told = await Promise.all(words.map(async (line) => {
     const detected = await tell(line);
-    return detected === null ? null : sungIn(detected, [line]);
+    return detected === null ? null : sungIn(detected, [line], untold);
   }));
   return words.filter((_, at) => told[at] !== reader);
 }

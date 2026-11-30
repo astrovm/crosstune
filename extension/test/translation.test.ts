@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { GOOGLE_URL, MYMEMORY_URL, linesToSend, sungIn, translate, translationTarget, untranslatedTag, wordsToDetect, type Detected, type Kept } from "../src/translation.ts";
+import { GOOGLE_URL, MYMEMORY_URL, linesToSend, sungIn, translate, translationTarget, untoldChinese, untranslatedTag, wordsToDetect, type Detected, type Kept } from "../src/translation.ts";
 import { fixture, internet } from "./support.ts";
 
 const KOREAN = ["사랑해요 너를", "맞잖아, crime signs", "오늘 밤은 너와 함께", "I love you"];
@@ -20,6 +20,11 @@ test("the browser's language picks what the words go into, as the app's does", (
   assert.equal(translationTarget("zh-Hant-TW"), "zh-TW");
   assert.equal(translationTarget("zh-CN"), "zh-CN");
   assert.equal(translationTarget("in"), "id");
+  // Old codes, as a browser can still name its language, are the ones a song's language is told by.
+  assert.equal(translationTarget("iw"), "he");
+  assert.equal(translationTarget("iw-IL"), "he");
+  assert.equal(translationTarget("no"), "nb");
+  assert.equal(untranslatedTag(translationTarget("no-NO")), sungIn({ isReliable: true, languages: [{ language: "no", percentage: 100 }] }, ["Jeg elsker deg"]));
   assert.equal(translationTarget("de-AT"), "de");
   // One the app doesn't translate into still has its own.
   assert.equal(translationTarget("sv-SE"), "sv");
@@ -46,6 +51,35 @@ test("Hebrew and Norwegian, told by their old codes, are the reader's own as the
   assert.equal(sungIn({ isReliable: true, languages: [{ language: "no", percentage: 100 }] }, ["Jeg elsker deg"]), untranslatedTag(translationTarget("nb")));
   // Filipino it tells as "fil", as its own language is written too.
   assert.equal(sungIn({ isReliable: true, languages: [{ language: "fil", percentage: 100 }] }, ["Mahal kita"]), untranslatedTag(translationTarget("fil")));
+});
+
+test("Chinese with no character the two write apart is the reader's own Chinese, and simplified for anyone else", () => {
+  const chinese: Detected = { isReliable: true, languages: [{ language: "zh", percentage: 99 }] };
+  // "I miss you" is written the same in both.
+  assert.equal(sungIn(chinese, ["我想你"]), "zh-CN");
+  assert.equal(sungIn(chinese, ["我想你"], untoldChinese("zh-TW")), "zh-TW");
+  assert.equal(sungIn(chinese, ["我想你"], untoldChinese("zh-CN")), "zh-CN");
+  assert.equal(sungIn(chinese, ["我想你"], untoldChinese("es-AR")), "zh-CN");
+  // As many of each tells nothing either; one more does, whatever it's taken for otherwise.
+  assert.equal(sungIn(chinese, ["们們"], untoldChinese("zh-TW")), "zh-TW");
+  assert.equal(sungIn(chinese, ["们們们"], untoldChinese("zh-TW")), "zh-CN");
+  assert.equal(sungIn(chinese, ["我們"], untoldChinese("zh-CN")), "zh-TW");
+});
+
+test("a Chinese line that reads the same in both is written as its song is, and stays with a reader of that Chinese", async () => {
+  const chinese: Detected = { isReliable: true, languages: [{ language: "zh", percentage: 99 }] };
+  const tell = async () => chinese;
+  // A song in traditional characters: its line "I miss you" has none that tell, and isn't sent for a reader in Taiwan.
+  const traditional = ["我們這樣說", "我想你"];
+  assert.deepEqual(await linesToSend(traditional, "zh-TW", tell), []);
+  // A reader of simplified is sent both, as the song is in the other Chinese.
+  assert.deepEqual(await linesToSend(traditional, "zh-CN", tell), traditional);
+  // In a song in simplified, the same line goes with the rest for the reader in Taiwan.
+  assert.deepEqual(await linesToSend(["我们这样说", "我想你"], "zh-TW", tell), ["我们这样说", "我想你"]);
+  // A song with none that tell reads the same to either, and is sent for neither; anyone else has it translated.
+  assert.deepEqual(await linesToSend(["我想你", "你好"], "zh-TW", tell), []);
+  assert.deepEqual(await linesToSend(["我想你", "你好"], "zh-CN", tell), []);
+  assert.deepEqual(await linesToSend(["我想你", "你好"], "en-US", tell), ["我想你", "你好"]);
 });
 
 test("a line the browser is sure is in the reader's language isn't sent; one it can't tell is", async () => {
