@@ -3773,8 +3773,9 @@ internal class MainViewModel(
             }
             singingTries = 0
             TimingLog.note("sung $shift off, clock sure $clockSure, first $first")
+            // Heard to the end, or as near as there's enough singing left to hear, the next while finds none and it's done.
             if (!clockSure) placeThisTime(song, sung, clock, shown, shift, whole = true)
-            else if (placeForGood(song, lines, sung, clock, shown, shift, first)) return
+            else placeForGood(song, lines, sung, clock, shown, shift, first, heardTo)
         }
     }
 
@@ -3979,17 +3980,17 @@ internal class MainViewModel(
 
     /**
      * The lines heard in [sung] put where they're sung for good, the app's [clock] sure; the [first]
-     * heard far off is a problem found. Whether it's done: heard to the end, or as near as there's
-     * enough singing left to hear.
+     * heard far off is a problem found. Heard [heardTo] the end, or as near as there's enough singing
+     * left to hear, the song's words are heard: found as the next while is, so at any speed.
      */
-    private fun placeForGood(song: MusicMetadata, lines: List<LyricLine>, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, shift: Long, first: Boolean): Boolean {
+    private fun placeForGood(song: MusicMetadata, lines: List<LyricLine>, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, shift: Long, first: Boolean, heardTo: Long) {
         val wholeMs = shift.takeIf { abs(it) >= SINGING_NUDGE_MS } ?: 0L
         placeSung(song, SungAlignment.linesMs(sung, clock::positionAt, shown, wholeMs))
         if (first && abs(shift) >= SUNG_OFF_MS) problemFound(SongProblem.SUNG_OFF)
-        val done = untilSung(LyricsSync.adjust(lines, shownPoints, pace), clock, clock.positionAt(sung.startedAtMs) + SingingListener.SECONDS * 1000L) == null
+        val playing = uiState.following?.clock ?: return
+        val done = untilSung(LyricsSync.adjust(lines, shownPoints, pace), playing, heardTo) == null
         liningUp = !done
         if (done) sungStore.save(song, lines)
-        return done
     }
 
     /**

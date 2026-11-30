@@ -408,10 +408,11 @@ class SingingTest {
     }
 
     /** Lines at [times] seconds, each heard sung [offMs] later, from where the song is as it's heard, for as long as it is, or its first [seconds]. */
-    private fun sungAt(times: List<Int>, offMs: List<Long>, seconds: Int = SingingListener.SECONDS) = SystemClock.elapsedRealtime().let { now ->
-        val at = now - startedAt + startedFromMs
-        Sung(now, lines.indices.filter { times[it] * 1_000L + offMs[it] in at until at + seconds * 1_000L }.flatMap { index ->
-            lines[index].split(' ').mapIndexed { word, text -> HeardWord(text, times[index] * 1_000L + offMs[index] + SungAlignment.HEARD_LATE_MS + word * 300L - at) }
+    private fun sungAt(times: List<Int>, offMs: List<Long>, seconds: Int = SingingListener.SECONDS, speed: Float = 1f) = SystemClock.elapsedRealtime().let { now ->
+        // Played at [speed], a while hears that much of the song, and each word comes that much later or sooner.
+        val at = ((now - startedAt) * speed).toLong() + startedFromMs
+        Sung(now, lines.indices.filter { times[it] * 1_000L + offMs[it] in at until at + (seconds * 1_000L * speed).toLong() }.flatMap { index ->
+            lines[index].split(' ').mapIndexed { word, text -> HeardWord(text, ((times[index] * 1_000L + offMs[index] + SungAlignment.HEARD_LATE_MS + word * 300L - at) / speed).toLong()) }
         })
     }
 
@@ -436,6 +437,24 @@ class SingingTest {
         assertTrue(prefs().contains("sung_heard"))
         passes(30_000)
         assertEquals(2, singing.hears)
+    }
+
+    @Test
+    fun atHalfSpeedAWhileHearsHalfAsMuchOfTheSongSoTheLinesAfterItAreHeardNext() {
+        // A while's 20 seconds hear 10 of the song: lines 2 to 8 in the first, 13 to 19 in the next, a little further off.
+        val times = listOf(2, 5, 8, 13, 16, 19)
+        lyricsTimedFor(null, times)
+        singing.answer = { sungAt(times, listOf(1_000L, 1_000L, 1_000L, 1_300L, 1_300L, 1_300L), speed = 0.5f) }
+        openLyrics()
+        plays(speed = 0.5f)
+        // Heard from just before the first line, which half speed takes twice as long to reach.
+        passes(1_000)
+        waitUntil { singing.hears == 1 && model().uiState.lyricsSynced }
+        assertFalse(prefs().contains("sung_heard"))
+        passes(30_000)
+        waitUntil { singing.hears == 2 && model().uiState.lyricLines[3].timeMs == 14_300L }
+        assertEquals(listOf(3_000L, 6_000L, 9_000L, 14_300L, 17_300L, 20_300L), model().uiState.lyricLines.map { it.timeMs })
+        assertTrue(prefs().contains("sung_heard"))
     }
 
     @Test
