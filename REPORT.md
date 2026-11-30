@@ -180,3 +180,80 @@ All nine were real. None rejected.
 4. Kover: not the whole suite (too long here). With the touched classes only, every changed line of `LyricsScreen.kt` has an instruction covered (115 instrumented changed lines, 0 uncovered). CI runs the real gate.
 5. English 1.0 picture: pixel-identical to the "before" picture (`review-after-en-1.0-menu.png` against `picker-before-en-1.0-menu.png`, no differing pixel; the PNG bytes differ only in encoding).
 6. Not checked: a real phone, light and pure black themes, RTL (no RTL locale), a real remote.
+
+## Second review (the full diff, on `fix/layer-chips-fit`)
+
+Head after this round: see the last line of this section. Test counts at the end. Pictures: `shots/1321/second-review-{before,after}-{de,nl}-200dp-2.0-mark-menu.png` (a 200 dp window, font scale 2.0, ChatGPT's mark shown, the lyrics menu card; "before" is the code at `764b6dad`).
+
+### What I measured (findings 1 and 2)
+
+"Width" is the width the options have. The lyrics menu has 64 dp less than its window (296 dp in a 360 dp window), so a 200 dp window is 136 dp of options and a 240 dp window is 176 dp. I also drew 200 and 240 dp of options, as the finding says. Font scale 2.0 throughout, the Show as picker with ChatGPT's mark on the written choice, and the three layer chips, all stacked at these widths. "Breaks" is a label that takes a second line inside a word, or is cut with an ellipsis.
+
+| Language | Options width | Mark drawn (before) | Words that break (before) |
+|---|---|---|---|
+| en, es, fr, it, nl, pl, pt-BR, tr, de, ru | 136 dp (200 dp window) | 0 x 14 dp (gone) | the written choice's label (Original, Originale, Origineel, Oryginał, Orijinal, Оригинал) in every one of them; also the chips' labels (Readings, Translation, Übersetzung, Tłumaczenie, Перевод, ...) |
+| in, ja, ko, zh-CN, zh-TW, hi | 136 dp | 14 x 14 dp | ja, ko, zh-CN, zh-TW: the Latin-letters label (4 characters over 2 lines); in: Bacaan, Terjemahan |
+| ru | 176 dp (240 dp window) | 4 x 14 dp (cut) | none |
+| every other language | 176 dp | 14 x 14 dp | the translation chip's label only: Translation (en), Traducción (es), Übersetzung (de), Traduzione (it), Tłumaczenie (pl), Terjemahan (in) |
+| all 16 | 200 dp and 240 dp | 14 x 14 dp | none |
+
+So finding 1 is real, and finding 2 is real at 136 dp and, for the translation chip, at 176 dp. At 200 and 240 dp of options (which is what the finding names, read as the options' width) both hold. In a 200 dp window (136 dp of options) the mark was gone in ten languages.
+
+After the fix (`cd48dd71`, `486e731f`): the mark is 14 x 14 dp in all 16 languages at 136, 176, 200 and 240 dp; no label breaks inside a word or is cut, on one line each (checked in a probe over the 16 languages and 4 widths, then held by `NarrowWindowTest` in de, nl, ru, pl, en).
+
+### What I changed
+
+1. Finding 1: fixed, `cd48dd71`. In `StackedWords` the label has `Modifier.weight(1f, fill = false)`, so the mark is measured first and the label takes what is left. `WordsAsButton`'s `Column` has the same weight, for a row. a. Measured first (the table). b. The tests below fail without the fix: `NarrowWindowTest` fails 6 of 6 on the code at `764b6dad` ("the mark's width in 136.0.dp expected 14.0 but was 0.0", and 4.0 in Russian at 176 dp). c. `NarrowWindowTest` holds the narrow case in de, nl, ru, pl and en, and below the usual font (0.85); the 360 dp test stays.
+2. Finding 2: fixed, `cd48dd71`, with a small change and not a limit. A label that does not fit shrinks (`TextAutoSize.StepBased`, one line, 0.25 sp steps) down to its size at the usual font, which is the size it has at font scale 1, and no further, before it would break inside a word. At 136 dp the German "Übersetzung" is drawn at 72 px and still whole. A label that fits is unchanged: English at 1.0 is pixel-identical to the old picture (no differing pixel against `picker-before-en-1.0-menu.png`). The cost: in a very narrow stack a long label (Origineel) is smaller than a short one (Kana), as the Dutch picture shows. I chose that over a broken word. `486e731f` takes the smaller of the two sizes with `minOf`, with no branch, so that no mutant is left on a comparison that gives the same value when the two sizes are equal.
+3. Finding 3: fixed, `cd48dd71`. `LayerChipsLayoutTest.inGermanAtThreeAndAFifthTheStackedChipsLettersStayInTheirSlotAndTheLabelsAreOnOneLine`, plain runner, German at 3.2: each stacked chip's label on one line, starting 48 dp from the chip's start, and each letter (あ and Aa) on one line and no wider than its 24 dp slot. Without the `Density(..., fontScale = 1f)` override it fails: "Aa is on more than a line, expected 1 but was 2". With it, it passes.
+4. Finding 4: fixed, `cd48dd71`. `WordsAsPickerGlyphTest` no longer compares the test's own list to itself: it looks for each glyph by its choice's content description among the drawn nodes, and checks that the other glyphs are not in that choice. By hand, with the glyph `Text` removed, 2 of its 4 tests fail; with `AsChoice.glyph` returning "", 4 of 4 fail.
+5. Finding 5: rejected, nothing changed. The finding says the check on the outline pixel (`getPixel(chip.width / 2, 0) == outlineVariant`) is exact only at 1 px per dp, and that the other pixel tests are pinned to `mdpi`. I measured: the first pixel row of the chip is the outline colour at 1.0 (mdpi), 2.625 (420dpi), 2.8125 (450dpi) and 3.0 (xxhdpi) px per dp (`ffd9d5e3` in all four, the outline's colour; the border is 1 dp, so 1, 3, 3 and 3 rows of it). And the other pixel tests are pinned to `xxhdpi`, not `mdpi`: their offsets (`hasIn(..., scale = 3, ...)`) are in 3 px per dp. Pinning this test to `mdpi` would not make it more exact, and the two tests that read the same chip would no longer share a density.
+
+### Test counts
+
+1. `:app:detekt`, `:app:lintDebug`, `:app:noUnsafeCalls`: BUILD SUCCESSFUL; the detekt baseline did not grow; no `@Suppress`, no `!!`.
+2. The changed and touched classes (LayerChipsFitTest, LayerChipsLayoutTest, WordsAsPickerFitTest, WordsAsPickerLayoutTest, WordsAsPickerGlyphTest, WordsAsPickerTest, LayoutChoiceBoundaryTest, FloatingWordsOptionsFitTest, LayerChipLookTest, LyricsWordsOptionsTest, NarrowWindowTest, TvTest, FloatingMenuTest, LyricsToolsTest, CardToolsFitTest, LyricsOptionsTest): 462 tests in 16 classes, 0 failed, 0 skipped. `NarrowWindowTest` is 7 of them; `LayerChipsLayoutTest` has one test more.
+3. Kover, with those classes only: 120 changed instrumented lines in `LyricsScreen.kt`, none without a covered instruction.
+4. `tools/pitest-changed-lines` on the branch is `main`'s, as the parent pushed it (`git diff origin/main...HEAD -- tools` is empty).
+
+## Mutants on 764b6dad7
+
+Method. PIT on the 205 changed lines of `LyricsScreen.kt` (`git diff origin/main -U0`), `-PmutateTests=` the nine plain-runner classes that can kill them, after `./gradlew --stop`, at `486e731f`, with `main`'s own filter (not mine):
+
+| Filter | Generated | Killed | Not killed |
+|---|---|---|---|
+| `main`'s (as on the branch) | 89 | 78 | 11 |
+| mine from `1a651901`, put back in the working tree for one run, not committed | 69 | 69 | 0 |
+
+The 11 that survive on `main`'s filter are all code the Compose compiler adds, none the app's own (below). The 20 that my rules take out are those 11 and 9 more that the tests kill anyway. Note on the CI list: its line numbers (1052, 1056, 1150, 1371, 1384, 1406, 1422, 1428, 1440) are the ones of `a84e8b6a`. At `764b6dad7` those lines hold other code (1052 is `})`, 1150 is an `AppIcon`), so the list reads as the run on `a84e8b6a`; the code moved with the refactor in `c2c8d084`. I matched each by its code. The "now" column is the line at `486e731f`.
+
+| # | CI line, mutant | What it is | Now | Test that fails on it, or the rule that covers it |
+|---|---|---|---|---|
+| 1 | 1052 integer subtraction to addition | the app's: the gap count of the fit check, `needs.size - 1` | 1082 | `LayoutChoiceBoundaryTest`. By hand (`+ 1`): 6 of its 6 tests fail |
+| 2 | 1056 changed conditional boundary | the app's: `it <= share`, chips | 1083 (one helper now for chips and picker) | `LayoutChoiceBoundaryTest`. By hand (`<`): 6 of 6 fail. The two sides differ by one pixel and are reached: a row at the exact width `whole`, a stack at `whole - 1` px, at 1.0, 2.625 and 2.8125 px per dp |
+| 3 | 1150 negated conditional | the app's: chip height `if (stacked) 48.dp else 56.dp` | 1166 | `LayerChipLookTest` (48 dp stacked, at least 56 dp in a row) |
+| 4 | 1151 negated conditional | the app's: filled when on, outlined when off | 1167 | `LayerChipLookTest` (pixels of both) |
+| 5 | 1154 negated conditional | the app's: the content colour on and off | 1170 | `LayerChipLookTest` (pixels) |
+| 6, 7 | 1371 negated conditional, twice | the app's: `script?.glyph ?: "文"` | gone | `WordsAsPicker` takes a non-null `Script`, so there is no branch and no fallback glyph; `WordsAsPickerGlyphTest` holds each script's own glyph |
+| 8, 9 | 1383 negated conditional, twice | the app's: the mark's room counts only for the written choice with a mark | 1424 (two) | `LayoutChoiceBoundaryTest` (killed in PIT) |
+| 10 | 1384 changed conditional boundary | the app's: the picker's `<=` | 1083, the same helper as 2 | `LayoutChoiceBoundaryTest`, picker with and without the mark, at the exact width and one pixel less |
+| 11 | 1406 `AsChoice.getGlyph` replaced by "" | the app's | 1445 | `WordsAsPickerGlyphTest`. By hand (`glyph` returns ""): 4 of 4 fail |
+| 12 | 1422 bitwise OR to AND | Compose's: `WordsAsButton`, line 1466, a `$dirty` comparison ORed with another | 1466 | bytecode below; my rule `GeneratedCode` "a mask compared, ORd with another check, is Compose" (`aMaskComparedAndOrdWithAnotherCheckIsCompose`, in `15105408`) |
+| 13 | 1428 removed call to `Text` | the app's: the glyph's `Text` in a segment | 1474 | `WordsAsPickerGlyphTest`. By hand (the `Text` removed): 2 of its 4 fail (Japanese and Korean in a row) |
+| 14 | 1440 removed call to `updateScope`, no coverage | Compose's: the end of a restart group | 1502 (and 4 more like it) | my rule `isJunk`: `ScopeUpdateScope::updateScope` (`composesRestartOfAComposableOnChangedLinesIsntMutatedButTheAppsOwnCallIs`) |
+
+The 11 survivors with `main`'s filter, with the bytecode at the place (`javap -c -p` of `LyricsScreenKt`, the offsets are bytecode, PIT's `index` counts instructions):
+
+| Line, method (PIT index) | Mutant | Bytecode | Rule that covers it |
+|---|---|---|---|
+| 1458 `ChatGptMark` (99, 103) | negated conditional, removed `updateScope` | `150: invokeinterface Composer.endRestartGroup` / `155: dup` / `156: ifnull 174` / `161: invokedynamic` / `166: invokeinterface ScopeUpdateScope.updateScope` | `ifnull` on the duplicated `endRestartGroup()` result: `duplicatesRestartScope` (`aRestartScopeDuplicatedToBeCheckedForNullIsCompose`, `1a651901`). `updateScope`: `isJunk` |
+| 1181 `LayerChip` (351, 357) | same two | `537: endRestartGroup` / `542: dup` / `543: ifnull 564` / `556: updateScope` | same two |
+| 1442 `WordsAsPicker` (552, 560) | same two | `958: endRestartGroup` / `963: dup` / `964: ifnull 988` | same two |
+| 1085 `SideBySideIfTheyFit` (212, no coverage) | removed `updateScope` | `333: endRestartGroup` / `338: dup` / `339: ifnull 361` | `isJunk` |
+| 1502 `WordsAsPill` (187, no coverage) | removed `updateScope` | `303: endRestartGroup` / `308: dup` / `309: ifnull 331` | `isJunk` |
+| 1188 `StackedWords` (75, 76) | bitwise AND to OR, negated conditional | `118: iload 6` (the last int, `$default`) / `120: bipush 8` / `122: iand` / `123: ifeq 137`; `$default` has no name in the local variable table | `maskParameter`, "the last int after the Composer is Compose's `$default`" (`theLastIntAfterTheComposerIsComposesDefaultsEvenWithoutAName`, `1a651901`) |
+| 1466 `WordsAsButton` (354) | bitwise OR to AND | `515: iload 9` / `517: ldc 3670016` / `520: iand` / `521: ldc 1048576` / `524: if_icmpne` ... `534: bipush 112` / `536: iand` / `537: bipush 32` / `539: if_icmpne` / `547: ior` (two `$dirty` comparisons, as Kotlin's 0 or 1, ORed, stored for `remember`'s keys) | the ternary rule of row 12 (`15105408`) |
+
+The five tests that fail on the app's own mutants are all plain `@Config` methods; PIT cannot run the cases of a `ParameterizedRobolectricTestRunner` class (the earlier finding stands). The two mutants on my own `if (usual < largest)` showed on the first run with `main`'s filter (91 generated, 78 killed, 13 not): a comparison of two sizes that give the same value when they are equal, which I replaced with `minOf` (`486e731f`), so the run above has 11, all Compose's.
+
+Head of `fix/layer-chips-fit`: `486e731f`.
