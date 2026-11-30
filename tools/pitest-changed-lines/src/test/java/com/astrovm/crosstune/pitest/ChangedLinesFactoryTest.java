@@ -68,10 +68,7 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.ignore(changedCall("com/astrovm/crosstune/FloatingLyricsService", floating, "onMeasure", boundary)));
 
         String like = "com/astrovm/crosstune/AppAction";
-        assertTrue(AppMutationExclusions.ignore(changedCall(like, "Playback.kt", "getAction", "replaced return value with \"\" for " + like + "::getAction")));
         assertFalse(AppMutationExclusions.ignore(changedCall(like, "Playback.kt", "getName", "replaced return value with \"\" for " + like + "::getName")));
-        assertFalse(AppMutationExclusions.ignore(changedCall("com/astrovm/crosstune/Queued", "Playback.kt", "getAction",
-            "replaced return value with \"\" for com/astrovm/crosstune/AppAction::getAction")));
 
         String sessions = "com/astrovm/crosstune/MediaSessionPlayback";
         String after = "(Ljava/util/List;Ljava/lang/Runnable;J)V";

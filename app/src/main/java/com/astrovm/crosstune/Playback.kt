@@ -203,7 +203,7 @@ internal data class Following(
  * with, an [icon] of the app's, there. For a like, [liked] says whether the song's liked there already;
  * null when that can't be told, so it's never pressed blind.
  */
-internal data class AppAction(val action: String, val name: String, val icon: Int, val liked: Boolean? = null)
+internal data class AppAction(private val action: String, val name: String, val icon: Int, val liked: Boolean? = null)
 
 /**
  * A song waiting to play: [id] is the app's number for it in its queue, to play it now; none for one
