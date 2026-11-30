@@ -3,9 +3,126 @@
 Group `matcher`, for PR #1335, Issue #1302 and Issue #1010.
 
 1. Work branch: `mutants/matcher`, made from `origin/fix/matcher-issues` at 3e4b5ad.
-2. Head SHA: b09b549.
+2. Head SHA: 4573077, after the follow-up. The sections after **Follow-up** are the first report, at b09b549, with its line numbers.
 3. Report branch: `scratch/mutants-matcher-report` (this file only).
-4. Done condition: not fully met. Of the ledger's rows, 4 still survive (24, 26, 32, 33) and 3 are equivalent but not excluded, as the exclusion file does not exist (45, 51, 53). The touched tests pass, detekt passes, and the branch is pushed.
+4. Done condition: see **Follow-up**. Two mutants are still live (1364, 1433). The rest are killed, rewritten away, or equivalent with a proof.
+
+## Follow-up
+
+The follow-up asked for five items on `mutants/matcher`. This section gives what I changed for each, the measurements, and what is still live. Line numbers are at the head named below unless a row says otherwise.
+
+1. Head: 4573077. It holds two merges of `origin/fix/matcher-issues` (f998107, and 7cfd00c for 5aa6bf5) and the commits below.
+2. Done condition: met for items 1, 2, 4 and 5. Item 3 is met except for two mutants, 1364 and 1433, which no test kills and which I did not prove equivalent. The section **Still live** gives what I measured for them.
+
+### Item 1: the merges
+
+1. f998107 merged `origin/fix/matcher-issues` at the start of the follow-up. In `ExactMatcher.kt` it changed only the end of the file (around `sameRecordingLength`, `leadArtists` and `sharesLead`, lines 2641 to 2796 now). It also brought `SongNames.kt`, `Takes.kt`, `LyricsFinder.kt`, `MusicBrainz.kt` and other app files, with their tests. 7cfd00c merged it again after the PR moved to 5aa6bf5 ("read a sign in a name as a space, as normalize drops it"): `SongNames.kt`, `LyricsFinder.kt`, `MusicBrainz.kt` and two tests. Both merged without conflicts, so both sides keep their behavior.
+2. After 7cfd00c, 12 test classes ran with 642 tests, 0 failures: the matcher classes (`ExactMatcherTest`, `MatcherEditionsTest`, `MatcherCasesTest`, `NamesGoldenTest`, `MatcherEvidenceTest`, `MatcherRealAnswersTest`, `MatcherRecordingEvidenceTest`, `TakesTest`, `LinkResolverTest`) plus `SongNamesTest`, `LyricsFinderTest` and `MusicBrainzTest`. detekt passed.
+3. Before the last push I fetched the PR branch again: it was still at 5aa6bf5, which 7cfd00c holds, so no third merge was needed.
+
+### Item 2: ledger rows 24, 26, 32 and 33
+
+All four are killed. PIT names the killing test:
+
+| Row | Mutant (line now) | Killed by |
+| --- | --- | --- |
+| 24 | `takeSaysLive` returns false for null (1843) | `anotherRowOfTheSongsNameOpensAtTheLinksLengthOnlyWhenItsNotesCanBeRead` |
+| 26 | `takeSaysLive` returns false for null (1852) | `anotherRowOfTheSongsNameOpensAtTheLinksLengthOnlyWhenItsNotesCanBeRead` |
+| 32 | `takeDash` reads `at + 1` for `at - 1` (1873) | `eachNoteOfALinkedTakeIsReadOnItsOwn` |
+| 33 | `takeDash` reads `at - 1` for `at + 1` (1873) | `eachNoteOfALinkedTakeIsReadOnItsOwn` |
+
+1. 3011b58 added the tests.
+   a. Rows 24 and 26: Apple's song is the studio take, with a live edition on "Live at Budokan". The row Apple names is that live album's. So the other row of the name, as long as the link, opens only when its notes can be read: "偽の歌 (Mono)" opens; "偽の歌 (Live]" and "偽の歌 (Mono)\u0085\u001F (Live)" do not. A mutant that reads "not live" where the notes cannot be read opens them.
+   b. Rows 32 and 33: a guest's name with a dash glued on one side ("feat. Guest- Two", "feat. Guest -Two") stays a credit. One with a space on each side parts notes. Each swap reads one side of the dash twice, so one of the two glued forms parts the notes.
+2. The first report inferred that these mutants may be equivalent. They are not: the first report did not build these shapes.
+
+### Item 3: Issue #1302's groups
+
+"Start" is the count of not-killed mutants in the first report. "Now" is the last PIT run with the 22 classes.
+
+| # | Function (lines now) | Start | Now | Outcome and killing tests |
+| --- | --- | --- | --- | --- |
+| 2 | `pickerMayKnowSong` (1072, 1073) | 2 | 0 | Killed: `thePickerOffersNoRowTheLinksEditionRulesOut` (cd759c6). |
+| 3 | `pickerNamesDifferentSongTake` (1084) | 1 | 0 | Killed: `thePickerOffersNoRowTheLinksEditionRulesOut` (cd759c6). |
+| 4 | `knownVideoFitsSource` (1110, 1111, 1116) | 3 | 1 | 1110 killed: `aRowOfAnotherLengthLeavesOnlyANamedVideoAsLongAsTheLink` (2b47b7b). 1116 killed: the same test, two more lines (61fb047). 1111 is equivalent: proof 1 below. |
+| 9 | `fitsLinkedEdition` (1349) | 2 | 0 | Killed: `aRowWithNoLengthOpensOnlyForTheEditionItsTakeFits` (27063d6). |
+| 10 | `chooseNamedRecording` (1364) | 1 | 1 | Still live. See **Still live**. |
+| 11 | `songRow` (1433, 1437) | 4 | 1 | The two 1436 mutants without coverage are rewritten away: b1bb3ad dropped a step whose rows are always at the edition's length, so it always returned null. 1437 killed: `aDiscoVersionOpensOnlyForALinkThatAsksForIt` (df6c5f1), for the negated `disco.allows`. In probes, `aLiveLinkOpensTheOneLiveRowOfTheSongsName` (df6c5f1) also catches the negated null check, and `aRowAtTheLiveEditionsLengthOpensOnlyWhenItsNotesSayLive` (4573077) the negated `catalogParenthesizedName`. PIT's run had already killed the line's other negated conditions. 1433 is still live. See **Still live**. |
+| 12 | `rowsBesideAnArtistVideo` (1446, 1447, 1450) | 4 | 0 | Killed: `theArtistsVideoOpensBesideTwoRowsNothingTellsApart` (c573539). |
+| 13 | `fitsUntranslatedSong`, `ambiguousSourceEdition` (1514, 2030) | 2 | 0 | Killed: `twoEditionsAsLongAsTheLinkLeaveARowOfTheJapaneseNameToThePicker` (abf6414). |
+| 14 | `equivalentAlbumReleases` (1541 negated, 1543) | 2 | 0 | Killed: `applesEditionTellsALiveAlbumsRowFromTheStudioOne` (c573539). The equivalent boundaries at 1541 and 1548 and the empty set at 1538 stay proposed for exclusion. |
+| 16 | `isTheSongInAnotherScript` (2411, was 2409) | 1 | 0 | Killed: `aRowOfAnotherLengthLeavesOnlyANamedVideoAsLongAsTheLink` (2b47b7b). The boundary at 2407 (was 2405, ledger row 45) stays proposed for exclusion. |
+| 17 | `pickedVideoTake` (1940, 1941) | 2 | 0 | Killed: `aVideoOfASongNamedLikeATakeIsStillTheSong`, a "Cover Me" line (2a4d115). |
+| 18 | `appleIds`, `appleRecordingIds` (2134, 2152) | 2 | 0 | 2134 killed: `aFirstVideoOfAnotherEditionLeavesTheSongsVideoWhereAppleGivesNoLength`. 2152 killed: `aSongNamedOtherwiseAtHomeIsItUpToTheSameLengthGiveOrTakeEightSeconds` (both ac12a79). |
+| 19 | `namedAtHome` (2310, was 2308) | 1 | 0 | Killed: `theHomeStoreItsOwnSearchAnsweredIsNotAskedAgain` (7b228b9). |
+| 20 | `videoNamesDifferentEdition` (2570, was 2568) | 1 | 0 | Killed: `theFirstTakesVideoIsTheSongOnlyWhereTheLinkNamesIt` (ac12a79). |
+
+### Item 4: the two edge cases
+
+1. 2a, an Apple edition without a length on a live album: fixed in 41d0060.
+   a. Cause: `linkedAppleEdition` counted only the editions with a length. It found one and named no linked edition. A plain-titled link as long as the studio edition then opened the live row when it came first.
+   b. Fix: the link's length now picks among every edition of the song's name, so the studio row opens.
+   c. Test: `anEditionWithoutALengthIsStillAnotherEdition` (renamed from `anEditionWithoutALengthIsNoSecondTimedEdition`, with the new answer). With `ExactMatcher.kt` from 41d0060's parent, it fails: expected `[song1, song1, song1]`, got `[song0, song1, song1]`. At the head it passes.
+2. 2b, a row name that ends with U+0085: fixed in 745e6d1, as it was cheap. `takeSaysLive` now trims control characters too, as other titles are. In `eachNoteOfALinkedTakeIsReadOnItsOwn`, "Fake Song (Live)\u0085" now opens the live row (`song1`). Before, it opened nothing.
+3. A side effect of 2b: the old U+0085 line was the only test that killed `takeSaysLive`'s `return null` → True mutant (1843). 4573077 adds `aRowAtTheLiveEditionsLengthOpensOnlyWhenItsNotesSayLive`, which kills it and the `return live` → True mutant at 1863. That mutant was live in the first report too.
+
+### Item 5: measurements
+
+PIT ran with `-PmutateTests` set to the 22 classes, after `./gradlew --stop`.
+
+| Run | Commit | Lines | Mutants | Killed | Survived | No coverage | Time |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Changed and rechecked | 7cfd00c | 158 lines: every Issue #1302 line in the follow-up, `songRow`, `anotherScriptRecording`, `takeSaysLive`, `takeNoteEnd`, `takeDash`, `linkedAppleEdition`, and the PR's changed lines at 2641 to 2796 | 218 | 207 | 11 | 0 | 740 s |
+| Survivors again | 4573077 | the 11 lines with a survivor | 36 | 29 | 7 | 0 | 456 s |
+| Combined at the head | 4573077 | the 158 lines | 218 | 211 | 7 | 0 | |
+
+1. The tests changed between the two runs, the code did not, so the 36 mutants on the 11 lines are the same in both runs.
+2. The 7 survivors:
+   a. 1111 `knownVideoFitsSource`, `return true`: equivalent, proof 1.
+   b. 1538, 1541 (boundary), 1548 `equivalentAlbumReleases`, and 2407 `isTheSongInAnotherScript`: equivalent, already in **Exclusion proposals** (items 1, 4 and 6).
+   c. 1364 `chooseNamedRecording` and 1433 `songRow`, both "return null": still live.
+3. The full matrix (`-PmatcherFull`, `MatcherCasesTest`) at 4573077: 78 tests, 0 failures (980 s).
+4. The matcher classes at 4573077: 10 classes, 451 tests, 0 failures (178 s). The 642-test run after 7cfd00c also had `SongNamesTest`, `LyricsFinderTest` and `MusicBrainzTest`, which no follow-up commit touches.
+5. detekt at 4573077: passes with 0 findings. The baseline is unchanged in the follow-up.
+
+### Proofs
+
+1. 1111, `if (videoNamesDifferentEdition(row.name, names)) return false` in `knownVideoFitsSource` with `return true` in its place.
+   a. `pickerMayKnowVideo` reaches the line only after `videoNamesDifferentRecording(row, search.names)` was false. That check includes `videoNamesDifferentEdition` with the same names. So there the condition is never true.
+   b. In `findOnYouTubeMusic` the mutant can put a video V that names another edition into `videoRows`. `videoRows` is read by `songRow` (through `rowsBesideAnArtistVideo`, which checks `safeVideoBesideAmbiguousSongs`, and `videoNamesSong`, which checks `isTheSongsVideo`), by `eligibleVideo` (`isTheSongsVideo`), and by `matchingVideo` (`isTheSongsVideo`, and `couldBeOwnVideo` for a fan's video during an outage).
+   c. Each of these rejects V: `isTheSongsVideo` goes through `videoTitleMatches`, which checks `videoNamesDifferentEdition` first, and `safeVideoBesideAmbiguousSongs` and `couldBeOwnVideo` check it directly.
+   d. Some of these get `available` in place of `names`. `available` is `names.copyForDeezer()`, made with `withTitles(titles)`: the same titles and the same requested title, which are all that `videoNamesDifferentEdition` reads.
+   e. So no reader of `videoRows` acts on V, and the answer is the same. Exclusion proposal: `knownVideoFitsSource`, line 1111, `BooleanTrueReturnValsMutator`.
+
+### Still live
+
+1. 1364, `chooseNamedRecording`: `if (saysLive(requestedTitle)) return rows.singleOrNull(::rowIsLive)` returns null.
+   a. What the mutant changes: the line after it compares the link's title with the first row's name and wants no row to be live. For a live title that holds only for a row whose name says live without a tag that `saysLive` reads. Inferred from the code: the mutant answers null where the code answers the one live row.
+   b. Why no test catches it: both callers (`chooseDirectSong` and `appleSongRow`) are followed by steps that pick the one live row too: `uniqueLiveRows` in `anotherScriptRows`, and `withoutOtherTakes` in `plainRecording`, over the same first group of rows as long as the link.
+   c. Measured: five probes ran 6,885 searches under this mutant, all at the current `ExactMatcher.kt`. They hold live and plain titles; live, studio and disco rows; rows of another length; rows in Japanese; and links with and without Apple, its editions, Deezer, a link length or a live album. Every search opened the same row and offered the picker the same rows as the code.
+   d. Not proved: the steps between the two callers and `plainRecording` (`namedLinkedEdition`, `songRow`, `resolveNamesAndCandidate`) could open something first. A real capture does not decide it. A proof that those steps open nothing else for a live title would.
+2. 1433, `songRow`: `appleSong?.let { return it }` returns null.
+   a. With Apple found, `findOnYouTubeMusic` returns `appleSong` itself before it uses `songRow`'s answer, so the line only matters when Apple found nothing.
+   b. Without Apple, `appleSongRow` still finds rows by the link's own title and Deezer's lengths (`isTheSong`). Without the line, `deezerSongRow`, `anotherScriptRecording` and then `plainRecording` (which uses the same `isTheSong` rows) come next.
+   c. Measured: the same 6,885 searches ran under this mutant. Every search opened the same row and offered the picker the same rows as the code.
+   d. Not proved, for the same reason as 1364. Rewriting the line away would rest on the same unproved step, so I left it.
+
+### Findings for a maintainer
+
+The brief allows no issue from this task. These need one each. Neither is fixed: each is outside the asked mutants.
+
+1. A link of the plain title "Fake Song" with the rows "偽の歌 Pt.2" and "偽の歌" at the same length opens the Pt.2 row, through `songRow` and `anotherScriptRecording`. Measured in three shapes: Apple's song alone, the same with a link length, and a studio link beside a live edition on another album.
+2. A link of 1:30, with Apple's song at 1:30, and one row "Fake Song" by the artist at 4:00, opens that 4:00 row (`song0`). It opens it with or without other rows in Japanese. I did not trace which step opens it. It may be the step that keeps main's first exact row.
+
+### Commits of the follow-up
+
+1. b1bb3ad `refactor(matcher)`: drop the linked-edition step in `songRow` and `anotherScriptRecording` where its rows are already at the edition's length.
+2. 3011b58 `test(matcher)`: ledger rows 24, 26, 32 and 33.
+3. 745e6d1 `fix(matcher)`: read a take's notes past a line break at the end (2b).
+4. 41d0060 `fix(matcher)`: an Apple edition without a length is still another edition (2a).
+5. cd759c6, 2b47b7b, 27063d6, c573539, abf6414, 2a4d115, ac12a79, 7b228b9 `test(matcher)`: Issue #1302 groups, as in the table.
+6. 7cfd00c: merge of `origin/fix/matcher-issues` at 5aa6bf5.
+7. 61fb047, df6c5f1, 4573077 `test(matcher)`: group 4 (1116), group 11 (1437), and `takeSaysLive` (1843, 1863).
 
 ## Setup problems
 
@@ -115,6 +232,7 @@ Measured with `ledgermap3.py`: each base mutant of `pit0.xml` is found again at 
 6. `equivalentAlbumReleases`, lines 1541 and 1548, `ConditionalsBoundaryMutator` (Issue #1302): `group.size > 1`. A group comes from `groupBy`, so it has at least one row. A group of one row is never ambiguous in `anotherScriptRows`, and `appleSongRow` returns one row through `chooseNamedRecording` first.
 7. `beforeTrailingWord`, line 1971, `ConditionalsBoundaryMutator` (Issue #1302): `start < 1`. The input is a trimmed title, so the word starts at index 1 only after a leading space.
 8. `indistinguishableCandidates`' `size > 1` boundary (Issue #1302): PIT does not list it at the head (no surviving mutant in that method). No exclusion is needed now.
+9. `knownVideoFitsSource`, line 1111 at 4573077, `BooleanTrueReturnValsMutator` (Issue #1302 group 4, added in the follow-up): `if (videoNamesDifferentEdition(row.name, names)) return false` with `return true`. Proof 1 in **Follow-up** shows no reader of the result acts on it.
 
 ## Rewrites
 
