@@ -130,6 +130,11 @@ final class AppMutationExclusions {
                 change.equals("changed conditional boundary") && (method.equals("backed") && mutation.getLineNumber() == 293 ||
                     method.equals("found") && mutation.getLineNumber() == 378 ||
                     method.equals("likeness") && (mutation.getLineNumber() == 504 || mutation.getLineNumber() == 507));
+            // A page's title is trimmed, so a spaced dash never starts it, and of two dashes found at one place either is the last.
+            // A dash or a Japanese letter at the very start leaves no song before it, which is none too.
+            case "MetadataParsers.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MetadataParsers") &&
+                change.equals("changed conditional boundary") && (method.equals("beforeDescription") && mutation.getLineNumber() == 441 ||
+                    method.equals("beforeItInJapanese") && (mutation.getLineNumber() == 645 || mutation.getLineNumber() == 647));
             default -> false;
         };
     }

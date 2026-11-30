@@ -235,6 +235,14 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "found", found, boundary), 388)));
         assertFalse(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 502)));
         assertFalse(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "found", found, "negated conditional"), 378)));
+        String parsers = "com/astrovm/crosstune/MetadataParsers";
+        String text = "(Ljava/lang/String;)Ljava/lang/String;";
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(parsers, "MetadataParsers.kt", "beforeDescription", text, boundary), 441)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(parsers, "MetadataParsers.kt", "beforeItInJapanese", text, boundary), 645)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(parsers, "MetadataParsers.kt", "beforeItInJapanese", text, boundary), 647)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(parsers, "MetadataParsers.kt", "beforeDescription", text, boundary), 442)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(parsers, "MetadataParsers.kt", "beforeItInJapanese", text, "negated conditional"), 648)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(parsers, "MetadataParsers.kt", "splitBy", text, boundary), 441)));
     }
 
     /** The same mutant, on [line] of its file. */
