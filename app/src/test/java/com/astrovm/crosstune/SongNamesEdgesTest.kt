@@ -328,12 +328,20 @@ class SongNamesEdgesTest {
         // Leads, each written inside the other's, as artistInside takes them.
         assertTrue(SongNames.leadInside("Corvo", "Corvo Lantern"))
         assertTrue(SongNames.leadInside("Corvo Lantern", "Corvo"))
-        assertTrue(SongNames.leadInside("Randy", "Alex Gargolas, Randy Nota Loca"))
-        // A later name of a list counts only by its whole name, as it may be a guest.
+        // A later name of a list counts only by its whole name, as it may be a guest: the shorter name or the longer.
         assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Duo, Corvo"))
         assertFalse(SongNames.leadInside("Fake Duo, Corvo", "Corvo Lantern"))
         assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Duo & Corvo"))
         assertTrue(SongNames.leadInside("Corvo", "Fake Duo, Corvo"))
+        assertFalse(SongNames.leadInside("Randy", "Alex Gargolas, Randy Nota Loca"))
+        for (join in listOf(", ", " & ", " x ", " and ")) {
+            assertFalse(join, SongNames.leadInside("Corvo", "Fake Duo${join}Corvo Lantern"))
+            assertFalse(join, SongNames.leadInside("Fake Duo${join}Corvo Lantern", "Corvo"))
+            assertTrue(join, SongNames.leadInside("Corvo", "Corvo Lantern${join}Fake Duo"))
+            assertTrue(join, SongNames.leadInside("Corvo Lantern${join}Fake Duo", "Corvo"))
+            assertTrue(join, SongNames.leadInside("Corvo Lantern", "Fake Duo${join}Corvo Lantern"))
+            assertTrue(join, SongNames.leadInside("Fake Duo${join}Corvo Lantern", "Corvo Lantern"))
+        }
         // A first name that's only punctuation reads as nothing, which leaves the later name a later name.
         assertFalse(SongNames.leadInside("Corvo Lantern", "!!!, Corvo"))
         assertFalse(SongNames.leadInside("!!!, Corvo", "Corvo Lantern"))

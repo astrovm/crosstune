@@ -4597,7 +4597,6 @@ class ExactMatcherTest {
         ))
         // The artist credited with a guest, a tag or a "y", on one service and not the other.
         assertEquals(played, queueFinds("La Locura Automática", "La Secta AllStar, Eddie Dee", "La Locura Automática (Reggaeton) (feat. Eddie Dee)", "La Secta"))
-        assertEquals(played, queueFinds("Soy una Gargola", "Alex Gargolas, Randy Nota Loca", "Soy Una Gargola", "Randy"))
         assertEquals(played, queueFinds("Holdin' On - Skrillex & Nero Remix", "I See MONSTAS, NERO, Skrillex", "Holdin' On (Skrillex & Nero Remix)", "Monsta"))
         assertEquals(played, queueFinds("Yo Voy (feat. Daddy Yankee)", "Zion & Lennox", "Yo Voy (feat. Daddy Yankee)", "Zion Y Lennox"))
         // An artist name that holds a comma is one name, and not two to match on.
@@ -4615,6 +4614,13 @@ class ExactMatcherTest {
         // Nor a later name of a list, which may be a guest: TIDAL joins every credit with commas.
         assertEquals(null, queueFinds("Paper Lanterns", "Fake Duo, Corvo", "Paper Lanterns", "Corvo Lantern"))
         assertEquals(null, queueFinds("Paper Lanterns", "Corvo Lantern", "Paper Lanterns", "Fake Duo, Corvo"))
+        // The same when the longer name is the later one: the row by "Corvo" is not the link's guest "Corvo Lantern".
+        assertEquals(null, queueFinds("Paper Lanterns", "Fake Duo, Corvo Lantern", "Paper Lanterns", "Corvo"))
+        assertEquals(null, queueFinds("Paper Lanterns", "Corvo", "Paper Lanterns", "Fake Duo, Corvo Lantern"))
+        assertEquals(played, queueFinds("Paper Lanterns", "Corvo Lantern, Fake Duo", "Paper Lanterns", "Corvo"))
+        // So a row that names a later lead by a shorter name loses its song: "Randy Nota Loca" comes second here. Main
+        // opened it, but the list doesn't say that the later name is no guest.
+        assertEquals(null, queueFinds("Soy una Gargola", "Alex Gargolas, Randy Nota Loca", "Soy Una Gargola", "Randy"))
         assertEquals(played, queueFinds("Paper Lanterns", "Fake Bandits feat. Corvo", "Paper Lanterns", "Fake Band feat. Corvo Lantern"))
         // The song of another artist, or one that shares too little, is not taken.
         assertEquals(null, queueFinds("Perfect", "The Smashing Pumpkins", "Perfect", "Simple Plan"))

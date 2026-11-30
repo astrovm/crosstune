@@ -1191,11 +1191,14 @@ internal object SongNames {
     }
 
     /**
-     * As [artistInside], but a name written inside another counts only when it's the first of its credit, or the whole
-     * credit: "Randy" is in "Randy Nota Loca", while the guest of "Band feat. Nicki" is no "Nicki Minaj" (Issue #1355),
-     * nor is the "Nicki" of "Band, Nicki", as a list joined by commas or "&" doesn't say whether a later name is a guest
-     * or a second lead. A guest after a number is cut too, as a credit has no feet (see [withoutGuests]). A name still
-     * counts by its whole name wherever it is, as a store may credit the song to the guest alone.
+     * As [artistInside], but a name written inside another counts only when each of the two leads its credit: the
+     * shorter is the first name of its credit or the whole of it, and the longer is the first name of its own, as the
+     * rest of a whole credit is its later names. "Randy" is in "Randy Nota Loca", while the guest of "Band feat. Nicki"
+     * is no "Nicki Minaj" (Issue #1355), nor is the "Nicki" of "Band, Nicki", nor the "Nicki Minaj" of
+     * "Band, Nicki Minaj" a "Nicki", as a list joined by commas, "&", "and" or the like doesn't say whether a later name
+     * is a guest or a second lead. A guest after a number is cut too, as a credit has no feet (see [withoutGuests]). A
+     * name still counts by its whole name wherever it is, as a store may credit the song to the guest alone, and so does
+     * a lead that is another's once their guests are cut: "Al & Bo feat. Q" is "Al-Bo".
      */
     fun leadInside(name: String, credit: String): Boolean {
         val theirs = artists(name)
@@ -1203,24 +1206,28 @@ internal object SongNames {
         val ours = artists(credit)
         if (ours.isEmpty() || ours.any(theirs::contains)) return true
         val leads = artists(withoutGuests(name))
-        val firstLeads = firstNames(name)
-        val firstOurs = firstNames(credit)
+        val leadNames = firstNames(name)
+        val ourNames = firstNames(credit)
         return artists(withoutGuests(credit)).any { our ->
-            leads.any { lead -> (writtenIn(lead, our) && lead in firstLeads) || (writtenIn(our, lead) && our in firstOurs) }
+            leads.any { lead -> lead == our || leadsInLead(lead, our, leadNames, ourNames) || leadsInLead(our, lead, ourNames, leadNames) }
         }
     }
 
-    /** Whether [short] is [long], or is written inside it, when it's long enough to say so. */
-    private fun writtenIn(short: String, long: String) = short == long || (short.length >= MIN_PARTIAL_ARTIST && short in long)
+    /**
+     * Whether [short], the first name of its credit or the whole of it ([shortNames]), is written inside [long], the
+     * first name of its own ([longNames]), and is long enough to say so.
+     */
+    private fun leadsInLead(short: String, long: String, shortNames: List<String>, longNames: List<String>) =
+        short in shortNames && long == longNames.firstOrNull() && short.length >= MIN_PARTIAL_ARTIST && short in long
 
     /**
-     * The first name of [credit] without its guests, and the whole of it, as [artists] reads them. None when the first
-     * name is only punctuation, as "!!!": it reads as nothing, and the whole credit then reads as its later names.
+     * The first name of [credit] without its guests, then the whole of it, as [artists] reads them. None when the first
+     * name is nothing [artists] reads, as "!!!" or an emoji: the whole credit then reads as its later names.
      */
-    private fun firstNames(credit: String): Set<String> {
+    private fun firstNames(credit: String): List<String> {
         val leads = withoutGuests(credit)
         val first = artistNames(leads).take(1).flatMap { it.split(conjunction).take(1) }.map(::artistName)
-        return if (first.any(String::isEmpty)) emptySet() else (first + artistName(leads)).toSet()
+        return if (first.any(String::isEmpty)) emptyList() else first + artistName(leads)
     }
 
     /** One name as [artists] reads it. */
