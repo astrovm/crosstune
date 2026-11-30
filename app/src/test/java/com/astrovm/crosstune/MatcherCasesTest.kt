@@ -651,6 +651,21 @@ class MatcherCasesTest {
         assertEquals("the one by itself", "song0", find(pick.copy(lengthMs = 90_000, songs = twice.take(1))))
     }
 
+    /**
+     * Nor does it offer a row the link's edition rules out: a part the link doesn't name, a studio row for a live edition,
+     * or a live row where nothing says the song is live. A live edition's live row it offers.
+     */
+    @Test
+    fun thePickerOffersNoRowTheLinksEditionRulesOut() {
+        assertEquals("a part the link doesn't name", emptyList<String>(),
+            offered(Case("part", null, japan = japanese("偽の歌 Pt.2"), songs = listOf(row("偽の歌 Pt.2", length = "4:00")))))
+        val live = Case("live edition", null, lengthMs = 240_000, linkMs = 240_000, album = "Live at Budokan", editions = listOf("Fake Album" to 210_000))
+        assertEquals("a studio row for a live edition", emptyList<String>(), offered(live.copy(songs = listOf(row("偽の歌", length = "")))))
+        assertEquals("the live edition's live row", listOf("偽の歌 (ライブ)"), offered(live.copy(songs = listOf(row("偽の歌 (ライブ)", length = "")))))
+        val plain = Case("plain link", null, lengthMs = null, linkMs = 90_000)
+        assertEquals("a live row for a plain link", listOf("偽の歌"), offered(plain.copy(songs = listOf(row("偽の歌 (ライブ)"), row("偽の歌")))))
+    }
+
 
     /**
      * Of two rows of the song's Japanese name, the usual release beside a best-of carries the same studio take, so the first
@@ -1662,6 +1677,13 @@ class MatcherCasesTest {
     }
 
     private fun find(case: Case): String? = found(case).id
+
+    /** The rows ChatGPT is offered for [case], by name, when it picks none; none when it isn't asked. */
+    private fun offered(case: Case): List<String> {
+        val shown = mutableListOf<String>()
+        find(case.copy(chooses = { rows -> rows.filter(String::isNotEmpty).mapTo(shown) { it.substringBefore(" |") }; null }))
+        return shown
+    }
 
     /**
      * [case] as the link alone tells it, signed out: its length, the song's or Deezer's where it says none, and no
