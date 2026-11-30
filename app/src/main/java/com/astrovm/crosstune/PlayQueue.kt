@@ -194,7 +194,8 @@ internal class PlayQueue(
             (at == part.lastIndex || queue.heard.size == part.size) && when {
                 numbered && queue.bySong -> now.previousId == first || now.queueId == first + 1
                 numbered -> index == part.size
-                else -> index < 0
+                // Without a number, any song found by name already went through the branch above.
+                else -> true
             } -> playNext()
             // Nothing before it in the app's queue yet: TIDAL goes on to its radio a moment before it
             // puts it there, after the song.
