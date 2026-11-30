@@ -887,13 +887,17 @@ internal class LyricsFinder(
      * The words of the song a label's title names first, without what it says of the upload, "Film: Song Full Song |
      * Singers", see [LabelTitles.song], on YouTube Music, where the reports' film songs had theirs and nothing else had
      * any (Issue #1325). Asked by the player's artist first, a singer or the channel that uploads it, then by the title's
-     * other parts in turn, until one has words: a film's name may be credited with another take. A channel costs one
-     * lookup: the one report whose title names the player's artist names its channel, which had no take of its own.
+     * other parts in turn, until one has words: a film's name may be credited with another take. A part that is the
+     * player's artist, written however, isn't asked twice; one that holds more names than it, or another name with it,
+     * is. A channel costs one lookup: the one report whose title names the player's artist names its channel, which had
+     * no take of its own. A player's artist with no letter or digit names no one, and asked under it, another artist's
+     * song of the same name could be taken: the title's parts alone are asked.
      */
     private suspend fun labelSong(metadata: MusicMetadata, timeoutMs: Long): Lyrics.Found? {
         val parts = LabelTitles.parts(metadata.title)
         val song = parts.takeIf { it.size > 1 }?.let { LabelTitles.song(it.first()) } ?: return null
-        val artists = listOf(metadata.artist) + parts.drop(1).filterNot { SongNames.sameArtist(it, metadata.artist) }.take(MAX_TITLE_PARTS)
+        val player = listOf(metadata.artist).filter { SongNames.artists(it).isNotEmpty() }
+        val artists = player + parts.drop(1).filterNot { part -> player.any { SongNames.same(part, it) } }.take(MAX_TITLE_PARTS)
         return artists.firstNotNullOfOrNull { artist -> fromYouTubeMusic(metadata.copy(title = song, artist = artist, url = null, recordingId = null), timeoutMs) }
     }
 

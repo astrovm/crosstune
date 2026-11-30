@@ -165,6 +165,30 @@ class LabelTitlesTest {
     }
 
     @Test
+    fun aPartThatHoldsMoreThanThePlayersArtistIsStillAsked() {
+        // The singer's own channel is the singer's name and more: the title's singer is another name, still asked.
+        val finder = finder(mapOf(("Fake Song" to "Fake Singer") to sung))
+        assertEquals("First fake line\nSecond fake line", finder.wordsOf("Fake Song Full Video | Fake Film | Fake Singer", "Fake Singer Official"))
+        assertEquals(listOf("Fake Singer Official", "Fake Film", "Fake Singer"), asked.filter { it.first == "Fake Song" }.map { it.second })
+    }
+
+    @Test
+    fun aPartWithThePlayersArtistAmongSeveralIsStillAsked() {
+        // The player names one singer, the title two: the two are credited together, so the part is asked as it is.
+        val finder = finder(mapOf(("Fake Song" to "Fake Singer, Other Singer") to sung))
+        assertEquals("First fake line\nSecond fake line", finder.wordsOf("Fake Song Full Song | Fake Film | Fake Singer, Other Singer", "Fake Singer"))
+        assertEquals(listOf("Fake Singer", "Fake Film", "Fake Singer, Other Singer"), asked.filter { it.first == "Fake Song" }.map { it.second })
+    }
+
+    @Test
+    fun aPlayersArtistWithNoNameIsNotAskedAndLeavesEveryPart() {
+        // Marks alone name no one: asked under them, another artist's song of that name could be taken.
+        val finder = finder(mapOf(("Fake Song" to "Fake Singer") to sung))
+        assertEquals("First fake line\nSecond fake line", finder.wordsOf("Fake Song Full Song | Fake Singer | Fake Film", "♪♪"))
+        assertEquals(listOf("Fake Singer"), asked.filter { it.first == "Fake Song" }.map { it.second })
+    }
+
+    @Test
     fun aClassicalChannelsPlayingOfASungSongStaysLikelyAnInstrumental() {
         // A piano channel filed as Classical plays a song its title names: the singer's words aren't the piece, so it
         // stays likely an instrumental, and a voice heard on the phone turns it back (Issue #839).
