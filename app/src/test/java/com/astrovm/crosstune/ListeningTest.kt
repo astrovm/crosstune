@@ -4176,6 +4176,27 @@ class ListeningTest {
     }
 
     @Test
+    fun listeningStartedOnlyToLearnShazamsGapStopsOnceItsLearnt() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, video = false, durationMs = 52_000)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        for (index in 0..2) {
+            composeRule.runOnIdle {
+                val position = 2_000L + index * 10_000
+                phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(position, SystemClock.elapsedRealtime()))
+                // Listened on, it would ask what's playing nearby, as the app no longer answers at once, again and again.
+                if (index == 2) phone.onThePhone = null
+                hearing.song("Demo", (position + 20_000) / 1000.0, matchId = "longer")
+            }
+            if (index < 2) waitUntil(TIMEOUT_MS) { hearing.listens == index + 2 }
+        }
+        waitUntil(TIMEOUT_MS) { ShazamGapStore(prefs()).load(52_000, "longer") != null }
+        composeRule.waitForIdle()
+        assertEquals(3, hearing.listens)
+        assertFalse(controllerModel().uiState.listeningAlong)
+    }
+
+    @Test
     fun hearingsShazamMatchedToAnotherRecordingDoNotAddUpToItsGap() {
         val hearing = FakeHearing()
         val phone = videoWithWords(hearing, video = false, durationMs = 52_000)

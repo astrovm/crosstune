@@ -548,6 +548,22 @@ class SingingTest {
     }
 
     @Test
+    fun aLineInTheFirstSecondsHeardALittleLessOffThanTheRestGoesWithThem() {
+        val times = listOf(2, 5, 8, 30, 33, 36)
+        lyricsTimedFor(null, times)
+        val rest = CompletableDeferred<Sung?>()
+        // The lines heard are a nudge off as a whole, and the third 50 ms less: too little to be off by itself.
+        singing.early = { sungAt(times, listOf(150L, 150L, 100L, 150L, 150L, 150L), SingingListener.FIRST_SECONDS) }
+        singing.answer = { rest.await() }
+        openLyrics()
+        plays()
+        passes(500)
+        waitUntil { singing.hears == 1 && model().uiState.lyricLines[0].timeMs != 2_000L }
+        assertEquals(TimingLog.lastMinute(), listOf(2_150L, 5_150L, 8_150L), model().uiState.lyricLines.take(3).map { it.timeMs })
+        rest.complete(null)
+    }
+
+    @Test
     fun movedWhileTheFirstSecondsAreHeardTheyTellNothing() {
         val times = listOf(2, 5, 8, 30, 33, 36)
         lyricsTimedFor(null, times)
@@ -2410,6 +2426,31 @@ class SingingTest {
         passes(5_000)
         composeRule.waitForIdle()
         assertEquals(0, singing.hears)
+        shazam.next.trySend(Heard.Failed(AppError.MICROPHONE))
+    }
+
+    @Test
+    fun listenedAlongByHandTheSingingIsHeardOnceShazamFindsTheLead() {
+        // Timed for another release of the song: Shazam tells how far off it is first, and listens on after, as asked.
+        val times = listOf(20, 23, 26, 29, 32, 35)
+        lyricsTimedFor(90, times)
+        val shazam = FakeHearing()
+        MainActivity.hearingFactory = { shazam }
+        singing.answer = { sungAt(times, times.map { 1_000L }) }
+        openLyrics()
+        composeRule.runOnIdle { model().listenAlong() }
+        plays(durationMs = 60_000)
+        // Three hearings five seconds apart, each with the words two seconds ahead of the app.
+        for (index in 1..3) {
+            waitUntil { shazam.listens == index }
+            val now = SystemClock.elapsedRealtime()
+            shazam.next.trySend(Heard.Song(MusicMetadata("Demo", "Band"), null, checkNotNull(playback.playing.value) { "Expected playback.playing.value to be non-null" }.clock.positionAt(now) + 2_000, now, "reference"))
+            passes(5_000)
+        }
+        // On to where the words are sung.
+        passes(5_000)
+        waitUntil { singing.hears == 1 }
+        assertTrue(model().uiState.listeningAlong)
         shazam.next.trySend(Heard.Failed(AppError.MICROPHONE))
     }
 
