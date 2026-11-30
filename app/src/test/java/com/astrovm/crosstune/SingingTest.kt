@@ -1742,6 +1742,42 @@ class SingingTest {
         assertEquals(byHand, prefs().getString("lyrics_sync", null))
     }
 
+    @Test
+    fun aVideoAsLongAsTheWordsRecordingIsntMovedByOneWhileFarOff() {
+        // As reports 161 and 162 went: the video is as long as the recording the words are timed for, so it has no
+        // intro they lack, and one while heard seconds off is more likely a chorus taken for another one.
+        shazamAnswers(180_000)
+        val times = listOf(2, 5, 8, 30, 33, 36)
+        lyricsTimedFor(180, times)
+        singing.answer = { sungAt(times, times.map { 3_000L }) }
+        openLyrics()
+        plays(positionMs = 3_000, video = true, durationMs = 180_400)
+        waitUntil { singing.hears == 1 }
+        composeRule.waitForIdle()
+        assertEquals(times.map { it * 1_000L }, model().uiState.lyricLines.map { it.timeMs })
+        assertFalse(model().uiState.lyricsSynced)
+        assertFalse(prefs().contains("lyrics_sync"))
+        // A second while that agrees says it's the words that are off: they're kept so.
+        passes(30_000)
+        waitUntil { singing.hears == 2 && model().uiState.lyricsSynced }
+        assertEquals(times.map { it * 1_000L + 3_000L }, model().uiState.lyricLines.map { it.timeMs })
+        assertTrue(prefs().contains("lyrics_sync"))
+    }
+
+    @Test
+    fun aVideoLongerThanTheWordsRecordingIsMovedForGoodByOneWhileFarOff() {
+        // Six seconds longer, it may have an intro the release the words are timed for doesn't: one while says so.
+        shazamAnswers(180_000)
+        val times = listOf(10, 13, 16, 40, 43, 46)
+        lyricsTimedFor(180, times)
+        singing.answer = { sungAt(times, times.map { 3_000L }) }
+        openLyrics()
+        plays(positionMs = 9_000, video = true, durationMs = 186_000)
+        waitUntil { singing.hears == 1 && model().uiState.lyricsSynced }
+        assertEquals(times.map { it * 1_000L + 3_000L }, model().uiState.lyricLines.map { it.timeMs })
+        assertTrue(prefs().contains("lyrics_sync"))
+    }
+
     /**
      * The remix's own words, three seconds apart; under the song's bare name, two copies that agree with each other, ten
      * seconds later, once [copies] says they answer, each answered once [held] lets it.

@@ -1734,6 +1734,31 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongHeardPastTheEndOfWhatThePhonePlaysIsntFollowedThere() {
+        // As report 162 went: what plays names no song, and is heard as a longer recording of it, at a place past its
+        // own end. That place is in the other recording: the words followed there would light a line minutes off.
+        fake.handler = { request -> FakeSpotify.html(request, "") }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val now = SystemClock.elapsedRealtime()
+        val past = Heard.Song(MusicMetadata("Fake Song", "Fake Artist", lengthMs = 445_000), "1234", 331_000, now)
+        // Heard where it can be, it's followed; heard by the microphone, as when it plays away, it may be another song nearby.
+        val cases = listOf(Triple(past, Place.PHONE, null), Triple(past.copy(offsetMs = 74_000), Place.PHONE, 74_000L), Triple(past, Place.CAST, 331_000L))
+        for ((heard, where, followed) in cases) {
+            val playback = FakePlayback().apply { playing.value = following(app = station.app).copy(clock = PlaybackClock(74_000, now), durationMs = 236_000) }
+            val ears = EarsOnThePhone(heard).apply { heardNearby = heard }
+            val model = radioModel(ears, playback, lyricsFinder = finder)
+            playback.unnamed.value = station.copy(where = where)
+            idle()
+            model.playingBarInSight(true)
+            idle()
+            model.listen(lyrics = true)
+            idle()
+            assertEquals("$where ${heard.offsetMs}", "Fake Song", model.uiState.lyricsFor?.title)
+            assertEquals("$where ${heard.offsetMs}", followed, model.uiState.following?.clock?.positionMs)
+        }
+    }
+
+    @Test
     fun aStationsButtonsFollowItsAppAsItPausesAndPlays() {
         val playback = FakePlayback()
         playback.playing.value = Following(PlaybackClock(1_000, 0, playing = true), "VRadio", canSeek = false)

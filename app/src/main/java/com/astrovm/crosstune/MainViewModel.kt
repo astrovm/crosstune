@@ -3367,9 +3367,17 @@ internal class MainViewModel(
 
     /** Where the song is heard to be, by Shazam's place in the recording it matched, [match], moved by [gapMs]. */
     private fun hear(clock: PlaybackClock?, match: String? = null, gapMs: Long = 0L) {
-        heardClock = clock
+        // A place past the end of what the phone plays is in a longer recording of the song, not where this one is:
+        // followed there, its words would light a line minutes off till it's heard again (report 162).
+        heardClock = clock?.takeUnless(::pastWhatPlays)
         heardMatch = match
         heardGapMs = gapMs
+    }
+
+    /** Whether [clock], a place heard in what an app with no song named plays on the phone, is past the end of it, as the app has it. */
+    private fun pastWhatPlays(clock: PlaybackClock): Boolean {
+        val length = uiState.playingUnnamed.followingForHearing?.durationMs?.takeIf { alongByPhone && it > 0 } ?: return false
+        return clock.positionAt(now()) > length
     }
 
     /**
@@ -3956,10 +3964,18 @@ internal class MainViewModel(
      * Whether a while heard [shift] from the lines shown, and [agrees] with the last one heard far off, keeps
      * them there for good. Near them, only once they were moved there this time by a while found far off.
      * Far from them, in a video, whose words are often seconds off, timed for the release without its intro,
-     * one while says so, unless they were put in time by hand, which one while alone never undoes.
+     * one while says so, unless they were put in time by hand, which one while alone never undoes, or the
+     * video is as long as the recording they're timed for: it has no intro they lack, so one while far off is
+     * more likely a chorus heard as another (reports 161 and 162), and it takes a second to agree.
      */
     private fun keeps(shift: Long, agrees: Boolean) =
-        if (abs(shift) < WORDS_OFF_MS) movedFar && agrees else (appFollowing?.video == true && !keptByHand) || agrees
+        if (abs(shift) < WORDS_OFF_MS) movedFar && agrees else (mayHaveIntro() && !keptByHand) || agrees
+
+    /** Whether a video plays that may have more before the song than the recording the words are timed for: not one as long as it. */
+    private fun mayHaveIntro(): Boolean {
+        val app = appFollowing?.takeIf { it.video } ?: return false
+        return extraIn(app)?.let { abs(it) > LyricsFinder.SAME_LENGTH_MS } != false
+    }
 
     /** The lines [heard] far off kept so, as two whiles agree they are: the words are off, not the clock. The first time, that's a problem found, as those heard off with the clock sure are. */
     private fun keepFarOff(song: MusicMetadata, heard: List<SyncPoint>) {
