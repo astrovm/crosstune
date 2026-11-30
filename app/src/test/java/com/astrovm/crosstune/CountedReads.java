@@ -1,0 +1,113 @@
+package com.astrovm.crosstune;
+
+import static org.robolectric.util.reflector.Reflector.reflector;
+
+import android.content.ComponentName;
+import android.graphics.Bitmap;
+import android.media.MediaMetadata;
+import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
+import android.media.session.PlaybackState;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
+import org.robolectric.annotation.RealObject;
+import org.robolectric.shadows.ShadowMediaController;
+import org.robolectric.shadows.ShadowMediaSessionManager;
+import org.robolectric.util.reflector.Direct;
+import org.robolectric.util.reflector.ForType;
+
+/**
+ * The calls into Android's session service that reading a session takes on a phone, counted: which sessions there are,
+ * each one's metadata, playback state and where it plays, and each cover picture taken out of its metadata. Like a phone,
+ * each metadata read is a new copy, with a new picture, as Binder makes one for each (Issue #1370).
+ */
+public final class CountedReads {
+    static final AtomicInteger active = new AtomicInteger();
+    static final AtomicInteger metadata = new AtomicInteger();
+    static final AtomicInteger states = new AtomicInteger();
+    static final AtomicInteger routes = new AtomicInteger();
+    static final AtomicInteger pictures = new AtomicInteger();
+    /** Set while a copy is made, which a phone makes in Binder, not by reading its picture. */
+    private static final ThreadLocal<Boolean> copying = ThreadLocal.withInitial(() -> false);
+
+    private CountedReads() {}
+
+    static void reset() {
+        active.set(0);
+        metadata.set(0);
+        states.set(0);
+        routes.set(0);
+        pictures.set(0);
+    }
+
+    static String counts() {
+        return "sessions " + active.get() + ", metadata " + metadata.get() + ", states " + states.get() + ", routes " + routes.get() + ", pictures " + pictures.get();
+    }
+
+    private static final String[] PICTURES = {MediaMetadata.METADATA_KEY_ART, MediaMetadata.METADATA_KEY_ALBUM_ART, MediaMetadata.METADATA_KEY_DISPLAY_ICON};
+
+    @Implements(MediaController.class)
+    public static class Controller extends ShadowMediaController {
+        @Implementation
+        @Override
+        protected MediaMetadata getMetadata() {
+            metadata.incrementAndGet();
+            MediaMetadata said = super.getMetadata();
+            if (said == null) return null;
+            copying.set(true);
+            try {
+                MediaMetadata.Builder copy = new MediaMetadata.Builder(said);
+                for (String key : PICTURES) {
+                    Bitmap picture = said.getBitmap(key);
+                    if (picture != null) copy.putBitmap(key, picture.copy(picture.getConfig(), false));
+                }
+                return copy.build();
+            } finally {
+                copying.set(false);
+            }
+        }
+
+        @Implementation
+        @Override
+        protected PlaybackState getPlaybackState() {
+            states.incrementAndGet();
+            return super.getPlaybackState();
+        }
+
+        @Implementation
+        @Override
+        protected MediaController.PlaybackInfo getPlaybackInfo() {
+            routes.incrementAndGet();
+            return super.getPlaybackInfo();
+        }
+    }
+
+    @Implements(MediaSessionManager.class)
+    public static class Sessions extends ShadowMediaSessionManager {
+        @Implementation
+        @Override
+        protected List<MediaController> getActiveSessions(ComponentName ignoredNotificationListener) {
+            active.incrementAndGet();
+            return super.getActiveSessions(ignoredNotificationListener);
+        }
+    }
+
+    @Implements(MediaMetadata.class)
+    public static class Metadata {
+        @RealObject private MediaMetadata real;
+
+        @Implementation
+        protected Bitmap getBitmap(String key) {
+            if (!copying.get()) pictures.incrementAndGet();
+            return reflector(Original.class, real).getBitmap(key);
+        }
+    }
+
+    @ForType(MediaMetadata.class)
+    interface Original {
+        @Direct
+        Bitmap getBitmap(String key);
+    }
+}

@@ -1,0 +1,220 @@
+package com.astrovm.crosstune
+
+import android.content.ComponentName
+import android.content.Context
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSession
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
+import androidx.annotation.VisibleForTesting
+import java.util.WeakHashMap
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * What the phone's media sessions say, asked of Android once for each update, however many of the app's followers of
+ * what plays read it. Each read is a call into Android's session service, and the metadata comes with the cover
+ * picture: Spotify says where it is four times a second, and each of five followers read every session again, a dozen
+ * times over, on the main thread, so a timer there fired seconds late (Issue #1370).
+ *
+ * Reads are kept only [together], on the thread that asked, and only till it's done, so nothing is read from a session
+ * any later than before: an update is read when it's told, as it was.
+ */
+internal object SessionReads {
+    private class Kept {
+        var active: List<MediaController>? = null
+        val metadata = HashMap<MediaSession.Token, MediaMetadata?>()
+        val states = HashMap<MediaSession.Token, PlaybackState?>()
+        val routes = HashMap<MediaSession.Token, Int?>()
+        val queues = HashMap<Pair<MediaSession.Token, Any>, List<MediaSession.QueueItem>?>()
+        val labels = HashMap<String, String?>()
+        val covers = java.util.IdentityHashMap<MediaMetadata, String?>()
+    }
+
+    private val kept = ThreadLocal<Kept?>()
+
+    /** Runs [read], with each session read at most once in it, and in what it calls. */
+    fun <T> together(read: () -> T): T {
+        if (kept.get() != null) return read()
+        kept.set(Kept())
+        try {
+            return read()
+        } finally {
+            kept.remove()
+        }
+    }
+
+    private inline fun <K, V> MutableMap<K, V>.once(key: K, read: () -> V): V {
+        if (key in this) return getValue(key)
+        return read().also { put(key, it) }
+    }
+
+    fun active(read: () -> List<MediaController>): List<MediaController> {
+        val now = kept.get() ?: return read()
+        return now.active ?: read().also { now.active = it }
+    }
+
+    fun metadata(controller: MediaController): MediaMetadata? {
+        val now = kept.get() ?: return controller.metadata
+        return now.metadata.once(controller.sessionToken) { controller.metadata }
+    }
+
+    fun state(controller: MediaController): PlaybackState? {
+        val now = kept.get() ?: return controller.playbackState
+        return now.states.once(controller.sessionToken) { controller.playbackState }
+    }
+
+    /** Where it plays, as [MediaController.PlaybackInfo.getPlaybackType] says; null for a session gone meanwhile. */
+    fun route(controller: MediaController): Int? {
+        fun read(): Int? {
+            // Up to Android 14, a session gone meanwhile answers null, though the newest SDK says it never does.
+            val info: MediaController.PlaybackInfo? = controller.playbackInfo
+            return info?.playbackType
+        }
+        val now = kept.get() ?: return read()
+        return now.routes.once(controller.sessionToken, ::read)
+    }
+
+    /** [controller]'s queue, as [read] reads it. */
+    fun queue(controller: MediaController, read: (MediaController) -> List<MediaSession.QueueItem>?): List<MediaSession.QueueItem>? {
+        val now = kept.get() ?: return read(controller)
+        return now.queues.once(controller.sessionToken to read) { read(controller) }
+    }
+
+    /**
+     * The cover in [metadata], as [read] finds it. A song's metadata changing has each follower read its picture again,
+     * but one read is enough for all: it's the same metadata [together].
+     */
+    fun cover(metadata: MediaMetadata, read: () -> String?): String? {
+        val now = kept.get() ?: return read()
+        return now.covers.once(metadata, read)
+    }
+
+    /** What an app is called, as [read] gives it for [app], by package. */
+    fun label(app: String, read: () -> String?): String? {
+        val now = kept.get() ?: return read()
+        return now.labels.once(app, read)
+    }
+}
+
+/** [MediaController.getMetadata], asked of Android once [SessionReads.together]. */
+internal val MediaController.metadataNow: MediaMetadata? get() = SessionReads.metadata(this)
+
+/** [MediaController.getPlaybackState], asked of Android once [SessionReads.together]. */
+internal val MediaController.playbackStateNow: PlaybackState? get() = SessionReads.state(this)
+
+/**
+ * The app's one watch of the phone's media sessions: one callback on each session, and one listener for which there
+ * are, for all its followers of what plays. Each update is told to every follower that listens to it, [SessionReads.together],
+ * so they share one read of it. Each follower used to register its own, so each update was read once for each.
+ *
+ * Followers [listen] and [listenForSessions] as they would register with Android, on the main thread, and stop the
+ * same way. Each is told in the order it started listening, as Android tells callbacks.
+ */
+internal class SharedSessions(private val sessions: MediaSessionManager) {
+    private val handler = Handler(Looper.getMainLooper())
+    private val lock = Any()
+    private val news = AtomicLong()
+
+    /** One session's callback with Android, and the followers' callbacks it tells. */
+    private inner class Shared(var controller: MediaController) {
+        val heard = mutableListOf<MediaController.Callback>()
+        @Volatile var said = news.incrementAndGet()
+        val callback = object : MediaController.Callback() {
+            override fun onMetadataChanged(metadata: MediaMetadata?) {
+                said = news.incrementAndGet()
+                tell { it.onMetadataChanged(metadata) }
+            }
+            override fun onPlaybackStateChanged(state: PlaybackState?) = tell { it.onPlaybackStateChanged(state) }
+            override fun onAudioInfoChanged(info: MediaController.PlaybackInfo) = tell { it.onAudioInfoChanged(info) }
+            override fun onSessionDestroyed() = tell { it.onSessionDestroyed() }
+            override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) = tell { it.onQueueChanged(queue) }
+        }
+
+        /** Tells each follower still listening, even one that started or stopped while another was told. */
+        private fun tell(news: (MediaController.Callback) -> Unit) = SessionReads.together {
+            synchronized(lock) { heard.toList() }.forEach { follower ->
+                if (synchronized(lock) { follower in heard }) news(follower)
+            }
+        }
+    }
+
+    private val shared = HashMap<MediaSession.Token, Shared>()
+    private val listeners = mutableListOf<MediaSessionManager.OnActiveSessionsChangedListener>()
+
+    private val changed = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+        SessionReads.together {
+            synchronized(lock) { listeners.toList() }.forEach { listener ->
+                if (synchronized(lock) { listener in listeners }) listener.onActiveSessionsChanged(controllers)
+            }
+        }
+    }
+
+    /** As [MediaController.registerCallback] on the main thread, for [controller]'s session. */
+    fun listen(controller: MediaController, callback: MediaController.Callback) = synchronized(lock) {
+        val current = shared[controller.sessionToken]
+        if (current == null) {
+            val added = Shared(controller)
+            shared[controller.sessionToken] = added
+            controller.registerCallback(added.callback, handler)
+        } else if (current.controller !== controller) {
+            // Each list of sessions Android gives has controllers of its own, and Android tells each the same: the
+            // callback moves to the newest, as a made-up session, as a test's, tells only the one it's run on.
+            controller.registerCallback(current.callback, handler)
+            current.controller.unregisterCallback(current.callback)
+            current.controller = controller
+        }
+        // Android tells a callback registered twice once.
+        val heard = shared.getValue(controller.sessionToken).heard
+        if (callback !in heard) heard += callback
+    }
+
+    /**
+     * Which metadata [session] said last, as a number that changes each time it says another; null while no follower
+     * listens to it, so it can't be told.
+     */
+    fun said(session: MediaSession.Token?): Long? = synchronized(lock) { session?.let { shared[it]?.said } }
+
+    /** The followers' own callbacks for [controller]'s session, in the order they're told. */
+    @VisibleForTesting
+    fun listening(controller: MediaController): List<MediaController.Callback> =
+        synchronized(lock) { shared[controller.sessionToken]?.heard?.toList().orEmpty() }
+
+    /** As [MediaController.unregisterCallback], for [controller]'s session. */
+    fun stopListening(controller: MediaController, callback: MediaController.Callback) = synchronized(lock) {
+        val current = shared[controller.sessionToken] ?: return@synchronized
+        current.heard -= callback
+        if (current.heard.isEmpty()) {
+            shared.remove(controller.sessionToken)
+            current.controller.unregisterCallback(current.callback)
+        }
+    }
+
+    /**
+     * As [MediaSessionManager.addOnActiveSessionsChangedListener]: throws as it does when Android doesn't let Crosstune
+     * see sessions, e.g. taken back meanwhile, unless another follower is already told.
+     */
+    fun listenForSessions(listener: MediaSessionManager.OnActiveSessionsChangedListener, component: ComponentName) {
+        synchronized(lock) {
+            if (listeners.isEmpty()) sessions.addOnActiveSessionsChangedListener(changed, component, handler)
+            listeners += listener
+        }
+    }
+
+    /** As [MediaSessionManager.removeOnActiveSessionsChangedListener]. */
+    fun stopListeningForSessions(listener: MediaSessionManager.OnActiveSessionsChangedListener) = synchronized(lock) {
+        if (listeners.remove(listener) && listeners.isEmpty()) sessions.removeOnActiveSessionsChangedListener(changed)
+    }
+
+    companion object {
+        private val apps = WeakHashMap<Context, SharedSessions>()
+
+        /** The one for all of [context]'s app, as each of its followers has a [MediaSessionPlayback] of its own. */
+        fun of(context: Context): SharedSessions = synchronized(apps) {
+            val app = context.applicationContext
+            apps.getOrPut(app) { SharedSessions(app.getSystemService(MediaSessionManager::class.java)) }
+        }
+    }
+}

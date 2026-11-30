@@ -25,6 +25,8 @@ internal class PlaybackCovers(private val directory: File) {
     private class SessionEntry(val name: List<String?>, bitmap: Bitmap, val entry: Entry) {
         val bitmap = WeakReference(bitmap)
         var said = false
+        /** Which metadata its session had said when its picture was read last, as [SharedSessions.said] numbers it. */
+        var from: Long? = null
     }
     private val entries = WeakHashMap<Bitmap, Entry>()
     private val sessions = mutableMapOf<MediaSession.Token, SessionEntry>()
@@ -58,6 +60,19 @@ internal class PlaybackCovers(private val directory: File) {
         if (session != null) sessions[session] = SessionEntry(name, bitmap, entry)
         saveLater(bitmap, entry)
         before?.toURI()?.toString()
+    }
+
+    /**
+     * The cover [session] shows, with its [picture] taken out of its metadata only when it has to be: while the session
+     * says the same metadata it did when it was read last, as [said] numbers it, it's the same picture. Each metadata
+     * read is a new copy, picture and all, and taking the picture out makes it again, which took a second of every ten
+     * Spotify played (Issue #1370). A [said] of null can't tell, so the picture is read.
+     */
+    fun of(said: Long?, session: MediaSession.Token?, name: List<String?>, picture: () -> Bitmap?): String? = synchronized(entries) {
+        val last = session?.let { sessions[it] }?.takeIf { said != null && it.from == said && !it.said && it.name == name }
+        val file = last?.entry?.file
+        if (last != null && (file == null || file.isFile)) return (file ?: last.entry.before)?.toURI()?.toString()
+        picture()?.let { bitmap -> of(bitmap, session, name).also { session?.let { sessions[it] }?.from = said } }
     }
 
     /**

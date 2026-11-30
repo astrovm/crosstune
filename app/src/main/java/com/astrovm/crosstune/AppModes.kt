@@ -48,7 +48,7 @@ internal class SessionModes(private val context: Context) : AppModes {
     private fun of(app: MediaController) = apps.computeIfAbsent(app.sessionToken) { Session(it) }
 
     /** Whether [app] says it can be told to [action]: one that can't says so. */
-    private fun lets(app: MediaController, action: Long) = ((app.playbackState?.actions ?: 0L) and action) != 0L
+    private fun lets(app: MediaController, action: Long) = ((app.playbackStateNow?.actions ?: 0L) and action) != 0L
 
     override fun shuffles(app: MediaController): Boolean? = if (lets(app, ACTION_SET_SHUFFLE_MODE)) of(app).shuffles else null
 

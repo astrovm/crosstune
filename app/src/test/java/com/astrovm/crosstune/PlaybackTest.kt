@@ -133,6 +133,9 @@ class PlaybackTest {
         return controller
     }
 
+    /** Each follower's own callbacks for [controller]'s session, as Android tells them through the app's one watch of it. */
+    private fun followers(controller: MediaController) = SharedSessions.of(app).listening(controller)
+
     private fun followed(song: MusicMetadata = this.song): MutableList<Following?> {
         val seen = mutableListOf<Following?>()
         collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect { seen += it } }
@@ -1106,7 +1109,7 @@ class PlaybackTest {
         val first = player("com.example.first", "First", fixture.title, fixture.artist)
         shadowOf(sessions).addController(first)
         val seen = followed(fixture)
-        val oldCallbacks = shadowOf(first).callbacks.toList()
+        val oldCallbacks = followers(first)
         val next = player("com.example.next", "Next", fixture.title, fixture.artist)
         shadowOf(sessions).clearControllers()
         shadowOf(sessions).addController(next)
@@ -1719,9 +1722,9 @@ class PlaybackTest {
         shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PAUSED, NOW, 26, 300))
         val seen = followed(MusicMetadata("Faded", "Alan Walker"))
         assertEquals(PlaybackClock(300, NOW, playing = false), seen.now().clock)
-        val here = shadowOf(music).callbacks.toList()
+        val here = followers(music)
         followed(MusicMetadata("Alone", "Alan Walker"))
-        val elsewhere = shadowOf(music).callbacks.filter { it !in here }
+        val elsewhere = followers(music).filter { it !in here }
         fun heardElsewhere(at: Long, position: Long = 0) {
             val state = recorded(PlaybackState.STATE_PLAYING, at, 26, position)
             shadowOf(music).setPlaybackState(state)
@@ -2056,9 +2059,9 @@ class PlaybackTest {
         val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW, item = 26)
         val song = MusicMetadata("Faded", "Alan Walker")
         val first = followed(song)
-        val firstCallbacks = shadowOf(music).callbacks.toSet()
+        val firstCallbacks = followers(music).toSet()
         followed(song)
-        val secondCallbacks = shadowOf(music).callbacks.filterNot { it in firstCallbacks }
+        val secondCallbacks = followers(music).filterNot { it in firstCallbacks }
         var at = NOW
         repeat(2) { index ->
             at += 20_000L + index * 20_000L
@@ -2073,7 +2076,7 @@ class PlaybackTest {
             at += 250
             val playing = recorded(PlaybackState.STATE_PLAYING, at, 26, 0)
             shadowOf(music).setPlaybackState(playing)
-            val callbacks = if (index == 0) secondCallbacks else shadowOf(music).callbacks.toList()
+            val callbacks = if (index == 0) secondCallbacks else followers(music)
             callbacks.forEach { it.onPlaybackStateChanged(playing) }
         }
         assertEquals(at, first.now().clock.startedAt())
