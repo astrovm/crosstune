@@ -529,8 +529,7 @@ internal fun movedTo(kept: List<Ruby>, was: String, now: String): List<Ruby> {
         for (letter in part.text.indices) taken[at + letter] = true
     }
     val apart = mutableListOf<Ruby>()
-    // A saved reading with no letters has nowhere to go and would stop the new line from advancing.
-    for ((at, part) in kept.placed().filter { (_, part) -> part.text.isNotEmpty() && part.by != null && part.reading != null }) {
+    for ((at, part) in kept.readingsToMove()) {
         val to = moves[at]
         // Its first letter is where it moved to; the rest have to follow it.
         if (to >= 0 && (1 until part.text.length).all { moves[at + it] == to + it }) lay(part, to) else apart += part
@@ -547,6 +546,11 @@ internal fun movedTo(kept: List<Ruby>, was: String, now: String): List<Ruby> {
             at += part.text.length
         }
     }
+}
+
+/** A saved reading with no letters has nowhere to go and would stop the new line from advancing. */
+private fun List<Ruby>.readingsToMove() = placed().filter { (_, part) ->
+    part.text.isNotEmpty() && part.by != null && part.reading != null
 }
 
 /**
