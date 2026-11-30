@@ -143,6 +143,11 @@ test("a MyMemory batch that comes back with other rows is asked line by line", a
   assert.deepEqual(await translate(["uno", "dos"], "en-US", net.fetch), ["one: uno", "one: dos"]);
 });
 
+test("MyMemory's markup is taken out, even a tag hidden inside another, and its entities read", async () => {
+  const net = internet([[GOOGLE_URL, "unreachable"], [MYMEMORY_URL, myMemory('<g id="1">I love</g> <<b>b>you</b> &lt;3')]]);
+  assert.deepEqual(await translate(["te amo"], "en-US", net.fetch), ["I love you <3"]);
+});
+
 test("MyMemory refusing words already in the language gives them back as they were", async () => {
   const net = internet([
     [GOOGLE_URL, "[]"],

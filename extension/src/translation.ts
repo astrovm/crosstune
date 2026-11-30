@@ -236,5 +236,15 @@ async function myMemoryRows(text: string, target: string, fetcher: Fetcher): Pro
   if (Number(answer.responseStatus) !== 200 || answer.quotaFinished === true) return null;
   const translatedText = answer.responseData?.translatedText;
   if (typeof translatedText !== "string") return null;
-  return translatedText.split("\n").map((row) => decodeEntities(row.replace(/<[^>]*>/g, "")).trim());
+  return translatedText.split("\n").map((row) => decodeEntities(withoutTags(row)).trim());
+}
+
+/** [html] with its tags taken out, again until none is left, as taking one out can close up another: `<<b>b>`. */
+function withoutTags(html: string): string {
+  let text = html;
+  for (let before = ""; before !== text; ) {
+    before = text;
+    text = text.replace(/<[^<>]*>/g, "");
+  }
+  return text;
 }
