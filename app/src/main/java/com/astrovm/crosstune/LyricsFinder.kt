@@ -1141,10 +1141,13 @@ internal class LyricsFinder(
             .addQueryParameter("limit", "10")
             .build()
         val artists = (parse(search.toString()) as? JSONObject)?.optJSONArray("results").objects()
-        // Namesakes go by the genre most of them share, as a DJ of a jazz trumpeter's name may be listed first; the first listed among equals.
-        // One that half of them don't share says nothing: a label's four namesakes in four genres aren't classical (Issue #1324).
+        // Namesakes go by the genre more of them share than any other, as a DJ of a jazz trumpeter's name may be listed first.
+        // A tie says nothing, as a label's four namesakes in four genres aren't classical (Issue #1324), but between two,
+        // where the first listed goes: the store lists the closest first, and a pianist's other one may be filed as Holiday.
         val genres = artists.filter { SongNames.sameArtist(it.optString("artistName"), artist) }.map { it.optString("primaryGenreName") }
-        genres.groupingBy { it }.eachCount().maxByOrNull { it.value }?.takeIf { it.value * 2 >= genres.size }?.key
+        val shared = genres.groupingBy { it }.eachCount()
+        val most = shared.values.sortedDescending()
+        shared.maxByOrNull { it.value }?.key?.takeIf { genres.size <= 2 || most[0] > most.getOrElse(1) { 0 } }
     }
 
     /**

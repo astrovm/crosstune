@@ -243,21 +243,28 @@ class WordlessSongTest {
     }
 
     @Test
-    fun aGenreHalfTheNamesakesDontShareSaysNothing() {
+    fun aTieAmongTheNamesakesGenresSaysNothing() {
         // The store's real answer for a label's channel, its names made up: four namesakes in four genres, Classical
         // listed first, and others named otherwise (Issue #1324). A sung film song from its channel is no instrumental.
         val label = checkNotNull(javaClass.getResource("/itunes/label-namesakes.json")) { "Expected the label's namesakes" }.readText()
         respond(noArtists, artistAnswer = label)
         assertEquals(Lyrics.None, runBlocking { LyricsFinder(fake.client(), "test", busyPauseMs = 0).lyricsOf(MusicMetadata("Fake Film Song", "Fake-Label")) })
         fun namesakes(vararg genres: String) = genres.joinToString(",", "{\"results\":[", "]}") { """{"artistName":"Fake Trio","primaryGenreName":"$it"}""" }
-        // One in three is not half of them.
+        // Three genres once each, or two twice each, tie.
         respond(noArtists, artistAnswer = namesakes("Jazz", "Pop", "Dance"))
         assertEquals(Lyrics.None, lookup())
-        // Half of them is enough, as the first listed of two always was.
-        respond(noArtists, artistAnswer = namesakes("Jazz", "Pop", "Jazz", "Dance"))
+        respond(noArtists, artistAnswer = namesakes("Jazz", "Pop", "Jazz", "Pop", "Dance"))
+        assertEquals(Lyrics.None, lookup())
+        // Shared by more than any other is enough, if not by half of them: a jazz pianist's namesakes in the store.
+        respond(noArtists, artistAnswer = namesakes("Jazz", "Holiday", "Jazz", "Holiday", "Country", "Jazz", "Rock"))
         assertEquals(Lyrics.LikelyInstrumental, lookup())
+        respond(noArtists, artistAnswer = namesakes("Jazz", "Jazz", "Jazz"))
+        assertEquals(Lyrics.LikelyInstrumental, lookup())
+        // Of two namesakes, the first listed goes, as the store lists the closest first.
         respond(noArtists, artistAnswer = namesakes("Jazz", "Pop"))
         assertEquals(Lyrics.LikelyInstrumental, lookup())
+        respond(noArtists, artistAnswer = namesakes("Pop", "Jazz"))
+        assertEquals(Lyrics.None, lookup())
         // Others' genres don't count against them.
         respond(noArtists, artistAnswer = """{"results":[{"artistName":"Fake Trio","primaryGenreName":"Jazz"},{"artistName":"Someone Else","primaryGenreName":"Pop"},{"artistName":"Another One","primaryGenreName":"Dance"}]}""")
         assertEquals(Lyrics.LikelyInstrumental, lookup())
