@@ -222,6 +222,19 @@ public class ChangedLinesFactoryTest {
         assertTrue(AppMutationExclusions.ignore(at(changedCall(names, "SongNames.kt", "titleWordsMatch", words, boundary), 884)));
         assertFalse(AppMutationExclusions.ignore(at(changedCall(names, "SongNames.kt", "titleWordsMatch", words, boundary), 881)));
         assertFalse(AppMutationExclusions.ignore(at(changedCall(names, "SongNames.kt", "wordsMatch", "(Ljava/lang/String;Ljava/lang/String;)Z", boundary), 884)));
+        String timing = "com/astrovm/crosstune/SungTiming";
+        String chain = "(Ljava/util/List;Ljava/util/Map;)Ljava/util/List;";
+        String found = "(Ljava/util/List;Ljava/util/List;)Ljava/util/List;";
+        String alike = "(Ljava/lang/String;Ljava/lang/String;)D";
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "backed", chain, boundary), 293)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "found", found, boundary), 378)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 504)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 507)));
+        // Their other boundaries, and other changes on those lines, are still listed.
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "backed", chain, boundary), 296)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "found", found, boundary), 388)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 502)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "found", found, "negated conditional"), 378)));
     }
 
     /** The same mutant, on [line] of its file. */

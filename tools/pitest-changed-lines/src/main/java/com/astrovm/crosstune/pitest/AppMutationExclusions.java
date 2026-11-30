@@ -124,6 +124,12 @@ final class AppMutationExclusions {
             // Word sets of one size that hold each other are equal, so which is called the shorter changes nothing.
             case "SongNames.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/SongNames") &&
                 method.equals("titleWordsMatch") && change.equals("changed conditional boundary") && mutation.getLineNumber() == 884;
+            // A chain has each line once, so two beside are never one line. With one word heard or written no two pairs line
+            // up, and a line needs two, so found's loops may skip it. Words likeness compares have two letters at least.
+            case "SungTiming.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/SungTiming") &&
+                change.equals("changed conditional boundary") && (method.equals("backed") && mutation.getLineNumber() == 293 ||
+                    method.equals("found") && mutation.getLineNumber() == 378 ||
+                    method.equals("likeness") && (mutation.getLineNumber() == 504 || mutation.getLineNumber() == 507));
             default -> false;
         };
     }
