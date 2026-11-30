@@ -217,6 +217,24 @@ class SongListenerTest {
     }
 
     @Test
+    fun aMatchWithUnusableTimingStillNamesTheSongWithoutABrokenClock() {
+        val song = Heard.Song(MusicMetadata("Demo", "Band"), null, matchId = "1")
+        fun match(offset: Double, skew: Double): Heard {
+            answer("""{"matches":[{"id":"1","offset":$offset,"timeskew":$skew}],"track":{"title":"Demo","subtitle":"Band"}}""")
+            return heard()
+        }
+        assertEquals(song, match(Double.MAX_VALUE, Double.MAX_VALUE))
+        val offsetLimit = Long.MAX_VALUE.toDouble() / 1_000
+        assertEquals(song, match(offsetLimit, Double.MAX_VALUE))
+        val justBelow = Math.nextDown(offsetLimit)
+        assertEquals(song.copy(offsetMs = (justBelow * 1_000).toLong(), speed = Float.MAX_VALUE), match(justBelow, Float.MAX_VALUE.toDouble()))
+
+        for ((skew, speed) in listOf(-1.0 to 0f, -1.02 to -0.02f, -0.035 to 0.965f)) {
+            assertEquals(song.copy(offsetMs = 12_500L, speed = speed), match(12.5, skew))
+        }
+    }
+
+    @Test
     fun noMatchOrNoTitleIsNothing() {
         answer(NO_MATCH)
         assertEquals(Heard.Nothing, heard())
