@@ -50,19 +50,24 @@ def gh_json(*args: str):
     )
 
 
-def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument(
-        "--dry-run", action="store_true", help="say what would go, delete nothing"
-    )
-    args = parser.parse_args(argv)
+def all_caches() -> list[dict]:
+    """Every cache of the repository, as the API lists them."""
     pages = gh_json(
         "api",
         "--paginate",
         "--slurp",
         "repos/{owner}/{repo}/actions/caches?per_page=100",
     )
-    caches = [cache for page in pages for cache in page["actions_caches"]]
+    return [cache for page in pages for cache in page["actions_caches"]]
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument(
+        "--dry-run", action="store_true", help="say what would go, delete nothing"
+    )
+    args = parser.parse_args(argv)
+    caches = all_caches()
     open_pulls = {
         pull["number"]
         for pull in gh_json(
