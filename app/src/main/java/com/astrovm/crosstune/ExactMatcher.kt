@@ -2441,14 +2441,14 @@ internal class ExactMatcher(
 
     /** A guest or a TV anime theme credit can follow the written-out Latin name. */
     private fun withoutLatinCredit(title: String): String {
-        val open = title.lastIndexOf('(')
-        if (open < 1 || !title.endsWith(')')) return title
-        if (!title[open - 1].isWhitespace()) return title
-        val credit = title.substring(open + 1, title.lastIndex)
+        val name = title.substringBeforeLast('(', missingDelimiterValue = "")
+        // A credit with no name before it is all there is: cut, it would leave a blank name, which any title of marks only is.
+        if (name.isBlank() || !name.last().isWhitespace() || !title.endsWith(')')) return title
+        val credit = title.substring(name.length + 1, title.lastIndex)
         if (')' in credit) return title
         val guest = credit.startsWith("with ") && credit.drop("with ".length).isNotBlank()
         val theme = credit.startsWith("tv anime \"") && credit.endsWith("\" opening theme")
-        return if (guest || theme) title.substring(0, open) else title
+        return if (guest || theme) name else title
     }
 
     /**
