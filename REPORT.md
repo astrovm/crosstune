@@ -62,6 +62,53 @@ Also affects the floating lyrics' settings, which call the same `WordsOptions`.
 3. TV was checked with Robolectric key events, not a real remote.
 4. Kover and `:app:ci` as a whole.
 
-## Another bug, not fixed
+## Second commit: the Show as picker (`a84e8b6a`)
 
-The **Show as** picker above the chips (`WordsAsPicker`, a segmented row) has the same fault at the same size: in German at 2.0 its buttons read "Origi…", "Kana", "Latei…" (see the top of `before-de-2.0-menu.png` and `after-de-2.0-menu.png`; the two are the same there). Its labels are cut off by an ellipsis in a one-row segmented button, so it probably needs the same treatment (stack when a label does not fit). I did not file an issue, as asked. `WordsAsPickerTest` does not cover the largest font in German.
+The bug I found while on the chips: the **Show as** picker (`WordsAsPicker`, a segmented row) cut its labels the same way.
+In German at 2.0 the buttons read "Origi…" and "Latei…" (`picker-before-de-2.0-picker.png`).
+After: three pills, one under the other, "Original", "Kana", "Lateinisch", all whole (`picker-after-de-2.0-picker.png`).
+
+### What failed before
+
+`WordsAsPickerFitTest` (new) on the old picker: 84 of its 128 fit cases failed, and 3 of the 12 other tests failed, so 87 of 140 in all.
+Every failure was "label cut short" (ellipsis) or the layout test that asked for whole labels.
+The cases are 16 locales x font scale 2.0 and 3.2 x every set of choices the picker shows, at 360 dp.
+
+### What changed (`LyricsScreen.kt`)
+
+1. `WordsAsPicker` measures its labels in a `BoxWithConstraints`. If each label plus its side room fits in an equal share of the row, it stays the same `SingleChoiceSegmentedButtonRow` as before.
+   If not, it is a `Column` of one-choice segmented rows, 8 dp apart, each 48 dp tall at least, with the glyph beside its label. Strings, content descriptions and selected state are untouched.
+2. `AsChoice` and `WordsAsButton` hold one choice and its look for both layouts, so the two cannot drift apart. The ChatGPT mark on **Written** (when the words come from romaji) shows in both.
+3. `rememberTextWidth()` is the one place that measures a label. The chips from the first commit use it too, so there is no second copy.
+4. Old test `WordsAsPickerTest` asserted a one-row layout at 2.0 with the labels cut. It now asserts the stacked layout (equal width left and right, in order), and is renamed `longLabelsAtDoubleFontSizeGoOneUnderAnotherAcrossTheRowRatherThanBeCutShort`. That is the only old test I changed, and only because it described the bug.
+
+### Callers checked
+
+1. The lyrics menu (`WordsOptions`): fixed and tested.
+2. The floating lyrics settings (`WordsOptions` again): a test opens them at 2.0 in German and checks the picker fits their width.
+3. The practice card sides do not use `WordsAsPicker`, so nothing to change there.
+
+### Checks
+
+1. `WordsAsPickerFitTest` (128 cases) and `WordsAsPickerLayoutTest` (8 tests), with the fix: all pass. Each label is not ellipsized, never broken inside a word and inside its button; each button is 48 dp tall at least and on the screen; buttons do not overlap (the shared 1 dp border is allowed).
+   Layout tests: English 1.0 is one row of equal buttons; German 1.0 stays a row; German 2.0 is a stack; Chinese and Korean (2 choices) are checked; the `fromRomaji` mark shows; tapping a stacked choice selects it; with the remote (keyboard input mode) Right goes across the row and Down goes down the stack.
+2. Wider run, all green: the picker and chips classes with `*WordsAsPickerTest*`, `*LyricsWordsOptionsTest*`, `*TvTest*` and the other classes that open the menu.
+3. `./gradlew :app:detekt`: BUILD SUCCESSFUL, baseline untouched. `./gradlew :app:lintDebug`: BUILD SUCCESSFUL.
+4. Coverage: both layouts and all three kinds of choice run in the new tests, so each new line is run. I did not run Kover or `:app:ci` (too long here); CI will say.
+5. English 1.0: `picker-before-en-1.0-menu.png` and `picker-after-en-1.0-menu.png` are byte-for-byte the same file (`cmp` says identical). The picker is at the top of that image.
+   In the full-screen English 1.0 pictures from the first round, a small region of the bottom bar differs by rendering noise; it is not in the menu or the picker.
+6. Pictures: `shots/1321/picker-{before,after}-{de-2.0,en-1.0}-menu.png`, and `picker-{before,after}-de-2.0-picker.png` (the picker cropped, Japanese words, so Original, Kana, Latin).
+
+### States checked (picker)
+
+Japanese (3 choices), Chinese and Korean (2 choices), the `fromRomaji` mark, selected and not selected, 16 locales at 2.0 and 3.2, TV focus with Robolectric key events (Right across the row, Down down the stack), the floating settings width.
+
+### Not checked (picker)
+
+1. A real phone and a real remote.
+2. Light and pure black themes.
+3. Kover and `:app:ci` as a whole.
+
+## Other bugs
+
+None found and left open in this round.
