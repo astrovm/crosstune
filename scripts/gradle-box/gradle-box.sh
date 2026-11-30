@@ -340,8 +340,11 @@ fi
 box=(--rm "${platform[@]+"${platform[@]}"}" --cpus "$cpus" --memory "$limit" --memory-swap "$limit"
     -v "$root:$root" -v "$sdk:$sdk:ro" -v "$home:$home"
     -w "$root" -e "ANDROID_HOME=$sdk" -e "GRADLE_USER_HOME=$home")
-# So the box can tell how the machine runs amd64 (in-box.sh).
-((${#platform[@]} == 0)) || box+=(-e GRADLE_BOX_AMD64_ON_ARM=1)
+# So the box can tell how the machine runs amd64 (in-box.sh). Under Rosetta each Java process's threads also take
+# malloc arenas of their own, which Gradle on an M1 filled with 1.4 GiB. Two arenas took the daemon's peak during R8
+# from 5.2 to 5.7 GiB down to 4.5 GiB in the same time, and the unit tests ran to the end in an 8 GiB machine, if only
+# 70 MiB under its limit, where without them the test process was killed for memory (Issue #936).
+((${#platform[@]} == 0)) || box+=(-e GRADLE_BOX_AMD64_ON_ARM=1 -e MALLOC_ARENA_MAX=2)
 if [[ -n ${GRADLE_BOX_MEMORY_HIGH:-} ]]; then
     box+=(--cgroup-conf "memory.high=$(awk -v gib="$GRADLE_BOX_MEMORY_HIGH" 'BEGIN { printf "%d", gib * 1073741824 }')")
 fi

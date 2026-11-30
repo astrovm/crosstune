@@ -331,6 +331,7 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
         self.assertIn(self.image(), command)
         self.assertNotIn("/usr/bin/git", command)
         self.assertNotIn("GRADLE_BOX_AMD64_ON_ARM", command)
+        self.assertNotIn("MALLOC_ARENA_MAX", command)
         self.assertTrue(command.endswith(
             f"bash {self.checkout('a')}/scripts/gradle-box/in-box.sh ./gradlew --no-daemon :app:assembleDebug --stacktrace"), command)
         mounted = [part.split(":")[0] for part in command.split() if part.startswith("/") and ":" in part]
@@ -1154,6 +1155,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertIn(f"ANDROID_HOME={linux_sdk}", run)
         self.assertNotIn(f"-v {self.sdk}:", run)
         self.assertIn("-e GRADLE_BOX_AMD64_ON_ARM=1", run)
+        self.assertIn("-e MALLOC_ARENA_MAX=2", run)
 
     def test_the_sdk_override_applies_when_each_checkout_names_a_host_sdk(self):
         roots = (self.checkout("a"), self.checkout("b"))
