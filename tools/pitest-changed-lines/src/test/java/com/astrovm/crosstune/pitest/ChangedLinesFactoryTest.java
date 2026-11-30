@@ -121,6 +121,19 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void thePlayersTintIsDecorativeButItsOtherStatesRemain() {
+        String screen = "com/astrovm/crosstune/PlayerScreenKt";
+        String file = "PlayerScreen.kt";
+        String color = "(Landroidx/compose/runtime/State;)J";
+        String zero = "replaced long return with 0 for " + screen + "::PlayerScreen$lambda$28";
+        assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, "PlayerScreen$lambda$28", color, zero)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "PlayerScreen$lambda$20", "(Landroidx/compose/runtime/MutableState;)Ljava/lang/Boolean;",
+            "replaced Boolean return with True for " + screen + "::PlayerScreen$lambda$20")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "PlayerProgress$lambda$1", color,
+            "replaced long return with 0 for " + screen + "::PlayerProgress$lambda$1")));
+    }
+
+    @Test
     public void aTestAccessorDoesNotExcludeTheAppsAccessToTheSameValue() {
         String activity = "com/astrovm/crosstune/MainActivity";
         String file = "MainActivity.kt";

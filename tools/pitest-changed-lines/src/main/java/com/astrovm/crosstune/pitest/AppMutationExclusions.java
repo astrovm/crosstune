@@ -78,6 +78,10 @@ final class AppMutationExclusions {
                 mutation.getClassName().asInternalName().endsWith("/ComposableSingletons$FloatingLyricsKt") &&
                     change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-");
             case "LyricsScreen.kt" -> lyricsDecoration(method, change);
+            // The cover's tint only colors the glow behind the player and its line of words. The cover, words and buttons stay in scope.
+            case "PlayerScreen.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/PlayerScreenKt") &&
+                method.startsWith("PlayerScreen$lambda$") && mutation.getId().getLocation().getMethodDesc().equals("(Landroidx/compose/runtime/State;)J") &&
+                change.startsWith("replaced long return with 0 for com/astrovm/crosstune/PlayerScreenKt::PlayerScreen$lambda$");
             // These glyphs mark already-labelled settings and alerts. Their words and actions stay in scope.
             case "SettingsScreen.kt" -> LABELLED_SETTINGS_ICONS.contains(method) && appIcon(change);
             case "CrosstuneScreen.kt" -> (method.equals("NoticeStrip$lambda$0") || method.equals("ErrorCard$lambda$1")) && appIcon(change) ||
