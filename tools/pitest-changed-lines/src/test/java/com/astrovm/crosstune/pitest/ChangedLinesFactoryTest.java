@@ -130,6 +130,18 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void androidDrawingBehindSystemBarsDoesNotHideActivityStartupWork() {
+        String activity = "com/astrovm/crosstune/MainActivity";
+        String file = "MainActivity.kt";
+        String signature = "(Landroid/os/Bundle;)V";
+        String bars = "removed call to androidx/activity/EdgeToEdge::enable$default";
+        String open = "removed call to com/astrovm/crosstune/MainViewModel::resolveIncoming";
+        assertTrue(AppMutationExclusions.ignore(changedCall(activity, file, "onCreate", signature, bars)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(activity, file, "onCreate", signature, open)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(activity, file, "onStart", "()V", bars)));
+    }
+
+    @Test
     public void aTestOnlyPackageLookupDoesNotHideTheLookupUsedByTheApp() {
         String owner = "com/astrovm/crosstune/DestinationStore";
         String file = "Destinations.kt";

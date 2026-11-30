@@ -91,6 +91,10 @@ final class AppMutationExclusions {
                 (change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-") ||
                     change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer"));
             case "MainActivity.kt" -> MAIN_LIFECYCLE.contains(change) ||
+                // Android sets how our window draws behind system bars. The app's startup work is separate.
+                mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MainActivity") &&
+                    method.equals("onCreate") && mutation.getId().getLocation().getMethodDesc().equals("(Landroid/os/Bundle;)V") &&
+                    change.equals(CALL + "androidx/activity/EdgeToEdge::enable$default") ||
                 mutation.getClassName().asInternalName().endsWith("/MainActivity$Companion") && MAIN_TEST_ACCESSORS.contains(method);
             // Kotlin emits this helper for reflective access to the delegate. The app reads and writes the state itself.
             case "MainViewModel.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MainViewModel") &&
