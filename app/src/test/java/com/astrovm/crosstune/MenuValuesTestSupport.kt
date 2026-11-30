@@ -83,9 +83,16 @@ internal class MenuValues(private val rule: ComposeContentTestRule, private val 
         for (tag in tags) for (drawn in layouts(tag)) {
             val text = drawn.layoutInput.text.text
             val said = "$where, translating into $tag: \"$text\" as ${(0 until drawn.lineCount).map { text.substring(drawn.getLineStart(it), drawn.getLineEnd(it, visibleEnd = true)) }}"
+            // The untranslated languages' list is the one value that runs out at the row's end, on a line, by design: its first language stays whole.
+            if (drawn.layoutInput.maxLines == 1) {
+                assertEquals("$said is on more than a line", 1, drawn.lineCount)
+                val first = text.substringBefore(",").length
+                assertTrue("$said loses its first language", drawn.getLineEnd(0, visibleEnd = true) >= first)
+                looked++
+                continue
+            }
             assertFalse("$said is cut off", drawn.didOverflowHeight)
-            // A value that is cut with an ellipsis is the untranslated languages': it ends where the row does.
-            if (drawn.layoutInput.maxLines == 1) assertEquals("$said is on more than a line", 1, drawn.lineCount) else assertFalse("$said is cut short", (0 until drawn.lineCount).any { drawn.isLineEllipsized(it) })
+            assertFalse("$said is cut short", (0 until drawn.lineCount).any { drawn.isLineEllipsized(it) })
             // Where a word ends, as Unicode has it: Japanese and Chinese have no spaces, but have words.
             val words = BreakIterator.getWordInstance(Locale.ROOT).apply { setText(text) }
             for (line in 0 until drawn.lineCount - 1) {
