@@ -137,6 +137,15 @@ class FittingSizeTest {
         assertEquals(12.5.sp, sizeWhereALineEndsAt(hangul, hangul.indexOf('본'), 3))
     }
 
+    /** The very start and the very end of a text are no place inside a word, and have no letter on one side to be asked about. */
+    @Test
+    fun theStartAndTheEndOfATextSplitNoWord() {
+        for (text in listOf("ハングル", "시스템", "150개")) {
+            assertTrue(text, endsAtWords(text, listOf(0)))
+            assertTrue(text, endsAtWords(text, listOf(text.length)))
+        }
+    }
+
     /** A value in the Latin script is never asked where its lines end: it is sized by its words, as it was. */
     @Test
     fun aLatinValueIsSizedByItsWordsAloneAndItsLinesAreNotAsked() {
