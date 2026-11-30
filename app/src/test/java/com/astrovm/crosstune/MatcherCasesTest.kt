@@ -909,6 +909,46 @@ class MatcherCasesTest {
         )))
     }
 
+    /** Issue #1302: the first and the last Roman numeral, in either case, are a part's number; one run into the name isn't. */
+    @Test
+    fun everyRomanNumeralNamesItsPart() {
+        for ((number, numerals) in listOf("1" to listOf("Ⅰ", "ⅰ"), "12" to listOf("Ⅻ", "ⅻ"))) for (numeral in numerals) {
+            assertEquals(numeral, "song1", find(Case(
+                "part $number in Roman numerals", "song1", title = "Fake Song, Pt. $number", japan = japanese("偽の歌 Part $number"),
+                songs = listOf(row("偽の歌 Ⅲ"), row("偽の歌 $numeral"))
+            )))
+            assertEquals(numeral, "song0", find(Case(
+                "picked part $number", "song0", title = "Fake Song Pt.$number", songs = listOf(row("Fake Song Pt.$numeral")), picked = 0
+            )))
+        }
+        // Ⅼ is fifty, not a clock's numeral: no part's number.
+        for (numeral in listOf("Ⅼ", "ⅼ")) {
+            assertEquals(numeral, null, find(Case("part fifty", null, title = "Fake Song Pt.50", songs = listOf(row("Fake Song Pt.$numeral")), picked = 0)))
+        }
+        // In brackets it's the part too, but not a numeral that ends the name itself.
+        val part = Case("part two in brackets", "song1", title = "Fake Song, Pt. 2", japan = japanese("偽の歌 Part 2"))
+        assertEquals("bracket", "song1", find(part.copy(songs = listOf(row("偽の歌 Ⅲ"), row("偽の歌(Ⅱ)")))))
+        assertEquals("space and bracket", "song0", find(part.copy(songs = listOf(row("偽の歌 (Ⅱ)")))))
+        assertEquals("run in", null, find(part.copy(songs = listOf(row("偽の歌Ⅱ")))))
+    }
+
+    /** Issue #1302: a part's number may end in 0 or 9, and its label may follow the name after a mark instead of a space. */
+    @Test
+    fun aPartsNumberCanEndInAnyDigit() {
+        for ((number, numeral) in listOf("9" to "Ⅸ", "10" to "Ⅹ")) {
+            assertEquals(number, "song0", find(Case(
+                "picked part $number", "song0", title = "Fake Song Pt.$number", songs = listOf(row("Fake Song Pt.$numeral")), picked = 0
+            )))
+        }
+        assertEquals("label after a middle dot", "song1", find(Case(
+            "label after a middle dot", "song1", title = "Fake Song, Pt. 2", japan = japanese("偽の歌・Part 2"), songs = listOf(row("偽の歌 Ⅲ"), row("偽の歌 Ⅱ"))
+        )))
+        // A title cut off after the number, as a share's text can be: the colon isn't part of it.
+        assertEquals("colon after the number", "song0", find(Case(
+            "colon after the number", "song0", title = "Fake Song Pt.2:", songs = listOf(row("Fake Song Pt.2")), picked = 0
+        )))
+    }
+
     @Test
     fun discoNotesOnSongsAlbumsAndVideosNeedLinkEvidenceInEveryPickerMode() {
         val title = "Fake Song (DISCOバージョン)"
