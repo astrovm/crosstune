@@ -1044,6 +1044,18 @@ class MatcherCasesTest {
         ))))
     }
 
+    // A plain title's studio row up to 8 s off the 4:00 link is still the song; past that, the live take as long as the
+    // link is.
+    @Test
+    fun aPlainTitlesStudioRowStaysTheSongUpToEightSecondsOffTheLink() {
+        val studio = listOf("4:08" to "song0", "4:09" to "song1", "3:52" to "song0", "3:51" to "song1")
+        assertEquals(studio.map { it.second }, studio.map { (length) ->
+            find(Case("studio $length", null, lengthMs = null, linkMs = 240_000, songs = listOf(
+                row("Fake Song", length = length), row("Fake Song (Live)", "Live at Budokan", length = "4:00")
+            )))
+        })
+    }
+
     @Test
     fun takeNotesKeepTheRemasterAndRejectARemixAfterAGuestCredit() {
         val remaster = Case("studio remaster", "song1", lengthMs = 240_000, linkMs = 210_000, album = "Live at Budokan",

@@ -4667,11 +4667,18 @@ class ExactMatcherTest {
 
     @Test
     fun aQueueSkipsSongsWhoseSearchFailsAndPlaylistsInsideIt() {
+        val brokenAsked = AtomicInteger()
+        val garbledAsked = AtomicInteger()
         fake.handler = { request ->
             when {
                 request.url.encodedPath == "/watch_videos" -> FakeSpotify.html(request, "").newBuilder().code(303).header("Location", "https://www.youtube.com/watch?v=ok&list=TLGGq").build()
-                request.requestBodyText().contains("Broken") -> throw IOException("offline")
-                request.requestBodyText().contains("Garbled") -> FakeSpotify.html(request, "not json")
+                // Each is asked twice. A third ask would find it, so asking on and on shows at once.
+                request.requestBodyText().contains("Broken") && brokenAsked.incrementAndGet() <= 2 -> throw IOException("offline")
+                request.requestBodyText().contains("Garbled") && garbledAsked.incrementAndGet() <= 2 -> FakeSpotify.html(request, "not json")
+                request.requestBodyText().contains("Broken") ->
+                    FakeSpotify.html(request, youTubeMusicPage(youTubeMusicRow("Broken", "Band • Album • 3:00", videoId = "broken00000")))
+                request.requestBodyText().contains("Garbled") ->
+                    FakeSpotify.html(request, youTubeMusicPage(youTubeMusicRow("Garbled", "Band • Album • 3:00", videoId = "garbled0000")))
                 else -> FakeSpotify.html(request, youTubeMusicPage(youTubeMusicRow("Fine", "Band • Album • 3:00", videoId = "fine0000000")))
             }
         }
@@ -4684,6 +4691,7 @@ class ExactMatcherTest {
         assertEquals("https://music.youtube.com/watch?v=fine0000000&list=TLGGq", queue?.url)
         assertEquals(listOf(MusicMetadata("Fine", "Band")), queue?.songs)
         assertEquals(listOf(1, 2, 3, 4), looked.sorted())
+        assertEquals(listOf(2, 2), listOf(brokenAsked.get(), garbledAsked.get()))
     }
 
     @Test
