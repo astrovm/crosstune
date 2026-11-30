@@ -36,6 +36,8 @@
     #words { padding: 8px 16px 40vh; font-size: 1.25rem; line-height: 1.45; overflow-wrap: anywhere; }
     #words p { margin: 0 0 0.6em; white-space: pre-wrap; }
     #words p.gap { min-height: 0.8em; }
+    /* Korean breaks only between words; Japanese and Chinese keep breaking between characters, as their own rules for 、 and 。 want. */
+    #words p.korean { word-break: keep-all; }
     #words.following p { color: var(--dim); transition: color 120ms; }
     #words.following p.now { color: var(--text); font-weight: 600; }
     #words .layer { display: block; font-size: 0.8em; color: var(--dim); font-weight: 400; }

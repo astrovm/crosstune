@@ -35,6 +35,14 @@ function scriptIn(text: string): Script | null {
 }
 
 /**
+ * Whether [line] is Korean, which breaks only between its words: a word split between two syllables
+ * reads as two. Not a line with kana or kanji in it, as those break between characters.
+ */
+export function isKorean(line: string): boolean {
+  return hangulLetter.test(line) && !kana.test(line) && !han.test(line);
+}
+
+/**
  * [line] in Latin letters; "" for a line that already is, as an English one in a Korean song, and for
  * one that can't all be: a line half in Latin letters, as Kazakh's қ and ү left, reads worse than none.
  */

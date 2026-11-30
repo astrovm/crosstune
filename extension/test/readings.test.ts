@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cyrillicInLatin, latinLine, romaja, scriptOf } from "../src/readings.ts";
+import { cyrillicInLatin, isKorean, latinLine, romaja, scriptOf } from "../src/readings.ts";
 
 // The cases are the app's own, from ReadingsTest.kt, so both write a song's words alike.
 
@@ -93,4 +93,11 @@ test("the script is Korean for any Hangul, and Cyrillic when most of the letters
   assert.equal(scriptOf(["사랑 愛"]), "korean");
   // Greek and the rest need Android's letters-to-Latin.
   assert.equal(scriptOf(["Αγάπη μου"]), null);
+});
+
+test("a Korean line is told from Japanese and Chinese ones, which break between characters", () => {
+  assert.deepEqual(
+    ["강물 따라 종이배야", "ㅋㅋ", "사랑해 baby", "夜明けまで歩いた", "一直唱到天亮", "한국 漢字", "君は 사랑", "Paper boats", ""].map(isKorean),
+    [true, true, true, false, false, false, false, false, false],
+  );
 });

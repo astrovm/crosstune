@@ -1,6 +1,6 @@
 // Every state of the lyrics panel, in Chromium with the built extension: no song, looking, words that
 // follow the music, an ad, no lyrics, an instrumental, sites that won't answer, offline, a video that
-// isn't music, and the panel closed, in light and dark and in another language. Nothing leaves the
+// isn't music, Korean, Japanese and Chinese lines in the narrowest panel, and the panel closed, in light and dark and in another language. Nothing leaves the
 // computer: a page playing silence stands in for the music site and recorded answers for the lyrics
 // sites, and a request nobody planned for fails the test. Screenshots land in dist/panel-shots/.
 //   npm run build && node scripts/e2e-panel.mjs
@@ -28,6 +28,16 @@ const lrclibKorean = KOREAN.reduce((body, [english, korean]) => body.replaceAll(
 /** An English song with a Spanish verse, each line long enough for the browser to be sure of its language. */
 const MIXED = [["Paper boats along the river", "I will wait for you until the end of time and the river runs dry"], ["We sang until the morning came", "Quiero que bailes conmigo esta noche bajo las estrellas"], ["Every window holds a lantern", "Every single night I dream of you and the summer we spent by the sea"], ["And the night forgets its name", "Cuando la luna se esconde detrás de las montañas del sur"]];
 const lrclibMixed = MIXED.reduce((body, [english, mixed]) => body.replaceAll(english, mixed), lrclibAfrica.replaceAll('"Africa"', '"Mixed Song"'));
+/** Lines to wrap in the narrowest panel: Korean, which breaks only between words, then Japanese and Chinese, which break between characters but never start a row with 、 or 。, and a Latin word with no spaces, which must still fit. */
+const WRAPPING = [
+  "강물 따라 종이배야",
+  "아침이 올 때까지 노래했어",
+  "창문마다 등불이 있어",
+  "夜明けまで川沿いを歩いて、紙の舟を流しながら、君の名前を何度も呼んでいた。",
+  "我们沿着河边一直唱到天亮，每一扇窗户都挂着一盏灯笼，照亮回家的路。",
+  "Supercalifragilisticexpialidociousandthensomemorewithoutanyspacesatall",
+];
+const lrclibWrapping = JSON.stringify([{ id: 1, name: "Wrapping Song", trackName: "Wrapping Song", artistName: "Toto", albumName: "Toto IV", duration: LENGTH_S, instrumental: false, hasWordSync: false, plainLyrics: WRAPPING.join("\n"), syncedLyrics: WRAPPING.map((line, at) => `[00:${String(10 + at * 5).padStart(2, "0")}.50] ${line}`).join("\n") }]);
 const GOOGLE = "https://clients5.google.com/translate_a/t";
 const MYMEMORY = "https://api.mymemory.translated.net/get";
 /** Google Translate as it answers from a language it found: a row per line, here each line's English. */
@@ -93,7 +103,7 @@ const launch = (lang, extensionArgs = [`--disable-extensions-except=${extension}
     ...(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: "chromium" }),
     viewport: { width: 400, height: 720 },
     ignoreDefaultArgs: ["--disable-extensions"],
-    args: [...extensionArgs, "--autoplay-policy=no-user-gesture-required", `--lang=${lang}`],
+    args: [...extensionArgs, "--autoplay-policy=no-user-gesture-required", "--mute-audio", `--lang=${lang}`],
   });
 
 let context = await launch("en-US");
@@ -520,6 +530,71 @@ try {
     await waitForWords(again, FIRST_LINE);
     assert.equal(await again.locator("#title").innerText(), "Song With The Panel Closed");
     await again.close();
+  });
+
+  await step("lines in Korean, Japanese and Chinese at the largest text: a Korean word stays on one line, and the rest still wrap", async () => {
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibWrapping });
+    const wrapping = await openPanel(context);
+    await music.evaluate(() => window.say("Wrapping Song", "Toto"));
+    await waitForWords(wrapping, WRAPPING[0]);
+    await wrapping.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    // 320 px is the narrowest side panel; 300 px is where Japanese and Chinese rows, broken anywhere, start with 、 or 。.
+    const looks = {};
+    for (const width of [300, 320]) {
+      await wrapping.setViewportSize({ width, height: 568 });
+      looks[width] = await wrapping.evaluate(() => {
+        const lines = [...document.querySelectorAll("#words p")];
+        const split = [];
+        for (const line of lines.filter((p) => /\p{Script=Hangul}/u.test(p.firstChild?.textContent ?? ""))) {
+          const text = line.firstChild;
+          for (const word of text.textContent.matchAll(/\S+/g)) {
+            const range = document.createRange();
+            range.setStart(text, word.index);
+            range.setEnd(text, word.index + word[0].length);
+            if (range.getClientRects().length > 1) split.push(word[0]);
+          }
+        }
+        // The characters that start a row after the first, of each Japanese and Chinese line.
+        const starts = lines.slice(3, 5).flatMap((line) => {
+          const text = line.firstChild;
+          const found = [];
+          let top = null;
+          for (let at = 0; at < text.length; at++) {
+            const range = document.createRange();
+            range.setStart(text, at);
+            range.setEnd(text, at + 1);
+            const rect = range.getClientRects()[0];
+            if (rect === undefined) continue;
+            if (top !== null && rect.top > top + 2) found.push(text.data[at]);
+            top = rect.top;
+          }
+          return found;
+      });
+      const words = document.getElementById("words");
+      const scroller = document.querySelector("main");
+      return {
+        split,
+        punctuationFirst: starts.filter((one) => /[、。，]/u.test(one)),
+        sideways: [document.documentElement, scroller, words].map((node) => node.scrollWidth - node.clientWidth),
+        past: lines.filter((p) => p.getBoundingClientRect().right > innerWidth + 0.5).map((p) => p.firstChild?.textContent),
+        rows: lines.map((p) => Math.round(p.getBoundingClientRect().height / parseFloat(getComputedStyle(p).lineHeight))),
+      };
+      });
+      console.log(`  rows of each line at ${width} px and the largest text: ${looks[width].rows.join(", ")}`);
+    }
+    await shot(wrapping, "wrapping-largest");
+    await wrapping.emulateMedia({ colorScheme: "dark" });
+    await shot(wrapping, "wrapping-largest-dark");
+    await wrapping.emulateMedia({ colorScheme: "light" });
+    await wrapping.evaluate(() => document.querySelectorAll("#words p")[3].scrollIntoView());
+    await shot(wrapping, "wrapping-largest-long-lines");
+    await wrapping.close();
+    for (const [width, look] of Object.entries(looks)) {
+      assert.deepEqual({ split: look.split, punctuationFirst: look.punctuationFirst, sideways: look.sideways, past: look.past }, { split: [], punctuationFirst: [], sideways: [0, 0, 0], past: [] }, `at ${width} px`);
+      // The Japanese, Chinese and long Latin lines are long enough to need more than one row.
+      assert.ok(look.rows.slice(3).every((rows) => rows > 1), `each long line wraps at ${width} px: ${look.rows}`);
+    }
   });
 
   assert.deepEqual(unplanned, [], "a request nobody planned for");

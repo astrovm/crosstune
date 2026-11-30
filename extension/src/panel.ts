@@ -8,7 +8,7 @@ import { HOST_PERMISSIONS } from "./hosts.ts";
 import { realFetcher } from "./http.ts";
 import { findLyrics, type Lyrics } from "./lyrics.ts";
 import { activeLine, fitsLength, follows, translates, viewOf, type View } from "./panelview.ts";
-import { latinLine, scriptOf, type Script } from "./readings.ts";
+import { isKorean, latinLine, scriptOf, type Script } from "./readings.ts";
 import { POSITION_MESSAGE, currentSong, songsIn, type Position, type TabSong } from "./song.ts";
 import { linesToSend, sungIn, translate, translationTarget, wordsToDetect, type Detected, type Kept } from "./translation.ts";
 
@@ -123,6 +123,7 @@ function drawWords(): void {
       const line = document.createElement("p");
       line.textContent = text;
       if (text === "") line.className = "gap";
+      else if (isKorean(text)) line.className = "korean";
       return line;
     }),
   );
