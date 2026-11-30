@@ -27,7 +27,7 @@ class NarrowWindowTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    private fun assertFitsIn(options: Dp) {
+    private fun assertFitsIn(options: Dp): OptionsHost {
         val host = OptionsHost(composeRule)
         host.learning = Learning(script = Script.JAPANESE, fromRomaji = true)
         host.show(options)
@@ -47,29 +47,49 @@ class NarrowWindowTest {
             val room = with(host.density) { words.getUnclippedBoundsInRoot().let { (it.right - it.left).toPx() } }
             assertTrue("$said is ${drawn.getLineRight(0) - drawn.getLineLeft(0)} px of the $room it has", drawn.getLineRight(0) - drawn.getLineLeft(0) <= room + 0.5f)
         }
+        return host
     }
 
     @Test
     @Config(qualifiers = "de-w360dp-h800dp", fontScale = 2f)
-    fun inGermanInA200DpWindowTheMarkIsWholeAndTheLabelsAreOnOneLine() = assertFitsIn(136.dp)
+    fun inGermanInA200DpWindowTheMarkIsWholeAndTheLabelsAreOnOneLine() {
+        assertFitsIn(136.dp)
+    }
 
     @Test
     @Config(qualifiers = "nl-w360dp-h800dp", fontScale = 2f)
-    fun inDutchInA200DpWindowTheMarkIsWholeBesideOrigineel() = assertFitsIn(136.dp)
+    fun inDutchInA200DpWindowTheMarkIsWholeBesideOrigineel() {
+        assertFitsIn(136.dp)
+    }
 
     @Test
     @Config(qualifiers = "ru-w360dp-h800dp", fontScale = 2f)
-    fun inRussianInA240DpWindowTheMarkIsWholeToo() = assertFitsIn(176.dp)
+    fun inRussianInA240DpWindowTheMarkIsWholeToo() {
+        assertFitsIn(176.dp)
+    }
 
     @Test
     @Config(qualifiers = "pl-w360dp-h800dp", fontScale = 2f)
-    fun inPolishInA240DpWindowTlumaczenieIsWholeOnOneLine() = assertFitsIn(176.dp)
+    fun inPolishInA240DpWindowTlumaczenieIsWholeOnOneLine() {
+        assertFitsIn(176.dp)
+    }
 
     @Test
     @Config(qualifiers = "de-w360dp-h800dp", fontScale = 2f)
-    fun inGermanInA240DpWindowUbersetzungIsWholeOnOneLine() = assertFitsIn(176.dp)
+    fun inGermanInA240DpWindowUbersetzungIsWholeOnOneLine() {
+        assertFitsIn(176.dp)
+    }
 
     @Test
     @Config(qualifiers = "en-w360dp-h800dp", fontScale = 2f)
-    fun inEnglishInA200DpWindowTheMarkIsWhole() = assertFitsIn(136.dp)
+    fun inEnglishInA200DpWindowTheMarkIsWhole() {
+        assertFitsIn(136.dp)
+    }
+
+    /** Below the usual font a label is already smaller than the size it shrinks down to, which must not be asked for as a range backwards. */
+    @Test
+    @Config(qualifiers = "en-w360dp-h800dp", fontScale = 0.85f)
+    fun belowTheUsualFontTheStackedLabelsAreWholeAndTheMarkToo() {
+        assertFitsIn(136.dp)
+    }
 }

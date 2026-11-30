@@ -1200,7 +1200,7 @@ private fun StackedWords(glyph: @Composable () -> Unit, label: String, modifier:
             val usual = largest / density.fontScale
             Text(
                 label, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                autoSize = TextAutoSize.StepBased(minFontSize = if (usual < largest) usual else largest, maxFontSize = largest, stepSize = 0.25.sp),
+                autoSize = TextAutoSize.StepBased(minFontSize = minOf(usual.value, largest.value).sp, maxFontSize = largest, stepSize = 0.25.sp),
                 modifier = Modifier.weight(1f, fill = false)
             )
             after()
