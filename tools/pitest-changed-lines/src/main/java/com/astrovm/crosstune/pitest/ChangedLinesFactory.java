@@ -159,6 +159,10 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
                     method.desc.equals("(Ljava/lang/String;)Ljava/util/List;") &&
                     GeneratedCode.lastSpaceInTrimmedLine(method.instructions.get(mutation.getInstructionIndex()));
                 case "com/astrovm/crosstune/SavedLinesKt" -> savedLineCutoff(method, mutation);
+                // With real spectra, all powers are finite. Adding later neighbors cannot make a tied peak win.
+                case "com/astrovm/crosstune/ShazamSignature" -> method.name.equals("pickPeaks") &&
+                    method.desc.equals("([[D[[DIILjava/util/Map;)V") &&
+                    GeneratedCode.shazamFirstPeakTie(method.instructions.get(mutation.getInstructionIndex()));
                 default -> false;
             };
         }

@@ -171,6 +171,10 @@ class ShazamSignatureTest {
 
         pass.earliestSpread[ONE_KHZ_BIN - 1] = 2 * minimumPower
         assertTrue(pass.peaks().isEmpty())
+
+        pass.earliestSpread[ONE_KHZ_BIN - 1] = minimumPower
+        pass.earliestSpread[ONE_KHZ_BIN + 1] = minimumPower
+        assertTrue(pass.peaks().isEmpty())
     }
 
     @Test

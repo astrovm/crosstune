@@ -190,6 +190,47 @@ public class GeneratedCodeTest {
         method.visitFieldInsn(Opcodes.GETFIELD, "com/astrovm/crosstune/Fft", "size", "I");
     }
 
+    @Test
+    public void aPeakTieCanOnlyBeSkippedWhenTheFollowingMaxStillRejectsIt() {
+        assertTrue(GeneratedCode.shazamFirstPeakTie(peakTie("max", 11)));
+        assertFalse(GeneratedCode.shazamFirstPeakTie(peakTie("min", 11)));
+        assertFalse(GeneratedCode.shazamFirstPeakTie(peakTie("max", 17)));
+    }
+
+    private static AbstractInsnNode peakTie(String compareLater, int laterAround) {
+        MethodNode method = new MethodNode();
+        Label skip = new Label();
+        method.visitVarInsn(Opcodes.DLOAD, 9);
+        method.visitVarInsn(Opcodes.DLOAD, 11);
+        method.visitInsn(Opcodes.DCMPG);
+        method.visitJumpInsn(Opcodes.IFLE, skip);
+        var first = method.instructions.getLast();
+        method.visitFieldInsn(Opcodes.GETSTATIC, "com/astrovm/crosstune/ShazamSignature", "SPREAD_OFFSETS", "[I");
+        method.visitVarInsn(Opcodes.ASTORE, 13);
+        method.visitVarInsn(Opcodes.DLOAD, 11);
+        method.visitVarInsn(Opcodes.ALOAD, 2);
+        method.visitVarInsn(Opcodes.ILOAD, 3);
+        method.visitVarInsn(Opcodes.ILOAD, 16);
+        method.visitInsn(Opcodes.IADD);
+        method.visitIntInsn(Opcodes.SIPUSH, 256);
+        method.visitInsn(Opcodes.IADD);
+        method.visitIntInsn(Opcodes.SIPUSH, 256);
+        method.visitInsn(Opcodes.IREM);
+        method.visitInsn(Opcodes.AALOAD);
+        method.visitVarInsn(Opcodes.ILOAD, 8);
+        method.visitInsn(Opcodes.ICONST_1);
+        method.visitInsn(Opcodes.ISUB);
+        method.visitInsn(Opcodes.DALOAD);
+        method.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Math", compareLater, "(DD)D", false);
+        method.visitVarInsn(Opcodes.DSTORE, 11);
+        method.visitVarInsn(Opcodes.DLOAD, 9);
+        method.visitVarInsn(Opcodes.DLOAD, laterAround);
+        method.visitInsn(Opcodes.DCMPG);
+        method.visitJumpInsn(Opcodes.IFLE, skip);
+        method.visitLabel(skip);
+        return first;
+    }
+
     private static boolean onlyReturnsNull(boolean otherReturnsAnswer) {
         MethodNode method = new MethodNode(Opcodes.ACC_STATIC, "read", "(Z)Ljava/lang/String;", null, null);
         Label other = new Label();

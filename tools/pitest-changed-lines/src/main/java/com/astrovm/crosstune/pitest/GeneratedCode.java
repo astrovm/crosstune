@@ -268,6 +268,38 @@ final class GeneratedCode {
             self.getOpcode() == Opcodes.ALOAD && self.var == 0;
     }
 
+    /** Equal finite peaks are still rejected after the second max loop, even if they pass the first one. */
+    static boolean shazamFirstPeakTie(AbstractInsnNode instruction) {
+        if (!(instruction instanceof JumpInsnNode first) || first.getOpcode() != Opcodes.IFLE ||
+            !(beforeOpcodes(first, Opcodes.DCMPG) instanceof VarInsnNode around) || around.getOpcode() != Opcodes.DLOAD ||
+            !(previousCode(around) instanceof VarInsnNode value) || value.getOpcode() != Opcodes.DLOAD ||
+            !(nextCode(first) instanceof FieldInsnNode offsets) || offsets.getOpcode() != Opcodes.GETSTATIC ||
+            !offsets.owner.equals("com/astrovm/crosstune/ShazamSignature") || !offsets.name.equals("SPREAD_OFFSETS") ||
+            !offsets.desc.equals("[I")) return false;
+        boolean raisedAround = false;
+        for (var next = nextCode(offsets); next != null; next = nextCode(next)) {
+            if (next instanceof JumpInsnNode check && check.getOpcode() == Opcodes.IFLE) {
+                return raisedAround && check.label == first.label &&
+                    beforeOpcodes(check, Opcodes.DCMPG) instanceof VarInsnNode laterAround &&
+                    laterAround.getOpcode() == Opcodes.DLOAD && laterAround.var == around.var &&
+                    previousCode(laterAround) instanceof VarInsnNode laterValue &&
+                    laterValue.getOpcode() == Opcodes.DLOAD && laterValue.var == value.var;
+            }
+            if (next instanceof MethodInsnNode call && !methodCall(call, "java/lang/Math", "max", "(DD)D")) return false;
+            if (next instanceof VarInsnNode saved && saved.getOpcode() == Opcodes.DSTORE) {
+                var max = previousCode(saved);
+                if (raisedAround || saved.var != around.var || !methodCall(max, "java/lang/Math", "max", "(DD)D") ||
+                    !(beforeOpcodes(max, Opcodes.DALOAD, Opcodes.ISUB, Opcodes.ICONST_1, Opcodes.ILOAD, Opcodes.AALOAD,
+                        Opcodes.IREM, Opcodes.SIPUSH, Opcodes.IADD, Opcodes.SIPUSH, Opcodes.IADD, Opcodes.ILOAD,
+                        Opcodes.ILOAD, Opcodes.ALOAD) instanceof VarInsnNode previous) ||
+                    previous.getOpcode() != Opcodes.DLOAD || previous.var != around.var) return false;
+                raisedAround = true;
+            }
+            if (next.getOpcode() >= Opcodes.IRETURN && next.getOpcode() <= Opcodes.RETURN || next.getOpcode() == Opcodes.ATHROW) return false;
+        }
+        return false;
+    }
+
     private static AbstractInsnNode beforeOpcodes(AbstractInsnNode node, int... opcodes) {
         for (int opcode : opcodes) {
             node = previousCode(node);
