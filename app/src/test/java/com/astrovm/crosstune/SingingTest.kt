@@ -1755,6 +1755,8 @@ class SingingTest {
         waitUntil { singing.hears == 1 }
         composeRule.waitForIdle()
         assertEquals(times.map { it * 1_000L }, model().uiState.lyricLines.map { it.timeMs })
+        // Singing was heard, so they're shown sung where they're timed, not dark.
+        assertTrue(checkNotNull(model().uiState.following) { "Expected model().uiState.following to be non-null" }.timingKnown)
         assertFalse(model().uiState.lyricsSynced)
         assertFalse(prefs().contains("lyrics_sync"))
         // A second while that agrees says it's the words that are off: they're kept so.

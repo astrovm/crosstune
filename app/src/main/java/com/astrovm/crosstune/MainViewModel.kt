@@ -3559,7 +3559,7 @@ internal class MainViewModel(
         // Nothing heard is sure of any line now, so the lines lit before go dark too.
         if (lines.isEmpty() && !uiState.lyricsTimedByEar) return
         uiState = uiState.copy(lyricLines = lines, lyricsTimedByEar = lines.isNotEmpty())
-        uiState = uiState.copy(following = inSong(appFollowing) ?: uiState.following)
+        followAgain()
     }
 
     /**
@@ -3919,7 +3919,7 @@ internal class MainViewModel(
                     farOffMs = offMs
                     rememberPending(song, current)
                 }
-                if (abs(shift) <= SungAlignment.MAX_SHIFT_MS) return
+                if (abs(shift) <= SungAlignment.MAX_SHIFT_MS) return showWhereTimed(line)
                 movedFar = true
                 if (whole) reportFarIfLeftMoved()
             }
@@ -3929,6 +3929,23 @@ internal class MainViewModel(
         }
         heardPoints = heard
         showPoints()
+    }
+
+    /**
+     * In a video as long as the recording the words are timed for, with nothing yet saying where they are, where they
+     * stay is where they're timed: singing was heard, so they're shown sung there, not left dark till a second while
+     * agrees with one heard far off (report 161).
+     */
+    private fun showWhereTimed(line: Int) {
+        if (shownPoints.isNotEmpty() || appFollowing?.video != true || mayHaveIntro()) return
+        heardPoints = foundLines[line].timeMs.let { listOf(SyncPoint(it, it)) }
+        showPoints()
+        followAgain()
+    }
+
+    /** What the app plays followed again as [inSong] has it now, as whether the lines are known to be in time changed. */
+    private fun followAgain() {
+        uiState = uiState.copy(following = inSong(appFollowing) ?: uiState.following)
     }
 
     private fun mayKeepPending() = syncPoints.isEmpty() && !keptByHand && !timedByHand
@@ -4093,7 +4110,7 @@ internal class MainViewModel(
         val doubted = doubt && !placedByShazam()
         if (unheard == doubted) return
         unheard = doubted
-        uiState = uiState.copy(following = inSong(appFollowing) ?: uiState.following)
+        followAgain()
     }
 
     /** Whether Shazam put where the song is in what the app plays this time, in a recording as long as the one the words are timed for. */
