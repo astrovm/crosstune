@@ -73,4 +73,19 @@ class MarkedValueTest {
         assertEquals(10f * dp, box("words").left - row.left, 0.5f)
         assertEquals(30f * dp, box("chevron").left - row.left, 0.5f)
     }
+
+    @Test
+    fun wordsShorterThanTheMarkAreCenteredOnItsLine() {
+        composeRule.setContent {
+            Box(Modifier.testTag("row")) {
+                MarkedValue(oneLine = 0, mark = { Box(Modifier.size(10.dp, 30.dp)) }, chevron = { Box(Modifier.size(6.dp, 8.dp)) }) {
+                    Box(Modifier.size(20.dp, 10.dp).testTag("words"))
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        val dp = with(composeRule.density) { 1.dp.toPx() }
+        val top = composeRule.onNodeWithTag("words").fetchSemanticsNode().boundsInRoot.top - composeRule.onNodeWithTag("row").fetchSemanticsNode().boundsInRoot.top
+        assertEquals(10f * dp, top, 0.5f)
+    }
 }
