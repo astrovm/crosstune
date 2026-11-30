@@ -54,6 +54,7 @@ const nodes = {
   latin: element("latin"),
   translate: element("translate"),
   translateFailed: element("translate-failed"),
+  translateProblem: element("translate-problem"),
 };
 
 const icons: Partial<Record<View, SVGElement>> = {
@@ -99,7 +100,8 @@ let script: Script | null = null;
 /** The language the lines are in, e.g. "en"; null when the browser isn't sure, undefined while it reads them. */
 let language: string | null | undefined;
 let translations: (string | null)[] | null = null;
-let translating: "idle" | "asking" | "failed" = "idle";
+/** Where the translation is: "offline" when it was asked for with no network, and waits for it. */
+let translating: "idle" | "asking" | "failed" | "offline" = "idle";
 let translatingFor: AbortController | undefined;
 
 const songKey = (of: TabSong) => JSON.stringify([of.title, of.artist]);
@@ -157,8 +159,10 @@ function drawTools(): void {
   nodes.translate.hidden = !words || !translates(language, target);
   nodes.translate.setAttribute("aria-pressed", String(layers.translate));
   nodes.translate.setAttribute("aria-busy", String(layers.translate && translating === "asking"));
-  // Offline it's asked again once back, and the words already say nothing more can be looked up.
-  nodes.translateFailed.hidden = nodes.translate.hidden || !layers.translate || translating !== "failed";
+  // Said once, in words, under the tools: it couldn't be had, or there's no network to ask with.
+  const problem = translating === "failed" || translating === "offline";
+  nodes.translateFailed.hidden = nodes.translate.hidden || !layers.translate || !problem;
+  if (problem) nodes.translateProblem.textContent = say(translating === "offline" ? "lyricsOffline" : "lyricsTranslationFailed");
 }
 
 /** Which language the words are in, worked out by the browser itself, so a song in the reader's own isn't sent. */
@@ -181,7 +185,13 @@ async function tell(text: string): Promise<Detected | null> {
 }
 
 async function translateWords(): Promise<void> {
-  if (!layers.translate || !translates(language, target) || translations !== null || translating === "asking" || !navigator.onLine) return;
+  if (!layers.translate || !translates(language, target) || translations !== null || translating === "asking") return;
+  if (!navigator.onLine) {
+    // Asked again once back online.
+    translating = "offline";
+    drawTools();
+    return;
+  }
   const key = drawn;
   const mine = new AbortController();
   translatingFor = mine;
@@ -329,12 +339,14 @@ for (const kind of ["latin", "translate"] as const) {
 }
 nodes.translateFailed.addEventListener("click", () => {
   translating = "idle";
+  // The row goes once it's asked again: focus stays on the tool it belongs to.
+  nodes.translate.focus();
   void translateWords();
 });
 for (const event of ["wheel", "touchmove", "keydown"]) nodes.scroller.addEventListener(event, () => { scrolledAt = Date.now(); }, { passive: true });
 window.addEventListener("online", () => {
   retry();
-  if (translating === "failed") translating = "idle";
+  if (translating === "failed" || translating === "offline") translating = "idle";
   void translateWords();
 });
 window.addEventListener("offline", draw);

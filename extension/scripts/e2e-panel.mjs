@@ -459,12 +459,39 @@ try {
     assert.ok(asked.some((url) => url.startsWith(MYMEMORY)), "MyMemory is asked when Google won't answer");
     await both(panel, "translation-failed");
     lyricsSites.set(GOOGLE, google);
-    await panel.locator("#translate-failed").click();
+    await panel.locator("#translate-failed").focus();
+    await panel.keyboard.press("Enter");
     await panel.waitForFunction(() => document.querySelectorAll("#words .translation").length > 0, null, { timeout: 15_000 });
     assert.equal(await panel.locator("#translate-failed").isVisible(), false);
+    // The row is gone: focus is on the tool it belonged to, not lost.
+    assert.equal(await panel.evaluate(() => document.activeElement?.id), "translate");
     // Off again: the songs after this are sent nowhere.
     await panel.locator("#translate").click();
     await panel.locator("#latin").click();
+    assert.equal(await panel.locator("#words .layer").count(), 0);
+  });
+
+  await step("translation pressed offline: it says so in words, and translates once back", async () => {
+    await context.setOffline(true);
+    // A song the panel already has the words of.
+    await music.evaluate(() => window.say("Mixed Song", "Toto"));
+    await waitForWords(panel, MIXED[0][1]);
+    await panel.locator("#translate").click();
+    await panel.locator("#translate-failed").waitFor({ state: "visible", timeout: 5_000 });
+    assert.equal(await panel.locator("#translate-failed").innerText(), "You're offline");
+    assert.equal(await panel.locator("#translate").getAttribute("aria-pressed"), "true");
+    assert.equal(await panel.locator("#translate").getAttribute("aria-busy"), "false");
+    await both(panel, "translation-offline");
+    // Asked again offline, it says so again, and focus stays.
+    await panel.locator("#translate-failed").focus();
+    await panel.keyboard.press("Enter");
+    assert.equal(await panel.evaluate(() => document.activeElement?.id), "translate");
+    await panel.locator("#translate-failed").waitFor({ state: "visible", timeout: 5_000 });
+    assert.equal(await panel.locator("#translate-failed").innerText(), "You're offline");
+    await context.setOffline(false);
+    await panel.waitForFunction(() => document.querySelectorAll("#words .translation").length === 2, null, { timeout: 15_000 });
+    assert.equal(await panel.locator("#translate-failed").isVisible(), false);
+    await panel.locator("#translate").click();
     assert.equal(await panel.locator("#words .layer").count(), 0);
   });
 
