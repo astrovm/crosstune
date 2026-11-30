@@ -1670,15 +1670,17 @@ class ExactMatcherTest {
     @Test
     fun aSongNamedOtherwiseAtHomeIsItUpToTheSameLengthGiveOrTakeEightSeconds() {
         val song = MusicMetadata("Stay With Me", "Miki Matsubara")
-        fun finds(length: String): String? {
+        fun finds(length: String, id: Long = 7): String? {
             namesAndTabs(
                 songs = listOf(youTubeMusicRow("真夜中のドア", "松原みき • Pocket Park • $length", videoId = "stay0000000")),
-                apple = mapOf("AR" to appleSong("Stay With Me", "Miki Matsubara", 250_000)), elsewhere = mapOf("JP" to appleSong("真夜中のドア", "松原みき", 250_000))
+                apple = mapOf("AR" to appleSong("Stay With Me", "Miki Matsubara", 250_000, id = id)), elsewhere = mapOf("JP" to appleSong("真夜中のドア", "松原みき", 250_000))
             )
             return runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, song) }
         }
         assertEquals("https://music.youtube.com/watch?v=stay0000000", finds("4:18"))
         assertNull(finds("4:19"))
+        // An answer without its track's ID can't be looked up in Japan's store, so the name there stays unknown.
+        assertNull(finds("4:18", id = 0))
         // Its length known nowhere, Deezer's 0 for a song it hasn't timed isn't one, so it's found at any length.
         namesAndTabs(
             songs = listOf(youTubeMusicRow("真夜中のドア", "松原みき • Pocket Park • 4:19", videoId = "stay0000000")),
