@@ -334,6 +334,10 @@ class SongNamesEdgesTest {
         assertFalse(SongNames.leadInside("Fake Duo, Corvo", "Corvo Lantern"))
         assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Duo & Corvo"))
         assertTrue(SongNames.leadInside("Corvo", "Fake Duo, Corvo"))
+        // A first name that's only punctuation reads as nothing, which leaves the later name a later name.
+        assertFalse(SongNames.leadInside("Corvo Lantern", "!!!, Corvo"))
+        assertFalse(SongNames.leadInside("!!!, Corvo", "Corvo Lantern"))
+        assertTrue(SongNames.leadInside("Corvo", "!!!, Corvo"))
         // A guest counts by its whole name only (Issue #1355).
         assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band feat. Corvo"))
         assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band (feat. Corvo)"))

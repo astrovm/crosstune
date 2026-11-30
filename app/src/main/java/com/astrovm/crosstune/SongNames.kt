@@ -1213,10 +1213,16 @@ internal object SongNames {
     /** Whether [short] is [long], or is written inside it, when it's long enough to say so. */
     private fun writtenIn(short: String, long: String) = short == long || (short.length >= MIN_PARTIAL_ARTIST && short in long)
 
-    /** The first name of [credit] without its guests, and the whole of it, as [artists] reads them. */
+    /**
+     * The first name of [credit] without its guests, and the whole of it, as [artists] reads them. None when the first
+     * name is only punctuation, as "!!!": it reads as nothing, and the whole credit then reads as its later names.
+     */
     private fun firstNames(credit: String): Set<String> {
         val leads = withoutGuests(credit)
-        val first = artistNames(leads).take(1).flatMap { it.split(conjunction).take(1) }
-        return (first + leads).map { normalize(it.replace(leadingArticle, "")) }.filter { it.isNotEmpty() }.toSet()
+        val first = artistNames(leads).take(1).flatMap { it.split(conjunction).take(1) }.map(::artistName)
+        return if (first.any(String::isEmpty)) emptySet() else (first + artistName(leads)).toSet()
     }
+
+    /** One name as [artists] reads it. */
+    private fun artistName(name: String) = normalize(name.replace(leadingArticle, ""))
 }
