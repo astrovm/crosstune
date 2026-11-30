@@ -934,6 +934,7 @@ class ChatGptTest {
         val asked = openAi.asked.single()
         val input = asked.getJSONArray("input").getJSONObject(0).getString("content")
         assertTrue(input, input.contains("2. Don't Say 誰かの腕時計は") && input.contains("What you said about it:\nLe pide que no lo diga."))
+        assertTrue(input, input.contains("\n\nLine 2: Don't Say 誰かの腕時計は\n\n"))
         assertTrue(input, input.endsWith("Question: ¿Qué es は?\nAnswer: La partícula de tema.\n\nQuestion: ¿Por qué en inglés?"))
         assertTrue(asked.getString("instructions").contains("you can only help with the song"))
         assertEquals("low", asked.getJSONObject("reasoning").getString("effort"))
@@ -1074,9 +1075,12 @@ class ChatGptTest {
         val tutor = tutor()
         val song = MusicMetadata("Plastic Love", "Mariya Takeuchi")
         val lines = listOf("突然のキスや 熱いまなざしで", "孤独な友だち")
-        answering("[{\"word\": \"突然\", \"reading\": \"とつぜん\", \"meaning\": \"de repente\"}, {\"word\": \"孤独\", \"reading\": \"孤独\", \"meaning\": \"soledad\"}, {\"word\": \"突然\", \"meaning\": \"otra vez\"}, {\"word\": \"\", \"meaning\": \"nada\"}]")
-        // One a word reads as written has no reading to show; one named twice, or without a word, is left out.
-        assertEquals(listOf(KeyWord("突然", "とつぜん", "de repente"), KeyWord("孤独", null, "soledad")), runBlocking { tutor.wordsToKnow(song, lines, "es") })
+        answering("""[{"word":"突然","reading":"とつぜん","meaning":"de repente"},{"word":"孤独","reading":"孤独","meaning":"soledad"},{"word":"友だち","reading":"","meaning":"amigo"},{"word":"突然","meaning":"otra vez"},{"word":"","meaning":"nada"}]""")
+        // A blank reading or one equal to the word is not shown. Repeated or missing words are left out.
+        assertEquals(
+            listOf(KeyWord("突然", "とつぜん", "de repente"), KeyWord("孤独", null, "soledad"), KeyWord("友だち", null, "amigo")),
+            runBlocking { tutor.wordsToKnow(song, lines, "es") }
+        )
         val asked = openAi.asked.single()
         assertTrue(asked.getString("instructions").contains("6 to 10 words") && asked.getString("instructions").contains("in a few words of Spanish"))
         assertTrue(asked.getJSONArray("input").getJSONObject(0).getString("content").endsWith("Lyrics:\n突然のキスや 熱いまなざしで\n孤独な友だち"))
