@@ -5541,7 +5541,7 @@ internal class MainViewModel(
 
     /** Asks for the translation again, after it couldn't be done. */
     fun retryTranslation() {
-        uiState = uiState.copy(learning = uiState.learning.copy(translationFailed = false))
+        // The translation starts at once, and says it's no longer failed as it does.
         learn()
     }
 
