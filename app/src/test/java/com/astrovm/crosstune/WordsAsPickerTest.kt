@@ -107,6 +107,25 @@ class WordsAsPickerTest {
     }
 
     @Test
+    fun atAFontOneStepUpTheFollowOffersWordsStayBesideItsAction() {
+        // 1.3 is one of Android's own font sizes: there, the words still fit beside the action.
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = 1.3f)) {
+                CrosstuneTheme {
+                    Box(Modifier.width(360.dp)) {
+                        LyricsScreen(UiState(lyricsFor = MusicMetadata("Demo", "Band"), lyrics = "One",
+                            lyricLines = listOf(LyricLine(0, "One"))), ScreenActions())
+                    }
+                }
+            }
+        }
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val text = compose.onNodeWithText(app.getString(R.string.lyrics_follow_allow)).getBoundsInRoot()
+        val action = compose.onNodeWithText(app.getString(R.string.follow_turn_on)).getBoundsInRoot()
+        assertTrue("The action should be beside the explanation: $text, $action", action.top < text.bottom && action.left >= text.right)
+    }
+
+    @Test
     fun theFollowOfferGoesOnceDismissed() {
         compose.setContent {
             CrosstuneTheme {
