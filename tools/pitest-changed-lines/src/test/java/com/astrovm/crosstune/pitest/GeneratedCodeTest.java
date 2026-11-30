@@ -119,6 +119,51 @@ public class GeneratedCodeTest {
         assertFalse(onlyReturnsFalse(Opcodes.ICONST_1));
     }
 
+    @Test
+    public void theDownloadEofCutoffNeedsARealNonemptyByteRead() {
+        assertTrue(GeneratedCode.downloadEofBoundary(downloadRead(65_536, 2)));
+        assertFalse(GeneratedCode.downloadEofBoundary(downloadRead(0, 2)));
+        assertFalse(GeneratedCode.downloadEofBoundary(downloadRead(65_536, 1)));
+    }
+
+    private static AbstractInsnNode downloadRead(int size, int argument) {
+        MethodNode method = new MethodNode();
+        method.visitLdcInsn(size);
+        method.visitIntInsn(Opcodes.NEWARRAY, Opcodes.T_BYTE);
+        method.visitVarInsn(Opcodes.ASTORE, 2);
+        method.visitInsn(Opcodes.NOP);
+        method.visitVarInsn(Opcodes.ALOAD, 1);
+        method.visitVarInsn(Opcodes.ALOAD, argument);
+        method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/io/InputStream", "read", "([B)I", false);
+        method.visitVarInsn(Opcodes.ISTORE, 3);
+        method.visitVarInsn(Opcodes.ILOAD, 3);
+        method.visitJumpInsn(Opcodes.IFLT, new Label());
+        return method.instructions.getLast();
+    }
+
+    @Test
+    public void onlyTheAlreadyClosedResponseOnTheNormalDownloadPathIsRedundant() {
+        MethodNode method = new MethodNode();
+        method.visitInsn(Opcodes.ICONST_0);
+        closeResponse(method);
+        assertFalse(GeneratedCode.downloadCloseAfterValidation(method.instructions.getLast()));
+
+        method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/io/File", "renameTo", "(Ljava/io/File;)Z", false);
+        method.visitJumpInsn(Opcodes.IFEQ, new Label());
+        method.visitInsn(Opcodes.ICONST_1);
+        method.visitJumpInsn(Opcodes.GOTO, new Label());
+        method.visitInsn(Opcodes.ICONST_0);
+        closeResponse(method);
+        assertTrue(GeneratedCode.downloadCloseAfterValidation(method.instructions.getLast()));
+    }
+
+    private static void closeResponse(MethodNode method) {
+        method.visitVarInsn(Opcodes.ISTORE, 1);
+        method.visitVarInsn(Opcodes.ALOAD, 2);
+        method.visitVarInsn(Opcodes.ALOAD, 3);
+        method.visitMethodInsn(Opcodes.INVOKESTATIC, "kotlin/io/CloseableKt", "closeFinally", "(Ljava/io/Closeable;Ljava/lang/Throwable;)V", false);
+    }
+
     private static boolean onlyReturnsFalse(int otherResult) {
         MethodNode method = new MethodNode(Opcodes.ACC_STATIC, "fetch", "(Z)Z", null, null);
         Label other = new Label();

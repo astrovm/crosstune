@@ -210,6 +210,27 @@ final class GeneratedCode {
             target.getOpcode() == Opcodes.ALOAD && target.var == 1;
     }
 
+    /** Reads of a nonempty byte array return a positive count or EOF. Only match the allocation and its own read. */
+    static boolean downloadEofBoundary(AbstractInsnNode instruction) {
+        if (instruction.getOpcode() != Opcodes.IFLT || !(previousCode(instruction) instanceof VarInsnNode count) ||
+            count.getOpcode() != Opcodes.ILOAD || !(previousCode(count) instanceof VarInsnNode stored) ||
+            stored.getOpcode() != Opcodes.ISTORE || stored.var != count.var) return false;
+        AbstractInsnNode read = previousCode(stored);
+        if (!methodCall(read, "java/io/InputStream", "read", "([B)I") ||
+            !(previousCode(read) instanceof VarInsnNode buffer) || buffer.getOpcode() != Opcodes.ALOAD) return false;
+        AbstractInsnNode allocation = beforeOpcodes(buffer, Opcodes.ALOAD, Opcodes.NOP, Opcodes.ASTORE);
+        return allocation instanceof IntInsnNode array && array.getOpcode() == Opcodes.NEWARRAY && array.operand == Opcodes.T_BYTE &&
+            nextCode(array) instanceof VarInsnNode saved && saved.var == buffer.var &&
+            previousCode(array) instanceof LdcInsnNode size && size.cst instanceof Integer length && length > 0;
+    }
+
+    /** After checksum validation and the rename attempt, the response source has already been closed through its input stream. */
+    static boolean downloadCloseAfterValidation(AbstractInsnNode instruction) {
+        return methodCall(instruction, "kotlin/io/CloseableKt", "closeFinally", "(Ljava/io/Closeable;Ljava/lang/Throwable;)V") &&
+            methodCall(beforeOpcodes(instruction, Opcodes.ALOAD, Opcodes.ALOAD, Opcodes.ISTORE,
+                Opcodes.ICONST_0, Opcodes.GOTO, Opcodes.ICONST_1, Opcodes.IFEQ), "java/io/File", "renameTo", "(Ljava/io/File;)Z");
+    }
+
     private static AbstractInsnNode beforeOpcodes(AbstractInsnNode node, int... opcodes) {
         for (int opcode : opcodes) {
             node = previousCode(node);

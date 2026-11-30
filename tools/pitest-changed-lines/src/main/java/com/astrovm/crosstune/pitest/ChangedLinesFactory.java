@@ -125,6 +125,7 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
             if (mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MusicBrainz") && method.name.equals("albumOf") &&
                 mutation.getDescription().equals("changed conditional boundary") && GeneratedCode.minimumDateTie(method.instructions.get(mutation.getInstructionIndex()))) return true;
             if (equivalentCutoff(method, mutation)) return true;
+            if (equivalentDownload(method, mutation)) return true;
             if (linePlayerPageDirection(method, mutation)) return true;
             if (readingProgressGuard(method, mutation)) return true;
             return methods.computeIfAbsent(method, node -> Optional.ofNullable(GeneratedCode.of(clazz.name().asInternalName(), clazz.rawNode().superName, node)))
@@ -148,6 +149,18 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
                     method.desc.equals("(Ljava/lang/String;)Ljava/util/List;") &&
                     GeneratedCode.lastSpaceInTrimmedLine(method.instructions.get(mutation.getInstructionIndex()));
                 case "com/astrovm/crosstune/SavedLinesKt" -> savedLineCutoff(method, mutation);
+                default -> false;
+            };
+        }
+
+        private static boolean equivalentDownload(MethodNode method, MutationDetails mutation) {
+            if (!mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/FetchedKt") ||
+                !method.name.equals("fetchChecked") ||
+                !method.desc.equals("(Lokhttp3/OkHttpClient;Ljava/lang/String;Ljava/lang/String;Ljava/io/File;Lkotlin/jvm/functions/Function1;)Z")) return false;
+            var instruction = method.instructions.get(mutation.getInstructionIndex());
+            return switch (mutation.getDescription()) {
+                case "changed conditional boundary" -> GeneratedCode.downloadEofBoundary(instruction);
+                case "removed call to kotlin/io/CloseableKt::closeFinally" -> GeneratedCode.downloadCloseAfterValidation(instruction);
                 default -> false;
             };
         }
