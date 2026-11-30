@@ -62,6 +62,7 @@ import org.junit.Assert.assertTrue
 import java.time.Duration
 import org.junit.Test
 import org.json.JSONObject
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowMediaController
 import org.junit.runner.RunWith
@@ -6133,6 +6134,26 @@ class PlaybackTest {
             watching += changed
             return { watching -= changed }
         }
+    }
+
+    @Test
+    @Config(shadows = [TakenAccess::class])
+    fun anAppThatStartsOnceNotificationAccessIsBackIsSeenByEachFollower() {
+        allow()
+        sounding()
+        val before = offered()
+        val access = Shadow.extract<TakenAccess>(sessions)
+        access.take()
+        access.give()
+        // A screen opened again starts following once access is back.
+        val again = java.util.concurrent.CopyOnWriteArrayList<Heard.Song?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { MediaSessionPlayback(app, now = { NOW }).nowPlayingUpdates().collect { again += it } }
+        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", song.title, song.artist))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(song.title, again.last()?.metadata?.title)
+        // And the follower from before access was taken away, as it's still on screen.
+        assertEquals(song.title, before.last()?.metadata?.title)
     }
 
     @Test

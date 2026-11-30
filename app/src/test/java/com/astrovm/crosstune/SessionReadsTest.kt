@@ -301,11 +301,15 @@ class SessionReadsTest {
         val component = ComponentName(app, NowPlayingListener::class.java)
         shared.listenForSessions(first, component)
         shared.listenForSessions(second, component)
+        // One listener with Android, for both.
+        assertEquals(1, CountedReads.Sessions.listening.size)
         shadowOf(sessions).addController(player(SPOTIFY, "Spotify", "Blinding Lights", PlaybackState.STATE_PLAYING))
         idle()
         assertEquals(listOf("first 1"), told)
         shared.stopListeningForSessions(first)
         shared.stopListeningForSessions(first)
+        // None, once no follower listens.
+        assertEquals(0, CountedReads.Sessions.listening.size)
         told.clear()
         shadowOf(sessions).addController(player("com.google.android.apps.youtube.music", "YouTube Music", "Save Your Tears", PlaybackState.STATE_PAUSED))
         idle()

@@ -174,11 +174,12 @@ internal class SharedSessions(private val sessions: MediaSessionManager) {
     private val shared = HashMap<MediaSession.Token, Shared>()
     private val listeners = mutableListOf<MediaSessionManager.OnActiveSessionsChangedListener>()
 
-    private val changed = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
-        SessionReads.together {
-            synchronized(lock) { listeners.toList() }.forEach { listener ->
-                if (synchronized(lock) { listener in listeners }) listener.onActiveSessionsChanged(controllers)
-            }
+    /** The one listener with Android, which tells the followers' own listeners. */
+    private var told: MediaSessionManager.OnActiveSessionsChangedListener? = null
+
+    private fun tellFollowers(controllers: List<MediaController>?) = SessionReads.together {
+        synchronized(lock) { listeners.toList() }.forEach { listener ->
+            if (synchronized(lock) { listener in listeners }) listener.onActiveSessionsChanged(controllers)
         }
     }
 
@@ -220,18 +221,28 @@ internal class SharedSessions(private val sessions: MediaSessionManager) {
 
     /**
      * As [MediaSessionManager.addOnActiveSessionsChangedListener]: throws as it does when Android doesn't let Crosstune
-     * see sessions, e.g. taken back meanwhile, unless another follower is already told.
+     * see sessions, e.g. taken back meanwhile.
+     *
+     * Each follower starting gives Android a new listener for all of them. Android drops a listener once notification
+     * access is taken away, and ignores the same one added again once it's back, so the followers that were listening
+     * would never be told again. The new one is added before the old is taken away, so no change is missed between.
      */
     fun listenForSessions(listener: MediaSessionManager.OnActiveSessionsChangedListener, component: ComponentName) {
         synchronized(lock) {
-            if (listeners.isEmpty()) sessions.addOnActiveSessionsChangedListener(changed, component, handler)
+            val added = MediaSessionManager.OnActiveSessionsChangedListener(::tellFollowers)
+            sessions.addOnActiveSessionsChangedListener(added, component, handler)
+            told?.let(sessions::removeOnActiveSessionsChangedListener)
+            told = added
             listeners += listener
         }
     }
 
     /** As [MediaSessionManager.removeOnActiveSessionsChangedListener]. */
     fun stopListeningForSessions(listener: MediaSessionManager.OnActiveSessionsChangedListener) = synchronized(lock) {
-        if (listeners.remove(listener) && listeners.isEmpty()) sessions.removeOnActiveSessionsChangedListener(changed)
+        if (listeners.remove(listener) && listeners.isEmpty()) {
+            told?.let(sessions::removeOnActiveSessionsChangedListener)
+            told = null
+        }
     }
 
     companion object {

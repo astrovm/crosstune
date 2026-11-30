@@ -8,12 +8,16 @@ import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
+import android.os.Handler;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.RealObject;
+import org.robolectric.annotation.Resetter;
 import org.robolectric.shadows.ShadowMediaController;
 import org.robolectric.shadows.ShadowMediaSessionManager;
 import org.robolectric.util.reflector.Direct;
@@ -94,11 +98,34 @@ public final class CountedReads {
 
     @Implements(MediaSessionManager.class)
     public static class Sessions extends ShadowMediaSessionManager {
+        /** The sessions listeners Android has from the app now. */
+        static final Set<MediaSessionManager.OnActiveSessionsChangedListener> listening = new HashSet<>();
+
         @Implementation
         @Override
         protected List<MediaController> getActiveSessions(ComponentName ignoredNotificationListener) {
             active.incrementAndGet();
             return super.getActiveSessions(ignoredNotificationListener);
+        }
+
+        @Implementation
+        @Override
+        protected void addOnActiveSessionsChangedListener(MediaSessionManager.OnActiveSessionsChangedListener listener, ComponentName notificationListener, Handler handler) {
+            listening.add(listener);
+            super.addOnActiveSessionsChangedListener(listener, notificationListener, handler);
+        }
+
+        @Implementation
+        @Override
+        protected void removeOnActiveSessionsChangedListener(MediaSessionManager.OnActiveSessionsChangedListener listener) {
+            listening.remove(listener);
+            super.removeOnActiveSessionsChangedListener(listener);
+        }
+
+        @Resetter
+        public static void reset() {
+            listening.clear();
+            ShadowMediaSessionManager.reset();
         }
     }
 
