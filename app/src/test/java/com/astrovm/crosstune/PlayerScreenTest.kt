@@ -28,6 +28,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
@@ -93,6 +94,21 @@ class PlayerScreenTest {
         // An app that's no service's: nothing to wait for by name.
         waits("com.example.player")
         none(hasText(context.getString(R.string.player_waiting, ""), substring = true))
+    }
+
+    @Test
+    fun withoutAccessToFollowAppsItOffersItAndSpinsWhileOneTapAllowsIt() {
+        var allowed = 0
+        player(ScreenActions(onAllowFollowing = { allowed++ }))
+        showing { it.copy(canFollowApps = false) }
+        val turnOn = compose.onNodeWithText(context.getString(R.string.follow_turn_on))
+        turnOn.performClick()
+        assertEquals(1, allowed)
+        fun spins() = compose.onAllNodes(asked, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        assertTrue(!spins())
+        showing { it.copy(fixingInOneTap = OneTapFix.FOLLOW) }
+        turnOn.assertIsNotEnabled()
+        assertTrue(spins())
     }
 
     @Test

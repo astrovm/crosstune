@@ -8007,6 +8007,7 @@ class MainActivityTest {
         assertTextAbsent(string(R.string.settings_link_owners_title))
         openSource(string(R.string.target_youtube))
         assertTextShown(string(R.string.settings_link_owners_title))
+        assertTextShown(string(R.string.settings_link_owners_description))
         assertTextShown(string(R.string.link_owner_opens_them))
 
         // Given up to Crosstune, it stays listed, so it can be given back.
