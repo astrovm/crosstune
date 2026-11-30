@@ -5873,6 +5873,24 @@ class MainViewModelTest {
         assertFalse(model.readyForCopy)
     }
 
+    @Test
+    fun aLinkPastedWithWordsAroundItFillsInTheLinkAloneAndWordsWithNoLinkFillInAsTheyAre() {
+        // The lookup waits till the test has looked, as once it's found the field shows the song's own link.
+        val looked = CountDownLatch(1)
+        val page = FakeSpotify.trackPage("Never Gonna Give You Up", "Rick Astley · Song · 1987")
+        fake.handler = { request ->
+            looked.await(10, TimeUnit.SECONDS)
+            FakeSpotify.html(request, page)
+        }
+        val model = model()
+        model.pasteLink("Listen to this: https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8 so good")
+        assertEquals("https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8", model.uiState.linkText)
+        looked.countDown()
+        until("looked the pasted link up") { !model.uiState.isLoading }
+        model.pasteLink("  An unrelated name  ")
+        assertEquals("An unrelated name", model.uiState.linkText)
+    }
+
     private val ytMusic = MusicService.YOUTUBE_MUSIC.packageName
     private val morpheMusic = "app.morphe.android.apps.youtube.music"
     private val ytLink = "https://music.youtube.com/watch?v=sPmul8b17AU"
