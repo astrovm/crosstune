@@ -1961,6 +1961,11 @@ class MainViewModelTest {
         val model = playingModel(playback, open = false)
         assertEquals(song, model.uiState.playingNow?.song)
         assertNull(model.uiState.playingNow?.following)
+        // The next song it names is offered at once too, though the app is yet to say how either plays.
+        val next = MusicMetadata("Moon", "Luna")
+        playback.onThePhone = Heard.Song(next, null, app = "com.spotify")
+        idle()
+        assertEquals(next, model.uiState.playingNow?.song)
         playback.said?.complete(Unit)
         idle()
         assertNotNull(model.uiState.playingNow?.following)
@@ -2553,14 +2558,16 @@ class MainViewModelTest {
         val model = radioModel(EarsOnThePhone(Heard.Nothing), playback)
         playback.unnamed.value = station.copy(session = 9)
         idle()
+        val followed = playback.followed.size
         model.peekPlayingUnnamed()
         idle()
         assertEquals(9, model.uiState.player?.session)
-        val followed = playback.followed.size
+        // Followed once, not opened again on the station it's already on.
+        assertEquals(followed + 1, playback.followed.size)
         // Only where it plays changed: the same session on the same station, with nothing new to follow.
         playback.unnamed.value = station.copy(session = 9, where = Place.CAST)
         idle()
-        assertEquals(followed, playback.followed.size)
+        assertEquals(followed + 1, playback.followed.size)
         assertEquals(9, model.uiState.player?.session)
     }
 
@@ -3510,6 +3517,16 @@ class MainViewModelTest {
         } finally {
             release.countDown()
         }
+    }
+
+    @Test
+    fun wordsWithNoTimesShowTheirFirstLineUnderThePlayer() {
+        val plain = """[{"trackName":"Hush","artistName":"Band","duration":60,"plainLyrics":"\n\nPlain one\nPlain two"}]"""
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") plain else "") }
+        val playback = FakePlayback().apply { playing.value = following() }
+        val model = playingModel(playback, lyricsFinder = LyricsFinder(fake.client(), "test", Dispatchers.IO, busyPauseMs = 0))
+        until("the player's words") { model.uiState.player?.lines.orEmpty().isNotEmpty() }
+        assertEquals(listOf("Plain one"), model.uiState.player?.lines?.map { it.text })
     }
 
     @Test
@@ -4926,6 +4943,11 @@ class MainViewModelTest {
         assertEquals("https://cdn/Hush.jpg", playlist.artworkUrl)
         assertTrue(model.uiState.songSearch.isEmpty())
         assertFalse(model.uiState.songsLike)
+
+        // A song the catalogue found too is listed once, as ChatGPT's.
+        model.searchSongs("quiet songs like Moon")
+        until("named") { model.uiState.songSearchQuery == "quiet songs like Moon" && model.uiState.songsFromChatGpt == 3 }
+        assertEquals(listOf("Hush", "Moon", "Stars"), model.uiState.songSearch.map { it.title })
     }
 
     @Test
@@ -5688,7 +5710,8 @@ class MainViewModelTest {
         until("looked the song up") { model.uiState.result != null && !model.uiState.isLoading }
         assertTrue(model.uiState.handlingIncomingLink)
         // Turned or restored, Crosstune would look the other app's link up again.
-        model.pasteLink(MusicLinks.recognizedSong(MusicMetadata("Moon", "Luna")).url)
+        model.pasteLink("https://www.google.com/search?q=Iris&kgmid=%2Fg%2F11c2p4p6vv")
+        assertEquals("https://www.google.com/search?q=Iris&kgmid=%2Fg%2F11c2p4p6vv", model.uiState.linkText)
         assertFalse(model.uiState.handlingIncomingLink)
         assertFalse(model.uiState.handingOff)
         until("looked the pasted song up") { !model.uiState.isLoading }
@@ -6540,7 +6563,8 @@ class MainViewModelTest {
             model.playAll()
             until("opened on the list") { playback.opened.isNotEmpty() }
             assertNotNull(model.uiState.player)
-            assertTrue(file.exists())
+            // Kept as the list it is, so its songs say they're from it, Crosstune started again too.
+            assertEquals("Road Trip", JSONObject(file.readText()).getString("name"))
             pass(MainViewModel.LOAD_SONG_MS + 1_000)
             until("given up on it") { model.uiState.player == null }
             // Nothing's kept to play on from, now or once Crosstune starts again.
@@ -7013,6 +7037,12 @@ class MainViewModelTest {
             assertTrue(effects.none { "Moon" in (it as? Effect.Open)?.url.orEmpty() })
         }
         dropped(ytMusicModel(FakePlayback().apply { access = true })) { it.playAll() }
+        // The song's no longer looked up the moment the list's own songs are.
+        dropped(playlistModel(FakePlayback().apply { access = true }, MusicService.YOUTUBE_MUSIC)) { model ->
+            model.playAll()
+            assertEquals(0 to 2, model.uiState.queueProgress)
+            assertFalse(model.uiState.isMatching)
+        }
         dropped(ytMusicModel(FakePlayback().apply { access = true })) { it.openOriginal() }
         dropped(ytMusicModel(FakePlayback().apply { access = true })) { model ->
             model.selectResultDestination(model.uiState.destinations.first { it != model.uiState.resultDestination })

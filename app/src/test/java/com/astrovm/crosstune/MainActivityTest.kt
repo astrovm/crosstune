@@ -1863,7 +1863,8 @@ class MainActivityTest {
     @Test
     fun aYouTubePlaylistOpensAsItselfInYouTubeMusic() {
         prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
-        fake.handler = { request -> FakeSpotify.html(request, """<meta property="og:title" content="Road Trip">""") }
+        // Its songs are known, yet it opens as the one list rather than as its songs to pick from.
+        youtubeSongPlaylist()
         launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI")))
         waitUntil { shadowOf(app).peekNextStartedActivity() != null }
         assertEquals("https://music.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.dataString)
