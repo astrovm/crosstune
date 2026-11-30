@@ -7,6 +7,11 @@ on:
     branches: [main]
   # Started by hand, or by the cache prune when main's Gradle dependencies are gone: on main it saves them too.
   workflow_dispatch:
+    inputs:
+      matcher:
+        description: Run the whole matcher test too
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -41,12 +46,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           EVENT: ${{ github.event_name }}
+          MATCHER: ${{ inputs.matcher }}
         run: |
           if [ -z "$PR" ]; then
             echo "app=true" >> "$GITHUB_OUTPUT"
             echo "extension=true" >> "$GITHUB_OUTPUT"
             # A push to main ran it in its pull request already, and the weekly mutants workflow runs it too.
-            if [ "$EVENT" = workflow_dispatch ]; then
+            # The cache prune's start is only there to save the Gradle dependencies, and asks for none.
+            if [ "$EVENT" = workflow_dispatch ] && [ "$MATCHER" != false ]; then
               echo "matcher=true" >> "$GITHUB_OUTPUT"
             else
               echo "matcher=false" >> "$GITHUB_OUTPUT"
@@ -447,7 +454,7 @@ jobs:
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-26.04
     # Main also fills the Central-only release cache on a miss.
-    timeout-minutes: ${{ github.event_name != 'pull_request' && 60 || 20 }}
+    timeout-minutes: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 60 || 20 }}
     env:
       CROSSTUNE_MAVEN_MIRROR: ${{ github.event_name == 'pull_request' && 'true' || 'false' }}
     steps:

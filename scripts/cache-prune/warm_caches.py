@@ -9,8 +9,9 @@ Only CI's run on the default branch saves them (.github/actions/jdk/action.yml n
 when GitHub evicts them, or a month starts with none, every pull request's job resolves everything from the network
 until the next merge, and fails when a repository doesn't answer. On 2026-11-30 that failed three jobs in a morning.
 
-It starts no run while one is going there, or when one began in the last three hours: a run that just saved nothing
-won't save on a second try either, so this asks at most eight times a day.
+It starts no run while one is going there, or when one began in the last three hours, and no more than three in a
+day. A run on a broken default branch saves nothing, and GitHub can evict what a run saved within hours (seen on
+2026-11-30), so without the day's limit this would start CI again and again.
 """
 
 import argparse
@@ -28,6 +29,10 @@ DEPENDENCIES = re.compile(
 )
 KINDS = frozenset({"mirror", "central"})
 QUIET = timedelta(hours=3)
+STARTS_A_DAY = 3
+# The runs of the default branch itself. The API's branch filter also lists a fork's pull request from a branch of
+# the same name.
+OWN_EVENTS = frozenset({"push", "workflow_dispatch"})
 
 
 def missing(caches: list[dict], default_ref: str, month: str) -> list[str]:
@@ -42,12 +47,19 @@ def missing(caches: list[dict], default_ref: str, month: str) -> list[str]:
 
 def waits_for(runs: list[dict], now: datetime) -> str | None:
     """Why not to start CI now, from its runs on the default branch as the API lists them, or None to start it."""
+    started = 0
     for run in runs:
+        if run["event"] not in OWN_EVENTS:
+            continue
         if run["status"] != "completed":
             return f"run {run['id']} is {run['status']}"
-        began = datetime.fromisoformat(run["created_at"])
-        if now - began < QUIET:
+        age = now - datetime.fromisoformat(run["created_at"])
+        if age < QUIET:
             return f"run {run['id']} began at {run['created_at']}"
+        if run["event"] == "workflow_dispatch" and age < timedelta(days=1):
+            started += 1
+    if started >= STARTS_A_DAY:
+        return f"{started} runs were started in the last day"
     return None
 
 
@@ -81,10 +93,11 @@ def main(argv: list[str]) -> int:
         print(f"would start {WORKFLOW} on {branch}")
     else:
         print(f"starting {WORKFLOW} on {branch}")
+        # Without the matcher's whole test, which saves nothing. Not captured: when GitHub refuses, the log has
+        # gh's reason.
         subprocess.run(
-            ["gh", "workflow", "run", WORKFLOW, "--ref", branch],
+            ["gh", "workflow", "run", WORKFLOW, "--ref", branch, "-f", "matcher=false"],
             check=True,
-            capture_output=True,
         )
     return 0
 
