@@ -77,6 +77,7 @@ import androidx.compose.material3.Button
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.Dispatchers
@@ -1193,7 +1194,15 @@ private fun StackedWords(glyph: @Composable () -> Unit, label: String, modifier:
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) { glyph() }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.labelSmall)
+            // The mark is measured before the label, which takes what's left, so a narrow window never squeezes the mark out.
+            // A label that doesn't fit gets smaller, down to the size it has at the usual font, before it would break inside a word.
+            val largest = MaterialTheme.typography.labelSmall.fontSize
+            val usual = largest / density.fontScale
+            Text(
+                label, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = if (usual < largest) usual else largest, maxFontSize = largest, stepSize = 0.25.sp),
+                modifier = Modifier.weight(1f, fill = false)
+            )
             after()
         }
     }
@@ -1461,7 +1470,7 @@ private fun SingleChoiceSegmentedButtonRowScope.WordsAsButton(choice: AsChoice, 
     ) {
         // The button lays its content's children over one another, so the mark has a row with the words to be beside them.
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f, fill = false)) {
                 Text(choice.glyph, style = MaterialTheme.typography.labelLarge)
                 Text(choice.label, style = MaterialTheme.typography.labelSmall)
             }

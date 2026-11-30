@@ -1,5 +1,9 @@
 package com.astrovm.crosstune
 
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -24,10 +28,15 @@ class WordsAsPickerGlyphTest {
         host.learning = Learning(script = script)
         host.show(1000.dp)
         host.widePx(width)
+        // Each glyph is drawn, in its own choice, in the order the choices come, and in no other.
         val choices = choicesOf(script)
-        assertEquals(glyphs, choices.map { it.glyph })
-        // Each is drawn, in its own choice and nowhere else.
-        for (choice in choices) composeRule.textIn(choice.description, choice.glyph).assertExists()
+        assertEquals(glyphs.size, choices.size)
+        choices.forEachIndexed { index, choice ->
+            composeRule.textIn(choice.description, glyphs[index]).assertExists()
+            for (other in glyphs.filterIndexed { at, _ -> at != index }.filter { it != glyphs[index] }) {
+                composeRule.onAllNodes(hasText(other) and hasAnyAncestor(hasContentDescription(choice.description)), useUnmergedTree = true).assertCountEquals(0)
+            }
+        }
     }
 
     @Test

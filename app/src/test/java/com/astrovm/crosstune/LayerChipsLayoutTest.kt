@@ -3,6 +3,9 @@ package com.astrovm.crosstune
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -50,6 +53,24 @@ class LayerChipsLayoutTest {
         assertTrue("56 tall at least: $row", row.all { it.bottom - it.top >= 56.dp })
         // The menu is as wide as the fit tests take it to be, less the chips' gaps: its padding and the screen's are 16 dp at each side.
         assertEquals(OPTIONS_WIDTH.value, row.last().right.value - row.first().left.value, 1f)
+    }
+
+    /** A stacked chip's letter keeps its size at any font, so it has its slot to itself and the label gets the room the large font asks for. */
+    @Test
+    @Config(qualifiers = "de-w360dp-h800dp", fontScale = 3.2f)
+    fun inGermanAtThreeAndAFifthTheStackedChipsLettersStayInTheirSlotAndTheLabelsAreOnOneLine() {
+        composeRule.openLearnMenu(Script.JAPANESE, actions)
+        for (chip in chipsOf(Script.JAPANESE)) {
+            val chipBox = composeRule.inMenu(chip.description).getUnclippedBoundsInRoot()
+            val label = composeRule.textIn(chip.description, chip.label)
+            assertEquals("${chip.label} is on more than a line", 1, label.textLayout().lineCount)
+            assertTrue("${chip.label} is not beside a slot of 24 dp from the chip's start", label.getUnclippedBoundsInRoot().left - chipBox.left >= 12.dp + 24.dp + 12.dp - 0.5.dp)
+        }
+        for (letter in listOf("あ", "Aa")) {
+            val drawn = composeRule.onAllNodes(hasText(letter) and hasAnyAncestor(hasTestTag(DISPLAY_OPTIONS_TAG)), useUnmergedTree = true).onFirst()
+            assertEquals("$letter is on more than a line", 1, drawn.textLayout().lineCount)
+            drawn.getUnclippedBoundsInRoot().let { assertTrue("$letter is ${it.right - it.left} wide, more than its slot", it.right - it.left <= 24.dp) }
+        }
     }
 
     @Test
