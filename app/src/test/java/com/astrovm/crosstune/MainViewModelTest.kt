@@ -1066,6 +1066,17 @@ class MainViewModelTest {
     }
 
     @Test
+    fun theWordsSkipOnlyTheWayTheAppLetsThem() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(skipNext = true))
+        until("the app lets it skip on") { model.uiState.canSkipNext }
+        model.skipSong(false)
+        assertEquals(emptyList<Boolean>(), playback.skips.toList())
+        model.skipSong(true)
+        assertEquals(listOf(true), playback.skips.toList())
+    }
+
+    @Test
     fun aFollowThatSaysNoPositionDropsTheSongHeardSoNeitherATapNorTheWordsButtonOpenIt() {
         fun now() = SystemClock.elapsedRealtime()
         for (words in listOf(false, true)) {
