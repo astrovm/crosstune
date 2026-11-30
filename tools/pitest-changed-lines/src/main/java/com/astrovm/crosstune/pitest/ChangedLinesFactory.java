@@ -129,6 +129,7 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
             if (linePlayerPageDirection(method, mutation)) return true;
             if (readingProgressGuard(method, mutation)) return true;
             if (fftLoweredStrideGuard(method, mutation)) return true;
+            if (sameLinesEntry(method, mutation)) return true;
             return methods.computeIfAbsent(method, node -> Optional.ofNullable(GeneratedCode.of(clazz.name().asInternalName(), clazz.rawNode().superName, node)))
                 .map(generated -> generated.at(mutation.getInstructionIndex()) ||
                     mutation.getDescription().startsWith("replaced return value with null for ") &&
@@ -145,6 +146,14 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
                 mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/Fft") &&
                 method.name.equals("transform") && method.desc.equals("([D[D[D)V") &&
                 GeneratedCode.fftRangeDirection(method.instructions.get(mutation.getInstructionIndex()), boundary);
+        }
+
+        /** Skipping the table for one line on a side leaves at most one pair, and both callers need six: no answer changes. */
+        private static boolean sameLinesEntry(MethodNode method, MutationDetails mutation) {
+            return mutation.getDescription().equals("changed conditional boundary") &&
+                mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/LyricsFinder") &&
+                method.name.equals("sameLines") && method.desc.equals("(Ljava/util/List;Ljava/util/List;)Ljava/util/List;") &&
+                GeneratedCode.reversedIndicesEntry(method.instructions.get(mutation.getInstructionIndex()));
         }
 
         private static boolean equivalentCutoff(MethodNode method, MutationDetails mutation) {

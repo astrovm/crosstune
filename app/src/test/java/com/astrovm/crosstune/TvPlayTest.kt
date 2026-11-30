@@ -294,6 +294,10 @@ class TvPlayTest {
         waitUntil { !onPlayer() }
         composeRule.waitForIdle()
         composeRule.onNode(hasContentDescription(play) and hasClickAction()).assertIsFocused()
+        // The remote's other keys are the cover's, and one it has no use for, as play, goes on to Android, for the app playing.
+        val cover = overlays(floating.get()).single()
+        assertTrue(cover.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER)))
+        assertFalse(cover.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)))
     }
 
     @Test

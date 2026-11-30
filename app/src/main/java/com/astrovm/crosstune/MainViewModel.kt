@@ -160,8 +160,8 @@ internal class MainViewModel(
     private val qobuzNumbers: QobuzNumbers? = null,
     /** The songs, albums and playlists kept for offline; nullable so tests need none. */
     private val offline: OfflineSongs? = null,
-    /** Makes the small YouTube player a card's line plays in when its music app can't move to it; nullable so tests need none. */
-    newLinePlayer: (() -> LinePlayer)? = null,
+    /** Makes the small YouTube player a card's line plays in when its music app can't move to it; null when a test needs none. */
+    newLinePlayer: (() -> LinePlayer)?,
     practiceClockLog: PracticeClockLog = PracticeClockLog(false)
 ) : ViewModel() {
     /**

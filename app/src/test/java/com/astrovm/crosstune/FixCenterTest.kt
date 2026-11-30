@@ -209,7 +209,7 @@ class FixCenterTest {
     fun theBarCountsWhatsBrokenOpensTheListAndGoesOnceItsAllFixed() {
         launch()
         // The links and following music apps: neither allowed yet. It can't be closed.
-        composeRule.onNodeWithTag(FIX_BAR_TAG).assert(hasText("2"))
+        composeRule.onNodeWithTag(FIX_BAR_TAG).assert(hasText("2")).assert(hasText(string(R.string.fix_title)))
         assertAbsent(string(R.string.dismiss_button))
         openFixes()
         assertShown(string(R.string.setup_check_allow), string(R.string.follow_help_title), string(R.string.fix_one_by_one))
