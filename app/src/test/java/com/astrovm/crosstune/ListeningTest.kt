@@ -4253,6 +4253,14 @@ class ListeningTest {
     }
 
     @Test
+    fun aGapAsFarAsOneCanBeIsStillLearntByHand() {
+        videoLinedUpByShazam()
+        // Put a whole minute earlier by hand: as far off as Shazam's place can be believed to be.
+        composeRule.runOnIdle { controllerModel().nudgeSync(-MainViewModel.MAX_GAP_MS) }
+        assertEquals(MainViewModel.MAX_GAP_MS, ShazamGapStore(prefs()).load(52_000, "longer"))
+    }
+
+    @Test
     fun aGapMovedByHandOffersToReportByItselfAndTheOfferStaysOnceTheBarGoes() {
         val (phone, _) = videoLinedUpByShazam()
         composeRule.runOnIdle { phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(20_000, SystemClock.elapsedRealtime())) }
@@ -4771,6 +4779,20 @@ class ListeningTest {
     }
 
     @Test
+    fun aLeadKeptAsFarAheadAsAVideoOfTheseWordsCouldBeIsKeptTo() {
+        LeadStore(prefs()).save(MusicMetadata("Demo", "Band", recordingId = "video:demo"), 18_000)
+        val phone = heardVideo(FakeHearing())
+        composeRule.runOnIdle { assertEquals(18_000.0, followedBehind(phone).toDouble(), 100.0) }
+    }
+
+    @Test
+    fun aLeadKeptAsFarBehindAsAVideoOfTheseWordsCouldBeIsKeptTo() {
+        LeadStore(prefs()).save(MusicMetadata("Demo", "Band", recordingId = "video:demo"), -8_000)
+        val phone = heardVideo(FakeHearing())
+        composeRule.runOnIdle { assertEquals(-8_000.0, followedBehind(phone).toDouble(), 100.0) }
+    }
+
+    @Test
     fun aVideoDoesNotStartAtAnImpossibleFingerprintPosition() {
         heardVideo(FakeHearing(), heardSeconds = 39.0)
         assertFalse(controllerModel().uiState.following.toString(), checkNotNull(controllerModel().uiState.following) { "Expected controllerModel().uiState.following to be non-null" }.timingKnown)
@@ -4847,6 +4869,27 @@ class ListeningTest {
         }
         waitUntil(TIMEOUT_MS) { hearing.listens == 2 }
         assertFalse(controllerModel().uiState.following.toString(), checkNotNull(controllerModel().uiState.following) { "Expected controllerModel().uiState.following to be non-null" }.timingKnown)
+    }
+
+    @Test
+    fun aHearingAMinuteOldStillGuessesHowFarTheVideoIsAhead() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        // Heard 5 seconds into a video 10 longer than the song, before its song may have started: no guess yet.
+        var heardAt = 0L
+        composeRule.runOnIdle {
+            heardAt = SystemClock.elapsedRealtime()
+            phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(5_000, heardAt))
+            hearing.song("Demo", 0.0)
+        }
+        waitUntil(TIMEOUT_MS) { hearing.listens == 2 }
+        assertFalse(checkNotNull(controllerModel().uiState.following) { "Expected controllerModel().uiState.following to be non-null" }.timingKnown)
+        // A minute after it was heard, the app says it plays on: that hearing is still fresh enough to guess by.
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(heardAt + MainViewModel.HEARD_LATELY_MS - SystemClock.elapsedRealtime()))
+        phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(65_000, SystemClock.elapsedRealtime()))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(controllerModel().uiState.following.toString(), checkNotNull(controllerModel().uiState.following) { "Expected controllerModel().uiState.following to be non-null" }.timingKnown)
     }
 
     @Test
