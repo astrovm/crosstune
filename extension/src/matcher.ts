@@ -238,7 +238,7 @@ async function artistIsrc(metadata: Metadata, apis: Apis): Promise<string> {
   return str((await apis.deezer(`track/${num(top["id"])}`))?.["isrc"]).trim();
 }
 
-/** An artist by one of their songs: the artist of that name on its most played copy. */
+/** An artist by one of their songs: the first artist of that name credited on TIDAL's copies of it, most played first. */
 async function findArtistOnTidal(metadata: Metadata, apis: Apis): Promise<string | undefined> {
   const isrc = await artistIsrc(metadata, apis);
   if (isrc === "") return undefined;

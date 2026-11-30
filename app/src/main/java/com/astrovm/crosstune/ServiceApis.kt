@@ -62,8 +62,8 @@ internal class ServiceApis(
     }
 
     /**
-     * TIDAL's copies of the recording [isrc], one on each release it's on, all of them: TIDAL gives 10
-     * unless asked. Its search answers only a signed-in user; its lookups by code answer anyone.
+     * TIDAL's copies of the recording [isrc], one on each release it's on, the first 100 of them: TIDAL gives
+     * 10 unless asked. Its search answers only a signed-in user; its lookups by code answer anyone.
      */
     suspend fun tidalTracksByIsrc(isrc: String): List<JSONObject> =
         tidal("tracks", mapOf("isrc" to isrc, "limit" to "100")).optJSONArray("items").objects()

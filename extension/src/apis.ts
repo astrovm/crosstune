@@ -168,7 +168,7 @@ export class Apis {
     return objects(obj(await this.getJson(`${TIDAL_API}/${path}?${asked}`, { "x-tidal-token": TIDAL_TOKEN }))?.["items"]);
   }
 
-  /** TIDAL's copies of the recording [isrc], one on each release it's on. */
+  /** TIDAL's copies of the recording [isrc], one on each release it's on, the first 100 of them: TIDAL gives 10 unless asked. */
   async tidalTracksByIsrc(isrc: string): Promise<Obj[]> {
     return this.tidal("tracks", { isrc, limit: "100" });
   }

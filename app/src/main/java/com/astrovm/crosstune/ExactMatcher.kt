@@ -705,7 +705,7 @@ internal class ExactMatcher(
         return deezer("track/${top.optLong("id")}").code("isrc")
     }
 
-    /** An artist by one of their songs: the artist of that name on its most played copy. */
+    /** An artist by one of their songs: the first artist of that name credited on TIDAL's copies of it, most played first. */
     private suspend fun findArtistOnTidal(metadata: MusicMetadata): String? {
         val isrc = artistIsrc(metadata) ?: return null
         return mostPlayed(apis.tidalTracksByIsrc(isrc)).firstNotNullOfOrNull { item ->
