@@ -595,7 +595,8 @@ internal class LyricsFinder(
         val checkCredit = previous?.first?.source?.startsWith(NETEASE) == true
         previous?.takeUnless { checkCredit }?.let { (words, provisional) -> return FirstLook(asKept(words, metadata), final = !provisional) }
         val lookup = Answers()
-        // The song named in the title is looked for in the time that's left: out of time, what was found before stays.
+        // The song named in the title is looked for in the time that's left: out of time then, what was found before it
+        // stays. Out of time sooner, while the first lookups or the cover's original are still going, nothing is known.
         var before = Best(Lyrics.Unavailable)
         val (best, own) = withTimeoutOrNull(totalTimeoutMs) {
             withContext(lookup + matching) { best(metadata, timeoutMs).orOriginal(metadata, timeoutMs).also { before = it }.orNamedInTitle(metadata, timeoutMs) }
@@ -885,14 +886,14 @@ internal class LyricsFinder(
     /**
      * The words of the song a label's title names first, without what it says of the upload, "Film: Song Full Song |
      * Singers", see [LabelTitles.song], on YouTube Music, where the reports' film songs had theirs and nothing else had
-     * any (Issue #1325). Asked by the player's artist first, the singer unless the title names it, as a channel, then by
-     * the title's next parts in turn, until one has words: a film's or a label's name may be credited with another take.
+     * any (Issue #1325). Asked by the player's artist first, a singer or the channel that uploads it, then by the title's
+     * other parts in turn, until one has words: a film's name may be credited with another take. A channel costs one
+     * lookup: the one report whose title names the player's artist names its channel, which had no take of its own.
      */
     private suspend fun labelSong(metadata: MusicMetadata, timeoutMs: Long): Lyrics.Found? {
         val parts = LabelTitles.parts(metadata.title)
         val song = parts.takeIf { it.size > 1 }?.let { LabelTitles.song(it.first()) } ?: return null
-        val named = parts.drop(1).take(MAX_TITLE_PARTS)
-        val artists = if (named.any { SongNames.sameArtist(it, metadata.artist) }) named else listOf(metadata.artist) + named
+        val artists = listOf(metadata.artist) + parts.drop(1).filterNot { SongNames.sameArtist(it, metadata.artist) }.take(MAX_TITLE_PARTS)
         return artists.firstNotNullOfOrNull { artist -> fromYouTubeMusic(metadata.copy(title = song, artist = artist, url = null, recordingId = null), timeoutMs) }
     }
 

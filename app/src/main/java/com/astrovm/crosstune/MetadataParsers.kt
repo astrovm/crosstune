@@ -471,8 +471,10 @@ internal object MetadataParsers {
     /**
      * A player that names a song with a note alone, "♪", and puts it all in the artist, "Song (From "Film") - Singer & Singer"
      * (Reports 128 and 135): a title of marks alone, with no letter or digit, names no song, so the song is before the
-     * artist's dash. A blank title is no song at all, nor is a dash in a channel's name, "Singer - Topic", or a
-     * station's caption, "Fake FM - Hits 24/7": they name who plays it.
+     * artist's dash. A blank title is no song at all, nor is a dash in a channel's name, "Singer - Topic", or a station's
+     * caption, "Fake FM - Hits 24/7": they name who plays it. Nor is one before what [Songless.isCaption] reads as a
+     * recording's note, "Song - Live 2024", which names no singer: that song's name is lost. An artist named Topic,
+     * "Song - Topic", reads as the channel too: nothing in the two names tells them apart.
      */
     private fun songInArtist(title: String, artist: String): MusicMetadata? {
         if (title.isBlank() || title.codePoints().anyMatch(Character::isLetterOrDigit)) return null

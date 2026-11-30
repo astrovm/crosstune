@@ -1,8 +1,12 @@
 package com.astrovm.crosstune
 
 import com.astrovm.crosstune.LyricsFinder.Lyrics
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -60,22 +64,24 @@ class LabelTitlesTest {
     /** What YouTube Music was asked to find, as the song and its artist. */
     private val asked = mutableListOf<Pair<String, String>>()
 
-    /** Each request's query values, from all services. */
-    private val sentValues = mutableListOf<String>()
+    /** Each request's host, from all services. */
+    private val hosts = mutableListOf<String>()
 
     /**
      * YouTube Music has [words] for each song and artist it knows, LRCLIB and the rest nothing, and the store [artists]
-     * under [label]. A song by [stalled] is never matched: its lookup goes on until it's stopped. The whole lookup gets [totalMs].
+     * under [label]. A song by [stalled] is never matched: its lookup goes on until it's stopped. The whole lookup gets
+     * [totalMs], and runs on [dispatcher], with requests answered at once on it, when one is given.
      */
     private fun finder(
         words: Map<Pair<String, String>, List<Pair<String, Long>>>,
         artists: String = """{"results":[]}""",
         stalled: String? = null,
-        totalMs: Long = LyricsFinder.TOTAL_TIMEOUT_MS
+        totalMs: Long = LyricsFinder.TOTAL_TIMEOUT_MS,
+        dispatcher: CoroutineDispatcher? = null
     ): LyricsFinder {
         fake.handler = { request ->
             val url = request.url
-            synchronized(sentValues) { url.queryParameterNames.forEach { sentValues += url.queryParameterValues(it).filterNotNull() } }
+            synchronized(hosts) { hosts += url.host }
             when {
                 url.host == "lrclib.net" -> FakeSpotify.html(request, "[]")
                 url.encodedPath == "/youtubei/v1/next" -> {
@@ -91,11 +97,16 @@ class LabelTitlesTest {
                 else -> FakeSpotify.html(request, """{"results":[]}""")
             }
         }
-        return LyricsFinder(fake.client(), "test", busyPauseMs = 0, youTubeMusicSong = { song ->
+        val song: suspend (MusicMetadata) -> String? = { song ->
             synchronized(asked) { asked += song.title to song.artist }
             if (song.artist == stalled) awaitCancellation()
             words.keys.indexOf(song.title to song.artist).takeIf { it >= 0 }?.toString()
-        }, totalTimeoutMs = totalMs)
+        }
+        return if (dispatcher == null) {
+            LyricsFinder(fake.client(), "test", busyPauseMs = 0, youTubeMusicSong = song, totalTimeoutMs = totalMs)
+        } else {
+            LyricsFinder(fake.inlineClient(), "test", dispatcher, busyPauseMs = 0, youTubeMusicSong = song, matching = dispatcher, totalTimeoutMs = totalMs)
+        }
     }
 
     private fun sent(request: okhttp3.Request) = JSONObject(okio.Buffer().also { checkNotNull(request.body) { "Expected a body" }.writeTo(it) }.readUtf8())
@@ -137,11 +148,20 @@ class LabelTitlesTest {
     }
 
     @Test
-    fun aChannelTheTitleNamesGoesInItsPlace() {
-        // The player's artist is the title's last part, the channel: the title's order holds, and the film's take wins.
-        val finder = finder(mapOf(("Fake Song" to "Fake Channel") to sung, ("Fake Song" to "Fake Film") to listOf("Another fake song" to 9_000L)))
-        assertEquals("Another fake song", finder.wordsOf("Fake Song Full Song | Fake Film | Fake Actor | Fake Channel", "Fake Channel"))
-        assertEquals(listOf("Fake Film"), asked.filter { it.first == "Fake Song" }.map { it.second })
+    fun aSingerTheTitleNamesLastStillGoesFirst() {
+        // The singer's own channel names the singer last, after the film, whose name may be credited with another take.
+        val finder = finder(mapOf(("Fake Song" to "Fake Singer") to sung, ("Fake Song" to "Fake Film") to listOf("Another fake song" to 9_000L)))
+        assertEquals("First fake line\nSecond fake line", finder.wordsOf("Fake Song Full Video | Fake Film | Fake Singer", "Fake Singer"))
+        assertEquals(listOf("Fake Singer"), asked.filter { it.first == "Fake Song" }.map { it.second })
+    }
+
+    @Test
+    fun aChannelTheTitleNamesIsAskedFirstThenTheOtherParts() {
+        // The player's artist is the channel the title names, which has no take of its own: it costs one lookup, and
+        // three other parts are still asked, the singer after it among them.
+        val finder = finder(mapOf(("Fake Song" to "Fake Singer") to sung))
+        assertEquals("First fake line\nSecond fake line", finder.wordsOf("Fake Song Full Song | Fake Film | Fake Channel | Fake Actor | Fake Singer", "Fake Channel"))
+        assertEquals(listOf("Fake Channel", "Fake Film", "Fake Actor", "Fake Singer"), asked.filter { it.first == "Fake Song" }.map { it.second })
     }
 
     @Test
@@ -163,19 +183,25 @@ class LabelTitlesTest {
 
     @Test
     fun aLabelSongWithNoWordsIsAskedOfYouTubeMusicAloneByFourArtistsAtMost() {
-        val finder = finder(emptyMap())
-        assertEquals(Lyrics.None, runBlocking { finder.lyricsOf(MusicMetadata("Fake Song Full Song | Fake Singer | Fake Film | Fake Actor | Fake Channel", "Fake-Label")) })
+        val parts = " | Fake Singer | Fake Film | Fake Actor | Fake Channel"
+        assertEquals(Lyrics.None, runBlocking { finder(emptyMap()).lyricsOf(MusicMetadata("Fake Song Full Song$parts", "Fake-Label")) })
         assertEquals(listOf("Fake-Label", "Fake Singer", "Fake Film", "Fake Actor"), asked.filter { it.first == "Fake Song" }.map { it.second })
-        // LRCLIB, the store, NetEase and the rest aren't asked for the song alone.
-        assertTrue(sentValues.isNotEmpty() && "Fake Song" !in sentValues)
+        // LRCLIB, the store, NetEase and the rest get the same requests as for a title with nothing to leave out.
+        val label = hosts.groupingBy { it }.eachCount()
+        hosts.clear()
+        assertEquals(Lyrics.None, runBlocking { finder(emptyMap()).lyricsOf(MusicMetadata("Fake Song Fullsong$parts", "Fake-Label")) })
+        assertTrue(label.isNotEmpty())
+        assertEquals(hosts.groupingBy { it }.eachCount(), label)
     }
 
     @Test
-    fun aLabelSongStillLookedForWhenTimeRunsOutLeavesWhatWasFound() {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aLabelSongStillLookedForWhenTimeRunsOutLeavesWhatWasFound() = runTest {
         // The singer's lookup never ends: the whole lookup's time runs out, and "no words" stays, not "unavailable".
-        val finder = finder(emptyMap(), stalled = "Fake Singer", totalMs = 3_000)
-        assertEquals(Lyrics.None, runBlocking { finder.lyricsOf(MusicMetadata("Fake Song Full Song | Fake Singer", "Fake-Label")) })
+        val finder = finder(emptyMap(), stalled = "Fake Singer", totalMs = 3_000, dispatcher = StandardTestDispatcher(testScheduler))
+        assertEquals(Lyrics.None, finder.lyricsOf(MusicMetadata("Fake Song Full Song | Fake Singer", "Fake-Label")))
         assertTrue(("Fake Song" to "Fake Singer") in asked)
+        assertEquals(3_000L, testScheduler.currentTime)
     }
 
     @Test
