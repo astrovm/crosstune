@@ -4273,6 +4273,28 @@ class MainViewModelTest {
     }
 
     @Test
+    fun searchingForSongsByDescriptionShowsThatAnAnswerIsPending() {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val model = searchingModel(openAi)
+        val asked = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        openAi.reply = {
+            asked.countDown()
+            check(release.await(5, TimeUnit.SECONDS)) { "The test did not release the song description answer" }
+            200 to FakeOpenAi.stream("[]")
+        }
+        model.searchSongs("quiet songs about Hush")
+        try {
+            until("asked for descriptive matches") { asked.count == 0L }
+            assertTrue(model.uiState.isAskingForSongs)
+        } finally {
+            release.countDown()
+        }
+        until("finished the description") { !model.uiState.isSearchingSongs && !model.uiState.isAskingForSongs }
+        assertEquals(listOf("Hush"), model.uiState.songSearch.map(MusicMetadata::title))
+    }
+
+    @Test
     fun aDescriptionChatGptNamesNothingRealForLeavesTheCatalogueSongsAlone() {
         val openAi = FakeOpenAi(System::currentTimeMillis)
         val model = searchingModel(openAi)
