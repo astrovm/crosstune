@@ -9,7 +9,9 @@ import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -296,6 +298,24 @@ class SongListenerTest {
     }
 
     @Test
+    fun aMicrophoneStillOpeningIsNotMistakenForOneThatEnded() = waitForAnswer {
+        microphone.play(3.0)
+        answer(MATCH)
+        val canOpen = CountDownLatch(1)
+        val delayed = Microphone {
+            check(canOpen.await(5, TimeUnit.SECONDS)) { "The test did not release the microphone" }
+            microphone.open()
+        }
+        val hearing = async(start = CoroutineStart.UNDISPATCHED) { SongListener(delayed, shazam).listen() }
+        canOpen.countDown()
+
+        assertEquals("Iris", (hearing.await() as Heard.Song).metadata.title)
+        assertEquals(1, askedShazam())
+        assertTrue(microphone.closed)
+    }
+
+
+    @Test
     fun afterTwelveSecondsWithoutAMatchItsNothing() {
         microphone.play(3.0)
         fake.handler = { microphone.play(3.0); FakeSpotify.html(it, NO_MATCH) }
@@ -305,7 +325,7 @@ class SongListenerTest {
         assertTrue(microphone.closed)
     }
 
-    @Test
+    @Test(timeout = 12_000)
     fun whenTheMicrophoneStopsWhatsLeftIsTriedOnce() {
         microphone.play(3.0)
         answers({ microphone.play(1.0); microphone.end(); NO_MATCH }, { NO_MATCH })
