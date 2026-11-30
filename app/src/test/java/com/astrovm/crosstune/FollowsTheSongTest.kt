@@ -688,6 +688,50 @@ class FollowsTheSongTest {
         assertEquals("Walking ".length, litLetters(lines[0].text))
     }
 
+    @Test
+    fun theLineLitIsTheNextSongsFromTheFirstFrame() {
+        lyricLines = linesOf("Old", 60)
+        following = pausedAt(158_000)
+        words()
+        assertEquals(listOf("Old line 52"), litLines())
+        // The next song has fewer lines than the one before had sung.
+        lyricLines = linesOf("New", 42)
+        following = pausedAt(120_500)
+        nextFrame()
+        assertEquals(listOf("New line 40"), litLines())
+    }
+
+    @Test
+    fun theFloatingWordsShowTheNextSongsLineFromTheFirstFrame() {
+        lyricLines = linesOf("Old", 60)
+        following = pausedAt(158_000)
+        show {
+            FloatingLyrics(UiState(lyricsFor = MusicMetadata("River Road", "The Walkers"), lyricLines = lyricLines, following = following, linesEarlyMs = 0, nextLineAheadMs = 0), Modifier)
+        }
+        assertTrue(exists("Old line 52"))
+        lyricLines = linesOf("New", 42)
+        following = pausedAt(120_500)
+        nextFrame()
+        assertTrue(exists("New line 40"))
+    }
+
+    @Test
+    fun theNextSongsLineNeverShowsTheChordsOfTheSongBefore() {
+        following = pausedAt(0)
+        words(ChordsState(on = true, sheet = sheet))
+        chordLit()
+        assertEquals(listOf("G", "C", "Em", "D"), lineOf(lines[0].text).config[ChordsShown])
+        // The next song, with its own chords.
+        val next = LyricLine(1_000, "Rolling on the water tonight")
+        lyricLines = listOf(next) + lines.drop(1)
+        wordsChords = ChordsState(on = true, sheet = sheet.copy(lines = listOf(SheetLine(next.text, listOf(Chord(0, "A"), Chord(8, "E"))))))
+        nextFrame()
+        assertFalse(lineOf(next.text).config.contains(ChordsShown))
+        // Once they're placed over it, its own show.
+        assertEquals(-1, chordLit(next.text))
+        assertEquals(listOf("A", "E"), lineOf(next.text).config[ChordsShown])
+    }
+
     // Words timed by the singing heard.
 
     /** Timed by ear: the first and last lines heard, each lit till it's sung through, and the two between not heard. */

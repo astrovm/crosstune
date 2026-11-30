@@ -1720,23 +1720,33 @@ internal fun Following.ahead(ms: Long) = copy(clock = clock.copy(positionMs = cl
 internal fun rememberSungLine(lines: List<LyricLine>, following: Following?, byEar: Boolean): Int {
     fun position() = following?.takeIf { it.timingKnown }?.clock?.positionAt(SystemClock.elapsedRealtime())
     fun sung() = position()?.let { SyncedLyrics.indexAt(lines, it, byEar) } ?: -1
-    val followed = remember { arrayOfNulls<Following>(1) }
-    val active by produceState(sung(), following, lines, byEar) {
+    val before = remember { LitBefore() }
+    val active = produceFreshState({
         // Lines put a little later as the singing's heard would light the one before again for a moment,
         // back and forth: the line lit stays lit till its new time comes, as it's that close. Moved by
         // the player, as a line tapped, it's lit at once.
-        val lit = value
-        val sameClock = followed[0] == following
-        followed[0] = following
-        value = keepCloseLine(lines, lit, sung(), position(), sameClock)
+        keepCloseLine(lines, before.line?.value ?: -1, sung(), position(), sameClock = before.following == following)
+    }, following, lines, byEar) {
         val changes = SyncedLyrics.changes(lines, byEar)
+        // The screen can take a while to start this, and the song plays on meanwhile.
+        value = keepCloseLine(lines, value, sung(), position(), sameClock = true)
         while (following?.timingKnown == true) {
             delay(following.clock.untilMs(SystemClock.elapsedRealtime()) { SyncedLyrics.nextAfter(changes, it) } ?: break)
             // A delay can wake before the playback clock reaches its next line.
             value = keepCloseLine(lines, value, sung(), position(), sameClock = true)
         }
     }
-    return active
+    SideEffect {
+        before.following = following
+        before.line = active
+    }
+    return active.value
+}
+
+/** The song and the line lit as [rememberSungLine] last showed them, to keep a line close to its new time lit. */
+private class LitBefore {
+    var following: Following? = null
+    var line: State<Int>? = null
 }
 
 private fun keepCloseLine(lines: List<LyricLine>, lit: Int, next: Int, position: Long?, sameClock: Boolean): Int =
@@ -1840,12 +1850,12 @@ private const val PLACED_CHORD_SHEETS = 8
 @Composable
 private fun rememberChords(chords: ChordsState, texts: List<String>): List<LineChords> {
     val placing = chords.sheet?.takeIf { chords.on }?.let { it to texts }
-    val placed by produceState(remember(placing) { placing?.let { placedChords[it] } }.orEmpty(), placing) {
+    val placed = produceFreshState({ placing?.let { placedChords[it] }.orEmpty() }, placing) {
         value = placing?.let { key ->
             placedChords[key] ?: withContext(Dispatchers.Default) { ChordSheets.place(key.first, key.second) }?.also { placedChords.put(key, it) }
         }.orEmpty()
     }
-    return placed
+    return placed.value
 }
 
 /** What helps read a line, as switched on. */
