@@ -46,7 +46,7 @@ const DEEZER_BUSY = new Set([4, 700]);
 /** Deezer's error for no such thing, as an album taken down that its search still lists. */
 const DEEZER_NO_DATA = 800;
 
-/** Deezer answered its error [code] instead: busy, as over its quota, or no such thing, as an album taken down. */
+/** Deezer answered its error [code] instead: busy, as over its quota (4, 700), no such thing (800), as an album taken down, or another. */
 export class DeezerError extends Unreachable {
   readonly code: number | undefined;
   constructor(code: number | undefined) {
@@ -148,7 +148,9 @@ export class Apis {
   async deezer(path: string, params: Record<string, string> = {}): Promise<Obj | undefined> {
     const asked = Object.keys(params).length === 0 ? path : `${path}?${query(params)}`;
     const answer = obj(await this.getJson(`${DEEZER_API}/${asked}`));
-    // Deezer says it's busy, e.g. over its quota, with an error, not with no results.
+    // Deezer answers trouble with an error, not with no results. A search's error fails the lookup. For one of a few
+    // albums or songs, see firstFound in matcher.ts: over its quota or busy (4, 700) fails the lookup, no such thing (800), as an
+    // album taken down, is none for that one, and any other, as a bad request (500), passes that one over.
     if (answer !== undefined && "error" in answer) {
       const code = obj(answer["error"])?.["code"];
       throw new DeezerError(typeof code === "number" ? code : undefined);

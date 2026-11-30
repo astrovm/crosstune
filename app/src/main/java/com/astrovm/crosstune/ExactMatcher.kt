@@ -571,12 +571,14 @@ internal class ExactMatcher(
             .apply { params.forEach { (name, value) -> addQueryParameter(name, value) } }
             .build()
         val answer = fetchJson(url.toString())
-        // Deezer says it's busy, e.g. over its quota, with an error, not with no results.
+        // Deezer answers trouble with an error, not with no results. A search's error fails the lookup. For one of a few
+        // albums or songs, see [firstFound]: over its quota or busy (4, 700) fails the lookup, no such thing (800), as an
+        // album taken down, is none for that one, and any other, as a bad request (500), passes that one over.
         if (answer.has("error")) throw DeezerError(answer.optJSONObject("error")?.optInt("code"))
         return answer
     }
 
-    /** Deezer answered its error [code] instead: busy, as over its quota, or no such thing, as an album taken down. */
+    /** Deezer answered its error [code] instead: busy, as over its quota (4, 700), no such thing (800), as an album taken down, or another. */
     private class DeezerError(val code: Int?) : IOException("Deezer answered $code") {
         val busy get() = code in DEEZER_BUSY
     }
