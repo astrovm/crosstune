@@ -6542,9 +6542,11 @@ class ListeningTest {
 
     /** Lets what's still being worked out away from the screen finish, as the fakes answer at once. */
     private fun settle() {
-        val until = System.currentTimeMillis() + 500
-        while (System.currentTimeMillis() < until) {
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val looper = shadowOf(Looper.getMainLooper())
+        // Neither a frozen test clock nor a task that keeps posting another can hold the wait open.
+        repeat(25) {
+            var left = 100
+            while (left-- > 0 && !looper.isIdle) looper.runOneTask()
             Thread.sleep(20)
         }
     }
