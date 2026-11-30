@@ -4605,6 +4605,32 @@ class MainViewModelTest {
     }
 
     @Test
+    fun wordsLeftWhileStillLookedUpAreKeptOnceFound() {
+        val disk = File(app.cacheDir, "kept-later.json").apply { delete() }
+        val held = CountDownLatch(1)
+        fake.handler = { request ->
+            if (request.url.host == "lrclib.net") held.await(5, TimeUnit.SECONDS)
+            FakeSpotify.html(request, if (request.url.host == "lrclib.net") timed else "")
+        }
+        val playback = FakePlayback().apply { playing.value = following() }
+        val finder = LyricsFinder(fake.client(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val first = playingModel(playback, lyricsFinder = finder, keptOnDisk = LookupCache(disk, Dispatchers.Unconfined))
+        try {
+            first.playerLyrics()
+            idle()
+            assertTrue(first.uiState.isLoadingLyrics)
+            first.keep()
+        } finally {
+            held.countDown()
+        }
+        until("found") { first.uiState.lyrics == "One\nTwo\nThree" }
+        first.dismissLyrics()
+        idle()
+        val second = lyricsModel(FakePlayback(), answer = "[]", keptOnDisk = LookupCache(disk, Dispatchers.Unconfined))
+        assertEquals("One\nTwo\nThree", second.uiState.lyrics)
+    }
+
+    @Test
     fun wordsKeptOnDiskShowAtOnceInTheNextSession() {
         val disk = File(app.cacheDir, "kept-vm.json").apply { delete() }
         val first = lyricsModel(FakePlayback(), keptOnDisk = LookupCache(disk, Dispatchers.Unconfined))

@@ -41,7 +41,6 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -2999,8 +2998,9 @@ internal class MainViewModel(
      * them is worked out, as it still is while Android lets the app run, e.g. timing them better.
      */
     fun keep() {
-        val busy = listOfNotNull(lyricsJob, readingsJob, restoreJob, translationJob, chordsJob).filter { it.isActive }
-        if (busy.isEmpty()) keepShown() else viewModelScope.launch { busy.joinAll(); keep() }
+        // One at a time, as one that ends can start another, e.g. the translation once the words are found.
+        val busy = listOfNotNull(lyricsJob, readingsJob, restoreJob, translationJob, chordsJob).firstOrNull { it.isActive }
+        if (busy == null) keepShown() else viewModelScope.launch { busy.join(); keep() }
     }
 
     /**
