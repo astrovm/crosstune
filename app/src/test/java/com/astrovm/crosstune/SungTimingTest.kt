@@ -480,6 +480,9 @@ class SungTimingTest {
         assertEquals(listOf(0L, 1, 2, 3, 4).map { it * 400 }, SpokenWords.heardFrom("さくらのは", 0, opening = false, untilMs = 2_000, followed = true).map { it.ms })
         // Latin letters are never spread, whatever is heard after them.
         assertEquals(listOf(0L, 7 * SungTiming.LETTER_MS), SpokenWords.heardFrom("lantern river", 0, opening = false, untilMs = 10_000, followed = true).map { it.ms })
+        // Nor is Korean: it's written with spaces, so five syllables heard as one are a long word, not a line.
+        assertEquals(listOf(0L, 1, 2, 3, 4).map { it * syllableMs }, SpokenWords.heardFrom("바다위하늘", 0, opening = false, untilMs = 10_000, followed = true).map { it.ms })
+        assertNull(SpokenWords.phraseLetterMs(SpokenWords.pieces("바다위하늘"), 0, 10_000))
     }
 
     @Test

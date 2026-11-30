@@ -1328,6 +1328,36 @@ Parts are by song ID, as `--part` has them: 12, 5 and 8 songs.
    goes 29 to 33.
 7. Still over 10 s off on one play: HjOlnZ8aPdg line 48, kdqJv6vu8FE lines 21 and 22, qPU8mENUBXk line 32.
 
+### Japanese phrases in timed lyrics (Issue #970), 2026-11-30
+
+`all` (the timed path, `SungWords.kt`) on the same 25 songs, against main at `d7915a9d`. A line is scored when the
+reference has it; 738 lines. "Early" is a line lit more than 0.5 s before it's sung.
+
+| Try | Within 0.3 s | Within 0.5 s | Dark | Early |
+|---|---:|---:|---:|---:|
+| Main | 152 | 314 | 62 | 299 |
+| A phrase of 5 or more letters spread till the next word heard | 169 | 345 | 62 | 245 |
+| The same, Korean left out | 173 | 345 | 62 | 245 |
+| The same, from 8 letters | 166 | 331 | 62 | 258 |
+| Spread only where lines are put (`linesMs`), not for the shift | 154 | 316 | 62 | 297 |
+| Spread, but letters guessed in a line timed a line at a time matched by their word's start | **165** | **327** | 62 | **258** |
+
+1. whisper.cpp hears a Japanese line as one word here too, and `SungAlignment` put each of its letters at the
+   word's start, so a line found inside it was lit at the phrase's start, seconds early. The phrase is now
+   spread as the untimed path spreads it (`SpokenWords.phraseLetterMs`), till the next word heard, 40 ms to
+   125 ms a Latin letter. The last word heard is spread 70 ms a letter, as nothing says how long it went on.
+2. With Korean, a Korean song drops 16 to 12 lines within 0.3 s: Korean is written with spaces, so a word of 5
+   syllables is a long word, not a line. Left out, no Korean or other song changes, timed or untimed.
+3. The full spread loses the shift in `SingingTest.twoRecordedJapaneseHearingsConfirmTheSameShiftAfterReopening`,
+   a recorded hearing (9647 ms on main, none). A 7-letter phrase there is followed by 3.2 s with no word, and the
+   spread puts its last 4 letters past the next line's written start: the singer rested. `far` then finds 7 letters
+   within 500 ms of one place, one short of `MIN_GUESSED`. A slower top speed doesn't help: 40 ms to 70 ms a letter
+   gives no shift either. Matching the guessed letters by their word's start keeps the shift, and is kept.
+4. Most of the gain is in the shift: spread only where lines are put gives 316.
+5. Kept, the 8 Japanese songs: 30 to 43 within 0.3 s, 55 to 68 within 0.5 s, 143 to 102 early. Only 3 songs
+   change: ZRtdQ81jPUQ 16 to 37 within 0.5 s, VK4PJfTMawc 9 to 6 and by4SYYWlhEs 18 to 13. The full spread's 18
+   more lines, mostly kdqJv6vu8FE's (3 to 17), are Issue #1383.
+
 ### Research: prompted hearing, forced alignment and a singing detector (Issues #890, #667, #669), 2026-11-30
 
 The same 25 songs. These scripts ran outside the repo, on what `untimed` and `prep` keep.

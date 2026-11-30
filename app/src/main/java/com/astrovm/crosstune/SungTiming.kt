@@ -20,18 +20,27 @@ internal object SpokenWords {
 
     /**
      * [text]'s pieces heard from [ms], each with where it starts: a word of unspaced writing is matched a letter
-     * at a time, and each letter is sung a little after the one before, not all at the word's start. The speech
-     * model hears a Japanese line, or a whole while, as one word: a phrase of [PHRASE_LETTERS] or more takes the
-     * time till [untilMs], where the next word is heard, or the while ends, within [SungTiming.SPREAD_LETTER_MS].
-     * A shorter word heard alone is sung a letter each [SungTiming.LETTER_MS], as a rest or a word missed after it
-     * says nothing of its pace. [followed] if a word was heard after it; [opening] if it's the first thing heard in its while.
+     * at a time, and each letter is sung a little after the one before, not all at the word's start: a phrase
+     * spread till [untilMs], where the next word is heard, or the while ends, as [phraseLetterMs] has it. A shorter
+     * word heard alone is sung a letter each [SungTiming.LETTER_MS], as a rest or a word missed after it says
+     * nothing of its pace. [followed] if a word was heard after it; [opening] if it's the first thing heard in its while.
      */
     fun heardFrom(text: String, ms: Long, opening: Boolean, untilMs: Long, followed: Boolean): List<HeardPiece> {
         val pieces = pieces(text)
-        val spread = if (pieces.count { unspaced.matches(it) } >= PHRASE_LETTERS) ((untilMs - ms) / pieces.sumOf { sungLetters(it) }).coerceIn(SungTiming.SPREAD_LETTER_MS) else null
+        val spread = phraseLetterMs(pieces, ms, untilMs)
         var before = 0
         return pieces.map { piece -> HeardPiece(piece, ms + before * (spread ?: SungTiming.LETTER_MS), ms, before, opening, spread, followed).also { before += sungLetters(piece) } }
     }
+
+    /**
+     * How long each letter of [pieces], heard as one word from [fromMs], takes when they're a phrase sung till
+     * [untilMs], within [SungTiming.SPREAD_LETTER_MS]; null when they aren't a phrase. The speech model hears a
+     * Japanese or Chinese line, or a whole while, as one word: [PHRASE_LETTERS] or more of their letters. Korean is
+     * written with spaces, so a long word of it is still a word.
+     */
+    fun phraseLetterMs(pieces: List<String>, fromMs: Long, untilMs: Long): Long? =
+        if (pieces.count { phraseLetter.matches(it) } < PHRASE_LETTERS) null
+        else ((untilMs - fromMs) / pieces.sumOf { sungLetters(it) }).coerceIn(SungTiming.SPREAD_LETTER_MS)
 
     /**
      * How many letters [piece] takes to sing, each about [SungTiming.LETTER_MS]: a letter of unspaced writing is a
@@ -46,6 +55,7 @@ internal object SpokenWords {
     private const val PHRASE_LETTERS = 5
 
     private val unspaced = phoneRegex("[\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Hangul}]")
+    private val phraseLetter = phoneRegex("[\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}]")
     private val writing = phoneRegex("[\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Hangul}]|[^\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Hangul}]+")
 
     /** A word as it sounds, near enough: lower case, without accents or anything but letters and digits. */

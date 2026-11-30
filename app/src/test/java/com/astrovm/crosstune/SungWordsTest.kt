@@ -173,6 +173,21 @@ class SungWordsTest {
     }
 
     @Test
+    fun aLineInsideAPhraseHeardAsOneWordStartsWhereItsFirstSyllableIsSung() {
+        // The speech model hears both lines as one word. Sung 240 ms a syllable, the second starts 8 syllables in,
+        // a little before it's written.
+        val lines = listOf(LyricLine(1_000, "あおいそらのした"), LyricLine(3_500, "しろいくもがながれる"))
+        val syllableMs = 240L
+        val phrase = HeardWord(lines.joinToString("") { it.text }, 1_000 + SungAlignment.HEARD_LATE_MS)
+        val sung = Sung(0, listOf(phrase, HeardWord("うみ", 1_000 + 18 * syllableMs + SungAlignment.HEARD_LATE_MS)))
+        assertEquals(mapOf(0 to 1_000L, 1 to 1_000 + 8 * syllableMs), SungAlignment.linesMs(sung, fromTheStart, lines, 0))
+        // Heard last, nothing says how long it went on: a syllable each takes as long as one heard alone.
+        val last = Sung(0, listOf(phrase))
+        val aloneMs = SpokenWords.sungLetters("さ") * SungTiming.LETTER_MS
+        assertEquals(mapOf(0 to 1_000L, 1 to 1_000 + 8 * aloneMs), SungAlignment.linesMs(last, fromTheStart, lines, 0))
+    }
+
+    @Test
     fun aLineOpeningWithSomethingNotSungIsTimedByItsFirstWordSung() {
         val written = song.map { it.copy(text = "♪ - " + it.text) }
         assertEquals(-400L, SungAlignment.shiftMs(heard(song, -400), fromTheStart, written))
