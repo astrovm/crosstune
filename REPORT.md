@@ -358,7 +358,7 @@ The Settings page uses the same row (`MenuRow` in `SettingsScreen.kt`), so its v
 
 ### Test that failed before and passes after
 
-`MenuValuesFitTest` (16 languages at 200 dp and 240 dp), font scale 2.0, each menu value (the translate-into value with a picked language and with none, the translator with ChatGPT and with Google Translate, the lines' timing in seconds, and the untranslated list), on laid-out lines: no value breaks inside a word. A word ends at a space, after a hyphen or at a Unicode word boundary (so Japanese and Chinese, with no spaces, are one word each). A drawn hyphen at a line's end counts as a hyphen break. The untranslated row's ellipsis at the end of the row is by design, so only its first language is held whole there.
+`MenuValuesFitTest` (16 languages at 200 dp and 240 dp), font scale 2.0, each menu value (the translate-into value with a picked language and with none, the translator with ChatGPT and with Google Translate, the lines' timing in seconds, and the untranslated list), on laid-out lines: no value breaks inside a word. A word ends at a space, after a hyphen or at a Unicode word boundary (so Japanese and Chinese, with no spaces, are one word each). A hyphen of Android's own drawn at a line's end counts as a break inside the word, and fails (`assertValuesWhole`); only a hyphen that is in the value's own text is a place to break. The untranslated row's ellipsis at the end of the row is by design, so only its first language is held whole there.
 
 - Before (`4798fe68` sources): 19 of 32 cases fail. 200 dp: de, en, es, fr, hi, in, it, ja, ko, nl, pl, pt-rBR, ru, tr, zh-rCN, zh-rTW. 240 dp: ja, ru, zh-rTW. German at 240 dp passes before and after.
 - After: 32 of 32 pass. Each case also asserts how many values it looked at, so an empty look cannot pass.
@@ -420,3 +420,105 @@ The compose-compiler mutants on the earlier rounds' lines are as in the "Mutants
 ### Heads
 
 `fix/layer-chips-fit`: `f28ae96f`. This branch: its head commit.
+
+## Fourth review (`486e731f..f28ae96f`, answered on `fix/layer-chips-fit`)
+
+The review read `f28ae96f`. Its five findings were taken. The final code of the round is `f78d424a`; the fifth review (next section) goes on from there.
+
+### Finding 1: a value on two or more lines had no chevron. Confirmed, fixed.
+
+Confirmed in the pictures: the text took the whole width of the row, so the chevron after it was pushed out of it. At `f28ae96f` `aValueOnTwoLinesHasItsChevronToo` ("App-Sprache" at 200 dp, 2.0) and `theLongestValueOnThreeLinesWithItsFlagHasItsChevronToo` fail; the one-line test passes, as the reviewer said. The fix is a layout of its own, `MarkedValue` (`LabelAndValue.kt`): it measures the mark and the chevron first, and hands the words what they leave of the row. The words are always in the room that is left, so the chevron follows them on the last line. Each of the three is placed as a row centers its children (`Alignment.CenterVertically.align`): a plain `(height - child) / 2` put the text and the chevron one pixel higher at 360 dp, and that pixel showed in the pictures that must stay the same.
+
+### Finding 2: the first frame had a width of 0. Confirmed, fixed.
+
+The mark's width was written from `onSizeChanged`, so the first frame was drawn with no room taken off for it, and the next with. Now the room is the text's own constraints (`MarkedValue` gives the words a `BoxWithConstraints`), so no state is written during layout. `markWidth`, `inset * 2` and the chevron constants are gone from the room's arithmetic. A first version of this (a `SubcomposeLayout` that measured the mark in a slot of its own, then composed it again in the row) put two `destination-icon` nodes in the tree and failed `SettingsScreenTest`; the final one composes the mark once.
+
+Test: `aValueIsDrawnInOneSizeFromTheFirstFrameWithAMarkOrWithout` (`SettingsValuesNarrowTest`, 280 dp, 2.0, the clock stopped, the first frame and six more). Before: the value is drawn in `[13.75, 11.25]` sp; after: in one size.
+
+### Finding 3: only a hyphen in the value's own text, or Android's hyphenation as a last resort?
+
+What Robolectric does: with `GraphicsMode.NATIVE` it uses Android's real line breaker and its hyphenation patterns, so a long German word in a narrow width with `Hyphens.Auto` does end a line in a drawn hyphen (measured: the line's width is more than its letters' width, `lettersWide`). The lyrics menu check (`assertValuesWhole`) rejects that drawn hyphen. `WordsWhole.kt`'s `assertWordsWhole` accepts one: it is for the labels, which are hyphenated by design.
+
+Decision: hyphenation as a last resort is wanted, as a letter cut off is worse. It is held by a test that names it, `whereNotEvenTheSmallestSizeFitsAWordItIsHyphenatedAndNotCutOff` (Settings, 200 dp, 2.0: the value is in the smallest size, on more than one line, with a hyphen drawn, no letter lost). The fifth review made the code say the same: see finding 1 there.
+
+### Finding 4: the surviving mutant, `<=` to `<` in `valueSize`. Killed.
+
+`FittingSizeTest.aRoomAsWideAsTheWidestWordKeepsTheSizeAndAPixelLessTakesAStepOff`: a room as wide as the widest word, measured at the full size, gives the full size; a pixel less takes a step off.
+
+### Finding 5: the room could be a pixel too large at fractional densities. Fixed.
+
+The room is now the text's own constraints, so nothing is summed from rounded parts. `atADensityThatIsNotWholeTheValueIsSizedForTheRoomItsTextHas` (208 dpi, density 1.3) holds it: the widest word is no wider than the text, and the text and its chevron end where the row ends. At `f28ae96f` it fails at the last assertion (`expected:<218.0> but was:<242.0>`, the chevron out of the row), the widest-word assertions before it pass there.
+
+### Pictures (`shots/1346/`, retaken at `f78d424a`)
+
+Against the `after-*` of the third review, changed: `de-200dp-2.0-app`, `de-200dp-2.0-longest`, `de-240dp-2.0-longest`, `de-360dp-2.0-longest`, `ru-200dp-2.0-app`, `ru-240dp-2.0-app`: each now ends in a chevron, and nothing else moved. `de-240dp-2.0-app` changed more: "App-Sprache" is no longer on one line with its chevron cut off, but on two ("App-" / "Sprache") at the full size, with its chevron, as the mark and the chevron now take their room before the words. Unchanged: `ja-240dp-2.0-app`, `de-360dp-1.0-app`, `de-360dp-1.0-longest`, `de-360dp-2.0-app`, `de-tv-menu`.
+
+Against the `before-*`: byte-identical, `de-360dp-1.0-app`, `de-360dp-1.0-longest`, `de-360dp-2.0-app`, `de-tv-menu`. `de-360dp-2.0-longest` differs only by the chevron (box 900,1557 to 924,1571), `de-240dp-2.0-longest` only by the chevron (540,1613 to 564,1627).
+
+### Checks at `f78d424a`
+
+- Full `:app:testDebugUnitTest`: 5616 tests, 4 skipped, 0 failed. `:app:detekt` and `:app:lintDebug` pass. Every changed instrumented line (56) has `ci > 0`.
+- PIT on the changed lines (the plain classes, `MarkedValueTest` included): 53 mutants, 53 killed. The one survivor of the earlier round, a generated key chain of the `SubcomposeLayout`'s lambda, went with the `SubcomposeLayout`.
+
+## Fifth review (`f28ae96f..f78d424a`, then the parent's second part; answered on `fix/layer-chips-fit`)
+
+### Finding 1: hyphens in Settings. Taken, with one change to the decision.
+
+**Measured first.** I made the value `Hyphens.None` above the smallest size, as decided. Five tests failed at once: `MenuValuesFitTest` for de at 200 and 240 dp and nl at 200 dp, and two of `MenuValuesNarrowTest` ("App-Sprache" no longer breaks at its hyphen). Android breaks at a hyphen that is in the text only with hyphenation on (the `LabelText` comment says the same of "Song-Probleme"). So a value with a hyphen of its own keeps `Hyphens.Auto`.
+
+**First part (`5faebf80`).** Auto only at the smallest size or with a hyphen of its own. `MenuValuesNarrowTest` now reads `layoutInput.style.hyphens`: "English (United Kingdom)" is `None`, "App-Sprache" is `Auto`. The first fails on `f78d424a` (it was `Auto`).
+
+**Second part (the parent's, `9df586ab`).** At the usual font the smallest size is the only size, so the first part still gave `Auto` to every value there. The rule is now the one the comment states, and the size no longer matters: `valueHyphens(value, style, room, widthOf)` is `Auto` if the value has a hyphen, or a word of it (the split of `valueSize`: spaces, and after each hyphen) is wider than the room; `None` otherwise. `rememberValueStyle` gives the size, the line height and the hyphenation in one remembered style. `smallestSize` is gone: nothing else used it.
+
+**Tests, through Settings.**
+- `SettingsValuesHyphensTest` (usual font, de, plain runner): at 200 dp every value with no hyphen whose words fit is `None`; at 100 dp a value with a word wider than its room is `Auto` and has no letter cut off.
+- `SettingsValuesFitTest` (16 languages, 200 and 240 dp, font 2.0 and 1.0, 64 cases): each value's hyphenation is the rule's; where every word fits, no break is inside a word and no hyphen of Android's is drawn.
+- `FittingSizeTest`: the rule at the pixel (a room as wide as the word is `None`, a pixel less is `Auto`; a word of a value counts, not the value).
+- `MenuValuesFitTest` now also runs at the usual font (64 cases).
+- Settings' value has a tag, `MENU_VALUE_TAG` (the first version of the guard picked texts by color, and found texts that are not values).
+
+**Do they fail before?** On `5faebf80`: `SettingsValuesHyphensTest`'s first test fails, and 32 of the 32 font-1.0 cases of `SettingsValuesFitTest` fail (33 failed of 66 run); the font-2.0 cases and the second half of the narrow test pass there, as the first part already held them. On `f78d424a`: `MenuValuesNarrowTest.aLanguageWithNoHyphenAndLongWordsIsDrawnInTheLargestSizeThatFitsItsWords` fails (the style was `Auto`). `SettingsValuesFitTest` at font 2.0 has no failing case on `f78d424a`: Robolectric drew no hyphen of its own there, so the drawn-hyphen check alone could not have shown it. It stays as the guard.
+
+**Does a Settings value have both a hyphen and a word Android could hyphenate at a line's end at 200 dp?** No. A scan of every value Settings draws with its default state, in the 16 languages, at 200 and 240 dp, at both fonts, found no value with a hyphen in its text. The hyphenated values are in the lyrics menu ("App-Sprache" in German, with the same code): `MenuValuesFitTest` holds them at both fonts, 21 languages to translate into each: no hyphen of Android's drawn, none broken inside a word. The scan did not choose a different language in Settings' rows (a row picked in the test), so a hyphen in such a value is not shown to be absent.
+
+**Found, not fixed: Chinese, Japanese and Korean values break between letters.** At the largest font, 4 of the 32 cases have a Settings value broken between two letters of such a script, by Android: ko at 200 dp ("시스템 기" / "본값") and 240 dp ("6개 중 0개 켜" / "짐"), zh-rCN and zh-rTW at 240 dp ("在 YouTube Music 中播" / "放"). It is not hyphenation (no hyphen is drawn) and the guard lets it pass; the value's words all fit whole, and Android still breaks the line where the room runs out. A fix is a line-break rule per script, and no GitHub issue is made by this round (the brief says none): it is left for the parent to file.
+
+**`REPORT.md`**: the line of the Issue #1346 section that said "A drawn hyphen at a line's end counts as a hyphen break" is corrected. **PR body**: the fourth review's finding 3 was already handled at `f28ae96f2`: the strict test was there, and the last-resort hyphenation has a named test.
+
+### Finding 2: an unbounded width. Taken.
+
+With no limit to the width (a horizontal scroll), `MarkedValuePolicy` built `Constraints(maxWidth = Int.MAX_VALUE - taken)`, which Compose cannot encode. It now gives the words `Constraints.Infinity` when `!constraints.hasBoundedWidth`. `MarkedValueTest.aRowWithNoLimitToItsWidthLaysItsWordsOutOnOneLine` (a `MarkedValue` in a `horizontalScroll`, the words a sentence wider than the 100 dp window): one line, the room is `Constraints.Infinity`. It fails on `f78d424a`.
+
+### Finding 3: `minIntrinsicWidth = maxIntrinsicWidth`. Kept, with a comment.
+
+The comment says why the narrowest is one line: how the words wrap is known only once they are measured in a room.
+
+### Finding 4: `@NonRestartableComposable` on `MarkedValue`, `ValueMark`, `ValueChevron`. Kept, reasons given.
+
+None reads state in its own body. Each has the app's sentence in its KDoc: "It reads only what it's handed, so it's never redrawn alone." (as `NowPlayingBar` has).
+
+### Finding 5: `rememberLargestSize` lost its `widthOf` key. Fixed.
+
+The key is back at the caller, `Triple(widthOf, labels, width)` in `rememberStackedSize`, and the KDoc says the key is what the text measurer it asks is. No test: swapping the measurer without a change of density, style or labels cannot be done from a test of the screen, and the line is not a branch.
+
+### Finding 6: no action.
+
+A room narrower than the mark and the chevron gives the words 0 px. In Settings this needs a row narrower than about 84 dp (the reviewer's figure; the 100 dp row of `SettingsValuesHyphensTest` still gives the words room), which no real window gives, and the old `Row` did the same.
+
+### Finding 7: the density test's last assertion. Measured: it can fail, kept.
+
+On `f28ae96f` (the old `Row`) `atADensityThatIsNotWholeTheValueIsSizedForTheRoomItsTextHas` fails at its last assertion, `expected:<218.0> but was:<242.0>`: the text and its chevron end 24 px past the row's end, and the assertions before it pass there. So the assertion is the one that can fail, and the widest-word one cannot. Kept as it is.
+
+### Pictures
+
+Nothing moved. At `9df586ab` the 12 value pictures of the lyrics menu and four Settings pictures (German, 200 dp and 360 dp at 2.0, 200 dp and 100 dp at 1.0) are byte-identical to the same pictures with the previous hyphen rule (`5faebf80`), and to the pictures of the previous round. 360 dp (1.0 and 2.0) and the TV picture are still byte-identical to `before-*`. The four Settings pictures are added as `settings-de-*` (one set: before and after are the same bytes).
+
+### Checks at `9df586ab`
+
+- Full `:app:testDebugUnitTest`: 5716 tests, 4 skipped, 0 failed (includes `PatternsOnThePhoneTest`). `:app:detekt` and `:app:lintDebug` pass. Every changed instrumented line (57) has `ci > 0`. No `!!`, no `@Suppress`, no function of `config/detekt/baseline.xml` touched.
+- PIT on the changed lines (plain classes `MenuValuesNarrowTest`, `SettingsValuesNarrowTest`, `SettingsValuesHyphensTest`, `FittingSizeTest`, `NarrowWindowTest`, `LayerChipsLayoutTest`, `MarkedValueTest`, `LabelAndValueTest`): 59 mutants, 59 killed.
+- The PR's CI at `9df586ab`: every job that had finished succeeded (build, test, lint, fuzz, CodeQL, the rest); `mutants` was still running when I last read it.
+
+### Heads
+
+`fix/layer-chips-fit`: `9df586ab`. `scratch/1321-shots`: its head commit.
