@@ -544,7 +544,8 @@ class MainViewModelTest {
         sungReadings: SungReadings? = null,
         translator: Translator? = null,
         chatGpt: ChatGpt? = null,
-        tutor: ChatGptTutor? = null
+        tutor: ChatGptTutor? = null,
+        song: MusicMetadata = this.song
     ): MainViewModel {
         playback.access = true
         playback.onThePhone = Heard.Song(song, null, app = "com.spotify")
@@ -2954,7 +2955,8 @@ class MainViewModelTest {
         listener: SongHearing = SongHearing { Heard.Nothing },
         translator: Translator? = null,
         chatGpt: ChatGpt? = null,
-        tutor: ChatGptTutor? = null
+        tutor: ChatGptTutor? = null,
+        song: MusicMetadata = this.song
     ): MainViewModel {
         fake.handler = { request ->
             // No answer at all is a service that can't be reached.
@@ -2966,7 +2968,7 @@ class MainViewModelTest {
         val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
         val model = playingModel(
             playback, lyricsFinder = finder, keptOnDisk = keptOnDisk, reports = reports, listener = listener,
-            translator = translator, chatGpt = chatGpt, tutor = tutor
+            translator = translator, chatGpt = chatGpt, tutor = tutor, song = song
         )
         model.playerLyrics()
         if (words) until("found the words") { model.uiState.lyrics.isNotEmpty() }
@@ -3769,30 +3771,66 @@ class MainViewModelTest {
     @Test
     fun aLineTimedAgainKeepsItsIntroOnlyWithNoAppPlayingIt() {
         // Kept from a video whose song starts 3 s in, before the words had times.
-        val kept = SavedLine("Two", translation = null, title = "Hush", artist = "Band", leadMs = 3_000, app = "com.video")
+        val oldCover = "https://example.net/old-cover.jpg"
+        val kept = SavedLine("Two", translation = null, title = "Hush", artist = "Band", leadMs = 3_000, app = "com.video", artworkUrl = oldCover)
         SavedLinesStore(prefs()).addAll(listOf(kept))
         val alone = lyricsModel(FakePlayback(), app = null)
         val timed = alone.uiState.savedLines.single()
         assertEquals(10_000L, timed.startMs)
         assertEquals(3_000L, timed.leadMs)
         assertEquals("com.video", timed.app)
+        assertEquals(oldCover, timed.artworkUrl)
 
         // The words are put in time by hand while a music app plays them. It has no intro, so
-        // the line is the app's now, and starts where the words say.
+        // the line is the app's now, and starts where the words say. If no cover was kept, take the song's.
         prefs().edit().remove("saved_lines").commit()
-        SavedLinesStore(prefs()).addAll(listOf(kept))
-        val inApp = lyricsModel(FakePlayback())
+        SavedLinesStore(prefs()).addAll(listOf(kept.copy(artworkUrl = null)))
+        val cover = "https://example.net/current-cover.jpg"
+        val inApp = lyricsModel(FakePlayback(), song = song.copy(artworkUrl = cover))
         assertEquals(3_000L, inApp.uiState.savedLines.single().leadMs)
         inApp.syncLine(1)
         val moved = inApp.uiState.savedLines.single()
         assertEquals(0L, moved.leadMs)
         assertEquals("com.spotify", moved.app)
+        assertEquals(cover, moved.artworkUrl)
+    }
+
+    @Test
+    fun aSavedLineUsesAKnownVideoLeadButNotAfterTheVideoGoesAway() {
+        val recording = song.copy(recordingId = "video-release", artworkUrl = "https://example.net/video-cover.jpg")
+        LeadStore(prefs()).save(recording, 4_000)
+        val playback = FakePlayback()
+        val video = following(app = "com.example.video").copy(video = true, durationMs = 65_000)
+        val model = lyricsModel(playback, app = video, song = recording)
+        model.toggleSavedLine(0)
+        val first = model.uiState.savedLines.single()
+        assertEquals(0L, first.startMs)
+        assertEquals(4_000L, first.leadMs)
+        assertEquals(video.appPackage, first.app)
+        assertEquals(recording.artworkUrl, first.artworkUrl)
+
+        playback.playing.value = null
+        idle()
+        model.toggleSavedLine(1)
+        val quiet = model.uiState.savedLines.single { it.text == "Two" }
+        assertEquals(10_000L, quiet.startMs)
+        assertEquals(0L, quiet.leadMs)
+        assertNull(quiet.app)
+
+        val music = following()
+        playback.playing.value = music
+        idle()
+        model.toggleSavedLine(2)
+        val onlyMusic = model.uiState.savedLines.single { it.text == "Three" }
+        assertEquals(0L, onlyMusic.leadMs)
+        assertEquals(music.appPackage, onlyMusic.app)
     }
 
     @Test
     fun wordsWithoutTimingCantBeMovedOrRepeated() {
         val playback = FakePlayback()
-        val model = lyricsModel(playback, answer = """[{"trackName":"Hush","artistName":"Band","duration":60,"plainLyrics":"Plain one\nPlain two"}]""")
+        val cover = "https://example.net/plain-cover.jpg"
+        val model = lyricsModel(playback, answer = """[{"trackName":"Hush","artistName":"Band","duration":60,"plainLyrics":"Plain one\nPlain two"}]""", song = song.copy(artworkUrl = cover))
         assertEquals("Plain one\nPlain two", model.uiState.lyrics)
         assertTrue(model.uiState.lyricLines.isEmpty())
         model.syncLine(0)
@@ -3803,6 +3841,7 @@ class MainViewModelTest {
         model.toggleSavedLine(1)
         assertEquals(listOf("Plain two"), model.uiState.savedLines.map { it.text })
         assertNull(model.uiState.savedLines.single().startMs)
+        assertEquals(cover, model.uiState.savedLines.single().artworkUrl)
     }
 
     /** Idles until [done] holds, since the account is read and the browser answered on real threads. */
