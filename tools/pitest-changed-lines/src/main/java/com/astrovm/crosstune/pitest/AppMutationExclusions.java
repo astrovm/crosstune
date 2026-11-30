@@ -144,6 +144,9 @@ final class AppMutationExclusions {
                     method.equals("estimatedOffsets") && mutation.getLineNumber() == 883) ||
                 mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/ChordSheets$Letters") &&
                     method.equals("key") && mutation.getLineNumber() == 933);
+            // Both returns inside the recording's use already return null.
+            case "SungWords.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/SingingListener") &&
+                method.equals("hear") && change.startsWith("replaced return value with null") && mutation.getLineNumber() == 131;
             default -> false;
         };
     }

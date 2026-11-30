@@ -254,6 +254,13 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.ignore(at(changedCall(sheets, "Chords.kt", "letterAt", letterAt, "negated conditional"), 412)));
         assertFalse(AppMutationExclusions.ignore(at(changedCall(sheets, "Chords.kt", "key", "(C)C", boundary), 933)));
         assertFalse(AppMutationExclusions.ignore(at(changedCall(sheets + "$Letters", "Chords.kt", "firstOf", "(I)I", boundary), 933)));
+        String listener = "com/astrovm/crosstune/SingingListener";
+        String hear = "(Ljava/lang/String;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;";
+        String nullHear = "replaced return value with null for com/astrovm/crosstune/SingingListener::hear";
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(listener, "SungWords.kt", "hear", hear, nullHear), 131)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(listener, "SungWords.kt", "hear", hear, nullHear), 149)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(listener, "SungWords.kt", "hear", hear, "negated conditional"), 131)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(listener, "SungWords.kt", "hearAgain", hear, nullHear), 131)));
     }
 
     /** The same mutant, on [line] of its file. */
