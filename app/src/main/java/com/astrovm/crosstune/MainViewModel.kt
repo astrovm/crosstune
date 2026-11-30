@@ -615,14 +615,14 @@ internal class MainViewModel(
         uiState = uiState.copy(chatGpt = uiState.chatGpt.copy(models = models, model = model))
     }
 
-    /** Asks [slug] from now on: the words are translated again, and lines explained again, by it. */
+    /** Asks [slug] from now on: the words are translated again, and lines, the song and its artist explained again, by it. */
     fun pickChatGptModel(slug: String) {
         val account = chatGpt ?: return
         preferences.edit { putString(KEY_CHATGPT_MODEL, slug) }
         account.picked = slug
         tutoring.stopExplaining()
         uiState = uiState.copy(chatGpt = uiState.chatGpt.copy(model = slug))
-        translateAgain(uiState.learning.copy(explanation = null, songExplanation = null))
+        translateAgain(uiState.learning.copy(explanation = null, songExplanation = null, artist = null))
     }
 
     fun signOutOfChatGpt() {

@@ -269,9 +269,10 @@ internal class Tutoring(
         listOf(wordJob, explanationJob, songExplanationJob, songFactsJob, questionJob, songQuestionJob, wordsToKnowJob, artistJob, examplesJob).forEach { it?.cancel() }
     }
 
-    /** Stops the explanations being written, as another model is picked to write them. */
+    /** Stops the explanations and the artist's answer being written, as another model is picked to write them. */
     fun stopExplaining() {
         explanationJob?.cancel()
         songExplanationJob?.cancel()
+        artistJob?.cancel()
     }
 }

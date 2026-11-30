@@ -4523,6 +4523,10 @@ class MainViewModelTest {
         droppedWhileHalfWritten("explain the song in four parts", { tutoring.explainSong() }, { pickChatGptModel("gpt-6-terra"); tutoring.explainSong() }) { it.learning.songExplanation }
 
     @Test
+    fun theArtistsAnswerIsWrittenAgainByAnotherModelPicked() =
+        droppedWhileHalfWritten("get to know the artists", { tutoring.aboutArtist() }, { pickChatGptModel("gpt-6-terra"); tutoring.aboutArtist() }) { it.learning.artist }
+
+    @Test
     fun whatTheArtistsAnswerWroteLastNeverLandsOnTheOneAskedOnceTheWordsAreOpenedAgain() =
         droppedWhileHalfWritten("get to know the artists", { tutoring.aboutArtist() }, { dismissLyrics(); playerLyrics(); tutoring.aboutArtist() }) { it.learning.artist }
 
