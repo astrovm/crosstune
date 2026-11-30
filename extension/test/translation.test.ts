@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { GOOGLE_URL, MYMEMORY_URL, sungIn, translate, translationTarget, untranslatedTag, wordsToDetect, type Kept } from "../src/translation.ts";
+import { GOOGLE_URL, MYMEMORY_URL, linesToSend, sungIn, translate, translationTarget, untranslatedTag, wordsToDetect, type Detected, type Kept } from "../src/translation.ts";
 import { fixture, internet } from "./support.ts";
 
 const KOREAN = ["사랑해요 너를", "맞잖아, crime signs", "오늘 밤은 너와 함께", "I love you"];
@@ -46,6 +46,26 @@ test("Hebrew and Norwegian, told by their old codes, are the reader's own as the
   assert.equal(sungIn({ isReliable: true, languages: [{ language: "no", percentage: 100 }] }, ["Jeg elsker deg"]), untranslatedTag(translationTarget("nb")));
   // Filipino it tells as "fil", as its own language is written too.
   assert.equal(sungIn({ isReliable: true, languages: [{ language: "fil", percentage: 100 }] }, ["Mahal kita"]), untranslatedTag(translationTarget("fil")));
+});
+
+test("a line the browser is sure is in the reader's language isn't sent; one it can't tell is", async () => {
+  // A Spanish song with an English chorus, for a reader in Latin America: as Chrome told each line.
+  const told: Record<string, Detected | null> = {
+    "Quiero que bailes conmigo esta noche bajo las estrellas": { isReliable: true, languages: [{ language: "es", percentage: 100 }] },
+    "Bailando en la playa toda la noche": { isReliable: false, languages: [{ language: "es", percentage: 100 }] },
+    "Te quiero tanto, mi amor": { isReliable: false, languages: [{ language: "eo", percentage: 100 }] },
+    "Baby I love you": { isReliable: false, languages: [{ language: "en", percentage: 100 }] },
+    "Dance with me tonight under the stars, my love": { isReliable: true, languages: [{ language: "en", percentage: 100 }] },
+    "Bésame": null,
+  };
+  const lines = [...Object.keys(told), "", "Quiero que bailes conmigo esta noche bajo las estrellas", "1, 2, 3"];
+  const asked: string[] = [];
+  const sent = await linesToSend(lines, translationTarget("es-419"), async (line) => { asked.push(line); return told[line] ?? null; });
+  assert.deepEqual(sent, ["Bailando en la playa toda la noche", "Te quiero tanto, mi amor", "Baby I love you", "Dance with me tonight under the stars, my love", "Bésame"]);
+  // Each line asked about once, and only those with words.
+  assert.deepEqual(asked, Object.keys(told));
+  // For an English reader, the Spanish lines go and the English one it's sure of stays.
+  assert.ok(!(await linesToSend(lines, "en-US", async (line) => told[line] ?? null)).includes("Dance with me tonight under the stars, my love"));
 });
 
 test("only lines with letters are read for their language, and only so many", () => {

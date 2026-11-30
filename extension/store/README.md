@@ -24,7 +24,7 @@ What the Chrome Web Store, Firefox Add-ons and Edge Add-ons ask for, ready to pa
 
 **Remote code:** No. All code is in the package.
 
-**Data usage:** It handles **Website content** only: the title and artist of the link opened, sent to the music services named above to find the same item, and the title and artist of the song playing, sent while the lyrics panel is open to LRCLIB, YouTube Music, NetEase Cloud Music, Letras and Genius to find its lyrics, and, only once translation is turned on in the panel, the lyrics' lines, sent to Google Translate, or to MyMemory when it fails, unless they're already in the browser's language. Nothing is sold, used for anything else, or sent to the developer. Tick the three disclosures.
+**Data usage:** It handles **Website content** only: the title and artist of the link opened, sent to the music services named above to find the same item, and the title and artist of the song playing, sent while the lyrics panel is open to LRCLIB, YouTube Music, NetEase Cloud Music, Letras and Genius to find its lyrics, and, only once translation is turned on in the panel, the lyrics' lines, sent to Google Translate, or to MyMemory when it fails. A line the browser is sure is in its own language isn't sent; a line it can't tell is. Nothing is sold, used for anything else, or sent to the developer. Tick the three disclosures.
 
 ## The first version, by hand
 

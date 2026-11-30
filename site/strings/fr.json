@@ -168,7 +168,7 @@
     ],
     [
       "p",
-      "L'extension pour Chrome, Edge, Brave et Firefox ne fonctionne que sur les sites de musique qu'elle prend en charge. Elle envoie le titre et l'artiste d'un lien là où l'appli le fait et, seulement tant que son panneau de paroles est ouvert, à LRCLIB, YouTube Music, NetEase Cloud Music, Letras et Genius. Avec la traduction activée dans le panneau, les lignes vont à Google Translate ou à MyMemory, mais pas les paroles déjà dans votre langue. Les lettres latines sont calculées dans votre navigateur. Ses réglages restent dans votre navigateur, et elle n'envoie rien au développeur."
+      "L'extension pour Chrome, Edge, Brave et Firefox ne fonctionne que sur les sites de musique qu'elle prend en charge. Elle envoie le titre et l'artiste d'un lien là où l'appli le fait et, seulement tant que son panneau de paroles est ouvert, à LRCLIB, YouTube Music, NetEase Cloud Music, Letras et Genius. Avec la traduction activée dans le panneau, les lignes vont à Google Translate ou à MyMemory. Une ligne que votre navigateur reconnaît à coup sûr dans votre langue n'est pas envoyée. Une ligne qu'il ne reconnaît pas est envoyée, même si elle est dans votre langue. Les lettres latines sont calculées dans votre navigateur. Ses réglages restent dans votre navigateur, et elle n'envoie rien au développeur."
     ],
     [
       "h2",

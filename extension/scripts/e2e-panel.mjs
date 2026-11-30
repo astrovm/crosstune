@@ -25,6 +25,9 @@ const SECOND_LINE = "We sang until the morning came";
 /** The same song's words in Korean, for the Latin letters and the translation. */
 const KOREAN = [["Paper boats along the river", "강물 따라 종이배"], ["We sang until the morning came", "아침이 올 때까지 노래했어"], ["Every window holds a lantern", "창문마다 등불이 있어"], ["And the night forgets its name", "밤은 이름을 잊어"]];
 const lrclibKorean = KOREAN.reduce((body, [english, korean]) => body.replaceAll(english, korean), lrclibAfrica.replaceAll('"Africa"', '"Korean Song"'));
+/** An English song with a Spanish verse, each line long enough for the browser to be sure of its language. */
+const MIXED = [["Paper boats along the river", "I will wait for you until the end of time and the river runs dry"], ["We sang until the morning came", "Quiero que bailes conmigo esta noche bajo las estrellas"], ["Every window holds a lantern", "Every single night I dream of you and the summer we spent by the sea"], ["And the night forgets its name", "Cuando la luna se esconde detrás de las montañas del sur"]];
+const lrclibMixed = MIXED.reduce((body, [english, mixed]) => body.replaceAll(english, mixed), lrclibAfrica.replaceAll('"Africa"', '"Mixed Song"'));
 const GOOGLE = "https://clients5.google.com/translate_a/t";
 const MYMEMORY = "https://api.mymemory.translated.net/get";
 /** Google Translate as it answers from a language it found: a row per line, here each line's English. */
@@ -428,6 +431,18 @@ try {
     assert.equal(await panel.evaluate(async () => (await chrome.storage.local.get("translate")).translate), true);
     assert.equal(await panel.locator("#translate").isVisible(), false);
     assert.deepEqual(translated(), []);
+  });
+
+  await step("translation on, a song mixing languages: only the lines not sure to be in the reader's go", async () => {
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibMixed });
+    const sent = [];
+    lyricsSites.set(GOOGLE, (route) => { sent.push(...new URLSearchParams(route.request().postData() ?? "").getAll("q")); return google(route); });
+    await music.evaluate(() => window.say("Mixed Song", "Toto"));
+    await waitForWords(panel, MIXED[0][1]);
+    await panel.waitForFunction(() => document.querySelectorAll("#words .translation").length === 2, null, { timeout: 15_000 });
+    assert.deepEqual(sent, [MIXED[1][1], MIXED[3][1]]);
+    assert.ok(!asked.some((url) => url.startsWith(MYMEMORY)), "MyMemory isn't asked while Google answers");
   });
 
   await step("translation that couldn't be had: it says so in words, and Retry asks again", async () => {

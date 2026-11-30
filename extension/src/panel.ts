@@ -10,7 +10,7 @@ import { findLyrics, type Lyrics } from "./lyrics.ts";
 import { activeLine, fitsLength, follows, translates, viewOf, type View } from "./panelview.ts";
 import { latinLine, scriptOf, type Script } from "./readings.ts";
 import { POSITION_MESSAGE, currentSong, songsIn, type Position, type TabSong } from "./song.ts";
-import { sungIn, translate, translationTarget, wordsToDetect, type Kept } from "./translation.ts";
+import { linesToSend, sungIn, translate, translationTarget, wordsToDetect, type Detected, type Kept } from "./translation.ts";
 
 const REQUEST_TIMEOUT_MS = 5_000;
 const POSITION_MS = 300;
@@ -163,16 +163,21 @@ function drawTools(): void {
 
 /** Which language the words are in, worked out by the browser itself, so a song in the reader's own isn't sent. */
 async function readLanguage(key: string): Promise<void> {
-  let found: string | null;
-  try {
-    found = sungIn(await chrome.i18n.detectLanguage(wordsToDetect(texts)), texts);
-  } catch {
-    found = null;
-  }
+  const detected = await tell(wordsToDetect(texts));
+  const found = detected === null ? null : sungIn(detected, texts);
   if (drawn !== key) return;
   language = found;
   drawTools();
   void translateWords();
+}
+
+/** What the browser tells of [text]'s language, on the device; null when it can't say. */
+async function tell(text: string): Promise<Detected | null> {
+  try {
+    return await chrome.i18n.detectLanguage(text);
+  } catch {
+    return null;
+  }
 }
 
 async function translateWords(): Promise<void> {
@@ -182,9 +187,12 @@ async function translateWords(): Promise<void> {
   translatingFor = mine;
   translating = "asking";
   drawTools();
-  const rows = await translate(texts, target, realFetcher(REQUEST_TIMEOUT_MS, mine.signal), kept);
+  // A line the browser is sure is in the reader's own language stays here, even in a song it can't tell.
+  const sending = await linesToSend(texts, target, tell);
   if (mine.signal.aborted || drawn !== key) return;
-  translations = rows;
+  const rows = await translate(sending, target, realFetcher(REQUEST_TIMEOUT_MS, mine.signal), kept);
+  if (mine.signal.aborted || drawn !== key) return;
+  translations = rows === null ? null : texts.map((line) => rows[sending.indexOf(line)] ?? null);
   translating = rows === null ? "failed" : "idle";
   drawLayers();
   drawTools();

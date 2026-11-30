@@ -168,7 +168,7 @@
     ],
     [
       "p",
-      "Chrome, Edge, Brave ve Firefox için uzantı yalnızca desteklediği müzik sitelerinde çalışır. Bir bağlantının başlığını ve sanatçısını uygulamanın gönderdiği yere gönderir; yalnızca söz paneli açıkken de LRCLIB, YouTube Music, NetEase Cloud Music, Letras ve Genius'a gönderir. Panelde çeviri açıkken satırlar Google Translate'e veya MyMemory'ye gider, ama zaten sizin dilinizde olan sözler gitmez. Latin harfleri tarayıcınızda hesaplanır. Ayarları tarayıcınızda kalır ve geliştiriciye hiçbir şey göndermez."
+      "Chrome, Edge, Brave ve Firefox için uzantı yalnızca desteklediği müzik sitelerinde çalışır. Bir bağlantının başlığını ve sanatçısını uygulamanın gönderdiği yere gönderir; yalnızca söz paneli açıkken de LRCLIB, YouTube Music, NetEase Cloud Music, Letras ve Genius'a gönderir. Panelde çeviri açıkken satırlar Google Translate'e veya MyMemory'ye gider. Tarayıcınızın kesin olarak sizin dilinizde tanıdığı satır gönderilmez. Tanıyamadığı satır, sizin dilinizde olsa bile gönderilir. Latin harfleri tarayıcınızda hesaplanır. Ayarları tarayıcınızda kalır ve geliştiriciye hiçbir şey göndermez."
     ],
     [
       "h2",

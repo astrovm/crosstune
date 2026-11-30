@@ -83,6 +83,20 @@ export function sungIn(detected: Detected, lines: readonly string[]): string | n
   return TOLD_AS[base] ?? base;
 }
 
+/**
+ * Of [lines], those to send to be translated into [target]: each but the ones [tell], the browser
+ * asked line by line, is sure are in [target]'s language already. A line it can't tell, null, is sent.
+ */
+export async function linesToSend(lines: readonly string[], target: string, tell: (line: string) => Promise<Detected | null>): Promise<string[]> {
+  const reader = untranslatedTag(target);
+  const words = [...new Set(lines.filter(worthTranslating))];
+  const told = await Promise.all(words.map(async (line) => {
+    const detected = await tell(line);
+    return detected === null ? null : sungIn(detected, [line]);
+  }));
+  return words.filter((_, at) => told[at] !== reader);
+}
+
 /** Enough of the words to tell their language, and no more for the browser to read through. */
 export const DETECT_CHARS = 1_000;
 
