@@ -1911,6 +1911,9 @@ class MainViewModelTest {
         assertEquals("Fake Song", model.uiState.lyricsFor?.title)
         assertTrue(model.uiState.linkText, model.uiState.linkText.endsWith("/song/1234"))
         assertFalse(model.uiState.listening)
+        // Heard playing, its player down from the words knows it was played.
+        model.lyricsToPlayer()
+        assertEquals(true, model.uiState.player?.played)
     }
 
     @Test
