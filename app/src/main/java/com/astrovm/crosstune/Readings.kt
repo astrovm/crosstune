@@ -1468,48 +1468,30 @@ internal object Readings {
     /**
      * Whether [first], a よ, は or や before ええ, can't be a particle after the pieces [ahead] of it, so its kana start a
      * shifted adjective. It can't start the line, or come after a mark or a word that only goes before a noun (この, そんな,
-     * 大きな): はええ and このよええ are 早い and 弱い. After another particle, only は can, and only where [topicAfter] says
-     * so: 君にはええ is は and ええ, 足がはええ is 早い. Between a noun and its noun, after の, it's the adjective too: 足のはええ奴
-     * is a quick guy, where 走るのはええ is は and ええ, and 見るのはええこと is a good thing.
+     * 大きな): はええ and このよええ are 早い and 弱い. After another particle, only は can, and not after one in
+     * [NO_TOPIC_AFTER] or one that ends a sentence: 足がはええ and 母ははええ are 早い, where 君にはええ, 今だけはええ and
+     * この日ばかりはええ are は and ええ. Between a noun and its noun, after の, it's the
+     * adjective too: 足のはええ奴 is a quick guy, where 走るのはええ is は and ええ, and 見るのはええこと is a good thing.
      */
     private fun cantBeParticle(first: Piece, ahead: List<Piece>, after: List<Piece>): Boolean {
         val before = ahead.lastOrNull() ?: return true
         val betweenNouns = before.surface == "の" && ahead.getOrNull(ahead.lastIndex - 1)?.kind == "名詞" && nounFollows(after)
         return before.kind == "連体詞" || before.surface.none(Char::isLetterOrDigit) || betweenNouns ||
-            (before.kind == "助詞" && !(first.surface == "は" && topicAfter(ahead)))
+            (before.kind == "助詞" && (first.surface != "は" || before.surface in NO_TOPIC_AFTER || before.subkind == "終助詞"))
     }
 
     /**
-     * A noun comes first in [after], as 奴 in 足のはええ奴. Not the ん that explains, 今のはええんちゃう, or an の that ends the
-     * line or goes on to だ, 君のはええのだ: there ええ says what it is, so it's いい. An の with a case particle after it is
-     * the ones: 足のはええのが好き.
+     * A noun comes first in [after], as 奴 in 足のはええ奴. Not the ん that explains, 今のはええんちゃう. An の is the ones
+     * only with a case particle after it, 足のはええのが好き. Anywhere else, 君のはええのだ, のか and のさ, it explains, and
+     * ええ says what it is, so it's いい.
      */
     private fun nounFollows(after: List<Piece>): Boolean {
         val noun = after.firstOrNull()?.takeIf { it.kind == "名詞" && it.surface != "ん" } ?: return false
-        val next = after.getOrNull(1)
-        return noun.surface != "の" || (next?.kind == "助詞" && next.subkind != "終助詞")
+        return noun.surface != "の" || after.getOrNull(1)?.subkind == "格助詞"
     }
 
-    /**
-     * Whether は can go after the particle that ends [ahead], before ええ: after に, で, から or て, as in 君にはええ, and
-     * after こそ or ばかり only in the set phrases that follow a time, 今度こそは, 次こそは and この時ばかりは. Elsewhere those two
-     * stand on the word before, お前こそはええ (you're the quick one), and the others, が, を and も above all, leave はええ
-     * to be 早い.
-     */
-    private fun topicAfter(ahead: List<Piece>): Boolean {
-        val particle = ahead.last().surface
-        val word = ahead.getOrNull(ahead.lastIndex - 1)
-        return particle in BEFORE_TOPIC || (particle in AFTER_A_TIME && word != null && (word.subkind == "副詞可能" || word.surface in PLAIN_TIMES))
-    }
-
-    /** Particles は goes after, in lines where ええ comes next: にはええ, からはええ, てはええ. */
-    private val BEFORE_TOPIC = setOf("に", "で", "と", "から", "まで", "へ", "より", "て")
-
-    /** Particles は goes after only after a time: 今度こそは, 今日ばかりは. */
-    private val AFTER_A_TIME = setOf("こそ", "ばかり")
-
-    /** Times the dictionary tags as a plain noun, not as one that can be an adverb as 今度 is: この時, 次こそは. */
-    private val PLAIN_TIMES = setOf("時", "とき", "次")
+    /** Particles は never goes after, so はええ after them is 早い: 足がはええ, 金をはええ奴, 足もはええ, 母ははええ. */
+    private val NO_TOPIC_AFTER = setOf("が", "を", "も", "は")
 
     private fun originalShiftedWordStays(text: String, span: List<Piece>, ahead: List<Piece>, after: List<Piece>) =
         objectPredicate(ahead, after) || particleBeforeEe(text, span.first(), ahead, after) ||
