@@ -522,3 +522,55 @@ Nothing moved. At `9df586ab` the 12 value pictures of the lyrics menu and four S
 ### Heads
 
 `fix/layer-chips-fit`: `9df586ab`. `scratch/1321-shots`: its head commit.
+
+## Sixth review (`9df586ab..00549b3b`, answered on `fix/layer-chips-fit`)
+
+### Nit 1: the KDocs of `FittingSize.kt`. Taken.
+
+`rememberLargestSize` and `rememberValueStyle` now say what their keys hold. The density does not cover the text measurer: the measurer also depends on the layout direction and the font family resolver, so those are keys too, next to the density, the style and the labels.
+
+### Nit 2: "redrawn" to "recomposed". Taken.
+
+`LabelAndValue.kt:74` and `SettingsScreen.kt` (the KDocs of `ValueMark` and `ValueChevron`). The same word was in two places of `CrosstuneScreen.kt` (lines 930 and 946); changed there too, so the word is the same in every place.
+
+### Nit 3: the imports of `MarkedValueTest.kt`. Taken. The five imports are sorted.
+
+## Found on the TV (`crosstune-tv`, Android 16, 960x540 dp, German, D-pad)
+
+These three bugs are on `main` too. They are in the lyrics menus this PR reworks, so they are here, in `5199da4e`. Tests are in the new `LyricsMenusOnTvTest` (18 tests, Robolectric, keyboard input like `TvTest`). I ran it on `9df586ab`'s `LyricsScreen.kt` and `SettingsScreen.kt` (with the new helper kept so it compiles): 16 of 18 fail, 2 pass (named below).
+
+### TV bug 1: focus falls to **Schließen** when a menu closes with focus inside it. Fixed.
+
+- Cause: the menu's rows leave the tree when the menu closes, and Compose gives focus to whatever is first. The first thing was the **Schließen** button.
+- Fix: `LyricsActions` keeps one `FocusRequester` per bar button (`learn`, `study`, `visuals`) and tracks with `onFocusChanged` whether focus is inside the open menu. `close()` (Back, and every `MenuAction`'s `onClose()`) asks the opener's button for focus first, then closes. If focus was not in the menu (touch), nothing is requested.
+- Tests: Back from a row of each of the three menus; next visual, dropping a visual, hiding the visuals, fixing the microphone; Back with the remote already on the bar button. All of them assert that **Lesungen und Übersetzung**, **Lernen** or **Visuals-Optionen** is the only focused node. Fail on `9df586ab`: yes, all except `backWithTheRemoteOnTheBarButtonClosesItsMenuAndKeepsItThere`, a guard that passes there (the remote is already on the button).
+- Actions that leave the screen or hide the bar:
+  - **Nur Visuals**: the bar goes away, only the full-screen "show the words" tap area is left, and focus lands on it. That is right, it is the only thing there. Select or Back shows the words again and the remote goes to the bar's Visuals button. On `main` it went nowhere after that; this is a fourth bug I found while answering where focus goes (`fromVisuals` in `LyricsScreen`). Tests: `onlyVisualsLeaves...`, `backFromOnlyVisuals...`, `afterTheWordsAreBack...`. All fail on `9df586ab`.
+  - **Diesen Song üben**: the menu closes with the remote on the Study button, then the practice screen replaces the lyrics screen. Back from practice lands on Study through the existing `practised` mechanism (Issue #1137). Test: `practisingTheSong...`. Fails on `9df586ab`.
+  - **Choose lines**: opens a sheet (its own window). The remote is put on Study first, so when the sheet is dismissed it is on Study. Test: `chooseLinesAndBack...`. Fails on `9df586ab`.
+
+### TV bug 2: the focus ring covers the first and last pixels of an edge-to-edge row. Fixed.
+
+- Cause: Material3 1.5's ripple draws the ring inside the clickable: `InsetRing(outerStrokeInset 0, outerStrokeWidth 2, innerStrokeInset 1, innerStrokeWidth 3)` dp, so it covers 4 dp inside the bounds. `MenuCard`'s rows reached the card's content edge, so the ring was over the content. (The pills and chips already have the app's own `focusRing`, drawn outside.)
+- Fix: `Modifier.reachingBy(FOCUS_RING_ROOM)` in `Components.kt` makes the row's touch area and ring 4 dp wider on each side (it measures wider, reports the smaller size, places at -4 dp) and the row pads its content back by 4 dp, so the content does not move. Applied to `MenuAction`, `MenuSwitch`, the **Mehr** row of `WordsSizes`, `MenuRow` (the room is `4 dp - inset`, so rows with the 20 dp inset are unchanged) and `UntranslatedRow`. The floating options share `WordsOptions`, so they are covered by the same rows. The other `inset = 0.dp` rows (`StepsRow` at line 681 and the settings row at 527) were checked: sliders keep their own 2 dp border ring and the track starts inside it, so they are left alone.
+- Tests: for each of the three cards, every focusable row has content that starts and ends at least 4 dp inside its bounds, the content's left edge stays at the card's 16 dp padding, and no pixel of the words is under the ring (skipping the card's rounded corners). `theFocusRingTakesNoMoreOfARowThanTheRoomItIsGiven` reads the library's ring and checks that it is 4 dp. Fail on `9df586ab`: the three card tests, yes; the calibration test passes there (it reads the library, not the app).
+- A side effect: `MenuValuesNarrowTest.atADensityThatIsNotWhole...` measured the row's end, which is now 4 dp further (5 px at 1.3), by design. The test adds `FOCUS_RING_ROOM`; the text and chevron positions it checks did not change (`00549b3b`).
+
+### TV bug 3: Up from **Visuals-Optionen** did not land on the last row. Fixed.
+
+- Cause: focus search went to the nearest focusable above the button, and the card's last row (**Visuals ausblenden**) is below the fold at 540 dp, so it was not a candidate.
+- Fix: the bar's row has `focusProperties { if (menu == VISUALS && state.visuals) up = visualsLast }` after `focusGroup()`; `VisualsMenu` gives its last action that requester. The card scrolls it into view.
+- Test: `upFromTheVisualsButtonLandsOnTheLastRowOfTheMenuEvenWhenItIsBelowTheFold`. Fails on `9df586ab`: yes.
+
+### Pictures
+
+The 12 menu pictures and the four Settings pictures (unfocused) retaken at `00549b3b` are byte-identical to the ones of the fifth review. Only a row's touch area and its focus ring changed. No picture of the ring itself: the pixel test checks it.
+
+### Checks at `00549b3b`
+
+- My first full run was not valid: two Gradle runs at once ran out of memory and the test executors were killed (exit 137). All numbers below are from one Gradle at a time.
+- Full `:app:testDebugUnitTest`: 5734 tests, 4 skipped, 0 failed. Kover: 0 missed lines in the whole app. `:app:detekt` and `:app:lintDebug` pass. No `!!`, no `@Suppress`, no function of `config/detekt/baseline.xml` touched.
+
+### Heads
+
+`fix/layer-chips-fit`: `00549b3b`. `scratch/1321-shots`: its head commit.
