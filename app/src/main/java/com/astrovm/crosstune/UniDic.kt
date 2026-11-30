@@ -140,7 +140,7 @@ private class MappedWords(dir: File) : TokenInfoDictionary() {
  * Each word's costs, parts of speech and features, in entries of one size after a header of five
  * numbers, which the base class is given alone to read how big each entry is.
  */
-private class MappedEntries(private val buffer: ByteBuffer) : TokenInfoBuffer(ByteArrayInputStream(ByteArray(4 + HEADER).also { buffer.duplicate().get(it, 4, HEADER); it[3] = HEADER.toByte() })) {
+internal class MappedEntries(private val buffer: ByteBuffer) : TokenInfoBuffer(ByteArrayInputStream(ByteArray(4 + HEADER).also { buffer.duplicate().get(it, 4, HEADER); it[3] = HEADER.toByte() })) {
     private val costCount = buffer.getInt(8)
     private val partCount = buffer.getInt(12)
     private val featureCount = buffer.getInt(16)
@@ -191,7 +191,7 @@ private class MappedWordIds(private val buffer: ByteBuffer) : WordIdMap(ByteArra
  * The trie the dictionary's words are found in: a flag, its size and its tail's, then its base,
  * check and tail arrays. UniDic's is a compact one, the only kind read here.
  */
-private class MappedTrie(buffer: ByteBuffer) : DoubleArrayTrie(true) {
+internal class MappedTrie(buffer: ByteBuffer) : DoubleArrayTrie(true) {
     private val size = buffer.getInt(1)
     private val base = buffer.from(9).asIntBuffer()
     private val check = buffer.from(9 + size * 4).asIntBuffer()
