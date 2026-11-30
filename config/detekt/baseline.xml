@@ -36,7 +36,6 @@
     <ID>CyclomaticComplexMethod:CrosstuneScreen.kt$@Composable private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenActions, onMainButtonShown: (Boolean) -&gt; Unit = {})</ID>
     <ID>CyclomaticComplexMethod:ExactMatcher.kt$ExactMatcher$private suspend fun findOnAudiomack(metadata: MusicMetadata): String?</ID>
     <ID>CyclomaticComplexMethod:ExactMatcher.kt$ExactMatcher$private suspend fun findOnYouTubeMusic(metadata: MusicMetadata, watchUrl: String, loosely: Boolean): Answer</ID>
-    <ID>CyclomaticComplexMethod:ExactMatcher.kt$ExactMatcher$private suspend fun lookUp(target: MusicService, metadata: MusicMetadata, loosely: Boolean = false, retrying: Boolean = false): Match</ID>
     <ID>CyclomaticComplexMethod:FixCenter.kt$@Composable internal fun fixSteps(need: Need, state: UiState, actions: ScreenActions): List&lt;FixStep&gt;</ID>
     <ID>CyclomaticComplexMethod:FloatingLyrics.kt$@Composable internal fun FloatingLyrics(state: UiState, modifier: Modifier)</ID>
     <ID>CyclomaticComplexMethod:LinkResolver.kt$LinkResolver$private suspend fun resolveLink(link: MusicLink): Resolution</ID>
