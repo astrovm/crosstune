@@ -6113,6 +6113,27 @@ class MainViewModelTest {
     }
 
     @Test
+    fun closedWithNoAppPickedTheLinkIsReadyForTheAppPickedForLinksMeanwhile() {
+        // Shared from the app links go to, a song asks where else to open it.
+        prefs().edit().putString("default_target", "SPOTIFY").putBoolean("links_in_crosstune", false).commit()
+        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage("Made Up Song", "Made Up Band · Song · 2001")) }
+        val model = model()
+        model.resolveIncoming("https://open.spotify.com/track/0madeUpTrackId0000000a")
+        model.refreshSystemState()
+        until("the apps to open it in") { model.uiState.showDestinationPicker }
+        // Meanwhile links go to another app, picked in another window, which nothing's found for while the apps show.
+        val ytMusic = Destination.Service(MusicService.YOUTUBE_MUSIC)
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        model.refreshSystemState()
+        idle()
+        assertEquals(ytMusic, model.uiState.resultDestination)
+        assertNull(model.uiState.destinationUrls[ytMusic])
+        // Closed with none picked, the card's app has its link found, ready to open or share.
+        model.dismissDestinationPicker()
+        until("the link for the card's app") { model.uiState.destinationUrls[ytMusic] != null }
+    }
+
+    @Test
     fun openingTheOriginalClosesTheAppsOfferedForTheLink() {
         // Shared from the app links go to, it would only go back there, so the apps to open it in show.
         prefs().edit().putString("default_target", "SPOTIFY").putBoolean("links_in_crosstune", false).commit()
