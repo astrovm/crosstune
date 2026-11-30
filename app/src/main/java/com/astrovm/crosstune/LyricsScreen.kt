@@ -1108,7 +1108,8 @@ private fun LayerChip(label: String, @StringRes name: Int, on: Boolean, onChange
             .padding(horizontal = 4.dp, vertical = 8.dp)
     ) {
         CompositionLocalProvider(LocalContentColor provides if (on) colors.onSecondaryContainer else colors.onSurfaceVariant) {
-            Box(Modifier.height(24.dp), contentAlignment = Alignment.Center) { glyph() }
+            // At least an icon's height, and taller with a letter at a large font, which a fixed height cuts off.
+            Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.Center) { glyph() }
             Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
