@@ -260,15 +260,10 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     var visualsOnly by rememberSaveable { mutableStateOf(false) }
     // On a TV the remote starts on the bar, rather than walk every line to reach it, and Right from a line goes back there.
     val tv = state.phone == Phone.TV
-    var focusBar by remember { mutableStateOf(tv) }
-    // The words back from the visuals alone give the remote to the bar's visuals button, which sent it away, rather than to nowhere.
-    var fromVisuals by remember { mutableStateOf(false) }
+    val remote = remember { RemoteOnBar(tv) }
     val showWords = {
         visualsOnly = false
-        if (tv) {
-            fromVisuals = true
-            focusBar = true
-        }
+        remote.wordsBack()
     }
     // Putting the words in time: a line tapped is the one being sung. Only while something says where the song is.
     var syncingAsked by rememberSaveable(song) { mutableStateOf(false) }
@@ -328,7 +323,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     // went, so it isn't aimed at a line. A tap is, so it does what a tap on that line does, and brings them back too.
     val toolsAway by rememberUpdatedState(!toolsShown)
     // Again once the words arrive, which put their own tools first on it; not while the bar is away, where it would only pull the remote back.
-    if (tv) LaunchedEffect(state.lyrics.isEmpty()) { if (toolsShown) focusBar = true }
+    if (tv) LaunchedEffect(state.lyrics.isEmpty()) { if (toolsShown) remote.focusBar = true }
     WithVisuals(state, onlyVisuals, wordsBack, barMenu != null, onShowWords = showWords) { ground ->
     Surface(color = ground, contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxSize()) {
     Box(
@@ -346,7 +341,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
                     touches++
                     // The words send the remote to Study each time until it's used: they do more than once as they come back.
                     practised = false
-                    fromVisuals = false
+                    remote.fromVisuals = false
                 }
                 false
             }
@@ -405,7 +400,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
                         tv && it.type == KeyEventType.KeyDown && when {
                             toolsAway && it.key in SELECT_KEYS -> true
                             it.key != Key.DirectionRight -> false
-                            toolsAway -> { focusBar = true; true }
+                            toolsAway -> { remote.focusBar = true; true }
                             else -> bar.requestFocus()
                         }
                     }
@@ -467,8 +462,8 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
             onChooseLines = { practise -> choosing = practise },
             menu = barMenu, onMenuChange = { barMenu = it }, focus = bar, study = study,
             // Study is on the bar only with the words.
-            visuals = visuals, landOn = if (practised && state.lyrics.isNotEmpty()) study else if (fromVisuals) visuals else bar,
-            focusBar = focusBar, onFocusBar = { focusBar = it }, onBarFocus = { barFocused = it },
+            visuals = visuals, landOn = remote.landOn(practised && state.lyrics.isNotEmpty(), study, visuals, bar),
+            focusBar = remote.focusBar, onFocusBar = { remote.focusBar = it }, onBarFocus = { barFocused = it },
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
         )
     }
@@ -799,6 +794,32 @@ private fun LyricsActions(
 }
 
 private enum class BarMenu { LEARN, STUDY, VISUALS }
+
+/**
+ * Where a TV's remote goes when the screen sends it to the bar: whether it's asked to land there once the bar is there to take it
+ * ([focusBar]), and on which button.
+ */
+private class RemoteOnBar(private val tv: Boolean) {
+    /** Whether the remote is to land on the bar once it's there to take it; a TV's starts there, rather than walk every line to reach it. */
+    var focusBar by mutableStateOf(tv)
+
+    /** The words are back from the visuals alone, which the bar's visuals button sent the remote away from. */
+    var fromVisuals by mutableStateOf(false)
+
+    /** The words back from the visuals alone give the remote to the bar's visuals button, which sent it away, rather than to nowhere. */
+    fun wordsBack() {
+        if (!tv) return
+        fromVisuals = true
+        focusBar = true
+    }
+
+    /** Study back from Practice, which opened it; the visuals' button back from the visuals alone; else the bar's first tool. */
+    fun landOn(fromPractice: Boolean, study: FocusRequester, visuals: FocusRequester, bar: FocusRequester): FocusRequester = when {
+        fromPractice -> study
+        fromVisuals -> visuals
+        else -> bar
+    }
+}
 
 /**
  * Where the remote goes Up while a menu is open, which its own search for what's above would miss: the card's last row, which can lie
