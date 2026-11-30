@@ -3000,6 +3000,31 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aClosedPlayerNoLongerFollowsItsSongSoTheNextOneKeepsItsLink() {
+        val playback = FakePlayback()
+        val model = playingModel(playback)
+        assertEquals(song, model.uiState.player?.song)
+        model.closePlayer()
+        // Then a song is played in YouTube Music from its card.
+        shadowOf(app.packageManager).installPackage(installedApp(ytMusic, "YouTube Music"))
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        fake.handler = { request -> FakeSpotify.html(request, """{"title":"Dakare Ni Kita Onna","author_name":"Kingo Hamada"}""") }
+        model.refreshSystemState()
+        model.onUrlChange(ytLink)
+        model.resolveTypedInput()
+        until("looked the song up") { model.uiState.result != null && !model.uiState.isLoading }
+        model.playResult()
+        until("asked") { playback.songsAsked.isNotEmpty() }
+        val link = checkNotNull(model.uiState.player?.link)
+        playback.onThePhone = Heard.Song(checkNotNull(model.uiState.result), null, app = ytMusic)
+        playback.playing.value = following(app = ytMusic)
+        until("following it") { model.uiState.player?.following != null }
+        idle()
+        // Still the player it was asked from, not one the closed player's follower took for the next song.
+        assertEquals(link, model.uiState.player?.link)
+    }
+
+    @Test
     fun aPlayerWhoseAppSaysNothingOfTheseButtonsLeavesThemBe() {
         val playback = FakePlayback()
         playback.playing.value = following(seek = false)
@@ -5539,6 +5564,25 @@ class MainViewModelTest {
         pass(START_MS)
         assertTrue(playback.plays.isEmpty())
         assertNull(model.uiState.player)
+    }
+
+    @Test
+    fun playingAgainDoesNotBringBackAnAppThatStopsAsItsOpenedAgain() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        val model = ytMusicModel(playback)
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        appPlays(playback)
+        until("left the playing app") { playback.cameBack == 1 && !model.uiState.playingResult }
+        // At its end under an ad, which is no stop to bring it back for, there's no song to go on with, so playing it again opens it there again.
+        playback.playing.value = Following(PlaybackClock(9_500, SystemClock.elapsedRealtime(), playing = false), "Music", canSeek = true, appPackage = ytMusic, durationMs = 10_000, ad = true)
+        playback.opened.clear()
+        model.playResult()
+        until("opened there again") { playback.opened.isNotEmpty() }
+        // Still within the wait to see if it stops once left, it stops as it's opened on the song again.
+        appPlays(playback, playing = false)
+        pass(START_MS)
+        assertTrue(playback.plays.isEmpty())
     }
 
     @Test
