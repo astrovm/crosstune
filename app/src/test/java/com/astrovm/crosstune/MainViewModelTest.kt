@@ -6065,9 +6065,17 @@ class MainViewModelTest {
 
     @Test
     fun aSongPastedAsNowPlayingSharesItFillsInItsNameRatherThanItsSearch() {
+        // The lookup waits till the test has looked, as once it's done the field shows what it found.
+        val looked = CountDownLatch(1)
+        fake.handler = { request ->
+            looked.await(10, TimeUnit.SECONDS)
+            FakeSpotify.html(request, "")
+        }
         val model = model()
         model.pasteLink("Moon by Luna\nhttps://www.google.com/search?q=Moon+by+Luna")
         assertEquals("Moon by Luna", model.uiState.linkText)
+        looked.countDown()
+        until("looked the pasted song up") { !model.uiState.isLoading }
     }
 
     @Test
