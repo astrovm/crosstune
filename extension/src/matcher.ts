@@ -312,10 +312,7 @@ function likeliestArtist(artists: Obj[]): Obj | undefined {
   }
   ranked.sort((a, b) => b[1] - a[1]);
   const [first, second] = ranked;
-  if (first === undefined || second === undefined) return first?.[0];
-  const [artist, most] = first;
-  const next = second[1];
-  return most > next && most >= FANS_AHEAD * next ? artist : undefined;
+  return first !== undefined && second !== undefined && first[1] > second[1] && first[1] >= FANS_AHEAD * second[1] ? first[0] : undefined;
 }
 
 /** An artist by one of their songs: the first artist of that name credited on TIDAL's copies of it, most played first. */
