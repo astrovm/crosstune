@@ -192,6 +192,33 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongOpenedOrPlayedWithNoAppPickedMakesItsAppTheOneLinksGoTo() {
+        shadowOf(app.packageManager).installPackage(installedApp(MusicService.SPOTIFY.packageName, "Spotify"))
+        shadowOf(app.packageManager).installPackage(installedApp(MusicService.YOUTUBE_MUSIC.packageName, "YouTube Music"))
+        fake.handler = { request -> FakeSpotify.html(request, """{"title":"Dakare Ni Kita Onna","author_name":"Kingo Hamada"}""") }
+        fun shown(): MainViewModel = model().also { model ->
+            model.refreshSystemState()
+            idle()
+            model.onUrlChange(ytLink)
+            model.resolveTypedInput()
+            until("looked the song up") { model.uiState.result != null && !model.uiState.isLoading }
+            assertFalse(model.uiState.hasDefault)
+        }
+        val ytMusicApp = Destination.Service(MusicService.YOUTUBE_MUSIC)
+        val opened = shown()
+        opened.openResult(ytMusicApp)
+        assertEquals("YOUTUBE_MUSIC", prefs().getString("default_target", null))
+        assertEquals(ytMusicApp, opened.uiState.selectedDestination)
+        // Opened again with no app named, it's the one picked before.
+        opened.openResult()
+        assertEquals(ytMusicApp, opened.uiState.selectedDestination)
+        // Played, it's the app it plays in, the one offered.
+        prefs().edit().remove("default_target").commit()
+        shown().playResult()
+        assertEquals("SPOTIFY", prefs().getString("default_target", null))
+    }
+
+    @Test
     fun refreshingTheOnlyMusicAppDoesNotReplaceAnExistingChoiceOrKeepRefreshing() {
         shadowOf(app.packageManager).installPackage(installedApp(MusicService.SPOTIFY.packageName, "Spotify"))
         prefs().edit().putString("default_target", MusicService.YOUTUBE_MUSIC.name).commit()
@@ -2903,6 +2930,30 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongMovedOnToFromThePlayerShowsThereEvenIfItsTheOneTheAppWasOnWhenAsked() {
+        val before = MusicMetadata("Before", "Someone")
+        for (move in listOf<(MainViewModel) -> Unit>({ it.playerSkip(next = false) }, { it.playerPlayQueued(7, 0) }, { it.playerPlayLater(0) })) {
+            val playback = FakePlayback().apply { access = true }
+            val model = ytMusicModel(playback)
+            playback.onThePhone = Heard.Song(before, null, app = ytMusic)
+            model.playResult()
+            until("asked") { playback.songsAsked.isNotEmpty() }
+            // It has the song, paused, so only a move from the player says it went on.
+            playback.onThePhone = Heard.Song(checkNotNull(model.uiState.result), null, app = ytMusic)
+            playback.playing.value = following(playing = false, app = ytMusic, skipPrevious = true)
+            until("following it") { model.uiState.player?.following != null }
+            move(model)
+            // It goes back to the song it was on before, the one it went on to from the player.
+            playback.onThePhone = Heard.Song(before, null, app = ytMusic)
+            playback.playing.value = null
+            until("on the song it was on before") { model.uiState.player?.song?.title == "Before" }
+            // Its card is that song's, not the one under the player.
+            model.playerCard()
+            assertTrue("Before" in model.uiState.linkText)
+        }
+    }
+
+    @Test
     fun aPlayerWhoseAppSaysNothingOfTheseButtonsLeavesThemBe() {
         val playback = FakePlayback()
         playback.playing.value = following(seek = false)
@@ -5253,10 +5304,33 @@ class MainViewModelTest {
     }
 
     @Test
+    fun choosingAnotherAppStopsTheOpenAlreadyWaitingOnTheApp() = pendingOpen { model, answers, effects, _ ->
+        model.selectResultDestination(model.uiState.destinations.first { it != model.uiState.resultDestination })
+        until("the old open stopped") { answers.subscriptionCount.value == 0 }
+        assertTrue(effects.isEmpty())
+    }
+
+    @Test
     fun cancellingAHandoffStopsTheOpenAlreadyWaitingOnTheApp() = pendingOpen { model, answers, effects, _ ->
         model.cancelHandoff()
         until("the old open stopped") { answers.subscriptionCount.value == 0 }
         assertTrue(effects.isEmpty())
+    }
+
+    @Test
+    fun whatAnotherBuildOfTheAppPlaysIsNotTakenForTheSongTheAskedAppWasOn() {
+        shadowOf(app.packageManager).installPackage(installedApp(morpheMusic, "YouTube Music"))
+        fun over(playingIn: String): MusicMetadata? {
+            val playback = FakePlayback().apply { access = true }
+            val model = ytMusicModel(playback)
+            playback.onThePhone = Heard.Song(MusicMetadata("Other", "Someone"), null, app = playingIn)
+            model.playResult()
+            until("the player opened") { model.uiState.player != null }
+            return model.uiState.player?.over
+        }
+        assertEquals("Other", over(ytMusic)?.title)
+        // Its own app is on the phone, so Morphe's is another app's song.
+        assertNull(over(morpheMusic))
     }
 
     @Test
@@ -6089,6 +6163,18 @@ class MainViewModelTest {
     }
 
     @Test
+    fun onATvTheOneTapThatAllowsTheWordsOverTheAppGoesOnToPlay() {
+        val playback = FakePlayback().apply { access = true }
+        val model = ytMusicModel(playback, phone = Phone.TV, oneTap = OneTapSetup(app, listOf(FakeShell())))
+        model.playResult()
+        idle()
+        pass(2_000)
+        until("asked") { playback.songsAsked.isNotEmpty() }
+        assertTrue(model.uiState.canFloatOverApps)
+        assertNull(model.uiState.fixes)
+    }
+
+    @Test
     fun thePlayersUpNextIsMovedAmongTheAppsSongsAndTheListsOwnApartWhereTheyCantMeet() {
         val playback = FakePlayback()
         val order = QueueOrder(playback, MainScope())
@@ -6265,6 +6351,64 @@ class MainViewModelTest {
         assertNull(model.uiState.notFoundOffer)
     }
 
+    @Test
+    fun aSongOfAListStillLookedUpNeverOpensOnceAnotherIsTapped() {
+        val model = ytMusicModel(FakePlayback().apply { access = true })
+        val effects = mutableListOf<Effect>()
+        model.viewModelScope.launch { model.effects.collect { effects += it } }
+        model.selectNotFoundAction(NotFoundAction.SEARCH)
+        val held = CountDownLatch(1)
+        val answer = fake.handler
+        fake.handler = { request -> held.await(5, TimeUnit.SECONDS); answer(request) }
+        try {
+            model.openTrack(MusicMetadata("Moon", "Luna"))
+            until("looking it up") { model.uiState.isMatching }
+            // Another one opens by its own link, and the one looked up is dropped.
+            model.openTrack(MusicMetadata("A", "x", url = ytLink))
+            until("opened") { effects.size == 1 }
+            assertFalse(model.uiState.isMatching)
+        } finally {
+            held.countDown()
+        }
+        Thread.sleep(200)
+        pass(1_000)
+        assertEquals(1, effects.size)
+        // Looked up to the end, it opens, and says it's done.
+        model.openTrack(MusicMetadata("Moon", "Luna"))
+        until("searched") { effects.size == 2 }
+        assertFalse(model.uiState.isMatching)
+    }
+
+    @Test
+    fun aSongOfAListStillLookedUpIsDroppedForTheWholeListOrAnotherApp() {
+        fun dropped(model: MainViewModel, instead: (MainViewModel) -> Unit) {
+            val effects = mutableListOf<Effect>()
+            model.viewModelScope.launch { model.effects.collect { effects += it } }
+            model.selectNotFoundAction(NotFoundAction.SEARCH)
+            val held = CountDownLatch(1)
+            val answer = fake.handler
+            fake.handler = { request -> held.await(5, TimeUnit.SECONDS); answer(request) }
+            try {
+                model.openTrack(MusicMetadata("Moon", "Luna"))
+                until("looking it up") { model.uiState.isMatching }
+                instead(model)
+            } finally {
+                held.countDown()
+            }
+            Thread.sleep(200)
+            pass(1_000)
+            assertTrue(effects.none { "Moon" in (it as? Effect.Open)?.url.orEmpty() })
+        }
+        dropped(ytMusicModel(FakePlayback().apply { access = true })) { it.playAll() }
+        dropped(ytMusicModel(FakePlayback().apply { access = true })) { model ->
+            model.selectResultDestination(model.uiState.destinations.first { it != model.uiState.resultDestination })
+        }
+        // In an app that takes no list, as Tidal, the first song is asked for instead.
+        val playback = FakePlayback().apply { access = true }
+        dropped(playlistModel(playback, MusicService.TIDAL)) { it.playAll() }
+        assertEquals(1, playback.songsAsked.size)
+    }
+
     private val playlistLink = "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
     private val queueLink = "https://music.youtube.com/watch?v=first000000&list=TLGGqueue"
 
@@ -6356,6 +6500,36 @@ class MainViewModelTest {
         until("opened in the app") { effects.isNotEmpty() }
         assertNull(model.uiState.player)
         assertEquals(MusicService.TIDAL.packageName, (effects.single() as Effect.Open).packageName)
+    }
+
+    @Test
+    fun aPlaylistsSongsShowTheirCoversAsFoundAndKeepThemInRecentWhenLeftPartway() {
+        val embed = """<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{"trackList":[
+            {"title":"First Song","subtitle":"Band"},{"title":"Second Song","subtitle":"Band"}]}}}}}}</script>"""
+        fun deezer(title: String) = """{"data":[{"title":"$title","artist":{"name":"Band"},"album":{"cover_big":"https://covers.test/$title"}}]}"""
+        val held = CountDownLatch(1)
+        fake.handler = { request ->
+            when {
+                request.url.encodedPath.startsWith("/embed/") -> FakeSpotify.html(request, embed)
+                request.url.host != "api.deezer.com" -> FakeSpotify.html(request, FakeSpotify.trackPage("Road Trip | Spotify", "playlist"))
+                "First" in request.url.toString() -> FakeSpotify.html(request, deezer("First Song"))
+                else -> FakeSpotify.html(request, deezer("Second Song")).also { held.await(5, TimeUnit.SECONDS) }
+            }
+        }
+        val model = model()
+        try {
+            model.onUrlChange(playlistLink)
+            model.resolveTypedInput()
+            until("the first cover shows") { model.uiState.result?.tracks?.firstOrNull()?.artworkUrl == "https://covers.test/First Song" }
+            assertNull(model.uiState.result?.tracks?.get(1)?.artworkUrl)
+            // Left before the second is found: the first stays with the playlist in Recent, and the second is no longer looked for.
+            model.clear()
+        } finally {
+            held.countDown()
+        }
+        Thread.sleep(200)
+        pass(1_000)
+        assertEquals(listOf("https://covers.test/First Song", null), model.uiState.history.single().metadata.tracks.map { it.artworkUrl })
     }
 
     /** The old watch must stop even when the chosen app keeps playing the same song. */

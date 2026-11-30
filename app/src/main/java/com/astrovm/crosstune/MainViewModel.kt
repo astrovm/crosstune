@@ -1926,7 +1926,7 @@ internal class MainViewModel(
      * it in Recent, so it shows them all straight away next time.
      */
     private fun loadTrackCovers() {
-        coverJob?.cancel()
+        // No covers are being looked for here: what shows a link stopped the ones before first, in cancelContentWork.
         val link = uiState.link ?: return
         val result = uiState.result?.takeIf { it.type == ItemType.PLAYLIST } ?: return
         val missing = result.tracks.indices.filter { result.tracks[it].artworkUrl == null }.take(MAX_COVER_LOOKUPS)
@@ -1957,10 +1957,10 @@ internal class MainViewModel(
 
     /** A destination or exact-match preference change prepares the current result again. */
     private fun prepareResultDestination() {
+        // Stopping the track work also says nothing is being matched any more.
         cancelTrackWork()
         if (uiState.result == null || uiState.showDestinationPicker) return
         job?.cancel()
-        uiState = uiState.copy(isMatching = false)
         viewModelScope.launchKept({ job = it }) { prepareResult() }
     }
 
