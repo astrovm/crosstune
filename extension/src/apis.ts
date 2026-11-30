@@ -41,6 +41,28 @@ export class ServiceRefused extends Unreachable {
   }
 }
 
+/** Deezer's errors for over its quota and for busy: any other question fails too, so they fail the lookup. */
+const DEEZER_BUSY = new Set([4, 700]);
+/** Deezer's error for no such thing, as an album taken down that its search still lists. */
+const DEEZER_NO_DATA = 800;
+
+/** Deezer answered its error [code] instead: busy, as over its quota, or no such thing, as an album taken down. */
+export class DeezerError extends Unreachable {
+  readonly code: number | undefined;
+  constructor(code: number | undefined) {
+    super(`Deezer answered ${code}`);
+    this.code = code;
+  }
+
+  get busy(): boolean {
+    return this.code !== undefined && DEEZER_BUSY.has(this.code);
+  }
+
+  get noData(): boolean {
+    return this.code === DEEZER_NO_DATA;
+  }
+}
+
 function query(params: Record<string, string>): string {
   return new URLSearchParams(params).toString();
 }
@@ -127,7 +149,10 @@ export class Apis {
     const asked = Object.keys(params).length === 0 ? path : `${path}?${query(params)}`;
     const answer = obj(await this.getJson(`${DEEZER_API}/${asked}`));
     // Deezer says it's busy, e.g. over its quota, with an error, not with no results.
-    if (answer !== undefined && "error" in answer) throw new Unreachable("Deezer answered with an error");
+    if (answer !== undefined && "error" in answer) {
+      const code = obj(answer["error"])?.["code"];
+      throw new DeezerError(typeof code === "number" ? code : undefined);
+    }
     return answer;
   }
 

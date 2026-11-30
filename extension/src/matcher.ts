@@ -4,6 +4,7 @@
 
 import {
   Apis,
+  DeezerError,
   YOUTUBE_MUSIC_ALBUMS,
   YOUTUBE_MUSIC_ARTISTS,
   YOUTUBE_MUSIC_SONGS,
@@ -161,6 +162,27 @@ async function findOnTidal(metadata: Metadata, apis: Apis): Promise<string | und
   return findArtistOnTidal(metadata, apis);
 }
 
+/**
+ * What [find] finds for the first of [candidates] it finds anything for, the likeliest first. One that fails, as
+ * TIDAL failing for one code, is passed over for the next; but then none found is no answer, as the one that
+ * failed may have been it. Deezer without the thing asked, as an album taken down, is none for that one; Deezer
+ * busy fails them all, as it would fail the rest too.
+ */
+async function firstFound<T, R>(candidates: T[], find: (candidate: T) => Promise<R | undefined>): Promise<R | undefined> {
+  let failure: Unreachable | undefined;
+  for (const candidate of candidates) {
+    try {
+      const found = await find(candidate);
+      if (found !== undefined) return found;
+    } catch (error) {
+      if (!(error instanceof Unreachable) || (error instanceof DeezerError && error.busy)) throw error;
+      if (!(error instanceof DeezerError && error.noData)) failure ??= error;
+    }
+  }
+  if (failure !== undefined) throw failure;
+  return undefined;
+}
+
 /** [items] with TIDAL's most played first: a song is on its own album and on compilations, and its album's is played most. */
 function mostPlayed(items: Obj[]): Obj[] {
   return [...items].sort((a, b) => num(b["popularity"]) - num(a["popularity"]));
@@ -171,30 +193,28 @@ async function findSongOnTidal(metadata: Metadata, apis: Apis): Promise<string |
     matches(metadata, str(result["title"]), str(obj(result["artist"])?.["name"])),
   );
   const codes = asLongFirst(metadata, named, (result) => num(result["duration"]) * 1000).map((result) => str(result["isrc"]).trim());
-  for (const isrc of [...new Set(codes.filter((code) => code !== ""))].slice(0, TIDAL_CODES)) {
+  const found = await firstFound([...new Set(codes.filter((code) => code !== ""))].slice(0, TIDAL_CODES), async (isrc) => {
     const copies = (await apis.tidalTracksByIsrc(isrc)).filter((item) => {
       const song = tidalTrack(item);
       return song !== null && matches(metadata, song.title, song.artist);
     });
-    const found = asLongAs(metadata, mostPlayed(copies), (item) => num(item["duration"]) * 1000);
-    if (found !== undefined) return `https://tidal.com/browse/track/${num(found["id"])}`;
-  }
-  return undefined;
+    return asLongAs(metadata, mostPlayed(copies), (item) => num(item["duration"]) * 1000);
+  });
+  return found === undefined ? undefined : `https://tidal.com/browse/track/${num(found["id"])}`;
 }
 
 async function findAlbumOnTidal(metadata: Metadata, apis: Apis): Promise<string | undefined> {
   const named = (await apis.deezerSearch("album", searchQuery(metadata))).filter((result) =>
     matches(metadata, str(result["title"]), str(obj(result["artist"])?.["name"])),
   );
-  for (const album of named.slice(0, TIDAL_CODES)) {
+  const found = await firstFound(named.slice(0, TIDAL_CODES), async (album) => {
     const upc = str((await apis.deezer(`album/${num(album["id"])}`))?.["upc"]).trim();
-    if (upc === "") continue;
-    const found = mostPlayed(await apis.tidalAlbumsByUpc(upc)).find((item) =>
+    if (upc === "") return undefined;
+    return mostPlayed(await apis.tidalAlbumsByUpc(upc)).find((item) =>
       matches(metadata, str(item["title"]), objects(item["artists"]).map((artist) => str(artist["name"])).join(", ")),
     );
-    if (found !== undefined) return `https://tidal.com/browse/album/${num(found["id"])}`;
-  }
-  return undefined;
+  });
+  return found === undefined ? undefined : `https://tidal.com/browse/album/${num(found["id"])}`;
 }
 
 /** An artist by one of their songs: the artist of that name on its most played copy. */

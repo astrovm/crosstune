@@ -565,8 +565,13 @@ internal class ExactMatcher(
             .build()
         val answer = fetchJson(url.toString())
         // Deezer says it's busy, e.g. over its quota, with an error, not with no results.
-        if (answer.has("error")) throw IOException("Deezer answered ${answer.optJSONObject("error")?.optInt("code")}")
+        if (answer.has("error")) throw DeezerError(answer.optJSONObject("error")?.optInt("code"))
         return answer
+    }
+
+    /** Deezer answered its error [code] instead: busy, as over its quota, or no such thing, as an album taken down. */
+    private class DeezerError(val code: Int?) : IOException("Deezer answered $code") {
+        val busy get() = code in DEEZER_BUSY
     }
 
     /**
@@ -666,7 +671,7 @@ internal class ExactMatcher(
     private suspend fun findSongOnTidal(metadata: MusicMetadata): String? {
         val named = searchDeezer(metadata).filter { matches(metadata, it.optString("title"), it.optJSONObject("artist")?.optString("name").orEmpty()) }
         val codes = asLongFirst(metadata, named) { it.optLong("duration") * 1000 }.mapNotNull { it.nonBlankString("isrc") }.distinct()
-        return codes.take(TIDAL_CODES).firstNotNullOfOrNull { isrc ->
+        return firstFound(codes.take(TIDAL_CODES)) { isrc ->
             val copies = apis.tidalTracksByIsrc(isrc).filter { item -> ServiceApis.tidalTrack(item)?.let { matches(metadata, it.title, it.artist) } == true }
             asLongAs(metadata, mostPlayed(copies)) { it.optLong("duration") * 1000 }
         }?.let { "https://tidal.com/browse/track/${it.optLong("id")}" }
@@ -674,7 +679,7 @@ internal class ExactMatcher(
 
     private suspend fun findAlbumOnTidal(metadata: MusicMetadata): String? {
         val named = searchDeezer(metadata).filter { matches(metadata, it.optString("title"), it.optJSONObject("artist")?.optString("name").orEmpty()) }
-        return named.take(TIDAL_CODES).firstNotNullOfOrNull { album ->
+        return firstFound(named.take(TIDAL_CODES)) { album ->
             deezer("album/${album.optLong("id")}").nonBlankString("upc")?.let { upc ->
                 mostPlayed(apis.tidalAlbumsByUpc(upc)).firstOrNull { item ->
                     matches(metadata, item.optString("title"), item.optJSONArray("artists").objects().joinToString(", ") { it.optString("name") })
@@ -691,6 +696,28 @@ internal class ExactMatcher(
         return mostPlayed(apis.tidalTracksByIsrc(isrc)).firstNotNullOfOrNull { item ->
             item.optJSONArray("artists").objects().firstOrNull { matches(metadata, it.optString("name"), "") }
         }?.let { "https://tidal.com/browse/artist/${it.optLong("id")}" }
+    }
+
+    /**
+     * What [find] finds for the first of [candidates] it finds anything for, the likeliest first. One that fails, as
+     * TIDAL failing for one code, is passed over for the next; but then none found is no answer, as the one that
+     * failed may have been it. Deezer without the thing asked, as an album taken down, is none for that one; Deezer
+     * busy fails them all, as it would fail the rest too.
+     */
+    private suspend fun <T, R : Any> firstFound(candidates: List<T>, find: suspend (T) -> R?): R? {
+        var failure: Exception? = null
+        for (candidate in candidates) {
+            try {
+                find(candidate)?.let { return it }
+            } catch (e: IOException) {
+                if (e is DeezerError && e.busy) throw e
+                if (!(e is DeezerError && e.code == DEEZER_NO_DATA)) failure = failure ?: e
+            } catch (e: JSONException) {
+                failure = failure ?: e
+            }
+        }
+        failure?.let { throw it }
+        return null
     }
 
     /** [items] with TIDAL's most played first: a song is on its own album and on compilations, and its album's is played most. */
@@ -2677,6 +2704,12 @@ internal class ExactMatcher(
 
         /** How many of the recordings or albums Deezer finds by a name are looked up on TIDAL by their code, the likeliest first. */
         const val TIDAL_CODES = 3
+
+        /** Deezer's errors for over its quota and for busy: any other question fails too, so they fail the lookup. */
+        private val DEEZER_BUSY = setOf(4, 700)
+
+        /** Deezer's error for no such thing, as an album taken down that its search still lists. */
+        private const val DEEZER_NO_DATA = 800
 
         /** How long ChatGPT has to pick a song, after the searches it picks from; it takes a few seconds. */
         const val PICK_TIMEOUT_MS = 8_000L

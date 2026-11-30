@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decide, type Decision } from "../src/destination.ts";
 import type { Service } from "../src/services.ts";
-import { fixture, internet, spotifyEmbed, type Internet } from "./support.ts";
+import { fixture, internet, spotifyEmbed, type Answer, type Internet } from "./support.ts";
 
 const TRACK = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT";
 const ALBUM = "https://open.spotify.com/album/2noRn2Aes5aoNVsU6iWThc";
@@ -165,6 +165,46 @@ test("an album on TIDAL is found by the barcode Deezer gives", async () => {
     ["https://api.tidal.com/v1/albums?upc=724384960650&countryCode=US", fixture("tidal-albums-upc.json")],
   ]);
   assert.deepEqual(await run(ALBUM, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/album/1550545" });
+});
+
+test("one TIDAL code that fails is passed over for the next, and none found then is no answer", async () => {
+  const albumFound = { kind: "go", how: "exact", url: "https://tidal.com/browse/album/1550545" };
+  const songFound = { kind: "go", how: "exact", url: "https://tidal.com/browse/track/491206012" };
+  // Deezer's search still lists an album taken down, whose page answers "no data" (2026-11-30).
+  const albums = (firstPage: string) =>
+    internet([
+      [ALBUM_EMBED, fixture("spotify-embed-album.html")],
+      ["https://api.deezer.com/search/album", JSON.stringify({ data: [
+        { id: 9, title: "Discovery", artist: { name: "Daft Punk" } },
+        { id: 302127, title: "Discovery", artist: { name: "Daft Punk" } },
+      ] })],
+      ["https://api.deezer.com/album/9", firstPage],
+      ["https://api.deezer.com/album/302127", fixture("deezer-album.json")],
+      ["https://api.tidal.com/v1/albums?upc=724384960650&countryCode=US", fixture("tidal-albums-upc.json")],
+    ]);
+  assert.deepEqual(await run(ALBUM, "tidal", albums(fixture("deezer-album-gone.json"))), albumFound);
+  // Deezer failing for one album page in another way passes it over too.
+  const odd = JSON.stringify({ error: { type: "ParameterException", message: "empty parameter", code: 500 } });
+  assert.deepEqual(await run(ALBUM, "tidal", albums(odd)), albumFound);
+  // Deezer over its quota, or busy, would fail the rest too: none is asked after it.
+  for (const code of [4, 700]) {
+    const busy = albums(JSON.stringify({ error: { type: "Exception", message: "Quota limit exceeded", code } }));
+    assert.deepEqual(await run(ALBUM, "tidal", busy), { kind: "leave" });
+    assert.ok(!busy.asked.some((url) => url.includes("/album/302127") || url.includes("api.tidal.com")));
+  }
+  // TIDAL failing for the likeliest ISRC, or answering a page that isn't JSON, the next is asked, and found.
+  const songs = (first: Answer, second: Answer) =>
+    internet([
+      spotifyTrackPage,
+      ["https://api.deezer.com/search/track", fixture("deezer-search-track-isrc.json")],
+      [TIDAL_ISRC, first],
+      ["https://api.tidal.com/v1/tracks?isrc=GB5KW2103369", second],
+      ["https://api.tidal.com/v1/tracks?isrc=", JSON.stringify({ items: [], totalNumberOfItems: 0 })],
+    ]);
+  assert.deepEqual(await run(TRACK, "tidal", songs({ status: 503 }, fixture("tidal-tracks-isrc.json"))), songFound);
+  assert.deepEqual(await run(TRACK, "tidal", songs("<html>Busy</html>", fixture("tidal-tracks-isrc.json"))), songFound);
+  // None found after one failed is no answer, not "not there", as the one that failed may have been it.
+  assert.deepEqual(await run(TRACK, "tidal", songs({ status: 503 }, { status: 503 })), { kind: "leave" });
 });
 
 test("an artist on TIDAL is found through one of their songs", async () => {

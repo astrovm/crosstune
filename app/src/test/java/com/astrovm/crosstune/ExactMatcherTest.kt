@@ -4893,6 +4893,51 @@ class ExactMatcherTest {
         assertEquals("X2", fake.requestedUrls.last().toHttpUrl().queryParameter("isrc"))
     }
 
+    @Test
+    fun oneTidalCodeThatFailsIsPassedOverForTheNext() = runBlocking {
+        // Codes TIDAL fails for, how it fails, and what Deezer answers for the album pages.
+        var failing = emptySet<String>()
+        var failure = "busy" to 503
+        var firstAlbum = tidalFixture("deezer-album-gone")
+        fake.handler = { request ->
+            val url = request.url
+            val code = url.queryParameter("isrc") ?: url.queryParameter("upc")
+            when {
+                url.encodedPath == "/search/track" -> FakeSpotify.html(request, tidalFixture("deezer-search-track-isrc"))
+                // Deezer's search still lists an album taken down, whose page answers "no data" (2026-11-30).
+                url.encodedPath == "/search/album" -> FakeSpotify.html(request, """{"data":[
+                    {"id":9,"title":"Discovery","artist":{"name":"Daft Punk"}},{"id":302127,"title":"Discovery","artist":{"name":"Daft Punk"}}]}""")
+                url.encodedPath == "/album/9" -> FakeSpotify.html(request, firstAlbum)
+                url.encodedPath == "/album/302127" -> FakeSpotify.html(request, tidalFixture("deezer-album"))
+                code in failing -> FakeSpotify.html(request, failure.first, code = failure.second)
+                code == "GB5KW2103369" -> FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc"))
+                code == "724384960650" -> FakeSpotify.html(request, tidalFixture("tidal-albums-upc"))
+                else -> FakeSpotify.html(request, """{"items":[],"totalNumberOfItems":0}""")
+            }
+        }
+        val song = MusicMetadata("Never Gonna Give You Up", "Rick Astley", lengthMs = 213_573)
+        val album = MusicMetadata("Discovery", "Daft Punk", ItemType.ALBUM)
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1550545"), matcher().lookFor(MusicService.TIDAL, album))
+        // TIDAL failing for the likeliest ISRC, or answering a page that isn't JSON, the next is asked, and found.
+        failing = setOf("GBARL9300135")
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/491206012"), matcher().lookFor(MusicService.TIDAL, song))
+        failure = "<html>Busy</html>" to 200
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/491206012"), matcher().lookFor(MusicService.TIDAL, song))
+        // None found after one failed is no answer, not "not there", as the one that failed may have been it.
+        failing = setOf("GBARL9300135", "GB5KW2103369")
+        assertEquals(ExactMatcher.Match.Failed, matcher().lookFor(MusicService.TIDAL, song))
+        // Deezer failing for one album page in another way passes it over too.
+        firstAlbum = """{"error":{"type":"ParameterException","message":"empty parameter","code":500}}"""
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1550545"), matcher().lookFor(MusicService.TIDAL, album))
+        // Deezer over its quota, or busy, would fail the rest too: none is asked after it.
+        for (busy in listOf(4, 700)) {
+            firstAlbum = """{"error":{"type":"Exception","message":"Quota limit exceeded","code":$busy}}"""
+            fake.requestedUrls.clear()
+            assertEquals(ExactMatcher.Match.Failed, matcher().lookFor(MusicService.TIDAL, album))
+            assertTrue(fake.requestedUrls.none { "/album/302127" in it || "api.tidal.com" in it })
+        }
+    }
+
     /** What Deezer or TIDAL really answered, trimmed, in test/resources/tidal/. */
     private fun tidalFixture(name: String) = requireNotNull(javaClass.getResource("/tidal/$name.json")) { name }.readText()
 
