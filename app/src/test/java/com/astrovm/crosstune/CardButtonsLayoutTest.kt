@@ -1,6 +1,8 @@
 package com.astrovm.crosstune
 
 import android.content.Context
+import android.os.Looper
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -15,10 +17,16 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assert
@@ -30,13 +38,16 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
 
 /**
  * A song card's main button: Play across the card, with the app it plays in at its end as part of the same button,
@@ -116,6 +127,77 @@ class CardButtonsLayoutTest {
     }
 
     @Test
+    fun theFloatingPlayIsGreyWhileItCantBePressedAsTheCardsOwnIs() {
+        // Dense enough that the word's strokes have pixels of their own color.
+        RuntimeEnvironment.setQualifiers("en-w411dp-h800dp-xxhdpi")
+        RuntimeEnvironment.setFontScale(1f)
+        val url = "https://open.spotify.com/playlist/1"
+        val list = MusicMetadata("List", "", ItemType.PLAYLIST, url = url, tracks = List(40) { MusicMetadata("Song ${it + 1}", "Band") })
+        var state by mutableStateOf(
+            UiState(link = MusicLink(MusicService.SPOTIFY, ItemType.PLAYLIST, "1", url), result = list, installed = setOf(MusicService.YOUTUBE_MUSIC))
+        )
+        var plays = 0
+        var colors: ColorScheme? = null
+        composeRule.setContent {
+            CrosstuneTheme {
+                colors = MaterialTheme.colorScheme
+                CrosstuneScreen(state, ScreenActions(onPlayAll = { plays++ }))
+            }
+        }
+        val playAll = string(R.string.play_all_in, string(R.string.target_youtube_music))
+        // With the card scrolled away, the floating copy of its button stands in for it, and says what it does as that one does.
+        composeRule.onNode(hasText("Song 40")).performScrollTo()
+        // The card says it's out of sight as it's laid out again, which Robolectric runs on the main looper.
+        composeRule.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.onAllNodes(hasContentDescription(playAll) and hasClickAction()).fetchSemanticsNodes().size == 2
+        }
+        val floating = composeRule.onAllNodes(hasContentDescription(playAll) and hasClickAction()).onLast()
+        // Its start, before the icon, is the button's own color.
+        fun fill() = floating.captureToImage().asAndroidBitmap().let { it.getPixel(it.height / 8, it.height / 2) }
+        val scheme = checkNotNull(colors)
+        // Whether its word is written in the color a button that can be pressed writes it in.
+        fun inked() = floating.captureToImage().asAndroidBitmap().let { image ->
+            val ink = scheme.onPrimaryContainer.toArgb()
+            (0 until image.width).any { x ->
+                (0 until image.height).any { y ->
+                    val pixel = image.getPixel(x, y)
+                    listOf(16, 8, 0).all { shift -> abs((pixel shr shift and 0xFF) - (ink shr shift and 0xFF)) <= INK_SLACK }
+                }
+            }
+        }
+        floating.assertIsEnabled()
+        assertEquals(scheme.primaryContainer.toArgb(), fill())
+        assertTrue(inked())
+        // It shows the app it plays in, as the card's button does at its end, and its word. Both are nodes of their own
+        // under the button, which keeps its word from screen readers as it says what it does instead.
+        val app = hasTestTag("destination-icon:" + state.resultDestination.key)
+        fun floatingSays(word: String, said: String) =
+            composeRule.onNode(hasContentDescription(said) and hasClickAction() and hasAnyDescendant(app) and hasAnyDescendant(hasText(word)), useUnmergedTree = true)
+        floatingSays(string(R.string.play_all_button), playAll).assertExists()
+        // While it finds the songs, it says how far it got, in its word and to screen readers. The card shows the same
+        // words over its bar, but not on a button.
+        val finding = string(R.string.play_all_progress, 3, 40)
+        state = state.copy(queueProgress = 3 to 40)
+        floatingSays(finding, finding).assertExists()
+        state = state.copy(queueProgress = null)
+        floatingSays(string(R.string.play_all_button), playAll).assertExists()
+        // While the match is looked for, it's grey and solid, said to be off, and a tap does nothing.
+        state = state.copy(isMatching = true)
+        floating.assertIsNotEnabled()
+        assertEquals(scheme.onSurface.copy(alpha = 0.12f).compositeOver(scheme.surface).toArgb(), fill())
+        assertFalse(inked())
+        floating.performClick()
+        composeRule.runOnIdle { assertEquals(0, plays) }
+        // Back to its color once it can be pressed, and a tap plays them.
+        state = state.copy(isMatching = false)
+        floating.assertIsEnabled()
+        assertEquals(scheme.primaryContainer.toArgb(), fill())
+        floating.performClick()
+        composeRule.runOnIdle { assertEquals(1, plays) }
+    }
+
+    @Test
     fun playFillsTheCardWithItsAppAtItsEnd() {
         card("en-w411dp", 1f)
     }
@@ -138,3 +220,6 @@ class CardButtonsLayoutTest {
         card("de-w320dp", 2f, rtl = true)
     }
 }
+
+/** How far, per channel, an edge of a stroke may blend from its ink and still count as it. */
+private const val INK_SLACK = 24

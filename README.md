@@ -52,7 +52,7 @@ The first app you pick on a song is where songs play from then on. Change it in 
 - **Shortcuts.** One-tap paste, home screen widgets, Quick Settings tiles and a long-press shortcut on the app icon.
 - **No tracking.** Drops tracking bits like `?si=` from links.
 - **16 languages.** Follows your phone, or pick one in Settings.
-- **On your computer.** The [browser extension](extension), for Chrome, Edge, Brave and Firefox, opens music links in the service you pick, and shows the lyrics of what's playing on a music site in its side panel.
+- **On your computer.** The [browser extension](extension), for Chrome, Edge, Brave and Firefox, opens music links in the service you pick, and shows the lyrics of what's playing on a music site in its side panel, translated or in Latin letters if you like.
 
 ## Supported links
 
@@ -93,7 +93,7 @@ In **Settings** → **Practice**, use **Allow exact time**. Without it, Android 
 - Naming a song sends Shazam a fingerprint of the sound, never the audio. Lining lyrics up with the singing happens on your phone.
 - A song's title and artist go to the music services that find and open it, and to lyrics, chords and translation sites. Deezer can also receive the artist's name alone to identify the artist. MusicBrainz may receive the artist’s name to check the artist’s other names. Apple may also receive a search result’s title and artist to check whether it is the same recording. To find an album in Presto Music, the Android app sends the album's title and artist to Presto Music's search API. When Apple's regional search finds no match or fails, Crosstune can send the title and artist to Apple's US store. For Radio Garden, Crosstune splits the station's now-playing text into a title and an artist and sends those parts to Apple Music. The text usually describes a song. The station can supply other text in those fields.
 - Signed in with ChatGPT, the AI features send OpenAI the song, its lyrics and what you ask.
-- The [browser extension](extension) sends the developer nothing. It sends a link's title and artist where the app does, and, while its lyrics panel is open, to LRCLIB, YouTube Music, NetEase Cloud Music, Letras and Genius for the words.
+- The [browser extension](extension) sends the developer nothing. It sends a link's title and artist where the app does, and, while its lyrics panel is open, to LRCLIB, YouTube Music, NetEase Cloud Music, Letras and Genius for the words. With translation turned on in the panel, the lines go to Google Translate, or to MyMemory. A line your browser is sure is in your language isn't sent. A line it can't tell is sent, even if it's in your language. Latin letters are worked out in your browser.
 - Crosstune's only server gets the problem reports you send, or turn on. Until you decide about automatic reports, a report for singing heard far from the lyrics waits on your phone; only the latest 20 problems found are kept, and older ones are deleted. It keeps no IP address, and deletes each report after 180 days.
 
 The full [privacy policy](https://crosstune.cc/privacy/) names every service and what each report carries.

@@ -168,7 +168,7 @@
     ],
     [
       "p",
-      "The extension for Chrome, Edge, Brave and Firefox works only on the music sites it supports. It sends a link's title and artist where the app does, and, only while its lyrics panel is open, to LRCLIB, YouTube Music, NetEase Cloud Music, Letras and Genius. Its settings stay in your browser, and it sends nothing to the developer."
+      "The extension for Chrome, Edge, Brave and Firefox works only on the music sites it supports. It sends a link's title and artist where the app does, and, only while its lyrics panel is open, to LRCLIB, YouTube Music, NetEase Cloud Music, Letras and Genius. With translation turned on in the panel, the lines go to Google Translate, or to MyMemory. A line your browser is sure is in your language isn't sent. A line it can't tell is sent, even if it's in your language. Latin letters are worked out in your browser. Its settings stay in your browser, and it sends nothing to the developer."
     ],
     [
       "h2",
