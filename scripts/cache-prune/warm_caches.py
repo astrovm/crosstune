@@ -20,7 +20,7 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 
-from prune_caches import all_caches, gh_json
+from prune_caches import all_caches, default_branch, gh_json
 
 WORKFLOW = "ci.yml"
 # The shared dependencies' key, as .github/actions/jdk/action.yml writes it: the kind, the runner's system, the month.
@@ -70,7 +70,7 @@ def main(argv: list[str], now: datetime | None = None) -> int:
     )
     args = parser.parse_args(argv)
     now = now or datetime.now(UTC)
-    branch = gh_json("api", "repos/{owner}/{repo}")["default_branch"]
+    branch = default_branch()
     gone = missing(all_caches(), f"refs/heads/{branch}", now.strftime("%Y-%m"))
     if not gone:
         print(f"{branch} has this month's Gradle dependencies")

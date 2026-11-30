@@ -165,8 +165,6 @@ class MainTest(unittest.TestCase):
         """What it prints and the commands it runs, with GitHub's answers given."""
 
         def gh_json(*args):
-            if args == ("api", "repos/{owner}/{repo}"):
-                return {"default_branch": "main"}
             self.assertEqual(
                 args,
                 (
@@ -186,6 +184,7 @@ class MainTest(unittest.TestCase):
         with (
             mock.patch.object(warm_caches, "gh_json", gh_json),
             mock.patch.object(warm_caches, "all_caches", lambda: caches),
+            mock.patch.object(warm_caches, "default_branch", lambda: "main"),
             mock.patch.object(warm_caches.subprocess, "run") as ran,
             contextlib.redirect_stdout(said),
         ):

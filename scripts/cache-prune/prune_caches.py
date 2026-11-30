@@ -61,6 +61,11 @@ def gh_json(*args: str):
     )
 
 
+def default_branch() -> str:
+    """The repository's default branch, by its name."""
+    return gh_json("api", "repos/{owner}/{repo}")["default_branch"]
+
+
 def all_caches() -> list[dict]:
     """Every cache of the repository, as the API lists them."""
     pages = gh_json(
@@ -85,8 +90,7 @@ def main(argv: list[str]) -> int:
             "pr", "list", "--state", "open", "--limit", "1000", "--json", "number"
         )
     }
-    default_branch = gh_json("api", "repos/{owner}/{repo}")["default_branch"]
-    gone = to_delete(caches, open_pulls, f"refs/heads/{default_branch}")
+    gone = to_delete(caches, open_pulls, f"refs/heads/{default_branch()}")
     for cache in gone:
         print(
             f"{'would delete' if args.dry_run else 'deleting'} {cache['size_in_bytes'] // 2**20} MB {cache['ref']} {cache['key']}"
