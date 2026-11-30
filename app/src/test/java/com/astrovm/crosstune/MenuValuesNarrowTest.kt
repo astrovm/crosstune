@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import org.junit.Assert.assertEquals
@@ -56,6 +57,8 @@ class MenuValuesNarrowTest {
         val bigger = drawn.layoutInput.style.copy(fontSize = (size.value + 0.25f).sp)
         assertTrue("$name's widest word is ${menu.widest(name, bigger)} px in $room a step bigger than $size, and still fits", menu.widest(name, bigger) > room)
         assertEquals("$name's lines are not as close as $size has them", menu.body.lineHeight.value * size.value / menu.body.fontSize.value, drawn.layoutInput.style.lineHeight.value, 0.01f)
+        // Its words fit whole at that size, so Android is not asked to hyphenate any of them.
+        assertEquals("$name may be hyphenated at $size", Hyphens.None, drawn.layoutInput.style.hyphens)
         assertEquals("$name is on ${drawn.lineCount} lines", listOf("English", "(United", "Kingdom)"), (0 until drawn.lineCount).map { name.substring(drawn.getLineStart(it), drawn.getLineEnd(it, visibleEnd = true)) })
     }
 
@@ -69,6 +72,8 @@ class MenuValuesNarrowTest {
         val menu = menu(null)
         val drawn = menu.layoutOf("App-Sprache")
         assertEquals(listOf("App-", "Sprache"), (0 until drawn.lineCount).map { "App-Sprache".substring(drawn.getLineStart(it), drawn.getLineEnd(it, visibleEnd = true)) })
+        // Its own hyphen is where Android breaks it, and only with hyphenation on.
+        assertEquals(Hyphens.Auto, drawn.layoutInput.style.hyphens)
         // "Sprache" beside the globe asks for a shade less than the usual size, not for the half of it a whole word on a line would.
         val size = drawn.layoutInput.style.fontSize
         assertTrue("$size is not a shade less than the usual ${menu.body.fontSize}", size < menu.body.fontSize && size.value >= menu.body.fontSize.value - 1f)

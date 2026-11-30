@@ -95,6 +95,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import kotlinx.coroutines.Dispatchers
@@ -1531,12 +1532,14 @@ private fun MenuRow(
                 ) { room ->
                     // At the row's width, under the name, where the value is longest; beside it, it fits in one line.
                     val size = rememberValueSize(shown, usual, room)
+                    val smallest = smallestSize(usual, LocalDensity.current.fontScale)
                     // A word is never broken, but at a hyphen it has: in a size where the longest of them fits, its lines as close as that size has them.
-                    // Where not even the smallest size fits a word, Android hyphenates it, which is better than a letter cut off.
+                    // Android hyphenates a word of its own only where not even the smallest size fits it, which is better than a letter cut off (see valueHyphens).
                     Text(
                         text = shown,
-                        style = usual.copy(fontSize = size, lineHeight = usual.lineHeight * (size.value / usual.fontSize.value), hyphens = Hyphens.Auto),
-                        color = MaterialTheme.colorScheme.primary
+                        style = usual.copy(fontSize = size, lineHeight = usual.lineHeight * (size.value / usual.fontSize.value), hyphens = valueHyphens(shown, size, smallest)),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag(MENU_VALUE_TAG)
                     )
                 }
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { menu { expanded = false } }
@@ -1545,12 +1548,12 @@ private fun MenuRow(
     }
 }
 
-/** A value's mark, with the gap before its words. */
+/** A value's mark, with the gap before its words. It reads only what it's handed, so it's never redrawn alone. */
 @NonRestartableComposable
 @Composable
 private fun ValueMark(mark: @Composable () -> Unit) = Box(Modifier.padding(end = VALUE_MARK_GAP)) { mark() }
 
-/** A value's chevron, with the room before it. */
+/** A value's chevron, with the room before it. It reads only what it's handed, so it's never redrawn alone. */
 @NonRestartableComposable
 @Composable
 private fun ValueChevron(expanded: Boolean) =

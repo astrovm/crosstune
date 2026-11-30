@@ -1094,7 +1094,7 @@ private fun rememberStackedSize(labels: List<Pair<String, Int>>, width: Int): Te
     val widthOf = rememberTextWidth()
     val density = LocalDensity.current
     val beside = with(density) { STACKED_GAP.roundToPx() * 3 + STACKED_GLYPH.roundToPx() }
-    return rememberLargestSize(MaterialTheme.typography.labelSmall, labels to width) { sized ->
+    return rememberLargestSize(MaterialTheme.typography.labelSmall, Triple(widthOf, labels, width)) { sized ->
         labels.all { (label, after) -> widthOf(label, sized) <= width - beside - after }
     }
 }

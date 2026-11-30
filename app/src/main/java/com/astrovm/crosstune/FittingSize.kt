@@ -5,6 +5,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 
@@ -17,7 +18,7 @@ internal fun rememberTextWidth(): (String, TextStyle) -> Int {
 
 /**
  * The largest size, from [style]'s own down to the size it has at the usual font, at which [fits] holds for it: the first of its
- * sizes, a step smaller each, that does; the smallest where none does. [key] is what [fits] depends on besides the style.
+ * sizes, a step smaller each, that does; the smallest where none does. [key] is what [fits] depends on besides the style and the density, as the text measurer it asks.
  */
 @Composable
 internal fun rememberLargestSize(style: TextStyle, key: Any?, fits: (TextStyle) -> Boolean): TextUnit {
@@ -28,10 +29,13 @@ internal fun rememberLargestSize(style: TextStyle, key: Any?, fits: (TextStyle) 
 /** [rememberLargestSize] for a font that is [fontScale] times the usual. */
 internal fun largestSize(style: TextStyle, fontScale: Float, fits: (TextStyle) -> Boolean): TextUnit {
     val largest = style.fontSize.value
-    val smallest = minOf(largest / fontScale, largest)
+    val smallest = smallestSize(style, fontScale).value
     val sizes = (0..((largest - smallest) / SIZE_STEP).toInt()).map { largest - it * SIZE_STEP }
     return (sizes.firstOrNull { size -> fits(style.copy(fontSize = size.sp)) } ?: smallest).sp
 }
+
+/** The smallest size [largestSize] gives [style]: the one it has at the usual font, which is its own where the font is the usual or smaller. */
+internal fun smallestSize(style: TextStyle, fontScale: Float): TextUnit = minOf(style.fontSize.value / fontScale, style.fontSize.value).sp
 
 /** How much smaller each try at a size is, in sp. */
 private const val SIZE_STEP = 0.25f
@@ -42,6 +46,13 @@ private const val SIZE_STEP = 0.25f
  */
 internal fun valueSize(value: String, style: TextStyle, room: Int, fontScale: Float, widthOf: (String, TextStyle) -> Int): TextUnit =
     largestSize(style, fontScale) { sized -> value.replace("-", "- ").split(' ').all { widthOf(it, sized) <= room } }
+
+/**
+ * Whether a [value] drawn in [size] may be hyphenated by Android. Its own hyphen is a place to break only where hyphenation is on, as Android
+ * keeps "App-Sprache" on one line otherwise, so a value with one has it on. Any other has it on only at the [smallest] size, where a word that
+ * does not fit would be cut off: above that, its words fit whole, and no letter of one is to be left at a line's end.
+ */
+internal fun valueHyphens(value: String, size: TextUnit, smallest: TextUnit): Hyphens = if (size == smallest || '-' in value) Hyphens.Auto else Hyphens.None
 
 /** [valueSize] for the font in use, worked out again only when the value, its room or the style changes. */
 @Composable

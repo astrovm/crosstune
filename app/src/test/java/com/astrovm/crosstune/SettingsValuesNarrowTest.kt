@@ -103,6 +103,7 @@ class SettingsValuesNarrowTest {
         }
         val drawn = mutableListOf<androidx.compose.ui.text.TextLayoutResult>().also { value.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.single()
         assertEquals("the value is not in the smallest size", 7f, drawn.layoutInput.style.fontSize.value, 0.01f)
+        assertEquals("the value may not be hyphenated at the smallest size", androidx.compose.ui.text.style.Hyphens.Auto, drawn.layoutInput.style.hyphens)
         assertTrue("$name is on ${drawn.lineCount} line, not hyphenated", drawn.lineCount > 1)
         assertEquals("a letter of $name is cut off", name, (0 until drawn.lineCount).joinToString("") { name.substring(drawn.getLineStart(it), drawn.getLineEnd(it, visibleEnd = true)) })
         assertTrue("no line of $name ends in a drawn hyphen", (0 until drawn.lineCount - 1).any { drawn.getLineRight(it) - drawn.getLineLeft(it) > drawn.lettersWide(it) + 0.5f })

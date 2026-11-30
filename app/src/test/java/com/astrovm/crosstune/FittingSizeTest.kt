@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.sp
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
@@ -54,5 +55,16 @@ class FittingSizeTest {
     fun aRoomNoSizeFitsGivesTheSmallestSizeWhichIsTheSizeAtTheUsualFont() {
         measure()
         assertEquals((style.fontSize.value / fontScale).sp, valueSize("Kingdom", style, 1, fontScale, widthOf))
+    }
+
+    /** Android breaks at a value's own hyphen only with hyphenation on, and hyphenates a word of its own only where not even the smallest size fits it. */
+    @Test
+    fun aValueIsHyphenatedAtItsOwnHyphenAndAtTheSmallestSizeAndNotOtherwise() {
+        measure()
+        val smallest = smallestSize(style, fontScale)
+        assertEquals((style.fontSize.value / fontScale).sp, smallest)
+        assertEquals(Hyphens.Auto, valueHyphens("App-Sprache", style.fontSize, smallest))
+        assertEquals(Hyphens.Auto, valueHyphens("Kingdom", smallest, smallest))
+        assertEquals(Hyphens.None, valueHyphens("Kingdom", style.fontSize, smallest))
     }
 }

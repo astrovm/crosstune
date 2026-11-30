@@ -70,7 +70,8 @@ private class LabelAndValuePolicy(private val gap: Dp) : MultiContentMeasurePoli
 /**
  * A [LabelAndValue]'s value: its [mark] if it has one, its [words] and its [chevron] in a row, the mark and the chevron measured first, so
  * the words get what they leave of the row: [words] is handed that room, in pixels, and as many lines as it needs keep the chevron after
- * them. [oneLine] is how wide the words are on a line, for a row that is asked how wide it would like to be.
+ * them. [oneLine] is how wide the words are on a line, for a row that is asked how wide it would like to be. It reads only what it's
+ * handed, so it's never redrawn alone.
  */
 @NonRestartableComposable
 @Composable
@@ -83,7 +84,7 @@ private class MarkedValuePolicy(private val oneLine: Int) : MultiContentMeasureP
         val mark = measurables[0].firstOrNull()?.measure(Constraints())
         val chevron = measurables[1].single().measure(Constraints())
         val taken = (mark?.width ?: 0) + chevron.width
-        val words = measurables[2].single().measure(Constraints(maxWidth = (constraints.maxWidth - taken).coerceAtLeast(0)))
+        val words = measurables[2].single().measure(Constraints(maxWidth = if (constraints.hasBoundedWidth) (constraints.maxWidth - taken).coerceAtLeast(0) else Constraints.Infinity))
         val height = maxOf(mark?.height ?: 0, chevron.height, words.height).coerceAtLeast(constraints.minHeight)
         return layout((taken + words.width).coerceIn(constraints.minWidth, constraints.maxWidth), height) {
             mark?.placeRelative(0, Alignment.CenterVertically.align(mark.height, height))
@@ -92,6 +93,8 @@ private class MarkedValuePolicy(private val oneLine: Int) : MultiContentMeasureP
         }
     }
 
+    // The narrowest it can be is as wide as it is on a line: how the words wrap is only known once they are measured in a room, so no parent is
+    // told they can, and none asks (a row beside its name measures the widest; a row under it hands the room).
     override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<List<IntrinsicMeasurable>>, height: Int): Int = maxIntrinsicWidth(measurables, height)
 
     override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<List<IntrinsicMeasurable>>, height: Int): Int =

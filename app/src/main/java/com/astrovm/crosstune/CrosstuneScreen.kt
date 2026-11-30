@@ -164,6 +164,7 @@ internal const val RESULT_TAG = "result"
 internal const val PRACTICE_BADGE_TAG = "practice-badge"
 internal const val RESULT_TEXT_TAG = "result-text"
 internal const val DEFAULT_MENU_TAG = "default_destination"
+internal const val MENU_VALUE_TAG = "menu-value"
 internal const val NOW_PLAYING_TAG = "now_playing"
 
 /** What the main screen keeps of where the remote goes back to there, for a player that closes to hand it to the bar. */

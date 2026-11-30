@@ -1,6 +1,11 @@
 package com.astrovm.crosstune
 
 import androidx.compose.foundation.layout.Box
+import org.junit.Assert.assertTrue
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.material3.Text
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -87,5 +92,24 @@ class MarkedValueTest {
         val dp = with(composeRule.density) { 1.dp.toPx() }
         val top = composeRule.onNodeWithTag("words").fetchSemanticsNode().boundsInRoot.top - composeRule.onNodeWithTag("row").fetchSemanticsNode().boundsInRoot.top
         assertEquals(10f * dp, top, 0.5f)
+    }
+
+    /** A row that is as wide as it likes, as one in a horizontal scroll is, gives the words as much room as they ask: on one line, and no room is worked out of what has no end. */
+    @Test
+    fun aRowWithNoLimitToItsWidthLaysItsWordsOutOnOneLine() {
+        var room = -1
+        composeRule.setContent {
+            Box(Modifier.width(100.dp).horizontalScroll(rememberScrollState())) {
+                MarkedValue(oneLine = 0, mark = null, chevron = { Box(Modifier.size(6.dp)) }) { given ->
+                    room = given
+                    Text("one two three four five six seven eight nine ten", modifier = Modifier.testTag("words"))
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(Constraints.Infinity, room)
+        val drawn = composeRule.onNodeWithTag("words").textLayout()
+        assertEquals(1, drawn.lineCount)
+        assertTrue("the words are ${drawn.size.width} px wide, in a row of 100 dp", drawn.size.width > with(composeRule.density) { 100.dp.toPx() })
     }
 }
