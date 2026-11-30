@@ -166,6 +166,7 @@ import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -2105,14 +2106,26 @@ internal fun <T> whilePlaying(following: Following, of: Any?, changesAt: (Long) 
     val change by rememberUpdatedState(changesAt)
     val clock = following.clock
     fun now() = latest(clock.positionAt(SystemClock.elapsedRealtime()))
-    val first = remember { now() }
-    return produceState(first, clock, of) {
+    return produceFreshState({ at(clock.positionAt(SystemClock.elapsedRealtime())) }, clock, of) {
+        // The screen can take a while to start this, and the song plays on meanwhile.
         value = now()
         while (true) {
             delay(clock.untilMs(SystemClock.elapsedRealtime()) { change(it) } ?: break)
             value = now()
         }
     }
+}
+
+/**
+ * As [produceState], but made afresh when [keys] change, from [initial]: the composition they change in
+ * reads what's made for them, never what was made for the ones before, such as a line of the song
+ * before, which the next song may not have.
+ */
+@Composable
+internal fun <T> produceFreshState(initial: () -> T, vararg keys: Any?, producer: suspend MutableState<T>.() -> Unit): State<T> {
+    val state = remember(*keys) { mutableStateOf(initial()) }
+    LaunchedEffect(state) { state.producer() }
+    return state
 }
 
 /**

@@ -111,9 +111,48 @@ class FollowsTheSongTest {
         assertTrue("Asked where the song is $asked times in $ms ms", asked < ms / 10)
     }
 
+    /**
+     * The next frame only, after what the test changed: what's composed as soon as the change shows,
+     * before anything the change started has run.
+     */
+    private fun nextFrame() {
+        Snapshot.sendApplyNotifications()
+        HeldSystemClock.moveOn(FRAME_MS)
+        compose.mainClock.advanceTimeByFrame()
+    }
+
+    /** [count] lines of [song], one each 3 s from the start. */
+    private fun linesOf(song: String, count: Int) = (0 until count).map { LyricLine(it * 3_000L, "$song line $it") }
+
+    @Test
+    fun whatFollowsTheSongIsMadeForTheSongItsComposedWithFromTheFirstFrame() {
+        var song by mutableStateOf("Old")
+        val composed = mutableListOf<String>()
+        following = pausedAt(158_000)
+        show {
+            val made = rememberWhilePlaying(following, song, { null }) { position -> "$song at ${position / 1_000}" }
+            composed += "$song: $made"
+        }
+        // The app goes on to the next song: its clock and what's made of it change together.
+        song = "New"
+        following = pausedAt(1_000)
+        settles()
+        assertEquals(listOf("Old: Old at 158", "New: New at 1"), composed.distinct())
+    }
+
     private fun exists(text: String) = compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     // The bar at the bottom of the main screen.
+
+    @Test
+    fun theBarsLineStartsTheNextSongWhereThatSongIsFromTheFirstFrame() {
+        following = pausedAt(158_000)
+        bar()
+        assertPlayed(158_000, of = 200_000)
+        following = pausedAt(1_200)
+        nextFrame()
+        assertPlayed(1_200, of = 200_000)
+    }
 
     private fun bar(lengthMs: Long? = null) = show {
         CrosstuneScreen(UiState(playingNow = following?.let { NowPlaying(MusicMetadata("Song", "Band", lengthMs = lengthMs), it) }), ScreenActions())
@@ -197,11 +236,17 @@ class FollowsTheSongTest {
     // The player.
 
     /** The player, with [lines] timed by ear as [byEar] says, and the colors of a line sung and of one not. */
-    private fun player(lines: List<LyricLine> = emptyList(), phone: Phone = Phone.OTHER, onSeek: (Long) -> Unit = {}) = show {
-        sungInk = MaterialTheme.colorScheme.onSurface
-        waitingInk = MaterialTheme.colorScheme.onSurfaceVariant
-        PlayerScreen(UiState(canFollowApps = true, phone = phone, linesEarlyMs = 0, player = PlayerState(MusicMetadata("Song", "Band"), null, following = following, lines = lines, linesByEar = byEar)), ScreenActions(onPlayerSeek = onSeek))
+    private fun player(lines: List<LyricLine> = emptyList(), phone: Phone = Phone.OTHER, onSeek: (Long) -> Unit = {}) {
+        playerLines = lines
+        show {
+            sungInk = MaterialTheme.colorScheme.onSurface
+            waitingInk = MaterialTheme.colorScheme.onSurfaceVariant
+            PlayerScreen(UiState(canFollowApps = true, phone = phone, linesEarlyMs = 0, player = PlayerState(MusicMetadata("Song", "Band"), null, following = following, lines = playerLines, linesByEar = byEar)), ScreenActions(onPlayerSeek = onSeek))
+        }
     }
+
+    /** The player's song's words, which change as the app goes on to another song. */
+    private var playerLines by mutableStateOf(emptyList<LyricLine>())
 
     private var sungInk = Color.Unspecified
     private var waitingInk = Color.Unspecified
@@ -377,6 +422,35 @@ class FollowsTheSongTest {
         assertEquals(listOf(1L, 2L, 3L, 4L), seen.map { it.toLong() / 1_000 })
     }
 
+    @Test
+    fun thePlayersClockAndSliderStartTheNextSongWhereThatSongIsFromTheFirstFrame() {
+        following = pausedAt(158_000)
+        player()
+        assertTrue(exists("2:38"))
+        following = pausedAt(1_000)
+        nextFrame()
+        assertFalse(exists("2:38"))
+        assertTrue(exists("0:01"))
+        assertEquals(1_000f, slider())
+    }
+
+    @Test
+    fun thePlayersPeekGoesOnToANextSongWithFewerLinesThanTheOneBeforeHadSung() {
+        // Far into a long song, past where the next song's words end, as when Spotify went on in issue 1358.
+        following = pausedAt(158_000)
+        player(linesOf("Old", 60))
+        assertTrue(exists("Old line 52"))
+        // The app goes on to the next song, with its words there at once: the peek shows its first line from the first frame.
+        playerLines = linesOf("New", 42)
+        following = pausedAt(0)
+        nextFrame()
+        assertTrue(exists("New line 0"))
+        // Once the line before has faded out, the next song's first line is all there is.
+        passes(FADE_MS)
+        assertTrue(exists("New line 0"))
+        assertFalse(exists("Old line 52"))
+    }
+
     private val peekLines = listOf(LyricLine(1_000, "One"), LyricLine(20_000, "Two"), LyricLine(40_000, "Three"))
 
     @Test
@@ -478,7 +552,16 @@ class FollowsTheSongTest {
     /** Whether [lyricLines] are timed by the singing heard, the words found having no timing. */
     private var byEar by mutableStateOf(false)
 
-    private fun words(chords: ChordsState = ChordsState()) = show {
+    /** The chords [words] shows, which change as the app goes on to another song. */
+    private var wordsChords by mutableStateOf(ChordsState())
+
+    private fun words(chords: ChordsState = ChordsState()) {
+        wordsChords = chords
+        show { WordsScreen() }
+    }
+
+    @Composable
+    private fun WordsScreen() {
         LyricsScreen(
             UiState(
                 lyricsFor = MusicMetadata("River Road", "The Walkers"),
@@ -487,7 +570,7 @@ class FollowsTheSongTest {
                 lyricsTimedByEar = byEar,
                 following = following,
                 canFollowApps = true,
-                chords = chords,
+                chords = wordsChords,
                 // Lit on the voice, and none ahead, so the times here are when each line and word lights.
                 linesEarlyMs = 0,
                 nextLineAheadMs = 0
@@ -526,6 +609,31 @@ class FollowsTheSongTest {
         assertEquals("Walking down ".length, litLetters(lines[0].text))
         passesAskingRarely(1_000)
         assertEquals("Walking down the river ".length, litLetters(lines[0].text))
+    }
+
+    @Test
+    fun theWordsOfTheNextSongLightAsItsSungFromTheFirstFrame() {
+        following = pausedAt(2_400)
+        words()
+        assertEquals("Walking down the river ".length, litLetters(lines[0].text))
+        // The next song starts with a line timed word by word too, a word into it.
+        val next = LyricLine(1_000, "Rolling on the water", listOf(TimedWord(1_000, "Rolling "), TimedWord(2_000, "on "), TimedWord(3_000, "the "), TimedWord(4_000, "water")))
+        lyricLines = listOf(next)
+        following = pausedAt(1_500)
+        nextFrame()
+        assertEquals("Rolling ".length, litLetters(next.text))
+    }
+
+    @Test
+    fun theChordPlayedIsTheNewOneFromTheFirstFrameOnceTheWordsAreTimedAgain() {
+        following = pausedAt(1_700)
+        words(ChordsState(on = true, sheet = sheet))
+        assertEquals(1, chordLit())
+        // Its words lined up to the singing again, the line still starting when it did: "down" is sung later.
+        lyricLines = listOf(lines[0].copy(words = lines[0].words.map { if (it.timeMs == 1_000L) it else it.copy(timeMs = it.timeMs + 500) })) + lines.drop(1)
+        nextFrame()
+        assertEquals(0, lineOf(lines[0].text).config[ChordLit])
+        assertEquals("Walking ".length, litLetters(lines[0].text))
     }
 
     @Test
