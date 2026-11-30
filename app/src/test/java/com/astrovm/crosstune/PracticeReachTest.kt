@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getBoundsInRoot
@@ -28,7 +29,9 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -39,6 +42,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import kotlin.time.Duration.Companion.seconds
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -59,8 +63,10 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "es-w411dp-h891dp-xxhdpi")
 class PracticeReachTest {
 
+    // Bounded well under the 60 s Compose waits by default: a screen that throws as it's drawn leaves it waiting to the
+    // end, and these take a few seconds each.
     @get:Rule
-    val composeRule = createComposeRule()
+    val composeRule = createComposeRule(ComposeUiTestConfig(testTimeout = 20.seconds))
 
     private lateinit var view: View
     private var state by mutableStateOf(UiState())
@@ -241,6 +247,17 @@ class PracticeReachTest {
     @Test
     @Config(fontScale = 3.2f)
     fun theListIsWholeAtTheLargestFont() = theListWhole()
+
+    @Test
+    fun aSongsPencilOpensItsLinesToChoose() {
+        listed = true
+        state = UiState(savedLines = listOf(line, line.copy(text = "otra línea")), cardTypes = kinds)
+        start()
+        // The list names the song; its lines are in its sheet.
+        composeRule.onNodeWithText("otra línea").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(string(R.string.choose_lines)).performClick()
+        composeRule.onNodeWithText("otra línea").assertExists()
+    }
 
     @Test
     @Config(qualifiers = "es-w320dp-h640dp-xhdpi", fontScale = 3.2f)

@@ -121,6 +121,26 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void whatShowsUnderASwipedRowIsDecorationButTheRowIsNot() {
+        String list = "com/astrovm/crosstune/PracticeListKt";
+        String file = "PracticeList.kt";
+        String swiped = "(Landroidx/compose/material3/SwipeToDismissBoxState;Landroidx/compose/foundation/layout/RowScope;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;";
+        String row = "(Lcom/astrovm/crosstune/PracticeSong;Lcom/astrovm/crosstune/ScreenActions;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;";
+        String under = "removed call to com/astrovm/crosstune/CrosstuneScreenKt::RemoveBackground";
+        assertTrue(AppMutationExclusions.ignore(changedCall(list, file, "PracticeList$lambda$19$1$1", swiped, under)));
+        assertTrue(AppMutationExclusions.ignore(changedCall(list, file, "PracticeList$lambda$19$1$1", swiped, "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(list, file, "PracticeList$lambda$19$1$3$3", row, "negated conditional")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(list, file, "PracticeList$lambda$19$1$3$3", row, "removed call to com/astrovm/crosstune/ComponentsKt::CoverArt-942rkJo")));
+        String rule = "removed call to androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo";
+        assertTrue(AppMutationExclusions.ignore(changedCall(list, file, "PracticeList$lambda$19", rule)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(list, file, "PracticeRow", rule)));
+        String singletons = "com/astrovm/crosstune/ComposableSingletons$PracticeListKt";
+        String glyph = "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc";
+        assertTrue(AppMutationExclusions.ignore(changedCall(singletons, file, "lambda_1062934023$lambda$0", glyph)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(singletons, file, "lambda_1062934024$lambda$0", glyph)));
+    }
+
+    @Test
     public void aTestAccessorDoesNotExcludeTheAppsAccessToTheSameValue() {
         String activity = "com/astrovm/crosstune/MainActivity";
         String file = "MainActivity.kt";

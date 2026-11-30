@@ -78,6 +78,7 @@ final class AppMutationExclusions {
                 mutation.getClassName().asInternalName().endsWith("/ComposableSingletons$FloatingLyricsKt") &&
                     change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-");
             case "LyricsScreen.kt" -> lyricsDecoration(method, change);
+            case "PracticeList.kt" -> practiceListDecoration(mutation, method, change);
             // These glyphs mark already-labelled settings and alerts. Their words and actions stay in scope.
             case "SettingsScreen.kt" -> LABELLED_SETTINGS_ICONS.contains(method) && appIcon(change);
             case "CrosstuneScreen.kt" -> (method.equals("NoticeStrip$lambda$0") || method.equals("ErrorCard$lambda$1")) && appIcon(change) ||
@@ -178,6 +179,22 @@ final class AppMutationExclusions {
         return method.equals("layerChipPaint") ||
             method.startsWith("ReportOffer$") &&
                 change.equals(CALL + "androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha");
+    }
+
+    private static boolean practiceListDecoration(MutationDetails mutation, String method, String change) {
+        String owner = mutation.getClassName().asInternalName();
+        // The glyph beside the all songs row's words, and the rule under that row. The rows and their taps stay in scope.
+        return owner.equals("com/astrovm/crosstune/ComposableSingletons$PracticeListKt") && method.equals("lambda_1062934023$lambda$0") && appIcon(change) ||
+            owner.equals("com/astrovm/crosstune/PracticeListKt") && method.startsWith("PracticeList$lambda$") &&
+                change.equals(CALL + "androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo") ||
+            swipedRowBackground(mutation, change);
+    }
+
+    private static boolean swipedRowBackground(MutationDetails mutation, String change) {
+        // What shows under a row only while it's swiped away. The removal, its undo and the screen reader action stay in scope.
+        return mutation.getId().getLocation().getMethodDesc().startsWith(
+            "(Landroidx/compose/material3/SwipeToDismissBoxState;Landroidx/compose/foundation/layout/RowScope;") &&
+            (change.equals("negated conditional") || change.equals(CALL + "com/astrovm/crosstune/CrosstuneScreenKt::RemoveBackground"));
     }
 
     private static boolean appIcon(String change) {
