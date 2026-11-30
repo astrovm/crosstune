@@ -12,10 +12,12 @@ import java.util.concurrent.TimeUnit
  * to them changes, doesn't fail the wait at once. Compose keeps the exception for after the wait, and the broken
  * composition still asks to be composed, so the wait spins until Espresso's master idling policy gives up, 60 s by
  * default. Under PIT that's longer than a test is given, and a change that breaks the screen was counted as timed
- * out, not caught (PR #1326, `PlayButton`). 10 s still fails a broken screen well inside PIT's time for a test.
+ * out, not caught (PR #1326, `PlayButton`). 15 s still fails a broken screen inside PIT's time for a test, which is
+ * 30 s over its usual time.
  *
  * On a 4-core machine the suite's longest wait, the first screen [CardButtonsLayoutTest] draws, took 2.4 to 3.3 s and
- * was the only one over 2 s, so 10 s leaves it 3 times that.
+ * was the only one over 2 s. 15 s leaves it 4.5 times that, for a machine that's busy with other builds: a wait cut
+ * short there fails a test that's right, and under PIT counts a change as caught that isn't.
  */
 class ComposeIdleLimit : TestEnvironmentLifecyclePlugin {
     override fun onSetupApplicationState() {
@@ -23,6 +25,6 @@ class ComposeIdleLimit : TestEnvironmentLifecyclePlugin {
     }
 
     companion object {
-        const val IDLE_LIMIT_S = 10L
+        const val IDLE_LIMIT_S = 15L
     }
 }
