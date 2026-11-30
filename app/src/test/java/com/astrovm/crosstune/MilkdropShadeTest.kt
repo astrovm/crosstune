@@ -16,7 +16,7 @@ import org.robolectric.annotation.Implements
 
 /** The shade over MilkDrop changes the frame the reader sees, without changing how the next one is drawn. */
 @RunWith(RobolectricTestRunner::class)
-@Config(shadows = [MilkdropShadeTest.FrameGl::class])
+@Config(shadows = [MilkdropShadeTest.FrameGl::class, MilkdropShadeTest.VertexArrays::class])
 class MilkdropShadeTest {
     private val app = ApplicationProvider.getApplicationContext<Context>()
 
@@ -40,6 +40,9 @@ class MilkdropShadeTest {
 
         milkdrop.darken(shade = 0f, ceiling = 1f)
         assertEquals(listOf(0.375f, 0.125f, 0.25f), FrameGl.frame)
+        // The neutral shade and ceiling don't use a draw. The two passes for the first
+        // frame and one for the next are all the GPU gets.
+        assertEquals(3, FrameGl.draws)
     }
 
     @Test
@@ -50,6 +53,7 @@ class MilkdropShadeTest {
         milkdrop.darken(shade = 0f, ceiling = 0.5f)
         assertEquals(listOf(0.75f, 0.25f, 0.5f), FrameGl.frame)
         assertFalse(FrameGl.blended)
+        assertEquals(0, FrameGl.draws)
 
         FrameGl.rejectShader = false
         milkdrop.darken(shade = 0f, ceiling = 0.5f)
@@ -65,11 +69,14 @@ class MilkdropShadeTest {
             var program = 0
             var linkedPrograms = 0
             var rejectShader = false
+            var draws = 0
+            var vertexArray = 9
             private var equation = GLES30.GL_FUNC_ADD
             private var blend = 0 to 0
             private var ink = listOf(0f, 0f, 0f)
             private var alpha = 0f
             private var framebuffer = 1
+            private var frameViewport = false
             private val sources = mutableSetOf<Int>()
             private val compiled = mutableSetOf<Int>()
             private val attached = mutableSetOf<Int>()
@@ -81,11 +88,14 @@ class MilkdropShadeTest {
                 program = 0
                 linkedPrograms = 0
                 rejectShader = false
+                draws = 0
+                vertexArray = 9
                 equation = GLES30.GL_FUNC_ADD
                 blend = GLES30.GL_ONE to GLES30.GL_ZERO
                 ink = listOf(0f, 0f, 0f)
                 alpha = 0f
                 framebuffer = 1
+                frameViewport = false
                 sources.clear()
                 compiled.clear()
                 attached.clear()
@@ -106,6 +116,9 @@ class MilkdropShadeTest {
             }
             @JvmStatic @Implementation fun glGetUniformLocation(program: Int, name: String) = if (program == 1 && linked && name == "shadeColor") 2 else -1
             @JvmStatic @Implementation fun glBindFramebuffer(target: Int, value: Int) { if (target == GLES30.GL_FRAMEBUFFER) framebuffer = value }
+            @JvmStatic @Implementation fun glViewport(x: Int, y: Int, width: Int, height: Int) {
+                frameViewport = x == 0 && y == 0 && width >= 0 && height >= 0
+            }
             @JvmStatic @Implementation fun glUseProgram(value: Int) { program = value }
             @JvmStatic @Implementation fun glEnable(what: Int) { if (what == GLES30.GL_BLEND) blended = true }
             @JvmStatic @Implementation fun glDisable(what: Int) { if (what == GLES30.GL_BLEND) blended = false }
@@ -118,7 +131,8 @@ class MilkdropShadeTest {
                 }
             }
             @JvmStatic @Implementation fun glDrawArrays(mode: Int, start: Int, count: Int) {
-                if (!linked || program != 1 || framebuffer != 0 || mode != GLES30.GL_TRIANGLES || start != 0 || count != 3) return
+                draws++
+                if (!linked || program != 1 || framebuffer != 0 || !frameViewport || vertexArray != 0 || mode != GLES30.GL_TRIANGLES || start != 0 || count != 3) return
                 frame = frame.zip(ink) { current, next ->
                     when {
                         !blended -> next
@@ -128,6 +142,14 @@ class MilkdropShadeTest {
                     }
                 }
             }
+        }
+    }
+
+    /** OpenGL ES 3 keeps its vertex-array binding separately from the older drawing API. */
+    @Implements(GLES30::class)
+    class VertexArrays {
+        companion object {
+            @JvmStatic @Implementation fun glBindVertexArray(array: Int) { FrameGl.vertexArray = array }
         }
     }
 }
