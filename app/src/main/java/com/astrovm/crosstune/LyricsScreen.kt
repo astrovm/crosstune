@@ -974,15 +974,15 @@ private fun LearnMenu(open: Boolean, state: UiState, actions: ScreenActions) {
             learning, actions, state.wordsCentered, folded = true,
             // What's set once and left waits with the sizes, so the menu fits over the words without scrolling.
             more = {
-                if (learning.translation) UntranslatedRow(learning.untranslated, actions.onUntranslatedChange, inset = 0.dp)
-                LinesEarlyRow(state.linesEarlyMs, actions.onLinesEarlyChange, inset = 0.dp)
+                if (learning.translation) UntranslatedRow(learning.untranslated, actions.onUntranslatedChange)
+                LinesEarlyRow(state.linesEarlyMs, actions.onLinesEarlyChange)
             }
         ) {
             // Under the layer they change: the language the words are put into, and who translates.
             if (learning.translation) {
-                TranslateIntoRow(learning.into, actions.onTranslateIntoChange, inset = 0.dp)
+                TranslateIntoRow(learning.into, actions.onTranslateIntoChange)
                 // Signed in with ChatGPT, it or Google Translate; without, Google Translate is all there is.
-                if (state.chatGpt.email != null) TranslationSourceRow(learning.chatGptTranslation, actions.onChatGptTranslationChange, inset = 0.dp)
+                if (state.chatGpt.email != null) TranslationSourceRow(learning.chatGptTranslation, actions.onChatGptTranslationChange)
             }
         }
     }
@@ -1009,26 +1009,9 @@ internal fun WordsOptions(
         MenuCaption(R.string.lyrics_show_as)
         WordsAsPicker(script, learning.showsAs, actions.onWordsAsChange, learning.fromRomaji)
     }
-    // Readings go over words as written, in the scripts that read otherwise; Latin letters, over any that aren't in them.
+    // Readings go over words as written, in the scripts that read otherwise.
     val readings = (script == Script.JAPANESE || script == Script.CHINESE) && learning.showsAs == WordsAs.WRITTEN
-    val latin = script != null && learning.showsAs != WordsAs.LATIN
-    // Named as "Show as" is, so Latin letters here read as a line added, not as the words shown another way.
-    if (script != null) MenuCaption(R.string.lyrics_add)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-        if (readings) {
-            LayerChip(stringResource(R.string.lyrics_reading_options), R.string.lyrics_readings, learning.readings, actions.onReadingsChange, Modifier.weight(1f)) {
-                Text(if (script == Script.JAPANESE) "あ" else "拼", style = MaterialTheme.typography.titleMedium)
-            }
-        }
-        if (latin) {
-            LayerChip(stringResource(R.string.lyrics_display_latin), R.string.lyrics_romanized, learning.romanized, actions.onRomanizedChange, Modifier.weight(1f)) {
-                Text("Aa", style = MaterialTheme.typography.titleMedium)
-            }
-        }
-        LayerChip(stringResource(R.string.lyrics_translation), R.string.lyrics_translation, learning.translation, actions.onTranslationChange, Modifier.weight(1f)) {
-            AppIcon(R.drawable.ic_translate, contentDescription = null, modifier = Modifier.size(22.dp))
-        }
-    }
+    LayerChips(learning, actions, readings)
     if (script == Script.JAPANESE && (learning.romanized || learning.showsAs == WordsAs.LATIN)) {
         MenuSwitch(R.string.lyrics_romaji_typed, learning.romajiTyped, style = MaterialTheme.typography.bodyMedium, onChange = actions.onRomajiTypedChange)
     }
@@ -1037,6 +1020,29 @@ internal fun WordsOptions(
     }
     underLayers()
     WordsSizes(learning, actions, centered, readings && learning.readings, folded, more)
+}
+
+/** What can be added to the words, a chip each: [readings] over them, Latin letters over any that aren't in them, and a translation. */
+@Composable
+private fun LayerChips(learning: Learning, actions: ScreenActions, readings: Boolean) {
+    val script = learning.script
+    // Named as "Show as" is, so Latin letters here read as a line added, not as the words shown another way.
+    if (script != null) MenuCaption(R.string.lyrics_add)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        if (readings) {
+            LayerChip(stringResource(R.string.lyrics_reading_options), R.string.lyrics_readings, learning.readings, actions.onReadingsChange, Modifier.weight(1f)) {
+                Text(if (script == Script.JAPANESE) "あ" else "拼", style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        if (script != null && learning.showsAs != WordsAs.LATIN) {
+            LayerChip(stringResource(R.string.lyrics_display_latin), R.string.lyrics_romanized, learning.romanized, actions.onRomanizedChange, Modifier.weight(1f)) {
+                Text("Aa", style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        LayerChip(stringResource(R.string.lyrics_translation), R.string.lyrics_translation, learning.translation, actions.onTranslationChange, Modifier.weight(1f)) {
+            AppIcon(R.drawable.ic_translate, contentDescription = null, modifier = Modifier.size(22.dp))
+        }
+    }
 }
 
 /** How big each layer is and where the words sit, then [more]; [folded], behind one row until it's tapped, so the menu stays short. */

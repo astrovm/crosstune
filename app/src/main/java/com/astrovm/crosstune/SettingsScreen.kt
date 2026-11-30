@@ -517,12 +517,12 @@ private fun FrontendSiteRow(web: Destination.Alternative, onChange: (String) -> 
 
 /** Where lyrics are translated, signed in with ChatGPT: by ChatGPT, or by Google Translate. */
 @Composable
-internal fun TranslationSourceRow(chatGpt: Boolean, onSelect: (Boolean) -> Unit, inset: Dp = 20.dp) = ChoiceRow(
+internal fun TranslationSourceRow(chatGpt: Boolean, onSelect: (Boolean) -> Unit) = ChoiceRow(
     label = stringResource(R.string.setting_translation_server),
     choices = listOf(true to CHATGPT, false to GOOGLE_TRANSLATE),
     selected = chatGpt,
     onSelect = onSelect,
-    inset = inset,
+    inset = 0.dp,
     mark = { chatGpt, inList ->
         AppIcon(if (chatGpt) R.drawable.ic_translator_chatgpt else R.drawable.ic_translator_google, contentDescription = null, modifier = Modifier.size(if (inList) 20.dp else 18.dp))
     }
@@ -674,9 +674,9 @@ internal fun VisualsChangeRow(changeMs: Long, onChange: (Long) -> Unit, modifier
  * before, with what it's set to beside it.
  */
 @Composable
-internal fun LinesEarlyRow(earlyMs: Long, onChange: (Long) -> Unit, inset: Dp = 20.dp) {
+internal fun LinesEarlyRow(earlyMs: Long, onChange: (Long) -> Unit) {
     val format = android.icu.text.MeasureFormat.getInstance(LocalConfiguration.current.locales[0], android.icu.text.MeasureFormat.FormatWidth.SHORT)
-    StepsRow(stringResource(R.string.setting_lines_early), format.format(Measure(earlyMs / 1000.0, MeasureUnit.SECOND)), LINES_EARLY_STEPS, earlyMs, onChange, inset = inset)
+    StepsRow(stringResource(R.string.setting_lines_early), format.format(Measure(earlyMs / 1000.0, MeasureUnit.SECOND)), LINES_EARLY_STEPS, earlyMs, onChange, inset = 0.dp)
 }
 
 /** A setting picked from [steps] on a slider, labeled, with what it's set to, [shown], beside it. */
@@ -1609,7 +1609,7 @@ private val Palette.labelRes: Int
 
 /** Picks the language lyrics are translated into, or the app's own. */
 @Composable
-internal fun TranslateIntoRow(into: String?, onSelect: (String?) -> Unit, inset: Dp = 20.dp) {
+internal fun TranslateIntoRow(into: String?, onSelect: (String?) -> Unit) {
     val appLanguage = stringResource(R.string.translate_into_app_language)
     ChoiceRow(
         label = stringResource(R.string.setting_translate_into),
@@ -1617,21 +1617,21 @@ internal fun TranslateIntoRow(into: String?, onSelect: (String?) -> Unit, inset:
         selected = into,
         onSelect = onSelect,
         shown = into?.let(AppLanguage::displayName) ?: appLanguage,
-        inset = inset,
+        inset = 0.dp,
         mark = { tag, _ -> LanguageMark(tag) }
     )
 }
 
 /** Picks the languages the user reads, whose songs aren't translated: as many as they like, so the list stays open. */
 @Composable
-internal fun UntranslatedRow(untranslated: Set<String>, onChange: (Set<String>) -> Unit, inset: Dp = 20.dp) {
+internal fun UntranslatedRow(untranslated: Set<String>, onChange: (Set<String>) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     LabelAndValue(
         label = { LabelText(stringResource(R.string.setting_untranslated), style = MaterialTheme.typography.bodyLarge) },
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button) { expanded = true }
-            .padding(horizontal = inset, vertical = 16.dp)
+            .padding(vertical = 16.dp)
     ) {
         val none = stringResource(R.string.untranslated_none)
         Box {

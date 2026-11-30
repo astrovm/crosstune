@@ -191,7 +191,7 @@ class SettingsScreenTest {
     @Test
     fun theLanguagesLeftUntranslatedAreMarkedWithTheirFlagsToo() {
         // Over the words, where it's set.
-        composeRule.setContent { CrosstuneTheme { UntranslatedRow(emptySet(), {}, inset = 0.dp) } }
+        composeRule.setContent { CrosstuneTheme { UntranslatedRow(emptySet(), {}) } }
         composeRule.onNodeWithText(string(R.string.setting_untranslated)).performClick()
         composeRule.waitForIdle()
         val flags = AppLanguage.untranslatedTags.mapNotNull(AppLanguage::flag)
