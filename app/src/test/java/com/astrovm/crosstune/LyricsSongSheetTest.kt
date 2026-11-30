@@ -6,6 +6,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -90,6 +92,8 @@ class LyricsSongSheetTest {
         open()
         assertEquals(listOf("explain"), calls)
         compose.onNodeWithText("Words").performClick()
+        compose.onNodeWithText("Words").assertIsSelected()
+        compose.onNodeWithText("Meaning").assertIsNotSelected()
         compose.onNodeWithText("Artist").performClick()
         assertEquals(listOf("explain", "words", "artist"), calls)
     }
@@ -182,6 +186,7 @@ class LyricsSongSheetTest {
         compose.onNodeWithText("Yes.").assertExists()
         compose.onNodeWithText("Couldn't answer.").assertExists()
         compose.onAllNodesWithText("Your ChatGPT plan is used up for now.").assertCountEquals(1)
+        compose.onNode(waiting).assertExists()
         // One is being written, so another waits.
         compose.onNodeWithText("Ask about the song").performTextInput("Who wrote it?")
         compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
@@ -202,6 +207,7 @@ class LyricsSongSheetTest {
         val words = listOf(KeyWord("道", "みち", "road"), KeyWord("川", null, "river"))
         val saved = SavedLine("川", title = song.title, artist = song.artist)
         open(Learning(wordsToKnow = Asking(words)), saved = listOf(saved), tab = "Words")
+        compose.onNodeWithText("道").assertExists()
         compose.onNodeWithText("みち").assertExists()
         compose.onNodeWithText("road").assertExists()
         compose.onNodeWithContentDescription("Save 道").performClick()
@@ -303,6 +309,8 @@ class LyricsSongSheetTest {
     fun anArtistWithOnlyFactsShowsJustThem() {
         open(Learning(artist = LineExplanation(0, "Origin: Dublin", done = true)), tab = "Artist")
         compose.onNodeWithText("Dublin").assertExists()
+        // Not even an empty paragraph under them.
+        compose.onAllNodesWithText("").assertCountEquals(0)
     }
 
     @Test

@@ -97,6 +97,16 @@ class RubyLineTest {
     }
 
     @Test
+    fun aReadingIsCentredOverItsPieceButKeptWithinTheLine() {
+        assertEquals(40f, centeredStart(center = 50f, width = 20f, room = 100f))
+        // Near either edge, it's moved in rather than cut off.
+        assertEquals(0f, centeredStart(center = 5f, width = 20f, room = 100f))
+        assertEquals(80f, centeredStart(center = 95f, width = 20f, room = 100f))
+        // Wider than the line, it starts at the start.
+        assertEquals(0f, centeredStart(center = 50f, width = 120f, room = 100f))
+    }
+
+    @Test
     fun onlyRowsWithReadingsHaveRoomOverThem() {
         // Seven kanji and kana a row, at most: the last piece goes to the next row.
         val first = listOf(Ruby("夜空", "よぞら"), Ruby("にきらめく"), Ruby("星"))

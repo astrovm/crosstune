@@ -14,7 +14,9 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -526,6 +528,27 @@ class FollowsTheSongTest {
         assertEquals("Walking down ".length, litLetters(lines[0].text))
         passesAskingRarely(1_000)
         assertEquals("Walking down the river ".length, litLetters(lines[0].text))
+    }
+
+    /** How far down the words' list [text]'s line starts, in dp. */
+    private fun lineTop(text: String): Float {
+        val list = compose.onNode(hasScrollToIndexAction()).getBoundsInRoot().top
+        return (compose.onNode(hasTestTag(LYRIC_LINE_TAG) and hasText(text)).getBoundsInRoot().top - list).value
+    }
+
+    @Test
+    fun theLineSungIsScrolledToAThirdOfTheWayDownAndBackUpForTheFirstLine() {
+        lyricLines = (0 until 20).map { LyricLine(it * 4_000L, "Line $it") }
+        following = pausedAt(0)
+        words()
+        following = pausedAt(40_500)
+        passes(1_000)
+        // Under the list's own room at the top, lines above it to read back, and the rest for those to come.
+        assertEquals(24f + 160f, lineTop("Line 10"), 1f)
+        // Back on the first line, the list goes back to its top, as far as it goes.
+        following = pausedAt(500)
+        passes(1_000)
+        assertEquals(24f, lineTop("Line 0"), 1f)
     }
 
     @Test

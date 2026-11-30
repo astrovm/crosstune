@@ -408,6 +408,17 @@ class LyricsToolsTest {
     }
 
     @Test
+    fun aFingerPutDownBringsThemBackBeforeItsLifted() {
+        phone = Phone.OTHER
+        openLyrics()
+        awayFromTheTools()
+        composeRule.onRoot().performTouchInput { down(Offset(2f, 2f)) }
+        passes(1)
+        assertTrue(described(learn))
+        composeRule.onRoot().performTouchInput { up() }
+    }
+
+    @Test
     fun anotherAccessibilityServiceStillLetsThemGo() {
         // E.g. a password manager's, which leaves taps as they are.
         shadowOf(app.getSystemService(AccessibilityManager::class.java)).setEnabled(true)
@@ -440,6 +451,8 @@ class LyricsToolsTest {
         passes(SHOWN_MS + FADE_MS)
         assertFalse(described(about))
         assertFalse(described(learn))
+        // Handed up to the song's name, rather than left to wherever the bar's going drops it.
+        assertTrue(composeRule.onAllNodes(isFocused() and hasText("Band")).fetchSemanticsNodes().isNotEmpty())
         // Any key brings them back, and the words had the remote meanwhile, so it's not lost.
         composeRule.onAllNodes(isFocused())[0].performKeyInput { pressKey(Key.DirectionUp) }
         passes(1)
