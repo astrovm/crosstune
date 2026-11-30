@@ -42,3 +42,11 @@ private const val SIZE_STEP = 0.25f
  */
 internal fun valueSize(value: String, style: TextStyle, room: Int, fontScale: Float, widthOf: (String, TextStyle) -> Int): TextUnit =
     largestSize(style, fontScale) { sized -> value.replace("-", "- ").split(' ').all { widthOf(it, sized) <= room } }
+
+/** [valueSize] for the font in use, worked out again only when the value, its room or the style changes. */
+@Composable
+internal fun rememberValueSize(value: String, style: TextStyle, room: Int): TextUnit {
+    val widthOf = rememberTextWidth()
+    val fontScale = LocalDensity.current.fontScale
+    return remember(widthOf, value, style, room, fontScale) { valueSize(value, style, room, fontScale, widthOf) }
+}

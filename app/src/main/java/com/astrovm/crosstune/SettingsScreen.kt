@@ -121,11 +121,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.em
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
-import androidx.compose.ui.layout.SubcomposeLayout
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.runtime.NonRestartableComposable
-import androidx.compose.ui.unit.TextUnit
 
 @Composable
 internal fun SettingsScreen(
@@ -1521,48 +1517,33 @@ private fun MenuRow(
     var expanded by remember { mutableStateOf(false) }
     val usual = MaterialTheme.typography.bodyMedium
     val widthOf = rememberTextWidth()
-    // What the value's size is for a room, kept while how its words are measured, the style and the font stay (one key, so any of them clears it): the search tries a size at a time.
-    val sizes = remember(listOf(widthOf, usual, LocalDensity.current.fontScale)) { HashMap<Pair<String, Int>, TextUnit>() }
-    // The row measures the mark and the chevron first, as they are drawn, so the value's room is what they leave of the row, in the pass that draws it.
-    SubcomposeLayout(Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = true }.then(modifier)) { constraints ->
-        val accessories = subcompose(ValueSlot.ACCESSORIES) {
-            Row {
-                shownMark?.let { ValueMark(it) }
-                ValueChevron(expanded = false)
-            }
-        }.single().measure(Constraints()).width
-        // At the row's width, under the name, where the value is longest; beside it, it fits in one line.
-        val room = constraints.maxWidth - inset.roundToPx() * 2 - accessories
-        val size = sizes.getOrPut(shown to room) { valueSize(shown, usual, room, fontScale, widthOf) }
-        val row = subcompose(ValueSlot.ROW) {
-            LabelAndValue(
-                label = { LabelText(label, style = MaterialTheme.typography.bodyLarge) },
-                modifier = Modifier.padding(horizontal = inset, vertical = 16.dp)
-            ) {
-                Box {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        shownMark?.let { ValueMark(it) }
-                        // A word is never broken, but at a hyphen it has: in a size where the longest of them fits, its lines as close as that size has them.
-                        // Where not even the smallest size fits a word, Android hyphenates it, which is better than a letter cut off.
-                        // The text is measured after the mark and the chevron, so a value on more lines keeps its chevron.
-                        Text(
-                            text = shown,
-                            style = usual.copy(fontSize = size, lineHeight = usual.lineHeight * (size.value / usual.fontSize.value), hyphens = Hyphens.Auto),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        ValueChevron(expanded)
-                    }
-                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { menu { expanded = false } }
+    val oneLine = remember(widthOf, shown, usual) { widthOf(shown, usual) }
+    Box(Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = true }.then(modifier)) {
+        LabelAndValue(
+            label = { LabelText(label, style = MaterialTheme.typography.bodyLarge) },
+            modifier = Modifier.padding(horizontal = inset, vertical = 16.dp)
+        ) {
+            Box {
+                MarkedValue(
+                    oneLine = oneLine,
+                    mark = shownMark?.let { mark -> { ValueMark(mark) } },
+                    chevron = { ValueChevron(expanded) }
+                ) { room ->
+                    // At the row's width, under the name, where the value is longest; beside it, it fits in one line.
+                    val size = rememberValueSize(shown, usual, room)
+                    // A word is never broken, but at a hyphen it has: in a size where the longest of them fits, its lines as close as that size has them.
+                    // Where not even the smallest size fits a word, Android hyphenates it, which is better than a letter cut off.
+                    Text(
+                        text = shown,
+                        style = usual.copy(fontSize = size, lineHeight = usual.lineHeight * (size.value / usual.fontSize.value), hyphens = Hyphens.Auto),
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { menu { expanded = false } }
             }
-        }.single().measure(constraints)
-        layout(row.width, row.height) { row.place(0, 0) }
+        }
     }
 }
-
-/** The two parts a [MenuRow] puts in its layout: what its value leaves of the row, and the row. */
-private enum class ValueSlot { ACCESSORIES, ROW }
 
 /** A value's mark, with the gap before its words. */
 @NonRestartableComposable
