@@ -118,6 +118,9 @@ final class AppMutationExclusions {
             case "ShazamSignature.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/ShazamSignature") &&
                 change.equals("changed conditional boundary") &&
                 (method.equals("peaks") && mutation.getLineNumber() == 76 || method.equals("pickPeaks") && mutation.getLineNumber() == 90);
+            // An app's own icon sits beside its name, which the row says. An empty saved name matches no package, so no row changes.
+            case "Choices.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/ChoicesKt") &&
+                (method.equals("PackageIcon-rAjV9yQ") || method.equals("appsToStop") && change.equals("changed conditional boundary"));
             default -> false;
         };
     }

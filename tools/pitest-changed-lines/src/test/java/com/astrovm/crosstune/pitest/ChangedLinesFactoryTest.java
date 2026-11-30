@@ -209,6 +209,14 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.ignore(at(changedCall(shazam, "ShazamSignature.kt", "pickPeaks", peaks, "negated conditional"), 90)));
         assertTrue(AppMutationExclusions.ignore(at(changedCall(shazam, "ShazamSignature.kt", "peaks", "([S)Ljava/util/Map;", boundary), 76)));
         assertFalse(AppMutationExclusions.ignore(at(changedCall(shazam, "ShazamSignature.kt", "peaks", "([S)Ljava/util/Map;", boundary), 90)));
+        String choices = "com/astrovm/crosstune/ChoicesKt";
+        String apps = "(Lcom/astrovm/crosstune/UiState;Landroidx/compose/runtime/Composer;I)Ljava/util/List;";
+        assertTrue(AppMutationExclusions.ignore(changedCall(choices, "Choices.kt", "appsToStop", apps, boundary)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(choices, "Choices.kt", "appsToStop", apps, "negated conditional")));
+        String icon = "(Ljava/lang/String;FLandroidx/compose/runtime/Composer;II)V";
+        assertTrue(AppMutationExclusions.ignore(changedCall(choices, "Choices.kt", "PackageIcon-rAjV9yQ", icon, "removed call to androidx/compose/foundation/ImageKt::Image-5h-nEew")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(choices, "Choices.kt", "StepProgress", "(IILandroidx/compose/runtime/Composer;I)V",
+            "removed call to androidx/compose/material3/ProgressIndicatorKt::LinearProgressIndicator-GJbTh5U")));
     }
 
     /** The same mutant, on [line] of its file. */
