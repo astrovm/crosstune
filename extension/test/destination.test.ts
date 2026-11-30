@@ -168,6 +168,56 @@ test("an album on TIDAL is found by the barcode Deezer gives", async () => {
   assert.deepEqual(await run(ALBUM, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/album/1550545" });
 });
 
+test("a TIDAL code with nothing behind it is skipped, and nothing found opens TIDAL's search", async () => {
+  // Deezer rows with no artist, no ISRC or no barcode, codes with spaces around them, and TIDAL copies credited to someone else.
+  const song = (title: string, artist: string, isrc: string) => ({ title, artist: { name: artist }, isrc });
+  const copy = (id: number, title: string, artist: string, popularity: number) =>
+    ({ id, title, artists: [{ id: id * 10, name: artist }], popularity, duration: 213 });
+  const songs = (rows: object[], copies: object[]) =>
+    internet([
+      spotifyTrackPage,
+      [ARTIST_EMBED, fixture("spotify-embed-artist.html")],
+      ["https://api.deezer.com/search/track", JSON.stringify({ data: rows })],
+      ["https://api.deezer.com/search/artist", JSON.stringify({ data: [] })],
+      ["https://api.tidal.com/v1/tracks?isrc=X1&", JSON.stringify({ items: copies })],
+    ]);
+  const rows = [
+    { title: "Never Gonna Give You Up", isrc: "X0" },
+    song("Never Gonna Give You Up", "Rick Astley", ""),
+    song("Never Gonna Give You Up", "Rick Astley", " X1 "),
+  ];
+  const copies = [copy(10, "Never Gonna Give You Up", "Other", 50), copy(9, "Never Gonna Give You Up", "Rick Astley", 1)];
+  const net = songs(rows, copies);
+  assert.deepEqual(await run(TRACK, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/track/9" });
+  assert.deepEqual(net.asked.filter((url) => url.includes("api.tidal.com")).map((url) => new URL(url).searchParams.get("isrc")), ["X1"]);
+  // The most played copy is credited to someone else, so the artist is taken from the next.
+  assert.deepEqual(await run(ARTIST, "tidal", songs(rows, copies)), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/90" });
+  // Nobody of that name on TIDAL's copies, or no song of theirs on Deezer: TIDAL's search.
+  const somebody = [copy(11, "Never Gonna Give You Up", "Somebody", 1)];
+  assert.deepEqual(await run(TRACK, "tidal", songs(rows, somebody)), { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Never%20Gonna%20Give%20You%20Up%20Rick%20Astley" });
+  assert.deepEqual(await run(ARTIST, "tidal", songs(rows, somebody)), { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Rick%20Astley" });
+  assert.deepEqual(await run(ARTIST, "tidal", songs([rows[0]!], copies)), { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Rick%20Astley" });
+  // Albums the same way, by barcode.
+  const albums = (named: object[]) => {
+    const net = internet([
+      [ALBUM_EMBED, fixture("spotify-embed-album.html")],
+      ["https://api.deezer.com/search/album", JSON.stringify({ data: named })],
+      ["https://api.deezer.com/album/1", JSON.stringify({ id: 1, upc: "" })],
+      ["https://api.deezer.com/album/2", JSON.stringify({ id: 2, upc: " 123\n" })],
+      ["https://api.tidal.com/v1/albums?upc=123&", JSON.stringify({ items: [
+        { id: 7, title: "Other Record", artists: [{ name: "Daft Punk" }] },
+        { id: 8, title: "Discovery", artists: [{ name: "Daft Punk" }] },
+      ] })],
+    ]);
+    return net;
+  };
+  const discovery = (id: number) => ({ id, title: "Discovery", artist: { name: "Daft Punk" } });
+  const found = albums([{ id: 0, title: "Discovery" }, discovery(1), discovery(2)]);
+  assert.deepEqual(await run(ALBUM, "tidal", found), { kind: "go", how: "exact", url: "https://tidal.com/browse/album/8" });
+  assert.ok(!found.asked.some((url) => url.startsWith("https://api.deezer.com/album/0")));
+  assert.deepEqual(await run(ALBUM, "tidal", albums([discovery(1)])), { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Discovery%20Daft%20Punk" });
+});
+
 test("one TIDAL code that fails is passed over for the next, and none found then is no answer", async () => {
   const albumFound = { kind: "go", how: "exact", url: "https://tidal.com/browse/album/1550545" };
   const songFound = { kind: "go", how: "exact", url: "https://tidal.com/browse/track/491206012" };
