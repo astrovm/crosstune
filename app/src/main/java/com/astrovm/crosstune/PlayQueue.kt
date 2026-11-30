@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -275,10 +276,11 @@ internal class PlayQueue(
         if (!inUse) return
         // Back over the app once it plays the song, as the words are Crosstune's, after any ads it plays first, as Spotify's
         // free plan does. Waited for apart, so the list still goes on meanwhile, as to a song picked from it.
-        // Playing, not only named: Spotify names the song as it loads it, before the ads it plays first.
+        // Playing on, not only named: Spotify names the song as it loads it, before the ads it plays first, and says an ad's
+        // playing state under its name a moment before it marks the ad.
         scope.launchKept({ back = it }) {
             val plays = seenAfterAnyAds(playback.adUpdates(queue.app)) { withinMs ->
-                withTimeoutOrNull(withinMs) { playback.plays(queue.app).first { it != null && it.playing && sameEntry(song, it.song) } }
+                withTimeoutOrNull(withinMs) { playback.plays(queue.app).map { it != null && it.playing && sameEntry(song, it.song) }.heldFor(SONG_HELD_MS) }
             }
             // Locked meanwhile, nobody's looking any more.
             if (plays != null && playback.unlocked()) playback.comesBack()

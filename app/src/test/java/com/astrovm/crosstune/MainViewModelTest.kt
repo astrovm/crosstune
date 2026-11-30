@@ -4737,11 +4737,13 @@ class MainViewModelTest {
             model.closePlayer()
             playback.playsAd = null
             plays("List 2", 5)
+            time.advanceTimeBy(SONG_HELD_MS + 1)
             assertEquals(0, playback.cameBack)
             // The list goes on all the same, and comes back for its songs after.
             plays("Album", 6)
             assertEquals("https://open.spotify.com/track/List 3", playback.opened.last().second)
             plays("List 3", 7)
+            time.advanceTimeBy(SONG_HELD_MS + 1)
             assertEquals(1, playback.cameBack)
         } finally {
             queue.stop()

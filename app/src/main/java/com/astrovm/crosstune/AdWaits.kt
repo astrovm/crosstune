@@ -2,7 +2,11 @@ package com.astrovm.crosstune
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -15,7 +19,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Only this timing is shared by the waits for a song. Each caller says what's busy, what's seen, and what's done when
  * the song never comes: for the first song, an ad, another song playing or a session that names nothing is busy, and
  * the player closes; for a later song of a list, only an ad is, and the list plays on. Both see the song once it plays,
- * not once it's named.
+ * not once it's named, and a list's once it's played on for [SONG_HELD_MS].
  */
 internal suspend fun <T : Any> seenOrBusy(busy: Flow<Boolean>?, seen: suspend () -> T?): Pair<T?, Boolean> = coroutineScope {
     val anything = async { busy != null && withTimeoutOrNull(MainViewModel.LOAD_SONG_MS) { busy.first { it } } != null }
@@ -27,4 +31,15 @@ internal suspend fun <T : Any> seenOrBusy(busy: Flow<Boolean>?, seen: suspend ()
 internal suspend fun <T : Any> seenAfterAnyAds(busy: Flow<Boolean>, seen: suspend (withinMs: Long) -> T?): T? {
     val (found, wasBusy) = seenOrBusy(busy) { seen(MainViewModel.LOAD_SONG_MS) }
     return found ?: if (wasBusy) seen(MainViewModel.ADS_MS) else null
+}
+
+/**
+ * How long a song has to play on before it's taken to: Spotify says the playing state of an ad before it marks it as one,
+ * under the name of the song it plays after, 0.27 s apart on the phone.
+ */
+internal const val SONG_HELD_MS = 1_000L
+
+/** Returns once this is true and stays so for [ms] straight. */
+internal suspend fun Flow<Boolean>.heldFor(ms: Long) {
+    channelFlow { distinctUntilChanged().collectLatest { if (it) { delay(ms); send(Unit) } } }.first()
 }

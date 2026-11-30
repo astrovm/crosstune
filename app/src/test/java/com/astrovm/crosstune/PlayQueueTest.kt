@@ -31,6 +31,17 @@ class PlayQueueTest {
     private val phone = FakePlayback()
     private val file = File(app.noBackupFilesDir, "play_queue.json")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+
+    /** Time as the queue's waits count it, moved on by the test. */
+    private val time = TestCoroutineScheduler()
+
+    /** A scope whose waits count [time]. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun timed() = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(time))
+
+    /** As long as a song plays on before Crosstune comes back to it. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun playsOn() = time.advanceTimeBy(SONG_HELD_MS + 1)
     private val tracks = (1..120).map { MusicMetadata("Song $it", "Band", url = "https://open.spotify.com/track/$it".takeIf { _ -> it % 2 == 0 }) }
 
     /** Each part looked up, as the songs asked for. */
@@ -611,7 +622,7 @@ class PlayQueueTest {
     fun anAppThatPlaysNoSongAskedForIsOpenedOnEachSongsOwnLink() {
         missing += tracks[1]
         spotifyPlays("Before", 2)
-        val queue = queue()
+        val queue = queue(scope = timed())
         runBlocking { queue.play(tracks.take(4), MusicService.SPOTIFY, spotify, 1, tracks.take(1)) }
         spotifyPlays("Song 1", 3)
         assertTrue(phone.opened.isEmpty())
@@ -621,6 +632,7 @@ class PlayQueueTest {
         assertEquals(listOf(spotify to "https://open.spotify.com/track/Song 3"), phone.opened)
         assertEquals(0, phone.cameBack)
         spotifyPlays("Song 3", 5)
+        playsOn()
         assertEquals(1, phone.cameBack)
         spotifyPlays("Album", 6)
         spotifyPlays("Song 4", 7)
@@ -641,7 +653,7 @@ class PlayQueueTest {
     @Test
     fun withThePhoneLockedSpotifyIsPausedAtAListSongsEndAndPlaysTheNextOnceUnlocked() {
         spotifyPlays("Before", 2)
-        val queue = queue()
+        val queue = queue(scope = timed())
         runBlocking { queue.play(tracks.take(3), MusicService.SPOTIFY, spotify, 1, tracks.take(1)) }
         spotifyPlays("Song 1", 3)
         phone.unlocked = false
@@ -657,6 +669,7 @@ class PlayQueueTest {
         assertEquals(listOf(false), phone.plays)
         assertEquals(0, phone.cameBack)
         spotifyPlays("Song 3", 7)
+        playsOn()
         assertEquals(1, phone.cameBack)
     }
 
@@ -675,6 +688,7 @@ class PlayQueueTest {
         assertEquals(emptyList<Boolean>(), phone.plays)
         // Nobody's using the phone, so Crosstune doesn't come back over Spotify.
         spotifyPlays("Song 2", 5)
+        playsOn()
         assertEquals(0, phone.cameBack)
         // With a PIN, the screen on would only show the lock, so the list waits paused as without the setting.
         phone.lockless = false
@@ -698,14 +712,11 @@ class PlayQueueTest {
         assertEquals("https://open.spotify.com/track/Song 3", phone.opened.last().second)
     }
 
-    /** Time as the queue's waits count it, moved on by the test. */
-    private val time = TestCoroutineScheduler()
-
     /** A list in Spotify of [count] songs, on its second, which Spotify was just opened on: its first played, then its album. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun spotifyOnSecond(count: Int = 4): PlayQueue {
         spotifyPlays("Before", 2)
-        val queue = queue(scope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(time)))
+        val queue = queue(scope = timed())
         runBlocking { queue.play(tracks.take(count), MusicService.SPOTIFY, spotify, 1, tracks.take(1)) }
         spotifyPlays("Song 1", 3)
         spotifyPlays("Album", 4)
@@ -729,10 +740,12 @@ class PlayQueueTest {
         // Then the song: Crosstune's back over it, and the ads were nothing in the list, which goes on in order.
         phone.playsAd = null
         spotifyPlays("Song 2", 5)
+        playsOn()
         assertEquals(1, phone.cameBack)
         spotifyPlays("Album", 6)
         assertEquals(listOf("Song 2", "Song 3"), phone.opened.map { it.second.substringAfterLast('/') })
         spotifyPlays("Song 3", 7)
+        playsOn()
         assertEquals(2, phone.cameBack)
     }
 
@@ -748,6 +761,25 @@ class PlayQueueTest {
         assertEquals(0, phone.cameBack)
         // Crosstune's back once it plays it.
         spotifyPlays("Song 2", 5)
+        playsOn()
+        assertEquals(1, phone.cameBack)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun anAdsPlayingStateSaidUnderTheSongsNameBeforeItsMarkIsntTheSong() {
+        spotifyOnSecond()
+        // As the phone logged: Spotify names the song as it loads it, says the ad's playing under that name, and marks
+        // the ad 0.27 s later.
+        phone.inApp(spotify).value = AppPlays(MusicMetadata("Song 2", "Band"), 5, ended = false, playing = false)
+        spotifyPlays("Song 2", 5)
+        time.advanceTimeBy(270)
+        phone.playsAd = spotify
+        time.advanceTimeBy(MainViewModel.LOAD_SONG_MS + 1_000)
+        assertEquals(0, phone.cameBack)
+        // Crosstune's back once the song plays on after the ad.
+        phone.playsAd = null
+        playsOn()
         assertEquals(1, phone.cameBack)
     }
 
@@ -760,6 +792,7 @@ class PlayQueueTest {
         phone.unlocked = false
         phone.playsAd = null
         spotifyPlays("Song 2", 5)
+        playsOn()
         assertEquals(0, phone.cameBack)
     }
 
@@ -770,6 +803,7 @@ class PlayQueueTest {
         // Nothing played meanwhile: given up on once a song should have started.
         time.advanceTimeBy(MainViewModel.LOAD_SONG_MS + 1)
         spotifyPlays("Song 2", 5)
+        playsOn()
         assertEquals(0, phone.cameBack)
         // After ads, given up on once even two of the longest would be over.
         spotifyPlays("Album", 6)
@@ -777,6 +811,7 @@ class PlayQueueTest {
         time.advanceTimeBy(MainViewModel.LOAD_SONG_MS + MainViewModel.ADS_MS + 1)
         phone.playsAd = null
         spotifyPlays("Song 3", 7)
+        playsOn()
         assertEquals(0, phone.cameBack)
     }
 
@@ -791,8 +826,10 @@ class PlayQueueTest {
         assertEquals("https://open.spotify.com/track/Song 4", phone.opened.last().second)
         phone.playsAd = null
         spotifyPlays("Song 2", 5)
+        playsOn()
         assertEquals(0, phone.cameBack)
         spotifyPlays("Song 4", 6)
+        playsOn()
         assertEquals(1, phone.cameBack)
         // Stopped during an ad, nothing's come back for.
         spotifyPlays("Album", 7)
@@ -800,6 +837,7 @@ class PlayQueueTest {
         queue.stop()
         phone.playsAd = null
         spotifyPlays("Song 5", 8)
+        playsOn()
         assertEquals(1, phone.cameBack)
     }
 
