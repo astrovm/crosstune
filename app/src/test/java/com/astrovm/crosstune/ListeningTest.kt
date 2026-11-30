@@ -132,6 +132,7 @@ import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Crosstune naming a song playing nearby itself: asking for the microphone, listening, and what it finds. */
 @RunWith(RobolectricTestRunner::class)
@@ -3197,13 +3198,19 @@ class ListeningTest {
     /** Hears whatever a test says, one song or silence per listen, and counts the listens. */
     private class FakeHearing : SongHearing {
         val next = Channel<Heard>(Channel.UNLIMITED)
+        val active = AtomicInteger()
 
         @Volatile
         var listens = 0
 
         override suspend fun listen(): Heard {
             listens++
-            return next.receive()
+            active.incrementAndGet()
+            try {
+                return next.receive()
+            } finally {
+                active.decrementAndGet()
+            }
         }
 
         /** [title] by [artist], heard [seconds] into it, just now, in the recording Shazam calls [matchId]. */
@@ -5682,6 +5689,26 @@ class ListeningTest {
         checkNotNull(controller) { "Expected controller to be non-null" }.start()
         assertEquals(FloatingLyricsService::class.java.name, checkNotNull(shadowOf(app).nextStoppedService.component) { "Expected shadowOf(app).nextStoppedService.component to be non-null" }.className)
         assertEquals(null, FloatingLyricsService.host)
+    }
+
+    @Test
+    fun comingBackFromFloatingStopsTheMicrophoneTheNextTimeTheScreenGoesAway() {
+        val hearing = FakeHearing()
+        val floating = floatOverApps(hearing)
+        val screen = checkNotNull(controller)
+        try {
+            waitUntil(TIMEOUT_MS) { hearing.active.get() == 1 }
+
+            screen.restart().resume()
+            assertNull(FloatingLyricsService.host)
+            waitUntil(TIMEOUT_MS) { hearing.active.get() == 1 }
+            screen.pause().stop()
+            composeRule.settle(screen.get())
+
+            assertEquals(0, hearing.active.get())
+        } finally {
+            floating.destroy()
+        }
     }
 
     @Test
