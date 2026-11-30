@@ -232,6 +232,50 @@ class MatcherEditionsTest {
         assertEquals("remix000000", opens(link.copy(title = "Song (Live Remix)"), listOf(live, remix), emptyList(), ""))
     }
 
+    /** Issue #1250: a song row whose video, the same ID, says it's a disco version is no plain link's cut. */
+    @Test
+    fun aRowWhoseVideoSaysDiscoVersionIsNotThePlainLinks() {
+        val link = MusicMetadata("Song", "Band", lengthMs = 281_200)
+        val unmarked = row("Song", "Band • Album • 7:27", "mix00000000")
+        val marked = row("Song (Disco Version)", "Band • 1K views • 7:27", "mix00000000")
+        assertEquals(null, opens(link, listOf(unmarked), listOf(marked), ""))
+        assertEquals(null, opens(link, listOf(unmarked), listOf(marked), null))
+        // Without the video, nothing says it's another cut: it opens, as main did.
+        assertEquals("mix00000000", opens(link, listOf(unmarked), emptyList(), ""))
+        // Another ID's disco video says nothing of the row.
+        assertEquals("mix00000000", opens(link, listOf(unmarked), listOf(row("Song (Disco Version)", "Band • 1K views • 7:27", "video000000")), ""))
+    }
+
+    /** Issue #1250: a guest both credits feature is no one's lead, so another band's song isn't the link's. */
+    @Test
+    fun aSharedGuestIsNoLeadArtist() {
+        val link = MusicMetadata("Song", "Band feat. Guest", lengthMs = 447_000)
+        val other = row("Song", "Other Band feat. Guest • Album (Disco Mix) • 7:27", "other000000")
+        assertEquals(null, opens(link, listOf(other), emptyList(), apple("Song", "Other Band feat. Guest", 447_000, 11, "Album")))
+        assertEquals(null, opens(link, listOf(other), emptyList(), ""))
+        // The band's own row, and the guest's own link, still open.
+        assertEquals("own00000000", opens(link, listOf(row("Song", "Band feat. Guest • Album • 7:27", "own00000000")), emptyList(), ""))
+        assertEquals("own00000000", opens(link, listOf(row("Song", "Guest, Band • Album • 7:27", "own00000000")), emptyList(), ""))
+        assertEquals("other000000", opens(link.copy(artist = "Guest"), listOf(other), emptyList(), ""))
+    }
+
+    /** Issue #1250: for a plain link, an unmarked row as long as it beats a disco version's row listed before it. */
+    @Test
+    fun anUnmarkedRowAsLongAsTheLinkBeatsAnEarlierDiscoRow() {
+        val link = MusicMetadata("Song", "Band", lengthMs = 449_000)
+        val disco = row("Song", "Band • Album (Disco Version) • 7:27", "disco000000")
+        val single = row("Song", "Band • Single • 7:29", "single00000")
+        assertEquals("single00000", opens(link, listOf(disco, single), emptyList(), ""))
+        assertEquals("single00000", opens(link, listOf(disco, single), emptyList(), null))
+        assertEquals("single00000", opens(link, listOf(single, disco), emptyList(), ""))
+        // An unmarked row 5 seconds off may be another cut: the first row opens, as main did.
+        assertEquals("disco000000", opens(link, listOf(disco, row("Song", "Band • Single • 7:34", "single00000")), emptyList(), ""))
+        // A disco row nearer the link than the unmarked one is the link's.
+        assertEquals("disco000000", opens(link.copy(lengthMs = 447_000), listOf(disco, single), emptyList(), ""))
+        // With no length on the link, nothing says it's the disco cut: the unmarked row.
+        assertEquals("single00000", opens(link.copy(lengthMs = null), listOf(disco, single), emptyList(), ""))
+    }
+
     /** The review of 415710769: what picks among rows nothing else tells apart must not pick against the link. */
     @Test
     fun anAlbumPicksNoRowAgainstTheLink() {

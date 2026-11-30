@@ -4120,8 +4120,13 @@ class ExactMatcherTest {
         namesAndTabs(songs = listOf(mix, other))
         suspend fun find(source: MusicMetadata) = matcher("US").find(MusicService.YOUTUBE_MUSIC, source)
         assertEquals("https://music.youtube.com/watch?v=original000", find(song.copy(lengthMs = 443_999)))
-        assertEquals("https://music.youtube.com/watch?v=mix00000000", find(song.copy(lengthMs = 444_000)))
+        // Within 3 seconds, the unmarked row a second off is nearer than the marked one (Issue #1250).
+        assertEquals("https://music.youtube.com/watch?v=original000", find(song.copy(lengthMs = 444_000)))
         assertEquals("https://music.youtube.com/watch?v=mix00000000", find(song.copy(album = "Album (ディスコ版)")))
+        // With no unmarked row near the link, the marked one 3 seconds off is the link's.
+        namesAndTabs(songs = listOf(mix, youTubeMusicRow("Song", "Band • Album • 7:31", videoId = "original000")))
+        assertEquals("https://music.youtube.com/watch?v=mix00000000", find(song.copy(lengthMs = 444_000)))
+        assertEquals("https://music.youtube.com/watch?v=mix00000000", find(song.copy(lengthMs = 447_000)))
         namesAndTabs(songs = listOf(mix))
         assertNull(find(song))
         assertNull(find(song.copy(lengthMs = 281_200)))
