@@ -18,7 +18,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntRect
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
@@ -276,6 +280,15 @@ class SettingsScreenTest {
         context.getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.forLanguageTags("de")
         show(UiState())
         composeRule.onNode(hasText(string(R.string.setting_language)) and hasClickAction()).performScrollTo().assert(hasText(AppLanguage.displayName("de")))
+        // Beside it, the chevron that says the row opens a menu.
+        assertTrue(composeRule.onRoot().captureToImage().toPixelMap().drawsIn(chevronAfter(AppLanguage.displayName("de"))))
+    }
+
+    @Test
+    fun theLanguagesLeftUntranslatedEndInAChevronThatSaysTheRowOpensAMenu() {
+        composeRule.setContent { CrosstuneTheme { UntranslatedRow(emptySet(), {}) } }
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onRoot().captureToImage().toPixelMap().drawsIn(chevronAfter(string(R.string.untranslated_none))))
     }
 
     /** Every setting with what it's set to beside it: its name a line a word at most, never broken inside one. */
@@ -514,6 +527,58 @@ class SettingsScreenTest {
         assertEquals(group, image[left, text.top.toInt() + 1])
         assertNotEquals(group, image[left, text.bottom.toInt() - 1])
         assertNotEquals(group, image[right, text.bottom.toInt() - 1])
+    }
+
+    @Test
+    fun eachLicenceRowEndsInAChevronThatPointsDownToOpenItAndUpOnceItIs() {
+        val cache = LicenseCache()
+        page = LICENSES_PAGE
+        composeRule.setContent {
+            CrosstuneTheme { SettingsScreen(UiState(), ScreenActions(), onBack = {}, openSource = page, onOpenSource = { page = it }, licenseCache = cache) }
+        }
+        val work = Notices.all.first().name
+        val row = composeRule.onNode(hasText(work) and hasClickAction())
+        composeRule.waitUntil(10_000) { composeRule.onAllNodes(hasText(work) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        // At the row's end, inside its 20dp of padding.
+        fun chevron(): IntRect {
+            val bounds = row.fetchSemanticsNode().boundsInRoot
+            return chevronAt(bounds.right - with(composeRule.density) { 40.dp.toPx() }, bounds.center.y, 20.dp)
+        }
+        var image = composeRule.onRoot().captureToImage().toPixelMap()
+        assertTrue(image.drawsIn(chevron()))
+        assertEquals(false to true, image.overAndUnder(chevron()))
+        row.performClick()
+        composeRule.waitUntil(10_000) { cache.pieces(work) != null }
+        composeRule.waitForIdle()
+        image = composeRule.onRoot().captureToImage().toPixelMap()
+        assertEquals(true to false, image.overAndUnder(chevron()))
+    }
+
+    /** The square a chevron [size] wide is drawn in, from [left] and centered on [middle]. */
+    private fun chevronAt(left: Float, middle: Float, size: Dp): IntRect {
+        val side = with(composeRule.density) { size.roundToPx() }
+        val top = (middle - side / 2f).roundToInt()
+        return IntRect(left.roundToInt(), top, left.roundToInt() + side, top + side)
+    }
+
+    /** Where a menu's chevron is, just after the [words] that say what it's set to: 2dp past them and 16dp wide. */
+    private fun chevronAfter(words: String): IntRect {
+        val text = composeRule.onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        return chevronAt(text.right + with(composeRule.density) { 2.dp.toPx() }, text.center.y, 16.dp)
+    }
+
+    /** Whether something is drawn in [square]: a pixel that isn't the color of its corner, which a chevron never reaches. */
+    private fun PixelMap.drawsIn(square: IntRect): Boolean {
+        val ground = this[square.left, square.top]
+        return (square.left until square.right).any { x -> (square.top until square.bottom).any { y -> this[x, y] != ground } }
+    }
+
+    /** Down the middle of the chevron in [square], whether it's drawn over the center and under it. Pointing down, it's only under. */
+    private fun PixelMap.overAndUnder(square: IntRect): Pair<Boolean, Boolean> {
+        val ground = this[square.left, square.top]
+        fun drawn(from: Float, to: Float) =
+            ((square.top + square.height * from).roundToInt()..(square.top + square.height * to).roundToInt()).any { this[square.center.x, it] != ground }
+        return drawn(0.4f, 0.46f) to drawn(0.54f, 0.6f)
     }
 
     @Test
@@ -1048,6 +1113,8 @@ class SettingsScreenTest {
         composeRule.setContent { CrosstuneTheme { SettingsScreen(state, actions, onBack = {}, openSource = MusicService.SPOTIFY.name) } }
         val default = string(R.string.rule_default, string(MusicService.DEEZER.labelRes))
         val menu = composeRule.onNode(hasText(string(R.string.rule_opens_in, default)) and hasClickAction())
+        // Its chevron says it opens a menu.
+        assertTrue(composeRule.onRoot().captureToImage().toPixelMap().drawsIn(chevronAfter(string(R.string.rule_opens_in, default))))
         menu.performClick()
         composeRule.waitForIdle()
         // The default first, picked, then each app by its icon.

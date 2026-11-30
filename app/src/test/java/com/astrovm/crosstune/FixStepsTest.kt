@@ -469,6 +469,30 @@ class FixStepsTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theBarEndsInAChevronThatSaysItOpensTheList() {
+        composeRule.setContent {
+            CrosstuneTheme {
+                colors = MaterialTheme.colorScheme
+                FixBar(2, onClick = {})
+            }
+        }
+        composeRule.waitForIdle()
+        val image = composeRule.onRoot().captureToImage().toPixelMap()
+        // Past the title and the 12dp between them, a 24dp chevron.
+        val title = composeRule.onNodeWithText(string(R.string.fix_title), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val (gap, side) = with(composeRule.density) { 12.dp.toPx() to 24.dp.toPx() }
+        val start = (title.right + gap).toInt()
+        val chevron = (start until (start + side).toInt()).flatMap { x ->
+            (title.top.toInt() until title.bottom.toInt()).map { y -> image[x, y] }
+        }.toSet()
+        // The bar's own color around it, and the chevron drawn over it.
+        val bar = checkNotNull(colors).errorContainer
+        assertTrue(bar in chevron)
+        assertTrue(chevron.any { it != bar })
+    }
+
+    @Test
     fun withShizukuOrRootItsAllFixedInOneTapAndSaysWhatDidIt() {
         showList { copy(canSetUpInOneTap = true) }
         assertShown(string(R.string.fix_with_shizuku))

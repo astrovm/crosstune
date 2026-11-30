@@ -29,7 +29,7 @@ final class AppMutationExclusions {
         "SizeSlider", "VisualsMenu$lambda$1", "MenuAction", "MenuSwitch", "LineAction$lambda$1", "SongsNamed");
     private static final Set<String> LABELLED_SETTINGS_ICONS = Set.of(
         "LinkOwnerRow", "FrontendSiteRow", "LanguageMark", "ChatGptRow", "ManageUsageRow", "StepsRow-0vH8DBg", "PageRow", "NoticeLink",
-        "ExactReminderRow$lambda$0$0", "NoticeRow", "UntranslatedRow$lambda$4", "RuleMenu$lambda$3$1");
+        "ExactReminderRow$lambda$0$0");
 
     private AppMutationExclusions() {
     }
@@ -64,8 +64,8 @@ final class AppMutationExclusions {
                 method.startsWith("FloatingGuide$lambda$") && (change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppLogo-") ||
                     change.startsWith(CALL + "com/astrovm/crosstune/ComponentsKt::AppIcon-")) ||
                 method.startsWith("fixSteps$lambda$") && change.equals(CALL + "com/astrovm/crosstune/AndroidPicturesKt::PictureGap") ||
-                // The bar's chevron and the icon beside Fix all's label only decorate words that say the same.
-                (method.equals("FixBar$lambda$0$0") || method.equals("FixAll$lambda$0$1")) && appIcon(change) ||
+                // The icon beside Fix all's label only decorates words that say the same.
+                method.equals("FixAll$lambda$0$1") && appIcon(change) ||
                 method.equals("FixAll$lambda$0$1") && change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer") ||
                 // A need's icon only pictures what its title already names, in the list and on its page.
                 method.equals("NeedIcon-rAjV9yQ") && (change.equals("negated conditional") || appIcon(change) ||
