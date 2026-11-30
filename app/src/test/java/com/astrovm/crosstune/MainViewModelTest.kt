@@ -4666,6 +4666,50 @@ class MainViewModelTest {
     }
 
     @Test
+    fun backOrAnotherLinkDuringTheAdsBeforeASpotifySongEndsTheWaitForIt() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val link = "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8"
+        shadowOf(app.packageManager).installPackage(installedApp(spotify, "Spotify"))
+        prefs().edit().putString("default_target", MusicService.SPOTIFY.name).commit()
+        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage("Never Gonna Give You Up", "Rick Astley · Song · 1987")) }
+        val playback = FakePlayback().apply { access = true }
+        val model = model(playback = playback)
+        model.refreshSystemState()
+        idle()
+        fun playUnderAd() {
+            playback.playsAd = null
+            playback.playing.value = null
+            model.onUrlChange(link)
+            model.resolveTypedInput()
+            until("Play offered") { model.uiState.canPlayResult && !model.uiState.isLoading }
+            val opened = playback.opened.size
+            model.playResult()
+            until("opened there") { playback.opened.size > opened }
+            playback.playsAd = spotify
+            pass(MainViewModel.LOAD_SONG_MS + 1_000)
+            until("done playing it") { !model.uiState.playingResult }
+            assertNotNull(model.uiState.player)
+        }
+        fun songStarts() {
+            playback.playsAd = null
+            playback.playing.value = Following(PlaybackClock(101, SystemClock.elapsedRealtime(), playing = true), "Music", canSeek = true, appPackage = spotify)
+            pass(1_000)
+        }
+        // Back from the player during the ad: the song that comes after isn't come back to.
+        playUnderAd()
+        model.closePlayer()
+        songStarts()
+        assertEquals(0, playback.cameBack)
+        // Another link during the ad: neither.
+        playUnderAd()
+        model.onUrlChange("https://open.spotify.com/track/7qiZfU4dY1lWllzX7mPBI3")
+        model.resolveTypedInput()
+        until("looked the other up") { !model.uiState.isLoading }
+        songStarts()
+        assertEquals(0, playback.cameBack)
+    }
+
+    @Test
     fun theOfficialYouTubeAppsOpenedOnTheSongAreLeftOnceTheyPlayAsAnyOtherIs() {
         val playback = FakePlayback().apply { access = true; canPlaySongs = false }
         val model = ytMusicModel(playback)

@@ -6,10 +6,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -693,6 +696,84 @@ class PlayQueueTest {
         spotifyPlays("Song 2", 5)
         spotifyPlays("Album", 6)
         assertEquals("https://open.spotify.com/track/Song 3", phone.opened.last().second)
+    }
+
+    /** Time as the queue's waits count it, moved on by the test. */
+    private val time = TestCoroutineScheduler()
+
+    /** A list in Spotify of [count] songs, on its second, which Spotify was just opened on: its first played, then its album. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun spotifyOnSecond(count: Int = 4): PlayQueue {
+        spotifyPlays("Before", 2)
+        val queue = queue(scope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(time)))
+        runBlocking { queue.play(tracks.take(count), MusicService.SPOTIFY, spotify, 1, tracks.take(1)) }
+        spotifyPlays("Song 1", 3)
+        spotifyPlays("Album", 4)
+        assertEquals(listOf(spotify to "https://open.spotify.com/track/Song 2"), phone.opened)
+        return queue
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aLaterSongOfAListInSpotifyIsWaitedForThroughTheAdsBeforeIt() {
+        spotifyOnSecond()
+        // The free plan plays two ads first, marked as such, with a moment between them that says
+        // nothing: together far longer than a song takes to start, as the phone logged.
+        phone.playsAd = spotify
+        time.advanceTimeBy(MainViewModel.LOAD_SONG_MS + 1_000)
+        phone.playsAd = null
+        time.advanceTimeBy(1_000)
+        phone.playsAd = spotify
+        time.advanceTimeBy(27_000)
+        assertEquals(0, phone.cameBack)
+        // Then the song: Crosstune's back over it, and the ads were nothing in the list, which goes on in order.
+        phone.playsAd = null
+        spotifyPlays("Song 2", 5)
+        assertEquals(1, phone.cameBack)
+        spotifyPlays("Album", 6)
+        assertEquals(listOf("Song 2", "Song 3"), phone.opened.map { it.second.substringAfterLast('/') })
+        spotifyPlays("Song 3", 7)
+        assertEquals(2, phone.cameBack)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aSongThatNeverComesEndsTheWaitForItWithOrWithoutAds() {
+        spotifyOnSecond()
+        // Nothing played meanwhile: given up on once a song should have started.
+        time.advanceTimeBy(MainViewModel.LOAD_SONG_MS + 1)
+        spotifyPlays("Song 2", 5)
+        assertEquals(0, phone.cameBack)
+        // After ads, given up on once even two of the longest would be over.
+        spotifyPlays("Album", 6)
+        phone.playsAd = spotify
+        time.advanceTimeBy(MainViewModel.LOAD_SONG_MS + MainViewModel.ADS_MS + 1)
+        phone.playsAd = null
+        spotifyPlays("Song 3", 7)
+        assertEquals(0, phone.cameBack)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aWaitForASongTheListNoLongerPlaysEndsWithIt() {
+        val queue = spotifyOnSecond(count = 5)
+        phone.playsAd = spotify
+        time.advanceTimeBy(MainViewModel.LOAD_SONG_MS + 1_000)
+        // A later song picked during the ad opens at once, and only that one is come back for.
+        runBlocking { queue.playFrom(1) }
+        assertEquals("https://open.spotify.com/track/Song 4", phone.opened.last().second)
+        phone.playsAd = null
+        spotifyPlays("Song 2", 5)
+        assertEquals(0, phone.cameBack)
+        spotifyPlays("Song 4", 6)
+        assertEquals(1, phone.cameBack)
+        // Stopped during an ad, nothing's come back for.
+        spotifyPlays("Album", 7)
+        phone.playsAd = spotify
+        queue.stop()
+        phone.playsAd = null
+        spotifyPlays("Song 5", 8)
+        assertEquals(1, phone.cameBack)
     }
 
     /** Whether the app playing [number] can skip on from it, as Crosstune shows. */
