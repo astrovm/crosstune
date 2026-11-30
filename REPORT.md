@@ -336,3 +336,87 @@ PIT on the changed lines (`origin/main`'s filter, `mutateTests` the 8 plain-runn
 `tools/` is as `main` has it. The rules named are on the parent's PR #1315, not here.
 
 Head of `fix/layer-chips-fit`: `4798fe68`.
+
+## Issue #1346: the "Translate into" value broke inside a word
+
+Same PR (#1338), same branch `fix/layer-chips-fit`.
+
+### Cause
+
+A menu row's value ("App-Sprache" in German) sits beside its name if it fits there, and under the name if not. Under it, the value gets the row's width less the row's padding, the chevron and the mark. At 200 dp and font scale 2.0 that is about 100 dp, and "Sprache" at 14 sp (28 sp drawn) does not fit in it. Android's line breaker does not break at a hyphen unless hyphenation is on, so it broke "App-Sprache" at the width: "App-Spra" / "che". The value has the same problem in the other languages: "Kingdo" / "m)" for "English (United Kingdom)", "приложени" / "я" for Russian, and "アプリの言" / "語" for Japanese. The chevron of the ChatGPT row was also clipped at the row's end (a small "˅" cut in the "before" picture).
+
+### Change
+
+1. A value breaks at its hyphen (`Hyphens.Auto`): "App-" / "Sprache".
+2. A value is drawn in the largest size, in 0.25 sp steps, where its widest word fits the room it has under the name. It never goes above its own size and never below the size it has at the usual font (`style / fontScale`). Its lines keep the same closeness as that size has them (line height scaled with the size).
+3. The room is worked out from the row: its width less the padding, the chevron with its gap, and the mark's width as drawn (the mark's width is measured, not assumed).
+4. The size search is the one the PR already had for the stacked labels, moved to `FittingSize.kt` (`rememberLargestSize`) and used by both; `rememberValueSize` is the value's part. The private text-measurer helper in `LyricsScreen.kt` moved there too.
+
+Why not move the value under the title or leave it as it is: I looked at the pictures of the three options. Under the title the value already is, at 200 dp, and it is the width that breaks it. The break at the hyphen at a size 0.5 sp under the usual one reads best ("App-" / "Sprache"), and a shrink alone makes "App-Sprache" tiny. So: hyphen first, then a shade smaller where that is not enough. "App-Sprache" ends at 13.5 sp, half a step under the usual 14 sp, and "English (United Kingdom)" goes down further because "Kingdom)" has no hyphen to break at.
+
+The Settings page uses the same row (`MenuRow` in `SettingsScreen.kt`), so its values got the same fix; its margins are 20 dp, and it has no mark.
+
+### Test that failed before and passes after
+
+`MenuValuesFitTest` (16 languages at 200 dp and 240 dp), font scale 2.0, each menu value (the translate-into value with a picked language and with none, the translator with ChatGPT and with Google Translate, the lines' timing in seconds, and the untranslated list), on laid-out lines: no value breaks inside a word. A word ends at a space, after a hyphen or at a Unicode word boundary (so Japanese and Chinese, with no spaces, are one word each). A drawn hyphen at a line's end counts as a hyphen break. The untranslated row's ellipsis at the end of the row is by design, so only its first language is held whole there.
+
+- Before (`4798fe68` sources): 19 of 32 cases fail. 200 dp: de, en, es, fr, hi, in, it, ja, ko, nl, pl, pt-rBR, ru, tr, zh-rCN, zh-rTW. 240 dp: ja, ru, zh-rTW. German at 240 dp passes before and after.
+- After: 32 of 32 pass. Each case also asserts how many values it looked at, so an empty look cannot pass.
+
+Failure examples before: `de 200 dp ... "App-Sprache" as [App-Spra, che] breaks inside a word`, `en 200 dp ... "English (United Kingdom)" as [English, (United, Kingdo, m)]`, `ru 240 dp ... "Язык приложения" as [Язык, приложени, я]`, `ja 240 dp ... "アプリの言語" as [アプリの言, 語]`.
+
+### Pictures (`shots/1346/`, taken with the app's own menu, `before-*` and `after-*`)
+
+| Picture pair | Result |
+|---|---|
+| `de-200dp-2.0-app` | before: "App-Spra" / "che", ChatGPT's chevron cut. After: "App-" / "Sprache", the chevron whole. **Changed.** |
+| `de-200dp-2.0-longest` | the longest value ("English (United Kingdom)", picked): before cut inside "Kingdom"; after 3 lines "English" / "(United" / "Kingdom)" in a smaller size. **Changed.** |
+| `de-240dp-2.0-app`, `de-240dp-2.0-longest` | byte-identical before and after (the words fit). |
+| `ru-200dp-2.0-app`, `ru-240dp-2.0-app`, `ja-240dp-2.0-app` | before: broken inside a word. After: whole, a size smaller. **Changed.** |
+| `de-360dp-1.0-app`, `de-360dp-1.0-longest`, `de-360dp-2.0-app`, `de-360dp-2.0-longest` | a phone's full width at the usual and the largest font: byte-identical before and after. |
+| `de-tv-menu` (TV layout, 960 dp) | byte-identical before and after. |
+
+The row's look where it fits today did not change by one pixel.
+
+### Other rows and languages checked
+
+- All 16 languages and both widths: `MenuValuesFitTest`, above. The **More** row has no value at its end (its chevron is its own); the rows under it show their percent whole in the pictures, before and after.
+- A long name with no hyphen: "English (United Kingdom)" (above, the largest fit, 3 lines).
+- Not changed, reported: the untranslated row shows a list of languages that ends in an ellipsis at the row's end by design ("Deutsch, 日…" can cut inside a word there). The labels of the rows ("Überset-" / "zen in") are hyphenated by the PR's earlier means and were not touched.
+
+### Tests, every class
+
+- Full `:app:testDebugUnitTest` at the head: 5606 tests, 4 skipped, 0 failed (includes `PatternsOnThePhoneTest`: the code has no regex).
+- `LayerChipsLayoutTest`, `LayerChipsFitTest`, `NarrowWindowTest`, `FloatingMenuTest`, `MenuValuesFitTest`, `MenuValuesNarrowTest`, `SettingsValuesNarrowTest`: pass.
+- `:app:detekt`: 0 smells. `:app:lintDebug`: passes. No `!!`, no `@Suppress`.
+- Kover: every changed instrumented line (39) has `ci > 0`.
+
+### Per changed line: the test that fails without it
+
+I ran the "before" sources against the new plain tests (5 of the 10 plain tests of `MenuValuesNarrowTest` and `SettingsValuesNarrowTest` fail before the fix: the largest-fit, the hyphen, the Japanese one, the chevron's room and the Settings one; the other 5 hold what must not change or the new chevron and dismiss lines. 24 of the 42 tests in the three classes fail before, 19 of them the cases above).
+
+| Change | Fails without it |
+|---|---|
+| `Hyphens.Auto` on the value | `aWordWithAHyphenBreaksAtItAndKeepsAlmostTheUsualSize`, 19 cases of `MenuValuesFitTest` |
+| the size steps (`rememberLargestSize`, `SIZE_STEP`, the lower bound `style / fontScale`, the upper bound `minOf`) | `aLanguageWithNoHyphen...` (a step bigger does not fit), `...OneWordAndIsDrawnWhole...SmallerSize`, `belowTheUsualFontTheValueKeepsItsOwnSizeAndDoesNotGrow`, `whereTheWordsFitAtTheLargestFont...KeepsTheUsualSize` |
+| the words of a value (`replace("-", "- ").split(' ')`) | the hyphen test and `SettingsValuesNarrowTest` |
+| the room: row width less padding (`inset * 2`) | `SettingsValuesNarrowTest` (20 dp margins) |
+| the room: less the chevron and its gap | `theChevronHasItsRoomAfterTheValue`, `SettingsValuesNarrowTest` |
+| the room: less the mark's width (`markWidth`, `onSizeChanged`) | `aLanguageWithNoHyphen...` (the flag's width) |
+| `lineHeight` scaled with the size | `aLanguageWithNoHyphen...`, the hyphen test, `SettingsValuesNarrowTest` |
+| the chevron `AppIcon` | `theChevronIsDrawnRightAfterTheValue` (a pixel check: with the icon removed it fails "nothing is drawn after ChatGPT") |
+| `onDismissRequest = { expanded = false }` | `backingOutOfTheChoicesClosesThem` (the back key to the popup's window; with the lambda empty it fails) |
+| `clickable { expanded = true }` and `menu { expanded = false }` | `tappingTheRowOpensItsLanguagesAndPickingOneClosesThem` |
+| `LyricsScreen.kt`'s stacked size now through `rememberLargestSize` | `NarrowWindowTest` (10 tests), `LayerChipsLayoutTest` |
+
+### Mutants
+
+PIT (`origin/main`'s filter; the plain classes `MenuValuesNarrowTest`, `SettingsValuesNarrowTest`, `NarrowWindowTest`, `LayerChipsLayoutTest`) on the changed lines of `FittingSize.kt`, `SettingsScreen.kt` and `LyricsScreen.kt`: 29 mutants generated, 28 killed (97%). The first run left three: the chevron's `AppIcon` call removed and the dismiss lambda with no coverage (both now killed by the two tests above), and the one below.
+
+One mutant stays: `FittingSize.kt` line 44, `<=` to `<` in `widthOf(it, sized) <= room` of `rememberValueSize`. It differs only where a word's width in pixels is exactly the room, to the pixel. No real language, window or font gives that, and a test would have to be built round one chosen number, so it is expected to stay. (The same line for the stacked labels, in `rememberStackedSize`, is held by `NarrowWindowTest`, which asserts a step bigger does not fit.)
+
+The compose-compiler mutants on the earlier rounds' lines are as in the "Mutants on 764b6dad7" section; the lines of this issue produced none.
+
+### Heads
+
+`fix/layer-chips-fit`: `f28ae96f`. This branch: its head commit.
