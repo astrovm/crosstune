@@ -96,6 +96,10 @@ class ArtistBeforeTest {
         assertFalse(SongNames.saysInstrumental("AB™ - Instrumental", "AB™"))
         assertTrue(SongNames.saysInstrumental("Song™ - Instrumental", "AB™"))
         assertTrue(SongNames.saysInstrumental("Song™ （Ｉｎｓｔ）", "AB"))
+        // A letter in a circle or a box is no sign: it says the tag as the plain letter does.
+        assertTrue(SongNames.saysInstrumental("Song (ⓘⓝⓢⓣⓡⓤⓜⓔⓝⓣⓐⓛ)", "AB"))
+        assertTrue(SongNames.saysInstrumental("Song (🄸🄽🅂🅃)", "AB"))
+        assertTrue(SongNames.saysInstrumental("Song (Ⓘnst.)", "AB"))
         // A singer named where a tag starts, though a name before it ended there: "feat [" is one, "[x Instrumental" another.
         assertFalse(SongNames.saysInstrumental("Song feat [x Instrumental]", ""))
         assertTrue(SongNames.saysInstrumental("Song feat. A [Instrumental]", ""))

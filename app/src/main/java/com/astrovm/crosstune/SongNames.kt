@@ -209,14 +209,25 @@ internal object SongNames {
     fun narrow(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFKC)
 
     /**
-     * A name read [narrow], with each sign a space first: a sign is a letter [normalize] drops that [narrow] reads as letters or
+     * A name read [narrow], with each sign a space first: a sign is a character [normalize] drops that [narrow] reads as letters or
      * digits, as "™" as "TM" or "℃" as "°C". So "Song™" reads as "Song" and "℃-ute" as "ute" whether the other side writes the
      * sign or not, where [narrow] alone reads "SongTM" and "°C-ute". A sign [narrow] keeps, as "❤", is left for [normalize] to drop.
+     * A letter in a circle or a box, as "ⓘ" or "🄸", is a letter written another way, so it reads as the plain one.
      */
     fun narrowName(text: String): String =
-        narrow(text.codePoints().toArray().joinToString("") { code -> String(Character.toChars(code)).let { if (isSign(it)) " " else it } })
+        narrow(text.codePoints().toArray().joinToString("") { code -> if (isSign(code)) " " else String(Character.toChars(code)) })
 
-    private fun isSign(letter: String) = normalize(letter).isEmpty() && normalize(narrow(letter)).isNotEmpty()
+    private fun isSign(code: Int): Boolean {
+        // Most of a name is plain letters, digits and spaces, which are never signs: these skip the two readings below.
+        if (code < ASCII_END || Character.isWhitespace(code) || isLetterOrDigit(code)) return false
+        val character = String(Character.toChars(code))
+        return normalize(character).isEmpty() && normalize(narrow(character)).isNotEmpty()
+    }
+
+    // isAlphabetic, not isLetter: a letter in a circle, as "ⓘ", counts as alphabetic, so it stays a letter.
+    private fun isLetterOrDigit(code: Int) = Character.isAlphabetic(code) || Character.isDigit(code)
+
+    private const val ASCII_END = 0x80
 
     /** [text] with no case and without the [marks] its letters take apart into: "Édition" as "edition". */
     fun unaccented(text: String, marks: Regex = this.marks): String =

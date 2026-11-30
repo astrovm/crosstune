@@ -24,6 +24,8 @@ class SongNamesEdgesTest {
         assertEquals("Café", SongNames.narrowName("Café"))
         // Letters and digits written another way are read as the plain ones, even past the first 65,536.
         assertEquals("112 fi A", SongNames.narrowName("１１２ ﬁ 𝐀"))
+        // So is a letter in a circle or a box, though normalize drops it as it does a sign.
+        assertEquals("Song (inst) A", SongNames.narrowName("Song (ⓘⓝⓢⓣ) 🄰"))
     }
 
     /** A title's "6 ft. Under" is a height, but a credit has none: its guest is cut after a number too. */
