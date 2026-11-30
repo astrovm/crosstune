@@ -113,6 +113,11 @@ final class AppMutationExclusions {
             // At an anchor's own letter, the anchors on either side give that anchor's time; `after == 0` is checked first.
             case "BorrowedTimings.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/BorrowedTimings") &&
                 method.equals("timeAt") && change.equals("changed conditional boundary");
+            // Pass 0 sees one block at the window's far edge, which the next blocks always outweigh, so it never holds a peak.
+            // Bin 1015 is near 7.9 kHz, above every band, so a peak there is dropped anyway.
+            case "ShazamSignature.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/ShazamSignature") &&
+                change.equals("changed conditional boundary") &&
+                (method.equals("peaks") && mutation.getLineNumber() == 76 || method.equals("pickPeaks") && mutation.getLineNumber() == 90);
             default -> false;
         };
     }

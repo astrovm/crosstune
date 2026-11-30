@@ -202,6 +202,18 @@ public class ChangedLinesFactoryTest {
         assertTrue(AppMutationExclusions.ignore(changedCall(timings, "BorrowedTimings.kt", "timeAt", timeAt, boundary)));
         assertFalse(AppMutationExclusions.ignore(changedCall(timings, "BorrowedTimings.kt", "timeAt", timeAt, "Replaced integer subtraction with addition")));
         assertFalse(AppMutationExclusions.ignore(changedCall(timings, "BorrowedTimings.kt", "lineUp", "(Ljava/lang/String;Ljava/lang/String;)[I", boundary)));
+        String shazam = "com/astrovm/crosstune/ShazamSignature";
+        String peaks = "([[D[[DIILjava/util/Map;)V";
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(shazam, "ShazamSignature.kt", "pickPeaks", peaks, boundary), 90)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(shazam, "ShazamSignature.kt", "pickPeaks", peaks, boundary), 92)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(shazam, "ShazamSignature.kt", "pickPeaks", peaks, "negated conditional"), 90)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(shazam, "ShazamSignature.kt", "peaks", "([S)Ljava/util/Map;", boundary), 76)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(shazam, "ShazamSignature.kt", "peaks", "([S)Ljava/util/Map;", boundary), 90)));
+    }
+
+    /** The same mutant, on [line] of its file. */
+    private static MutationDetails at(MutationDetails mutation, int line) {
+        return new MutationDetails(mutation.getId(), mutation.getFilename(), mutation.getDescription(), line, 0);
     }
 
     @Test
