@@ -250,6 +250,11 @@ class GeniusLyricsTest {
         val found = lookup() as Lyrics.Found
         assertEquals("明日の空は青いから\n君と歩く道で", found.words)
         assertEquals(LyricsFinder.GENIUS, found.source)
+        // And under the given names, for a song the store has no names of its own for.
+        respond(page = """<div data-lyrics-container="true">明日の空は青いから<br/>君と歩く道で</div>""")
+        val given = fake.handler
+        fake.handler = { request -> if (request.url.host == "lrclib.net") FakeSpotify.html(request, if ("River" in request.url.toString()) "[$romaji]" else "[]") else given(request) }
+        assertEquals(Lyrics.Found("明日の空は青いから\n君と歩く道で", source = LyricsFinder.GENIUS), lookup())
     }
 
     @Test
