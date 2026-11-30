@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -44,6 +45,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
 
 /**
  * A song card's main button: Play across the card, with the app it plays in at its end as part of the same button,
@@ -124,7 +126,8 @@ class CardButtonsLayoutTest {
 
     @Test
     fun theFloatingPlayIsGreyWhileItCantBePressedAsTheCardsOwnIs() {
-        RuntimeEnvironment.setQualifiers("en-w411dp-h800dp")
+        // Dense enough that the word's strokes have pixels of their own color.
+        RuntimeEnvironment.setQualifiers("en-w411dp-h800dp-xxhdpi")
         RuntimeEnvironment.setFontScale(1f)
         val url = "https://open.spotify.com/playlist/1"
         val list = MusicMetadata("List", "", ItemType.PLAYLIST, url = url, tracks = List(40) { MusicMetadata("Song ${it + 1}", "Band") })
@@ -151,12 +154,24 @@ class CardButtonsLayoutTest {
         // Its start, before the icon, is the button's own color.
         fun fill() = floating.captureToImage().asAndroidBitmap().let { it.getPixel(it.height / 8, it.height / 2) }
         val scheme = checkNotNull(colors)
+        // Whether its word is written in the color a button that can be pressed writes it in.
+        fun inked() = floating.captureToImage().asAndroidBitmap().let { image ->
+            val ink = scheme.onPrimaryContainer.toArgb()
+            (0 until image.width).any { x ->
+                (0 until image.height).any { y ->
+                    val pixel = image.getPixel(x, y)
+                    listOf(16, 8, 0).all { shift -> abs((pixel shr shift and 0xFF) - (ink shr shift and 0xFF)) <= INK_SLACK }
+                }
+            }
+        }
         floating.assertIsEnabled()
         assertEquals(scheme.primaryContainer.toArgb(), fill())
+        assertTrue(inked())
         // While the match is looked for, it's grey and solid, said to be off, and a tap does nothing.
         state = state.copy(isMatching = true)
         floating.assertIsNotEnabled()
         assertEquals(scheme.onSurface.copy(alpha = 0.12f).compositeOver(scheme.surface).toArgb(), fill())
+        assertFalse(inked())
         floating.performClick()
         composeRule.runOnIdle { assertEquals(0, plays) }
         // Back to its color once it can be pressed, and a tap plays them.
@@ -190,3 +205,6 @@ class CardButtonsLayoutTest {
         card("de-w320dp", 2f, rtl = true)
     }
 }
+
+/** How far, per channel, an edge of a stroke may blend from its ink and still count as it. */
+private const val INK_SLACK = 24
