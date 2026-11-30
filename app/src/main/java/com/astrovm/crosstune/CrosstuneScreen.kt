@@ -2003,7 +2003,8 @@ private fun HistorySection(history: List<HistoryEntry>, state: UiState, actions:
             AppIcon(R.drawable.ic_delete, contentDescription = stringResource(R.string.clear_history_button))
         }
     }
-    val words = query.trim().lowercase().split(" ").filter { it.isNotEmpty() }
+    // Spaces in a row leave empty words between them, which every row has, so they need no taking out.
+    val words = query.trim().lowercase().split(" ")
     val shown = history.filter { entry ->
         val text = "${entry.metadata.title} ${entry.metadata.artist}".lowercase()
         words.all { it in text }

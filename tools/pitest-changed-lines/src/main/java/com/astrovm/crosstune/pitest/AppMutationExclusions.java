@@ -37,6 +37,8 @@ final class AppMutationExclusions {
     private static final Set<String> LABELLED_SETTINGS_ICONS = Set.of(
         "LinkOwnerRow", "FrontendSiteRow", "LanguageMark", "ChatGptRow", "ManageUsageRow", "StepsRow-0vH8DBg", "PageRow", "NoticeLink",
         "ExactReminderRow$lambda$0$0");
+    private static final Set<String> MAIN_SCREEN_GLYPHS = Set.of(
+        "lambda_603765026$lambda$0", "lambda__521640490$lambda$0", "lambda_1205451222$lambda$0", "lambda__1712586204$lambda$0");
 
     private AppMutationExclusions() {
     }
@@ -98,12 +100,16 @@ final class AppMutationExclusions {
             case "PlayerScreen.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/PlayerScreenKt") &&
                 method.startsWith("PlayerScreen$lambda$") && mutation.getId().getLocation().getMethodDesc().equals("(Landroidx/compose/runtime/State;)J") &&
                 change.startsWith("replaced long return with 0 for com/astrovm/crosstune/PlayerScreenKt::PlayerScreen$lambda$");
+            case "PracticeList.kt" -> practiceListDecoration(mutation, method, change);
+            case "CardTypesPanel.kt" -> cardKindDecoration(mutation.getClassName().asInternalName(), method, change);
+            case "PracticeScreen.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/PracticeScreenKt") && practiceDecoration(method, change);
             // These glyphs mark already-labelled settings and alerts. Their words and actions stay in scope.
             case "SettingsScreen.kt" -> LABELLED_SETTINGS_ICONS.contains(method) && appIcon(change) ||
                 settingsDecoration(mutation.getClassName().asInternalName(), method, change);
             case "CrosstuneScreen.kt" -> (method.equals("NoticeStrip$lambda$0") || method.equals("ErrorCard$lambda$1")) && appIcon(change) ||
                 // Loading has a progress bar and a screen reader status. The logo adds no information.
-                method.equals("Handoff$lambda$0$0$1") && change.equals(CALL + "com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ");
+                method.equals("Handoff$lambda$0$0$1") && change.equals(CALL + "com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ") ||
+                mainScreenDecoration(mutation, method, change);
             // These transforms only draw transitions. The enterIn effect stays in scope because it makes new content visible.
             case "Motion.kt" -> transitionPaint(method);
             // The labelled button keeps its words and action. Do not exclude the icon that is the unlabelled button.
@@ -339,6 +345,52 @@ final class AppMutationExclusions {
             // The grey lines drawn while the words load. What a screen reader is told of it stays in scope.
             owner.equals("com/astrovm/crosstune/ComposableSingletons$LyricsScreenKt") && method.equals("lambda__2089500128$lambda$0") &&
                 change.equals(CALL + "com/astrovm/crosstune/LyricsScreenKt::access$LoadingLines");
+    }
+
+    private static boolean practiceListDecoration(MutationDetails mutation, String method, String change) {
+        String owner = mutation.getClassName().asInternalName();
+        // The glyph beside the all songs row's words, and the rule under that row. The rows and their taps stay in scope.
+        return owner.equals("com/astrovm/crosstune/ComposableSingletons$PracticeListKt") && method.equals("lambda_1062934023$lambda$0") && appIcon(change) ||
+            owner.equals("com/astrovm/crosstune/PracticeListKt") && method.startsWith("PracticeList$lambda$") &&
+                change.equals(CALL + "androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo");
+    }
+
+    private static boolean mainScreenDecoration(MutationDetails mutation, String method, String change) {
+        String owner = mutation.getClassName().asInternalName();
+        // Stand-ins for a screen drawn without the app, as MainActivity always passes its own.
+        if (owner.equals("com/astrovm/crosstune/ScreenActions")) {
+            return (method.equals("_init_$lambda$37") || method.equals("_init_$lambda$39")) &&
+                change.equals("replaced boolean return with true for com/astrovm/crosstune/ScreenActions::" + method);
+        }
+        // The glyphs beside Make a playlist, in the Recent search, beside an album's Play all and beside More. Their words stay in scope.
+        if (owner.equals("com/astrovm/crosstune/ComposableSingletons$CrosstuneScreenKt")) {
+            return MAIN_SCREEN_GLYPHS.contains(method) && appIcon(change);
+        }
+        // The glyph beside More in the picker.
+        return owner.equals("com/astrovm/crosstune/CrosstuneScreenKt") && (method.equals("DestinationPicker$lambda$1") && appIcon(change) ||
+            // The line across the icon of an app a song is missing from. The icon and the words that say so stay in scope.
+            method.equals("ResultCard$lambda$2$2") && change.equals(CALL + "androidx/compose/foundation/layout/BoxKt::Box"));
+    }
+
+    private static boolean cardKindDecoration(String owner, String method, String change) {
+        // The glyphs beside Fix reading and New kind, and the space after the first. Their words and taps stay in scope.
+        return owner.equals("com/astrovm/crosstune/ComposableSingletons$CardTypesPanelKt") &&
+            (method.equals("lambda__367918779$lambda$0") || method.equals("lambda_1897824761$lambda$0")) &&
+            (appIcon(change) || change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer"));
+    }
+
+    private static boolean practiceDecoration(String method, String change) {
+        String icon = CALL + "androidx/compose/material3/IconKt::Icon-ww6aTOc";
+        // The checks beside All caught up and the count done, and the play glyph beside the song to go back to. Their words and taps stay in scope.
+        return (method.equals("CaughtUp") || method.equals("Done$lambda$0")) && change.equals(icon) || method.equals("Done$lambda$1$1$0$0") && appIcon(change) ||
+            // The rule between a card's sides, and the space that centers the count done.
+            method.equals("CardFace") && change.equals(CALL + "androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo") ||
+            method.equals("Done$lambda$0") && change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer") ||
+            // How high each moving bar is at a moment, and one bar more. Whether the bars show at all stays in scope.
+            method.equals("Bars-kHDZbjc") && (change.equals("changed conditional boundary") || change.equals("Replaced integer multiplication with division")) ||
+            method.equals("Bars_kHDZbjc$lambda$0$0$0") && change.equals("replaced float return with 0.0f for com/astrovm/crosstune/PracticeScreenKt::Bars_kHDZbjc$lambda$0$0$0") ||
+            // No theme's surface is exactly halfway between dark and light, so dark or light there are both right.
+            method.equals("Grades$lambda$1") && change.equals("changed conditional boundary");
     }
 
     private static boolean appIcon(String change) {
