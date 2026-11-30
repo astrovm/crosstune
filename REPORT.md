@@ -331,3 +331,68 @@ A fix needs another public source of an ISRC for the artist, such as MusicBrainz
     f. `ce8affb6` docs(matcher): say what the TIDAL lookups do in their comments and README
     g. `2c924705` test(extension): cover TIDAL codes that are blank, spaced or credited to someone else
     h. `14a4046d` test(matcher): keep Deezer's real answer to a bad request as a fixture
+
+## 8. Mutants
+
+CI's mutation run on `14a4046d` caught 64 of 70 changes to the app's code. The 6 that survived are all in `app/src/main/java/com/astrovm/crosstune/ExactMatcher.kt`. Each now fails a new test in `ExactMatcherTest`. The new tests use made-up songs ("Paper Lanterns" and "Harbor Lights" by "The Quiet Harbor"). I applied each mutant by hand to the source at `14a4046d` and ran the new tests plus `oneTidalCodeThatFailsIsPassedOverForTheNext`. Without the mutants, all of them pass.
+
+### Each mutant
+
+59. **Line 545, `asLongFirst`: `<= SAME_LENGTH_MS` changed to `<`.**
+    a. Test: `theDeezerSongAsLongAsTheLinkIsLookedUpOnTidalFirst`. Deezer gives two songs with the same name: an edit of 260 s first, then the song of 208 s. The link's length decides which TIDAL track opens. Exactly 208 s, or exactly `SAME_LENGTH_MS` shorter, gives the 208 s song (track 2). 1 ms more than that gives the order Deezer found (track 1).
+    b. With the mutant: `expected:<Found(url=https://tidal.com/browse/track/2)> but was:<Found(url=https://tidal.com/browse/track/1)>`.
+60. **Line 573, `DeezerError.code` getter replaced with 0.**
+    a. Test: `anAlbumDeezerNoLongerHasIsPassedOverAndNoneLeftIsMissing`. Deezer's search gives two albums. Album 1's page answers code 800 ("no data", the real answer for a deleted album). Album 2 matches, so TIDAL album 8 opens. When album 2 also answers 800, the answer is `Missing`, so TIDAL's search opens.
+    b. With the mutant: `expected:<Missing> but was:<Failed>`. `oneTidalCodeThatFailsIsPassedOverForTheNext` also fails: Deezer's busy answer (code 4) no longer stops the lookup.
+61. **Line 676, `findSongOnTidal`: `optLong("duration") * 1000` changed to `/ 1000`.** This line picks among TIDAL's copies of one ISRC, not among Deezer's songs. The Deezer song order is line 674, and its mutants were already caught.
+    a. Test: `theTidalCopyAsLongAsTheLinkWinsOverAMorePlayedEdit`. One ISRC is on TIDAL twice: a radio edit of 180 s played most, and the song of 208 s. A link of 208 s opens the 208 s copy (track 4). A link with no length opens the most played copy (track 3).
+    b. With the mutant: `expected:<Found(url=https://tidal.com/browse/track/4)> but was:<Found(url=https://tidal.com/browse/track/3)>`.
+62. **Line 676, the same length function returns 0.** The same test fails, with the same message as item 61b.
+63. **Line 738, `firstFound`'s `finally`: `tries.forEach { it.cancel() }` removed.**
+    a. Test: `theLikeliestCodeFoundAnswersWithoutWaitingForTheNext`. Deezer gives two ISRCs. TIDAL answers the first, a match, only once the second was asked. The second's request hangs for twice the lookup's limit. The match must open (track 1), and the second ISRC must have been asked.
+    b. With the mutant: `expected:<Found(url=https://tidal.com/browse/track/1)> but was:<Failed>`. Without the cancel, `coroutineScope` waits for the hanging request. The lookup reaches its 5 s limit, and TIDAL's search opens instead of the match.
+    c. The first try replaced the line with `Unit`. That did not compile (`Expression is unused`, under `-Werror`). The run above removed the line.
+64. **Line 746, `tried`: the `DeezerError && code == DEEZER_NO_DATA` condition negated.** The same test as item 60 fails, with the same message. `oneTidalCodeThatFailsIsPassedOverForTheNext` also fails.
+
+### Runs
+
+65. **With each mutant, measured.** Each run is the 5 tests named above, one Gradle run per mutant:
+
+    | Mutant | Tests that fail |
+    |---|---|
+    | 59, line 545 | 1: `theDeezerSongAsLongAsTheLinkIsLookedUpOnTidalFirst` |
+    | 60, line 573 | 2: `anAlbumDeezerNoLongerHasIsPassedOverAndNoneLeftIsMissing`, `oneTidalCodeThatFailsIsPassedOverForTheNext` |
+    | 61, line 676 `/ 1000` | 1: `theTidalCopyAsLongAsTheLinkWinsOverAMorePlayedEdit` |
+    | 62, line 676 returns 0 | 1: `theTidalCopyAsLongAsTheLinkWinsOverAMorePlayedEdit` |
+    | 63, line 738 | 1: `theLikeliestCodeFoundAnswersWithoutWaitingForTheNext` |
+    | 64, line 746 | 2: `anAlbumDeezerNoLongerHasIsPassedOverAndNoneLeftIsMissing`, `oneTidalCodeThatFailsIsPassedOverForTheNext` |
+
+66. **Without mutants, measured:** `ExactMatcherTest` (291) and `ServiceApisTest` (7) pass, and `:app:detekt` finds nothing. No mutant was found to be equivalent.
+
+### The extension
+
+67. **Same behavior, measured:** a scratch test, not committed, ran the extension's `lookFor` on the same four cases.
+    a. The length bound, `<= SAME_LENGTH_MS`, gives the same tracks as the app.
+    b. The TIDAL copy as long as the link wins over a more played edit.
+    c. Code 800 on one album skips it, and 800 on every album is `missing`.
+    d. The likeliest code found answers at once (0 ms) while the next request never answers.
+68. **One difference, not a bug:** the extension does not cancel the request it no longer needs. JavaScript's `fetch` here gets no abort signal, so that request keeps running in the background. The extension does not wait for it, so the answer comes at once, as in the app. The extension's code did not change.
+
+### CodeQL
+
+69. **2 alerts, "Incomplete URL substring sanitization":** `extension/test/destination.test.ts` lines 192 and 311 on `14a4046d`. Both found TIDAL requests with `url.includes("api.tidal.com")`. Fixed in `f86f56b1`:
+    a. A helper, `toTidal(url)`, checks `new URL(url).host === "api.tidal.com"`. Both assertions use it.
+    b. Line 311 (now 316) also checks the path with `new URL(url).pathname.endsWith("/top")`.
+    c. `npm test` (179 pass) and `npm run typecheck` pass.
+70. **Each assertion still fails when what it guards breaks, measured.** Each check changed the extension's code by hand. Each also widened its test's fake answers for that run, because a request the fake does not expect fails earlier:
+    a. The ISRC is not trimmed: the assertion on line 197 fails (TIDAL is asked for `" X1 "`).
+    b. Another artist's top songs are asked when no artist has the name: the assertion on line 316 fails (path check).
+    c. TIDAL is asked when no artist has the name: the assertion on line 316 fails (host check).
+
+### Branch after the mutant tests
+
+71. **Branch:** `fix/tidal-search`
+72. **Head:** `f86f56b1f03e87126ab49ff5c2e011d61ac62e4b`
+73. **New commits:**
+    a. `fbbebce3` test(matcher): cover the TIDAL lookups' length order, Deezer's no data and the cancel
+    b. `f86f56b1` test(extension): tell a request to TIDAL by its host, not by text in its URL
