@@ -4790,6 +4790,20 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongPausedBeforeCrosstuneComesBackAfterAPlayTapStaysPaused() {
+        val playback = FakePlayback().apply { access = true }
+        playTappedInSpotify(playback)
+        playback.playing.value = spotifyFollowed()
+        pass(500)
+        playback.playing.value = spotifyFollowed(playing = false)
+        pass(SONG_HELD_MS - 500)
+        until("came back") { playback.cameBack == 1 }
+        // Paused by the user while Spotify was in front, not by Crosstune coming back over it: it's left paused.
+        pass(START_MS)
+        assertTrue(playback.plays.isEmpty())
+    }
+
+    @Test
     fun anAdUnderTheSongsNameJustAfterItStartsIsntTheSongAfterAPlayTap() {
         val playback = FakePlayback().apply { access = true; canPlaySongs = false }
         val model = ytMusicModel(playback)
