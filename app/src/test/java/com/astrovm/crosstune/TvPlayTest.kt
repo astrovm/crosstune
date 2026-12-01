@@ -745,14 +745,15 @@ class TvPlayTest {
     }
 
     @Test
-    fun theCoverBeingClosedBeforeYouTubePlaysBringsCrosstuneBackLikeOnAPhone() {
+    fun theCoverClosedBeforeYouTubePlaysLeavesYouTubeInFrontLikeOnAPhone() {
         launch()
         val floating = playCovered()
         backOut(floating)
         assertEquals(0, playback.cameBack)
-        // Nothing is over YouTube to show the words, so Crosstune comes in front of it.
+        // Backed out through the player, which closes it, Crosstune was left: it doesn't come in front once YouTube plays.
         playing()
-        waitUntil { playback.cameBack == 1 }
+        composeRule.waitForIdle()
+        assertEquals(0, playback.cameBack)
     }
 
     @Test

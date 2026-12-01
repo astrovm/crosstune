@@ -4797,6 +4797,33 @@ class MainViewModelTest {
     }
 
     @Test
+    fun closingThePlayerBeforeTheSongPlaysAfterAPlayTapBringsNothingBack() {
+        val playback = FakePlayback().apply { access = true }
+        val model = playTappedInSpotify(playback)
+        // Back from the player while Spotify loads the song: then it plays, and Crosstune stays out of its way.
+        model.closePlayer()
+        playback.playing.value = spotifyFollowed()
+        playsOn()
+        idle()
+        assertEquals(0, playback.cameBack)
+        assertNull(model.uiState.player)
+        assertFalse(model.uiState.playingResult)
+    }
+
+    @Test
+    fun aPhoneLockedBeforeTheSongPlaysAfterAPlayTapIsntComeBackTo() {
+        val playback = FakePlayback().apply { access = true }
+        val model = playTappedInSpotify(playback)
+        playback.unlocked = false
+        playback.playing.value = spotifyFollowed()
+        playsOn()
+        idle()
+        assertEquals(0, playback.cameBack)
+        // Nobody's looking, so it isn't come back to, but the player's still on the song.
+        assertEquals("Never Gonna Give You Up", model.uiState.player?.song?.title)
+    }
+
+    @Test
     fun backOrAnotherLinkDuringTheAdsBeforeASpotifySongEndsTheWaitForIt() {
         val spotify = MusicService.SPOTIFY.packageName
         val link = "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8"
