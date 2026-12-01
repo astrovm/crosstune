@@ -399,7 +399,8 @@ test("a TIDAL code that hangs is passed over for the copy the others found, once
   // The next code's lookup hangs, as on a slow network, past the whole lookup's time limit.
   const { decision, ms } = await onClock(t, paperLanterns([["QZ0000000001", tidalCopy(1, 50), 0], ["QZ0000000002", NO_TIDAL_COPY, "hangs"]]));
   assert.deepEqual(decision, track(1));
-  assert.ok(ms >= 2_500 && ms < 5_000, `decided at ${ms} ms`);
+  // Half the lookup's time, 2.5 s, and not on to its last call at 4.5 s.
+  assert.ok(ms >= 2_500 && ms < 4_500, `decided at ${ms} ms`);
 });
 
 test("the TIDAL code of Deezer's song as long as the link is asked, though Deezer lists it after more than are asked", async () => {
@@ -443,10 +444,19 @@ test("a lookup given its own time gives TIDAL's codes half of that time, not hal
     ["QZ0000000001", tidalCopy(1, 20), 0],
     ["QZ0000000002", tidalCopy(2, 80), 1_500],
   ]);
-  const song: Metadata = { title: "Paper Lanterns", artist: "The Quiet Harbor", type: "track", lengthMs: 208_000 };
-  const { answer } = await clocked(t, () => lookFor("tidal", song, new Apis(net.fetch, "US"), 2_000));
+  const { answer } = await clocked(t, () => lookFor("tidal", PAPER_LANTERNS, new Apis(net.fetch, "US"), 2_000));
   assert.deepEqual(answer, { kind: "found", url: "https://tidal.com/browse/track/1" });
 });
+
+test("a lookup given its own time takes its last call from that time, not from the usual time", async (t) => {
+  // A 2 s lookup: a copy found 1.5 s in, beside a code that hangs, is cut off at its last call, 1.8 s, not at 2.5 s, past its limit.
+  const net = paperLanterns([["QZ0000000001", tidalCopy(1, 50), 1_500], ["QZ0000000002", NO_TIDAL_COPY, "hangs"]]);
+  const { answer, ms } = await clocked(t, () => lookFor("tidal", PAPER_LANTERNS, new Apis(net.fetch, "US"), 2_000));
+  assert.deepEqual(answer, { kind: "found", url: "https://tidal.com/browse/track/1" });
+  assert.ok(ms >= 1_800 && ms < 2_000, `found at ${ms} ms`);
+});
+
+const PAPER_LANTERNS: Metadata = { title: "Paper Lanterns", artist: "The Quiet Harbor", type: "track", lengthMs: 208_000 };
 
 test("a TIDAL code that hangs while the others find nothing is no answer", async (t) => {
   // The one that hung may have been the song, so it's not "not on TIDAL".
