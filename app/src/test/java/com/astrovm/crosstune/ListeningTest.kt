@@ -5013,10 +5013,11 @@ class ListeningTest {
             hearing.song("Demo", 0.0)
         }
         waitUntil(TIMEOUT_MS) { hearing.listens == 2 }
-        // The app says where it plays a millisecond before the song may have started, then just as it may have.
+        // The app says where it played a millisecond ago: a millisecond before the song may have started, then just as it
+        // may have. Held there, the check reads just that place; the phone's own clock would read it a millisecond on.
         for ((positionMs, guessed) in listOf(9_999L to false, 10_000L to true)) {
             shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(heardAt + positionMs - 5_000 - SystemClock.elapsedRealtime()))
-            held = SystemClock.elapsedRealtime()
+            held = SystemClock.elapsedRealtime() - 1
             phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(positionMs, checkNotNull(held)))
             shadowOf(android.os.Looper.getMainLooper()).idle()
             held = null
