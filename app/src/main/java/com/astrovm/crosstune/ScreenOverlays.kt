@@ -56,6 +56,27 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /*
  * A dialog or a sheet is a window of its own, which Crosstune can only open from an activity. The
@@ -66,6 +87,9 @@ import androidx.compose.material3.ProvideTextStyle
 
 /** What's drawn over the screen, the last on top; null where dialogs and sheets are windows. */
 private val LocalOverlays = staticCompositionLocalOf<Overlays?> { null }
+
+/** Whether a sheet drawn inside the screen is dragged as Material's own is: by touch, rather than on a TV's remote. */
+private val LocalSheetsDrag = staticCompositionLocalOf { false }
 
 /**
  * What's drawn over a screen, the last on top. As the last is put away, [putAway] is told whether it had
@@ -99,11 +123,14 @@ internal class Overlay(val content: State<@Composable () -> Unit>, val opener: F
 @Composable
 internal fun inAnActivity(): Boolean = LocalContext.current is Activity
 
-/** Draws [content], the screen, with room over it in [overlays] for [ScreenAlert]s and [ScreenSheet]s, where [inside]. */
+/**
+ * Draws [content], the screen, with room over it in [overlays] for [ScreenAlert]s and [ScreenSheet]s, where [inside]. Where
+ * [touch], its sheets have the handle and the drag down that Material's have in a window of their own.
+ */
 @Composable
-internal fun WithOverlays(inside: Boolean, overlays: Overlays, content: @Composable () -> Unit) {
+internal fun WithOverlays(inside: Boolean, overlays: Overlays, touch: Boolean, content: @Composable () -> Unit) {
     if (!inside) return content()
-    CompositionLocalProvider(LocalOverlays provides overlays) {
+    CompositionLocalProvider(LocalOverlays provides overlays, LocalSheetsDrag provides touch) {
         Box {
             Box(Modifier.focusRequester(overlays.screen).focusGroup()) { content() }
             overlays.shown.forEach { key(it) { OverlayFrame(it) } }
@@ -190,7 +217,8 @@ internal fun ScreenSheet(onDismiss: () -> Unit, opener: FocusRequester? = null, 
         // about as tall as the screen grew as it was dragged up, which moved it again, and it shook.
         ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)), modifier = Modifier.statusBarsPadding(), content = content)
     } else {
-        InOverlay(overlays, opener) { InlineSheet(onDismiss, content = content) }
+        val drags = LocalSheetsDrag.current
+        InOverlay(overlays, opener) { InlineSheet(onDismiss, drags, content) }
     }
 }
 
@@ -243,12 +271,19 @@ private fun InlineAlert(
 }
 
 /**
- * A sheet rising from the bottom over what's under it, which a tap beside it, or Back, puts away. The
- * player's up next is one too, as it's over the player rather than in a window of its own.
+ * A sheet rising from the bottom over what's under it, which a tap beside it, or Back, puts away. Where it
+ * [drags], as Material's sheet does in a window of its own, it has its handle, and follows a finger down, from
+ * the handle or from the top of what's in it, and is put away once let go far enough down or flicked.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun InlineSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun InlineSheet(onDismiss: () -> Unit, drags: Boolean, content: @Composable ColumnScope.() -> Unit) {
     BackHandler(onBack = onDismiss)
+    val scope = rememberCoroutineScope()
+    val pull = remember(scope) { SheetPull(scope) }
+    val putAway by rememberUpdatedState(onDismiss)
+    val (far, flick) = with(LocalDensity.current) { SHEET_FAR.toPx() to SHEET_FLICK.toPx() }
+    val letGo = { velocity: Float -> pull.letGo(velocity, far, flick) { putAway() } }
     Box(contentAlignment = Alignment.BottomCenter, modifier = Modifier.fillMaxSize()) {
         Scrim(onDismiss)
         Surface(
@@ -259,12 +294,79 @@ internal fun InlineSheet(onDismiss: () -> Unit, content: @Composable ColumnScope
                 .padding(top = 48.dp)
                 .widthIn(max = ContentMaxWidth)
                 .fillMaxWidth()
+                .onSizeChanged { pull.tall = it.height.toFloat() }
+                .offset { IntOffset(0, pull.down.roundToInt()) }
+                .then(if (drags) Modifier.nestedScroll(remember(pull) { pull.pastTop(letGo) }) else Modifier)
                 .keepsTheRemote()
         ) {
-            Column(modifier = Modifier.navigationBarsPadding().padding(top = 24.dp), content = content)
+            Column(modifier = Modifier.navigationBarsPadding().padding(top = if (drags) 0.dp else 24.dp)) {
+                if (drags) {
+                    // Material's own, dragged as its sheet is, and put away from by a screen reader as its sheet is.
+                    BottomSheetDefaults.DragHandle(
+                        Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .draggable(rememberDraggableState { pull.by(it) }, Orientation.Vertical, onDragStopped = { letGo(it) })
+                            .semantics(mergeDescendants = true) { dismiss { putAway(); true } }
+                    )
+                }
+                content()
+            }
         }
     }
 }
+
+/** How far down a sheet is pulled, in pixels, and where it goes once let go. */
+private class SheetPull(private val scope: CoroutineScope) {
+    var down by mutableFloatStateOf(0f)
+        private set
+
+    /** How tall the sheet is, as far as it goes down. */
+    var tall = 0f
+
+    private var settling: Job? = null
+
+    /** Pulls it [px] further down, or back up, no higher than open, and returns how much of that it took. */
+    fun by(px: Float): Float {
+        settling?.cancel()
+        val from = down
+        down = (from + px).coerceIn(0f, maxOf(tall, from))
+        return down - from
+    }
+
+    /**
+     * Let go at [velocity], down positive: past [far], or flicked down faster than [flick], it goes down and out of sight,
+     * then [gone]; else back up. Back where it was after, in case it's still to be shown.
+     */
+    fun letGo(velocity: Float, far: Float, flick: Float, gone: () -> Unit) {
+        val out = velocity >= flick || (velocity > -flick && down >= far)
+        settling = scope.launch {
+            animate(down, if (out) tall else 0f, velocity) { value, _ -> down = value }
+            if (out) {
+                gone()
+                down = 0f
+            }
+        }
+    }
+
+    /** Down past the top of what's in the sheet, the sheet is pulled, and back up, it's let back before that scrolls again. */
+    fun pastTop(letGo: (Float) -> Unit) = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource) =
+            if (available.y < 0f && down > 0f) Offset(0f, by(available.y)) else Offset.Zero
+
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
+            if (available.y > 0f && source == NestedScrollSource.UserInput) Offset(0f, by(available.y)) else Offset.Zero
+
+        override suspend fun onPreFling(available: Velocity): Velocity {
+            if (down <= 0f) return Velocity.Zero
+            letGo(available.y)
+            return available
+        }
+    }
+}
+
+/** How far Material's sheet is dragged down before it goes once let go, and how fast a flick that puts it away is. */
+private val SHEET_FAR = 56.dp
+private val SHEET_FLICK = 125.dp
 
 /** A tap beside what's over the screen puts it away; the remote has Back for that, so it takes no focus. */
 @Composable
