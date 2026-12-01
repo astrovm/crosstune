@@ -408,9 +408,24 @@ internal class MediaSessionPlayback(
      */
     private fun MediaController.names(metadata: MediaMetadata): Pair<String, String> {
         val title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
-        val artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
+        val artist = artistOf(metadata)
         if (MusicService.ofPackage(packageName) != MusicService.PRESTO_MUSIC) return title to artist
         return Presto.song(title, Presto.musicians(artist)).let { it.title to it.artist }
+    }
+
+    /**
+     * Who sings what [metadata] is of. Spotify names a song it picked by itself, after an album ends, "Daft Punk •
+     * Recommended for you", in the phone's language, and marks it [RECOMMENDATION]; who sings it alone is its album
+     * artist, "Daft Punk", or the first of a song's artists. So the part after the last " • " is cut only from a song
+     * marked so, and only when what's left still starts with the album artist: "Daft Punk, Pharrell Williams" keeps
+     * both, and an artist with a "•" in the name stays whole (Issue #1341).
+     */
+    private fun MediaController.artistOf(metadata: MediaMetadata): String {
+        val artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
+        val recommended = playbackState?.extras?.getBoolean(RECOMMENDATION) == true
+        val alone = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)?.takeIf { it.isNotBlank() }
+        if (!recommended || alone == null) return artist
+        return artist.substringBeforeLast(RECOMMENDED_AFTER, "").takeIf { it.startsWith(alone) } ?: artist
     }
 
     private fun MediaController.songName(title: String, artist: String): MusicMetadata? {
@@ -1242,7 +1257,7 @@ internal class MediaSessionPlayback(
     /** What plays, as the app names it. */
     private fun MediaController.named(): MusicMetadata? =
         metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
-            ?.let { MusicMetadata(it, metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()) }
+            ?.let { title -> MusicMetadata(title, metadata?.let { artistOf(it) }.orEmpty()) }
 
     /** Stopped or paused at its song's end, where it said it is. */
     private fun MediaController.ended(): Boolean {
@@ -1330,7 +1345,7 @@ internal class MediaSessionPlayback(
         if (controller.packageName == RadioGarden.PACKAGE) return null
         val metadata = controller.metadata ?: return null
         val title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
-        val artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
+        val artist = controller.artistOf(metadata)
         // A dash in a browser tab or stream title can look like an artist and song. For recognition,
         // use the audio when the session only supplies that title.
         if (forRecognition && MetadataParsers.noArtist(artist)) return null
@@ -1628,6 +1643,12 @@ internal const val SAYING_MS = 300L
 
 /** An app saying where it is to within this of where it was going is saying the same, and the timing log keeps it once. */
 private const val SAME_CLOCK_NOTE_MS = 20L
+
+/** Where Spotify marks a song it picked by itself, in its playback state's extras: see [MediaSessionPlayback]'s artistOf. */
+private const val RECOMMENDATION = "com.spotify.music.extra.IS_RECOMMENDATION"
+
+/** What Spotify puts between who sings a song it picked and the words that say so. */
+private const val RECOMMENDED_AFTER = " • "
 
 /** Longer than any free YouTube Music ad: the longest seen was 2:14. */
 internal const val LONGEST_AD_MS = 150_000L

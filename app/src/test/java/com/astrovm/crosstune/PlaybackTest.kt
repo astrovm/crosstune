@@ -147,6 +147,64 @@ class PlaybackTest {
         return seen
     }
 
+    /**
+     * Spotify 9.2.2, free, on the Samsung (Issue #1341): a song it picked by itself after an album ended, as its
+     * session said it. [recommended] is what its playback state's extras said, null for no extras.
+     */
+    private fun spotifyRecommends(artist: String, albumArtist: String?, recommended: Boolean? = true): MediaController {
+        val music = player("com.spotify.music", "Spotify", "Technologic", artist, album = "Human After All", duration = 284_000)
+        says(music, artist, albumArtist, recommended)
+        shadowOf(sessions).addController(music)
+        return music
+    }
+
+    /** [music] says [artist] and [albumArtist] for the same song, and [recommended] in its extras. */
+    private fun says(music: MediaController, artist: String, albumArtist: String?, recommended: Boolean? = true) {
+        shadowOf(music).setMetadata(MediaMetadata.Builder(music.metadata).putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST, albumArtist).build())
+        val extras = recommended?.let { android.os.Bundle().apply { putBoolean("com.spotify.music.extra.IS_RECOMMENDATION", it) } }
+        shadowOf(music).setPlaybackState(PlaybackState.Builder(music.playbackState).setExtras(extras).build())
+    }
+
+    @Test
+    fun aSongSpotifyRecommendsIsByItsArtistAlone() {
+        allow()
+        sounding()
+        spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
+        val heard = (playback.whatPlays() as WhatPlays.Named).song.metadata
+        assertEquals("Technologic" to "Daft Punk", heard.title to heard.artist)
+        assertEquals("Daft Punk", playback.nowPlaying()?.metadata?.artist)
+        assertEquals("Daft Punk", runBlocking { playback.plays("com.spotify.music").first() }?.song?.artist)
+        // What's saved and looked up is the song Crosstune follows, by its artist alone.
+        assertNotNull(followed(MusicMetadata("Technologic", "Daft Punk")).last())
+    }
+
+    @Test
+    fun aSongSpotifyRecommendsKeepsAllItsArtists() {
+        allow()
+        sounding()
+        // Spotify gives the first artist alone as the album artist, and all of them before the words.
+        spotifyRecommends("Daft Punk, Pharrell Williams • Te recomendamos esto", "Daft Punk")
+        assertEquals("Daft Punk, Pharrell Williams", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+    }
+
+    @Test
+    fun anArtistWithADotInTheNameStaysWhole() {
+        allow()
+        sounding()
+        // Not marked as recommended: what Spotify says is the artist.
+        val music = spotifyRecommends("Kira • Lumen", "Kira", recommended = false)
+        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+        // Marked, but nothing follows the album artist: there are no words to cut.
+        says(music, "Kira • Lumen", "Kira • Lumen")
+        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+        // Marked, with no album artist to tell who sings it alone, or no extras at all.
+        says(music, "Kira • Lumen", null)
+        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+        says(music, "Kira • Lumen", "Kira", recommended = null)
+        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+    }
+
     @Test
     fun aNewItemWithoutAnEarlierClockIsFollowedImmediately() {
         allow()
