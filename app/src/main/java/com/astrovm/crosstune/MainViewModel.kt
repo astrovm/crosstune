@@ -2432,6 +2432,9 @@ internal class MainViewModel(
         val next = unnamed?.takeIf { playing == null && played && uiState.practice == null && it.app == app } ?: return false
         val sameSong = next.session == uiState.player?.session && next.played.copy(artworkUrl = song.artworkUrl) == song
         if (next.reportsState && (following != null || sameSong)) return false
+        // The song's own app naming it by its title alone hasn't gone on to anything: YouTube without Premium, brought back
+        // over the ad it plays first, names it so (Issue #1223).
+        if (!song.unnamed && next.name?.let { SongNames.wholeTitle(it, song.title) } == true) return false
         openPlayer(next.played, next.app, played = true, unnamed = next)
         return true
     }

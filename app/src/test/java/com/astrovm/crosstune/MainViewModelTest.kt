@@ -2234,6 +2234,47 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongsPlayerIsntTakenUpByItsOwnAppNamingItByItsTitleAlone() {
+        // Issue #1223, on the Samsung: YouTube without Premium played the song, stopped as Crosstune came back, and was
+        // brought back over its ad, which it named by the song's title alone. The player took that for something new and
+        // showed "Never Gonna Give You Up" over "YouTube", with no menu, through the ads and the song.
+        val youTube = MusicService.YOUTUBE.packageName
+        val video = MusicMetadata("Never Gonna Give You Up", "Rick Astley")
+        val playback = FakePlayback().apply {
+            access = true
+            playing.value = following(app = youTube)
+            onThePhone = Heard.Song(video, null, app = youTube)
+        }
+        val model = model(playback = playback)
+        model.viewModelScope.launch { model.watchPlayingNow() }
+        idle()
+        model.peekPlayingNow()
+        idle()
+        assertEquals(video, model.uiState.player?.song)
+        playback.playing.value = null
+        playback.onThePhone = null
+        playback.unnamed.value = Unnamed(youTube, "YouTube", "Never Gonna Give You Up")
+        idle()
+        assertEquals(video, model.uiState.player?.song)
+        assertEquals(false, model.uiState.player?.songless)
+        // Once it names the song again, the player follows it there.
+        playback.unnamed.value = null
+        playback.playing.value = following(app = youTube)
+        playback.onThePhone = Heard.Song(video, null, app = youTube)
+        idle()
+        assertEquals(video, model.uiState.player?.song)
+        assertEquals(youTube, model.uiState.player?.following?.appPackage)
+        // A video by another title, with no song named, is something new.
+        val vlog = Unnamed(youTube, "YouTube", "Fake Vlog Day 3")
+        playback.playing.value = null
+        playback.onThePhone = null
+        playback.unnamed.value = vlog
+        idle()
+        assertEquals(vlog.played, model.uiState.player?.song)
+        assertEquals(true, model.uiState.player?.songless)
+    }
+
+    @Test
     fun aSongsPlayerOpenedBeforeItsAppIsKnownIsTakenUpByWhatThatAppGoesOnTo() {
         // The bar has the song before any app is seen to play it: its player opens for no app.
         val playback = FakePlayback()
