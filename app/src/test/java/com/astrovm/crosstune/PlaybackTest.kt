@@ -6153,6 +6153,72 @@ class PlaybackTest {
         assertEquals(song.title, before.last()?.metadata?.title)
     }
 
+    /** Android connects the app's notification listener, as it does once notification access is given back. */
+    private fun listenerConnected() {
+        org.robolectric.Robolectric.buildService(NowPlayingListener::class.java).create().get().onListenerConnected()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    @Config(shadows = [TakenAccess::class])
+    fun anAppThatStartsOnceNotificationAccessIsBackIsSeenByTheFollowersRunningThoughNoneStarts() {
+        allow()
+        sounding()
+        val shown = offered()
+        val followed = java.util.concurrent.CopyOnWriteArrayList<Following?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect { followed += it } }
+        shadowOf(Looper.getMainLooper()).idle()
+        val access = Shadow.extract<TakenAccess>(sessions)
+        access.take()
+        Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", "")
+        shadowOf(Looper.getMainLooper()).idle()
+        // Given back with Crosstune still in front, as with lyrics floating over another app: no follower starts.
+        allow()
+        access.give()
+        listenerConnected()
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", song.title, song.artist))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(song.title, shown.last()?.metadata?.title)
+        assertNotNull(followed.last())
+    }
+
+    @Test
+    @Config(shadows = [TakenAccess::class])
+    fun aFollowerStartedWithoutNotificationAccessSeesWhatPlaysOnceItsBack() {
+        sounding()
+        val access = Shadow.extract<TakenAccess>(sessions)
+        access.take()
+        val shown = offered()
+        val followed = java.util.concurrent.CopyOnWriteArrayList<Following?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect { followed += it } }
+        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", song.title, song.artist))
+        // Connected while access is still away, it's asked again once it's back.
+        listenerConnected()
+        assertNull(shown.last())
+        assertNull(followed.last())
+        allow()
+        access.give()
+        listenerConnected()
+        assertEquals(song.title, shown.last()?.metadata?.title)
+        assertNotNull(followed.last())
+    }
+
+    @Test
+    @Config(shadows = [CountedReads.Sessions::class])
+    fun theNotificationListenerConnectingWithNoFollowerGivesAndroidNoListener() {
+        allow()
+        listenerConnected()
+        assertEquals(emptySet<Any>(), CountedReads.Sessions.listening)
+        // One that started and stopped since leaves none either.
+        val job = CoroutineScope(Dispatchers.Unconfined).launch { playback.nowPlayingUpdates().collect {} }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, CountedReads.Sessions.listening.size)
+        job.cancel()
+        listenerConnected()
+        assertEquals(emptySet<Any>(), CountedReads.Sessions.listening)
+    }
+
     @Test
     fun anAppIsAskedHowItShufflesAndRepeatsOnlyWhereItSaysItCanBeToldTo() {
         allow()

@@ -257,14 +257,42 @@ internal class SharedSessions(private val sessions: MediaSessionManager) {
      * Each follower starting gives Android a new listener for all of them. Android drops a listener once notification
      * access is taken away, and ignores the same one added again once it's back, so the followers that were listening
      * would never be told again. The new one is added before the old is taken away, so no change is missed between.
+     * A follower that starts while Android throws still listens, so it's told once access is back: see [allowedAgain].
      */
     fun listenForSessions(listener: MediaSessionManager.OnActiveSessionsChangedListener, component: ComponentName) {
         synchronized(lock) {
-            val added = MediaSessionManager.OnActiveSessionsChangedListener(::tellFollowers)
-            sessions.addOnActiveSessionsChangedListener(added, component, handler)
-            told?.let(sessions::removeOnActiveSessionsChangedListener)
-            told = added
             listeners += listener
+            asking = component
+            tellAndroid(component)
+        }
+    }
+
+    /** The notification listener Android lets see sessions, as the followers asked with it. */
+    private var asking: ComponentName? = null
+
+    private fun tellAndroid(component: ComponentName) {
+        val added = MediaSessionManager.OnActiveSessionsChangedListener(::tellFollowers)
+        sessions.addOnActiveSessionsChangedListener(added, component, handler)
+        told?.let(sessions::removeOnActiveSessionsChangedListener)
+        told = added
+    }
+
+    /**
+     * Notification access is back, as Android connects the app's notification listener again: the followers listening
+     * get a new listener with Android, and are told which sessions there are now. Android dropped the old one as access
+     * went, and the followers heard of no app since, unless one more started, as the screen's do as Crosstune comes back
+     * to the front. Access given back while it stays in front, as with lyrics floating over another app, or with
+     * Shizuku's one tap, left them deaf (Issue #1382). On the main thread, as followers listen.
+     */
+    fun allowedAgain() {
+        handler.post {
+            val component = synchronized(lock) {
+                val component = asking?.takeIf { listeners.isNotEmpty() } ?: return@post
+                // Taken away again meanwhile, it's asked again as access comes back next.
+                if (runCatching { tellAndroid(component) }.isFailure) return@post
+                component
+            }
+            runCatching { sessions.getActiveSessions(component) }.onSuccess(::tellFollowers)
         }
     }
 

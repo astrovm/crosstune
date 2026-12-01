@@ -1318,9 +1318,10 @@ internal class MediaSessionPlayback(
             override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) = shared.soon(told)
         }
         launch { radioNotices.collect { shared.soon(told) } }
+        // Heard without access too, so once it's back, a follower started without it hears what plays: see SharedSessions.allowedAgain.
+        audio.registerAudioPlaybackCallback(sounding, handler)
         val watching = runCatching {
             shared.listenForSessions(changed, listener)
-            audio.registerAudioPlaybackCallback(sounding, handler)
             watch(activeSessions())
         }.isSuccess
         if (!watching) update()
@@ -1768,6 +1769,8 @@ class NowPlayingListener : NotificationListenerService() {
     // Android starts Crosstune again for this after stopping it, so a playlist it played through carries on.
     override fun onListenerConnected() {
         refreshRadio()
+        // Connected as notification access is given back, too: the followers of what plays need a new listener.
+        SharedSessions.of(applicationContext).allowedAgain()
         MainActivity.playQueue(applicationContext).resume()
     }
 
