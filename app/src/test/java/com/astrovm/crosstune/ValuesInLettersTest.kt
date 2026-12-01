@@ -72,8 +72,8 @@ class ValuesInLettersTest(private val language: String, private val window: Int,
             arrayOf("ko", 240, 2f, "6개 중 0개 켜짐", listOf("6개 중 0개", "켜짐"), listOf(14f)),
             arrayOf("ko", 200, 2f, "6개 중 0개 켜짐", listOf("6개 중 0개", "켜짐"), listOf(14f)),
             arrayOf("ko", 240, 2f, "150개 중 150개 켜짐", listOf("150개 중", "150개 켜짐"), listOf(14f)),
-            arrayOf("ja", 240, 2f, "6 個中 0 個オン", listOf("6 個中 0", "個オン"), listOf(14f)),
-            arrayOf("ja", 200, 2f, "6 個中 0 個オン", listOf("6 個中 0", "個オン"), listOf(14f)),
+            // No space between the number and its counter, as Japanese writes it: the line ends before the number, never between it and its "個" (at 240 dp it fits on one line).
+            arrayOf("ja", 200, 2f, "6個中0個オン", listOf("6個中", "0個オン"), listOf(14f)),
             arrayOf("zh-rCN", 240, 2f, "在 YouTube Music 中播放", CHINESE, listOf(12.75f)),
             arrayOf("zh-rTW", 240, 2f, "在 YouTube Music 中播放", CHINESE, listOf(12.75f))
         )
