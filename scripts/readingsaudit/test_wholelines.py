@@ -14,7 +14,7 @@ import check_golden
 import golden
 import readingsaudit
 import wholelines
-from test_readingsaudit import held_shared
+from test_readingsaudit import held_shared, left
 
 LINE = "夢を見た"
 TRUTH = [["夢", "ゆめ"], ["を", None], ["見", "み"], ["た", None]]
@@ -96,7 +96,7 @@ class ReadWhole(unittest.TestCase):
 
             def songcheck(where, test, root, also):
                 # In a folder of the run's own in the audit folder, which gradle-box mounts.
-                self.assertEqual((folder, wholelines.TEST, head, [base]), (where.parent, test, root, also))
+                self.assertEqual((folder / "runs", wholelines.TEST, head, [base]), (where.parent, test, root, also))
                 job = json.loads((where / wholelines.JOB).read_text())
                 self.assertEqual([{"text": LINE, "truth": TRUTH}], job["lines"])
                 self.assertEqual(songs, job["songs"])
@@ -110,12 +110,12 @@ class ReadWhole(unittest.TestCase):
             with mock.patch.object(readingsaudit, "songcheck", side_effect=songcheck):
                 self.assertEqual([{"at": 0}, {"at": 1}], wholelines.read_whole(folder, [base, head], entries, songs))
             # The songs' lines go once they are answered.
-            self.assertEqual([old], list(folder.iterdir()))
+            self.assertEqual(["lines-answer-1.json", "runs"], left(folder))
             # A failed run, or one that wrote nothing, stops the command, and its folder goes too.
             for code in (1, 0):
                 with mock.patch.object(readingsaudit, "songcheck", return_value=code), self.assertRaises(SystemExit):
                     wholelines.read_whole(folder, [base, head], entries, songs)
-                self.assertEqual([old], list(folder.iterdir()))
+                self.assertEqual(["lines-answer-1.json", "runs"], left(folder))
 
     def test_two_runs_at_once_each_read_their_own_job(self):
         # Two pull requests' audits waiting in line in gradle-box at once: the one that ends first takes nothing of the other.
@@ -139,15 +139,15 @@ class ReadWhole(unittest.TestCase):
                 self.assertEqual([{"lines": [LINE], "at": 0}, {"lines": [LINE], "at": 1}],
                                  wholelines.read_whole(folder, [base, head], [(LINE, TRUTH)], [[LINE]]))
             self.assertEqual([[{"lines": ["他"], "at": 0}, {"lines": ["他"], "at": 1}]], read)
-            self.assertEqual([], list(folder.iterdir()))
+            self.assertEqual(["runs"], left(folder))
 
     def test_the_songcheck_runs_the_build_box_of_the_checkout_it_reads_and_the_others_in_it(self):
-        with mock.patch.object(readingsaudit.subprocess, "call", return_value=0) as call:
+        with mock.patch.object(readingsaudit.subprocess, "Popen", **{"return_value.wait.return_value": 0}) as call:
             readingsaudit.songcheck(Path("/audit"), "com.example.Test", root=Path("/head"))
         self.assertEqual(["nice", "-n", "10", "/head/scripts/gradle-box/gradle-box.sh", "--max-workers=2", ":app:songCheck"],
                          call.call_args.args[0][:6])
         self.assertEqual(Path("/head"), call.call_args.kwargs["cwd"])
-        with mock.patch.object(readingsaudit.subprocess, "call", return_value=0) as call:
+        with mock.patch.object(readingsaudit.subprocess, "Popen", **{"return_value.wait.return_value": 0}) as call:
             readingsaudit.songcheck(Path("/audit"), "com.example.Test", root=Path("/head"), also=[Path("/base")])
         self.assertEqual(["/head/scripts/gradle-box/gradle-box.sh", "--also=/base", "--max-workers=2"], call.call_args.args[0][3:6])
         # Only gradle-box runs more than one checkout.
@@ -323,6 +323,13 @@ class Command(unittest.TestCase):
             self.assertTrue(text.endswith(f"\ngolden: lines checked {digest}\n"), text)
             self.assertNotIn("golden: accept", text)
             self.assertNotIn("golden: new audit", text)
+
+    def test_no_audit_says_so(self):
+        with tempfile.TemporaryDirectory() as folder:
+            repo = self.repo(folder)
+            with self.assertRaises(SystemExit) as stop:
+                wholelines.lines(repo.parent / "none", [], base="main", repo=repo, read=None)
+            self.assertEqual(f"no audit in {repo.parent / 'none' / 'audit'}", stop.exception.code)
 
     def test_reads_the_audit_while_no_run_writes_it(self):
         with tempfile.TemporaryDirectory() as folder:

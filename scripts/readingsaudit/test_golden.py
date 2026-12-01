@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import golden
 import readingsaudit
 from source_calls import called, declared
-from test_readingsaudit import held_shared
+from test_readingsaudit import held_shared, left
 
 
 def audit_line(text, built, uni=None, truth=None):
@@ -501,6 +501,14 @@ class Golden(unittest.TestCase):
             self.assertNotIn("not fully guarded: 日", said)
             self.assertIn("4 of 6 right readings locked (66.7%), 4 not fully guarded, 2 not guarded as their song would be spelled", said)
 
+    def test_golden_and_hole_with_no_audit_say_so(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder) / "none"
+            for step in (lambda: golden.golden(folder, folder.parent / "golden.tsv", []), lambda: golden.hole(folder, [])):
+                with self.assertRaises(SystemExit) as stop:
+                    step()
+                self.assertEqual(f"no audit in {folder / 'audit'}", stop.exception.code)
+
     def test_golden_and_hole_read_the_audit_while_no_run_writes_it(self):
         with tempfile.TemporaryDirectory() as folder:
             folder, held = Path(folder), []
@@ -703,7 +711,7 @@ class Golden(unittest.TestCase):
 
             def songcheck(where, test):
                 # In a folder of the run's own in the audit folder, which gradle-box mounts.
-                self.assertEqual(folder, where.parent)
+                self.assertEqual(folder / "runs", where.parent)
                 self.assertEqual("com.astrovm.crosstune.songcheck.GoldenContexts", test)
                 self.assertEqual({"rows": [], "cases": [["日", "日", 0, "ひ", "日=ひ", "ipadic"]]}, json.loads((where / "golden-job.json").read_text()))
                 (where / "golden-answer.json").write_text(json.dumps(answer))
@@ -714,17 +722,17 @@ class Golden(unittest.TestCase):
             with mock.patch.object(readingsaudit, "songcheck", side_effect=songcheck):
                 self.assertEqual(answer, golden.golden_contexts(folder, {"rows": [], "cases": [["日", "日", 0, "ひ", "日=ひ", "ipadic"]]}))
             # The songs' lines go once they are answered.
-            self.assertEqual([old], list(folder.iterdir()))
+            self.assertEqual(["golden-answer.json", "runs"], left(folder))
             # A failed run, or one that wrote nothing, stops the command, and its folder goes too.
             with mock.patch.object(readingsaudit, "songcheck", return_value=1), self.assertRaises(SystemExit):
                 golden.golden_contexts(folder, {"rows": [], "cases": []})
-            self.assertEqual([old], list(folder.iterdir()))
+            self.assertEqual(["golden-answer.json", "runs"], left(folder))
             with mock.patch.object(readingsaudit, "songcheck", return_value=0), self.assertRaises(SystemExit):
                 golden.golden_contexts(folder, {"rows": [], "cases": []})
-            self.assertEqual([old], list(folder.iterdir()))
+            self.assertEqual(["golden-answer.json", "runs"], left(folder))
 
     def test_the_songcheck_runs_in_the_build_box_on_the_audit_folder(self):
-        with mock.patch.object(readingsaudit.subprocess, "call", return_value=3) as call:
+        with mock.patch.object(readingsaudit.subprocess, "Popen", **{"return_value.wait.return_value": 3}) as call:
             self.assertEqual(3, readingsaudit.songcheck(Path("/audit"), "com.example.Test"))
         command = call.call_args.args[0]
         self.assertIn(":app:songCheck", command)

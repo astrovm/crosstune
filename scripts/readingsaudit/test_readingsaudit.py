@@ -81,7 +81,7 @@ class Table(unittest.TestCase):
 
             def run(where, test, gradle):
                 # In a folder of the run's own, which gradle-box mounts: two tables at once read each their own list.
-                self.assertEqual(folder, where.parent)
+                self.assertEqual(folder / "runs", where.parent)
                 self.assertEqual(("com.astrovm.crosstune.songcheck.JmdictReadings", "./gradlew"), (test, gradle))
                 listed.append((where / "listed.txt").read_text())
             # Another checkout's list, at the path every table once wrote, is not this run's.
@@ -90,7 +90,7 @@ class Table(unittest.TestCase):
                     mock.patch.object(readingsaudit, "TABLE", folder / "none.txt"):
                 readingsaudit.table(folder, "./gradlew")
             self.assertEqual("他\tた\n", (folder / "listed.txt").read_text())
-            self.assertEqual(["jmdict.json", "listed.txt"], sorted(path.name for path in folder.iterdir()))
+            self.assertEqual(["jmdict.json", "listed.txt", "runs"], left(folder))
             lines = listed[0].splitlines()
             self.assertEqual("星空\tほしぞら", lines[-1])
             header = "\n".join(line for line in lines if line.startswith("#"))
@@ -464,7 +464,7 @@ class Fetch(unittest.TestCase):
             readingsaudit.fetch(self.folder, opener=github)
         self.assertEqual(100, info.file_size)
         self.assertFalse((self.folder / "jmdict.json").exists())
-        self.assertEqual([], list(self.folder.iterdir()))
+        self.assertEqual(["runs"], left(self.folder))
 
     def test_two_fetches_at_once_write_no_one_file(self):
         self.folder.mkdir()
@@ -473,7 +473,7 @@ class Fetch(unittest.TestCase):
         readingsaudit.fetch(self.folder, opener=FakeGitHub(zipped({"jmdict-eng-9.9.9.json": '{"dictDate": "2000-01-01"}'})))
         self.assertEqual("another fetch", (self.folder / "jmdict.json.part").read_text())
         self.assertEqual('{"dictDate": "2000-01-01"}', (self.folder / "jmdict.json").read_text())
-        self.assertEqual(["jmdict.json", "jmdict.json.part"], sorted(path.name for path in self.folder.iterdir()))
+        self.assertEqual(["jmdict.json", "jmdict.json.part", "runs"], left(self.folder))
 
     def test_keeps_the_jmdict_json_it_had_when_unzipping_fails(self):
         self.folder.mkdir()
@@ -484,7 +484,7 @@ class Fetch(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "doesn't unzip: Bad CRC"):
             readingsaudit.fetch(self.folder, opener=FakeGitHub(bytes(data)))
         self.assertEqual('{"dictDate": "1999-01-01"}', (self.folder / "jmdict.json").read_text())
-        self.assertEqual(["jmdict.json"], [p.name for p in self.folder.iterdir()])
+        self.assertEqual(["jmdict.json", "runs"], left(self.folder))
 
     def test_takes_only_a_tag_jmdict_simplified_names_its_releases_with(self):
         for tag in ("9.9.9+20000101000000,x", "9.9.9+20000101000000`x`", "latest", "9.9.9+2000"):
@@ -571,6 +571,11 @@ class TheirReading(unittest.TestCase):
 
     def test_the_letters_after_the_kanji_follow_it(self):
         self.assertEqual("にちようは", readingsaudit.their_reading("日曜は", (0, 3), (0, 2), [], "にちよう"))
+
+
+def left(folder):
+    """Everything in [folder], deep, by its path in it."""
+    return sorted(str(path.relative_to(folder)) for path in folder.rglob("*"))
 
 
 def held_shared(folder):
@@ -701,23 +706,42 @@ class RunFolders(unittest.TestCase):
         past = time.time() - readingsaudit.STALE_SECONDS - 1
         os.utime(path, (past, past))
 
-    def test_sigterm_and_sighup_end_the_command_as_an_exit_does_so_its_folder_goes(self):
+    def test_sigterm_and_sighup_end_the_command_as_an_exit_and_stop_gradle_box_first(self):
         (self.folder / "jmdict.json").write_text(json.dumps({"version": "9.9.9", "dictDate": "2999-01-01", "words": []}))
-        # Gradle that waits, as gradle-box waits in line.
-        gradle = f"{shlex.quote(sys.executable)} -c 'import time; time.sleep(60)'"
+        marks = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        # Gradle-box as it waits in line: on TERM it passes the stop on to its child, as to podman, which takes a while to
+        # stop, and waits for it. SIGKILL would run no trap, and the child would go on.
+        fake = marks / "gradle-box.sh"
+        fake.write_text("""trap 'echo term > "$MARKS/term"; sleep 0.5; kill "$child"; wait "$child"; echo stopped > "$MARKS/stopped"; exit 143' TERM
+(for i in $(seq 600); do echo beat >> "$MARKS/beat"; sleep 0.05; done) &
+child=$!
+echo "$child" > "$MARKS/child"
+wait "$child"
+""")
         for number in (signal.SIGTERM, signal.SIGHUP):
             with self.subTest(number):
-                process = subprocess.Popen([sys.executable, readingsaudit.__file__, "table", "--gradle", gradle],
-                                           env={**os.environ, "READINGSAUDIT_DIR": str(self.folder)}, stdout=subprocess.DEVNULL)
+                for mark in marks.glob("[bcst]*"):
+                    mark.unlink()
+                process = subprocess.Popen([sys.executable, readingsaudit.__file__, "table", "--gradle", f"bash {shlex.quote(str(fake))}"],
+                                           env={**os.environ, "READINGSAUDIT_DIR": str(self.folder), "MARKS": str(marks)},
+                                           stdout=subprocess.DEVNULL)
                 self.addCleanup(process.wait)
                 self.addCleanup(process.kill)
                 waited = time.monotonic() + 30
-                while not list(self.folder.glob("table-*/listed.txt")) and time.monotonic() < waited:
+                while not (marks / "beat").exists() and time.monotonic() < waited:
                     time.sleep(0.01)
-                self.assertTrue(list(self.folder.glob("table-*/listed.txt")))
+                child = int((marks / "child").read_text())
+                self.addCleanup(subprocess.run, ["kill", "-9", str(child)], stderr=subprocess.DEVNULL, check=False)
+                self.assertTrue(list(self.folder.glob("runs/table-*/listed.txt")))
                 process.send_signal(number)
                 self.assertEqual(128 + number, process.wait(timeout=30))
-                self.assertEqual(["jmdict.json"], [path.name for path in self.folder.iterdir()])
+                # The command ends only once gradle-box has stopped.
+                self.assertTrue((marks / "stopped").exists())
+                beats = (marks / "beat").read_text()
+                time.sleep(0.3)
+                # Nothing of the build goes on after the command ends.
+                self.assertEqual(beats, (marks / "beat").read_text())
+                self.assertEqual(["jmdict.json", "runs"], left(self.folder))
 
     def test_a_folder_sigkill_left_goes_at_the_next_run_and_a_live_ones_stays(self):
         killed, gone = self.start()
@@ -727,18 +751,31 @@ class RunFolders(unittest.TestCase):
         self.assertTrue((gone / "lines-job.json").exists())
         live, waiting = self.start()
         # Just made by mkdtemp, held by no run yet.
-        new = self.folder / "golden-abcd1234"
+        new = self.folder / "runs" / "golden-abcd1234"
         new.mkdir()
-        # The audit's own folders and files keep their names, whatever their age.
+        # The audit's own folders and files, and a copy a person keeps by a name like a run's, stay whatever their age.
         (self.folder / "audit").mkdir()
         (self.folder / "lines-job.json").write_text("{}")
-        for path in (gone, waiting, self.folder / "audit", self.folder / "lines-job.json"):
+        (self.folder / "table-20261130").mkdir()
+        for path in (gone, waiting, self.folder / "audit", self.folder / "lines-job.json", self.folder / "table-20261130"):
             self.old(path)
         with readingsaudit.job_folder(self.folder, "golden") as job:
-            self.assertEqual(sorted([waiting.name, new.name, job.name, "audit", "lines-job.json"]),
-                             sorted(path.name for path in self.folder.iterdir()))
+            self.assertEqual(sorted([waiting.name, new.name, job.name]), sorted(path.name for path in (self.folder / "runs").iterdir()))
+            self.assertEqual(["audit", "lines-job.json", "runs", "table-20261130"], sorted(path.name for path in self.folder.iterdir()))
         self.assertTrue((waiting / "lines-job.json").exists())
         live.kill()
+
+
+class StopChild(unittest.TestCase):
+
+    def test_a_child_that_does_not_stop_when_asked_is_killed(self):
+        child = subprocess.Popen(["bash", "-c", "trap '' TERM; echo ready; sleep 30"], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(child.stdout.close)
+        self.addCleanup(child.kill)
+        self.assertEqual("ready\n", child.stdout.readline())
+        with mock.patch.object(readingsaudit, "STOP_SECONDS", 0.2):
+            readingsaudit.stop_child(child)
+        self.assertEqual(-signal.SIGKILL, child.returncode)
 
 
 class AuditLock(unittest.TestCase):
@@ -759,30 +796,39 @@ class AuditLock(unittest.TestCase):
                 readingsaudit.run(folder)
             self.assertEqual([readingsaudit.AUDIT_TEST], held)
 
-    def test_a_step_that_reads_the_audit_waits_for_the_run_that_writes_it(self):
-        with tempfile.TemporaryDirectory() as folder:
-            folder, said, read = Path(folder), io.StringIO(), []
+    def test_a_step_that_reads_the_audit_waits_for_the_run_that_writes_it_and_a_run_for_the_steps(self):
+        for alone, other, waits in ((False, fcntl.LOCK_EX, "finish writing"), (True, fcntl.LOCK_SH, "finish with")):
+            with self.subTest(alone=alone), tempfile.TemporaryDirectory() as folder:
+                folder, said, done = Path(folder), io.StringIO(), []
+                (folder / "audit").mkdir()
 
-            def step():
-                with readingsaudit.audit_held(folder):
-                    read.append(held_shared(folder))
-            with open(folder / "audit.lock", "a") as run, contextlib.redirect_stderr(said):
-                fcntl.flock(run, fcntl.LOCK_EX)
-                reader = threading.Thread(target=step)
-                reader.start()
-                waited = time.monotonic() + 30
-                while not said.getvalue() and time.monotonic() < waited:
-                    time.sleep(0.01)
-                self.assertEqual(f"Waiting for another audit to finish writing {folder / 'audit'}\n", said.getvalue())
-                self.assertEqual([], read)
-            reader.join(timeout=30)
-            self.assertEqual([True], read)
+                def step(folder=folder, alone=alone, done=done):
+                    with readingsaudit.audit_held(folder, alone=alone):
+                        done.append(True)
+                with open(folder / "audit.lock", "a") as held, contextlib.redirect_stderr(said):
+                    fcntl.flock(held, other)
+                    waiting = threading.Thread(target=step)
+                    waiting.start()
+                    waited = time.monotonic() + 30
+                    while not said.getvalue() and time.monotonic() < waited:
+                        time.sleep(0.01)
+                    self.assertEqual(f"Waiting for another audit to {waits} {folder / 'audit'}\n", said.getvalue())
+                    self.assertEqual([], done)
+                waiting.join(timeout=30)
+                self.assertEqual([True], done)
+
+    def test_a_step_with_no_audit_says_so(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder) / "none"
+            with self.assertRaises(SystemExit) as stop:
+                readingsaudit.compare(folder, words=False)
+            self.assertEqual(f"no audit in {folder / 'audit'}", stop.exception.code)
 
 
 class Run(unittest.TestCase):
 
     def gradle_command(self, *args, **kwargs):
-        with mock.patch.object(readingsaudit.subprocess, "call", return_value=3) as call, self.assertRaises(SystemExit) as stop:
+        with mock.patch.object(readingsaudit.subprocess, "Popen", **{"return_value.wait.return_value": 3}) as call, self.assertRaises(SystemExit) as stop:
             readingsaudit.run(Path("/fake/folder"), "Some.Test", *args, **kwargs)
         self.assertEqual(3, stop.exception.code)
         self.assertEqual("/fake/folder", call.call_args.kwargs["env"]["SONGCHECK_DIR"])

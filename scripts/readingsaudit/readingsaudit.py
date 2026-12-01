@@ -25,6 +25,8 @@ $READINGSAUDIT_DIR, or /mnt/data/agent-cache/crosstune-anime-readings, or ~/.cac
 change to them is measured on the same words; UtaTen's pages are kept (http/) and asked a second apart.
 audit/ holds what one checkout's code read, so `run` writes it alone, and `lines`, `golden`, `hole` and `compare` wait
 for a run to end before they read it.
+Each lines, golden, table and fetch run keeps its job in a folder of its own in runs/, removed after; a run
+removes what a stopped one left there. Only the script writes in runs/: keep copies, like `before`, out of it.
 The truth is UtaTen's ruby, the kana it writes over each kanji as it's sung, on the page the app
 itself finds; a song UtaTen doesn't have has none, and isn't counted. `compare` wants `jmdict.json`
 in the folder (jmdict-eng from github.com/scriptin/jmdict-simplified) to tell a word read another
@@ -345,11 +347,33 @@ def songcheck(folder, test, gradle=None, root=ROOT, also=()):
         raise SystemExit("Only gradle-box reads more than one checkout in one run: leave out --gradle")
     gradle = shlex.split(gradle) if gradle else [str(Path(root) / GRADLE_BOX[0]), *(f"--also={Path(tree).resolve()}" for tree in also), *GRADLE_BOX[1:]]
     command = ["nice", "-n", "10", *gradle, ":app:songCheck", f"-PsongcheckDir={folder}", f"-PsongcheckTest={test}"]
-    return subprocess.call(command, env=env, cwd=root)
+    child = subprocess.Popen(command, env=env, cwd=root)
+    try:
+        return child.wait()
+    except BaseException:
+        stop_child(child)
+        raise
 
 
-# The folders job_folder makes in the audit folder: mkdtemp adds 8 letters, digits or _ to the name.
-RUN_FOLDER = re.compile(r"(lines|golden|table|fetch)-[a-z0-9_]{8}")
+# How long gradle-box has to stop its container and give up its place in line once asked.
+STOP_SECONDS = 60
+
+
+def stop_child(child):
+    """Asks [child] to stop with SIGTERM and waits for it, then kills it if it has not stopped in STOP_SECONDS.
+    subprocess.call kills at once with SIGKILL, which no trap sees: gradle-box would then leave its container building
+    and its ticket in the line."""
+    child.terminate()
+    try:
+        child.wait(timeout=STOP_SECONDS)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait()
+
+
+# The folder in the audit folder that holds the run folders. Only this script writes in it, so its sweep never takes
+# a copy a person keeps in the audit folder, such as `cp -r audit before`.
+RUNS = "runs"
 # A run folder that no run holds is a stopped run's, but only once it is this old: between mkdtemp and its lock, a new
 # one is held by no run yet.
 STALE_SECONDS = 60 * 60
@@ -357,25 +381,27 @@ STALE_SECONDS = 60 * 60
 
 @contextlib.contextmanager
 def job_folder(folder, name):
-    """A new folder in [folder] for one run's job and its answers, gone after, whatever happens. Each run has its own, as
-    two lines runs, or two golden runs, at once would read and remove each other's."""
-    job = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=folder))
+    """A new folder in [folder]/runs for one run's job and its answers, gone after, whatever happens. Each run has its
+    own, as two lines runs, or two golden runs, at once would read and remove each other's."""
+    runs = folder / RUNS
+    runs.mkdir(exist_ok=True)
+    job = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=runs))
     held = os.open(job, os.O_RDONLY)
     try:
-        # The lock lives as long as this process, however it ends, even by SIGKILL: a later run's sweep then
-        # knows the folder is a stopped run's, and takes the songs' lines in it away.
+        # The lock lives until the run ends, however it ends, even by SIGKILL: a later run's sweep then knows the
+        # folder is a stopped run's, and takes the songs' lines in it away.
         fcntl.flock(held, fcntl.LOCK_EX)
-        sweep(folder)
+        sweep(runs)
         yield job
     finally:
         shutil.rmtree(job, ignore_errors=True)
         os.close(held)
 
 
-def sweep(folder):
-    """Removes the run folders in [folder] that a stopped run left: no run holds them, and they are STALE_SECONDS old."""
-    for old in folder.iterdir():
-        if not RUN_FOLDER.fullmatch(old.name) or old.is_symlink() or not old.is_dir():
+def sweep(runs):
+    """Removes the run folders in [runs] that a stopped run left: no run holds them, and they are STALE_SECONDS old."""
+    for old in runs.iterdir():
+        if old.is_symlink() or not old.is_dir():
             continue
         try:
             if time.time() - old.stat().st_mtime < STALE_SECONDS:
@@ -396,8 +422,8 @@ def sweep(folder):
 
 
 def exit_on_signals():
-    """SIGTERM and SIGHUP, from a harness's timeout or a closed terminal, end the command as an exit does. Python's
-    own way ends it at once, so no `finally` runs and a run folder with the songs' lines stays."""
+    """SIGTERM and SIGHUP, from a harness's timeout or a closed terminal, end the command as an exit does. By default
+    these signals end the process at once, so no `finally` runs and a run folder with the songs' lines stays."""
     def stop(number, _frame):
         raise SystemExit(128 + number)
     for number in (signal.SIGTERM, signal.SIGHUP):
@@ -409,6 +435,9 @@ def audit_held(folder, alone=False):
     """Holds the audit/ folder: [alone] while `run` writes it, else shared while a step reads it. audit/ holds what one
     checkout's code read, so two pull requests' runs at once would leave a mix, and a step reading during a run would
     read part of each."""
+    # A step that reads it says plainly that there is none, before the lock file would fail with a traceback.
+    if not alone and not (folder / "audit").is_dir():
+        raise SystemExit(f"no audit in {folder / 'audit'}")
     with open(folder / "audit.lock", "a") as lock:
         kind = fcntl.LOCK_EX if alone else fcntl.LOCK_SH
         try:
