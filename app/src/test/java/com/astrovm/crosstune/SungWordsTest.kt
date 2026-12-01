@@ -482,6 +482,13 @@ class SungWordsTest {
     }
 
     @Test
+    fun linesTimedWordByWordFarOffAreToldByTheirWords() {
+        // Each word's own time moves with its line, or the words say the lines are twice as far off.
+        val byWord = verse(0).map { line -> line.copy(words = line.text.split(' ').mapIndexed { at, word -> TimedWord(line.timeMs + at * 250, "$word ") }) }
+        assertEquals(23_600L, SungAlignment.shiftMs(heard(byWord, 23_600), fromTheStart, byWord))
+    }
+
+    @Test
     fun aSongsWordsAreHeardOnceForTheSameWordsOnly() {
         val store = SungStore(prefs)
         val demo = MusicMetadata("Demo", "Band", recordingId = "player:one", lengthMs = 200_000)
