@@ -195,12 +195,37 @@ internal object Readings {
     // counting something, as 2 in 2人, as its kanji, 二人 ふたり, not a number on its own: they stay as written.
     private fun pieces(line: String): List<Piece> {
         val text = line.mapIndexed { at, c -> NEW_FORMS[c] ?: KANJI_DIGITS[c]?.takeIf { counts(line, at) } ?: c }.joinToString("")
-        val known = okurigana(line, text, ipadicPieces(line, text))
+        val known = okurigana(line, text, whichOne(ipadicPieces(line, text)))
         val other = uniDic
         val mixed = other?.let { mixed(known, uniDicPieces(it, line, text)) } ?: known
         val read = saidAsWritten(modernPieces(splitLeadingLongMarks(line, text, mixed)))
         return nanDa(clauseNan(repeatedKatakanaNanDa(particleBeforeMou(if (other == null) wholeOldKanaWord(line, read) ?: read else read))))
     }
+
+    /**
+     * IPADIC cuts どいつ, which one, wrong: どい, from どく (step aside), and つ, or before も the particle ど and いつも (always).
+     * It's one word, as UniDic has it. After a verb, ど is still "even though": 待てどいつも is waited, always. The で that
+     * follows どい and つ, as in どいつでも, is tagged as a verb's ending, where after 誰 it's a particle.
+     */
+    private fun whichOne(pieces: List<Piece>): List<Piece> = buildList {
+        for (piece in pieces) {
+            val last = lastOrNull()?.surface
+            when {
+                piece.surface == "つ" && last == "どい" ->
+                    set(lastIndex, Piece("どいつ", "どいつ", "名詞", "代名詞", end = piece.end, reader = Reader.RULES))
+                piece.surface == "いつも" && last == "ど" && getOrNull(lastIndex - 1)?.kind !in AFTER_INFLECTED -> {
+                    set(lastIndex, Piece("どいつ", "どいつ", "名詞", "代名詞", end = piece.end - 1, reader = Reader.RULES))
+                    add(Piece("も", "も", "助詞", "係助詞", end = piece.end, reader = Reader.RULES))
+                }
+                piece.surface == "で" && piece.kind == "助動詞" && last == "どいつ" ->
+                    add(Piece("で", "で", "助詞", "格助詞", end = piece.end, reader = Reader.RULES))
+                else -> add(piece)
+            }
+        }
+    }
+
+    /** What ど follows when it's "even though", as in 待てど, 言えど and あらねど. */
+    private val AFTER_INFLECTED = setOf("動詞", "形容詞", "助動詞")
 
     /** The tokenizer can make a single name out of repeated katakana calls. */
     private fun repeatedKatakanaNanDa(pieces: List<Piece>): List<Piece> = buildList {
@@ -1477,21 +1502,39 @@ internal object Readings {
         val before = ahead.lastOrNull() ?: return true
         val betweenNouns = before.surface == "の" && ahead.getOrNull(ahead.lastIndex - 1)?.kind == "名詞" && nounFollows(after)
         return before.kind == "連体詞" || before.surface.none(Char::isLetterOrDigit) || betweenNouns ||
-            (before.kind == "助詞" && (first.surface != "は" || noTopicAfter(before, ahead)))
+            (before.kind == "助詞" && (first.surface != "は" || noTopicAfter(before, ahead, after)))
     }
 
     /**
      * Whether は can't follow [before], the particle last in [ahead]: one in [NO_TOPIC_AFTER], or one tagged only as ending
      * a sentence (よ, but not か, which is tagged as more, so 何かはええ keeps は). でも after a question word means "any",
-     * and は can follow it: 何でもはええわけやない and どんな人でもはええわけやない are は and ええ, where
-     * あいつでもはええ is 早い. The tags can't tell 何 from あいつ, so the words are looked up: one of the two pieces before
-     * でも is a question word (何時 and どんな人 are two), or both together are (IPADIC cuts どいつ in two).
+     * and は can follow it, but only when what comes [after] ええ says "not": 何でもはええわけやない and
+     * 誰でもはええってもんちゃう are は and ええ, where いつでもはええな (always quick) and あいつでもはええ are 早い.
      */
-    private fun noTopicAfter(before: Piece, ahead: List<Piece>): Boolean {
-        val asked = ahead.dropLast(1).takeLast(2).map { it.surface }
-        val any = before.surface == "でも" && (asked.any { it in QUESTION_WORDS } || asked.joinToString("") in QUESTION_WORDS)
+    private fun noTopicAfter(before: Piece, ahead: List<Piece>, after: List<Piece>): Boolean {
+        val any = before.surface == "でも" && askedBefore(ahead) && saysNot(after)
         return before.subkind == "終助詞" || (before.surface in NO_TOPIC_AFTER && !any)
     }
+
+    /**
+     * Whether a question word starts the phrase that ends in the でも last in [ahead]: 何でも, どいつでも, どんな人でも, 何時でも
+     * (何 and 時). The tags can't tell 何 from あいつ, so the words are looked up, in the two pieces before でも. The word
+     * has to start its phrase, after nothing, a mark or a particle (君は何でも, どこの誰でも): 派手なんでも is な and ん, the
+     * flashy one, and ボロなんでも only ends in なん.
+     */
+    private fun askedBefore(ahead: List<Piece>): Boolean = (ahead.lastIndex - 2 until ahead.lastIndex).any { at ->
+        val before = ahead.getOrNull(at - 1)
+        ahead.getOrNull(at)?.surface in QUESTION_WORDS && (before == null || before.kind == "助詞" || before.surface.none(Char::isLetterOrDigit))
+    }
+
+    /** Whether the pieces [after] ええ say "not", as わけやない, ってもんちゃう, もんやない and とは言えない do. */
+    private fun saysNot(after: List<Piece>): Boolean {
+        val next = after.take(2).joinToString("") { it.surface }
+        return NOT_AFTER.any(next::startsWith)
+    }
+
+    /** How what comes after ええ starts when it says "not" about it: わけやない, もんちゃう, って, とは. */
+    private val NOT_AFTER = listOf("わけ", "もん", "って", "とは")
 
     /**
      * A noun comes first in [after], as 奴 in 足のはええ奴. Not the ん that explains, 今のはええんちゃう. An の is the ones
@@ -1505,14 +1548,15 @@ internal object Readings {
 
     /**
      * Particles that は never follows, so はええ after them is 早い: 足がはええ, 金をはええ奴, 足もはええ, 母ははええ,
-     * あいつでもはええ, 足さえはええ, これしかはええ道, 急げばはええ, 見たけどはええ.
+     * あいつでもはええ, 足さえはええ, これしかはええ道, 急げばはええ, 見たけどはええ. でも after a question word, "any", is
+     * the one exception: see [noTopicAfter].
      */
     private val NO_TOPIC_AFTER = setOf("が", "を", "も", "は", "でも", "さえ", "しか", "ば", "けど", "けれど", "けれども")
 
-    /** Words that ask, which turn a でも after them into "any": 何でも, 誰でも, いつでも, 何時でも, どんな人でも. */
+    /** Words that ask, which turn a でも after them into "any": 何でも, 誰でも, いつでも, 何時でも, どんな人でも, なんぼでも. */
     private val QUESTION_WORDS = setOf(
-        "何", "なに", "なん", "誰", "だれ", "いつ", "どこ", "何処", "どれ", "どっち", "どちら", "どなた", "どいつ", "いくら",
-        "どんな", "どの", "どういう"
+        "何", "なに", "なん", "ナニ", "誰", "だれ", "ダレ", "いつ", "どこ", "何処", "どれ", "どっち", "どちら", "どなた", "どいつ",
+        "いくら", "幾ら", "なんぼ", "どんな", "どの", "どういう"
     )
 
     private fun originalShiftedWordStays(text: String, span: List<Piece>, ahead: List<Piece>, after: List<Piece>) =

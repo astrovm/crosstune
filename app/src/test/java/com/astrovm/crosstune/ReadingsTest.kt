@@ -596,13 +596,27 @@ class ReadingsTest {
         // Nor after でも, さえ, しか, ば, けど, けれど or けれども: even he is quick, if you hurry it's quick, I saw it but
         // it's quick.
         "あいつでもはええ" to ("aitsu demo haee" to "あいつ=あいつ|でも=でも|はええ=はやい"),
-        // But でも after a question word means any, and は goes after it: not just anything is good.
+        // But でも after a question word means any, and は goes after it when "not" comes next: not just anything is good.
         "何でもはええわけやない" to ("nan demo wa ee wake ya nai" to "何=何|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
         "誰でもはええってもんちゃう" to
             ("dare demo wa ee tte mon chau" to "誰=誰|でも=でも|は=は|ええ=いい|って=って|もん=もん|ちゃう=ちゃう"),
-        "何時でもはええ" to ("nanji demo wa ee" to "何時=何|でも=でも|は=は|ええ=いい"),
+        "何時でもはええわけやない" to ("nanji demo wa ee wake ya nai" to "何時=何|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
         "どんな人でもはええわけやない" to
             ("donna hito demo wa ee wake ya nai" to "どんな=どんな|人=人|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
+        "どいつでもはええわけやない" to ("doitsu demo wa ee wake ya nai" to "どいつ=どいつ|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
+        "なんぼでもはええわけやない" to ("nanbo demo wa ee wake ya nai" to "なんぼ=なんぼ|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
+        "幾らでもはええわけやない" to ("ikura demo wa ee wake ya nai" to "幾ら=幾ら|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
+        "君は何でもはええわけやない" to
+            ("kimi wa nan demo wa ee wake ya nai" to "君=君|は=は|何=何|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
+        // With nothing that says "not", any time is quick: always quick.
+        "何時でもはええ" to ("nanji demo haee" to "何時=何|でも=でも|はええ=はやい"),
+        "いつでもはええな" to ("itsu demo haee na" to "いつ=いつ|でも=でも|はええ=はやい|な=な"),
+        // A question word starts its phrase: the flashy one, the shabby one is quick, even.
+        "派手なんでもはええ" to ("hadena n demo haee" to "派手な=派手|ん=ん|でも=でも|はええ=はやい"),
+        "派手なんでもはええわけやない" to
+            ("hadena n demo haee wake ya nai" to "派手な=派手|ん=ん|でも=でも|はええ=はやい|わけ=わけ|や=や|ない=ない"),
+        "ボロなんでもはええわけやない" to
+            ("boro nan demo haee wake ya nai" to "ボロ=ボロい|なん=なん|でも=でも|はええ=はやい|わけ=わけ|や=や|ない=ない"),
         "足さえはええよ" to ("ashi sae haee yo" to "足=足|さえ=さえ|はええ=はやい|よ=よ"),
         "これしかはええ道はない" to ("kore shika haee michi wa nai" to "これ=これ|しか=しか|はええ=はやい|道=道|は=は|ない=ない"),
         "急げばはええ" to ("isogeba haee" to "急げば=急ぐ|はええ=はやい"),
@@ -615,12 +629,17 @@ class ReadingsTest {
     ))
 
     @Test
-    fun haAfterDemoAfterAQuestionWordCutInTwoStaysTheTopic() {
-        // IPADIC cuts どいつ in two, どい and つ, and both together still ask. Only the romaji is held: どい is looked up
-        // as the verb どく.
-        fun romanized() = Readings.of(listOf("どいつでもはええ"), Script.JAPANESE).single().romanized
-        assertEquals(listOf("doitsu demo wa ee", "doitsu demo wa ee"), listOf(romanized(), TestUniDic.reading { romanized() }))
-    }
+    fun doitsuIsWhichOneNotTheVerbToStepAside() = assertReadsInBothModes(listOf(
+        // IPADIC cuts it in two, どい from どく and つ, and before も it's ど and いつも.
+        "どいつ" to ("doitsu" to "どいつ=どいつ"),
+        "どいつも" to ("doitsu mo" to "どいつ=どいつ|も=も"),
+        "どいつもこいつも" to ("doitsu mo koitsu mo" to "どいつ=どいつ|も=も|こいつ=こいつ|も=も"),
+        // At the end of a line, the tokenizer cuts でも after 誰 too.
+        "どいつでも" to ("doitsu de mo" to "どいつ=どいつ|で=で|も=も"),
+        "誰でも" to ("dare de mo" to "誰=誰|で=で|も=も"),
+        // After a verb, ど is "even though".
+        "待てどいつも" to ("matedo itsumo" to "待てど=待つ|いつも=いつも")
+    ))
 
     @Test
     fun haeeBetweenANounWithNoAndANounIsTheAdjective() = assertReadsInBothModes(listOf(
