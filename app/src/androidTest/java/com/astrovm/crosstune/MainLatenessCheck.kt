@@ -21,15 +21,17 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * How late a timer on the dev app's main thread fires while another app plays and the app's followers of what plays
- * watch it (Issue #1370). Spotify says where it is four times a second, and each follower used to read every session
- * again for each, on the main thread, so a 1 s timer there fired seconds late.
+ * watch it (Issue #1370). Each follower used to read every session again for each update an app said, on the main
+ * thread, so a 1 s timer there fired seconds late. Spotify says little while a song plays on, but dozens of things at
+ * once as it skips to the next.
  *
- * It plays nothing and sends nothing: start a song in a music app first, and allow Crosstune Dev's notification access.
- * With the followers the app has with a song's player open, the screen's, the play queue's and the sleep timer's, each
- * collecting on the main thread as the app does, it waits 1 s there again and again for `seconds` (30 by default) and
- * gives back how late each wait ended. `-e flows off` waits without the followers, for the phone's own lateness. It
- * fails when it measured nothing: no update of the playing app's session seen, or a follower of where the song is that
- * said nothing during the waits.
+ * Start a song in a music app first, and allow Crosstune Dev's notification access. With the followers the app has with
+ * a song's player open, the screen's, the play queue's and the sleep timer's, each collecting on the main thread as the
+ * app does, it waits 1 s there again and again for `seconds` (30 by default) and gives back how late each wait ended.
+ * `-e skips 4` has the playing app skip to its next song 4 times, at even times during the waits, from another thread:
+ * the check then sends the app commands. Without it, it plays nothing and sends nothing. `-e flows off` waits without the
+ * followers, for the phone's own lateness. It fails when it measured nothing: no update of the playing app's session
+ * seen, or a follower of where the song is that said nothing during the waits.
  *
  * `scripts/device-check-build.sh --dirty MainLatenessCheck latenesscheck` builds it, then
  * `adb shell am instrument -w -e seconds 30 com.astrovm.crosstune.dev.test/com.astrovm.crosstune.MainLatenessCheck`
@@ -39,11 +41,13 @@ import java.util.concurrent.atomic.AtomicInteger
 class MainLatenessCheck : Instrumentation() {
     private var seconds = 30
     private var flows = true
+    private var skips = 0
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         seconds = arguments?.getString("seconds")?.toInt() ?: seconds
         flows = arguments?.getString("flows") != "off"
+        skips = arguments?.getString("skips")?.toInt() ?: skips
         start()
     }
 
@@ -72,7 +76,9 @@ class MainLatenessCheck : Instrumentation() {
         val sessions = targetContext.getSystemService(android.media.session.MediaSessionManager::class.java)
         val controller = sessions.getActiveSessions(android.content.ComponentName(targetContext, NowPlayingListener::class.java))
             .firstOrNull { it.packageName == app }
-        controller?.registerCallback(told, Handler(counting.looper))
+        check(skips == 0 || controller != null) { "$app has no session to skip in" }
+        val away = Handler(counting.looper)
+        controller?.registerCallback(told, away)
         val followers = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         // How many times each follower said what plays, by name, and how many of those before the waits counted.
         val said = LinkedHashMap<String, AtomicInteger>()
@@ -95,6 +101,8 @@ class MainLatenessCheck : Instrumentation() {
                 delay(WAIT_MS)
                 updates.set(0)
                 started = said.mapValues { it.value.get() }
+                // Asked away from the main thread, so asking costs it nothing, and on time however late it is.
+                skipTimes(seconds, skips).forEach { at -> away.postDelayed({ controller?.transportControls?.skipToNext() }, at) }
                 List(seconds) {
                     val asked = SystemClock.elapsedRealtime()
                     delay(WAIT_MS)
@@ -105,6 +113,7 @@ class MainLatenessCheck : Instrumentation() {
             return Bundle().apply {
                 putString("app", app)
                 putString("flows", if (flows) "on" else "off")
+                putInt("skips", skips)
                 putInt("updates", lateness.updates)
                 putLong("median_late_ms", lateness.median)
                 putLong("max_late_ms", lateness.max)
@@ -116,6 +125,7 @@ class MainLatenessCheck : Instrumentation() {
             }
         } finally {
             followers.cancel()
+            away.removeCallbacksAndMessages(null)
             controller?.unregisterCallback(told)
             counting.quitSafely()
         }
@@ -132,6 +142,9 @@ class MainLatenessCheck : Instrumentation() {
         val MOVING = setOf("screen now playing", "screen follow", "timer follow")
     }
 }
+
+/** When to skip [skips] times in [seconds] waits of 1 s, in ms from the first: evenly, none at either end. */
+internal fun skipTimes(seconds: Int, skips: Int): List<Long> = (1..skips).map { it * seconds * 1_000L / (skips + 1) }
 
 /**
  * What [MainLatenessCheck] measured: how late each wait ended, in ms, with how many times the playing app updated its
