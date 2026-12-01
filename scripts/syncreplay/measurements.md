@@ -1308,7 +1308,8 @@ Parts are by song ID, as `--part` has them: 12, 5 and 8 songs.
    right lines and 39 wrong ones. Two whiles, heard from different places, finding a line at the same place
    are seldom both wrong. Summing such whiles' support instead was worse (296, 61 off, 15 over 3 s). How near
    they have to agree, 500 ms to 1000 ms, and how far past the other place, 1.0 to 2.0 times: 500 ms gave the
-   most lines within 1.0 s without more off. One play has no whiles that overlap, so it doesn't change.
+   most lines within 1.0 s without more off. Only whiles that overlap count, not one that starts where the last
+   ends, so one play doesn't change.
 2. Within 1.0 s per part on two plays, before PR #917, main, now: 204, 209, 216; 46, 61, 61; 34, 30, 34.
 3. Issues #891 and #918: 45 of the 55 lines off on two plays were Japanese, most 3 s to 5 s early. whisper
    tiny hears a line, or a whole 20 s while, as one word, and each letter was put 280 ms after the one before.
@@ -1327,6 +1328,12 @@ Parts are by song ID, as `--part` has them: 12, 5 and 8 songs.
    gain 2 or 3 each. Mostly a while's last phrase spread over the quiet after it. On one play, ZRtdQ81jPUQ
    goes 29 to 33.
 7. Still over 10 s off on one play: HjOlnZ8aPdg line 48, kdqJv6vu8FE lines 21 and 22, qPU8mENUBXk line 32.
+8. A line two whiles agree on is still unsure where two whiles agree on another line at its place, as a line sung
+   with about the same words. Which other lines count, on two plays (within 1.0 s, and in the third part): none,
+   311 and 34; any within 500 ms, 307 and 31; the line skipped as before, 304 and 31; only lines the best chain
+   doesn't place, 309 and 32; only those heard by as many words, 309 and 33; not a copy with the same words, 308
+   and 32. Both of the last two: 311 and 34, kept. The lines lost were a copy of the line found at its place, and
+   a short line whose words are some of the line's, found inside it.
 
 ### Japanese phrases in timed lyrics (Issue #970), 2026-11-30
 
@@ -1345,7 +1352,10 @@ reference has it; 738 lines. "Early" is a line lit more than 0.5 s before it's s
 1. whisper.cpp hears a Japanese line as one word here too, and `SungAlignment` put each of its letters at the
    word's start, so a line found inside it was lit at the phrase's start, seconds early. The phrase is now
    spread as the untimed path spreads it (`SpokenWords.phraseLetterMs`), till the next word heard, 40 ms to
-   125 ms a Latin letter. The last word heard is spread 70 ms a letter, as nothing says how long it went on.
+   125 ms a Latin letter. The last word heard is spread 70 ms a letter, as nothing says how long it went on. The
+   rule takes Japanese and Chinese letters; no Chinese song is in the set (Issue #1386). With the 40 ms floor, a
+   phrase can be spread past the next word, so lines are looked for up to the latest letter, not the last word:
+   no change here.
 2. With Korean, a Korean song drops 16 to 12 lines within 0.3 s: Korean is written with spaces, so a word of 5
    syllables is a long word, not a line. Left out, no Korean or other song changes, timed or untimed.
 3. The full spread loses the shift in `SingingTest.twoRecordedJapaneseHearingsConfirmTheSameShiftAfterReopening`,
