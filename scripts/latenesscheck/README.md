@@ -64,7 +64,7 @@ The result has these values:
 8. `within_100_ms`: true when every wait ended at most 100 ms late, and something was measured.
 9. `error`: why the check failed, if it did.
 
-The check fails with `INSTRUMENTATION_CODE` 1 when it measured nothing: `updates` is 0, or a follower said nothing during the waits counted. The lateness is then the phone's own, not the app's. Check that the song plays and that notification access is allowed, and run it again.
+The check fails with `INSTRUMENTATION_CODE` 1 when it measured nothing: `updates` is 0, or a follower of where the song is (`screen now playing`, `screen follow` or `timer follow`) said nothing during the waits counted. The lateness is then the phone's own, not the app's. Check that the song plays and that notification access is allowed, and run it again. The other followers say only that what plays changed, so while one song plays on, they say 0 times, and that is no failure.
 
 The check passes when `within_100_ms` is true and `INSTRUMENTATION_CODE` is 0, with Spotify playing in front and `updates` near 4 a second. Before the fix, on a Samsung SM-S908E with Spotify 9.2.2, a 1 s timer fired 1.26 to 3.40 s late, with a median of 2.66 s.
 

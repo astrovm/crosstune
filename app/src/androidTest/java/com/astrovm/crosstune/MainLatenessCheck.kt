@@ -28,7 +28,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * With the followers the app has with a song's player open, the screen's, the play queue's and the sleep timer's, each
  * collecting on the main thread as the app does, it waits 1 s there again and again for `seconds` (30 by default) and
  * gives back how late each wait ended. `-e flows off` waits without the followers, for the phone's own lateness. It
- * fails when it measured nothing: no update of the playing app's session seen, or a follower that never said anything.
+ * fails when it measured nothing: no update of the playing app's session seen, or a follower of where the song is that
+ * said nothing during the waits.
  *
  * `scripts/device-check-build.sh --dirty MainLatenessCheck latenesscheck` builds it, then
  * `adb shell am instrument -w -e seconds 30 com.astrovm.crosstune.dev.test/com.astrovm.crosstune.MainLatenessCheck`
@@ -100,7 +101,7 @@ class MainLatenessCheck : Instrumentation() {
                     SystemClock.elapsedRealtime() - asked - WAIT_MS
                 }
             }
-            val lateness = Lateness(late, updates.get(), said.mapValues { it.value.get() }, started)
+            val lateness = Lateness(late, updates.get(), said.mapValues { it.value.get() }, started, MOVING)
             return Bundle().apply {
                 putString("app", app)
                 putString("flows", if (flows) "on" else "off")
@@ -123,16 +124,23 @@ class MainLatenessCheck : Instrumentation() {
     private companion object {
         const val WAIT_MS = 1_000L
         const val PASS_MS = 100L
+
+        /**
+         * The followers whose value holds where the song is, so they say each update of the playing app's session. The
+         * others say only that what plays changed, which one song playing on never does.
+         */
+        val MOVING = setOf("screen now playing", "screen follow", "timer follow")
     }
 }
 
 /**
  * What [MainLatenessCheck] measured: how late each wait ended, in ms, with how many times the playing app updated its
  * session meanwhile, and how many times each follower of what plays said anything [saidInAll] and [before] the waits counted.
+ * The [moving] followers, those of where the song is, have to say something during the waits.
  * Kept apart from Android, so it can be checked off a phone, and in the runner's own file, as
  * scripts/device-check-build.sh --at takes only that file.
  */
-internal class Lateness(late: List<Long>, val updates: Int, saidInAll: Map<String, Int>, before: Map<String, Int>) {
+internal class Lateness(late: List<Long>, val updates: Int, saidInAll: Map<String, Int>, before: Map<String, Int>, moving: Set<String>) {
     /** How many times each follower said anything during the waits counted. */
     val said = saidInAll.mapValues { (name, times) -> times - before.getOrDefault(name, 0) }
 
@@ -143,7 +151,8 @@ internal class Lateness(late: List<Long>, val updates: Int, saidInAll: Map<Strin
     /** Why nothing was measured, or null when something was: a lateness with no update to read is the phone's own. */
     val unmeasured: String? = when {
         updates == 0 -> "Measured nothing: the playing app's session said no update during the waits"
-        said.any { it.value == 0 } -> "Measured nothing: followers that said nothing during the waits: " + said.filterValues { it == 0 }.keys.joinToString(", ")
+        moving.any { said[it] == 0 } ->
+            "Measured nothing: followers of where the song is that said nothing during the waits: " + moving.filter { said[it] == 0 }.joinToString(", ")
         else -> null
     }
 
