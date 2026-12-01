@@ -57,7 +57,8 @@ open class SettingsValuesFitTest(private val language: String, private val windo
             val room = drawn.layoutInput.constraints.maxWidth
             val fits = text.replace("-", "- ").split(' ').all { measurer.measure(it, drawn.layoutInput.style).size.width <= room }
             assertEquals("$said, in a room of $room px, hyphenation", if ('-' in text || !fits) Hyphens.Auto else Hyphens.None, drawn.layoutInput.style.hyphens)
-            if (!fits) continue
+            // A Hangul, kana or Han value is sized by its line ends, not by its words (no space to cut it at): its line ends are checked wherever it is drawn.
+            if (!isBrokenBetweenLetters(text) && !fits) continue
             for (line in 0 until drawn.lineCount - 1) {
                 val end = drawn.getLineEnd(line, visibleEnd = true)
                 // Chinese has Android break between its letters where the room runs out, and no phrase rule to hold a word together: the one break allowed, where the
