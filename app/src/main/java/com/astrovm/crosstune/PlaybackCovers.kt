@@ -69,9 +69,13 @@ internal class PlaybackCovers(private val directory: File) {
      * Spotify played (Issue #1370). A [said] of null can't tell, so the picture is read.
      */
     fun of(said: Long?, session: MediaSession.Token?, name: List<String?>, picture: () -> Bitmap?): String? = synchronized(entries) {
-        val last = session?.let { sessions[it] }?.takeIf { said != null && it.from == said && it.name == name }
+        val kept = session?.let { sessions[it] }
+        val last = kept?.takeIf { said != null && it.from == said && it.name == name }
         val file = last?.entry?.file
         if (last != null && (file == null || file.isFile)) return (file ?: last.entry.before)?.toURI()?.toString()
+        // Other metadata than the picture was read from, as its session numbers it, even under the same name: the
+        // picture is another, not the one kept till the session's callback says so, which may not have been there.
+        if (said != null) kept?.said = true
         picture()?.let { bitmap -> of(bitmap, session, name).also { session?.let { sessions[it] }?.from = said } }
     }
 

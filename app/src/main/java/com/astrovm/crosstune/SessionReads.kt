@@ -149,9 +149,6 @@ internal class SharedSessions(private val sessions: MediaSessionManager) {
     /** One session's callback with Android, and the followers' callbacks it tells. */
     private inner class Shared(var controller: MediaController) {
         val heard = mutableListOf<MediaController.Callback>()
-        init {
-            SessionReads.saysAnew(controller.sessionToken)
-        }
         val callback = object : MediaController.Callback() {
             override fun onMetadataChanged(metadata: MediaMetadata?) {
                 SessionReads.saysAnew(controller.sessionToken)
@@ -191,6 +188,9 @@ internal class SharedSessions(private val sessions: MediaSessionManager) {
             val added = Shared(controller)
             shared[controller.sessionToken] = added
             controller.registerCallback(added.callback, handler)
+            // Numbered only once it's heard: metadata read before, and changed before its callback was there, would
+            // have the number of what came after, and its picture would be kept for it.
+            SessionReads.saysAnew(controller.sessionToken)
         } else if (current.controller !== controller) {
             // Each list of sessions Android gives has controllers of its own, and Android tells each the same: the
             // callback moves to the newest, as a made-up session, as a test's, tells only the one it's run on.

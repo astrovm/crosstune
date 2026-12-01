@@ -73,8 +73,9 @@ class MainLatenessCheck : Instrumentation() {
             .firstOrNull { it.packageName == app }
         controller?.registerCallback(told, Handler(counting.looper))
         val followers = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        // How many times each follower said what plays, by name.
+        // How many times each follower said what plays, by name, and how many of those before the waits counted.
         val said = LinkedHashMap<String, AtomicInteger>()
+        var started = emptyMap<String, Int>()
         try {
             if (flows) {
                 val queue = MediaSessionPlayback(targetContext)
@@ -89,16 +90,17 @@ class MainLatenessCheck : Instrumentation() {
                 }
             }
             val late = withContext(Dispatchers.Main) {
-                // A first wait for the followers to start, not counted.
+                // A first wait for the followers to start, not counted: each says what plays once as it starts.
                 delay(WAIT_MS)
                 updates.set(0)
+                started = said.mapValues { it.value.get() }
                 List(seconds) {
                     val asked = SystemClock.elapsedRealtime()
                     delay(WAIT_MS)
                     SystemClock.elapsedRealtime() - asked - WAIT_MS
                 }
             }
-            val lateness = Lateness(late, updates.get(), said.mapValues { it.value.get() })
+            val lateness = Lateness(late, updates.get(), said.mapValues { it.value.get() }, started)
             return Bundle().apply {
                 putString("app", app)
                 putString("flows", if (flows) "on" else "off")
@@ -126,10 +128,14 @@ class MainLatenessCheck : Instrumentation() {
 
 /**
  * What [MainLatenessCheck] measured: how late each wait ended, in ms, with how many times the playing app updated its
- * session meanwhile and how many times each follower of what plays said anything. Kept apart from Android, so it can be
- * checked off a phone, and in the runner's own file, as scripts/device-check-build.sh --at takes only that file.
+ * session meanwhile, and how many times each follower of what plays said anything [saidInAll] and [before] the waits counted.
+ * Kept apart from Android, so it can be checked off a phone, and in the runner's own file, as
+ * scripts/device-check-build.sh --at takes only that file.
  */
-internal class Lateness(late: List<Long>, val updates: Int, val said: Map<String, Int>) {
+internal class Lateness(late: List<Long>, val updates: Int, saidInAll: Map<String, Int>, before: Map<String, Int>) {
+    /** How many times each follower said anything during the waits counted. */
+    val said = saidInAll.mapValues { (name, times) -> times - before.getOrDefault(name, 0) }
+
     private val sorted = late.sorted()
     val median = sorted[sorted.size / 2]
     val max = sorted.last()
@@ -137,7 +143,7 @@ internal class Lateness(late: List<Long>, val updates: Int, val said: Map<String
     /** Why nothing was measured, or null when something was: a lateness with no update to read is the phone's own. */
     val unmeasured: String? = when {
         updates == 0 -> "Measured nothing: the playing app's session said no update during the waits"
-        said.any { it.value == 0 } -> "Measured nothing: followers that never said anything: " + said.filterValues { it == 0 }.keys.joinToString(", ")
+        said.any { it.value == 0 } -> "Measured nothing: followers that said nothing during the waits: " + said.filterValues { it == 0 }.keys.joinToString(", ")
         else -> null
     }
 

@@ -6215,14 +6215,25 @@ class PlaybackTest {
     fun anAppThatCanBeToldToShuffleIsConnectedToThroughMedia3() {
         allow()
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", song.title, song.artist, actions = PlaybackState.ACTION_SEEK_TO or (1L shl 21)))
+        // The connection Crosstune makes, with the player it gives kept, to let it go once done.
+        val media3 = throughMedia3(app)
+        val connected = mutableListOf<Player>()
+        val modes = SessionModes(app) { token, give -> media3(token) { connected += it; give(it) } }
         val seen = mutableListOf<Following?>()
-        collecting += CoroutineScope(Dispatchers.Unconfined).launch { MediaSessionPlayback(app, now = { NOW }).follow(song).collect { seen += it } }
-        // Media3 finds the app's session on a thread of its own, then connects on the main thread.
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (seen.lastOrNull()?.shuffle == null && System.nanoTime() < deadline) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
-        // Connected, it shows how the app shuffles: off, as a test's session says nothing through Media3, where
-        // unconnected it would show nothing.
-        assertEquals(false, seen.last()?.shuffle)
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { MediaSessionPlayback(app, now = { NOW }, modes = modes).follow(song).collect { seen += it } }
+        try {
+            // Media3 finds the app's session on a thread of its own, then connects on the main thread.
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (seen.lastOrNull()?.shuffle == null && System.nanoTime() < deadline) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+            // Connected, it shows how the app shuffles: off, as a test's session says nothing through Media3, where
+            // unconnected it would show nothing.
+            assertEquals(false, seen.last()?.shuffle)
+        } finally {
+            connected.forEach(Player::release)
+            shadowOf(Looper.getMainLooper()).idle()
+            // Let go, so the tests after this one don't run with it still connected.
+            assertEquals(emptyList<Player>(), connected.filterIsInstance<androidx.media3.session.MediaController>().filter { it.isConnected })
+        }
     }
 
     @Test

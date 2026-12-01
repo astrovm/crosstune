@@ -41,7 +41,7 @@ internal interface AppModes {
 internal class SessionModes(
     context: Context,
     /** Connects to an app's session, and gives its player on the main thread once connected; never, for one that won't let Crosstune in. */
-    private val connect: (MediaSession.Token, (Player) -> Unit) -> Unit = { token, connected -> connectThroughMedia3(context, token, connected) },
+    private val connect: (MediaSession.Token, (Player) -> Unit) -> Unit = throughMedia3(context),
 ) : AppModes {
     private val main = Handler(Looper.getMainLooper())
 
@@ -120,8 +120,8 @@ internal class SessionModes(
     }
 }
 
-/** Connects to [token]'s app through Media3, and gives its player to [connected] on the main thread. */
-private fun connectThroughMedia3(context: Context, token: MediaSession.Token, connected: (Player) -> Unit) {
+/** Connects to a session's app through Media3, and gives its player on the main thread once connected. */
+internal fun throughMedia3(context: Context): (MediaSession.Token, (Player) -> Unit) -> Unit = { token, connected ->
     val main = Handler(Looper.getMainLooper())
     val onMain = Executor { main.post(it) }
     val made = SessionToken.createSessionToken(context, token)

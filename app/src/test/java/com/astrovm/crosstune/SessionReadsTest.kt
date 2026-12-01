@@ -58,6 +58,7 @@ class SessionReadsTest {
     @After
     fun tearDown() {
         CoverBitmap.before = Runnable { }
+        CountedReads.beforeCallback = java.util.function.Consumer { }
         collecting.forEach(Job::cancel)
         ShadowMediaSessionManager.reset()
         Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", "")
@@ -196,33 +197,79 @@ class SessionReadsTest {
         val read = java.util.concurrent.CountDownLatch(1)
         val go = java.util.concurrent.CountDownLatch(1)
         val done = java.util.concurrent.CountDownLatch(1)
+        val failed = java.util.concurrent.atomic.AtomicReference<Throwable>()
+        fun java.util.concurrent.CountDownLatch.waited() = assertTrue("Waited 10 s for the other read", await(10, java.util.concurrent.TimeUnit.SECONDS))
         // Told first, it lets that read finish once Spotify said its new metadata, before the followers read it.
         val first = object : MediaController.Callback() {
             override fun onMetadataChanged(metadata: MediaMetadata?) {
                 go.countDown()
-                done.await()
+                done.waited()
             }
         }
         val followers = followingSpotify(first)
-        val red = followers.home.last()?.metadata?.artworkUrl
         Thread {
-            CountedReads.afterMetadata.set { app -> if (app == SPOTIFY && read.count > 0) { read.countDown(); go.await() } }
-            try { SessionReads.together { playbacks[1].nowPlaying() } } finally { done.countDown() }
+            CountedReads.afterMetadata.set { app -> if (app == SPOTIFY && read.count > 0) { read.countDown(); go.waited() } }
+            try {
+                SessionReads.together { playbacks[1].nowPlaying() }
+            } catch (error: Throwable) {
+                failed.set(error)
+            } finally {
+                read.countDown()
+                done.countDown()
+            }
         }.start()
-        read.await()
+        read.waited()
+        failed.get()?.let { throw it }
         // The same song, with another picture: only the new metadata says so.
         val next = metadata("Blinding Lights", Color.BLUE)
         shadowOf(followers.spotify).setMetadata(next)
         shadowOf(followers.spotify).executeOnMetadataChanged(next)
         idle()
-        done.await()
+        done.waited()
+        failed.get()?.let { throw it }
+        assertEquals("blue", shownColor(followers.home))
+        SharedSessions.of(app).stopListening(followers.spotify, first)
+    }
+
+    @Test
+    fun aCoverReadAsASessionIsFirstListenedToIsntTakenForWhatItSaysBeforeItsHeard() {
+        val spotify = player(SPOTIFY, "Spotify", "Blinding Lights", PlaybackState.STATE_PLAYING, cover = Color.RED)
+        shadowOf(sessions).addController(spotify)
+        // As the first follower starts listening to Spotify, before Android has its callback, another thread reads it,
+        // and Spotify says the same song again with another picture, which no one is told.
+        val failed = java.util.concurrent.atomic.AtomicReference<Throwable>()
+        CountedReads.beforeCallback = java.util.function.Consumer { app ->
+            if (app == SPOTIFY) {
+                CountedReads.beforeCallback = java.util.function.Consumer { }
+                val other = Thread { runCatching { SessionReads.together { playbacks[1].nowPlaying() } }.onFailure(failed::set) }
+                other.start()
+                other.join(10_000)
+                assertTrue("Waited 10 s for the other read", !other.isAlive)
+                shadowOf(spotify).setMetadata(metadata("Blinding Lights", Color.BLUE))
+            }
+        }
+        val home = collect(playbacks[0].nowPlayingUpdates())
+        idle()
+        failed.get()?.let { throw it }
+        assertEquals("blue", shownColor(home))
+    }
+
+    /**
+     * Whether the cover [seen] shows last is blue or red, once it's blue or 5 s went by, as covers are saved away from
+     * the main thread, and the one from before shows meanwhile; saved, the pixels aren't quite those read.
+     */
+    private fun shownColor(seen: List<Heard.Song?>): String? {
+        fun shown(): String? {
+            val url = seen.lastOrNull()?.metadata?.artworkUrl ?: return null
+            val pixel = android.graphics.BitmapFactory.decodeFile(java.net.URI(url).path)?.getPixel(0, 0) ?: return null
+            return if (Color.blue(pixel) > Color.red(pixel)) "blue" else "red"
+        }
         val end = System.nanoTime() + 5_000_000_000L
-        while (followers.home.last()?.metadata?.artworkUrl == red && System.nanoTime() < end) {
+        while (shown() != "blue" && System.nanoTime() < end) {
             Thread.sleep(5)
             idle()
         }
-        assertTrue("The new picture wasn't read: ${followers.home.last()}", followers.home.last()?.metadata?.artworkUrl.let { it != null && it != red })
-        SharedSessions.of(app).stopListening(followers.spotify, first)
+        return shown()
     }
 
     /** A follower's callback that notes what it's told, by [name]. */

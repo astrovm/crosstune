@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.robolectric.annotation.Filter;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.RealObject;
@@ -38,6 +39,8 @@ public final class CountedReads {
     private static final ThreadLocal<Boolean> copying = ThreadLocal.withInitial(() -> false);
     /** Run with the app's package after each metadata read on the thread that sets it, as a read that's late to return. */
     static final ThreadLocal<Consumer<String>> afterMetadata = ThreadLocal.withInitial(() -> app -> {});
+    /** Run with the app's package as a callback is registered on its session, before Android has it. */
+    static volatile Consumer<String> beforeCallback = app -> {};
 
     private CountedReads() {}
 
@@ -79,6 +82,14 @@ public final class CountedReads {
             }
             afterMetadata.get().accept(real.getPackageName());
             return copy;
+        }
+
+        // A filter, as Robolectric's own: Android's registerCallback runs after it, which tells the callback.
+        @Filter
+        @Override
+        protected void registerCallback(MediaController.Callback callback, Handler handler) {
+            beforeCallback.accept(real.getPackageName());
+            super.registerCallback(callback, handler);
         }
 
         @Implementation

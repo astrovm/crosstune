@@ -59,12 +59,12 @@ The result has these values:
 3. `updates`: how many times the app updated its session during the waits. Spotify updates about 4 times a second while it plays.
 4. `median_late_ms` and `max_late_ms`: how late the waits ended, in milliseconds.
 5. `late_ms`: each wait's lateness, in order.
-6. `said`: how many times each follower said what plays. Empty with `flows` `off`.
+6. `said`: how many times each follower said what plays during the waits counted, not counting the first wait, when each says it once as it starts. Empty with `flows` `off`.
 7. `summary`: the lateness and the update count in one line.
 8. `within_100_ms`: true when every wait ended at most 100 ms late, and something was measured.
 9. `error`: why the check failed, if it did.
 
-The check fails with `INSTRUMENTATION_CODE` 1 when it measured nothing: `updates` is 0, or a follower never said anything. The lateness is then the phone's own, not the app's. Check that the song plays and that notification access is allowed, and run it again.
+The check fails with `INSTRUMENTATION_CODE` 1 when it measured nothing: `updates` is 0, or a follower said nothing during the waits counted. The lateness is then the phone's own, not the app's. Check that the song plays and that notification access is allowed, and run it again.
 
 The check passes when `within_100_ms` is true and `INSTRUMENTATION_CODE` is 0, with Spotify playing in front and `updates` near 4 a second. Before the fix, on a Samsung SM-S908E with Spotify 9.2.2, a 1 s timer fired 1.26 to 3.40 s late, with a median of 2.66 s.
 
