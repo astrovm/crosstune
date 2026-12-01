@@ -142,6 +142,43 @@ final class GeneratedCode {
         return instruction instanceof JumpInsnNode test && test.getOpcode() == Opcodes.IFEQ && composerCall(previousCode(test), "getDefaultsInvalid", "()Z");
     }
 
+    /**
+     * Whether [instruction] is Compose's defaults test of a function whose defaults read only its other parameters and
+     * constants, like `selected: Boolean = on`. Compose skips working them out again only when it restarts the function
+     * itself, with the arguments it saved once they were worked out, and the mask of defaults again. Worked out again from
+     * those, they're the same, so working them out or not gives the same values. A default that calls anything, or reads a
+     * field, like the theme's type, could give another value, so it's kept.
+     */
+    static boolean parameterOnlyDefaults(AbstractInsnNode instruction) {
+        if (!defaultsInvalidTest(instruction)) return false;
+        AbstractInsnNode start = previousCode(instruction);
+        while (start != null && !composerCall(start, "startDefaults", "()V")) {
+            if (!plainDefaultsCode(start)) return false;
+            start = previousCode(start);
+        }
+        if (start == null) return false;
+        for (AbstractInsnNode code = nextCode(instruction); code != null; code = nextCode(code)) {
+            if (composerCall(code, "endDefaults", "()V")) return true;
+            if (!plainDefaultsCode(code)) return false;
+        }
+        return false;
+    }
+
+    /** Code of a defaults block that reads only locals and constants: the parameters, the masks, and Compose's own calls on them. */
+    private static boolean plainDefaultsCode(AbstractInsnNode code) {
+        int opcode = code.getOpcode();
+        if (code instanceof MethodInsnNode) {
+            return composerCall(code, "getDefaultsInvalid", "()Z") || composerCall(code, "skipToGroupEnd", "()V");
+        }
+        if (code instanceof LdcInsnNode constant) return constant.cst instanceof Number || constant.cst instanceof String;
+        return opcode >= Opcodes.ACONST_NULL && opcode <= Opcodes.SIPUSH ||
+            opcode >= Opcodes.ILOAD && opcode <= Opcodes.ALOAD ||
+            opcode >= Opcodes.ISTORE && opcode <= Opcodes.ASTORE ||
+            opcode >= Opcodes.IADD && opcode <= Opcodes.IINC ||
+            opcode >= Opcodes.IFEQ && opcode <= Opcodes.GOTO ||
+            opcode == Opcodes.IFNULL || opcode == Opcodes.IFNONNULL;
+    }
+
     private static boolean composerCall(AbstractInsnNode node, String name, String descriptor) {
         return node instanceof MethodInsnNode call && COMPOSER.equals(call.owner) && name.equals(call.name) && descriptor.equals(call.desc);
     }

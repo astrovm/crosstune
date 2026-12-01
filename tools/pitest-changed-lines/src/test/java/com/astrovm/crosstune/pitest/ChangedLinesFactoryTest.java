@@ -924,6 +924,34 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
+    public void aDefaultsTestFlippedIsLeftOutWhereADefaultReadsAnotherParameterButNotWhereItReadsTheTheme() throws IOException {
+        String file = "Screen.kt";
+        String owner = "com/astrovm/crosstune/ScreenKt";
+        MutationInterceptor changed = interceptor(List.of("com/astrovm/crosstune/" + file + ":" + LINE));
+        MethodNode on = GeneratedCodeTest.defaults(m -> { }, m -> m.visitVarInsn(Opcodes.ILOAD, 0), true, true);
+        MethodNode theme = GeneratedCodeTest.defaults(m -> { }, m -> m.visitFieldInsn(Opcodes.GETSTATIC, "com/astrovm/crosstune/Settings", "on", "Z"), true, true);
+        theme.name = "ThemedButton";
+        ClassNode code = new ClassNode();
+        code.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, owner, null, "java/lang/Object", null);
+        code.methods.add(on);
+        code.methods.add(theme);
+        code.visitEnd();
+        List<MutationDetails> mutations = new ArrayList<>();
+        for (MethodNode method : List.of(on, theme)) {
+            Location where = Location.location(ClassName.fromString(owner), method.name, method.desc);
+            int test = method.instructions.indexOf(GeneratedCodeTest.defaultsTest(method)) + 1;
+            int mask = method.instructions.indexOf(GeneratedCodeTest.jumpOf(method)) + 1;
+            mutations.add(new MutationDetails(new MutationIdentifier(where, test, "NEGATE_CONDITIONALS"), file, "negated conditional", LINE, 0));
+            mutations.add(new MutationDetails(new MutationIdentifier(where, test, "REMOVE_CONDITIONALS_EQUAL_ELSE"), file, "removed conditional", LINE, 0));
+            mutations.add(new MutationDetails(new MutationIdentifier(where, mask, "NEGATE_CONDITIONALS"), file, "negated conditional", LINE, 0));
+        }
+        changed.begin(new ClassTree(code));
+        // Of `selected = on`, only the flipped defaults test goes; the test of what changed is Compose's mask, left out anyway.
+        assertEquals(List.of(mutations.get(1), mutations.get(3), mutations.get(4)), List.copyOf(changed.intercept(mutations, null)));
+        changed.end();
+    }
+
+    @Test
     public void countingPagesBackwardDoesNotHideOtherArithmeticOnTheSameLine() throws IOException {
         String owner = "com/astrovm/crosstune/YouTubeLinePlayer";
         ClassNode pagePlayer = new ClassNode();

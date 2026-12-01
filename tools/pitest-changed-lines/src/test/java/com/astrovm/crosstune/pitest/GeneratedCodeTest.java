@@ -7,6 +7,7 @@ import java.util.function.Consumer;
 import org.junit.Test;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.MethodNode;
@@ -71,6 +72,97 @@ public class GeneratedCodeTest {
         method.visitLabel(after);
         method.visitInsn(Opcodes.RETURN);
         method.visitMaxs(1, 1);
+        method.visitEnd();
+        return method;
+    }
+
+    @Test
+    public void aDefaultsTestIsLeftOutOnlyWhereTheDefaultsReadParametersAndConstants() {
+        Consumer<MethodNode> nothing = m -> { };
+        Consumer<MethodNode> on = m -> m.visitVarInsn(Opcodes.ILOAD, 0);
+        // `selected: Boolean = on`, and defaults worked out from the parameter with a number, or kept with a word.
+        assertTrue(GeneratedCode.parameterOnlyDefaults(defaultsTest(defaults(nothing, on, true, true))));
+        assertTrue(GeneratedCode.parameterOnlyDefaults(defaultsTest(defaults(nothing, m -> {
+            m.visitVarInsn(Opcodes.ILOAD, 0);
+            m.visitLdcInsn(1);
+            m.visitInsn(Opcodes.IAND);
+        }, true, true))));
+        assertTrue(GeneratedCode.parameterOnlyDefaults(defaultsTest(defaults(nothing, m -> {
+            m.visitLdcInsn("on");
+            m.visitVarInsn(Opcodes.ASTORE, 6);
+            m.visitVarInsn(Opcodes.ILOAD, 0);
+        }, true, true))));
+        // A default read from the theme, a field or a class could be another value when worked out again.
+        assertFalse(GeneratedCode.parameterOnlyDefaults(defaultsTest(defaults(nothing, m ->
+            m.visitMethodInsn(Opcodes.INVOKESTATIC, "com/astrovm/crosstune/ThemeKt", "on", "(Landroidx/compose/runtime/Composer;)Z", false), true, true))));
+        assertFalse(GeneratedCode.parameterOnlyDefaults(defaultsTest(defaults(nothing, m ->
+            m.visitFieldInsn(Opcodes.GETSTATIC, "com/astrovm/crosstune/Settings", "on", "Z"), true, true))));
+        assertFalse(GeneratedCode.parameterOnlyDefaults(defaultsTest(defaults(nothing, m -> {
+            m.visitLdcInsn(Type.getType("Lcom/astrovm/crosstune/Settings;"));
+            m.visitVarInsn(Opcodes.ASTORE, 6);
+            m.visitVarInsn(Opcodes.ILOAD, 0);
+        }, true, true))));
+        // Nor where something else is asked between the start of the defaults and the test.
+        assertFalse(GeneratedCode.parameterOnlyDefaults(defaultsTest(defaults(m ->
+            m.visitFieldInsn(Opcodes.GETSTATIC, "com/astrovm/crosstune/Settings", "on", "Z"), on, true, true))));
+        // Without the start or the end of the defaults, it's not a defaults block.
+        assertFalse(GeneratedCode.parameterOnlyDefaults(defaultsTest(defaults(nothing, on, false, true))));
+        assertFalse(GeneratedCode.parameterOnlyDefaults(defaultsTest(defaults(nothing, on, true, false))));
+        // Only the defaults test: not the test of what changed in the same block.
+        assertFalse(GeneratedCode.parameterOnlyDefaults(jumpOf(defaults(nothing, on, true, true))));
+    }
+
+    /** The defaults test in [method], the jump after asking the composer whether the defaults are invalid. */
+    static JumpInsnNode defaultsTest(MethodNode method) {
+        for (AbstractInsnNode node : method.instructions) if (GeneratedCode.defaultsInvalidTest(node)) return (JumpInsnNode) node;
+        throw new IllegalArgumentException("No defaults test in " + method.name);
+    }
+
+    /**
+     * `VisualsButton(on: Boolean, selected: Boolean = [selected], composer, $changed, $default)`, as Compose writes it: its
+     * defaults are worked out between startDefaults and endDefaults, when [started] and [ended], unless the function restarts
+     * with them still valid. [first] comes right after the start. Local 5 is the mask of what changed, worked out.
+     */
+    static MethodNode defaults(Consumer<MethodNode> first, Consumer<MethodNode> selected, boolean started, boolean ended) {
+        MethodNode method = new MethodNode(Opcodes.ACC_STATIC, "VisualsButton", "(ZZLandroidx/compose/runtime/Composer;II)V", null, null);
+        Label compute = new Label();
+        Label skip = new Label();
+        Label done = new Label();
+        method.visitCode();
+        if (started) {
+            method.visitVarInsn(Opcodes.ALOAD, 2);
+            method.visitMethodInsn(Opcodes.INVOKEINTERFACE, COMPOSER, "startDefaults", "()V", true);
+        }
+        first.accept(method);
+        method.visitVarInsn(Opcodes.ILOAD, 3);
+        method.visitInsn(Opcodes.ICONST_1);
+        method.visitInsn(Opcodes.IAND);
+        method.visitJumpInsn(Opcodes.IFEQ, compute);
+        method.visitVarInsn(Opcodes.ALOAD, 2);
+        method.visitMethodInsn(Opcodes.INVOKEINTERFACE, COMPOSER, "getDefaultsInvalid", "()Z", true);
+        method.visitJumpInsn(Opcodes.IFEQ, skip);
+        method.visitLabel(compute);
+        method.visitVarInsn(Opcodes.ILOAD, 4);
+        method.visitInsn(Opcodes.ICONST_2);
+        method.visitInsn(Opcodes.IAND);
+        method.visitJumpInsn(Opcodes.IFEQ, done);
+        selected.accept(method);
+        method.visitVarInsn(Opcodes.ISTORE, 1);
+        method.visitVarInsn(Opcodes.ILOAD, 5);
+        method.visitIntInsn(Opcodes.BIPUSH, -113);
+        method.visitInsn(Opcodes.IAND);
+        method.visitVarInsn(Opcodes.ISTORE, 5);
+        method.visitJumpInsn(Opcodes.GOTO, done);
+        method.visitLabel(skip);
+        method.visitVarInsn(Opcodes.ALOAD, 2);
+        method.visitMethodInsn(Opcodes.INVOKEINTERFACE, COMPOSER, "skipToGroupEnd", "()V", true);
+        method.visitLabel(done);
+        if (ended) {
+            method.visitVarInsn(Opcodes.ALOAD, 2);
+            method.visitMethodInsn(Opcodes.INVOKEINTERFACE, COMPOSER, "endDefaults", "()V", true);
+        }
+        method.visitInsn(Opcodes.RETURN);
+        method.visitMaxs(3, 6);
         method.visitEnd();
         return method;
     }

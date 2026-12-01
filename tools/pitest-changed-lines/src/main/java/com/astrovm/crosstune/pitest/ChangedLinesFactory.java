@@ -132,6 +132,8 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
             if (sameLinesEntry(method, mutation)) return true;
             if (lyricsEffectKey(method, mutation)) return true;
             if (menuSwitchDefaults(method, mutation)) return true;
+            if (mutation.getDescription().equals("negated conditional") &&
+                GeneratedCode.parameterOnlyDefaults(method.instructions.get(mutation.getInstructionIndex()))) return true;
             return methods.computeIfAbsent(method, node -> Optional.ofNullable(GeneratedCode.of(clazz.name().asInternalName(), clazz.rawNode().superName, node)))
                 .map(generated -> generated.at(mutation.getInstructionIndex()) ||
                     mutation.getDescription().startsWith("replaced return value with null for ") &&
