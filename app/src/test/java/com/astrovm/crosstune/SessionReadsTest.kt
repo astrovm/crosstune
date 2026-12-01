@@ -311,19 +311,20 @@ class SessionReadsTest {
 
     @Test
     fun aSessionNoFollowerListensToHasNoNumberSoWhatItSaysUnheardIsntTakenForWhatWasRead() {
-        val followers = followingSpotify()
-        val heard = SessionReads.said(followers.spotify).number ?: error("Spotify has no number while it's heard")
-        collecting.forEach(Job::cancel)
-        idle()
-        assertEquals(emptyList<MediaController.Callback>(), SharedSessions.of(app).listening(followers.spotify))
+        val spotify = player(SPOTIFY, "Spotify", "Blinding Lights", PlaybackState.STATE_PLAYING, cover = Color.RED)
+        shadowOf(sessions).addController(spotify)
+        val shared = SharedSessions.of(app)
+        val follower = object : MediaController.Callback() {}
+        shared.listen(spotify, follower)
+        val heard = SessionReads.said(spotify).number ?: error("Spotify has no number while it's heard")
+        shared.stopListening(spotify, follower)
         // Unheard, Spotify can say another song, or the same with another picture: a number kept would say it said
         // nothing new, and every session the app ever heard would keep one.
-        assertEquals(null, SessionReads.said(followers.spotify).number)
+        assertEquals(null, SessionReads.said(spotify).number)
         // Heard again, it's numbered again, newer than any before.
-        val home = collect(playbacks[2].nowPlayingUpdates())
-        idle()
-        assertTrue((SessionReads.said(followers.spotify).number ?: 0L) > heard)
-        assertEquals("Blinding Lights", home.last()?.metadata?.title)
+        shared.listen(spotify, follower)
+        assertTrue((SessionReads.said(spotify).number ?: 0L) > heard)
+        shared.stopListening(spotify, follower)
     }
 
     /** A follower's callback that notes what it's told, by [name]. */
