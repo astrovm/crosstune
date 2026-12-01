@@ -2425,7 +2425,7 @@ internal class MainViewModel(
      * Opens the player on [unnamed], what an app plays with no song named, e.g. the next station or a file
      * with no tags, when the app went on to it from [song] once it [played]. What reports no state has
      * no transport to follow, even if it has the same title or another session can still be [following].
-     * Only in the player's own app, only when no named song is [playing], and not when it's [song]'s own title.
+     * Only in the player's own app, only when no named song is [playing], and not when it's the title of [song], by its artist.
      */
     private fun tookUpUnnamed(unnamed: Unnamed?, playing: Heard.Song?, following: Following?, played: Boolean, song: MusicMetadata): Boolean {
         val app = uiState.player?.let { it.following?.appPackage ?: it.app }
@@ -2433,8 +2433,8 @@ internal class MainViewModel(
         val sameSong = next.session == uiState.player?.session && next.played.copy(artworkUrl = song.artworkUrl) == song
         if (next.reportsState && (following != null || sameSong)) return false
         // The song's own app naming it by its title alone hasn't gone on to anything: YouTube without Premium, brought back
-        // over the ad it plays first, names it so (Issue #1223).
-        if (!song.unnamed && next.name?.let { SongNames.wholeTitle(it, song.title) } == true) return false
+        // over the ad it plays first, names it so (Issue #1223). A song taken by its title alone, as a file's, is what it plays.
+        if (!song.unnamed && song.artist.isNotBlank() && next.name?.let { SongNames.wholeTitle(it, song.title) } == true) return false
         openPlayer(next.played, next.app, played = true, unnamed = next)
         return true
     }
