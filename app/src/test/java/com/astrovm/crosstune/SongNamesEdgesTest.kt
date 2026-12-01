@@ -342,6 +342,12 @@ class SongNamesEdgesTest {
             assertTrue(join, SongNames.leadInside("Corvo Lantern", "Fake Duo${join}Corvo Lantern"))
             assertTrue(join, SongNames.leadInside("Fake Duo${join}Corvo Lantern", "Corvo Lantern"))
         }
+        // A list joined by a word, on the shorter side: its later name is a later name there too.
+        assertFalse(SongNames.leadInside("Fake Duo and Corvo", "Corvo Lantern"))
+        assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Duo and Corvo"))
+        // A first name too short to say anything leaves the whole credit, written inside the longer name as one.
+        assertTrue(SongNames.leadInside("Al & Bobby", "Al-Bobby Band"))
+        assertTrue(SongNames.leadInside("Al-Bobby Band", "Al & Bobby"))
         // A first name that reads as nothing, as an emoji or "!!!", leaves the later name a later name.
         assertFalse(SongNames.leadInside("Corvo Lantern", "🎸, Corvo"))
         assertFalse(SongNames.leadInside("🎸 & Corvo", "Corvo Lantern"))
