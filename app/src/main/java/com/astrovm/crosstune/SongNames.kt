@@ -35,8 +35,13 @@ internal object SongNames {
      */
     fun withoutFeaturing(title: String): String = CutTitle(title).apply { cutEach(CutTitle.ALL) { at, word -> guestEnd(this, at, word) } }.toString()
 
+    /** [credit] without its guests, as [withoutFeaturing], but a credit has no feet: "112 feat. Guest" is 112's. */
+    fun withoutGuests(credit: String): String =
+        CutTitle(credit).apply { cutEach(CutTitle.ALL) { at, word -> guestEnd(this, at, word, credit = true) } }.toString()
+
     /** Where a guest from [at] in [title] ends, [word] being where the spaces from there end, or null. */
-    private fun guestEnd(title: CutTitle, at: Int, word: Int): Int? = guestInBrackets(title, word) ?: if (word > at) guestWrittenOut(title, at, word) else null
+    private fun guestEnd(title: CutTitle, at: Int, word: Int, credit: Boolean = false): Int? =
+        guestInBrackets(title, word) ?: if (word > at) guestWrittenOut(title, at, word, credit) else null
 
     /** "(feat. A)", at [open]: where it ends, or null. */
     private fun guestInBrackets(title: CutTitle, open: Int): Int? {
@@ -49,8 +54,8 @@ internal object SongNames {
     }
 
     /** " ft. A", from the spaces at [at] before [word]: up to the spaces before the next tag, or to the end. Where it ends, or null. */
-    private fun guestWrittenOut(title: CutTitle, at: Int, word: Int): Int? {
-        if (!title.beginsWith(word, 'f') || title.afterDigit(at)) return null
+    private fun guestWrittenOut(title: CutTitle, at: Int, word: Int, credit: Boolean): Int? {
+        if (!title.beginsWith(word, 'f') || !credit && title.afterDigit(at)) return null
         val said = featuringSaid.matchAt(title.letters(word, LONGEST_WORD), 0) ?: return null
         val guest = title.spacesEnd(title.after(word, said.value.length - 1))
         val bracket = title.nextBracket(guest)
@@ -200,6 +205,31 @@ internal object SongNames {
     /** Letters and digits only, no marks and no case: "Édition" and "Edition" are one word. */
     fun normalize(text: String): String = unaccented(text).replace(lettersAndDigits, "")
 
+    /** [text] with its compatibility forms read as their plain ones: a wide "１１２" as "112", "＆" as "&", "℃" as "°C", "™" as "TM". */
+    fun narrow(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFKC)
+
+    /**
+     * A name read [narrow], with each sign a space first: a sign is a character [normalize] drops that [narrow] reads as letters or
+     * digits, as "™" as "TM" or "℃" as "°C". So "Song™" reads as "Song" and "℃-ute" as "ute" whether the other side writes the
+     * sign or not, where [narrow] alone reads "SongTM" and "°C-ute". A sign [narrow] keeps, as "❤", is left for [normalize] to drop.
+     * A letter in a circle or a box, as "ⓘ" or "🄸", is a letter written another way, so it reads as the plain one.
+     */
+    fun narrowName(text: String): String =
+        narrow(text.codePoints().toArray().joinToString("") { code -> if (isSign(code)) " " else String(Character.toChars(code)) })
+
+    private fun isSign(code: Int): Boolean {
+        // Most of a name is ASCII (letters, digits, spaces and punctuation), letters or digits of any script, or spaces, and
+        // none of these is a sign: these skip the two readings below.
+        if (code < ASCII_END || Character.isWhitespace(code) || isLetterOrDigit(code)) return false
+        val character = String(Character.toChars(code))
+        return normalize(character).isEmpty() && normalize(narrow(character)).isNotEmpty()
+    }
+
+    // isAlphabetic, not isLetter: a letter in a circle, as "ⓘ", counts as alphabetic, so it stays a letter.
+    private fun isLetterOrDigit(code: Int) = Character.isAlphabetic(code) || Character.isDigit(code)
+
+    private const val ASCII_END = 0x80
+
     /** [text] with no case and without the [marks] its letters take apart into: "Édition" as "edition". */
     fun unaccented(text: String, marks: Regex = this.marks): String =
         Normalizer.normalize(text, Normalizer.Form.NFD).replace(marks, "").lowercase(Locale.ROOT)
@@ -319,19 +349,32 @@ internal object SongNames {
     /**
      * "A & B feat. C" is credited as just "A" on some services, so each name counts on its own,
      * and "The" doesn't count. The whole credit counts too, for a name that holds a separator:
-     * "125, Rue Montmartre" is one artist, not a "125" and a "Rue Montmartre".
+     * "125, Rue Montmartre" is one artist, not a "125" and a "Rue Montmartre". The credit is read [narrowName], so a wide "１１２"
+     * is "112", "Ａ ＆ Ｂ" is two and "Name™" is "Name". Compare these with text read the same way.
      */
-    fun artists(credit: String): Set<String> =
-        (artistNames(credit).flatMap { it.split(conjunction) } + credit)
+    fun artists(credit: String): Set<String> {
+        val narrow = narrowName(credit)
+        return (artistNames(narrow).flatMap { it.split(conjunction) } + narrow)
             .map { name -> normalize(name.replace(leadingArticle, "")) }.filter { it.isNotEmpty() }.toSet()
+    }
 
     /** Each name in a credit, split on the separators services use between them. */
     fun artistNames(credit: String): List<String> =
         credit.split(artistSeparator).map { it.trim() }.filter { it.isNotEmpty() }
 
     /** The same name, whatever punctuation, spacing, accents or case write it. */
-    fun same(one: String, other: String): Boolean =
-        normalize(withoutEditionTag(one)) == normalize(withoutEditionTag(other))
+    fun same(one: String, other: String): Boolean = sameName(withoutEditionTag(one), withoutEditionTag(other))
+
+    /**
+     * [one] and [other] read as one name. A name of marks only, as "♪♪♪", has no letters for [normalize] to keep, so it's
+     * the same only as those marks: "♪" and "★" are other songs.
+     */
+    private fun sameName(one: String, other: String): Boolean {
+        val name = normalize(one)
+        return name == normalize(other) && (name.isNotEmpty() || marks(one) == marks(other))
+    }
+
+    private fun marks(name: String) = narrow(name).filterNot(Char::isWhitespace)
 
     /**
      * [name] with its kanji written as China writes them, so a name NetEase writes so reads as the
@@ -373,7 +416,7 @@ internal object SongNames {
         if (same(title, candidate)) return true
         val named = withoutEditionTag(title).trim()
         val bare = bareTitle(named)
-        if (bare == named || normalize(bare) != normalize(bareTitle(withoutEditionTag(candidate)))) return false
+        if (bare == named || !sameName(bare, bareTitle(withoutEditionTag(candidate)))) return false
         // What the tags say, "(Remix)", has to be said there too.
         val version = words(named.removePrefix(bare))
         return version.isNotEmpty() && (words(candidate) + words(album)).containsAll(version)
@@ -426,8 +469,9 @@ internal object SongNames {
      * Of 2,551 song names the iTunes Store gave, all that say so are instrumentals (Issue #861).
      */
     fun saysInstrumental(title: String, artist: String): Boolean {
-        // Written in full-width or half-width letters, "（Ｉｎｓｔ）" or "ｵﾌﾎﾞｰｶﾙ", it says the same.
-        val name = Normalizer.normalize(title, Normalizer.Form.NFKC)
+        // Written in full-width or half-width letters, "（Ｉｎｓｔ）" or "ｵﾌﾎﾞｰｶﾙ", it says the same. It's read as the artist's name is,
+        // so "℃-ute - Instrumental" by ℃-ute starts with their name.
+        val name = narrowName(title)
         if (sungAlong(name, artist) || coverOf(name) != null || voiceIn.containsMatchIn(name)) return false
         // A guest named before the tag is the song's, "Song (feat. Guest) [Instrumental]"; after it, they sing in this mix.
         val lastSinger = singerAfter.matchesIn(name).lastOrNull()?.range?.first ?: -1
@@ -558,7 +602,7 @@ internal object SongNames {
     }
 
     /** Whether [title] or [artist] says it's a track to sing along to, which shows the song's words: see [singAlong]. */
-    fun sungAlong(title: String, artist: String): Boolean = listOf(Normalizer.normalize(title, Normalizer.Form.NFKC), artist).any(singAlong::containsMatchIn)
+    fun sungAlong(title: String, artist: String): Boolean = listOf(narrow(title), artist).any(singAlong::containsMatchIn)
 
     /**
      * Whether an [album]'s name says it's of instrumentals, "Album (Instrumentals)", "Album (Off Vocal Ver.)", "专辑 (伴奏版)",
@@ -566,7 +610,7 @@ internal object SongNames {
      * for other words too, say so only as a whole tag, "Album (Inst.)", "Album (MR)".
      */
     fun albumOfInstrumentals(album: String): Boolean {
-        val name = Normalizer.normalize(album, Normalizer.Form.NFKC).replace(instrumentals, "")
+        val name = narrow(album).replace(instrumentals, "")
         return instrumentalWord.matchesIn(name).any { !shortForm.matches(it.value) } || accompaniment.containsMatchIn(name) ||
             (bracketTag.matchesIn(name) + dashTag.matchesIn(name)).any { onlyInstrumental(it.groupValues[1]) }
     }

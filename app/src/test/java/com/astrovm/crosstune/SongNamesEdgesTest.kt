@@ -12,6 +12,30 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 class SongNamesEdgesTest {
 
+    /** A sign that normalize drops and NFKC would read as letters is a space, and nothing else is: wide letters are narrow ones. */
+    @Test
+    fun aNameReadsASignNormalizeDropsAsASpace() {
+        assertEquals("Song Title", SongNames.narrowName("Song™Title"))
+        assertEquals(" -ute 5 ", SongNames.narrowName("℃-ute 5㎏"))
+        // A currency sign NFKC writes in letters is one too, though it isn't a symbol as "™" is.
+        assertEquals("Band ", SongNames.narrowName("Band₨"))
+        // A sign that has no letters in it is left as it is, and so is a mark, a space or a sign between names.
+        assertEquals("A❤B & C", SongNames.narrowName("A❤B & C"))
+        assertEquals("Café", SongNames.narrowName("Café"))
+        // Letters and digits written another way are read as the plain ones, even past the first 65,536.
+        assertEquals("112 fi A", SongNames.narrowName("１１２ ﬁ 𝐀"))
+        // So is a letter in a circle or a box, though normalize drops it as it does a sign.
+        assertEquals("Song (inst) A", SongNames.narrowName("Song (ⓘⓝⓢⓣ) 🄰"))
+    }
+
+    /** A title's "6 ft. Under" is a height, but a credit has none: its guest is cut after a number too. */
+    @Test
+    fun aCreditsGuestIsCutAfterANumber() {
+        assertEquals("112", SongNames.withoutGuests("112 feat. Guest"))
+        assertEquals("Blink-182", SongNames.withoutGuests("Blink-182 ft. Guest"))
+        assertEquals("Band", SongNames.withoutGuests("Band (feat. Guest)"))
+    }
+
     @Test
     fun recordingNotesUseEveryTitleDelimiterWithoutLosingTheName() {
         val tags = listOf("(Live)", "[Live]", "【Live】", "「Live」", "〔Live〕", "（Live）", "［Live］", " - Live", " – Live", " — Live")
@@ -289,6 +313,19 @@ class SongNamesEdgesTest {
     fun aVersionNamedOnlyInAnotherScriptSaysNothingToMatchOn() {
         // The tag has no letters or digits to find in the other name, so it can't be said to be the same.
         assertFalse(SongNames.sameVersion("Song (リミックス)", "Song (Live)"))
+    }
+
+    @Test
+    fun aNameOfMarksOnlyIsTheSameOnlyAsTheSameMarks() {
+        assertTrue(SongNames.same("♪♪♪", "♪♪♪ "))
+        assertTrue(SongNames.same("♪♪♪", "♪♪♪ - Remastered"))
+        assertFalse(SongNames.same("♪♪♪", "♪"))
+        assertFalse(SongNames.same("♪♪♪", "♪ - Remastered"))
+        assertFalse(SongNames.same("♪", "★"))
+        assertFalse(SongNames.same("♪♪♪", ""))
+        // Its version too: a remix of ♪ is not one of ★.
+        assertTrue(SongNames.sameVersion("♪ (Remix)", "♪ (2022 Remix)"))
+        assertFalse(SongNames.sameVersion("♪ (Remix)", "★ (2022 Remix)"))
     }
 
     @Test

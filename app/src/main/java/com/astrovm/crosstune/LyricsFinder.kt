@@ -214,9 +214,9 @@ private fun isOpeningCredit(line: String): Boolean {
  * "Let Down (Remastered)".
  */
 private fun afterHeading(lines: List<String>, start: Int, song: MusicMetadata): Int {
-    val titles = setOf(song.title, SongNames.bareTitle(song.title)).map(SongNames::normalize)
-    val artist = SongNames.normalize(song.artist)
-    val names = lines.drop(start).filter { it.isNotEmpty() }.take(2).map(SongNames::normalize).toSet()
+    val titles = setOf(song.title, SongNames.bareTitle(SongNames.narrowName(song.title))).map(::nameKey)
+    val artist = nameKey(song.artist)
+    val names = lines.drop(start).filter { it.isNotEmpty() }.take(2).map(::nameKey).toSet()
     val first = lines.getOrNull(start) ?: return start
     var at = start
     when {
@@ -227,8 +227,8 @@ private fun afterHeading(lines: List<String>, start: Int, song: MusicMetadata): 
             while (lines.getOrNull(at)?.let(guestCredit::matches) == true) at++
         }
         // The artist alone: a song may open with its own name, but not with its singer's.
-        SongNames.normalize(first) == artist -> at++
-        SongNames.normalize(first) in titles -> at = afterTitleAlone(lines, start, artist)
+        nameKey(first) == artist -> at++
+        nameKey(first) in titles -> at = afterTitleAlone(lines, start, artist)
     }
     return at
 }
@@ -244,7 +244,7 @@ private fun afterTitleAlone(lines: List<String>, start: Int, artist: String): In
 
 /** Whether [line] is a note under a heading: wholly in brackets, who it's by, or the [artist] and a year. */
 private fun isHeadingNote(line: String, artist: String): Boolean =
-    headingNote.matches(line) || (year.containsMatchIn(line) && artist.isNotEmpty() && artist in SongNames.normalize(line))
+    headingNote.matches(line) || (year.containsMatchIn(line) && artist.isNotEmpty() && artist in nameKey(line))
 
 /** The lines before a heading or a filler a contributor ends a song with: "END", or the names again. */
 private fun <T> List<T>.withoutClosingHeading(song: MusicMetadata, text: (T) -> String): List<T> {
@@ -264,15 +264,22 @@ private fun <T> List<T>.withoutClosingHeading(song: MusicMetadata, text: (T) -> 
  * Flashing Lights lyrics", "MeAcostumbre（feat.BadBunny（我习惯了（Explicit-Arcangel/BadBunny（坏痞兔".
  */
 private fun isHeading(line: String, song: MusicMetadata): Boolean {
-    val title = SongNames.normalize(SongNames.bareTitle(song.title))
+    // Narrowed before its tag goes, so a tag in wide brackets, "（Ｌｉｖｅ）", goes too.
+    val title = nameKey(SongNames.bareTitle(SongNames.narrowName(song.title)))
     val artists = SongNames.artists(song.artist)
-    var rest = SongNames.normalize(line)
+    var rest = nameKey(line)
     if (title.isEmpty() || title !in rest || artists.none { it in rest }) return false
     // Longest first, so a name doesn't break up a longer one holding it.
-    val said = (listOf(title) + artists + song.title.split(' ').map(SongNames::normalize) + headingWords)
+    val said = (listOf(title) + artists + SongNames.narrowName(song.title).split(' ').map(SongNames::normalize) + headingWords)
     said.sortedByDescending { it.length }.forEach { rest = rest.replace(it, "") }
     return rest.all { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
 }
+
+/**
+ * [text] as a heading's names are compared, as [SongNames.artists] reads a credit: narrow and without signs, so a wide
+ * "Ｈｉｒｏｋｏ Ｍｉｔａ" is "Hiroko Mita", "℃-ute" is "ute" and "Song™" is "Song", on either side.
+ */
+private fun nameKey(text: String) = SongNames.normalize(SongNames.narrowName(text))
 
 /** What a heading may say besides the names. */
 private val headingWords = listOf("lyrics", "explicit", "featuring", "feat", "ft", "and", "the")
