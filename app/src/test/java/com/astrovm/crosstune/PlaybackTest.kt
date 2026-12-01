@@ -6131,6 +6131,8 @@ class PlaybackTest {
             watching += changed
             return { watching -= changed }
         }
+
+        override fun retain(active: Set<MediaSession.Token>) = Unit
     }
 
     @Test
@@ -6263,6 +6265,78 @@ class PlaybackTest {
         own.shuffles = false
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(false, seen.last()?.shuffle)
+    }
+
+    @Test
+    fun anAppThatStopsAndStartsAgainKeepsOneConnectionForItsShuffleAndLetsGoOfTheOld() {
+        allow()
+        val players = mutableListOf<OwnPlayer>()
+        val modes = SessionModes(app) { _, give -> give(OwnPlayer(shuffles = true).also { players += it }) }
+        val shuffles = PlaybackState.ACTION_SEEK_TO or (1L shl 21)
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", song.title, song.artist, actions = shuffles))
+        val seen = mutableListOf<Following?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { MediaSessionPlayback(app, now = { NOW }, modes = modes).follow(song).collect { seen += it } }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(true, seen.last()?.shuffle)
+        // Spotify stops, and starts again, with a new session.
+        shadowOf(sessions).clearControllers()
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", song.title, song.artist, actions = shuffles))
+        shadowOf(Looper.getMainLooper()).idle()
+        // Shown as before, through one connection: the old one let go of.
+        assertEquals(true, seen.last()?.shuffle)
+        assertEquals(1, modes.sessions())
+        assertEquals(listOf(true, false), players.map(OwnPlayer::released))
+    }
+
+    @Test
+    fun anAppsSessionThatEndsHasItsConnectionForItsShuffleLetGoOf() {
+        allow()
+        val players = mutableListOf<OwnPlayer>()
+        val modes = SessionModes(app) { _, give -> give(OwnPlayer(shuffles = true).also { players += it }) }
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = PlaybackState.ACTION_SEEK_TO or (1L shl 21))
+        assertEquals(true, modes.shuffles(spotify))
+        shadowOf(Looper.getMainLooper()).idle()
+        // Ended as Spotify stops, though Android may still list it a moment.
+        shadowOf(spotify).executeOnSessionDestroyed()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, modes.sessions())
+        assertEquals(listOf(true), players.map(OwnPlayer::released))
+        assertEquals(emptyList<MediaController.Callback>(), SharedSessions.of(app).listening(spotify))
+    }
+
+    @Test
+    fun anAppsSessionNoLongerListedHasItsConnectionForItsShuffleLetGoOfAsSessionsAreRead() {
+        allow()
+        val players = mutableListOf<OwnPlayer>()
+        val modes = SessionModes(app) { _, give -> give(OwnPlayer(shuffles = true).also { players += it }) }
+        val playback = MediaSessionPlayback(app, now = { NOW }, modes = modes)
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = PlaybackState.ACTION_SEEK_TO or (1L shl 21))
+        shadowOf(sessions).addController(spotify)
+        assertEquals(true, modes.shuffles(spotify))
+        // Gone, with no follower to hear it: what plays, asked, reads the sessions there are.
+        shadowOf(sessions).clearControllers()
+        assertNull(playback.nowPlaying())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, modes.sessions())
+        assertEquals(listOf(true), players.map(OwnPlayer::released))
+    }
+
+    @Test
+    fun aConnectionForAnAppsShuffleThatAnswersOnceItsSessionWentIsLetGoOfAtOnce() {
+        allow()
+        var connected: ((Player) -> Unit)? = null
+        val modes = SessionModes(app) { _, give -> connected = give }
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = PlaybackState.ACTION_SEEK_TO or (1L shl 21))
+        // Asked before it's connected, it doesn't say yet.
+        assertNull(modes.shuffles(spotify))
+        modes.retain(emptySet())
+        shadowOf(Looper.getMainLooper()).idle()
+        val late = OwnPlayer(shuffles = true)
+        checkNotNull(connected)(late)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(late.released)
+        assertEquals(0, modes.sessions())
+        assertEquals(emptyList<MediaController.Callback>(), SharedSessions.of(app).listening(spotify))
     }
 
     @Test
@@ -6950,8 +7024,17 @@ private class OwnPlayer(shuffles: Boolean) : SimpleBasePlayer(Looper.getMainLoop
             invalidateState()
         }
 
+    /** Whether Crosstune let go of it, as of an app's session gone. */
+    var released = false
+        private set
+
     override fun getState(): State = State.Builder()
-        .setAvailableCommands(Player.Commands.Builder().addAll(Player.COMMAND_GET_TIMELINE, Player.COMMAND_SET_SHUFFLE_MODE, Player.COMMAND_SET_REPEAT_MODE).build())
+        .setAvailableCommands(Player.Commands.Builder().addAll(Player.COMMAND_GET_TIMELINE, Player.COMMAND_SET_SHUFFLE_MODE, Player.COMMAND_SET_REPEAT_MODE, Player.COMMAND_RELEASE).build())
         .setPlaylist(listOf(MediaItemData.Builder("song").build()))
         .setShuffleModeEnabled(shuffles).setRepeatMode(Player.REPEAT_MODE_ALL).build()
+
+    override fun handleRelease(): com.google.common.util.concurrent.ListenableFuture<*> {
+        released = true
+        return com.google.common.util.concurrent.Futures.immediateVoidFuture()
+    }
 }

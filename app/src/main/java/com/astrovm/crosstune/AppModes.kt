@@ -5,6 +5,7 @@ import android.media.session.MediaController
 import android.media.session.MediaSession
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.VisibleForTesting
 import androidx.media3.common.Player
 import androidx.media3.session.SessionToken
 import java.util.concurrent.ConcurrentHashMap
@@ -31,6 +32,9 @@ internal interface AppModes {
 
     /** Calls [changed], on [handler], whenever [app] shuffles or repeats otherwise; what it gives back stops that. */
     fun watch(app: MediaController, handler: Handler, changed: () -> Unit): () -> Unit
+
+    /** Lets go of each app's session not in [active] any more, as Android lists them now. */
+    fun retain(active: Set<MediaSession.Token>)
 }
 
 /**
@@ -45,10 +49,26 @@ internal class SessionModes(
 ) : AppModes {
     private val main = Handler(Looper.getMainLooper())
 
-    /** One for each app's session, as each first connects to the app, which takes a moment. */
+    private val shared = SharedSessions.of(context)
+
+    /**
+     * One for each app's session, as each first connects to the app, which takes a moment. An app that stops and starts
+     * again has a new session, so each is let go of as its session goes, or the connections to every session ever asked
+     * about would stay till Crosstune itself stops (Issue #1387).
+     */
     private val apps = ConcurrentHashMap<MediaSession.Token, Session>()
 
-    private fun of(app: MediaController) = apps.computeIfAbsent(app.sessionToken) { Session(it) }
+    private fun of(app: MediaController) = apps.computeIfAbsent(app.sessionToken) { Session(app) }
+
+    /** How many apps' sessions it's connected to, or connecting to. */
+    @VisibleForTesting
+    fun sessions(): Int = apps.size
+
+    override fun retain(active: Set<MediaSession.Token>) = apps.keys.filter { it !in active }.forEach(::forget)
+
+    private fun forget(token: MediaSession.Token) {
+        apps.remove(token)?.release()
+    }
 
     /** Whether [app] says it can be told to [action]: one that can't says so. */
     private fun lets(app: MediaController, action: Long) = ((app.playbackStateNow?.actions ?: 0L) and action) != 0L
@@ -78,8 +98,18 @@ internal class SessionModes(
      * An app's session, through Media3, which only answers on the thread it was made on, so what the
      * app last said is kept here for any thread to read.
      */
-    private inner class Session(token: MediaSession.Token) : Player.Listener {
+    private inner class Session(private val app: MediaController) : Player.Listener {
+        private val token = app.sessionToken
         private var controller: Player? = null
+
+        /** Let go of: a connection that comes after is let go of at once. */
+        @Volatile
+        private var gone = false
+
+        /** Told as the app's session goes away, as when the app stops, though Android may still list it a moment. */
+        private val ended = object : MediaController.Callback() {
+            override fun onSessionDestroyed() = forget(token)
+        }
 
         /** Null until connected, or when it doesn't say. */
         @Volatile
@@ -91,10 +121,24 @@ internal class SessionModes(
         val watchers = CopyOnWriteArrayList<() -> Unit>()
 
         init {
+            // On the main thread, as the app's followers listen.
+            main.post { if (!gone) shared.listen(app, ended) }
             connect(token) {
-                controller = it
-                it.addListener(this)
-                read(it)
+                if (gone) it.release() else {
+                    controller = it
+                    it.addListener(this)
+                    read(it)
+                }
+            }
+        }
+
+        /** Lets go of the app's session: Media3 is told on the thread it was made on, the main one. */
+        fun release() {
+            gone = true
+            main.post {
+                shared.stopListening(app, ended)
+                controller?.let { it.removeListener(this); it.release() }
+                controller = null
             }
         }
 

@@ -782,7 +782,8 @@ internal class MediaSessionPlayback(
             scheduleQueueRefresh(watched, refreshQueue)
         }
         var listed: List<MediaController> = emptyList()
-        val relisted = Runnable { watch(listed) }
+        // The sessions there are now, as Android tells: an app's session gone is let go of, as reading them does.
+        val relisted = Runnable { modes.retain(listed.mapTo(HashSet()) { it.sessionToken }); watch(listed) }
         val changed = MediaSessionManager.OnActiveSessionsChangedListener { listed = it.orEmpty(); shared.soon(relisted) }
         // Without the user's say-so, e.g. taken back meanwhile, Android shows none, and says so by throwing.
         val watching = runCatching {
@@ -1161,6 +1162,7 @@ internal class MediaSessionPlayback(
         val active = controllers.map { it.sessionToken }.toSet()
         late.keys.retainAll(active)
         covers.retainSessions(active)
+        modes.retain(active)
     }
 
     /**
