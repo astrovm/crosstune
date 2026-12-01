@@ -4152,6 +4152,75 @@ class MainViewModelTest {
         assertEquals(calm, model.uiState.lyricsFor)
     }
 
+    /** A public upload YouTube Music played with its title alone and no artist, which names no song (Issue #1353). */
+    private val upload = Unnamed("com.spotify", "Spotify", "Tum Hi Ho (Aashiqui 2) Full HD Video Song | Arijit Singh | AdityaRoy Kapur,Shraddha Kapoor RE-UPLOAD", said = false)
+
+    @Test
+    fun theWordsOfASongPlayedGoOnceItsAppGoesOnToWhatNamesNoSong() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        // The app goes on to what names no song, on its own clock: the song before isn't played there any more.
+        playback.onThePhone = null
+        playback.unnamed.value = upload
+        pass(5_000)
+        assertNull("the words of the song before stayed", model.uiState.lyricsFor)
+        assertTrue(model.uiState.lyrics.isEmpty())
+        // Its player shows it as it names it, with no words, and so does the bar.
+        assertEquals(upload.played, model.uiState.player?.song)
+        assertEquals(true, model.uiState.player?.songless)
+        assertTrue(model.uiState.player?.lines.orEmpty().isEmpty())
+        assertNull(model.uiState.playingNow)
+        assertEquals(upload, model.uiState.playingUnnamed?.playing)
+    }
+
+    @Test
+    fun theWordsOpenedWithNoPlayerUnderThemGoToOneOnWhatNamesNoSong() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        model.closePlayer()
+        idle()
+        assertEquals(song, model.uiState.lyricsFor)
+        playback.onThePhone = null
+        playback.unnamed.value = upload
+        pass(5_000)
+        assertNull(model.uiState.lyricsFor)
+        assertEquals(upload.played, model.uiState.player?.song)
+        assertEquals(true, model.uiState.player?.songless)
+    }
+
+    @Test
+    fun aMomentWithNothingNamedBetweenTwoSongsLeavesTheWordsToTheNextOne() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        val next = MusicMetadata("Moon", "Luna")
+        // Going on, the app says nothing at all for a moment, then the next song's title alone, then who sings it.
+        playback.onThePhone = null
+        playback.unnamed.value = Unnamed("com.spotify", "Spotify", null)
+        pass(1_000)
+        playback.unnamed.value = Unnamed("com.spotify", "Spotify", "Moon")
+        pass(1_000)
+        assertEquals(song, model.uiState.lyricsFor)
+        // Then it names the next song, as the other tests have an app go on to one.
+        playback.unnamed.value = null
+        playback.playing.value = null
+        playback.onThePhone = Heard.Song(next, null, app = "com.spotify")
+        until("the next song's words") { model.uiState.lyricsFor == next }
+        pass(5_000)
+        assertEquals(next, model.uiState.lyricsFor)
+    }
+
+    @Test
+    fun whatNamesNoSongInAnotherAppLeavesTheWordsOfASongItsAppStopped() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        // The song's app let go of it, and another plays what names no song: the words stay where the song stopped.
+        playback.playing.value = null
+        playback.onThePhone = null
+        playback.unnamed.value = upload.copy(app = "com.other")
+        pass(5_000)
+        assertEquals(song, model.uiState.lyricsFor)
+    }
+
     /** The music app at [ms] into the song now. */
     private fun appAt(playback: FakePlayback, ms: Long) {
         playback.playing.value = following().copy(clock = PlaybackClock(ms, android.os.SystemClock.elapsedRealtime()))

@@ -4227,17 +4227,37 @@ internal class MainViewModel(
         val source = playback?.takeIf { it.hasAccess() && !nextPaused } ?: return
         val queue = if (followingRadioLyrics) snapshotFlow { uiState.playingUnnamed?.confirmedQueueSong } else flowOf(null)
         viewModelScope.launchKept({ nextJob = it }) {
-            combine(source.follow(song), source.nowPlayingUpdates(), queue, ::Triple).collect { (app, playing, queued) ->
+            combine(source.follow(song), source.nowPlayingUpdates(), source.unnamedUpdates(), queue, ::Next).collectLatest { (app, playing, unnamed, queued) ->
                 if (app?.clock?.playing == true) shownPlayed = true
                 // Practice moves the music app from song to song, which the words stay out of.
-                if (uiState.practice != null) return@collect
+                if (uiState.practice != null) return@collectLatest
                 val skips = (app?.canSkipNext == true) to (app?.canSkipPrevious == true)
                 if (skips != (uiState.canSkipNext to uiState.canSkipPrevious)) uiState = uiState.copy(canSkipNext = skips.first, canSkipPrevious = skips.second)
                 // An app still on the song shown, by another name, e.g. "Song - Remastered", or paused there, plays no other.
-                if (!shownPlayed || app != null) return@collect
-                showNextLyrics(song, playing, queued)
+                if (!shownPlayed || app != null) return@collectLatest
+                // Gone on to what names no song, e.g. a video by its title alone, the app plays the song shown no more.
+                val nameless = unnamed?.takeIf { playing == null && queued == null && !followingRadioLyrics && sameApp(playedPackage, it.app, interception::isInstalled) }
+                    ?: return@collectLatest showNextLyrics(song, playing, queued)
+                // Between two songs an app may say nothing, or the next one's title alone, for a moment: only what it still says
+                // after that is what it went on to. Anything new it says meanwhile starts this again.
+                delay(NAMELESS_NEXT_MS)
+                leaveWordsFor(nameless)
             }
         }
+    }
+
+    /** What [watchNext] watches: where the song shown is in its [app], the song [playing] first, or what names none, and a station's [queued] song. */
+    private data class Next(val app: Following?, val playing: Heard.Song?, val unnamed: Unnamed?, val queued: MusicMetadata?)
+
+    /**
+     * The app the words followed went on to [next], which names no song: the words are the song before's, so they go,
+     * down to the player on what the app plays now, as it names it, with no words to show.
+     */
+    private fun leaveWordsFor(next: Unnamed) {
+        // A player under the words has taken it up already, see [tookUpUnnamed].
+        val shown = uiState.player?.takeIf { it.songless }?.song?.copy(artworkUrl = null)
+        if (shown != next.played.copy(artworkUrl = null)) openPlayer(next.played, next.app, played = true, unnamed = next)
+        dismissLyrics()
     }
 
     private fun showNextLyrics(song: MusicMetadata, playing: Heard.Song?, queued: MusicMetadata?) {
@@ -4913,10 +4933,6 @@ internal class MainViewModel(
     }
 
     /**
-     * Closes the words. The next song starts without them, rather than showing the last one's, and
-     * what was heard is forgotten, so words opened later don't listen along to what plays by then.
-     */
-    /**
      * From the words down to their song's player: the one under them, or one opened on their song when
      * they were opened on their own, over that song's card, as the words may have gone on to another.
      */
@@ -4929,6 +4945,10 @@ internal class MainViewModel(
         dismissLyrics()
     }
 
+    /**
+     * Closes the words. The next song starts without them, rather than showing the last one's, and
+     * what was heard is forgotten, so words opened later don't listen along to what plays by then.
+     */
     fun dismissLyrics() {
         followingRadioLyrics = false
         heardSong = null
@@ -6118,6 +6138,11 @@ internal class MainViewModel(
         const val HEARD_LATELY_MS = 60_000L
         /** How far Shazam's place in a song may be from where its words are timed. */
         const val MAX_GAP_MS = 60_000L
+        /**
+         * How long the app the words follow has to stay on what names no song before the words go: apps often say nothing,
+         * or the next song's title alone, for a moment between two songs.
+         */
+        const val NAMELESS_NEXT_MS = 3_000L
 
         /** The lines put in time a note of them names: the latest, as a song has many. */
         const val MAX_NOTED_POINTS = 6

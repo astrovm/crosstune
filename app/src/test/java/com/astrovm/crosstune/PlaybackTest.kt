@@ -4577,6 +4577,19 @@ class PlaybackTest {
     }
 
     @Test
+    fun anUploadYouTubeMusicPlaysByItsTitleAloneNamesNoSongAndIsWhatItsAppPlays() {
+        allow()
+        sounding()
+        // As a public upload played on the Samsung, with no artist and no album (Issue #1353).
+        val title = "Tum Hi Ho (Aashiqui 2) Full HD Video Song | Arijit Singh | AdityaRoy Kapur,Shraddha Kapoor RE-UPLOAD"
+        shadowOf(sessions).addController(player(MusicService.YOUTUBE_MUSIC.packageName, "YouTube Music", title, null))
+        assertNull(playback.nowPlaying())
+        val unnamed = checkNotNull(playback.playingUnnamed())
+        assertEquals(MusicService.YOUTUBE_MUSIC.packageName, unnamed.app)
+        assertEquals(title, unnamed.name)
+    }
+
+    @Test
     fun aMusicAppWithARemoteSpeakerCanStillNameItsSong() {
         allow()
         sounding(false)
