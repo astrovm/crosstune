@@ -244,7 +244,8 @@ class SessionReadsTest {
                 val other = Thread { runCatching { SessionReads.together { playbacks[1].nowPlaying() } }.onFailure(failed::set) }
                 other.start()
                 other.join(10_000)
-                assertTrue("Waited 10 s for the other read", !other.isAlive)
+                // Kept for the test to throw: thrown here, it would end the follower's flow, not the test.
+                if (other.isAlive) failed.compareAndSet(null, AssertionError("Waited 10 s for the other read"))
                 shadowOf(spotify).setMetadata(metadata("Blinding Lights", Color.BLUE))
             }
         }

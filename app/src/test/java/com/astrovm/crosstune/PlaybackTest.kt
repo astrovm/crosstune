@@ -6215,10 +6215,12 @@ class PlaybackTest {
     fun anAppThatCanBeToldToShuffleIsConnectedToThroughMedia3() {
         allow()
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", song.title, song.artist, actions = PlaybackState.ACTION_SEEK_TO or (1L shl 21)))
-        // The connection Crosstune makes, with the player it gives kept, to let it go once done.
+        // The connection Crosstune makes, with the player it gives kept, to let it go once done; one that comes after the
+        // test is let go at once.
         val media3 = throughMedia3(app)
         val connected = mutableListOf<Player>()
-        val modes = SessionModes(app) { token, give -> media3(token) { connected += it; give(it) } }
+        var done = false
+        val modes = SessionModes(app) { token, give -> media3(token) { if (done) it.release() else { connected += it; give(it) } } }
         val seen = mutableListOf<Following?>()
         collecting += CoroutineScope(Dispatchers.Unconfined).launch { MediaSessionPlayback(app, now = { NOW }, modes = modes).follow(song).collect { seen += it } }
         try {
@@ -6229,11 +6231,12 @@ class PlaybackTest {
             // unconnected it would show nothing.
             assertEquals(false, seen.last()?.shuffle)
         } finally {
+            done = true
             connected.forEach(Player::release)
             shadowOf(Looper.getMainLooper()).idle()
-            // Let go, so the tests after this one don't run with it still connected.
-            assertEquals(emptyList<Player>(), connected.filterIsInstance<androidx.media3.session.MediaController>().filter { it.isConnected })
         }
+        // Let go, so the tests after this one don't run with it still connected.
+        assertEquals(emptyList<Player>(), connected.filterIsInstance<androidx.media3.session.MediaController>().filter { it.isConnected })
     }
 
     @Test
