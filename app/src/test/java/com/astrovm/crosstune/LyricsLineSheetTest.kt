@@ -5,7 +5,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
@@ -324,6 +330,24 @@ class LyricsLineSheetTest {
             runCatching { compose.onAllNodes(hasText("Night")).onLast().performFirstLinkClick() }.isSuccess
         }
         assertEquals("look Night 0", calls.last())
+    }
+
+    @Test
+    fun onATvTheRemoteOnAWordWhenTheLinesReadingsComeGoesToItsFirstTool() {
+        // Out of touch mode, as a remote leaves it, so a word can take the focus.
+        outOfTouchMode {
+            open(base(Learning(readings = true)).copy(phone = Phone.TV))
+            val word = hasAnyAncestor(study) and SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus)
+            compose.waitUntil(5_000) { compose.onAllNodes(word, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.onAllNodes(word, useUnmergedTree = true).onFirst().performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.waitForIdle()
+            compose.onAllNodes(word, useUnmergedTree = true).onFirst().assertIsFocused()
+            // Its readings come, over its words: those it had go, and new ones come in their pieces.
+            val reading = LineReading(listOf(Ruby("Night", "nait"), Ruby(" sky")), "nait sky", "nait sky")
+            state = state.copy(learning = state.learning.copy(lines = listOf(reading)))
+            compose.onNode(hasText("nait") and hasAnyAncestor(study)).assertExists()
+            compose.onNode(hasText("Save line") and hasClickAction()).assertIsFocused()
+        }
     }
 
     @Test

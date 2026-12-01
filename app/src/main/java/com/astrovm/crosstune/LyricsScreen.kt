@@ -2477,6 +2477,15 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
     var markingWrong by remember { mutableStateOf<Word?>(null) }
     val flag = remember { FocusRequester() }
     val saved = state.savedLines.any { it.text == text && it.title == state.lyricsFor?.title && it.artist == state.lyricsFor.artist }
+    // The line's readings over it, when there are any to show.
+    val parts = reading?.parts?.takeIf { parts -> parts.any { it.reading != null } }
+    // On a TV, the remote on one of the line's words loses it when the words go: as the line is written again in its
+    // own script, or shown with its readings over it. Then it goes to the line's first tool, just under the line,
+    // rather than anywhere on the screen. It stays there when the new words come, so it never jumps twice.
+    var onAWord by remember { mutableStateOf(false) }
+    val tools = remember { FocusRequester() }
+    val lostTheRemote = remember(words, parts == null) { state.phone == Phone.TV && onAWord }
+    LaunchedEffect(words, parts == null) { if (lostTheRemote) tools.requestFocus() }
     // Open all the way, so one back closes it rather than lowering it halfway first.
     ScreenSheet(onDismiss) {
         // Scrolled, so a long explanation is read to its end.
@@ -2486,11 +2495,12 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
         ) {
             // The line, once: each of its words underlined, to tap for its meaning, with its readings
             // over the kanji, as in the lyrics.
-            val parts = reading?.parts?.takeIf { parts -> parts.any { it.reading != null } }
-            if (parts != null) {
-                TappableRubyLine(parts, shownWords, state.word?.word, learning.readingScale) { actions.onLookUpWord(it, index) }
-            } else {
-                TappableLine(text.ifBlank { "♪" }, words, state.word?.word) { actions.onLookUpWord(it, index) }
+            Box(modifier = Modifier.onFocusChanged { onAWord = it.hasFocus }) {
+                if (parts != null) {
+                    TappableRubyLine(parts, shownWords, state.word?.word, learning.readingScale) { actions.onLookUpWord(it, index) }
+                } else {
+                    TappableLine(text.ifBlank { "♪" }, words, state.word?.word) { actions.onLookUpWord(it, index) }
+                }
             }
             reading?.latin(learning.romajiTyped)?.takeIf { it.isNotBlank() && it != reading.reading }?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             learning.translations.getOrNull(index)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary) }
@@ -2510,7 +2520,7 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
             val explanation = learning.explanation?.takeIf { it.index == index }
             // What can be done with the line, side by side, wrapping as they need: signed in, explained
             // by ChatGPT, until it is; played again; and kept.
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp).focusRequester(tools).focusGroup()) {
                 if (signedIn && (explanation == null || explanation.mayAskAgain)) {
                     LineAction(R.string.lyrics_explain_line, R.drawable.ic_info) { actions.onExplainLine(index) }
                 }
