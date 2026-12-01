@@ -3075,9 +3075,11 @@ class MainViewModelTest {
             playback.onThePhone = Heard.Song(before, null, app = ytMusic)
             playback.playing.value = null
             until("on the song it was on before") { model.uiState.player?.song?.title == "Before" }
-            // Its card is that song's, not the one under the player.
+            // Its card is that song's, not the one under the player. The field has its name only while
+            // it's looked up, so the card is checked once the lookup is over.
             model.playerCard()
-            assertTrue("Before" in model.uiState.linkText)
+            until("looked up") { !model.uiState.isLoading }
+            assertEquals("Before", model.uiState.result?.title)
         }
     }
 
