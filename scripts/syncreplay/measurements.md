@@ -1334,6 +1334,10 @@ Parts are by song ID, as `--part` has them: 12, 5 and 8 songs.
    doesn't place, 309 and 32; only those heard by as many words, 309 and 33; not a copy with the same words, 308
    and 32. Both of the last two: 311 and 34, kept. The lines lost were a copy of the line found at its place, and
    a short line whose words are some of the line's, found inside it.
+9. Both plays are the same sound, so the model can mishear the one word two lines don't share the same way twice,
+   and the later line is put at the earlier's place (a made-up case; main puts neither). A line written before it
+   counts against it too when heard by one word fewer: 309 and 32, as the short line inside a longer one counts
+   then. When its written words are the same but for one, in its place: 311 and 34, kept. One play doesn't change.
 
 ### Japanese phrases in timed lyrics (Issue #970), 2026-11-30
 
