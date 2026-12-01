@@ -1468,17 +1468,29 @@ internal object Readings {
     /**
      * Whether [first], a よ, は or や before ええ, can't be a particle after the pieces [ahead] of it, so its kana start a
      * shifted adjective. It can't start the line, or come after a mark or a word that only goes before a noun (この, そんな,
-     * 大きな): はええ and このよええ are 早い and 弱い. After another particle, only は can, and not after one in
-     * [NO_TOPIC_AFTER] or one tagged only as ending a sentence: 足がはええ, 母ははええ and そうだよはええ are 早い, where
-     * 君にはええ, 今だけはええ and この日ばかりはええ are は and ええ. か is tagged as more than that, and 何かはええ keeps は.
-     * Between a noun and its noun, after の, it's the adjective too: 足のはええ奴 is a quick guy, where 走るのはええ is は
-     * and ええ, and 見るのはええこと is a good thing.
+     * 大きな): はええ and このよええ are 早い and 弱い. After another particle, only は can, and not after one
+     * [noTopicAfter] names: 足がはええ, 母ははええ and そうだよはええ are 早い, where 君にはええ, 今だけはええ and
+     * この日ばかりはええ are は and ええ. Between a noun and its noun, after の, it's the adjective too: 足のはええ奴 is a
+     * quick guy, where 走るのはええ is は and ええ, and 見るのはええこと is a good thing.
      */
     private fun cantBeParticle(first: Piece, ahead: List<Piece>, after: List<Piece>): Boolean {
         val before = ahead.lastOrNull() ?: return true
         val betweenNouns = before.surface == "の" && ahead.getOrNull(ahead.lastIndex - 1)?.kind == "名詞" && nounFollows(after)
         return before.kind == "連体詞" || before.surface.none(Char::isLetterOrDigit) || betweenNouns ||
-            (before.kind == "助詞" && (first.surface != "は" || before.surface in NO_TOPIC_AFTER || before.subkind == "終助詞"))
+            (before.kind == "助詞" && (first.surface != "は" || noTopicAfter(before, ahead)))
+    }
+
+    /**
+     * Whether は can't follow [before], the particle last in [ahead]: one in [NO_TOPIC_AFTER], or one tagged only as ending
+     * a sentence (よ, but not か, which is tagged as more, so 何かはええ keeps は). でも after a question word means "any",
+     * and は can follow it: 何でもはええわけやない and どんな人でもはええわけやない are は and ええ, where
+     * あいつでもはええ is 早い. The tags can't tell 何 from あいつ, so the words are looked up: one of the two pieces before
+     * でも is a question word (何時 and どんな人 are two), or both together are (IPADIC cuts どいつ in two).
+     */
+    private fun noTopicAfter(before: Piece, ahead: List<Piece>): Boolean {
+        val asked = ahead.dropLast(1).takeLast(2).map { it.surface }
+        val any = before.surface == "でも" && (asked.any { it in QUESTION_WORDS } || asked.joinToString("") in QUESTION_WORDS)
+        return before.subkind == "終助詞" || (before.surface in NO_TOPIC_AFTER && !any)
     }
 
     /**
@@ -1492,10 +1504,16 @@ internal object Readings {
     }
 
     /**
-     * Particles は never goes after, so はええ after them is 早い: 足がはええ, 金をはええ奴, 足もはええ, 母ははええ,
+     * Particles that は never follows, so はええ after them is 早い: 足がはええ, 金をはええ奴, 足もはええ, 母ははええ,
      * あいつでもはええ, 足さえはええ, これしかはええ道, 急げばはええ, 見たけどはええ.
      */
     private val NO_TOPIC_AFTER = setOf("が", "を", "も", "は", "でも", "さえ", "しか", "ば", "けど", "けれど", "けれども")
+
+    /** Words that ask, which turn a でも after them into "any": 何でも, 誰でも, いつでも, 何時でも, どんな人でも. */
+    private val QUESTION_WORDS = setOf(
+        "何", "なに", "なん", "誰", "だれ", "いつ", "どこ", "何処", "どれ", "どっち", "どちら", "どなた", "どいつ", "いくら",
+        "どんな", "どの", "どういう"
+    )
 
     private fun originalShiftedWordStays(text: String, span: List<Piece>, ahead: List<Piece>, after: List<Piece>) =
         objectPredicate(ahead, after) || particleBeforeEe(text, span.first(), ahead, after) ||
