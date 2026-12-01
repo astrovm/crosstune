@@ -1004,17 +1004,18 @@ class SungTimingTest {
             SungTiming.HeardAt(ms, 0)..SungTiming.HeardAt(ms + 500, 0), line * 10)
         val candidates = listOf(point(0, 10_000, 5.0), point(2, 14_000, 6.0), point(1, 15_000, 3.0), point(2, 20_000, 4.0))
         // The best chain weighs 12. Skipping line 1 still weighs 11, above its confidence cutoff of 10.5.
-        val sure = SungTiming.sure(candidates, 4, mapOf(0 to 1_000L, 1 to 1_000L, 2 to 1_000L))
+        val sure = SungTiming.sure(candidates, 4, mapOf(0 to 1_000L, 1 to 1_000L, 2 to 1_000L), List(4) { listOf("line$it") })
         assertEquals(mapOf(0 to 10_000L, 2 to 20_000L), sure.associate { it.line to it.ms })
     }
 
     @Test
     fun aLineTwoWhilesAgreeOnIsUnsureOnlyWhereTwoWhilesAgreeElsewhereAsWell() {
-        fun point(line: Int, ms: Long, support: Double, again: Boolean = true) = SungTiming.Placed(line, ms, support, 3,
+        fun point(line: Int, ms: Long, support: Double, again: Boolean = true, words: Int = 3) = SungTiming.Placed(line, ms, support, words,
             SungTiming.HeardAt(ms, 0)..SungTiming.HeardAt(ms + 500, 0), line * 10, heardAgain = again)
         val durations = mapOf(0 to 1_000L, 1 to 1_000L, 2 to 1_000L)
-        fun sure(vararg elsewhere: SungTiming.Placed) =
-            SungTiming.sure(listOf(point(0, 10_000, 5.0), point(1, 14_000, 6.0), *elsewhere), 4, durations).map { it.line }
+        val lineWords = listOf(listOf("amber", "lanterns"), listOf("copper", "rivers", "bend"), listOf("copper", "rivers", "end"), listOf("rain"))
+        fun sure(vararg elsewhere: SungTiming.Placed, words: List<List<String>> = lineWords) =
+            SungTiming.sure(listOf(point(0, 10_000, 5.0), point(1, 14_000, 6.0), *elsewhere), 4, durations, words).map { it.line }
         // The best chain weighs 11, so line 1 is sure while no chain with it elsewhere weighs 8 or more.
         assertEquals(listOf(0, 1), sure(point(1, 30_000, 2.0)))
         assertEquals(listOf(0), sure(point(1, 30_000, 4.0)))
@@ -1029,6 +1030,10 @@ class SungTimingTest {
         // Further than two whiles agree, it's another singing; one while finding it there says nothing either.
         assertEquals(listOf(0, 1), sure(point(2, 13_400, 5.9)))
         assertEquals(listOf(0, 1), sure(point(2, 14_000, 6.0, again = false)))
+        // A line heard by fewer words is some of its words found inside it, as a short line can be.
+        assertEquals(listOf(0, 1), sure(point(2, 14_000, 6.0, words = 2)))
+        // A copy with the same words is the line sung again, not another line.
+        assertEquals(listOf(0, 1), sure(point(2, 14_000, 6.0), words = lineWords.take(2) + listOf(lineWords[1], listOf("rain"))))
     }
 
     @Test

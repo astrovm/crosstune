@@ -112,7 +112,7 @@ internal object SungTiming {
         val durations = byLine.mapValues { (_, pieces) -> pieces.sumOf { SpokenWords.sungLetters(it.text) } * LETTER_MS }
         // Before the end, an unplaced copy may simply not have been sung yet. A guessed length can't say the song ended.
         val oneCompletePlay = knownLength && heard.isNotEmpty() && heardOnePlay(heard, lengthMs)
-        val chain = backed(sure(candidates, byLine.keys.max() + 2, durations, if (oneCompletePlay) lines else emptyList()), firstLetters)
+        val chain = backed(sure(candidates, byLine.keys.max() + 2, durations, lines.map { SpokenWords.pieces(it) }, if (oneCompletePlay) lines else emptyList()), firstLetters)
         val placed = chain + filled(chain, firstLetters, stretches, byLine)
         return placed.filter { placed -> stretches.any { placed.ms in it.fromMs - EDGE_MS..it.toMs } }.associate { it.line to it.ms }
     }
@@ -169,9 +169,10 @@ internal object SungTiming {
      * another line found at its time often takes its place, as a chorus sung again has the same words.
      * Of two such chains, nothing heard says which is right, so the line isn't put at all, unless two whiles
      * heard from different places found it at the same time: a chance match seldom is. Unless two found another
-     * place for it, or another line at its place, as a line sung twice with about the same words.
+     * place for it, or another line at its place, as a line sung twice with about the same words. [lineWords] are
+     * each line's words, to tell such a line from a copy of this one.
      */
-    internal fun sure(candidates: List<Placed>, lines: Int, durations: Map<Int, Long>, text: List<String> = emptyList()): List<Placed> {
+    internal fun sure(candidates: List<Placed>, lines: Int, durations: Map<Int, Long>, lineWords: List<List<String>>, text: List<String> = emptyList()): List<Placed> {
         val sorted = candidates.sortedBy { it.ms }
         val (ending, from) = ending(sorted)
         val best = chained(sorted, ending, from)
@@ -192,19 +193,21 @@ internal object SungTiming {
                 .filter { k -> unplacedCopy(placed, sorted[k], text, present) }
                 .maxOfOrNull { ending[it] + starting[it] - sorted[it].support } ?: 0.0
             // Two whiles finding it at once outweigh what only one found: only what two found is as likely.
-            val alternative = if (placed.heardAgain) foundAgainInstead(placed, sorted, ending, starting, durations) else maxOf(elsewhere, skipped)
+            val alternative = if (placed.heardAgain) foundAgainInstead(placed, sorted, ending, starting, durations, lineWords) else maxOf(elsewhere, skipped)
             alternative < weight - placed.support * SURE_SHARE && otherChorus < weight * CHORUS_CHAIN_SHARE
         }
     }
 
     /**
      * The best chain through something else two whiles found: [placed]'s line elsewhere, or another line at its place,
-     * as near as two whiles agree, as a line sung with about the same words as another can be.
+     * as near as two whiles agree, as a line sung with about the same words as another can be. That line has to be heard
+     * by as many words: a short line whose words are some of this one's is found inside it. A copy with the same words
+     * is this line sung again, not another line: where copies go is what the chorus check weighs.
      */
-    private fun foundAgainInstead(placed: Placed, sorted: List<Placed>, ending: DoubleArray, starting: DoubleArray, durations: Map<Int, Long>): Double =
+    private fun foundAgainInstead(placed: Placed, sorted: List<Placed>, ending: DoubleArray, starting: DoubleArray, durations: Map<Int, Long>, lineWords: List<List<String>>): Double =
         sorted.indices.filter {
             val other = sorted[it]
-            other.heardAgain && if (other.line == placed.line) elsewhere(placed, other, durations.getValue(placed.line)) else abs(other.ms - placed.ms) <= AGAIN_MS
+            other.heardAgain && if (other.line == placed.line) elsewhere(placed, other, durations.getValue(placed.line)) else other.words >= placed.words && abs(other.ms - placed.ms) <= AGAIN_MS && lineWords[other.line] != lineWords[placed.line]
         }
             .maxOfOrNull { ending[it] + starting[it] - sorted[it].support } ?: 0.0
 
