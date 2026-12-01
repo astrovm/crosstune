@@ -15,10 +15,11 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * What the phone's media sessions say, asked of Android once for each update, however many of the app's followers of
- * what plays read it. Each read is a call into Android's session service, and the metadata comes with the cover
- * picture: Spotify says where it is four times a second, and each of five followers read every session again, a dozen
- * times over, on the main thread, so a timer there fired seconds late (Issue #1370).
+ * What the phone's media sessions say, asked of Android once for each burst of updates, however many of the app's
+ * followers of what plays read it. Each read is a call into Android's session service, and the metadata comes with the
+ * cover picture. Spotify says little while a song plays on, about 6 updates in 30 s, but dozens at once as it skips,
+ * and each of five followers read every session again for each, a dozen times over, on the main thread, so a timer
+ * there fired seconds late (Issue #1370). Now they read a burst once, all together, on the main thread's next turn.
  *
  * Reads are kept only [together], on the thread that asked, and only till it's done, so nothing kept is older than what
  * asked for it: the followers read what an update says once it and the others told with it are all told, on the main

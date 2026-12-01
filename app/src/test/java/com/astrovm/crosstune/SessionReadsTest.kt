@@ -37,7 +37,8 @@ import org.robolectric.shadows.ShadowMediaSessionManager
 
 /**
  * What a session update costs: the calls into Android's session service that reading it takes, with the followers of
- * what plays the app has at once, as when Spotify says where it is four times a second (Issue #1370).
+ * what plays the app has at once. Spotify says about 6 updates in 30 s while a song plays on, and dozens at once as it
+ * skips, which the followers read once, on the main thread's next turn (Issue #1370).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
