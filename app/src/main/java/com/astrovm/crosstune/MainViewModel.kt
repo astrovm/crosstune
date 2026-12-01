@@ -4116,7 +4116,7 @@ internal class MainViewModel(
     /** Whether Shazam put where the song is in what the app plays this time, in a recording as long as the one the words are timed for. */
     private fun placedByShazam(): Boolean {
         val heard = leadLengthMs ?: return false
-        return wordsMs?.let { abs(heard - it) <= SAME_RECORDING_LENGTH_MS } == true
+        return wordsMs?.let { abs(heard - it) <= LyricsFinder.SAME_LENGTH_MS } == true
     }
 
     /** [untilSung] from where [clock] has the song now. */
