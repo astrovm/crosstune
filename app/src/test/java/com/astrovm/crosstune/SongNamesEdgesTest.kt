@@ -316,6 +316,19 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    fun aNameOfMarksOnlyIsTheSameOnlyAsTheSameMarks() {
+        assertTrue(SongNames.same("♪♪♪", "♪♪♪ "))
+        assertTrue(SongNames.same("♪♪♪", "♪♪♪ - Remastered"))
+        assertFalse(SongNames.same("♪♪♪", "♪"))
+        assertFalse(SongNames.same("♪♪♪", "♪ - Remastered"))
+        assertFalse(SongNames.same("♪", "★"))
+        assertFalse(SongNames.same("♪♪♪", ""))
+        // Its version too: a remix of ♪ is not one of ★.
+        assertTrue(SongNames.sameVersion("♪ (Remix)", "♪ (2022 Remix)"))
+        assertFalse(SongNames.sameVersion("♪ (Remix)", "★ (2022 Remix)"))
+    }
+
+    @Test
     fun aCreditHoldingAnotherIsTheSameArtistFromEitherSide() {
         assertTrue(SongNames.sameArtist("Randy Nota Loca", "Randy"))
         assertTrue(SongNames.sameArtist("Randy", "Randy Nota Loca"))

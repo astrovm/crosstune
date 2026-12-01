@@ -218,7 +218,8 @@ internal object SongNames {
         narrow(text.codePoints().toArray().joinToString("") { code -> if (isSign(code)) " " else String(Character.toChars(code)) })
 
     private fun isSign(code: Int): Boolean {
-        // Most of a name is plain letters, digits and spaces, which are never signs: these skip the two readings below.
+        // Most of a name is ASCII (letters, digits, spaces and punctuation), letters or digits of any script, or spaces, and
+        // none of these is a sign: these skip the two readings below.
         if (code < ASCII_END || Character.isWhitespace(code) || isLetterOrDigit(code)) return false
         val character = String(Character.toChars(code))
         return normalize(character).isEmpty() && normalize(narrow(character)).isNotEmpty()
@@ -362,8 +363,18 @@ internal object SongNames {
         credit.split(artistSeparator).map { it.trim() }.filter { it.isNotEmpty() }
 
     /** The same name, whatever punctuation, spacing, accents or case write it. */
-    fun same(one: String, other: String): Boolean =
-        normalize(withoutEditionTag(one)) == normalize(withoutEditionTag(other))
+    fun same(one: String, other: String): Boolean = sameName(withoutEditionTag(one), withoutEditionTag(other))
+
+    /**
+     * [one] and [other] read as one name. A name of marks only, as "♪♪♪", has no letters for [normalize] to keep, so it's
+     * the same only as those marks: "♪" and "★" are other songs.
+     */
+    private fun sameName(one: String, other: String): Boolean {
+        val name = normalize(one)
+        return name == normalize(other) && (name.isNotEmpty() || marks(one) == marks(other))
+    }
+
+    private fun marks(name: String) = narrow(name).filterNot(Char::isWhitespace)
 
     /**
      * [name] with its kanji written as China writes them, so a name NetEase writes so reads as the
@@ -405,7 +416,7 @@ internal object SongNames {
         if (same(title, candidate)) return true
         val named = withoutEditionTag(title).trim()
         val bare = bareTitle(named)
-        if (bare == named || normalize(bare) != normalize(bareTitle(withoutEditionTag(candidate)))) return false
+        if (bare == named || !sameName(bare, bareTitle(withoutEditionTag(candidate)))) return false
         // What the tags say, "(Remix)", has to be said there too.
         val version = words(named.removePrefix(bare))
         return version.isNotEmpty() && (words(candidate) + words(album)).containsAll(version)

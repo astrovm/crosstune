@@ -819,7 +819,9 @@ class MatcherCasesTest {
     @Test
     fun aLatinSpellingMustMatchAKnownTitle() {
         val theme = " (tv anime \"Bjørk\" opening theme)"
-        val credits = listOf(" (with Bjørk)", theme, "♪ (with Bjørk)", "★ (with Bjørk)", "- (with Bjørk)", "♪$theme")
+        val credits = listOf(" (with Bjørk)", theme, "♪ (with Bjørk)", "★ (with Bjørk)", "- (with Bjørk)", "♪$theme") +
+            // An edition tag after the marks is no name either.
+            listOf("♪ - Remastered (with Bjørk)", "♪ - 2011 Remaster (with Bjørk)")
         val rows = listOf(row("Søng"), row("Søng(Mix)"), row("Søng (x) y)")) + credits.map { row(it) }
         val cases = rows.map { Case("only marks", null, title = "♪♪♪", songs = listOf(it)) } +
             Case("another title", null, songs = listOf(row("Other Søng")))
