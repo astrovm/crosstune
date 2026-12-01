@@ -1469,9 +1469,10 @@ internal object Readings {
      * Whether [first], a よ, は or や before ええ, can't be a particle after the pieces [ahead] of it, so its kana start a
      * shifted adjective. It can't start the line, or come after a mark or a word that only goes before a noun (この, そんな,
      * 大きな): はええ and このよええ are 早い and 弱い. After another particle, only は can, and not after one in
-     * [NO_TOPIC_AFTER] or one that ends a sentence: 足がはええ and 母ははええ are 早い, where 君にはええ, 今だけはええ and
-     * この日ばかりはええ are は and ええ. Between a noun and its noun, after の, it's the
-     * adjective too: 足のはええ奴 is a quick guy, where 走るのはええ is は and ええ, and 見るのはええこと is a good thing.
+     * [NO_TOPIC_AFTER] or one tagged only as ending a sentence: 足がはええ, 母ははええ and そうだよはええ are 早い, where
+     * 君にはええ, 今だけはええ and この日ばかりはええ are は and ええ. か is tagged as more than that, and 何かはええ keeps は.
+     * Between a noun and its noun, after の, it's the adjective too: 足のはええ奴 is a quick guy, where 走るのはええ is は
+     * and ええ, and 見るのはええこと is a good thing.
      */
     private fun cantBeParticle(first: Piece, ahead: List<Piece>, after: List<Piece>): Boolean {
         val before = ahead.lastOrNull() ?: return true
@@ -1482,16 +1483,19 @@ internal object Readings {
 
     /**
      * A noun comes first in [after], as 奴 in 足のはええ奴. Not the ん that explains, 今のはええんちゃう. An の is the ones
-     * only with a case particle after it, 足のはええのが好き. Anywhere else, 君のはええのだ, のか and のさ, it explains, and
-     * ええ says what it is, so it's いい.
+     * only with a case particle after it, 足のはええのが好き. Before のだ, のか and のさ it explains, and ええ says what it is,
+     * so it's いい. Before のは and のも it can be the ones too, but 君のはええのは can be either, so they keep は and ええ.
      */
     private fun nounFollows(after: List<Piece>): Boolean {
         val noun = after.firstOrNull()?.takeIf { it.kind == "名詞" && it.surface != "ん" } ?: return false
         return noun.surface != "の" || after.getOrNull(1)?.subkind == "格助詞"
     }
 
-    /** Particles は never goes after, so はええ after them is 早い: 足がはええ, 金をはええ奴, 足もはええ, 母ははええ. */
-    private val NO_TOPIC_AFTER = setOf("が", "を", "も", "は")
+    /**
+     * Particles は never goes after, so はええ after them is 早い: 足がはええ, 金をはええ奴, 足もはええ, 母ははええ,
+     * あいつでもはええ, 足さえはええ, これしかはええ道, 急げばはええ, 見たけどはええ.
+     */
+    private val NO_TOPIC_AFTER = setOf("が", "を", "も", "は", "でも", "さえ", "しか", "ば", "けど", "けれど", "けれども")
 
     private fun originalShiftedWordStays(text: String, span: List<Piece>, ahead: List<Piece>, after: List<Piece>) =
         objectPredicate(ahead, after) || particleBeforeEe(text, span.first(), ahead, after) ||

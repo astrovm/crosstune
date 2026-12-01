@@ -593,6 +593,14 @@ class ReadingsTest {
         "今日がはええ" to ("kyoo ga haee" to "今日=今日|が=が|はええ=はやい"),
         "金をはええ奴" to ("kin o haee yatsu" to "金=金|を=を|はええ=はやい|奴=奴"),
         "足もはええ" to ("ashi mo haee" to "足=足|も=も|はええ=はやい"),
+        // Nor after でも, さえ, しか, ば or けど: even he is quick, if you hurry it's quick, I saw it but it's quick.
+        "あいつでもはええ" to ("aitsu demo haee" to "あいつ=あいつ|でも=でも|はええ=はやい"),
+        "足さえはええよ" to ("ashi sae haee yo" to "足=足|さえ=さえ|はええ=はやい|よ=よ"),
+        "これしかはええ道はない" to ("kore shika haee michi wa nai" to "これ=これ|しか=しか|はええ=はやい|道=道|は=は|ない=ない"),
+        "急げばはええ" to ("isogeba haee" to "急げば=急ぐ|はええ=はやい"),
+        "見たけどはええ" to ("mitakedo haee" to "見たけど=見る|はええ=はやい"),
+        "見たけれどはええ" to ("mitakeredo haee" to "見たけれど=見る|はええ=はやい"),
+        "見たけれどもはええ" to ("mitakeredomo haee" to "見たけれども=見る|はええ=はやい"),
         // Nor after a topic or the end of a sentence: mom is quick.
         "母ははええ" to ("haha wa haee" to "母=母|は=は|はええ=はやい"),
         "そうだよはええ" to ("sooda yo haee" to "そうだ=そう|よ=よ|はええ=はやい")
