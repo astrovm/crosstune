@@ -796,3 +796,54 @@ Checks (the head `b6901a82`): see the end of this report.
 - Note: `detekt`, `lintDebug` and the tests in one Gradle command ran the test executor out of memory (exit 137, 15 GiB box); the test run and lint ran in separate commands.
 - CI at `b6901a82e`: all 20 checks pass (the parent's note).
 - Head of `fix/layer-chips-fit`: `b6901a82`.
+
+## Review i (`b6901a82e`, answered on `fix/layer-chips-fit`: `a977d962`, `8d31c68e`)
+
+The review found no user-visible regression and two Low findings. I took both. Finding 3 needs no change.
+
+### Finding 1: a number split from its counter in Japanese. Confirmed, fixed (`a977d962`)
+
+**Before (measured).** `values-ja` had `visuals_list_summary` as `%2$d 個中 %1$d 個オン`. The line-end rule of `6ba54125` (`splitsAWord`) returns false when a neighbour of the line end is whitespace, so a line may end between "0" and "個" when a space is there. At ja, font 2.0, 200 dp the **Links** and **Visuals** rows drew "6 個中 0" over "個オン", and the same at 240 dp (the two ja count cases of `ValuesInLettersTest` pinned exactly this, and passed at `b6901a82`). Korean has no such break because `%2$d개 중 %1$d개 켜짐` has no space between the digit and "개" (the rule refuses "150|개").
+
+**Change.** No space between a number and its counter, as Japanese and Chinese write it. I did not touch the rule: for "6 of 8 on" in a Latin script a line end after a digit and a space is right.
+
+| Language | Strings changed |
+|---|---|
+| ja | `visuals_list_summary` `%2$d個中%1$d個オン`; `songs_shown` `%2$d曲中 最初の%1$d曲`; `practice_reminder_songs` `%1$s ほか%2$d曲`; the plural `練習するカードが%1$d枚あります` |
+| zh-rCN, zh-rTW | `setup_step` `第%1$d步，共%2$d步`; `songs_shown`; `player_sleep_minutes` `%1$d分钟` (`分鐘`); `practice_due`; `learn_song_times`; `practice_reminder_songs` `%1$s 和另外 %2$d首`; the two plurals |
+
+Left as they are, as no counter follows the number: `已开启 %1$d / %2$d` (zh `visuals_list_summary`), `变调夹 %1$d` and `%1$d fps`. Korean was already right.
+
+**Tests.**
+- New `CountersTest.japaneseAndChineseHaveNoSpaceBetweenANumberAndItsCounter`: every string and plural item of `values-ja`, `values-zh-rCN` and `values-zh-rTW` has no number, space, Han or kana letter. **Before** (strings of `b6901a82`, the test as committed): fails, listing `%2$d 曲中 最初の %1$d 曲`, `%2$d 個中 %1$d 個オン`, `%1$s ほか %2$d 曲` and `練習するカードが %1$d 枚あります`. After: passes.
+- `ValuesInLettersTest`: the two ja count cases are changed. At 240 dp the new "6個中0個オン" fits on one line, so that case has no row on more than a line, and I removed it. At 200 dp the lines are "6個中" / "0個オン" (before "6 個中 0" / "個オン"), 14 sp. The number stays with its counter. Measured before the case was written: a first guess of "6個中0個" / "オン" failed with "6個中" / "0個オン" drawn, and I took the drawn one.
+
+### Finding 2: `SettingsValuesFitTest` skipped the line ends of a value with no space (`8d31c68e`)
+
+`if (!fits) continue` skipped every value with a word wider than its room. "システムのデフォルト" has no space, so it is one word wider than the room, and its line ends were never checked on Android 8 and 12 (`SettingsValuesFitOnAndroid8Test` and its Android 12 class), where `valueSize` sizes it by its line ends only. Now the guard is `if (!isBrokenBetweenLetters(text) && !fits) continue`: a Hangul, kana or Han value is always checked.
+
+**Fails without the code, measured by hand.** I cut the CJK branch out of `valueSize` (line 72 became `wordsOf(value).all { widthOf(it, sized) <= room }`), ran the three classes, and put the code back.
+
+| Guard | `SettingsValuesFitTest` (sdk 36) | Android 8 class | Android 12 class | Total of 96 |
+|---|---|---|---|---|
+| old (`if (!fits) continue`) | 2 | 4 | 4 | 10 |
+| new | 2 | 6 | 6 | 14 |
+
+The 4 more are "システムのデフォルト" at 200 and 240 dp on Android 8 and on Android 12 (for example `ja at 200 dp, font 2.0: "システムのデフォルト" as [システムのデ, フォルト] breaks inside a word, at 6`). With the real code, all 96 pass with the new guard, so it surfaced no other failure.
+
+### Finding 3: no change
+
+The 6 dp gap of the trouble icon in **Links**, the ja rule that refuses a line end before any hiragana, and `Hyphens.Auto` for a CJK value with no space are the intended result of `bd6ee312`, `6ba54125` and `0eb4df6a`. They are in the PR body.
+
+### Checks at the head of this round (`8d31c68e`)
+
+- Touched classes first: `ValuesInLettersTest` (15 tests), `SettingsValuesFitTest` (64), `SettingsValuesFitOnAndroid8Test` (16, with its Android 12 class), `CountersTest` (1): 96 + 15 + 1 run, 0 failed.
+- `:app:detekt`: passes (0 smells, baseline not changed).
+- Then the whole suite: `:app:testDebugUnitTest` 5809 tests, 4 skipped, 0 failed, 0 errors (one test added, one case removed, so the count is the same as at `b6901a82`). `:app:koverVerifyDebug` passes. The two commits change no line of Kotlin in `app/src/main`.
+- `:app:lintDebug` not run again: the commits change strings (same names, same placeholders) and tests only. CI will say.
+- No `!!`, no `@Suppress`, no function of `config/detekt/baseline.xml` touched. `tools/` is as `main` has it.
+- Head of `fix/layer-chips-fit`: `8d31c68e`. CI on it: not in yet.
+
+### PR body
+
+`PR-BODY.md` on this branch is the full body of PR #1338, built from this report and the commits, for the user to post as it is.
