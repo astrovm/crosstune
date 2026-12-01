@@ -2026,6 +2026,35 @@ class PlaybackTest {
     }
 
     @Test
+    fun threeAdEndsEachToldAllAtOnceRestartTheFollowedClock() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        fun isAt(updated: Long, item: Long) {
+            val state = recorded(PlaybackState.STATE_PLAYING, updated, item, 0)
+            shadowOf(music).setPlaybackState(state)
+            shadowOf(music).executeOnPlaybackStateChanged(state)
+        }
+        var at = NOW
+        repeat(3) { index ->
+            at += 20_000L + index * 20_000L
+            // As the ad ends, YouTube Music says where it is, the song's length, where it is in no item of its queue,
+            // then where it is in the song's item, all at once: told in one turn of the main thread, they're read on
+            // the next, so what's queued is set before the length is read, not after, as when each was read as told.
+            isAt(at, 26)
+            val next = MediaMetadata.Builder(music.metadata).putLong(MediaMetadata.METADATA_KEY_DURATION, 40_000L + index * 20_000L).build()
+            shadowOf(music).setMetadata(next)
+            shadowOf(music).executeOnMetadataChanged(next)
+            isAt(at + 250, MediaSession.QueueItem.UNKNOWN_ID.toLong())
+            isAt(at + 500, 26)
+            shadowOf(Looper.getMainLooper()).idle()
+            // The song starts again where its last word puts it, as when each is told apart with no unknown item between.
+            assertEquals(at + 500, seen.now().clock.startedAt())
+            at += 500
+        }
+    }
+
+    @Test
     fun threeAdEndsRetimingAFollowerThatMissesEachLength() {
         allow()
         val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW, item = 26)
@@ -5522,8 +5551,14 @@ class PlaybackTest {
         val job = CoroutineScope(Dispatchers.Unconfined).launch { source.nowPlayingUpdates().collect {} }
         collecting += job
         shadowOf(Looper.getMainLooper()).idle()
+        // Open, what the app says is read on the main thread's next turn.
+        val open = reads.get()
+        shadowOf(controller).setMetadata(MediaMetadata.Builder(controller.metadata).putString(MediaMetadata.METADATA_KEY_TITLE, "Second Song").build())
+        shadowOf(controller).callbacks.toList().forEach { it.onQueueChanged(null) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("Not read while open: $open, then ${reads.get()}", reads.get() > open)
         val before = reads.get()
-        // The app says something, read on the main thread's next turn, and the screen closes before then.
+        // The app says something again, and the screen closes before it's read.
         shadowOf(controller).setMetadata(MediaMetadata.Builder(controller.metadata).putString(MediaMetadata.METADATA_KEY_TITLE, "Next Song").build())
         shadowOf(controller).callbacks.toList().forEach { it.onQueueChanged(null) }
         job.cancel()
