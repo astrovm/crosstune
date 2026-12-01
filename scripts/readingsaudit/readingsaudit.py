@@ -23,6 +23,8 @@ Songs' words are people's, so everything goes in the agent cache, never in the r
 $READINGSAUDIT_DIR, or /mnt/data/agent-cache/crosstune-anime-readings, or ~/.cache/agent-cache/crosstune-anime-readings.
 `run` looks each song's words up once (found/), and works the readings out again each time, so a
 change to them is measured on the same words; UtaTen's pages are kept (http/) and asked a second apart.
+audit/ holds what one checkout's code read, so `run` writes it alone, and `lines`, `golden`, `hole` and `compare` wait
+for a run to end before they read it.
 The truth is UtaTen's ruby, the kana it writes over each kanji as it's sung, on the page the app
 itself finds; a song UtaTen doesn't have has none, and isn't counted. `compare` wants `jmdict.json`
 in the folder (jmdict-eng from github.com/scriptin/jmdict-simplified) to tell a word read another
@@ -36,6 +38,7 @@ when the folder has a venv with it: uv venv venv && VIRTUAL_ENV=venv uv pip inst
 import argparse
 import contextlib
 import datetime
+import fcntl
 import hashlib
 import http.client
 import io
@@ -44,6 +47,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -320,9 +324,11 @@ def table(folder, gradle=None):
     no_downgrade(jmdict["dictDate"], TABLE)
     candidates = listed_candidates(jmdict["words"])
     header = table_header(jmdict["dictDate"], jmdict["version"])
-    (folder / "listed.txt").write_text("\n".join(header + [f"{form}\t{kana}" for form, kana in candidates.items()]) + "\n")
-    print(f"{len(candidates)} candidates in {folder / 'listed.txt'}")
-    run(folder, "com.astrovm.crosstune.songcheck.JmdictReadings", gradle)
+    # The list is this run's alone: two checkouts' tables at once would each read the other's.
+    with job_folder(folder, "table") as job:
+        (job / "listed.txt").write_text("\n".join(header + [f"{form}\t{kana}" for form, kana in candidates.items()]) + "\n")
+        print(f"{len(candidates)} candidates for JmdictReadings")
+        run(job, "com.astrovm.crosstune.songcheck.JmdictReadings", gradle)
 
 
 # How Gradle runs unless --gradle says otherwise: in the build box, which keeps a machine's builds in turn.
@@ -342,19 +348,86 @@ def songcheck(folder, test, gradle=None, root=ROOT, also=()):
     return subprocess.call(command, env=env, cwd=root)
 
 
+# The folders job_folder makes in the audit folder: mkdtemp adds 8 letters, digits or _ to the name.
+RUN_FOLDER = re.compile(r"(lines|golden|table|fetch)-[a-z0-9_]{8}")
+# A run folder that no run holds is a stopped run's, but only once it is this old: between mkdtemp and its lock, a new
+# one is held by no run yet.
+STALE_SECONDS = 60 * 60
+
+
 @contextlib.contextmanager
 def job_folder(folder, name):
     """A new folder in [folder] for one run's job and its answers, gone after, whatever happens. Each run has its own, as
-    two audits at once, a golden and a lines run or two pull requests' lines runs, would read and remove each other's."""
+    two lines runs, or two golden runs, at once would read and remove each other's."""
     job = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=folder))
+    held = os.open(job, os.O_RDONLY)
     try:
+        # The lock lives as long as this process, however it ends, even by SIGKILL: a later run's sweep then
+        # knows the folder is a stopped run's, and takes the songs' lines in it away.
+        fcntl.flock(held, fcntl.LOCK_EX)
+        sweep(folder)
         yield job
     finally:
         shutil.rmtree(job, ignore_errors=True)
+        os.close(held)
 
 
-def run(folder, test="com.astrovm.crosstune.songcheck.ReadingsAudit", gradle=None):
-    sys.exit(songcheck(folder, test, gradle))
+def sweep(folder):
+    """Removes the run folders in [folder] that a stopped run left: no run holds them, and they are STALE_SECONDS old."""
+    for old in folder.iterdir():
+        if not RUN_FOLDER.fullmatch(old.name) or old.is_symlink() or not old.is_dir():
+            continue
+        try:
+            if time.time() - old.stat().st_mtime < STALE_SECONDS:
+                continue
+            held = os.open(old, os.O_RDONLY)
+        except FileNotFoundError:
+            # Another sweep, or its run, took it away first.
+            continue
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            # A run that still lives, waiting in line in gradle-box.
+            continue
+        else:
+            shutil.rmtree(old, ignore_errors=True)
+        finally:
+            os.close(held)
+
+
+def exit_on_signals():
+    """SIGTERM and SIGHUP, from a harness's timeout or a closed terminal, end the command as an exit does. Python's
+    own way ends it at once, so no `finally` runs and a run folder with the songs' lines stays."""
+    def stop(number, _frame):
+        raise SystemExit(128 + number)
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, stop)
+
+
+@contextlib.contextmanager
+def audit_held(folder, alone=False):
+    """Holds the audit/ folder: [alone] while `run` writes it, else shared while a step reads it. audit/ holds what one
+    checkout's code read, so two pull requests' runs at once would leave a mix, and a step reading during a run would
+    read part of each."""
+    with open(folder / "audit.lock", "a") as lock:
+        kind = fcntl.LOCK_EX if alone else fcntl.LOCK_SH
+        try:
+            fcntl.flock(lock, kind | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(f"Waiting for another audit to {'finish with' if alone else 'finish writing'} {folder / 'audit'}",
+                  file=sys.stderr, flush=True)
+            fcntl.flock(lock, kind)
+        yield
+
+
+AUDIT_TEST = "com.astrovm.crosstune.songcheck.ReadingsAudit"
+
+
+def run(folder, test=AUDIT_TEST, gradle=None):
+    if test != AUDIT_TEST:
+        sys.exit(songcheck(folder, test, gradle))
+    with audit_held(folder, alone=True):
+        sys.exit(songcheck(folder, test, gradle))
 
 
 # ---- fetch and age ----
@@ -487,8 +560,11 @@ def fetch(folder, tag=None, opener=urllib.request.urlopen):
     if got != expected:
         raise SystemExit(f"{asset['name']} has {got}, release {tag} says {expected}")
     folder.mkdir(parents=True, exist_ok=True)
-    # Written by its own name, whatever path the zip gives it.
-    unzip_json(data, asset["name"], folder / "jmdict.json")
+    # Written by its own name, whatever path the zip gives it, first in a folder of this fetch's own: two fetches at
+    # once would write one .part file. Then moved in whole.
+    with job_folder(folder, "fetch") as job:
+        unzip_json(data, asset["name"], job / "jmdict.json")
+        (job / "jmdict.json").replace(folder / "jmdict.json")
     print(f"jmdict-simplified {tag}, {asset['name']}, {got}, in {folder / 'jmdict.json'}")
     # The workflow names the tag in its pull request; it has passed TAG_FORM, so it holds no newline.
     if os.environ.get("GITHUB_OUTPUT"):
@@ -718,16 +794,17 @@ def changed(folder, before):
 
 
 def compare(folder, words, before=None):
-    if before:
-        changed(folder, before)
+    with audit_held(folder):
+        if before:
+            changed(folder, before)
+        reports = [json.loads(path.read_text()) for path in sorted((folder / "audit").glob("*.json"))]
     jmdict = load_jmdict(folder)
     totals = defaultdict(Counter)
     wrong = defaultdict(list)
     found = defaultdict(Counter)
     missing = defaultdict(list)
     unruled = []
-    for path in sorted((folder / "audit").glob("*.json")):
-        song = json.loads(path.read_text())
+    for song in reports:
         kind = song["kind"]
         found[kind]["songs"] += 1
         name = f"{song['title']} / {song['artist']}"
@@ -850,4 +927,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    exit_on_signals()
     main()

@@ -87,7 +87,7 @@ def answer_name(at):
 def read_whole(folder, trees, entries, songs):
     """[entries] and [songs] read by each checkout of [trees], the last one building them all in one gradle-box run.
     A list of answers, one for each tree: {"ipadic": [...], "unidic": [...], "scripts": [...]}."""
-    # The job holds the songs' lines, so it is in the audit folder, in this run's own folder, and goes once it is answered.
+    # The job holds the songs' lines, so it goes in a folder of this run's own in the audit folder, removed after.
     with audit.job_folder(folder, "lines") as run:
         names = [run / answer_name(at) for at in range(len(trees))]
         (run / JOB).write_text(json.dumps({
@@ -249,7 +249,8 @@ def lines(folder, accepted, base="origin/main", repo=audit.ROOT, read=read_whole
     base_commit, head = git(repo, "rev-parse", "--verify", f"{base}^{{commit}}"), git(repo, "rev-parse", "HEAD")
     if subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", base_commit, head], check=False).returncode != 0:
         raise SystemExit(f"HEAD does not have {base} ({base_commit[:8]}) in it: merge main first, then run lines again.")
-    entries, songs = audit_lines(folder), audit_songs(folder)
+    with audit.audit_held(folder):
+        entries, songs = audit_lines(folder), audit_songs(folder)
     if not entries:
         raise SystemExit(f"The audit folder {folder} has no lines with UtaTen's ruby.")
     digest = audit_hash(entries, songs)

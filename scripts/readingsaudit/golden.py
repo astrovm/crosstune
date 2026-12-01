@@ -233,7 +233,7 @@ def letters(line, at):
 
 def golden_contexts(folder, job):
     """GoldenContexts' answer to [job], run in the build box: which rows still hold, and each case's shortest stretch."""
-    # The job holds the songs' lines, so it is in the audit folder, in this run's own folder, and goes once it is answered.
+    # The job holds the songs' lines, so it goes in a folder of this run's own in the audit folder, removed after.
     with audit.job_folder(folder, "golden") as run:
         (run / "golden-job.json").write_text(json.dumps(job, ensure_ascii=False))
         answer = run / "golden-answer.json"
@@ -399,8 +399,9 @@ def golden(folder, dest, accept, contexts=golden_contexts, width=CONTEXT, union_
     unless [accept] names its word and kana."""
     accept = {tuple(pair) for pair in accept}
     old = read_golden(dest)
-    cases = right_cases(folder)
-    songs = song_lines(folder)
+    with audit.audit_held(folder):
+        cases = right_cases(folder)
+        songs = song_lines(folder)
     keys = sorted(key for key, (_kana, ruby) in cases.items() if writable(key[1], ruby))
     tried = cases_tried(cases, keys, old)
     answer = contexts(folder, job_of(cases, keys, old, tried, set().union(*songs.values()) if songs else set(), width))
@@ -454,7 +455,8 @@ def hole(folder, files, contexts=golden_contexts):
     """How well each golden file in [files] guards the readings the audit found right, with the app as it is now.
     A case is guarded when a row of the file holds on its stretch and on every wider one of its line. A case the app
     now reads otherwise on its whole line is caught when a row it has fails."""
-    cases = right_cases(folder)
+    with audit.audit_held(folder):
+        cases = right_cases(folder)
     keys = sorted(key for key, (_kana, ruby) in cases.items() if writable(key[1], ruby))
     owner, rows = [], []
     for path in files:

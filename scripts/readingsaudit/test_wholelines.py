@@ -14,6 +14,7 @@ import check_golden
 import golden
 import readingsaudit
 import wholelines
+from test_readingsaudit import held_shared
 
 LINE = "夢を見た"
 TRUTH = [["夢", "ゆめ"], ["を", None], ["見", "み"], ["た", None]]
@@ -103,18 +104,18 @@ class ReadWhole(unittest.TestCase):
                 for at, name in enumerate(("lines-answer-0.json", "lines-answer-1.json")):
                     (where / name).write_text(json.dumps({"at": at}))
                 return 0
-            # An old answer in the audit folder is never read.
-            (folder / "lines-answer-1.json").write_text("{}")
+            # An old answer in the audit folder, at the path every run once wrote, is never read.
+            old = folder / "lines-answer-1.json"
+            old.write_text("{}")
             with mock.patch.object(readingsaudit, "songcheck", side_effect=songcheck):
                 self.assertEqual([{"at": 0}, {"at": 1}], wholelines.read_whole(folder, [base, head], entries, songs))
-            (folder / "lines-answer-1.json").unlink()
             # The songs' lines go once they are answered.
-            self.assertEqual([], list(folder.iterdir()))
-            # A failed run, or one that wrote nothing, stops the command: an old answer is never read.
+            self.assertEqual([old], list(folder.iterdir()))
+            # A failed run, or one that wrote nothing, stops the command, and its folder goes too.
             for code in (1, 0):
                 with mock.patch.object(readingsaudit, "songcheck", return_value=code), self.assertRaises(SystemExit):
                     wholelines.read_whole(folder, [base, head], entries, songs)
-                self.assertEqual([], list(folder.iterdir()))
+                self.assertEqual([old], list(folder.iterdir()))
 
     def test_two_runs_at_once_each_read_their_own_job(self):
         # Two pull requests' audits waiting in line in gradle-box at once: the one that ends first takes nothing of the other.
@@ -322,6 +323,19 @@ class Command(unittest.TestCase):
             self.assertTrue(text.endswith(f"\ngolden: lines checked {digest}\n"), text)
             self.assertNotIn("golden: accept", text)
             self.assertNotIn("golden: new audit", text)
+
+    def test_reads_the_audit_while_no_run_writes_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            repo, held = self.repo(folder), []
+            self.record(repo)
+            lines, songs = wholelines.audit_lines, wholelines.audit_songs
+
+            def reading(read):
+                return lambda where: (held.append(held_shared(where)), read(where))[1]
+            with mock.patch.object(wholelines, "audit_lines", side_effect=reading(lines)), \
+                    mock.patch.object(wholelines, "audit_songs", side_effect=reading(songs)):
+                self.assertEqual(0, self.run_lines(repo)[0])
+            self.assertEqual([True, True], held)
 
     def test_the_line_for_the_body_has_the_digest_mains_checker_takes(self):
         # CI runs main's checker, and its list of reading files may lack one this branch adds.
