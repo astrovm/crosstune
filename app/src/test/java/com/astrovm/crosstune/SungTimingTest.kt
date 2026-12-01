@@ -110,6 +110,11 @@ class SungTimingTest {
         // The next play's while, heard over some of the same time, finds it at 21 s again.
         val again = HeardStretch(border - 1_000, border + 19_000, line.filter { it.second >= border })
         assertEquals(mapOf(1 to 21_000L), SungTiming.linesMs(text, listOf(first, again, there), 120_000))
+        // Most of it heard before the border, the first while's match is the one kept: still one singing heard once.
+        val late = line[6].second - 100
+        val most = HeardStretch(late - 20_000, late, line.filter { it.second < late })
+        val rest = HeardStretch(late, late + 20_000, line.filter { it.second >= late })
+        assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(text, listOf(most, rest, there), 120_000))
     }
 
     @Test
@@ -1032,8 +1037,35 @@ class SungTimingTest {
         assertEquals(listOf(0, 1), sure(point(2, 14_000, 6.0, again = false)))
         // A line heard by fewer words is some of its words found inside it, as a short line can be.
         assertEquals(listOf(0, 1), sure(point(2, 14_000, 6.0, words = 2)))
+        // A line written before it with one word changed counts, however many words are heard: in both plays, the
+        // model can mishear the one word they don't share as this line's, and the line before skips fewer lines.
+        fun after(second: List<String>) = SungTiming.sure(
+            listOf(point(0, 10_000, 5.0), point(2, 14_000, 6.0), point(1, 14_000, 5.9, words = 2)), 4, durations, listOf(lineWords[0], second, lineWords[2], lineWords[3]),
+        ).map { it.line }
+        assertEquals(listOf(0), after(listOf("copper", "rivers", "bend")))
+        // Two words changed, or a word fewer, as a short line sung inside it, it's another line.
+        assertEquals(listOf(0, 2), after(listOf("copper", "lakes", "bend")))
+        assertEquals(listOf(0, 2), after(listOf("copper", "rivers")))
         // A copy with the same words is the line sung again, not another line.
         assertEquals(listOf(0, 1), sure(point(2, 14_000, 6.0), words = lineWords.take(2) + listOf(lineWords[1], listOf("rain"))))
+    }
+
+    @Test
+    fun aLineMisheardAsALaterOneWithAWordChangedIsNotPutForIt() {
+        val text = listOf(
+            "Lanterns rise above the harbor", "Carry me home along the river road", "Pebbles tumble down the hill",
+            "Carry me home along the mountain road", "Bells ring out across the bay",
+        )
+        // Both plays hear the second line, sung at 30 s, with the fourth line's word: the same sound misheard the same way.
+        fun twice(vararg sung: List<Pair<String, Long>>) =
+            listOf(HeardStretch(20_000, 40_000, sung.toList().flatten()), HeardStretch(21_000, 41_000, sung.toList().flatten()))
+        val misheard = heardAs(30_000, text[1], "Carry me home along the mountain road")
+        assertEquals(mapOf(0 to 24_000L), SungTiming.linesMs(text, twice(sungAt(24_000, text[0]), misheard), 120_000))
+        // Heard as sung, the second line is put, though the fourth has all its words but one.
+        assertEquals(mapOf(0 to 24_000L, 1 to 30_000L), SungTiming.linesMs(text, twice(sungAt(24_000, text[0]), sungAt(30_000, text[1])), 120_000))
+        // Sung after the third line, the fourth is put where it's sung, though the second has all its words but one.
+        val inOrder = twice(sungAt(24_000, text[0]), sungAt(28_000, text[1]), sungAt(32_000, text[2]), sungAt(35_000, text[3]))
+        assertEquals(mapOf(0 to 24_000L, 1 to 28_000L, 2 to 32_000L, 3 to 35_000L), SungTiming.linesMs(text, inOrder, 120_000))
     }
 
     @Test

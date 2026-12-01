@@ -201,15 +201,20 @@ internal object SungTiming {
     /**
      * The best chain through something else two whiles found: [placed]'s line elsewhere, or another line at its place,
      * as near as two whiles agree, as a line sung with about the same words as another can be. That line has to be heard
-     * by as many words: a short line whose words are some of this one's is found inside it. A copy with the same words
-     * is this line sung again, not another line: where copies go is what the chorus check weighs.
+     * by as many words: a short line whose words are some of this one's is found inside it. Or it's written before this
+     * one with a word changed: the next play is the same sound, so the model can mishear that word as this line's
+     * both times, and the line before skips fewer lines. A copy with the same words is this line sung again, not
+     * another line: where it goes is for where it's likely sung and the lines' order to say.
      */
     private fun foundAgainInstead(placed: Placed, sorted: List<Placed>, ending: DoubleArray, starting: DoubleArray, durations: Map<Int, Long>, lineWords: List<List<String>>): Double =
         sorted.indices.filter {
             val other = sorted[it]
-            other.heardAgain && if (other.line == placed.line) elsewhere(placed, other, durations.getValue(placed.line)) else other.words >= placed.words && abs(other.ms - placed.ms) <= AGAIN_MS && lineWords[other.line] != lineWords[placed.line]
+            other.heardAgain && if (other.line == placed.line) elsewhere(placed, other, durations.getValue(placed.line)) else (other.words >= placed.words || other.line < placed.line && oneWordApart(lineWords[other.line], lineWords[placed.line])) && abs(other.ms - placed.ms) <= AGAIN_MS && lineWords[other.line] != lineWords[placed.line]
         }
             .maxOfOrNull { ending[it] + starting[it] - sorted[it].support } ?: 0.0
+
+    /** Whether the words of two lines are the same but for one, in its place. */
+    private fun oneWordApart(a: List<String>, b: List<String>) = a.size == b.size && a.indices.count { a[it] != b[it] } < 2
 
     private fun unplacedCopy(placed: Placed, other: Placed, text: List<String>, present: Set<Int>): Boolean =
         other.line !in present && abs(other.ms - placed.ms) < CHORUS_PLACE_MS && text[other.line].equals(text[placed.line], ignoreCase = true)
