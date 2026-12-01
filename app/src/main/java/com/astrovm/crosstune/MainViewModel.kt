@@ -2741,8 +2741,9 @@ internal class MainViewModel(
 
     /** How fast each hearing of the video said it goes, wherever it said it is: a part played again is heard elsewhere, but at this speed. */
     private val leadSpeeds = mutableListOf<Float>()
-    /** The recording Shazam matched the hearings [appLeadMs] was learnt from to, this time, and how long it is. */
+    /** The recording Shazam matched the hearings [appLeadMs] was learnt from to, this time. */
     private var leadMatch: String? = null
+    /** How long the recording [leadMatch] is: as long as the one the words are timed for, the song was placed in them. */
     private var leadLengthMs: Long? = null
 
     /**
@@ -2802,6 +2803,8 @@ internal class MainViewModel(
     private var heardPoints: List<SyncPoint> = emptyList()
     /** Whether no singing was heard where the words are timed, and none found yet: no line is shown sung till it is. */
     private var unheard = false
+    /** Whether singing was heard this time in a video as long as the recording the words are timed for, so they're in time where they are: see [showWhereTimed]. */
+    private var sungWhereTimed = false
     private var heardThisTime = false
     /** How far off the words as found a whole while heard last said they are, far enough off to say they're off themselves, with the app's clock unsure: they're kept so once another while agrees. */
     private var farOffMs: Long? = null
@@ -3112,9 +3115,14 @@ internal class MainViewModel(
         SongNames.titleNames(one.title).any { title -> SongNames.titleNames(other.title).any { SongNames.same(title, it) } } && SongNames.sameArtist(one.artist, other.artist) &&
             (one.recordingId == null || other.recordingId == null || one.recordingId == other.recordingId)
 
-    /** Where [song] is, as Crosstune last heard it, when that's the song it heard. */
+    /**
+     * Where [song] is, as Crosstune last heard it, when that's the song it heard. Not past the end of what the phone
+     * plays and of the words too: that place is in a longer recording of the song than both, and the words followed
+     * there would light a line minutes off till it's heard again (report 162). Past the end of a radio edit only, it's
+     * in the longer recording the words are timed for, where they are.
+     */
     private fun heardFollowing(song: MusicMetadata): Following? =
-        heardClock?.takeIf { heardSong?.let { sameSong(it, song) } == true }?.let { Following(it, app = null, canSeek = false) }
+        heardClock?.takeIf { heardSong?.let { sameSong(it, song) } == true && !pastWhatPlays(it) }?.let { Following(it, app = null, canSeek = false) }
 
     private var alongJob: Job? = null
 
@@ -3371,17 +3379,19 @@ internal class MainViewModel(
 
     /** Where the song is heard to be, by Shazam's place in the recording it matched, [match], moved by [gapMs]. */
     private fun hear(clock: PlaybackClock?, match: String? = null, gapMs: Long = 0L) {
-        // A place past the end of what the phone plays is in a longer recording of the song, not where this one is:
-        // followed there, its words would light a line minutes off till it's heard again (report 162).
-        heardClock = clock?.takeUnless(::pastWhatPlays)
+        heardClock = clock
         heardMatch = match
         heardGapMs = gapMs
     }
 
-    /** Whether [clock], a place heard in what an app with no song named plays on the phone, is past the end of it, as the app has it. */
+    /**
+     * Whether [clock], a place heard in what an app with no song named plays on the phone, is past the end of it, as the
+     * app has it, and past the end of the words, or with none found yet to say it isn't.
+     */
     private fun pastWhatPlays(clock: PlaybackClock): Boolean {
         val length = uiState.playingUnnamed.followingForHearing?.durationMs?.takeIf { alongByPhone && it > 0 } ?: return false
-        return clock.positionAt(now()) > length
+        val at = clock.positionAt(now())
+        return at > length && wordsMs?.let { at > it } != false
     }
 
     /**
@@ -3919,7 +3929,7 @@ internal class MainViewModel(
                     farOffMs = offMs
                     rememberPending(song, current)
                 }
-                if (abs(shift) <= SungAlignment.MAX_SHIFT_MS) return showWhereTimed(line)
+                if (abs(shift) <= SungAlignment.MAX_SHIFT_MS) return showWhereTimed()
                 movedFar = true
                 if (whole) reportFarIfLeftMoved()
             }
@@ -3936,10 +3946,10 @@ internal class MainViewModel(
      * stay is where they're timed: singing was heard, so they're shown sung there, not left dark till a second while
      * agrees with one heard far off (report 161).
      */
-    private fun showWhereTimed(line: Int) {
+    private fun showWhereTimed() {
         if (shownPoints.isNotEmpty() || appFollowing?.video != true || mayHaveIntro()) return
-        heardPoints = foundLines[line].timeMs.let { listOf(SyncPoint(it, it)) }
-        showPoints()
+        // Said so, not by a point where they're timed: one would stay in the points a second while far off adds to.
+        sungWhereTimed = true
         followAgain()
     }
 
@@ -3995,7 +4005,7 @@ internal class MainViewModel(
     /** Whether a video plays that may have more before the song than the recording the words are timed for: not one as long as it. */
     private fun mayHaveIntro(): Boolean {
         val app = appFollowing?.takeIf { it.video } ?: return false
-        return extraIn(app)?.let { abs(it) > LyricsFinder.SAME_LENGTH_MS } != false
+        return found?.asLongAs(app.durationMs) != true
     }
 
     /** The lines [heard] far off kept so, as two whiles agree they are: the words are off, not the clock. The first time, that's a problem found, as those heard off with the clock sure are. */
@@ -4057,6 +4067,7 @@ internal class MainViewModel(
 
     /** Forgets where lines were heard this time, as the app's clock is sure now, or it stopped. */
     private fun forgetHeard() {
+        sungWhereTimed = false
         if (heardPoints.isEmpty()) return
         heardPoints = emptyList()
         movedFar = false
@@ -4103,8 +4114,7 @@ internal class MainViewModel(
     /**
      * Whether to [doubt] where the words are timed, with no singing heard there, so no line's shown sung till it's found.
      * Not once Shazam has placed the song in what the app plays, in a recording as long as the one the words are timed
-     * for: they're timed into no intro, wherever the speech model heard music alone, as it sometimes hears singing
-     * (Issue #689).
+     * for: then they're in time, and the speech model sometimes hears singing as music alone (Issue #689).
      */
     private fun doubtTiming(doubt: Boolean) {
         val doubted = doubt && !placedByShazam()
@@ -4114,10 +4124,7 @@ internal class MainViewModel(
     }
 
     /** Whether Shazam put where the song is in what the app plays this time, in a recording as long as the one the words are timed for. */
-    private fun placedByShazam(): Boolean {
-        val heard = leadLengthMs ?: return false
-        return wordsMs?.let { abs(heard - it) <= LyricsFinder.SAME_LENGTH_MS } == true
-    }
+    private fun placedByShazam() = wordsMs != null && found?.asLongAs(leadLengthMs) == true
 
     /** [untilSung] from where [clock] has the song now. */
     private fun untilSung(lines: List<LyricLine>, clock: PlaybackClock, after: Long?, straightOn: Boolean = false): Long? =
@@ -4163,7 +4170,8 @@ internal class MainViewModel(
     /** [app]'s place less how far it was heard to be ahead of the words, as [inSong] has it. */
     private fun leadTaken(app: Following): Following {
         if (!app.video && appLeadMs == null) return app
-        val lead = leadNow ?: return if (calibrationAttempted || shownPoints.isNotEmpty()) app.copy(timingKnown = shownPoints.isNotEmpty())
+        val known = shownPoints.isNotEmpty() || sungWhereTimed
+        val lead = leadNow ?: return if (calibrationAttempted || known) app.copy(timingKnown = known)
             else uiState.lyricsFor?.let(::heardFollowing) ?: app.copy(timingKnown = false)
         val speed = leadSpeed
         return app.copy(clock = app.clock.copy(positionMs = leadFromMs - lead + ((app.clock.positionMs - leadFromMs) * speed).toLong(), speed = app.clock.speed * speed))
@@ -4890,6 +4898,7 @@ internal class MainViewModel(
         if (timedByHand) timingAtCorrection = playedIn to currentPlayerTiming()
         // Put in time by hand or for good, what was heard this time only gives way.
         heardPoints = emptyList()
+        sungWhereTimed = false
         movedFar = false
         farReportPending = false
         // Kept for the words as found, which is how they're found next time. Put in time by the singing, they no longer are by hand.

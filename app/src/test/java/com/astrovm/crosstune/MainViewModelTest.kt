@@ -1759,6 +1759,29 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aPlaceHeardPastTheEndOfWhatThePhonePlaysIsFollowedOnlyWhereTheWordsAre() {
+        // A radio edit, 200 s, of the 330 s recording the words are timed for, heard there 60 s ahead of the edit: past its
+        // end, the place is still in the words, so they follow it. Words as long as what plays, as in report 162, don't.
+        val now = SystemClock.elapsedRealtime()
+        for ((wordsSeconds, followed) in listOf(330 to 260_000L, 236 to null)) {
+            val words = """[{"trackName":"Fake Song","artistName":"Fake Artist","duration":$wordsSeconds,"syncedLyrics":"[00:00.00] One\n[00:10.00] Two\n[00:20.00] Three"}]"""
+            fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") words else "") }
+            val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+            val heard = Heard.Song(MusicMetadata("Fake Song", "Fake Artist", lengthMs = wordsSeconds * 1000L), "1234", 260_000, now)
+            val playback = FakePlayback().apply { playing.value = following(app = station.app).copy(clock = PlaybackClock(200_000, now), durationMs = 200_000) }
+            val ears = EarsOnThePhone(heard).apply { heardNearby = heard }
+            val model = radioModel(ears, playback, lyricsFinder = finder)
+            idle()
+            model.playingBarInSight(true)
+            idle()
+            model.listen(lyrics = true)
+            idle()
+            assertEquals("$wordsSeconds s", listOf("One", "Two", "Three"), model.uiState.lyricLines.map { it.text })
+            assertEquals("$wordsSeconds s", followed, model.uiState.following?.clock?.positionMs)
+        }
+    }
+
+    @Test
     fun aStationsButtonsFollowItsAppAsItPausesAndPlays() {
         val playback = FakePlayback()
         playback.playing.value = Following(PlaybackClock(1_000, 0, playing = true), "VRadio", canSeek = false)

@@ -1743,13 +1743,21 @@ class SingingTest {
     }
 
     @Test
-    fun aVideoAsLongAsTheWordsRecordingIsntMovedByOneWhileFarOff() {
-        // As reports 161 and 162 went: the video is as long as the recording the words are timed for, so it has no
-        // intro they lack, and one while heard seconds off is more likely a chorus taken for another one.
+    fun aVideoAsLongAsTheWordsRecordingIsntMovedByOneWhileFarOff() = aVideoAsLongAsTheWordsRecordingHeardOff(3_000)
+
+    @Test
+    fun aSecondWhileAgreeingMovesEveryLineOfAVideoAsLongAsTheWordsRecording() = aVideoAsLongAsTheWordsRecordingHeardOff(2_300)
+
+    /**
+     * As reports 161 and 162 went: the video is as long as the recording the words are timed for, so it has no intro
+     * they lack, and one while heard [offMs] off is more likely a chorus taken for another one. A second that agrees
+     * moves every line, those before the first while's too, as near as 2.3 s is to where they're timed.
+     */
+    private fun aVideoAsLongAsTheWordsRecordingHeardOff(offMs: Long) {
         shazamAnswers(180_000)
         val times = listOf(2, 5, 8, 30, 33, 36)
         lyricsTimedFor(180, times)
-        singing.answer = { sungAt(times, times.map { 3_000L }) }
+        singing.answer = { sungAt(times, times.map { offMs }) }
         openLyrics()
         plays(positionMs = 3_000, video = true, durationMs = 180_400)
         waitUntil { singing.hears == 1 }
@@ -1762,7 +1770,7 @@ class SingingTest {
         // A second while that agrees says it's the words that are off: they're kept so.
         passes(30_000)
         waitUntil { singing.hears == 2 && model().uiState.lyricsSynced }
-        assertEquals(times.map { it * 1_000L + 3_000L }, model().uiState.lyricLines.map { it.timeMs })
+        assertEquals(times.map { it * 1_000L + offMs }, model().uiState.lyricLines.map { it.timeMs })
         assertTrue(prefs().contains("lyrics_sync"))
     }
 
