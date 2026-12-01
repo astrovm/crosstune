@@ -87,24 +87,17 @@ def answer_name(at):
 def read_whole(folder, trees, entries, songs):
     """[entries] and [songs] read by each checkout of [trees], the last one building them all in one gradle-box run.
     A list of answers, one for each tree: {"ipadic": [...], "unidic": [...], "scripts": [...]}."""
-    # The job holds the songs' lines, so it is in the audit folder, and goes once it is answered.
-    job = folder / JOB
-    names = [folder / answer_name(at) for at in range(len(trees))]
-    for name in names:
-        name.unlink(missing_ok=True)
-    job.write_text(json.dumps({
-        "lines": [{"text": text, "truth": truth} for text, truth in entries], "songs": songs,
-        "answers": {str(Path(tree).resolve()): name.name for tree, name in zip(trees, names)},
-    }, ensure_ascii=False))
-    try:
-        code = audit.songcheck(folder, TEST, root=trees[-1], also=trees[:-1])
+    # The job holds the songs' lines, so it is in the audit folder, in this run's own folder, and goes once it is answered.
+    with audit.job_folder(folder, "lines") as run:
+        names = [run / answer_name(at) for at in range(len(trees))]
+        (run / JOB).write_text(json.dumps({
+            "lines": [{"text": text, "truth": truth} for text, truth in entries], "songs": songs,
+            "answers": {str(Path(tree).resolve()): name.name for tree, name in zip(trees, names)},
+        }, ensure_ascii=False))
+        code = audit.songcheck(run, TEST, root=trees[-1], also=trees[:-1])
         if code != 0 or not all(name.exists() for name in names):
             raise SystemExit(f"WholeLines did not answer in {', '.join(map(str, trees))}; its output is above")
         return [json.loads(name.read_text()) for name in names]
-    finally:
-        job.unlink(missing_ok=True)
-        for name in names:
-            name.unlink(missing_ok=True)
 
 
 @contextlib.contextmanager

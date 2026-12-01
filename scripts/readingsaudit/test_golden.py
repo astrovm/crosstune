@@ -685,13 +685,17 @@ class Golden(unittest.TestCase):
             answer = {"rows": [], "cases": [["日", None]]}
 
             def songcheck(where, test):
+                # In a folder of the run's own in the audit folder, which gradle-box mounts.
+                self.assertEqual(folder, where.parent)
                 self.assertEqual("com.astrovm.crosstune.songcheck.GoldenContexts", test)
                 self.assertEqual({"rows": [], "cases": [["日", "日", 0, "ひ", "日=ひ", "ipadic"]]}, json.loads((where / "golden-job.json").read_text()))
                 (where / "golden-answer.json").write_text(json.dumps(answer))
                 return 0
+            # An old answer in the audit folder is never read.
             (folder / "golden-answer.json").write_text("{}")
             with mock.patch.object(readingsaudit, "songcheck", side_effect=songcheck):
                 self.assertEqual(answer, golden.golden_contexts(folder, {"rows": [], "cases": [["日", "日", 0, "ひ", "日=ひ", "ipadic"]]}))
+            (folder / "golden-answer.json").unlink()
             # The songs' lines go once they are answered.
             self.assertEqual([], list(folder.iterdir()))
             # A failed run, or one that wrote nothing, stops the command: an old answer is never read.

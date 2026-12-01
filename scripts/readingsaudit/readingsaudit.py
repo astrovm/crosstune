@@ -34,6 +34,7 @@ Lines with no ruby are checked against Sudachi with its full dictionary instead,
 when the folder has a venv with it: uv venv venv && VIRTUAL_ENV=venv uv pip install sudachipy sudachidict_full
 """
 import argparse
+import contextlib
 import datetime
 import hashlib
 import http.client
@@ -45,6 +46,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -338,6 +340,17 @@ def songcheck(folder, test, gradle=None, root=ROOT, also=()):
     gradle = shlex.split(gradle) if gradle else [str(Path(root) / GRADLE_BOX[0]), *(f"--also={Path(tree).resolve()}" for tree in also), *GRADLE_BOX[1:]]
     command = ["nice", "-n", "10", *gradle, ":app:songCheck", f"-PsongcheckDir={folder}", f"-PsongcheckTest={test}"]
     return subprocess.call(command, env=env, cwd=root)
+
+
+@contextlib.contextmanager
+def job_folder(folder, name):
+    """A new folder in [folder] for one run's job and its answers, gone after, whatever happens. Each run has its own, as
+    two audits at once, a golden and a lines run or two pull requests' lines runs, would read and remove each other's."""
+    job = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=folder))
+    try:
+        yield job
+    finally:
+        shutil.rmtree(job, ignore_errors=True)
 
 
 def run(folder, test="com.astrovm.crosstune.songcheck.ReadingsAudit", gradle=None):

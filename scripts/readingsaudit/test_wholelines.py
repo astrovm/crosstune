@@ -94,7 +94,8 @@ class ReadWhole(unittest.TestCase):
             entries, songs = [(LINE, TRUTH)], [[LINE]]
 
             def songcheck(where, test, root, also):
-                self.assertEqual((folder, wholelines.TEST, head, [base]), (where, test, root, also))
+                # In a folder of the run's own in the audit folder, which gradle-box mounts.
+                self.assertEqual((folder, wholelines.TEST, head, [base]), (where.parent, test, root, also))
                 job = json.loads((where / wholelines.JOB).read_text())
                 self.assertEqual([{"text": LINE, "truth": TRUTH}], job["lines"])
                 self.assertEqual(songs, job["songs"])
@@ -102,10 +103,11 @@ class ReadWhole(unittest.TestCase):
                 for at, name in enumerate(("lines-answer-0.json", "lines-answer-1.json")):
                     (where / name).write_text(json.dumps({"at": at}))
                 return 0
-            # An old answer is gone before the run.
+            # An old answer in the audit folder is never read.
             (folder / "lines-answer-1.json").write_text("{}")
             with mock.patch.object(readingsaudit, "songcheck", side_effect=songcheck):
                 self.assertEqual([{"at": 0}, {"at": 1}], wholelines.read_whole(folder, [base, head], entries, songs))
+            (folder / "lines-answer-1.json").unlink()
             # The songs' lines go once they are answered.
             self.assertEqual([], list(folder.iterdir()))
             # A failed run, or one that wrote nothing, stops the command: an old answer is never read.
@@ -113,6 +115,30 @@ class ReadWhole(unittest.TestCase):
                 with mock.patch.object(readingsaudit, "songcheck", return_value=code), self.assertRaises(SystemExit):
                     wholelines.read_whole(folder, [base, head], entries, songs)
                 self.assertEqual([], list(folder.iterdir()))
+
+    def test_two_runs_at_once_each_read_their_own_job(self):
+        # Two pull requests' audits waiting in line in gradle-box at once: the one that ends first takes nothing of the other.
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as trees:
+            folder, base, head = Path(folder), Path(trees) / "base", Path(trees) / "head"
+            base.mkdir()
+            head.mkdir()
+            other = Path(trees) / "other"
+            other.mkdir()
+            read = []
+
+            def songcheck(where, test, root, also):
+                if root == head and not read:
+                    # The other run starts and ends while this one waits.
+                    read.append(wholelines.read_whole(folder, [base, other], [("他", TRUTH)], [["他"]]))
+                job = json.loads((where / wholelines.JOB).read_text())
+                for at, tree in enumerate([*also, root]):
+                    (where / job["answers"][str(tree.resolve())]).write_text(json.dumps({"lines": [entry["text"] for entry in job["lines"]], "at": at}))
+                return 0
+            with mock.patch.object(readingsaudit, "songcheck", side_effect=songcheck):
+                self.assertEqual([{"lines": [LINE], "at": 0}, {"lines": [LINE], "at": 1}],
+                                 wholelines.read_whole(folder, [base, head], [(LINE, TRUTH)], [[LINE]]))
+            self.assertEqual([[{"lines": ["他"], "at": 0}, {"lines": ["他"], "at": 1}]], read)
+            self.assertEqual([], list(folder.iterdir()))
 
     def test_the_songcheck_runs_the_build_box_of_the_checkout_it_reads_and_the_others_in_it(self):
         with mock.patch.object(readingsaudit.subprocess, "call", return_value=0) as call:

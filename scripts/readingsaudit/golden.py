@@ -233,18 +233,13 @@ def letters(line, at):
 
 def golden_contexts(folder, job):
     """GoldenContexts' answer to [job], run in the build box: which rows still hold, and each case's shortest stretch."""
-    # The job holds the songs' lines, so it is in the audit folder, and goes once it is answered.
-    asked = folder / "golden-job.json"
-    asked.write_text(json.dumps(job, ensure_ascii=False))
-    answer = folder / "golden-answer.json"
-    answer.unlink(missing_ok=True)
-    try:
-        if audit.songcheck(folder, "com.astrovm.crosstune.songcheck.GoldenContexts") != 0 or not answer.exists():
+    # The job holds the songs' lines, so it is in the audit folder, in this run's own folder, and goes once it is answered.
+    with audit.job_folder(folder, "golden") as run:
+        (run / "golden-job.json").write_text(json.dumps(job, ensure_ascii=False))
+        answer = run / "golden-answer.json"
+        if audit.songcheck(run, "com.astrovm.crosstune.songcheck.GoldenContexts") != 0 or not answer.exists():
             raise SystemExit("GoldenContexts did not answer; its output is above")
         return json.loads(answer.read_text())
-    finally:
-        asked.unlink(missing_ok=True)
-        answer.unlink(missing_ok=True)
 
 
 def span_of(row, line, word, start):
