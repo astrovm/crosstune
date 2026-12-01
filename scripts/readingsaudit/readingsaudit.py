@@ -362,13 +362,22 @@ STOP_SECONDS = 60
 def stop_child(child):
     """Asks [child] to stop with SIGTERM and waits for it, then kills it if it has not stopped in STOP_SECONDS.
     subprocess.call kills at once with SIGKILL, which no trap sees: gradle-box would then leave its container building
-    and its ticket in the line."""
+    and its ticket in the line. A build that does not stop within STOP_SECONDS of the SIGTERM gets that SIGKILL too, and
+    can leave its container running: Issue #1408."""
     child.terminate()
-    try:
-        child.wait(timeout=STOP_SECONDS)
-    except subprocess.TimeoutExpired:
-        child.kill()
-        child.wait()
+    deadline = time.monotonic() + STOP_SECONDS
+    while True:
+        try:
+            try:
+                child.wait(timeout=max(0.0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+            return
+        except (SystemExit, KeyboardInterrupt):
+            # A second SIGTERM or Ctrl+C while the child stops. The deadline, and the SIGKILL after it, still hold,
+            # and the exit that called this goes on after.
+            continue
 
 
 # The folder in the audit folder that holds the run folders. Only this script writes in it, so its sweep never takes
@@ -401,8 +410,6 @@ def job_folder(folder, name):
 def sweep(runs):
     """Removes the run folders in [runs] that a stopped run left: no run holds them, and they are STALE_SECONDS old."""
     for old in runs.iterdir():
-        if old.is_symlink() or not old.is_dir():
-            continue
         try:
             if time.time() - old.stat().st_mtime < STALE_SECONDS:
                 continue

@@ -709,14 +709,14 @@ class RunFolders(unittest.TestCase):
     def test_sigterm_and_sighup_end_the_command_as_an_exit_and_stop_gradle_box_first(self):
         (self.folder / "jmdict.json").write_text(json.dumps({"version": "9.9.9", "dictDate": "2999-01-01", "words": []}))
         marks = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        # Gradle-box as it waits in line: on TERM it passes the stop on to its child, as to podman, which takes a while to
-        # stop, and waits for it. SIGKILL would run no trap, and the child would go on.
+        # Gradle-box as it runs the build: on TERM it passes the stop on to podman, which takes a while to stop, and waits
+        # for it. SIGKILL would run no trap, and the child would go on. The child names itself before its first beat, in
+        # one rename, so the test never reads a name not there yet.
         fake = marks / "gradle-box.sh"
-        fake.write_text("""trap 'echo term > "$MARKS/term"; sleep 0.5; kill "$child"; wait "$child"; echo stopped > "$MARKS/stopped"; exit 143' TERM
-(for i in $(seq 600); do echo beat >> "$MARKS/beat"; sleep 0.05; done) &
-child=$!
-echo "$child" > "$MARKS/child"
-wait "$child"
+        fake.write_text("""trap 'echo term > "$MARKS/term"; sleep 0.5; kill "$(cat "$MARKS/child")"; wait; echo stopped > "$MARKS/stopped"; exit 143' TERM
+(echo "$BASHPID" > "$MARKS/child.new"; mv "$MARKS/child.new" "$MARKS/child"
+ for i in $(seq 600); do echo beat >> "$MARKS/beat"; sleep 0.05; done) &
+wait
 """)
         for number in (signal.SIGTERM, signal.SIGHUP):
             with self.subTest(number):
@@ -728,7 +728,7 @@ wait "$child"
                 self.addCleanup(process.wait)
                 self.addCleanup(process.kill)
                 waited = time.monotonic() + 30
-                while not (marks / "beat").exists() and time.monotonic() < waited:
+                while not (marks / "child").exists() and time.monotonic() < waited:
                     time.sleep(0.01)
                 child = int((marks / "child").read_text())
                 self.addCleanup(subprocess.run, ["kill", "-9", str(child)], stderr=subprocess.DEVNULL, check=False)
@@ -767,6 +767,39 @@ wait "$child"
 
 
 class StopChild(unittest.TestCase):
+
+    def test_two_more_signals_while_a_child_stops_keep_the_kill_and_the_first_exit(self):
+        with tempfile.TemporaryDirectory() as marks:
+            marks = Path(marks)
+            # A build that does not stop when asked.
+            fake = marks / "gradle-box.sh"
+            fake.write_text("""trap '' TERM
+echo "$$" > "$MARKS/child.new"; mv "$MARKS/child.new" "$MARKS/child"
+for i in $(seq 600); do echo beat >> "$MARKS/beat"; sleep 0.05; done
+""")
+            driver = ("import sys; from pathlib import Path; import readingsaudit as a\n"
+                      "a.exit_on_signals()\n"
+                      "a.STOP_SECONDS = 1.5\n"
+                      "a.songcheck(Path(sys.argv[1]), 'Some.Test', gradle='bash ' + sys.argv[2])\n")
+            process = subprocess.Popen([sys.executable, "-c", driver, str(marks), str(fake)], cwd=Path(__file__).parent,
+                                       env={**os.environ, "MARKS": str(marks)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.addCleanup(process.wait)
+            self.addCleanup(process.kill)
+            waited = time.monotonic() + 30
+            while not (marks / "child").exists() and time.monotonic() < waited:
+                time.sleep(0.01)
+            child = int((marks / "child").read_text())
+            self.addCleanup(subprocess.run, ["kill", "-9", str(child)], stderr=subprocess.DEVNULL, check=False)
+            started = time.monotonic()
+            process.send_signal(signal.SIGTERM)
+            for number in (signal.SIGTERM, signal.SIGINT):
+                time.sleep(0.3)
+                process.send_signal(number)
+            # The first exit goes on, once the child that ignored the SIGTERM is killed at the deadline.
+            self.assertEqual(128 + signal.SIGTERM, process.wait(timeout=30))
+            self.assertGreaterEqual(time.monotonic() - started, 1.5)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(child, 0)
 
     def test_a_child_that_does_not_stop_when_asked_is_killed(self):
         child = subprocess.Popen(["bash", "-c", "trap '' TERM; echo ready; sleep 30"], stdout=subprocess.PIPE, text=True)
