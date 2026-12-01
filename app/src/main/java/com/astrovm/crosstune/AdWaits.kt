@@ -44,17 +44,19 @@ internal const val SONG_HELD_MS = 1_000L
  */
 internal const val START_SONG_MS = MainViewModel.LOAD_SONG_MS + SONG_HELD_MS
 
-/** The latest of these once [test] has held for each, without a break, for [ms]. */
-internal suspend fun <T : Any> Flow<T>.firstHeld(ms: Long, test: (T) -> Boolean): T = channelFlow {
-    var latest: T? = null
+/**
+ * The first of these to pass [starts], once it and each after it have passed [keeps] for [ms] without a break. One that
+ * fails [keeps] breaks the hold, and the next to pass [starts] begins another. Given as it began: what comes after it
+ * within [ms], as another song the app goes on to, is only checked to keep it.
+ */
+internal suspend fun <T> Flow<T>.firstHeld(ms: Long, keeps: (T) -> Boolean, starts: (T) -> Boolean): T = channelFlow {
     var holding: Job? = null
     collect { value ->
-        latest = value
-        if (!test(value)) {
+        if (!keeps(value)) {
             holding?.cancel()
             holding = null
-        } else if (holding == null) {
-            launchKept({ holding = it }) { delay(ms); send(latest) }
+        } else if (holding == null && starts(value)) {
+            launchKept({ holding = it }) { delay(ms); send(value) }
         }
     }
 }.first()

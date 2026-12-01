@@ -785,6 +785,21 @@ class PlayQueueTest {
 
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
+    fun aLaterSongPausedJustAfterItStartsIsStillComeBackTo() {
+        spotifyOnSecond()
+        // It plays, and half a second on it's paused, by the user or a call: still the song, with no ad.
+        spotifyPlays("Song 2", 5)
+        time.advanceTimeBy(500)
+        phone.inApp(spotify).value = AppPlays(MusicMetadata("Song 2", "Band"), 5, ended = false, playing = false)
+        time.advanceTimeBy(SONG_HELD_MS - 501)
+        assertEquals(0, phone.cameBack)
+        time.advanceTimeBy(1)
+        time.runCurrent()
+        assertEquals(1, phone.cameBack)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun anAdsPlayingStateSaidUnderTheSongsNameBeforeItsMarkIsntTheSong() {
         spotifyOnSecond()
         // As the phone logged: Spotify names the song as it loads it, says the ad's playing under that name, and marks

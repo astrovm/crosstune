@@ -4734,6 +4734,68 @@ class MainViewModelTest {
         assertEquals("Never Gonna Give You Up", model.uiState.player?.song?.title)
     }
 
+    /** A Play tap on a Spotify song, which Spotify, playing none another app asks for, is opened on; [before] it, what's set up. */
+    private fun playTappedInSpotify(playback: FakePlayback, before: () -> Unit = {}): MainViewModel {
+        val spotify = MusicService.SPOTIFY.packageName
+        shadowOf(app.packageManager).installPackage(installedApp(spotify, "Spotify"))
+        prefs().edit().putString("default_target", MusicService.SPOTIFY.name).commit()
+        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage("Never Gonna Give You Up", "Rick Astley · Song · 1987")) }
+        val model = model(playback = playback)
+        model.refreshSystemState()
+        idle()
+        before()
+        model.onUrlChange("https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8")
+        model.resolveTypedInput()
+        until("Play offered, with the song's own link") { model.uiState.canPlayResult && !model.uiState.isLoading }
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        return model
+    }
+
+    private fun spotifyFollowed(playing: Boolean = true) = Following(
+        PlaybackClock(0, SystemClock.elapsedRealtime(), playing = playing), "Music", canSeek = true, appPackage = MusicService.SPOTIFY.packageName
+    )
+
+    @Test
+    fun aSongPausedJustAfterItStartsAfterAPlayTapIsStillComeBackTo() {
+        val playback = FakePlayback().apply { access = true }
+        val model = playTappedInSpotify(playback)
+        // It plays, and half a second on it's paused, by the user or a call: still the song, with no ad.
+        playback.playing.value = spotifyFollowed()
+        pass(500)
+        playback.playing.value = spotifyFollowed(playing = false)
+        pass(SONG_HELD_MS - 501)
+        assertEquals(0, playback.cameBack)
+        pass(1)
+        until("came back") { playback.cameBack == 1 }
+        // And the player stays on it, paused as long as it is.
+        pass(START_SONG_MS + MainViewModel.ADS_MS)
+        assertEquals("Never Gonna Give You Up", model.uiState.player?.song?.title)
+    }
+
+    @Test
+    fun aSongTheAppGoesOnFromAtOnceIsntLearnedAsTheLinksSongAfterAPlayTap() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val next = MusicMetadata("Next Song", "Someone Else")
+        val playback = FakePlayback().apply { access = true }
+        // Spotify's on another song as it's opened.
+        val model = playTappedInSpotify(playback) { playback.onThePhone = Heard.Song(MusicMetadata("Old Song", "Someone"), null, app = spotify) }
+        // It plays the link's song, and half a second on goes on to another, as one it can't play here.
+        playback.onThePhone = Heard.Song(MusicMetadata("Never Gonna Give You Up", "Rick Astley"), null, app = spotify)
+        pass(500)
+        playback.onThePhone = Heard.Song(next, null, app = spotify)
+        playsOn()
+        until("came back") { playback.cameBack == 1 }
+        // Tapped again, with Spotify still on that other song, it isn't taken for the link's.
+        model.closePlayer()
+        model.playResult()
+        until("opened there again") { playback.opened.size == 2 }
+        pass(START_SONG_MS + 1_000)
+        until("given up on it") { !model.uiState.playingResult }
+        assertEquals(1, playback.cameBack)
+        assertNull(model.uiState.player)
+    }
+
     @Test
     fun backOrAnotherLinkDuringTheAdsBeforeASpotifySongEndsTheWaitForIt() {
         val spotify = MusicService.SPOTIFY.packageName
