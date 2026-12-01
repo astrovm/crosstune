@@ -15,7 +15,7 @@ internal data class MusicMetadata(
     val artworkUrl: String? = null,
     /** A playlist's songs, as far as its service shows them without signing in; empty otherwise. */
     val tracks: List<MusicMetadata> = emptyList(),
-    /** A playlist's song on its own service, which some covers are looked up by. */
+    /** A playlist's song on its own service, which some covers are looked up by; or a Deezer link's own item, as TIDAL finds an artist by it. */
     val url: String? = null,
     /** How many songs a playlist has, when its service says and lists fewer of them. */
     val trackCount: Int? = null,

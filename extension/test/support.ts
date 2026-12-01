@@ -34,10 +34,17 @@ export function internet(routes: Route[]): Internet {
   return { fetch, asked };
 }
 
-/** A page whose only content is what a service tells a link preview. */
 /** A Spotify embed page, which is where the extension reads what a Spotify link is. */
 export function spotifyEmbed(name: string, artist: string, durationMs?: number): string {
-  const entity = { type: "track", name, artists: [{ name: artist }], ...(durationMs === undefined ? {} : { duration: durationMs }) };
+  return embedOf({ type: "track", name, artists: [{ name: artist }], ...(durationMs === undefined ? {} : { duration: durationMs }) });
+}
+
+/** Spotify's embed page of an album: it says the artist under the name. */
+export function spotifyAlbumEmbed(name: string, artist: string): string {
+  return embedOf({ type: "album", name, subtitle: artist });
+}
+
+function embedOf(entity: object): string {
   const data = JSON.stringify({ props: { pageProps: { state: { data: { entity } } } } });
   return `<!doctype html><html><body><script id="__NEXT_DATA__" type="application/json">${data}</script></body></html>`;
 }
