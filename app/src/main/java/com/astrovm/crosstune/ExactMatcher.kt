@@ -2620,8 +2620,9 @@ internal class ExactMatcher(
         return SongNames.artists(artist).any(wanted::contains)
     }
 
+    /** The same words, and an artist of the song's, or a lead's name written inside a lead's: "Randy" for "Randy Nota Loca". */
     private fun looselyMatches(metadata: MusicMetadata, name: String, artist: String): Boolean =
-        SongNames.wordsMatch(name, metadata.title) && SongNames.artistInside(artist, metadata.artist)
+        SongNames.wordsMatch(name, metadata.title) && SongNames.leadInside(artist, metadata.artist)
 
     internal companion object {
         private const val APPLE_PROOF_WAIT_MS = 500L
