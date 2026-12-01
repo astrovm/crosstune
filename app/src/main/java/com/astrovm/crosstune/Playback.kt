@@ -746,8 +746,9 @@ internal class MediaSessionPlayback(
             unregisterQueues(before)
             watched = controllers
             try { controllers.forEach { controller ->
-                val metadataHeard = Runnable { guard.act { controller.metadataArrived() } }
-                val stateHeard = Runnable { guard.act { controller.adStateArrived() } }
+                // The session's own history, read whether or not this follower is still open: see changes.
+                val metadataHeard = Runnable { controller.metadataArrived() }
+                val stateHeard = Runnable { controller.adStateArrived() }
                 val callback = object : MediaController.Callback() {
                     override fun onMetadataChanged(metadata: MediaMetadata?) {
                         shared.soon(metadataHeard)
@@ -1288,8 +1289,10 @@ internal class MediaSessionPlayback(
             try { controllers.forEach { controller ->
                 // Metadata can change while no screen was watching this session.
                 covers.forget(controller.sessionToken)
-                val metadataHeard = Runnable { guard.act { controller.metadataArrived() } }
-                val stateHeard = Runnable { guard.act { controller.adStateArrived() } }
+                // What the session said is the session's, shared by every screen that watches it, and true still as
+                // this one closes. Each read asks whether a screen watches it, so none needs this screen open.
+                val metadataHeard = Runnable { controller.metadataArrived() }
+                val stateHeard = Runnable { controller.adStateArrived() }
                 val callback = object : MediaController.Callback() {
                     override fun onMetadataChanged(metadata: MediaMetadata?) {
                         covers.forget(controller.sessionToken)
@@ -1302,7 +1305,8 @@ internal class MediaSessionPlayback(
                         shared.soon(moved)
                     }
                     override fun onAudioInfoChanged(info: MediaController.PlaybackInfo) = shared.soon(told)
-                    override fun onSessionDestroyed() { covers.forget(controller.sessionToken); shared.soon(told) }
+                    // An ended session says nothing new, so the cover it had is still its cover till it's unlisted.
+                    override fun onSessionDestroyed() = shared.soon(told)
                     override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) = shared.soon(told)
                 }
                 shared.listen(controller, callback)

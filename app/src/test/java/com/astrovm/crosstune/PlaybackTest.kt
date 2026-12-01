@@ -1482,6 +1482,22 @@ class PlaybackTest {
     }
 
     @Test
+    fun anAdsLengthIsDroppedOnceItEndsWithOnlyTheHomeScreenOpen() {
+        allow()
+        sounding()
+        // The second ad of the Samsung's recording in anAdsEndIsSeenThoughNoScreenHeardWhoSingsTheSong, with no lyrics open: only the bar
+        // at the bottom shows what plays. YouTube Music says the song's length, then where it is, and nothing after.
+        val title = "Mr. Brightside (Official Music Video)"
+        val music = youTubeMusic(title, "The Killers", 13_049, updated = 1_643_574_237, item = 26)
+        offered()
+        music.isAt(PlaybackState.STATE_PLAYING, 1_643_587_435, 26, afterMs = 13_198)
+        music.says(title, "The Killers", 227_601, afterMs = 60)
+        repeat(3) { music.isAt(PlaybackState.STATE_PLAYING, 1_643_588_234, 26, afterMs = if (it == 0) 739 else 1) }
+        // Where it says it is shows the ad's over, so its length isn't kept as one of the song's.
+        assertEquals(listOf(227_601L), keptLengths(title, "The Killers"))
+    }
+
+    @Test
     fun anAdOnASongsFirstPlayIsDroppedOnceItEnds() {
         allow()
         sounding()
