@@ -1742,9 +1742,14 @@ class MainViewModelTest {
         val now = SystemClock.elapsedRealtime()
         val past = Heard.Song(MusicMetadata("Fake Song", "Fake Artist", lengthMs = 445_000), "1234", 331_000, now)
         // Heard where it can be, it's followed; heard by the microphone, as when it plays away, it may be another song nearby.
-        val cases = listOf(Triple(past, Place.PHONE, null), Triple(past.copy(offsetMs = 74_000), Place.PHONE, 74_000L), Triple(past, Place.CAST, 331_000L))
-        for ((heard, where, followed) in cases) {
-            val playback = FakePlayback().apply { playing.value = following(app = station.app).copy(clock = PlaybackClock(74_000, now), durationMs = 236_000) }
+        // A live stream, which says it's 0 long, has no end to be past.
+        data class Case(val heard: Heard.Song, val where: Place, val length: Long, val followed: Long?)
+        val cases = listOf(
+            Case(past, Place.PHONE, 236_000, null), Case(past.copy(offsetMs = 74_000), Place.PHONE, 236_000, 74_000),
+            Case(past, Place.CAST, 236_000, 331_000), Case(past, Place.PHONE, 0, 331_000)
+        )
+        for ((heard, where, length, followed) in cases) {
+            val playback = FakePlayback().apply { playing.value = following(app = station.app).copy(clock = PlaybackClock(74_000, now), durationMs = length) }
             val ears = EarsOnThePhone(heard).apply { heardNearby = heard }
             val model = radioModel(ears, playback, lyricsFinder = finder)
             playback.unnamed.value = station.copy(where = where)
@@ -1753,8 +1758,8 @@ class MainViewModelTest {
             idle()
             model.listen(lyrics = true)
             idle()
-            assertEquals("$where ${heard.offsetMs}", "Fake Song", model.uiState.lyricsFor?.title)
-            assertEquals("$where ${heard.offsetMs}", followed, model.uiState.following?.clock?.positionMs)
+            assertEquals("$where ${heard.offsetMs} $length", "Fake Song", model.uiState.lyricsFor?.title)
+            assertEquals("$where ${heard.offsetMs} $length", followed, model.uiState.following?.clock?.positionMs)
         }
     }
 

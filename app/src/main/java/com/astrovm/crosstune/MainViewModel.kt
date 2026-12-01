@@ -3389,9 +3389,9 @@ internal class MainViewModel(
      * app has it, and past the end of the words, or with none found yet to say it isn't.
      */
     private fun pastWhatPlays(clock: PlaybackClock): Boolean {
+        // A live stream says it's 0 long: that's no length to be past.
         val length = uiState.playingUnnamed.followingForHearing?.durationMs?.takeIf { alongByPhone && it > 0 } ?: return false
-        val at = clock.positionAt(now())
-        return at > length && wordsMs?.let { at > it } != false
+        return clock.positionAt(now()) > maxOf(length, wordsMs ?: 0L)
     }
 
     /**
