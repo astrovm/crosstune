@@ -287,7 +287,7 @@ internal object SungAlignment {
         val heard = heardPieces(sung, songAt).map { it.text to it.ms - HEARD_LATE_MS }
         if (heard.isEmpty()) return emptyMap()
         // A phrase spread over the time it's sung can go on past the next word heard, so the last piece may not be the latest.
-        val from = heard.minOf { it.second } - LINE_OFF_MS
+        val from = heard.first().second - LINE_OFF_MS
         val to = heard.maxOf { it.second } + LINE_OFF_MS
         val near = lines.indices.filter { lines[it].timeMs + shiftMs in from..to }
         val timed = near.flatMapIndexed { at, line -> wordsOf(lines[line], near.getOrNull(at + 1)?.let { lines[it].timeMs }, line) }
@@ -341,7 +341,7 @@ internal object SungAlignment {
      */
     private fun near(heard: List<Pair<String, Long>>, lines: List<LyricLine>, starts: List<Long>): Pair<Long, Int>? {
         // Only the lines near what was heard, so a chorus sung again elsewhere isn't matched to it.
-        val from = heard.minOf { it.second } - MAX_SHIFT_MS
+        val from = heard.first().second - MAX_SHIFT_MS
         val to = heard.maxOf { it.second } + MAX_SHIFT_MS
         val near = lines.filter { it.timeMs in from..to }
         val timed = near.indices.flatMap { line -> wordsOf(near[line], near.getOrNull(line + 1)?.timeMs, line) }
@@ -383,7 +383,7 @@ internal object SungAlignment {
     /** How many words [heard] match the lines timed to be sung while they were heard, however far off each says it is. */
     private fun matchingWhereTimed(heard: List<Pair<String, Long>>, lines: List<LyricLine>): Int {
         val here = lines.filterIndexed { index, line ->
-            line.timeMs <= heard.maxOf { it.second } && (lines.getOrNull(index + 1)?.timeMs ?: Long.MAX_VALUE) > heard.minOf { it.second }
+            line.timeMs <= heard.maxOf { it.second } && (lines.getOrNull(index + 1)?.timeMs ?: Long.MAX_VALUE) > heard.first().second
         }
         val timed = here.indices.flatMap { line -> wordsOf(here[line], here.getOrNull(line + 1)?.timeMs, line) }
         return matched(heard.map { it.first }, timed.map { it.text }).size

@@ -190,12 +190,27 @@ class SungWordsTest {
     @Test
     fun aPhraseSpreadPastTheNextWordHeardStillFindsItsLastLine() {
         // Heard as one word, with the next word 200 ms on: as fast as anyone sings, 160 ms a syllable, the phrase's
-        // second line is sung 10 syllables in, past that word.
+        // second line is sung after the first line's 9 syllables, past that word.
         val lines = listOf(LyricLine(1_000, "あおいそらのしたで"), LyricLine(2_800, "しろいくもがながれる"))
         val late = SungAlignment.HEARD_LATE_MS
         val sung = Sung(0, listOf(HeardWord("あおいそらのしたでしろいくもがながれる", 1_000 + late), HeardWord("うみ", 1_200 + late)))
         val syllableMs = SpokenWords.sungLetters("さ") * SungTiming.SPREAD_LETTER_MS.first
         assertEquals(mapOf(0 to 1_000L, 1 to 1_000 + 9 * syllableMs), SungAlignment.linesMs(sung, fromTheStart, lines, 0))
+    }
+
+    @Test
+    fun aPhraseSpreadPastTheNextWordHeardIsMatchedToTheLinesItReaches() {
+        // 70 syllables the words don't have, then a line's 9, heard as one word with the next word 200 ms on: at
+        // 160 ms a syllable, the line is sung over 11 s after that word, more than the shift looked for.
+        val text = "あおいそらのしたで"
+        val syllableMs = SpokenWords.sungLetters("さ") * SungTiming.SPREAD_LETTER_MS.first
+        fun timedAt(ms: Long) = LyricLine(ms, text, words = text.mapIndexed { at, kana -> TimedWord(ms + at * syllableMs, kana.toString()) })
+        val lineMs = 1_000 + 70 * syllableMs
+        val late = SungAlignment.HEARD_LATE_MS
+        val sung = Sung(0, listOf(HeardWord("ぬ".repeat(70) + text, 1_000 + late), HeardWord("ゑ", 1_200 + late)))
+        assertEquals(0L, SungAlignment.shiftMs(sung, fromTheStart, listOf(timedAt(lineMs))))
+        // Timed a line at a time where it's sung, and word by word 30 s on: its words heard where it's timed keep it there.
+        assertNull(SungAlignment.shiftMs(sung, fromTheStart, listOf(LyricLine(lineMs, text), timedAt(lineMs + 30_000))))
     }
 
     @Test
