@@ -1035,7 +1035,7 @@ class SungTimingTest {
         // Further than two whiles agree, it's another singing; one while finding it there says nothing either.
         assertEquals(listOf(0, 1), sure(point(2, 13_400, 5.9)))
         assertEquals(listOf(0, 1), sure(point(2, 14_000, 6.0, again = false)))
-        // A line heard by fewer words is some of its words found inside it, as a short line can be.
+        // A line written after it and heard by fewer words doesn't count, though one word apart: it would skip more lines.
         assertEquals(listOf(0, 1), sure(point(2, 14_000, 6.0, words = 2)))
         // A line written before it with one word changed counts, however many words are heard: in both plays, the
         // model can mishear the one word they don't share as this line's, and the line before skips fewer lines.
@@ -1061,7 +1061,9 @@ class SungTimingTest {
             listOf(HeardStretch(20_000, 40_000, sung.toList().flatten()), HeardStretch(21_000, 41_000, sung.toList().flatten()))
         val misheard = heardAs(30_000, text[1], "Carry me home along the mountain road")
         assertEquals(mapOf(0 to 24_000L), SungTiming.linesMs(text, twice(sungAt(24_000, text[0]), misheard), 120_000))
-        // Heard as sung, the second line is put, though the fourth has all its words but one.
+        // Heard as sung, the second line is put, though the fourth has all its words but one: written after it, the
+        // fourth would skip a line. The fourth heard as sung is put only once the second is put, or the third heard
+        // (Issue #1396).
         assertEquals(mapOf(0 to 24_000L, 1 to 30_000L), SungTiming.linesMs(text, twice(sungAt(24_000, text[0]), sungAt(30_000, text[1])), 120_000))
         // Sung after the third line, the fourth is put where it's sung, though the second has all its words but one.
         val inOrder = twice(sungAt(24_000, text[0]), sungAt(28_000, text[1]), sungAt(32_000, text[2]), sungAt(35_000, text[3]))
