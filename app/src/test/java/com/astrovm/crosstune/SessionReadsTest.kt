@@ -6,12 +6,14 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
@@ -39,7 +41,7 @@ import org.robolectric.shadows.ShadowMediaSessionManager
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(shadows = [CountedReads.Controller::class, CountedReads.Sessions::class, CountedReads.Metadata::class, CoverBitmap::class])
+@Config(shadows = [CountedReads.Controller::class, CountedReads.Sessions::class, CountedReads.Metadata::class, CountedReads.Audio::class, CoverBitmap::class])
 class SessionReadsTest {
     private val app: Application = ApplicationProvider.getApplicationContext()
     private val sessions = app.getSystemService(MediaSessionManager::class.java)
@@ -154,6 +156,39 @@ class SessionReadsTest {
         assertTrue(counts, CountedReads.states.get() <= 2)
         assertTrue(counts, CountedReads.routes.get() <= 2)
         assertEquals(counts, 0, CountedReads.pictures.get())
+    }
+
+    @Test
+    fun aBurstOfWhatAnAppSaysIsReadOnceForAllTheFollowers() {
+        val followers = followingSpotify()
+        val audio = app.getSystemService(AudioManager::class.java)
+        val heard = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
+        CountedReads.reset()
+        // As Spotify skips a song: what it says, many times at once, each waiting on the main thread to be told, as
+        // Android's threads put it there. Robolectric does too: a session tells its callbacks through their handler.
+        val main = Handler(Looper.getMainLooper())
+        val next = metadata("Save Your Tears", cover = null)
+        repeat(BURST) { at ->
+            val said = state(if (at == BURST - 1) PlaybackState.STATE_PLAYING else PlaybackState.STATE_BUFFERING, 1_000L * at)
+            shadowOf(followers.spotify).setPlaybackState(said)
+            shadowOf(followers.spotify).executeOnPlaybackStateChanged(said)
+            shadowOf(followers.spotify).setMetadata(next)
+            shadowOf(followers.spotify).executeOnMetadataChanged(next)
+            main.post { shadowOf(audio).setActivePlaybackConfigurationsFor(listOf(heard), true) }
+        }
+        idle()
+        val counts = CountedReads.counts()
+        println("A burst of $BURST: $counts")
+        // What the last of it said, as the followers see it.
+        assertEquals("Save Your Tears", followers.home.last()?.metadata?.title)
+        assertEquals("Save Your Tears" to true, followers.plays.last()?.let { it.song.title to it.playing })
+        assertEquals(null, followers.followed.last())
+        // Each session read once for all the followers, as one update is.
+        assertTrue(counts, CountedReads.active.get() <= 1)
+        assertTrue(counts, CountedReads.metadata.get() <= 2)
+        assertTrue(counts, CountedReads.states.get() <= 2)
+        assertTrue(counts, CountedReads.routes.get() <= 2)
+        assertTrue(counts, CountedReads.sounding.get() <= 1)
     }
 
     @Test
@@ -385,11 +420,11 @@ class SessionReadsTest {
         CountedReads.reset()
         readAll()
         readAll()
-        assertEquals("sessions 2, metadata 4, states 2, routes 2, pictures 0", CountedReads.counts())
+        assertEquals("sessions 2, metadata 4, states 2, routes 2, pictures 0, sounding 0", CountedReads.counts())
         assertEquals(listOf(2, 2, 2), listOf(labels, queues, covers))
         CountedReads.reset()
         SessionReads.together { SessionReads.together { readAll() }; readAll() }
-        assertEquals("sessions 1, metadata 1, states 1, routes 1, pictures 0", CountedReads.counts())
+        assertEquals("sessions 1, metadata 1, states 1, routes 1, pictures 0, sounding 0", CountedReads.counts())
         assertEquals(listOf(3, 3, 3), listOf(labels, queues, covers))
         // Done, it's asked again.
         CountedReads.reset()
@@ -401,5 +436,6 @@ class SessionReadsTest {
         const val SPOTIFY = "com.spotify.music"
         const val NOW = 500_000L
         const val PLAYED_AT = 400_000L
+        const val BURST = 20
     }
 }

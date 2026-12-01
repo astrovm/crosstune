@@ -20,8 +20,9 @@ import java.util.concurrent.atomic.AtomicLong
  * picture: Spotify says where it is four times a second, and each of five followers read every session again, a dozen
  * times over, on the main thread, so a timer there fired seconds late (Issue #1370).
  *
- * Reads are kept only [together], on the thread that asked, and only till it's done, so nothing is read from a session
- * any later than before: an update is read when it's told, as it was.
+ * Reads are kept only [together], on the thread that asked, and only till it's done, so nothing kept is older than what
+ * asked for it: the followers read what an update says once it and the others told with it are all told, on the main
+ * thread's next turn ([SharedSessions.soon]), and never keep it past that.
  */
 internal object SessionReads {
     private class Kept {
@@ -32,6 +33,7 @@ internal object SessionReads {
         val queues = HashMap<Pair<MediaSession.Token, Any>, List<MediaSession.QueueItem>?>()
         val labels = HashMap<String, String?>()
         val covers = java.util.IdentityHashMap<MediaMetadata, String?>()
+        var sounding: Boolean? = null
     }
 
     private val kept = ThreadLocal<Kept?>()
@@ -121,6 +123,12 @@ internal object SessionReads {
         return now.covers.once(metadata, read)
     }
 
+    /** Whether the phone plays music now, as [read] asks Android: [android.media.AudioManager.isMusicActive]. */
+    fun sounding(read: () -> Boolean): Boolean {
+        val now = kept.get() ?: return read()
+        return now.sounding ?: read().also { now.sounding = it }
+    }
+
     /** What an app is called, as [read] gives it for [app], by package. */
     fun label(app: String, read: () -> String?): String? {
         val now = kept.get() ?: return read()
@@ -136,8 +144,9 @@ internal val MediaController.playbackStateNow: PlaybackState? get() = SessionRea
 
 /**
  * The app's one watch of the phone's media sessions: one callback on each session, and one listener for which there
- * are, for all its followers of what plays. Each update is told to every follower that listens to it, [SessionReads.together],
- * so they share one read of it. Each follower used to register its own, so each update was read once for each.
+ * are, for all its followers of what plays. Each update is told to every follower that listens to it, and they read what
+ * it says [soon], together, so they share one read of it. Each follower used to register its own, so each update was read
+ * once for each.
  *
  * Followers [listen] and [listenForSessions] as they would register with Android, on the main thread, and stop the
  * same way. Each is told in the order it started listening, as Android tells callbacks.
@@ -166,6 +175,28 @@ internal class SharedSessions(private val sessions: MediaSessionManager) {
                 if (synchronized(lock) { follower in heard }) news(follower)
             }
         }
+    }
+
+    /** What followers asked to run once the callbacks told by then are all told, in the order last asked; see [soon]. */
+    private val asked = LinkedHashSet<Runnable>()
+
+    private val runAsked = Runnable {
+        val now = synchronized(lock) { asked.toList().also { asked.clear() } }
+        SessionReads.together { now.forEach(Runnable::run) }
+    }
+
+    /**
+     * Runs [then] on the main thread's next turn, once however many times it's asked till then, [SessionReads.together]
+     * with all the followers asked for meanwhile. Asked again, it moves after what was asked since. As Spotify skips a
+     * song it says dozens of things at once, and each follower read every session again for each as it was told, a few
+     * hundred calls into Android in a row on the main thread: a timer there fired a second late. Told meanwhile, the
+     * callbacks waiting on the main thread are all told first, so what's read is what the last of them said, or newer.
+     */
+    fun soon(then: Runnable): Unit = synchronized(lock) {
+        val first = asked.isEmpty()
+        asked -= then
+        asked += then
+        if (first) handler.post(runAsked)
     }
 
     private val shared = HashMap<MediaSession.Token, Shared>()

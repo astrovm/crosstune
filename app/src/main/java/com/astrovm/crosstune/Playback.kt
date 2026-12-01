@@ -519,9 +519,14 @@ internal class MediaSessionPlayback(
     private fun MediaController.adEnding(metadata: MediaMetadata?, state: PlaybackState): Boolean =
         synchronized(queueWatchers) { adEnds[sessionToken]?.waitsFor(adItem(metadata, state)) == true }
 
+    /** What the session's ad history makes of what it says now, read from it; see [YouTubeMusicAdEnd]. */
+    private fun MediaController.adStateArrived() = synchronized(queueWatchers) {
+        if (sessionToken in queueWatchers && sessionToken in adEnds) adPlaybackHeard(metadataNow, playbackStateNow)
+    }
+
+    /** Which item in its queue the session says it plays, as [reported]: told, so nothing is read; see [adStateArrived]. */
     private fun MediaController.stateArrived(reported: PlaybackState?) = synchronized(queueWatchers) {
         if (sessionToken !in queueWatchers) return@synchronized
-        if (sessionToken in adEnds) adPlaybackHeard(metadataNow, playbackStateNow)
         if (reported == null || reported.activeQueueItemId == MediaSession.QueueItem.UNKNOWN_ID.toLong()) {
             queueMetadata.remove(sessionToken)
             return@synchronized
@@ -711,11 +716,11 @@ internal class MediaSessionPlayback(
                 }
             }
         }
+        // What the followed app says is read once all it said with it is told: see SharedSessions.soon.
+        val steady = Runnable { guard.act { trySend(followed?.let(::steadily)) } }
         val callback = object : MediaController.Callback() {
             // What it plays next.
-            override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) {
-                trySend(followed?.let(::steadily))
-            }
+            override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) = shared.soon(steady)
         }
         fun pick(controllers: List<MediaController>) = SessionReads.together { guard.act {
             val playing = controllerToFollow(song, controllers, app, token, session)
@@ -727,12 +732,13 @@ internal class MediaSessionPlayback(
                     clocks.switchTo(playing)
                     shared.listen(playing, callback)
                     // An app's shuffle and repeat aren't in what Android says of how it plays, so they're watched apart.
-                    modesWatched = playing?.let { app -> modes.watch(app, handler) { trySend(steadily(app)) } } ?: {}
+                    modesWatched = playing?.let { app -> modes.watch(app, handler) { shared.soon(steady) } } ?: {}
                 }
                 trySend(playing?.let(::steadily))
             }
         } }
         val refreshQueue = queueRefresh(guard, { watched }) { pick(watched) }
+        val picked = Runnable { pick(watched); guard.act { scheduleQueueRefresh(watched, refreshQueue) } }
         // An app moving on to another song, e.g. YouTube from an ad to the video, may now play it, or no longer.
         fun watch(controllers: List<MediaController>) = guard.act {
             val before = renamed
@@ -740,14 +746,16 @@ internal class MediaSessionPlayback(
             unregisterQueues(before)
             watched = controllers
             try { controllers.forEach { controller ->
+                val metadataHeard = Runnable { guard.act { controller.metadataArrived() } }
+                val stateHeard = Runnable { guard.act { controller.adStateArrived() } }
                 val callback = object : MediaController.Callback() {
                     override fun onMetadataChanged(metadata: MediaMetadata?) {
-                        controller.metadataArrived()
-                        pick(watched)
-                        scheduleQueueRefresh(watched, refreshQueue)
+                        shared.soon(metadataHeard)
+                        shared.soon(picked)
                     }
                     override fun onPlaybackStateChanged(state: PlaybackState?) {
                         controller.stateArrived(state)
+                        shared.soon(stateHeard)
                         clockLog.note("media_report", now) {
                             put("observer", clockObserver)
                             put("app", controller.packageName)
@@ -762,8 +770,7 @@ internal class MediaSessionPlayback(
                             }
                         }
                         // A session may first report playback state without changing its title or joining the active list again.
-                        pick(watched)
-                        scheduleQueueRefresh(watched, refreshQueue)
+                        shared.soon(picked)
                     }
                 }
                 shared.listen(controller, callback)
@@ -774,7 +781,9 @@ internal class MediaSessionPlayback(
             // Started while a session waits, as on an ad's end, it's told when the wait's over too.
             scheduleQueueRefresh(watched, refreshQueue)
         }
-        val changed = MediaSessionManager.OnActiveSessionsChangedListener { watch(it.orEmpty()) }
+        var listed: List<MediaController> = emptyList()
+        val relisted = Runnable { watch(listed) }
+        val changed = MediaSessionManager.OnActiveSessionsChangedListener { listed = it.orEmpty(); shared.soon(relisted) }
         // Without the user's say-so, e.g. taken back meanwhile, Android shows none, and says so by throwing.
         val watching = runCatching {
             shared.listenForSessions(changed, listener)
@@ -1161,7 +1170,7 @@ internal class MediaSessionPlayback(
      * played on a computer, the phone itself stays quiet.
      */
     private fun playingApps(): List<MediaController> {
-        val sounding = audio.isMusicActive
+        val sounding = SessionReads.sounding(audio::isMusicActive)
         val all = if (hasAccess()) runCatching { activeSessions() }.getOrNull() else null
         val eligible = all.orEmpty().filter { it.packageName != context.packageName && !it.leftBehind() }
         val playing = eligible.filter { it.playbackStateNow?.state == PlaybackState.STATE_PLAYING && (sounding || it.remote()) }
@@ -1266,13 +1275,10 @@ internal class MediaSessionPlayback(
         val guard = ObserverGuard { isActive }
         fun update() { trySend(SessionReads.together(read)) }
         val refreshQueue = queueRefresh(guard, { watched.map { it.first } }, ::update)
-        val refreshCover = Runnable { if (isActive) update() }
-        val coverChanges = launch {
-            covers.updates.collect {
-                handler.removeCallbacks(refreshCover)
-                handler.post(refreshCover)
-            }
-        }
+        // What the sessions say is read once all they said with it is told: see SharedSessions.soon.
+        val told = Runnable { guard.act(::update) }
+        val moved = Runnable { guard.act { update(); scheduleQueueRefresh(watched.map { it.first }, refreshQueue) } }
+        val coverChanges = launch { covers.updates.collect { shared.soon(told) } }
         fun watch(controllers: List<MediaController>) = guard.act {
             val before = watched
             watched = emptyList()
@@ -1280,21 +1286,22 @@ internal class MediaSessionPlayback(
             try { controllers.forEach { controller ->
                 // Metadata can change while no screen was watching this session.
                 covers.forget(controller.sessionToken)
+                val metadataHeard = Runnable { guard.act { controller.metadataArrived() } }
+                val stateHeard = Runnable { guard.act { controller.adStateArrived() } }
                 val callback = object : MediaController.Callback() {
                     override fun onMetadataChanged(metadata: MediaMetadata?) {
-                        controller.metadataArrived()
                         covers.forget(controller.sessionToken)
-                        update()
-                        scheduleQueueRefresh(watched.map { it.first }, refreshQueue)
+                        shared.soon(metadataHeard)
+                        shared.soon(moved)
                     }
                     override fun onPlaybackStateChanged(state: PlaybackState?) {
                         controller.stateArrived(state)
-                        update()
-                        scheduleQueueRefresh(watched.map { it.first }, refreshQueue)
+                        shared.soon(stateHeard)
+                        shared.soon(moved)
                     }
-                    override fun onAudioInfoChanged(info: MediaController.PlaybackInfo) = update()
-                    override fun onSessionDestroyed() { covers.forget(controller.sessionToken); update() }
-                    override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) = update()
+                    override fun onAudioInfoChanged(info: MediaController.PlaybackInfo) = shared.soon(told)
+                    override fun onSessionDestroyed() { covers.forget(controller.sessionToken); shared.soon(told) }
+                    override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) = shared.soon(told)
                 }
                 shared.listen(controller, callback)
                 watchQueue(controller)
@@ -1303,12 +1310,14 @@ internal class MediaSessionPlayback(
             update()
             scheduleQueueRefresh(watched.map { it.first }, refreshQueue)
         }
-        val changed = MediaSessionManager.OnActiveSessionsChangedListener { watch(it.orEmpty()) }
+        var listed: List<MediaController> = emptyList()
+        val relisted = Runnable { watch(listed) }
+        val changed = MediaSessionManager.OnActiveSessionsChangedListener { listed = it.orEmpty(); shared.soon(relisted) }
         // Audio can fall silent before a player updates its session, or start after it says PLAYING.
         val sounding = object : AudioManager.AudioPlaybackCallback() {
-            override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) = update()
+            override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) = shared.soon(told)
         }
-        launch { radioNotices.collect { update() } }
+        launch { radioNotices.collect { shared.soon(told) } }
         val watching = runCatching {
             shared.listenForSessions(changed, listener)
             audio.registerAudioPlaybackCallback(sounding, handler)
@@ -1318,7 +1327,6 @@ internal class MediaSessionPlayback(
         awaitClose {
             guard.close {
                 coverChanges.cancel()
-                handler.removeCallbacks(refreshCover)
                 handler.removeCallbacks(refreshQueue)
                 shared.stopListeningForSessions(changed)
                 audio.unregisterAudioPlaybackCallback(sounding)

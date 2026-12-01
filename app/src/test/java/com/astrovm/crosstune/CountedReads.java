@@ -4,6 +4,7 @@ import static org.robolectric.util.reflector.Reflector.reflector;
 
 import android.content.ComponentName;
 import android.graphics.Bitmap;
+import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
@@ -19,6 +20,7 @@ import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.RealObject;
 import org.robolectric.annotation.Resetter;
+import org.robolectric.shadows.ShadowAudioManager;
 import org.robolectric.shadows.ShadowMediaController;
 import org.robolectric.shadows.ShadowMediaSessionManager;
 import org.robolectric.util.reflector.Direct;
@@ -26,7 +28,8 @@ import org.robolectric.util.reflector.ForType;
 
 /**
  * The calls into Android's session service that reading a session takes on a phone, counted: which sessions there are,
- * each one's metadata, playback state and where it plays, and each cover picture taken out of its metadata. Like a phone,
+ * each one's metadata, playback state and where it plays, and each cover picture taken out of its metadata; and the
+ * call into its audio service that asks whether music plays. Like a phone,
  * each metadata read is a new copy, with a new picture, as Binder makes one for each (Issue #1370).
  */
 public final class CountedReads {
@@ -35,6 +38,7 @@ public final class CountedReads {
     static final AtomicInteger states = new AtomicInteger();
     static final AtomicInteger routes = new AtomicInteger();
     static final AtomicInteger pictures = new AtomicInteger();
+    static final AtomicInteger sounding = new AtomicInteger();
     /** Set while a copy is made, which a phone makes in Binder, not by reading its picture. */
     private static final ThreadLocal<Boolean> copying = ThreadLocal.withInitial(() -> false);
     /** Run with the app's package after each metadata read on the thread that sets it, as a read that's late to return. */
@@ -50,10 +54,11 @@ public final class CountedReads {
         states.set(0);
         routes.set(0);
         pictures.set(0);
+        sounding.set(0);
     }
 
     static String counts() {
-        return "sessions " + active.get() + ", metadata " + metadata.get() + ", states " + states.get() + ", routes " + routes.get() + ", pictures " + pictures.get();
+        return "sessions " + active.get() + ", metadata " + metadata.get() + ", states " + states.get() + ", routes " + routes.get() + ", pictures " + pictures.get() + ", sounding " + sounding.get();
     }
 
     private static final String[] PICTURES = {MediaMetadata.METADATA_KEY_ART, MediaMetadata.METADATA_KEY_ALBUM_ART, MediaMetadata.METADATA_KEY_DISPLAY_ICON};
@@ -137,6 +142,16 @@ public final class CountedReads {
         public static void reset() {
             listening.clear();
             ShadowMediaSessionManager.reset();
+        }
+    }
+
+    @Implements(AudioManager.class)
+    public static class Audio extends ShadowAudioManager {
+        @Implementation
+        @Override
+        protected boolean isMusicActive() {
+            sounding.incrementAndGet();
+            return super.isMusicActive();
         }
     }
 

@@ -512,10 +512,9 @@ class PlaybackTest {
     }
 
     @Test
-    fun closingHomeRemovesARefreshPostedForCoverChanges() {
+    fun closingHomeStopsHearingOfSavedCovers() {
         allow()
         val source = MediaSessionPlayback(app, now = { NOW }, modes = modes, radioNotices = radioNotices)
-        val handler = MediaSessionPlayback::class.java.getDeclaredField("handler").apply { isAccessible = true }.get(source) as android.os.Handler
         val covers = MediaSessionPlayback::class.java.getDeclaredField("covers").apply { isAccessible = true }.get(source)
         val changed = covers.javaClass.getDeclaredField("changed").apply { isAccessible = true }.get(covers)
         val subscribers = changed.javaClass.getMethod("getSubscriptionCount").apply { isAccessible = true }.invoke(changed) as kotlinx.coroutines.flow.StateFlow<*>
@@ -524,20 +523,7 @@ class PlaybackTest {
         collecting += home
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(before + 1, subscribers.value)
-        val current = changed.javaClass.getMethod("getValue").apply { isAccessible = true }.invoke(changed) as Long
-        changed.javaClass.getMethod("setValue", Any::class.java).apply { isAccessible = true }.invoke(changed, current + 1)
-        val queue = Looper.getMainLooper().queue
-        val head = android.os.MessageQueue::class.java.getDeclaredField("mMessages").apply { isAccessible = true }
-        val next = android.os.Message::class.java.getDeclaredField("next").apply { isAccessible = true }
-        val pending = mutableListOf<Runnable>()
-        var message = head.get(queue) as? android.os.Message
-        while (message != null) {
-            if (message.target == handler) message.callback?.let(pending::add)
-            message = next.get(message) as? android.os.Message
-        }
-        assertTrue(pending.isNotEmpty())
         home.cancel()
-        assertTrue(pending.none(handler::hasCallbacks))
         assertEquals(before, subscribers.value)
     }
 
@@ -2054,12 +2040,15 @@ class PlaybackTest {
             val before = recorded(PlaybackState.STATE_PLAYING, at, 26, 0)
             shadowOf(music).setPlaybackState(before)
             shadowOf(music).callbacks.toList().forEach { it.onPlaybackStateChanged(before) }
+            shadowOf(Looper.getMainLooper()).idle()
             val next = MediaMetadata.Builder(music.metadata).putLong(MediaMetadata.METADATA_KEY_DURATION, 40_000L + index * 20_000L).build()
             shadowOf(music).setMetadata(next)
             secondCallbacks.forEach { it.onMetadataChanged(next) }
+            shadowOf(Looper.getMainLooper()).idle()
             val playing = recorded(PlaybackState.STATE_PLAYING, at + 500, 26, 0)
             shadowOf(music).setPlaybackState(playing)
             shadowOf(music).callbacks.toList().forEach { it.onPlaybackStateChanged(playing) }
+            shadowOf(Looper.getMainLooper()).idle()
             assertEquals(at + 500, first.now().clock.startedAt())
             at += 500
         }
@@ -2081,15 +2070,19 @@ class PlaybackTest {
             shadowOf(music).setPlaybackState(provisional)
             // The first follower misses the first transition entirely, then hears the second for the same title.
             secondCallbacks.forEach { it.onPlaybackStateChanged(provisional) }
+            shadowOf(Looper.getMainLooper()).idle()
             val next = MediaMetadata.Builder(music.metadata).putLong(MediaMetadata.METADATA_KEY_DURATION, 40_000L + index * 20_000L).build()
             shadowOf(music).setMetadata(next)
             secondCallbacks.forEach { it.onMetadataChanged(next) }
+            shadowOf(Looper.getMainLooper()).idle()
             if (index == 1) firstCallbacks.forEach { it.onQueueChanged(mutableListOf()) }
+            shadowOf(Looper.getMainLooper()).idle()
             at += 250
             val playing = recorded(PlaybackState.STATE_PLAYING, at, 26, 0)
             shadowOf(music).setPlaybackState(playing)
             val callbacks = if (index == 0) secondCallbacks else followers(music)
             callbacks.forEach { it.onPlaybackStateChanged(playing) }
+            shadowOf(Looper.getMainLooper()).idle()
         }
         assertEquals(at, first.now().clock.startedAt())
     }
@@ -2206,11 +2199,13 @@ class PlaybackTest {
         shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW + 300, 26, 1_500))
         val old = recorded(PlaybackState.STATE_PLAYING, NOW - 1_500, 26, 0)
         shadowOf(music).callbacks.toList().forEach { it.onPlaybackStateChanged(old) }
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(1_500, seen.now().clock.positionAt(NOW + 300))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS))
         assertEquals(1_500, seen.now().clock.positionAt(NOW + 300))
         shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW + 1_800, 26, 0))
         shadowOf(music).callbacks.toList().forEach { it.onQueueChanged(mutableListOf()) }
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(PlaybackClock(0, NOW + 1_800), seen.now().clock)
         music.isAt(PlaybackState.STATE_PLAYING, NOW + 2_000, 26, afterMs = 200)
         assertEquals(PlaybackClock(0, NOW + 1_800), seen.now().clock)
@@ -2368,6 +2363,7 @@ class PlaybackTest {
         shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW + 500, 26, 0))
         val old = recorded(PlaybackState.STATE_PLAYING, NOW, 26, 0)
         shadowOf(music).callbacks.toList().forEach { it.onPlaybackStateChanged(old) }
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(NOW + 500, seen.now().clock.startedAt())
     }
 
@@ -5513,7 +5509,7 @@ class PlaybackTest {
     }
 
     @Test
-    fun aCoverRefreshPostedAfterClosingCannotReadPlaybackAgain() {
+    fun aReadAskedForBeforeClosingCannotReadPlaybackAgain() {
         allow()
         sounding()
         val reads = java.util.concurrent.atomic.AtomicInteger()
@@ -5521,25 +5517,17 @@ class PlaybackTest {
             reads.incrementAndGet()
             MusicMetadata(title, artist)
         })
-        val callbacks = java.util.concurrent.LinkedBlockingQueue<Runnable>()
-        val held = object : android.os.Handler(Looper.getMainLooper()) {
-            override fun sendMessageAtTime(message: android.os.Message, uptimeMillis: Long): Boolean {
-                message.callback?.let { callbacks.add(it); return true }
-                return super.sendMessageAtTime(message, uptimeMillis)
-            }
-        }
-        MediaSessionPlayback::class.java.getDeclaredField("handler").apply { isAccessible = true }.set(source, held)
         val controller = player("com.example.player", "Player", "First Song", "Fake Artist", album = "Fake Album")
         shadowOf(sessions).addController(controller)
         val job = CoroutineScope(Dispatchers.Unconfined).launch { source.nowPlayingUpdates().collect {} }
         collecting += job
         shadowOf(Looper.getMainLooper()).idle()
-        val late = requireNotNull(callbacks.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+        val before = reads.get()
+        // The app says something, read on the main thread's next turn, and the screen closes before then.
+        shadowOf(controller).setMetadata(MediaMetadata.Builder(controller.metadata).putString(MediaMetadata.METADATA_KEY_TITLE, "Next Song").build())
+        shadowOf(controller).callbacks.toList().forEach { it.onQueueChanged(null) }
         job.cancel()
         shadowOf(Looper.getMainLooper()).idle()
-        val before = reads.get()
-        shadowOf(controller).setMetadata(MediaMetadata.Builder(controller.metadata).putString(MediaMetadata.METADATA_KEY_TITLE, "Next Song").build())
-        late.run()
         assertEquals(before, reads.get())
     }
 
@@ -6288,10 +6276,12 @@ class PlaybackTest {
         assertNull(checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.shuffle)
         modes.on = false
         modes.watching.single()()
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(false, checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.shuffle)
         // Turned on in the app, it shows at once, though nothing else changed.
         modes.on = true
         modes.watching.single()()
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(true, checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.shuffle)
 
         playback.shuffle(song, on = false)
@@ -6323,6 +6313,7 @@ class PlaybackTest {
         // Changed in the app, it shows at once, though nothing else changed.
         modes.repeats = Repeat.ONE
         modes.watching.single()()
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(Repeat.ONE, checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.repeat)
 
         playback.repeat(song, Repeat.ALL)
@@ -6603,6 +6594,7 @@ class PlaybackTest {
         shadowOf(youTubeMusic).setPlaybackState(queued(PlaybackState.STATE_PLAYING, 107))
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Other", "Band", album = "Album"))
         shadowOf(sessions).addController(youTubeMusic)
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Blinding Lights" to 107L, seen.last()?.let { it.song.title to it.queueId })
         assertEquals(true, seen.last()?.playing)
         // Paused it still plays it, though not now; stopped, it plays nothing.
@@ -6619,6 +6611,7 @@ class PlaybackTest {
         queues[music] = listOf(item(155), item(108), item(143))
         // Seen again as the queue changes, as TIDAL puts a song there after it starts playing it.
         shadowOf(youTubeMusic).getCallbacks().forEach { it.onQueueChanged(queues[music]) }
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(155L, seen.last()?.previousId)
         shadowOf(youTubeMusic).setPlaybackState(queued(PlaybackState.STATE_PLAYING, 155))
         assertNull(runBlocking { playback.plays(music).first() }?.previousId)
