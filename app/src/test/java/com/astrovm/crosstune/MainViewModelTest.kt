@@ -14,6 +14,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Looper
 import android.os.SystemClock
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -110,10 +111,20 @@ class MainViewModelTest {
 
     private fun prefs() = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
 
-    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+    /**
+     * Runs what's due on the main thread. First it says what state changed, as Compose does each frame in the app:
+     * with no screen here, a wait on the state through `snapshotFlow` would otherwise never hear of a change.
+     */
+    private fun idle() {
+        Snapshot.sendApplyNotifications()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
 
-    /** Lets [ms] pass for what waits on the clock. */
-    private fun pass(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+    /** Lets [ms] pass for what waits on the clock, once what changed is said as in [idle]. */
+    private fun pass(ms: Long) {
+        Snapshot.sendApplyNotifications()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+    }
 
     private fun model(
         playback: PlaybackSource? = null,
@@ -6131,6 +6142,20 @@ class MainViewModelTest {
         // Closed with none picked, the card's app has its link found, ready to open or share.
         model.dismissDestinationPicker()
         until("the link for the card's app") { model.uiState.destinationUrls[ytMusic] != null }
+    }
+
+    @Test
+    fun aSongFoundBeforeAndroidSaysWhichAppsThereAreStillAsksWhereToOpenIt() {
+        // Shared from the app links go to, the song is found before Android has said which apps are on the phone.
+        prefs().edit().putString("default_target", "SPOTIFY").putBoolean("links_in_crosstune", false).commit()
+        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage("Made Up Tune", "Made Up Group · Song · 1999")) }
+        val model = model()
+        model.resolveIncoming("https://open.spotify.com/track/0madeUpTrackId0000000b")
+        until("the song") { model.uiState.result != null }
+        assertFalse(model.uiState.showDestinationPicker)
+        // Once it has, the apps to open it in show.
+        model.refreshSystemState()
+        until("the apps to open it in") { model.uiState.showDestinationPicker }
     }
 
     @Test
