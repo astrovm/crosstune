@@ -4551,6 +4551,22 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongAnotherBuildOfTheAppAskedPlaysIsntTakenForIt() {
+        val playback = FakePlayback().apply { access = true }
+        // Both builds of YouTube Music are on the phone, and the one asked is the official one.
+        shadowOf(app.packageManager).installPackage(installedApp(morpheMusic, "YouTube Music"))
+        val model = ytMusicModel(playback)
+        model.playResult()
+        idle()
+        assertEquals(ytMusic, playback.songsAsked.single().second)
+        // The other build plays the song: not the app asked, so that one's opened on it.
+        appPlays(playback, packageName = morpheMusic)
+        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        until("opened there") { playback.opened.isNotEmpty() }
+        assertEquals(ytMusic to ytLink, playback.opened.single())
+    }
+
+    @Test
     fun aSongAskedOfItsAppPlaysInThePlayerAndOnlyOpensTheAppWhenItWouldNot() {
         val playback = FakePlayback().apply { access = true }
         val model = ytMusicModel(playback, packageName = morpheMusic)
