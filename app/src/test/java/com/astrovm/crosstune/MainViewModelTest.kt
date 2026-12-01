@@ -4790,6 +4790,28 @@ class MainViewModelTest {
     }
 
     @Test
+    fun anAdUnderTheSongsNameJustAfterItStartsIsntTheSongAfterAPlayTap() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        val model = ytMusicModel(playback)
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        // It plays, and a moment on an ad starts under the song's name, as YouTube Music's free plan does, with the song
+        // waiting at its start.
+        appPlays(playback)
+        pass(300)
+        playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = false), "Music", canSeek = true, appPackage = ytMusic, ad = true)
+        pass(4_700 - 1)
+        assertEquals(0, playback.cameBack)
+        // Then the song itself, played on for a moment.
+        pass(1)
+        appPlays(playback)
+        pass(SONG_HELD_MS - 1)
+        assertEquals(0, playback.cameBack)
+        pass(1)
+        until("came back") { playback.cameBack == 1 }
+    }
+
+    @Test
     fun aSongTheAppGoesOnFromAtOnceIsntLearnedAsTheLinksSongAfterAPlayTap() {
         val spotify = MusicService.SPOTIFY.packageName
         val next = MusicMetadata("Next Song", "Someone Else")

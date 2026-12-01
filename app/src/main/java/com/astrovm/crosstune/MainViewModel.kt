@@ -2280,7 +2280,8 @@ internal class MainViewModel(
     /**
      * What [app] is seen, [withinMs], to do: to have [song], or, whatever the app names it, to have gone on to play
      * something other than what it played when asked. Null if neither. With [mustPlay], the song has to play, and either
-     * has to stay so for [SONG_HELD_MS], the song playing or paused, with no ad and no break.
+     * has to stay so for [SONG_HELD_MS], with no ad and no break: the song itself playing or paused, the other one
+     * playing, as only what plays is named so.
      */
     private suspend fun seenPlaying(source: PlaybackSource, song: MusicMetadata, app: String?, link: String, mustPlay: Boolean, withinMs: Long = LOAD_SONG_MS): Seen? {
         val over = uiState.player?.over
@@ -2291,8 +2292,13 @@ internal class MainViewModel(
         val (following, playing) = withTimeoutOrNull(withinMs) {
             val both = combine(source.follow(song), source.nowPlayingUpdates(), ::Pair)
             // Played, then on it for a moment, paused or not: Spotify says an ad's playing state under the next song's name a
-            // moment before it marks the ad, see [SONG_HELD_MS]. A pause the user makes then is still the song.
-            if (mustPlay) both.firstHeld(SONG_HELD_MS, keeps = seen, starts = { (following, _) -> following?.clock?.playing != false }) else both.first(seen)
+            // moment before it marks the ad, see [SONG_HELD_MS]. A pause the user makes then is still the song, but an ad
+            // under its name, as YouTube Music's, isn't.
+            if (mustPlay) {
+                both.firstHeld(SONG_HELD_MS, keeps = { seen(it) && it.first?.ad != true }, starts = { (following, _) -> following?.clock?.playing != false })
+            } else {
+                both.first(seen)
+            }
         } ?: return null
         // Seen to go on to it from another song, that's what the app calls the song at that link. Not from nothing, as an
         // app may show what it played last a moment first.
