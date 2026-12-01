@@ -1035,6 +1035,29 @@ class TvPlayTest {
     }
 
     @Test
+    fun onAPhoneAnAppStillLoadingAsCrosstuneComesBackIsWatchedFromWhenItPlays() {
+        phone = Phone.OTHER
+        shadowOf(app.packageManager).installPackage(installedApp(morpheMusic, "YouTube Music"))
+        playback.running = emptySet()
+        playback.startsInBackground = false
+        launch()
+        click(play)
+        waitUntil { playback.opened.size == 1 }
+        playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(800))
+        // It loads a moment, not playing, as Crosstune comes back: no pause of the user's, so it's still watched.
+        playback.playing.value = Following(PlaybackClock(800, SystemClock.elapsedRealtime(), playing = false), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(SONG_HELD_MS - 800))
+        waitUntil { playback.cameBack == 1 }
+        playback.playing.value = Following(PlaybackClock(800, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        composeRule.waitForIdle()
+        assertTrue(playback.broughtToFront.isEmpty())
+        // Left, it stops, as it only plays in front: it's brought back there, covered, to play on.
+        playback.playing.value = Following(PlaybackClock(1_500, SystemClock.elapsedRealtime(), playing = false), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        waitUntil { playback.broughtToFront.size == 1 }
+    }
+
+    @Test
     fun onAPhoneAnAppThatLetsGoOfTheSongOnceLeftIsBroughtBackCoveredToo() {
         phone = Phone.OTHER
         shadowOf(app.packageManager).installPackage(installedApp(morpheMusic, "YouTube Music"))

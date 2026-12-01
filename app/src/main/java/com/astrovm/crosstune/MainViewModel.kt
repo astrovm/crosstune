@@ -41,7 +41,6 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -2326,11 +2325,10 @@ internal class MainViewModel(
         val source = playback ?: return
         if (uiState.coveringApp) return
         viewModelScope.launchKept({ leftJob = it }) {
-            // Stopped, or let go of altogether, as YouTube does, and not waiting under an ad, which YouTube Music plays on as if it were the song.
-            // Not already so as Crosstune comes back: that's the user's pause, made while the app was in front.
-            val stopped = withTimeoutOrNull(START_MS) {
-                source.follow(song).dropWhile { it == null }.map { it == null || !it.clock.playing && !it.ad }.withIndex().first { it.value }.index > 0
-            }
+            // Stopped once it plays, or let go of altogether, as YouTube does, and not waiting under an ad, which YouTube Music
+            // plays on as if it were the song. Not playing yet as Crosstune comes back, as still loading or paused by the user
+            // with the app in front, it's watched from when it plays: a song the user paused is left so.
+            val stopped = withTimeoutOrNull(START_MS) { source.follow(song).dropWhile { it == null || !it.clock.playing }.first { it == null || !it.clock.playing && !it.ad }; true }
             if (stopped == true) source.playPause(song, true)
         }
     }
