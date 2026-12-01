@@ -183,7 +183,8 @@ class PlaybackTest {
     fun aSongSpotifyRecommendsKeepsAllItsArtists() {
         allow()
         sounding()
-        // Spotify gives the first artist alone as the album artist, and all of them before the words.
+        // Measured with one artist only (Issue #1341); a song whose first artist is the album artist keeps all of them.
+        // One whose first artist isn't keeps the words (Issue #1405).
         spotifyRecommends("Daft Punk, Pharrell Williams • Te recomendamos esto", "Daft Punk")
         assertEquals("Daft Punk, Pharrell Williams", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
     }
@@ -203,6 +204,62 @@ class PlaybackTest {
         assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
         says(music, "Kira • Lumen", "Kira", recommended = null)
         assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+    }
+
+    @Test
+    fun aRecommendedArtistWithADotInTheNameLosesOnlyTheWords() {
+        allow()
+        sounding()
+        spotifyRecommends("Kira • Lumen • Recommended for you", "Kira")
+        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+    }
+
+    @Test
+    fun anotherAppsSongWithSpotifysMarkKeepsItsArtist() {
+        allow()
+        sounding()
+        // Only Spotify's mark is Spotify's: another app saying the same is taken as it says it.
+        val music = player("com.example.player", "Player", "Technologic", "Daft Punk • Recommended for you", album = "Human After All")
+        says(music, "Daft Punk • Recommended for you", "Daft Punk")
+        shadowOf(sessions).addController(music)
+        assertEquals("Daft Punk • Recommended for you", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+    }
+
+    @Test
+    @Config(sdk = [30])
+    fun extrasThatCantBeReadLeaveTheArtistWhole() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
+        // Spotify's extras with one of its own things in them, read where its class isn't, as Crosstune reads them.
+        val parcel = android.os.Parcel.obtain()
+        parcel.writeBundle(android.os.Bundle().apply {
+            putBoolean("com.spotify.music.extra.IS_RECOMMENDATION", true)
+            putParcelable("thing", SpotifysOwn())
+        })
+        parcel.setDataPosition(0)
+        val unreadable = parcel.readBundle(object : ClassLoader(null) {})
+        parcel.recycle()
+        // Before Android 13 the first read unparcels them all, and throws.
+        org.junit.Assert.assertThrows(android.os.BadParcelableException::class.java) {
+            android.os.Bundle(unreadable).getBoolean("com.spotify.music.extra.IS_RECOMMENDATION")
+        }
+        shadowOf(music).setPlaybackState(PlaybackState.Builder(music.playbackState).setExtras(unreadable).build())
+        assertEquals("Daft Punk • Recommended for you", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+    }
+
+    /** A thing of Spotify's own in its extras, of a class Crosstune doesn't have. */
+    class SpotifysOwn : android.os.Parcelable {
+        override fun describeContents() = 0
+        override fun writeToParcel(dest: android.os.Parcel, flags: Int) = dest.writeInt(1)
+
+        companion object {
+            @JvmField
+            val CREATOR = object : android.os.Parcelable.Creator<SpotifysOwn> {
+                override fun createFromParcel(source: android.os.Parcel) = SpotifysOwn().also { source.readInt() }
+                override fun newArray(size: Int) = arrayOfNulls<SpotifysOwn>(size)
+            }
+        }
     }
 
     @Test

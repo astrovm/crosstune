@@ -415,14 +415,18 @@ internal class MediaSessionPlayback(
 
     /**
      * Who sings what [metadata] is of. Spotify names a song it picked by itself, after an album ends, "Daft Punk •
-     * Recommended for you", in the phone's language, and marks it [RECOMMENDATION]; who sings it alone is its album
-     * artist, "Daft Punk", or the first of a song's artists. So the part after the last " • " is cut only from a song
-     * marked so, and only when what's left still starts with the album artist: "Daft Punk, Pharrell Williams" keeps
-     * both, and an artist with a "•" in the name stays whole (Issue #1341).
+     * Recommended for you", in the phone's language, and marks it [RECOMMENDATION]. On the one song measured, by one
+     * artist, its album artist was "Daft Punk" alone (Issue #1341). So the part after the last " • " is cut only from a
+     * song marked so, and only when what's left still starts with the album artist: an artist with a "•" in the name
+     * stays whole. A song whose first artist isn't the album artist keeps the words (Issue #1405).
      */
     private fun MediaController.artistOf(metadata: MediaMetadata): String {
         val artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
-        val recommended = playbackState?.extras?.getBoolean(RECOMMENDATION) == true
+        // Only Spotify marks it, and the mark is another binder call on a path asked of many times per change.
+        if (MusicService.ofPackage(packageName) != MusicService.SPOTIFY) return artist
+        // Another app's extras: before Android 13 the first read unparcels them all, and one of a class Crosstune doesn't
+        // have throws, which would end the flow that asked.
+        val recommended = runCatching { playbackState?.extras?.getBoolean(RECOMMENDATION) }.getOrNull() == true
         val alone = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)?.takeIf { it.isNotBlank() }
         if (!recommended || alone == null) return artist
         return artist.substringBeforeLast(RECOMMENDED_AFTER, "").takeIf { it.startsWith(alone) } ?: artist
@@ -1257,7 +1261,7 @@ internal class MediaSessionPlayback(
     /** What plays, as the app names it. */
     private fun MediaController.named(): MusicMetadata? =
         metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
-            ?.let { title -> MusicMetadata(title, metadata?.let { artistOf(it) }.orEmpty()) }
+            ?.let { MusicMetadata(it, metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()) }
 
     /** Stopped or paused at its song's end, where it said it is. */
     private fun MediaController.ended(): Boolean {
@@ -1345,7 +1349,7 @@ internal class MediaSessionPlayback(
         if (controller.packageName == RadioGarden.PACKAGE) return null
         val metadata = controller.metadata ?: return null
         val title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
-        val artist = controller.artistOf(metadata)
+        val artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
         // A dash in a browser tab or stream title can look like an artist and song. For recognition,
         // use the audio when the session only supplies that title.
         if (forRecognition && MetadataParsers.noArtist(artist)) return null
