@@ -26,11 +26,16 @@ import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import androidx.test.core.app.ApplicationProvider
@@ -6430,6 +6435,82 @@ class PlaybackTest {
         // It stops shuffling, and says so to Crosstune's player of it, though its session's playback state stays the same.
         own.shuffles = false
         shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(false, seen.last()?.shuffle)
+    }
+
+    @Test
+    fun clearingTheViewModelReleasesItsConnectionsWhileSpotifyStillPlays() {
+        val looper = shadowOf(Looper.getMainLooper())
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = 1L shl 21)
+        val youtube = player("com.google.android.apps.youtube.music", "YouTube Music", song.title, song.artist, actions = 1L shl 21)
+        val connected = OwnPlayer(shuffles = true)
+        var answer: ((Player) -> Unit)? = null
+        val modes = SessionModes(app) { token, give ->
+            if (token == spotify.sessionToken) give(connected) else answer = give
+        }
+        val source = MediaSessionPlayback(app, modes = modes)
+        val store = ViewModelStore()
+        val client = FakeSpotify().client()
+        ViewModelProvider.create(store, viewModelFactory {
+            initializer {
+                MainViewModel(
+                    LinkResolver(client), ExactMatcher(client),
+                    playback = object : PlaybackSource by source {},
+                    preferences = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE),
+                    interception = LinkInterception(app),
+                    artwork = ArtworkLoader(client), listener = SongHearing { Heard.Nothing }, phone = Phone.OTHER,
+                    mayCapture = { false },
+                )
+            }
+        })[MainViewModel::class]
+        assertEquals(true, modes.shuffles(spotify))
+        assertNull(modes.shuffles(youtube))
+        looper.idle()
+        assertEquals(listOf(1, 1), listOf(followers(spotify).size, followers(youtube).size))
+        assertEquals(2, modes.sessions())
+
+        store.clear()
+        looper.idle()
+        val late = OwnPlayer(shuffles = false)
+        checkNotNull(answer)(late)
+
+        assertEquals(listOf(true, true), listOf(connected.released, late.released))
+        assertEquals(listOf(0, 0), listOf(followers(spotify).size, followers(youtube).size))
+        assertNull(modes.shuffles(spotify))
+        modes.watch(spotify, Handler(Looper.getMainLooper())) { error("The cleared view model still watches Spotify") }
+        looper.idle()
+        assertEquals(0, modes.sessions())
+    }
+
+    @Test
+    @Config(shadows = [CountedReads.Sessions::class])
+    fun aFollowerKeepsHearingShuffleAfterAnOlderListDropsItsConnection() {
+        allow()
+        val looper = shadowOf(Looper.getMainLooper())
+        val players = mutableListOf<OwnPlayer>()
+        val modes = SessionModes(app) { _, give -> give(OwnPlayer(shuffles = true).also { players += it }) }
+        val playback = MediaSessionPlayback(app, now = { NOW }, modes = modes)
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = 1L shl 21)
+        shadowOf(sessions).addController(spotify)
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch {
+            playback.follow(MusicMetadata("Another song", song.artist)).collect {}
+        }
+        looper.idle()
+        // An older list is told, but the next follower gets a fresh list before the first one acts on it.
+        CountedReads.Sessions.listening.single().onActiveSessionsChanged(emptyList())
+        val seen = mutableListOf<Following?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect { seen += it } }
+        assertEquals(true, seen.last()?.shuffle)
+        looper.idle()
+        assertTrue(players.single().released)
+
+        CountedReads.Sessions.listening.single().onActiveSessionsChanged(listOf(spotify))
+        looper.idle()
+        assertEquals(2, players.size)
+        assertEquals(true, seen.last()?.shuffle)
+        players.last().shuffles = false
+        looper.idle()
+        // Android's session did not report new playback state or metadata.
         assertEquals(false, seen.last()?.shuffle)
     }
 

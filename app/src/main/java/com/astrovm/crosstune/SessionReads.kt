@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicLong
  * What the phone's media sessions say, asked of Android once for each burst of updates, however many of the app's
  * followers of what plays read it. Each read is a call into Android's session service, and the metadata comes with the
  * cover picture. Spotify says little while a song plays on, about 6 updates in 30 s, but dozens at once as it skips,
- * and each of five followers read every session again for each, a dozen times over, on the main thread, so a timer
+ * and seven followers each read every session again for each update, a dozen times over, on the main thread, so a timer
  * there fired seconds late (Issue #1370). Now they read a burst once, all together, on the main thread's next turn.
  *
  * Reads are kept only [together], on the thread that asked, and only till it's done, so nothing kept is older than what
@@ -224,8 +224,8 @@ internal class SharedSessions(private val sessions: MediaSessionManager) {
             // have the number of what came after, and its picture would be kept for it.
             SessionReads.saysAnew(controller.sessionToken)
         } else if (current.controller !== controller) {
-            // Each list of sessions Android gives has controllers of its own, and Android tells each the same: the
-            // callback moves to the newest, as a made-up session, as a test's, tells only the one it's run on.
+            // Android tells all the controllers of a session the same. Move the callback to the controller this
+            // listener was given, as a made-up session, as in a test, tells only the controller it's run on.
             controller.registerCallback(current.callback, handler)
             current.controller.unregisterCallback(current.callback)
             current.controller = controller

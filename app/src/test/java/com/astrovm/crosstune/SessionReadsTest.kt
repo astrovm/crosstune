@@ -337,7 +337,7 @@ class SessionReadsTest {
     }
 
     @Test
-    fun eachSessionHasOneCallbackWithAndroidForAllItsFollowersAndItMovesToItsNewestController() {
+    fun eachSessionHasOneCallbackWithAndroidOnTheControllerLastListenedThrough() {
         val shared = SharedSessions(sessions)
         val spotify = player(SPOTIFY, "Spotify", "Blinding Lights", PlaybackState.STATE_PLAYING)
         // Another list of the sessions has controllers of its own for the same ones.
@@ -362,11 +362,16 @@ class SessionReadsTest {
                 "first queue", "second queue", "first gone", "second gone"),
             told,
         )
-        // Stopped through either controller, the last one takes the callback away from Android.
-        shared.stopListening(spotify, first)
-        assertEquals(1, shadowOf(again).callbacks.size)
-        shared.stopListening(spotify, second)
+        // Listening through the first controller again moves the same callback back to it.
+        shared.listen(spotify, second)
         assertEquals(0, shadowOf(again).callbacks.size)
+        assertEquals(listOf(callback), shadowOf(spotify).callbacks.toList())
+        assertEquals(listOf(first, second), shared.listening(spotify))
+        // Stopped through either controller, the last one takes the callback away from Android.
+        shared.stopListening(again, first)
+        assertEquals(1, shadowOf(spotify).callbacks.size)
+        shared.stopListening(spotify, second)
+        assertEquals(0, shadowOf(spotify).callbacks.size)
         shared.stopListening(spotify, second)
         assertEquals(emptyList<MediaController.Callback>(), shared.listening(spotify))
         // With no session to follow, there's nothing to listen to.

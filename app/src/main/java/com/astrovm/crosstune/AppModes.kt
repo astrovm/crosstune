@@ -8,7 +8,6 @@ import android.os.Looper
 import androidx.annotation.VisibleForTesting
 import androidx.media3.common.Player
 import androidx.media3.session.SessionToken
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executor
 import androidx.media3.session.MediaController as Media3Controller
@@ -46,7 +45,7 @@ internal class SessionModes(
     context: Context,
     /** Connects to an app's session, and gives its player on the main thread once connected; never, for one that won't let Crosstune in. */
     private val connect: (MediaSession.Token, (Player) -> Unit) -> Unit = throughMedia3(context),
-) : AppModes {
+) : AppModes, AutoCloseable {
     private val main = Handler(Looper.getMainLooper())
 
     private val shared = SharedSessions.of(context)
@@ -56,42 +55,62 @@ internal class SessionModes(
      * again has a new session, so each is let go of as its session goes, or the connections to every session ever asked
      * about would stay till Crosstune itself stops (Issue #1387).
      */
-    private val apps = ConcurrentHashMap<MediaSession.Token, Session>()
+    private val apps = HashMap<MediaSession.Token, Session>()
+    private var closed = false
 
-    private fun of(app: MediaController) = apps.computeIfAbsent(app.sessionToken) { Session(app) }
+    // A follower can still be watching after an older list lets go of its connection.
+    private val watchers = CopyOnWriteArrayList<Pair<MediaSession.Token, () -> Unit>>()
+
+    private fun of(app: MediaController) = synchronized(apps) {
+        if (closed) null else apps.getOrPut(app.sessionToken) { Session(app) }
+    }
 
     /** How many apps' sessions it's connected to, or connecting to. */
     @VisibleForTesting
-    fun sessions(): Int = apps.size
+    fun sessions(): Int = synchronized(apps) { apps.size }
 
-    override fun retain(active: Set<MediaSession.Token>) = apps.keys.filter { it !in active }.forEach(::forget)
+    override fun retain(active: Set<MediaSession.Token>) = synchronized(apps) {
+        apps.keys.filter { it !in active }.forEach(::forget)
+    }
 
     private fun forget(token: MediaSession.Token) {
-        apps.remove(token)?.release()
+        synchronized(apps) { apps.remove(token)?.release() }
+    }
+
+    override fun close() = synchronized(apps) {
+        closed = true
+        retain(emptySet())
+        watchers.clear()
     }
 
     /** Whether [app] says it can be told to [action]: one that can't says so. */
     private fun lets(app: MediaController, action: Long) = ((app.playbackStateNow?.actions ?: 0L) and action) != 0L
 
-    override fun shuffles(app: MediaController): Boolean? = if (lets(app, ACTION_SET_SHUFFLE_MODE)) of(app).shuffles else null
+    override fun shuffles(app: MediaController): Boolean? = if (lets(app, ACTION_SET_SHUFFLE_MODE)) of(app)?.shuffles else null
 
-    override fun shuffle(app: MediaController, on: Boolean) = of(app).tell { it.shuffleModeEnabled = on }
+    override fun shuffle(app: MediaController, on: Boolean) {
+        of(app)?.tell { it.shuffleModeEnabled = on }
+    }
 
-    override fun repeats(app: MediaController): Repeat? = if (lets(app, ACTION_SET_REPEAT_MODE)) of(app).repeats else null
+    override fun repeats(app: MediaController): Repeat? = if (lets(app, ACTION_SET_REPEAT_MODE)) of(app)?.repeats else null
 
-    override fun repeat(app: MediaController, how: Repeat) = of(app).tell {
-        it.repeatMode = when (how) {
-            Repeat.OFF -> Player.REPEAT_MODE_OFF
-            Repeat.ALL -> Player.REPEAT_MODE_ALL
-            Repeat.ONE -> Player.REPEAT_MODE_ONE
+    override fun repeat(app: MediaController, how: Repeat) {
+        of(app)?.tell {
+            it.repeatMode = when (how) {
+                Repeat.OFF -> Player.REPEAT_MODE_OFF
+                Repeat.ALL -> Player.REPEAT_MODE_ALL
+                Repeat.ONE -> Player.REPEAT_MODE_ONE
+            }
         }
     }
 
     override fun watch(app: MediaController, handler: Handler, changed: () -> Unit): () -> Unit {
-        val watcher = { handler.post(changed); Unit }
-        val watched = of(app)
-        watched.watchers += watcher
-        return { watched.watchers -= watcher }
+        synchronized(apps) {
+            of(app) ?: return {}
+            val watcher = app.sessionToken to { handler.post(changed); Unit }
+            watchers += watcher
+            return { watchers -= watcher }
+        }
     }
 
     /**
@@ -117,8 +136,6 @@ internal class SessionModes(
 
         @Volatile
         var repeats: Repeat? = null
-
-        val watchers = CopyOnWriteArrayList<() -> Unit>()
 
         init {
             // On the main thread, as the app's followers listen.
@@ -159,7 +176,7 @@ internal class SessionModes(
                 Player.REPEAT_MODE_ONE -> Repeat.ONE
                 else -> null
             }
-            watchers.forEach { it() }
+            watchers.forEach { (watched, changed) -> if (watched == token) changed() }
         }
     }
 }

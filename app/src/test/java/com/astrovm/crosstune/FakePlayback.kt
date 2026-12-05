@@ -63,6 +63,8 @@ internal class FakePlayback : PlaybackSource {
             named.value = value
         }
 
+    override fun close() = Unit
+
     override fun hasAccess() = access
 
     override fun restricted() = restricted

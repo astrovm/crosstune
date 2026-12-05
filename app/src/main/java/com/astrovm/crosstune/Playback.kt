@@ -228,7 +228,10 @@ internal data class PlaybackMatch(
 )
 
 /** What's playing on the phone, as far as Android lets Crosstune see. */
-internal interface PlaybackSource {
+internal interface PlaybackSource : AutoCloseable {
+    /** Lets go of this source's connections when its owner goes away. */
+    override fun close()
+
     /** Whether Android lets Crosstune see what plays, which the user allows in its settings. */
     fun hasAccess(): Boolean
 
@@ -393,6 +396,10 @@ internal class MediaSessionPlayback(
 ) : PlaybackSource {
     private val listener = ComponentName(context, NowPlayingListener::class.java)
     private val covers = PlaybackCovers.shared(context)
+
+    override fun close() {
+        (modes as? AutoCloseable)?.close()
+    }
 
     /**
      * How each title and artist an app says read as a song's, by [readSong]: read once, as a long one takes a while, and

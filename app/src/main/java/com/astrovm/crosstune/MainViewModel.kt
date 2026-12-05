@@ -412,6 +412,7 @@ internal class MainViewModel(
 
     override fun onCleared() {
         cards.release()
+        playback?.close()
         coverSound?.letGo()
         stopWatchingOneTap?.invoke()
         preferences.unregisterOnSharedPreferenceChangeListener(visualsChanged)
