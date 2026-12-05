@@ -29,6 +29,7 @@ class MusicLinksTest {
         assertEquals(song, MusicLinks.parse("shazam.com/song/1109658204"))
         // Older links use Shazam's own key, looked up later.
         assertEquals(LinkInput.ShazamTrack("20066955"), MusicLinks.parse("https://www.shazam.com/track/20066955/kiss-the-rain"))
+        assertEquals(LinkInput.ShazamTrack("20066955"), MusicLinks.parse("https://www.shazam.com/track//20066955/kiss-the-rain"))
         // Shazam's other pages aren't songs.
         assertEquals(null, MusicLinks.parse("https://www.shazam.com/artist/hugel/978839124"))
         assertEquals(null, MusicLinks.parse("https://www.shazam.com/song/iris"))
@@ -315,6 +316,7 @@ class MusicLinksTest {
             "open.spotify.com/track/11dFghVXANMlKmJXsNCbNl",
             "www.youtube.com/watch?v=4NRXx6U8ABQ",
             "example.com/watch?v=x#t=10",
+            "example.tv/song",
             "open.spotify.com",
             "deezer.com",
             "music.youtube.com"
@@ -326,6 +328,7 @@ class MusicLinksTest {
 
         assertFalse("   ", MusicLinks.looksLikeALink("   "))
         assertFalse("just some words", MusicLinks.looksLikeALink("just some words"))
+        assertFalse(MusicLinks.looksLikeALink("example.t/song"))
     }
 
     @Test

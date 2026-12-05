@@ -40,7 +40,7 @@ internal object ShazamSignature {
     fun uri(samples: ShortArray, count: Int = samples.size): String = PREFIX + Base64.getEncoder().encodeToString(create(samples, count))
 
     fun create(samples: ShortArray, count: Int = samples.size): ByteArray {
-        val audio = samples.copyOf(SAMPLES).also { if (count < SAMPLES) it.fill(0, count, SAMPLES) }
+        val audio = samples.copyOf(SAMPLES).also { it.fill(0, count.coerceAtMost(SAMPLES), SAMPLES) }
         return write(peaks(audio), SAMPLES)
     }
 
@@ -68,7 +68,7 @@ internal object ShazamSignature {
             for (i in 0 until BINS - 2) newest[i] = max(newest[i], max(newest[i + 1], newest[i + 2]))
             for (back in intArrayOf(1, 3, 6)) {
                 val older = spread[(position - back + RING) % RING]
-                for (i in 0 until BINS) if (older[i] < newest[i]) older[i] = newest[i]
+                for (i in 0 until BINS) older[i] = max(older[i], newest[i])
             }
             position = (position + 1) % RING
 
@@ -78,7 +78,7 @@ internal object ShazamSignature {
         return bands
     }
 
-    private fun pickPeaks(
+    fun pickPeaks(
         spectra: Array<DoubleArray>,
         spread: Array<DoubleArray>,
         position: Int,
@@ -148,13 +148,19 @@ internal object ShazamSignature {
 }
 
 /** An in-place radix-2 FFT of real input, for one fixed power-of-two size. */
-private class Fft(private val size: Int) {
+internal class Fft(private val size: Int) {
     private val reversed = IntArray(size).also { table ->
         val bits = Integer.numberOfTrailingZeros(size)
         for (i in 0 until size) table[i] = Integer.reverse(i) ushr (32 - bits)
     }
-    private val cosines = DoubleArray(size / 2) { cos(2 * PI * it / size) }
-    private val sines = DoubleArray(size / 2) { -sin(2 * PI * it / size) }
+    // The real and imaginary parts of each factor are read together.
+    private val factors = DoubleArray(size).also { table ->
+        for (i in 0 until size / 2) {
+            val phase = 2 * PI * i / size
+            table[2 * i] = cos(phase)
+            table[2 * i + 1] = -sin(phase)
+        }
+    }
 
     fun transform(input: DoubleArray, re: DoubleArray, im: DoubleArray) {
         for (i in 0 until size) {
@@ -167,8 +173,9 @@ private class Fft(private val size: Int) {
             val step = size / length
             for (start in 0 until size step length) {
                 for (j in 0 until half) {
-                    val wr = cosines[j * step]
-                    val wi = sines[j * step]
+                    val factor = 2 * j * step
+                    val wr = factors[factor]
+                    val wi = factors[factor + 1]
                     val a = start + j
                     val b = a + half
                     val tr = re[b] * wr - im[b] * wi

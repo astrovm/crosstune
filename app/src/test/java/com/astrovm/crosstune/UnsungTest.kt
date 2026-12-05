@@ -78,6 +78,7 @@ class UnsungTest {
 
     @Before
     fun setUp() {
+        FakeDomainVerification.absent(app)
         MainActivity.httpClientFactory = { fake.client() }
         MainActivity.systemDispatcher = Dispatchers.Unconfined
         MainActivity.lookupDispatcher = Dispatchers.Unconfined
@@ -139,7 +140,7 @@ class UnsungTest {
     private fun model() = ViewModelProvider(checkNotNull(controller) { "Expected controller to be non-null" }.get())[MainViewModel::class.java]
 
     private fun waitUntil(condition: () -> Boolean) =
-        composeRule.waitUntil(TIMEOUT_MS) { shadowOf(android.os.Looper.getMainLooper()).idle(); condition() }
+        composeRule.waitUntilRunningMain(TIMEOUT_MS, condition)
 
     private fun problems() = fake.requestedUrls.indices.filter { fake.requestedUrls[it] == ReportSender.URL }.map { JSONObject(fake.requestBodies[it]).optString("problem") }
 
@@ -1196,7 +1197,6 @@ class UnsungTest {
     private fun openCard() {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java).putExtra(MainActivity.EXTRA_SHOW_SONG, true)
         controller = Robolectric.buildActivity(MainActivity::class.java, intent).setup()
-        composeRule.waitForIdle()
         waitUntil { model().uiState.result != null }
     }
 

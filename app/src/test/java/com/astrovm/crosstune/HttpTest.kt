@@ -2,12 +2,17 @@ package com.astrovm.crosstune
 
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
+import org.json.JSONException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.io.IOException
+import java.util.concurrent.CancellationException
 
+@RunWith(RobolectricTestRunner::class)
 class HttpTest {
 
     @Test
@@ -30,5 +35,14 @@ class HttpTest {
     @Test
     fun aCharsetNobodyKnowsReadsAsUtf8() {
         assertEquals("héllo", "héllo".toResponseBody("text/html; charset=nonsense-9".toMediaType()).stringAtMost())
+    }
+
+    @Test
+    fun anUnavailableAnswerUsesTheFallbackButCancellationAndOtherFailuresEscape() {
+        assertEquals("fresh", answeredOr("cached") { "fresh" })
+        assertEquals("cached", answeredOr("cached") { throw IOException("offline") })
+        assertEquals("cached", answeredOr("cached") { throw JSONException("bad answer") })
+        assertThrows(CancellationException::class.java) { answeredOr("cached") { throw CancellationException("stopped") } }
+        assertThrows(IllegalStateException::class.java) { answeredOr("cached") { error("invalid state") } }
     }
 }

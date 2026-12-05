@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
@@ -9,6 +10,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -17,11 +19,15 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.io.IOException
+import java.net.ConnectException
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.URL
 import java.security.MessageDigest
-import kotlin.concurrent.thread
+import java.util.Base64
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit.SECONDS
 
 /** Runs under Robolectric for the real org.json; the browser comes back over a real socket. */
 @RunWith(RobolectricTestRunner::class)
@@ -52,18 +58,8 @@ class ChatGptTest {
         chatGpt: ChatGpt = chatGpt(),
         timeoutMs: Long = 10_000,
         answer: (HttpUrl) -> String? = { "code=the-code&state=${it.queryParameter("state")}&client_id=oaiapp_1" }
-    ): ChatGptSignInResult {
-        var browser: Thread? = null
-        val result = runBlocking {
-            chatGpt.signIn(open = { url ->
-                openAi.authorize = url.toHttpUrl()
-                val query = answer(openAi.authorize) ?: return@signIn
-                browser = thread { backPage = openAi.comeBack(query) }
-            }, timeoutMs = timeoutMs)
-        }
-        // Signed in once the code's back, which can be before the browser has read the page it got.
-        browser?.join(timeoutMs)
-        return result
+    ): ChatGptSignInResult = signInAndReadPage(chatGpt, timeoutMs) { authorize ->
+        answer(authorize)?.let { query -> { openAi.comeBack(query) } }
     }
 
     private fun tokenForms() = fake.requestedUrls.indices
@@ -108,6 +104,21 @@ class ChatGptTest {
         // Kept, for Crosstune opened again.
         assertEquals("ana@example.com", runBlocking { chatGpt().email() })
         assertEquals("oaiapp_1", saved().getString("client_id"))
+    }
+
+    @Test
+    fun eachSignInUsesItsOwnStateNonceAndProofKey() {
+        val chatGpt = chatGpt()
+        val proofs = buildList {
+            repeat(2) {
+                assertEquals(ChatGptSignInResult.SIGNED_IN, signIn(chatGpt))
+                add(checkNotNull(openAi.authorize.queryParameter("state")))
+                add(checkNotNull(openAi.authorize.queryParameter("nonce")))
+                add(tokenForms().last().getValue("code_verifier"))
+            }
+        }
+        assertTrue("All sign-in values contain 32 bytes in unpadded base64", proofs.all { it.length == 43 && Base64.getUrlDecoder().decode(it).size == 32 })
+        assertEquals("Each role and sign-in gets a different value", 6, proofs.toSet().size)
     }
 
     @Test
@@ -171,6 +182,22 @@ class ChatGptTest {
     }
 
     @Test
+    fun decliningPlanUseAfterSigningInDiscardsTheOldTokens() {
+        val chatGpt = signedIn()
+        assertEquals("access-1", runBlocking { chatGpt.accessToken() })
+        openAi.tokenAnswer = { form ->
+            200 to openAi.tokens(openAi.idToken(audience = form.getValue("client_id")), scope = "openid profile email")
+        }
+
+        assertEquals(ChatGptSignInResult.DECLINED, signIn(chatGpt))
+
+        assertEquals(FakeOpenAi.EMAIL, openAi.authorize.queryParameter("login_hint"))
+        assertFalse(saved().has("access_token"))
+        assertFalse(saved().has("refresh_token"))
+        assertNull(runBlocking { chatGpt.accessToken() })
+    }
+
+    @Test
     fun aBrowserComingBackWithAnythingButThisSignInsAnswerFails() {
         val answers = listOf<(HttpUrl) -> String>(
             { "code=c&state=someone-elses&client_id=oaiapp_1" },
@@ -224,6 +251,19 @@ class ChatGptTest {
     }
 
     @Test
+    fun anIdTokenStopsBeingValidAtItsExactExpiryTime() {
+        val expires = clock / 1_000
+        openAi.tokenAnswer = { form ->
+            200 to openAi.tokens(openAi.idToken(audience = form.getValue("client_id"), expires = expires))
+        }
+        assertEquals(ChatGptSignInResult.FAILED, signIn())
+        assertFalse(saved().has("access_token"))
+
+        clock--
+        assertEquals(ChatGptSignInResult.SIGNED_IN, signIn())
+    }
+
+    @Test
     fun theTokenEndpointOrItsKeysFailingFailsTheSignIn() {
         val failures = listOf(
             { openAi.tokenAnswer = { 400 to """{"error":"invalid_grant"}""" } },
@@ -243,37 +283,70 @@ class ChatGptTest {
     }
 
     @Test
+    fun theCallbackListenerClosesAfterTheReplyOrTimeout() {
+        for (answered in listOf(true, false)) {
+            val result = if (answered) signIn() else signIn(timeoutMs = 1_500) { null }
+            assertEquals(if (answered) ChatGptSignInResult.SIGNED_IN else ChatGptSignInResult.FAILED, result)
+            val callback = checkNotNull(openAi.authorize.queryParameter("redirect_uri")).toHttpUrl()
+            assertThrows(ConnectException::class.java) {
+                Socket().use { it.connect(InetSocketAddress("127.0.0.1", callback.port), 1_000) }
+            }
+        }
+    }
+
+    /** The fake browser must finish too. Report its failure in this test, not on an unobserved thread. */
+    private fun signInAndReadPage(chatGpt: ChatGpt, timeoutMs: Long, openPage: (HttpUrl) -> (() -> String)?): ChatGptSignInResult {
+        val browser = Executors.newSingleThreadExecutor()
+        var page: Future<String>? = null
+        return try {
+            val result = runBlocking {
+                chatGpt.signIn(open = { url ->
+                    openAi.authorize = url.toHttpUrl()
+                    page = openPage(openAi.authorize)?.let { read -> browser.submit<String> { read() } }
+                }, timeoutMs = timeoutMs)
+            }
+            // The token exchange can finish before the browser reads its page.
+            backPage = page?.get(5, SECONDS)
+            result
+        } finally {
+            browser.shutdownNow()
+        }
+    }
+
+    private fun signInWithBrowser(visit: (HttpUrl) -> Unit): ChatGptSignInResult =
+        signInAndReadPage(chatGpt(), timeoutMs = 10_000) { authorize ->
+            val callback = checkNotNull(authorize.queryParameter("redirect_uri")).toHttpUrl()
+            val read = {
+                visit(callback)
+                openAi.comeBack()
+            }
+            read
+        }
+
+    @Test
     fun otherRequestsAndSilentConnectionsAreIgnoredUntilTheBrowserComesBack() {
-        val result = runBlocking {
-            chatGpt().signIn(open = { url ->
-                openAi.authorize = url.toHttpUrl()
-                val callback = checkNotNull(openAi.authorize.queryParameter("redirect_uri")) { "Expected openAi.authorize.queryParameter(\"redirect_uri\") to be non-null" }.toHttpUrl()
-                thread {
-                    // A connection opened ahead of time that says nothing, then a request for the icon.
-                    Socket("127.0.0.1", callback.port).use { Thread.sleep(800) }
-                    val icon = URL("http://127.0.0.1:${callback.port}/favicon.ico").openConnection() as java.net.HttpURLConnection
-                    assertEquals(404, icon.responseCode)
-                    Socket("127.0.0.1", callback.port).use { it.getOutputStream().write("\r\n".toByteArray()) }
-                    backPage = openAi.comeBack()
+        val result = signInWithBrowser { callback ->
+            // Keep the silent connection open until the next request gets a reply. The server must stop waiting on it itself.
+            Socket("127.0.0.1", callback.port).use {
+                Socket("127.0.0.1", callback.port).use { icon ->
+                    icon.soTimeout = 3_000
+                    icon.getOutputStream().write("GET /favicon.ico HTTP/1.1\r\nHost: localhost\r\n\r\n".toByteArray())
+                    // Read to the end, so a connection left open fails even if the server wrote its status.
+                    val reply = icon.getInputStream().bufferedReader().readText()
+                    assertTrue(reply.startsWith("HTTP/1.1 404 "))
                 }
-            })
+            }
+            Socket("127.0.0.1", callback.port).use { it.getOutputStream().write("\r\n".toByteArray()) }
         }
         assertEquals(ChatGptSignInResult.SIGNED_IN, result)
     }
 
     @Test
     fun aBrowserClosingAtOnceOrSendingOnlyAMethodIsIgnoredUntilItComesBack() {
-        val result = runBlocking {
-            chatGpt().signIn(open = { url ->
-                openAi.authorize = url.toHttpUrl()
-                val callback = checkNotNull(openAi.authorize.queryParameter("redirect_uri")) { "Expected openAi.authorize.queryParameter(\"redirect_uri\") to be non-null" }.toHttpUrl()
-                thread {
-                    // Closed without a word, then a request with no address.
-                    Socket("127.0.0.1", callback.port).close()
-                    Socket("127.0.0.1", callback.port).use { it.getOutputStream().write("GET\r\n".toByteArray()) }
-                    backPage = openAi.comeBack()
-                }
-            })
+        val result = signInWithBrowser { callback ->
+            // Closed without a word, then a request with no address.
+            Socket("127.0.0.1", callback.port).close()
+            Socket("127.0.0.1", callback.port).use { it.getOutputStream().write("GET\r\n".toByteArray()) }
         }
         assertEquals(ChatGptSignInResult.SIGNED_IN, result)
     }
@@ -298,8 +371,11 @@ class ChatGptTest {
         assertEquals("access-1", runBlocking { chatGpt.accessToken() })
         assertEquals(1, tokenForms().size)
 
-        // Five minutes from running out, it's renewed, and the renewal replaces both tokens.
-        clock += 6 * 60 * 1000
+        clock += 5 * 60 * 1000 - 1
+        assertEquals("access-1", runBlocking { chatGpt.accessToken() })
+        assertEquals(1, tokenForms().size)
+        // At exactly five minutes left, renew both tokens.
+        clock += 1
         assertEquals("access-2", runBlocking { chatGpt.accessToken() })
         val renewal = tokenForms().last()
         assertEquals("refresh_token", renewal["grant_type"])
@@ -308,6 +384,16 @@ class ChatGptTest {
         assertEquals("https://api.openai.com/v1", renewal["resource"])
         assertEquals("refresh-2", saved().getString("refresh_token"))
         assertEquals("access-2", runBlocking { chatGpt().accessToken() })
+    }
+
+    @Test
+    fun theDefaultClockRenewsAnExpiredTokenAfterRestart() {
+        clock = System.currentTimeMillis() - 61 * 60 * 1000
+        assertEquals(ChatGptSignInResult.SIGNED_IN, signIn())
+        val reopened = ChatGpt(fake.client(), file, "com.example.crosstune", callbackPort = 0)
+
+        assertEquals("access-2", runBlocking { reopened.accessToken() })
+        assertEquals("refresh_token", tokenForms().last()["grant_type"])
     }
 
     @Test
@@ -342,14 +428,54 @@ class ChatGptTest {
         val chatGpt = signedIn()
         var turnedDown = 1
         openAi.reply = { if (turnedDown-- > 0) 401 to "" else 200 to FakeOpenAi.stream("Hello") }
-        assertEquals(ChatGptReply.Answer("Hello"), runBlocking { chatGpt.ask("Be brief.", "Say hello") })
+        assertEquals(ChatGptReply.Answer("Hello"), askInTime { chatGpt.ask("Be brief.", "Say hello") })
         assertEquals("refresh_token", tokenForms().last()["grant_type"])
         assertEquals("access-2", runBlocking { chatGpt.accessToken() })
         // Turned down again with the new one, it's no answer, not asked on and on.
         val renewals = tokenForms().size
+        val requests = openAi.asked.size
         openAi.reply = { 401 to "" }
-        assertEquals(ChatGptReply.Failed, runBlocking { chatGpt.ask("Be brief.", "Say hello") })
+        assertEquals(ChatGptReply.Failed, askInTime { chatGpt.ask("Be brief.", "Say hello") })
         assertEquals(renewals + 1, tokenForms().size)
+        assertEquals(requests + 2, openAi.asked.size)
+    }
+
+    @Test
+    fun droppingWebSearchDoesNotGiveAnAlreadyRenewedTokenAnotherRetry() {
+        val chatGpt = signedIn()
+        openAi.reply = {
+            when (openAi.asked.size) {
+                1, 3 -> 401 to ""
+                2 -> 400 to ""
+                4 -> 200 to FakeOpenAi.stream("This request should not happen.")
+                else -> 500 to ""
+            }
+        }
+
+        assertEquals(ChatGptReply.Failed, askInTime { chatGpt.ask("", "Hi", webSearch = true) })
+        assertEquals(listOf(true, true, false), openAi.asked.map { it.has("tools") })
+        assertEquals(listOf("authorization_code", "refresh_token"), tokenForms().map { it["grant_type"] })
+    }
+
+    @Test
+    fun aWebFallbackKeepsTheFreshTokenEvenWhenAnExtraRenewalWouldFail() {
+        val chatGpt = signedIn()
+        val issueToken = openAi.tokenAnswer
+        var renewals = 0
+        openAi.tokenAnswer = { form ->
+            if (form["grant_type"] == "refresh_token" && ++renewals > 1) 503 to "" else issueToken(form)
+        }
+        openAi.reply = { body ->
+            when {
+                openAi.asked.size == 1 -> 401 to ""
+                body.has("tools") -> 400 to ""
+                else -> 200 to FakeOpenAi.stream("From the lyrics.")
+            }
+        }
+
+        assertEquals(ChatGptReply.Answer("From the lyrics."), askInTime { chatGpt.ask("", "Hi", webSearch = true) })
+        assertEquals(listOf(true, true, false), openAi.asked.map { it.has("tools") })
+        assertEquals(1, renewals)
     }
 
     @Test
@@ -382,11 +508,15 @@ class ChatGptTest {
 
     private fun signedIn(): ChatGpt = chatGpt().also { signIn(it) }
 
+    /** The fake completes at once. A broken retry or reply should fail here, not wait for PIT. */
+    private fun askInTime(ask: suspend () -> ChatGptReply): ChatGptReply =
+        runBlocking { withTimeout(5_000) { ask() } }
+
     @Test
     fun askedSignedInItStreamsTheAnswer() {
         val chatGpt = signedIn()
         val written = mutableListOf<String>()
-        assertEquals(ChatGptReply.Answer("Hello"), runBlocking { chatGpt.ask("Be brief.", "Say hello") { written += it } })
+        assertEquals(ChatGptReply.Answer("Hello"), askInTime { chatGpt.ask("Be brief.", "Say hello") { written += it } })
         assertEquals(listOf("Hel", "Hello"), written)
         val body = openAi.asked.single()
         assertEquals("gpt-6.1-sol", body.getString("model"))
@@ -396,7 +526,7 @@ class ChatGptTest {
         assertFalse(body.getBoolean("store"))
         assertTrue(body.getBoolean("stream"))
         // The models are asked for once.
-        runBlocking { chatGpt.ask("Be brief.", "Again") }
+        askInTime { chatGpt.ask("Be brief.", "Again") }
         assertEquals(1, fake.requestedUrls.count { it == ChatGpt.MODELS_URL })
     }
 
@@ -404,17 +534,17 @@ class ChatGptTest {
     fun withoutALunaTheFirstListedIsAsked() {
         openAi.models = { 200 to FakeOpenAi.modelsJson("gpt-6-hidden-luna" to "hide", "gpt-6.1-sol" to "list", "gpt-6.1-pro" to "list") }
         val chatGpt = signedIn()
-        runBlocking { chatGpt.ask("", "Hi") }
+        askInTime { chatGpt.ask("", "Hi") }
         assertEquals("gpt-6.1-sol", openAi.asked.single().getString("model"))
     }
 
     @Test
     fun noModelSignedOutOrAnErrorIsNoAnswer() {
-        assertEquals(ChatGptReply.Failed, runBlocking { chatGpt().ask("", "Hi") })
+        assertEquals(ChatGptReply.Failed, askInTime { chatGpt().ask("", "Hi") })
         val chatGpt = signedIn()
         listOf<() -> Pair<Int, String>>({ 200 to FakeOpenAi.modelsJson("gpt-6.1-sol" to "hide") }, { 500 to "" }, { 200 to "not json" }, { throw IOException("offline") }).forEach { models ->
             openAi.models = models
-            assertEquals(ChatGptReply.Failed, runBlocking { chatGpt.ask("", "Hi") })
+            assertEquals(ChatGptReply.Failed, askInTime { chatGpt.ask("", "Hi") })
         }
         assertTrue(openAi.asked.isEmpty())
     }
@@ -438,11 +568,31 @@ class ChatGptTest {
             { throw IOException("offline") } to ChatGptReply.Failed
         ).forEach { (reply, expected) ->
             openAi.reply = { reply() }
-            assertEquals(expected, runBlocking { chatGpt.ask("", "Hi") })
+            assertEquals(expected, askInTime { chatGpt.ask("", "Hi") })
         }
         // Lines that aren't events, or events that aren't JSON, are skipped.
         openAi.reply = { 200 to ": keep-alive\n\ndata: [not json]\n\n" + FakeOpenAi.stream("Fine") }
-        assertEquals(ChatGptReply.Answer("Fine"), runBlocking { chatGpt.ask("", "Hi") })
+        assertEquals(ChatGptReply.Answer("Fine"), askInTime { chatGpt.ask("", "Hi") })
+    }
+
+    @Test
+    fun aStreamShowsTheFullAllowedAnswerButNotTheNextCharacter() {
+        val chatGpt = signedIn()
+        val first = "x".repeat(19_999)
+        val full = first + "y"
+        val written = mutableListOf<Int>()
+        openAi.reply = { 200 to FakeOpenAi.stream(first, "y") }
+        val answer = askInTime { chatGpt.ask("", "Hi") { written += it.length } }
+        val text = (answer as? ChatGptReply.Answer)?.text
+        assertEquals(20_000, text?.length)
+        assertTrue("The answer contains both chunks in order", text == full)
+        assertEquals(listOf(19_999, 20_000), written)
+
+        written.clear()
+        openAi.reply = { 200 to FakeOpenAi.stream(first, "y", "z") }
+        assertEquals(ChatGptReply.Failed, askInTime { chatGpt.ask("", "Hi") { written += it.length } })
+        assertEquals(listOf(19_999, 20_000), written)
+        assertEquals(2, openAi.asked.size)
     }
 
     @Test
@@ -451,13 +601,13 @@ class ChatGptTest {
         val limit = """"code":"subscription_sharing_usage_limit_exceeded${'"'}"""
         listOf("response.failed", "response.incomplete", "error").forEach { type ->
             openAi.reply = { 200 to FakeOpenAi.stream("Half", end = """{"type":"$type",$limit}""") }
-            assertEquals(type, ChatGptReply.LimitReached, runBlocking { chatGpt.ask("", "Hi") })
+            assertEquals(type, ChatGptReply.LimitReached, askInTime { chatGpt.ask("", "Hi") })
             openAi.reply = { 200 to FakeOpenAi.stream("Half", end = """{"type":"$type","code":"server_error"}""") }
-            assertEquals(type, ChatGptReply.Failed, runBlocking { chatGpt.ask("", "Hi") })
+            assertEquals(type, ChatGptReply.Failed, askInTime { chatGpt.ask("", "Hi") })
         }
         // Events that aren't about the answer are passed over.
         openAi.reply = { 200 to "data: {\"type\":\"response.created\"}\n\n" + FakeOpenAi.stream("Fine") }
-        assertEquals(ChatGptReply.Answer("Fine"), runBlocking { chatGpt.ask("", "Hi") })
+        assertEquals(ChatGptReply.Answer("Fine"), askInTime { chatGpt.ask("", "Hi") })
     }
 
     @Test
@@ -469,7 +619,7 @@ class ChatGptTest {
 
     @Test
     fun withoutTheModelsListedTheOneAskedLastIsAskedAgainForWhoeverIsSignedIn() {
-        runBlocking { signedIn().ask("", "Hi") }
+        askInTime { signedIn().ask("", "Hi") }
         openAi.models = { 500 to "" }
         // A fresh start reads the account from its file, where the last model it asked is kept.
         assertEquals("gpt-6.1-sol", runBlocking { chatGpt().model() })
@@ -483,15 +633,8 @@ class ChatGptTest {
 
     @Test
     fun aBrowserSendingNonsenseInsteadOfARequestIsIgnoredUntilItComesBack() {
-        val result = runBlocking {
-            chatGpt().signIn(open = { url ->
-                openAi.authorize = url.toHttpUrl()
-                val callback = checkNotNull(openAi.authorize.queryParameter("redirect_uri")) { "Expected openAi.authorize.queryParameter(\"redirect_uri\") to be non-null" }.toHttpUrl()
-                thread {
-                    Socket("127.0.0.1", callback.port).use { it.getOutputStream().write("GET nonsense HTTP/1.1\r\n\r\n".toByteArray()) }
-                    backPage = openAi.comeBack()
-                }
-            })
+        val result = signInWithBrowser { callback ->
+            Socket("127.0.0.1", callback.port).use { it.getOutputStream().write("GET nonsense HTTP/1.1\r\n\r\n".toByteArray()) }
         }
         assertEquals(ChatGptSignInResult.SIGNED_IN, result)
     }
@@ -665,10 +808,10 @@ class ChatGptTest {
         openAi.models = { 200 to models }
         val chatGpt = signedIn()
         assertEquals(listOf(ChatGptModel("gpt-6.1-luna", "GPT-6.1 Luna"), ChatGptModel("gpt-6.1-sol", "gpt-6.1-sol")), runBlocking { chatGpt.models() })
-        runBlocking { chatGpt.ask("", "Hi") }
+        askInTime { chatGpt.ask("", "Hi") }
         assertEquals("gpt-6.1-luna", openAi.asked.last().getString("model"))
         chatGpt.picked = "gpt-6.1-sol"
-        runBlocking { chatGpt.ask("", "Hi") }
+        askInTime { chatGpt.ask("", "Hi") }
         assertEquals("gpt-6.1-sol", openAi.asked.last().getString("model"))
         // One no longer offered gives way to the default.
         chatGpt.picked = "gpt-5"
@@ -703,17 +846,17 @@ class ChatGptTest {
         val tutor = tutor()
         val song = MusicMetadata("November Blue (2023 Remix)", "S.Kiyotaka & Omega Tribe")
         answering("FIRST FINALE, 1985.\n---\nStory.")
-        runBlocking { tutor.explainSong(song, listOf("ガラス越しの City Talk"), "es") {} }
+        askInTime { tutor.explainSong(song, listOf("ガラス越しの City Talk"), "es") {} }
         val asked = openAi.asked.single()
         assertEquals("web_search", asked.getJSONArray("tools").getJSONObject(0).getString("type"))
         assertTrue(asked.getString("instructions").contains("First search the web for this exact song") && asked.getString("instructions").contains("for this song by name"))
         // Refused, as OpenAI refuses a tool it doesn't allow, it's asked again without.
         openAi.reply = { body -> if (body.has("tools")) 400 to """{"detail":"Unsupported tool type: web_search"}""" else 200 to FakeOpenAi.stream("From the lyrics.") }
-        assertEquals(ChatGptReply.Answer("From the lyrics."), runBlocking { tutor.explainSong(song.copy(title = "Other"), listOf("Line"), "es") {} })
+        assertEquals(ChatGptReply.Answer("From the lyrics."), askInTime { tutor.explainSong(song.copy(title = "Other"), listOf("Line"), "es") {} })
         assertEquals(listOf(true, false), openAi.asked.takeLast(2).map { it.has("tools") })
         // Other questions don't search, and a 400 for them is no answer.
         openAi.reply = { 400 to "" }
-        assertEquals(ChatGptReply.Failed, runBlocking { tutor.explain(song, listOf("Line"), 0, "es") {} })
+        assertEquals(ChatGptReply.Failed, askInTime { tutor.explain(song, listOf("Line"), 0, "es") {} })
         assertFalse(openAi.asked.last().has("tools"))
     }
 
@@ -820,6 +963,7 @@ class ChatGptTest {
         val asked = openAi.asked.single()
         val input = asked.getJSONArray("input").getJSONObject(0).getString("content")
         assertTrue(input, input.contains("2. Don't Say 誰かの腕時計は") && input.contains("What you said about it:\nLe pide que no lo diga."))
+        assertTrue(input, input.contains("\n\nLine 2: Don't Say 誰かの腕時計は\n\n"))
         assertTrue(input, input.endsWith("Question: ¿Qué es は?\nAnswer: La partícula de tema.\n\nQuestion: ¿Por qué en inglés?"))
         assertTrue(asked.getString("instructions").contains("you can only help with the song"))
         assertEquals("low", asked.getJSONObject("reasoning").getString("effort"))
@@ -960,9 +1104,12 @@ class ChatGptTest {
         val tutor = tutor()
         val song = MusicMetadata("Plastic Love", "Mariya Takeuchi")
         val lines = listOf("突然のキスや 熱いまなざしで", "孤独な友だち")
-        answering("[{\"word\": \"突然\", \"reading\": \"とつぜん\", \"meaning\": \"de repente\"}, {\"word\": \"孤独\", \"reading\": \"孤独\", \"meaning\": \"soledad\"}, {\"word\": \"突然\", \"meaning\": \"otra vez\"}, {\"word\": \"\", \"meaning\": \"nada\"}]")
-        // One a word reads as written has no reading to show; one named twice, or without a word, is left out.
-        assertEquals(listOf(KeyWord("突然", "とつぜん", "de repente"), KeyWord("孤独", null, "soledad")), runBlocking { tutor.wordsToKnow(song, lines, "es") })
+        answering("""[{"word":"突然","reading":"とつぜん","meaning":"de repente"},{"word":"孤独","reading":"孤独","meaning":"soledad"},{"word":"友だち","reading":"","meaning":"amigo"},{"word":"突然","meaning":"otra vez"},{"word":"","meaning":"nada"}]""")
+        // A blank reading or one equal to the word is not shown. Repeated or missing words are left out.
+        assertEquals(
+            listOf(KeyWord("突然", "とつぜん", "de repente"), KeyWord("孤独", null, "soledad"), KeyWord("友だち", null, "amigo")),
+            runBlocking { tutor.wordsToKnow(song, lines, "es") }
+        )
         val asked = openAi.asked.single()
         assertTrue(asked.getString("instructions").contains("6 to 10 words") && asked.getString("instructions").contains("in a few words of Spanish"))
         assertTrue(asked.getJSONArray("input").getJSONObject(0).getString("content").endsWith("Lyrics:\n突然のキスや 熱いまなざしで\n孤独な友だち"))

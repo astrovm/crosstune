@@ -159,7 +159,7 @@ internal fun PlayerScreen(state: UiState, actions: ScreenActions) {
     val listed = (following ?: between)?.takeIf { !player.stationOnly && (it.from != null || it.upNext.isNotEmpty()) }
     var upNext by rememberSaveable { mutableStateOf(false) }
     // Gone with the list, it stays gone, rather than open again over the next one.
-    LaunchedEffect(listed == null) { if (listed == null) upNext = false }
+    LaunchedEffect(listed) { if (listed == null) upNext = false }
     val open = upNext && listed != null
     // Pulled down, or swiped back from, the player follows toward it put away, then carries on or goes back once let go.
     val pull = remember { UpNextPull() }

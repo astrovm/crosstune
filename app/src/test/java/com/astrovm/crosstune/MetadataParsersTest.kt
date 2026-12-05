@@ -184,6 +184,8 @@ class MetadataParsersTest {
         assertEquals(MusicMetadata("Fake Tune", "Fake Singer"), MetadataParsers.playerSong("música, letra e videoclipe de Fake Singer | Spotify", "Fake Tune"))
         // Worded in a way not known, the song is still read, by no artist rather than a wrong one.
         assertEquals(MusicMetadata("new trick", ""), MetadataParsers.musicVideo("new trick – Lied und Text von ROSÉ | Spotify", "open.spotify.com"))
+        // With nothing before its colon, it's all the song, rather than none.
+        assertEquals(MusicMetadata(": Lied und Text von ROSÉ", ""), MetadataParsers.musicVideo(": Lied und Text von ROSÉ | Spotify", "open.spotify.com"))
     }
 
     @Test
@@ -193,6 +195,8 @@ class MetadataParsersTest {
         // The artist is read from the title when it holds one, the file's extension left off.
         assertEquals(MusicMetadata("Fake Song", "Fake Artist"), MetadataParsers.playerSong("Fake Artist - Fake Song.mp3", ""))
         assertEquals(MusicMetadata("Fake Song", "Fake Artist"), MetadataParsers.playerSong("Fake Artist - Fake Song.FLAC", "Unknown Artist"))
+        // A song named in marks alone is still the song.
+        assertEquals(MusicMetadata("!!!", "Fake Artist"), MetadataParsers.playerSong("Fake Artist - !!!", ""))
         // A placeholder named in the title is no artist either.
         assertEquals(MusicMetadata("Fake Song", ""), MetadataParsers.playerSong("Unknown Artist - Fake Song.ogg", ""))
         // No title, no song.
@@ -372,6 +376,11 @@ class MetadataParsersTest {
             MusicMetadata("NOFX [Reggae & Ska - 2014 Mixtape]", "YoDubMixes Prod"),
             MetadataParsers.youtubeVideo("NOFX [Reggae & Ska - 2014 Mixtape]", "YoDubMixes Prod")
         )
+        // Brackets inside brackets too.
+        assertEquals(
+            MusicMetadata("NOFX [Reggae (Live) - 2014 Mixtape]", "YoDubMixes Prod"),
+            MetadataParsers.youtubeVideo("NOFX [Reggae (Live) - 2014 Mixtape]", "YoDubMixes Prod")
+        )
         assertEquals(MusicMetadata("Song", "Band"), MetadataParsers.youtubeVideo("Band - Song", "Chan"))
         // Written with an en or em dash, as NewPipe names a video, it's the same.
         assertEquals(MusicMetadata("Bohemian Rhapsody", "Queen"), MetadataParsers.musicVideo("Queen – Bohemian Rhapsody (Official Video Remastered)", "Queen Official"))
@@ -534,6 +543,8 @@ class MetadataParsersTest {
             MetadataParsers.soundCloud(json("""{"title":"Fallback"}"""), ItemType.ARTIST)?.title
         )
         assertNull(MetadataParsers.soundCloud(json("""{"author_name":"X"}"""), ItemType.TRACK))
+        // By no one, a title that ends in "by" keeps it.
+        assertEquals(MusicMetadata("Song by", ""), MetadataParsers.soundCloud(json("""{"title":"Song by "}"""), ItemType.TRACK))
     }
 
     @Test
@@ -546,6 +557,8 @@ class MetadataParsersTest {
             MusicMetadata("Untitled", "", ItemType.ALBUM),
             MetadataParsers.bandcamp("""<meta property="og:title" content="Untitled">""", ItemType.ALBUM)
         )
+        // A name that's only the credit is kept whole, not left blank.
+        assertEquals(MusicMetadata(", by Band", ""), MetadataParsers.bandcamp("""<meta property="og:title" content=", by Band">""", ItemType.TRACK))
         assertNull(MetadataParsers.bandcamp("<html></html>", ItemType.TRACK))
     }
 
@@ -739,10 +752,12 @@ class MetadataParsersTest {
         val state = """{"entities":{"items":{"spotify:playlist:x":{"content":{"items":[
             {"itemV2":{"data":{"uri":"spotify:track:one","albumOfTrack":{"coverArt":{"sources":[{"width":64,"url":"small"},{"width":300,"url":"medium"},{"width":640,"url":"big"}]}}}}},
             {"itemV2":{"data":{"uri":"spotify:track:two"}}},{"itemV2":{"data":{"uri":"spotify:track:"}}},
-            {"itemV2":{"data":{"uri":"spotify:track:three","albumOfTrack":{"coverArt":{"sources":[{"width":300,"url":""}]}}}}}]}},
+            {"itemV2":{"data":{"uri":"spotify:track:three","albumOfTrack":{"coverArt":{"sources":[{"width":300,"url":""}]}}}}},
+            {"itemV2":{"data":{"uri":"spotify:track:four","albumOfTrack":{"coverArt":{"sources":[{"width":300,"url":"first"},{"width":640,"url":"bigger"}]}}}}}]}},
             "spotify:user:x":{"name":"Someone"}}}}"""
         fun page(data: String) = """<script id="initialState" type="text/plain">${java.util.Base64.getEncoder().encodeToString(data.toByteArray())}</script>"""
-        assertEquals(mapOf("https://open.spotify.com/track/one" to "medium"), MetadataParsers.spotifyCovers(page(state)))
+        // The one nearest 300px, wherever it's listed.
+        assertEquals(mapOf("https://open.spotify.com/track/one" to "medium", "https://open.spotify.com/track/four" to "first"), MetadataParsers.spotifyCovers(page(state)))
         assertEquals(emptyMap<String, String>(), MetadataParsers.spotifyCovers(page("{nope")))
         assertEquals(emptyMap<String, String>(), MetadataParsers.spotifyCovers(page("{}")))
         assertEquals(emptyMap<String, String>(), MetadataParsers.spotifyCovers("<html></html>"))

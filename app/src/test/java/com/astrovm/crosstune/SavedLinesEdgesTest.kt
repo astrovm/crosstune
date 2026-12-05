@@ -2,6 +2,11 @@ package com.astrovm.crosstune
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -63,6 +68,82 @@ class SavedLinesEdgesTest {
         assertEquals("sensee", line.copy(typed = null).latin(typed = true))
         assertNull(line.copy(romanized = " ", typed = null).latin(typed = true))
         assertNull(SavedLine("先生", title = "Demo", artist = "Band").latin(typed = false))
+    }
+
+    @Test
+    fun keepingAReadingOnlyStoresWhatHelpsReadTheLine() {
+        val line = SavedLine("先生を", title = "Demo", artist = "Band", translation = "the teacher")
+        val fresh = line.copy(readWith = Readings.VERSION)
+        assertEquals(line, line.readBy(null))
+        assertEquals(fresh, line.readBy(LineReading(emptyList(), "先生を", "  ", "  ")))
+
+        val same = LineReading(listOf(Ruby("先生を")), "せんせいを", "せんせいを")
+        assertEquals(fresh.copy(reading = "せんせいを"), line.readBy(same))
+
+        val read = LineReading(listOf(Ruby("先生", "せんせい")), "せんせいを", "sensee o", "sensei wo")
+        assertEquals(fresh.copy(reading = "せんせいを", romanized = "sensee o", typed = "sensei wo", ruby = read.parts), line.readBy(read))
+        assertEquals(fresh.copy(reading = "せんせいを", romanized = "sensee o", ruby = read.parts), line.readBy(read.copy(typed = "sensee o")))
+    }
+
+    @Test
+    fun onlyAReadingFromAnEarlierDictionaryVersionNeedsAnUpdate() {
+        val store = SavedLinesStore(prefs)
+        val song = "Demo"
+        val version = Readings.VERSION
+        prefs.edit().putString("saved_lines", """[{"text":"朝","title":"$song","readWith":0},{"text":"昼","title":"$song","readWith":${version - 1}},{"text":"夜","title":"$song","readWith":$version}]""").commit()
+        val read = store.load().associateBy { it.text }
+        assertNull(read.getValue("朝").readWith)
+        assertTrue(read.getValue("昼").readByOlder)
+        assertFalse(read.getValue("夜").readByOlder)
+    }
+
+    @Test(timeout = 5_000)
+    fun aStoredReadingWithNoTextIsNotCarriedToTheNextVersionOfTheLine() {
+        prefs.edit().putString("saved_lines", """[{"text":"夜朝","title":"Demo","ruby":[["","よ","user"],["夜",null,null],["朝","あさ","user"]]}]""").commit()
+        val parts = SavedLinesStore(prefs).load().single().ruby.orEmpty()
+        val morning = Ruby("朝", "あさ", Reader.USER)
+        assertEquals(listOf(Ruby("", "よ", Reader.USER), Ruby("夜"), morning), parts)
+        assertEquals(listOf(Ruby("夜"), Ruby("の"), Ruby("歌"), morning), movedTo(parts, "夜朝", "夜の歌朝"))
+    }
+
+    @Test
+    fun keepingRemovingAndExplainingALineReturnsTheWholeUpdatedList() {
+        val store = SavedLinesStore(prefs)
+        val first = SavedLine("Morning", title = "Demo", artist = "Band")
+        val last = SavedLine("Night", title = first.title, artist = first.artist)
+        assertEquals(listOf(first), store.toggle(first))
+        assertEquals(listOf(last, first), store.toggle(last))
+        assertEquals(listOf(first), store.toggle(last))
+        store.toggle(last)
+        val explained = last.copy(explanation = "It's late.")
+        assertEquals(listOf(explained, first), store.explain(last.text, last.title, last.artist, "It's late."))
+        assertEquals(listOf(explained), store.remove(first))
+        assertEquals(listOf(explained), store.load())
+    }
+
+    @Test
+    fun aLineSavedWhileOldReadingsAreUpdatedIsNotLost() = runBlocking {
+        withTimeout(5_000) {
+            val store = SavedLinesStore(prefs)
+            val old = SavedLine("朝", title = "Demo", artist = "Band", reading = "あさ")
+            val added = old.copy(text = "夜", reading = "よる")
+            store.toggle(old)
+            val reading = CompletableDeferred<Unit>()
+            val answer = CompletableDeferred<Unit>()
+            val updating = async {
+                store.change(Dispatchers.Unconfined) { lines ->
+                    reading.complete(Unit)
+                    answer.await()
+                    lines.map { if (it.text == old.text) it.copy(readWith = Readings.VERSION) else it }
+                }
+            }
+            reading.await()
+            store.toggle(added)
+            answer.complete(Unit)
+            val expected = listOf(added, old.copy(readWith = Readings.VERSION))
+            assertEquals(expected, updating.await())
+            assertEquals(expected, store.load())
+        }
     }
 
     @Test

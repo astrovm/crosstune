@@ -166,12 +166,13 @@ internal class Shazam(
             artworkUrl = track.optJSONObject("images").text("coverart")
         )
         val match = JSONObject(body).optJSONArray("matches")?.optJSONObject(0)
-        // How far into the song the sound sent starts, in seconds.
-        val offset = match?.optDouble("offset")?.takeIf { it.isFinite() && it >= 0 }
+        // How far into the song the sound starts. An offset that won't fit the clock is unknown.
+        val offsetMs = match?.optDouble("offset")?.times(1000)
+            ?.takeIf { it >= 0 && it < Long.MAX_VALUE.toDouble() }?.toLong()
         // How much faster the sound plays than the recording matched, e.g. 0.035 for an upload sped up
-        // that much: its place moves on that much faster.
-        val skew = match?.optDouble("timeskew")?.takeIf { it.isFinite() } ?: 0.0
-        return Heard.Song(metadata, appleMusicId, offset?.let { (it * 1000).toLong() }, matchId = match.text("id"), speed = (1 + skew).toFloat())
+        // that much: its place moves on that much faster. A rate too large for the clock is unknown.
+        val speed = match?.optDouble("timeskew")?.plus(1.0)?.toFloat()?.takeIf { it.isFinite() } ?: 1f
+        return Heard.Song(metadata, appleMusicId, offsetMs, matchId = match.text("id"), speed = speed)
     }
 
     /** What Shazam says under [key], when it says anything. */

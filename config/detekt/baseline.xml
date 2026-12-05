@@ -26,7 +26,6 @@
     <ID>ComplexCondition:UniDic.kt$UniDic$files.isDirectory || (fetch &amp;&amp; mayFetch() &amp;&amp; fetched())</ID>
     <ID>CyclomaticComplexMethod:BorrowedTimings.kt$BorrowedTimings$fun lineUp(a: String, b: String): IntArray?</ID>
     <ID>CyclomaticComplexMethod:CardTypesPanel.kt$@Composable internal fun CardTypesPanel(line: SavedLine, types: List&lt;CardType&gt;, turned: Boolean, actions: ScreenActions, onClose: () -&gt; Unit, onPreview: (CardPreview?) -&gt; Unit = {})</ID>
-    <ID>CyclomaticComplexMethod:ChatGpt.kt$ChatGpt$suspend fun ask( instructions: String, input: String, webSearch: Boolean = false, /** How hard it thinks before answering, "low" for quick ones, or the model's own when null. */ effort: String? = null, /** Set when asked again with a renewed token, after the last one was turned down. */ renewed: Boolean = false, onText: (String) -&gt; Unit = {} ): ChatGptReply</ID>
     <ID>CyclomaticComplexMethod:ChatGpt.kt$ChatGpt$suspend fun signIn(open: suspend (String) -&gt; Unit, timeoutMs: Long = SIGN_IN_TIMEOUT_MS): ChatGptSignInResult</ID>
     <ID>CyclomaticComplexMethod:ChatGptTutor.kt$internal fun sheet(text: String): Sheet</ID>
     <ID>CyclomaticComplexMethod:Chords.kt$ChordSheets$private fun placeIn(sheet: ChordSheet, texts: List&lt;String&gt;): List&lt;LineChords&gt;?</ID>
@@ -43,7 +42,6 @@
     <ID>CyclomaticComplexMethod:LyricsFinder.kt$LyricsFinder$private suspend fun best(metadata: MusicMetadata, timeoutMs: Long): Best</ID>
     <ID>CyclomaticComplexMethod:LyricsFinder.kt$LyricsFinder$private suspend fun fromLetras(metadata: MusicMetadata, timeoutMs: Long): Lyrics</ID>
     <ID>CyclomaticComplexMethod:LyricsFinder.kt$LyricsFinder$private suspend fun fromNetEase(metadata: MusicMetadata, lengthMs: Long?, timeoutMs: Long, alsoBy: String = metadata.artist): Lyrics</ID>
-    <ID>CyclomaticComplexMethod:LyricsFinder.kt$LyricsFinder$private suspend fun timedWell(metadata: MusicMetadata, found: Lyrics.Found, timeoutMs: Long): Lyrics.Found</ID>
     <ID>CyclomaticComplexMethod:LyricsFinder.kt$LyricsFinder$private suspend fun underName(metadata: MusicMetadata, timeoutMs: Long): Lyrics</ID>
     <ID>CyclomaticComplexMethod:LyricsScreen.kt$@Composable internal fun LyricsScreen(state: UiState, actions: ScreenActions)</ID>
     <ID>CyclomaticComplexMethod:LyricsScreen.kt$@Composable private fun LyricsActions( state: UiState, actions: ScreenActions, syncing: Boolean, onOnlyVisuals: () -&gt; Unit, onSync: () -&gt; Unit, /** Opens the song's lines to choose from, to practise after when true. */ onChooseLines: (Boolean) -&gt; Unit, menu: BarMenu?, onMenuChange: (BarMenu?) -&gt; Unit, /** Where a TV remote lands on the bar. */ focus: FocusRequester, modifier: Modifier = Modifier )</ID>

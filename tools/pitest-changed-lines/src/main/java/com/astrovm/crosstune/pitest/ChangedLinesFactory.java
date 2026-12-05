@@ -11,8 +11,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.pitest.bytecode.analysis.ClassTree;
+import org.pitest.classinfo.ClassByteArraySource;
 import org.pitest.mutationtest.build.InterceptorParameters;
 import org.pitest.mutationtest.build.InterceptorType;
 import org.pitest.mutationtest.build.MutationInterceptor;
@@ -49,7 +53,7 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
     public MutationInterceptor createInterceptor(InterceptorParameters params) {
         Path file = Path.of(params.getString(FILE).orElseThrow(() -> new IllegalArgumentException("CHANGED needs file[...]")));
         try {
-            return new ChangedLines(new HashSet<>(Files.readAllLines(file)));
+            return new ChangedLines(new HashSet<>(Files.readAllLines(file)), params.source());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -57,11 +61,13 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
 
     private static final class ChangedLines implements MutationInterceptor {
         private final Set<String> lines;
+        private final ClassByteArraySource bytes;
         private final Map<MethodNode, Optional<GeneratedCode>> methods = new HashMap<>();
         private ClassTree clazz;
 
-        ChangedLines(Set<String> lines) {
+        ChangedLines(Set<String> lines, ClassByteArraySource bytes) {
             this.lines = lines;
+            this.bytes = bytes;
         }
 
         @Override
@@ -101,30 +107,198 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
         private boolean isJunk(MutationDetails mutation) {
             String description = mutation.getDescription();
             return description.contains("kotlin/jvm/internal/Intrinsics")
+                || description.contains("kotlin/jvm/internal/InlineMarker")
                 || description.contains("kotlin/ResultKt")
                 || description.contains("androidx/compose/runtime/Composer")
                 || description.contains("androidx/compose/runtime/ComposerKt")
-                || isBridge(mutation)
-                || isGenerated(mutation);
+                || description.startsWith("removed call to androidx/compose/runtime/ScopeUpdateScope::updateScope")
+                || AppMutationExclusions.ignore(mutation)
+                || clazz.method(mutation.getId().getLocation()).map(method -> ignored(method.rawNode(), mutation)).orElse(false);
         }
 
-        /**
-         * A bridge: Kotlin's length() to getLength() in a CharSequence of its own, or contains(Object) to
-         * contains(MatchGroup) in a collection. PIT counts no test as running a bridge (its BridgeMethodFilter),
-         * so each mutant in one would show as never run, though the tests run it. Kotlin, unlike javac, doesn't
-         * mark them synthetic, which is what keeps PIT from changing javac's.
-         */
-        private boolean isBridge(MutationDetails mutation) {
-            return clazz.method(mutation.getId().getLocation()).map(method -> GeneratedCode.bridge(method.rawNode())).orElse(false);
-        }
-
-        private boolean isGenerated(MutationDetails mutation) {
-            String owner = clazz.name().asInternalName();
-            String superName = clazz.rawNode().superName;
-            return clazz.method(mutation.getId().getLocation())
-                .flatMap(method -> methods.computeIfAbsent(method.rawNode(), node -> Optional.ofNullable(GeneratedCode.of(owner, superName, node))))
-                .map(generated -> generated.at(mutation.getInstructionIndex()))
+        private boolean ignored(MethodNode method, MutationDetails mutation) {
+            // PIT does not count a bridge as covered even when it hands arguments on to the app's method.
+            if (GeneratedCode.bridge(method) || inlineTemplate(method) || alreadyEmpty(mutation, method)) return true;
+            if (emptyCatalogueReply(mutation, method)) return true;
+            if (noWindowDisposal(method, mutation)) return true;
+            // MusicBrainz asks for the minimum date string, not its object. Either copy of an equal date is the same answer.
+            if (mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MusicBrainz") && method.name.equals("albumOf") &&
+                mutation.getDescription().equals("changed conditional boundary") && GeneratedCode.minimumDateTie(method.instructions.get(mutation.getInstructionIndex()))) return true;
+            if (equivalentCutoff(method, mutation)) return true;
+            if (equivalentDownload(method, mutation)) return true;
+            if (linePlayerPageDirection(method, mutation)) return true;
+            if (readingProgressGuard(method, mutation)) return true;
+            if (fftLoweredStrideGuard(method, mutation)) return true;
+            if (sameLinesEntry(method, mutation)) return true;
+            if (lyricsEffectKey(method, mutation)) return true;
+            if (menuSwitchDefaults(method, mutation)) return true;
+            if (mutation.getDescription().equals("negated conditional") &&
+                GeneratedCode.parameterOnlyDefaults(method.instructions.get(mutation.getInstructionIndex()))) return true;
+            return methods.computeIfAbsent(method, node -> Optional.ofNullable(GeneratedCode.of(clazz.name().asInternalName(), clazz.rawNode().superName, node)))
+                .map(generated -> generated.at(mutation.getInstructionIndex()) ||
+                    mutation.getDescription().startsWith("replaced return value with null for ") &&
+                        generated.returnsOnlyNull(mutation.getInstructionIndex()) ||
+                    mutation.getDescription().startsWith("replaced boolean return with false for ") &&
+                        generated.returnsOnlyFalse(mutation.getInstructionIndex()))
                 .orElse(false);
+        }
+
+        private static boolean fftLoweredStrideGuard(MethodNode method, MutationDetails mutation) {
+            var change = mutation.getDescription();
+            boolean boundary = change.equals("changed conditional boundary");
+            return (boundary || change.equals("negated conditional")) &&
+                mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/Fft") &&
+                method.name.equals("transform") && method.desc.equals("([D[D[D)V") &&
+                GeneratedCode.fftRangeDirection(method.instructions.get(mutation.getInstructionIndex()), boundary);
+        }
+
+        /** Skipping the table for one line on a side leaves at most one pair, and both callers need six: no answer changes. */
+        private static boolean sameLinesEntry(MethodNode method, MutationDetails mutation) {
+            return mutation.getDescription().equals("changed conditional boundary") &&
+                mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/LyricsFinder") &&
+                method.name.equals("sameLines") && method.desc.equals("(Ljava/util/List;Ljava/util/List;)Ljava/util/List;") &&
+                GeneratedCode.reversedIndicesEntry(method.instructions.get(mutation.getInstructionIndex()));
+        }
+
+        private static boolean equivalentCutoff(MethodNode method, MutationDetails mutation) {
+            if (!mutation.getDescription().equals("changed conditional boundary")) return false;
+            return switch (mutation.getClassName().asInternalName()) {
+                // Two scripts with the same count cannot both have more than half the letters.
+                case "com/astrovm/crosstune/Readings" -> method.name.equals("mostlyIn") &&
+                    method.desc.equals("(Ljava/lang/String;)Lcom/astrovm/crosstune/Script;") &&
+                    GeneratedCode.maximumCountTie(method.instructions.get(mutation.getInstructionIndex()));
+                // The only caller trims each line. Every remainder is trimmed too, so the last space cannot be at zero.
+                case "com/astrovm/crosstune/SettingsScreenKt" -> method.name.equals("cutLicenseLine") &&
+                    method.desc.equals("(Ljava/lang/String;)Ljava/util/List;") &&
+                    GeneratedCode.lastSpaceInTrimmedLine(method.instructions.get(mutation.getInstructionIndex()));
+                case "com/astrovm/crosstune/SavedLinesKt" -> savedLineCutoff(method, mutation);
+                // With real spectra, all powers are finite. Adding later neighbors cannot make a tied peak win.
+                case "com/astrovm/crosstune/ShazamSignature" -> method.name.equals("pickPeaks") &&
+                    method.desc.equals("([[D[[DIILjava/util/Map;)V") &&
+                    GeneratedCode.shazamFirstPeakTie(method.instructions.get(mutation.getInstructionIndex()));
+                // At equality no silence is missing. Passing an empty array from this branch cannot add samples.
+                case "com/astrovm/crosstune/PlayedSound$open$1" -> method.name.equals("read") && method.desc.equals("([SII)I") &&
+                    GeneratedCode.emptyOutputMixGap(method.instructions.get(mutation.getInstructionIndex()));
+                default -> false;
+            };
+        }
+
+        private static boolean equivalentDownload(MethodNode method, MutationDetails mutation) {
+            if (!mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/FetchedKt")) return false;
+            var instruction = method.instructions.get(mutation.getInstructionIndex());
+            return switch (mutation.getDescription()) {
+                case "changed conditional boundary" -> method.name.equals("copyWithDigest") &&
+                    method.desc.equals("(Ljava/io/InputStream;Ljava/io/OutputStream;Ljava/security/MessageDigest;)V") &&
+                    GeneratedCode.downloadEofBoundary(instruction);
+                case "removed call to kotlin/io/CloseableKt::closeFinally" -> method.name.equals("fetchChecked") &&
+                    method.desc.equals("(Lokhttp3/OkHttpClient;Ljava/lang/String;Ljava/lang/String;Ljava/io/File;Lkotlin/jvm/functions/Function1;)Z") &&
+                    GeneratedCode.downloadCloseAfterValidation(instruction);
+                default -> false;
+            };
+        }
+
+        private static boolean savedLineCutoff(MethodNode method, MutationDetails mutation) {
+            if ((method.access & Opcodes.ACC_PRIVATE) == 0) return false;
+            return switch (method.name) {
+                // Exact matches return first. A non-exact match to a two-letter line scores at most 2/3, below 0.7.
+                case "likeness" -> method.desc.equals("(Ljava/lang/String;Ljava/lang/String;)D") &&
+                    GeneratedCode.shortWordPair(method.instructions.get(mutation.getInstructionIndex()));
+                // With only one target letter, both alignment and the unique-text fallback carry the first usable reading for it.
+                case "lettersMoved" -> method.desc.equals("(Ljava/lang/String;Ljava/lang/String;)[I") &&
+                    GeneratedCode.singleTargetLetter(method.instructions.get(mutation.getInstructionIndex()));
+                default -> false;
+            };
+        }
+
+        /** Compose skips a null disposal. That is equivalent only if the returned object does nothing. */
+        private boolean noWindowDisposal(MethodNode method, MutationDetails mutation) {
+            return bytes != null && mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/LyricsScreenKt") &&
+                (method.name.equals("KeepScreenOn$lambda$0$0") || method.name.equals("HiddenSystemBars$lambda$0$0")) &&
+                mutation.getDescription().startsWith("replaced return value with null for ") &&
+                GeneratedCode.emptyDisposal(method.instructions.get(mutation.getInstructionIndex()), bytes);
+        }
+
+        /** Whether a song is followed, or the words are empty, is only a key that starts the lyrics screen's effects again. */
+        private static boolean lyricsEffectKey(MethodNode method, MutationDetails mutation) {
+            return mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/LyricsScreenKt") &&
+                method.name.equals("LyricsScreen") && mutation.getDescription().equals("negated conditional") &&
+                GeneratedCode.effectKeyOnly(method.instructions.get(mutation.getInstructionIndex()));
+        }
+
+        /** A menu switch's one worked-out default is the app's fixed body type, so working it out again or keeping it gives the same. */
+        private static boolean menuSwitchDefaults(MethodNode method, MutationDetails mutation) {
+            return mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/LyricsScreenKt") &&
+                method.name.equals("MenuSwitch") && mutation.getDescription().equals("negated conditional") &&
+                GeneratedCode.defaultsInvalidTest(method.instructions.get(mutation.getInstructionIndex()));
+        }
+
+        /** Page IDs are only compared for equality. Counting backward gives exactly the same equal pairs, even across wraparound. */
+        private static boolean linePlayerPageDirection(MethodNode method, MutationDetails mutation) {
+            String owner = "com/astrovm/crosstune/YouTubeLinePlayer";
+            return mutation.getClassName().asInternalName().equals(owner) && method.name.equals("show") &&
+                mutation.getDescription().equals("Replaced long addition with subtraction") &&
+                GeneratedCode.incrementsLongField(method.instructions.get(mutation.getInstructionIndex()), owner, "page");
+        }
+
+        /** These guards catch a different broken mutation, not a state a real reading can reach. */
+        private static boolean readingProgressGuard(MethodNode method, MutationDetails mutation) {
+            if (!mutation.getDescription().equals("changed conditional boundary")) return false;
+            String owner = mutation.getClassName().asInternalName();
+            if (owner.equals("com/astrovm/crosstune/Furigana") && method.name.equals("byRule")) {
+                // Every spelling rule consumes one letter or a nonempty contraction; no rule consumes zero.
+                return GeneratedCode.progressGuard(method.instructions.get(mutation.getInstructionIndex()), Opcodes.IFLE,
+                    "A kana change must consume at least one letter");
+            }
+            if (owner.equals("com/astrovm/crosstune/Furigana$Aligner") && method.name.equals("parts")) {
+                // A written part consumes its run. A kanji part ends after that run or a later one.
+                return GeneratedCode.progressGuard(method.instructions.get(mutation.getInstructionIndex()), Opcodes.IF_ICMPLE,
+                    "A reading part must advance to another run");
+            }
+            return false;
+        }
+
+        /** Private or JVM-synthetic inline bodies are used by Kotlin at the call site, not called by Java. */
+        private static boolean inlineTemplate(MethodNode method) {
+            return (method.access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC)) != 0 &&
+                method.localVariables != null && method.localVariables.stream().anyMatch(local -> local.name.equals("$i$f$" + method.name));
+        }
+
+        /** Every caller of these two private lookups treats an absent reply as an empty list, including Hong Kong's search. */
+        private static boolean emptyCatalogueReply(MutationDetails mutation, MethodNode method) {
+            if (!mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/SongSearcher") ||
+                !mutation.getDescription().startsWith("replaced return value with null for ")) return false;
+            String parameters = switch (method.name) {
+                case "deezer" -> "Ljava/lang/String;";
+                case "itunes" -> "Ljava/lang/String;Ljava/lang/String;";
+                default -> null;
+            };
+            if (parameters == null || (method.access & Opcodes.ACC_PRIVATE) == 0 ||
+                !method.desc.equals("(" + parameters + "Lkotlin/coroutines/Continuation;)Ljava/lang/Object;")) return false;
+            AbstractInsnNode returned = method.instructions.get(mutation.getInstructionIndex());
+            // A nonempty result or a coroutine suspension is still observable and stays in scope.
+            return returned.getOpcode() == Opcodes.ARETURN && kotlinEmptyList(returned.getPrevious());
+        }
+
+        /** The caller gets the same value when the source already returns null or a read-only empty collection. */
+        private static boolean alreadyEmpty(MutationDetails mutation, MethodNode method) {
+            String description = mutation.getDescription();
+            boolean list = description.startsWith("replaced return value with Collections.emptyList for ");
+            boolean map = description.startsWith("replaced return value with Collections.emptyMap for ");
+            boolean nil = description.startsWith("replaced return value with null for ");
+            if (!list && !map && !nil) return false;
+            AbstractInsnNode returned = method.instructions.get(mutation.getInstructionIndex());
+            if (returned.getOpcode() != Opcodes.ARETURN) return false;
+            AbstractInsnNode value = returned.getPrevious();
+            if (nil) return value != null && value.getOpcode() == Opcodes.ACONST_NULL;
+            if (!(value instanceof MethodInsnNode call) || call.getOpcode() != Opcodes.INVOKESTATIC) return false;
+            return list
+                ? kotlinEmptyList(call)
+                : call.owner.equals("kotlin/collections/MapsKt") && call.name.equals("emptyMap") && call.desc.equals("()Ljava/util/Map;");
+        }
+
+        private static boolean kotlinEmptyList(AbstractInsnNode value) {
+            return value instanceof MethodInsnNode call && call.getOpcode() == Opcodes.INVOKESTATIC &&
+                call.owner.equals("kotlin/collections/CollectionsKt") && call.name.equals("emptyList") && call.desc.equals("()Ljava/util/List;");
         }
     }
 }

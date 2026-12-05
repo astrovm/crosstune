@@ -1434,6 +1434,7 @@ class ReadingsTest {
     }
 
     @Test
+    @Config(sdk = [29])
     fun theScriptIsWhatTheLinesAreWrittenIn() {
         assertEquals(Script.JAPANESE, Readings.scriptOf(listOf("Hello", "夜空に星が")))
         // Kanji alone, with no kana anywhere, is Chinese.
@@ -1444,6 +1445,7 @@ class ReadingsTest {
     }
 
     @Test
+    @Config(sdk = [29])
     fun otherScriptsAreToldApartWhenMostOfTheLettersAreInThem() {
         assertEquals(Script.CYRILLIC, Readings.displayScriptOf(listOf("Привет, мир", "baby")))
         assertEquals(Script.GREEK, Readings.displayScriptOf(listOf("Αγάπη μου")))
@@ -1453,6 +1455,12 @@ class ReadingsTest {
         assertEquals(Script.THAI, Readings.displayScriptOf(listOf("รักเธอ")))
         // A Russian word in an English song doesn't make the song Russian.
         assertNull(Readings.displayScriptOf(listOf("I love you my dear", "спасибо")))
+        assertNull(Readings.displayScriptOf(listOf("OK", "да")))
+        assertNull(Readings.displayScriptOf(listOf("нет", "ναι")))
+        assertNull(Readings.displayScriptOf(listOf("да", "ναι", "bye")))
+        // Which script appears first does not affect the majority.
+        assertEquals(Script.GREEK, Readings.displayScriptOf(listOf("да", "Αγάπη", "by")))
+        assertEquals(Script.GREEK, Readings.displayScriptOf(listOf("Αγάπη", "да", "by")))
         assertEquals(listOf("日", "中", "한", "Я", "Ω", "ع", "א", "अ", "ก"), Script.entries.map { it.glyph })
     }
 
@@ -1482,6 +1490,15 @@ class ReadingsTest {
         assertEquals("prema", romanized("ప్రేమ", Script.INDIC))
         // English in the line stays as it is.
         assertEquals("sham attractive, chal", romanized("ਸ਼ਾਮ attractive, ਚੱਲ", Script.INDIC))
+    }
+
+    @Test
+    fun anIndicLetterReadsAtEitherEndAndBeforeAnotherScript() {
+        val said = mapOf(
+            "" to "", "अ" to "a", "अ! A" to "a! A", "A अ" to "A a", "अஅ" to "aa",
+            "अ\u0301" to "a", "अ🪕" to "a🪕"
+        )
+        assertEquals(said.values.toList(), Readings.of(said.keys.toList(), Script.INDIC).map { it.romanized })
     }
 
     @Test
@@ -3436,6 +3453,15 @@ class ReadingsTest {
         assertEquals("I’m Here kimi no", Readings.of(listOf("I’m Here 君の"), Script.JAPANESE).single().romanized)
         // And looked up as one word.
         assertEquals(true, Readings.words("Don't Say 誰かの腕時計は", Script.JAPANESE).any { it.text == "Don't" })
+    }
+
+    @Test
+    fun latinLettersAndNumbersStayTogetherButOpeningPunctuationStartsAWord() {
+        val said = mapOf(
+            "A0'zは" to "A0'z wa", "Z9’aの" to "Z9’a no",
+            "A[君]" to "A [kimi]", "Z{君}" to "Z {kimi}", "A:Zは" to "A: Z wa"
+        )
+        assertEquals(said.values.toList(), Readings.of(said.keys.toList(), Script.JAPANESE).map { it.romanized })
     }
 
     @Test

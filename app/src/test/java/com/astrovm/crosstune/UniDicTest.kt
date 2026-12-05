@@ -8,21 +8,29 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.File
+import java.io.FilterInputStream
+import java.io.IOException
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import kotlin.random.Random
 
+@RunWith(RobolectricTestRunner::class)
 class UniDicTest {
 
     @get:Rule
@@ -108,6 +116,85 @@ class UniDicTest {
         assertNull(uniDic(fake, room = Long.MAX_VALUE).tokenizer(fetch = true))
         assertEquals(emptyList<String>(), fake.requestedUrls)
     }
+
+    @Test
+    fun exactlyEnoughSpaceStillAllowsTheDownload() = runBlocking {
+        for ((space, attempts) in listOf(249L to 0, 250L to 1, 251L to 1)) {
+            val fake = serving(code = 503)
+            val dictionary = UniDic(
+                fake.client(), dir, { true }, Dispatchers.Unconfined, "https://maven.test/unidic.jar",
+                room = 250, availableSpace = { folder ->
+                    assertEquals(dir, folder)
+                    assertTrue(folder.isDirectory)
+                    space
+                }
+            )
+            assertNull(dictionary.tokenizer(fetch = true))
+            assertEquals(List(attempts) { "https://maven.test/unidic.jar" }, fake.requestedUrls)
+        }
+    }
+
+    @Test
+    fun aDictionaryThatCannotBeMovedIntoPlaceIsNotOpened() = runBlocking {
+        dir.mkdirs()
+        val destination = File(dir, "files").apply { writeText("kept in place") }
+        val zip = dictionaryArchive(NAMES)
+        assertNull(uniDic(serving(zip), sha256 = sha256(zip)).tokenizer(fetch = true))
+        assertEquals("kept in place", destination.readText())
+        assertEquals(listOf("files"), dir.list()?.toList())
+    }
+
+    @Test
+    fun theArchiveAndUnpackedFilesAreClosedAfterExtraction() = runBlocking {
+        assumeTrue("This check reads the test process's Linux file descriptors", Files.isDirectory(descriptors))
+        val incomplete = dictionaryArchive(NAMES.dropLast(1))
+        assertNull(uniDic(serving(incomplete), sha256 = sha256(incomplete)).tokenizer(fetch = true))
+        assertNoOpenFiles(dir)
+
+        assertNotNull(uniDic(serving()).tokenizer(fetch = true))
+        assertNoOpenFiles(dir)
+    }
+
+    @Test
+    fun eachArchiveEntryClosesAfterCopyingAndAfterAReadError() = runBlocking {
+        val names = NAMES.dropLast(1)
+        val bytes = dictionaryArchive(names)
+        for (fails in listOf(false, true)) {
+            val closed = mutableListOf<String>()
+            val dictionary = UniDic(
+                serving(bytes).client(), dir, { true }, Dispatchers.Unconfined, "https://maven.test/unidic.jar",
+                sha256 = sha256(bytes), room = 0,
+                openArchive = { file ->
+                    object : ZipFile(file) {
+                        override fun getInputStream(entry: ZipEntry): InputStream = object : FilterInputStream(super.getInputStream(entry)) {
+                            override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
+                                if (fails) throw IOException("the dictionary entry was interrupted")
+                                return super.read(bytes, offset, length)
+                            }
+
+                            override fun close() {
+                                super.close()
+                                closed += entry.name.substringAfterLast('/')
+                            }
+                        }
+                    }
+                }
+            )
+            assertNull(dictionary.tokenizer(fetch = true))
+            assertEquals(if (fails) names.take(1) else names, closed)
+            assertEquals(emptyList<String>(), dir.list()?.toList())
+            if (Files.isDirectory(descriptors)) assertNoOpenFiles(dir)
+        }
+    }
+
+    private fun dictionaryArchive(entries: List<String>): ByteArray = ByteArrayOutputStream().also { out ->
+        ZipOutputStream(out).use { zip ->
+            entries.forEach { name ->
+                zip.putNextEntry(ZipEntry("com/atilika/kuromoji/unidic/$name"))
+                zip.write(1)
+            }
+        }
+    }.toByteArray()
 
     @Test
     fun oneNotAsTriedOrNotThereIsntKept() = runBlocking {

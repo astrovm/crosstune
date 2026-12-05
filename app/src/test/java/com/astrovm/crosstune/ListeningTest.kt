@@ -63,6 +63,9 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.android.controller.ServiceController
 import android.view.WindowManager
 import android.view.View
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.widget.ImageView
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -126,11 +129,15 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Crosstune naming a song playing nearby itself: asking for the microphone, listening, and what it finds. */
 @RunWith(RobolectricTestRunner::class)
@@ -259,6 +266,7 @@ class ListeningTest {
 
     @Before
     fun setUp() {
+        FakeDomainVerification.absent(app)
         MainActivity.httpClientFactory = { fake.client() }
         MainActivity.systemDispatcher = Dispatchers.Unconfined
         MainActivity.lookupDispatcher = Dispatchers.Unconfined
@@ -295,6 +303,7 @@ class ListeningTest {
         MainActivity.microphoneFactory = { AudioRecordMicrophone() }
         MainActivity.listenAlongPauseMs = MainViewModel.LISTEN_ALONG_PAUSE_MS
         MainActivity.quietPauseMs = MainViewModel.LISTEN_ALONG_PAUSE_MS
+        MainActivity.clock = SystemClock::elapsedRealtime
         MainActivity.hearingFactory = null
         MainActivity.playbackFactory = ::MediaSessionPlayback
         MainActivity.lyricsBusyPauseMs = LYRICS_BUSY_PAUSE_MS
@@ -362,7 +371,7 @@ class ListeningTest {
      * found in the background never reached the screen.
      */
     private fun waitUntil(timeoutMs: Long, condition: () -> Boolean) =
-        composeRule.waitUntil(timeoutMs) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); condition() }
+        composeRule.waitUntilRunningMain(timeoutMs, condition)
 
     /** The player is told by its cover: a song's card has a ⋮ too. */
     private fun playerShown() = composeRule.onAllNodes(hasTestTag(PLAYER_COVER_TAG)).fetchSemanticsNodes().isNotEmpty()
@@ -977,6 +986,25 @@ class ListeningTest {
     }
 
     @Test
+    fun radioGardenLogsAnUnverifiedTitleAsForgottenWhenItsPlaybackGoesAway() {
+        ShadowLog.setLoggable(TIMING_LOG, android.util.Log.DEBUG)
+        val station = Unnamed(RadioGarden.PACKAGE, "Radio Garden", "1LIVE", session = 1,
+            queueSong = MusicMetadata("First Song", "Band"))
+        val radio = FakePlayback().apply { access = true; unnamed.value = station }
+        val hearing = FakeHearing()
+        MainActivity.playbackFactory = { radio }
+        MainActivity.hearingFactory = { hearing }
+        allowMicrophone()
+        launch()
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        radioGardenPlaybackWentAway(radio)
+        val decisions = ShadowLog.getLogsForTag(TIMING_LOG).map { it.msg }.filter {
+            "station=1LIVE session=1 title=First Song artist=Band" in it
+        }
+        assertEquals("forgotten", decisions.last().substringAfter("check=").substringBefore(' '))
+    }
+
+    @Test
     fun radioGardenChecksAShorterSongAtItsOwnDeadlineWhenTheCatalogAnswersLate() {
         val hearing = FakeHearing()
         MainActivity.hearingFactory = { hearing }
@@ -1489,8 +1517,36 @@ class ListeningTest {
         }
     }
 
-    private fun radioGardenWithWords(lengthMs: Long? = null): Pair<(String) -> Unit, FakeHearing> {
+    @Test
+    fun closingFloatingRadioLyricsStopsWatchingTheMusicApp() {
+        val watching = AtomicInteger()
+        radioGardenWithWords { playback ->
+            object : PlaybackSource by playback {
+                override fun nowPlayingUpdates() = playback.nowPlayingUpdates()
+                    .onStart { watching.incrementAndGet() }
+                    .onCompletion { watching.decrementAndGet() }
+            }
+        }
+        val floating = floatNow()
+        try {
+            assertTrue(controllerModel().followingRadioLyrics)
+            waitUntil(TIMEOUT_MS) { watching.get() > 0 }
+
+            floating.command(FloatingLyricsService.ACTION_CLOSE)
+
+            waitUntil(TIMEOUT_MS) { watching.get() == 0 }
+            assertTrue(shadowOf(floating.get()).isStoppedBySelf)
+        } finally {
+            floating.destroy()
+        }
+    }
+
+    private fun radioGardenWithWords(
+        lengthMs: Long? = null, observe: (PlaybackSource) -> PlaybackSource = { it }
+    ): Pair<(String) -> Unit, FakeHearing> {
         val queueSubtitle = radioGarden("1LIVE", "Band - First Song")
+        val factory = MainActivity.playbackFactory
+        MainActivity.playbackFactory = { observe(factory(it)) }
         val hearing = FakeHearing()
         MainActivity.hearingFactory = { hearing }
         MainActivity.listenAlongPauseMs = 0
@@ -1813,6 +1869,21 @@ class ListeningTest {
     }
 
     @Test
+    @Config(sdk = [Build.VERSION_CODES.Q])
+    fun theActivityRequiresBothMicrophoneAndSharedSoundAccessToCapture() {
+        PhoneAppOps.projectMedia = AppOpsManager.MODE_ALLOWED
+        shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO)
+        launch()
+        val capture = ReflectionHelpers.getField<() -> Boolean>(controllerModel(), "mayCapture")
+
+        assertFalse("Shared sound alone can't be captured without microphone access", capture())
+        allowMicrophone()
+        assertTrue("With both grants the Activity offers capture", capture())
+        PhoneAppOps.projectMedia = AppOpsManager.MODE_IGNORED
+        assertFalse("Microphone access alone doesn't grant capture", capture())
+    }
+
+    @Test
     fun theBarOfWhatsPlayingCanBeTurnedOff() {
         val playing = MusicMetadata("Demo", "Band")
         MainActivity.playbackFactory = {
@@ -1989,8 +2060,10 @@ class ListeningTest {
         composeRule.onNodeWithTag(NOW_PLAYING_TAG).performTouchInput {
             down(center)
             moveBy(Offset(0f, -80f))
-            up()
         }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.player?.song == playing }
+        assertNull(controllerModel().uiState.result)
+        composeRule.onRoot().performTouchInput { up() }
         // The player opened as the finger began, and is put away again as it lets go early.
         waitUntil(TIMEOUT_MS) { barShown() && !playerShown() }
     }
@@ -2071,8 +2144,9 @@ class ListeningTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(next.metadata, model.uiState.playingNow?.song)
         checkNotNull(controller) { "Expected controller to be non-null" }.resume()
-        composeRule.waitForIdle()
-        assertFalse(barShown())
+        // Back on screen it asks again what plays, and the bar goes once that's answered: on a busy machine the answer
+        // can come after the screen is idle, so wait for the bar itself.
+        waitUntil(TIMEOUT_MS) { !barShown() }
         composeRule.runOnIdle { phone.onThePhone = first }
         waitForText("First Test Song")
         click("First Test Song")
@@ -2616,6 +2690,14 @@ class ListeningTest {
     @Test
     fun aJapaneseSongKeptOfflineDoesntHaveItsNameGoToUtaTenOnceReadingsAreTurnedOffWhileItsWordsAreRead() {
         assertFalse(utaTenAskedOnceTurnedOff(offline = true))
+    }
+
+    @Test
+    fun wordsReadAsReadingsAreTurnedOffShowNoReadingAndAreReadAgainOnceOn() {
+        assertFalse(utaTenAskedOnceTurnedOff(offline = false))
+        assertTrue(controllerModel().uiState.learning.lines.isEmpty())
+        composeRule.runOnIdle { controllerModel().setReadings(true) }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.learning.lines.isNotEmpty() }
     }
 
     /** How many requests reached UtaTen. */
@@ -3225,13 +3307,19 @@ class ListeningTest {
     /** Hears whatever a test says, one song or silence per listen, and counts the listens. */
     private class FakeHearing : SongHearing {
         val next = Channel<Heard>(Channel.UNLIMITED)
+        val active = AtomicInteger()
 
         @Volatile
         var listens = 0
 
         override suspend fun listen(): Heard {
             listens++
-            return next.receive()
+            active.incrementAndGet()
+            try {
+                return next.receive()
+            } finally {
+                active.decrementAndGet()
+            }
         }
 
         /** [title] by [artist], heard [seconds] into it, just now, in the recording Shazam calls [matchId]. */
@@ -3529,6 +3617,60 @@ class ListeningTest {
         assertEquals(2, hearing.listens)
         phone.playing.value = Following(PlaybackClock(5_000, SystemClock.elapsedRealtime()), "Music", canSeek = true)
         waitUntil(TIMEOUT_MS) { hearing.listens == 3 }
+    }
+
+    @Test
+    fun aHearingUpToTwoSecondsOffChangesNothingAndOneFurtherOffOnlyOnceTheNextAgrees() {
+        val hearing = FakeHearing()
+        listeningAlong(hearing)
+        allowMicrophone()
+        launch()
+        // Every hearing says where the song was at the same moment, so time passing changes none of them.
+        val at = SystemClock.elapsedRealtime()
+        fun heard(ms: Long) = hearing.next.trySend(Heard.Song(MusicMetadata("Demo", "Band"), null, ms, at))
+        fun place() = controllerModel().uiState.following?.clock?.positionAt(at)
+        heard(10_000)
+        recognize()
+        waitForText("Demo")
+        click(string(R.string.lyrics_button))
+        waitUntil(TIMEOUT_MS) { hearing.listens == 2 && place() != null }
+        val start = checkNotNull(place())
+        fun hearAgain(ms: Long): Long? {
+            val listens = hearing.listens
+            heard(ms)
+            waitUntil(TIMEOUT_MS) { hearing.listens == listens + 1 }
+            composeRule.waitForIdle()
+            return place()
+        }
+        // Two seconds off, twice, is still where the words are.
+        assertEquals(start, hearAgain(12_000))
+        assertEquals(start, hearAgain(12_000))
+        // Five seconds off is believed once a second hearing agrees, two seconds from it.
+        assertEquals(start, hearAgain(15_000))
+        assertEquals(start + 7_000, hearAgain(17_000))
+    }
+
+    @Test
+    fun hearingNothingAgainRestsTheMicrophoneTwiceAsLongEachTime() {
+        val hearing = FakeHearing()
+        listeningAlong(hearing)
+        MainActivity.quietPauseMs = 1_000
+        allowMicrophone()
+        launch()
+        hearing.song("Demo", 2.0)
+        recognize()
+        waitForText("Demo")
+        click(string(R.string.lyrics_button))
+        waitUntil(TIMEOUT_MS) { lit("Demo one") && hearing.listens == 2 }
+        val main = shadowOf(android.os.Looper.getMainLooper())
+        listOf(1_000L, 2_000L, 4_000L).forEachIndexed { index, rest ->
+            hearing.next.trySend(Heard.Nothing)
+            composeRule.waitForIdle()
+            main.idleFor(java.time.Duration.ofMillis(rest - 100))
+            assertEquals(2 + index, hearing.listens)
+            main.idleFor(java.time.Duration.ofMillis(100))
+            waitUntil(TIMEOUT_MS) { hearing.listens == 3 + index }
+        }
     }
 
     @Test
@@ -3985,6 +4127,26 @@ class ListeningTest {
     }
 
     @Test
+    fun anotherReleaseLinedUpByEarAgainBackInSightIsNotOfferedToPutInTimeByHandMeanwhile() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, video = false)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        // Out of sight, the listening stops, and the app going on finds the words timed for another release.
+        composeRule.runOnIdle {
+            controllerModel().pauseListeningAlong()
+            phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(14_000, SystemClock.elapsedRealtime()))
+        }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsOffTake }
+        // Back in sight, it's heard again, and meanwhile not offered.
+        composeRule.runOnIdle {
+            controllerModel().resumeListeningAlong()
+            assertFalse(controllerModel().uiState.lyricsOffTake)
+        }
+        waitUntil(TIMEOUT_MS) { hearing.listens == 2 }
+        assertFalse(controllerModel().uiState.lyricsOffTake)
+    }
+
+    @Test
     fun theReleaseTheWordsAreTimedForTeachesHowFarShazamsPlaceIsFromTheirs() {
         val hearing = FakeHearing()
         // As long as the words' take: where the app is, is where the words are.
@@ -4008,6 +4170,27 @@ class ListeningTest {
         // Learnt, it isn't listened for again.
         composeRule.runOnIdle { controllerModel().dismissLyrics() }
         click(string(R.string.lyrics_button))
+        composeRule.waitForIdle()
+        assertEquals(3, hearing.listens)
+        assertFalse(controllerModel().uiState.listeningAlong)
+    }
+
+    @Test
+    fun listeningStartedOnlyToLearnShazamsGapStopsOnceItsLearnt() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, video = false, durationMs = 52_000)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        for (index in 0..2) {
+            composeRule.runOnIdle {
+                val position = 2_000L + index * 10_000
+                phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(position, SystemClock.elapsedRealtime()))
+                // Listened on, it would ask what's playing nearby, as the app no longer answers at once, again and again.
+                if (index == 2) phone.onThePhone = null
+                hearing.song("Demo", (position + 20_000) / 1000.0, matchId = "longer")
+            }
+            if (index < 2) waitUntil(TIMEOUT_MS) { hearing.listens == index + 2 }
+        }
+        waitUntil(TIMEOUT_MS) { ShazamGapStore(prefs()).load(52_000, "longer") != null }
         composeRule.waitForIdle()
         assertEquals(3, hearing.listens)
         assertFalse(controllerModel().uiState.listeningAlong)
@@ -4130,6 +4313,14 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { ShazamGapStore(prefs()).load(52_000, "longer") == null }
         assertTrue(checkNotNull(LeadStore(prefs()).load(song)) { "Expected LeadStore(prefs()).load(song) to be non-null" } in 4_000..6_000)
         assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs()).load(song, lines))
+    }
+
+    @Test
+    fun aGapAsFarAsOneCanBeIsStillLearntByHand() {
+        videoLinedUpByShazam()
+        // Put a whole minute earlier by hand: as far off as Shazam's place can be believed to be.
+        composeRule.runOnIdle { controllerModel().nudgeSync(-MainViewModel.MAX_GAP_MS) }
+        assertEquals(MainViewModel.MAX_GAP_MS, ShazamGapStore(prefs()).load(52_000, "longer"))
     }
 
     @Test
@@ -4258,6 +4449,32 @@ class ListeningTest {
     }
 
     /** A video first named by its fingerprint, as opening lyrics of what is playing does. */
+    @Test
+    fun aPausedVideoOfASongHeardGoesByWhereItWasHeardTillItsLinedUp() {
+        val hearing = FakeHearing()
+        listeningAlong(hearing)
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band","duration":52,"syncedLyrics":"[00:00.00] Demo one\n[00:10.00] Demo two\n[00:40.00] Demo three"}]""" else "{}") }
+        val phone = FakePlayback().apply {
+            access = true
+            onThePhone = Heard.Song(MusicMetadata("Demo", "Band", recordingId = "video:demo"), null)
+            // Paused, the video isn't heard to line it up, so how far it's ahead stays unknown.
+            playing.value = Following(PlaybackClock(12_000, SystemClock.elapsedRealtime(), playing = false), "YouTube", canSeek = true, video = true, durationMs = 62_000)
+        }
+        MainActivity.playbackFactory = { phone }
+        allowMicrophone()
+        launch()
+        composeRule.runOnIdle { controllerModel().listen(lyrics = true) }
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        hearing.next.trySend(Heard.Song(MusicMetadata("Demo", "Band"), null, 2_000, SystemClock.elapsedRealtime(), "reference"))
+        waitForText("Demo one")
+        composeRule.runOnIdle {
+            val following = checkNotNull(controllerModel().uiState.following) { "Expected the words to follow the song" }
+            // Where Shazam heard it, not the video's own place, which says nothing of the words.
+            assertNull(following.app)
+            assertTrue(following.timingKnown)
+        }
+    }
+
     private fun heardVideo(hearing: FakeHearing, recognizedMs: Long? = null, heardSeconds: Double = 2.0, playerMs: Long = 12_000, playerSpeed: Float = 1f): FakePlayback {
         listeningAlong(hearing)
         fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band","duration":52,"syncedLyrics":"[00:00.00] Demo one\n[00:10.00] Demo two\n[00:40.00] Demo three"}]""" else "{}") }
@@ -4651,6 +4868,20 @@ class ListeningTest {
     }
 
     @Test
+    fun aLeadKeptAsFarAheadAsAVideoOfTheseWordsCouldBeIsKeptTo() {
+        LeadStore(prefs()).save(MusicMetadata("Demo", "Band", recordingId = "video:demo"), 18_000)
+        val phone = heardVideo(FakeHearing())
+        composeRule.runOnIdle { assertEquals(18_000.0, followedBehind(phone).toDouble(), 100.0) }
+    }
+
+    @Test
+    fun aLeadKeptAsFarBehindAsAVideoOfTheseWordsCouldBeIsKeptTo() {
+        LeadStore(prefs()).save(MusicMetadata("Demo", "Band", recordingId = "video:demo"), -8_000)
+        val phone = heardVideo(FakeHearing())
+        composeRule.runOnIdle { assertEquals(-8_000.0, followedBehind(phone).toDouble(), 100.0) }
+    }
+
+    @Test
     fun aVideoDoesNotStartAtAnImpossibleFingerprintPosition() {
         heardVideo(FakeHearing(), heardSeconds = 39.0)
         assertFalse(controllerModel().uiState.following.toString(), checkNotNull(controllerModel().uiState.following) { "Expected controllerModel().uiState.following to be non-null" }.timingKnown)
@@ -4727,6 +4958,71 @@ class ListeningTest {
         }
         waitUntil(TIMEOUT_MS) { hearing.listens == 2 }
         assertFalse(controllerModel().uiState.following.toString(), checkNotNull(controllerModel().uiState.following) { "Expected controllerModel().uiState.following to be non-null" }.timingKnown)
+    }
+
+    @Test
+    fun aHearingAMinuteOldStillGuessesHowFarTheVideoIsAhead() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        // Heard 5 seconds into a video 10 longer than the song, before its song may have started: no guess yet.
+        var heardAt = 0L
+        composeRule.runOnIdle {
+            heardAt = SystemClock.elapsedRealtime()
+            phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(5_000, heardAt))
+            hearing.song("Demo", 0.0)
+        }
+        waitUntil(TIMEOUT_MS) { hearing.listens == 2 }
+        assertFalse(checkNotNull(controllerModel().uiState.following) { "Expected controllerModel().uiState.following to be non-null" }.timingKnown)
+        // A minute after it was heard, the app says it plays on: that hearing is still fresh enough to guess by.
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(heardAt + MainViewModel.HEARD_LATELY_MS - SystemClock.elapsedRealtime()))
+        phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(65_000, SystemClock.elapsedRealtime()))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(controllerModel().uiState.following.toString(), checkNotNull(controllerModel().uiState.following) { "Expected controllerModel().uiState.following to be non-null" }.timingKnown)
+    }
+
+    @Test
+    fun withNotificationAccessTakenAwayTheWordsNoLongerFollowTheApp() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, video = false)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.following?.app == "YouTube" }
+        // Back from Android's settings with access taken away, what the app says no longer moves the words.
+        phone.access = false
+        composeRule.runOnIdle { controllerModel().refreshFollowing() }
+        composeRule.runOnIdle { phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(30_000, SystemClock.elapsedRealtime())) }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle {
+            assertFalse(controllerModel().uiState.canFollowApps)
+            assertNull(controllerModel().uiState.following.toString(), controllerModel().uiState.following?.app)
+        }
+    }
+
+    @Test
+    fun aVideoMayHaveStartedItsSongFromTheMomentItsAsFarInAsItsLongerThanTheSong() {
+        // Held still as the app says where it plays, so the check reads just that place, not one a frame on.
+        var held: Long? = null
+        MainActivity.clock = { held ?: SystemClock.elapsedRealtime() }
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        // Heard 5 seconds into a video 10 longer than the song, before its song may have started: no guess yet.
+        var heardAt = 0L
+        composeRule.runOnIdle {
+            heardAt = SystemClock.elapsedRealtime()
+            phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(5_000, heardAt))
+            hearing.song("Demo", 0.0)
+        }
+        waitUntil(TIMEOUT_MS) { hearing.listens == 2 }
+        // The app says where it played a millisecond ago: a millisecond before the song may have started, then just as it
+        // may have. Held there, the check reads just that place; the phone's own clock would read it a millisecond on.
+        for ((positionMs, guessed) in listOf(9_999L to false, 10_000L to true)) {
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(heardAt + positionMs - 5_000 - SystemClock.elapsedRealtime()))
+            held = SystemClock.elapsedRealtime() - 1
+            phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(positionMs, checkNotNull(held)))
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            held = null
+            assertEquals("$positionMs ${TimingLog.lastMinute()}", guessed, TimingLog.lastMinute().contains("lead guessed"))
+        }
     }
 
     @Test
@@ -5132,6 +5428,12 @@ class ListeningTest {
     @Test
     fun onlyTheVisualsCanShowUntilATapBringsTheWordsBack() {
         demoWords(FakeHearing())
+        val window = checkNotNull(controller).get().window
+        fun bars() = checkNotNull(window.decorView.rootWindowInsets).let(WindowInsetsCompat::toWindowInsetsCompat)
+        val status = WindowInsetsCompat.Type.statusBars()
+        val navigation = WindowInsetsCompat.Type.navigationBars()
+        assertTrue(bars().isVisible(status))
+        assertTrue(bars().isVisible(navigation))
         click(string(R.string.visuals_show))
         waitUntil(TIMEOUT_MS) { visualsShown().isNotEmpty() }
         click(string(R.string.visuals_options))
@@ -5140,6 +5442,9 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { !shown("Demo one") }
         assertFalse(described(string(R.string.visuals_options)))
         assertTrue(visualsShown().isNotEmpty())
+        waitUntil(TIMEOUT_MS) { !bars().isVisible(status) && !bars().isVisible(navigation) }
+        assertEquals(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE,
+            WindowCompat.getInsetsController(window, window.decorView).systemBarsBehavior)
         // A tap anywhere brings the words back.
         val showWords = string(R.string.visuals_show_words)
         composeRule.onNode(SemanticsMatcher("shows the words") {
@@ -5147,6 +5452,27 @@ class ListeningTest {
         }).performClick()
         waitUntil(TIMEOUT_MS) { shown("Demo one") }
         assertTrue(visualsShown().isNotEmpty())
+        waitUntil(TIMEOUT_MS) { bars().isVisible(status) && bars().isVisible(navigation) }
+    }
+
+    @Test
+    fun keepingTheScreenAwakeFollowsTheSongAndEndsWhenLyricsClose() {
+        val phone = demoWordsTimedFor(takeSeconds = 308, playingMs = 308_000)
+        val window = checkNotNull(controller).get().window
+        fun awake() = window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
+        fun playing(on: Boolean) {
+            val following = checkNotNull(phone.playing.value)
+            phone.playing.value = following.copy(clock = following.clock.copy(playing = on))
+        }
+        assertFalse(awake())
+        playing(true)
+        waitUntil(TIMEOUT_MS) { awake() }
+        playing(false)
+        waitUntil(TIMEOUT_MS) { !awake() }
+        playing(true)
+        waitUntil(TIMEOUT_MS) { awake() }
+        closeWords()
+        waitUntil(TIMEOUT_MS) { !awake() }
     }
 
     @Test
@@ -5306,6 +5632,7 @@ class ListeningTest {
         assertEquals(0.7f, prefs().getFloat("visuals_shade", 0f), 0.01f)
         // On to the next, with the menu closing.
         click(string(R.string.visuals_next))
+        assertEquals(1, controllerModel().uiState.visualsSkips)
         assertFalse(shown(string(R.string.visuals_next)))
         assertTrue(visualsShown().isNotEmpty())
         // Never this one again, with the menu closing.
@@ -5508,7 +5835,7 @@ class ListeningTest {
         val started = shadowOf(app).nextStartedService
         assertEquals(FloatingLyricsService::class.java.name, checkNotNull(started.component) { "Expected started.component to be non-null" }.className)
         checkNotNull(controller) { "Expected controller to be non-null" }.pause().stop()
-        return Robolectric.buildService(FloatingLyricsService::class.java, started).create().startCommand(0, 1).also { composeRule.waitForIdle() }
+        return Robolectric.buildService(FloatingLyricsService::class.java, started).create().startSettled().also { composeRule.waitForIdle() }
     }
 
     /** Floats Demo's words on [background], with Android letting them over other apps. */
@@ -5528,6 +5855,20 @@ class ListeningTest {
         windowViews(service).filter { (it.layoutParams as WindowManager.LayoutParams).type == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY }
 
     private fun overlay(service: FloatingLyricsService): View = overlays(service).single { it !is ImageView }
+
+    /** Where Android has [view]'s window, as the service last told it, rather than the service's own copy of it. */
+    private fun shownAt(view: View): WindowManager.LayoutParams = ReflectionHelpers.getField(view.parent, "mWindowAttributes")
+
+    /** One of the words' own buttons: [sizeDp] across, its icon white, a quarter in from the edge of a round [fill]. */
+    private fun assertFloatingButton(button: ImageView, sizeDp: Int, fill: Int) {
+        val size = (sizeDp * app.resources.displayMetrics.density).toInt()
+        assertEquals(size, button.layoutParams.width)
+        assertEquals(size / 4, button.paddingLeft)
+        assertEquals(android.graphics.PorterDuffColorFilter(android.graphics.Color.WHITE, android.graphics.PorterDuff.Mode.SRC_ATOP), button.colorFilter)
+        val spot = button.background as android.graphics.drawable.GradientDrawable
+        assertEquals(android.graphics.drawable.GradientDrawable.OVAL, spot.shape)
+        assertEquals(fill, spot.color?.defaultColor)
+    }
 
     /** The button beside locked words, which still takes a touch. */
     private fun unlockButton(service: FloatingLyricsService): ImageView? =
@@ -5559,6 +5900,7 @@ class ListeningTest {
         shadowOf(Looper.getMainLooper()).idle()
         val window = view.layoutParams as WindowManager.LayoutParams
         assertEquals(app.resources.displayMetrics.heightPixels - view.measuredHeight, window.y)
+        assertEquals(window.y, shownAt(view).y)
         assertEquals(100_000, prefs().getInt("floating_top", -1))
     }
 
@@ -5572,31 +5914,38 @@ class ListeningTest {
         fun margin() = (32 * app.resources.displayMetrics.density).toInt()
         assertEquals(app.resources.displayMetrics.widthPixels - 2 * margin(), window.width)
         assertEquals(app.resources.displayMetrics.widthPixels - window.width, window.x)
-        // Turned narrower, they fit it.
-        org.robolectric.RuntimeEnvironment.setQualifiers("w300dp-h700dp")
+        // Turned narrower, on a sharper screen, they fit it.
+        org.robolectric.RuntimeEnvironment.setQualifiers("w300dp-h700dp-xhdpi")
         floating.get().onConfigurationChanged(app.resources.configuration)
         assertEquals(app.resources.displayMetrics.widthPixels - 2 * margin(), window.width)
         assertEquals(app.resources.displayMetrics.widthPixels - window.width, window.x)
+        assertEquals(window.width, shownAt(view).width)
         // On a big screen, they're no wider than reads at a glance.
-        org.robolectric.RuntimeEnvironment.setQualifiers("w1200dp-h800dp")
+        org.robolectric.RuntimeEnvironment.setQualifiers("w1200dp-h800dp-xhdpi")
         floating.get().onConfigurationChanged(app.resources.configuration)
         assertEquals((560 * app.resources.displayMetrics.density).toInt(), window.width)
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h2000dp-xhdpi")
     fun lockedWordsAlwaysHaveAWayOutEvenFloatingLockedFromLastTime() {
-        // Locked when they last floated, and with no notification to unlock them from.
-        prefs().edit().putBoolean("floating_locked", true).commit()
+        // Locked when they last floated, at the bottom, lower than they fit, and with no notification to unlock them from.
+        prefs().edit().putBoolean("floating_locked", true).putInt("floating_top", 100_000).commit()
         val floating = floatOverApps(FakeHearing())
         val service = floating.get()
-        assertTrue((overlay(service).layoutParams as WindowManager.LayoutParams).flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(shownAt(overlay(service)).flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
         val unlock = checkNotNull(unlockButton(service)) { "Expected unlockButton(service) to be non-null" }
         assertEquals(string(R.string.floating_unlock), unlock.contentDescription)
-        // It takes touches, at the words' top right corner.
+        assertTrue(unlock.drawable != null)
+        assertFloatingButton(unlock, sizeDp = 48, fill = 0xCC000000.toInt())
+        // It takes touches, at the words' top right corner, moved up with them.
         val button = unlock.layoutParams as WindowManager.LayoutParams
         assertTrue(button.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE == 0)
         val words = overlay(service).layoutParams as WindowManager.LayoutParams
         assertEquals(words.y, button.y)
+        assertEquals(shownAt(overlay(service)).y, shownAt(unlock).y)
+        assertTrue(shownAt(unlock).y < 100_000)
         assertEquals(words.x + words.width - button.width, button.x)
 
         unlock.performClick()
@@ -5661,14 +6010,14 @@ class ListeningTest {
         // Locked, touches go through to the app below, and the notification can unlock them.
         click(string(R.string.floating_customize))
         click(string(R.string.floating_lock))
-        val window = overlay(service).layoutParams as WindowManager.LayoutParams
+        val window = shownAt(overlay(service))
         assertTrue(window.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
         assertEquals(0.8f, window.alpha)
         assertTrue(prefs().getBoolean("floating_locked", false))
         val locked = shadowOf(service.getSystemService(NotificationManager::class.java)).allNotifications.single()
         assertEquals(listOf(string(R.string.floating_unlock), string(R.string.floating_close)), locked.actions.map { it.title.toString() })
         floating.command(FloatingLyricsService.ACTION_UNLOCK)
-        assertTrue((overlay(service).layoutParams as WindowManager.LayoutParams).flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE == 0)
+        assertTrue(shownAt(overlay(service)).flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE == 0)
         assertFalse(prefs().getBoolean("floating_locked", true))
 
         // Open Crosstune, in their settings, brings it back, and back in sight they stop floating.
@@ -5681,6 +6030,26 @@ class ListeningTest {
     }
 
     @Test
+    fun comingBackFromFloatingStopsTheMicrophoneTheNextTimeTheScreenGoesAway() {
+        val hearing = FakeHearing()
+        val floating = floatOverApps(hearing)
+        val screen = checkNotNull(controller)
+        try {
+            waitUntil(TIMEOUT_MS) { hearing.active.get() == 1 }
+
+            screen.restart().resume()
+            assertNull(FloatingLyricsService.host)
+            waitUntil(TIMEOUT_MS) { hearing.active.get() == 1 }
+            screen.pause().stop()
+            composeRule.settle(screen.get())
+
+            assertEquals(0, hearing.active.get())
+        } finally {
+            floating.destroy()
+        }
+    }
+
+    @Test
     fun floatingWordsAreDraggedUpAndDownAndStayWhereTheyWereLeft() {
         // Where they were left last time, in the app's dark look.
         prefs().edit().putInt("floating_top", 300).putString("theme", "DARK").commit()
@@ -5688,22 +6057,60 @@ class ListeningTest {
         val view = overlay(floating.get())
         val top = (view.layoutParams as WindowManager.LayoutParams).y
         assertEquals(300, top)
-        fun touch(action: Int, y: Float) = MotionEvent.obtain(0, 0, action, 100f, y, 0).also { view.dispatchTouchEvent(it) }.recycle()
-        // On the words, a finger's wobble is still a tap; past it, a drag.
-        touch(MotionEvent.ACTION_DOWN, 20f)
-        touch(MotionEvent.ACTION_MOVE, 21f)
+        fun touch(action: Int, y: Float): Boolean = MotionEvent.obtain(0, 0, action, 100f, y, 0).let { view.dispatchTouchEvent(it).also { _ -> it.recycle() } }
+        // On the words, a finger's wobble, as far as Android's slop, is still a tap; past it, a drag. Android is told
+        // each touch was taken, by the words and then by their window, as it moves under the finger.
+        val slop = android.view.ViewConfiguration.get(view.context).scaledTouchSlop
+        assertTrue(touch(MotionEvent.ACTION_DOWN, 20f))
+        assertTrue(touch(MotionEvent.ACTION_MOVE, 20f + slop))
+        assertEquals(top, (view.layoutParams as WindowManager.LayoutParams).y)
         touch(MotionEvent.ACTION_MOVE, 320f)
-        touch(MotionEvent.ACTION_MOVE, 420f)
-        touch(MotionEvent.ACTION_UP, 420f)
+        assertTrue(touch(MotionEvent.ACTION_MOVE, 420f))
+        assertTrue(touch(MotionEvent.ACTION_UP, 420f))
         assertEquals(top + 400, (view.layoutParams as WindowManager.LayoutParams).y)
+        assertEquals(top + 400, shownAt(view).y)
         assertEquals(top + 400, prefs().getInt("floating_top", -1))
         // Never off the screen.
         touch(MotionEvent.ACTION_DOWN, 20f)
         touch(MotionEvent.ACTION_MOVE, -100_000f)
         touch(MotionEvent.ACTION_CANCEL, -100_000f)
         assertEquals(0, prefs().getInt("floating_top", -1))
+        val bottom = view.resources.displayMetrics.heightPixels - view.height
+        assertTrue(view.height > 0)
+        touch(MotionEvent.ACTION_DOWN, 20f)
+        touch(MotionEvent.ACTION_MOVE, 100_000f)
+        touch(MotionEvent.ACTION_UP, 100_000f)
+        assertEquals(bottom, (view.layoutParams as WindowManager.LayoutParams).y)
+        assertEquals(bottom, prefs().getInt("floating_top", -1))
         floating.destroy()
         assertTrue(windowViews(floating.get()).none { (it.layoutParams as WindowManager.LayoutParams).type == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY })
+    }
+
+    @Test
+    fun floatingWordsCanBeLeftAtTheTopLeftCorner() {
+        prefs().edit().putInt("floating_left", 0).putInt("floating_top", 0).commit()
+        val floating = floatOverApps(FakeHearing())
+        val window = overlay(floating.get()).layoutParams as WindowManager.LayoutParams
+        assertEquals(0, window.x)
+        assertEquals(0, window.y)
+        floating.destroy()
+    }
+
+    @Test
+    fun floatingWordsLeftAtTheTopShowThereFromTheirFirstFrame() {
+        prefs().edit().putInt("floating_top", 0).commit()
+        demoWords(FakeHearing())
+        ShadowSettings.setCanDrawOverlays(true)
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        click(string(R.string.floating_float))
+        val started = shadowOf(app).nextStartedService
+        checkNotNull(controller) { "Expected controller to be non-null" }.pause().stop()
+        // Started as Android starts it, and looked at before Android measures them, which would only move them there after a frame elsewhere.
+        val floating = Robolectric.buildService(FloatingLyricsService::class.java, started).create()
+        floating.get().onStartCommand(started, 0, 1)
+        assertEquals(0, shownAt(overlay(floating.get())).y)
+        mainThreadSettles()
+        floating.destroy()
     }
 
     @Test
@@ -5712,6 +6119,9 @@ class ListeningTest {
         val view = overlay(floating.get())
         val window = view.layoutParams as WindowManager.LayoutParams
         val screen = app.resources.displayMetrics.widthPixels
+        // Never moved, they float across the middle, a quarter down the screen.
+        assertEquals(app.resources.displayMetrics.heightPixels / 4, window.y)
+        assertEquals(window.y, shownAt(view).y)
         val (left, width) = window.x to window.width
         fun touch(action: Int, x: Float, y: Float = 20f) = MotionEvent.obtain(0, 0, action, x, y, 0).also { view.dispatchTouchEvent(it) }.recycle()
         // Dragged sideways, even from a side, they move, as wide as they were.
@@ -5735,9 +6145,17 @@ class ListeningTest {
         }
         touch(MotionEvent.ACTION_DOWN, 100f)
         pinch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 100f)
+        pinch(MotionEvent.ACTION_MOVE, 0f)
+        assertEquals(1f, controllerModel().uiState.floating.scale, 0.01f)
         pinch(MotionEvent.ACTION_MOVE, 150f)
         composeRule.waitForIdle()
         assertEquals(1.5f, controllerModel().uiState.floating.scale, 0.01f)
+        // Put down on one spot, two fingers pinch nothing till they're put down apart.
+        pinch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 0f)
+        pinch(MotionEvent.ACTION_MOVE, 50f)
+        composeRule.waitForIdle()
+        assertEquals(1.5f, controllerModel().uiState.floating.scale, 0.01f)
+        pinch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 100f)
         pinch(MotionEvent.ACTION_MOVE, 10_000f)
         pinch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 0f)
         pinch(MotionEvent.ACTION_MOVE, 0f)
@@ -5778,6 +6196,7 @@ class ListeningTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h2000dp-xhdpi")
     fun floatingWordsDroppedOnTheCloseTargetClose() {
         val floating = floatOverApps(FakeHearing())
         val service = floating.get()
@@ -5791,8 +6210,15 @@ class ListeningTest {
         val spot = target.layoutParams as WindowManager.LayoutParams
         // Near the bottom, in the middle, and touches go through it.
         assertEquals((app.resources.displayMetrics.widthPixels - spot.width) / 2, spot.x)
-        assertTrue(spot.y > app.resources.displayMetrics.heightPixels / 2)
+        val display = app.resources.displayMetrics
+        assertEquals(display.heightPixels - spot.height - (72 * display.density).toInt(), spot.y)
         assertTrue(spot.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
+        assertTrue(target.drawable != null)
+        assertFloatingButton(target, sizeDp = 56, fill = 0xCC000000.toInt())
+        // Ringed in white, so it shows over a dark app too.
+        val ring = Shadow.extract<org.robolectric.shadows.ShadowGradientDrawable>(target.background)
+        assertEquals((2 * display.density).toInt(), ring.strokeWidth)
+        assertEquals(android.graphics.Color.WHITE, ring.strokeColor)
         fun fill() = checkNotNull((target.background as android.graphics.drawable.GradientDrawable).color) { "Expected (target.background as android.graphics.drawable.GradientDrawable).color to be non-null" }.defaultColor
         val idle = fill()
         // Over it, it turns red, with a tick felt once; off it again, it's back as it was.
@@ -5801,7 +6227,7 @@ class ListeningTest {
         assertEquals(0xFFD32F2F.toInt(), fill())
         assertEquals(HapticFeedbackConstants.VIRTUAL_KEY, shadowOf(target).lastHapticFeedbackPerformed())
         // Near it is enough, for a finger that covers it.
-        touch(MotionEvent.ACTION_MOVE, centerX + spot.width * 0.8f, centerY)
+        touch(MotionEvent.ACTION_MOVE, centerX + spot.width, centerY)
         assertEquals(0xFFD32F2F.toInt(), fill())
         touch(MotionEvent.ACTION_MOVE, centerX + spot.width * 1.5f, centerY)
         assertEquals(idle, fill())
@@ -5919,6 +6345,24 @@ class ListeningTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h2000dp-night")
+    fun theFloatingWordsUseThePhonesDarkThemeUntilTheAppChoosesAnother() {
+        ShadowSettings.setCanDrawOverlays(true)
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        demoWords(FakeHearing())
+        click(string(R.string.floating_float))
+        val host = checkNotNull(FloatingLyricsService.host)
+        assertTrue(host.dark)
+
+        val model = ViewModelProvider(checkNotNull(controller).get())[MainViewModel::class.java]
+        composeRule.runOnIdle { model.selectTheme(ThemeMode.LIGHT) }
+        assertFalse(host.dark)
+        composeRule.runOnIdle { model.selectTheme(ThemeMode.DARK) }
+        assertTrue(host.dark)
+    }
+
+    @Test
+    @Config(sdk = [33])
     fun theFloatButtonShowsHowToLetItAndFloatsOnceAllowed() {
         ShadowSettings.setCanDrawOverlays(false)
         demoWords(FakeHearing())
@@ -5937,10 +6381,12 @@ class ListeningTest {
         checkNotNull(controller) { "Expected controller to be non-null" }.pause().resume()
         composeRule.waitForIdle()
         assertTrue(prefs().getBoolean("asked_floating_notifications", false))
-        shadowOf(checkNotNull(controller) { "Expected controller to be non-null" }.get()).getLastRequestedPermission()?.let { request ->
-            shadowOf(checkNotNull(controller) { "Expected controller to be non-null" }.get()).grantPermissions(*request.requestedPermissions)
-            checkNotNull(controller) { "Expected controller to be non-null" }.get().answer(request, PackageManager.PERMISSION_GRANTED)
-        }
+        val activity = checkNotNull(controller).get()
+        val request = checkNotNull(shadowOf(activity).lastRequestedPermission)
+        assertEquals(listOf(Manifest.permission.POST_NOTIFICATIONS), request.requestedPermissions.toList())
+        assertNull(shadowOf(app).nextStartedService)
+        shadowOf(activity).grantPermissions(*request.requestedPermissions)
+        activity.answer(request, PackageManager.PERMISSION_GRANTED)
         composeRule.waitForIdle()
         assertEquals(FloatingLyricsService::class.java.name, checkNotNull(shadowOf(app).nextStartedService.component) { "Expected shadowOf(app).nextStartedService.component to be non-null" }.className)
     }
@@ -6012,7 +6458,7 @@ class ListeningTest {
         assertFalse(model.uiState.handingOff)
 
         // A link reaching a new screen, over another app, leaves the words floating from the first.
-        val floating = Robolectric.buildService(FloatingLyricsService::class.java, Intent(app, FloatingLyricsService::class.java)).create().startCommand(0, 1)
+        val floating = Robolectric.buildService(FloatingLyricsService::class.java, Intent(app, FloatingLyricsService::class.java)).create().startSettled()
         composeRule.waitForIdle()
         val host = FloatingLyricsService.host
         val second = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_VIEW, Uri.parse(link))).setup()
@@ -6024,6 +6470,45 @@ class ListeningTest {
         second.destroy()
         assertSame(host, FloatingLyricsService.host)
         floating.destroy()
+    }
+
+    @Test
+    fun bringingForwardTheChosenMusicAppCanLeaveThePreviousLyricsFloating() {
+        val apple = MusicService.APPLE_MUSIC.packageName
+        val launcher = ComponentName(apple, "ExamplePlayer")
+        shadowOf(app.packageManager).apply {
+            installPackage(installedApp(apple, "Apple Music"))
+            addActivityIfNotPresent(launcher)
+            addIntentFilterForActivity(launcher, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+        }
+        val phone = FakePlayback().apply { access = true }
+        MainActivity.playbackFactory = { phone }
+        prefs().edit().putString("default_target", "SPOTIFY").commit()
+        val link = "https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl"
+        HistoryStore(prefs()).add(HistoryEntry((MusicLinks.parse(link) as LinkInput.Link).link, MusicMetadata("Iris", "Band")))
+        val floating = floatOverApps(FakeHearing())
+        val screen = checkNotNull(controller)
+        try {
+            phone.playing.value = Following(PlaybackClock(60_000, SystemClock.elapsedRealtime()), "Apple Music", canSeek = true, appPackage = apple)
+            fake.handler = { request ->
+                FakeSpotify.html(request, """{"results":[{"trackName":"Iris","artistName":"Band","trackViewUrl":"https://music.apple.com/us/song/1"}]}""")
+            }
+            screen.start().newIntent(Intent(Intent.ACTION_VIEW, Uri.parse(link))).resume()
+            waitUntil(TIMEOUT_MS) { controllerModel().uiState.showDestinationPicker }
+            waitForText(string(R.string.picker_title))
+            assertNull(FloatingLyricsService.host)
+
+            click(string(R.string.open_in_apple_music))
+
+            waitUntil(TIMEOUT_MS) { shadowOf(app).peekNextStartedActivity() != null }
+            assertEquals(launcher, shadowOf(app).nextStartedActivity.component)
+            assertFalse(screen.get().isFinishing)
+            val service = checkNotNull(shadowOf(app).nextStartedService)
+            assertEquals(FloatingLyricsService::class.java.name, service.component?.className)
+            assertEquals("Demo", controllerModel().uiState.lyricsFor?.title)
+        } finally {
+            floating.destroy()
+        }
     }
 
     @Test
@@ -6058,6 +6543,26 @@ class ListeningTest {
         // Back in sight, they listen along again.
         checkNotNull(controller) { "Expected controller to be non-null" }.restart()
         waitUntil(TIMEOUT_MS) { hearing.listens > 3 }
+    }
+
+    @Test
+    fun closingFloatingWordsStopsFollowingSongsUntilCrosstuneReturns() {
+        timedWordsOfAnySong()
+        inRecent("Demo")
+        val phone = appPlaying("Demo")
+        launch()
+        openWordsFromRecent("Demo")
+        val floating = floatNow()
+        phone.goesOnTo("Other")
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "Other" }
+
+        floating.command(FloatingLyricsService.ACTION_CLOSE)
+        phone.goesOnTo("Third")
+        composeRule.settle(controller?.get())
+        assertEquals("Other", controllerModel().uiState.lyricsFor?.title)
+
+        checkNotNull(controller).restart().resume()
+        waitForText("Third one")
     }
 
     @Test
@@ -6253,6 +6758,7 @@ class ListeningTest {
         val line = hasText("Night sky") and androidx.compose.ui.test.hasTestTag(STUDY_LINE_TAG)
         waitUntil(TIMEOUT_MS) { runCatching { composeRule.onNode(line).performFirstLinkClick() }.isSuccess }
         waitUntil(TIMEOUT_MS) { shown("the heavens") }
+        assertEquals("noun", controllerModel().uiState.word?.type)
         val asked = openAi.asked.last().getJSONArray("input").getJSONObject(0).getString("content")
         assertEquals("Night sky", org.json.JSONObject(asked).getString("line"))
     }
@@ -6447,10 +6953,18 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { openAi.asked.last().getJSONArray("input").getJSONObject(0).getString("content").endsWith("Question: And stars?") }
         assertTrue(openAi.asked.last().getJSONArray("input").getJSONObject(0).getString("content").contains("Question: Why night?\nAnswer: Because it rhymes."))
         // Failing says so.
+        val answers = openAi.reply
         openAi.reply = { 500 to "" }
         composeRule.onNode(hasText(string(R.string.lyrics_ask_line))).performTextInput("Again?")
         click(string(R.string.lyrics_ask_send))
         waitUntil(TIMEOUT_MS) { shown(string(R.string.lyrics_ask_failed)) }
+        // An unanswered question is not part of the history sent on the next attempt.
+        openAi.reply = answers
+        composeRule.onNode(hasText(string(R.string.lyrics_ask_line))).performTextInput("Which words rhyme?")
+        click(string(R.string.lyrics_ask_send))
+        fun lastPrompt() = openAi.asked.last().getJSONArray("input").getJSONObject(0).getString("content")
+        waitUntil(TIMEOUT_MS) { lastPrompt().endsWith("Question: Which words rhyme?") }
+        assertFalse(lastPrompt().contains("Question: Again?"))
     }
 
     @Test
@@ -6581,9 +7095,11 @@ class ListeningTest {
 
     /** Lets what's still being worked out away from the screen finish, as the fakes answer at once. */
     private fun settle() {
-        val until = System.currentTimeMillis() + 500
-        while (System.currentTimeMillis() < until) {
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val looper = shadowOf(Looper.getMainLooper())
+        // Neither a frozen test clock nor a task that keeps posting another can hold the wait open.
+        repeat(25) {
+            var left = 100
+            while (left-- > 0 && !looper.isIdle) looper.runOneTask()
             Thread.sleep(20)
         }
     }
@@ -6667,6 +7183,31 @@ class ListeningTest {
         // UniDic comes meanwhile, as for another song shown on Wi-Fi.
         closedAndOpenedAgain { TestUniDic.files.copyRecursively(File(app.noBackupFilesDir, "unidic/files")) }
         waitUntil(UNIDIC_MS) { readingShown("こぼ") }
+    }
+
+    @Test
+    fun wordsWaitForUniDicOnThePhoneToBeReadRatherThanBeingReadWithoutItFirst() {
+        prefs().edit().putBoolean("lyrics_readings", true).commit()
+        TestUniDic.files.copyRecursively(File(app.noBackupFilesDir, "unidic/files"))
+        val loading = Gate().apply { held = true }
+        MainActivity.uniDicFactory = { _, client -> UniDic(client, File(app.noBackupFilesDir, "unidic"), mayFetch = { false }, ioDispatcher = loading) }
+        wordsOf(null, "君が溢した涙", sites = { request -> utaTenHasNone(request).takeIf { request.url.host == "utaten.com" } })
+        waitUntil(TIMEOUT_MS) { loading.queued.isNotEmpty() }
+        settle()
+        assertTrue(controllerModel().uiState.learning.lines.isEmpty())
+        loading.letGo()
+        waitUntil(UNIDIC_MS) { readingShown("こぼ") }
+        assertFalse(controllerModel().uiState.learning.readingsUnfinished)
+    }
+
+    @Test
+    fun linesKeptReadAgainAsTheAppStartsAreReadWithUniDicOnThePhone() {
+        TestUniDic.files.copyRecursively(File(app.noBackupFilesDir, "unidic/files"))
+        MainActivity.uniDicFactory = { _, client -> UniDic(client, File(app.noBackupFilesDir, "unidic"), mayFetch = { false }) }
+        prefs().edit().putString("saved_lines", """[{"text":"君が溢した涙","reading":"きみがあふしたなみだ","title":"Demo","artist":"Band","readWith":3}]""").commit()
+        launch()
+        waitUntil(UNIDIC_MS) { readWith("君が溢した涙", "Demo") == Readings.VERSION }
+        assertTrue("こぼ" in SavedLinesStore(prefs()).load().single().reading.orEmpty())
     }
 
     @Test
@@ -7721,7 +8262,7 @@ class ListeningTest {
     fun chordsNoSiteHasAreNotACouldntLoad() {
         prefs().edit().putBoolean("lyrics_chords", true).commit()
         wordsOf(null, "Walking down the river road\\nSinging to the morning light", sites = chordSitesWithNone())
-        waitUntil(TIMEOUT_MS) { composeRule.runOnIdle { controllerModel().uiState.chords.tried } }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.chords.let { it.loading || it.tried } }
         assertFalse(composeRule.runOnIdle { controllerModel().uiState.chords.failed })
         assertFalse(shown(string(R.string.lyrics_chords_failed)))
     }
@@ -7772,7 +8313,7 @@ class ListeningTest {
         val none = chordSitesWithNone()
         val some = chordSitesThatAreUp { true }
         wordsOf(null, "Walking down the river road\\nSinging to the morning light", sites = { request -> if (listed) some(request) else none(request) })
-        waitUntil(TIMEOUT_MS) { composeRule.runOnIdle { controllerModel().uiState.chords.tried } }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.chords.let { it.loading || it.tried } }
         assertNull(chordsOver("Walking down the river road"))
         // A site has the song's chords by now: switched off and on, they're found.
         listed = true
@@ -8122,7 +8663,7 @@ class ListeningTest {
         // Floating, the same switch, set from the floating words' options, is the lyrics' too.
         val floatingWords = floatNow()
         assertEquals(1, floating("ドアをたたいて"))
-        composeRule.runOnIdle { checkNotNull(FloatingLyricsService.host) { "Expected FloatingLyricsService.host to be non-null" }.learningActions.onKatakanaAsHiraganaChange(true) }
+        composeRule.runOnIdle { checkNotNull(FloatingLyricsService.host) { "Expected FloatingLyricsService.host to be non-null" }.actions.onKatakanaAsHiraganaChange(true) }
         waitUntil(TIMEOUT_MS) { floating("どあをたたいて") == 1 }
         assertTrue(prefs().getBoolean("lyrics_katakana_as_hiragana", false))
         floatingWords.destroy()
@@ -8154,6 +8695,47 @@ class ListeningTest {
         assertEquals(1, floating("よぞらにほしが"))
         assertNull(floatingReadings())
         floatingWords.destroy()
+    }
+
+    @Test
+    fun theFloatingDisplayControlsChangeTheActivitysReadingSettings() {
+        prefs().edit().putBoolean("lyrics_readings", true).putBoolean("lyrics_translation", false)
+            .putBoolean("lyrics_romanized", false).putBoolean("lyrics_romaji_typed", false).commit()
+        wordsOf("[00:00.00] 夜空に星が\\n[00:30.00] 食べる", "夜空に星が\\n食べる")
+        waitUntil(TIMEOUT_MS) { readingShown("よぞら") }
+        val floating = floatNow()
+        fun learning() = controllerModel().uiState.learning
+        fun changeSize(label: Int, value: Float) {
+            composeRule.onNode(hasContentDescription(string(label)) and sliders).performScrollTo()
+                .performSemanticsAction(SemanticsActions.SetProgress) { it(value) }
+            composeRule.waitForIdle()
+        }
+        try {
+            floatingSettings()
+            click(string(R.string.lyrics_learn))
+            changeSize(R.string.lyrics_words_size, 1.5f)
+            changeSize(R.string.lyrics_reading_size, 1f)
+            assertEquals(1.5f, learning().wordsScale, 0f)
+            assertEquals(MAX_READING_SCALE, learning().readingScale, 0f)
+
+            click(string(R.string.lyrics_readings))
+            assertFalse(learning().readings)
+            composeRule.onNodeWithContentDescription(string(R.string.lyrics_reading_size)).assertDoesNotExist()
+            click(string(R.string.lyrics_romanized))
+            assertTrue(learning().romanized)
+            composeRule.onNodeWithText(string(R.string.lyrics_romaji_typed)).performScrollTo().performClick()
+            assertTrue(learning().romajiTyped)
+            composeRule.onNodeWithText(string(R.string.lyrics_translation)).performScrollTo().performClick()
+            assertTrue(learning().translation)
+            changeSize(R.string.lyrics_translation_size, 1.4f)
+            assertEquals(1.4f, learning().translationScale, 0f)
+
+            composeRule.onNodeWithContentDescription(string(R.string.lyrics_only_kana)).performScrollTo().performClick()
+            waitUntil(TIMEOUT_MS) { floating("よぞらにほしが") == 1 }
+            assertEquals(WordsAs.KANA, learning().showsAs)
+        } finally {
+            floating.destroy()
+        }
     }
 
     @Test
@@ -8313,6 +8895,8 @@ class ListeningTest {
         composeRule.waitForIdle()
         assertFalse(shown("[Stars]"))
         assertTrue(fake.requestedUrls.toString(), fake.requestedUrls.none { GOOGLE_TRANSLATE_HOST in it || "api.mymemory.translated.net" in it })
+        // Done with, not still translating.
+        assertFalse(controllerModel().uiState.learning.translating)
         // One in a language not picked is.
         language = "es"
         controllerModel().setUntranslated(setOf("en"))
@@ -8564,15 +9148,32 @@ class ListeningTest {
     fun theArtistIsToldInPartsAndAskedAgainAfterFailing() {
         val openAi = signedInWithChatGpt()
         val answers = openAi.reply
-        openAi.reply = { body -> if ("get to know the artists" in body.getString("instructions")) 500 to "" else answers(body) }
+        val stillWriting = CountDownLatch(1)
+        openAi.reply = { body ->
+            if ("get to know the artists" in body.getString("instructions")) {
+                check(stillWriting.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+                500 to ""
+            } else answers(body)
+        }
         wordsOf(null, "Night sky\\nStars", openAi = openAi)
         waitForWords()
-        aboutSong(R.string.song_tab_artist)
+        val progress = SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate)
+        try {
+            aboutSong(R.string.song_tab_artist)
+            waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(progress).fetchSemanticsNodes().isNotEmpty() }
+            waitUntil(TIMEOUT_MS) { openAi.askedFor("get to know the artists") == 1 }
+            assertFalse(shown("Night pop."))
+            click(string(R.string.song_tab_artist))
+        } finally {
+            stillWriting.countDown()
+        }
         waitUntil(TIMEOUT_MS) { shown(string(R.string.lyrics_about_artist_failed)) }
         openAi.reply = answers
         click(string(R.string.retry_button))
         waitForText("Night pop.")
+        assertEquals(2, openAi.askedFor("get to know the artists"))
         assertTrue(shown("Origin") && shown("Rome") && shown("Sunrise") && shown("2020"))
+        composeRule.onNode(progress).assertDoesNotExist()
         // Asked about again, it's there already.
         val asked = openAi.askedFor("get to know the artists")
         composeRule.onNode(hasText("Night pop.")).performTouchInput { swipeDown() }
@@ -8750,7 +9351,12 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { shown(string(R.string.song_search_playlist)) }
         click(string(R.string.song_search_playlist))
         // A list named after the mood, with ChatGPT's songs, to play or share like a playlist.
-        waitUntil(TIMEOUT_MS) { shown("calm rainy night songs") && shown("Rain") && shown("Sun") }
+        waitForDescription(string(R.string.copy_songs_button))
+        val playlist = checkNotNull(controllerModel().uiState.result)
+        assertEquals(ItemType.PLAYLIST, playlist.type)
+        assertEquals("calm rainy night songs", playlist.title)
+        assertEquals(listOf("Moon", "Rain", "Sun"), playlist.tracks.map { it.title })
+        assertFalse(shown(string(R.string.song_search_playlist)))
         assertFalse(shown(string(R.string.songs_like_label)))
     }
 
@@ -8769,6 +9375,38 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { shown("よるにきみは") }
         click(string(R.string.lyrics_as_written))
         waitUntil(TIMEOUT_MS) { shown("夜に君は") }
+    }
+
+    @Test
+    fun japaneseWrittenFromRomajiIsReadAndHasItsChordsLookedUpAgain() {
+        prefs().edit().putBoolean("lyrics_readings", true).putBoolean("lyrics_chords", true).commit()
+        val openAi = signedInWithChatGpt()
+        val chordSites = chordSitesWithNone()
+        wordsOf(ROMAJI, "yoru ni kimi wa", openAi = openAi, sites = { request -> chordSites(request) ?: utaTenHasNone(request).takeIf { request.url.host == "utaten.com" } })
+        waitUntil(TIMEOUT_MS) { shown("夜に君は") }
+        // Read as Japanese now, and the chords looked for again, for these words.
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.learning.lines.isNotEmpty() }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.chords.let { it.loading || it.tried } }
+    }
+
+    @Test
+    fun aWordLookedUpInTheRomajiClosesOnceTheyreWrittenInJapanese() {
+        val openAi = signedInWithChatGpt()
+        val answers = openAi.reply
+        val written = CountDownLatch(1)
+        openAi.reply = { body ->
+            // Written in Japanese only once a word of the romaji is looked up.
+            if ("restore song lyrics written in romaji" in body.getString("instructions")) written.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            answers(body)
+        }
+        wordsOf(ROMAJI, "yoru ni kimi wa", openAi = openAi)
+        waitUntil(TIMEOUT_MS) { shown("yoru ni kimi wa") }
+        composeRule.runOnIdle { controllerModel().tutoring.lookUpWord(Word("yoru"), 0) }
+        assertEquals("yoru", controllerModel().uiState.word?.word?.text)
+        written.countDown()
+        waitUntil(TIMEOUT_MS) { shown("夜に君は") }
+        // A word of words no longer shown means nothing here.
+        assertNull(controllerModel().uiState.word)
     }
 
     @Test
@@ -8802,6 +9440,39 @@ class ListeningTest {
         composeRule.waitForIdle()
         assertTrue(shown("yoru ni kimi wa") && shown("ashita no uta"))
         assertFalse(shown("夜に君は"))
+    }
+
+    @Test
+    fun closingLyricsCancelsTheRequestToRestoreTheirOriginalScript() {
+        val openAi = signedInWithChatGpt()
+        val answers = openAi.reply
+        val release = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
+        val restoration = "restore song lyrics written in romaji"
+        openAi.reply = { body ->
+            if (restoration in body.getString("instructions")) {
+                check(release.await(8, TimeUnit.SECONDS)) { "The test did not release the script restoration" }
+            }
+            answers(body)
+        }
+        MainActivity.httpClientFactory = {
+            fake.client().newBuilder().eventListener(object : okhttp3.EventListener() {
+                override fun canceled(call: okhttp3.Call) {
+                    if (call.request().url.toString() == ChatGpt.RESPONSES_URL && restoration in FakeSpotify.bodyOf(call.request())) {
+                        cancelled.countDown()
+                    }
+                }
+            }).build()
+        }
+        try {
+            wordsOf(ROMAJI, "yoru ni kimi wa", openAi = openAi)
+            waitUntil(TIMEOUT_MS) { shown("yoru ni kimi wa") && openAi.askedFor(restoration) == 1 }
+            closeWords()
+            assertTrue("The script restoration was cancelled", cancelled.await(1, TimeUnit.SECONDS))
+            assertNull(controllerModel().uiState.lyricsFor)
+        } finally {
+            release.countDown()
+        }
     }
 
     /** How far what's drawn for [text] is from the screen's left edge, and from its right, which doesn't change along a row of the background. */

@@ -280,6 +280,15 @@ class SavedLinesRereadTest {
     }
 
     @Test
+    fun anEditDoesNotTakeItsKanaFromTheNextReadingOrTheNextHanPart() {
+        for (following in listOf(Ruby("る", "ろ", Reader.USER), Ruby("る山"))) {
+            val line = kept("夜${following.text}", Ruby("夜", "よ"), following)
+            val read = line.readAs(listOf("よる"))
+            assertEquals(listOf(Ruby("夜", "よる", Reader.USER), following), read.ruby)
+        }
+    }
+
+    @Test
     fun whatReadALineKeptAsSomethingElseIsntKnown() {
         prefs.edit().putString(
             "saved_lines",

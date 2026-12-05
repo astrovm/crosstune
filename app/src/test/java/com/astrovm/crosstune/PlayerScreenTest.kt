@@ -8,6 +8,9 @@ import android.os.SystemClock
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,6 +28,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
@@ -44,8 +48,11 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ApplicationProvider
+import androidx.compose.ui.unit.dp
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -88,6 +95,21 @@ class PlayerScreenTest {
         // An app that's no service's: nothing to wait for by name.
         waits("com.example.player")
         none(hasText(context.getString(R.string.player_waiting, ""), substring = true))
+    }
+
+    @Test
+    fun withoutAccessToFollowAppsItOffersItAndSpinsWhileOneTapAllowsIt() {
+        var allowed = 0
+        player(ScreenActions(onAllowFollowing = { allowed++ }))
+        showing { it.copy(canFollowApps = false) }
+        val turnOn = compose.onNodeWithText(context.getString(R.string.follow_turn_on))
+        turnOn.performClick()
+        assertEquals(1, allowed)
+        fun spins() = compose.onAllNodes(asked, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        assertTrue(!spins())
+        showing { it.copy(fixingInOneTap = OneTapFix.FOLLOW) }
+        turnOn.assertIsNotEnabled()
+        assertTrue(spins())
     }
 
     @Test
@@ -221,10 +243,12 @@ class PlayerScreenTest {
         var likes = 0
         // Drawn with the app's own drawing; here Crosstune's, as the test has no other app's.
         player(ScreenActions(onPlayerLike = { likes++ })) { it.copy(appPackage = context.packageName, like = AppAction("thumbs_up_action", "Like", R.drawable.ic_bedtime)) }
+        val own = compose.onNodeWithContentDescription("Like").captureToImage().asAndroidBitmap()
         compose.onNodeWithContentDescription("Like").performClick()
         assertEquals(1, likes)
         // An app whose drawing can't be had gets a thumb up, still named as the app names it.
         showing { it.copy(player = checkNotNull(it.player) { "Expected it.player to be non-null" }.copy(following = checkNotNull(it.player.following) { "Expected it.player.following to be non-null" }.copy(appPackage = "com.example.gone", like = AppAction("thumbs_up_action", "Gefällt mir", 1)))) }
+        assertFalse(own.sameAs(compose.onNodeWithContentDescription("Gefällt mir").captureToImage().asAndroidBitmap()))
         compose.onNodeWithContentDescription("Gefällt mir").performClick()
         assertEquals(2, likes)
         showing { it.copy(player = checkNotNull(it.player) { "Expected it.player to be non-null" }.copy(following = checkNotNull(it.player.following) { "Expected it.player.following to be non-null" }.copy(like = null))) }
@@ -235,8 +259,9 @@ class PlayerScreenTest {
     fun theListItPlaysFromOpensWhatPlaysNext() {
         val played = mutableListOf<Pair<Long, Int>>()
         val later = mutableListOf<Int>()
-        player(ScreenActions(onPlayerPlayQueued = { id, session -> played += id to session }, onPlayerPlayLater = { later += it })) {
-            it.copy(from = "Road trip", upNext = listOf(Queued("Next Song", "Band", 7), Queued("Later Song", "")), session = 42)
+        val covers = mutableListOf<String>()
+        player(ScreenActions(onPlayerPlayQueued = { id, session -> played += id to session }, onPlayerPlayLater = { later += it }, loadArtwork = { covers += it; null })) {
+            it.copy(from = "Road trip", upNext = listOf(Queued("Next Song", "Next Band", 7, art = "https://example.com/next.jpg"), Queued("Later Song", "")), session = 42)
         }
         val upNext = context.getString(R.string.player_up_next)
         compose.onNodeWithContentDescription("$upNext, Road trip").performClick()
@@ -245,6 +270,9 @@ class PlayerScreenTest {
         compose.onNodeWithText(context.getString(R.string.player_playing_from)).assertExists()
         assertEquals(1, compose.onAllNodes(hasText("Road trip"), useUnmergedTree = true).fetchSemanticsNodes().size)
         assertEquals(2, compose.onAllNodes(hasText("Song"), useUnmergedTree = true).fetchSemanticsNodes().size)
+        // Each with its artist, when it has one, and its cover.
+        compose.onNodeWithText("Next Band", useUnmergedTree = true).assertExists()
+        assertTrue("https://example.com/next.jpg" in covers)
         // A song the app has plays at a tap, the list staying open, with it on its way till it plays.
         none(asked)
         compose.onNodeWithText("Next Song").performClick()
@@ -319,6 +347,10 @@ class PlayerScreenTest {
         compose.mainClock.advanceTimeBy(200)
         compose.waitForIdle()
         none(hasText("After"))
+        // Gone with the list, it stays gone, rather than open again over the next one.
+        showing { it.copy(player = checkNotNull(it.player) { "Expected it.player to be non-null" }.copy(following = following.copy(upNext = listOf(Queued("Again", "Band", 9))))) }
+        compose.onNodeWithContentDescription(upNext).assertExists()
+        none(hasText("Again"))
     }
 
     @Test
@@ -496,8 +528,15 @@ class PlayerScreenTest {
         assertEquals(listOf<Int?>(15), asked)
         sleep.assertIsFocused()
 
-        // Opened from the list's name up top, it's back there.
+        // With the list's name up top too, opened from its button, it's still back at the button.
         showing { it.copy(player = checkNotNull(it.player) { "Expected it.player to be non-null" }.copy(following = checkNotNull(it.player.following) { "Expected it.player.following to be non-null" }.copy(from = "Road trip"))) }
+        upNext.requestFocus()
+        press(upNext, Key.DirectionCenter)
+        assertTrue(focused("Next Song"))
+        compose.runOnIdle { back.onBackPressed() }
+        compose.waitForIdle()
+        upNext.assertIsFocused()
+        // Opened from the list's name up top, it's back there.
         val list = compose.onNodeWithContentDescription("${context.getString(R.string.player_up_next)}, Road trip")
         list.requestFocus()
         press(list, Key.DirectionCenter)
@@ -584,6 +623,54 @@ class PlayerScreenTest {
         player()
         none(hasTestTag(PLAYER_COVER_TAG))
         compose.onNodeWithContentDescription(context.getString(R.string.lyrics_play)).assertIsDisplayed()
+    }
+
+    @Test
+    fun theCoverShowsDownToItsSmallestSizeAndNoSmaller() {
+        var tall by mutableStateOf(600)
+        val paused = Following(PlaybackClock(25_000, 0, playing = false), "YouTube Music", canSeek = true, durationMs = 200_000)
+        compose.setContent {
+            CrosstuneTheme {
+                Box(Modifier.size(411.dp, tall.dp)) {
+                    PlayerScreen(UiState(canFollowApps = true, player = PlayerState(MusicMetadata("Song", "Band"), null, following = paused)), ScreenActions())
+                }
+            }
+        }
+        // Short enough that the cover is as tall as the room left for it, so the rest takes the same at any height.
+        val rest = tall - compose.onNodeWithTag(PLAYER_COVER_TAG).fetchSemanticsNode().boundsInRoot.height / compose.density.density
+        tall = (rest + 120).roundToInt()
+        compose.waitForIdle()
+        assertEquals(120f, compose.onNodeWithTag(PLAYER_COVER_TAG).fetchSemanticsNode().boundsInRoot.height / compose.density.density, 0.5f)
+        tall -= 1
+        compose.waitForIdle()
+        none(hasTestTag(PLAYER_COVER_TAG))
+    }
+
+    @Test
+    fun aSongsOwnCoverWinsButItsCardsMustBeOfTheSameSong() {
+        val loaded = mutableListOf<String>()
+        player(ScreenActions(loadArtwork = { loaded += it; null }))
+        fun covers(vararg asked: String) {
+            compose.runOnIdle {
+                assertEquals(asked.toSet(), loaded.toSet())
+                loaded.clear()
+            }
+        }
+        val card = MusicMetadata("Song", "Band", artworkUrl = "file:///card.jpg")
+        fun playing(song: MusicMetadata, result: MusicMetadata?) = showing { it.copy(result = result, player = checkNotNull(it.player) { "Expected it.player to be non-null" }.copy(song = song)) }
+        covers()
+        // A song without one takes its card's, but only when the card is that song, by its name and its artist.
+        playing(MusicMetadata("Song", "Band"), card)
+        covers("file:///card.jpg")
+        playing(MusicMetadata("Other Song", "Band"), card)
+        covers()
+        playing(MusicMetadata("Song", "Other Band"), card)
+        covers()
+        playing(MusicMetadata("Song", "Band"), card.copy(artworkUrl = null))
+        covers()
+        // Its own wins over its card's.
+        playing(MusicMetadata("Song", "Band", artworkUrl = "file:///own.jpg"), card)
+        covers("file:///own.jpg")
     }
 
     @Test
