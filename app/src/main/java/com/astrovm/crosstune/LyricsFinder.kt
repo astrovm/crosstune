@@ -544,7 +544,7 @@ internal class LyricsFinder(
             /** Whether they're timed for a recording as long as [playingMs], or there's no telling they aren't. */
             fun timedFor(playingMs: Long?) = asLongAs(playingMs) != false
 
-            /** Whether they're timed for a recording as long as [ms]: null when either length isn't known. */
+            /** Whether they're timed for a recording as long as [ms]: null when either length is null. */
             fun asLongAs(ms: Long?): Boolean? = lengthMs?.let { timed -> ms?.let { abs(timed - it) <= SAME_LENGTH_MS } }
 
             /** Whether they're the words of the song a cover covers, it having none of its own. */

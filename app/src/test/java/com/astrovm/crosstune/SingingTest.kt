@@ -1774,6 +1774,82 @@ class SingingTest {
         assertTrue(prefs().contains("lyrics_sync"))
     }
 
+    /**
+     * A video as long as the recording the words are timed for, one while heard 3 s off, where it isn't believed: the
+     * lines are shown sung where they're timed. Then the test goes on [after], every while after it still being heard.
+     */
+    private fun sungWhereTimedInAVideoAsLongAsTheWords(times: List<Int>, words: () -> Unit = { lyricsTimedFor(180, times) }, after: () -> Unit) {
+        shazamAnswers(180_000)
+        words()
+        var whiles = 0
+        singing.answer = { if (whiles++ == 0) sungAt(times, times.map { 3_000L }) else awaitCancellation() }
+        openLyrics()
+        plays(positionMs = 3_000, video = true, durationMs = 180_400)
+        waitUntil { singing.hears == 1 }
+        composeRule.waitForIdle()
+        assertEquals(times.map { it * 1_000L }, model().uiState.lyricLines.map { it.timeMs })
+        assertEquals(true, model().uiState.following?.timingKnown)
+        after()
+    }
+
+    @Test
+    fun aVideoAsLongAsTheWordsRecordingStaysShownSungWhereTheyreTimedWhenPlayedAgainFromTheStart() {
+        val times = listOf(2, 5, 8, 30, 33, 36)
+        sungWhereTimedInAVideoAsLongAsTheWords(times) {
+            // Played again from the start, it's still as long as the recording the words are timed for, and the singing
+            // heard there before still says they're where they're timed: they don't go dark.
+            plays(positionMs = 0, video = true, durationMs = 180_400)
+            passes(1_000)
+            assertEquals(times.map { it * 1_000L }, model().uiState.lyricLines.map { it.timeMs })
+            assertEquals(model().uiState.following.toString(), true, model().uiState.following?.timingKnown)
+        }
+    }
+
+    @Test
+    fun linesShownSungWhereTheyreTimedInOneVideoArentInTheNextSongs() {
+        val times = listOf(2, 5, 8, 30, 33, 36)
+        val synced = lines.zip(times) { line, at -> "[%02d:%02d.00] %s".format(at / 60, at % 60, line) }.joinToString("\n")
+        // Every song's words, as long as both videos.
+        val words = {
+            fake.handler = { request ->
+                val title = request.url.queryParameter("track_name") ?: "Demo"
+                val artist = request.url.queryParameter("artist_name") ?: "Band"
+                FakeSpotify.html(
+                    request,
+                    if (request.url.host == "lrclib.net") """[{"trackName":"$title","artistName":"$artist","duration":180,"syncedLyrics":"$synced"}]"""
+                    else """{"title":"Demo","author_name":"Band"}"""
+                )
+            }
+        }
+        sungWhereTimedInAVideoAsLongAsTheWords(times, words) {
+            // The next song's video is as long as its words' recording too, but nothing was heard sung in it yet.
+            val next = MusicMetadata("Next", "Other band")
+            composeRule.runOnIdle {
+                playback.onThePhone = Heard.Song(next, null)
+                playback.playing.value = null
+            }
+            waitUntil { model().uiState.lyricsFor == next }
+            plays(positionMs = 3_000, video = true, durationMs = 180_400)
+            waitUntil { model().uiState.lyricLines.isNotEmpty() && model().uiState.following != null }
+            assertEquals(model().uiState.following.toString(), false, model().uiState.following?.timingKnown)
+        }
+    }
+
+    @Test
+    fun linesShownSungWhereTheyreTimedArentOncePutInTimeByHandAndReset() {
+        val times = listOf(2, 5, 8, 30, 33, 36)
+        sungWhereTimedInAVideoAsLongAsTheWords(times) {
+            // Put in time by hand, the singing heard before gives way: reset, nothing heard says where they are.
+            composeRule.runOnIdle { model().nudgeSync(500) }
+            assertEquals(times.map { it * 1_000L + 500L }, model().uiState.lyricLines.map { it.timeMs })
+            assertEquals(true, model().uiState.following?.timingKnown)
+            composeRule.runOnIdle { model().resetSync() }
+            composeRule.waitForIdle()
+            assertEquals(times.map { it * 1_000L }, model().uiState.lyricLines.map { it.timeMs })
+            assertEquals(model().uiState.following.toString(), false, model().uiState.following?.timingKnown)
+        }
+    }
+
     @Test
     fun aVideoLongerThanTheWordsRecordingIsMovedForGoodByOneWhileFarOff() {
         // Six seconds longer, it may have an intro the release the words are timed for doesn't: one while says so.
