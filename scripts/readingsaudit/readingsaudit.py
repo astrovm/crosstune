@@ -63,6 +63,14 @@ def data_dir(mr=Path("/mnt/data/cache"), home=None):
     return (mr if mr.is_dir() else (home or Path.home()) / ".cache") / "crosstune-anime-readings"
 
 
+def agent_cache(mr=Path("/mnt/data/agent-cache"), home=None):
+    """Where a folder that's thrown away after goes, such as main's checkout for `lines`: not next to the audit, so
+    one a killed run leaves is deleted by the agent cache's cleanup, not kept for good."""
+    folder = mr if mr.is_dir() else (home or Path.home()) / ".cache" / "agent-cache"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
 # Well-known songs, kanji-heavy, across decades: anime openings and endings, city pop, and the rest.
 SONGS = {
     "anime": [

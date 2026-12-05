@@ -276,10 +276,13 @@ class Command(unittest.TestCase):
             trees.extend(both)
             return [answer(read()), after or answer(read())]
         out = io.StringIO()
-        with contextlib.redirect_stdout(out):
+        scratch = folder.parent / "agent-cache"
+        scratch.mkdir(exist_ok=True)
+        with contextlib.redirect_stdout(out), mock.patch.object(wholelines.audit, "agent_cache", return_value=scratch):
             code = wholelines.lines(folder, accepted, base="main", repo=repo, read=reader, **options)
-        # main's checkout is read in a worktree next to the audit folder, gone after, with this one in the same run.
-        self.assertEqual(folder.parent, trees[0].parent.parent)
+        # main's checkout is read in a worktree in the agent cache, not next to the audit, so one a killed run leaves
+        # is cleaned up; it is gone after, and read with this one in the same run.
+        self.assertEqual(scratch, trees[0].parent.parent)
         self.assertEqual(repo, trees[1])
         self.assertFalse(trees[0].exists())
         return code, out.getvalue()
