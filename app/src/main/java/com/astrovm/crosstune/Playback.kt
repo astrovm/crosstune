@@ -433,7 +433,7 @@ internal class MediaSessionPlayback(
         if (MusicService.ofPackage(packageName) != MusicService.SPOTIFY) return artist
         // Another app's extras: before Android 13 the first read unparcels them all, and one of a class Crosstune doesn't
         // have throws, which would end the flow that asked.
-        val recommended = runCatching { playbackState?.extras?.getBoolean(RECOMMENDATION) }.getOrNull() == true
+        val recommended = runCatching { playbackStateNow?.extras?.getBoolean(RECOMMENDATION) }.getOrNull() == true
         val alone = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)?.takeIf { it.isNotBlank() }
         if (!recommended || alone == null) return artist
         return artist.substringBeforeLast(RECOMMENDED_AFTER, "").takeIf { it.startsWith(alone) } ?: artist
