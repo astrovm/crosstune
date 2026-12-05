@@ -361,6 +361,9 @@ private fun LyricLine.respelled(spelling: (String) -> String?): LyricLine {
     return copy(text = respelled.joinToString("") { it.text }.trim(), words = respelled)
 }
 
+/** A tag on a line of its own, as "[ar: Artist]", which names, and isn't sung. */
+private val lrcTag = phoneRegex("""^\s*\[\p{L}+\s*:.*]\s*$""")
+
 /** A word as it's spelled: letters and their marks, with an apostrophe between letters, as in "it's". */
 private val spelled = phoneRegex("""[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*""")
 
@@ -666,13 +669,15 @@ internal class LyricsFinder(
         } ?: before
         val found = (best as? Lyrics.Found)?.let { cleaned(it, metadata, lookup.copies.toList()) } ?: best
         if (found == Lyrics.Unavailable) keptUnderName(metadata)?.let { return FirstLook(asKept(it, metadata), final = true, fallback = true) }
-        // Once this recording is confirmed instrumental, none of its old lyrics, kept under any version before, may return offline.
-        if (checkCredit && found == Lyrics.Instrumental) cache?.let { old -> for (version in keptVersions) discardKept(old, cacheKey(metadata, version)) }
+        // Once this recording is confirmed instrumental, none of NetEase's old lyrics for it, kept under any version before, may return offline.
+        if (checkCredit && found == Lyrics.Instrumental) cache?.let { old -> for (version in keptVersions) discardNetEase(old, cacheKey(metadata, version)) }
         return settled(metadata, found, own, lookup)
     }
 
-    private suspend fun discardKept(cache: LookupCache, key: String) {
-        cache.get(key)?.let { cache.discard(key, it) }
+    /** Drops NetEase's words kept under [key]; another site's stay. */
+    private suspend fun discardNetEase(cache: LookupCache, key: String) {
+        val kept = cache.get(key) ?: return
+        if (fromCache(kept)?.first?.source?.startsWith(NETEASE) == true) cache.discard(key, kept)
     }
 
     /** [found], as the first look gives it: kept, and final when they're the recording's own words. */
@@ -1650,7 +1655,8 @@ internal class LyricsFinder(
 
     /** NetEase's words timed word by word, spelled as [lrc] spells them, without credits; null when it hasn't them so. */
     private fun netEaseWordByWord(yrc: String, lrc: String, song: MusicMetadata): Lyrics.Found? {
-        val lines = SyncedLyrics.parseWordByWord(yrc).withoutNetEaseExtras(song) { it.text }.withoutOpeningMoments().withLettersOf(netEaseLines(lrc, song))
+        val sung = netEaseLines(lrc, song).filterNot { lrcTag.matches(it) }
+        val lines = SyncedLyrics.parseWordByWord(yrc).withoutNetEaseExtras(song) { it.text }.withoutOpeningMoments().withLettersOf(sung)
         if (lines.isEmpty()) return null
         return Lyrics.Found(lines.joinToString("\n") { it.text }, lines, source = NETEASE)
     }

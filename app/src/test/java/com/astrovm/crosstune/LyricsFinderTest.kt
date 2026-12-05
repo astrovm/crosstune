@@ -1828,10 +1828,13 @@ class LyricsFinderTest {
         // An accent written apart from its letter is one kept: nothing was lost.
         netEaseLostAccents(byWord("rabote\u0301"), lines)
         assertEquals("Wir machen das\nMa und gro\nAse iPhone rabote\u0301", words(song))
+        // Untimed lines are read whole, but for their tags.
+        netEaseLostAccents("[10000,3000](10000,600,0)Ase (10600,600,0)gro", "[ar: Åse]\nHey groß")
+        assertEquals("Ase groß", words(song))
     }
 
     @Test
-    fun aRecordingNetEaseSaysIsInstrumentalKeepsNoneOfItsOldWords() {
+    fun aRecordingNetEaseSaysIsInstrumentalKeepsNoneOfNetEasesOldWordsForIt() {
         onNetEase("""{"pureMusic":true,"lrc":{"lyric":""}}""") { request ->
             FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else """{"results":[]}""")
         }
@@ -1840,12 +1843,20 @@ class LyricsFinderTest {
             val cache = LookupCache(file, Dispatchers.Unconfined)
             val finder = LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = cache)
             runBlocking {
-                // Kept twice for the recording, as an app updated over two versions keeps them.
+                // NetEase's, kept twice for the recording, as an app updated over two versions keeps them.
                 cache.put("17\u0000${RecordingKey.of(song)}", """{"words":"Older words","lines":[],"source":"netease"}""")
                 cache.put("18\u0000${RecordingKey.of(song)}", """{"words":"Old words","lines":[],"source":"netease"}""")
                 assertEquals(Lyrics.Instrumental, finder.lyricsOf(song))
+                val online = fake.handler
                 fake.handler = { throw IOException("offline") }
                 assertEquals(Lyrics.Unavailable, finder.lyricsOf(song))
+                // Another site's, kept before them, stay for it.
+                cache.put("16\u0000${RecordingKey.of(song)}", """{"words":"Another site's words","lines":[],"source":"lrclib"}""")
+                cache.put("18\u0000${RecordingKey.of(song)}", """{"words":"Old words","lines":[],"source":"netease"}""")
+                fake.handler = online
+                assertEquals(Lyrics.Instrumental, finder.lyricsOf(song))
+                fake.handler = { throw IOException("offline") }
+                assertEquals(Lyrics.Found("Another site's words", source = LyricsFinder.LRCLIB), finder.lyricsOf(song))
             }
         } finally {
             file.delete()
