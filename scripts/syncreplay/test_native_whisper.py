@@ -59,3 +59,6 @@ class NativeWhisperTest(unittest.TestCase):
 
     def test_words_return_bytes(self):
         self.run_outcome(1)
+
+    def test_forced_scores_use_the_encoded_sound(self):
+        self.run_outcome("scores")

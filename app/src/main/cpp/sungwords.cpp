@@ -1,13 +1,33 @@
 // The bridge from Kotlin to whisper.cpp: hears the words sung in a stretch of sound, and when each starts.
 #include <jni.h>
+#include <cstring>
 #include <string>
 #include <whisper.h>
+#include "whisper-scoring.h"
+
+extern "C" size_t crosstune_whisper_cross_cache(whisper_context*, void*, bool);
 
 namespace {
 whisper_context* context(jlong instance) { return reinterpret_cast<whisper_context*>(instance); }
 
 // Nothing is printed: Android has no console for it.
 void quiet(ggml_log_level, const char*, void*) {}
+
+// A line is scored against the whole window, not just a tail the free
+// transcription may go back to after it writes a segment.
+struct WindowEncoding {
+    int passes = 0;
+    std::vector<char> saved;
+};
+
+bool keep_first(whisper_context* ctx, whisper_state*, void* data) {
+    auto& window = *static_cast<WindowEncoding*>(data);
+    if (window.passes++ == 1) {
+        window.saved.resize(crosstune_whisper_cross_cache(ctx, nullptr, false));
+        crosstune_whisper_cross_cache(ctx, window.saved.data(), false);
+    }
+    return true;
+}
 }
 
 extern "C" {
@@ -43,11 +63,17 @@ JNIEXPORT jbyteArray JNICALL Java_com_astrovm_crosstune_NativeWhisper_nativeWord
     const char* lang = language == nullptr ? nullptr : env->GetStringUTFChars(language, nullptr);
     params.language = lang == nullptr ? "auto" : lang;
     jsize count = env->GetArrayLength(samples);
+    WindowEncoding window;
+    if (lang != nullptr && std::strcmp(lang, "ja") == 0 && count >= 20 * sung::sample_rate) {
+        params.encoder_begin_callback = keep_first;
+        params.encoder_begin_callback_user_data = &window;
+    }
     jfloat* sound = env->GetFloatArrayElements(samples, nullptr);
     std::string words;
     bool heard = sound != nullptr && whisper_full(context(instance), params, sound, count) == 0;
     if (heard) {
         whisper_context* ctx = context(instance);
+        if (!window.saved.empty()) crosstune_whisper_cross_cache(ctx, window.saved.data(), true);
         whisper_token last = whisper_token_eot(ctx);
         for (int segment = 0; segment < whisper_full_n_segments(ctx); segment++) {
             for (int token = 0; token < whisper_full_n_tokens(ctx, segment); token++) {
@@ -76,6 +102,29 @@ JNIEXPORT jbyteArray JNICALL Java_com_astrovm_crosstune_NativeWhisper_nativeWord
 
 JNIEXPORT void JNICALL Java_com_astrovm_crosstune_NativeWhisper_nativeClose(JNIEnv*, jobject, jlong instance) {
     whisper_free(context(instance));
+}
+
+// The song was already encoded by nativeWords, on this same context. The silence
+// reference is requested after the sound scores, once for the song's queries.
+JNIEXPORT jfloatArray JNICALL Java_com_astrovm_crosstune_NativeWhisper_nativeScores(
+    JNIEnv* env, jobject, jlong instance, jobjectArray lines, jboolean silence, jint threads) {
+    auto* ctx = context(instance);
+    if (silence && !sung::encode_silence(ctx, threads)) return nullptr;
+    const jsize count = env->GetArrayLength(lines);
+    std::vector<float> scores;
+    scores.reserve(count);
+    for (jsize i = 0; i < count; ++i) {
+        auto line = static_cast<jstring>(env->GetObjectArrayElement(lines, i));
+        if (line == nullptr) return nullptr;
+        const char* text = env->GetStringUTFChars(line, nullptr);
+        if (text == nullptr) return nullptr;
+        scores.push_back(sung::score(ctx, text, threads));
+        env->ReleaseStringUTFChars(line, text);
+        env->DeleteLocalRef(line);
+    }
+    auto result = env->NewFloatArray(count);
+    if (result != nullptr) env->SetFloatArrayRegion(result, 0, count, scores.data());
+    return result;
 }
 
 }

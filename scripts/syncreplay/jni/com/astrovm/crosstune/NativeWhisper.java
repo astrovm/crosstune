@@ -6,6 +6,7 @@ import java.util.Arrays;
 public class NativeWhisper {
     private native long nativeOpen(String model);
     private native byte[] nativeWords(long instance, float[] samples, String language, int threads);
+    private native float[] nativeScores(long instance, String[] lines, boolean silence, int threads);
     private native void nativeClose(long instance);
 
     public static void main(String[] args) {
@@ -14,6 +15,20 @@ public class NativeWhisper {
         long instance = bridge.nativeOpen("fake");
         if (instance == 0) throw new AssertionError("fake context did not open");
         try {
+            if (args[1].equals("scores")) {
+                float[] samples = new float[20 * 16000];
+                samples[0] = 1;
+                bridge.nativeWords(instance, samples, "ja", 1);
+                String[] lines = {"あす", "あした", ""};
+                float[] heard = bridge.nativeScores(instance, lines, false, 1);
+                float[] silence = bridge.nativeScores(instance, lines, true, 1);
+                if (heard.length != lines.length || silence.length != lines.length
+                    || !(heard[0] > heard[1] && silence[0] < silence[1])
+                    || !Float.isNaN(heard[2]) || !Float.isNaN(silence[2])) {
+                    throw new AssertionError("forced scores " + Arrays.toString(heard) + " and " + Arrays.toString(silence));
+                }
+                return;
+            }
             // Reuse the context and inputs to exercise cleanup after both decoder outcomes.
             float[] samples = {Float.parseFloat(args[1])};
             for (int i = 0; i < 100; i++) {
