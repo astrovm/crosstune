@@ -4,6 +4,8 @@ import android.app.Application
 import android.os.Build
 import android.view.View
 import android.view.accessibility.AccessibilityManager
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -138,6 +140,17 @@ class FixStepsTest {
             }
         }
         composeRule.waitForIdle()
+    }
+
+    @Test
+    fun backFromTheListOfFixesClosesIt() {
+        var back: OnBackPressedDispatcher? = null
+        composeRule.setContent {
+            back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            CrosstuneTheme { FixesPage(broken.copy(fixes = Fixes(list = true)), actions) }
+        }
+        composeRule.runOnIdle { checkNotNull(back) { "Expected a back dispatcher" }.onBackPressed() }
+        composeRule.runOnIdle { assertEquals(listOf("close"), done) }
     }
 
     private fun shown(text: String) = composeRule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
