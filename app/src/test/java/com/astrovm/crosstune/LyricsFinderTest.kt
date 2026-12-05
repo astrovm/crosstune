@@ -1834,6 +1834,14 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun aLongNetEaseLineIsSpelledWithoutRunningOutOfStack() {
+        // A pattern that may give back what it took goes a step deeper for each letter, or each apostrophe, it reads.
+        val long = "a'".repeat(50_000) + "a"
+        netEaseLostAccents("[10000,3000](10000,600,0)aqu (10600,600,0)$long", "[ar: ${"a".repeat(100_000)}]\naquí $long")
+        assertEquals("aquí $long", words(song))
+    }
+
+    @Test
     fun aRecordingNetEaseSaysIsInstrumentalKeepsNoneOfNetEasesOldWordsForIt() {
         onNetEase("""{"pureMusic":true,"lrc":{"lyric":""}}""") { request ->
             FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else """{"results":[]}""")

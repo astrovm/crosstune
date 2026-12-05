@@ -364,14 +364,16 @@ private fun LyricLine.respelled(spelling: (String) -> String?): LyricLine {
 /**
  * A tag of the LRC format on a line of its own, as "[ar: Artist]" or "[artist: Artist [live]]", which names, and isn't
  * sung. Only those, and only alone: "[Chorus: Ana]" opens a line that is, and so does a tag with words after it.
+ * Each run is taken whole, never given back, as a pattern that may give back goes a step deeper for each letter it
+ * reads, and a long line runs out of stack.
  */
 private val lrcTag = phoneRegex(
-    """^\s*\[(?:ar|ti|al|au|by|re|ve|la|id|length|offset|tool|#|artist|artiste|title|titre|album|author)\s*:(?:[^\[\]]|\[[^\[\]]*])*]\s*$""",
+    """^\s*\[(?:ar|ti|al|au|by|re|ve|la|id|length|offset|tool|#|artist|artiste|title|titre|album|author)\s*:[^\[\]]*+(?:\[[^\[\]]*+][^\[\]]*+)*+]\s*$""",
     RegexOption.IGNORE_CASE
 )
 
-/** A word as it's spelled: letters and their marks, with an apostrophe between letters, as in "it's". */
-private val spelled = phoneRegex("""[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*""")
+/** A word as it's spelled: letters and their marks, with an apostrophe between letters, as in "it's". Taken whole, as [lrcTag] is. */
+private val spelled = phoneRegex("""[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*+""")
 
 /** Whether the character [at] in [text] is in a word: a letter, a mark, or an apostrophe between letters. */
 private fun inWord(text: String, at: Int): Boolean {
