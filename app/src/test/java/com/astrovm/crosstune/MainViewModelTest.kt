@@ -2451,6 +2451,28 @@ class MainViewModelTest {
     }
 
     @Test
+    fun openingAnUnnamedPlayerFollowsItsSessionOnlyOnce() {
+        val current = station.copy(session = 9)
+        val playback = FakePlayback().apply {
+            access = true
+            unnamed.value = current
+        }
+        val model = model(playback = playback)
+        model.viewModelScope.launch { model.watchPlayingNow() }
+        idle()
+        assertEquals(current, model.uiState.playingUnnamed?.playing)
+
+        // The session names the station but gives no clock. Opening it must not keep reopening it.
+        val followed = playback.followedSessions.size
+        model.peekPlayingUnnamed()
+        idle()
+
+        assertEquals(listOf(current.session), playback.followedSessions.drop(followed))
+        assertEquals(current.played, model.uiState.player?.song)
+        assertNull(model.uiState.player?.following)
+    }
+
+    @Test
     fun theBarFollowsTheNewSessionWhenAnAppStartsAnotherForTheSameStation() {
         val playback = FakePlayback()
         radioModel(EarsOnThePhone(Heard.Nothing), playback)
