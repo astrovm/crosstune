@@ -34,9 +34,7 @@ internal class SungReadings(
         read: List<LineReading>,
         stillWanted: () -> Boolean = { true },
     ): List<ReadingFix>? {
-        kept(song, lines, CACHE_VERSION)?.let { return it }
-        // Versions 3 and 4 kept real readings under their own keys. Only their "none" may be false.
-        keptFromBefore(song, lines)?.let { return it }
+        keptAnswer(song, lines)?.let { return it }
         if (!stillWanted()) return null
         val fixes = withTimeoutOrNull(TIMEOUT_MS) {
             try {
@@ -50,9 +48,17 @@ internal class SungReadings(
         return fixes
     }
 
-    /** Readings a version since [FIRST_FALSE_NONE] kept for [song]'s [lines], the latest that kept some. None from then is asked again. */
-    private suspend fun keptFromBefore(song: MusicMetadata, lines: List<String>): List<ReadingFix>? =
-        (CACHE_VERSION - 1 downTo FIRST_FALSE_NONE).firstNotNullOfOrNull { version -> kept(song, lines, version)?.takeIf { it.isNotEmpty() } }
+    /**
+     * What's kept for [song]'s [lines]: this version's answer, none and all, or else the readings of the latest version since
+     * [OLDEST_READINGS_USED] that kept some, as their none may be false and is asked again. Each is only looked at until it's
+     * the one used, so a none passed over isn't kept on for a song kept offline.
+     */
+    private suspend fun keptAnswer(song: MusicMetadata, lines: List<String>): List<ReadingFix>? {
+        val version = (CACHE_VERSION downTo OLDEST_READINGS_USED).firstOrNull { version ->
+            kept(song, lines, version, used = false)?.let { version == CACHE_VERSION || it.isNotEmpty() } == true
+        } ?: return null
+        return kept(song, lines, version)
+    }
 
     /** All positive answers, even ones later lost by the site. Only the current cache can confirm "none". Never asks the site. */
     suspend fun cachedForSavedLines(song: MusicMetadata, lines: List<String>): List<List<ReadingFix>> {
@@ -175,8 +181,11 @@ internal class SungReadings(
          */
         const val CACHE_VERSION = 5
 
-        /** The first cache version that could keep a false "none": 3 for a page UtaTen doesn't write, 4 for a reading's tag with an attribute. Readings they kept are still used. */
-        private const val FIRST_FALSE_NONE = 3
+        /**
+         * The oldest cache version whose readings are still used when a song is read: 3 and 4 kept real readings, and only
+         * their none may be false, 3's for a page UtaTen doesn't write, 4's for a reading's tag with an attribute.
+         */
+        private const val OLDEST_READINGS_USED = 3
 
         private const val FIRST_CACHE_VERSION = 1
 
@@ -255,7 +264,8 @@ internal class SungReadings(
                 var at = 0
                 for ((range, written, sung) in rubies(line)) {
                     plain(line.substring(at, range.first))?.let { parts += Ruby(it) }
-                    parts += Ruby(plain(written).orEmpty(), plain(sung))
+                    // A reading of only spaces says nothing of how the kanji is sung.
+                    parts += Ruby(plain(written).orEmpty(), plain(sung)?.takeIf(String::isNotBlank))
                     at = range.last + 1
                 }
                 plain(line.substring(at))?.let { parts += Ruby(it) }

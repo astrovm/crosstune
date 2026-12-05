@@ -3263,7 +3263,7 @@ class MainViewModelTest {
         assertNull(store.load().single().readWith)
         val model = modelWithReadingCache { lyrics, sung ->
             lyrics.putCachedLyrics(song, text)
-            sung.putCachedSung(song, listOf(text), version = 4, answer = "[]")
+            sung.putCachedSung(song, listOf(text), version = SungReadings.CACHE_VERSION, answer = "[]")
         }
         model.startPractice()
         idle()
@@ -3302,14 +3302,14 @@ class MainViewModelTest {
             kept.filter { it != noLyrics }.forEach { line ->
                 lyrics.putCachedLyrics(MusicMetadata(line.title, line.artist), if (line == different) "三本の花に" else line.text)
             }
-            sung.putCachedSung(MusicMetadata(noLyrics.title, noLyrics.artist), listOf(text), version = 4, answer = "[]")
-            sung.putCachedSung(MusicMetadata(noSung.title, noSung.artist), listOf("違う歌詞", text), version = 4, answer = "[]")
-            sung.putCachedSung(MusicMetadata(corrupt.title, corrupt.artist), listOf(text), version = 4, answer = "not json")
+            sung.putCachedSung(MusicMetadata(noLyrics.title, noLyrics.artist), listOf(text), version = SungReadings.CACHE_VERSION, answer = "[]")
+            sung.putCachedSung(MusicMetadata(noSung.title, noSung.artist), listOf("違う歌詞", text), version = SungReadings.CACHE_VERSION, answer = "[]")
+            sung.putCachedSung(MusicMetadata(corrupt.title, corrupt.artist), listOf(text), version = SungReadings.CACHE_VERSION, answer = "not json")
             sung.putCachedSung(MusicMetadata(oldNone.title, oldNone.artist), listOf(text), version = 3, answer = "[]")
             sung.putCachedSung(MusicMetadata(olderNone.title, olderNone.artist), listOf(text), version = 2, answer = "[]")
-            sung.putCachedSung(MusicMetadata(different.title, different.artist), listOf("三本の花に"), version = 4, answer = "[]")
+            sung.putCachedSung(MusicMetadata(different.title, different.artist), listOf("三本の花に"), version = SungReadings.CACHE_VERSION, answer = "[]")
             for (line in listOf(otherTake, current, edited, word, chinese)) {
-                sung.putCachedSung(MusicMetadata(line.title, line.artist), listOf(line.text), version = 4, answer = "[]")
+                sung.putCachedSung(MusicMetadata(line.title, line.artist), listOf(line.text), version = SungReadings.CACHE_VERSION, answer = "[]")
             }
         }
         idle()
@@ -3348,7 +3348,7 @@ class MainViewModelTest {
         val model = modelWithReadingCache { lyrics, sung ->
             val key = "16\u0000${RecordingKey.of(song.copy(lengthMs = null))}"
             lyrics.put(key, """{"words":"$text","lines":[],"length":80000}""")
-            sung.putCachedSung(song, listOf(text), version = 4, answer = "[]")
+            sung.putCachedSung(song, listOf(text), version = SungReadings.CACHE_VERSION, answer = "[]")
         }
         idle()
         assertEquals(line, model.uiState.savedLines.single())
@@ -3369,7 +3369,7 @@ class MainViewModelTest {
             lyrics.putCachedLyrics(song, lines.joinToString("\n"))
             sung.putCachedSung(song, lines, version = 2, answer = """[[0,"都会","まち"]]""")
             sung.putCachedSung(song, lines, version = 3, answer = """[[0,"都会","みやこ"]]""")
-            sung.putCachedSung(song, lines, version = 4, answer = """[[0,"都会","まち"]]""")
+            sung.putCachedSung(song, lines, version = SungReadings.CACHE_VERSION, answer = """[[0,"都会","まち"]]""")
         }
         idle()
         assertEquals(line, model.uiState.savedLines.first())
@@ -3523,7 +3523,7 @@ class MainViewModelTest {
         store.addAll(listOf(line))
         val model = modelWithReadingCache { lyrics, sung ->
             lyrics.putCachedLyrics(song, "$text\n$text")
-            sung.putCachedSung(song, listOf(text, text), version = 4, answer = """[[0,"都会","まち"],[1,"都会","みやこ"]]""")
+            sung.putCachedSung(song, listOf(text, text), version = SungReadings.CACHE_VERSION, answer = """[[0,"都会","まち"],[1,"都会","みやこ"]]""")
         }
         idle()
         assertEquals(line, model.uiState.savedLines.single())
@@ -3558,7 +3558,7 @@ class MainViewModelTest {
         SavedLinesStore(prefs()).addAll(listOf(line))
         val model = modelWithReadingCache(tutored = { it.put("readings|gpt-x|Another song|Band|42", "[]") }) { lyrics, sung ->
             lyrics.putCachedLyrics(song, text)
-            sung.putCachedSung(song, listOf(text), version = 4, answer = "[]")
+            sung.putCachedSung(song, listOf(text), version = SungReadings.CACHE_VERSION, answer = "[]")
         }
         idle()
         assertEquals(line, model.uiState.savedLines.single())
@@ -3576,7 +3576,7 @@ class MainViewModelTest {
         SavedLinesStore(prefs()).addAll(listOf(line))
         val model = modelWithReadingCache(tutored = { it.put("translation|gpt-x|Another song", "[]") }) { lyrics, sung ->
             lyrics.putCachedLyrics(song, text)
-            sung.putCachedSung(song, listOf(text), version = 4, answer = "[]")
+            sung.putCachedSung(song, listOf(text), version = SungReadings.CACHE_VERSION, answer = "[]")
         }
         idle()
         assertEquals("さんぼんのはな", model.uiState.savedLines.single().reading)

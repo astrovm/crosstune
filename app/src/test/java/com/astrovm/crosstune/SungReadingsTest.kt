@@ -261,7 +261,7 @@ class SungReadingsTest {
     private fun key(version: Int) = "utaten|$version|${SongNames.normalize(song.title)}|${SongNames.normalize(song.artist)}|${lines.hashCode()}"
 
     @Test
-    fun readingsKeptByTheVersionBeforeAreStillUsedAndNothingIsAsked() = runBlocking {
+    fun readingsKeptByVersionThreeAreStillUsedAndNothingIsAsked() = runBlocking {
         val cache = LookupCache(File(folder.root, "sung.json"), Dispatchers.Unconfined)
         // Version 3, pinned for a song kept offline: the readings are real, and the key names that version.
         cache.put(key(3), """[[0,"都会","まち"]]""")
@@ -272,7 +272,7 @@ class SungReadingsTest {
     }
 
     @Test
-    fun aNoneKeptByTheVersionBeforeIsAskedAgainAndKeptAsThisVersion() = runBlocking {
+    fun aNoneKeptByVersionThreeOrFourIsAskedAgainAndKeptAsThisVersion() = runBlocking {
         // Version 3 took a page UtaTen doesn't write as none, and version 4 a page whose reading's tag had an attribute.
         // Each is asked again.
         for (version in 3..4) {
@@ -298,6 +298,48 @@ class SungReadingsTest {
         val fixes = SungReadings(fake.client(), cache, Dispatchers.Unconfined).of(song, lines, read())
         assertEquals(fake.requestedUrls.toString(), emptyList<String>(), fake.requestedUrls)
         assertEquals(listOf(ReadingFix(0, "都会", "まち", Reader.SUNG)), fixes)
+    }
+
+    @Test
+    fun thisVersionsAnswerIsUsedBeforeAnEarlierOnesReadingsEvenWhenItIsNone() = runBlocking {
+        fake.handler = site(listOf("/lyric/ab0001/" to "Band"), mapOf("/lyric/ab0001/" to page))
+        val answers = listOf("[]" to emptyList<ReadingFix>(), """[[0,"都会","まち"]]""" to listOf(ReadingFix(0, "都会", "まち", Reader.SUNG)))
+        answers.forEachIndexed { index, (answer, readings) ->
+            val cache = LookupCache(File(folder.root, "sung-this-$index.json"), Dispatchers.Unconfined)
+            cache.put(key(SungReadings.CACHE_VERSION - 1), """[[0,"都会","とかい"]]""")
+            cache.put(key(SungReadings.CACHE_VERSION), answer)
+            assertEquals(readings, SungReadings(fake.client(), cache, Dispatchers.Unconfined).of(song, lines, read()))
+        }
+        assertEquals(fake.requestedUrls.toString(), emptyList<String>(), fake.requestedUrls)
+    }
+
+    @Test
+    fun readingsKeptBeforeVersionThreeAreAskedAgain() = runBlocking {
+        val cache = LookupCache(File(folder.root, "sung-two.json"), Dispatchers.Unconfined)
+        // When a song is read, what versions 1 and 2 kept is asked again. Only saved lines still use it.
+        cache.put(key(2), """[[0,"都会","とかい"]]""")
+        fake.handler = site(listOf("/lyric/ab0001/" to "Band"), mapOf("/lyric/ab0001/" to page))
+        val fixes = SungReadings(fake.client(), cache, Dispatchers.Unconfined).of(song, lines, read()).orEmpty()
+        assertTrue(fake.requestedUrls.any { "utaten.com" in it })
+        assertTrue(ReadingFix(0, "都会", "まち", Reader.SUNG) in fixes)
+        assertFalse(ReadingFix(0, "都会", "とかい", Reader.SUNG) in fixes)
+    }
+
+    @Test
+    fun anEarlierNoneIsOnlyLookedAtSoItIsNotKeptOnAsUsed() = runBlocking {
+        val cache = LookupCache(File(folder.root, "sung-passed.json"), Dispatchers.Unconfined)
+        cache.put(key(SungReadings.CACHE_VERSION - 1), "[]")
+        cache.put("other", "[]")
+        fake.handler = site(listOf("/lyric/ab0001/" to "Band"), mapOf("/lyric/ab0001/" to page))
+        SungReadings(fake.client(), cache, Dispatchers.Unconfined).of(song, lines, read())
+        // The none passed over stays the longest unused, so it goes first, and isn't pinned for a song kept offline.
+        assertEquals(listOf(key(SungReadings.CACHE_VERSION - 1), "other", key(SungReadings.CACHE_VERSION)), cache.entries().map { it.first })
+    }
+
+    @Test
+    fun aReadingOfOnlySpacesOrNothingIsNone() {
+        val theirs = SungReadings.linesOf("""<div class="hiragana" >${ruby("星", " ")}が${ruby("光", "")}る<br /></div>""")
+        assertEquals(listOf(listOf(Ruby("星"), Ruby("が"), Ruby("光"), Ruby("る"))), theirs)
     }
 
     @Test
