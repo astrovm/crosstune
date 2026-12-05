@@ -424,7 +424,8 @@ def exit_on_signals():
     """SIGTERM, SIGHUP and SIGINT end the command as an exit does, once. By default SIGTERM and SIGHUP end the process
     at once, so no `finally` runs and a run folder with the songs' lines stays. Once the first signal starts the exit,
     later ones do nothing, so a second signal arriving with the first or while gradle-box stops cannot cut cleanup
-    short."""
+    short. A signal the command was started ignoring stays ignored: `nohup` ignores SIGHUP so a run goes on once its
+    terminal closes, and a shell ignores SIGINT for `cmd &`."""
     stopping = False
 
     def stop(number, _frame):
@@ -435,7 +436,8 @@ def exit_on_signals():
         raise SystemExit(128 + number)
 
     for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
-        signal.signal(number, stop)
+        if signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, stop)
 
 
 @contextlib.contextmanager

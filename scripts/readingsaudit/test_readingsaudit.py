@@ -682,6 +682,15 @@ class NoDowngrade(unittest.TestCase):
         self.assertTrue(self.committed.read_text().startswith("# JMdict 2000-01-01, "))
 
 
+# Runs a command with SIGHUP and SIGINT as a terminal gives them, whatever the test runner ignores (nohup, cmd &): an
+# ignored signal stays ignored across exec, and exit_on_signals() keeps it so. The command keeps this process's PID.
+AS_FROM_A_TERMINAL = [sys.executable, "-c", (
+    "import os, signal, sys\n"
+    "for number in (signal.SIGHUP, signal.SIGINT):\n"
+    "    signal.signal(number, signal.SIG_DFL)\n"
+    "os.execvp(sys.argv[1], sys.argv[1:])\n")]
+
+
 class RunFolders(unittest.TestCase):
     """Each run folder goes, however its run ends: it holds songs' lines."""
 
@@ -722,7 +731,8 @@ wait
             with self.subTest(number):
                 for mark in marks.glob("[bcst]*"):
                     mark.unlink()
-                process = subprocess.Popen([sys.executable, readingsaudit.__file__, "table", "--gradle", f"bash {shlex.quote(str(fake))}"],
+                process = subprocess.Popen([*AS_FROM_A_TERMINAL, sys.executable, readingsaudit.__file__, "table", "--gradle",
+                                            f"bash {shlex.quote(str(fake))}"],
                                            env={**os.environ, "READINGSAUDIT_DIR": str(self.folder), "MARKS": str(marks)},
                                            stdout=subprocess.DEVNULL)
                 self.addCleanup(process.wait)
@@ -805,14 +815,15 @@ class StopChild(unittest.TestCase):
 echo "$$" > "$MARKS/child.new"; mv "$MARKS/child.new" "$MARKS/child"
 for i in $(seq 600); do echo beat >> "$MARKS/beat"; sleep 0.05; done
 """)
-        # Reset SIGINT first so the Ctrl+C checks still exercise SIGINT when the test runner ignores it (cmd &).
+        # Started as from a terminal, so the SIGHUP and Ctrl+C checks still send them when the test runner ignores them
+        # (nohup, cmd &), as exit_on_signals() keeps a signal ignored.
         driver = ("import signal, sys; from pathlib import Path; import readingsaudit as a\n"
-                  "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
                   "a.exit_on_signals()\n"
                   f"a.STOP_SECONDS = {stop_seconds}\n"
                   "a.songcheck(Path(sys.argv[1]), 'Some.Test', gradle='bash ' + sys.argv[2])\n")
-        process = subprocess.Popen([sys.executable, "-c", driver, str(marks), str(fake)], cwd=Path(__file__).parent,
-                                   env={**os.environ, "MARKS": str(marks)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        process = subprocess.Popen([*AS_FROM_A_TERMINAL, sys.executable, "-c", driver, str(marks), str(fake)],
+                                   cwd=Path(__file__).parent, env={**os.environ, "MARKS": str(marks)},
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(process.wait)
         self.addCleanup(process.kill)
         waited = time.monotonic() + 30
@@ -854,6 +865,34 @@ for i in $(seq 600); do echo beat >> "$MARKS/beat"; sleep 0.05; done
                 self.assertGreaterEqual(time.monotonic() - started, 2.0)
                 with self.assertRaises(ProcessLookupError):
                     os.kill(child, 0)
+
+    def test_a_signal_started_ignored_stays_ignored(self):
+        for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            self.addCleanup(signal.signal, number, signal.getsignal(number))
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        readingsaudit.exit_on_signals()
+        # nohup's SIGHUP and a background job's SIGINT stay ignored; SIGTERM still ends the command as an exit.
+        self.assertEqual(signal.SIG_IGN, signal.getsignal(signal.SIGHUP))
+        self.assertEqual(signal.SIG_IGN, signal.getsignal(signal.SIGINT))
+        self.assertTrue(callable(signal.getsignal(signal.SIGTERM)))
+
+    def test_a_run_under_nohup_goes_on_when_its_terminal_closes(self):
+        driver = ("import time; import readingsaudit as a\n"
+                  "a.exit_on_signals()\n"
+                  "print('ready', flush=True)\n"
+                  "time.sleep(30)\n")
+        process = subprocess.Popen([*AS_FROM_A_TERMINAL, "nohup", sys.executable, "-c", driver], cwd=Path(__file__).parent,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.kill)
+        self.assertEqual("ready\n", process.stdout.readline())
+        process.send_signal(signal.SIGHUP)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            process.wait(timeout=0.5)
+        process.send_signal(signal.SIGTERM)
+        self.assertEqual(128 + signal.SIGTERM, process.wait(timeout=10))
 
     def test_a_child_that_does_not_stop_when_asked_is_killed(self):
         child = subprocess.Popen(["bash", "-c", "trap '' TERM; echo ready; sleep 30"], stdout=subprocess.PIPE, text=True)
