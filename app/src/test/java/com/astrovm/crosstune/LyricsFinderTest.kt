@@ -1785,8 +1785,8 @@ class LyricsFinderTest {
         "[22000,3000](22000,600,0)Esta (22600,600,0)o (23200,600,0)esta"
     ).joinToString("\n")
 
-    private fun netEaseLostAccents(byWord: String = lostAccents()) =
-        onNetEase("""{"lrc":{"lyric":${quote(accentedLines)}},"yrc":{"lyric":${quote(byWord)}}}""") { request ->
+    private fun netEaseLostAccents(byWord: String = lostAccents(), lines: String = accentedLines) =
+        onNetEase("""{"lrc":{"lyric":${quote(lines)}},"yrc":{"lyric":${quote(byWord)}}}""") { request ->
             FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else """{"results":[]}""")
         }
 
@@ -1807,6 +1807,49 @@ class LyricsFinderTest {
         // Words that kept an accented letter lost none, and are left as they are.
         netEaseLostAccents(lostAccents(first = "niño"))
         assertEquals("Aqu estoy, niño\nLa cancion, MAMA\nSi me ves, si\nEsta o esta", words(song))
+    }
+
+    @Test
+    fun onlyWholeSungWordsOfNetEaseAreRespelledAndOnlyFromItsSungLines() {
+        // A tag and a credit name "Åse", but no line sings it. The lines write the accent of "raboté" apart from its letter.
+        val lines = "[ar: Åse]\n[00:01.00]作曲 : Åse\n[00:10.00]Wir machen das\n[00:14.00]Maß und groß\n[00:18.00]Hey iPhöne rabote\u0301"
+        fun byWord(last: String) = listOf(
+            // Its own credit names someone with an accent, which says nothing of the words sung.
+            "[1000,100](1000,100,0)作曲 : José",
+            // "machen" timed a syllable at a time: its "ma" is no word, though "Maß" is sung as "ma" next.
+            "[10000,3000](10000,600,0)Wir (10600,300,0)ma(10900,300,0)chen (11200,600,0)das",
+            "[14000,3000](14000,600,0)Ma (14600,600,0)und (15200,600,0)gro",
+            "[18000,3000](18000,600,0)Ase (18600,600,0)iPhone (19200,600,0)$last"
+        ).joinToString("\n")
+        netEaseLostAccents(byWord("rabote"), lines)
+        val found = found(song) as Lyrics.Found
+        assertEquals("Wir machen das\nMaß und groß\nAse iPhöne rabot\u00e9", found.words)
+        assertEquals(listOf(TimedWord(10_000, "Wir "), TimedWord(10_600, "ma"), TimedWord(10_900, "chen "), TimedWord(11_200, "das")), found.lines.first().words)
+        // An accent written apart from its letter is one kept: nothing was lost.
+        netEaseLostAccents(byWord("rabote\u0301"), lines)
+        assertEquals("Wir machen das\nMa und gro\nAse iPhone rabote\u0301", words(song))
+    }
+
+    @Test
+    fun aRecordingNetEaseSaysIsInstrumentalKeepsNoneOfItsOldWords() {
+        onNetEase("""{"pureMusic":true,"lrc":{"lyric":""}}""") { request ->
+            FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else """{"results":[]}""")
+        }
+        val file = File.createTempFile("old-lyrics", ".json").apply { deleteOnExit() }
+        try {
+            val cache = LookupCache(file, Dispatchers.Unconfined)
+            val finder = LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = cache)
+            runBlocking {
+                // Kept twice for the recording, as an app updated over two versions keeps them.
+                cache.put("17\u0000${RecordingKey.of(song)}", """{"words":"Older words","lines":[],"source":"netease"}""")
+                cache.put("18\u0000${RecordingKey.of(song)}", """{"words":"Old words","lines":[],"source":"netease"}""")
+                assertEquals(Lyrics.Instrumental, finder.lyricsOf(song))
+                fake.handler = { throw IOException("offline") }
+                assertEquals(Lyrics.Unavailable, finder.lyricsOf(song))
+            }
+        } finally {
+            file.delete()
+        }
     }
 
     @Test
