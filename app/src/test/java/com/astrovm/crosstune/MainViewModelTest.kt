@@ -5273,6 +5273,8 @@ class MainViewModelTest {
             val next = MusicMetadata("Next Song", "Next Artist")
             publish(spotify, PlaybackState.STATE_PAUSED, 30_000)
             publish(ytMusic, PlaybackState.STATE_PLAYING, 0, next)
+            // Heard on the main thread's next turn, as Android tells it, before the phone says the next song plays.
+            idle()
             fakePlayback.onThePhone = Heard.Song(next, null, app = ytMusic)
             idle()
             assertEquals(requested.title, model.uiState.player?.song?.title)
