@@ -817,7 +817,7 @@ for i in $(seq 600); do echo beat >> "$MARKS/beat"; sleep 0.05; done
 """)
         # Started as from a terminal, so the SIGHUP and Ctrl+C checks still send them when the test runner ignores them
         # (nohup, cmd &), as exit_on_signals() keeps a signal ignored.
-        driver = ("import signal, sys; from pathlib import Path; import readingsaudit as a\n"
+        driver = ("import sys; from pathlib import Path; import readingsaudit as a\n"
                   "a.exit_on_signals()\n"
                   f"a.STOP_SECONDS = {stop_seconds}\n"
                   "a.songcheck(Path(sys.argv[1]), 'Some.Test', gradle='bash ' + sys.argv[2])\n")
@@ -867,16 +867,22 @@ for i in $(seq 600); do echo beat >> "$MARKS/beat"; sleep 0.05; done
                     os.kill(child, 0)
 
     def test_a_signal_started_ignored_stays_ignored(self):
-        for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
-            self.addCleanup(signal.signal, number, signal.getsignal(number))
-        signal.signal(signal.SIGHUP, signal.SIG_IGN)
-        signal.signal(signal.SIGINT, signal.SIG_IGN)
-        signal.signal(signal.SIGTERM, signal.SIG_DFL)
-        readingsaudit.exit_on_signals()
-        # nohup's SIGHUP and a background job's SIGINT stay ignored; SIGTERM still ends the command as an exit.
-        self.assertEqual(signal.SIG_IGN, signal.getsignal(signal.SIGHUP))
-        self.assertEqual(signal.SIG_IGN, signal.getsignal(signal.SIGINT))
-        self.assertTrue(callable(signal.getsignal(signal.SIGTERM)))
+        numbers = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+        for number in numbers:
+            # None is a handler set from C, which Python can't put back: the default goes back instead.
+            was = signal.getsignal(number)
+            self.addCleanup(signal.signal, number, signal.SIG_DFL if was is None else was)
+        # nohup's SIGHUP, a background job's SIGINT, or any of them, stays ignored; the others end the command as an exit.
+        for ignored in numbers:
+            with self.subTest(ignored):
+                for number in numbers:
+                    signal.signal(number, signal.SIG_IGN if number == ignored else signal.SIG_DFL)
+                readingsaudit.exit_on_signals()
+                for number in numbers:
+                    if number == ignored:
+                        self.assertEqual(signal.SIG_IGN, signal.getsignal(number))
+                    else:
+                        self.assertTrue(callable(signal.getsignal(number)))
 
     def test_a_run_under_nohup_goes_on_when_its_terminal_closes(self):
         driver = ("import time; import readingsaudit as a\n"
@@ -886,6 +892,7 @@ for i in $(seq 600); do echo beat >> "$MARKS/beat"; sleep 0.05; done
         process = subprocess.Popen([*AS_FROM_A_TERMINAL, "nohup", sys.executable, "-c", driver], cwd=Path(__file__).parent,
                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         self.addCleanup(process.stdout.close)
+        self.addCleanup(process.wait)
         self.addCleanup(process.kill)
         self.assertEqual("ready\n", process.stdout.readline())
         process.send_signal(signal.SIGHUP)
