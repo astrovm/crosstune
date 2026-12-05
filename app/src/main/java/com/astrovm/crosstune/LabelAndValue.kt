@@ -1,7 +1,10 @@
 package com.astrovm.crosstune
 
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.NonRestartableComposable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
@@ -62,6 +65,40 @@ private class LabelAndValuePolicy(private val gap: Dp) : MultiContentMeasurePoli
 
     override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<List<IntrinsicMeasurable>>, height: Int): Int =
         measurables[0].single().maxIntrinsicWidth(height) + gap.roundToPx() + measurables[1].single().maxIntrinsicWidth(height)
+}
+
+/**
+ * A [LabelAndValue]'s value: its [mark] if it has one, its [words] and its [chevron] in a row, the mark and the chevron measured first, so
+ * the words get what they leave of the row: [words] is handed that room, in pixels, and as many lines as it needs keep the chevron after
+ * them. [oneLine] is how wide the words are on a line, for a row that is asked how wide it would like to be. It reads only what it's
+ * handed, so it's never recomposed alone.
+ */
+@NonRestartableComposable
+@Composable
+internal fun MarkedValue(oneLine: Int, mark: (@Composable () -> Unit)?, chevron: @Composable () -> Unit, words: @Composable (room: Int) -> Unit) {
+    Layout(contents = listOf(mark ?: {}, chevron, { BoxWithConstraints { words(constraints.maxWidth) } }), measurePolicy = MarkedValuePolicy(oneLine))
+}
+
+private class MarkedValuePolicy(private val oneLine: Int) : MultiContentMeasurePolicy {
+    override fun MeasureScope.measure(measurables: List<List<Measurable>>, constraints: Constraints): MeasureResult {
+        val mark = measurables[0].firstOrNull()?.measure(Constraints())
+        val chevron = measurables[1].single().measure(Constraints())
+        val taken = (mark?.width ?: 0) + chevron.width
+        val words = measurables[2].single().measure(Constraints(maxWidth = if (constraints.hasBoundedWidth) (constraints.maxWidth - taken).coerceAtLeast(0) else Constraints.Infinity))
+        val height = maxOf(mark?.height ?: 0, chevron.height, words.height).coerceAtLeast(constraints.minHeight)
+        return layout((taken + words.width).coerceIn(constraints.minWidth, constraints.maxWidth), height) {
+            mark?.placeRelative(0, Alignment.CenterVertically.align(mark.height, height))
+            words.placeRelative(mark?.width ?: 0, Alignment.CenterVertically.align(words.height, height))
+            chevron.placeRelative((mark?.width ?: 0) + words.width, Alignment.CenterVertically.align(chevron.height, height))
+        }
+    }
+
+    // The narrowest it can be is as wide as it is on a line: how the words wrap is only known once they are measured in a room, so no parent is
+    // told they can, and none asks (a row beside its name measures the widest; a row under it hands the room).
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<List<IntrinsicMeasurable>>, height: Int): Int = maxIntrinsicWidth(measurables, height)
+
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<List<IntrinsicMeasurable>>, height: Int): Int =
+        (measurables[0].firstOrNull()?.maxIntrinsicWidth(height) ?: 0) + measurables[1].single().maxIntrinsicWidth(height) + oneLine
 }
 
 /** Between a label and the value under it. */

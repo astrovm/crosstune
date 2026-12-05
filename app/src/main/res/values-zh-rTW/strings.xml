@@ -55,7 +55,7 @@
     <string name="chatgpt_channel">使用 ChatGPT 登入</string>
     <string name="chatgpt_signing_in_notification">正在使用 ChatGPT 登入</string>
     <string name="back_button">返回</string>
-    <string name="setup_step">第 %1$d 步，共 %2$d 步</string>
+    <string name="setup_step">第%1$d步，共%2$d步</string>
     <string name="setup_sources_listening_note">你在 %1$s 中收聽，所以它的連結已經會在那裡開啟。</string>
     <string name="settings_listening_locked">你在 %1$s 中收聽，所以它的連結已經會在那裡開啟。要開啟，請在下面選擇另一個應用程式。</string>
     <string name="setup_check_app">關閉 %1$s 中的連結</string>
@@ -114,7 +114,7 @@
     <string name="play_first_in">在 %1$s 中播放第一首</string>
     <string name="play_first_button">播放第一首</string>
     <string name="play_in_background">在 %1$s 中播放並留在這裡</string>
-    <string name="songs_shown">共 %2$d 首，顯示前 %1$d 首</string>
+    <string name="songs_shown">共%2$d首，顯示前%1$d首</string>
     <string name="clear_history_button">清除歷史記錄</string>
     <string name="tile_label">開啟已複製的音樂連結</string>
     <string name="shortcut_paste_short">開啟已複製的連結</string>
@@ -212,7 +212,7 @@
     <string name="player_move_down">下移</string>
     <string name="player_song_card">歌曲連結</string>
     <string name="player_sleep_timer">睡眠定時</string>
-    <string name="player_sleep_minutes">%1$d 分鐘</string>
+    <string name="player_sleep_minutes">%1$d分鐘</string>
     <string name="player_sleep_song_end">歌曲結束時</string>
     <string name="player_sleep_off">關閉</string>
     <string name="lyrics_jump">跳到這裡</string>
@@ -388,17 +388,17 @@
     <string name="lyrics_about_song">關於這首歌</string>
     <string name="lyrics_to_player">開啟播放器</string>
     <string name="lyrics_study">學習</string>
-    <string name="practice_due">%1$d 項待複習</string>
+    <string name="practice_due">%1$d項待複習</string>
     <string name="choose_lines">選擇行</string>
     <string name="practice_song">練習這首歌</string>
     <string name="practice_all_songs">所有歌曲</string>
     <string name="practice_fix_reading">修改讀音</string>
-    <string name="learn_song_times">唱了 %1$d 次</string>
+    <string name="learn_song_times">唱了%1$d次</string>
     <string name="learn_song_new_words">有要學的詞</string>
     <string name="practice_play">播放這一行</string>
     <string name="practice_stop">停止這一行</string>
     <plurals name="practice_done">
-        <item quantity="other">已練習 %1$d 項</item>
+        <item quantity="other">已練習%1$d項</item>
     </plurals>
     <string name="practice_back_to">回到 %1$s</string>
     <string name="practice_progress">%1$d / %2$d</string>
@@ -408,9 +408,9 @@
     <string name="practice_reminder_blocked">通知已關閉</string>
     <string name="practice_reminder_exact">允許準時提醒</string>
     <string name="practice_reminder_late">不允許的話，提醒最多可能晚一小時</string>
-    <string name="practice_reminder_songs">%1$s 和另外 %2$d 首</string>
+    <string name="practice_reminder_songs">%1$s 和另外 %2$d首</string>
     <plurals name="practice_reminder_title">
-        <item quantity="other">有 %1$d 張卡片待練習</item>
+        <item quantity="other">有%1$d張卡片待練習</item>
     </plurals>
     <string name="song_tab_meaning">含義</string>
     <string name="song_tab_words">詞語</string>

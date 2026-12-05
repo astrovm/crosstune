@@ -115,7 +115,7 @@
     <string name="play_first_in">%1$s で最初の曲を再生</string>
     <string name="play_first_button">最初の曲を再生</string>
     <string name="play_in_background">%1$sで再生してこの画面のままにする</string>
-    <string name="songs_shown">%2$d 曲中 最初の %1$d 曲</string>
+    <string name="songs_shown">%2$d曲中 最初の%1$d曲</string>
     <string name="clear_history_button">履歴を消去</string>
     <string name="tile_label">コピーした音楽リンクを開く</string>
     <string name="shortcut_paste_short">コピーしたリンクを開く</string>
@@ -236,7 +236,7 @@
     <string name="setting_skip_heavy_visuals_description">この端末でカクつくもの。</string>
     <string name="setting_visuals_change">切り替え間隔</string>
     <string name="visuals_change_never">しない</string>
-    <string name="visuals_list_summary">%2$d 個中 %1$d 個オン</string>
+    <string name="visuals_list_summary">%2$d個中%1$d個オン</string>
     <string name="visual_heavy">この端末には重すぎます</string>
     <string name="visual_show">これを表示</string>
     <string name="visual_see">見る</string>
@@ -409,9 +409,9 @@
     <string name="practice_reminder_blocked">通知はオフです</string>
     <string name="practice_reminder_exact">時刻ぴったりを許可</string>
     <string name="practice_reminder_late">許可しないと、通知が最大1時間遅れることがあります</string>
-    <string name="practice_reminder_songs">%1$s ほか %2$d 曲</string>
+    <string name="practice_reminder_songs">%1$s ほか%2$d曲</string>
     <plurals name="practice_reminder_title">
-        <item quantity="other">練習するカードが %1$d 枚あります</item>
+        <item quantity="other">練習するカードが%1$d枚あります</item>
     </plurals>
     <string name="song_tab_meaning">意味</string>
     <string name="song_tab_words">言葉</string>

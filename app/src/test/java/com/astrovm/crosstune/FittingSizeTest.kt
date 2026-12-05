@@ -1,0 +1,176 @@
+package com.astrovm.crosstune
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.unit.sp
+import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** The size a value is drawn in, to the pixel: a room as wide as its widest word keeps the size, a pixel less takes a step off. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "en-w360dp-h800dp", fontScale = 2f)
+class FittingSizeTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private lateinit var style: TextStyle
+    private lateinit var widthOf: (String, TextStyle) -> Int
+    private lateinit var endsOf: (String, TextStyle, Int) -> List<Int>
+    private var fontScale = 0f
+
+    private fun measure() {
+        composeRule.setContent {
+            CrosstuneTheme {
+                style = MaterialTheme.typography.bodyMedium
+                widthOf = rememberTextWidth()
+                endsOf = rememberLineEnds()
+                fontScale = LocalDensity.current.fontScale
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun aRoomAsWideAsTheWidestWordKeepsTheSizeAndAPixelLessTakesAStepOff() {
+        measure()
+        val value = "Kingdom United-States"
+        val widest = value.replace("-", "- ").split(' ').maxOf { widthOf(it, style) }
+        assertEquals(style.fontSize, valueSize(value, style, widest, fontScale, widthOf, endsOf))
+        val smaller = valueSize(value, style, widest - 1, fontScale, widthOf, endsOf)
+        assertTrue("$smaller is not smaller than ${style.fontSize}", smaller < style.fontSize)
+        assertTrue("$smaller is a step smaller or more than ${style.fontSize}", smaller.value <= style.fontSize.value - 0.25f)
+    }
+
+    @Test
+    fun aRoomNoSizeFitsGivesTheSmallestSizeWhichIsTheSizeAtTheUsualFont() {
+        measure()
+        assertEquals((style.fontSize.value / fontScale).sp, valueSize("Kingdom", style, 1, fontScale, widthOf, endsOf))
+    }
+
+    /** Android breaks at a value's own hyphen only with hyphenation on, and hyphenates a word of its own only where it does not fit its room whole. */
+    @Test
+    fun aValueIsHyphenatedAtItsOwnHyphenAndWhereAWordDoesNotFitItsRoomAndNotOtherwise() {
+        measure()
+        val kingdom = widthOf("Kingdom", style)
+        assertEquals(Hyphens.Auto, valueHyphens("App-Sprache", style, 100_000, widthOf))
+        assertEquals(Hyphens.None, valueHyphens("Kingdom", style, kingdom, widthOf))
+        assertEquals(Hyphens.Auto, valueHyphens("Kingdom", style, kingdom - 1, widthOf))
+        // Every word counts, not the whole value: "English (United Kingdom)" has no word wider than "Kingdom)".
+        assertEquals(Hyphens.None, valueHyphens("a Kingdom b", style, kingdom, widthOf))
+        assertEquals(Hyphens.Auto, valueHyphens("a Kingdom b", style, kingdom - 1, widthOf))
+    }
+
+    /** Chinese, Japanese and Korean have Android break between letters, so every word fitting is not enough: no line may end inside a word, the largest size where none does. */
+    @Test
+    fun aValueInLettersAndroidBreaksBetweenIsASizeSmallerWhereALineEndsInsideAWord() {
+        measure()
+        val value = "在 YouTube Music 中播放"
+        val inside = value.indexOf('放')
+        val asks = mutableListOf<TextStyle>()
+        // A line ends inside "播放" while it is larger than 12.5 sp, and after "YouTube" from there on.
+        val ends = { text: String, sized: TextStyle, room: Int ->
+            asks += sized
+            assertEquals(value, text)
+            assertEquals(1000, room)
+            if (sized.fontSize.value > 12.5f) listOf(inside) else listOf(value.indexOf(' ', 3))
+        }
+        val size = valueSize(value, style.copy(fontSize = 14.sp), 1000, 2f, widthOf, ends)
+        assertEquals(12.5.sp, size)
+        assertTrue("it is asked with the hyphens off, as they are drawn only where every word fits: ${asks.first().hyphens}", asks.all { it.hyphens == Hyphens.None })
+        // Every line ends at a word, or there is one line: no size smaller.
+        assertEquals(14.sp, valueSize(value, style.copy(fontSize = 14.sp), 1000, 2f, widthOf) { _, _, _ -> emptyList() })
+        // Where nothing fits, it is the smallest.
+        assertEquals(7.sp, valueSize(value, style.copy(fontSize = 14.sp), 1000, 2f, widthOf) { _, _, _ -> listOf(inside) })
+    }
+
+    /** Review h: a value with no space, as Japanese has it, is one word wider than any room, and that is no reason to give it the smallest size where its lines end between phrases. */
+    @Test
+    fun aValueWithNoSpaceIsSizedByWhereItsLinesEndAndNotByItsWholeWidth() {
+        measure()
+        val value = "システムのデフォルト"
+        val whole = widthOf(value, style.copy(fontSize = 14.sp))
+        val between = value.indexOf('デ')
+        assertEquals(14.sp, valueSize(value, style.copy(fontSize = 14.sp), whole / 2, 2f, widthOf) { _, _, _ -> listOf(between) })
+        // Where a line ends inside a phrase it is a step off, down to the smallest.
+        assertEquals(12.5.sp, valueSize(value, style.copy(fontSize = 14.sp), whole / 2, 2f, widthOf) { _, sized, _ -> if (sized.fontSize.value > 12.5f) listOf(between + 1) else listOf(between) })
+        assertEquals(7.sp, valueSize(value, style.copy(fontSize = 14.sp), whole / 2, 2f, widthOf) { _, _, _ -> listOf(between + 1) })
+    }
+
+    /** The size a [value] is given where, at a size above 12.5 sp, a line ends at [bad], and from there on at [good]. */
+    private fun sizeWhereALineEndsAt(value: String, bad: Int, good: Int) =
+        valueSize(value, style.copy(fontSize = 14.sp), 1000, 2f, widthOf) { _, sized, _ -> listOf(if (sized.fontSize.value > 12.5f) bad else good) }
+
+    /** Review h: Unicode has a word boundary between Latin or a number and Hangul, and before a Japanese particle, where a reader has none. */
+    @Test
+    fun aLineIsNotToEndInsideARunOfHangulBetweenLatinAndTheHangulAfterItOrBeforeAJapaneseParticle() {
+        measure()
+        // Where it ends at a space, or at a phrase, the size stays.
+        val music = "YouTube Music에서 재생"
+        assertEquals(14.sp, sizeWhereALineEndsAt(music, music.indexOf(' '), music.indexOf(' ')))
+        assertEquals(14.sp, sizeWhereALineEndsAt(music, music.indexOf('재') - 1, music.indexOf('재') - 1))
+        assertEquals(12.5.sp, sizeWhereALineEndsAt(music, music.indexOf('에'), music.indexOf(' ')))
+        val count = "150개 중 150개 켜짐"
+        assertEquals(12.5.sp, sizeWhereALineEndsAt(count, count.indexOf('개'), count.indexOf(' ')))
+        assertEquals(12.5.sp, sizeWhereALineEndsAt(count, count.lastIndexOf('개'), count.lastIndexOf(' ')))
+        val system = "システムのデフォルト"
+        assertEquals(12.5.sp, sizeWhereALineEndsAt(system, system.indexOf('の'), system.indexOf('デ')))
+        assertEquals(14.sp, sizeWhereALineEndsAt(system, system.indexOf('デ'), system.indexOf('デ')))
+        val long = "ロングー"
+        assertEquals(12.5.sp, sizeWhereALineEndsAt(long, long.indexOf('ー'), long.length))
+        val small = "アクセッス"
+        assertEquals(12.5.sp, sizeWhereALineEndsAt(small, small.indexOf('ッ'), small.length))
+        // Inside a run of Hangul.
+        val hangul = "시스템 기본값"
+        assertEquals(12.5.sp, sizeWhereALineEndsAt(hangul, hangul.indexOf('본'), 3))
+    }
+
+    /** The very start and the very end of a text are no place inside a word, and have no letter on one side to be asked about. */
+    @Test
+    fun theStartAndTheEndOfATextSplitNoWord() {
+        for (text in listOf("ハングル", "시스템", "150개")) {
+            assertTrue(text, endsAtWords(text, listOf(0)))
+            assertTrue(text, endsAtWords(text, listOf(text.length)))
+        }
+    }
+
+    /** A value in the Latin script is never asked where its lines end: it is sized by its words, as it was. */
+    @Test
+    fun aLatinValueIsSizedByItsWordsAloneAndItsLinesAreNotAsked() {
+        measure()
+        assertEquals(14.sp, valueSize("Kingdom of the United States", style.copy(fontSize = 14.sp), 100_000, 2f, widthOf) { _, _, _ -> error("asked where its lines end") })
+        assertEquals(false, isBrokenBetweenLetters("Kingdom ÄÖ ß é"))
+        for (text in listOf("在", "시", "あ", "ア")) assertEquals(text, true, isBrokenBetweenLetters("a $text b"))
+    }
+
+    /** Korean and Japanese break by phrase; Chinese and any other keep the style's own rule. */
+    @Test
+    fun aValueWithHangulOrKanaBreaksByPhraseAndAnyOtherKeepsItsStylesRule() {
+        measure()
+        val phrase = LineBreak.Simple.copy(wordBreak = LineBreak.WordBreak.Phrase)
+        for (value in listOf("시스템 기본값", "システムの", "デフォルト", "Music에서")) assertEquals(value, phrase, valueLineBreak(value, style))
+        val own = style.copy(lineBreak = LineBreak.Paragraph)
+        for (value in listOf("在 YouTube", "Kingdom")) assertEquals(value, LineBreak.Paragraph, valueLineBreak(value, own))
+    }
+
+    /** The line ends are where Android draws them: after "Kingdom" in a room as wide as it, none in a room for all of it. */
+    @Test
+    fun theLineEndsAreWhereTheTextIsDrawnToEndItsLines() {
+        measure()
+        val kingdom = widthOf("Kingdom", style)
+        assertEquals(listOf(7, 14), endsOf("Kingdom United States", style, kingdom).take(2))
+        assertEquals(emptyList<Int>(), endsOf("Kingdom United States", style, 100_000))
+    }
+}
