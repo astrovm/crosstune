@@ -324,7 +324,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
         val back = OnBackPressedDispatcher().apply { addCallback { close() } }
         val owner = object : OnBackPressedDispatcherOwner {
             override val onBackPressedDispatcher = back
-            override val lifecycle get() = registry
+            override val lifecycle: Lifecycle = registry
         }
         val view = BackFrame(this, back).apply {
             addView(content)
