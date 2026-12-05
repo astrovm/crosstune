@@ -642,6 +642,23 @@ class Run(unittest.TestCase):
         self.assertEqual(["nice", "-n", "10", "./gradlew", "--build-cache", *tail], self.gradle_command("./gradlew --build-cache"))
 
 
+class DataDir(unittest.TestCase):
+    """The audit lives where the agent cache's 3-day cleanup can't delete it, as the golden file names it."""
+
+    def test_the_variable_wins(self):
+        with mock.patch.dict(os.environ, {"READINGSAUDIT_DIR": "/somewhere"}):
+            self.assertEqual(readingsaudit.data_dir(), Path("/somewhere"))
+
+    def test_mr_keeps_it_in_its_data_disk_cache(self):
+        with tempfile.TemporaryDirectory() as mr, mock.patch.dict(os.environ, {"READINGSAUDIT_DIR": ""}):
+            self.assertEqual(readingsaudit.data_dir(Path(mr)), Path(mr) / "crosstune-anime-readings")
+
+    def test_elsewhere_it_is_in_the_home_cache_not_the_agent_cache(self):
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"READINGSAUDIT_DIR": ""}):
+            got = readingsaudit.data_dir(Path(home) / "no-such-disk", Path(home))
+        self.assertEqual(got, Path(home) / ".cache" / "crosstune-anime-readings")
+
+
 class Main(unittest.TestCase):
 
     def test_passes_each_step_its_options(self):
