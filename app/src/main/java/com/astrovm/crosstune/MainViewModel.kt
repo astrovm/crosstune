@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -2322,17 +2323,23 @@ internal class MainViewModel(
      * An app that stops, or lets go of the song, as soon as Crosstune comes back over it only plays in front, as YouTube and YouTube Music without Premium,
      * which Crosstune can't learn by asking it from behind when it isn't running: asked to play on, it's brought back
      * there, covered. Paused from Crosstune meanwhile, it's left paused.
+     *
+     * Not playing yet as Crosstune comes back, as still loading, it's watched from when it plays: for as long as an app is
+     * given to start a song it's asked for, [LOAD_SONG_MS], as one may take that long to load, and for [START_MS] from then.
+     * A song the user paused looks the same, and is left so unless it plays meanwhile.
      */
     private fun watchLeft(song: MusicMetadata) {
         leftJob?.cancel()
         val source = playback ?: return
         if (uiState.coveringApp) return
         viewModelScope.launchKept({ leftJob = it }) {
-            // Stopped once it plays, or let go of altogether, as YouTube does, and not waiting under an ad, which YouTube Music
-            // plays on as if it were the song. Not playing yet as Crosstune comes back, as still loading or paused by the user
-            // with the app in front, it's watched from when it plays: a song the user paused is left so.
-            val stopped = withTimeoutOrNull(START_MS) { source.follow(song).dropWhile { it == null || !it.clock.playing }.first { it == null || !it.clock.playing && !it.ad }; true }
-            if (stopped == true) source.playPause(song, true)
+            // Let go of, as YouTube does, once seen with the song at all, it stopped. Not playing, it stopped only once it played,
+            // and not under an ad, which YouTube Music plays on as if it were the song.
+            val states = source.follow(song).dropWhile { it == null }.produceIn(this)
+            val plays = withTimeoutOrNull(LOAD_SONG_MS) { states.receiveAsFlow().first { it == null || it.clock.playing } != null }
+            val stopped = plays == false || plays == true && withTimeoutOrNull(START_MS) { states.receiveAsFlow().first { it == null || !it.clock.playing && !it.ad }; true } == true
+            states.cancel()
+            if (stopped) source.playPause(song, true)
         }
     }
 
