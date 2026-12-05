@@ -203,29 +203,45 @@ internal object Readings {
     }
 
     /**
-     * IPADIC cuts どいつ, which one, wrong: どい, from どく (step aside), and つ, or before も the particle ど and いつも (always).
-     * It's one word, as UniDic has it. After a verb, ど is still "even though": 待てどいつも is waited, always. The で that
-     * follows どい and つ, as in どいつでも, is tagged as a verb's ending, where after 誰 it's a particle.
+     * IPADIC cuts どいつ, which one, wrong: どい, from どく (step aside), and つ or つら, or ど and いつ, いつも (always) or
+     * いつか (someday). It's one word, as UniDic has it, when it starts its phrase: after a word, ど ends it. 待てどいつも is
+     * waited, always, and まどいつも and かどいつも are the window and the corner, always. The で and が that follow どい and
+     * つ, as in どいつでも and どいつが, are tagged as a verb's endings, where after 誰 they're particles.
      */
     private fun whichOne(pieces: List<Piece>): List<Piece> = buildList {
         for (piece in pieces) {
-            val last = lastOrNull()?.surface
+            val last = lastOrNull()
+            val rest = last?.takeIf { startsPhrase(lastIndex) }?.let { afterWhichOne(it.surface, piece.surface) }
             when {
-                piece.surface == "つ" && last == "どい" ->
-                    set(lastIndex, Piece("どいつ", "どいつ", "名詞", "代名詞", end = piece.end, reader = Reader.RULES))
-                piece.surface == "いつも" && last == "ど" && getOrNull(lastIndex - 1)?.kind !in AFTER_INFLECTED -> {
-                    set(lastIndex, Piece("どいつ", "どいつ", "名詞", "代名詞", end = piece.end - 1, reader = Reader.RULES))
-                    add(Piece("も", "も", "助詞", "係助詞", end = piece.end, reader = Reader.RULES))
+                rest != null -> {
+                    set(lastIndex, Piece("どいつ", "どいつ", "名詞", "代名詞", end = piece.end - rest.length, reader = Reader.RULES))
+                    WHICH_ONE_ENDS[rest]?.let { (kind, subkind) -> add(Piece(rest, rest, kind, subkind, end = piece.end, reader = Reader.RULES)) }
                 }
-                piece.surface == "で" && piece.kind == "助動詞" && last == "どいつ" ->
-                    add(Piece("で", "で", "助詞", "格助詞", end = piece.end, reader = Reader.RULES))
+                piece.surface in setOf("で", "が") && last?.surface == "どいつ" ->
+                    add(Piece(piece.surface, piece.surface, "助詞", "格助詞", end = piece.end, reader = Reader.RULES))
                 else -> add(piece)
             }
         }
     }
 
-    /** What ど follows when it's "even though", as in 待てど, 言えど and あらねど. */
-    private val AFTER_INFLECTED = setOf("動詞", "形容詞", "助動詞")
+    /** What [surface] adds to どいつ after [last], どい or ど, when its start finishes the word: つら gives ら. Null when it doesn't. */
+    private fun afterWhichOne(last: String, surface: String): String? {
+        val start = mapOf("どい" to "つ", "ど" to "いつ")[last] ?: return null
+        return surface.removePrefix(start).takeIf { surface.startsWith(start) && it in WHICH_ONE_ENDS }
+    }
+
+    /** What can follow どいつ in the piece that finishes it, with its tags: nothing, も, か or ら (of you lot). */
+    private val WHICH_ONE_ENDS = mapOf("" to null, "も" to ("助詞" to "係助詞"), "か" to ("助詞" to "副助詞／並立助詞／終助詞"), "ら" to ("名詞" to "接尾"))
+
+    /**
+     * Whether the piece [at] starts its phrase: nothing, a mark or a particle comes before it. A particle can't start the
+     * line, so it's the kana of a word there: か in かど (corner).
+     */
+    private fun List<Piece>.startsPhrase(at: Int): Boolean {
+        val before = getOrNull(at - 1)
+        val word = getOrNull(at - 2)?.surface?.any(Char::isLetterOrDigit) == true
+        return before == null || before.surface.none(Char::isLetterOrDigit) || (before.kind == "助詞" && word)
+    }
 
     /** The tokenizer can make a single name out of repeated katakana calls. */
     private fun repeatedKatakanaNanDa(pieces: List<Piece>): List<Piece> = buildList {

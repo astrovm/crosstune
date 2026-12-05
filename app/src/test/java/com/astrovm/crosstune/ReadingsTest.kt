@@ -637,8 +637,20 @@ class ReadingsTest {
         // At the end of a line, the tokenizer cuts でも after 誰 too.
         "どいつでも" to ("doitsu de mo" to "どいつ=どいつ|で=で|も=も"),
         "誰でも" to ("dare de mo" to "誰=誰|で=で|も=も"),
+        // Before ら, か, で and が too: which of you lot, which one is it, decide by which one, which one did it.
+        "どいつら" to ("doitsura" to "どいつら=どいつ"),
+        "どいつか" to ("doitsu ka" to "どいつ=どいつ|か=か"),
+        "どいつで決める" to ("doitsu de kimeru" to "どいつ=どいつ|で=で|決める=決める"),
+        "どいつが" to ("doitsu ga" to "どいつ=どいつ|が=が"),
+        // After a particle, it starts its phrase: this one and that one, you or which one.
+        "あいつもどいつも" to ("aitsu mo doitsu mo" to "あいつ=あいつ|も=も|どいつ=どいつ|も=も"),
+        "君かどいつか" to ("kimi ka doitsu ka" to "君=君|か=か|どいつ=どいつ|か=か"),
         // After a verb, ど is "even though".
-        "待てどいつも" to ("matedo itsumo" to "待てど=待つ|いつも=いつも")
+        "待てどいつも" to ("matedo itsumo" to "待てど=待つ|いつも=いつも"),
+        // After a word's other kana, ど ends it: the window, always, and the corner, always, where か can't be a particle
+        // at the start of the line.
+        "まどいつも" to ("mado itsumo" to "まど=ま|いつも=いつも"),
+        "かどいつも" to ("ka do itsumo" to "か=か|ど=ど|いつも=いつも")
     ))
 
     @Test
