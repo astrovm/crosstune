@@ -226,7 +226,6 @@ class MainActivity : ComponentActivity() {
         override fun closed() {
             coverUp = false
             floatingOverApps = false
-            viewModel.floatWords(false)
             viewModel.uncover()
             viewModel.pauseListeningAlong()
             viewModel.pauseFollowingNext()
