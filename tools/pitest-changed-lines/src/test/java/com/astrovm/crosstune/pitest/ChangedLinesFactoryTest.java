@@ -495,15 +495,15 @@ public class ChangedLinesFactoryTest {
         String chain = "(Ljava/util/List;Ljava/util/Map;)Ljava/util/List;";
         String found = "(Ljava/util/List;Ljava/util/List;)Ljava/util/List;";
         String alike = "(Ljava/lang/String;Ljava/lang/String;)D";
-        assertTrue(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "backed", chain, boundary), 293)));
-        assertTrue(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "found", found, boundary), 378)));
-        assertTrue(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 504)));
-        assertTrue(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 507)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "backed", chain, boundary), 368)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "found", found, boundary), 453)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 589)));
+        assertTrue(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 592)));
         // Their other boundaries, and other changes on those lines, are still listed.
-        assertFalse(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "backed", chain, boundary), 296)));
-        assertFalse(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "found", found, boundary), 388)));
-        assertFalse(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 502)));
-        assertFalse(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "found", found, "negated conditional"), 378)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "backed", chain, boundary), 371)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "found", found, boundary), 463)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 587)));
+        assertFalse(AppMutationExclusions.ignore(at(changedCall(timing, "SungTiming.kt", "found", found, "negated conditional"), 453)));
         String parsers = "com/astrovm/crosstune/MetadataParsers";
         String text = "(Ljava/lang/String;)Ljava/lang/String;";
         assertTrue(AppMutationExclusions.ignore(at(changedCall(parsers, "MetadataParsers.kt", "beforeDescription", text, boundary), 441)));

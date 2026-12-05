@@ -183,9 +183,9 @@ final class AppMutationExclusions {
             // A chain has each line once, so two beside are never one line. With one word heard or written no two pairs line
             // up, and a line needs two, so found's loops may skip it. Words likeness compares have two letters at least.
             case "SungTiming.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/SungTiming") &&
-                change.equals("changed conditional boundary") && (method.equals("backed") && mutation.getLineNumber() == 293 ||
-                    method.equals("found") && mutation.getLineNumber() == 378 ||
-                    method.equals("likeness") && (mutation.getLineNumber() == 504 || mutation.getLineNumber() == 507));
+                change.equals("changed conditional boundary") && (method.equals("backed") && mutation.getLineNumber() == 368 ||
+                    method.equals("found") && mutation.getLineNumber() == 453 ||
+                    method.equals("likeness") && (mutation.getLineNumber() == 589 || mutation.getLineNumber() == 592));
             // A page's title is trimmed, so a spaced dash never starts it, and of two dashes found at one place either is the last.
             // A dash or a Japanese letter at the very start leaves no song before it, which is none too.
             case "MetadataParsers.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MetadataParsers") &&
