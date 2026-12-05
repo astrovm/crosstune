@@ -642,6 +642,46 @@ class Run(unittest.TestCase):
         self.assertEqual(["nice", "-n", "10", "./gradlew", "--build-cache", *tail], self.gradle_command("./gradlew --build-cache"))
 
 
+class DataDir(unittest.TestCase):
+    """The audit lives where the agent cache's 3-day cleanup can't delete it, as the golden file names it."""
+
+    def test_the_variable_wins(self):
+        with mock.patch.dict(os.environ, {"READINGSAUDIT_DIR": "/somewhere"}):
+            self.assertEqual(readingsaudit.data_dir(), Path("/somewhere"))
+
+    def test_mr_keeps_it_in_its_data_disk_cache(self):
+        with tempfile.TemporaryDirectory() as mr, mock.patch.dict(os.environ, {"READINGSAUDIT_DIR": ""}):
+            self.assertEqual(readingsaudit.data_dir(Path(mr)), Path(mr) / "crosstune-anime-readings")
+
+    def test_elsewhere_it_is_in_the_home_cache_not_the_agent_cache(self):
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"READINGSAUDIT_DIR": ""}):
+            got = readingsaudit.data_dir(Path(home) / "no-such-disk", Path(home))
+        self.assertEqual(got, Path(home) / ".cache" / "crosstune-anime-readings")
+
+    def test_on_mr_by_default_it_is_in_the_data_disk_cache_not_the_agent_cache(self):
+        def on_mr(path):
+            return path in (Path("/mnt/data/cache"), Path("/mnt/data/agent-cache"))
+        with mock.patch.object(Path, "is_dir", on_mr), mock.patch.dict(os.environ, {"READINGSAUDIT_DIR": ""}):
+            self.assertEqual(readingsaudit.data_dir(), Path("/mnt/data/cache/crosstune-anime-readings"))
+
+
+class AgentCache(unittest.TestCase):
+    """What's thrown away after, such as main's checkout for `lines`, goes where the cleanup deletes what's left."""
+
+    def test_mr_uses_its_data_disk_agent_cache(self):
+        def on_mr(path):
+            return path == Path("/mnt/data/agent-cache")
+        with mock.patch.object(Path, "is_dir", on_mr), mock.patch.object(Path, "mkdir") as made:
+            self.assertEqual(readingsaudit.agent_cache(), Path("/mnt/data/agent-cache"))
+        made.assert_called_once_with(parents=True, exist_ok=True)
+
+    def test_elsewhere_it_is_made_in_the_home_cache(self):
+        with tempfile.TemporaryDirectory() as home:
+            got = readingsaudit.agent_cache(Path(home) / "no-such-disk", Path(home))
+            self.assertTrue(got.is_dir())
+        self.assertEqual(got, Path(home) / ".cache" / "agent-cache")
+
+
 class Main(unittest.TestCase):
 
     def test_passes_each_step_its_options(self):

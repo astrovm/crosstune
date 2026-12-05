@@ -17,7 +17,7 @@ import java.io.File
  * `songCheck` task, with `-PsongcheckTest=com.astrovm.crosstune.songcheck.OldKanaNotes`.
  *
  * Its lines are the Japanese lines of the test files, which are made up, and the lines of the songs
- * scripts/readingsaudit keeps in `found/`, which are people's and so stay in the agent cache. Every line
+ * scripts/readingsaudit keeps in `found/`, which are people's and so stay in its cache folder. Every line
  * that gets a note goes to `oldkana/<lines>.json` in the songcheck folder; a note on a line in modern
  * spelling is a false note. Compare two runs with `diff`, and read each line that changed.
  */
