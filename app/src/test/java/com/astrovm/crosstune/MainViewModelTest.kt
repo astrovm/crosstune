@@ -2254,6 +2254,114 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongsPlayerIsntTakenUpByItsOwnAppNamingItByItsTitleAlone() {
+        // Issue #1223, on the Samsung: YouTube without Premium played the song, stopped as Crosstune came back, and was
+        // brought back over its ad, which it named by the song's title alone. The player took that for something new and
+        // showed "Never Gonna Give You Up" over "YouTube", with no menu, through the ads and the song.
+        val youTube = MusicService.YOUTUBE.packageName
+        val video = MusicMetadata("Never Gonna Give You Up", "Rick Astley")
+        val playback = FakePlayback().apply {
+            access = true
+            playing.value = following(app = youTube)
+            onThePhone = Heard.Song(video, null, app = youTube)
+        }
+        val model = model(playback = playback)
+        model.viewModelScope.launch { model.watchPlayingNow() }
+        idle()
+        model.peekPlayingNow()
+        idle()
+        assertEquals(video, model.uiState.player?.song)
+        playback.playing.value = null
+        playback.onThePhone = null
+        playback.unnamed.value = Unnamed(youTube, "YouTube", "Never Gonna Give You Up")
+        idle()
+        assertEquals(video, model.uiState.player?.song)
+        assertEquals(false, model.uiState.player?.songless)
+        // Once it names the song again, the player follows it there.
+        playback.unnamed.value = null
+        playback.playing.value = following(app = youTube)
+        playback.onThePhone = Heard.Song(video, null, app = youTube)
+        idle()
+        assertEquals(video, model.uiState.player?.song)
+        assertEquals(youTube, model.uiState.player?.following?.appPackage)
+        // A video by another title, with no song named, is something new.
+        val vlog = Unnamed(youTube, "YouTube", "Fake Vlog Day 3")
+        playback.playing.value = null
+        playback.onThePhone = null
+        playback.unnamed.value = vlog
+        idle()
+        assertEquals(vlog.played, model.uiState.player?.song)
+        assertEquals(true, model.uiState.player?.songless)
+    }
+
+    @Test
+    fun onlyYouTubeNamingTheSongByItsTitleAloneKeepsThePlayerOnIt() {
+        // Each of YouTube's apps names its song so over an ad. Another app's item by the song's title, as an untagged file
+        // after the tagged one, or YouTube Music's, is what it plays, and so is what reports no state, which has no
+        // transport to follow.
+        val song = MusicMetadata("Intro", "Band A")
+        fun playerAfter(next: Unnamed): PlayerState? {
+            val playback = FakePlayback().apply {
+                access = true
+                playing.value = following(app = next.app)
+                onThePhone = Heard.Song(song, null, app = next.app)
+            }
+            val model = model(playback = playback)
+            model.viewModelScope.launch { model.watchPlayingNow() }
+            idle()
+            model.peekPlayingNow()
+            idle()
+            assertEquals(song, model.uiState.player?.song)
+            playback.playing.value = null
+            playback.onThePhone = null
+            playback.unnamed.value = next
+            idle()
+            return model.uiState.player
+        }
+        for (app in MusicService.YOUTUBE.packageNames) {
+            assertEquals(app, song, playerAfter(Unnamed(app, "YouTube", song.title))?.song)
+        }
+        val others = listOf("org.example.files", MusicService.YOUTUBE_MUSIC.packageName).map { Unnamed(it, "Files", song.title) } +
+            Unnamed(MusicService.YOUTUBE.packageName, "YouTube", song.title, reportsState = false)
+        for (next in others) {
+            val player = playerAfter(next)
+            assertEquals(next.toString(), next.played, player?.song)
+            assertEquals(next.toString(), true, player?.songless)
+        }
+    }
+
+    @Test
+    fun aPlayerStopsFollowingWhenItsAppOnlyNamesTheSongByTitle() {
+        val app = MusicService.YOUTUBE.packageName
+        val video = MusicMetadata("Fake Song", "Fake Band")
+        val clock = following(app = app)
+        val playback = FakePlayback().apply {
+            access = true
+            playing.value = clock
+            onThePhone = Heard.Song(video, null, app = app)
+        }
+        val source = object : PlaybackSource by playback {
+            override fun follow(song: MusicMetadata, app: String?, session: Int?): Flow<Following?> = playback.playing
+        }
+        val model = model(playback = source)
+        model.viewModelScope.launch { model.watchPlayingNow() }
+        idle()
+        model.peekPlayingNow()
+        idle()
+        assertEquals(clock, model.uiState.player?.following)
+
+        // The app renames the item before the follow flow says it has lost the song.
+        playback.onThePhone = null
+        playback.unnamed.value = Unnamed(app, "YouTube", video.title)
+        idle()
+        playback.playing.value = null
+        idle()
+
+        assertEquals(video, model.uiState.player?.song)
+        assertNull(model.uiState.player?.following)
+    }
+
+    @Test
     fun aSongsPlayerOpenedBeforeItsAppIsKnownIsTakenUpByWhatThatAppGoesOnTo() {
         // The bar has the song before any app is seen to play it: its player opens for no app.
         val playback = FakePlayback()
@@ -2360,6 +2468,28 @@ class MainViewModelTest {
         idle()
         assertEquals(followed, playback.followed.size)
         assertEquals(9, model.uiState.player?.session)
+    }
+
+    @Test
+    fun openingAnUnnamedPlayerFollowsItsSessionOnlyOnce() {
+        val current = station.copy(session = 9)
+        val playback = FakePlayback().apply {
+            access = true
+            unnamed.value = current
+        }
+        val model = model(playback = playback)
+        model.viewModelScope.launch { model.watchPlayingNow() }
+        idle()
+        assertEquals(current, model.uiState.playingUnnamed?.playing)
+
+        // The session names the station but gives no clock. Opening it must not keep reopening it.
+        val followed = playback.followedSessions.size
+        model.peekPlayingUnnamed()
+        idle()
+
+        assertEquals(listOf(current.session), playback.followedSessions.drop(followed))
+        assertEquals(current.played, model.uiState.player?.song)
+        assertNull(model.uiState.player?.following)
     }
 
     @Test
