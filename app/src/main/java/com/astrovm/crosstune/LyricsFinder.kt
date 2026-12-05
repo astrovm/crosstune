@@ -645,7 +645,7 @@ internal class LyricsFinder(
         val found = (best as? Lyrics.Found)?.let { cleaned(it, metadata, lookup.copies.toList()) } ?: best
         if (found == Lyrics.Unavailable) keptUnderName(metadata)?.let { return FirstLook(asKept(it, metadata), final = true, fallback = true) }
         // Once this recording is confirmed instrumental, its old lyrics must not return offline.
-        if (checkCredit && found == Lyrics.Instrumental) kept?.let { (key, text) -> cache?.discard(key, text) }
+        if (checkCredit && found == Lyrics.Instrumental) cache?.discard(kept.first, kept.second)
         return settled(metadata, found, own, lookup)
     }
 
