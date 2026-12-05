@@ -2451,11 +2451,13 @@ internal class MainViewModel(
 
     /**
      * Whether [next] is [song] named by its title alone, which the song's own app going on to nothing does: YouTube without
-     * Premium, brought back over the ad it plays first, names it so (Issue #1223). A song taken by its title alone, as a
-     * file's, is what it plays.
+     * Premium, brought back over the ad it plays first, names it so (Issue #1223). Only YouTube, and only what reports its
+     * state: another app's item by the same title, as an untagged file's, is what it plays. So is a song taken by its title
+     * alone.
      */
     private fun namesByTitleAlone(next: Unnamed, song: MusicMetadata): Boolean =
-        !song.unnamed && song.artist.isNotBlank() && next.name?.let { SongNames.wholeTitle(it, song.title) } == true
+        next.reportsState && MusicService.ofPackage(next.app) == MusicService.YOUTUBE && !song.unnamed && song.artist.isNotBlank() &&
+            next.name?.let { SongNames.wholeTitle(it, song.title) } == true
 
     /**
      * Whether [playing] is what the [app] asked for a song has gone on to play, rather than what it played [over] before; or,

@@ -2275,6 +2275,34 @@ class MainViewModelTest {
     }
 
     @Test
+    fun anotherAppOrAnItemThatReportsNoStateNamingTheSongByItsTitleAloneStillTakesUpThePlayer() {
+        // Only YouTube names its song so over an ad. Another app's item by the song's title, as an untagged file after the
+        // tagged one, is what it plays, and so is what reports no state, which has no transport to follow.
+        val files = "org.example.files"
+        val youTube = MusicService.YOUTUBE.packageName
+        val song = MusicMetadata("Intro", "Band A")
+        for (next in listOf(Unnamed(files, "Files", "Intro"), Unnamed(youTube, "YouTube", "Intro", reportsState = false))) {
+            val playback = FakePlayback().apply {
+                access = true
+                playing.value = following(app = next.app)
+                onThePhone = Heard.Song(song, null, app = next.app)
+            }
+            val model = model(playback = playback)
+            model.viewModelScope.launch { model.watchPlayingNow() }
+            idle()
+            model.peekPlayingNow()
+            idle()
+            assertEquals(song, model.uiState.player?.song)
+            playback.playing.value = null
+            playback.onThePhone = null
+            playback.unnamed.value = next
+            idle()
+            assertEquals(next.toString(), next.played, model.uiState.player?.song)
+            assertEquals(true, model.uiState.player?.songless)
+        }
+    }
+
+    @Test
     fun aPlayerStopsFollowingWhenItsAppOnlyNamesTheSongByTitle() {
         val app = MusicService.YOUTUBE.packageName
         val video = MusicMetadata("Fake Song", "Fake Band")
