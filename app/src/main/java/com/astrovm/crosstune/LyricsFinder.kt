@@ -670,8 +670,7 @@ internal class LyricsFinder(
         // Kept for this very recording, since its length is in the key, so even words timed for another take are the best found for it.
         cache?.get(cacheKey(metadata))?.let(::fromCache)?.let { (words, provisional) -> return FirstLook(asKept(words, metadata), final = !provisional) }
         // Kept under a version before, NetEase's words are checked again: for its credits, and for letters it lost. Others still do.
-        val kept = keptBefore(metadata).firstNotNullOfOrNull { version -> cacheKey(metadata, version).let { key -> cache?.get(key)?.let { key to it } } }
-        val previous = kept?.let { (_, text) -> fromCache(text) }
+        val previous = keptEarlier(metadata)
         val checkCredit = previous?.first?.source?.startsWith(NETEASE) == true
         previous?.takeUnless { checkCredit }?.let { (words, provisional) -> return FirstLook(asKept(words, metadata), final = !provisional) }
         val lookup = Answers()
@@ -684,14 +683,22 @@ internal class LyricsFinder(
         val found = (best as? Lyrics.Found)?.let { cleaned(it, metadata, lookup.copies.toList()) } ?: best
         if (found == Lyrics.Unavailable) keptUnderName(metadata)?.let { return FirstLook(asKept(it, metadata), final = true, fallback = true) }
         // Once this recording is confirmed instrumental, none of NetEase's old lyrics for it, kept under any version before, may return offline.
-        if (checkCredit && found == Lyrics.Instrumental) cache?.let { old -> for (version in keptVersions) discardNetEase(old, cacheKey(metadata, version)) }
+        if (checkCredit && found == Lyrics.Instrumental) discardNetEase(metadata)
         return settled(metadata, found, own, lookup)
     }
 
-    /** Drops NetEase's words kept under [key]; another site's stay. */
-    private suspend fun discardNetEase(cache: LookupCache, key: String) {
-        val kept = cache.get(key) ?: return
-        if (fromCache(kept)?.first?.source?.startsWith(NETEASE) == true) cache.discard(key, kept)
+    /** The words kept for [metadata]'s recording under the newest version before this one that has them, and whether they're still to be timed. */
+    private suspend fun keptEarlier(metadata: MusicMetadata) =
+        keptBefore(metadata).firstNotNullOfOrNull { version -> cache?.get(cacheKey(metadata, version)) }?.let(::fromCache)
+
+    /** Drops NetEase's words kept for [metadata]'s recording under every version still read; another site's stay. */
+    private suspend fun discardNetEase(metadata: MusicMetadata) {
+        val cache = cache ?: return
+        for (version in keptVersions) {
+            val key = cacheKey(metadata, version)
+            val kept = cache.get(key) ?: continue
+            if (fromCache(kept)?.first?.source?.startsWith(NETEASE) == true) cache.discard(key, kept)
+        }
     }
 
     /** [found], as the first look gives it: kept, and final when they're the recording's own words. */
