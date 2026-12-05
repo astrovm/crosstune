@@ -3946,6 +3946,7 @@ class ReadingsTest {
     fun eachOfChinasKanjiIsOneJapanDoesntWriteAndEachOfJapansOneItDoes() {
         // Japan writes what Shift_JIS, its own way of storing text, has room for.
         val japan = java.nio.charset.Charset.forName("Shift_JIS").newEncoder()
+        assertEquals('僕', Readings.JAPANS_KANJI['仆'])
         Readings.JAPANS_KANJI.forEach { (china, japans) ->
             assertTrue("$china", china in "仆梦" || !japan.canEncode(china))
             assertTrue("$japans", japan.canEncode(japans) && Readings.isHan(japans))
