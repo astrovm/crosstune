@@ -1,0 +1,105 @@
+{
+  "data": [
+    {
+      "id": 3128096,
+      "title": "Yellow",
+      "isrc": "GBAYE0000267",
+      "duration": 266,
+      "artist": {
+        "id": 892,
+        "name": "Coldplay"
+      }
+    },
+    {
+      "id": 1174604652,
+      "title": "Hello",
+      "isrc": "GBBKS1500214",
+      "duration": 295,
+      "artist": {
+        "id": 75798,
+        "name": "Adele"
+      }
+    },
+    {
+      "id": 14525574,
+      "title": "We Found Love",
+      "isrc": "USUM71115507",
+      "duration": 216,
+      "artist": {
+        "id": 564,
+        "name": "Rihanna"
+      }
+    },
+    {
+      "id": 3803035232,
+      "title": "Hello (Single Edit)",
+      "isrc": "FR2PA1000020",
+      "duration": 282,
+      "artist": {
+        "id": 2046,
+        "name": "Martin Solveig"
+      }
+    },
+    {
+      "id": 3527921291,
+      "title": "Hello",
+      "isrc": "USUM72014370",
+      "duration": 190,
+      "artist": {
+        "id": 58447102,
+        "name": "Pop Smoke"
+      }
+    },
+    {
+      "id": 3562509991,
+      "title": "Hello",
+      "isrc": "USAT22504702",
+      "duration": 155,
+      "artist": {
+        "id": 9064930,
+        "name": "Cardi B"
+      }
+    },
+    {
+      "id": 918048,
+      "title": "Hello",
+      "isrc": "USMO18390012",
+      "duration": 249,
+      "artist": {
+        "id": 3445,
+        "name": "Lionel Richie"
+      }
+    },
+    {
+      "id": 80274526,
+      "title": "Hello",
+      "isrc": "USWU30200110",
+      "duration": 220,
+      "artist": {
+        "id": 98,
+        "name": "Evanescence"
+      }
+    },
+    {
+      "id": 3098806,
+      "title": "Hello",
+      "isrc": "USBS10000044",
+      "duration": 235,
+      "artist": {
+        "id": 2353,
+        "name": "Ice Cube"
+      }
+    },
+    {
+      "id": 3960343761,
+      "title": "Hello (The Sun Is Up Where Are You)",
+      "isrc": "FXQ892600372",
+      "duration": 191,
+      "artist": {
+        "id": 12563798,
+        "name": "Mizmo"
+      }
+    }
+  ],
+  "total": 10
+}

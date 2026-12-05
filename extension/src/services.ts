@@ -16,6 +16,8 @@ export interface Metadata {
   type: ItemType;
   /** How long a song lasts, when its service says, to tell its versions apart. */
   lengthMs?: number;
+  /** A Deezer link's own item, as TIDAL finds a Deezer artist by it. */
+  deezerId?: string;
 }
 
 export function isService(value: unknown): value is Service {
