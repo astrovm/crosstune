@@ -1,0 +1,125 @@
+{
+  "data": [
+    {
+      "id": 3786363472,
+      "title": "Never Gonna Give You Up",
+      "title_short": "Never Gonna Give You Up",
+      "title_version": "",
+      "link": "https://www.deezer.com/track/3786363472",
+      "duration": 213,
+      "isrc": "GBARL9300135",
+      "artist": {
+        "name": "Rick Astley"
+      }
+    },
+    {
+      "id": 3794269282,
+      "title": "Never Gonna Give You Up",
+      "title_short": "Never Gonna Give You Up",
+      "title_version": "",
+      "link": "https://www.deezer.com/track/3794269282",
+      "duration": 213,
+      "isrc": "GBARL9300135",
+      "artist": {
+        "name": "Rick Astley"
+      }
+    },
+    {
+      "id": 3809420752,
+      "title": "Never Gonna Give You Up",
+      "title_short": "Never Gonna Give You Up",
+      "title_version": "",
+      "link": "https://www.deezer.com/track/3809420752",
+      "duration": 213,
+      "isrc": "GBARL9300135",
+      "artist": {
+        "name": "Rick Astley"
+      }
+    },
+    {
+      "id": 3786023472,
+      "title": "Never Gonna Give You Up",
+      "title_short": "Never Gonna Give You Up",
+      "title_version": "",
+      "link": "https://www.deezer.com/track/3786023472",
+      "duration": 213,
+      "isrc": "GBARL9300135",
+      "artist": {
+        "name": "Rick Astley"
+      }
+    },
+    {
+      "id": 3816551372,
+      "title": "Never Gonna Give You Up (Cake Mix)",
+      "title_short": "Never Gonna Give You Up",
+      "title_version": "(Cake Mix)",
+      "link": "https://www.deezer.com/track/3816551372",
+      "duration": 347,
+      "isrc": "GBARL8700068",
+      "artist": {
+        "name": "Rick Astley"
+      }
+    },
+    {
+      "id": 3816551142,
+      "title": "Never Gonna Give You Up (Remastered 2022)",
+      "title_short": "Never Gonna Give You Up",
+      "title_version": "(Remastered 2022)",
+      "link": "https://www.deezer.com/track/3816551142",
+      "duration": 213,
+      "isrc": "GB5KW2103369",
+      "artist": {
+        "name": "Rick Astley"
+      }
+    },
+    {
+      "id": 3782975332,
+      "title": "Never Gonna Give You Up (Remastered 2022)",
+      "title_short": "Never Gonna Give You Up",
+      "title_version": "(Remastered 2022)",
+      "link": "https://www.deezer.com/track/3782975332",
+      "duration": 213,
+      "isrc": "GB5KW2103369",
+      "artist": {
+        "name": "Rick Astley"
+      }
+    },
+    {
+      "id": 3803048612,
+      "title": "Never Gonna Give You Up",
+      "title_short": "Never Gonna Give You Up",
+      "title_version": "",
+      "link": "https://www.deezer.com/track/3803048612",
+      "duration": 213,
+      "isrc": "GBARL9300135",
+      "artist": {
+        "name": "Rick Astley"
+      }
+    },
+    {
+      "id": 3786363752,
+      "title": "Never Gonna Give You Up (Pianoforte)",
+      "title_short": "Never Gonna Give You Up",
+      "title_version": "(Pianoforte)",
+      "link": "https://www.deezer.com/track/3786363752",
+      "duration": 213,
+      "isrc": "GB5KW1903177",
+      "artist": {
+        "name": "Rick Astley"
+      }
+    },
+    {
+      "id": 3816551312,
+      "title": "Never Gonna Give You Up (Phil Harding 12\" Mix)",
+      "title_short": "Never Gonna Give You Up",
+      "title_version": "(Phil Harding 12\" Mix)",
+      "link": "https://www.deezer.com/track/3816551312",
+      "duration": 444,
+      "isrc": "GBARL1001562",
+      "artist": {
+        "name": "Rick Astley"
+      }
+    }
+  ],
+  "total": 86
+}
