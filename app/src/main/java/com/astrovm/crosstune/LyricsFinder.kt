@@ -542,10 +542,10 @@ internal class LyricsFinder(
             val markedInstrumental: Boolean = false
         ) : Lyrics {
             /** Whether they're timed for a recording as long as [playingMs], or there's no telling they aren't. */
-            fun timedFor(playingMs: Long?): Boolean {
-                val timedFor = lengthMs ?: return true
-                return playingMs == null || abs(timedFor - playingMs) <= SAME_LENGTH_MS
-            }
+            fun timedFor(playingMs: Long?) = asLongAs(playingMs) != false
+
+            /** Whether they're timed for a recording as long as [ms]: null when either length isn't known. */
+            fun asLongAs(ms: Long?): Boolean? = lengthMs?.let { timed -> ms?.let { abs(timed - it) <= SAME_LENGTH_MS } }
 
             /** Whether they're the words of the song a cover covers, it having none of its own. */
             val ofTheOriginal get() = source?.endsWith(OF_THE_ORIGINAL) == true
