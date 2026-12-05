@@ -2428,16 +2428,34 @@ internal class MainViewModel(
      * Only in the player's own app, only when no named song is [playing], and not when it's the title of [song], by its artist.
      */
     private fun tookUpUnnamed(unnamed: Unnamed?, playing: Heard.Song?, following: Following?, played: Boolean, song: MusicMetadata): Boolean {
-        val app = uiState.player?.let { it.following?.appPackage ?: it.app }
-        val next = unnamed?.takeIf { playing == null && played && uiState.practice == null && it.app == app } ?: return false
-        val sameSong = next.session == uiState.player?.session && next.played.copy(artworkUrl = song.artworkUrl) == song
-        if (next.reportsState && (following != null || sameSong)) return false
-        // The song's own app naming it by its title alone hasn't gone on to anything: YouTube without Premium, brought back
-        // over the ad it plays first, names it so (Issue #1223). A song taken by its title alone, as a file's, is what it plays.
-        if (!song.unnamed && song.artist.isNotBlank() && next.name?.let { SongNames.wholeTitle(it, song.title) } == true) return false
+        val next = unnamedNext(unnamed, playing, played) ?: return false
+        if (stillOnSong(next, following, song) || namesByTitleAlone(next, song)) return false
         openPlayer(next.played, next.app, played = true, unnamed = next)
         return true
     }
+
+    /** [unnamed], once the player's song [played], in the player's own app, with no named song [playing] and outside practice. */
+    private fun unnamedNext(unnamed: Unnamed?, playing: Heard.Song?, played: Boolean): Unnamed? {
+        val app = uiState.player?.let { it.following?.appPackage ?: it.app }
+        return unnamed?.takeIf { playing == null && played && uiState.practice == null && it.app == app }
+    }
+
+    /**
+     * Whether the app is still on [song] while it plays [next]: another session still [following] it, or the player's own
+     * session under the song's own name. Only what reports its state can be still on it.
+     */
+    private fun stillOnSong(next: Unnamed, following: Following?, song: MusicMetadata): Boolean {
+        val sameSong = next.session == uiState.player?.session && next.played.copy(artworkUrl = song.artworkUrl) == song
+        return next.reportsState && (following != null || sameSong)
+    }
+
+    /**
+     * Whether [next] is [song] named by its title alone, which the song's own app going on to nothing does: YouTube without
+     * Premium, brought back over the ad it plays first, names it so (Issue #1223). A song taken by its title alone, as a
+     * file's, is what it plays.
+     */
+    private fun namesByTitleAlone(next: Unnamed, song: MusicMetadata): Boolean =
+        !song.unnamed && song.artist.isNotBlank() && next.name?.let { SongNames.wholeTitle(it, song.title) } == true
 
     /**
      * Whether [playing] is what the [app] asked for a song has gone on to play, rather than what it played [over] before; or,

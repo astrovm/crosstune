@@ -2275,6 +2275,37 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aPlayerStopsFollowingWhenItsAppOnlyNamesTheSongByTitle() {
+        val app = MusicService.YOUTUBE.packageName
+        val video = MusicMetadata("Fake Song", "Fake Band")
+        val clock = following(app = app)
+        val playback = FakePlayback().apply {
+            access = true
+            playing.value = clock
+            onThePhone = Heard.Song(video, null, app = app)
+        }
+        val source = object : PlaybackSource by playback {
+            override fun follow(song: MusicMetadata, app: String?, session: Int?): Flow<Following?> = playback.playing
+        }
+        val model = model(playback = source)
+        model.viewModelScope.launch { model.watchPlayingNow() }
+        idle()
+        model.peekPlayingNow()
+        idle()
+        assertEquals(clock, model.uiState.player?.following)
+
+        // The app renames the item before the follow flow says it has lost the song.
+        playback.onThePhone = null
+        playback.unnamed.value = Unnamed(app, "YouTube", video.title)
+        idle()
+        playback.playing.value = null
+        idle()
+
+        assertEquals(video, model.uiState.player?.song)
+        assertNull(model.uiState.player?.following)
+    }
+
+    @Test
     fun aSongsPlayerOpenedBeforeItsAppIsKnownIsTakenUpByWhatThatAppGoesOnTo() {
         // The bar has the song before any app is seen to play it: its player opens for no app.
         val playback = FakePlayback()
