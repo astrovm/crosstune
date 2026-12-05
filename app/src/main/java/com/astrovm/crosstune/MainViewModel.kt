@@ -2426,7 +2426,8 @@ internal class MainViewModel(
      * what names no song, e.g. an ad or a station's talk, come back with it. Anything else opened since, a song's card or
      * another song, opened another player or none, and in practice no player goes on. Words open over this one follow
      * what plays, so they go on to [next] as well, see [watchNext]. Out of sight with no words floating, the player keeps
-     * them for when Crosstune is back, see [wordsBackInSight], as nothing is looked up or heard meanwhile.
+     * them only until [PlayerState.wordsBackUntilMs], see [wordsBackInSight]. The player can look up the words ahead,
+     * but they don't open and Crosstune doesn't listen along meanwhile.
      */
     private fun openNext(player: PlayerState, next: Heard.Song) {
         val wordsBack = next.app == player.app && player.wordsBackUntilMs?.let { SystemClock.elapsedRealtime() <= it } == true
@@ -2437,9 +2438,10 @@ internal class MainViewModel(
 
     /** The player's song, which its app went on to while Crosstune was out of sight, gets the words it kept for it, once. */
     private fun wordsBackInSight() {
-        val player = uiState.player?.takeIf { !it.songless && it.wordsBackUntilMs != null } ?: return
+        val player = uiState.player?.takeUnless { it.songless } ?: return
+        val untilMs = player.wordsBackUntilMs ?: return
         uiState = uiState.copy(player = player.copy(wordsBackUntilMs = null))
-        wordsGoOnTo(Heard.Song(player.song, null, app = player.app))
+        if (SystemClock.elapsedRealtime() <= untilMs) wordsGoOnTo(Heard.Song(player.song, null, app = player.app))
     }
 
     /**
@@ -4271,12 +4273,16 @@ internal class MainViewModel(
                 // Floating over the app, the words are all there is to see of Crosstune: they stay until the next song.
                 val nameless = next.unnamed?.takeIf { !wordsFloat && it.app == playedIn && !it.name.isNullOrBlank() }
                     ?: return@collectLatest showNextLyrics(song, next.playing, next.queued)
-                // Between two songs an app may say the next one's title alone for a moment: only what it still says after that
-                // is what it went on to. Anything new it says meanwhile starts this again.
-                delay(NAMELESS_NEXT_MS)
-                if (uiState.practice == null) leaveWordsFor(nameless)
+                waitToLeaveWordsFor(nameless)
             }
         }
+    }
+
+    /** An app may say the next song's title alone for a moment. Anything new it says cancels this wait. */
+    private suspend fun waitToLeaveWordsFor(next: Unnamed) {
+        delay(NAMELESS_NEXT_MS)
+        // The user can float the words or start practice during the wait.
+        if (!wordsFloat && uiState.practice == null) leaveWordsFor(next)
     }
 
     /** What [watchNext] watches: where the song shown is in its [app], the song [playing] first, or what names none, and a station's [queued] song. */

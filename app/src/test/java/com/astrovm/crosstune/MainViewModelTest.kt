@@ -4338,7 +4338,7 @@ class MainViewModelTest {
         model.resumeFollowingNext()
         assertNull(model.uiState.lyricsFor)
         assertTrue("the ad joined Recent", model.uiState.history.none { it.metadata.unnamed })
-        // Out of sight, the next video starts: its words wait, as nothing's looked up or heard then.
+        // Out of sight, the next video starts: its words do not open and Crosstune does not listen along.
         model.pauseListeningAlong()
         model.pauseFollowingNext()
         goesOnTo(playback, next)
@@ -4346,7 +4346,8 @@ class MainViewModelTest {
         pass(5_000)
         assertNull("words opened out of sight", model.uiState.lyricsFor)
         assertFalse(model.uiState.listeningAlong)
-        // Back in sight, they show, and the video joins Recent, as any song the words go on to.
+        // Back in sight as the time is up, they still show, and the video joins Recent.
+        passTo(checkNotNull(model.uiState.player?.wordsBackUntilMs))
         model.resumeFollowingNext()
         until("the next video's words") { model.uiState.lyricsFor == next }
         assertEquals(next, model.uiState.history.first().metadata)
@@ -4356,6 +4357,39 @@ class MainViewModelTest {
         model.resumeFollowingNext()
         pass(5_000)
         assertNull("closed words came back", model.uiState.lyricsFor)
+    }
+
+    @Test
+    fun theWordsKeptForTheNextVideoDoNotOpenWhenCrosstuneComesBackTooLate() {
+        val (playback, model) = closedOnAnAd()
+        val untilMs = checkNotNull(model.uiState.player?.wordsBackUntilMs)
+        val next = MusicMetadata("Moon", "Luna")
+        model.pauseFollowingNext()
+        goesOnTo(playback, next)
+        until("the player on the next video") { model.uiState.player?.song == next }
+        assertEquals(untilMs, model.uiState.player?.wordsBackUntilMs)
+        assertNull(model.uiState.lyricsFor)
+        // The player stays on the last video, as when autoplay is off.
+        passTo(untilMs + 1)
+        model.resumeFollowingNext()
+        assertNull("kept words opened after the time was up", model.uiState.lyricsFor)
+        assertNull(model.uiState.player?.wordsBackUntilMs)
+        assertEquals(next, model.uiState.player?.song)
+    }
+
+    @Test
+    fun theWordsThatStartFloatingDuringTheWaitStayOverTheAd() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = youTube))
+        playback.onThePhone = null
+        playback.unnamed.value = ad("Shop now at Example")
+        pass(1_000)
+        assertEquals(song, model.uiState.lyricsFor)
+        model.floatWords(true)
+        // Past the 3 s wait from when the ad started, the overlay still has the words.
+        pass(MainViewModel.NAMELESS_NEXT_MS)
+        assertEquals("words closed after they started floating", song, model.uiState.lyricsFor)
+        assertTrue(model.uiState.lyricLines.isNotEmpty())
     }
 
     @Test
