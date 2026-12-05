@@ -1834,11 +1834,27 @@ class LyricsFinderTest {
     }
 
     @Test
-    fun aLongNetEaseLineIsSpelledWithoutRunningOutOfStack() {
-        // A pattern that may give back what it took goes a step deeper for each letter, or each apostrophe, it reads.
+    fun aLongNetEaseTagIsLeftOutWithoutRunningOutOfStack() {
+        // A pattern that may give back what it took goes a step deeper for each letter it reads. The tag is between
+        // sung lines, as one on the first line is a credit, left out before it's read as a tag.
+        netEaseLostAccents("[10000,3000](10000,600,0)aqu", "Hey\n[ar: ${"a".repeat(100_000)}]\naquí")
+        assertEquals("aquí", words(song))
+    }
+
+    @Test
+    fun aLongNetEaseWordIsSpelledWithoutRunningOutOfStack() {
+        // So it does for each apostrophe in a word.
         val long = "a'".repeat(50_000) + "a"
-        netEaseLostAccents("[10000,3000](10000,600,0)aqu (10600,600,0)$long", "[ar: ${"a".repeat(100_000)}]\naquí $long")
+        netEaseLostAccents("[10000,3000](10000,600,0)aqu (10600,600,0)$long", "aquí $long")
         assertEquals("aquí $long", words(song))
+    }
+
+    @Test
+    fun aNetEaseLineWithMoreAccentsInARowThanUnicodeAllowsGivesNoSpellings() {
+        // Putting 31 or more in order takes time on their square: seconds for a crafted line.
+        val marks = "\u0315\u0300"
+        netEaseLostAccents("[10000,3000](10000,600,0)tu (10600,600,0)asi", "Hey\ntú a${marks.repeat(16)}\nasí a${marks.repeat(15)}\nya")
+        assertEquals("tu así", words(song))
     }
 
     @Test

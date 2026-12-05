@@ -372,6 +372,12 @@ private val lrcTag = phoneRegex(
     RegexOption.IGNORE_CASE
 )
 
+/**
+ * More accents in a row than Unicode bounds text a normalizer reads with: 30 (UAX #15, stream-safe text). Putting a
+ * longer run in order takes time on its square, seconds for a crafted line, and no sung word has one.
+ */
+private val tooManyMarks = phoneRegex("""\p{M}{31}""")
+
 /** A word as it's spelled: letters and their marks, with an apostrophe between letters, as in "it's". Taken whole, as [lrcTag] is. */
 private val spelled = phoneRegex("""[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*+""")
 
@@ -1663,7 +1669,7 @@ internal class LyricsFinder(
 
     /** NetEase's words timed word by word, spelled as [lrc] spells them, without credits; null when it hasn't them so. */
     private fun netEaseWordByWord(yrc: String, lrc: String, song: MusicMetadata): Lyrics.Found? {
-        val sung = netEaseLines(lrc, song).filterNot { lrcTag.matches(it) }
+        val sung = netEaseLines(lrc.lines().filterNot { tooManyMarks.containsMatchIn(it) }.joinToString("\n"), song).filterNot { lrcTag.matches(it) }
         val lines = SyncedLyrics.parseWordByWord(yrc).withoutNetEaseExtras(song) { it.text }.withoutOpeningMoments().withLettersOf(sung)
         if (lines.isEmpty()) return null
         return Lyrics.Found(lines.joinToString("\n") { it.text }, lines, source = NETEASE)
