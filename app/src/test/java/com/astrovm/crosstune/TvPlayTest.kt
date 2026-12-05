@@ -1090,12 +1090,16 @@ class TvPlayTest {
     @Test
     fun onAPhoneAnAppThatNeverPlaysAfterCrosstuneComesBackIsWatchedNoLonger() {
         cameBackOverItLoading()
+        composeRule.waitForIdle()
+        val watching = playback.playing.subscriptionCount.value
         // Not playing for as long as an app is given to start a song, it's taken for paused, and left to the user.
         idleFor(MainViewModel.LOAD_SONG_MS)
         playback.playing.value = null
         composeRule.waitForIdle()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertTrue(playback.broughtToFront.isEmpty())
+        // And it's no longer followed for it.
+        assertEquals(watching - 1, playback.playing.subscriptionCount.value)
     }
 
     @Test
