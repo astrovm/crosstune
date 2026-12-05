@@ -175,6 +175,47 @@ class SungWordsTest {
     }
 
     @Test
+    fun aLineInsideAPhraseHeardAsOneWordStartsWhereItsFirstSyllableIsSung() {
+        // The speech model hears both lines as one word. Sung 240 ms a syllable, the second starts 8 syllables in,
+        // a little before it's written.
+        val lines = listOf(LyricLine(1_000, "あおいそらのした"), LyricLine(3_500, "しろいくもがながれる"))
+        val syllableMs = 240L
+        val phrase = HeardWord(lines.joinToString("") { it.text }, 1_000 + SungAlignment.HEARD_LATE_MS)
+        val sung = Sung(0, listOf(phrase, HeardWord("うみ", 1_000 + 18 * syllableMs + SungAlignment.HEARD_LATE_MS)))
+        assertEquals(mapOf(0 to 1_000L, 1 to 1_000 + 8 * syllableMs), SungAlignment.linesMs(sung, fromTheStart, lines, 0))
+        // Heard last, nothing says how long it went on: a syllable each takes as long as one heard alone.
+        val last = Sung(0, listOf(phrase))
+        val aloneMs = SpokenWords.sungLetters("さ") * SungTiming.LETTER_MS
+        assertEquals(mapOf(0 to 1_000L, 1 to 1_000 + 8 * aloneMs), SungAlignment.linesMs(last, fromTheStart, lines, 0))
+    }
+
+    @Test
+    fun aPhraseSpreadPastTheNextWordHeardStillFindsItsLastLine() {
+        // Heard as one word, with the next word 200 ms on: as fast as anyone sings, 160 ms a syllable, the phrase's
+        // second line is sung after the first line's 9 syllables, past that word.
+        val lines = listOf(LyricLine(1_000, "あおいそらのしたで"), LyricLine(2_800, "しろいくもがながれる"))
+        val late = SungAlignment.HEARD_LATE_MS
+        val sung = Sung(0, listOf(HeardWord("あおいそらのしたでしろいくもがながれる", 1_000 + late), HeardWord("うみ", 1_200 + late)))
+        val syllableMs = SpokenWords.sungLetters("さ") * SungTiming.SPREAD_LETTER_MS.first
+        assertEquals(mapOf(0 to 1_000L, 1 to 1_000 + 9 * syllableMs), SungAlignment.linesMs(sung, fromTheStart, lines, 0))
+    }
+
+    @Test
+    fun aPhraseSpreadPastTheNextWordHeardIsMatchedToTheLinesItReaches() {
+        // 70 syllables the words don't have, then a line's 9, heard as one word with the next word 200 ms on: at
+        // 160 ms a syllable, the line is sung over 11 s after that word, more than the shift looked for.
+        val text = "あおいそらのしたで"
+        val syllableMs = SpokenWords.sungLetters("さ") * SungTiming.SPREAD_LETTER_MS.first
+        fun timedAt(ms: Long) = LyricLine(ms, text, words = text.mapIndexed { at, kana -> TimedWord(ms + at * syllableMs, kana.toString()) })
+        val lineMs = 1_000 + 70 * syllableMs
+        val late = SungAlignment.HEARD_LATE_MS
+        val sung = Sung(0, listOf(HeardWord("ぬ".repeat(70) + text, 1_000 + late), HeardWord("ゑ", 1_200 + late)))
+        assertEquals(0L, SungAlignment.shiftMs(sung, fromTheStart, listOf(timedAt(lineMs))))
+        // Timed a line at a time where it's sung, and word by word 30 s on: its words heard where it's timed keep it there.
+        assertNull(SungAlignment.shiftMs(sung, fromTheStart, listOf(LyricLine(lineMs, text), timedAt(lineMs + 30_000))))
+    }
+
+    @Test
     fun aLineOpeningWithSomethingNotSungIsTimedByItsFirstWordSung() {
         val written = song.map { it.copy(text = "♪ - " + it.text) }
         assertEquals(-400L, SungAlignment.shiftMs(heard(song, -400), fromTheStart, written))
@@ -493,6 +534,13 @@ class SungWordsTest {
         val heard = listOf("alpha" to 40_700L, "bravo" to 40_950L, "charlie" to 41_200L, "delta" to 41_450L, "echo" to 42_100L, "foxtrot" to 42_750L, "golf" to 43_000L, "hotel" to 43_250L, "india" to 43_500L)
         // Tried a second apart, one finds five of the words and the other all nine, 400 ms from each other: the same place.
         assertEquals(29_700L, SungAlignment.shiftMs(Sung(0, heard.map { (word, at) -> HeardWord(word, at) }), fromTheStart, lines))
+    }
+
+    @Test
+    fun linesTimedWordByWordFarOffAreToldByTheirWords() {
+        // Each word's own time moves with its line, or the words say the lines are twice as far off.
+        val byWord = verse(0).map { line -> line.copy(words = line.text.split(' ').mapIndexed { at, word -> TimedWord(line.timeMs + at * 250, "$word ") }) }
+        assertEquals(23_600L, SungAlignment.shiftMs(heard(byWord, 23_600), fromTheStart, byWord))
     }
 
     @Test
