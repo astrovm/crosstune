@@ -2201,6 +2201,36 @@ class PlaybackTest {
     }
 
     @Test
+    fun anEpisodeGoesOnFromWhereItWasAfterAnAdInItsMiddle() {
+        allow()
+        // Recorded on the Samsung (Issue #1289): free YouTube Music names a podcast's episode with no artist, and plays an ad
+        // 104,160 ms into it, under its name. How the ad ends wasn't recorded: here it ends as a song's ad does, and the
+        // episode goes on from where it was.
+        val episode = "GTA 6, Crime, Jewel Heists, Prison, Corrupt Cops, Mafia, Miami & Money | Lex Fridman Podcast #505"
+        val music = youTubeMusic(episode, "", 12_074_051, updated = PLAYED_AT, item = 451)
+        val seen = mutableListOf<Following?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch {
+            playback.follow(MusicMetadata(episode, "", unnamed = true), MusicService.YOUTUBE_MUSIC.packageName).collect { seen += it }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(12_074_051L, seen.now().durationMs)
+        val paused = PLAYED_AT + 104_160
+        music.isAt(PlaybackState.STATE_PAUSED, paused, 451, position = 104_160, afterMs = 100)
+        music.says(episode, "", 12_074_000)
+        music.isAt(PlaybackState.STATE_PAUSED, paused + 50, 451)
+        music.says(episode, "", 28_501)
+        music.isAt(PlaybackState.STATE_PLAYING, paused + 100, 451)
+        assertTrue(seen.now().ad)
+        assertEquals(12_074_051L, seen.now().durationMs)
+        music.says(episode, "", 12_074_000, afterMs = 28_501)
+        music.isAt(PlaybackState.STATE_PLAYING, paused + 28_700, 451, position = 104_160, afterMs = 100)
+        assertFalse(seen.now().ad)
+        assertEquals(PlaybackClock(104_160, paused + 28_700), seen.now().clock)
+        // The ad's length is never kept as the episode's.
+        assertEquals(listOf(12_074_051L), keptLengths(episode, ""))
+    }
+
+    @Test
     fun aFirstKnownLengthDoesNotTurnBufferingIntoAnAd() {
         allow()
         val music = youTubeMusic("Faded", "Alan Walker", 0, updated = NOW, item = 26)
