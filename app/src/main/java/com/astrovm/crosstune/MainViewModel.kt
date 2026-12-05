@@ -5632,7 +5632,7 @@ internal class MainViewModel(
         saved?.takeIf(PreparedLink::lasting)?.let { return it.url.forSharing() }
         val lookup = if (uiState.exactMatch && service != null) {
             uiState = uiState.copy(isMatching = true)
-            lookupDestination(service, metadata, saved).also { uiState = uiState.copy(isMatching = false) }
+            lookupDestination(service, metadata, saved, uiState.link).also { uiState = uiState.copy(isMatching = false) }
         } else {
             null
         }
@@ -5641,9 +5641,9 @@ internal class MainViewModel(
         return prepared.url.forSharing()
     }
 
-    private suspend fun lookupDestination(service: MusicService, metadata: MusicMetadata, saved: PreparedLink?): ExactMatcher.Lookup {
+    private suspend fun lookupDestination(service: MusicService, metadata: MusicMetadata, saved: PreparedLink?, link: MusicLink?): ExactMatcher.Lookup {
         val provisional = saved?.takeIf { it.exact && !it.lasting }?.url?.let(MusicLinks::linkFor)?.youtubeVideoOn(service)
-        return matcher.lookup(service, metadata, saved?.retry, provisional)
+        return matcher.lookup(service, metadata, saved?.retry, provisional, link)
     }
 
     private fun preparedLink(destination: Destination, metadata: MusicMetadata, lookup: ExactMatcher.Lookup?): PreparedLink {
@@ -5778,7 +5778,7 @@ internal class MainViewModel(
         }
         val saved = entry.destinationLinks[destination.key]
         saved?.takeIf { it.lasting && it.canUseFor(uiState.exactMatch) }?.let { return it.url.forSharing() }
-        val lookup = if (uiState.exactMatch && service != null) lookupDestination(service, entry.metadata, saved) else null
+        val lookup = if (uiState.exactMatch && service != null) lookupDestination(service, entry.metadata, saved, entry.link) else null
         val prepared = preparedLink(destination, entry.metadata, lookup)
         val history = historyStore.remember(entry.link.url, destination.key, prepared)
         uiState = uiState.copy(history = history)
