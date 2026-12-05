@@ -179,7 +179,7 @@ final class AppMutationExclusions {
                 (method.equals("PackageIcon-rAjV9yQ") || method.equals("appsToStop") && change.equals("changed conditional boundary"));
             // Word sets of one size that hold each other are equal, so which is called the shorter changes nothing.
             case "SongNames.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/SongNames") &&
-                method.equals("titleWordsMatch") && change.equals("changed conditional boundary") && mutation.getLineNumber() == 884;
+                method.equals("titleWordsMatch") && change.equals("changed conditional boundary") && mutation.getLineNumber() == 889;
             // A chain has each line once, so two beside are never one line. With one word heard or written no two pairs line
             // up, and a line needs two, so found's loops may skip it. Words likeness compares have two letters at least.
             case "SungTiming.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/SungTiming") &&
@@ -190,7 +190,7 @@ final class AppMutationExclusions {
             // A dash or a Japanese letter at the very start leaves no song before it, which is none too.
             case "MetadataParsers.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MetadataParsers") &&
                 change.equals("changed conditional boundary") && (method.equals("beforeDescription") && mutation.getLineNumber() == 441 ||
-                    method.equals("beforeItInJapanese") && (mutation.getLineNumber() == 645 || mutation.getLineNumber() == 647));
+                    method.equals("beforeItInJapanese") && (mutation.getLineNumber() == 663 || mutation.getLineNumber() == 665));
             // No letters add 0.001 to 0.006 columns, as none is that narrow, so a start is never just that far past the best.
             // The offset at a letter's end is set again right after its loop. Only letters and digits are keyed, and both
             // ends of the full-width range are marks.
@@ -217,21 +217,21 @@ final class AppMutationExclusions {
         String boundary = "changed conditional boundary";
         return switch (method) {
             // U+007F is no letter, so a letter past 0x7f and one at 0x7f or past are the same letters.
-            case "isTheSongInAnotherScript" -> change.equals(boundary) && (line == 2388 || line == 2407);
+            case "isTheSongInAnotherScript" -> change.equals(boundary) && (line == 2558 || line == 2407);
             // SongNames.normalize keeps only letters and digits, so U+007F is never among them.
-            case "titleIn" -> change.equals(boundary) && (line == 2579 || line == 2599);
+            case "titleIn" -> change.equals(boundary) && (line == 2749 || line == 2599);
             // Of two equal offsets, either is the smallest.
-            case "pickedFrom" -> change.equals(boundary) && (line == 1889 || line == 1905);
+            case "pickedFrom" -> change.equals(boundary) && (line == 2059 || line == 1905);
             // Java's empty set and Kotlin's are the same empty set to every caller. A group from groupBy has a row at least,
             // and a group of one row is never ambiguous: anotherScriptRows reads it alone, and appleSongRow picks one first.
-            case "equivalentAlbumReleases" -> line == 1538 && change.equals("replaced return value with Collections.emptySet for " + MATCHER + method) ||
-                change.equals(boundary) && (line == 1541 || line == 1548);
+            case "equivalentAlbumReleases" -> line == 1708 && change.equals("replaced return value with Collections.emptySet for " + MATCHER + method) ||
+                change.equals(boundary) && (line == 1711 || line == 1718);
             // Java's empty list and Kotlin's are the same empty list to every caller.
-            case "deezerNames" -> change.equals("replaced return value with Collections.emptyList for " + MATCHER + method) && (line == 2207 || line == 2225);
+            case "deezerNames" -> change.equals("replaced return value with Collections.emptyList for " + MATCHER + method) && (line == 2377 || line == 2225);
             // The title is trimmed by SongNames.bareTitle first, so the word starts at 1 only after a space that isn't there.
-            case "beforeTrailingWord" -> change.equals(boundary) && (line == 1955 || line == 1971);
+            case "beforeTrailingWord" -> change.equals(boundary) && (line == 2125 || line == 1971);
             // Each reader of the videos this lets through checks videoNamesDifferentEdition again with the same titles.
-            case "knownVideoFitsSource" -> change.equals("replaced boolean return with true for " + MATCHER + method) && (line == 1101 || line == 1111);
+            case "knownVideoFitsSource" -> change.equals("replaced boolean return with true for " + MATCHER + method) && (line == 1271 || line == 1111);
             default -> false;
         };
     }
