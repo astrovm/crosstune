@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -2200,7 +2201,8 @@ internal class MainViewModel(
         val source = playback?.takeIf { it.hasAccess() }
         if (asked && (source == null || playsAsAsked(source, song, app, link, exact))) return true
         val back = source?.takeIf { exact && app != null && openWatched(it, song, app, link) } ?: return false.also { closePlayer() }
-        val (seen, busy) = seenPlayingOrBusy(back, song, app, link)
+        // Kept as the wait after the ads is, so closing the player meanwhile, with Back or another link, ends this one too.
+        val (seen, busy) = coroutineScope { asyncKept({ adJob = it }) { seenPlayingOrBusy(back, song, app, link) }.await() }
         if (!busy) return true.also { leftOrNot(back, seen, song, list) }
         // Still on something else, as the ads YouTube without Premium plays first, it's left there, or covered, until the
         // song's on: left during an ad, it might stop, and that's no song to see stop and bring it back for.
@@ -2208,7 +2210,7 @@ internal class MainViewModel(
         return true
     }
 
-    /** Waiting for the song an app plays ads before, to come back to it then. */
+    /** Waiting for the song an app was opened on, and any ads it plays first, to come back to it then. */
     private var adJob: Job? = null
 
     /**
@@ -2223,11 +2225,16 @@ internal class MainViewModel(
             if (list) playQueue?.stop()
             return
         }
+        // Locked meanwhile, nobody's looking any more, as for a list's later song.
+        if (!back.unlocked()) return
         back.comesBack()
         watchLeft(song)
     }
 
-    /** Whether [app], asked for [song], was seen to play it. Someone else's song it stopped when there's no [exact] link to take over. */
+    /**
+     * Whether [app], asked for [song], was seen to play it. Someone else's song it stopped when there's no [exact] link to take over.
+     * An ad under the song's name counts: the app has the song, and nothing leaves it.
+     */
     private suspend fun playsAsAsked(source: PlaybackSource, song: MusicMetadata, app: String?, link: String, exact: Boolean): Boolean {
         // Played in that app, not another that has it too.
         val seen = seenPlaying(source, song, app, link, mustPlay = false) ?: return false
@@ -2257,36 +2264,44 @@ internal class MainViewModel(
     /**
      * What [app], opened on [song], is seen to do with it, see [seenPlaying], and, not seen to play it, whether it played
      * anything else meanwhile. Playing an ad first, YouTube without Premium names it the ad's way, or nothing, and gets
-     * to the song once it's over, even with nothing to say for a moment in between. Paused, or still on the song it was
-     * on before, it isn't getting anywhere.
+     * to the song once it's over, even with nothing to say for a moment in between. Spotify's free plan marks its ad as one,
+     * and names nothing it plays meanwhile. Paused, or still on the song it was on before, it isn't getting anywhere.
      */
-    private suspend fun seenPlayingOrBusy(source: PlaybackSource, song: MusicMetadata, app: String?, link: String): Pair<Seen?, Boolean> = coroutineScope {
+    private suspend fun seenPlayingOrBusy(source: PlaybackSource, song: MusicMetadata, app: String?, link: String): Pair<Seen?, Boolean> {
         val over = uiState.player?.over
-        val anything = async {
-            app != null && withTimeoutOrNull(LOAD_SONG_MS) {
-                combine(source.plays(app), source.unnamedUpdates()) { plays, unnamed ->
-                    plays?.takeIf { it.playing }?.song?.let { over == null || !sameSong(it, over) } == true ||
-                        unnamed != null && sameApp(app, unnamed.app, interception::isInstalled)
-                }.first { it }
-            } != null
+        val busy = app?.let {
+            combine(source.plays(it), source.unnamedUpdates(), source.adUpdates(it)) { plays, unnamed, ad ->
+                ad || plays?.takeIf { now -> now.playing }?.song?.let { played -> over == null || !sameSong(played, over) } == true ||
+                    unnamed != null && sameApp(it, unnamed.app, interception::isInstalled)
+            }
         }
-        val seen = seenPlaying(source, song, app, link, mustPlay = true)
-        (seen to (seen == null && anything.await())).also { anything.cancel() }
+        return seenOrBusy(busy) { seenPlaying(source, song, app, link, mustPlay = true, withinMs = START_SONG_MS) }
     }
 
     /** What an app was seen doing with a song it was asked for: playing it as that song, or something it calls otherwise. */
     private data class Seen(val following: Following?, val playing: Heard.Song?)
 
     /**
-     * What [app] is seen, [withinMs], to do: to have [song], [mustPlay] it or not, or, whatever the app names it,
-     * to have gone on to play something other than what it played when asked. Null if neither.
+     * What [app] is seen, [withinMs], to do: to have [song], or, whatever the app names it, to have gone on to play
+     * something other than what it played when asked. Null if neither. With [mustPlay], the song has to play, and either
+     * has to stay so for [SONG_HELD_MS], with no ad and no break: the song itself playing or paused, the other one
+     * playing, as only what plays is named so.
      */
     private suspend fun seenPlaying(source: PlaybackSource, song: MusicMetadata, app: String?, link: String, mustPlay: Boolean, withinMs: Long = LOAD_SONG_MS): Seen? {
         val over = uiState.player?.over
+        val seen = { (following, playing): Pair<Following?, Heard.Song?> ->
+            following != null && sameApp(app, following.appPackage, interception::isInstalled) ||
+                following == null && playing != null && startedAsked(playing, app, over, link)
+        }
         val (following, playing) = withTimeoutOrNull(withinMs) {
-            combine(source.follow(song), source.nowPlayingUpdates(), ::Pair).first { (following, playing) ->
-                following != null && (!mustPlay || following.clock.playing) && sameApp(app, following.appPackage, interception::isInstalled) ||
-                    following == null && playing != null && startedAsked(playing, app, over, link)
+            val both = combine(source.follow(song), source.nowPlayingUpdates(), ::Pair)
+            // Played, then on it for a moment, paused or not: Spotify says an ad's playing state under the next song's name a
+            // moment before it marks the ad, see [SONG_HELD_MS]. A pause the user makes then is still the song, but an ad
+            // under its name, as YouTube Music's, isn't.
+            if (mustPlay) {
+                both.firstHeld(SONG_HELD_MS, keeps = { seen(it) && it.first?.ad != true }, starts = { (following, _) -> following == null || following.clock.playing })
+            } else {
+                both.first(seen)
             }
         } ?: return null
         // Seen to go on to it from another song, that's what the app calls the song at that link. Not from nothing, as an
@@ -2308,15 +2323,23 @@ internal class MainViewModel(
      * An app that stops, or lets go of the song, as soon as Crosstune comes back over it only plays in front, as YouTube and YouTube Music without Premium,
      * which Crosstune can't learn by asking it from behind when it isn't running: asked to play on, it's brought back
      * there, covered. Paused from Crosstune meanwhile, it's left paused.
+     *
+     * Not playing yet as Crosstune comes back, as still loading, it's watched from when it plays: for as long as an app is
+     * given to start a song it's asked for, [LOAD_SONG_MS], as one may take that long to load, and for [START_MS] from then.
+     * A song the user paused looks the same, and is left so unless it plays meanwhile.
      */
     private fun watchLeft(song: MusicMetadata) {
         leftJob?.cancel()
         val source = playback ?: return
         if (uiState.coveringApp) return
         viewModelScope.launchKept({ leftJob = it }) {
-            // Stopped, or let go of altogether, as YouTube does, and not waiting under an ad, which YouTube Music plays on as if it were the song.
-            val stopped = withTimeoutOrNull(START_MS) { source.follow(song).dropWhile { it == null }.first { it == null || !it.clock.playing && !it.ad }; true }
-            if (stopped == true) source.playPause(song, true)
+            // Let go of, as YouTube does, once seen with the song at all, it stopped. Not playing, it stopped only once it played,
+            // and not under an ad, which YouTube Music plays on as if it were the song.
+            val states = source.follow(song).dropWhile { it == null }.produceIn(this)
+            val plays = withTimeoutOrNull(LOAD_SONG_MS) { states.receiveAsFlow().first { it == null || it.clock.playing } != null }
+            val stopped = plays == false || plays == true && withTimeoutOrNull(START_MS) { states.receiveAsFlow().first { it == null || !it.clock.playing && !it.ad }; true } == true
+            states.cancel()
+            if (stopped) source.playPause(song, true)
         }
     }
 
@@ -2449,6 +2472,8 @@ internal class MainViewModel(
         // Nor brought back to it, or Crosstune to the app, once an ad's over.
         leftJob?.cancel()
         adJob?.cancel()
+        // A list plays on, but isn't come back to either.
+        playQueue?.leaveBe()
         playerJob?.cancel()
         playerJob = null
         peekJob?.cancel()
@@ -5183,7 +5208,8 @@ internal class MainViewModel(
             ?: when (val first = playback?.whatPlays()) {
                 is WhatPlays.Named -> first.song.clock?.let { Before(first.song.metadata, it.positionAt(now()), app = first.song.app) }
                 is WhatPlays.Nameless -> first.playing.takeIf { it.reportsState }?.let { Before(it.played, 0, it.app, songless = true) }
-                null -> null
+                // An ad is nothing to go back to: the song after it is the app's to play.
+                is WhatPlays.Ad, null -> null
             }
         cards.start(song, before)
     }

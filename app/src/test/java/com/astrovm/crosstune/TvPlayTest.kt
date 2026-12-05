@@ -155,9 +155,14 @@ class TvPlayTest {
         waitUntil { composeRule.onAllNodes((hasContentDescription(action) or hasText(action)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
     }
 
+    /** YouTube plays the song, on long enough to be taken for it, see [SONG_HELD_MS]. */
     private fun playing() {
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube", canSeek = true, appPackage = MusicService.YOUTUBE_TV)
+        playsOn()
     }
+
+    /** Lets an app's song play on long enough to be taken for it, see [SONG_HELD_MS]. */
+    private fun playsOn() = shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(SONG_HELD_MS))
 
     private class Listening : SongHearing {
         val started = CompletableDeferred<Unit>()
@@ -594,7 +599,7 @@ class TvPlayTest {
         playCovered()
         assertFalse(listening.stopped.isCompleted)
         // Signed out, it shows that instead of playing: Crosstune lets go of it, behind it as it is.
-        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.LOAD_SONG_MS + 1_000))
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(START_SONG_MS + 1_000))
         composeRule.waitForIdle()
         assertEquals(FloatingLyricsService::class.java.name, checkNotNull(shadowOf(app).nextStoppedService.component) { "Expected a stopped service" }.className)
         assertFalse(model().uiState.coveringApp)
@@ -619,7 +624,7 @@ class TvPlayTest {
         composeRule.waitForIdle()
         assertFalse(FloatingLyricsService.covering)
         // The app plays nothing, and Crosstune lets go of it, but the words it never covered stay.
-        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.LOAD_SONG_MS + 1_000))
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(START_SONG_MS + 1_000))
         composeRule.waitForIdle()
         assertFalse(model().uiState.coveringApp)
         assertNull(shadowOf(app).nextStoppedService)
@@ -740,14 +745,15 @@ class TvPlayTest {
     }
 
     @Test
-    fun theCoverBeingClosedBeforeYouTubePlaysBringsCrosstuneBackLikeOnAPhone() {
+    fun theCoverClosedBeforeYouTubePlaysLeavesYouTubeInFrontLikeOnAPhone() {
         launch()
         val floating = playCovered()
         backOut(floating)
         assertEquals(0, playback.cameBack)
-        // Nothing is over YouTube to show the words, so Crosstune comes in front of it.
+        // Backed out through the player, which closes it, Crosstune was left: it doesn't come in front once YouTube plays.
         playing()
-        waitUntil { playback.cameBack == 1 }
+        composeRule.waitForIdle()
+        assertEquals(0, playback.cameBack)
     }
 
     @Test
@@ -900,6 +906,7 @@ class TvPlayTest {
         waitUntil { playback.opened.size == 1 }
         // The phone's own app plays it, as it's installed.
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { playback.cameBack == 1 }
         playback.playing.value = null
         composeRule.waitForIdle()
@@ -936,6 +943,7 @@ class TvPlayTest {
         assertEquals(WindowManager.LayoutParams.MATCH_PARENT, params(floating.get()).height)
         // Once it plays there, its words show over it, and Crosstune stays behind.
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { shown("Demo one") }
         assertEquals(0, playback.cameBack)
         // Back goes back through Crosstune, then leaves it to the app, which plays on.
@@ -958,6 +966,7 @@ class TvPlayTest {
         composeRule.waitForIdle()
         waitUntil { playback.opened.size == 1 }
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         composeRule.waitForIdle()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertNull(shadowOf(app).peekNextStartedService())
@@ -1011,6 +1020,7 @@ class TvPlayTest {
         assertEquals(0, playback.cameBack)
         assertNull(shadowOf(app).peekNextStartedService())
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { playback.cameBack == 1 }
         // On to an ad under the song's name, it plays on, if not the song: nothing to bring back.
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = false), "YouTube Music", canSeek = true, appPackage = morpheMusic, ad = true)
@@ -1024,6 +1034,70 @@ class TvPlayTest {
         assertTrue(shadowOf(app).nextStartedService.getBooleanExtra(FloatingLyricsService.EXTRA_COVER, false))
     }
 
+    /** YouTube Music, opened on the song, plays it, then loads a moment, not playing, as Crosstune comes back over it. */
+    private fun cameBackOverItLoading() {
+        phone = Phone.OTHER
+        shadowOf(app.packageManager).installPackage(installedApp(morpheMusic, "YouTube Music"))
+        playback.running = emptySet()
+        playback.startsInBackground = false
+        launch()
+        click(play)
+        waitUntil { playback.opened.size == 1 }
+        playback.playing.value = ytMusicAt(0, playing = true)
+        idleFor(800)
+        // Loading looks as a pause looks: not playing. No pause of the user's, so it's still watched.
+        playback.playing.value = ytMusicAt(800, playing = false)
+        idleFor(SONG_HELD_MS - 800)
+        waitUntil { playback.cameBack == 1 }
+    }
+
+    private fun ytMusicAt(positionMs: Long, playing: Boolean) =
+        Following(PlaybackClock(positionMs, SystemClock.elapsedRealtime(), playing = playing), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+
+    private fun idleFor(ms: Long) = shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms))
+
+    @Test
+    fun onAPhoneAnAppStillLoadingAsCrosstuneComesBackIsWatchedFromWhenItPlays() {
+        cameBackOverItLoading()
+        playback.playing.value = ytMusicAt(800, playing = true)
+        composeRule.waitForIdle()
+        assertTrue(playback.broughtToFront.isEmpty())
+        // Left, it stops, as it only plays in front: it's brought back there, covered, to play on.
+        playback.playing.value = ytMusicAt(1_500, playing = false)
+        waitUntil { playback.broughtToFront.size == 1 }
+    }
+
+    @Test
+    fun onAPhoneAnAppStillLoadingAsCrosstuneComesBackThatLetsGoOfTheSongIsBroughtBack() {
+        cameBackOverItLoading()
+        // Left, YouTube without Premium may let go of the song before it ever plays on.
+        playback.playing.value = null
+        waitUntil { playback.broughtToFront.size == 1 }
+    }
+
+    @Test
+    fun onAPhoneAnAppThatLoadsLongerThanCrosstuneWaitsToStopIsWatchedFromWhenItPlays() {
+        cameBackOverItLoading()
+        idleFor(2_800)
+        playback.playing.value = ytMusicAt(800, playing = true)
+        composeRule.waitForIdle()
+        assertTrue(playback.broughtToFront.isEmpty())
+        idleFor(400)
+        playback.playing.value = ytMusicAt(1_200, playing = false)
+        waitUntil { playback.broughtToFront.size == 1 }
+    }
+
+    @Test
+    fun onAPhoneAnAppThatNeverPlaysAfterCrosstuneComesBackIsWatchedNoLonger() {
+        cameBackOverItLoading()
+        // Not playing for as long as an app is given to start a song, it's taken for paused, and left to the user.
+        idleFor(MainViewModel.LOAD_SONG_MS)
+        playback.playing.value = null
+        composeRule.waitForIdle()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(playback.broughtToFront.isEmpty())
+    }
+
     @Test
     fun onAPhoneAnAppThatLetsGoOfTheSongOnceLeftIsBroughtBackCoveredToo() {
         phone = Phone.OTHER
@@ -1034,6 +1108,7 @@ class TvPlayTest {
         click(play)
         waitUntil { playback.opened.size == 1 }
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { playback.cameBack == 1 }
         // Left, YouTube without Premium stops altogether, with nothing paused to follow.
         playback.playing.value = null
@@ -1051,6 +1126,7 @@ class TvPlayTest {
         click(play)
         waitUntil { playback.opened.size == 1 }
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { playback.cameBack == 1 }
         // Paused from Crosstune, it isn't taken for one that stopped once left.
         click(string(R.string.lyrics_pause))
@@ -1171,6 +1247,7 @@ class TvPlayTest {
         val floating = Robolectric.buildService(FloatingLyricsService::class.java, started).create().startCommand(0, 1)
         composeRule.waitForIdle()
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { shown("Demo one") }
         // Any window beside the cover would be one with no token, which Android refuses.
         val windows = { Shadow.extract<ShadowWindowManagerImpl>(floating.get().getSystemService(WindowManager::class.java)).views.size }

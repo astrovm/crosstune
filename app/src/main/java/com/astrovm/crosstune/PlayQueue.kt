@@ -107,6 +107,7 @@ internal class PlayQueue(
     /** Stops playing through the playlist; the app plays on as it would. */
     fun stop() {
         onLast.value = null
+        back?.cancel()
         job?.cancel()
         job = null
         forgetNext()
@@ -246,6 +247,7 @@ internal class PlayQueue(
      * its own link where it plays none asked for; one that isn't found there is left out.
      */
     private suspend fun playSong(queue: Playing) {
+        back?.cancel()
         val song = queue.tracks.getOrNull(queue.to) ?: return stop()
         at = -1
         save(queue.copy(to = queue.to + 1, part = listOf(song), first = null, heard = emptySet()))
@@ -271,8 +273,30 @@ internal class PlayQueue(
         if (!playback.openSong(queue.app, link)) return stop()
         // Nobody's looking, so Crosstune doesn't come back over it.
         if (!inUse) return
-        // Back over the app once it plays the song, as the words are Crosstune's.
-        if (withTimeoutOrNull(MainViewModel.LOAD_SONG_MS) { playback.plays(queue.app).first { it != null && sameEntry(song, it.song) } } != null) playback.comesBack()
+        // Back over the app once it plays the song, as the words are Crosstune's, after any ads it plays first, as Spotify's
+        // free plan does. Waited for apart, so the list still goes on meanwhile, as to a song picked from it.
+        // Played, not only named: Spotify names the song as it loads it, before the ads it plays first. Then on it for a moment,
+        // paused or not: Spotify says an ad's playing state under the song's name a moment before it marks the ad.
+        scope.launchKept({ back = it }) {
+            val plays = seenAfterAnyAds(playback.adUpdates(queue.app)) { withinMs ->
+                withTimeoutOrNull(withinMs) {
+                    playback.plays(queue.app).firstHeld(SONG_HELD_MS, keeps = { it != null && sameEntry(song, it.song) }, starts = { it?.playing == true })
+                }
+            }
+            // Locked meanwhile, nobody's looking any more.
+            if (plays != null && playback.unlocked()) playback.comesBack()
+        }
+    }
+
+    /**
+     * Waiting for the song last opened to play, to come back over its app then: none once another's opened, the list
+     * stops, or the player's closed, see [leaveBe].
+     */
+    private var back: Job? = null
+
+    /** Doesn't come back over the app for the song last opened, as the user's left the player: the list plays on. */
+    fun leaveBe() {
+        back?.cancel()
     }
 
     private suspend fun save(queue: Playing) {
