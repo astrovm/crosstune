@@ -4296,13 +4296,15 @@ internal class MainViewModel(
                 // Floating over the app, the words are all there is to see of Crosstune: they stay until the next song.
                 val nameless = next.unnamed?.takeIf { !wordsFloat && it.app == playedIn && !it.name.isNullOrBlank() }
                     ?: return@collectLatest showNextLyrics(song, next.playing, next.queued)
-                waitToLeaveWordsFor(nameless)
+                waitToLeaveWordsFor(nameless, song)
             }
         }
     }
 
     /** An app may say the next song's title alone for a moment. Anything new it says cancels this wait. */
-    private suspend fun waitToLeaveWordsFor(next: Unnamed) {
+    private suspend fun waitToLeaveWordsFor(next: Unnamed, song: MusicMetadata) {
+        // Like the player, the words stay when YouTube reports the same video by its title alone.
+        if (namesByTitleAlone(next, song)) return
         delay(NAMELESS_NEXT_MS)
         // The user can float the words or start practice during the wait.
         if (!wordsFloat && uiState.practice == null) leaveWordsFor(next)

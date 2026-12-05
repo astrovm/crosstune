@@ -4359,6 +4359,27 @@ class MainViewModelTest {
     /** An ad YouTube plays without Premium, which it names by its title alone. */
     private fun ad(title: String) = Unnamed(youTube, "YouTube", title, said = false)
 
+    @Test
+    fun youTubeNamingTheSongByItsTitleAloneKeepsTheWordsAndPlayer() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = youTube))
+        playback.playing.value = null
+        playback.onThePhone = null
+        playback.unnamed.value = ad(song.title)
+        pass(5_000)
+        assertEquals("the same YouTube video lost its words", song, model.uiState.lyricsFor)
+        assertEquals(song, model.uiState.player?.song)
+        assertEquals(false, model.uiState.player?.songless)
+
+        // A different title is still something else playing without a song named.
+        val next = ad("Shop now at Example")
+        playback.unnamed.value = next
+        pass(5_000)
+        assertNull(model.uiState.lyricsFor)
+        assertEquals(next.played, model.uiState.player?.song)
+        assertEquals(true, model.uiState.player?.songless)
+    }
+
     /** [playback]'s app [app] going on from what names no song to [next], by name. */
     private fun goesOnTo(playback: FakePlayback, next: MusicMetadata, app: String = youTube) {
         playback.unnamed.value = null
