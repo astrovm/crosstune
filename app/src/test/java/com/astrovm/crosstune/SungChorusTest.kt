@@ -101,7 +101,7 @@ class SungChorusTest {
         val placed = points.map { (line, ms, support) ->
             SungTiming.Placed(line, ms, support, 3, SungTiming.HeardAt(ms, 0)..SungTiming.HeardAt(ms + 500, 0), 0)
         }
-        return SungTiming.sure(placed, 7, (0..5).associateWith { 1_000L }, List(6) { "same words" }).associate { it.line to it.ms }
+        return SungTiming.sure(placed, 7, (0..5).associateWith { 1_000L }, List(6) { listOf("same", "words") }, List(6) { "same words" }).associate { it.line to it.ms }
     }
 
     @Test
