@@ -4,6 +4,7 @@
 
 import {
   Apis,
+  DeezerError,
   YOUTUBE_MUSIC_ALBUMS,
   YOUTUBE_MUSIC_ARTISTS,
   YOUTUBE_MUSIC_SONGS,
@@ -25,6 +26,16 @@ export const LOOKUP_TIMEOUT_MS = 5_000;
 const SAME_LENGTH_MS = 8_000;
 /** How many of the Spotify songs ListenBrainz knows by a name are read to find the one. */
 const SPOTIFY_PAGES = 6;
+/** How many of the recordings or albums Deezer finds by a name are looked up on TIDAL by their code, the likeliest first. */
+const TIDAL_CODES = 3;
+/** A lookup of TIDAL's codes makes its last call one of this many parts of the lookup's time before its limit, as in the app. */
+const LAST_CALL_PARTS = 10;
+/**
+ * How many times the fans of each other artist of a name on Deezer the one taken for it must have, as in the app.
+ * Measured live on 2026-11-30, the right one had at least 500 times each other's in Can, Yello, Ride and Lamb, and the
+ * band Low 345 times the Low a reviewer saw listed first.
+ */
+const FANS_AHEAD = 100;
 
 const YOUTUBE_MUSIC_WATCH_URL = "https://music.youtube.com/watch?v=";
 const YOUTUBE_MUSIC_ALBUM_URL = "https://music.youtube.com/browse/";
@@ -60,12 +71,18 @@ function matches(metadata: Metadata, name: string, artist: string, album = ""): 
  * the first.
  */
 function asLongAs<T>(metadata: Metadata, named: T[], lengthMs: (found: T) => number | undefined): T | undefined {
+  return asLongFirst(metadata, named, lengthMs)[0];
+}
+
+/** [named] with those as long as the song first, when its length is known, each in the order found. */
+function asLongFirst<T>(metadata: Metadata, named: T[], lengthMs: (found: T) => number | undefined): T[] {
   const wanted = metadata.lengthMs;
-  if (wanted === undefined) return named[0];
-  return named.find((found) => {
+  if (wanted === undefined) return named;
+  const asLong = (found: T): boolean => {
     const length = lengthMs(found);
     return length !== undefined && Math.abs(length - wanted) <= SAME_LENGTH_MS;
-  }) ?? named[0];
+  };
+  return [...named.filter(asLong), ...named.filter((found) => !asLong(found))];
 }
 
 /** This, when it's a link to [service]: an answer that has something else where its link goes has none. */
@@ -81,7 +98,7 @@ export async function lookFor(target: Service, metadata: Metadata, apis: Apis, t
     timer = setTimeout(() => resolve(null), timeoutMs);
   });
   try {
-    const url = await Promise.race([lookUp(target, metadata, apis), late]);
+    const url = await Promise.race([lookUp(target, metadata, apis, timeoutMs), late]);
     if (url === null) return { kind: "failed" };
     return url === undefined ? { kind: "missing" } : { kind: "found", url };
   } catch (error) {
@@ -92,14 +109,14 @@ export async function lookFor(target: Service, metadata: Metadata, apis: Apis, t
   }
 }
 
-async function lookUp(target: Service, metadata: Metadata, apis: Apis): Promise<string | undefined> {
+async function lookUp(target: Service, metadata: Metadata, apis: Apis, timeoutMs: number): Promise<string | undefined> {
   switch (target) {
     case "applemusic":
       return findOnAppleMusic(metadata, apis);
     case "deezer":
       return findOnDeezer(metadata, apis);
     case "tidal":
-      return findOnTidal(metadata, apis);
+      return findOnTidal(metadata, apis, timeoutMs);
     case "spotify":
       return findOnSpotify(metadata, apis);
     case "soundcloud":
@@ -131,12 +148,8 @@ async function findOnAppleMusic(metadata: Metadata, apis: Apis): Promise<string 
 }
 
 async function findOnDeezer(metadata: Metadata, apis: Apis): Promise<string | undefined> {
-  const path = metadata.type === "track" ? "search/track" : metadata.type === "album" ? "search/album" : "search/artist";
-  const params = new URLSearchParams({ q: searchQuery(metadata), limit: "10" });
-  const answer = obj(await apis.getJson(`https://api.deezer.com/${path}?${params}`));
-  // Deezer says it's busy, e.g. over its quota, with an error, not with no results.
-  if (answer !== undefined && "error" in answer) throw new Unreachable("Deezer answered with an error");
-  const named = objects(answer?.["data"]).filter((result) => {
+  const kind = metadata.type === "track" ? "track" : metadata.type === "album" ? "album" : "artist";
+  const named = (await apis.deezerSearch(kind, searchQuery(metadata))).filter((result) => {
     const name = str(result["title"]) || str(result["name"]);
     const artist = str(obj(result["artist"])?.["name"]) || name;
     return matches(metadata, name, artist);
@@ -145,22 +158,182 @@ async function findOnDeezer(metadata: Metadata, apis: Apis): Promise<string | un
   return found === undefined ? undefined : (linkTo(str(found["link"]), "deezer") ?? undefined);
 }
 
-/** TIDAL's catalogue is the labels' own, so a match by name and artist is the item itself. */
-async function findOnTidal(metadata: Metadata, apis: Apis): Promise<string | undefined> {
-  const [kind, path] = metadata.type === "track" ? (["tracks", "track"] as const) : metadata.type === "album" ? (["albums", "album"] as const) : (["artists", "artist"] as const);
-  const results = await apis.tidalSearch(kind, searchQuery(metadata));
-  const named = results.filter((result) => {
-    if (metadata.type === "track") {
-      const song = tidalTrack(result);
-      return song !== null && matches(metadata, song.title, song.artist);
+/**
+ * TIDAL's search answers only a signed-in user, but anyone can look up a recording there by its ISRC
+ * and an album by its barcode, which Deezer's search gives. TIDAL's catalogue is the labels' own, so
+ * what it has under them is the item itself. Not on Deezer, or under another code, it may still be
+ * on TIDAL, so none found opens TIDAL's search.
+ */
+async function findOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number): Promise<string | undefined> {
+  if (metadata.type === "track") return findSongOnTidal(metadata, apis, timeoutMs);
+  if (metadata.type === "album") return findAlbumOnTidal(metadata, apis);
+  return findArtistOnTidal(metadata, apis);
+}
+
+/**
+ * What [find] finds for the first of [candidates] it finds anything for, the likeliest first. They're all asked
+ * at once, so the lookup takes as long as the slowest, not as all of them, but the likeliest found still wins
+ * over one that answered sooner. One that fails, as TIDAL failing for one code, is passed over for the next;
+ * but then none found is no answer, as the one that failed may have been it. Deezer without the thing asked,
+ * as an album taken down, is none for that one; Deezer busy fails the rest, as it would fail them too.
+ */
+async function firstFound<T, R>(candidates: T[], find: (candidate: T) => Promise<R | undefined>): Promise<R | undefined> {
+  // Each settles, so one that fails after the answer is known is no unhandled rejection.
+  const tries = candidates.map((candidate) => find(candidate).then((found) => ({ found }), (error: unknown) => ({ error })));
+  let failure: unknown;
+  for (const tried of tries) {
+    const answer = await tried;
+    if (!("error" in answer)) {
+      if (answer.found !== undefined) return answer.found;
+      continue;
     }
-    if (metadata.type === "album") {
-      return matches(metadata, str(result["title"]), objects(result["artists"]).map((artist) => str(artist["name"])).join(", "));
-    }
-    return matches(metadata, str(result["name"]), "");
+    const { error } = answer;
+    if (!(error instanceof Unreachable) || (error instanceof DeezerError && error.busy)) throw error;
+    if (!(error instanceof DeezerError && error.noData)) failure ??= error;
+  }
+  if (failure !== undefined) throw failure;
+  return undefined;
+}
+
+/** [items] with TIDAL's most played first: a song is on its own album and on compilations, and its album's is played most. */
+function mostPlayed(items: Obj[]): Obj[] {
+  return [...items].sort((a, b) => num(b["popularity"]) - num(a["popularity"]));
+}
+
+/**
+ * What TIDAL has under each of [codes], all asked at once. Until one finds a copy, all are waited for, so only the lookup's own
+ * time limit, [timeoutMs], cuts a slow one off, as on a slow network. Once one has found a copy, the rest have half the lookup's
+ * time to find a more played one, but never past the lookup's [lastCall] (a Date.now() time), so what was found opens before
+ * the lookup gives up. Then they're cut off and count as failed.
+ */
+async function copiesUnder(
+  codes: string[],
+  timeoutMs: number,
+  lastCall: number,
+  find: (code: string) => Promise<Obj[]>,
+): Promise<PromiseSettledResult<Obj[]>[]> {
+  let cutOff = (): void => {};
+  const late = new Promise<"late">((resolve) => {
+    cutOff = () => resolve("late");
   });
-  const found = asLongAs(metadata, named, (result) => num(result["duration"]) * 1000);
-  return found === undefined ? undefined : `https://tidal.com/browse/${path}/${num(found["id"])}`;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const asks = codes.map(async (code) => {
+    const copies = await Promise.race([find(code), late]);
+    if (copies === "late") throw new Unreachable(`TIDAL was late for ${code}`);
+    if (copies.length > 0) timer ??= setTimeout(cutOff, Math.min(timeoutMs / 2, lastCall - Date.now()));
+    return copies;
+  });
+  try {
+    return await Promise.allSettled(asks);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The most played of TIDAL's copies of the song as long as the link, under any of the likeliest codes. A song is on its own
+ * album and on compilations, each perhaps under a code of its own, and Deezer may list a compilation's first, as it does
+ * for some songs asked from Argentina: TIDAL had only that compilation under its code, so the first code alone opened it.
+ * The codes are asked at once, see copiesUnder for how long each is waited for. This is the first thing lookFor does for a
+ * TIDAL song, so its start is the lookup's, and its last call is a tenth of [timeoutMs] before the lookup's own limit.
+ */
+async function findSongOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number): Promise<string | undefined> {
+  const lastCall = Date.now() + timeoutMs - timeoutMs / LAST_CALL_PARTS;
+  const named = (await apis.deezerSearch("track", searchQuery(metadata))).filter((result) =>
+    matches(metadata, str(result["title"]), str(obj(result["artist"])?.["name"])),
+  );
+  const codes = asLongFirst(metadata, named, (result) => num(result["duration"]) * 1000).map((result) => str(result["isrc"]).trim());
+  const answers = await copiesUnder([...new Set(codes.filter((code) => code !== ""))].slice(0, TIDAL_CODES), timeoutMs, lastCall, async (isrc) =>
+    (await apis.tidalTracksByIsrc(isrc)).filter((item) => {
+      const song = tidalTrack(item);
+      return song !== null && matches(metadata, song.title, song.artist);
+    }),
+  );
+  const failures = answers.flatMap((answer) => (answer.status === "rejected" ? [answer.reason as unknown] : []));
+  // A failure that isn't the network's or a service's is a bug, not an answer to pass over.
+  const bug = failures.find((error) => !(error instanceof Unreachable));
+  if (bug !== undefined) throw bug;
+  const copies = answers.flatMap((answer) => (answer.status === "fulfilled" ? answer.value : []));
+  // None found after one failed is no answer, not "not there", as the one that failed may have been it.
+  if (copies.length === 0 && failures.length > 0) throw failures[0];
+  const found = asLongAs(metadata, mostPlayed(copies), (item) => num(item["duration"]) * 1000);
+  return found === undefined ? undefined : `https://tidal.com/browse/track/${num(found["id"])}`;
+}
+
+async function findAlbumOnTidal(metadata: Metadata, apis: Apis): Promise<string | undefined> {
+  const named = (await apis.deezerSearch("album", searchQuery(metadata))).filter((result) =>
+    matches(metadata, str(result["title"]), str(obj(result["artist"])?.["name"])),
+  );
+  const found = await firstFound(named.slice(0, TIDAL_CODES), async (album) => {
+    const upc = str((await apis.deezer(`album/${num(album["id"])}`))?.["upc"]).trim();
+    if (upc === "") return undefined;
+    return mostPlayed(await apis.tidalAlbumsByUpc(upc)).find((item) =>
+      matches(metadata, str(item["title"]), objects(item["artists"]).map((artist) => str(artist["name"])).join(", ")),
+    );
+  });
+  return found === undefined ? undefined : `https://tidal.com/browse/album/${num(found["id"])}`;
+}
+
+/**
+ * One of the artist's songs' ISRC, or blank. A Deezer artist's link gives it by the link's own artist, with no search
+ * by the name. Else it's the first of Deezer's songs found by the name that's theirs, or else, as a name like "Can"
+ * finds others' songs, the most played song of Deezer's artist of that name, see likeliestArtist.
+ */
+async function artistIsrc(metadata: Metadata, apis: Apis): Promise<string> {
+  let artistId = metadata.deezerId;
+  if (artistId === undefined) {
+    const song = (await apis.deezerSearch("track", searchQuery(metadata))).find(
+      (result) => str(result["isrc"]).trim() !== "" && matches(metadata, str(obj(result["artist"])?.["name"]), ""),
+    );
+    if (song !== undefined) return str(song["isrc"]).trim();
+    const artist = likeliestArtist(
+      (await apis.deezerSearch("artist", searchQuery(metadata))).filter((result) => matches(metadata, str(result["name"]), "")),
+    );
+    if (artist === undefined) return "";
+    artistId = String(num(artist["id"]));
+  }
+  const top = objects((await apis.deezer(`artist/${artistId}/top`, { limit: "1" }))?.["data"])[0];
+  if (top === undefined) return albumSongIsrc(artistId, apis);
+  return str((await apis.deezer(`track/${num(top["id"])}`))?.["isrc"]).trim();
+}
+
+/**
+ * The first song of the first album Deezer lists for the artist, or blank, for one it lists no most played songs of, as the
+ * band Low asked from Argentina (2026-11-30), though their albums were all there. An album's songs come with their ISRC.
+ */
+async function albumSongIsrc(artistId: string, apis: Apis): Promise<string> {
+  const album = objects((await apis.deezer(`artist/${artistId}/albums`, { limit: "1" }))?.["data"])[0];
+  if (album === undefined) return "";
+  return str(objects((await apis.deezer(`album/${num(album["id"])}/tracks`, { limit: "1" }))?.["data"])[0]?.["isrc"]).trim();
+}
+
+/**
+ * The one of Deezer's [artists] of a name to take: the only one, or the one with at least FANS_AHEAD times the fans of
+ * each other, as Deezer doesn't list the likeliest first, as two Lows. A link to the far less known one is far rarer,
+ * though it then opens the famous one. Closer, or with anyone's fans untold, it's none, so TIDAL's search opens.
+ */
+function likeliestArtist(artists: Obj[]): Obj | undefined {
+  if (artists.length < 2) return artists[0];
+  const ranked: [Obj, number][] = [];
+  for (const artist of artists) {
+    const fans = artist["nb_fan"];
+    if (typeof fans !== "number") return undefined;
+    ranked.push([artist, fans]);
+  }
+  ranked.sort((a, b) => b[1] - a[1]);
+  const [first, second] = ranked;
+  return first !== undefined && second !== undefined && first[1] > second[1] && first[1] >= FANS_AHEAD * second[1] ? first[0] : undefined;
+}
+
+/** An artist by one of their songs: the first artist of that name credited on TIDAL's copies of it, most played first. */
+async function findArtistOnTidal(metadata: Metadata, apis: Apis): Promise<string | undefined> {
+  const isrc = await artistIsrc(metadata, apis);
+  if (isrc === "") return undefined;
+  for (const item of mostPlayed(await apis.tidalTracksByIsrc(isrc))) {
+    const artist = objects(item["artists"]).find((credited) => matches(metadata, str(credited["name"]), ""));
+    if (artist !== undefined) return `https://tidal.com/browse/artist/${num(artist["id"])}`;
+  }
+  return undefined;
 }
 
 /**
