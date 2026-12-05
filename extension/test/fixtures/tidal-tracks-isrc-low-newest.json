@@ -1,0 +1,29 @@
+{
+  "limit": 100,
+  "offset": 0,
+  "totalNumberOfItems": 1,
+  "items": [
+    {
+      "id": 189302664,
+      "title": "White Horses",
+      "version": null,
+      "duration": 304,
+      "popularity": 47,
+      "isrc": "USSUB2143501",
+      "artist": {
+        "id": 19151,
+        "name": "Low"
+      },
+      "artists": [
+        {
+          "id": 19151,
+          "name": "Low"
+        }
+      ],
+      "album": {
+        "id": 189302658,
+        "title": "HEY WHAT"
+      }
+    }
+  ]
+}

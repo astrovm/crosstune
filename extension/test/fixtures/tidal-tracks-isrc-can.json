@@ -1,0 +1,26 @@
+{
+  "limit": 100,
+  "offset": 0,
+  "totalNumberOfItems": 1,
+  "items": [
+    {
+      "id": 34505478,
+      "title": "Vitamin C (2004 Remastered Version)",
+      "version": null,
+      "duration": 214,
+      "popularity": 78,
+      "isrc": "DEX170420804",
+      "artists": [
+        {
+          "id": 3544811,
+          "name": "Can",
+          "type": "MAIN"
+        }
+      ],
+      "album": {
+        "id": 34505474,
+        "title": "Ege Bamyasi (Remastered)"
+      }
+    }
+  ]
+}

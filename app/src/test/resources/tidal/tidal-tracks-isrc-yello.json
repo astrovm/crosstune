@@ -1,0 +1,64 @@
+{
+  "limit": 100,
+  "offset": 0,
+  "totalNumberOfItems": 3,
+  "items": [
+    {
+      "id": 111718085,
+      "title": "Oh Yeah",
+      "version": "Remastered 2005",
+      "duration": 185,
+      "popularity": 49,
+      "isrc": "DEUM70500258",
+      "artists": [
+        {
+          "id": 30340,
+          "name": "Yello",
+          "type": "MAIN"
+        }
+      ],
+      "album": {
+        "id": 111717958,
+        "title": "Cinematic Reflections"
+      }
+    },
+    {
+      "id": 64626752,
+      "title": "Oh Yeah",
+      "version": "Remastered 2005",
+      "duration": 185,
+      "popularity": 70,
+      "isrc": "DEUM70500258",
+      "artists": [
+        {
+          "id": 71663554,
+          "name": "Yello",
+          "type": "MAIN"
+        }
+      ],
+      "album": {
+        "id": 64626749,
+        "title": "Stella (Remastered 2005)"
+      }
+    },
+    {
+      "id": 215825308,
+      "title": "Oh Yeah",
+      "version": "Remastered 2005",
+      "duration": 185,
+      "popularity": 15,
+      "isrc": "DEUM70500258",
+      "artists": [
+        {
+          "id": 84185802,
+          "name": "Yello",
+          "type": "MAIN"
+        }
+      ],
+      "album": {
+        "id": 215825265,
+        "title": "Dance Classics"
+      }
+    }
+  ]
+}

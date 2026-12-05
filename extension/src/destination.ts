@@ -72,7 +72,8 @@ async function decideFor(link: MusicLink, preferred: Service, io: Io, apis: Apis
   const metadata = await resolveMetadata(link, io.fetch, apis);
   if (metadata === null) return LEAVE;
   if (canMatchExactly(preferred, metadata.type)) {
-    const match = await lookFor(preferred, metadata, apis);
+    // A Deezer link names its own artist, as TIDAL finds them: Deezer has other artists of most names, as the band Low's.
+    const match = await lookFor(preferred, link.service === "deezer" ? { ...metadata, deezerId: link.id } : metadata, apis);
     if (match.kind === "found") return go(match.url, "exact");
     if (match.kind === "failed") return LEAVE;
   }
