@@ -329,6 +329,47 @@ private fun List<LyricLine>.withoutOpeningMoments(): List<LyricLine> =
 /** How quick a word NetEase times is, at most, to be no singing; all of a song's opening credits and headings are, in its word-by-word words. */
 private const val MOMENT_MS_A_WORD = 150L
 
+/**
+ * NetEase's word-by-word lines with the letters it lost put back from [lrc], its same words timed a line at a time.
+ * On some songs its word-by-word words have no accented letter at all: "aqu" or "aqui" for the "aquí" its lines have
+ * (report 190). A word takes [lrc]'s spelling only when it's the one spelling there it can be, and [lrc] never
+ * writes the word as it's written here, as a song can sing both "si" and "sí". Words that kept an accented letter
+ * lost none, and stay as they are.
+ */
+private fun List<LyricLine>.withLettersOf(lrc: String): List<LyricLine> {
+    if (any { line -> line.text.any(::isLostLetter) }) return this
+    val written = letters.matchesIn(lrc).map { it.value.lowercase() }.toSet()
+    val spellings = written.filter { word -> word.any(::isLostLetter) }
+        .flatMap { word -> listOf(word.filterNot(::isLostLetter), withoutMarks(word).filterNot(::isLostLetter)).distinct().map { it to word } }
+        .groupBy({ it.first }, { it.second })
+    fun respelled(text: String) = letters.replace(text) { run ->
+        val word = run.value.lowercase()
+        spellings[word]?.singleOrNull()?.takeIf { word !in written }?.inCaseOf(run.value) ?: run.value
+    }
+    return map { line ->
+        val words = line.words.map { it.copy(text = respelled(it.text)) }
+        line.copy(text = words.joinToString("") { it.text }.trim(), words = words)
+    }
+}
+
+/** A run of letters: a word, as far as spelling goes. */
+private val letters = phoneRegex("""\p{L}+""")
+
+/** A letter NetEase's word-by-word words can lose: a Latin one past plain ASCII, as í, ñ or ß. */
+private fun isLostLetter(letter: Char) =
+    letter.code > 0x7F && letter.isLetter() && Character.UnicodeScript.of(letter.code) == Character.UnicodeScript.LATIN
+
+/** [word] with its accents taken off: "aqui" for "aquí". */
+private fun withoutMarks(word: String) =
+    Normalizer.normalize(word, Normalizer.Form.NFD).filterNot { Character.getType(it) == Character.NON_SPACING_MARK.toInt() }
+
+/** This word, in lower case, written in the case [written] is: all in capitals, with a capital first, or in none. */
+private fun String.inCaseOf(written: String): String = when {
+    written.length > 1 && written.none(Char::isLowerCase) -> uppercase()
+    written.first().isUpperCase() -> replaceFirstChar(Char::uppercaseChar)
+    else -> this
+}
+
 /** A character NetEase lost, as it writes it: "Don't锟斤拷锟斤拷look". */
 private val lostCharacters = phoneRegex("""$SPACES_START\s*+(?:锟斤拷)++\s*+""")
 
@@ -589,9 +630,9 @@ internal class LyricsFinder(
         if (metadata.type != ItemType.TRACK || metadata.artist.isBlank() || metadata.title.isBlank()) return FirstLook(Lyrics.None, final = true)
         // Kept for this very recording, since its length is in the key, so even words timed for another take are the best found for it.
         cache?.get(cacheKey(metadata))?.let(::fromCache)?.let { (words, provisional) -> return FirstLook(asKept(words, metadata), final = !provisional) }
-        val previousKey = cacheKey(metadata, BEFORE_NETEASE_ARTIST_CHECK)
-        val previousText = cache?.get(previousKey)
-        val previous = previousText?.let(::fromCache)
+        // Kept under a version before, NetEase's words are checked again: for its credits, and for letters it lost. Others still do.
+        val kept = keptBefore(metadata).firstNotNullOfOrNull { version -> cacheKey(metadata, version).let { key -> cache?.get(key)?.let { key to it } } }
+        val previous = kept?.let { (_, text) -> fromCache(text) }
         val checkCredit = previous?.first?.source?.startsWith(NETEASE) == true
         previous?.takeUnless { checkCredit }?.let { (words, provisional) -> return FirstLook(asKept(words, metadata), final = !provisional) }
         val lookup = Answers()
@@ -604,7 +645,7 @@ internal class LyricsFinder(
         val found = (best as? Lyrics.Found)?.let { cleaned(it, metadata, lookup.copies.toList()) } ?: best
         if (found == Lyrics.Unavailable) keptUnderName(metadata)?.let { return FirstLook(asKept(it, metadata), final = true, fallback = true) }
         // Once this recording is confirmed instrumental, its old lyrics must not return offline.
-        if (checkCredit && found == Lyrics.Instrumental) cache.discard(previousKey, previousText)
+        if (checkCredit && found == Lyrics.Instrumental) kept?.let { (key, text) -> cache?.discard(key, text) }
         return settled(metadata, found, own, lookup)
     }
 
@@ -677,7 +718,9 @@ internal class LyricsFinder(
 
     private fun cachedNames(
         metadata: MusicMetadata,
-        versions: Iterable<Int> = listOf(INSTRUMENTAL_ALBUM_CACHE_VERSION, CACHE_VERSION, BEFORE_NETEASE_ARTIST_CHECK, 16, 15)
+        versions: Iterable<Int> = listOf(
+            INSTRUMENTAL_ALBUM_CACHE_VERSION, CACHE_VERSION, BEFORE_NETEASE_LETTERS_ON_INSTRUMENTAL_ALBUMS, BEFORE_NETEASE_LETTERS, BEFORE_NETEASE_ARTIST_CHECK, 16, 15
+        )
     ): List<String> {
         val name = "${SongNames.normalize(metadata.title)}\u0000${SongNames.normalize(metadata.artist)}"
         return versions.map { version -> "$version\u0000$name" }
@@ -1581,9 +1624,9 @@ internal class LyricsFinder(
         return Lyrics.Found(words, SyncedLyrics.withPauses(texts.zip(starts) { text, start -> LyricLine(start, text) }.sortedBy { it.timeMs }), source = YOUTUBE_MUSIC)
     }
 
-    /** NetEase's words timed word by word, without credits; null when it hasn't them so. */
-    private fun netEaseWordByWord(yrc: String, song: MusicMetadata): Lyrics.Found? {
-        val lines = SyncedLyrics.parseWordByWord(yrc).withoutNetEaseExtras(song) { it.text }.withoutOpeningMoments()
+    /** NetEase's words timed word by word, spelled as [lrc] spells them, without credits; null when it hasn't them so. */
+    private fun netEaseWordByWord(yrc: String, lrc: String, song: MusicMetadata): Lyrics.Found? {
+        val lines = SyncedLyrics.parseWordByWord(yrc).withLettersOf(lrc).withoutNetEaseExtras(song) { it.text }.withoutOpeningMoments()
         if (lines.isEmpty()) return null
         return Lyrics.Found(lines.joinToString("\n") { it.text }, lines, source = NETEASE)
     }
@@ -1593,7 +1636,7 @@ internal class LyricsFinder(
      * keeps garbled are none, so another site's are looked for, even when a mark is among them.
      */
     private fun netEaseRead(lrc: String, yrc: String, song: MusicMetadata, recordingMs: Long?): Lyrics {
-        val words = netEaseWordByWord(yrc, song) ?: netEaseWords(lrc, song)
+        val words = netEaseWordByWord(yrc, lrc, song) ?: netEaseWords(lrc, song)
         return when {
             words != null && !readAsGbk(words.words) -> words.copy(lengthMs = recordingMs)
             words == null && hasInstrumentalMark(lrc, yrc) -> Lyrics.Instrumental
@@ -1990,14 +2033,21 @@ internal class LyricsFinder(
          * with China's kanji, and words in romaji found under a song's name in Latin letters; 11 for
          * Korean songs found in Latin letters; 12 for Korean words NetEase keeps garbled; 13 for commas it keeps as apostrophes, and the notes it opens with for a moment;
          * 14 for untimed words kept before the other title names were checked for timings; 15 for lines timed late and rushed; 16 for spaces and name capitals in saved words;
-         * 17 for a song's words kept for an instrumental recording of it; 18 to check alternate NetEase artist credits again.
+         * 17 for a song's words kept for an instrumental recording of it; 18 to check alternate NetEase artist credits again; 20 for the
+         * letters NetEase's word-by-word words lose, such as í (report 190).
          */
-        const val CACHE_VERSION = 18
-        // Look again for albums of instrumentals whose saved words predate the title tag check.
-        private const val INSTRUMENTAL_ALBUM_CACHE_VERSION = 19
+        const val CACHE_VERSION = 20
+        // Look again for albums of instrumentals whose saved words predate the title tag check; 21 as 20 is for other songs.
+        private const val INSTRUMENTAL_ALBUM_CACHE_VERSION = 21
         fun cacheVersion(song: MusicMetadata) = if (song.instrumentalAlbum == null) CACHE_VERSION else INSTRUMENTAL_ALBUM_CACHE_VERSION
 
         private const val BEFORE_NETEASE_ARTIST_CHECK = 17
+        private const val BEFORE_NETEASE_LETTERS = 18
+        private const val BEFORE_NETEASE_LETTERS_ON_INSTRUMENTAL_ALBUMS = 19
+
+        /** The versions [song]'s words may be kept under from before, the newest first: NetEase's are checked again, others still do. */
+        private fun keptBefore(song: MusicMetadata) =
+            listOf(if (song.instrumentalAlbum == null) BEFORE_NETEASE_LETTERS else BEFORE_NETEASE_LETTERS_ON_INSTRUMENTAL_ALBUMS, BEFORE_NETEASE_ARTIST_CHECK)
         /** The lyrics cache when the app first kept sung readings. Older sheets can't have a matching answer. */
         private const val FIRST_SUNG_LYRICS_CACHE = 6
 

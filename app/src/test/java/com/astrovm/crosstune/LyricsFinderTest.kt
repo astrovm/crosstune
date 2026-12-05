@@ -1774,6 +1774,73 @@ class LyricsFinderTest {
         assertEquals(Lyrics.Found("五月雨は緑色\n【open\n悲しくさせたよ", source = LyricsFinder.NETEASE), found(hatsukoi))
     }
 
+    /** Made-up lines, as NetEase keeps a song's words timed a line at a time: accents and all. */
+    private val accentedLines = "[00:10.00]Aquí estoy, niño\n[00:14.00]La canción, MAMÁ\n[00:18.00]Si me ves, sí\n[00:22.00]Está o ésta"
+
+    /** The same lines timed word by word, as NetEase keeps them on some songs: each accented letter left out or written plain (report 190). */
+    private fun lostAccents(first: String = "nio") = listOf(
+        "[10000,3000](10000,600,0)Aqu (10600,600,0)estoy, (11200,600,0)$first",
+        "[14000,3000](14000,600,0)La (14600,600,0)cancion, (15200,600,0)MAMA",
+        "[18000,3000](18000,600,0)Si (18600,600,0)me (19200,600,0)ves, (19800,600,0)si",
+        "[22000,3000](22000,600,0)Esta (22600,600,0)o (23200,600,0)esta"
+    ).joinToString("\n")
+
+    private fun netEaseLostAccents(byWord: String = lostAccents()) =
+        onNetEase("""{"lrc":{"lyric":${quote(accentedLines)}},"yrc":{"lyric":${quote(byWord)}}}""") { request ->
+            FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else """{"results":[]}""")
+        }
+
+    @Test
+    fun wordsNetEaseTimesWordByWordAreSpelledAsItsLinesSpellThem() {
+        netEaseLostAccents()
+        val found = found(song) as Lyrics.Found
+        // A letter left out or written plain is put back, in the word's own case, and each word keeps its time.
+        assertEquals(
+            listOf(TimedWord(10_000, "Aquí "), TimedWord(10_600, "estoy, "), TimedWord(11_200, "niño")),
+            found.lines.first().words
+        )
+        // "si" stays, as the song sings "Si" too; "esta" stays, as it can be "está" or "ésta".
+        assertEquals("Aquí estoy, niño\nLa canción, MAMÁ\nSi me ves, si\nEsta o esta", found.words)
+        assertEquals(found.words, found.lines.joinToString("\n") { it.text })
+        assertEquals(listOf(10_000L, 14_000L, 18_000L, 22_000L), found.lines.map { it.timeMs })
+
+        // Words that kept an accented letter lost none, and are left as they are.
+        netEaseLostAccents(lostAccents(first = "niño"))
+        assertEquals("Aqu estoy, niño\nLa cancion, MAMA\nSi me ves, si\nEsta o esta", words(song))
+    }
+
+    @Test
+    fun netEaseWordsKeptBeforeItsLostLettersWerePutBackAreLookedUpAgain() {
+        netEaseLostAccents()
+        val file = File.createTempFile("old-lyrics", ".json").apply { deleteOnExit() }
+        try {
+            val cache = LookupCache(file, Dispatchers.Unconfined)
+            val finder = LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = cache)
+            runBlocking {
+                cache.put("18\u0000${RecordingKey.of(song)}", """{"words":"Aqu estoy, nio","lines":[],"source":"netease"}""")
+                // Offline, they're still the words shown.
+                val online = fake.handler
+                fake.handler = { throw IOException("offline") }
+                assertEquals(Lyrics.Found("Aqu estoy, nio", source = LyricsFinder.NETEASE), finder.lyricsOf(song))
+                fake.handler = online
+                assertEquals("Aquí estoy, niño", (finder.lyricsOf(song) as Lyrics.Found).lines.first().text)
+
+                // Another site's words, kept then, are still good, on an album of instrumentals too, where they were kept under 19.
+                val other = MusicMetadata("Other", "Band")
+                val instrumental = MusicMetadata("Third", "Band", album = "Third (Instrumental)")
+                assertTrue(instrumental.instrumentalAlbum != null)
+                cache.put("18\u0000${RecordingKey.of(other)}", """{"words":"Kept words","lines":[],"source":"lrclib"}""")
+                cache.put("19\u0000${RecordingKey.of(instrumental)}", """{"words":"Kept too","lines":[],"source":"lrclib"}""")
+                val asked = fake.requestedUrls.size
+                assertEquals(Lyrics.Found("Kept words", source = LyricsFinder.LRCLIB), finder.lyricsOf(other))
+                assertEquals(Lyrics.Found("Kept too", source = LyricsFinder.LRCLIB), finder.lyricsOf(instrumental))
+                assertEquals(asked, fake.requestedUrls.size)
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test
     fun wordsNetEaseTimesWordByWordBeatOnesTimedALineAtATime() {
         val timed = "[00:16.00] 五月雨は緑色\n[00:23.08] 悲しくさせたよ"
