@@ -1,0 +1,29 @@
+{
+  "limit": 100,
+  "offset": 0,
+  "totalNumberOfItems": 1,
+  "items": [
+    {
+      "id": 10505928,
+      "title": "Never Gonna Give You Up",
+      "version": null,
+      "duration": 213,
+      "popularity": 37,
+      "isrc": "GBARL0600786",
+      "artist": {
+        "id": 1798,
+        "name": "Rick Astley"
+      },
+      "artists": [
+        {
+          "id": 1798,
+          "name": "Rick Astley"
+        }
+      ],
+      "album": {
+        "id": 10505904,
+        "title": "Reeling In The Decades"
+      }
+    }
+  ]
+}

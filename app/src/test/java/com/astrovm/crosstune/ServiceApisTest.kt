@@ -25,18 +25,27 @@ class ServiceApisTest {
     private fun url(request: Request) = request.url
 
     @Test
-    fun tidalAsksWithItsWebTokenInTheCountrysCatalogue() {
-        fake.handler = { request -> FakeSpotify.html(request, """{"items":[{"id":1,"title":"Song"}]}""") }
-        assertEquals(1, runBlocking { apis().tidalSearch("tracks", "Song Band") }.size)
+    fun tidalLooksUpByCodeWithItsWebTokenInTheCountrysCatalogue() {
+        fake.handler = { request -> FakeSpotify.html(request, fixture("tidal-tracks-isrc")) }
+        assertEquals(8, runBlocking { apis().tidalTracksByIsrc("GBARL9300135") }.size)
         val asked = fake.requestedUrls.single().toHttpUrl()
-        assertEquals("/v1/search/tracks", asked.encodedPath)
-        assertEquals("Song Band", asked.queryParameter("query"))
+        assertEquals("/v1/tracks", asked.encodedPath)
+        assertEquals("GBARL9300135", asked.queryParameter("isrc"))
+        // All of a recording's releases, as TIDAL gives 10 unless asked.
+        assertEquals("100", asked.queryParameter("limit"))
         assertEquals("AR", asked.queryParameter("countryCode"))
         assertEquals(ServiceApis.TIDAL_TOKEN, fake.requestHeaders.single { it.first == "x-tidal-token" }.second)
         // A phone with no country asks the US one.
-        runBlocking { apis(country = "").tidalSearch("albums", "Album") }
-        assertEquals("US", fake.requestedUrls.last().toHttpUrl().queryParameter("countryCode"))
+        fake.handler = { request -> FakeSpotify.html(request, fixture("tidal-albums-upc")) }
+        assertEquals(listOf(1550545L), runBlocking { apis(country = "").tidalAlbumsByUpc("724384960650") }.map { it.optLong("id") })
+        val album = fake.requestedUrls.last().toHttpUrl()
+        assertEquals("/v1/albums", album.encodedPath)
+        assertEquals("724384960650", album.queryParameter("upc"))
+        assertEquals("US", album.queryParameter("countryCode"))
     }
+
+    /** What TIDAL really answered, trimmed, in test/resources/tidal/. */
+    private fun fixture(name: String) = requireNotNull(javaClass.getResource("/tidal/$name.json")) { name }.readText()
 
     @Test
     fun aTidalListsSongsComePageByPageWithVersionsAndCovers() {
