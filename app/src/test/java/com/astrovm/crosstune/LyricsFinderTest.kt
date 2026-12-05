@@ -1859,6 +1859,31 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun aNetEaseWordTimedWithTheMarkThatOpensItIsSpelledAsItsLineSpellsIt() {
+        // "¡" opens the word in the same timed piece, right after a word that ends in a letter.
+        netEaseLostAccents("[10000,3000](10000,600,0)Tu (10600,600,0)¡aqu!", "Hey\nTu, ¡aquí!\nya")
+        assertEquals("Tu ¡aquí!", words(song))
+    }
+
+    @Test
+    fun aNetEaseWordInQuotesIsSpelledAndOneTimedInPiecesAtItsApostropheIsNot() {
+        // A quote has no letter on one side, so the word in it is whole. "d'aquí" is one word timed in two pieces, so
+        // which piece the lost letter goes in can't be told, and both stay as they are.
+        netEaseLostAccents(
+            "[10000,3000](10000,500,0)Dijo (10500,300,0)'(10800,500,0)aqu(11300,300,0)', (11600,300,0)d'(11900,500,0)aqu",
+            "Hey\nDijo 'aquí', d'aquí\nya"
+        )
+        assertEquals("Dijo 'aquí', d'aqu", words(song))
+    }
+
+    @Test
+    fun aNetEaseWordThatLostALetterKeepsItsCapitals() {
+        // A lost letter makes the word shorter, so its case is taken whole: all capitals past one letter, or a capital first.
+        netEaseLostAccents("[10000,3000](10000,600,0)T (10600,600,0)AQU", "Hey\nTú, AQUÍ\nya")
+        assertEquals("Tú AQUÍ", words(song))
+    }
+
+    @Test
     fun aRecordingNetEaseSaysIsInstrumentalKeepsNoneOfNetEasesOldWordsForIt() {
         onNetEase("""{"pureMusic":true,"lrc":{"lyric":""}}""") { request ->
             FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else """{"results":[]}""")
