@@ -363,10 +363,10 @@ private fun LyricLine.respelled(spelling: (String) -> String?): LyricLine {
 
 /**
  * A tag of the LRC format on a line of its own, as "[ar: Artist]" or "[artist: Artist [live]]", which names, and isn't
- * sung. Only those: "[Chorus: Ana]" opens a line that is.
+ * sung. Only those, and only alone: "[Chorus: Ana]" opens a line that is, and so does a tag with words after it.
  */
 private val lrcTag = phoneRegex(
-    """^\s*\[(?:ar|ti|al|au|by|re|ve|la|id|length|offset|tool|#|artist|artiste|title|titre|album|author)\s*:.*]\s*$""",
+    """^\s*\[(?:ar|ti|al|au|by|re|ve|la|id|length|offset|tool|#|artist|artiste|title|titre|album|author)\s*:(?:[^\[\]]|\[[^\[\]]*])*]\s*$""",
     RegexOption.IGNORE_CASE
 )
 

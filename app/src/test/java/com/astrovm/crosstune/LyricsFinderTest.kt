@@ -1829,8 +1829,8 @@ class LyricsFinderTest {
         netEaseLostAccents(byWord("rabote\u0301"), lines)
         assertEquals("Wir machen das\nMa und gro\nAse iPhone rabote\u0301", words(song))
         // Untimed lines are read whole, but for their tags; a part's name in brackets opens a line that's sung.
-        netEaseLostAccents("[10000,3000](10000,600,0)Ase (10600,600,0)gro (11200,600,0)asi (11800,600,0)aqu", "[ar: Åse]\nHey groß\n[Chorus: Ana] así [oh]\n[Spoken: aquí]\n[artist: Åse [live]]")
-        assertEquals("Ase groß así aquí", words(song))
+        netEaseLostAccents("[10000,3000](10000,600,0)Ase (10600,600,0)gro (11200,600,0)asi (11800,600,0)aqu (12400,600,0)tu", "[ar: Åse]\nHey groß\n[Chorus: Ana] así [oh]\n[Spoken: aquí]\n[artist: Åse [live]]\n[ar: Åse] tú [oh]")
+        assertEquals("Ase groß así aquí tú", words(song))
     }
 
     @Test
