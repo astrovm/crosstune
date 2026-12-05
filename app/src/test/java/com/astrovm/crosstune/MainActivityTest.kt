@@ -2197,6 +2197,28 @@ class MainActivityTest {
     }
 
     @Test
+    fun aDeezerArtistLinkOpensItsOwnArtistOnTidal() {
+        prefs().edit().putString("default_target", "TIDAL").putBoolean("play_right_away", true).commit()
+        fake.handler = { request -> FakeSpotify.html(request, lowOnDeezer(request)) }
+        val model = ViewModelProvider(launch())[MainViewModel::class.java]
+        resolveTyped("https://www.deezer.com/artist/4377")
+        waitForDestinationReady()
+        assertEquals("https://tidal.com/browse/artist/19151", model.destinationUrl())
+    }
+
+    @Test
+    fun aRecentDeezerArtistOpensItsOwnArtistOnTidal() {
+        prefs().edit().putString("default_target", "TIDAL").putBoolean("play_right_away", true).commit()
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/artist/4377"))
+        HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Low", "", ItemType.ARTIST), emptyMap()))
+        fake.handler = { request -> FakeSpotify.html(request, lowOnDeezer(request)) }
+        launch()
+        click(string(R.string.history_open, "Low"))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://tidal.com/browse/artist/19151", checkNotNull(nextStartedActivity()).dataString)
+    }
+
+    @Test
     fun anIncomingLinkRefreshesItsSavedAlbumAndKeepsItsNameHold() {
         prefs().edit().putString("default_target", "YOUTUBE_MUSIC").putBoolean("play_right_away", true).commit()
         val source = "https://www.deezer.com/track/123"

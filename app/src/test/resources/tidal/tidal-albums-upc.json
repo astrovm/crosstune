@@ -1,0 +1,24 @@
+{
+  "limit": 10,
+  "offset": 0,
+  "totalNumberOfItems": 1,
+  "items": [
+    {
+      "id": 1550545,
+      "title": "Discovery",
+      "upc": "0724384960650",
+      "numberOfTracks": 14,
+      "popularity": 88,
+      "artist": {
+        "id": 8847,
+        "name": "Daft Punk"
+      },
+      "artists": [
+        {
+          "id": 8847,
+          "name": "Daft Punk"
+        }
+      ]
+    }
+  ]
+}

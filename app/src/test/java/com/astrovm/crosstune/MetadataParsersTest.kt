@@ -205,6 +205,33 @@ class MetadataParsersTest {
     }
 
     @Test
+    fun aPlayerThatNamesItsSongInTheArtistNamesItThere() {
+        // A note alone for a title, the song and its singers in the artist (Reports 128 and 135).
+        val filmSong = "Fake Song (From \"Fake Film - The Story\") [Telugu]"
+        val singers = "Fake Singer, Other Singer & Third Singer"
+        for (note in listOf("♪", "♪♪", " ♪ ", "🎵", "...", "★")) {
+            assertEquals(note, MusicMetadata(filmSong, singers), MetadataParsers.sessionSong(note, "$filmSong - $singers"))
+            assertEquals(note, MusicMetadata(filmSong, singers), MetadataParsers.playerSong(note, "$filmSong - $singers"))
+        }
+        assertEquals(MusicMetadata("FAKE TUNE", "FAKE BAND"), MetadataParsers.sessionSong("♪", "FAKE TUNE – FAKE BAND"))
+        // A title with a letter or a digit names the song, whatever the artist is called.
+        for (title in listOf("Fake Song", "1", "♪ A", "\uD840\uDC00", "٣")) {
+            assertEquals(title, MusicMetadata(title.trim(), "Fake Song - Fake Singer"), MetadataParsers.sessionSong(title, "Fake Song - Fake Singer"))
+        }
+        // An artist with no dash, or nothing on one side of it, is the artist.
+        for (artist in listOf("Fake Singer", "Fake-Singer", "- Fake Singer", "Fake Singer -", "  - Fake Singer", "Fake (Song - Mix) Singer")) {
+            assertEquals(artist, MusicMetadata("♪", artist), MetadataParsers.sessionSong("♪", artist))
+        }
+        // A blank title is still no song.
+        assertNull(MetadataParsers.sessionSong(" ", "Fake Song - Fake Singer"))
+        // A channel's or a station's name has a dash of its own: a title of marks there is the song's own name.
+        for (artist in listOf("Fake Singer - Topic", "Fake Song - Fake Singer - Topic", "Fake FM - Hits 24/7", "Fake Radio - 24/7 Music")) {
+            assertEquals(artist, MusicMetadata("!!!!!!!", artist), MetadataParsers.playerSong("!!!!!!!", artist))
+        }
+        assertEquals(MusicMetadata("♪", "Fake FM - Hits 24/7"), MetadataParsers.sessionSong("♪", "Fake FM - Hits 24/7"))
+    }
+
+    @Test
     fun aPlayersTrailingSeparatorIsNotPartOfTheSong() {
         for (dash in listOf("-", "–", "—")) for (space in listOf(" ", "\t", "\u00a0")) {
             for (end in listOf("", " ", "\t", "\n")) {
