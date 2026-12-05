@@ -365,19 +365,11 @@ def stop_child(child):
     and its ticket in the line. A build that does not stop within STOP_SECONDS of the SIGTERM gets that SIGKILL too, and
     can leave its container running: Issue #1408."""
     child.terminate()
-    deadline = time.monotonic() + STOP_SECONDS
-    while True:
-        try:
-            try:
-                child.wait(timeout=max(0.0, deadline - time.monotonic()))
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait()
-            return
-        except (SystemExit, KeyboardInterrupt):
-            # A second SIGTERM or Ctrl+C while the child stops. The deadline, and the SIGKILL after it, still hold,
-            # and the exit that called this goes on after.
-            continue
+    try:
+        child.wait(timeout=STOP_SECONDS)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait()
 
 
 # The folder in the audit folder that holds the run folders. Only this script writes in it, so its sweep never takes
@@ -411,13 +403,13 @@ def sweep(runs):
     """Removes the run folders in [runs] that a stopped run left: no run holds them, and they are STALE_SECONDS old."""
     for old in runs.iterdir():
         try:
-            if time.time() - old.stat().st_mtime < STALE_SECONDS:
-                continue
-            held = os.open(old, os.O_RDONLY)
-        except FileNotFoundError:
-            # Another sweep, or its run, took it away first.
+            held = os.open(old, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except OSError:
+            # Another sweep or its run took it away, or it is not a real folder (such as a symlink loop or FIFO).
             continue
         try:
+            if time.time() - os.fstat(held).st_mtime < STALE_SECONDS:
+                continue
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             # A run that still lives, waiting in line in gradle-box.
@@ -429,11 +421,20 @@ def sweep(runs):
 
 
 def exit_on_signals():
-    """SIGTERM and SIGHUP, from a harness's timeout or a closed terminal, end the command as an exit does. By default
-    these signals end the process at once, so no `finally` runs and a run folder with the songs' lines stays."""
+    """SIGTERM, SIGHUP and SIGINT end the command as an exit does, once. By default SIGTERM and SIGHUP end the process
+    at once, so no `finally` runs and a run folder with the songs' lines stays. Once the first signal starts the exit,
+    later ones do nothing, so a second signal arriving with the first or while gradle-box stops cannot cut cleanup
+    short."""
+    stopping = False
+
     def stop(number, _frame):
+        nonlocal stopping
+        if stopping:
+            return
+        stopping = True
         raise SystemExit(128 + number)
-    for number in (signal.SIGTERM, signal.SIGHUP):
+
+    for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
         signal.signal(number, stop)
 
 

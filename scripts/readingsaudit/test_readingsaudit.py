@@ -718,7 +718,7 @@ class RunFolders(unittest.TestCase):
  for i in $(seq 600); do echo beat >> "$MARKS/beat"; sleep 0.05; done) &
 wait
 """)
-        for number in (signal.SIGTERM, signal.SIGHUP):
+        for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
             with self.subTest(number):
                 for mark in marks.glob("[bcst]*"):
                     mark.unlink()
@@ -728,7 +728,7 @@ wait
                 self.addCleanup(process.wait)
                 self.addCleanup(process.kill)
                 waited = time.monotonic() + 30
-                while not (marks / "child").exists() and time.monotonic() < waited:
+                while not ((marks / "child").exists() and (marks / "beat").exists()) and time.monotonic() < waited:
                     time.sleep(0.01)
                 child = int((marks / "child").read_text())
                 self.addCleanup(subprocess.run, ["kill", "-9", str(child)], stderr=subprocess.DEVNULL, check=False)
@@ -765,41 +765,95 @@ wait
         self.assertTrue((waiting / "lines-job.json").exists())
         live.kill()
 
+    def test_sweep_skips_a_symlink_loop_and_a_fifo(self):
+        for kind in ("symlink loop", "fifo"):
+            with self.subTest(kind), tempfile.TemporaryDirectory() as base:
+                runs = Path(base) / readingsaudit.RUNS
+                runs.mkdir()
+                stale = runs / "lines-stale"
+                stale.mkdir()
+                self.old(stale)
+                if kind == "symlink loop":
+                    (runs / "loop-a").symlink_to(runs / "loop-b")
+                    (runs / "loop-b").symlink_to(runs / "loop-a")
+                    kept = ["loop-a", "loop-b"]
+                else:
+                    fifo = runs / "pipe"
+                    os.mkfifo(fifo)
+                    self.old(fifo)
+                    kept = ["pipe"]
+                # Run in a child with a timeout first so a FIFO regression fails instead of hanging the suite.
+                code = "import sys; from pathlib import Path; import readingsaudit as a; a.sweep(Path(sys.argv[1]))"
+                ran = subprocess.run([sys.executable, "-c", code, str(runs)], cwd=Path(__file__).parent,
+                                     capture_output=True, text=True, timeout=5, check=False)
+                self.assertEqual(0, ran.returncode, ran.stderr)
+                self.assertEqual(kept, sorted(path.name for path in runs.iterdir()))
+                # Also run in this process now that we know the FIFO does not block.
+                stale.mkdir()
+                self.old(stale)
+                readingsaudit.sweep(runs)
+                self.assertEqual(kept, sorted(path.name for path in runs.iterdir()))
+
 
 class StopChild(unittest.TestCase):
 
-    def test_two_more_signals_while_a_child_stops_keep_the_kill_and_the_first_exit(self):
-        with tempfile.TemporaryDirectory() as marks:
-            marks = Path(marks)
-            # A build that does not stop when asked.
-            fake = marks / "gradle-box.sh"
-            fake.write_text("""trap '' TERM
+    def start_ignoring_child(self, marks, stop_seconds):
+        """Runs songcheck under exit_on_signals() on a child that ignores TERM until SIGKILL."""
+        # Traps TERM instead of ignoring it so the child records when stop_child asked it to stop, while going on.
+        fake = marks / "gradle-box.sh"
+        fake.write_text("""trap 'echo term > "$MARKS/term"' TERM
 echo "$$" > "$MARKS/child.new"; mv "$MARKS/child.new" "$MARKS/child"
 for i in $(seq 600); do echo beat >> "$MARKS/beat"; sleep 0.05; done
 """)
-            driver = ("import sys; from pathlib import Path; import readingsaudit as a\n"
-                      "a.exit_on_signals()\n"
-                      "a.STOP_SECONDS = 1.5\n"
-                      "a.songcheck(Path(sys.argv[1]), 'Some.Test', gradle='bash ' + sys.argv[2])\n")
-            process = subprocess.Popen([sys.executable, "-c", driver, str(marks), str(fake)], cwd=Path(__file__).parent,
-                                       env={**os.environ, "MARKS": str(marks)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            self.addCleanup(process.wait)
-            self.addCleanup(process.kill)
-            waited = time.monotonic() + 30
-            while not (marks / "child").exists() and time.monotonic() < waited:
-                time.sleep(0.01)
-            child = int((marks / "child").read_text())
-            self.addCleanup(subprocess.run, ["kill", "-9", str(child)], stderr=subprocess.DEVNULL, check=False)
-            started = time.monotonic()
-            process.send_signal(signal.SIGTERM)
-            for number in (signal.SIGTERM, signal.SIGINT):
-                time.sleep(0.3)
-                process.send_signal(number)
-            # The first exit goes on, once the child that ignored the SIGTERM is killed at the deadline.
-            self.assertEqual(128 + signal.SIGTERM, process.wait(timeout=30))
-            self.assertGreaterEqual(time.monotonic() - started, 1.5)
-            with self.assertRaises(ProcessLookupError):
-                os.kill(child, 0)
+        # Reset SIGINT first so the Ctrl+C checks still exercise SIGINT when the test runner ignores it (cmd &).
+        driver = ("import signal, sys; from pathlib import Path; import readingsaudit as a\n"
+                  "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
+                  "a.exit_on_signals()\n"
+                  f"a.STOP_SECONDS = {stop_seconds}\n"
+                  "a.songcheck(Path(sys.argv[1]), 'Some.Test', gradle='bash ' + sys.argv[2])\n")
+        process = subprocess.Popen([sys.executable, "-c", driver, str(marks), str(fake)], cwd=Path(__file__).parent,
+                                   env={**os.environ, "MARKS": str(marks)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        waited = time.monotonic() + 30
+        while not (marks / "child").exists() and time.monotonic() < waited:
+            time.sleep(0.01)
+        child = int((marks / "child").read_text())
+        self.addCleanup(subprocess.run, ["kill", "-9", str(child)], stderr=subprocess.DEVNULL, check=False)
+        return process, child
+
+    def test_two_signals_together_still_stop_and_kill_the_child(self):
+        for pair in ((signal.SIGTERM, signal.SIGHUP), (signal.SIGTERM, signal.SIGINT)):
+            with self.subTest(pair), tempfile.TemporaryDirectory() as marks:
+                process, child = self.start_ignoring_child(Path(marks), stop_seconds=1.0)
+                started = time.monotonic()
+                process.send_signal(pair[0])
+                process.send_signal(pair[1])
+                self.assertIn(process.wait(timeout=30), (128 + pair[0], 128 + pair[1]))
+                self.assertGreaterEqual(time.monotonic() - started, 1.0)
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(child, 0)
+
+    def test_two_more_signals_while_a_child_stops_keep_the_kill_and_the_first_exit(self):
+        for first in (signal.SIGTERM, signal.SIGINT):
+            with self.subTest(first), tempfile.TemporaryDirectory() as marks:
+                marks = Path(marks)
+                process, child = self.start_ignoring_child(marks, stop_seconds=2.0)
+                started = time.monotonic()
+                process.send_signal(first)
+                # Wait until stop_child has sent TERM, so both later signals land early in the 2 s wait.
+                waited = time.monotonic() + 10
+                while not (marks / "term").exists() and time.monotonic() < waited:
+                    time.sleep(0.01)
+                self.assertTrue((marks / "term").exists())
+                for number in (signal.SIGTERM, signal.SIGINT):
+                    time.sleep(0.05)
+                    process.send_signal(number)
+                # The first exit goes on, once the child that ignored the SIGTERM is killed at the deadline.
+                self.assertEqual(128 + first, process.wait(timeout=30))
+                self.assertGreaterEqual(time.monotonic() - started, 2.0)
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(child, 0)
 
     def test_a_child_that_does_not_stop_when_asked_is_killed(self):
         child = subprocess.Popen(["bash", "-c", "trap '' TERM; echo ready; sleep 30"], stdout=subprocess.PIPE, text=True)
