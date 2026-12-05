@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -31,9 +32,12 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /** A queue in YouTube or YouTube Music: its [url], and the [songs] it plays, as asked for, those found there. */
@@ -185,10 +189,20 @@ internal class ExactMatcher(
     /** What [target] has for [metadata], telling a song that isn't there from one that couldn't be looked for. */
     suspend fun lookFor(target: MusicService, metadata: MusicMetadata): Match = lookup(target, metadata).match
 
-    /** Recent can supply the retry and its provisional URL if the cache was cleared. */
+    /** Recent can supply the retry and its provisional URL if the cache was cleared. [link] is what was opened, when it was a link. */
     suspend fun lookup(
-        target: MusicService, metadata: MusicMetadata, retry: Retry? = null, provisionalUrl: String? = null
-    ): Lookup = match(target, metadata, retry?.let { SavedAnswer(provisionalUrl, it) }).also { cache?.save() }
+        target: MusicService, metadata: MusicMetadata, retry: Retry? = null, provisionalUrl: String? = null, link: MusicLink? = null
+    ): Lookup = match(target, withDeezerLink(target, metadata, link), retry?.let { SavedAnswer(provisionalUrl, it) }).also { cache?.save() }
+
+    /**
+     * A Deezer artist's link kept with the artist on its way to TIDAL, which finds a Deezer artist by the link's own songs:
+     * Deezer has other artists of most names, as the band Low's. Kept in [MusicMetadata.url], so it's remembered apart from
+     * the name. Only there: a song or an album has its own code, and other apps look for the name, so they share the answer.
+     */
+    private fun withDeezerLink(target: MusicService, metadata: MusicMetadata, link: MusicLink?): MusicMetadata =
+        if (target == MusicService.TIDAL && link != null && isDeezerArtist(link)) metadata.copy(url = link.url) else metadata
+
+    private fun isDeezerArtist(link: MusicLink) = link.service == MusicService.DEEZER && link.type == ItemType.ARTIST
 
     private suspend fun match(target: MusicService, metadata: MusicMetadata, previous: SavedAnswer? = null): Lookup {
         // A playlist whose songs aren't known may be an album put up as one, e.g. a SoundCloud set,
@@ -538,9 +552,13 @@ internal class ExactMatcher(
      * when its length is known, as the same name is often on an edit or another mix of it; or else
      * the first.
      */
-    private fun <T> asLongAs(metadata: MusicMetadata, named: List<T>, lengthMs: (T) -> Long?): T? {
-        val wanted = metadata.linkLengthMs ?: return named.firstOrNull()
-        return named.firstOrNull { found -> lengthMs(found)?.let { kotlin.math.abs(it - wanted) <= SAME_LENGTH_MS } == true } ?: named.firstOrNull()
+    private fun <T> asLongAs(metadata: MusicMetadata, named: List<T>, lengthMs: (T) -> Long?): T? = asLongFirst(metadata, named, lengthMs).firstOrNull()
+
+    /** [named] with those as long as the song first, when its length is known, each in the order found. */
+    private fun <T> asLongFirst(metadata: MusicMetadata, named: List<T>, lengthMs: (T) -> Long?): List<T> {
+        val wanted = metadata.linkLengthMs ?: return named
+        val (asLong, others) = named.partition { found -> lengthMs(found)?.let { kotlin.math.abs(it - wanted) <= SAME_LENGTH_MS } == true }
+        return asLong + others
     }
 
     private suspend fun searchDeezer(metadata: MusicMetadata): List<JSONObject> {
@@ -552,15 +570,25 @@ internal class ExactMatcher(
         return searchDeezer(path, searchQuery(metadata))
     }
 
-    private suspend fun searchDeezer(path: String, query: String): List<JSONObject> {
+    private suspend fun searchDeezer(path: String, query: String): List<JSONObject> =
+        deezer(path, mapOf("q" to query, "limit" to "10")).optJSONArray("data")?.objects().orEmpty()
+
+    /** What Deezer's API answers at [path]. */
+    private suspend fun deezer(path: String, params: Map<String, String> = emptyMap()): JSONObject {
         val url = "https://api.deezer.com/$path".toHttpUrl().newBuilder()
-            .addQueryParameter("q", query)
-            .addQueryParameter("limit", "10")
+            .apply { params.forEach { (name, value) -> addQueryParameter(name, value) } }
             .build()
         val answer = fetchJson(url.toString())
-        // Deezer says it's busy, e.g. over its quota, with an error, not with no results.
-        if (answer.has("error")) throw IOException("Deezer answered ${answer.optJSONObject("error")?.optInt("code")}")
-        return answer.optJSONArray("data")?.objects().orEmpty()
+        // Deezer answers trouble with an error, not with no results. A search's error fails the lookup. For one of a few
+        // albums or songs, see [firstFound]: over its quota or busy (4, 700) fails the lookup, no such thing (800), as an
+        // album taken down, is none for that one, and any other, as a bad request (500), passes that one over.
+        if (answer.has("error")) throw DeezerError(answer.optJSONObject("error")?.optInt("code"))
+        return answer
+    }
+
+    /** Deezer answered its error [code] instead: busy, as over its quota (4, 700), no such thing (800), as an album taken down, or another. */
+    private class DeezerError(val code: Int?) : IOException("Deezer answered $code") {
+        val busy get() = code in DEEZER_BUSY
     }
 
     /**
@@ -645,22 +673,164 @@ internal class ExactMatcher(
         }?.optJSONObject("album")?.let { it.optString("cover_big").ifBlank { null } }
     }
 
-    /** TIDAL's catalogue is the labels' own, so a match by name and artist is the item itself. */
-    private suspend fun findOnTidal(metadata: MusicMetadata): String? {
-        val (kind, path) = when (metadata.type) {
-            ItemType.TRACK -> "tracks" to "track"
-            ItemType.ALBUM -> "albums" to "album"
-            else -> "artists" to "artist"
-        }
-        val named = apis.tidalSearch(kind, searchQuery(metadata)).filter { result ->
-            when (metadata.type) {
-                ItemType.TRACK -> ServiceApis.tidalTrack(result)?.let { matches(metadata, it.title, it.artist) } == true
-                ItemType.ALBUM -> matches(metadata, result.optString("title"), result.optJSONArray("artists").objects().joinToString(", ") { it.optString("name") })
-                else -> matches(metadata, result.optString("name"), "")
-            }
-        }
-        return asLongAs(metadata, named) { it.optLong("duration") * 1000 }?.let { "https://tidal.com/browse/$path/${it.optLong("id")}" }
+    /**
+     * TIDAL's search answers only a signed-in user, but anyone can look up a recording there by its ISRC
+     * and an album by its barcode, which Deezer's search gives. TIDAL's catalogue is the labels' own, so
+     * what it has under them is the item itself. Not on Deezer, or under another code, it may still be on
+     * TIDAL, so none found is searched for there, see [partlyKnown].
+     */
+    private suspend fun findOnTidal(metadata: MusicMetadata): String? = when (metadata.type) {
+        ItemType.TRACK -> findSongOnTidal(metadata)
+        ItemType.ALBUM -> findAlbumOnTidal(metadata)
+        else -> findArtistOnTidal(metadata)
     }
+
+    /**
+     * The most played of TIDAL's copies of the song as long as the link, under any of the likeliest codes. A song is on its own
+     * album and on compilations, each perhaps under a code of its own, and Deezer may list a compilation's first, as it does
+     * for some songs asked from Argentina: TIDAL had only that compilation under its code, so the first code alone opened it.
+     * The codes are asked at once, see [copiesUnder] for how long each is waited for. This is the first thing a try of
+     * [lookUp] does for a TIDAL song, so its start is the try's, and its last call is a tenth of the lookup's time before
+     * the try's own limit.
+     */
+    private suspend fun findSongOnTidal(metadata: MusicMetadata): String? {
+        val lastCall = lookupTime.markNow() + (timeoutMs - timeoutMs / LAST_CALL_PARTS).milliseconds
+        val named = searchDeezer(metadata).filter { matches(metadata, it.optString("title"), it.optJSONObject("artist")?.optString("name").orEmpty()) }
+        val codes = asLongFirst(metadata, named) { it.optLong("duration") * 1000 }.mapNotNull { it.code("isrc") }.distinct()
+        val answers = copiesUnder(codes.take(TIDAL_CODES), lastCall) { isrc -> copiesOnTidal(metadata, isrc) }
+        val copies = answers.flatMap { it.getOrNull().orEmpty() }
+        // None found after one failed is no answer, not "not there", as the one that failed may have been it.
+        if (copies.isEmpty()) answers.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
+        return asLongAs(metadata, mostPlayed(copies)) { it.optLong("duration") * 1000 }?.let { "https://tidal.com/browse/track/${it.optLong("id")}" }
+    }
+
+    /**
+     * What TIDAL has under each of [codes], all asked at once. Until one finds a copy, all are waited for, so only the
+     * lookup's own time limit cuts a slow one off, as on a slow network, where a queue waits longer. Once one has found a
+     * copy, the rest have half the lookup's time to find a more played one, but never past the lookup's [lastCall], so what
+     * was found opens before the lookup gives up. Then they're cut off and count as failed.
+     */
+    private suspend fun copiesUnder(
+        codes: List<String>, lastCall: TimeMark, find: suspend (String) -> List<JSONObject>
+    ): List<Result<List<JSONObject>?>> =
+        coroutineScope {
+            val firstFound = CompletableDeferred<Unit>()
+            val asks = codes.associateWith { code ->
+                async { tried { find(code) }.also { if (!it.getOrNull().isNullOrEmpty()) firstFound.complete(Unit) } }
+            }
+            val cutOff = launch {
+                firstFound.await()
+                delay(minOf((timeoutMs / 2).milliseconds, -lastCall.elapsedNow()))
+                asks.values.forEach { it.cancel() }
+            }
+            asks.map { (code, ask) ->
+                // Joining doesn't throw for an ask that was cut off, only when the whole lookup is.
+                ask.join()
+                if (ask.isCancelled) Result.failure(InterruptedIOException("TIDAL was late for $code")) else ask.await()
+            }.also { cutOff.cancel() }
+        }
+
+    /** TIDAL's copies of the recording [isrc] that are the song by its name and artist. */
+    private suspend fun copiesOnTidal(metadata: MusicMetadata, isrc: String): List<JSONObject> =
+        apis.tidalTracksByIsrc(isrc).filter { item -> ServiceApis.tidalTrack(item)?.let { matches(metadata, it.title, it.artist) } == true }
+
+    private suspend fun findAlbumOnTidal(metadata: MusicMetadata): String? {
+        val named = searchDeezer(metadata).filter { matches(metadata, it.optString("title"), it.optJSONObject("artist")?.optString("name").orEmpty()) }
+        return firstFound(named.take(TIDAL_CODES)) { album ->
+            deezer("album/${album.optLong("id")}").code("upc")?.let { upc ->
+                mostPlayed(apis.tidalAlbumsByUpc(upc)).firstOrNull { item ->
+                    matches(metadata, item.optString("title"), item.optJSONArray("artists").objects().joinToString(", ") { it.optString("name") })
+                }
+            }
+        }?.let { "https://tidal.com/browse/album/${it.optLong("id")}" }
+    }
+
+    /** The ISRC or barcode Deezer gives at [key], without the spaces around it, as TIDAL finds none with them. */
+    private fun JSONObject.code(key: String): String? = nonBlankString(key)?.trim()
+
+    /**
+     * One of the artist's songs' ISRC. A Deezer artist's link gives it by the link's own artist, with no search by the
+     * name. Else it's the first of Deezer's songs found by the name that's theirs, or else, as a name like "Can"
+     * finds others' songs, the most played song of Deezer's artist of that name, see [likeliestArtist].
+     */
+    private suspend fun artistIsrc(metadata: MusicMetadata): String? {
+        val artistId = metadata.url?.let(MusicLinks::linkFor)?.takeIf(::isDeezerArtist)?.id ?: run {
+            searchDeezer("search/track", searchQuery(metadata)).firstNotNullOfOrNull { song ->
+                song.code("isrc")?.takeIf { matches(metadata, song.optJSONObject("artist")?.optString("name").orEmpty(), "") }
+            }?.let { return it }
+            likeliestArtist(searchDeezer(metadata).filter { matches(metadata, it.optString("name"), "") })?.optLong("id")?.toString() ?: return null
+        }
+        val top = deezer("artist/$artistId/top", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0) ?: return albumSongIsrc(artistId)
+        return deezer("track/${top.optLong("id")}").code("isrc")
+    }
+
+    /**
+     * The first song of the first album Deezer lists for the artist, for one it lists no most played songs of, as the band Low
+     * asked from Argentina (2026-11-30), though their albums were all there. An album's songs come with their ISRC.
+     */
+    private suspend fun albumSongIsrc(artistId: String): String? {
+        val album = deezer("artist/$artistId/albums", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0) ?: return null
+        return deezer("album/${album.optLong("id")}/tracks", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0)?.code("isrc")
+    }
+
+    /**
+     * The one of Deezer's [artists] of a name to take: the only one, or the one with at least [FANS_AHEAD] times the fans
+     * of each other, as Deezer doesn't list the likeliest first, as two Lows. A link to the far less known one is far
+     * rarer, though it then opens the famous one. Closer, or with anyone's fans untold, it's none, so TIDAL's search opens.
+     * The fans are read as a Double, as the extension reads them, so a count Deezer might send as 1.5 isn't cut to 1 here.
+     */
+    private fun likeliestArtist(artists: List<JSONObject>): JSONObject? {
+        if (artists.size < 2) return artists.firstOrNull()
+        val ranked = artists.map { artist -> artist to ((artist.opt("nb_fan") as? Number)?.toDouble() ?: return null) }.sortedByDescending { it.second }
+        val (most, next) = ranked
+        return most.first.takeIf { most.second > next.second && most.second >= FANS_AHEAD * next.second }
+    }
+
+    /** An artist by one of their songs: the first artist of that name credited on TIDAL's copies of it, most played first. */
+    private suspend fun findArtistOnTidal(metadata: MusicMetadata): String? {
+        val isrc = artistIsrc(metadata) ?: return null
+        return mostPlayed(apis.tidalTracksByIsrc(isrc)).firstNotNullOfOrNull { item ->
+            item.optJSONArray("artists").objects().firstOrNull { matches(metadata, it.optString("name"), "") }
+        }?.let { "https://tidal.com/browse/artist/${it.optLong("id")}" }
+    }
+
+    /**
+     * What [find] finds for the first of [candidates] it finds anything for, the likeliest first. They're all asked
+     * at once, so the lookup takes as long as the slowest, not as all of them, but the likeliest found still wins
+     * over one that answered sooner. One that fails, as TIDAL failing for one code, is passed over for the next;
+     * but then none found is no answer, as the one that failed may have been it. Deezer without the thing asked,
+     * as an album taken down, is none for that one; Deezer busy fails the rest, as it would fail them too.
+     */
+    private suspend fun <T, R : Any> firstFound(candidates: List<T>, find: suspend (T) -> R?): R? = coroutineScope {
+        val tries = candidates.map { candidate -> async { tried { find(candidate) } } }
+        try {
+            var failure: Throwable? = null
+            for (tried in tries) {
+                val answer = tried.await()
+                val error = answer.exceptionOrNull()
+                if (error is DeezerError && error.busy) throw error
+                answer.getOrNull()?.let { return@coroutineScope it }
+                failure = failure ?: error
+            }
+            failure?.let { throw it }
+            null
+        } finally {
+            // What's still asked is no longer needed.
+            tries.forEach { it.cancel() }
+        }
+    }
+
+    /** What [find] found, or none when Deezer hasn't got what it asked, or what failed it. */
+    private suspend fun <R> tried(find: suspend () -> R?): Result<R?> = try {
+        Result.success(find())
+    } catch (e: IOException) {
+        if (e is DeezerError && e.code == DEEZER_NO_DATA) Result.success(null) else Result.failure(e)
+    } catch (e: JSONException) {
+        Result.failure(e)
+    }
+
+    /** [items] with TIDAL's most played first: a song is on its own album and on compilations, and its album's is played most. */
+    private fun mostPlayed(items: List<JSONObject>): List<JSONObject> = items.sortedByDescending { it.optInt("popularity") }
 
     /**
      * Spotify's search needs an account, but ListenBrainz knows which Spotify songs go by a name, and
@@ -2638,11 +2808,14 @@ internal class ExactMatcher(
         return sharesLead(artist, SongNames.artists(metadata.artist), leadArtists(metadata.artist))
     }
 
-    /** As [matches], loosely: a guest both credits feature still leads neither, if the leads are in one script. */
+    /**
+     * The same words, and an artist of the song's, or a lead's name written inside a lead's: "Randy" for "Randy Nota
+     * Loca". A guest both credits feature still leads neither, if the leads are in one script.
+     */
     private fun looselyMatches(metadata: MusicMetadata, name: String, artist: String): Boolean =
-        SongNames.wordsMatch(name, metadata.title) && SongNames.artistInside(artist, metadata.artist) &&
-            (SongNames.artistInside(SongNames.withoutGuests(artist), metadata.artist) ||
-                SongNames.artistInside(artist, SongNames.withoutGuests(metadata.artist)) ||
+        SongNames.wordsMatch(name, metadata.title) && SongNames.leadInside(artist, metadata.artist) &&
+            (SongNames.leadInside(SongNames.withoutGuests(artist), metadata.artist) ||
+                SongNames.leadInside(artist, SongNames.withoutGuests(metadata.artist)) ||
                 !leadsInOneScript(leadArtists(artist), leadArtists(metadata.artist)))
 
     internal companion object {
@@ -2661,6 +2834,25 @@ internal class ExactMatcher(
 
         /** How many of the Spotify songs ListenBrainz knows by a name are read to find the one. */
         const val SPOTIFY_PAGES = 6
+
+        /** How many of the recordings or albums Deezer finds by a name are looked up on TIDAL by their code, the likeliest first. */
+        const val TIDAL_CODES = 3
+
+        /** A lookup of TIDAL's codes makes its last call one of this many parts of the lookup's time before its limit. */
+        const val LAST_CALL_PARTS = 10
+
+        /**
+         * How many times the fans of each other artist of a name on Deezer the one taken for it must have. Measured live on
+         * 2026-11-30, the right one had at least 500 times each other's in Can, Yello, Ride and Lamb, and the band Low 345
+         * times the Low a reviewer saw listed first.
+         */
+        private const val FANS_AHEAD = 100L
+
+        /** Deezer's errors for over its quota and for busy: any other question fails too, so they fail the lookup. */
+        private val DEEZER_BUSY = setOf(4, 700)
+
+        /** Deezer's error for no such thing, as an album taken down that its search still lists. */
+        private const val DEEZER_NO_DATA = 800
 
         /** How long ChatGPT has to pick a song, after the searches it picks from; it takes a few seconds. */
         const val PICK_TIMEOUT_MS = 8_000L
@@ -2839,10 +3031,12 @@ internal fun canBeMissing(target: MusicService, item: MusicMetadata): Boolean =
 
 /**
  * The apps where a song not found may still be there: on Bandcamp, SoundCloud and Audiomack only its
- * artist's own page or a verified account counts, ListenBrainz doesn't know every Spotify song, and Presto Music
- * may find more than one edition of the same album.
+ * artist's own page or a verified account counts, ListenBrainz doesn't know every Spotify song, TIDAL is
+ * looked up by the codes Deezer gives, and Presto Music may find more than one edition of the same album.
  */
-private val partlyKnown = setOf(MusicService.BANDCAMP, MusicService.SOUNDCLOUD, MusicService.AUDIOMACK, MusicService.SPOTIFY, MusicService.PRESTO_MUSIC)
+private val partlyKnown = setOf(
+    MusicService.BANDCAMP, MusicService.SOUNDCLOUD, MusicService.AUDIOMACK, MusicService.SPOTIFY, MusicService.TIDAL, MusicService.PRESTO_MUSIC
+)
 
 /** [name] with what's in brackets put as a space, of any kind a title uses: "Song (An Endless Song (1987))" is "Song  ". */
 internal fun outsideBrackets(name: String) = replacingBracketTags(name, "([（【「『［", ")]）】」』］", " ")

@@ -352,6 +352,66 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    fun aCreditsGuestIsCutAfterANumberToo() {
+        assertEquals("Fake Band 9", SongNames.withoutGuests("Fake Band 9 feat. Corvo"))
+        assertEquals("Fake Band 9", SongNames.withoutGuests("Fake Band 9 ft. Corvo"))
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band (feat. Corvo)"))
+        // A title still keeps what follows a number, as main reads it, for "6 ft. Under" (TitlesAgainstMainTest).
+        assertEquals("Song 2 feat. Corvo", SongNames.withoutFeaturing("Song 2 feat. Corvo"))
+    }
+
+    @Test
+    fun aGuestInsideALongerNameIsNoLeadInsideIt() {
+        // Leads, each written inside the other's, as artistInside takes them.
+        assertTrue(SongNames.leadInside("Corvo", "Corvo Lantern"))
+        assertTrue(SongNames.leadInside("Corvo Lantern", "Corvo"))
+        // A later name of a list counts only by its whole name, as it may be a guest: the shorter name or the longer.
+        assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Duo, Corvo"))
+        assertFalse(SongNames.leadInside("Fake Duo, Corvo", "Corvo Lantern"))
+        assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Duo & Corvo"))
+        assertTrue(SongNames.leadInside("Corvo", "Fake Duo, Corvo"))
+        assertFalse(SongNames.leadInside("Randy", "Alex Gargolas, Randy Nota Loca"))
+        for (join in listOf(", ", " & ", " x ", " and ")) {
+            assertFalse(join, SongNames.leadInside("Corvo", "Fake Duo${join}Corvo Lantern"))
+            assertFalse(join, SongNames.leadInside("Fake Duo${join}Corvo Lantern", "Corvo"))
+            assertTrue(join, SongNames.leadInside("Corvo", "Corvo Lantern${join}Fake Duo"))
+            assertTrue(join, SongNames.leadInside("Corvo Lantern${join}Fake Duo", "Corvo"))
+            assertTrue(join, SongNames.leadInside("Corvo Lantern", "Fake Duo${join}Corvo Lantern"))
+            assertTrue(join, SongNames.leadInside("Fake Duo${join}Corvo Lantern", "Corvo Lantern"))
+        }
+        // A list joined by a word, on the shorter side: its later name is a later name there too.
+        assertFalse(SongNames.leadInside("Fake Duo and Corvo", "Corvo Lantern"))
+        assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Duo and Corvo"))
+        // A first name too short to say anything leaves the whole credit, written inside the longer name as one.
+        assertTrue(SongNames.leadInside("Al & Bobby", "Al-Bobby Band"))
+        assertTrue(SongNames.leadInside("Al-Bobby Band", "Al & Bobby"))
+        // A first name that reads as nothing, as an emoji or "!!!", leaves the later name a later name.
+        assertFalse(SongNames.leadInside("Corvo Lantern", "🎸, Corvo"))
+        assertFalse(SongNames.leadInside("🎸 & Corvo", "Corvo Lantern"))
+        assertFalse(SongNames.leadInside("Corvo Lantern", "!!!, Corvo"))
+        assertFalse(SongNames.leadInside("!!!, Corvo", "Corvo Lantern"))
+        assertTrue(SongNames.leadInside("Corvo", "!!!, Corvo"))
+        // A guest counts by its whole name only (Issue #1355).
+        assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band feat. Corvo"))
+        assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band (feat. Corvo)"))
+        assertFalse(SongNames.leadInside("Other Band ft. Corvo Lantern", "Corvo"))
+        assertTrue(SongNames.leadInside("Corvo", "Fake Band feat. Corvo"))
+        assertTrue(SongNames.leadInside("Fake Band feat. Corvo Lantern", "Fake Bandits feat. Corvo"))
+        // A lead that ends in a number has its guest too: a credit has no feet.
+        assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band 9 feat. Corvo"))
+        assertFalse(SongNames.leadInside("Corvo", "Fake Band 9 feat. Corvo Lantern"))
+        assertFalse(SongNames.leadInside("Corvo", "Fake Band 9 ft. Corvo Lantern"))
+        assertTrue(SongNames.leadInside("Corvo", "Fake Band 9 feat. Corvo"))
+        // A duo with a guest is the duo written as one name: the same name once the guest is cut, however short.
+        assertTrue(SongNames.leadInside("Al & Bo feat. Corvo", "Al-Bo"))
+        assertTrue(SongNames.leadInside("Al-Bo", "Al & Bo feat. Corvo"))
+        // As artistInside: no name to look for is in nothing; nothing to look in has everything.
+        assertFalse(SongNames.leadInside("", "Corvo"))
+        assertTrue(SongNames.leadInside("Corvo", ""))
+        assertFalse(SongNames.leadInside("Ana", "Ana Lantern"))
+    }
+
+    @Test
     fun titlesWithoutLettersAreTheSameByTheirNotesAlone() {
         assertTrue(SongNames.wordsMatch("小幸运 (电影《我的少女时代》主题曲)", "小幸运"))
         // Said in a note this doesn't know the words of, it's still a note.
