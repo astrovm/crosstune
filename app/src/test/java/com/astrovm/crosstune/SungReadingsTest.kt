@@ -326,14 +326,21 @@ class SungReadingsTest {
     }
 
     @Test
-    fun anEarlierNoneIsOnlyLookedAtSoItIsNotKeptOnAsUsed() = runBlocking {
-        val cache = LookupCache(File(folder.root, "sung-passed.json"), Dispatchers.Unconfined)
-        cache.put(key(SungReadings.CACHE_VERSION - 1), "[]")
-        cache.put("other", "[]")
+    fun anEarlierNoneIsOnlyLookedAtAndTheAnswerUsedCountsAsUsed() = runBlocking {
+        val earlier = key(SungReadings.CACHE_VERSION - 1)
         fake.handler = site(listOf("/lyric/ab0001/" to "Band"), mapOf("/lyric/ab0001/" to page))
-        SungReadings(fake.client(), cache, Dispatchers.Unconfined).of(song, lines, read())
-        // The none passed over stays the longest unused, so it goes first, and isn't pinned for a song kept offline.
-        assertEquals(listOf(key(SungReadings.CACHE_VERSION - 1), "other", key(SungReadings.CACHE_VERSION)), cache.entries().map { it.first })
+        // The none passed over was only looked at: it stays the longest unused, as it would not once read as used.
+        val passed = LookupCache(File(folder.root, "sung-passed.json"), Dispatchers.Unconfined)
+        passed.put(earlier, "[]")
+        passed.put("other", "[]")
+        SungReadings(fake.client(), passed, Dispatchers.Unconfined).of(song, lines, read())
+        assertEquals(listOf(earlier, "other", key(SungReadings.CACHE_VERSION)), passed.entries().map { it.first })
+        // The readings used are read as used: they're the newest now.
+        val used = LookupCache(File(folder.root, "sung-used.json"), Dispatchers.Unconfined)
+        used.put(earlier, """[[0,"都会","まち"]]""")
+        used.put("other", "[]")
+        SungReadings(fake.client(), used, Dispatchers.Unconfined).of(song, lines, read())
+        assertEquals(listOf("other", earlier), used.entries().map { it.first })
     }
 
     @Test
