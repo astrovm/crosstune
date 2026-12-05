@@ -1828,8 +1828,9 @@ class LyricsFinderTest {
         // An accent written apart from its letter is one kept: nothing was lost.
         netEaseLostAccents(byWord("rabote\u0301"), lines)
         assertEquals("Wir machen das\nMa und gro\nAse iPhone rabote\u0301", words(song))
-        // Untimed lines are read whole, but for their tags; a part's name in brackets opens a line that's sung.
-        netEaseLostAccents("[10000,3000](10000,600,0)Ase (10600,600,0)gro (11200,600,0)asi (11800,600,0)aqu (12400,600,0)tu", "[ar: Åse]\nHey groß\n[Chorus: Ana] así [oh]\n[Spoken: aquí]\n[artist: Åse [live]]\n[ar: Ana] tú [oh]")
+        // Untimed lines are read whole, but for their tags; a part's name in brackets opens a line that's sung. A sung
+        // line closes them, as lines like "Label: name" at the end are credits.
+        netEaseLostAccents("[10000,3000](10000,600,0)Ase (10600,600,0)gro (11200,600,0)asi (11800,600,0)aqu (12400,600,0)tu", "[ar: Åse]\nHey groß\n[Chorus: Ana] así [oh]\n[Spoken: aquí]\n[artist: Åse [live]]\n[ar: Ana] tú [oh]\nYa")
         assertEquals("Ase groß así aquí tú", words(song))
     }
 

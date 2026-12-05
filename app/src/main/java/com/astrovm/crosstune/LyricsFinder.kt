@@ -353,7 +353,7 @@ private fun LyricLine.respelled(spelling: (String) -> String?): LyricLine {
     var at = 0
     val respelled = words.map { word ->
         val start = at.also { at += word.text.length }
-        word.copy(text = spelled.replace(word.text) { run ->
+        word.copy(text = spelled.replaceEach(word.text) { run ->
             val whole = !inWord(joined, start + run.range.first - 1) && !inWord(joined, start + run.range.last + 1)
             run.value.takeUnless { whole } ?: spelling(run.value) ?: run.value
         })
