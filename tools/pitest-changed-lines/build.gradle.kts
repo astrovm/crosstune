@@ -21,3 +21,10 @@ dependencies {
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(17)
 }
+
+// The exclusions that name a line are checked against the app's code on that line, so a line that moved fails here.
+tasks.test {
+    val app = rootProject.layout.projectDirectory.dir("app/src/main/java/com/astrovm/crosstune")
+    inputs.dir(app).withPropertyName("appSources").withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("appSources", app.asFile.path)
+}
