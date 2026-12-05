@@ -46,3 +46,16 @@ jobs:
           else
             python3 scripts/cache-prune/prune_caches.py
           fi
+
+      # Only CI's run on main saves the Gradle dependencies every job starts from. When GitHub has evicted them, or
+      # a month starts with none, this starts that run, so pull requests don't resolve from the network until a merge.
+      - name: Start CI on main when its Gradle dependencies are gone
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' }}
+        run: |
+          if [ "$DRY_RUN" = true ]; then
+            python3 scripts/cache-prune/warm_caches.py --dry-run
+          else
+            python3 scripts/cache-prune/warm_caches.py
+          fi

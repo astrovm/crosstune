@@ -61,27 +61,36 @@ def gh_json(*args: str):
     )
 
 
-def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument(
-        "--dry-run", action="store_true", help="say what would go, delete nothing"
-    )
-    args = parser.parse_args(argv)
+def default_branch() -> str:
+    """The repository's default branch, by its name."""
+    return gh_json("api", "repos/{owner}/{repo}")["default_branch"]
+
+
+def all_caches() -> list[dict]:
+    """Every cache of the repository, as the API lists them."""
     pages = gh_json(
         "api",
         "--paginate",
         "--slurp",
         "repos/{owner}/{repo}/actions/caches?per_page=100",
     )
-    caches = [cache for page in pages for cache in page["actions_caches"]]
+    return [cache for page in pages for cache in page["actions_caches"]]
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument(
+        "--dry-run", action="store_true", help="say what would go, delete nothing"
+    )
+    args = parser.parse_args(argv)
+    caches = all_caches()
     open_pulls = {
         pull["number"]
         for pull in gh_json(
             "pr", "list", "--state", "open", "--limit", "1000", "--json", "number"
         )
     }
-    default_branch = gh_json("api", "repos/{owner}/{repo}")["default_branch"]
-    gone = to_delete(caches, open_pulls, f"refs/heads/{default_branch}")
+    gone = to_delete(caches, open_pulls, f"refs/heads/{default_branch()}")
     for cache in gone:
         print(
             f"{'would delete' if args.dry_run else 'deleting'} {cache['size_in_bytes'] // 2**20} MB {cache['ref']} {cache['key']}"
