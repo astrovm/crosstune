@@ -235,10 +235,15 @@ class ScreenOverlaysTest {
     fun inTheCoverASheetPulledDownThenBackUpStaysOpenAndScrollsOnAfter() {
         coverSheet()
         val open = top("Line 0")
-        // Down a little from the top of its lines, then back up past where it started, let go slowly.
+        // Down a little from the top of its lines: the sheet follows the finger.
         compose.onNodeWithText("Line 2").performTouchInput {
             down(center)
             repeat(STEPS) { moveBy(Offset(0f, 2f), delayMillis = 100) }
+        }
+        compose.waitForIdle()
+        assertTrue(top("Line 0") > open)
+        // Then back up past where it started, let go slowly.
+        compose.onNodeWithText("Line 2").performTouchInput {
             repeat(STEPS * 2) { moveBy(Offset(0f, -4f), delayMillis = 100) }
             up()
         }

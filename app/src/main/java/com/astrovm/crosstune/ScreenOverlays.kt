@@ -75,7 +75,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /*
@@ -339,7 +338,8 @@ private class SheetPull(private val scope: CoroutineScope) {
      */
     fun letGo(velocity: Float, far: Float, flick: Float, gone: () -> Unit) {
         val out = velocity >= flick || (velocity > -flick && down >= far)
-        settling = scope.launch {
+        settling?.cancel()
+        scope.launchKept({ settling = it }) {
             animate(down, if (out) tall else 0f, velocity) { value, _ -> down = value }
             if (out) {
                 gone()
