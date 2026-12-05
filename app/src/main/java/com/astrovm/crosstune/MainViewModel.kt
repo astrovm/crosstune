@@ -2425,12 +2425,21 @@ internal class MainViewModel(
      * Opens the player on [next], the song its app went on to. Words that closed to this player as its app went on to
      * what names no song, e.g. an ad or a station's talk, come back with it. Anything else opened since, a song's card or
      * another song, opened another player or none, and in practice no player goes on. Words open over this one follow
-     * what plays, so they go on to [next] as well, see [watchNext].
+     * what plays, so they go on to [next] as well, see [watchNext]. Out of sight with no words floating, the player keeps
+     * them for when Crosstune is back, see [wordsBackInSight], as nothing is looked up or heard meanwhile.
      */
     private fun openNext(player: PlayerState, next: Heard.Song) {
         val wordsBack = next.app == player.app && player.wordsBackUntilMs?.let { SystemClock.elapsedRealtime() <= it } == true
-        openPlayer(next.metadata, next.app ?: player.following?.appPackage ?: player.app, played = true)
-        if (wordsBack) showLyricsFor(next.metadata, playing = true)
+        val later = wordsBack && nextPaused
+        openPlayer(next.metadata, next.app ?: player.following?.appPackage ?: player.app, played = true, wordsBackUntilMs = player.wordsBackUntilMs.takeIf { later })
+        if (wordsBack && !later) wordsGoOnTo(next)
+    }
+
+    /** The player's song, which its app went on to while Crosstune was out of sight, gets the words it kept for it, once. */
+    private fun wordsBackInSight() {
+        val player = uiState.player?.takeIf { !it.songless && it.wordsBackUntilMs != null } ?: return
+        uiState = uiState.copy(player = player.copy(wordsBackUntilMs = null))
+        wordsGoOnTo(Heard.Song(player.song, null, app = player.app))
     }
 
     /**
@@ -4242,8 +4251,12 @@ internal class MainViewModel(
         val source = playback?.takeIf { it.hasAccess() && !nextPaused } ?: return
         val queue = if (followingRadioLyrics) snapshotFlow { uiState.playingUnnamed?.confirmedQueueSong } else flowOf(null)
         viewModelScope.launchKept({ nextJob = it }) {
+            // The app the song shown plays in, as seen here: following it for its words may not have started yet, as it
+            // waits for them to be found.
+            var playedIn = playedPackage
             combine(source.follow(song), source.nowPlayingUpdates(), source.unnamedUpdates(), queue, ::Next).collectLatest { next ->
                 val app = next.app
+                app?.appPackage?.let { playedIn = it }
                 if (app?.clock?.playing == true) shownPlayed = true
                 // Practice moves the music app from song to song, which the words stay out of.
                 if (uiState.practice != null) return@collectLatest
@@ -4255,7 +4268,8 @@ internal class MainViewModel(
                 // packages are of sessions seen playing, so the app is installed and is the same one only by its package. A
                 // station whose queue the words follow is no app's song, so there's none to go on from; nor is there while
                 // what names no song plays, as a named one would play first. What says nothing at all is a gap, not a thing played.
-                val nameless = next.unnamed?.takeIf { it.app == playedPackage && !it.name.isNullOrBlank() }
+                // Floating over the app, the words are all there is to see of Crosstune: they stay until the next song.
+                val nameless = next.unnamed?.takeIf { !wordsFloat && it.app == playedIn && !it.name.isNullOrBlank() }
                     ?: return@collectLatest showNextLyrics(song, next.playing, next.queued)
                 // Between two songs an app may say the next one's title alone for a moment: only what it still says after that
                 // is what it went on to. Anything new it says meanwhile starts this again.
@@ -4282,8 +4296,7 @@ internal class MainViewModel(
     private fun showNextLyrics(song: MusicMetadata, playing: Heard.Song?, queued: MusicMetadata?) {
         if (playing != null) {
             if (sameSong(playing.metadata, song)) return
-            remember(playing)
-            showLyricsFor(playing.metadata, playing = true)
+            wordsGoOnTo(playing)
         } else if (queued != null) {
             if (RadioGarden.sameSong(queued, song)) return
             heardSong = null
@@ -4291,6 +4304,22 @@ internal class MainViewModel(
             remember(Heard.Song(queued, appleMusicId = null))
             showQueueLyrics(queued)
         }
+    }
+
+    /** The words go on to [playing], the song their app went on to, which joins Recent. */
+    private fun wordsGoOnTo(playing: Heard.Song) {
+        remember(playing)
+        showLyricsFor(playing.metadata, playing = true)
+    }
+
+    /** Set while the words float over other apps, where they're all there is of Crosstune to see. */
+    private var wordsFloat = false
+
+    /** The words start or stop [floating] over other apps; stopped, what the app went on to meanwhile catches up. */
+    fun floatWords(floating: Boolean) {
+        val stopped = wordsFloat && !floating
+        wordsFloat = floating
+        if (stopped) uiState.lyricsFor?.let(::watchNext)
     }
 
     /** Crosstune went out of sight with no words floating: the words stay on the song they show until it's back. */
@@ -4307,7 +4336,7 @@ internal class MainViewModel(
     fun resumeFollowingNext() {
         if (!nextPaused) return
         nextPaused = false
-        uiState.lyricsFor?.let(::watchNext)
+        uiState.lyricsFor?.let(::watchNext) ?: wordsBackInSight()
         hearSinging()
     }
 
@@ -6159,7 +6188,7 @@ internal class MainViewModel(
         const val MAX_GAP_MS = 60_000L
         /**
          * How long the app the words follow has to stay on what names no song before the words go: an app may say the next
-         * song's title alone for a moment between two songs. A guess, not measured: about twice the moment [Playback] gives
+         * song's title alone for a moment between two songs. A guess, not measured: about twice the moment [MediaSessionPlayback] gives
          * a session to name what it said the clock of, itself a guess. Too short only costs words that come back with the
          * next song, see [openNext].
          */

@@ -226,6 +226,7 @@ class MainActivity : ComponentActivity() {
         override fun closed() {
             coverUp = false
             floatingOverApps = false
+            viewModel.floatWords(false)
             viewModel.uncover()
             viewModel.pauseListeningAlong()
             viewModel.pauseFollowingNext()
@@ -1065,6 +1066,7 @@ class MainActivity : ComponentActivity() {
         floatedWhenBack = false
         coverUp = false
         floatingOverApps = true
+        viewModel.floatWords(true)
         viewModel.uncover()
         FloatingLyricsService.start(this, floatingHost)
         moveTaskToBack(true)
@@ -1112,6 +1114,7 @@ class MainActivity : ComponentActivity() {
         }
         coverUp = false
         floatingOverApps = false
+        viewModel.floatWords(false)
         viewModel.uncover()
         viewModel.resumeListeningAlong()
         viewModel.resumeFollowingNext()
