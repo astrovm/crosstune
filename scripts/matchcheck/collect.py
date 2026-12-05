@@ -12,6 +12,10 @@ OUT/raw, so replay.py can serve it again without the network.
 With --native-artist, search by the US title and a native-store artist, to exercise names written
 otherwise. Songs without another artist name are skipped.
 
+Run it from a home connection. YouTube Music gives a datacenter IP, as a cloud machine has, no song
+rows: its song search answers "No results" to every query. So when the first searches all come back
+with an empty songs shelf, it stops and says so.
+
 Nothing is sent but searches by an artist's or a song's name.
 """
 import argparse
@@ -46,6 +50,8 @@ YTM_SONGS = "EgWKAQIIAWoKEAoQAxAEEAkQBQ=="
 YTM_VIDEOS = "EgWKAQIQAWoKEAoQAxAEEAkQBQ=="
 YTM_CLIENT = {"clientName": "WEB_REMIX", "clientVersion": "1.20240101.01.00", "hl": "en"}
 STORES = ["JP", "KR", "TW"]
+# Song searches answered with an empty songs shelf, and none with a row, before it stops: from a datacenter IP every one is.
+EMPTY_SHELVES_TO_STOP = 5
 
 
 def fetch(out, url, body=None, pause=0.0):
@@ -82,6 +88,21 @@ def ytm(out, query, params):
     return fetch(out, YTM_SEARCH, {"context": {"client": YTM_CLIENT}, "query": query, "params": params}, pause=0.5)
 
 
+def song_rows(answer):
+    """How many song rows a YouTube Music search answer holds: none for "No results"."""
+    if isinstance(answer, dict):
+        return ("musicResponsiveListItemRenderer" in answer) + sum(song_rows(value) for value in answer.values())
+    if isinstance(answer, list):
+        return sum(song_rows(value) for value in answer)
+    return 0
+
+
+def no_song_rows(searched):
+    """Why it stops, when YouTube Music gave no song row to any of the [searched] song searches."""
+    return (f"YouTube Music gave no song rows for any of the {searched} songs searched. It gives none to a datacenter IP, "
+            "as a cloud machine has. Collect from a home connection, into a new OUT folder: OUT/raw keeps these empty answers.")
+
+
 def deezer(out, query):
     """Deezer's track search, asked as the app asks it: "title artist", ten results."""
     asked = urllib.parse.urlencode({"q": query, "limit": 10})
@@ -115,6 +136,7 @@ def main():
     args = parser.parse_args()
     os.makedirs(os.path.join(args.out, "raw"), exist_ok=True)
     songs = []
+    searched = shelved = 0
     for artist in ARTISTS:
         us = [r for r in apple_search(args.out, artist, "US") if r.get("kind") == "song"]
         native = {}
@@ -153,6 +175,11 @@ def main():
             song["deezerArtists"] = [{"id": a.get("id"), "name": a.get("name")} for a in (artists or [])]
             query = f"{song['title']} {song['askedArtist']}"
             songs_answer = ytm(args.out, query, YTM_SONGS)
+            if songs_answer is not None:
+                searched += 1
+                shelved += song_rows(songs_answer) > 0
+                if not shelved and searched >= EMPTY_SHELVES_TO_STOP:
+                    sys.exit(no_song_rows(searched))
             videos_answer = ytm(args.out, query, YTM_VIDEOS)
             song["ytmSongs"] = songs_answer is not None and "contents" in songs_answer
             song["ytmVideos"] = videos_answer is not None and "contents" in videos_answer
@@ -161,6 +188,8 @@ def main():
             song["deezer"] = [{"title": d.get("title"), "title_short": d.get("title_short"), "title_version": d.get("title_version"), "artist": d.get("artist", {}), "album": d.get("album", {}), "duration": d.get("duration")} for d in (found or [])]
             song["query"] = query
             songs.append(song)
+    if searched and not shelved:
+        sys.exit(no_song_rows(searched))
     with open(os.path.join(args.out, "songs.json"), "w", encoding="utf-8") as kept:
         json.dump(songs, kept, ensure_ascii=False, indent=1)
     print(f"{len(songs)} songs", file=sys.stderr)

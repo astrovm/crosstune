@@ -1,0 +1,105 @@
+{
+  "data": [
+    {
+      "id": 725971,
+      "title": "Can't Stop",
+      "isrc": "USWB10201694",
+      "duration": 269,
+      "artist": {
+        "id": 182,
+        "name": "Red Hot Chili Peppers"
+      }
+    },
+    {
+      "id": 61424044,
+      "title": "Can't Hold Us (feat. Ray Dalton)",
+      "isrc": "GMM881200002",
+      "duration": 258,
+      "artist": {
+        "id": 152291,
+        "name": "Macklemore"
+      }
+    },
+    {
+      "id": 2523359991,
+      "title": "Can’t Catch Me Now (from The Hunger Games: The Ballad of Songbirds & Snakes)",
+      "isrc": "USUG12307028",
+      "duration": 205,
+      "artist": {
+        "id": 11152580,
+        "name": "Olivia Rodrigo"
+      }
+    },
+    {
+      "id": 3979667941,
+      "title": "Dan",
+      "isrc": "USUM72600188",
+      "duration": 306,
+      "artist": {
+        "id": 11819131,
+        "name": "Noah Kahan"
+      }
+    },
+    {
+      "id": 630085472,
+      "title": "Cannibal",
+      "isrc": "USRC11000876",
+      "duration": 194,
+      "artist": {
+        "id": 280627,
+        "name": "Ke$ha"
+      }
+    },
+    {
+      "id": 106506516,
+      "title": "Can't Feel My Face",
+      "isrc": "USUG11500741",
+      "duration": 215,
+      "artist": {
+        "id": 4050205,
+        "name": "The Weeknd"
+      }
+    },
+    {
+      "id": 702421822,
+      "title": "LA CANCIÓN",
+      "isrc": "USUM71911618",
+      "duration": 242,
+      "artist": {
+        "id": 4860761,
+        "name": "J. Balvin"
+      }
+    },
+    {
+      "id": 576178922,
+      "title": "Candy Cane Lane",
+      "isrc": "USAT21704211",
+      "duration": 212,
+      "artist": {
+        "id": 3469,
+        "name": "Sia"
+      }
+    },
+    {
+      "id": 65245760,
+      "title": "Can You Feel My Heart",
+      "isrc": "GBARL1202415",
+      "duration": 227,
+      "artist": {
+        "id": 12874,
+        "name": "Bring Me The Horizon"
+      }
+    },
+    {
+      "id": 630827272,
+      "title": "Can't Tell Me Nothing",
+      "isrc": "USUM70739239",
+      "duration": 274,
+      "artist": {
+        "id": 230,
+        "name": "Kanye West"
+      }
+    }
+  ],
+  "total": 300
+}

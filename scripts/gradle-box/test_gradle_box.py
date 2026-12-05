@@ -3,6 +3,7 @@ import contextlib
 import gzip
 import hashlib
 import os
+import select
 import shlex
 import shutil
 import signal
@@ -182,6 +183,23 @@ class GradleBoxTest(unittest.TestCase):
             self.assertLess(time.monotonic(), deadline, f"{name} never showed up")
             time.sleep(0.02)
 
+    def said(self, process, words):
+        """Reads what a build says until it says `words`. A build says it waits before it waits, so it waits from here.
+
+        A wait of a fixed time instead lets a build on a busy machine come too late to wait at all. Read from the pipe
+        itself, so communicate() later gets the rest.
+        """
+        heard = b""
+        deadline = time.monotonic() + 20
+        while words.encode() not in heard:
+            ready, _, _ = select.select([process.stdout], [], [], max(deadline - time.monotonic(), 0))
+            self.assertTrue(ready, f"never said {words!r}, only: {heard.decode(errors='replace')}")
+            more = os.read(process.stdout.fileno(), 4096)
+            self.assertTrue(more, f"ended without saying {words!r}, only: {heard.decode(errors='replace')}")
+            heard += more
+        # A read can end inside a character that takes several bytes.
+        return heard.decode(errors="replace")
+
     def hold(self, run):
         (self.dir / f"hold.{run}").touch()
         self.addCleanup(lambda: (self.dir / f"hold.{run}").unlink(missing_ok=True))
@@ -313,6 +331,8 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
         self.assertIn("--memory-swap", command)
         self.assertIn(self.image(), command)
         self.assertNotIn("/usr/bin/git", command)
+        self.assertNotIn("GRADLE_BOX_AMD64_ON_ARM", command)
+        self.assertNotIn("MALLOC_ARENA_MAX", command)
         self.assertTrue(command.endswith(
             f"bash {self.checkout('a')}/scripts/gradle-box/in-box.sh ./gradlew --no-daemon :app:assembleDebug --stacktrace"), command)
         mounted = [part.split(":")[0] for part in command.split() if part.startswith("/") and ":" in part]
@@ -381,13 +401,12 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
         first = self.start("first", "help")
         self.wait_for("started.first")
         second = self.start("second", "help")
-        time.sleep(0.5)
+        self.said(second, "waiting, 1 ahead of you")
         self.assertFalse((self.dir / "started.second").exists())
         self.release("first")
         first.communicate(timeout=20)
         output, _ = second.communicate(timeout=20)
         self.assertEqual(second.returncode, 0, output)
-        self.assertIn("waiting, 1 ahead of you", output)
         self.assertTrue((self.dir / "started.second").exists())
 
     def test_builds_start_in_the_order_they_asked(self):
@@ -395,9 +414,9 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
         first = self.start("first", "help")
         self.wait_for("started.first")
         second = self.start("second", "second")
-        time.sleep(0.5)
+        self.said(second, "waiting, 1 ahead of you")
         third = self.start("third", "third")
-        time.sleep(0.5)
+        self.said(third, "waiting, 2 ahead of you")
         self.release("first")
         for box in (first, second, third):
             box.communicate(timeout=20)
@@ -450,13 +469,12 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
         first = self.start("first", "help", slots="2", checkout="shared")
         self.wait_for("started.first")
         second = self.start("second", "help", slots="2", checkout="shared")
-        time.sleep(0.5)
+        self.said(second, "checkout is already in use")
         self.assertFalse((self.dir / "started.second").exists())
         self.release("first")
         first.communicate(timeout=20)
         output, _ = second.communicate(timeout=20)
         self.assertEqual(0, second.returncode, output)
-        self.assertIn("checkout is already in use", output)
 
     def test_a_build_cannot_overtake_a_ticket_before_it_is_published(self):
         publish = self.dir / "hold-publish"
@@ -799,13 +817,12 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         old.write_text(f"1\n{root}\n")
         box = self.start("second", "help", slots="2", checkout="shared")
         try:
-            time.sleep(0.5)
+            self.said(box, "checkout is already in use")
             self.assertFalse((self.dir / "started.second").exists())
         finally:
             old.unlink(missing_ok=True)
         output, _ = box.communicate(timeout=20)
         self.assertEqual(0, box.returncode, output)
-        self.assertIn("checkout is already in use", output)
 
     def test_also_checkout_overlap_waits_in_both_directions(self):
         for first_also in (True, False):
@@ -817,13 +834,12 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
             first = self.start(first_name, *first_args, "help", slots="2", checkout="other" if first_also else "shared")
             self.wait_for("started." + first_name)
             second = self.start(second_name, *second_args, "help", slots="2", checkout="shared" if first_also else "other")
-            time.sleep(0.5)
+            self.said(second, "checkout is already in use")
             self.assertFalse((self.dir / ("started." + second_name)).exists())
             self.release(first_name)
             first.communicate(timeout=20)
             output, _ = second.communicate(timeout=20)
             self.assertEqual(0, second.returncode, output)
-            self.assertIn("checkout is already in use", output)
 
     def test_two_slots_build_at_once_each_with_its_own_gradle_home(self):
         self.hold("first")
@@ -844,12 +860,11 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         first = self.start("first", "help", slots="2", GRADLE_BOX_MEMORY="100000")
         self.wait_for("started.first")
         second = self.start("second", "help", slots="2", GRADLE_BOX_MEMORY="100000")
-        time.sleep(0.5)
+        self.said(second, "waiting, 1 ahead of you")
         self.assertFalse((self.dir / "started.second").exists())
         self.release("first")
         first.communicate(timeout=20)
-        output, _ = second.communicate(timeout=20)
-        self.assertIn("waiting, 1 ahead of you", output)
+        second.communicate(timeout=20)
         self.assertTrue((self.dir / "started.second").exists())
 
     def test_builds_run_side_by_side_while_what_they_ask_for_fits(self):
@@ -861,7 +876,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         second = self.start("second", "help", slots=None, GRADLE_BOX_MEMORY="16")
         self.wait_for("started.second")
         third = self.start("third", "help", slots=None, GRADLE_BOX_MEMORY="32")
-        time.sleep(0.5)
+        self.said(third, "waiting, 2 ahead of you")
         self.assertFalse((self.dir / "started.third").exists())
         self.release("first")
         first.communicate(timeout=20)
@@ -869,8 +884,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.release("second")
         self.release("third")
         second.communicate(timeout=20)
-        output, _ = third.communicate(timeout=20)
-        self.assertIn("waiting, 2 ahead of you", output)
+        third.communicate(timeout=20)
 
     def test_a_small_build_waits_behind_a_big_one_that_asked_first(self):
         for run in ("first", "big", "small"):
@@ -878,9 +892,9 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         first = self.start("first", "help", slots=None, GRADLE_BOX_MEMORY="32")
         self.wait_for("started.first")
         big = self.start("big", "help", slots=None, GRADLE_BOX_MEMORY="32")
-        time.sleep(0.3)
+        self.said(big, "waiting, 1 ahead of you")
         small = self.start("small", "help", slots=None, GRADLE_BOX_MEMORY="8")
-        time.sleep(0.5)
+        self.said(small, "waiting, 2 ahead of you")
         # It would fit beside the first, and then the big one would never get its turn.
         self.assertFalse((self.dir / "started.small").exists())
         self.assertFalse((self.dir / "started.big").exists())
@@ -923,7 +937,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         fits.communicate(timeout=20)
         self.assertTrue((self.dir / "started.fits").exists())
         waits = self.start("waits", "help", slots=None, GRADLE_BOX_MEMORY="33")
-        time.sleep(0.5)
+        self.said(waits, "waiting, 1 ahead of you")
         self.assertFalse((self.dir / "started.waits").exists())
         old.unlink()
         waits.communicate(timeout=20)
@@ -992,6 +1006,21 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         output, _ = box.communicate(timeout=20)
         self.assertEqual(3, box.returncode, output)
         self.assertEqual("built\n", output)
+
+    def test_in_the_box_an_amd64_box_on_apple_silicon_says_when_it_runs_through_qemu(self):
+        cpuinfo = self.dir / "cpuinfo"
+        for processor, on_arm, told in (("VirtualApple", "1", False), ("Intel(R) Xeon(R)", "1", True), ("Intel(R) Xeon(R)", None, False)):
+            with self.subTest(processor=processor, on_arm=on_arm):
+                cpuinfo.write_text(f"processor\t: 0\nmodel name\t: {processor} @ 2.50GHz\n")
+                extra = {"GRADLE_BOX_CPUINFO": str(cpuinfo), "GRADLE_BOX_CGROUP": str(self.cgroup)}
+                if on_arm:
+                    extra["GRADLE_BOX_AMD64_ON_ARM"] = on_arm
+                box = self.start_script(BOX.with_name("in-box.sh"), "sh", "-c", "echo built; exit 3", **extra)
+                output, _ = box.communicate(timeout=20)
+                self.assertEqual(3, box.returncode, output)
+                self.assertTrue(output.endswith("built\n"), output)
+                self.assertEqual(told, "runs this amd64 box through qemu, about 4 times slower than through Rosetta" in output, output)
+                self.assertEqual(told, "rosetta = true under [machine] in containers.conf" in output, output)
 
     def test_in_the_box_a_stop_reaches_the_build(self):
         self.box_memory(waited_s=0)
@@ -1126,6 +1155,22 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertIn(f"-v {linux_sdk}:{linux_sdk}:ro", run)
         self.assertIn(f"ANDROID_HOME={linux_sdk}", run)
         self.assertNotIn(f"-v {self.sdk}:", run)
+        self.assertIn("-e GRADLE_BOX_AMD64_ON_ARM=1", run)
+        self.assertIn("-e MALLOC_ARENA_MAX=2", run)
+
+    def test_an_intel_mac_runs_the_box_as_it_is_with_nothing_of_apple_silicons(self):
+        self.tool("uname", 'case "$1" in -s) echo Darwin;; -m) echo x86_64;; esac\n')
+        # An Intel Mac's sysctl knows no such name.
+        self.tool("sysctl", "exit 1\n")
+        box = self.start("a", "help", FAKE_NO_IMAGE="1")
+        output, _ = box.communicate(timeout=20)
+        self.assertEqual(box.returncode, 0, output)
+        image, run = self.asked()
+        for command in (image, run):
+            self.assertNotIn("--platform", command)
+            self.assertNotIn("-amd64", command)
+        self.assertNotIn("GRADLE_BOX_AMD64_ON_ARM", run)
+        self.assertNotIn("MALLOC_ARENA_MAX", run)
 
     def test_the_sdk_override_applies_when_each_checkout_names_a_host_sdk(self):
         roots = (self.checkout("a"), self.checkout("b"))
@@ -1167,7 +1212,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         first = self.start("first", "help")
         self.wait_for("started.first")
         second = self.start("second", "help")
-        time.sleep(0.5)
+        self.said(second, "waiting, 1 ahead of you")
         self.assertFalse((self.dir / "started.second").exists())
         self.release("first")
         output, _ = first.communicate(timeout=20)

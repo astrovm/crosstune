@@ -62,7 +62,7 @@
   "privacy_link": "Datenschutzerklärung",
   "language_label": "Sprache",
   "privacy_title": "Datenschutzerklärung von Crosstune",
-  "updated": "Zuletzt aktualisiert: 24. November 2026",
+  "updated": "Zuletzt aktualisiert: 30. November 2026",
   "short_h2": "Kurz gesagt",
   "short_items": [
     "Kein Konto, keine Werbung, keine Analysen.",
@@ -100,7 +100,7 @@
     ],
     [
       "p",
-      "Um den Song eines Links zu benennen, liest Crosstune dessen öffentliche Seite oder API bei dem Dienst, von dem er stammt: Spotify, YouTube, YouTube Music, Apple Music, Deezer, TIDAL, SoundCloud, Bandcamp, Audiomack, Presto Music, Shazam oder Google, und lädt sein Cover. Um ihn in einer anderen App zu öffnen, gehen Titel und Künstler an die Suche dieser App. Ist diese Suche nicht sicher, gehen sie auch an die Suchen von Apple und Deezer. Deezer kann auch den Künstlernamen allein erhalten, um den Künstler zu identifizieren. Bei Spotify gehen sie an ListenBrainz und der Name des Künstlers an MusicBrainz, und die öffentlichen Spotify-Seiten werden gelesen. „Alle abspielen“ und „Zufallsmix“ machen das für jeden Song, und YouTube erstellt die Playlist aus den gefundenen Videos. Ein Songname, den du eintippst, geht an die Suchen von Deezer und Apple. Ein eigenes Ziel erhält die Suchbegriffe in der Adresse, die du einrichtest. Um ein Album in Presto Music zu finden, sendet die Android-App den Albumtitel und den Künstler an die Such-API von Presto Music. Apple kann auch Titel und Künstler eines Suchergebnisses erhalten, um dieselbe Aufnahme zu prüfen. MusicBrainz kann den Künstlernamen erhalten, um andere Namen desselben Künstlers zu prüfen."
+      "Um den Song eines Links zu benennen, liest Crosstune dessen öffentliche Seite oder API bei dem Dienst, von dem er stammt: Spotify, YouTube, YouTube Music, Apple Music, Deezer, TIDAL, SoundCloud, Bandcamp, Audiomack, Presto Music, Shazam oder Google, und lädt sein Cover. Um ihn in einer anderen App zu öffnen, gehen Titel und Künstler an die Suche dieser App. Ist diese Suche nicht sicher, gehen sie auch an die Suchen von Apple und Deezer. Deezer kann auch den Künstlernamen allein erhalten, um den Künstler zu identifizieren. Für TIDAL gehen sie stattdessen an die Suche von Deezer, und TIDAL erhält den ISRC des Songs oder den Barcode des Albums. Bei Spotify gehen sie an ListenBrainz und der Name des Künstlers an MusicBrainz, und die öffentlichen Spotify-Seiten werden gelesen. „Alle abspielen“ und „Zufallsmix“ machen das für jeden Song, und YouTube erstellt die Playlist aus den gefundenen Videos. Ein Songname, den du eintippst, geht an die Suchen von Deezer und Apple. Ein eigenes Ziel erhält die Suchbegriffe in der Adresse, die du einrichtest. Um ein Album in Presto Music zu finden, sendet die Android-App den Albumtitel und den Künstler an die Such-API von Presto Music. Apple kann auch Titel und Künstler eines Suchergebnisses erhalten, um dieselbe Aufnahme zu prüfen. MusicBrainz kann den Künstlernamen erhalten, um andere Namen desselben Künstlers zu prüfen."
     ],
     [
       "p",
@@ -168,7 +168,7 @@
     ],
     [
       "p",
-      "Die Erweiterung für Chrome, Edge, Brave und Firefox funktioniert nur auf den unterstützten Musikseiten. Sie sendet Titel und Künstler eines Links dorthin, wohin es die App tut, und, nur solange ihre Songtext-Leiste offen ist, an LRCLIB, YouTube Music, NetEase Cloud Music, Letras und Genius. Ihre Einstellungen bleiben im Browser, und sie sendet nichts an den Entwickler."
+      "Die Erweiterung für Chrome, Edge, Brave und Firefox funktioniert nur auf den unterstützten Musikseiten. Sie sendet Titel und Künstler eines Links dorthin, wohin es die App tut, und, nur solange ihre Songtext-Leiste offen ist, an LRCLIB, YouTube Music, NetEase Cloud Music, Letras und Genius. Ist die Übersetzung im Panel an, gehen die Zeilen an Google Translate oder an MyMemory. Eine Zeile, die dein Browser sicher in deiner Sprache erkennt, wird nicht gesendet. Eine Zeile, die er nicht erkennt, wird gesendet, auch wenn sie in deiner Sprache ist. Lateinische Buchstaben werden in deinem Browser berechnet. Ihre Einstellungen bleiben im Browser, und sie sendet nichts an den Entwickler."
     ],
     [
       "h2",

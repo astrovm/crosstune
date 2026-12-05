@@ -69,7 +69,9 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.key
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -1843,15 +1845,28 @@ private fun cardActions(result: MusicMetadata, state: UiState, actions: ScreenAc
 private fun PlayButton(result: MusicMetadata, state: UiState, actions: ScreenActions, visible: Boolean) {
     val main = cardActions(result, state, actions).first()
     val progress = state.queueProgress
+    // While it can't be pressed it's grey as the card's own button is, but solid, as what scrolls under it shows through.
+    val ink = if (main.enabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    val fill = if (main.enabled) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f).compositeOver(MaterialTheme.colorScheme.surface)
+    }
+    // While it finds the songs, it says how far it got.
+    val text = progress?.let { stringResource(R.string.play_all_progress, it.first, it.second) } ?: main.label
+    val said = if (progress == null) main.description else text
     AnimatedVisibility(visible = visible, enter = Motion.appear, exit = Motion.disappear) {
         ExtendedFloatingActionButton(
             onClick = { if (main.enabled) main.onClick() },
+            containerColor = fill,
+            contentColor = ink,
+            // The button's word is hidden from screen readers by the button itself, so the button says what it does.
+            modifier = Modifier.semantics {
+                contentDescription = said
+                if (!main.enabled) disabled()
+            },
             icon = { DestinationIcon(state.resultDestination, state.installed, size = 24.dp) },
-            text = {
-                // While it finds the songs, it says how far it got.
-                val text = progress?.let { stringResource(R.string.play_all_progress, it.first, it.second) } ?: main.label
-                Text(text, modifier = if (progress == null && main.description != text) Modifier.clearAndSetSemantics { contentDescription = main.description } else Modifier)
-            }
+            text = { Text(text) }
         )
     }
 }

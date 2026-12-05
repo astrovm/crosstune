@@ -15,7 +15,9 @@ def cache(id, ref, key, created):
 
 class ToDeleteTest(unittest.TestCase):
     def ids(self, caches, open_pulls=frozenset({1205})):
-        return sorted(c["id"] for c in to_delete(caches, set(open_pulls)))
+        return sorted(
+            c["id"] for c in to_delete(caches, set(open_pulls), "refs/heads/main")
+        )
 
     def test_only_the_newest_codeql_dependencies_of_each_branch_stays(self):
         caches = [
@@ -46,14 +48,41 @@ class ToDeleteTest(unittest.TestCase):
         caches = [
             cache(1, "refs/heads/main", "gradle-build-cache-v2-aa", "10:00"),
             cache(2, "refs/heads/main", "gradle-build-cache-v2-bb", "11:00"),
+            cache(3, "refs/pull/1205/merge", "gradle-home-v2|Linux-X64|test", "11:00"),
             cache(
-                3,
+                4,
+                "refs/pull/1205/merge",
+                "gradle-mirror-dependencies-v3-Linux-2026-11-aa",
+                "11:00",
+            ),
+            # Another Gradle cache of a branch, as setup-java names its own.
+            cache(
+                5,
                 "refs/heads/fix/lyrics-timing",
-                "Linux-jdk21-temurin-gradle-aa",
+                "setup-java-Linux-x64-gradle-aa",
                 "11:00",
             ),
         ]
         self.assertEqual(self.ids(caches), [])
+
+    def test_the_dependency_submissions_gradle_home_goes_from_every_branch_but_the_default(
+        self,
+    ):
+        caches = [
+            cache(
+                1,
+                "refs/heads/fix/lyrics-timing",
+                "Linux-jdk21-temurin-gradle-aa",
+                "11:00",
+            ),
+            cache(
+                2, "refs/heads/mutants/play", "Linux-jdk21-temurin-gradle-aa", "12:00"
+            ),
+            cache(3, "refs/heads/main", "Linux-jdk21-temurin-gradle-aa", "10:00"),
+            cache(4, "refs/heads/fix/lyrics-timing", "kotlinc-aa", "11:00"),
+            cache(5, "refs/pull/1205/merge", "macOS-jdk25-zulu-gradle-bb", "11:00"),
+        ]
+        self.assertEqual(self.ids(caches), [1, 2, 5])
 
 
 if __name__ == "__main__":
