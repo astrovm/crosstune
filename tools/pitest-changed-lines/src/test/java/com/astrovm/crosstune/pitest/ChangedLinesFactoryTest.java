@@ -533,6 +533,46 @@ public class ChangedLinesFactoryTest {
     }
 
     /** The same mutant, on [line] of its file. */
+    private static MutationDetails reading(String owner, String method, String change, int line, int index) {
+        Location location = Location.location(ClassName.fromString(owner), method, "()V");
+        return new MutationDetails(new MutationIdentifier(location, index, "CONDITIONALS_BOUNDARY"), "Readings.kt", change, line, 0);
+    }
+
+    @Test
+    public void onlyTheReadingsMutantsThatChangeNothingAreLeftOut() {
+        String readings = "com/astrovm/crosstune/Readings";
+        String boundary = "changed conditional boundary";
+        String[][] same = {
+            {"okurigana", "685"}, {"okurigana", "688"}, {"mixed", "1010"}, {"mixed", "1015"}, {"knownToday", "833"},
+            {"withGiven", "1142"}, {"findKanji$lambda$1", "2128"}
+        };
+        for (String[] at : same) {
+            assertTrue(at[0], AppMutationExclusions.ignore(reading(readings, at[0], boundary, Integer.parseInt(at[1]), 1)));
+            assertFalse(at[0], AppMutationExclusions.ignore(reading(readings, at[0], boundary, Integer.parseInt(at[1]) + 1, 1)));
+            assertFalse(at[0], AppMutationExclusions.ignore(reading(readings, at[0], "negated conditional", Integer.parseInt(at[1]), 1)));
+        }
+        String added = "Replaced integer addition with subtraction";
+        assertTrue(AppMutationExclusions.ignore(reading(readings, "writtenToday", added, 806, 1)));
+        assertFalse(AppMutationExclusions.ignore(reading(readings, "writtenToday", added, 807, 1)));
+        assertFalse(AppMutationExclusions.ignore(reading(readings, "writtenToday", boundary, 806, 1)));
+        assertTrue(AppMutationExclusions.ignore(reading(readings + "$OldKana", "<init>", boundary, 855, 1)));
+        assertFalse(AppMutationExclusions.ignore(reading(readings + "$OldKana", "<init>", boundary, 856, 1)));
+        assertFalse(AppMutationExclusions.ignore(reading(readings + "$OldKana", "<init>", "negated conditional", 855, 1)));
+        assertFalse(AppMutationExclusions.ignore(reading(readings + "$OldKana", "getLongest", boundary, 855, 1)));
+        // On these lines only the one comparison is left out: the other boundary there changes what is read.
+        assertTrue(AppMutationExclusions.ignore(reading(readings, "spelled", boundary, 985, 57)));
+        assertFalse(AppMutationExclusions.ignore(reading(readings, "spelled", boundary, 985, 61)));
+        assertTrue(AppMutationExclusions.ignore(reading(readings, "spelled", boundary, 988, 110)));
+        assertFalse(AppMutationExclusions.ignore(reading(readings, "spelled", boundary, 988, 57)));
+        assertFalse(AppMutationExclusions.ignore(reading(readings, "spelled", boundary, 989, 110)));
+        assertTrue(AppMutationExclusions.ignore(reading(readings, "said$lambda$3", boundary, 2873, 23)));
+        assertFalse(AppMutationExclusions.ignore(reading(readings, "said$lambda$3", boundary, 2873, 19)));
+        assertFalse(AppMutationExclusions.ignore(reading(readings, "said$lambda$3", boundary, 2874, 23)));
+        // Another class in the file, and another method, keep theirs.
+        assertFalse(AppMutationExclusions.ignore(reading("com/astrovm/crosstune/LineReading", "okurigana", boundary, 685, 1)));
+        assertFalse(AppMutationExclusions.ignore(reading(readings, "isKana", boundary, 2731, 1)));
+    }
+
     private static MutationDetails at(MutationDetails mutation, int line) {
         return new MutationDetails(mutation.getId(), mutation.getFilename(), mutation.getDescription(), line, 0);
     }

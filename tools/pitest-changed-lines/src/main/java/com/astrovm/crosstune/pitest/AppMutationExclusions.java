@@ -203,10 +203,40 @@ final class AppMutationExclusions {
             // Both returns inside the recording's use already return null.
             case "SungWords.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/SingingListener") &&
                 method.equals("hear") && change.startsWith("replaced return value with null") && mutation.getLineNumber() == 131;
+            case "Readings.kt" -> equivalentReadingsMutant(mutation.getClassName().asInternalName(), method, change,
+                mutation.getLineNumber(), mutation.getId().getFirstIndex());
             // Equivalent mutants of the YouTube Music matcher. Each pair of lines is the line on main, then the line with
             // PR #1335's matcher, whose bodies of these methods are the same.
             case "ExactMatcher.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/ExactMatcher") &&
                 equivalentMatcherMutant(method, change, mutation.getLineNumber());
+            default -> false;
+        };
+    }
+
+    private static boolean equivalentReadingsMutant(String owner, String method, String change, int line, int index) {
+        String boundary = "changed conditional boundary";
+        if (owner.equals("com/astrovm/crosstune/Readings$OldKana")) {
+            // The longest word is as long whichever of two as long is kept.
+            return method.equals("<init>") && change.equals(boundary) && line == 855;
+        }
+        if (!owner.equals("com/astrovm/crosstune/Readings")) return false;
+        return switch (method) {
+            // Both dictionaries' pieces cover the whole line and are walked to the same place, so neither list runs out
+            // first, and two ends compared there are never equal.
+            case "okurigana" -> change.equals(boundary) && (line == 685 || line == 688);
+            case "mixed" -> change.equals(boundary) && (line == 1010 || line == 1015);
+            // A start further back leaves no room for a spelling that reaches the kana.
+            case "writtenToday" -> change.equals("Replaced integer addition with subtraction") && line == 806;
+            // A changed kana never starts a word, as that is turned down above, so the word before never ends there.
+            case "knownToday" -> change.equals(boundary) && line == 833;
+            // These change only a word said starting with a long mark, or with a ず or じ spelled づ or ぢ, and no word is.
+            case "spelled" -> change.equals(boundary) && (line == 985 && index == 57 || line == 988 && index == 110);
+            // What is left after a reading's cut joins the brackets before it, written with no reading.
+            case "withGiven" -> change.equals(boundary) && line == 1142;
+            // A kanji found again is found past the one before, never at the start.
+            case "findKanji$lambda$1" -> change.equals(boundary) && line == 2128;
+            // A syllable has no syllable after the last one.
+            case "said$lambda$3" -> change.equals(boundary) && line == 2873 && index == 23;
             default -> false;
         };
     }
