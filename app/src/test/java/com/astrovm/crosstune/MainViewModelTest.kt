@@ -2275,13 +2275,12 @@ class MainViewModelTest {
     }
 
     @Test
-    fun anotherAppOrAnItemThatReportsNoStateNamingTheSongByItsTitleAloneStillTakesUpThePlayer() {
-        // Only YouTube names its song so over an ad. Another app's item by the song's title, as an untagged file after the
-        // tagged one, is what it plays, and so is what reports no state, which has no transport to follow.
-        val files = "org.example.files"
-        val youTube = MusicService.YOUTUBE.packageName
+    fun onlyYouTubeNamingTheSongByItsTitleAloneKeepsThePlayerOnIt() {
+        // Each of YouTube's apps names its song so over an ad. Another app's item by the song's title, as an untagged file
+        // after the tagged one, or YouTube Music's, is what it plays, and so is what reports no state, which has no
+        // transport to follow.
         val song = MusicMetadata("Intro", "Band A")
-        for (next in listOf(Unnamed(files, "Files", "Intro"), Unnamed(youTube, "YouTube", "Intro", reportsState = false))) {
+        fun playerAfter(next: Unnamed): PlayerState? {
             val playback = FakePlayback().apply {
                 access = true
                 playing.value = following(app = next.app)
@@ -2297,8 +2296,17 @@ class MainViewModelTest {
             playback.onThePhone = null
             playback.unnamed.value = next
             idle()
-            assertEquals(next.toString(), next.played, model.uiState.player?.song)
-            assertEquals(true, model.uiState.player?.songless)
+            return model.uiState.player
+        }
+        for (app in MusicService.YOUTUBE.packageNames) {
+            assertEquals(app, song, playerAfter(Unnamed(app, "YouTube", song.title))?.song)
+        }
+        val others = listOf("org.example.files", MusicService.YOUTUBE_MUSIC.packageName).map { Unnamed(it, "Files", song.title) } +
+            Unnamed(MusicService.YOUTUBE.packageName, "YouTube", song.title, reportsState = false)
+        for (next in others) {
+            val player = playerAfter(next)
+            assertEquals(next.toString(), next.played, player?.song)
+            assertEquals(next.toString(), true, player?.songless)
         }
     }
 

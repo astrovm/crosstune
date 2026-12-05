@@ -2425,7 +2425,7 @@ internal class MainViewModel(
      * Opens the player on [unnamed], what an app plays with no song named, e.g. the next station or a file
      * with no tags, when the app went on to it from [song] once it [played]. What reports no state has
      * no transport to follow, even if it has the same title or another session can still be [following].
-     * Only in the player's own app, only when no named song is [playing], and not when it's the title of [song], by its artist.
+     * Only in the player's own app, only when no named song is [playing], and not when YouTube names [song] by its title alone.
      */
     private fun tookUpUnnamed(unnamed: Unnamed?, playing: Heard.Song?, following: Following?, played: Boolean, song: MusicMetadata): Boolean {
         val next = unnamedNext(unnamed, playing, played) ?: return false
