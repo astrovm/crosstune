@@ -212,8 +212,8 @@ class ReadingsTest {
                 assertEquals(text, base, Readings.words(text, Script.JAPANESE).first().lookup)
             }
             assertFalse(Readings.words("ボタンをおせえ", Script.JAPANESE).any { it.lookup == "おそい" })
-            assertEquals("だせる", Readings.words("だせえ服", Script.JAPANESE).first().lookup)
-            assertEquals("dase e fuku", Readings.of(listOf("だせえ服"), Script.JAPANESE).single().romanized)
+            assertEquals("ださい", Readings.words("だせえ服", Script.JAPANESE).first().lookup)
+            assertEquals("dasee fuku", Readings.of(listOf("だせえ服"), Script.JAPANESE).single().romanized)
             assertEquals("majide sugee", Readings.of(listOf("まじですげえ"), Script.JAPANESE).single().romanized)
             // まじ before うぜえ is its own word, and まじう, the dictionary's form of まじ, stays one where it is one.
             assertEquals(listOf("まじ", "うぜえ"), Readings.words("まじうぜえ", Script.JAPANESE).map { it.text })
@@ -392,11 +392,12 @@ class ReadingsTest {
 
     @Test
     fun eeSaidForIiLooksUpTheAdjectiveWithIi() {
-        // Kansai's ええ for いい: かわええ is かわいい, not JMdict's slang かわよい. え said for わ, や or よ stays.
+        // Kansai's ええ for いい: かわええ is かわいい, not JMdict's slang かわよい. え said for わ, や or よ stays,
+        // but a line can't start with a particle, so はええ and よええ are 早い and 弱い.
         val cases = listOf(
             "かわええ" to "かわええ=かわいい", "かわええな" to "かわええ=かわいい|な=な", "かわええ子" to "かわええ=かわいい|子=子",
             "かわえー" to "かわえー=かわいい", "かっこええ" to "かっこええ=かっこいい",
-            "こええ" to "こええ=こわい", "はええ" to "は=は|え=え|え=え", "つええ" to "つええ=つよい", "よええ" to "よ=よ|え=え|え=え",
+            "こええ" to "こええ=こわい", "はええ" to "はええ=はやい", "つええ" to "つええ=つよい", "よええ" to "よええ=よわい",
             "かええ" to "か=か|え=え|え=え"
         )
         fun check() {
@@ -439,26 +440,19 @@ class ReadingsTest {
     @Test
     fun revisedColloquialBoundariesMatchMain() {
         val cases = listOf(
-            "はええ" to "は=は|え=え|え=え",
-            "はええよ" to "は=は|ええ=ええ|よ=よ",
-            "よええ" to "よ=よ|え=え|え=え",
             "俺よええ" to "俺=俺|よ=よ|え=え|え=え",
-            "お前よええな" to "お前=お前|よ=よ|ええ=ええ|な=な",
             "コーヒーがあめえ" to "コーヒー=コーヒー|が=が|あめ=あめ|え=え",
             "犬のなめえ" to "犬=犬|の=の|なめ=なめ|え=え",
             "ぐれえ" to "ぐれ=ぐれる|え=え",
-            "おせえのか" to "おせえ=おせる|の=の|か=か",
             "返事おせえのか" to "返事=返事|おせえ=おせる|の=の|か=か",
             "返事おせえでした" to "返事=返事|おせえ=おせる|でした=です",
             "返事おせえから帰る" to "返事=返事|おせえ=おせる|から=から|帰る=帰る",
             "今日、おせえ" to "今日=今日|おせ=おせる|え=え",
             "このジュースあめえ" to "この=この|ジュース=ジュース|あめ=あめ|え=え",
-            "おせえ返事" to "おせ=おせる|え=え|返事=返事",
             "おせえでした" to "おせえ=おせる|でした=です",
             "あめえのか" to "あめ=あめ|え=え|の=の|か=か",
             "あめえは" to "あめ=あめ|え=え|は=は",
             "おせえを外す" to "おせえ=おせる|を=を|外す=外す",
-            "きめえのいいやつ" to "きめえ=きめる|の=の|いい=いい|やつ=やつ",
             "なめえを教えて" to "なめえ=なめる|を=を|教えて=教える",
             "きたねえ水" to "きた=くる|ね=ね|え=え|水=水",
             "きたねえな" to "きた=くる|ね=ね|え=え|な=な",
@@ -472,14 +466,11 @@ class ReadingsTest {
             "まったくおせえ" to "まったく=まったく|おせ=おす|え=え",
             "本当におせえ" to "本当に=本当に|おせ=おす|え=え",
             "針で、マジいてえ" to "針=針|で=で|マジ=マジ|いて=いる|え=え",
-            "だせえ服" to "だせ=だせる|え=え|服=服",
-            "おい、はええよ" to "おい=おい|は=は|ええ=ええ|よ=よ",
             "一時間ぐれえ待った" to "一時間=一|ぐれえ=ぐれる|待った=待つ",
             "百ぐれえ" to "百=百|ぐれ=ぐれる|え=え",
             "それぐれえなら大丈夫" to "それ=それ|ぐれえ=ぐれる|なら=だ|大丈夫=大丈夫",
             "超くれえ" to "超=超|くれ=くれる|え=え",
             "くれえ部屋" to "くれ=くれる|え=え|部屋=部屋",
-            "おせえから帰る" to "おせえ=おせる|から=から|帰る=帰る",
             "おせえ！早くしろ" to "おせえ=おせる|早く=早い|しろ=する",
             "ああ、なげえ" to "ああ=ああ|なげ=なげる|え=え",
             "このジュースあめー" to "この=この|ジュース=ジュース|あめー=あめ",
@@ -492,6 +483,227 @@ class ReadingsTest {
         check()
         TestUniDic.reading(::check)
     }
+
+    private fun assertReadsInBothModes(cases: List<Pair<String, Pair<String, String>>>) {
+        fun read(line: String) = Readings.of(listOf(line), Script.JAPANESE).single().romanized to
+            Readings.words(line, Script.JAPANESE).joinToString("|") { "${it.text}=${it.lookup}" }
+        for ((line, expected) in cases) {
+            assertEquals(line, listOf(expected, expected), listOf(read(line), TestUniDic.reading { read(line) }))
+        }
+    }
+
+    @Test
+    fun colloquialAdjectivesReadAfterAnAdverbBeforeANounAndBeforeNda() = assertReadsInBothModes(listOf(
+        // After an adverb, the adjective is where the line ends.
+        "めっちゃかわええ" to ("metcha kawaee" to "めっちゃ=めっちゃ|かわええ=かわいい"),
+        "ほんまにかわええ" to ("honma ni kawaee" to "ほんま=ほんま|に=に|かわええ=かわいい"),
+        "いつもかわええ" to ("itsumo kawaee" to "いつも=いつも|かわええ=かわいい"),
+        "やっぱかわええ" to ("yappa kawaee" to "やっぱ=やっぱ|かわええ=かわいい"),
+        "もっとかわええ" to ("motto kawaee" to "もっと=もっと|かわええ=かわいい"),
+        "めっちゃかっこええ" to ("metcha kakkoee" to "めっちゃ=めっちゃ|かっこええ=かっこいい"),
+        "めっちゃ気持ちええ" to ("metcha kimochiee" to "めっちゃ=めっちゃ|気持ちええ=気持ちいい"),
+        // Before a noun, which a command can't take.
+        "君はあめえ奴" to ("kimi wa amee yatsu" to "君=君|は=は|あめえ=あまい|奴=奴"),
+        "君はあめえ人" to ("kimi wa amee hito" to "君=君|は=は|あめえ=あまい|人=人"),
+        "あめえこと" to ("amee koto" to "あめえ=あまい|こと=こと"),
+        "君はおせえこと" to ("kimi wa osee koto" to "君=君|は=は|おせえ=おそい|こと=こと"),
+        "君はうめえこと" to ("kimi wa umee koto" to "君=君|は=は|うめえ=うまい|こと=こと"),
+        "かてえもの" to ("katee mono" to "かてえ=かたい|もの=もの"),
+        "せめえ部屋" to ("semee heya" to "せめえ=せまい|部屋=部屋"),
+        "ひでえ人" to ("hidee hito" to "ひでえ=ひどい|人=人"),
+        "ひでえ話" to ("hidee hanashi" to "ひでえ=ひどい|話=話"),
+        "ひでえこと" to ("hidee koto" to "ひでえ=ひどい|こと=こと"),
+        "おせえ返事" to ("osee henji" to "おせえ=おそい|返事=返事"),
+        "だせえ服" to ("dasee fuku" to "だせえ=ださい|服=服"),
+        "きめえのいいやつ" to ("kimee no ii yatsu" to "きめえ=きもい|の=の|いい=いい|やつ=やつ"),
+        // But a verb's て before a noun, and くれ, which a quantity takes, stay as the dictionary splits them.
+        "ここにいてえ奴" to ("koko ni ite e yatsu" to "ここ=ここ|に=に|いて=いる|え=え|奴=奴"),
+        "これくれえ" to ("kore kure e" to "これ=これ|くれ=くれる|え=え"),
+        // Before the ん that explains, and before more than a particle that ends the sentence.
+        "すげえんだ" to ("sugee nda" to "すげえ=すごい|んだ=ん"),
+        "頭がいてえんだ" to ("atama ga itee nda" to "頭=頭|が=が|いてえ=いたい|んだ=ん"),
+        "頭がいてえんだよ" to ("atama ga itee nda yo" to "頭=頭|が=が|いてえ=いたい|んだ=ん|よ=よ"),
+        "頭がいてえなあ" to ("atama ga itee naa" to "頭=頭|が=が|いてえ=いたい|なあ=なあ"),
+        "頭がいてえから" to ("atama ga itee kara" to "頭=頭|が=が|いてえ=いたい|から=から"),
+        "頭がいてえけど" to ("atama ga iteekedo" to "頭=頭|が=が|いてえけど=いたい"),
+        "頭がいてえし" to ("atama ga iteeshi" to "頭=頭|が=が|いてえし=いたい"),
+        "おせえから帰る" to ("osee kara kaeru" to "おせえ=おそい|から=から|帰る=帰る"),
+        "おせえのか" to ("osee no ka" to "おせえ=おそい|の=の|か=か")
+    ))
+
+    @Test
+    fun kansaiEeIsIiBeforeANounOrEndingAPhrase() = assertReadsInBothModes(listOf(
+        "ええ子" to ("ee ko" to "ええ=いい|子=子"),
+        "ええ人" to ("ee hito" to "ええ=いい|人=人"),
+        "ええ曲" to ("ee kyoku" to "ええ=いい|曲=曲"),
+        "ええ加減" to ("ee kagen" to "ええ=いい|加減=加減"),
+        "どうでもええ" to ("doo demo ee" to "どう=どう|でも=でも|ええ=いい"),
+        "ええやん" to ("eeyan" to "ええやん=いい"),
+        "かっこええやん" to ("kakkoeeyan" to "かっこええやん=かっこいい"),
+        "母はええ人だ" to ("haha wa ee hito da" to "母=母|は=は|ええ=いい|人=人|だ=だ"),
+        // Alone it is yes. And おめえ with ら after it is still you, all of you.
+        "ええ" to ("ee" to "ええ=ええ"),
+        "おめえら" to ("omeera" to "おめえら=お前")
+    ))
+
+    @Test
+    fun aSmallEDrawsOutAShiftedAdjectiveAsAFullOneDoes() = assertReadsInBothModes(listOf(
+        "頭がいてぇ" to ("atama ga itee" to "頭=頭|が=が|いてぇ=いたい"),
+        "すげぇ" to ("sugee" to "すげぇ=すごい"),
+        "やべぇ" to ("yabee" to "やべぇ=やばい"),
+        "まじやべぇ" to ("maji yabee" to "まじ=まじ|やべぇ=やばい"),
+        "うっせぇわ" to ("ussee wa" to "うっせぇ=うっさい|わ=わ"),
+        "うるせぇな" to ("urusee na" to "うるせぇ=うるさい|な=な"),
+        "かっけぇ" to ("kakkee" to "かっけぇ=かっこいい"),
+        // A verb after its place stays the verb, and ぇ said with the kana before it, ちぇ, stays a sound of its own.
+        "ここにいてぇ" to ("koko ni itee" to "ここ=ここ|に=に|いてぇ=いる"),
+        "ちぇっ" to ("che" to "ちぇっ=ちぇっ")
+    ))
+
+    @Test
+    fun haeeAndYoeeAreAdjectivesWhereNoParticleCanStand() = assertReadsInBothModes(listOf(
+        "はええ" to ("haee" to "はええ=はやい"),
+        "はええよ" to ("haee yo" to "はええ=はやい|よ=よ"),
+        "おい、はええよ" to ("oi、 haee yo" to "おい=おい|はええ=はやい|よ=よ"),
+        "足がはええ" to ("ashi ga haee" to "足=足|が=が|はええ=はやい"),
+        "よええ" to ("yoee" to "よええ=よわい"),
+        // よ and や never go after another particle: weak to you.
+        "君によええ" to ("kimi ni yoee" to "君=君|に=に|よええ=よわい")
+    ))
+
+    @Test
+    fun haAfterAParticleItGoesAfterStaysTheTopicBeforeEe() = assertReadsInBothModes(listOf(
+        "君にはええ人" to ("kimi ni wa ee hito" to "君=君|に=に|は=は|ええ=いい|人=人"),
+        "ここではええ" to ("koko de wa ee" to "ここ=ここ|で=で|は=は|ええ=いい"),
+        "今日からはええ子になる" to ("kyoo kara wa ee ko ni naru" to "今日=今日|から=から|は=は|ええ=いい|子=子|に=に|なる=なる"),
+        "見てはええって" to ("mite wa ee tte" to "見て=見る|は=は|ええ=いい|って=って"),
+        "学校へはええ" to ("gakkoo e wa ee" to "学校=学校|へ=へ|は=は|ええ=いい"),
+        "家まではええ" to ("ie made wa ee" to "家=家|まで=まで|は=は|ええ=いい"),
+        "友達とはええ" to ("tomodachi to wa ee" to "友達=友達|と=と|は=は|ええ=いい"),
+        "今日ばかりはええ" to ("kyoo bakari wa ee" to "今日=今日|ばかり=ばかり|は=は|ええ=いい"),
+        "今度こそはええ曲を" to ("kondo koso wa ee kyoku o" to "今度=今度|こそ=こそ|は=は|ええ=いい|曲=曲|を=を"),
+        "この時ばかりはええ" to ("kono toki bakari wa ee" to "この=この|時=時|ばかり=ばかり|は=は|ええ=いい"),
+        "次こそはええ" to ("tsugi koso wa ee" to "次=次|こそ=こそ|は=は|ええ=いい"),
+        "この日ばかりはええ" to ("kono hi bakari wa ee" to "この=この|日=日|ばかり=ばかり|は=は|ええ=いい"),
+        "来世こそはええ人生を" to ("raise koso wa ee jinsee o" to "来世=来世|こそ=こそ|は=は|ええ=いい|人生=人生|を=を"),
+        "今だけはええ" to ("ima dake wa ee" to "今=今|だけ=だけ|は=は|ええ=いい"),
+        "あいつこそはええよ" to ("aitsu koso wa ee yo" to "あいつ=あいつ|こそ=こそ|は=は|ええ=いい|よ=よ"),
+        // は can't go after が, を or も, so there it's 早い.
+        "足がはええ" to ("ashi ga haee" to "足=足|が=が|はええ=はやい"),
+        "今日がはええ" to ("kyoo ga haee" to "今日=今日|が=が|はええ=はやい"),
+        "金をはええ奴" to ("kin o haee yatsu" to "金=金|を=を|はええ=はやい|奴=奴"),
+        "足もはええ" to ("ashi mo haee" to "足=足|も=も|はええ=はやい"),
+        // Nor after でも, さえ, しか, ば, けど, けれど or けれども: even he is quick, if you hurry it's quick, I saw it but
+        // it's quick.
+        "あいつでもはええ" to ("aitsu demo haee" to "あいつ=あいつ|でも=でも|はええ=はやい"),
+        // But でも after a question word means any, and は goes after it when "not" comes next: not just anything is good.
+        "何でもはええわけやない" to ("nan demo wa ee wake ya nai" to "何=何|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
+        "誰でもはええってもんちゃう" to
+            ("dare demo wa ee tte mon chau" to "誰=誰|でも=でも|は=は|ええ=いい|って=って|もん=もん|ちゃう=ちゃう"),
+        "何時でもはええわけやない" to ("nanji demo wa ee wake ya nai" to "何時=何|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
+        "どんな人でもはええわけやない" to
+            ("donna hito demo wa ee wake ya nai" to "どんな=どんな|人=人|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
+        "どいつでもはええわけやない" to ("doitsu demo wa ee wake ya nai" to "どいつ=どいつ|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
+        "なんぼでもはええわけやない" to ("nanbo demo wa ee wake ya nai" to "なんぼ=なんぼ|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
+        "幾らでもはええわけやない" to ("ikura demo wa ee wake ya nai" to "幾ら=幾ら|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
+        "君は何でもはええわけやない" to
+            ("kimi wa nan demo wa ee wake ya nai" to "君=君|は=は|何=何|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
+        // With nothing that says "not", any time is quick: always quick.
+        "何時でもはええ" to ("nanji demo haee" to "何時=何|でも=でも|はええ=はやい"),
+        "いつでもはええな" to ("itsu demo haee na" to "いつ=いつ|でも=でも|はええ=はやい|な=な"),
+        // A question word starts its phrase: the flashy one, the shabby one is quick, even.
+        "派手なんでもはええ" to ("hadena n demo haee" to "派手な=派手|ん=ん|でも=でも|はええ=はやい"),
+        "派手なんでもはええわけやない" to
+            ("hadena n demo haee wake ya nai" to "派手な=派手|ん=ん|でも=でも|はええ=はやい|わけ=わけ|や=や|ない=ない"),
+        "ボロなんでもはええわけやない" to
+            ("boro nan demo haee wake ya nai" to "ボロ=ボロい|なん=なん|でも=でも|はええ=はやい|わけ=わけ|や=や|ない=ない"),
+        "足さえはええよ" to ("ashi sae haee yo" to "足=足|さえ=さえ|はええ=はやい|よ=よ"),
+        "これしかはええ道はない" to ("kore shika haee michi wa nai" to "これ=これ|しか=しか|はええ=はやい|道=道|は=は|ない=ない"),
+        "急げばはええ" to ("isogeba haee" to "急げば=急ぐ|はええ=はやい"),
+        "見たけどはええ" to ("mitakedo haee" to "見たけど=見る|はええ=はやい"),
+        "見たけれどはええ" to ("mitakeredo haee" to "見たけれど=見る|はええ=はやい"),
+        "見たけれどもはええ" to ("mitakeredomo haee" to "見たけれども=見る|はええ=はやい"),
+        // Nor after a topic or the end of a sentence: mom is quick.
+        "母ははええ" to ("haha wa haee" to "母=母|は=は|はええ=はやい"),
+        "そうだよはええ" to ("sooda yo haee" to "そうだ=そう|よ=よ|はええ=はやい")
+    ))
+
+    @Test
+    fun doitsuIsWhichOneNotTheVerbToStepAside() = assertReadsInBothModes(listOf(
+        // IPADIC cuts it in two, どい from どく and つ, and before も it's ど and いつも.
+        "どいつ" to ("doitsu" to "どいつ=どいつ"),
+        "どいつも" to ("doitsu mo" to "どいつ=どいつ|も=も"),
+        "どいつもこいつも" to ("doitsu mo koitsu mo" to "どいつ=どいつ|も=も|こいつ=こいつ|も=も"),
+        // At the end of a line, the tokenizer cuts でも after 誰 too.
+        "どいつでも" to ("doitsu de mo" to "どいつ=どいつ|で=で|も=も"),
+        "誰でも" to ("dare de mo" to "誰=誰|で=で|も=も"),
+        // After a verb, ど is "even though".
+        "待てどいつも" to ("matedo itsumo" to "待てど=待つ|いつも=いつも")
+    ))
+
+    @Test
+    fun haeeBetweenANounWithNoAndANounIsTheAdjective() = assertReadsInBothModes(listOf(
+        "足のはええ奴" to ("ashi no haee yatsu" to "足=足|の=の|はええ=はやい|奴=奴"),
+        "仕事のはええ奴" to ("shigoto no haee yatsu" to "仕事=仕事|の=の|はええ=はやい|奴=奴"),
+        "手のはええ男" to ("te no haee otoko" to "手=手|の=の|はええ=はやい|男=男"),
+        "足のはええのが好き" to ("ashi no haee no ga suki" to "足=足|の=の|はええ=はやい|の=の|が=が|好き=好き"),
+        "足のよええ奴" to ("ashi no yoee yatsu" to "足=足|の=の|よええ=よわい|奴=奴"),
+        // An explaining ん or の after it, or a verb before の, keeps は: that one's fine, is yours fine?, watching is a good
+        // thing.
+        "今のはええんちゃう" to ("ima no wa ee n chau" to "今=今|の=の|は=は|ええ=いい|ん=ん|ちゃう=ちゃう"),
+        "君のはええのだ" to ("kimi no wa ee noda" to "君=君|の=の|は=は|ええ=いい|のだ=の"),
+        "君のはええのか" to ("kimi no wa ee no ka" to "君=君|の=の|は=は|ええ=いい|の=の|か=か"),
+        "君のはええのかよ" to ("kimi no wa ee no ka yo" to "君=君|の=の|は=は|ええ=いい|の=の|か=か|よ=よ"),
+        "君のはええのも" to ("kimi no wa ee no mo" to "君=君|の=の|は=は|ええ=いい|の=の|も=も"),
+        "君のはええのさ" to ("kimi no wa ee no sa" to "君=君|の=の|は=は|ええ=いい|の=の|さ=さ"),
+        "見るのはええこと" to ("miru no wa ee koto" to "見る=見る|の=の|は=は|ええ=いい|こと=こと"),
+        // With no noun after, は is the topic: going is fine, yours is fine.
+        "走るのはええ" to ("hashiru no wa ee" to "走る=走る|の=の|は=は|ええ=いい"),
+        "行くのはええ" to ("iku no wa ee" to "行く=行く|の=の|は=は|ええ=いい"),
+        "君のはええ" to ("kimi no wa ee" to "君=君|の=の|は=は|ええ=いい")
+    ))
+
+    @Test
+    fun noParticleGoesAfterKonoSoYoeeAndHaeeAreAdjectives() = assertReadsInBothModes(listOf(
+        "このよええ心" to ("kono yoee kokoro" to "この=この|よええ=よわい|心=心"),
+        "このはええ" to ("kono haee" to "この=この|はええ=はやい")
+    ))
+
+    @Test
+    fun aOneOrTwoEndingABiggerNumberCountsAsTheRestDo() = assertReadsInBothModes(listOf(
+        "十一人" to ("juu ichinin" to "十=十|一人=一"),
+        "十二人" to ("juu ninin" to "十=十|二人=二"),
+        "百一人" to ("hyaku ichinin" to "百=百|一人=一"),
+        "一人" to ("hitori" to "一人=一人"),
+        "二人" to ("futari" to "二人=二人")
+    ))
+
+    @Test
+    fun aShiftedAdjectiveAfterANounKeepsTheKanaThatCouldBeAParticle() = assertReadsInBothModes(listOf(
+        "今日ねみい" to ("kyoo nemii" to "今日=今日|ねみい=ねむい"),
+        "あいつさみい" to ("aitsu samii" to "あいつ=あいつ|さみい=さむい"),
+        "今日かてえ" to ("kyoo katee" to "今日=今日|かてえ=かたい"),
+        "まじやしい" to ("maji yashii" to "まじ=まじ|やしい=やすい"),
+        // ええ after は is still the word: mother is a good person.
+        "母はええ人" to ("haha wa ee hito" to "母=母|は=は|ええ=いい|人=人")
+    ))
+
+    @Test
+    fun majiBeforeAKanaAdjectiveIsAWordOfItsOwn() = assertReadsInBothModes(listOf(
+        "まじうざい" to ("maji uzai" to "まじ=まじ|うざい=うざい"),
+        "マジうざい" to ("maji uzai" to "マジ=マジ|うざい=うざい"),
+        "まじうざいよ" to ("maji uzai yo" to "まじ=まじ|うざい=うざい|よ=よ"),
+        "うざい" to ("uzai" to "うざい=うざい"),
+        "ださい" to ("dasai" to "ださい=ださい"),
+        "まじう" to ("majiu" to "まじう=まじ")
+    ))
+
+    @Test
+    fun theSkullAloneIsZugaiAsInItsCompounds() = assertReadsInBothModes(listOf(
+        "頭蓋" to ("zugai" to "頭蓋=頭蓋"),
+        "頭蓋の中" to ("zugai no naka" to "頭蓋=頭蓋|の=の|中=中"),
+        "頭蓋骨" to ("zugaikotsu" to "頭蓋骨=頭蓋骨")
+    ))
 
     @Test
     fun shiftedWordsStayAsTheDictionarySplitsThemWhereTheirPlaceDoesNotTell() {
@@ -522,7 +734,7 @@ class ReadingsTest {
             // A verb that helps the one before it: help me, want to keep watching.
             "助けてくれえ" to "助けて=助ける|くれ=くれる|え=え", "見ていてえ" to "見て=見る|いて=いる|え=え",
             // A particle after a noun, before a word: ええ, good.
-            "母はええ人だ" to "母=母|は=は|え=え|え=え|人=人|だ=だ", "俺よ、ええ" to "俺=俺|よ=よ|ええ=ええ",
+            "俺よ、ええ" to "俺=俺|よ=よ|ええ=ええ",
             "犬やええ" to "犬=犬|や=や|え=え|え=え",
             // An interjection drawn out: huh?
             "あれえ？" to "あれ=あれ|え=え", "あれー" to "あれー=あれー",
@@ -2399,13 +2611,20 @@ class ReadingsTest {
     }
 
     @Test
-    fun ambiguousDictionaryWordsStillReadWrongInTheAuditedLyricLines() {
-        fun check(hitokuchi: String) {
-            assertEquals("ひのまるしるしのにりんしゃころがし", Readings.of(listOf("日の丸印の二輪車転がし"), Script.JAPANESE).single().reading)
-            assertEquals(hitokuchi, Readings.words("一口だけで fall in love", Script.JAPANESE).first().reading)
+    fun aMarkAfterANounAndAMouthfulReadAsTheAuditedLyricLinesSingThem() {
+        // 印 after a noun is じるし, as in 矢印, but a word JMdict lists keeps its reading whole; 一口 is ひとくち.
+        fun check() {
+            assertEquals("ひのまるじるしのにりんしゃころがし", Readings.of(listOf("日の丸印の二輪車転がし"), Script.JAPANESE).single().reading)
+            assertEquals("ひとくち", Readings.words("一口だけで fall in love", Script.JAPANESE).first().reading)
+            assertEquals(listOf("hinomaru jirushi", "marujirushi", "hitokuchi dake de"),
+                Readings.of(listOf("日の丸印", "丸印", "一口だけで"), Script.JAPANESE).map { it.romanized })
+            assertEquals(listOf("丸印"), Readings.words("丸印", Script.JAPANESE).map { it.text })
+            // After katakana too, a small one or a long mark at its end; after kana, a number or a particle, it's a mark of its own.
+            assertEquals(listOf("haato jirushi", "sofa jirushi", "koohii jirushi", "maru shirushi", "san shirushi", "haato no shirushi"),
+                Readings.of(listOf("ハート印", "ソファ印", "コーヒー印", "まる印", "三印", "ハートの印"), Script.JAPANESE).map { it.romanized })
         }
-        check("いっくち")
-        TestUniDic.reading { check("ひとくち") }
+        check()
+        TestUniDic.reading(::check)
     }
 
     @Test

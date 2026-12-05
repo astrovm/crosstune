@@ -118,8 +118,9 @@ internal object Readings {
      * 29 to keep object commands before punctuation followed by another clause.
      * 30 to keep object commands across pauses and before spaces.
      * 31 to look up かわええ as かわいい, and read 頭がいてえ as 頭 が いてえ with UniDic.
+     * 32 to read colloquial adjectives before a noun, after an adverb and before んだ, Kansai ええ as いい, まじうざい, 頭蓋 and 一口.
      */
-    const val VERSION = 31
+    const val VERSION = 32
 
     /** The script [lines] are in: any kana is Japanese, as Japanese mixes kana with kanji, which Chinese never does. */
     fun scriptOf(lines: List<String>): Script? {
@@ -194,12 +195,37 @@ internal object Readings {
     // counting something, as 2 in 2人, as its kanji, 二人 ふたり, not a number on its own: they stay as written.
     private fun pieces(line: String): List<Piece> {
         val text = line.mapIndexed { at, c -> NEW_FORMS[c] ?: KANJI_DIGITS[c]?.takeIf { counts(line, at) } ?: c }.joinToString("")
-        val known = okurigana(line, text, ipadicPieces(line, text))
+        val known = okurigana(line, text, whichOne(ipadicPieces(line, text)))
         val other = uniDic
         val mixed = other?.let { mixed(known, uniDicPieces(it, line, text)) } ?: known
         val read = saidAsWritten(modernPieces(splitLeadingLongMarks(line, text, mixed)))
         return nanDa(clauseNan(repeatedKatakanaNanDa(particleBeforeMou(if (other == null) wholeOldKanaWord(line, read) ?: read else read))))
     }
+
+    /**
+     * IPADIC cuts どいつ, which one, wrong: どい, from どく (step aside), and つ, or before も the particle ど and いつも (always).
+     * It's one word, as UniDic has it. After a verb, ど is still "even though": 待てどいつも is waited, always. The で that
+     * follows どい and つ, as in どいつでも, is tagged as a verb's ending, where after 誰 it's a particle.
+     */
+    private fun whichOne(pieces: List<Piece>): List<Piece> = buildList {
+        for (piece in pieces) {
+            val last = lastOrNull()?.surface
+            when {
+                piece.surface == "つ" && last == "どい" ->
+                    set(lastIndex, Piece("どいつ", "どいつ", "名詞", "代名詞", end = piece.end, reader = Reader.RULES))
+                piece.surface == "いつも" && last == "ど" && getOrNull(lastIndex - 1)?.kind !in AFTER_INFLECTED -> {
+                    set(lastIndex, Piece("どいつ", "どいつ", "名詞", "代名詞", end = piece.end - 1, reader = Reader.RULES))
+                    add(Piece("も", "も", "助詞", "係助詞", end = piece.end, reader = Reader.RULES))
+                }
+                piece.surface == "で" && piece.kind == "助動詞" && last == "どいつ" ->
+                    add(Piece("で", "で", "助詞", "格助詞", end = piece.end, reader = Reader.RULES))
+                else -> add(piece)
+            }
+        }
+    }
+
+    /** What ど follows when it's "even though", as in 待てど, 言えど and あらねど. */
+    private val AFTER_INFLECTED = setOf("動詞", "形容詞", "助動詞")
 
     /** The tokenizer can make a single name out of repeated katakana calls. */
     private fun repeatedKatakanaNanDa(pieces: List<Piece>): List<Piece> = buildList {
@@ -1251,6 +1277,9 @@ internal object Readings {
             return Piece(surface + small.surface, kana + drawn, kind, subkind, base, spoken?.plus(drawn), small.end, unread, reader, today, startsCopula)
         }
 
+        /** It written [surface], as the line has it, for what the dictionary or a rule read in its place. */
+        fun spelled(surface: String) = Piece(surface, kana, kind, subkind, base, spoken, end, unread, reader, today, startsCopula)
+
         /** It read [kana], and said [said]. */
         fun reading(kana: String, said: String) =
             Piece(surface, kana, kind, subkind, base, said, end, reader = reader, today = today, startsCopula = startsCopula)
@@ -1346,7 +1375,7 @@ internal object Readings {
 
     private fun phraseEnds(after: List<Piece>): Boolean {
         val next = after.firstOrNull()
-        val endings = setOf("よ", "な", "ね", "ぞ", "ぜ", "わ", "さ", "って", "だろ", "じゃん", "っす")
+        val endings = setOf("よ", "な", "なあ", "ね", "ぞ", "ぜ", "わ", "さ", "って", "だろ", "じゃん", "っす")
         return next == null || (next.surface.none(Char::isLetterOrDigit) && after.drop(1).none { it.surface.any(Char::isLetterOrDigit) }) ||
             (next.surface in endings && after.takeWhile { it.surface.any(Char::isLetterOrDigit) }.all { it.surface in endings })
     }
@@ -1354,12 +1383,36 @@ internal object Readings {
     private fun objectPredicate(ahead: List<Piece>, after: List<Piece>) = objectInClause(ahead) &&
         (phraseEnds(after) || after.firstOrNull()?.surface?.firstOrNull()?.let { !it.isLetterOrDigit() } == true)
 
-    private fun realSplitCanJoin(text: String, first: Piece, ahead: List<Piece>, after: List<Piece>): Boolean {
+    /**
+     * Whether a real split reads as [adjective] where it stands. Kansai's ええ said for いい, かわ ええ or かっこ ええ, is the
+     * adjective wherever it is, as its pieces mean nothing else. A command can't take a noun after it, so before one,
+     * せめえ部屋, the word is the adjective, bar a verb's て, いてえ奴, and くれ, which a quantity can take, これくれえ.
+     * Elsewhere it is when it starts the phrase, or follows its subject, and ends it.
+     */
+    private fun realSplitCanJoin(text: String, first: Piece, ahead: List<Piece>, after: List<Piece>, adjective: Piece): Boolean {
+        if (adjective.base == saidEe(text)) return true
         val before = ahead.lastOrNull()
         val subject = markedSubject(ahead)
         if (text.startsWith("くれ") && !subject) return false
+        if (modifiesNoun(text, first, after.firstOrNull())) return true
         val starts = before == null || before.subkind == "代名詞" || (first.kind != "名詞" && subject && !personSubject(ahead))
-        return starts && phraseEnds(after)
+        return starts && (phraseEnds(after) || (first.kind == "動詞" && goesOn(after)))
+    }
+
+    /** A noun right after [text], bar the ん and の that explain, and a noun said long, あめーちょうだい, candy. */
+    private fun modifiesNoun(text: String, first: Piece, next: Piece?): Boolean {
+        val ending = text.removePrefix(first.surface)
+        return next != null && next.kind == "名詞" && next.surface.any(Char::isLetter) && !explains(next) &&
+            !ending.startsWith("て") && !(first.kind == "名詞" && ending.endsWith("ー"))
+    }
+
+    /** The ん or の of あめえんだ and おせえのか, a noun to the dictionary. */
+    private fun explains(piece: Piece) = piece.surface in setOf("ん", "の") && piece.subkind == "非自立"
+
+    /** What an adjective goes on with but a command can't: an explaining ん or の, or a clause's から, けど or し. */
+    private fun goesOn(after: List<Piece>): Boolean {
+        val next = after.firstOrNull() ?: return false
+        return explains(next) || (next.kind == "助詞" && next.subkind == "接続助詞" && next.surface in setOf("から", "けど", "し"))
     }
 
     private fun shiftedNoun(surface: String): Piece? {
@@ -1372,7 +1425,16 @@ internal object Readings {
         return Piece(surface, hiragana(surface), "名詞", token.partOfSpeechLevel2, token.baseForm, reader = Reader.RULES)
     }
 
-    private fun shiftedAdjective(surface: String): Piece? {
+    /** A colloquial adjective JMdict writes in kana and IPADIC lacks, said as written: まじうざい is まじ うざい, not まじう ざい. */
+    private fun kanaAdjective(surface: String): Piece? =
+        if (surface in shiftedKanaAdjectives && tokenizer.knownWord(surface)?.partOfSpeechLevel1 != "形容詞") {
+            Piece(surface, surface, "形容詞", "自立", surface, reader = Reader.RULES)
+        } else null
+
+    private fun shiftedAdjective(surface: String): Piece? = kanaAdjective(surface) ?: rootAdjective(surface)
+
+    /** The adjective a shifted [surface] says, from the roots its ending can come from. */
+    private fun rootAdjective(surface: String): Piece? {
         for (root in shiftedRoots(surface)) {
             // The adjective itself, not a form of a longer one: かわい is part of かわいい.
             val ipadic = tokenizer.knownWord(root)?.takeIf { it.partOfSpeechLevel1 == "形容詞" && it.baseForm == root }
@@ -1421,21 +1483,95 @@ internal object Readings {
     }
 
     /**
+     * よ, は or や before ええ, as in 友よええ歌 and 母はええ人, where the word before makes it a particle, unless
+     * [cantBeParticle] says it can't be one there.
+     */
+    private fun particleBeforeEe(text: String, first: Piece, ahead: List<Piece>, after: List<Piece>): Boolean =
+        first.kind == "助詞" && first.surface in setOf("よ", "は", "や") && text.removePrefix(first.surface).startsWith("え") &&
+            !cantBeParticle(first, ahead, after)
+
+    /**
+     * Whether [first], a よ, は or や before ええ, can't be a particle after the pieces [ahead] of it, so its kana start a
+     * shifted adjective. It can't start the line, or come after a mark or a word that only goes before a noun (この, そんな,
+     * 大きな): はええ and このよええ are 早い and 弱い. After another particle, only は can, and not after one
+     * [noTopicAfter] names: 足がはええ, 母ははええ and そうだよはええ are 早い, where 君にはええ, 今だけはええ and
+     * この日ばかりはええ are は and ええ. Between a noun and its noun, after の, it's the adjective too: 足のはええ奴 is a
+     * quick guy, where 走るのはええ is は and ええ, and 見るのはええこと is a good thing.
+     */
+    private fun cantBeParticle(first: Piece, ahead: List<Piece>, after: List<Piece>): Boolean {
+        val before = ahead.lastOrNull() ?: return true
+        val betweenNouns = before.surface == "の" && ahead.getOrNull(ahead.lastIndex - 1)?.kind == "名詞" && nounFollows(after)
+        return before.kind == "連体詞" || before.surface.none(Char::isLetterOrDigit) || betweenNouns ||
+            (before.kind == "助詞" && (first.surface != "は" || noTopicAfter(before, ahead, after)))
+    }
+
+    /**
+     * Whether は can't follow [before], the particle last in [ahead]: one in [NO_TOPIC_AFTER], or one tagged only as ending
+     * a sentence (よ, but not か, which is tagged as more, so 何かはええ keeps は). でも after a question word means "any",
+     * and は can follow it, but only when what comes [after] ええ says "not": 何でもはええわけやない and
+     * 誰でもはええってもんちゃう are は and ええ, where いつでもはええな (always quick) and あいつでもはええ are 早い.
+     */
+    private fun noTopicAfter(before: Piece, ahead: List<Piece>, after: List<Piece>): Boolean {
+        val any = before.surface == "でも" && askedBefore(ahead) && saysNot(after)
+        return before.subkind == "終助詞" || (before.surface in NO_TOPIC_AFTER && !any)
+    }
+
+    /**
+     * Whether a question word starts the phrase that ends in the でも last in [ahead]: 何でも, どいつでも, どんな人でも, 何時でも
+     * (何 and 時). The tags can't tell 何 from あいつ, so the words are looked up, in the two pieces before でも. The word
+     * has to start its phrase, after nothing, a mark or a particle (君は何でも, どこの誰でも): 派手なんでも is な and ん, the
+     * flashy one, and ボロなんでも only ends in なん.
+     */
+    private fun askedBefore(ahead: List<Piece>): Boolean = (ahead.lastIndex - 2 until ahead.lastIndex).any { at ->
+        val before = ahead.getOrNull(at - 1)
+        ahead.getOrNull(at)?.surface in QUESTION_WORDS && (before == null || before.kind == "助詞" || before.surface.none(Char::isLetterOrDigit))
+    }
+
+    /** Whether the pieces [after] ええ say "not", as わけやない, ってもんちゃう, もんやない and とは言えない do. */
+    private fun saysNot(after: List<Piece>): Boolean {
+        val next = after.take(2).joinToString("") { it.surface }
+        return NOT_AFTER.any(next::startsWith)
+    }
+
+    /** How what comes after ええ starts when it says "not" about it: わけやない, もんちゃう, って, とは. */
+    private val NOT_AFTER = listOf("わけ", "もん", "って", "とは")
+
+    /**
+     * A noun comes first in [after], as 奴 in 足のはええ奴. Not the ん that explains, 今のはええんちゃう. An の is the ones
+     * only with a case particle after it, 足のはええのが好き. Before のだ, のか and のさ it explains, and ええ says what it is,
+     * so it's いい. Before のは and のも it can be the ones too, but 君のはええのは can be either, so they keep は and ええ.
+     */
+    private fun nounFollows(after: List<Piece>): Boolean {
+        val noun = after.firstOrNull()?.takeIf { it.kind == "名詞" && it.surface != "ん" } ?: return false
+        return noun.surface != "の" || after.getOrNull(1)?.subkind == "格助詞"
+    }
+
+    /**
+     * Particles that は never follows, so はええ after them is 早い: 足がはええ, 金をはええ奴, 足もはええ, 母ははええ,
+     * あいつでもはええ, 足さえはええ, これしかはええ道, 急げばはええ, 見たけどはええ. でも after a question word, "any", is
+     * the one exception: see [noTopicAfter].
+     */
+    private val NO_TOPIC_AFTER = setOf("が", "を", "も", "は", "でも", "さえ", "しか", "ば", "けど", "けれど", "けれども")
+
+    /** Words that ask, which turn a でも after them into "any": 何でも, 誰でも, いつでも, 何時でも, どんな人でも, なんぼでも. */
+    private val QUESTION_WORDS = setOf(
+        "何", "なに", "なん", "ナニ", "誰", "だれ", "ダレ", "いつ", "どこ", "何処", "どれ", "どっち", "どちら", "どなた", "どいつ",
+        "いくら", "幾ら", "なんぼ", "どんな", "どの", "どういう"
+    )
+
+    private fun originalShiftedWordStays(text: String, span: List<Piece>, ahead: List<Piece>, after: List<Piece>) =
+        objectPredicate(ahead, after) || particleBeforeEe(text, span.first(), ahead, after) ||
+            interjectionStays(span.first(), text) || pastVerb(span)
+
+    /**
      * The word [text] over [span] of the dictionary's pieces. A real split stays unless its place marks a
      * phrase-final adjective. Null keeps the dictionary's pieces.
      */
-    private fun particleBeforeEe(text: String, first: Piece): Boolean =
-        first.kind == "助詞" && first.surface in setOf("よ", "は", "や") && text.removePrefix(first.surface).startsWith("え")
-
-    private fun originalShiftedWordStays(text: String, span: List<Piece>, ahead: List<Piece>, after: List<Piece>) =
-        objectPredicate(ahead, after) || particleBeforeEe(text, span.first()) ||
-            dictionaryWordStays(span.first(), ahead.lastOrNull(), text) || pastVerb(span)
-
     private fun shiftedWord(text: String, span: List<Piece>, ahead: List<Piece>, after: List<Piece>): Piece? {
         if (originalShiftedWordStays(text, span, ahead, after)) return null
         val adjective = shiftedAdjective(text)
         if (realSplit(text, span.first())) {
-            return adjective?.takeIf { canShiftAdjective(text, span.first()) && realSplitCanJoin(text, span.first(), ahead, after) }
+            return adjective?.takeIf { canShiftAdjective(text, span.first()) && realSplitCanJoin(text, span.first(), ahead, after, it) }
         }
         // ぐれえ can be a form of ぐれる or ぐらい, so keep the dictionary's split.
         if (adjective?.base == "ぐろい") return null
@@ -1459,30 +1595,31 @@ internal object Readings {
     }
 
     /**
-     * The dictionary's own word at the start of [text] stays: a particle after a noun, where what follows it is a word
-     * too, 母はええ人 is 母は ええ人, not はええ; and an interjection drawn out, あれえ？ and あれー, huh, not あらい.
+     * An interjection drawn out stays: あれえ？ and あれー, huh, not あらい. A particle after a noun doesn't: みい in 今日ねみい
+     * and しい in まじやしい are no words there. The one particle that does stay, は or や before ええ, [particleBeforeEe] keeps.
      */
-    private fun dictionaryWordStays(first: Piece, before: Piece?, text: String): Boolean {
-        val rest = text.drop(first.surface.length)
-        return when (first.kind) {
-            "助詞" -> first.surface != "よ" && before?.kind == "名詞" && tokenizer.knownWord(rest) != null
-            "感動詞" -> rest.all { it in "えー" }
-            else -> false
-        }
-    }
+    private fun interjectionStays(first: Piece, text: String) = first.kind == "感動詞" && text.drop(first.surface.length).all { it in "えー" }
 
     private data class ShiftedMatch(val end: Int, val word: Piece, val particles: List<Piece> = emptyList())
 
-    /** [text] and the first kana of the piece at [end], with the particles the rest of it starts. */
+    /**
+     * [text] and the first kana of the piece at [end], or its first two, with the particles the rest of it starts: the え of
+     * えんだ in すげえんだ, and the ざい of ざいよ in まじうざいよ.
+     */
     private fun shiftedWithParticles(pieces: List<Piece>, at: Int, end: Int, text: String): ShiftedMatch? {
         val piece = pieces[end]
-        if (piece.surface.length <= 1) return null
-        val prefix = text + piece.surface.first()
-        // The particles split after the adjective first: after 抑え, the よ of おせえよな reads as the verb 抑えよ.
-        val suffix = listOfNotNull(shiftedAdjective(prefix)?.base, shiftedNoun(prefix)?.base)
-            .firstNotNullOfOrNull { adjectiveParticles(pieces, end, it, inLine = true) } ?: return null
+        return (1..minOf(2, piece.surface.length - 1)).firstNotNullOfOrNull { cut -> shiftedWithParticles(pieces, at, end, text, cut) }
+    }
+
+    private fun shiftedWithParticles(pieces: List<Piece>, at: Int, end: Int, text: String, cut: Int): ShiftedMatch? {
+        val prefix = text + pieces[end].surface.take(cut)
+        // The particles split after the adjective first: after 抑え, the よ of おせえよな reads as the verb 抑えよ. One IPADIC
+        // lacks, うざい, takes them as 高い does.
+        val adjective = kanaAdjective(prefix)?.let { "高い" } ?: rootAdjective(prefix)?.base
+        val suffix = listOfNotNull(adjective, shiftedNoun(prefix)?.base)
+            .firstNotNullOfOrNull { adjectiveParticles(pieces, end, it, inLine = true, cut = cut) } ?: return null
         val particles = suffix.second.map { token ->
-            Piece(token.surface, hiragana(token.reading), "助詞", token.partOfSpeechLevel2, reader = Reader.RULES)
+            Piece(token.surface, hiragana(token.reading), token.partOfSpeechLevel1, token.partOfSpeechLevel2, token.baseForm, reader = Reader.RULES)
         }
         val after = particles + pieces.drop(end + suffix.first).take(3)
         val word = shiftedWord(prefix, pieces.subList(at, end + 1), pieces.subList(0, at), after) ?: return null
@@ -1518,7 +1655,23 @@ internal object Readings {
         return found
     }
 
-    private fun shiftedAdjectives(pieces: List<Piece>): List<Piece> = buildList {
+    /**
+     * [pieces] with their shifted adjectives read, as written with a small ぇ that draws one out too, すげぇ and
+     * やべぇ, read as すげえ and やべえ: the line keeps its ぇ. A ぇ said with the kana before it, ちぇ, stays.
+     */
+    private fun shiftedAdjectives(pieces: List<Piece>): List<Piece> {
+        val written = pieces.joinToString("") { it.surface }
+        val small = written.indices.filter { written[it] == 'ぇ' && tokenizer.drawsOut(written, it) }.toSet()
+        if (small.isEmpty()) return shiftedRead(pieces)
+        val full = written.mapIndexed { at, c -> if (at in small) 'え' else c }.joinToString("")
+        var at = 0
+        val read = shiftedRead(pieces.map { piece -> piece.spelled(full.substring(at, (at + piece.surface.length).also { at = it })) })
+        at = 0
+        // The rules keep the line's text, so each piece read takes back the line's own spelling where it stands.
+        return read.map { piece -> piece.spelled(written.substring(at, (at + piece.surface.length).also { at = it })) }
+    }
+
+    private fun shiftedRead(pieces: List<Piece>): List<Piece> = kansaiIi(buildList {
         var at = 0
         while (at < pieces.size) {
             val match = shiftedMatch(pieces, at)
@@ -1534,6 +1687,48 @@ internal object Readings {
                 }
             }
         }
+    })
+
+    /**
+     * Kansai's ええ for いい, read and looked up as いい: before a noun, ええ子 and ええ加減; after a particle, ending the
+     * phrase, どうでもええ and これでええ; and where the dictionary takes it for an adjective, ええやん. Alone, or before a
+     * mark, it is yes.
+     */
+    private fun kansaiIi(pieces: List<Piece>): List<Piece> = buildList {
+        var at = 0
+        while (at < pieces.size) {
+            val length = iiAt(pieces, at)
+            if (length == 0) add(pieces[at++]) else {
+                add(Piece("ええ", "ええ", "形容詞", "自立", "いい", reader = Reader.RULES))
+                at += length
+            }
+        }
+    }
+
+    /** How many pieces at [at] are ええ said for いい: the dictionary's one, or two of its fillers, え and え. */
+    private fun iiAt(pieces: List<Piece>, at: Int): Int {
+        val length = eeAt(pieces, at)
+        return if (length == 0 || pieces[at].kind == "形容詞" || iiWhereItStands(pieces, at, length)) length else 0
+    }
+
+    /** How many pieces at [at] spell ええ: the dictionary's adjective or yes, or two of its fillers. */
+    private fun eeAt(pieces: List<Piece>, at: Int): Int {
+        val piece = pieces[at]
+        return when {
+            piece.surface == "ええ" && piece.kind in setOf("形容詞", "感動詞") -> 1
+            piece.surface == "え" && piece.kind == "フィラー" && pieces.getOrNull(at + 1)?.let { it.surface == "え" && it.kind == "フィラー" } == true -> 2
+            else -> 0
+        }
+    }
+
+    /** Whether the ええ of [length] pieces at [at] is いい where it stands: before a noun, or after a particle ending the phrase. */
+    private fun iiWhereItStands(pieces: List<Piece>, at: Int, length: Int): Boolean {
+        val next = pieces.getOrNull(at + length)
+        val before = pieces.getOrNull(at - 1)
+        val nounAfter = next?.kind == "名詞" && next.surface.any(Char::isLetter)
+        val afterParticle = before?.kind == "助詞" && before.surface in setOf("は", "が", "も", "で", "でも") &&
+            phraseEnds(pieces.drop(at + length).take(3))
+        return nounAfter || afterParticle
     }
 
     /**
@@ -1541,25 +1736,32 @@ internal object Readings {
      * [inLine] reads them with the rest of the line after them, as the line tells と quoting, やべえと思った.
      */
     private fun adjectiveParticles(
-        pieces: List<Piece>, start: Int, word: String = "高い", inLine: Boolean = false
+        pieces: List<Piece>, start: Int, word: String = "高い", inLine: Boolean = false, cut: Int = 1
     ): Pair<Int, List<com.atilika.kuromoji.ipadic.Token>>? {
         val suffix = StringBuilder()
         var found: Pair<Int, List<com.atilika.kuromoji.ipadic.Token>>? = null
         val following = pieces.drop(start)
         val candidates = following.take(8).takeWhile { it.surface.all(Char::isLetter) }
         for ((index, piece) in candidates.withIndex()) {
-            suffix.append(if (index == 0) piece.surface.drop(1) else piece.surface)
+            suffix.append(if (index == 0) piece.surface.drop(cut) else piece.surface)
             val rest = if (inLine) following.drop(index + 1).take(4).joinToString("") { it.surface } else ""
             val all = tokenizer.tokenize(word + suffix + rest)
             // The tokens that end where the suffix does, if one does.
             val count = all.runningFold(0) { at, token -> at + token.surface.length }.indexOf(word.length + suffix.length)
             val tokens = all.take(count.coerceAtLeast(0))
-            if (tokens.firstOrNull()?.surface == word && tokens.drop(1).all { it.partOfSpeechLevel1 == "助詞" }) {
+            if (tokens.firstOrNull()?.surface == word && tokens.drop(1).all(::followsShiftedWord)) {
                 found = index + 1 to tokens.drop(1)
             }
         }
         return found
     }
+
+    /**
+     * What can follow a word the rest of its piece starts: a particle; the ん or の that explains, すげえんだ, as the
+     * dictionary reads them after 高い; and a suffix after a noun, ら in おめえら.
+     */
+    private fun followsShiftedWord(token: com.atilika.kuromoji.ipadic.Token) = token.partOfSpeechLevel1 == "助詞" ||
+        (token.partOfSpeechLevel1 == "名詞" && token.partOfSpeechLevel2 in setOf("非自立", "接尾") && token.surface in setOf("ん", "の", "ら", "たち"))
 
     /**
      * Pieces the dictionary splits but that read as one, like 二人, ふたり rather than に and にん, also
@@ -1573,7 +1775,9 @@ internal object Readings {
         for ((index, piece) in pieces.withIndex()) {
             if (index < skipUntil) continue
             val last = out.lastOrNull()
-            val word = last?.let { TOGETHER[(it.surface + piece.surface).map { c -> KANJI_DIGITS[c] ?: c }.joinToString("")] }
+            // A 一 or 二 after a number ends it, so it joins nothing: 十一人 is じゅういちにん, as 十三人 is じゅうさんにん.
+            val word = last?.takeUnless { out.getOrNull(out.lastIndex - 1)?.subkind in NUMBERS }
+                ?.let { TOGETHER[(it.surface + piece.surface).map { c -> KANJI_DIGITS[c] ?: c }.joinToString("")] }
             // 分 after a number after 寸 or 割 is a tenth of it, ぶ: 四寸四分, 五割五分. Elsewhere, minutes.
             val tenth = piece.surface == "分" && last?.subkind in NUMBERS && out.getOrNull(out.lastIndex - 1)?.surface?.lastOrNull()?.let { it in TENTHS } == true
             val count = last?.takeUnless { tenth }?.let { counted(it, piece) }
@@ -1730,6 +1934,12 @@ internal object Readings {
                 // 等 after a verb, an adjective or a particle can't be a name, ひとし: it's など.
                 piece.surface == "等" && piece.kana == "ひとし" && last != null && (last.kind in INFLECTED || last.kind in GRAMMAR) ->
                     out += piece.read("など", "名詞", "一般")
+                // 印 right after a noun is the second half of a word, said with a voice: 日の丸印 ひのまるじるし, as 矢印 やじるし.
+                // A word JMdict lists, 丸印 まるじるし, it reads whole later.
+                piece.surface == "印" && piece.kana == "しるし" && last != null && last.kind == "名詞" && last.subkind !in NUMBERS &&
+                    endsInKanjiOrKatakana(last) && listed.orEmpty()[last.surface + "印"] == null ->
+                    out += piece.read("じるし")
+                SAID_ELSEWHERE[piece.surface]?.first == piece.kana -> out += piece.read(SAID_ELSEWHERE.getValue(piece.surface).second)
                 // An adjective's stem can't go on with て or た: 愛して and 楽して are the verbs, あいして and らくして.
                 last != null && stemOfVerb(last, piece) -> {
                     out[out.lastIndex] = last.read(tokenizer.tokenize(last.surface.dropLast(1)).joinToString("") { hiragana(it.reading ?: it.surface) } + "し", "動詞", "自立")
@@ -2004,7 +2214,10 @@ internal object Readings {
     private fun plosive(kana: String) = if (kana.first() in "はひふへほ") (kana.first() + 2) + kana.drop(1) else kana
 
     /** Whether 側 after [piece] is a side of it: after kanji or katakana, 反対側 and サーバー側, or a way, こっち側. */
-    private fun sideOf(piece: Piece) = piece.surface in SIDES || piece.surface.last().let { isHan(it) || it in 'ァ'..'ヺ' || it == 'ー' }
+    private fun sideOf(piece: Piece) = piece.surface in SIDES || endsInKanjiOrKatakana(piece)
+
+    /** Whether [piece] ends in kanji or katakana, as the first half of a compound does: 反対, サーバー, 日の丸. */
+    private fun endsInKanjiOrKatakana(piece: Piece) = piece.surface.last().let { isHan(it) || it in 'ァ'..'ヺ' || it == 'ー' }
 
     private val NUMBERS = setOf("数", "数詞")
     private const val RUN_INTO = "かきくけこさしすせそたちつてとはひふへほ"
@@ -2021,7 +2234,13 @@ internal object Readings {
     private val AFTER_MINUTES = setOf("後", "前", "間", "半", "以内")
     private val SIDES = setOf("こっち", "そっち", "あっち", "どっち", "こちら", "そちら", "あちら", "どちら", "向こう")
 
-    private val TOGETHER = mapOf("一人" to "ひとり", "二人" to "ふたり")
+    private val TOGETHER = mapOf("一人" to "ひとり", "二人" to "ふたり", "一口" to "ひとくち")
+
+    /**
+     * Words both dictionaries read as one field says them, where people say them another way: 頭蓋 is とうがい in
+     * medicine, but ずがい alone, as in 頭蓋骨, 頭蓋内 and 頭蓋外, and JMdict gives ずがい first.
+     */
+    private val SAID_ELSEWHERE = mapOf("頭蓋" to ("とうがい" to "ずがい"))
 
     /**
      * [read] with [fixes] made: each kanji takes its new reading, on the line and in its kana and
