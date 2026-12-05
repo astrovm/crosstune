@@ -10,6 +10,12 @@ import android.net.Uri
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
+import android.window.BackEvent
+import android.window.OnBackAnimationCallback
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import android.view.View
 import android.view.WindowManager
 import androidx.compose.runtime.snapshots.Snapshot
@@ -85,6 +91,7 @@ class TvPlayTest {
 
     /** Put back after, so other tests still tell the phone as the app does. */
     private val realPhone = MainActivity.phoneFactory
+    private val realTieBack = FloatingLyricsService.tieBack
 
     @Before
     fun setUp() {
@@ -121,6 +128,7 @@ class TvPlayTest {
         MainActivity.hearingFactory = null
         FloatingLyricsService.host = null
         FloatingLyricsService.covering = false
+        FloatingLyricsService.tieBack = realTieBack
         ShadowSettings.setCanDrawOverlays(false)
     }
 
@@ -290,9 +298,14 @@ class TvPlayTest {
         assertTrue(view.dispatchKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0, 0, 0, 0, KeyEvent.FLAG_CANCELED)))
         composeRule.waitForIdle()
         assertTrue(shown("Demo one"))
-        // A whole press goes back, to the player, with its end marked canceled, as that phone sends it.
+        // A whole press with its end marked canceled was pulled back, or given to the window's callback first, which is
+        // how Android 16 marks every Back's end that comes on to a window like this one (Issue #1297).
         assertTrue(view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)))
         assertTrue(view.dispatchKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0, 0, 0, 0, KeyEvent.FLAG_CANCELED)))
+        composeRule.waitForIdle()
+        assertTrue(shown("Demo one"))
+        // A whole press let go goes back, to the player.
+        pressBack(floating.get())
         waitUntil { onPlayer() }
         // And that press is spent: an end alone after it goes nowhere.
         assertTrue(view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)))
@@ -309,6 +322,69 @@ class TvPlayTest {
         composeRule.waitForIdle()
         assertTrue(onPlayer())
         assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+    }
+
+    /** Android's side of the cover's window's Back, from Android 13 on, where it's told of a Back gesture as it goes. */
+    private class BackWindow : OnBackInvokedDispatcher {
+        private val callbacks = mutableListOf<Pair<Int, OnBackInvokedCallback>>()
+
+        override fun registerOnBackInvokedCallback(priority: Int, callback: OnBackInvokedCallback) {
+            callbacks += priority to callback
+        }
+
+        override fun unregisterOnBackInvokedCallback(callback: OnBackInvokedCallback) {
+            callbacks.removeAll { it.second === callback }
+        }
+
+        /** What Android tells of a Back: the last of the highest priority, which from Android 14 on follows the gesture. */
+        private val top get() = callbacks.sortedBy { it.first }.last().second as OnBackAnimationCallback
+
+        /** A Back gesture from the screen's edge, half way across, then [letGo], or pulled back. */
+        fun gesture(letGo: Boolean) {
+            val callback = top
+            callback.onBackStarted(BackEvent(0f, EDGE_Y, 0f, BackEvent.EDGE_LEFT))
+            callback.onBackProgressed(BackEvent(HALF_X, EDGE_Y, 0.5f, BackEvent.EDGE_LEFT))
+            if (letGo) callback.onBackInvoked() else callback.onBackCancelled()
+        }
+
+        private companion object {
+            const val EDGE_Y = 500f
+            const val HALF_X = 300f
+        }
+    }
+
+    /** The cover's window tied to [BackWindow] for its Back, as Android 16 ties it, for Crosstune aims at 36 and up. */
+    private fun backWindow() = BackWindow().also { window -> FloatingLyricsService.tieBack = { _, back -> back.setOnBackInvokedDispatcher(window) } }
+
+    /** Issue #1297: a Back gesture started and pulled back leaves the cover as it was; let go, it goes back once. */
+    @Test
+    fun aBackGesturePulledBackLeavesTheCoverWhereItWas() {
+        val window = backWindow()
+        launch()
+        val floating = playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+        window.gesture(letGo = false)
+        composeRule.waitForIdle()
+        assertTrue(shown("Demo one"))
+        assertFalse(onPlayer())
+        // Let go, it goes back, from the words to the player.
+        window.gesture(letGo = true)
+        waitUntil { onPlayer() }
+        // Android 16 sends the key on after the callback took it, its end marked canceled, which goes back no further.
+        val view = overlays(floating.get()).single()
+        assertTrue(view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)))
+        assertTrue(view.dispatchKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0, 0, 0, 0, KeyEvent.FLAG_CANCELED)))
+        composeRule.waitForIdle()
+        assertTrue(onPlayer())
+        // From the main screen, a gesture pulled back keeps the cover, and one let go closes it, leaving YouTube.
+        window.gesture(letGo = true)
+        waitUntil { !onPlayer() }
+        window.gesture(letGo = false)
+        composeRule.waitForIdle()
+        assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+        window.gesture(letGo = true)
+        waitUntil { shadowOf(floating.get()).isStoppedBySelf }
     }
 
     @Test
@@ -1164,14 +1240,7 @@ class TvPlayTest {
      */
     @Test
     fun onAPhoneASheetOverTheCoverIsDrawnInItRatherThanInAWindowItCantOpen() {
-        playInFront()
-        waitUntil { shadowOf(app).peekNextStartedService() != null }
-        val started = shadowOf(app).nextStartedService
-        checkNotNull(controller) { "Expected controller to be non-null" }.pause().stop()
-        val floating = Robolectric.buildService(FloatingLyricsService::class.java, started).create().startCommand(0, 1)
-        composeRule.waitForIdle()
-        playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
-        waitUntil { shown("Demo one") }
+        val floating = coveredInFront()
         // Any window beside the cover would be one with no token, which Android refuses.
         val windows = { Shadow.extract<ShadowWindowManagerImpl>(floating.get().getSystemService(WindowManager::class.java)).views.size }
         val before = windows()
@@ -1239,7 +1308,96 @@ class TvPlayTest {
         assertFalse(shadowOf(floating.get()).isStoppedBySelf)
     }
 
+    /** On a phone, an app that only plays in front covered, playing, with the song's words over it. */
+    private fun coveredInFront(): ServiceController<FloatingLyricsService> {
+        playInFront()
+        waitUntil { shadowOf(app).peekNextStartedService() != null }
+        val started = shadowOf(app).nextStartedService
+        checkNotNull(controller) { "Expected controller to be non-null" }.pause().stop()
+        val floating = Robolectric.buildService(FloatingLyricsService::class.java, started).create().startCommand(0, 1)
+        composeRule.waitForIdle()
+        playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        waitUntil { shown("Demo one") }
+        return floating
+    }
+
+    /** Issue #1297: a sheet in the cover on a phone has the handle Material's has in Crosstune, and goes swiped down by it. */
+    @Test
+    fun onAPhoneASheetOverTheCoverHasAHandleAndGoesSwipedDown() {
+        val floating = coveredInFront()
+        click(string(R.string.lyrics_about_song))
+        waitUntil { shown(DRAG_HANDLE) }
+        composeRule.onNode(hasContentDescription(DRAG_HANDLE)).performTouchInput { swipeDown(startY = centerY, endY = centerY + SWIPE_PX, durationMillis = SWIPE_MS) }
+        waitUntil { !shown(DRAG_HANDLE) }
+        assertTrue(shown("Demo one"))
+        assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+    }
+
+    /** A TV has no finger to drag a sheet with, so it has no handle. */
+    @Test
+    fun onATvASheetOverTheCoverHasNoHandle() {
+        launch()
+        playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+        click(string(R.string.lyrics_about_song))
+        waitUntil { composeRule.onAllNodes(hasContentDescription(string(R.string.report_problem)) and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
+        assertFalse(shown(DRAG_HANDLE))
+    }
+
+    /** With the cover's Back tied to its window, as on Android 16, a sheet put away gives the remote back to what opened it. */
+    @Test
+    fun onATvASheetOverTheCoverPutAwayByBackThroughItsWindowGivesTheRemoteBack() {
+        val window = backWindow()
+        launch()
+        val floating = playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+        val info = composeRule.onNode(hasContentDescription(string(R.string.lyrics_about_song)))
+        composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
+        info.requestFocus()
+        info.performKeyInput { pressKey(Key.DirectionCenter) }
+        waitUntil { inDialog() }
+        // Pulled back, the sheet stays, the remote in it.
+        window.gesture(letGo = false)
+        composeRule.waitForIdle()
+        assertTrue(inDialog())
+        window.gesture(letGo = true)
+        waitUntil { !inDialog() && composeRule.onAllNodes(hasContentDescription(string(R.string.report_problem)) and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isEmpty() }
+        composeRule.waitForIdle()
+        info.assertIsFocused()
+        assertTrue(shown("Demo one"))
+        assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+    }
+
+    /**
+     * Issue #1297, case 3: the player's menu over the cover is a popup, a window of its own, which takes the Back pressed
+     * on it and closes, leaving the player and the cover as they were.
+     */
+    @Test
+    fun onAPhoneBackOnThePlayersMenuOverTheCoverClosesOnlyTheMenu() {
+        val floating = coveredInFront()
+        pressBack(floating.get())
+        waitUntil { onPlayer() }
+        val windows = { Shadow.extract<ShadowWindowManagerImpl>(floating.get().getSystemService(WindowManager::class.java)).views }
+        val before = windows().size
+        composeRule.onNode(hasContentDescription(string(R.string.more_button))).performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil { shown(string(R.string.copy_link_button)) }
+        val menu = windows().last()
+        assertEquals(before + 1, windows().size)
+        assertEquals(WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL, (menu.layoutParams as WindowManager.LayoutParams).type)
+        assertTrue(menu.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)))
+        assertTrue(menu.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)))
+        waitUntil { !shown(string(R.string.copy_link_button)) }
+        assertTrue(onPlayer())
+        assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+    }
+
     private companion object {
         const val TIMEOUT_MS = 10_000L
+        /** Material's own words for its sheet's handle. */
+        const val DRAG_HANDLE = "Drag handle"
+        const val SWIPE_PX = 900f
+        const val SWIPE_MS = 200L
     }
 }

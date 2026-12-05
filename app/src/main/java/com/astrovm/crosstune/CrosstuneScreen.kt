@@ -590,7 +590,7 @@ internal fun CrosstuneScreen(state: UiState, actions: ScreenActions) {
     LaunchedEffect(moving.targetState) { if (moving.targetState != waiting) waiting = null }
     CompositionLocalProvider(LocalCovers provides actions.covers, LocalMainFocus provides focuses.of(Screen.MAIN)) {
     // Covering another app, the screen is in a service's window, where a dialog's own window would crash Crosstune.
-    WithOverlays(inside = state.phone == Phone.TV || !inAnActivity(), overlays) {
+    WithOverlays(inside = state.phone == Phone.TV || !inAnActivity(), overlays, touch = state.phone != Phone.TV) {
     CompositionLocalProvider(LocalLayerSwipe provides layers) {
     rememberTransition(moving, label = "screen").AnimatedContent(
         transitionSpec = {
