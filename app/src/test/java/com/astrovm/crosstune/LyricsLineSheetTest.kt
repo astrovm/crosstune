@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performSemanticsAction
@@ -347,6 +348,41 @@ class LyricsLineSheetTest {
             state = state.copy(learning = state.learning.copy(lines = listOf(reading)))
             compose.onNode(hasText("nait") and hasAnyAncestor(study)).assertExists()
             compose.onNode(hasText("Save line") and hasClickAction()).assertIsFocused()
+        }
+    }
+
+    @Test
+    fun onATvTheRemoteOnAWordWhenTheLinesReadingsChangeGoesToItsFirstTool() {
+        outOfTouchMode {
+            val first = LineReading(listOf(Ruby("Night", "nait"), Ruby(" "), Ruby("sky", "skai")), "nait skai", "nait skai")
+            open(base(Learning(readings = true, lines = listOf(first))).copy(phone = Phone.TV))
+            val word = hasAnyAncestor(study) and SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus)
+            compose.waitUntil(5_000) { compose.onAllNodes(word, useUnmergedTree = true).fetchSemanticsNodes().size >= 2 }
+            // Put the remote on the second piece, which goes away when the reading is rewritten as one piece.
+            compose.onAllNodes(word, useUnmergedTree = true).onLast().performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.waitForIdle()
+            compose.onAllNodes(word, useUnmergedTree = true).onLast().assertIsFocused()
+            val updated = LineReading(listOf(Ruby("Night sky", "naitskai")), "naitskai", "naitskai")
+            state = state.copy(learning = state.learning.copy(lines = listOf(updated)))
+            compose.onNode(hasText("naitskai") and hasAnyAncestor(study)).assertExists()
+            compose.onNode(hasText("Save line") and hasClickAction()).assertIsFocused()
+        }
+    }
+
+    @Test
+    fun onATvTheRemoteOnAToolStaysThereWhenTheLinesReadingsCome() {
+        outOfTouchMode {
+            open(base(Learning(readings = true), signedIn = true).copy(phone = Phone.TV))
+            val save = hasText("Save line") and hasClickAction()
+            val explain = hasText("Explain this line") and hasClickAction()
+            compose.onNode(save).performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.waitForIdle()
+            compose.onNode(save).assertIsFocused()
+            val reading = LineReading(listOf(Ruby("Night", "nait"), Ruby(" sky")), "nait sky", "nait sky")
+            state = state.copy(learning = state.learning.copy(lines = listOf(reading)))
+            compose.onNode(hasText("nait") and hasAnyAncestor(study)).assertExists()
+            compose.onNode(save).assertIsFocused()
+            compose.onNode(explain).assertIsNotFocused()
         }
     }
 

@@ -2480,12 +2480,12 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
     // The line's readings over it, when there are any to show.
     val parts = reading?.parts?.takeIf { parts -> parts.any { it.reading != null } }
     // On a TV, the remote on one of the line's words loses it when the words go: as the line is written again in its
-    // own script, or shown with its readings over it. Then it goes to the line's first tool, just under the line,
+    // own script, or its readings over it come or change. Then it goes to the line's first tool, just under the line,
     // rather than anywhere on the screen. It stays there when the new words come, so it never jumps twice.
     var onAWord by remember { mutableStateOf(false) }
     val tools = remember { FocusRequester() }
-    val lostTheRemote = remember(words, parts == null) { state.phone == Phone.TV && onAWord }
-    LaunchedEffect(words, parts == null) { if (lostTheRemote) tools.requestFocus() }
+    val lostTheRemote = remember(words, parts) { state.phone == Phone.TV && onAWord }
+    LaunchedEffect(words, parts) { if (lostTheRemote) tools.requestFocus() }
     // Open all the way, so one back closes it rather than lowering it halfway first.
     ScreenSheet(onDismiss) {
         // Scrolled, so a long explanation is read to its end.

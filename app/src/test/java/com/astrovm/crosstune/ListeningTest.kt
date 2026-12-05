@@ -1,6 +1,10 @@
 package com.astrovm.crosstune
 
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -8791,30 +8795,43 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { File(app.cacheDir, "kept_words.json").let { it.exists() && "넌 내 맘을 몰라" in it.readText() } }
     }
 
+    @OptIn(ExperimentalTestApi::class)
     @Test
     fun onATvTheRemoteOnAWordOfALineWrittenAgainGoesToItsFirstToolAndStaysThereAsTheNewWordsCome() {
-        val explain = hasText(string(R.string.lyrics_explain_line)) and androidx.compose.ui.test.hasClickAction()
-        aWordUnderTheRemoteWrittenAgain(Phone.TV) {
-            // Its old words gone and the new ones not read yet, the remote is in the sheet, on its first tool.
-            composeRule.onNode(explain).assertIsFocused()
-        }
-        // The new words came as links, and the remote didn't jump to one of them.
-        composeRule.onNode(explain).assertIsFocused()
+        val explain = hasText(string(R.string.lyrics_explain_line)) and hasClickAction()
+        val save = hasText(string(R.string.lyrics_save_line)) and hasClickAction()
+        aWordUnderTheRemoteWrittenAgain(
+            Phone.TV,
+            unread = {
+                // Its old words gone and the new ones not read yet, the remote is in the sheet, on its first tool.
+                composeRule.onNode(explain).assertIsFocused()
+            },
+            after = {
+                // The new words came as links, and the remote didn't jump to one of them, and still moves in the sheet.
+                composeRule.onNode(explain).assertIsFocused()
+                composeRule.onNode(explain).performKeyInput { pressKey(Key.DirectionRight) }
+                composeRule.waitForIdle()
+                composeRule.onNode(save).assertIsFocused()
+            }
+        )
     }
 
     @Test
     fun onAPhoneAWordFocusedOfALineWrittenAgainSendsNothingToItsFirstTool() {
-        val explain = hasText(string(R.string.lyrics_explain_line)) and androidx.compose.ui.test.hasClickAction()
-        aWordUnderTheRemoteWrittenAgain(Phone.PIXEL) { composeRule.onNode(explain).assertIsNotFocused() }
-        composeRule.onNode(explain).assertIsNotFocused()
+        val explain = hasText(string(R.string.lyrics_explain_line)) and hasClickAction()
+        aWordUnderTheRemoteWrittenAgain(
+            Phone.PIXEL,
+            unread = { composeRule.onNode(explain).assertIsNotFocused() },
+            after = { composeRule.onNode(explain).assertIsNotFocused() }
+        )
     }
 
     /**
      * On [phone], signed in, a line found in Latin letters open in its sheet with the focus on one of its words, then
      * written again in Hangul by ChatGPT: [unread] looks once its old words are gone and before its new ones are read,
-     * and the new words are links when this returns.
+     * and [after] looks once the new words are links.
      */
-    private fun aWordUnderTheRemoteWrittenAgain(phone: Phone, unread: () -> Unit) {
+    private fun aWordUnderTheRemoteWrittenAgain(phone: Phone, unread: () -> Unit, after: () -> Unit = {}) {
         // Out of touch mode, as a keyboard or a remote leaves it, so a word can take the focus.
         outOfTouchMode {
             MainActivity.phoneFactory = { phone }
@@ -8854,6 +8871,7 @@ class ListeningTest {
             }
             waitUntil(TIMEOUT_MS) { words().fetchSemanticsNodes().isNotEmpty() }
             composeRule.waitForIdle()
+            after()
         }
     }
 
