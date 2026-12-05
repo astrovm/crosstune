@@ -1220,8 +1220,10 @@ internal class MediaSessionPlayback(
     }
 
     override fun adUpdates(app: String): Flow<Boolean> = changes {
+        // Only the app's own sessions: the other builds that stand for an app are all of YouTube or YouTube Music, whose ad
+        // marks aren't believed.
         runCatching { activeSessions() }.getOrNull().orEmpty().any {
-            sameApp(app, it.packageName, context::hasApp) && it.playsAd() && it.playbackState?.state == PlaybackState.STATE_PLAYING
+            it.packageName == app && it.playsAd() && it.playbackState?.state == PlaybackState.STATE_PLAYING
         }
     }.distinctUntilChanged()
 

@@ -4773,6 +4773,21 @@ class MainViewModelTest {
     )
 
     @Test
+    fun aSongOnlyShownAfterAPlayTapIsntComeBackToUntilItPlays() {
+        val playback = FakePlayback().apply { access = true }
+        playTappedInSpotify(playback)
+        // Spotify shows the song, not playing yet, for longer than it takes one that plays to be come back to.
+        playback.playing.value = spotifyFollowed(playing = false)
+        pass(2 * SONG_HELD_MS)
+        assertEquals(0, playback.cameBack)
+        playback.playing.value = spotifyFollowed()
+        pass(SONG_HELD_MS - 1)
+        assertEquals(0, playback.cameBack)
+        pass(1)
+        until("came back") { playback.cameBack == 1 }
+    }
+
+    @Test
     fun aSongPausedJustAfterItStartsAfterAPlayTapIsStillComeBackTo() {
         val playback = FakePlayback().apply { access = true }
         val model = playTappedInSpotify(playback)

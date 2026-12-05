@@ -2298,7 +2298,7 @@ internal class MainViewModel(
             // moment before it marks the ad, see [SONG_HELD_MS]. A pause the user makes then is still the song, but an ad
             // under its name, as YouTube Music's, isn't.
             if (mustPlay) {
-                both.firstHeld(SONG_HELD_MS, keeps = { seen(it) && it.first?.ad != true }, starts = { (following, _) -> following?.clock?.playing != false })
+                both.firstHeld(SONG_HELD_MS, keeps = { seen(it) && it.first?.ad != true }, starts = { (following, _) -> following == null || following.clock.playing })
             } else {
                 both.first(seen)
             }
