@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -315,7 +316,8 @@ private fun InlineSheet(onDismiss: () -> Unit, drags: Boolean, content: @Composa
 }
 
 /** How far down a sheet is pulled, in pixels, and where it goes once let go. */
-private class SheetPull(private val scope: CoroutineScope) {
+@VisibleForTesting
+internal class SheetPull(private val scope: CoroutineScope) {
     var down by mutableFloatStateOf(0f)
         private set
 

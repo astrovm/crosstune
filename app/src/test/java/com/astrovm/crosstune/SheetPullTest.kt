@@ -1,0 +1,189 @@
+package com.astrovm.crosstune
+
+import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.unit.Velocity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** Where a sheet pulled down by a finger goes, each step and each edge of it, with the frames of its animation held till the test lets them by. */
+class SheetPullTest {
+    /** Animation frames that come when [frame] says. */
+    private class Frames : MonotonicFrameClock {
+        private val waiting = mutableListOf<(Long) -> Unit>()
+        private var nanos = 0L
+
+        override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R = suspendCancellableCoroutine { waiter ->
+            waiting += { at -> waiter.resumeWith(runCatching { onFrame(at) }) }
+        }
+
+        fun frame() {
+            nanos += FRAME
+            val now = waiting.toList()
+            waiting.clear()
+            now.forEach { it(nanos) }
+        }
+
+        /** Long enough for any animation here to end. */
+        fun toTheEnd() = repeat(FRAMES) { frame() }
+
+        private companion object {
+            const val FRAME = 16_000_000L
+            const val FRAMES = 300
+        }
+    }
+
+    private val frames = Frames()
+    private var gone = 0
+
+    /** A sheet 100 tall, [pulled] down, as far as it is let go at [velocity] (down positive), and its frames run out. */
+    private fun letGo(pulled: Float, velocity: Float): SheetPull {
+        val pull = pulled(pulled)
+        pull.letGo(velocity, FAR, FLICK) { gone++ }
+        frames.toTheEnd()
+        return pull
+    }
+
+    private fun pulled(by: Float) = SheetPull(CoroutineScope(Dispatchers.Unconfined + frames)).apply {
+        tall = TALL
+        by(by)
+    }
+
+    @Test
+    fun aSheetFollowsAFingerNoFurtherThanItsHeightAndNoHigherThanOpenAndSaysHowMuchOfItItTook() {
+        val pull = pulled(0f)
+        assertEquals(60f, pull.by(60f), 0f)
+        assertEquals(60f, pull.down, 0f)
+        // 40 more, and the rest left.
+        assertEquals(40f, pull.by(60f), 0f)
+        assertEquals(TALL, pull.down, 0f)
+        assertEquals(-30f, pull.by(-30f), 0f)
+        assertEquals(70f, pull.down, 0f)
+        assertEquals(-70f, pull.by(-200f), 0f)
+        assertEquals(0f, pull.down, 0f)
+    }
+
+    @Test
+    fun aSheetLetGoPastFarOrFlickedGoesOutAndElseGoesBackUp() {
+        // Exactly far, or exactly the flick's speed, is enough; a little less is not.
+        assertEquals(listOf(1, 1, 0, 0), listOf(FAR to 0f, 0f to FLICK, FAR - 1 to 0f, 0f to FLICK - 1).map { (down, velocity) ->
+            gone = 0
+            letGo(down, velocity)
+            gone
+        })
+        // Flicked up as fast as the flick, it stays even past far; a little slower, it goes.
+        assertEquals(listOf(0, 1), listOf(TALL to -FLICK, TALL to -FLICK + 1).map { (down, velocity) ->
+            gone = 0
+            letGo(down, velocity)
+            gone
+        })
+    }
+
+    @Test
+    fun aSheetLetGoIsBackWhereItWasToBeShownAgain() {
+        gone = 0
+        assertEquals(0f, letGo(FAR, 0f).down, 0f)
+        assertEquals(1, gone)
+        assertEquals(0f, letGo(FAR - 1, 0f).down, 0f)
+    }
+
+    @Test
+    fun aFingerOnASheetStopsItGoingOnWhereItWent() {
+        val pull = pulled(FAR + 4)
+        pull.letGo(0f, FAR, FLICK) { gone++ }
+        pull.by(-10f)
+        frames.toTheEnd()
+        assertEquals(0, gone)
+        assertEquals(FAR - 6, pull.down, 0f)
+    }
+
+    @Test
+    fun aSheetLetGoAgainGoesWhereItWasLastLetGoToAndNeverOut() {
+        val pull = pulled(FAR + 4)
+        pull.letGo(0f, FAR, FLICK) { gone++ }
+        pull.letGo(-FLICK * 8, FAR, FLICK) { gone += 10 }
+        frames.toTheEnd()
+        assertEquals(0, gone)
+        assertEquals(0f, pull.down, 0f)
+    }
+
+    /** A sheet going out, one frame on, whose [touch] says whether it goes on: the connection is given each of its calls. */
+    private fun goingOut(touch: (androidx.compose.ui.input.nestedscroll.NestedScrollConnection) -> Unit): Int {
+        gone = 0
+        val pull = pulled(FAR + 4)
+        val connection = pull.pastTop { velocity -> pull.letGo(velocity, FAR, FLICK) { gone++ } }
+        pull.letGo(0f, FAR, FLICK) { gone++ }
+        frames.frame()
+        touch(connection)
+        frames.toTheEnd()
+        return gone
+    }
+
+    private val scroll = NestedScrollSource.UserInput
+
+    @Test
+    fun scrollingUpOnASheetPulledDownLetsItBackUpFirst() {
+        val connection = pulled(10f).let { it.pastTop { } to it }
+        assertEquals(Offset(0f, -5f), connection.first.onPreScroll(Offset(0f, -5f), scroll))
+        assertEquals(5f, connection.second.down, 0f)
+        // Down, it is the content that scrolls first.
+        assertEquals(Offset.Zero, connection.first.onPreScroll(Offset(0f, 5f), scroll))
+        assertEquals(5f, connection.second.down, 0f)
+        // And a sheet not pulled down has nothing to let back.
+        val open = pulled(0f)
+        assertEquals(Offset.Zero, open.pastTop { }.onPreScroll(Offset(0f, -5f), scroll))
+    }
+
+    @Test
+    fun aScrollOfNothingLeavesASheetGoingOutGoingOut() {
+        assertEquals(1, goingOut { it.onPreScroll(Offset(0f, 0f), scroll) })
+        assertEquals(1, goingOut { it.onPostScroll(Offset.Zero, Offset(0f, 0f), scroll) })
+        assertEquals(1, goingOut { it.onPostScroll(Offset.Zero, Offset(0f, -5f), scroll) })
+    }
+
+    @Test
+    fun aSheetLetGoAtItsTopIsLeftGoingOutByAScrollUpThatHasNowhereToLetItBack() {
+        gone = 0
+        val pull = pulled(0f)
+        val connection = pull.pastTop { }
+        pull.letGo(FLICK, FAR, FLICK) { gone++ }
+        // Not yet a frame on, it's not pulled down, so a scroll up leaves it.
+        assertEquals(Offset.Zero, connection.onPreScroll(Offset(0f, -5f), scroll))
+        frames.toTheEnd()
+        assertEquals(1, gone)
+    }
+
+    @Test
+    fun scrollingDownPastTheTopOfTheContentPullsTheSheetDown() {
+        val pull = pulled(0f)
+        val connection = pull.pastTop { }
+        assertEquals(Offset(0f, 5f), connection.onPostScroll(Offset.Zero, Offset(0f, 5f), scroll))
+        assertEquals(5f, pull.down, 0f)
+        // Not by a fling's own scroll, nor up.
+        assertEquals(Offset.Zero, connection.onPostScroll(Offset.Zero, Offset(0f, 5f), NestedScrollSource.SideEffect))
+        assertEquals(Offset.Zero, connection.onPostScroll(Offset.Zero, Offset(0f, -5f), scroll))
+        assertEquals(5f, pull.down, 0f)
+    }
+
+    @Test
+    fun aFlingOnASheetPulledDownIsLetGoAndOneOnASheetNotPulledIsLeftToTheContent() = runBlocking {
+        val letGoAt = mutableListOf<Float>()
+        val open = pulled(0f).pastTop { letGoAt += it }
+        assertEquals(Velocity.Zero, open.onPreFling(Velocity(0f, 300f)))
+        assertEquals(emptyList<Float>(), letGoAt)
+        val down = pulled(1f).pastTop { letGoAt += it }
+        assertEquals(Velocity(0f, 300f), down.onPreFling(Velocity(0f, 300f)))
+        assertEquals(listOf(300f), letGoAt)
+    }
+
+    private companion object {
+        const val TALL = 100f
+        const val FAR = 56f
+        const val FLICK = 125f
+    }
+}

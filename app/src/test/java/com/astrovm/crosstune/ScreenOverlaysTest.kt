@@ -35,6 +35,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertTrue
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
@@ -221,6 +222,27 @@ class ScreenOverlaysTest {
         coverSheet()
         handle.performSemanticsAction(SemanticsActions.Dismiss)
         assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun theHandlesDismissActionSaysItWasDone() {
+        coverSheet()
+        assertTrue(handle.fetchSemanticsNode().config[SemanticsActions.Dismiss].action!!.invoke())
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun inTheCoverTheHandleIsWhereASheetStartsAndOnATvItsContentLeavesRoomAtTheTop() {
+        coverSheet()
+        // The words follow the handle at once.
+        assertTrue(top("Line 0") - handle.fetchSemanticsNode().boundsInRoot.bottom < with(compose.density) { 23.dp.toPx() })
+    }
+
+    @Test
+    fun onATvASheetsContentLeavesRoomAtTheTopWhereThePhonesHasItsHandle() {
+        coverSheet(touch = false)
+        // The sheet starts 48 dp down, and its content 24 dp below that.
+        assertTrue(top("Line 0") >= with(compose.density) { 72.dp.toPx() })
     }
 
     @Test
