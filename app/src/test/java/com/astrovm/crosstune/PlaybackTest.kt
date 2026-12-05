@@ -147,6 +147,121 @@ class PlaybackTest {
         return seen
     }
 
+    /**
+     * Spotify 9.2.2, free, on the Samsung (Issue #1341): a song it picked by itself after an album ended, as its
+     * session said it. [recommended] is what its playback state's extras said, null for no extras.
+     */
+    private fun spotifyRecommends(artist: String, albumArtist: String?, recommended: Boolean? = true): MediaController {
+        val music = player("com.spotify.music", "Spotify", "Technologic", artist, album = "Human After All", duration = 284_000)
+        says(music, artist, albumArtist, recommended)
+        shadowOf(sessions).addController(music)
+        return music
+    }
+
+    /** [music] says [artist] and [albumArtist] for the same song, and [recommended] in its extras. */
+    private fun says(music: MediaController, artist: String, albumArtist: String?, recommended: Boolean? = true) {
+        shadowOf(music).setMetadata(MediaMetadata.Builder(music.metadata).putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST, albumArtist).build())
+        val extras = recommended?.let { android.os.Bundle().apply { putBoolean("com.spotify.music.extra.IS_RECOMMENDATION", it) } }
+        shadowOf(music).setPlaybackState(PlaybackState.Builder(music.playbackState).setExtras(extras).build())
+    }
+
+    @Test
+    fun aSongSpotifyRecommendsIsByItsArtistAlone() {
+        allow()
+        sounding()
+        spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
+        val heard = (playback.whatPlays() as WhatPlays.Named).song.metadata
+        assertEquals("Technologic" to "Daft Punk", heard.title to heard.artist)
+        assertEquals("Daft Punk", playback.nowPlaying()?.metadata?.artist)
+        assertEquals("Daft Punk", runBlocking { playback.plays("com.spotify.music").first() }?.song?.artist)
+        // What's saved and looked up is the song Crosstune follows, by its artist alone.
+        assertNotNull(followed(MusicMetadata("Technologic", "Daft Punk")).last())
+    }
+
+    @Test
+    fun aSongSpotifyRecommendsKeepsAllItsArtists() {
+        allow()
+        sounding()
+        // Measured with one artist only (Issue #1341); a song whose first artist is the album artist keeps all of them.
+        // One whose first artist isn't keeps the words (Issue #1405).
+        spotifyRecommends("Daft Punk, Pharrell Williams • Te recomendamos esto", "Daft Punk")
+        assertEquals("Daft Punk, Pharrell Williams", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+    }
+
+    @Test
+    fun anArtistWithADotInTheNameStaysWhole() {
+        allow()
+        sounding()
+        // Not marked as recommended: what Spotify says is the artist.
+        val music = spotifyRecommends("Kira • Lumen", "Kira", recommended = false)
+        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+        // Marked, but nothing follows the album artist: there are no words to cut.
+        says(music, "Kira • Lumen", "Kira • Lumen")
+        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+        // Marked, with no album artist to tell who sings it alone, or no extras at all.
+        says(music, "Kira • Lumen", null)
+        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+        says(music, "Kira • Lumen", "Kira", recommended = null)
+        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+    }
+
+    @Test
+    fun aRecommendedArtistWithADotInTheNameLosesOnlyTheWords() {
+        allow()
+        sounding()
+        spotifyRecommends("Kira • Lumen • Recommended for you", "Kira")
+        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+    }
+
+    @Test
+    fun anotherAppsSongWithSpotifysMarkKeepsItsArtist() {
+        allow()
+        sounding()
+        // Only Spotify's mark is Spotify's: another app saying the same is taken as it says it.
+        val music = player("com.example.player", "Player", "Technologic", "Daft Punk • Recommended for you", album = "Human After All")
+        says(music, "Daft Punk • Recommended for you", "Daft Punk")
+        shadowOf(sessions).addController(music)
+        assertEquals("Daft Punk • Recommended for you", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+    }
+
+    @Test
+    @Config(sdk = [30])
+    fun extrasThatCantBeReadLeaveTheArtistWhole() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
+        // Spotify's extras with one of its own things in them, read where its class isn't, as Crosstune reads them.
+        val parcel = android.os.Parcel.obtain()
+        parcel.writeBundle(android.os.Bundle().apply {
+            putBoolean("com.spotify.music.extra.IS_RECOMMENDATION", true)
+            putParcelable("thing", SpotifysOwn())
+        })
+        parcel.setDataPosition(0)
+        val unreadable = parcel.readBundle(object : ClassLoader(null) {})
+        parcel.recycle()
+        // Before Android 13 the first read unparcels them all, and throws.
+        org.junit.Assert.assertThrows(android.os.BadParcelableException::class.java) {
+            android.os.Bundle(unreadable).getBoolean("com.spotify.music.extra.IS_RECOMMENDATION")
+        }
+        shadowOf(music).setPlaybackState(PlaybackState.Builder(music.playbackState).setExtras(unreadable).build())
+        assertEquals("Daft Punk • Recommended for you", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+    }
+
+    /** A thing of Spotify's own in its extras, of a class Crosstune doesn't have. */
+    class SpotifysOwn : android.os.Parcelable {
+        override fun describeContents() = 0
+        override fun writeToParcel(dest: android.os.Parcel, flags: Int) = dest.writeInt(1)
+
+        companion object {
+            @JvmField
+            val CREATOR = object : android.os.Parcelable.Creator<SpotifysOwn> {
+                override fun createFromParcel(source: android.os.Parcel) = SpotifysOwn().also { source.readInt() }
+                override fun newArray(size: Int) = arrayOfNulls<SpotifysOwn>(size)
+            }
+        }
+    }
+
     @Test
     fun aNewItemWithoutAnEarlierClockIsFollowedImmediately() {
         allow()
@@ -1972,6 +2087,36 @@ class PlaybackTest {
         music.says("Hello", "Adele", 366_898, afterMs = 66)
         music.isAt(PlaybackState.STATE_PLAYING, 1_650_035_101, 226, afterMs = 136)
         assertEquals(1_650_035_101, seen.now().clock.startedAt())
+    }
+
+    @Test
+    fun anEpisodeGoesOnFromWhereItWasAfterAnAdInItsMiddle() {
+        allow()
+        // Recorded on the Samsung (Issue #1289): free YouTube Music names a podcast's episode with no artist, and plays an ad
+        // 104,160 ms into it, under its name. How the ad ends wasn't recorded: here it ends as a song's ad does, and the
+        // episode goes on from where it was.
+        val episode = "GTA 6, Crime, Jewel Heists, Prison, Corrupt Cops, Mafia, Miami & Money | Lex Fridman Podcast #505"
+        val music = youTubeMusic(episode, "", 12_074_051, updated = PLAYED_AT, item = 451)
+        val seen = mutableListOf<Following?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch {
+            playback.follow(MusicMetadata(episode, "", unnamed = true), MusicService.YOUTUBE_MUSIC.packageName).collect { seen += it }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(12_074_051L, seen.now().durationMs)
+        val paused = PLAYED_AT + 104_160
+        music.isAt(PlaybackState.STATE_PAUSED, paused, 451, position = 104_160, afterMs = 100)
+        music.says(episode, "", 12_074_000)
+        music.isAt(PlaybackState.STATE_PAUSED, paused + 50, 451)
+        music.says(episode, "", 28_501)
+        music.isAt(PlaybackState.STATE_PLAYING, paused + 100, 451)
+        assertTrue(seen.now().ad)
+        assertEquals(12_074_051L, seen.now().durationMs)
+        music.says(episode, "", 12_074_000, afterMs = 28_501)
+        music.isAt(PlaybackState.STATE_PLAYING, paused + 28_700, 451, position = 104_160, afterMs = 100)
+        assertFalse(seen.now().ad)
+        assertEquals(PlaybackClock(104_160, paused + 28_700), seen.now().clock)
+        // The ad's length is never kept as the episode's.
+        assertEquals(listOf(12_074_051L), keptLengths(episode, ""))
     }
 
     @Test
