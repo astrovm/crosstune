@@ -608,9 +608,26 @@ class ReadingsTest {
         "幾らでもはええわけやない" to ("ikura demo wa ee wake ya nai" to "幾ら=幾ら|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
         "君は何でもはええわけやない" to
             ("kimi wa nan demo wa ee wake ya nai" to "君=君|は=は|何=何|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
+        "ナニでもはええわけやない" to ("nani demo wa ee wake ya nai" to "ナニ=ナニ|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
+        "ダレでもはええわけやない" to ("dare demo wa ee wake ya nai" to "ダレ=ダレ|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
+        // The question word can start a longer phrase: not every small thing is fine.
+        "どんな小さな事でもはええわけやない" to (
+            "donna chiisana koto demo wa ee wake ya nai" to
+                "どんな=どんな|小さな=小さな|事=事|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"
+            ),
+        // The "not" can be ねえ, あらへん or ん, after もん and って too.
+        "何でもはええもんやない" to ("nan demo wa ee mon ya nai" to "何=何|でも=でも|は=は|ええ=いい|もん=もん|や=や|ない=ない"),
+        "何でもはええわけじゃねえ" to ("nan demo wa ee wake ja nee" to "何=何|でも=でも|は=は|ええ=いい|わけ=わけ|じゃ=じゃ|ねえ=ない"),
+        "何でもはええわけあらへん" to ("nan demo wa ee wake arahen" to "何=何|でも=でも|は=は|ええ=いい|わけ=わけ|あらへん=ある"),
+        "何でもはええって言えん" to ("nan demo wa ee tte ien" to "何=何|でも=でも|は=は|ええ=いい|って=って|言えん=言える"),
         // With nothing that says "not", any time is quick: always quick.
         "何時でもはええ" to ("nanji demo haee" to "何時=何|でも=でも|はええ=はやい"),
         "いつでもはええな" to ("itsu demo haee na" to "いつ=いつ|でも=でも|はええ=はやい|な=な"),
+        // A tail that could say "not" but doesn't: always quick, after all, no wonder, they say.
+        "いつでもはええもんな" to ("itsu demo haee mon na" to "いつ=いつ|でも=でも|はええ=はやい|もん=もん|な=な"),
+        "いつでもはええわけだ" to ("itsu demo haee wake da" to "いつ=いつ|でも=でも|はええ=はやい|わけ=わけ|だ=だ"),
+        "あいつはいつでもはええって" to
+            ("aitsu wa itsu demo haee tte" to "あいつ=あいつ|は=は|いつ=いつ|でも=でも|はええ=はやい|って=って"),
         // A question word starts its phrase: the flashy one, the shabby one is quick, even.
         "派手なんでもはええ" to ("hadena n demo haee" to "派手な=派手|ん=ん|でも=でも|はええ=はやい"),
         "派手なんでもはええわけやない" to

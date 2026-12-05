@@ -1533,24 +1533,32 @@ internal object Readings {
     }
 
     /**
-     * Whether a question word starts the phrase that ends in the でも last in [ahead]: 何でも, どいつでも, どんな人でも, 何時でも
-     * (何 and 時). The tags can't tell 何 from あいつ, so the words are looked up, in the two pieces before でも. The word
-     * has to start its phrase, after nothing, a mark or a particle (君は何でも, どこの誰でも): 派手なんでも is な and ん, the
-     * flashy one, and ボロなんでも only ends in なん.
+     * Whether a question word starts the phrase that ends in the でも last in [ahead]: 何でも, どいつでも, どんな人でも,
+     * どんな小さな事でも, 何時でも (何 and 時). The tags can't tell 何 from あいつ, so the words are looked up. The phrase starts
+     * after nothing, a mark or a particle (君は何でも, どこの誰でも): 派手なんでも is な and ん, the flashy one, and
+     * ボロなんでも only ends in なん.
      */
-    private fun askedBefore(ahead: List<Piece>): Boolean = (ahead.lastIndex - 2 until ahead.lastIndex).any { at ->
-        val before = ahead.getOrNull(at - 1)
-        ahead.getOrNull(at)?.surface in QUESTION_WORDS && (before == null || before.kind == "助詞" || before.surface.none(Char::isLetterOrDigit))
+    private fun askedBefore(ahead: List<Piece>): Boolean {
+        val start = (ahead.lastIndex - 1 downTo 0).firstOrNull { ahead.startsPhrase(it) } ?: return false
+        return ahead[start].surface in QUESTION_WORDS
     }
 
-    /** Whether the pieces [after] ええ say "not", as わけやない, ってもんちゃう, もんやない and とは言えない do. */
+    /**
+     * Whether the pieces [after] ええ say "not", as わけやない, ってもんちゃう and わけあらへん do: a tail that can carry it
+     * starts them, and a "not" is among the first three. いつでもはええもんな (always quick, after all), いつでもはええわけだ and
+     * いつでもはええって say no "not". Further on, as in もんやあらへん, it's missed.
+     */
     private fun saysNot(after: List<Piece>): Boolean {
         val next = after.take(2).joinToString("") { it.surface }
-        return NOT_AFTER.any(next::startsWith)
+        return NOT_AFTER.any(next::startsWith) && after.take(3).any(::isNot)
     }
 
-    /** How what comes after ええ starts when it says "not" about it: わけやない, もんちゃう, って, とは. */
-    private val NOT_AFTER = listOf("わけ", "もん", "って", "とは")
+    /** How what comes after ええ starts when it says "not" about it: わけやない, もんちゃう, ってもんやない. */
+    private val NOT_AFTER = listOf("わけ", "もん", "って")
+
+    /** Whether [piece] says "not": ない (ねえ too), ちゃう, あらへん, or ん after a verb, as in 言えん. */
+    private fun isNot(piece: Piece) =
+        piece.base in setOf("ない", "ちゃう") || piece.surface.endsWith("へん") || (piece.surface == "ん" && piece.kind == "助動詞")
 
     /**
      * A noun comes first in [after], as 奴 in 足のはええ奴. Not the ん that explains, 今のはええんちゃう. An の is the ones
