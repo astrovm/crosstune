@@ -1443,7 +1443,7 @@ private fun ErrorCard(error: AppError, state: UiState, actions: ScreenActions) {
 private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenActions, onMainButtonShown: (Boolean) -> Unit = {}) {
     val link = state.link
     val destination = state.resultDestination
-    val destinationReady = !state.isMatching
+    val destinationReady = !state.isMatching && state.destinationUrl() != null
     // The cover lights the space behind it in its own color, which eases in once it's known.
     val glow by animateColorAsState(
         coverColor(result.artworkUrl, actions.loadArtwork) ?: MaterialTheme.colorScheme.primary,
@@ -1560,6 +1560,13 @@ private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenAct
         }
         // The song, or a search for it, as Play right away puts first; with only one way in, that's all there is.
         val buttons = cardActions(result, state, actions)
+        val focus = LocalScreenFocus.current
+        // If the match removes the action the remote is on, hand the remote to the action that's left.
+        val losesTool = state.phone == Phone.TV && focus != null &&
+            listOf(OPEN_FOCUS, ARROW_FOCUS).drop(buttons.lastIndex).any(focus::isFocused)
+        LaunchedEffect(buttons.size) {
+            if (losesTool) focus.focusOn(MAIN_FOCUS)
+        }
         MainButton(buttons.first(), state, actions, onMainButtonShown)
         QueueProgress(state.queueProgress)
         if (destination != state.defaultDestination) {
@@ -1817,15 +1824,6 @@ private fun cardActions(result: MusicMetadata, state: UiState, actions: ScreenAc
     state.link?.service?.takeIf { state.resultMissing && state.notFoundAction != NotFoundAction.SEARCH }?.let { original ->
         return listOf(MainAction(stringResource(R.string.open_button), stringResource(original.openLabelRes), enabled, Destination.Service(original), onClick = actions.onOpenOriginal))
     }
-    // The main button's end says which app, so one word says what each does. A search needs no match, but waits for it with
-    // the rest: until then, which buttons there are isn't known, and a remote coming back waits for the main one.
-    val search = MainAction(
-        stringResource(R.string.search_button),
-        stringResource(R.string.search_in_destination, app),
-        enabled,
-        drawable = R.drawable.ic_search,
-        onClick = actions.onSearchResult
-    )
     val song = when {
         state.canPlayResult -> MainAction(
             stringResource(R.string.lyrics_play),
@@ -1836,7 +1834,17 @@ private fun cardActions(result: MusicMetadata, state: UiState, actions: ScreenAc
         )
         state.destinationUrls[destination]?.exact == false -> null
         else -> MainAction(stringResource(R.string.open_button), destination.openLabel(), enabled, onClick = actions.onOpen)
-    } ?: return listOf(search)
+    }
+    // A secondary Search doesn't need a match. Keep it available while the TV remote can be on it.
+    val holdsSearchFocus = state.phone == Phone.TV && state.playRightAway && song != null
+    val search = MainAction(
+        stringResource(R.string.search_button),
+        stringResource(R.string.search_in_destination, app),
+        state.queueProgress == null && (!state.isMatching || holdsSearchFocus),
+        drawable = R.drawable.ic_search,
+        onClick = actions.onSearchResult
+    )
+    if (song == null) return listOf(search)
     // Where the song plays from here, it can also just open there, last, where it stays put.
     val open = MainAction(stringResource(R.string.open_button), destination.openLabel(), enabled, onClick = actions.onOpen).takeIf { state.opensApart }
     return (if (state.playRightAway) listOf(song, search) else listOf(search, song)) + listOfNotNull(open)

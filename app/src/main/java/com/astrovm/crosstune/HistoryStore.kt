@@ -22,8 +22,12 @@ internal data class HistoryEntry(
     /** Whether the catalogue has already been asked for this item's or its tracks' albums. */
     val albumChecked: Boolean = true
 ) {
-    fun afterAlbumLookup(latest: MusicMetadata) =
-        copy(metadata = metadata.withMissingCatalogueDetails(latest), albumChecked = true)
+    fun afterAlbumLookup(latest: MusicMetadata): HistoryEntry {
+        val filled = metadata.withMissingCatalogueDetails(latest)
+        // A link matched without this album may point to another recording of the same song.
+        val links = destinationLinks.takeIf { filled.album == metadata.album }.orEmpty()
+        return copy(metadata = filled, destinationLinks = links, albumChecked = true)
+    }
 }
 
 /** Keeps the most recent resolved items, newest first, in SharedPreferences. */
@@ -60,11 +64,11 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
     /** Updates what's known about an item, e.g. covers found for its songs, without changing recency. */
     fun update(sourceUrl: String, metadata: MusicMetadata, albumChecked: Boolean = false): List<HistoryEntry> {
         val updated = load().map { entry ->
-            if (entry.link.url == sourceUrl) {
+            when {
+                entry.link.url != sourceUrl -> entry
+                albumChecked -> entry.afterAlbumLookup(metadata)
                 // A cover lookup may finish with a snapshot taken before the album lookup.
-                entry.copy(metadata = metadata.withMissingCatalogueDetails(entry.metadata), albumChecked = entry.albumChecked || albumChecked)
-            } else {
-                entry
+                else -> entry.copy(metadata = metadata.withMissingCatalogueDetails(entry.metadata))
             }
         }
         save(updated)

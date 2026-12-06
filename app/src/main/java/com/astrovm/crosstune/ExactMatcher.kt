@@ -306,11 +306,13 @@ internal class ExactMatcher(
         return url.url?.let { Match.Found(it, lasting) } ?: Match.Missing
     }
 
-    /** By the song's length too, when it's known, as an edit of a song is often named just like it; and by how songs are matched, so what was found before is looked for again. */
+    /** YouTube's recording also depends on the album and length, when known. */
     private fun cacheKey(kind: String, target: String, metadata: MusicMetadata): String {
         val edition = if (metadata.requestsDisco()) "/disco" else ""
+        val album = metadata.album?.takeIf { target == MusicService.YOUTUBE_MUSIC.name || target == MusicService.YOUTUBE.name }
+            ?.let { "album=${SongNames.normalize(it)}" }
         return (listOf("$kind@$MATCH_VERSION$edition", target, metadata.type.name, metadata.title, metadata.artist, metadata.url.orEmpty()) +
-            listOfNotNull(metadata.linkLengthMs)).joinToString("|")
+            listOfNotNull(metadata.linkLengthMs, album)).joinToString("|")
     }
 
     /**

@@ -2003,7 +2003,7 @@ internal class MainViewModel(
             pendingPlay = false
             // Whether its app is on the phone is only known once Android says, which a song from Recent can beat.
             snapshotFlow { uiState.systemStateKnown }.first { it }
-            if (uiState.canPlayResult) return playResult()
+            if (uiState.canPlayResult) return playResult(tapped = false)
         }
         val destination = uiState.resultDestination
         val preparedUrl = prepareDestination(destination)
@@ -2143,10 +2143,12 @@ internal class MainViewModel(
 
     /**
      * Has the song's app play it in the background, in Crosstune's player; opened on the song and left again
-     * when it can't be asked, as Spotify. With only a search for it, an app that can be asked is opened there,
-     * and Spotify, which would play nothing from one, isn't.
+     * when it can't be asked, as Spotify. A tap can open a search if that's the only link. Autoplay stays on the card
+     * when the app wouldn't play anything from the search.
      */
-    fun playResult() {
+    fun playResult() = playResult(tapped = true)
+
+    private fun playResult(tapped: Boolean) {
         qobuzNumbers?.off()
         val destination = uiState.resultDestination as? Destination.Service ?: return
         adoptDefault(destination)
@@ -2155,7 +2157,7 @@ internal class MainViewModel(
         // On a TV the song's words cover the app it plays in, which Android has to let them first.
         if (uiState.phone == Phone.TV && !uiState.canFloatOverApps) {
             // Allowed now, which only the activity looks up again when it resumes, so play goes on knowing it.
-            if (!fixInOneTap(OneTapFix.FLOAT) { setCanFloatOverApps(true); playResult() }) fixSteps(listOf(Need.Float))
+            if (!fixInOneTap(OneTapFix.FLOAT) { setCanFloatOverApps(true); playResult(tapped) }) fixSteps(listOf(Need.Float))
             return
         }
         job?.cancel()
@@ -2164,14 +2166,14 @@ internal class MainViewModel(
             try {
                 val link = prepareDestination(destination) ?: return@launchKept
                 val song = uiState.result ?: return@launchKept
-                playPreparedSong(song, destination, link)
+                playPreparedSong(song, destination, link, tapped)
             } finally {
                 uiState = uiState.copy(playingResult = false)
             }
         }
     }
 
-    private suspend fun playPreparedSong(song: MusicMetadata, destination: Destination.Service, link: String) {
+    private suspend fun playPreparedSong(song: MusicMetadata, destination: Destination.Service, link: String, tapped: Boolean) {
         val source = playback
         val app = destination.packageName
         // Already in that app, playing or paused, it carries on from where it is.
@@ -2183,8 +2185,11 @@ internal class MainViewModel(
         }
         val exact = uiState.destinationUrls[destination]?.exact != false
         val service = destination.service
-        // Spotify, which plays none asked for, has only a search for it, which it would play nothing from: the card says Search.
-        if (!service.playsAskedSongs && !exact) return
+        // Spotify can't play a search. Leave the Search button on the card unless the user already pressed Play.
+        if (!service.playsAskedSongs && !exact) {
+            if (tapped) effectChannel.send(opening(link, app, finishAfterOpen = false, song = song))
+            return
+        }
         openPlayer(song, app, link)
         // Other apps can be asked by name. YouTube Music needs its own exact link, and Spotify is opened on it.
         val asked = service.playsAskedSongs && (exact || service != MusicService.YOUTUBE_MUSIC) &&
@@ -5773,7 +5778,8 @@ internal class MainViewModel(
             val updated = refreshSavedAlbum(entry)
             if (updated !== entry) {
                 val history = historyStore.update(entry.link.url, updated.metadata, albumChecked = true)
-                uiState = uiState.copy(result = updated.metadata, history = history)
+                val saved = history.firstOrNull { it.link.url == entry.link.url } ?: updated
+                uiState = uiState.copy(result = updated.metadata, history = history, destinationUrls = savedDestinations(saved))
             }
             lookAhead()
             loadTrackCovers()
@@ -5902,18 +5908,7 @@ internal class MainViewModel(
         if (track.artist.isBlank()) track.title else "${track.artist} - ${track.title}"
     }
 
-    fun destinationUrl(): String? {
-        val destination = uiState.resultDestination
-        uiState.link?.takeIf { it.service != null && destination.matchService == it.service }?.let { return destination.adapt(it.url) }
-        // YouTube and YouTube Music play the same videos, so one is shared as itself in the other.
-        uiState.link?.takeIf { uiState.result?.type == ItemType.TRACK }?.youtubeVideoOn(destination.matchService)
-            ?.let { return destination.adapt(it) }
-        // Not there, the song is shared where it is, rather than as a search that won't find it, unless
-        // searching anyway was picked.
-        uiState.link?.takeIf { uiState.resultMissing && uiState.notFoundAction != NotFoundAction.SEARCH && it.service != null }?.let { return it.url }
-        // Every shown result has its link prepared before Copy and Share are enabled.
-        return uiState.destinationUrls[destination]?.url?.forSharing()
-    }
+    fun destinationUrl(): String? = uiState.destinationUrl()
 
     fun clear() {
         cancelContentWork()

@@ -4031,7 +4031,7 @@ class ExactMatcherTest {
         try {
             val cache = LookupCache(directory.resolve("lookups.json"), Dispatchers.Unconfined)
             val matcher = ExactMatcher(fake.client(), "US", Dispatchers.Unconfined, cache)
-            val source = MusicMetadata("Song", "Band", album = "Album")
+            val source = MusicMetadata("Song", "Band")
             val disco = source.copy(album = "Album (ディスコ版)")
             val mix = youTubeMusicRow("Song", "Band • Album (Disco Mix) • 7:27", videoId = "mix00000000")
             val original = youTubeMusicRow("Song", "Band • Album • 4:41", videoId = "original000")
@@ -4041,7 +4041,7 @@ class ExactMatcherTest {
             assertEquals(originalUrl, matcher("US").find(MusicService.YOUTUBE_MUSIC, source))
             assertEquals(mixUrl, matcher.find(MusicService.YOUTUBE_MUSIC, disco))
             assertEquals(originalUrl, matcher.find(MusicService.YOUTUBE_MUSIC, source))
-            // A plain song keeps the key the playlist widget reads before looking up a song again.
+            // A song without an album can still use its previous cached link.
             assertEquals(originalUrl, cache.get("find@$MATCH_VERSION|YOUTUBE_MUSIC|TRACK|Song|Band|"))
             val linked = source.copy(url = "https://open.spotify.com/track/1234567890123456789012")
             val linkedUrl = "https://music.youtube.com/watch?v=linked00000"
@@ -4051,7 +4051,7 @@ class ExactMatcherTest {
             namesAndTabs(songs = listOf(original))
             assertEquals(originalUrl, matcher.find(MusicService.YOUTUBE_MUSIC, otherLink))
             fake.handler = { error("The answers should be in the cache") }
-            assertEquals(mixUrl, matcher.find(MusicService.YOUTUBE_MUSIC, disco.copy(album = "Album - Ｄｉｓｃｏ　Ｖｅｒ．")))
+            assertEquals(mixUrl, matcher.find(MusicService.YOUTUBE_MUSIC, disco.copy(album = "album (ディスコ版)")))
             assertEquals(originalUrl, matcher.find(MusicService.YOUTUBE_MUSIC, source))
             assertEquals(linkedUrl, matcher.find(MusicService.YOUTUBE_MUSIC, linked))
             assertEquals(originalUrl, matcher.find(MusicService.YOUTUBE_MUSIC, otherLink))

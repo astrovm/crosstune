@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import android.app.Application
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
@@ -25,7 +26,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.isDisplayed
@@ -855,18 +858,108 @@ class TvTest {
 
     @Test
     fun onATvTheRecentCardKeepsFocusWhenTheAlbumLookupFillsItsArtistIn() {
+        withHeldTvRecentAlbum(target = MusicService.DEEZER, artist = "") { release ->
+            // The Recent row still has the name. Only the card has this tag.
+            val cardText = composeRule.onNodeWithTag(RESULT_TEXT_TAG)
+            cardText.performScrollTo().requestFocus().assertIsFocused()
+            assertFalse(shown("The Band"))
+            // Typing over the saved link makes Search available. The album is not a result for that text.
+            composeRule.runOnIdle { model().onUrlChange("Another song") }
+            val search = composeRule.onNode(hasText(string(R.string.search_button)) and hasClickAction() and !hasAnyAncestor(hasTestTag(RESULT_TAG)))
+            search.assertExists()
+            finishTvRecentAlbum(release)
+            cardText.assert(hasText("The Band")).assertIsFocused()
+            search.assertExists()
+        }
+    }
+
+    @Test
+    fun onATvTheRecentCardMovesFocusToOpenWhenItsFocusedSearchGoesAway() = withHeldTvRecentAlbum { release ->
+        val secondarySearch = recentCardSearch()
+        secondarySearch.performScrollTo().requestFocus().assertIsFocused()
+        finishTvRecentAlbum(release)
+        secondarySearch.assertDoesNotExist()
+        composeRule.onNode(hasContentDescription(string(R.string.open_in_deezer)) and hasClickAction() and hasAnyAncestor(hasTestTag(RESULT_TAG)))
+            .assertIsFocused()
+    }
+
+    @Test
+    fun onATvTheRecentCardKeepsFocusOnSearchWhenTheMatchLeavesItInPlace() = withHeldTvRecentAlbum(appleMatch = true) { release ->
+        val search = recentCardSearch()
+        search.performScrollTo().requestFocus().assertIsFocused()
+        finishTvRecentAlbum(release)
+        search.assertIsFocused()
+    }
+
+    private fun recentCardSearch() = composeRule.onNode(
+        hasContentDescription(string(R.string.search_in_destination, "Apple Music")) and hasClickAction() and hasAnyAncestor(hasTestTag(CARD_TOOLS_TAG))
+    )
+
+    @Test
+    fun onATvTheRecentCardCannotCopyBeforeItsLinkIsReady() = withHeldTvRecentAlbum(appleMatch = true) { release ->
+        val clipboard = app.getSystemService(ClipboardManager::class.java)
+        openRecentCardTools()
+        val copy = composeRule.onNodeWithText(string(R.string.copy_link_button))
+        copy.assertIsNotEnabled()
+        finishTvRecentAlbum(release)
+        copy.assertIsEnabled().performClick()
+        assertEquals(recentAppleUrl, checkNotNull(clipboard.primaryClip).getItemAt(0).text.toString())
+    }
+
+    @Test
+    fun onATvTheRecentCardCannotShareBeforeItsLinkIsReady() = withHeldTvRecentAlbum(appleMatch = true) { release ->
+        openRecentCardTools()
+        val share = composeRule.onNodeWithText(string(R.string.share_link_button))
+        share.assertIsNotEnabled()
+        finishTvRecentAlbum(release)
+        share.assertIsEnabled().performClick()
+        val chooser = shadowOf(app).nextStartedActivity
+        assertEquals(Intent.ACTION_CHOOSER, chooser.action)
+        assertEquals(recentAppleUrl, chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)?.getStringExtra(Intent.EXTRA_TEXT))
+    }
+
+    private val recentAppleUrl = "https://music.apple.com/us/song/123"
+
+    private fun openRecentCardTools() {
+        composeRule.onNode(hasContentDescription(string(R.string.more_button)) and hasAnyAncestor(hasTestTag(CARD_TOOLS_TAG)))
+            .performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+    }
+
+    private fun finishTvRecentAlbum(release: CountDownLatch) {
+        release.countDown()
+        composeRule.waitUntil(5_000) {
+            // The fake answers on an HTTP thread. Run its callback on Robolectric's paused main looper.
+            shadowOf(Looper.getMainLooper()).idle()
+            !model().lookingUp
+        }
+        composeRule.waitForIdle()
+        assertEquals("The Album", model().uiState.result?.album)
+    }
+
+    private fun withHeldTvRecentAlbum(
+        target: MusicService = MusicService.APPLE_MUSIC,
+        artist: String = "The Band",
+        appleMatch: Boolean = false,
+        verify: (CountDownLatch) -> Unit
+    ) {
         val arrived = CountDownLatch(1)
         val release = CountDownLatch(1)
         val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
-        prefs().edit().putString("default_target", "DEEZER").commit()
-        HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Remember", ""), albumChecked = false))
+        prefs().edit().putString("default_target", target.name).putBoolean("play_right_away", true).commit()
+        HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Remember", artist), albumChecked = false))
         fake.handler = { request ->
-            if (request.url.host == "api.deezer.com" && request.url.encodedPath == "/track/123") {
-                arrived.countDown()
-                check(release.await(10, TimeUnit.SECONDS))
-                FakeSpotify.html(request, """{"title":"Remember","artist":{"name":"The Band"},"album":{"title":"The Album"}}""")
-            } else {
-                FakeSpotify.html(request, "{}", code = 503)
+            when {
+                request.url.host == "api.deezer.com" && request.url.encodedPath == "/track/123" -> {
+                    arrived.countDown()
+                    check(release.await(10, TimeUnit.SECONDS))
+                    FakeSpotify.html(request, """{"title":"Remember","artist":{"name":"The Band"},"album":{"title":"The Album"}}""")
+                }
+                request.url.host == "itunes.apple.com" -> {
+                    val results = if (appleMatch) """{"trackName":"Remember","artistName":"The Band","trackViewUrl":"$recentAppleUrl"}""" else ""
+                    FakeSpotify.html(request, """{"results":[$results]}""")
+                }
+                else -> FakeSpotify.html(request, "{}", code = 503)
             }
         }
         val connection = MainActivity.connectionFactory
@@ -876,23 +969,7 @@ class TvTest {
             composeRule.onNode(hasText("Remember") and hasClickAction()).performScrollTo().requestFocus()
             pressOnFocused(Key.DirectionCenter)
             assertTrue("The album request started", arrived.await(5, TimeUnit.SECONDS))
-            // The Recent row still has the name. Only the card has this tag.
-            val cardText = composeRule.onNodeWithTag(RESULT_TEXT_TAG)
-            cardText.performScrollTo().requestFocus().assertIsFocused()
-            assertFalse(shown("The Band"))
-            // Typing over the saved link makes Search available. The album is not a result for that text.
-            composeRule.runOnIdle { model().onUrlChange("Another song") }
-            val search = composeRule.onNode(hasText(string(R.string.search_button)) and hasClickAction() and !hasAnyAncestor(hasTestTag(RESULT_TAG)))
-            search.assertExists()
-            release.countDown()
-            composeRule.waitUntil(5_000) {
-                // The fake answers on an HTTP thread. Run its callback on Robolectric's paused main looper.
-                shadowOf(Looper.getMainLooper()).idle()
-                !model().lookingUp
-            }
-            assertEquals("The Album", model().uiState.result?.album)
-            cardText.assert(hasText("The Band")).assertIsFocused()
-            search.assertExists()
+            verify(release)
         } finally {
             release.countDown()
             MainActivity.connectionFactory = connection
