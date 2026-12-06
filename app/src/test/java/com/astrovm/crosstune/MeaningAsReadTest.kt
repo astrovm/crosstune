@@ -2,10 +2,14 @@ package com.astrovm.crosstune
 
 import android.content.Context
 import android.os.Looper
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import okhttp3.Request
 import okhttp3.Response
 import org.json.JSONArray
@@ -24,6 +28,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.net.URLDecoder
+import java.util.concurrent.CountDownLatch
 
 /**
  * A tapped Japanese word's meaning without ChatGPT, through the app's translator and a fake Google that writes back
@@ -241,6 +246,62 @@ class MeaningAsReadTest {
         lookUp(Word("印", reading = "いん"))
         assertEquals(1, readOn.size)
         assertNotEquals(Looper.getMainLooper().thread, readOn.single())
+    }
+
+    @Test
+    fun aSecondTapWhileTheTableLoadsShowsOnlyTheSecondWord() {
+        val (shown, tutoring) = heldLoad()
+        runBlocking {
+            tutoring(this).run {
+                lookUpWord(Word("印", reading = "しるし"), 0)
+                withContext(Dispatchers.IO) { loading.await() }
+                // Tapped again while the first tap's table is still loading: the first tap's answer never shows.
+                lookUpWord(Word("印", reading = "いん"), 0)
+                yield()
+                loaded.countDown()
+            }
+        }
+        assertEquals("stamp; seal impression; mudra (symbolic hand gesture)", shown.last().word?.meaning)
+        assertTrue(shown.none { it.word?.meaning == "mark; symbol; badge" })
+    }
+
+    @Test
+    fun aWordClosedWhileTheTableLoadsStaysClosed() {
+        val (shown, tutoring) = heldLoad()
+        runBlocking {
+            tutoring(this).run {
+                lookUpWord(Word("印", reading = "しるし"), 0)
+                withContext(Dispatchers.IO) { loading.await() }
+                dismissWord()
+                loaded.countDown()
+            }
+        }
+        assertNull(shown.last().word)
+        assertTrue(shown.none { it.word?.meaning != null })
+    }
+
+    /** Started reading the table, held by [heldLoad] until [loaded] lets it go. */
+    private val loading = CountDownLatch(1)
+    private val loaded = CountDownLatch(1)
+
+    /**
+     * Each state a tap shows, and Tutoring in English on a scope, whose table, read afresh, waits for [loaded] once it
+     * has started: as a slow phone's first tap.
+     */
+    private fun heldLoad(): Pair<List<UiState>, (CoroutineScope) -> Tutoring> {
+        ReadingMeanings.goBy(null)
+        ReadingMeanings.lines = { loading.countDown(); loaded.await(); shippedLines() }
+        val shown = java.util.concurrent.CopyOnWriteArrayList<UiState>()
+        val screen = object : MutableState<UiState> {
+            override var value: UiState = UiState()
+                set(state) { field = state; shown += state }
+            override fun component1() = value
+            override fun component2(): (UiState) -> Unit = { value = it }
+        }
+        fake.handler = ::answer
+        val translator = Translator(fake.inlineClient(), LookupCache(File(folder.root, "held.json"), Dispatchers.Unconfined), Dispatchers.Unconfined)
+        val preferences = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("meaning-as-read", Context.MODE_PRIVATE)
+        return shown to { scope -> Tutoring(screen, scope, null, translator, SavedLinesStore(preferences), { "en" }, { false }) { line, _ -> line } }
     }
 
     @Test
