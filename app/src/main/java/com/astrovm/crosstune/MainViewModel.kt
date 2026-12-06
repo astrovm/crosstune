@@ -4821,11 +4821,13 @@ internal class MainViewModel(
         }
     }
 
+    private var singingModelJob: Job? = null
+
     /** Fetches the speech model offered, on any network, then hears the singing again with it. */
     fun fetchSingingModel() {
         val hearing = singing ?: return
         uiState = uiState.copy(singingModel = ModelOffer.FETCHING)
-        viewModelScope.launch {
+        viewModelScope.launchKept({ singingModelJob = it }) {
             val fetched = hearing.fetchModel()
             uiState = uiState.copy(singingModel = if (fetched) null else ModelOffer.FAILED)
             if (fetched) {
@@ -4838,6 +4840,8 @@ internal class MainViewModel(
     /** The speech model isn't wanted for now. */
     fun closeSingingModel() {
         modelClosed = true
+        singingModelJob?.cancel()
+        singingModelJob = null
         uiState = uiState.copy(singingModel = null)
     }
 

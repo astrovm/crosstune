@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,6 +20,8 @@ import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.random.Random
@@ -41,6 +44,7 @@ class UniDicTest {
     fun itsMavenCentralsJarOfTheVersionTheAppIsBuiltWith() {
         assertEquals("https://repo1.maven.org/maven2/com/atilika/kuromoji/kuromoji-unidic/0.9.0/kuromoji-unidic-0.9.0.jar", UniDic.URL)
         assertEquals(sha256(jar), UniDic.SHA256)
+        assertEquals(jar.size.toLong(), UniDic.SIZE)
     }
 
     @Test
@@ -52,12 +56,31 @@ class UniDicTest {
         // The jar's gone once unpacked, and its classes, which the app has, were left in it.
         assertEquals(listOf("files"), checkNotNull(dir.list()) { "Expected dir.list() to be non-null" }.toList())
         assertEquals(NAMES, checkNotNull(File(dir, "files").list()) { "Expected File(dir, \"files\").list() to be non-null" }.sorted())
+        if (Files.isDirectory(descriptors)) assertNoOpenFiles(dir)
         // Kept, it's read from there, without fetching it again, even where it couldn't be.
         assertNotNull(uniDic(fake, mayFetch = false).tokenizer(fetch = false))
         assertEquals(1, fake.requestedUrls.size)
         // Read once, it's the same one after.
         val kept = uniDic(fake, mayFetch = false)
         assertSame(kept.tokenizer(fetch = false), kept.tokenizer(fetch = true))
+    }
+
+    @Test
+    fun twoUniDicInstancesFetchingAtOnceBothSucceedAndLeaveNoTempFiles() = runBlocking {
+        val bothFetching = CountDownLatch(2)
+        val fake = FakeSpotify().apply {
+            handler = { request ->
+                bothFetching.countDown()
+                bothFetching.await(5, TimeUnit.SECONDS)
+                FakeSpotify.image(request, jar)
+            }
+        }
+        val first = async(Dispatchers.IO) { uniDic(fake).tokenizer(fetch = true) }
+        val second = async(Dispatchers.IO) { uniDic(fake).tokenizer(fetch = true) }
+        assertEquals("コボシ", checkNotNull(first.await()).tokenize("溢した").first().pronunciation)
+        assertEquals("コボシ", checkNotNull(second.await()).tokenize("溢した").first().pronunciation)
+        assertEquals(listOf("files"), checkNotNull(dir.list()).toList())
+        if (Files.isDirectory(descriptors)) assertNoOpenFiles(dir)
     }
 
     @Test

@@ -20,25 +20,55 @@ internal const val DOWNLOAD_CONNECT_TIMEOUT_MS = 20_000L
 /** A big file can take minutes on a slow link, so only silence between chunks fails it. */
 internal const val DOWNLOAD_READ_TIMEOUT_MS = 30_000L
 
+/**
+ * Sustained-progress floor for big downloads: 128 kbit/s (16 KB/s). Slow enough for an EDGE link
+ * (~236 kbit/s raw) or congested Wi-Fi to finish, while a server trickling bytes every 29 s fails
+ * after one minute and total call time stays bounded.
+ */
+internal const val DOWNLOAD_MIN_BYTES_PER_SECOND = 16_000L
+
+/** How long a big download gets before sustained progress must meet [DOWNLOAD_MIN_BYTES_PER_SECOND]. */
+internal const val DOWNLOAD_PROGRESS_WINDOW_MS = 60_000L
+
 /** Pages and API responses are far smaller; anything bigger isn't what Crosstune asked for. */
 internal const val MAX_RESPONSE_BYTES = 8L * 1024 * 1024
 
 internal fun httpClient(): OkHttpClient =
     OkHttpClient.Builder().callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
 
-/**
- * Derives a client for big files, like UniDic (46 MB) and the speech model (32 MB): no total call
- * timeout so a slow link can finish, while connect and read timeouts still fail a stalled one.
- */
-internal fun OkHttpClient.downloadClient(connectTimeoutMs: Long, readTimeoutMs: Long): OkHttpClient =
-    newBuilder()
-        .callTimeout(0, TimeUnit.MILLISECONDS)
-        .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
-        .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
-        .build()
+/** Monotonic milliseconds for tracking download progress without relying on Android's SystemClock. */
+internal fun downloadClockMs(): Long = TimeUnit.NANOSECONDS.toMillis(System.nanoTime())
 
-internal fun OkHttpClient.downloadClient(): OkHttpClient =
-    downloadClient(DOWNLOAD_CONNECT_TIMEOUT_MS, DOWNLOAD_READ_TIMEOUT_MS)
+/**
+ * Total call timeout for a file of at most [maxBytes] bytes: connect budget plus transfer time at
+ * [DOWNLOAD_MIN_BYTES_PER_SECOND], never shorter than [DOWNLOAD_READ_TIMEOUT_MS] for tiny files.
+ */
+internal fun downloadCallTimeoutMs(maxBytes: Long): Long =
+    maxOf(DOWNLOAD_READ_TIMEOUT_MS, DOWNLOAD_CONNECT_TIMEOUT_MS + maxBytes * 1_000L / DOWNLOAD_MIN_BYTES_PER_SECOND)
+
+/**
+ * Derives a client for big files, like UniDic (46 MB) and the speech model (32 MB): a total call
+ * timeout sized for [maxBytes] at [DOWNLOAD_MIN_BYTES_PER_SECOND] so a slow link can finish without
+ * hanging forever, connect and read timeouts to fail silent transfers, and a network check before
+ * each connection (including redirects) so automatic downloads stop if the network becomes metered.
+ */
+internal fun OkHttpClient.downloadClient(
+    maxBytes: Long,
+    keepGoing: () -> Boolean,
+    readTimeoutMs: Long,
+): OkHttpClient = newBuilder()
+    .callTimeout(downloadCallTimeoutMs(maxBytes), TimeUnit.MILLISECONDS)
+    .connectTimeout(DOWNLOAD_CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+    .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
+    .dns { host ->
+        if (!keepGoing()) throw IOException("Download stopped because the network is no longer allowed")
+        dns.lookup(host)
+    }
+    .addNetworkInterceptor { chain ->
+        if (!keepGoing()) throw IOException("Download stopped because the network is no longer allowed")
+        chain.proceed(chain.request())
+    }
+    .build()
 
 /**
  * Asks [this], hands the answer to [read], and closes it, all on [io]. Android stops the app for any

@@ -78,6 +78,5 @@
     <ID>NestedBlockDepth:Milkdrop.kt$GlThread$private fun draw()</ID>
     <ID>NestedBlockDepth:Readings.kt$Readings$private fun readAs(parts: List&lt;Ruby&gt;): LineReading</ID>
     <ID>NestedBlockDepth:SongListener.kt$PlayedSound$override fun open(): Recording?</ID>
-    <ID>NestedBlockDepth:UniDic.kt$UniDic$private fun fetched(): Boolean</ID>
   </CurrentIssues>
 </SmellBaseline>
