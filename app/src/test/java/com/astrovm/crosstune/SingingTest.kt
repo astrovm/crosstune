@@ -2740,6 +2740,48 @@ class SingingTest {
         assertEquals(1, quiet.count { it == "あすを描こう" })
     }
 
+    @Test
+    fun laterHumanRubyReplacesAHeardReadingEvenWhenItAgreesWithTheDictionary() {
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("明日を描こう", "夜空の色", "川からの声", "白い紙")
+        val times = listOf(3, 6, 9, 12)
+        lyricsTimedFor(seconds = null, times = times)
+        val original = fake.handler
+        val requested = CountDownLatch(2)
+        val release = CountDownLatch(1)
+        fake.handler = { request ->
+            when {
+                request.url.host != "utaten.com" -> original(request)
+                request.url.encodedPath == "/search" -> FakeSpotify.html(request,
+                    """<p class="searchResult__title"><a href="/lyric/ab0001/">Demo</a></p></td><td class="searchResult__artist"><p><a href="/artist/1/">Band</a>""")
+                else -> {
+                    requested.countDown()
+                    release.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                    val tomorrow = """<span class="ruby"><span class="rb">明日</span><span class="rt">あした</span></span>"""
+                    val sky = """<span class="ruby"><span class="rb">夜空</span><span class="rt">よぞら</span></span>"""
+                    FakeSpotify.html(request, """<div class="hiragana">${tomorrow}を描こう<br />${sky}の色<br /></div>""")
+                }
+            }
+        }
+        singing.answer = { sungAt(times, List(times.size) { 0L }) }
+        singing.score = readingScorer { texts, silence ->
+            texts.map { if (silence || "あすを描こう" !in it) -20f else -13f }.toFloatArray()
+        }
+        openLyrics()
+        try {
+            waitUntil { requested.count == 1L }
+            plays(positionMs = 2_000)
+            waitUntil { model().uiState.learning.lines.first().parts.first() == Ruby("明日", "あす", Reader.HEARD) }
+            plays(positionMs = 8_000, playing = false)
+            composeRule.runOnIdle { model().dismissLyrics(); model().showLyrics() }
+            waitUntil { requested.count == 0L }
+            assertEquals(Ruby("明日", "あす", Reader.HEARD), model().uiState.learning.lines.first().parts.first())
+        } finally {
+            release.countDown()
+        }
+        waitUntil { model().uiState.learning.lines.first().parts.first() == Ruby("明日", "あした") }
+    }
+
     /** Hears what a test gives it. */
     private class FakeSinging : SingingHearing {
         val languages: MutableList<String?> = CopyOnWriteArrayList()

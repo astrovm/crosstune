@@ -3136,10 +3136,11 @@ internal class MainViewModel(
     private fun madeWith(song: MusicMetadata) =
         listOf(LyricsFinder.cacheVersion(song), Readings.VERSION, translateInto(), uiState.learning.untranslated.sorted(), usesChatGpt(), uiState.learning.chatGptTranslation, TRANSLATION_VERSION, uiState.chatGpt.model).toString()
 
-    private fun withoutChatGpt(song: MusicMetadata, learning: Learning): String? =
-        if (learning.script == Script.JAPANESE && !learning.fromRomaji && !learning.readingsUnfinished && learning.lines.isNotEmpty()) {
-            listOf(LyricsFinder.cacheVersion(song), Readings.VERSION).toString()
-        } else null
+    private fun withoutChatGpt(song: MusicMetadata, learning: Learning): String? {
+        if (learning.script != Script.JAPANESE || learning.fromRomaji) return null
+        if (learning.readingsUnfinished || learning.lines.isEmpty()) return null
+        return listOf(LyricsFinder.cacheVersion(song), Readings.VERSION).toString()
+    }
 
     /**
      * [found], [song]'s words as shown, timed better once that's worked out, e.g. from another copy
@@ -5516,15 +5517,11 @@ internal class MainViewModel(
             val coming = puttingRight(script, song)
             val base = keeping(kept, read, coming + Reader.CHATGPT)
             uiState = uiState.copy(learning = uiState.learning.copy(lines = base, names = names, readingsUnfinished = withoutUniDic))
-            if (script == Script.JAPANESE && song != null && heardReadings != null) {
-                val human = heardReadingSheet?.human.orEmpty()
-                if (!showReadingSource(song, lines, base, human)) return@launchKept
-            }
             // Lines kept with no reading, as ones once written otherwise, are read as they are now; all of them, but
             // for what was put right in them, once the dictionary's readings are all there are, as for Japanese once
             // UtaTen's are known, since Japanese ones kept before UtaTen's were marked can't be told from the dictionary's.
             song?.let { rereadSavedLines(it, unread = script == Script.JAPANESE) }
-            if (song != null && coming.isNotEmpty()) putRight(song, lines, read, kept, coming)
+            if (song != null && coming.isNotEmpty()) putRight(song, lines, read, kept, coming, base)
         }
     }
 
@@ -5591,7 +5588,11 @@ internal class MainViewModel(
      * before, stays shown until it answers, as it's [coming]. One that can't be had is asked for again when the words
      * show again; a song UtaTen has no page for is kept as having none, and isn't.
      */
-    private suspend fun putRight(song: MusicMetadata, lines: List<String>, dictionary: List<LineReading>, kept: List<LineReading>, coming: Set<Reader>) {
+    private suspend fun putRight(song: MusicMetadata, lines: List<String>, dictionary: List<LineReading>, kept: List<LineReading>, coming: Set<Reader>, base: List<LineReading>) {
+        if (heardReadings != null) {
+            val human = hearingReadings(song, foundLines)?.human.orEmpty()
+            if (!showReadingSource(song, lines, base, human)) return
+        }
         var read = dictionary
         val waiting = coming.toMutableSet()
         val notAskedAgain = setOf(Reader.CHATGPT) - coming
