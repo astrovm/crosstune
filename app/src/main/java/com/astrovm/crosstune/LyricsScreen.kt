@@ -2307,7 +2307,7 @@ private fun LyricLineText(
     textScale: Float,
     centered: Boolean,
     look: WordsLook,
-    modifier: Modifier = Modifier
+    modifier: Modifier
 ) {
     val lit = place == 0
     // Shown in kana or Latin letters instead, as set.
