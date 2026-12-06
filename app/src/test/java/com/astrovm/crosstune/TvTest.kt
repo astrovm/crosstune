@@ -24,6 +24,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasClickAction
@@ -458,6 +459,26 @@ class TvTest {
 
     private fun focused() = composeRule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true))
 
+    /**
+     * Waits for [title]'s card, matched where it goes. The fakes answer at once, so it's there as soon as the press is
+     * handled; one that never comes says what was shown instead and where the remote was, rather than only the time.
+     */
+    private fun awaitCard(title: String) {
+        try {
+            composeRule.waitUntil(5_000) { model().uiState.result?.title == title && !model().uiState.isMatching }
+        } catch (timeout: ComposeTimeoutException) {
+            val state = model().uiState
+            val remote = composeRule.onAllNodes(isFocused()).fetchSemanticsNodes().map {
+                it.config.getOrElseNullable(SemanticsProperties.Text) { null }?.joinToString() ?: it.config.getOrElseNullable(SemanticsProperties.ContentDescription) { null }?.joinToString()
+            }
+            throw AssertionError(
+                "No card for $title: result ${state.result?.title}, matching ${state.isMatching}, loading ${state.isLoading}, " +
+                    "picker ${state.showDestinationPicker}, error ${state.error}, remote on $remote",
+                timeout
+            )
+        }
+    }
+
     private fun pressOnFocused(key: Key) {
         focused().performKeyInput { pressKey(key) }
         composeRule.waitForIdle()
@@ -823,7 +844,7 @@ class TvTest {
         // The middle one, so rows stay above and below where it was, for Android to move the remote to.
         composeRule.onNode(hasText("Song 2") and hasClickAction()).performScrollTo().requestFocus()
         pressOnFocused(Key.DirectionCenter)
-        composeRule.waitUntil(5_000) { model().uiState.result?.title == "Song 2" && !model().uiState.isMatching }
+        awaitCard("Song 2")
         composeRule.waitForIdle()
         focused().assert(hasAnyAncestor(hasTestTag(RESULT_TAG)) and hasClickAction())
     }
@@ -837,7 +858,7 @@ class TvTest {
         launch()
         composeRule.onNode(hasText("Song 2") and hasClickAction()).performScrollTo().requestFocus()
         pressOnFocused(Key.DirectionCenter)
-        composeRule.waitUntil(5_000) { model().uiState.result?.title == "Song 2" && !model().uiState.isMatching }
+        awaitCard("Song 2")
         composeRule.waitForIdle()
         val activity = checkNotNull(controller).get()
         activity.onBackPressedDispatcher.onBackPressed()
@@ -853,8 +874,10 @@ class TvTest {
         launch()
         val row = composeRule.onNode(hasText("Song 1") and hasClickAction())
         row.performScrollTo().requestFocus()
+        // The press opens what the remote is on, so it has to be the row.
+        row.assertIsFocused()
         pressOnFocused(Key.DirectionCenter)
-        composeRule.waitUntil(5_000) { model().uiState.result?.title == "Song 1" && !model().uiState.isMatching }
+        awaitCard("Song 1")
         composeRule.waitForIdle()
         checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
         row.assertIsFocused()
@@ -973,7 +996,7 @@ class TvTest {
         launch()
         composeRule.onNode(hasText("Song 1") and hasClickAction()).performScrollTo().requestFocus()
         pressOnFocused(Key.DirectionCenter)
-        composeRule.waitUntil(5_000) { model().uiState.result?.title == "Song 1" && !model().uiState.isMatching }
+        awaitCard("Song 1")
         composeRule.waitForIdle()
         checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
         composeRule.waitForIdle()
@@ -990,7 +1013,7 @@ class TvTest {
         launch()
         composeRule.onNode(hasText("Song 2") and hasClickAction()).performScrollTo().requestFocus()
         pressOnFocused(Key.DirectionCenter)
-        composeRule.waitUntil(5_000) { model().uiState.result?.title == "Song 2" && !model().uiState.isMatching }
+        awaitCard("Song 2")
         composeRule.waitForIdle()
         // With links not shown in Crosstune, ▶ opens the song in the user's app, and Song 2's card stays.
         val play = composeRule.onNode(hasContentDescription(string(R.string.history_open, "Song 1")) and hasClickAction())
