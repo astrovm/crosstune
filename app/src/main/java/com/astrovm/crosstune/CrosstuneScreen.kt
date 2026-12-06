@@ -892,7 +892,9 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
         // Where pinned it would leave the page too little room, it's the first thing on the page instead.
         if (fixBarInPage) FixBar(toFix, actions.onOpenFixes, modifier = fixPlace.inPageBar)
         UpdateNotice(state, actions)
-        LinkField(state, actions, linkFocus)
+        // The remote's way to the field from outside it, as when the bar of things to fix goes from under it.
+        // A column, as the field and its button below it are laid out one under the other, as in the page.
+        Column(Modifier.focusRequester(linkFocus)) { LinkField(state, actions) }
         StatusSection(state, actions)
         // A new result grows in where the last one was; the space for it opens and closes smoothly.
         // Covers found for a playlist's songs fill in where they are rather than bring a new result.
@@ -1169,7 +1171,7 @@ private fun NoticeStrip(text: String, action: String, onAction: () -> Unit, onDi
 
 /** One rounded field: paste when empty, clear once filled; the keyboard's Go button looks it up. */
 @Composable
-private fun LinkField(state: UiState, actions: ScreenActions, fieldFocus: FocusRequester) {
+private fun LinkField(state: UiState, actions: ScreenActions) {
     val busy = state.isLoading || state.isMatching
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
@@ -1186,6 +1188,7 @@ private fun LinkField(state: UiState, actions: ScreenActions, fieldFocus: FocusR
     LaunchedEffect(typing) { if (tv && typing) keyboard?.show() }
     val field = remember { MutableInteractionSource() }
     // Its buttons are inside it, where looking right of it for the next thing never finds them, so the remote is sent there and back.
+    val fieldFocus = remember { FocusRequester() }
     // A song picked from the ones a name turned up, or none, the remote's back on the field, as after a link,
     // rather than wherever's next once the picker's gone.
     val picking = state.isSearchingSongs || state.songSearch.isNotEmpty() || state.songSearchQuery.isNotBlank()
