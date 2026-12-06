@@ -579,6 +579,15 @@ public class ChangedLinesFactoryTest {
         assertTrue(AppMutationExclusions.ignore(reading(readings, "withGiven", subtracted, 1137, 144)));
         assertFalse(AppMutationExclusions.ignore(reading(readings, "withGiven", subtracted, 1138, 136)));
         assertFalse(AppMutationExclusions.ignore(reading(readings, "withGiven", added, 1137, 136)));
+        String[][] edges = {{"modernPiece", "899"}, {"classical", "1871"}, {"stemOfVerb", "1989"}};
+        for (String[] at : edges) {
+            int line = Integer.parseInt(at[1]);
+            assertTrue(at[0], AppMutationExclusions.ignore(reading(readings, at[0], boundary, line, 551)));
+            assertTrue(at[0], AppMutationExclusions.ignore(reading(readings, at[0], boundary, line, 12)));
+            assertFalse(at[0], AppMutationExclusions.ignore(reading(readings, at[0], boundary, line + 1, 551)));
+            assertFalse(at[0], AppMutationExclusions.ignore(reading(readings, at[0], "negated conditional", line, 551)));
+            assertFalse(at[0], AppMutationExclusions.ignore(reading(readings, "spelled", boundary, line, 551)));
+        }
     }
 
     @Test

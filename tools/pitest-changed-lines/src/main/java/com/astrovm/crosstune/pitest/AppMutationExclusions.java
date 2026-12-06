@@ -247,6 +247,13 @@ final class AppMutationExclusions {
             case "said$lambda$3" -> change.equals(boundary) && line == 2873 && index == 23;
             // The first range of kana ends where the second starts, so the letter the first gains is kana already.
             case "isKana" -> change.equals(boundary) && line == 2731 && index == 8;
+            // Each token starts and ends where a letter or a pair of the old spelling starts. A pair's change is at its
+            // second letter, never there, and a changed ひ, ふ or へ that starts a token is turned down above.
+            case "modernPiece" -> change.equals(boundary) && line == 899;
+            // Kana over kanji that are only れ would be a kanji read as れ alone, and neither dictionary reads one so.
+            case "classical" -> change.equals(boundary) && line == 1871;
+            // No adjective in either dictionary, nor one the readings make, is a single letter.
+            case "stemOfVerb" -> change.equals(boundary) && line == 1989;
             default -> false;
         };
     }
