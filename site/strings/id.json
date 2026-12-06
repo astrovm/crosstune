@@ -152,7 +152,7 @@
     ],
     [
       "p",
-      "Menandai bacaan sebuah kata sebagai salah, di detail kata itu, mengirim ke server yang sama, saat kamu mengetuk Kirim, kata itu, bacaan yang ditampilkan, apa yang membuatnya (seperti kamus di ponselmu, lirik itu sendiri, atau ChatGPT), seluruh baris lirik tempat kata itu berada, aksaranya, bacaan yang benar jika kamu mengetiknya, judul dan artis lagu, asal liriknya, versi Crosstune dan Android, serta ID acak, dibuat hanya untuk laporan itu. Laporan ini disimpan dan dibaca seperti laporan di atas."
+      "Menandai bacaan sebuah kata sebagai salah, di detail kata itu, mengirim ke server yang sama, saat kamu mengetuk Kirim, kata itu, bacaan yang ditampilkan, apa yang membuatnya (seperti kamus di ponselmu, lirik itu sendiri, atau ChatGPT), seluruh baris lirik tempat kata itu berada, aksaranya, bacaan yang benar jika kamu mengetiknya, judul dan artis lagu, asal liriknya, versi Crosstune dan Android, serta ID acak, dibuat hanya untuk laporan itu. Laporan ini disimpan dan dibaca seperti laporan di atas. Jika bacaannya dipilih dengan mendengarkan nyanyian, saat kamu mengetuk Kirim, laporan juga memuat kana yang dipilih dan sumbernya, whisper. Laporan tidak memuat audio atau skor model."
     ],
     [
       "h2",

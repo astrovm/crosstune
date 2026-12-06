@@ -152,7 +152,7 @@
     ],
     [
       "p",
-      "Marcar como errada a leitura de uma palavra, nos detalhes da palavra, envia ao mesmo servidor, quando você toca em Enviar, a palavra, a leitura mostrada, o que a gerou (como um dicionário no seu celular, a própria letra ou o ChatGPT), a linha inteira da letra em que ela está, a escrita dela, a leitura certa se você digitar uma, o título e o artista da música, de onde veio a letra, as versões do Crosstune e do Android e um ID aleatório, feito só para aquele relato. Ele é guardado e lido como os relatos acima."
+      "Marcar como errada a leitura de uma palavra, nos detalhes da palavra, envia ao mesmo servidor, quando você toca em Enviar, a palavra, a leitura mostrada, o que a gerou (como um dicionário no seu celular, a própria letra ou o ChatGPT), a linha inteira da letra em que ela está, a escrita dela, a leitura certa se você digitar uma, o título e o artista da música, de onde veio a letra, as versões do Crosstune e do Android e um ID aleatório, feito só para aquele relato. Ele é guardado e lido como os relatos acima. Se a leitura foi escolhida de ouvido, tocar em Enviar inclui o kana escolhido e a fonte whisper no relato. O relato não inclui o áudio nem as pontuações do modelo."
     ],
     [
       "h2",

@@ -152,7 +152,7 @@
     ],
     [
       "p",
-      "Signaler la lecture d'un mot comme erronée, dans les détails du mot, envoie au même serveur, quand vous touchez Envoyer, le mot, la lecture affichée, ce qui l'a produite (comme un dictionnaire sur votre téléphone, les paroles elles-mêmes ou ChatGPT), la ligne entière des paroles où il se trouve, son écriture, la bonne lecture si vous en tapez une, le titre et l'artiste du morceau, d'où viennent ses paroles, les versions de Crosstune et d'Android et un identifiant aléatoire, créé pour ce seul signalement. Il est gardé et lu comme les signalements ci-dessus."
+      "Signaler la lecture d'un mot comme erronée, dans les détails du mot, envoie au même serveur, quand vous touchez Envoyer, le mot, la lecture affichée, ce qui l'a produite (comme un dictionnaire sur votre téléphone, les paroles elles-mêmes ou ChatGPT), la ligne entière des paroles où il se trouve, son écriture, la bonne lecture si vous en tapez une, le titre et l'artiste du morceau, d'où viennent ses paroles, les versions de Crosstune et d'Android et un identifiant aléatoire, créé pour ce seul signalement. Il est gardé et lu comme les signalements ci-dessus. Si la lecture a été choisie à l’écoute du chant, appuyer sur Envoyer inclut les kana choisis et la source whisper dans le signalement. Le signalement ne contient ni l’audio ni les scores du modèle."
     ],
     [
       "h2",

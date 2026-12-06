@@ -152,7 +152,7 @@
     ],
     [
       "p",
-      "Marking a word's reading wrong, in the word's details, sends the same server, when you tap Send, the word, the reading shown, what made it (like a dictionary on your phone, the lyrics themselves or ChatGPT), the whole line of lyrics it's in, its script, the right reading if you type one, the song's title and artist, where its lyrics came from, the Crosstune and Android versions, and a random id, made for that report alone. It's kept and read like the reports above."
+      "Marking a word's reading wrong, in the word's details, sends the same server, when you tap Send, the word, the reading shown, what made it (like a dictionary on your phone, the lyrics themselves or ChatGPT), the whole line of lyrics it's in, its script, the right reading if you type one, the song's title and artist, where its lyrics came from, the Crosstune and Android versions, and a random id, made for that report alone. It's kept and read like the reports above. If the reading was picked by ear, tapping Send includes the selected kana and whisper as its source. The report never includes the audio or the model scores."
     ],
     [
       "h2",

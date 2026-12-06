@@ -152,7 +152,7 @@
     ],
     [
       "p",
-      "De lezing van een woord als verkeerd markeren, in de details van het woord, stuurt dezelfde server, als je op Versturen tikt, het woord, de getoonde lezing, wat die maakte (zoals een woordenboek op je telefoon, de tekst zelf of ChatGPT), de hele regel van de tekst waarin het staat, het schrift, de juiste lezing als je die typt, de titel en artiest van het nummer, waar de tekst vandaan komt, de versies van Crosstune en Android en een willekeurige ID, alleen voor die melding gemaakt. Het wordt bewaard en gelezen zoals de meldingen hierboven."
+      "De lezing van een woord als verkeerd markeren, in de details van het woord, stuurt dezelfde server, als je op Versturen tikt, het woord, de getoonde lezing, wat die maakte (zoals een woordenboek op je telefoon, de tekst zelf of ChatGPT), de hele regel van de tekst waarin het staat, het schrift, de juiste lezing als je die typt, de titel en artiest van het nummer, waar de tekst vandaan komt, de versies van Crosstune en Android en een willekeurige ID, alleen voor die melding gemaakt. Het wordt bewaard en gelezen zoals de meldingen hierboven. Als de lezing op gehoor is gekozen, stuurt Verzenden ook de gekozen kana en de bron whisper mee. De melding bevat geen audio of modelscores."
     ],
     [
       "h2",
