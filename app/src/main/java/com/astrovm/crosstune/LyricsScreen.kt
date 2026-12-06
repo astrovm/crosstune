@@ -1,6 +1,8 @@
 package com.astrovm.crosstune
 
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import android.icu.text.BreakIterator
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.border
@@ -808,6 +810,30 @@ private fun LyricsActions(
 
 private enum class BarMenu { LEARN, STUDY, VISUALS }
 
+internal const val LYRICS_BAR_TAG = "lyrics-bar"
+
+/** Which of the bar's ends have tools past them, and so fade: the [start] and the [end], as the language reads. */
+internal data class BarEnds(val start: Boolean, val end: Boolean)
+
+/** The ends of the bar that fade, for the tests. */
+internal val BarEndsFaded = SemanticsPropertyKey<BarEnds>("BarEndsFaded")
+private var SemanticsPropertyReceiver.barEnds by BarEndsFaded
+
+/** Fades the [ends] that have tools past them, so a bar that scrolls shows it, with no word or arrow for it. */
+internal fun Modifier.fadedEnds(ends: BarEnds): Modifier = if (!ends.start && !ends.end) this else graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    val fade = BAR_END_FADE.toPx()
+    val ltr = layoutDirection == LayoutDirection.Ltr
+    // Black keeps what's under it, clear rubs it out.
+    if (if (ltr) ends.start else ends.end) drawRect(Brush.horizontalGradient(0f to Color.Transparent, 1f to Color.Black, startX = 0f, endX = fade), size = Size(fade, size.height), blendMode = BlendMode.DstIn)
+    if (if (ltr) ends.end else ends.start) {
+        drawRect(Brush.horizontalGradient(0f to Color.Black, 1f to Color.Transparent, startX = size.width - fade, endX = size.width), topLeft = Offset(size.width - fade, 0f), size = Size(fade, size.height), blendMode = BlendMode.DstIn)
+    }
+}
+
+/** How far in from an end of the bar its tools fade out, where more are past it. */
+private val BAR_END_FADE = 20.dp
+
 /** The bar's tools in a row: what helps read the words, the visuals, floating, putting them in time, and what they follow. */
 @Composable
 private fun BarTools(
@@ -820,8 +846,20 @@ private fun BarTools(
     focus: FocusRequester,
     study: FocusRequester
 ) {
-    // In a window too narrow for every tool, the bar scrolls rather than squeeze its last ones below a finger's width (Issue #1404).
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.focusRequester(focus).focusGroup().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 2.dp)) {
+    val scroll = rememberScrollState()
+    // In a window too narrow for every tool, the bar scrolls rather than squeeze its last ones below a finger's width (Issue #1404),
+    // and fades out at an end with more tools past it, so they're seen to be there.
+    val ends = BarEnds(start = scroll.canScrollBackward, end = scroll.canScrollForward)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.focusRequester(focus).focusGroup()
+            .testTag(LYRICS_BAR_TAG)
+            .semantics { barEnds = ends }
+            .fadedEnds(ends)
+            // The bar's own inset stays put, so scrolled to the end, its last tool is whole and that end has nothing to fade.
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .horizontalScroll(scroll)
+    ) {
         // Offline, what needs the internet waits for it: said once, here, rather than by each part failing.
         if (state.offline) Offline(Modifier.size(48.dp))
         if (state.lyrics.isNotEmpty()) {
