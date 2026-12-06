@@ -2429,7 +2429,8 @@ class ListeningTest {
         val saved = HistoryStore(prefs()).load().first()
         assertEquals(MusicMetadata("Demo", "Band", artworkUrl = "https://example.com/demo.jpg"), saved.metadata)
         assertEquals(null, saved.link.service)
-        // Shazam's cover is enough; nothing else is looked up. The card asks for the cover once it's shown.
+        // Shazam's cover is enough; nothing else is looked up. Its cover is asked for once it's shown, by the card or by
+        // the launcher's shortcut to Recent (`AppShortcuts`): the wait is for either, as both load it the same way.
         waitUntil(TIMEOUT_MS) { fake.requestedUrls.any { it.toHttpUrl().host == "example.com" } }
         assertEquals(listOf("amp.shazam.com", "example.com"), fake.requestedUrls.map { it.toHttpUrl().host }.distinct())
     }
