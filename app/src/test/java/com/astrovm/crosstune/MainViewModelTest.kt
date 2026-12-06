@@ -463,7 +463,8 @@ class MainViewModelTest {
     private val station = Unnamed("com.ilv.vradio", "VRadio", "RTP Antena 2", "https://example.com/logo.png")
 
     /** Hears [answers] in turn, the last one from then on, and keeps whether each time it was let use the microphone. */
-    private class EarsOnThePhone(vararg val answers: Heard) : SongHearing {
+    private class EarsOnThePhone(vararg answers: Heard) : SongHearing {
+        var answers = answers.toList()
         val asked = mutableListOf<Boolean>()
         /** Listens with no time gone by: see [Looping]. */
         private val listensNow = Looping()
@@ -1731,6 +1732,248 @@ class MainViewModelTest {
         idle()
         assertEquals("Fake Song", model.uiState.lyricsFor?.title)
         assertEquals(heard.metadata, model.uiState.player?.song)
+    }
+
+    @Test
+    fun aSongHeardPastTheEndOfWhatThePhonePlaysIsntFollowedThere() {
+        // As report 162 went: what plays names no song, and is heard as a longer recording of it, at a place past its
+        // own end. That place is in the other recording: the words followed there would light a line minutes off.
+        fake.handler = { request -> FakeSpotify.html(request, "") }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val now = SystemClock.elapsedRealtime()
+        val past = Heard.Song(MusicMetadata("Fake Song", "Fake Artist", lengthMs = 445_000), "1234", 331_000, now)
+        // Heard where it can be, it's followed; heard by the microphone, as when it plays away, it may be another song nearby.
+        // A live stream, which says it's 0 long, has no end to be past.
+        data class Case(val heard: Heard.Song, val where: Place, val length: Long, val followed: Long?)
+        val cases = listOf(
+            Case(past, Place.PHONE, 236_000, null), Case(past.copy(offsetMs = 74_000), Place.PHONE, 236_000, 74_000),
+            Case(past, Place.CAST, 236_000, 331_000), Case(past, Place.PHONE, 0, 331_000)
+        )
+        for ((heard, where, length, followed) in cases) {
+            val playback = FakePlayback().apply { playing.value = following(app = station.app).copy(clock = PlaybackClock(74_000, now), durationMs = length) }
+            val ears = EarsOnThePhone(heard).apply { heardNearby = heard }
+            val model = radioModel(ears, playback, lyricsFinder = finder)
+            playback.unnamed.value = station.copy(where = where)
+            idle()
+            model.playingBarInSight(true)
+            idle()
+            model.listen(lyrics = true)
+            idle()
+            assertEquals("$where ${heard.offsetMs} $length", "Fake Song", model.uiState.lyricsFor?.title)
+            assertEquals("$where ${heard.offsetMs} $length", followed, model.uiState.following?.clock?.positionMs)
+        }
+    }
+
+    @Test
+    fun aPlaceHeardPastTheEndOfWhatThePhonePlaysDoesntHoldUpTheNextOneHeardInIt() {
+        // As report 162 went, the first hearing is past the end of what plays, and isn't followed. The next, in what
+        // plays, is where the song is: not a place far from the one not followed, to wait for a second hearing to agree.
+        fake.handler = { request -> FakeSpotify.html(request, "") }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val now = SystemClock.elapsedRealtime()
+        val past = Heard.Song(MusicMetadata("Fake Song", "Fake Artist", lengthMs = 445_000), "1234", 331_000, now)
+        val playback = FakePlayback().apply { playing.value = following(app = station.app).copy(clock = PlaybackClock(74_000, now), durationMs = 236_000) }
+        val ears = EarsOnThePhone(past).apply { heardNearby = past }
+        val model = radioModel(ears, playback, lyricsFinder = finder)
+        model.playingBarInSight(true)
+        idle()
+        model.listen(lyrics = true)
+        idle()
+        assertEquals("Fake Song", model.uiState.lyricsFor?.title)
+        assertNull(model.uiState.following)
+        ears.answers = listOf(Heard.Song(MusicMetadata("Fake Song", "Fake Artist", lengthMs = 236_000), "1234", 79_000, SystemClock.elapsedRealtime()))
+        model.listenAlong()
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        val at = model.uiState.following?.clock?.positionAt(SystemClock.elapsedRealtime())
+        assertTrue("$at", at != null && at in 79_000L..100_000L)
+    }
+
+    @Test
+    fun aPlaceHeardPastTheEndOfWhatThePhonePlaysIsFollowedWhereTimedWordsWithNoLengthGo() {
+        // Words with no recording length can still follow a place before their last line, past the end of a 200 s
+        // radio edit. A place far past the last line of a shorter sheet isn't followed.
+        // One at the very end of the edit is still in it.
+        val now = SystemClock.elapsedRealtime()
+        for ((lastLine, at, followed) in listOf(Triple("05:20.00", 260_000L, 260_000L), Triple("00:20.00", 260_000L, null), Triple("00:20.00", 200_000L, 200_000L))) {
+            val words = """[{"trackName":"Fake Song","artistName":"Fake Artist","syncedLyrics":"[00:00.00] One\n[00:10.00] Two\n[$lastLine] Three"}]"""
+            fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") words else "") }
+            val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+            val heard = Heard.Song(MusicMetadata("Fake Song", "Fake Artist"), "1234", at, now)
+            val playback = FakePlayback().apply { playing.value = following(app = station.app).copy(clock = PlaybackClock(200_000, now), durationMs = 200_000) }
+            val ears = EarsOnThePhone(heard).apply { heardNearby = heard }
+            val model = radioModel(ears, playback, lyricsFinder = finder)
+            idle()
+            model.playingBarInSight(true)
+            idle()
+            model.listen(lyrics = true)
+            idle()
+            assertEquals("$lastLine $at", listOf("One", "Two", "Three"), model.uiState.lyricLines.map { it.text })
+            assertEquals("$lastLine $at", followed, model.uiState.following?.clock?.positionMs)
+        }
+    }
+
+    private fun followRadioEditWithWords(words: String, heard: Heard.Song, ears: EarsOnThePhone): MainViewModel {
+        val answer = """[{"trackName":"Fake Song","artistName":"Fake Artist","syncedLyrics":"$words"}]"""
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") answer else "") }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val playback = FakePlayback().apply {
+            playing.value = following(app = station.app).copy(clock = PlaybackClock(190_000, SystemClock.elapsedRealtime()), durationMs = 200_000)
+        }
+        ears.heardNearby = heard
+        val model = radioModel(ears, playback, lyricsFinder = finder)
+        model.playingBarInSight(true)
+        idle()
+        model.listen(lyrics = true)
+        idle()
+        assertEquals("Fake Song", model.uiState.lyricsFor?.title)
+        return model
+    }
+
+    private fun litRadioLineIndex(model: MainViewModel): Int? = model.uiState.run {
+        val at = following?.takeIf { it.timingKnown }?.clock?.positionAt(SystemClock.elapsedRealtime()) ?: return null
+        SyncedLyrics.indexAt(lyricLines, at, byEar = false).takeIf { it >= 0 }
+    }
+
+    private fun litRadioLine(model: MainViewModel): String? =
+        litRadioLineIndex(model)?.let { model.uiState.lyricLines[it].text }
+
+    @Test
+    fun theLastTimedLineOfWordsWithNoLengthIsLitWhileItsSungPastTheEndOfAnEdit() {
+        val heard = heardSong(lengthMs = null, offsetMs = 255_000)
+        val model = followRadioEditWithWords("""[00:10] One\n[04:10] Last""", heard, EarsOnThePhone(heard))
+        assertEquals("Last", litRadioLine(model))
+    }
+
+    @Test
+    fun theOnlyTimedLineOfWordsWithNoLengthStaysLitPastTheEndOfAnEdit() {
+        val heard = heardSong(lengthMs = null, offsetMs = 205_000)
+        val model = followRadioEditWithWords("[03:15] Only", heard, EarsOnThePhone(heard))
+        assertEquals("Only", litRadioLine(model))
+    }
+
+    @Test
+    fun theLastTimedLineOfWordsWithNoLengthStaysLitThroughAnOutroButNotFarPastIt() {
+        val words = """[00:10] One\n[04:10] Last"""
+        val outro = heardSong(lengthMs = null, offsetMs = 280_000)
+        assertEquals("Last", litRadioLine(followRadioEditWithWords(words, outro, EarsOnThePhone(outro))))
+        val past = heardSong(lengthMs = null, offsetMs = 280_001)
+        assertNull(litRadioLine(followRadioEditWithWords(words, past, EarsOnThePhone(past))))
+    }
+
+    @Test
+    fun aClockThatPlayedIntoTheLastTimedLineStillWaitsForTwoFarHearings() {
+        val heard = heardSong(lengthMs = null, offsetMs = 249_000)
+        val ears = EarsOnThePhone(heard)
+        val model = followRadioEditWithWords("""[00:10] One\n[04:10] Last""", heard, ears)
+        assertEquals("One", litRadioLine(model))
+        ears.answers = listOf(heardSong(lengthMs = null, offsetMs = 79_000))
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("One far hearing", "Last", litRadioLine(model))
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("Two agreeing hearings", "One", litRadioLine(model))
+    }
+
+    @Test
+    fun aLastLineMovedLaterCanStillBeFollowedAndWaitsForTwoFarHearings() {
+        val heard = heardSong(lengthMs = null, offsetMs = 274_000)
+        val ears = EarsOnThePhone(heard)
+        val model = followRadioEditWithWords("""[00:50] One\n[04:10] Last""", heard, ears)
+        assertEquals(1, litRadioLineIndex(model))
+        model.nudgeSync(40_000)
+        assertEquals(290_000L, model.uiState.lyricLines.last().timeMs)
+        pass(2 * MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("At the moved line", 1, litRadioLineIndex(model))
+        ears.answers = listOf(heardSong(lengthMs = null, offsetMs = 100_000))
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("One far hearing", 1, litRadioLineIndex(model))
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("Two agreeing hearings", 0, litRadioLineIndex(model))
+    }
+
+    @Test
+    fun aLastLineMovedEarlierDoesNotHoldUpAValidHearing() {
+        val heard = heardSong(lengthMs = null, offsetMs = 260_000)
+        val ears = EarsOnThePhone(heard)
+        val model = followRadioEditWithWords("""[00:50] One\n[04:10] Last""", heard, ears)
+        assertEquals(1, litRadioLineIndex(model))
+        model.nudgeSync(-40_000)
+        assertEquals(210_000L, model.uiState.lyricLines.last().timeMs)
+        assertNull("Past the moved line and its outro", litRadioLineIndex(model))
+        ears.answers = listOf(heardSong(lengthMs = null, offsetMs = 79_000))
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("First valid hearing", 0, litRadioLineIndex(model))
+    }
+
+    @Test
+    fun wordsTimedAnewAreFollowedWhereTheyNowGo() {
+        // The remix's own words end at 20 s, so a place heard at 260 s, past the end of the 200 s radio edit that plays,
+        // isn't followed. Two copies under the song's bare name agree the lines are 280 s later: timed anew by them,
+        // the words go past that place, so they follow it there and then, not once the song's heard again. The copies
+        // are matched only once the song's been heard along with the words shown, as when they take a while to answer.
+        val now = SystemClock.elapsedRealtime()
+        fun answer(title: String, shiftS: Int) = listOf(0, 10, 20).zip(listOf("One", "Two", "Three")) { at, line ->
+            "[%02d:%02d.00] %s".format(java.util.Locale.ROOT, (at + shiftS) / 60, (at + shiftS) % 60, line)
+        }.joinToString("\\n").let { """{"trackName":"$title","artistName":"Fake Artist","syncedLyrics":"$it"}""" }
+        fake.handler = { request ->
+            val title = request.url.queryParameter("track_name")
+            FakeSpotify.html(
+                request,
+                when {
+                    request.url.host != "lrclib.net" -> ""
+                    title == "Fake Song (2018 Remix)" -> "[${answer("Fake Song (2018 Remix)", 0)}]"
+                    title == "Fake Song" -> "[${answer("Fake Song", 280)},${answer("Fake Song", 281)}]"
+                    else -> "[]"
+                }
+            )
+        }
+        lateinit var model: MainViewModel
+        val held = mutableListOf<Runnable>()
+        val matching = object : CoroutineDispatcher() {
+            override fun isDispatchNeeded(context: CoroutineContext) = model.uiState.lyricLines.isNotEmpty()
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                held += block
+            }
+        }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = matching)
+        val heard = Heard.Song(MusicMetadata("Fake Song (2018 Remix)", "Fake Artist"), "1234", 260_000, now)
+        val playback = FakePlayback().apply { playing.value = following(app = station.app).copy(clock = PlaybackClock(200_000, now), durationMs = 200_000) }
+        val ears = EarsOnThePhone(heard).apply { heardNearby = heard }
+        model = radioModel(ears, playback, lyricsFinder = finder)
+        idle()
+        model.playingBarInSight(true)
+        idle()
+        model.listen(lyrics = true)
+        idle()
+        assertEquals(0L, model.uiState.lyricLines.first().timeMs)
+        assertNull(model.uiState.following)
+        while (held.isNotEmpty()) held.removeAt(0).run()
+        idle()
+        assertEquals(280_000L, model.uiState.lyricLines.first().timeMs)
+        assertEquals(260_000L, model.uiState.following?.clock?.positionMs)
+    }
+
+    @Test
+    fun aPlaceHeardPastTheEndOfWhatThePhonePlaysIsFollowedOnlyWhereTheWordsAre() {
+        // A radio edit, 200 s, of the 330 s recording the words are timed for, heard there 60 s ahead of the edit: past its
+        // end, the place is still in the words, so they follow it. Words for a 236 s recording, as in report 162, end
+        // before that place, so they don't.
+        val now = SystemClock.elapsedRealtime()
+        for ((wordsSeconds, followed) in listOf(330 to 260_000L, 236 to null)) {
+            val words = """[{"trackName":"Fake Song","artistName":"Fake Artist","duration":$wordsSeconds,"syncedLyrics":"[00:00.00] One\n[00:10.00] Two\n[00:20.00] Three"}]"""
+            fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") words else "") }
+            val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+            val heard = Heard.Song(MusicMetadata("Fake Song", "Fake Artist", lengthMs = wordsSeconds * 1000L), "1234", 260_000, now)
+            val playback = FakePlayback().apply { playing.value = following(app = station.app).copy(clock = PlaybackClock(200_000, now), durationMs = 200_000) }
+            val ears = EarsOnThePhone(heard).apply { heardNearby = heard }
+            val model = radioModel(ears, playback, lyricsFinder = finder)
+            idle()
+            model.playingBarInSight(true)
+            idle()
+            model.listen(lyrics = true)
+            idle()
+            assertEquals("$wordsSeconds s", listOf("One", "Two", "Three"), model.uiState.lyricLines.map { it.text })
+            assertEquals("$wordsSeconds s", followed, model.uiState.following?.clock?.positionMs)
+        }
     }
 
     @Test

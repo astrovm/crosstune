@@ -3234,9 +3234,9 @@ class ListeningTest {
             return next.receive()
         }
 
-        /** [title] by [artist], heard [seconds] into it, just now, in the recording Shazam calls [matchId]. */
-        fun song(title: String, seconds: Double, matchId: String? = null, artist: String = "Band") =
-            next.trySend(Heard.Song(MusicMetadata(title, artist), null, (seconds * 1000).toLong(), SystemClock.elapsedRealtime(), matchId))
+        /** [title] by [artist], heard [seconds] into it, just now, in the recording Shazam calls [matchId], [lengthMs] long. */
+        fun song(title: String, seconds: Double, matchId: String? = null, artist: String = "Band", lengthMs: Long? = null) =
+            next.trySend(Heard.Song(MusicMetadata(title, artist, lengthMs = lengthMs), null, (seconds * 1000).toLong(), SystemClock.elapsedRealtime(), matchId))
     }
 
     /**
@@ -3892,9 +3892,15 @@ class ListeningTest {
         assertFalse(shown(string(R.string.lyrics_sync_hint)))
     }
 
-    private fun videoWithWords(hearing: FakeHearing, permission: Boolean = true, video: Boolean = true, durationMs: Long? = 62_000): FakePlayback {
+    private fun videoWithWords(
+        hearing: FakeHearing,
+        permission: Boolean = true,
+        video: Boolean = true,
+        durationMs: Long? = 62_000,
+        synced: String = "[00:00.00] Demo one\\n[00:10.00] Demo two\\n[00:40.00] Demo three",
+    ): FakePlayback {
         listeningAlong(hearing)
-        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band","duration":52,"syncedLyrics":"[00:00.00] Demo one\n[00:10.00] Demo two\n[00:40.00] Demo three"}]""" else "{}") }
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band","duration":52,"syncedLyrics":"$synced"}]""" else "{}") }
         val song = MusicMetadata("Demo", "Band", recordingId = "video:demo")
         val phone = FakePlayback().apply {
             access = true
@@ -3933,14 +3939,102 @@ class ListeningTest {
     }
 
     /** The song heard at [hearings], 10 seconds apart, while the video, [leadMs] ahead of it, plays. */
-    private fun hearIntro(phone: FakePlayback, hearing: FakeHearing, hearings: IntRange, leadMs: Long = 10_000) {
+    private fun hearIntro(phone: FakePlayback, hearing: FakeHearing, hearings: IntRange, leadMs: Long = 10_000, lengthMs: Long? = null) {
         for (index in hearings) {
             composeRule.runOnIdle {
                 val position = 2_000L + index * 10_000
                 phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(position + leadMs, SystemClock.elapsedRealtime()))
-                hearing.song("Demo", position / 1000.0)
+                hearing.song("Demo", position / 1000.0, lengthMs = lengthMs)
             }
             if (index < hearings.last) waitUntil(TIMEOUT_MS) { hearing.listens == index + 2 }
+        }
+    }
+
+    @Test
+    fun aVideoShazamPlacedInTheWordsRecordingIsntDoubtedByMusicAloneHeardWhereTheyreTimed() = musicAloneHeardWithALeadFrom(52_000, doubted = false)
+
+    @Test
+    fun aVideoShazamPlacedInAnotherTakeIsStillDoubtedByMusicAloneHeardWhereTheyreTimed() = musicAloneHeardWithALeadFrom(100_000, doubted = true)
+
+    @Test
+    fun aVideoShazamPlacedInTheWordsRecordingIsntDoubtedWhenPlayedAgainWithItsLeadKept() = musicAloneHeardWithALeadFrom(52_000, doubted = false) { phone, voice ->
+        // Played again later, its lead's kept, so Shazam isn't asked again: what it placed the song in is kept with it.
+        composeRule.runOnIdle { controllerModel().dismissLyrics() }
+        click(string(R.string.lyrics_button))
+        composeRule.waitForIdle()
+        musicAloneAgain(phone, voice, atMs = 35_000)
+        assertEquals(TimingLog.lastMinute(), true, controllerModel().uiState.following?.timingKnown)
+    }
+
+    @Test
+    fun aRecordingShazamPlacedOneSongInDoesntLiftADoubtFromTheNext() = musicAloneHeardWithALeadFrom(52_000, doubted = false) { phone, voice ->
+        // The next song's words are as long as the last's, and a music app plays the very release they're timed for. No
+        // fingerprint placed it, so music alone heard where they're timed still doubts them.
+        val synced = "[00:00.00] Other one\\n[00:10.00] Other two\\n[00:30.00] Sing to me tonight\\n[00:33.00] Under the bright stars\\n[00:36.00] Hold the morning light"
+        fake.handler = { request ->
+            FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Other","artistName":"Band","duration":52,"syncedLyrics":"$synced"}]""" else "{}")
+        }
+        composeRule.runOnIdle {
+            phone.playing.value = Following(PlaybackClock(25_000, SystemClock.elapsedRealtime()), "Music", canSeek = true, durationMs = 52_000)
+            controllerModel().dismissLyrics()
+            controllerModel().openNamedSong("Other", "Band")
+        }
+        waitForText("Other")
+        click(string(R.string.lyrics_button))
+        waitForText("Other one")
+        musicAloneAgain(phone, voice, atMs = 25_000)
+        assertEquals(TimingLog.lastMinute(), false, controllerModel().uiState.following?.timingKnown)
+    }
+
+    /** What plays put [atMs] in, a little before lines are sung, and one more while heard there, as music alone. */
+    private fun musicAloneAgain(phone: FakePlayback, voice: NoVoice, atMs: Long) {
+        TimingLog.clear()
+        composeRule.runOnIdle {
+            voice.answers = voice.hears + 1
+            phone.playing.value = checkNotNull(phone.playing.value) { "Expected something playing" }.copy(clock = PlaybackClock(atMs, SystemClock.elapsedRealtime()))
+        }
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(20))
+        waitUntil(TIMEOUT_MS) { "sung nothing to place" in TimingLog.lastMinute() }
+        composeRule.waitForIdle()
+    }
+
+    /**
+     * Issue #689: the speech model heard a sung while as music alone before the video's lead was known, and the lines
+     * stayed dark for a minute, though every fingerprint put the song where the words are timed, in a recording as long
+     * as theirs, [lengthMs]. One of another length may be another take, with more before the song than the one they're
+     * timed for: there they're still [doubted] once the lead is known. Then the test goes on [after].
+     */
+    private fun musicAloneHeardWithALeadFrom(lengthMs: Long, doubted: Boolean, after: (FakePlayback, NoVoice) -> Unit = { _, _ -> }) {
+        val realSinging = MainActivity.singingFactory
+        // One while heard, as music alone: the next takes as long as a while does on the phone, past the lead.
+        val voice = NoVoice(answers = 1)
+        MainActivity.singingFactory = { _, _ -> voice }
+        try {
+            val hearing = FakeHearing()
+            // Lines sung after where the song's placed, enough of them to be heard for.
+            val phone = videoWithWords(hearing, synced = "[00:00.00] Demo one\\n[00:10.00] Demo two\\n[00:30.00] Sing to me tonight\\n[00:33.00] Under the bright stars\\n[00:36.00] Hold the morning light")
+            waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+            val song = checkNotNull(controllerModel().uiState.lyricsFor) { "Expected controllerModel().uiState.lyricsFor to be non-null" }
+            // Two hearings are too few to know the lead by.
+            hearIntro(phone, hearing, 0..1, lengthMs = lengthMs)
+            waitUntil(TIMEOUT_MS) { hearing.listens == 3 }
+            assertNull(LeadStore(prefs()).load(song))
+            // The singing's heard where the next lines are sung, some seconds on, as music alone: no line's shown sung.
+            TimingLog.clear()
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(20))
+            waitUntil(TIMEOUT_MS) { "sung nothing to place" in TimingLog.lastMinute() }
+            waitUntil(TIMEOUT_MS) { controllerModel().uiState.following?.timingKnown == false }
+            // The third, where the video is now, puts the song where the words are timed.
+            composeRule.runOnIdle {
+                val at = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.clock.positionAt(SystemClock.elapsedRealtime())
+                hearing.song("Demo", (at - 10_000) / 1000.0, lengthMs = lengthMs)
+            }
+            waitUntil(TIMEOUT_MS) { LeadStore(prefs()).load(song) != null }
+            composeRule.waitForIdle()
+            assertEquals(TimingLog.lastMinute(), !doubted, controllerModel().uiState.following?.timingKnown)
+            after(phone, voice)
+        } finally {
+            MainActivity.singingFactory = realSinging
         }
     }
 
@@ -4278,8 +4372,11 @@ class ListeningTest {
         return phone
     }
 
-    /** Hears music and no voice in whatever it's given, as an instrumental's: counts how often it's asked. */
-    private class NoVoice : SingingHearing {
+    /**
+     * Hears music and no voice in whatever it's given, as an instrumental's: counts how often it's asked. Past
+     * [answers] whiles, the next is still being heard, as a while on the phone takes 20 seconds.
+     */
+    private class NoVoice(@Volatile var answers: Int = Int.MAX_VALUE) : SingingHearing {
         @Volatile
         var hears = 0
 
@@ -4289,6 +4386,7 @@ class ListeningTest {
         override suspend fun fetchModel() = true
 
         override suspend fun hear(language: String?, first: (suspend (Sung) -> Boolean)?): Sung {
+            if (hears >= answers) kotlinx.coroutines.awaitCancellation()
             hears++
             return Sung(0, listOf(HeardWord("[Music]", 0)))
         }
