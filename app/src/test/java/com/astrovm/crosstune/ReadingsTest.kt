@@ -3961,6 +3961,13 @@ class ReadingsTest {
             assertEquals("$withUniDic", "1999ねん", read("１９９９年").reading)
             assertEquals("$withUniDic", "12にん", read("1２人").reading)
             assertEquals("$withUniDic", "21", read("２１").reading)
+            // ０ and ９, the first and the last full-width digit, in a number too.
+            for ((wide, half) in listOf("１９人" to "19人", "９０人" to "90人")) {
+                val asHalf = read(half)
+                val asWide = read(wide)
+                assertEquals("$withUniDic $wide", asHalf.reading, asWide.reading)
+                assertEquals("$withUniDic $wide", asHalf.romanized, asWide.romanized)
+            }
             // Only digits: the colon of a time, after ９ in Unicode, stays as written.
             assertEquals("$withUniDic", "12：30", read("１２：３０").reading)
             // A digit alone is still one: ２人 is ふたり, and ２ on its own is に.
