@@ -3049,6 +3049,14 @@ class SingingTest {
         } finally {
             release.countDown()
         }
+        composeRule.runOnIdle { model().keep() }
+        waitUntil {
+            val saved = org.json.JSONArray(file.readText())
+            val current = (0 until saved.length()).map(saved::getJSONArray).single { it.getString(0) == RecordingKey.of(song) }
+            KeptWords.from(current.getString(1))?.learning?.readingsUnfinished == false
+        }
+        // The fresh search returned no page. It must not undo the human reading we already have.
+        assertEquals(Ruby("明日", "あした"), model().uiState.learning.lines.first().parts.first())
     }
 
     @Test

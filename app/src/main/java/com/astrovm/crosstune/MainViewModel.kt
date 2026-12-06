@@ -5683,18 +5683,19 @@ internal class MainViewModel(
         val notAskedAgain = setOf(Reader.CHATGPT) - coming
         // Sung readings, 都会 as まち.
         val sung = sungReadingsOf(song, lines, read)
+        // No page this time doesn't undo ruby already seen on this sheet.
+        val human = sung.orEmpty().ifEmpty { priorHuman }
         if (sung == null && sungReadings != null) unfinished()
         if (sung != null) {
             waiting -= Reader.SUNG
-            read = Readings.corrected(read, sung)
-            if (!showReadingSource(song, lines, keeping(kept, read, waiting + notAskedAgain), sung)) return
+            read = Readings.corrected(read, human)
+            if (!showReadingSource(song, lines, keeping(kept, read, waiting + notAskedAgain), human)) return
             // With none from UtaTen, and no ChatGPT to put them right, the dictionary's are all there are.
             if (sung.isNotEmpty() || Reader.CHATGPT !in waiting) rereadSavedLines(song)
         }
         // Signed in, ChatGPT puts right the readings the dictionary gets wrong in this song.
         if (Reader.CHATGPT !in waiting) return
         val checked = tutor?.checkReadings(song, lines, read) ?: return unfinished()
-        val human = sung ?: priorHuman
         if (showReadingSource(song, lines, keeping(kept, Readings.corrected(checked, human), waiting - Reader.CHATGPT), human)) {
             rereadSavedLines(song)
         }
