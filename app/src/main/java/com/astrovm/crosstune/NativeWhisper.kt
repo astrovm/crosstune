@@ -1,12 +1,23 @@
 package com.astrovm.crosstune
 
+import android.os.SystemClock
+import android.util.Log
 import java.io.Closeable
 import java.io.File
 
 /** whisper.cpp on the phone, through `libsungwords`: hears the words sung, with [model]. */
-internal class NativeWhisper private constructor(private var handle: Long) : WordHearing, Closeable {
+internal class NativeWhisper private constructor(private var handle: Long) : WordHearing, ReadingScorer, Closeable {
     override fun words(samples: FloatArray, language: String?): List<HeardWord>? =
         nativeWords(handle, samples, language, THREADS)?.let(HeardWords::parse)
+
+    override fun score(lines: List<String>, silence: Boolean): FloatArray? {
+        val start = SystemClock.elapsedRealtime()
+        val scores = nativeScores(handle, lines.toTypedArray(), silence, THREADS)
+        if (Log.isLoggable(READING_LOG, Log.DEBUG)) {
+            Log.d(READING_LOG, "${lines.size} candidates, silence $silence, ${SystemClock.elapsedRealtime() - start} ms, $THREADS threads")
+        }
+        return scores
+    }
 
     override fun close() {
         if (handle != 0L) nativeClose(handle)
@@ -14,11 +25,13 @@ internal class NativeWhisper private constructor(private var handle: Long) : Wor
     }
 
     private external fun nativeWords(instance: Long, samples: FloatArray, language: String?, threads: Int): ByteArray?
+    private external fun nativeScores(instance: Long, lines: Array<String>, silence: Boolean, threads: Int): FloatArray?
     private external fun nativeClose(instance: Long)
 
     companion object {
         /** Half the phone's cores, up to four: the rest keep the music and the words going. */
         private val THREADS = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
+        private const val READING_LOG = "CrosstuneReadings"
 
         /** The model in [model] loaded, or null when it won't load, or the library isn't in this build. */
         fun open(model: File): NativeWhisper? = try {

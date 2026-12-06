@@ -765,7 +765,7 @@ class UntimedSingingTest {
 
         override suspend fun fetchModel() = false
 
-        override suspend fun hear(language: String?, first: (suspend (Sung) -> Boolean)?): Sung? {
+        override suspend fun hear(language: String?, readings: ((Long) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? {
             languages += language
             if (hears > most) awaitCancellation()
             return if (missing) null else answer()

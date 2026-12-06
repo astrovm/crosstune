@@ -1,0 +1,111 @@
+package com.astrovm.crosstune
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class HeardReadingsTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val table = AmbiguousReadings.read(sequenceOf(
+        "# Fixture", "", "明日\tあした,あす", "身体\tからだ,しんたい",
+        "開く\tあく,ひらく", "開ける\tあける", "生きる\tいきる", "生まれる\tうまれる",
+    ))
+    private val tomorrow = LineReading(listOf(Ruby("明日", "あした"), Ruby("を")), "あしたを", "ashita o")
+    private val lines = listOf("明日を", "明日を")
+    private val timed = listOf(LyricLine(2_000, lines[0], endMs = 4_000), LyricLine(24_000, lines[1], endMs = 26_000))
+
+    @Test
+    fun readingsOfTheWrittenFormFitParticlesAndConjugation() {
+        assertEquals(listOf("あした", "あす"), table.candidates(tomorrow, emptyList()).single().options)
+        assertEquals(listOf("あした", "あす", "みょうにち"), AmbiguousReadings.bundled.candidates(tomorrow, emptyList()).single().options)
+        assertTrue(table.candidates(tomorrow.copy(parts = listOf(Ruby("明日", "あした"), Ruby("すぐ"))), emptyList()).isEmpty())
+        assertEquals(listOf("あ", "ひら"), table.candidates(
+            tomorrow.copy(parts = listOf(Ruby("開", "あ"), Ruby("いた"))), emptyList()
+        ).single().options)
+        assertEquals(listOf("あ", "ひら"), table.candidates(
+            tomorrow.copy(parts = listOf(Ruby("開", "ひら"), Ruby("けた"))), emptyList()
+        ).single().options)
+        assertTrue(table.candidates(tomorrow.copy(parts = listOf(Ruby("生", "う"), Ruby("まれた"))), emptyList()).isEmpty())
+        assertEquals(listOf("い", "せい"), table.candidates(
+            tomorrow.copy(parts = listOf(Ruby("生", "せい"), Ruby("きた"))), emptyList()
+        ).single().options)
+    }
+
+    @Test
+    fun laterOccurrenceAddsItsEvidenceAndDoesNotScoreSilenceAgain() {
+        val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
+        val first = checkNotNull(plan.inWindow(timed, 0, 20_000))
+        assertEquals(listOf("あしたを", "あすを"), first.silence)
+        assertEquals(first.silence, first.texts)
+        val one = checkNotNull(first.decode { _, silence -> if (silence) floatArrayOf(-20f, -20f) else floatArrayOf(-20f, -16f) })
+        assertEquals(emptyList<HeardReading>(), plan.heard(one))
+        assertNull(plan.inWindow(timed, 0, 20_000))
+        assertEquals(emptyList<HeardReading>(), plan.heard(one))
+        val second = checkNotNull(plan.inWindow(timed, 20_000, 40_000))
+        assertEquals(emptyList<String>(), second.silence)
+        val two = checkNotNull(second.decode { text, silence ->
+            assertEquals(second.texts, text)
+            assertEquals(false, silence)
+            floatArrayOf(-20f, -18f)
+        })
+        val expected = lines.indices.map { HeardReading(it, 0, "明日", "あした", "あす") }
+        assertEquals(expected, plan.heard(two))
+        val shown = withHeardReadings(listOf(tomorrow, tomorrow), expected, emptyList())
+        assertEquals(listOf("あすを", "あすを"), shown.map(LineReading::kana))
+        assertEquals(Reader.HEARD, shown.first().parts.first().by)
+        assertTrue(shown.first().romanized.startsWith("asu"))
+    }
+
+    @Test
+    fun modelsWithoutACompleteFiniteScoreLeaveTheDictionaryAlone() {
+        val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
+        val first = checkNotNull(plan.inWindow(timed, 0, 20_000))
+        assertNull(first.decode { _, _ -> null })
+        assertNull(first.decode { _, silence -> if (silence) null else floatArrayOf(-21f, -18f) })
+        val incomplete = checkNotNull(first.decode { _, silence -> if (silence) floatArrayOf(-20f, Float.NaN) else floatArrayOf(-20f, -4f) })
+        assertEquals(emptyList<HeardReading>(), plan.heard(incomplete))
+        assertNull(plan.inWindow(timed, 2_001, 20_000))
+        assertNull(plan.inWindow(timed, 0, 3_999))
+        assertNull(plan.inWindow(timed.dropLast(1), 0, 20_000))
+    }
+
+    @Test
+    fun humanRubyWinsEvenWhenItAgreesAndKeepsOtherWordsOnTheSameLine() {
+        val line = Readings.readAs(tomorrow.parts + listOf(Ruby(" "), Ruby("身体", "しんたい")))
+        val reading = HeardReading(0, 0, "明日", "あした", "あす")
+        val body = HeardReading(0, 4, "身体", "しんたい", "からだ")
+        val human = listOf(ReadingFix(0, "明日", "あした", Reader.SUNG))
+        assertEquals(listOf("身体"), table.candidates(line, listOf("明日")).map(AmbiguousReadings.Word::text))
+        val shown = withHeardReadings(listOf(line), listOf(reading, body, body.copy(start = 3)), human).single()
+        assertEquals(listOf(Ruby("明日", "あした"), Ruby("を"), Ruby(" "), Ruby("身体", "からだ", Reader.HEARD)), shown.parts)
+        val fromLyrics = tomorrow.copy(parts = listOf(Ruby("明日", "あした", Reader.LYRICS), Ruby("を")))
+        assertEquals(listOf(fromLyrics), withHeardReadings(listOf(fromLyrics), listOf(reading), emptyList()))
+        assertEquals(listOf(tomorrow), withHeardReadings(listOf(tomorrow), listOf(reading.copy(before = "みょうにち")), emptyList()))
+    }
+
+    @Test
+    fun onlyReadingsOfTheSameRecordingAndSheetAreKept() = runBlocking {
+        val cache = LookupCache(folder.newFile("readings.json"), Dispatchers.Unconfined)
+        val store = HeardReadingStore(cache)
+        val song = MusicMetadata("Test", "Singer")
+        val fix = HeardReading(1, 0, "明日", "あした", "あす")
+        assertEquals(emptyList<HeardReading>(), store.load(song, lines))
+        store.save(song, lines, listOf(fix))
+        assertEquals(listOf(fix), store.load(song, lines))
+        assertEquals(emptyList<HeardReading>(), store.load(song.copy(artist = "Other singer"), lines))
+        assertEquals(emptyList<HeardReading>(), store.load(song, lines.take(1)))
+        val key = cache.entries().single().first
+        cache.put(key, "[[1]]")
+        assertEquals(emptyList<HeardReading>(), store.load(song, lines))
+    }
+}

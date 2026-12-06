@@ -336,7 +336,7 @@ class SyncReplayTest(private val name: String, private val index: Int) {
 
         override suspend fun fetchModel() = true
 
-        override suspend fun hear(language: String?, first: (suspend (Sung) -> Boolean)?): Sung? = coroutineScope {
+        override suspend fun hear(language: String?, readings: ((Long) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? = coroutineScope {
             // What's heard is where the song really is, ahead of the app's clock.
             fun position() = checkNotNull(playback.playing.value) { "Expected playback.playing.value to be non-null" }.clock.positionAt(SystemClock.elapsedRealtime()) + behindMs
             whilesFrom.getOrNull(whiles)?.let { delay(maxOf(0L, ((it - position()) / playerSpeed).toLong())) }

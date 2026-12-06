@@ -33,7 +33,7 @@ internal fun interface WordHearing {
 }
 
 /** What was heard sung, from [startedAtMs] on the clock that counts since the phone started. */
-internal data class Sung(val startedAtMs: Long, val words: List<HeardWord>) {
+internal data class Sung(val startedAtMs: Long, val words: List<HeardWord>, val readings: ReadingScores? = null) {
     /** When, into what was heard, the first word's sung, not just the sound the model tells of, as "[MUSIC]", "(upbeat music)" or "♪"; null when none is. */
     val voiceAtMs: Long?
         get() {
@@ -73,7 +73,11 @@ internal interface SingingHearing {
      * in are heard and told it too, as the speech model sometimes hears singing as music alone,
      * depending on just where what it hears starts.
      */
-    suspend fun hear(language: String?, first: (suspend (Sung) -> Boolean)?): Sung?
+    suspend fun hear(
+        language: String?,
+        readings: ((Long) -> ReadingWindow?)? = null,
+        first: (suspend (Sung) -> Boolean)? = null,
+    ): Sung?
 
     /** Whether the last try heard nothing for want of the speech model, which wasn't fetched then, e.g. on mobile data. */
     val missesModel: Boolean
@@ -123,7 +127,7 @@ internal class SingingListener(
 
     override suspend fun fetchModel(): Boolean = fetch() != null
 
-    override suspend fun hear(language: String?, first: (suspend (Sung) -> Boolean)?): Sung? {
+    override suspend fun hear(language: String?, readings: ((Long) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? {
         // A phone that won't share its sound has nothing to hear, so the model isn't fetched for it.
         val recording = withContext(recordDispatcher) { sound.open() }
         heardNoSound = recording == null
@@ -141,7 +145,11 @@ internal class SingingListener(
                         record(recording, again) { startedAt, part ->
                             // Told back where it was asked, while the rest is still heard.
                             // Nothing heard in them tells nothing.
-                            if (first != null) this@coroutineScope.launch { words(file, part, language)?.ifEmpty { null }?.let { if (first(Sung(startedAt, it))) hearAgain(file, again.await(), language, first) } }
+                            if (first != null) this@coroutineScope.launch {
+                                words(file, startedAt to part, language)?.takeIf { it.words.isNotEmpty() }?.let {
+                                    if (first(it)) hearAgain(file, again.await(), language, first)
+                                }
+                            }
                         }
                     }
                     // Sound that ended before them has none to hear again.
@@ -155,20 +163,27 @@ internal class SingingListener(
         heardNoSound = heard.second.all { it.toInt() == 0 }
         if (heardNoSound) return null
         keepTo?.let { File(it, "heard-${heard.first}.pcm").writeBytes(ByteBuffer.allocate(heard.second.size * 2).order(ByteOrder.LITTLE_ENDIAN).apply { asShortBuffer().put(heard.second) }.array()) }
-        val words = words(file, heard.second, language) ?: return null
-        return Sung(heard.first, words)
+        return words(file, heard, language, readings)
     }
 
     /** The sound in [part], from when it started, heard with [model] and told [first]. */
     private suspend fun hearAgain(model: File, part: Pair<Long, ShortArray>, language: String?, first: suspend (Sung) -> Boolean) {
-        words(model, part.second, language)?.ifEmpty { null }?.let { first(Sung(part.first, it)) }
+        words(model, part, language)?.takeIf { it.words.isNotEmpty() }?.let { first(it) }
     }
 
     /** The words sung in [audio], heard with [model], in [language] when it's known: none when none are sung; null when it can't be loaded or fails on them. */
-    private suspend fun words(model: File, audio: ShortArray, language: String?): List<HeardWord>? = withContext(computeDispatcher) {
+    private suspend fun words(model: File, audio: Pair<Long, ShortArray>, language: String?, readings: ((Long) -> ReadingWindow?)? = null): Sung? = withContext(computeDispatcher) {
         val hears = hearing(model) ?: return@withContext null
         try {
-            Busy.during { hears.words(FloatArray(audio.size) { audio[it] / 32768f }, language) }
+            Busy.during {
+                val samples = audio.second
+                val scorer = hears as? ReadingScorer
+                val window = scorer?.let { readings?.invoke(audio.first) }
+                val words = hears.words(FloatArray(samples.size) { samples[it] / 32768f }, if (window == null) language else "ja")
+                    ?: return@during null
+                val scores = window?.decode(checkNotNull(scorer))
+                Sung(audio.first, words, scores)
+            }
         } finally {
             (hears as? Closeable)?.close()
         }

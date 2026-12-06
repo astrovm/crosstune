@@ -2646,6 +2646,25 @@ class SingingTest {
         assertEquals(listOf(3_000L, 6_000L, 9_000L, 31_000L, 34_000L, 37_000L), model().uiState.lyricLines.map { it.timeMs })
     }
 
+    @Test
+    fun theReadingsOnOpenLyricsChangeWhenTheSameWindowHearsAnotherReading() {
+        lines = listOf("明日を待つ", "夜空の星を数える", "明るい朝が来た", "静かな川を渡る")
+        val times = listOf(3, 6, 9, 12)
+        lyricsTimedFor(seconds = 40, times = times)
+        singing.answer = { sungAt(times, List(times.size) { 0L }) }
+        singing.score = ReadingScorer { texts, silence ->
+            texts.map { if (silence || "あすを待つ" !in it) -35f else -10f }.toFloatArray()
+        }
+        openLyrics()
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        composeRule.waitForIdle()
+        plays(positionMs = 2_000, durationMs = 40_000)
+        waitUntil {
+            model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == Ruby("明日", "あす", Reader.HEARD)
+        }
+        composeRule.onNodeWithText("明日を待つ", substring = true).assertExists()
+    }
+
     /** Hears what a test gives it. */
     private class FakeSinging : SingingHearing {
         val languages: MutableList<String?> = CopyOnWriteArrayList()
@@ -2694,7 +2713,9 @@ class SingingTest {
         @Volatile
         var agains = 0
 
-        override suspend fun hear(language: String?, first: (suspend (Sung) -> Boolean)?): Sung? {
+        var score: ReadingScorer? = null
+
+        override suspend fun hear(language: String?, readings: ((Long) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? {
             languages += language
             if (first != null && early?.invoke()?.let { first(it) } == true) {
                 agains++
@@ -2702,7 +2723,9 @@ class SingingTest {
             }
             if (missing) return null
             return try {
-                answer()
+                val sung = answer()
+                val decoder = score
+                if (sung == null || decoder == null) sung else sung.copy(readings = readings?.invoke(sung.startedAtMs)?.decode(decoder))
             } catch (stop: kotlinx.coroutines.CancellationException) {
                 stopped++
                 throw stop

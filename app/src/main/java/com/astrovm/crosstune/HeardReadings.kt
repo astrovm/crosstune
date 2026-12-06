@@ -1,0 +1,235 @@
+package com.astrovm.crosstune
+
+import org.json.JSONArray
+import org.json.JSONException
+
+/** A reading heard for this one stretch, not for every place its kanji occur. */
+internal data class HeardReading(val line: Int, val start: Int, val word: String, val before: String, val kana: String)
+
+internal class AmbiguousReadings private constructor(private val words: Map<String, List<Form>>) {
+    private data class Form(val ending: String, val reading: String)
+
+    /** A run of whole parts the line can read another way. The dictionary's reading is always an option. */
+    internal data class Word(val start: Int, val text: String, val before: String, val options: List<String>) {
+        fun prompts(line: String) = options.map { line.replaceRange(start, start + text.length, it) }
+    }
+
+    fun candidates(line: LineReading, human: List<String>): List<Word> {
+        val text = line.parts.joinToString("") { it.text }
+        val starts = line.parts.runningFold(0) { at, part -> at + part.text.length }
+        val out = mutableListOf<Word>()
+        var first = 0
+        while (first < line.parts.size) {
+            val last = (first..line.parts.lastIndex).takeWhile { index -> line.parts[index].isReadKanji() }
+            val picked = last.asReversed().firstNotNullOfOrNull { end ->
+                val at = starts[first]
+                val span = at until starts[end + 1]
+                val kanji = text.substring(span)
+                val forms = words[kanji] ?: return@firstNotNullOfOrNull null
+                if (overlaps(text, span, human)) return@firstNotNullOfOrNull null
+                val next = Readings.hiragana(text.substring(span.last + 1))
+                val alternatives = forms.filter { it.fits(next) }.map { Readings.hiragana(it.reading.removeSuffix(it.ending)) }
+                val before = line.parts.subList(first, end + 1).joinToString("") { it.reading.orEmpty() }
+                val options = (alternatives + Readings.hiragana(before)).distinct()
+                Word(at, kanji, before, options).takeIf { options.size > 1 }?.let { end to it }
+            }
+            if (picked != null) out += picked.second
+            first = (picked?.first ?: first) + 1
+        }
+        return out
+    }
+
+    private fun Form.fits(after: String): Boolean {
+        if (ending.isEmpty()) return after.firstOrNull()?.let { it !in 'ぁ'..'ゖ' || it in PARTICLES } ?: true
+        val stem = ending.dropLast(1)
+        val next = after.getOrNull(stem.length)
+        if (!after.startsWith(stem) || next == null) return false
+        val last = ending.last()
+        return last == 'る' && reading.getOrNull(reading.length - 2) in ICHIDAN || next in ROWS[last].orEmpty()
+    }
+
+    companion object {
+        private const val PARTICLES = "のがをにはへとでもやだじなかよねさぞわっ"
+        private val ICHIDAN = "えけげせぜてでねへべぺめれいきぎしじちぢにひびぴみり".toSet()
+        private val ROWS = mapOf(
+            'う' to "わいうえおっ", 'く' to "かきくけこい", 'ぐ' to "がぎぐげごい", 'す' to "さしすせそ",
+            'つ' to "たちつてとっ", 'ぬ' to "なにぬねのん", 'ぶ' to "ばびぶべぼん", 'む' to "まみむめもん",
+            'る' to "らりるれろっ", 'い' to "くかけさいそ",
+        )
+
+        val bundled by lazy {
+            checkNotNull(AmbiguousReadings::class.java.getResourceAsStream("ambiguous-readings.txt")).bufferedReader().useLines(::read)
+        }
+
+        fun read(lines: Sequence<String>): AmbiguousReadings {
+            val words = mutableMapOf<String, MutableList<Form>>()
+            for (line in lines) {
+                if (line.isBlank() || line.startsWith('#')) continue
+                val form = line.substringBefore('\t')
+                val head = form.takeWhile(Readings::isHan)
+                val ending = form.substring(head.length)
+                for (reading in line.substringAfter('\t').split(',')) words.getOrPut(head) { mutableListOf() } += Form(ending, reading)
+            }
+            return AmbiguousReadings(words)
+        }
+    }
+}
+
+private fun Ruby.isReadKanji() = reading != null && text.isNotEmpty() && text.all(Readings::isHan) && by !in setOf(Reader.LYRICS, Reader.SUNG, Reader.CHATGPT, Reader.USER)
+
+/** Keep human ruby even when it agreed with the dictionary and so did not change any of its parts. */
+private fun overlaps(line: String, span: IntRange, human: List<String>) = human.any { word ->
+    word.isNotEmpty() && generateSequence(line.indexOf(word).takeIf { it >= 0 }) { at ->
+        line.indexOf(word, at + 1).takeIf { it >= 0 }
+    }.any { it < span.last + 1 && it + word.length > span.first }
+}
+
+/** A reading changes only when the current parts still say what the hearing compared. */
+internal fun withHeardReadings(read: List<LineReading>, fixes: List<HeardReading>, human: List<ReadingFix>): List<LineReading> {
+    val byLine = fixes.groupBy(HeardReading::line)
+    val protected = human.groupBy(ReadingFix::line)
+    return read.mapIndexed { i, line ->
+        val here = byLine[i] ?: return@mapIndexed line
+        val text = line.parts.joinToString("") { it.text }
+        val parts = line.parts.toMutableList()
+        for (fix in here.sortedByDescending(HeardReading::start)) {
+            val starts = parts.runningFold(0) { at, part -> at + part.text.length }
+            val end = fix.start + fix.word.length
+            val a = starts.indexOf(fix.start)
+            val b = starts.indexOf(end)
+            if (a < 0 || b <= a || !text.startsWith(fix.word, fix.start)) continue
+            val span = parts.subList(a, b)
+            if (span.all(Ruby::isReadKanji) && span.joinToString("") { it.reading.orEmpty() } == fix.before &&
+                !overlaps(text, fix.start until end, protected[i].orEmpty().map(ReadingFix::kanji))) {
+                span.clear()
+                parts.add(a, Ruby(fix.word, fix.kana, Reader.HEARD))
+            }
+        }
+        if (parts == line.parts) line else Readings.readAs(parts)
+    }
+}
+
+/** Queries for one already encoded window and, on its first use, the song's silence reference. */
+internal data class ReadingWindow(val queries: List<ReadingQuery>, val silence: List<String>) {
+    val texts = queries.flatMap(ReadingQuery::text).distinct()
+}
+
+internal data class ReadingQuery(
+    val line: Int,
+    val word: AmbiguousReadings.Word,
+    val text: List<String>,
+    val reference: List<String>,
+)
+
+internal data class ReadingScores(
+    val window: ReadingWindow,
+    val audio: Map<String, Float>,
+    val silence: Map<String, Float>,
+)
+
+/** Called on the worker that owns the Whisper context, after it hears the same sound. */
+internal fun interface ReadingScorer {
+    fun score(lines: List<String>, silence: Boolean): FloatArray?
+}
+
+internal fun ReadingWindow.decode(scorer: ReadingScorer): ReadingScores? {
+    val heard = scorer.score(texts, false) ?: return null
+    val quiet = if (silence.isEmpty()) FloatArray(0) else scorer.score(silence, true) ?: return null
+    return ReadingScores(this, texts.zip(heard.toList()).toMap(), silence.zip(quiet.toList()).toMap())
+}
+
+/** A song's evidence, with repeated lines voting together and each occurrence counted only once. */
+internal class HeardReadingPlan(
+    private val lines: List<String>,
+    read: List<LineReading>,
+    human: List<ReadingFix>,
+    private var kept: List<HeardReading>,
+    table: AmbiguousReadings,
+) {
+    private val words = lines.mapIndexed { i, text ->
+        val line = read.getOrNull(i)
+        if (line == null || line.parts.joinToString("") { it.text } != text) emptyList()
+        else table.candidates(line, human.filter { it.line == i }.map(ReadingFix::kanji))
+    }
+    private val silence = mutableMapOf<String, Float>()
+    private val heard = mutableMapOf<Pair<Int, AmbiguousReadings.Word>, List<Float>>()
+
+    fun inWindow(timed: List<LyricLine>, from: Long, to: Long): ReadingWindow? {
+        if (timed.size != lines.size) return null
+        val inside = timed.indices.filter { i ->
+            val line = timed[i]
+            line.text.isNotBlank() && line.timeMs in from until to &&
+                (line.endMs ?: minOf(timed.getOrNull(i + 1)?.timeMs ?: Long.MAX_VALUE, line.timeMs + MAX_LINE_MS)) <= to
+        }
+        val requests = inside.flatMap { i ->
+            words[i].filterNot { i to it in heard }.map { word -> query(inside, i, word) }
+        }
+        if (requests.isEmpty()) return null
+        val reference = if (silence.isEmpty()) words.flatMapIndexed { i, here -> here.flatMap { it.prompts(lines[i]) } }.distinct() else emptyList()
+        return ReadingWindow(requests, reference)
+    }
+
+    private fun query(inside: List<Int>, index: Int, word: AmbiguousReadings.Word): ReadingQuery {
+        val variants = word.prompts(lines[index])
+        return ReadingQuery(index, word, variants.map { text -> inside.joinToString(" ") { if (it == index) text else lines[it] } }, variants)
+    }
+
+    fun heard(scores: ReadingScores): List<HeardReading> {
+        silence.putAll(scores.silence)
+        for (query in scores.window.queries) {
+            val values = query.text.zip(query.reference).mapNotNull { (text, prior) ->
+                val audio = scores.audio[text]
+                val quiet = silence[prior]
+                if (audio?.isFinite() == true && quiet?.isFinite() == true) audio + 0.5f * (audio - quiet) else null
+            }
+            if (values.size == query.word.options.size) heard.putIfAbsent(query.line to query.word, values)
+        }
+        refresh()
+        return kept
+    }
+
+    private fun refresh() {
+        val together = heard.entries.groupBy { (key) -> lines[key.first] to key.second }
+        val updated = mutableListOf<HeardReading>()
+        val reconsidered = mutableSetOf<Pair<Int, Int>>()
+        for ((group, votes) in together) {
+            val (text, word) = group
+            val totals = word.options.indices.map { i -> votes.sumOf { it.value[i].toDouble() } }
+            val order = totals.indices.sortedByDescending { totals[it] }
+            val best = word.options[order[0]]
+            for (i in lines.indices.filter { lines[it] == text && word in words[it] }) {
+                reconsidered += i to word.start
+                if (totals[order[0]] - totals[order[1]] >= MARGIN && best != Readings.hiragana(word.before)) {
+                    updated += HeardReading(i, word.start, word.text, word.before, best)
+                }
+            }
+        }
+        kept = kept.filterNot { it.line to it.start in reconsidered } + updated
+    }
+
+    private companion object {
+        const val MAX_LINE_MS = 10_000L
+        const val MARGIN = 9
+    }
+}
+
+internal class HeardReadingStore(private val cache: LookupCache) {
+    suspend fun load(song: MusicMetadata, lines: List<String>): List<HeardReading> {
+        val saved = cache.get(key(song, lines)) ?: return emptyList()
+        return try {
+            val rows = JSONArray(saved)
+            (0 until rows.length()).map { i ->
+                val row = rows.getJSONArray(i)
+                HeardReading(row.getInt(0), row.getInt(1), row.getString(2), row.getString(3), row.getString(4))
+            }
+        } catch (_: JSONException) {
+            emptyList()
+        }
+    }
+
+    suspend fun save(song: MusicMetadata, lines: List<String>, fixes: List<HeardReading>) {
+        cache.put(key(song, lines), JSONArray(fixes.map { JSONArray(listOf(it.line, it.start, it.word, it.before, it.kana)) }).toString())
+    }
+
+    private fun key(song: MusicMetadata, lines: List<String>) = "v1|${RecordingKey.of(song)}|${lines.hashCode()}"
+}

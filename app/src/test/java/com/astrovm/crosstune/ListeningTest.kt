@@ -4288,7 +4288,7 @@ class ListeningTest {
 
         override suspend fun fetchModel() = true
 
-        override suspend fun hear(language: String?, first: (suspend (Sung) -> Boolean)?): Sung {
+        override suspend fun hear(language: String?, readings: ((Long) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung {
             hears++
             return Sung(0, listOf(HeardWord("[Music]", 0)))
         }
