@@ -355,17 +355,51 @@ async function onClock(t: TestContext, net: Internet): Promise<{ decision: Decis
   return { decision: answer, ms };
 }
 
-/** What [ask] answers on a made-up clock, timers and Date.now() alike, moved on 10 ms at a time, and when, on that clock. */
-async function clocked<T>(t: TestContext, ask: () => Promise<T>): Promise<{ answer: T; ms: number }> {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+/**
+ * Made-up clocks for a test: timers and performance.now() start at 0, Date.now() at a time of day far from it, as on a
+ * computer, and all go on only by [tick], a millisecond at a time. The time of day can also be moved on its own by
+ * [moveWall], as a computer's clock can be set, while the timers and performance.now() go on as before.
+ */
+function madeUpClocks(t: TestContext): { tick: (ms: number) => void; moveWall: (ms: number) => void; now: () => number } {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let steady = 0;
+  // Wed, 21 Oct 2026 07:28:00 GMT.
+  let wallAhead = 1_792_567_680_000;
+  t.mock.method(performance, "now", () => steady);
+  t.mock.method(Date, "now", () => steady + wallAhead);
+  return {
+    tick: (ms) => {
+      for (let step = 0; step < ms; step++) {
+        steady += 1;
+        t.mock.timers.tick(1);
+      }
+    },
+    moveWall: (ms) => {
+      wallAhead += ms;
+    },
+    now: () => steady,
+  };
+}
+
+/**
+ * What [ask] answers on made-up clocks moved on 10 ms at a time, and when, on them. [atStart] runs as soon as [ask]
+ * has started, before the clocks move, as to set the time of day.
+ */
+async function clocked<T>(
+  t: TestContext,
+  ask: () => Promise<T>,
+  atStart: (clocks: ReturnType<typeof madeUpClocks>) => void = () => {},
+): Promise<{ answer: T; ms: number }> {
+  const clocks = madeUpClocks(t);
   let answered = false;
   const answer = ask().finally(() => {
     answered = true;
   });
+  atStart(clocks);
   for (let ms = 0; ; ms += 10) {
     await new Promise((resolve) => setImmediate(resolve));
     if (answered) return { answer: await answer, ms };
-    t.mock.timers.tick(10);
+    clocks.tick(10);
   }
 }
 
@@ -1063,7 +1097,7 @@ const LOW_ON_MUSICBRAINZ: [string, Answered][] = (() => {
 })();
 
 test("a slow MusicBrainz leaves the song search's artist time to open, however long Deezer took", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const clocks = madeUpClocks(t);
   // A 5 s lookup: Deezer answers at 2.5 s, with only the band's song and an artist search finding no one, TIDAL 0.3 s
   // later, and MusicBrainz never.
   const songs = held();
@@ -1078,24 +1112,24 @@ test("a slow MusicBrainz leaves the song search's artist time to open, however l
   let found: unknown;
   void lookFor("tidal", LOW, new Apis(net.fetch, "US", async () => {}, new MusicBrainzTurn()), 5_000).then((match) => (found = match));
   await settled();
-  t.mock.timers.tick(2_500);
+  clocks.tick(2_500);
   songs.give(lowSongs(4377));
   artists.give(JSON.stringify({ data: [] }));
   await settled();
   assert.ok(tidal.asked());
-  t.mock.timers.tick(300);
+  clocks.tick(300);
   tidal.give(fixture("tidal-tracks-isrc-low-christmas.json"));
   // MusicBrainz's three fifths of the lookup's time count from its start, so the song's artist opens at 3 s.
-  while (found === undefined && Date.now() < 5_000) {
+  while (found === undefined && clocks.now() < 5_000) {
     await settled();
-    if (found === undefined) t.mock.timers.tick(100);
+    if (found === undefined) clocks.tick(100);
   }
   assert.deepEqual(found, { kind: "found", url: "https://tidal.com/browse/artist/19151" });
-  assert.equal(Date.now(), 3_000);
+  assert.equal(clocks.now(), 3_000);
 });
 
 test("the side not taken stops asking: TIDAL for the song once MusicBrainz says, and MusicBrainz or TIDAL for the link once the song says", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const clocks = madeUpClocks(t);
   // The other Low's song and an artist search finding no one; MusicBrainz names the band at once, TIDAL never answers for the song.
   const theirs = held();
   const linkWins = lowSearches(lowSongs(413552201), JSON.stringify({ data: [] }), [
@@ -1116,9 +1150,9 @@ test("the side not taken stops asking: TIDAL for the song once MusicBrainz says,
   ]);
   let found: unknown;
   void lookFor("tidal", LOW, new Apis(songWins.fetch, "US", async () => {}, new MusicBrainzTurn()), 5_000).then((match) => (found = match));
-  while (found === undefined && Date.now() < 5_000) {
+  while (found === undefined && clocks.now() < 5_000) {
     await settled();
-    if (found === undefined) t.mock.timers.tick(100);
+    if (found === undefined) clocks.tick(100);
   }
   assert.deepEqual(found, band);
   assert.ok(recordings.asked());
@@ -1131,16 +1165,41 @@ test("the side not taken stops asking: TIDAL for the song once MusicBrainz says,
     ["https://api.tidal.com/v1/tracks?isrc=USI4R0401462&", bands.route],
     ["https://api.tidal.com/v1/tracks?isrc=", fixture("tidal-tracks-isrc-low-namesake-song.json")],
   ]);
-  const start = Date.now();
+  const start = clocks.now();
   found = undefined;
   void lookFor("tidal", LOW, new Apis(songWinsOverTidal.fetch, "US", async () => {}, new MusicBrainzTurn()), 5_000).then((match) => (found = match));
-  while (found === undefined && Date.now() < start + 5_000) {
+  while (found === undefined && clocks.now() < start + 5_000) {
     await settled();
-    if (found === undefined) t.mock.timers.tick(100);
+    if (found === undefined) clocks.tick(100);
   }
   assert.deepEqual(found, { kind: "found", url: "https://tidal.com/browse/artist/40977172" });
   assert.ok(bands.asked());
   assert.equal(bands.signal()?.aborted, true);
+});
+
+test("the link's three fifths are kept on a steady clock when the computer's clock is set back", async (t) => {
+  // The computer's clock set back 10 s as the lookup starts, with the band's song, an artist search finding no one,
+  // and MusicBrainz never answering: the song's artist still opens at 3 s, not a lookup failed at 5 s.
+  const stalled = lowSearches(lowSongs(4377), JSON.stringify({ data: [] }), [["https://musicbrainz.org/ws/2/url?", () => new Promise<Answer>(() => {})]]);
+  const back = await clocked(
+    t,
+    () => lookFor("tidal", LOW, new Apis(stalled.fetch, "US", async () => {}, new MusicBrainzTurn()), 5_000),
+    (clocks) => clocks.moveWall(-10_000),
+  );
+  assert.deepEqual(back, { answer: { kind: "found", url: "https://tidal.com/browse/artist/19151" }, ms: 3_000 });
+});
+
+test("the link's three fifths are kept on a steady clock when the computer's clock is set ahead", async (t) => {
+  // The computer's clock set on 10 s, with the other Low's song and MusicBrainz naming the band at 1 s: the link still says first.
+  const slowLink = lowSearches(lowSongs(413552201), JSON.stringify({ data: [] }), [
+    ...LOW_ON_MUSICBRAINZ.map(([url, answer]): [string, Answered] => [url, () => new Promise<Answer>((resolve) => setTimeout(() => resolve(answer as Answer), 1_000))]),
+  ]);
+  const ahead = await clocked(
+    t,
+    () => lookFor("tidal", LOW, new Apis(slowLink.fetch, "US", async () => {}, new MusicBrainzTurn()), 5_000),
+    (clocks) => clocks.moveWall(10_000),
+  );
+  assert.deepEqual(ahead.answer, { kind: "found", url: "https://tidal.com/browse/artist/19151" });
 });
 
 test("a busy MusicBrainz is left alone as long as it asks, or a while when it doesn't say", async () => {

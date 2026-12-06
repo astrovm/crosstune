@@ -428,7 +428,8 @@ function likeliestArtist(artists: Obj[], sung: number | undefined): Obj | undefi
  * failing is no answer only when the link doesn't settle it either.
  */
 async function findArtistOnTidal(metadata: Metadata, apis: Apis, done: AbortSignal, timeoutMs: number): Promise<string | undefined> {
-  const linkFirstUntil = Date.now() + timeoutMs * LINK_FIRST_SHARE;
+  // On a steady clock: the computer's time of day can be set back or on while the lookup runs.
+  const linkFirstUntil = performance.now() + timeoutMs * LINK_FIRST_SHARE;
   const musicBrainz = AbortSignal.any([done, AbortSignal.timeout(timeoutMs * MUSICBRAINZ_SHARE)]);
   const failures: unknown[] = [];
   // A failure that isn't the network's or a service's is a bug, not an answer to pass over.
@@ -445,7 +446,7 @@ async function findArtistOnTidal(metadata: Metadata, apis: Apis, done: AbortSign
   if (unbacked) void link().catch(() => undefined);
   const sung = kept(firstFound((codes?.isrcs ?? []).slice(0, TIDAL_CODES), async (isrc) => (await namedOnTidal(metadata, isrc, apis, done))[0]));
   void sung.catch(() => undefined);
-  const first = unbacked ? await within(link(), linkFirstUntil - Date.now()) : undefined;
+  const first = unbacked ? await within(link(), linkFirstUntil - performance.now()) : undefined;
   const found = first ?? (await sung) ?? (await link());
   if (found === undefined && failures.length > 0) throw failures[0];
   return found === undefined ? undefined : `https://tidal.com/browse/artist/${found}`;
