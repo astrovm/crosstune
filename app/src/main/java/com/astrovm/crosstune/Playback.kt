@@ -719,16 +719,30 @@ internal class MediaSessionPlayback(
         var renamed: List<Pair<MediaController, MediaController.Callback>> = emptyList()
         val guard = ObserverGuard { isActive }
         val clocks = FollowedClock()
+        /** What the followed session last said it plays, kept while it errs; see [steadily]. */
+        var lastSeen: Following? = null
         // What it plays next only for the one followed, as reading an app's queue takes a while.
-        fun steadily(controller: MediaController) = following(controller, song.lengthMs)?.let {
-            it.copy(clock = clocks.of(controller, it), upNext = upNext(controller), session = sessionNumbers.of(controller.sessionToken)).also { seen ->
-                clockLog.note("followed_clock", now) { at ->
-                    put("observer", clockObserver)
-                    put("app", controller.packageName)
-                    put("session", seen.session)
-                    clock(seen, at)
+        fun steadily(controller: MediaController): Following? {
+            val seen = following(controller, song.lengthMs)?.let {
+                it.copy(clock = clocks.of(controller, it), upNext = upNext(controller), session = sessionNumbers.of(controller.sessionToken)).also { seen ->
+                    clockLog.note("followed_clock", now) { at ->
+                        put("observer", clockObserver)
+                        put("app", controller.packageName)
+                        put("session", seen.session)
+                        clock(seen, at)
+                    }
                 }
             }
+            // An app that errs, as Spotify's free plan when told to repeat the song (Issue #1453), may say nothing it
+            // can do. Its player keeps what it last showed, stopped there, so its buttons still reach the session.
+            val erred = controller.playbackState?.state == PlaybackState.STATE_ERROR
+            lastSeen = if (erred) lastSeen?.let { last ->
+                last.copy(
+                    clock = last.clock.copy(positionMs = last.clock.positionAt(now()), atMs = now(), playing = false),
+                    shuffle = modes.shuffles(controller) ?: last.shuffle, repeat = modes.repeats(controller) ?: last.repeat
+                )
+            } else seen
+            return lastSeen
         }
         val callback = object : MediaController.Callback() {
             // What it plays next.
@@ -743,6 +757,7 @@ internal class MediaSessionPlayback(
                     followed?.unregisterCallback(callback)
                     modesWatched()
                     followed = playing
+                    lastSeen = null
                     clocks.switchTo(playing)
                     playing?.registerCallback(callback, handler)
                     // An app's shuffle and repeat aren't in what Android says of how it plays, so they're watched apart.

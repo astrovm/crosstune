@@ -3106,10 +3106,12 @@ class PlaybackTest {
         assertEquals(PlaybackClock(50_000, NOW, 1f, false), checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.clock)
         assertFalse(checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.canSeek)
 
-        // A video that won't play, e.g. in the background without an account, plays nothing to follow.
+        // A video that won't play, e.g. in the background without an account, errs: it's kept where it was, stopped,
+        // so the player's buttons still reach it.
+        val paused = seen.last()
         shadowOf(youtube).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(PlaybackState.STATE_ERROR, 0, 1f, 0).build())
         shadowOf(Looper.getMainLooper()).idle()
-        assertNull(seen.last())
+        assertEquals(paused, seen.last())
         // Back to playing, then gone quiet with no state at all.
         shadowOf(youtube).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 1_000, 1f, PLAYED_AT).build())
         shadowOf(Looper.getMainLooper()).idle()
@@ -6352,9 +6354,71 @@ class PlaybackTest {
     }
 
     /** What an app says of how it plays, as Spotify does once its player errors. */
-    private fun MediaController.says(state: Int) {
-        shadowOf(this).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(state, 1_000, 1f, PLAYED_AT).setActions(PlaybackState.ACTION_SEEK_TO).build())
+    private fun MediaController.says(state: Int, actions: Long = PlaybackState.ACTION_SEEK_TO) {
+        shadowOf(this).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(state, 1_000, 1f, PLAYED_AT).setActions(actions).build())
         shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun aSessionInErrorKeepsItsLastStateStoppedAndItsButtonsReachIt() {
+        allow()
+        val controls = PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS
+        val spotify = player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", state = PlaybackState.STATE_PAUSED, actions = controls)
+        shadowOf(sessions).addController(spotify)
+        modes.repeats = Repeat.ALL
+        modes.on = false
+        val seen = followed()
+        val before = checkNotNull(seen.last()) { "Expected a song followed" }
+        // Spotify's free plan errs when told to repeat the song, and says nothing it can do (Issue #1453): the
+        // player keeps what it last showed, stopped, so Repeat, Shuffle, seek and skip stay.
+        modes.repeats = null
+        modes.on = null
+        spotify.says(PlaybackState.STATE_ERROR, actions = 0)
+        val stalled = checkNotNull(seen.last()) { "Expected the player kept in an error" }
+        assertEquals(before.copy(clock = before.clock.copy(atMs = NOW, playing = false)), stalled)
+        // Its own modes, once it says them again, show.
+        modes.repeats = Repeat.OFF
+        modes.on = true
+        modes.watching.single()()
+        assertEquals(stalled.copy(repeat = Repeat.OFF, shuffle = true), seen.last())
+        // Play asks that session to play, not for the song again.
+        playback.playPause(song, true, null, stalled.session)
+        assertEquals(listOf("play"), asked())
+        assertTrue(woken.isEmpty())
+        // Playing again, it's followed as it says.
+        spotify.says(PlaybackState.STATE_PLAYING, controls)
+        assertEquals(true, seen.last()?.clock?.playing)
+    }
+
+    @Test
+    fun aSessionFirstSeenInErrorOrAnotherSessionsErrorShowsNothing() {
+        allow()
+        val spotify = player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", state = PlaybackState.STATE_ERROR)
+        shadowOf(sessions).addController(spotify)
+        val seen = followed()
+        assertNull(seen.last())
+        // Followed in one session, then only in another that errs, nothing of the first is shown for it.
+        val other = player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd")
+        shadowOf(sessions).clearControllers()
+        shadowOf(sessions).addController(other)
+        shadowOf(Looper.getMainLooper()).idle()
+        val playing = checkNotNull(seen.last()) { "Expected the other session followed" }
+        assertTrue(playing.clock.playing)
+        // Playing when it errs, it's stopped where it got to.
+        other.says(PlaybackState.STATE_ERROR)
+        assertEquals(PlaybackClock(playing.clock.positionAt(NOW), NOW, playing.clock.speed, playing = false), seen.last()?.clock)
+        other.says(PlaybackState.STATE_PLAYING)
+        shadowOf(sessions).clearControllers()
+        shadowOf(sessions).addController(spotify)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(seen.last())
+        // Stopped, rather than failing, it plays nothing to follow, as before.
+        shadowOf(sessions).clearControllers()
+        shadowOf(sessions).addController(other)
+        shadowOf(Looper.getMainLooper()).idle()
+        other.says(PlaybackState.STATE_STOPPED)
+        assertNull(seen.last())
     }
 
     @Test
