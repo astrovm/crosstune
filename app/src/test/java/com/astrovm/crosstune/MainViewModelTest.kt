@@ -4661,6 +4661,25 @@ class MainViewModelTest {
     }
 
     @Test
+    fun wordsHeardSungStayHeardWhenTheirTimingMovesToTheirRespelling() {
+        val playback = FakePlayback()
+        fun words(one: String) = """[{"trackName":"Hush","artistName":"Band","duration":200,"syncedLyrics":"[00:10.00] $one\n[00:20.00] Two\n[01:50.00] Three"}]"""
+        val model = lyricsModel(playback, answer = words("La cancion"))
+        appAt(playback, 12_000)
+        model.syncLine(0)
+        val heard = checkNotNull(model.uiState.lyricsFor)
+        SungStore(prefs()).save(heard, listOf(LyricLine(10_000, "La cancion"), LyricLine(20_000, "Two"), LyricLine(110_000, "Three")))
+        // Looked up again respelled, the timing set by hand moves to the new words, and so does that they were heard sung.
+        val again = lyricsModel(playback, answer = words("La canción"), reports = ReportSender(fake.client(), "9.9.9", Dispatchers.Unconfined))
+        assertTrue(again.uiState.lyricsSynced)
+        assertTrue(SungStore(prefs()).heard(heard, listOf(LyricLine(10_000, "La canción"), LyricLine(20_000, "Two"), LyricLine(110_000, "Three"))))
+        again.sendReport("Off")
+        until("sent") { again.uiState.report == ReportStatus.SENT }
+        val sent = JSONObject(fake.requestBodies[fake.requestedUrls.indexOfLast { it.startsWith(ReportSender.URL) }])
+        assertTrue(sent.getJSONObject("song").getBoolean("sung"))
+    }
+
+    @Test
     fun linesPutInTimeByHandOnTimesBorrowedForOtherWordsHoldForThoseWordsOnly() {
         val playback = FakePlayback()
         // Letras' words, timed by an LRCLIB copy of the song, as kept from an earlier lookup.

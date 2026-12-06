@@ -393,6 +393,7 @@ class LyricsSyncTest {
             assertEquals(fixed.toString(), points, later.load(song, fixed, ownTimes = true))
             assertEquals(0.97, later.pace(song, fixed, ownTimes = true), 0.0)
             assertTrue(later.byHand(song, fixed, ownTimes = true))
+            assertFalse(SungStore(prefs).heard(song, fixed))
             // On first use it moves to the words as they're spelled now: kept just as if set on them.
             val moved = prefs.getString("lyrics_sync", null)
             LyricsSyncStore(prefs).save(song, fixed, points, 0.97, byHand = true, ownTimes = true)

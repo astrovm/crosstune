@@ -116,6 +116,9 @@ internal object LyricsSync {
     private const val MAX_PACE = 0.05
 }
 
+/** Which words these are, timings and all, in a few characters: how the stores of [LyricsSyncStore] and [SungStore] tell them. */
+internal fun wordsFingerprint(lines: List<LyricLine>) = lines.joinToString("\n") { "${it.timeMs} ${it.text}" }.hashCode().toString(16)
+
 /**
  * The lines put in time by hand, per song, on the phone only, and the pace the words go on at past
  * them, and whether a person put them in time. They hold for the words they were set on: other words
@@ -196,9 +199,12 @@ internal class LyricsSyncStore(private val preferences: SharedPreferences) {
         val key = keyOf(song)
         val saved = all.optJSONObject(key) ?: return null
         val words = fingerprint(lines)
-        if (saved.optString("words") == words) return saved
+        val was = saved.optString("words")
+        if (was == words) return saved
         // Set by hand on other words at these same times, e.g. spelled another way: it moves to these words, so the next look finds it at once.
         if (!ownTimes || saved.optString("times") != timesFingerprint(lines)) return null
+        // Heard sung as they were, they're heard as they are now: the singing is the same.
+        SungStore(preferences).carry(song, was, lines)
         all.put(key, saved.put("words", words))
         preferences.edit { putString(KEY, all.toString()) }
         return saved
@@ -217,8 +223,7 @@ internal class LyricsSyncStore(private val preferences: SharedPreferences) {
     /** Pending evidence can use a link when a player supplies only a blank ID. */
     private fun pendingKey(song: MusicMetadata) = RecordingKey.withLinkWhenIdBlank(song)
 
-    /** Which words these are, timings and all, in a few characters. */
-    private fun fingerprint(lines: List<LyricLine>) = lines.joinToString("\n") { "${it.timeMs} ${it.text}" }.hashCode().toString(16)
+    private fun fingerprint(lines: List<LyricLine>) = wordsFingerprint(lines)
 
     /**
      * When each line is sung: what a fix to the words' spelling leaves alone, however it spells them ("aqu" or
