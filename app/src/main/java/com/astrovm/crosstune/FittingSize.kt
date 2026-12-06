@@ -86,13 +86,13 @@ internal fun joinValueWords(value: String): String {
     if (value.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HANGUL }) return value
     val words = valueWordBreaks(value)
     // A word joiner must not come between a letter and a mark that forms its glyph.
-    val characters = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(value) }
+    val characters = valueCharacterBreaks(value)
     return buildString {
         var start = 0
         while (start < value.length) {
             val end = characters.following(start)
             append(value, start, end)
-            if (end < value.length && joinsAcross(value, start, end) && !endsAWord(value, end, words)) append(WORD_JOINER)
+            if (end < value.length && joinsAcross(value, start, end) && !endsAWord(value, end, words, characters)) append(WORD_JOINER)
             start = end
         }
     }
@@ -103,7 +103,9 @@ private fun joinsAcross(value: String, before: Int, after: Int) =
 
 private fun valueWordBreaks(text: String) = BreakIterator.getWordInstance(Locale.ROOT).apply { setText(text) }
 
-private fun endsAWord(text: String, end: Int, words: BreakIterator) = words.isBoundary(end) && !splitsAWord(text, end)
+private fun valueCharacterBreaks(text: String) = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(text) }
+
+private fun endsAWord(text: String, end: Int, words: BreakIterator, characters: BreakIterator) = words.isBoundary(end) && !splitsAWord(text, end, characters)
 
 /**
  * Whether every line of a [text] ends where a word does, as Unicode has them, which Chinese and Japanese have without spaces: a hyphen ends one too.
@@ -112,16 +114,18 @@ private fun endsAWord(text: String, end: Int, words: BreakIterator) = words.isBo
  * kana follows a letter or a number.
  */
 internal fun endsAtWords(text: String, ends: List<Int>): Boolean {
+    if (ends.isEmpty()) return true
     val plain = text.replace(WORD_JOINER.toString(), "")
     val words = valueWordBreaks(plain)
+    val characters = valueCharacterBreaks(plain)
     return ends.all { end ->
         val plainEnd = if (plain.length == text.length) end else (0 until end).count { text[it] != WORD_JOINER }
-        endsAWord(plain, plainEnd, words)
+        endsAWord(plain, plainEnd, words, characters)
     }
 }
 
 /** Whether a Unicode word boundary at [end] in [text] still splits a word of a reader's. */
-private fun splitsAWord(text: String, end: Int): Boolean {
+private fun splitsAWord(text: String, end: Int, characters: BreakIterator): Boolean {
     if (end <= 0 || end >= text.length) return false
     val before = text.codePointBefore(end)
     val after = text.codePointAt(end)
@@ -129,7 +133,9 @@ private fun splitsAWord(text: String, end: Int): Boolean {
     val afterWord = Character.isLetterOrDigit(before)
     val hangul = script == Character.UnicodeScript.HANGUL && afterWord
     val counter = after in HAN_COUNTERS && Character.isDigit(before)
-    val particle = afterWord && (script == Character.UnicodeScript.HIRAGANA || after == PROLONGED_SOUND || after in SMALL_KANA)
+    val kana = script == Character.UnicodeScript.HIRAGANA || after == PROLONGED_SOUND || after in SMALL_KANA
+    // A mark or variation selector can be the last code point, but the letter at the start is what holds the kana.
+    val particle = kana && Character.isLetterOrDigit(text.codePointAt(characters.preceding(end)))
     return hangul || counter || particle
 }
 

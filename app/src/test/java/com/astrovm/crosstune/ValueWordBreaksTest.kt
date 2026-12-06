@@ -78,6 +78,23 @@ class ValueWordBreaksTest {
         }
     }
 
+    @Test
+    fun theSizeSearchKeepsAParticleWithTheMarkedLetterBeforeIt() {
+        val allowed = markedLetters.filter { endsAtWords("${it}かな", listOf(it.length)) }
+        assertTrue("A line can end before かな after $allowed", allowed.isEmpty())
+    }
+
+    @Test
+    fun theLayoutKeepsAParticleWithTheMarkedLetterBeforeIt() {
+        val unjoined = markedLetters.filter {
+            val drawn = joinValueWords("${it}かな")
+            "${WORD_JOINER}か" !in drawn
+        }
+        assertTrue("かな is not joined to $unjoined", unjoined.isEmpty())
+    }
+
+    private val markedLetters = listOf("カ\u3099", "葛\uDB40\uDD00", "東京\uFE00")
+
     private val separators = listOf(
         "東京、" to "かな",
         "音楽🎵" to "かな",
