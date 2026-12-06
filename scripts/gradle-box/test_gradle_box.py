@@ -3,7 +3,6 @@ import contextlib
 import gzip
 import hashlib
 import os
-import re
 import select
 import shlex
 import shutil
@@ -52,11 +51,6 @@ if [ "$1" = "image" ]; then
     fi
     exit 0
 fi
-if [ "$1" = "ps" ]; then
-    echo "$*" >> "$FAKE_DIR/listed"
-    cat "$FAKE_DIR/boxes" 2>/dev/null
-    exit 0
-fi
 if [ "$1" = "rm" ]; then
     echo "$*" >> "$FAKE_DIR/removed"
     exit 0
@@ -86,7 +80,7 @@ class GradleBoxTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.dir = Path(temp.name)
+        self.dir = Path(temp.name).resolve()
         (self.dir / "bin").mkdir()
         podman = self.dir / "bin" / "podman"
         podman.write_text(FAKE_PODMAN)
@@ -112,13 +106,14 @@ class GradleBoxTest(unittest.TestCase):
             self.checkouts[name] = root
         return self.checkouts[name]
 
-    def start(self, run, *args, slots="1", checkout=None, **env):
+    def start(self, run, *args, slots="1", checkout=None, owned_jobs=None, **env):
         root = self.checkout(checkout or run)
         process = launch(
             [root / "scripts" / "gradle-box" / BOX.name, *args],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            start_new_session=owned_jobs is not None,
             env={name: value for name, value in {
                 "PATH": f"{self.dir / 'bin'}:{os.environ['PATH']}",
                 "HOME": str(self.home),
@@ -138,7 +133,10 @@ class GradleBoxTest(unittest.TestCase):
                 **env,
             }.items() if value is not None},
         )
-        self.addCleanup(self.stop, process)
+        if owned_jobs is None:
+            self.addCleanup(self.stop, process)
+        else:
+            owned_jobs.append(process)
         return process
 
     @staticmethod
@@ -1149,7 +1147,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
 
     def test_apple_silicon_builds_and_runs_amd64_with_the_separate_linux_sdk(self):
         self.tool("uname", 'case "$1" in -s) echo Darwin;; -m) echo x86_64;; esac\n')
-        self.tool("sysctl", 'test "$*" = "-n hw.optional.arm64" && echo 1\n')
+        self.tool("sysctl", 'case "$2" in hw.optional.arm64) echo 1;; kern.bootsessionuuid) echo mac-test;; *) exit 1;; esac\n')
         linux_sdk = self.dir / "Linux SDK"
         tool = linux_sdk / "build-tools" / "36.0.0" / "aapt2"
         tool.parent.mkdir(parents=True)
@@ -1167,11 +1165,13 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertNotIn(f"-v {self.sdk}:", run)
         self.assertIn("-e GRADLE_BOX_AMD64_ON_ARM=1", run)
         self.assertIn("-e MALLOC_ARENA_MAX=2", run)
+        name = run.split(" --name ")[1].split()[0]
+        self.assertRegex(name, fr"^{self.box_prefix('mac-test')}{box.pid}-\w+_\d{{2}}_\d{{2}}\d{{4}}-[0-9a-f]{{32}}$")
 
     def test_an_intel_mac_runs_the_box_as_it_is_with_nothing_of_apple_silicons(self):
         self.tool("uname", 'case "$1" in -s) echo Darwin;; -m) echo x86_64;; esac\n')
         # An Intel Mac's sysctl knows no such name.
-        self.tool("sysctl", "exit 1\n")
+        self.tool("sysctl", 'test "$2" = kern.bootsessionuuid && echo mac-test\n')
         box = self.start("a", "help", FAKE_NO_IMAGE="1")
         output, _ = box.communicate(timeout=20)
         self.assertEqual(box.returncode, 0, output)
@@ -1422,70 +1422,100 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
             os.kill(pid, 0)
 
 
-    def box_prefix(self, machine=None):
-        """What gradle-box.sh names a box for this machine, before the script's number."""
-        return "gradle-box-" + re.sub(r"[^A-Za-z0-9_.-]", "-", machine or os.uname().nodename) + "-"
+    def box_scope(self, view=None):
+        """The scope for this test's queue and process view, not any other build's."""
+        if view is None:
+            if sys.platform == "linux":
+                boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+                view = f"{boot}:{os.readlink('/proc/self/ns/pid')}"
+            else:
+                view = subprocess.check_output(["sysctl", "-n", "kern.bootsessionuuid"], text=True).strip()
+        return hashlib.sha256(f"{view}:{os.getuid()}:{(self.dir / 'state').resolve()}".encode()).hexdigest()
 
-    def boxes_left(self, *names):
-        """Boxes podman holds, as the stand-in says them when asked."""
-        (self.dir / "boxes").write_text("".join(name + "\n" for name in names))
+    def box_prefix(self, view=None):
+        return f"gradle-box-v2-{self.box_scope(view)}-"
+
+    def box_names(self):
+        args = [line.split() for line in self.asked()]
+        return [parts[parts.index("--name") + 1] for parts in args]
 
     def removed(self):
         path = self.dir / "removed"
         return path.read_text().splitlines() if path.exists() else []
 
-    def test_each_box_is_named_for_its_machine_and_its_script(self):
-        box = self.start("a", "help")
+    def test_each_box_has_a_unique_name_and_never_replaces_another_box(self):
+        self.hold("a")
+        box = self.start("a", "help", slots="2")
+        self.wait_for("started.a", box)
+        other = self.start("b", "help", slots="2")
+        output, _ = other.communicate(timeout=20)
+        self.release("a")
+        self.assertEqual(other.returncode, 0, output)
         output, _ = box.communicate(timeout=20)
         self.assertEqual(box.returncode, 0, output)
-        self.assertIn(f" run --rm --name {self.box_prefix()}{box.pid} --replace ", self.asked()[0])
+        a, b = self.box_names()
+        for job, name in ((box, a), (other, b)):
+            self.assertRegex(name, fr"^{self.box_prefix()}{job.pid}-[A-Za-z0-9_]+-[0-9a-f]{{32}}$")
+        self.assertNotEqual(a.rsplit("-", 1)[1], b.rsplit("-", 1)[1])
+        self.assertNotIn("--replace", "\n".join(self.asked()))
 
-    def test_a_machine_name_podman_would_refuse_is_made_one_it_takes(self):
-        real = shutil.which("uname")
-        self.tool("uname", f'[ "$1" = -n ] && {{ echo "my box:1"; exit 0; }}\nexec {real} "$@"\n')
+    def test_a_reused_pid_neither_protects_its_old_box_nor_holds_up_the_queue(self):
+        state = self.dir / "state"
+        (state / "queue").mkdir(parents=True)
+        owners = state / "owners" / self.box_scope()
+        owners.mkdir(parents=True)
+        pid = os.getpid()
+        ticket = f"1.{pid}"
+        old = f"{self.box_prefix()}{pid}-0-{'a' * 32}"
+        foreign = f"{self.box_prefix('foreign view')}{pid}-0-{'b' * 32}"
+        (state / "queue" / ticket).write_text("1\n")
+        (owners / ticket).write_text(old + "\n")
+        elsewhere = state / "owners" / self.box_scope("foreign view")
+        elsewhere.mkdir()
+        (elsewhere / f"2.{pid}").write_text(foreign + "\n")
         box = self.start("a", "help")
-        output, _ = box.communicate(timeout=20)
+        output, _ = box.communicate(timeout=5)
         self.assertEqual(box.returncode, 0, output)
-        self.assertIn(f" --name gradle-box-my-box-1-{box.pid} ", self.asked()[0])
+        self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {old}"])
+        self.assertFalse((state / "queue" / ticket).exists())
+        self.assertFalse((owners / ticket).exists())
+        self.assertTrue((elsewhere / f"2.{pid}").exists())
 
-    def test_a_build_removes_the_boxes_of_this_machines_gone_scripts_only(self):
-        dead = subprocess.Popen(["true"])
-        dead.wait()
-        ours = self.box_prefix()
-        self.boxes_left(
-            f"{ours}{dead.pid}",
-            # A script still running keeps its box.
-            f"{ours}{os.getpid()}",
-            # Another computer's, on the same podman, and one whose machine's name starts with this one's.
-            f"{self.box_prefix('elsewhere')}{dead.pid}",
-            f"{ours}b-{dead.pid}",
-            f"{ours}",
-        )
-        box = self.start("a", "help")
-        output, _ = box.communicate(timeout=20)
-        self.assertEqual(box.returncode, 0, output)
-        self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {ours}{dead.pid}"])
-        self.assertIn("ps --all --filter name=^gradle-box- --format {{.Names}}", (self.dir / "listed").read_text())
-
-    def test_a_waiting_build_removes_the_box_of_a_build_ahead_that_was_killed(self):
+    def test_a_waiting_build_removes_the_box_even_if_an_older_checkout_took_its_ticket(self):
         self.hold("killed")
-        killed = self.start("killed", "help")
+        killed = self.start("killed", "help", slots="2")
         self.wait_for("started.killed", killed)
-        second = self.start("second", "help")
-        self.said(second, "1 ahead of you")
-        self.assertEqual(self.removed(), [])
-        killed.kill()
-        killed.wait(timeout=20)
-        self.release("killed")
+        name, = self.box_names()
+        ticket, = (self.dir / "state" / "queue").glob(f"*.{killed.pid}")
+        # The first sweep has seen a live owner. An old waiter can now delete its ticket before
+        # this script counts it, and the next build would fit in the other slot.
+        self.hold("count")
+        self.tool("head", '\n'.join([
+            f'if [ "$3" = {shlex.quote(str(ticket))} ]; then',
+            'touch "$FAKE_DIR/counting"',
+            'while [ -e "$FAKE_DIR/hold.count" ]; do sleep 0.02; done',
+            'fi',
+            'exec ' + shlex.quote(shutil.which("head")) + ' "$@"',
+        ]))
+        second = self.start("second", "help", slots="2")
+        try:
+            self.wait_for("counting", second)
+            self.assertEqual(self.removed(), [])
+            killed.kill()
+            killed.wait(timeout=20)
+            ticket.unlink()
+        finally:
+            self.release("count")
+            self.release("killed")
         killed.communicate(timeout=20)
         output, _ = second.communicate(timeout=20)
         self.assertEqual(second.returncode, 0, output)
-        self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {self.box_prefix()}{killed.pid}"])
+        self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"])
 
     def killed_then_another(self, slots):
         """Issue #1408 in a real podman: a script killed with SIGKILL runs no trap, so its box goes on building.
 
-        Returns the box's ID, what ran when the next build started, and podman's boxes once that build is done.
+        Returns the box's name, the test boxes running when the next build started, and any test boxes left.
         """
         podman = shutil.which("podman")
         if podman is None or sys.platform != "linux":
@@ -1498,48 +1528,74 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
                 (rootfs / path.lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(path, rootfs / path.lstrip("/"))
         running = self.dir / "running"
+        prefix = self.box_prefix()
+        name_filter = f"name=^{prefix}"
         (self.dir / "bin" / "podman").write_text(f"""#!{sys.executable}
 import os, subprocess, sys
 args = sys.argv[1:]
 os.environ["HOME"] = os.environ["PODMAN_HOME"]
 if args[:2] == ["image", "exists"]:
     sys.exit(0)
-if args[:1] == ["run"]:
+if args[0] == "run":
+    if not args[args.index("--name") + 1].startswith({prefix!r}):
+        sys.exit("not this test's container name")
     at = next(i for i, arg in enumerate(args) if arg.startswith("localhost/crosstune-gradle-box:"))
     root = args[args.index("-w") + 1]
     # The build that comes first ignores a stop, as a build that takes long to stop, and beats while it runs.
     if os.environ["FAKE_RUN"] == "killed":
         work = 'trap "" TERM; while :; do echo beat >> "$1/beat"; sleep 0.1; done'
     else:
-        with open({str(running)!r}, "w") as ids:
-            subprocess.run([{podman!r}, "ps", "--no-trunc", "--format", "{{{{.ID}}}}"], stdout=ids, check=True)
+        with open({str(running)!r}, "w") as names:
+            subprocess.run([{podman!r}, "ps", "--filter", {name_filter!r}, "--format", "{{{{.Names}}}}"],
+                           stdout=names, check=True)
         work = "exit 0"
     args = [*args[:at], "--rootfs", {str(rootfs)!r}, "sh", "-c", work, "sh", root]
+elif args[:5] != ["rm", "--force", "--time", "0", "--ignore"] or len(args) != 6 or not args[5].startswith({prefix!r}):
+    sys.exit("not an operation on this test's containers")
 os.execv({podman!r}, [{podman!r}, *args])
 """)
 
         def boxes(*options):
-            return subprocess.run([podman, "ps", "--no-trunc", "--format", "{{.ID}}", *options], capture_output=True,
-                                  text=True, check=True).stdout.split()
+            names = subprocess.run([podman, "ps", "--filter", name_filter, "--format", "{{.Names}}", *options],
+                                   capture_output=True, text=True, check=True).stdout.split()
+            self.assertTrue(all(name.startswith(prefix) for name in names), names)
+            return names
+
+        jobs = []
+
+        def clean_up():
+            # The test's box ignores TERM. Stop its launchers and remove only containers in this test's scope.
+            for job in jobs:
+                if job.poll() is None:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(job.pid, signal.SIGKILL)
+            for name in boxes("--all"):
+                subprocess.run([podman, "rm", "--force", "--time", "0", "--ignore", name], check=True)
+            for job in jobs:
+                job.communicate(timeout=20)
+
+        self.addCleanup(clean_up)
 
         env = {"PODMAN_HOME": os.environ.get("HOME"), "XDG_RUNTIME_DIR": os.environ.get("XDG_RUNTIME_DIR")}
-        before = set(boxes())
-        killed = self.start("killed", "help", slots=slots, **env)
+        self.assertEqual([], boxes("--all"))
+        killed = self.start("killed", "help", slots=slots, owned_jobs=jobs, **env)
         beat = self.checkout("killed") / "beat"
         deadline = time.monotonic() + 60
         while not beat.exists():
             self.assertIsNone(killed.poll(), "the box never started")
             self.assertLess(time.monotonic(), deadline, "the box never started")
             time.sleep(0.1)
-        [box] = set(boxes()) - before
-        self.addCleanup(subprocess.run, [podman, "rm", "--force", "--time", "0", "--ignore", box],
-                        capture_output=True, check=False)
+        [box] = boxes()
         killed.kill()
         killed.wait(timeout=20)
         beats = len(beat.read_text().splitlines())
         time.sleep(1)
         self.assertGreater(len(beat.read_text().splitlines()), beats, "the box stopped with its script")
-        second = self.start("second", "help", slots=slots, **env)
+        if slots == "1":
+            # An older checkout can clear the ticket before this waiter gets to it.
+            ticket, = (self.dir / "state" / "queue").glob(f"*.{killed.pid}")
+            ticket.unlink()
+        second = self.start("second", "help", slots=slots, owned_jobs=jobs, **env)
         output, _ = second.communicate(timeout=60)
         self.assertEqual(second.returncode, 0, output)
         beats = len(beat.read_text().splitlines())
@@ -1551,12 +1607,13 @@ os.execv({podman!r}, [{podman!r}, *args])
         box, running, left = self.killed_then_another(slots="2")
         # Gone before the next build started, so the line never ran it beside a box it no longer counted.
         self.assertNotIn(box, running)
-        self.assertNotIn(box, left)
+        self.assertEqual([], left)
 
     def test_the_next_build_takes_the_slot_a_build_killed_with_sigkill_held(self):
         # The orphaned podman holds the slot's lock, so with one slot the next build waited for good.
-        box, _, left = self.killed_then_another(slots="1")
-        self.assertNotIn(box, left)
+        box, running, left = self.killed_then_another(slots="1")
+        self.assertNotIn(box, running)
+        self.assertEqual([], left)
 
 if __name__ == "__main__":
     unittest.main()

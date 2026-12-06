@@ -165,22 +165,88 @@ ensure_box_image() {
 }
 ensure_box_image
 
-# Each box is named for the machine and the script that runs it. A script killed with SIGKILL runs no trap, so its
-# box goes on building, and the next build stops counting its memory once its ticket goes (Issue #1408). So the box
-# of a script that is gone goes too, before this one waits in line and whenever ahead_of_me finds a gone script.
-# The machine's name keeps a box that another computer runs on the same podman out of it.
-machine_name=$(uname -n)
-box_prefix=gradle-box-${machine_name//[^A-Za-z0-9_.-]/-}-
-remove_box() {
-    podman rm --force --time 0 --ignore "$box_prefix$1" >/dev/null
+# A shared Podman store can see PIDs from different hosts and PID namespaces. Only this queue, user
+# and process view can tell whether one of its owners is gone. A hostname does not identify that view.
+read -r scope nonce < <(python3 -c 'import hashlib, os, subprocess, sys, uuid
+from pathlib import Path
+if sys.argv[1] == "Linux":
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    namespace = os.readlink("/proc/self/ns/pid")
+    view = f"{boot}:{namespace}"
+else:
+    view = subprocess.check_output(["sysctl", "-n", "kern.bootsessionuuid"], text=True).strip()
+key = f"{view}:{os.getuid()}:{os.path.realpath(sys.argv[2])}"
+print(hashlib.sha256(key.encode()).hexdigest(), uuid.uuid4().hex)' "$host" "$state")
+box_prefix=gradle-box-v2-$scope-
+owners=$state/owners/$scope
+
+process_start() {
+    local pid=$1 info
+    local -a fields
+    if [[ $host == Linux ]]; then
+        # Read to EOF, since the parenthesized command name can contain spaces, parentheses and newlines.
+        { IFS= read -r -d '' info || [[ -n ${info:-} ]]; } 2>/dev/null < "/proc/$pid/stat" || return 1
+        read -r -a fields <<< "${info##*) }"
+        # Fields after the command name start at 3. The start time is field 22, in ticks since boot.
+        [[ ${fields[19]:-} =~ ^[0-9]+$ ]] || return 1
+        printf '%s\n' "${fields[19]}"
+    else
+        info=$(TZ=UTC0 LC_ALL=C ps -o lstart= -p "$pid" 2>/dev/null) || return 1
+        info=${info//[[:space:]]/}
+        [[ -n $info ]] || return 1
+        printf '%s\n' "${info//:/_}"
+    fi
 }
-names=$(podman ps --all --filter "name=^gradle-box-" --format '{{.Names}}')
-for name in $names; do
-    # A box from another machine still starts with gradle-box-, so what is left of its name is not a number.
-    pid=${name#"$box_prefix"}
-    [[ $pid =~ ^[0-9]+$ ]] || continue
-    kill -0 "$pid" 2>/dev/null || remove_box "$pid"
-done
+
+owner_gone() {
+    local pid=$1 expected=$2 actual
+    if actual=$(process_start "$pid"); then
+        [[ $actual != "$expected" ]]
+    else
+        # If the process still exists but we could not read its start time, leave its box alone.
+        if kill -0 "$pid" 2>/dev/null; then
+            return 1
+        fi
+        return 0
+    fi
+}
+
+if ! started_at=$(process_start "$$"); then
+    echo "gradle-box: cannot read its own process start time" >&2
+    exit 1
+fi
+# Each run gets its own random suffix, even if two clients share a PID and start time. Podman refuses
+# a duplicate name instead of replacing a live box. Reapers use the exact name, never just its PID.
+box_name=$box_prefix$$-$started_at-$nonce
+
+# A SIGKILL skips the exit trap and the box goes on building (Issue #1408). Keep ownership apart
+# from the ticket, which an older waiter may delete. Check this small directory on every wait so
+# that finding a newly orphaned box never needs a ticket or a store-wide Podman scan.
+reap_owned_boxes() {
+    local owned entry name pid started_at current
+    for owned in "$owners"/*; do
+        IFS= read -r name 2>/dev/null < "$owned" || continue
+        [[ $name == "$box_prefix"* && ${name#"$box_prefix"} =~ ^([1-9][0-9]*)-([a-zA-Z0-9_]+)-[0-9a-f]{32}$ ]] || continue
+        pid=${BASH_REMATCH[1]}
+        started_at=${BASH_REMATCH[2]}
+        entry=${owned##*/}
+        [[ ${entry##*.} == "$pid" ]] || continue
+        owner_gone "$pid" "$started_at" || continue
+        if ! podman rm --force --time 0 --ignore "$name" >/dev/null; then
+            echo "gradle-box: cannot remove the orphaned box $name" >&2
+            return 1
+        fi
+        # Another reaper may have finished first. Do not remove a new ticket or start marker that
+        # has since taken its place, even if the clock moved back and the PID was reused.
+        exec 7>"$state/queue.lock"
+        lock 7
+        if IFS= read -r current 2>/dev/null < "$owned" && [[ $current == "$name" ]]; then
+            rm -f "$state/queue/$entry" "$state/checkouts/$entry" "$owned"
+            kill -0 "$pid" 2>/dev/null || rm -f "$state/started/$pid"
+        fi
+        exec 7>&-
+    done
+}
 
 memory=${GRADLE_BOX_MEMORY:-16}
 limit=${memory}g
@@ -218,13 +284,13 @@ fi
 
 # A ticket's name sorts by when it asked and ends in who asked, so one left by a killed build can go.
 # Keep the memory ticket readable by older checkouts. Store checkout paths beside it.
-mkdir -p "$state/queue" "$state/checkouts" "$state/started"
+mkdir -p "$state/queue" "$state/checkouts" "$state/started" "$owners"
 # Name and publish in one turn. A later build must not overtake an unpublished earlier ticket.
 exec 7>"$state/queue.lock"
 lock 7
 stamp=$(date +%s%N)
 # A clock step or an equal timestamp must not put a new build before one already published.
-for queued in "$state"/queue/*; do
+for queued in "$state"/queue/* "$owners"/*; do
     [[ -f $queued ]] || continue
     order=${queued##*/}
     order=${order%.*}
@@ -234,6 +300,7 @@ done
 ticket=$state/queue/$stamp.$$
 checkout_ticket=$state/checkouts/${ticket##*/}
 started_ticket=$state/started/${ticket##*.}
+owner_ticket=$owners/${ticket##*/}
 rm -f "$started_ticket"
 for recorded in "$state"/checkouts/*; do
     [[ -f $recorded ]] || continue
@@ -242,18 +309,21 @@ done
 printf '%s\n' "${checkouts[@]}" > "$state/checkouts.$$"
 mv "$state/checkouts.$$" "$checkout_ticket"
 echo "$memory" > "$state/ticket.$$"
+printf '%s\n' "$box_name" > "$state/owner.$$"
+mv "$state/owner.$$" "$owner_ticket"
 mv "$state/ticket.$$" "$ticket"
 exec 7>&-
 sdk_properties=
-trap 'rm -f "$ticket" "$checkout_ticket" "$started_ticket" "$state/started.$$.tmp"; if [[ -n $sdk_properties ]]; then rm -f "$sdk_properties"; fi' EXIT
+trap 'rm -f "$ticket" "$checkout_ticket" "$started_ticket" "$owner_ticket" "$state/started.$$.tmp"; if [[ -n $sdk_properties ]]; then rm -f "$sdk_properties"; fi' EXIT
 
 # How many asked before this build and aren't done, and the memory they asked for, added up. A ticket
 # with nothing in it is from a checkout whose script doesn't write it: that one asked for 16 or less.
 ahead_of_me() {
-    local other asked checkout line recorded started limit count=0 sum=0 overlap=0 waiting=0 cap=$slots
+    local other asked checkout line recorded started limit owned entry count=0 sum=0 overlap=0 waiting=0 cap=$slots
     for other in "$state"/queue/*; do
         [[ $other == "$ticket" || $other > "$ticket" ]] && continue
-        if kill -0 "${other##*.}" 2>/dev/null; then
+        # If a newer owner dies after the sweep, keep its place until the next sweep removes its box.
+        if [[ -f $owners/${other##*/} ]] || kill -0 "${other##*.}" 2>/dev/null; then
             asked=$(head -n 1 "$other" 2>/dev/null) || continue
             [[ $asked =~ ^[0-9]+$ ]] || asked=16
             count=$((count + 1))
@@ -277,8 +347,15 @@ ahead_of_me() {
                 done
             done < <(cat "$recorded" 2>/dev/null)
         else
-            remove_box "${other##*.}"
             rm -f "$other" "$state/checkouts/${other##*/}" "$state/started/${other##*.}"
+        fi
+    done
+    # An older waiter may have dropped a ticket since the sweep. A box the line can no longer
+    # count must finish or be reaped before this build starts.
+    for owned in "$owners"/*; do
+        entry=${owned##*/}
+        if [[ -f $owned && $entry < ${ticket##*/} && ! -f $state/queue/$entry ]]; then
+            waiting=1
         fi
     done
     echo "$count $sum $overlap $waiting $cap"
@@ -311,6 +388,7 @@ take_a_slot() {
 
 said=
 while :; do
+    reap_owned_boxes
     read -r ahead asked_ahead overlap waiting cap < <(ahead_of_me)
     lately=$(stalled avg10)
     # The first in line always fits, as nothing is ahead of it.
@@ -357,8 +435,7 @@ bytes() {
 if [[ -d $seed/wrapper && ! -d $home/wrapper ]]; then
     copy "$seed/wrapper" "$home/wrapper"
 fi
-# --replace, as a box left by a gone script that had this one's number is this one's to remove.
-box=(--rm --name "$box_prefix$$" --replace "${platform[@]+"${platform[@]}"}" --cpus "$cpus" --memory "$limit" --memory-swap "$limit"
+box=(--rm --name "$box_name" "${platform[@]+"${platform[@]}"}" --cpus "$cpus" --memory "$limit" --memory-swap "$limit"
     -v "$root:$root" -v "$sdk:$sdk:ro" -v "$home:$home"
     -w "$root" -e "ANDROID_HOME=$sdk" -e "GRADLE_USER_HOME=$home")
 # So the box can tell how the machine runs amd64 (in-box.sh). Under Rosetta each Java process's threads also take
