@@ -419,6 +419,16 @@ class LyricsFocusOnTvTest {
     }
 
     @Test
+    fun theNextSongTimedForAnotherTakeStraightAfterOneIsOfferedTheTimingCardToo() {
+        show(following = playing(false), offTake = true)
+        focus(tool(R.string.lyrics_sync_done))
+        press(Key.DirectionCenter)
+        // Its words are timed for another take too, so nothing says they're in time between the two songs.
+        change { it.copy(lyricsFor = MusicMetadata("Day Song", "Band")) }
+        assertTrue("The next song's timing card didn't open", timingCard())
+    }
+
+    @Test
     fun theSongsCoverArrivingLeavesAMenuOpenWithTheRemoteInIt() {
         show(following = playing(false))
         focus(tool(R.string.visuals_options))
