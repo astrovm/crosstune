@@ -46,8 +46,12 @@ internal interface AppModes {
     /** Has [app] repeat [how]. */
     fun repeat(app: MediaController, how: Repeat)
 
-    /** Calls [changed], on [handler], whenever [app] shuffles or repeats otherwise; what it gives back stops that. */
-    fun watch(app: MediaController, handler: Handler, changed: () -> Unit): () -> Unit
+    /**
+     * Calls [changed], on [handler], whenever [app] shuffles or repeats otherwise, with how its session last said it
+     * repeats: said even while it says it can't be told to, as Spotify's free plan, whose error offers nothing
+     * (Issue #1453). Media3 says a way it was told at once, before the app took it. What it gives back stops that.
+     */
+    fun watch(app: MediaController, handler: Handler, changed: (Repeat?) -> Unit): () -> Unit
 }
 
 /**
@@ -81,9 +85,9 @@ internal class SessionModes(private val context: Context) : AppModes {
         }
     }
 
-    override fun watch(app: MediaController, handler: Handler, changed: () -> Unit): () -> Unit {
-        val watcher = { handler.post(changed); Unit }
+    override fun watch(app: MediaController, handler: Handler, changed: (Repeat?) -> Unit): () -> Unit {
         val watched = of(app)
+        val watcher = { handler.post { changed(watched.repeats) }; Unit }
         watched.watchers += watcher
         return { watched.watchers -= watcher }
     }
