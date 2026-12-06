@@ -587,12 +587,21 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.ignore(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "isLostLetter", "negated conditional", 390)));
         assertFalse(AppMutationExclusions.ignore(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "isLostLetter", "changed conditional boundary", 391)));
         assertFalse(AppMutationExclusions.ignore(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 390)));
+        assertTrue(AppMutationExclusions.ignore(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 405, 184)));
+        // The capitals' own boundary on the line before, and another index on the line, change what is read.
+        assertFalse(AppMutationExclusions.ignore(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 404, 114)));
+        assertFalse(AppMutationExclusions.ignore(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 405, 178)));
+        assertFalse(AppMutationExclusions.ignore(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "negated conditional", 405, 184)));
         assertFalse(AppMutationExclusions.ignore(lyricsFinder("com/astrovm/crosstune/LyricsFinder", "isLostLetter", "changed conditional boundary", 390)));
     }
 
     private static MutationDetails lyricsFinder(String owner, String method, String change, int line) {
+        return lyricsFinder(owner, method, change, line, 7);
+    }
+
+    private static MutationDetails lyricsFinder(String owner, String method, String change, int line, int index) {
         Location location = Location.location(ClassName.fromString(owner), method, "(C)Z");
-        return new MutationDetails(new MutationIdentifier(location, 7, "CONDITIONALS_BOUNDARY"), "LyricsFinder.kt", change, line, 0);
+        return new MutationDetails(new MutationIdentifier(location, index, "CONDITIONALS_BOUNDARY"), "LyricsFinder.kt", change, line, 0);
     }
 
     private static MutationDetails at(MutationDetails mutation, int line) {

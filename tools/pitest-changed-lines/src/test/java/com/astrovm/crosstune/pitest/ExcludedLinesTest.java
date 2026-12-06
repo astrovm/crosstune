@@ -37,6 +37,7 @@ public class ExcludedLinesTest {
         {"Chords.kt", "933", "if (letter in '！'..'～')"},
         {"SungWords.kt", "131", "val (file, heard) = recording.use {"},
         {"LyricsFinder.kt", "390", "letter.code > 0x7F && letter.isLetter()"},
+        {"LyricsFinder.kt", "405", "written.first().isUpperCase() -> replaceFirstChar(Char::uppercaseChar)"},
         {"Readings.kt", "685", "while (i < pieces.size && j < theirs.size)"},
         {"Readings.kt", "688", "if (a.last().end < b.last().end) a += pieces[i++]"},
         {"Readings.kt", "806", "(maxOf(0, at - longest + 1)..at)"},
