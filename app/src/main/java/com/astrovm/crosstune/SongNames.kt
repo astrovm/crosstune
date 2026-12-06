@@ -35,9 +35,21 @@ internal object SongNames {
      */
     fun withoutFeaturing(title: String): String = CutTitle(title).apply { cutEach(CutTitle.ALL) { at, word -> guestEnd(this, at, word) } }.toString()
 
-    /** [credit] without its guests, as [withoutFeaturing], but a credit has no feet: "112 feat. Guest" is 112's. */
+    /**
+     * [credit] without its guests, as [withoutFeaturing], but a credit has no feet: "112 feat. Guest" is 112's. A guest
+     * marked in wide letters, "ｆｅａｔ．" or "（ｆｅａｔ． Guest）", is cut too (Issue #1430), and what's left is as written.
+     */
     fun withoutGuests(credit: String): String =
-        CutTitle(credit).apply { cutEach(CutTitle.ALL) { at, word -> guestEnd(this, at, word, credit = true) } }.toString()
+        CutTitle(eachNarrow(credit)).apply { cutEach(CutTitle.ALL) { at, word -> guestEnd(this, at, word, credit = true) } }.keptOf(credit)
+
+    /**
+     * [text] with each letter as NFKC reads it alone, where that is one letter: a wide "ｆｅａｔ．" as "feat.", "（" as "(",
+     * a wide space as a space. One NFKC reads as more, as "™", stays, so each place is the same place in [text], and a
+     * cut or a split read on this is made on [text] as written.
+     */
+    private fun eachNarrow(text: String): String =
+        if (Normalizer.isNormalized(text, Normalizer.Form.NFKC)) text
+        else String(CharArray(text.length) { Normalizer.normalize(text[it].toString(), Normalizer.Form.NFKC).singleOrNull() ?: text[it] })
 
     /** Where a guest from [at] in [title] ends, [word] being where the spaces from there end, or null. */
     private fun guestEnd(title: CutTitle, at: Int, word: Int, credit: Boolean = false): Int? =
@@ -330,9 +342,12 @@ internal object SongNames {
         (artistNames(credit).flatMap { it.split(conjunction) } + credit)
             .map { name -> normalize(name.replace(leadingArticle, "")) }.filter { it.isNotEmpty() }.toSet()
 
-    /** Each name in a credit, split on the separators services use between them. */
-    fun artistNames(credit: String): List<String> =
-        credit.split(artistSeparator).map { it.trim() }.filter { it.isNotEmpty() }
+    /** Each name in a credit, split on the separators services use between them, wide ones too, as "＆" or "ｆｅａｔ．". */
+    fun artistNames(credit: String): List<String> {
+        val ends = artistSeparator.findAll(eachNarrow(credit)).map { it.range }.toList()
+        val starts = listOf(0) + ends.map { it.last + 1 }
+        return starts.mapIndexed { index, start -> credit.substring(start, ends.getOrNull(index)?.first ?: credit.length).trim() }.filter { it.isNotEmpty() }
+    }
 
     /** The same name, whatever punctuation, spacing, accents or case write it. */
     fun same(one: String, other: String): Boolean =

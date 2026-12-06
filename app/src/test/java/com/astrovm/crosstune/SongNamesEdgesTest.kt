@@ -324,6 +324,50 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    fun aGuestMarkedInWideLettersIsCutAsInPlainOnes() {
+        // Issue #1430: wide letters, wide brackets and a wide space read as the plain ones, and the name keeps how it's written.
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band ｆｅａｔ． Corvo"))
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band　ＦＴ．　Corvo"))
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band （ｆｅａｔ． Corvo）"))
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band （feat. Corvo）"))
+        assertEquals("Ｆａｋｅ Ｂａｎｄ", SongNames.withoutGuests("Ｆａｋｅ Ｂａｎｄ ｆｅａｔ． Corvo"))
+        assertEquals("Fake Band™ １１２", SongNames.withoutGuests("Fake Band™ １１２ ｆｅａｔ． Corvo"))
+        assertEquals("ﬀ Band", SongNames.withoutGuests("ﬀ Band ｆｅａｔ． Corvo"))
+        assertEquals("🎸 Band", SongNames.withoutGuests("🎸 Band ｆｅａｔ． Corvo"))
+        // A word that only starts as the marker does is a name, wide or not.
+        assertEquals("Fake Band ｆｅａｔｈｅｒ Corvo", SongNames.withoutGuests("Fake Band ｆｅａｔｈｅｒ Corvo"))
+        assertEquals(setOf("fakeband", "corvo", "fakebandｆｅａｔcorvo"), SongNames.artists("Fake Band ｆｅａｔ． Corvo"))
+        assertEquals(listOf("Ｆａｋｅ Ｂａｎｄ", "Ｃｏｒｖｏ"), SongNames.artistNames("Ｆａｋｅ Ｂａｎｄ ＆ Ｃｏｒｖｏ"))
+        assertEquals(listOf("Fake Band (Corvo)"), SongNames.artistNames("Fake Band (Corvo)"))
+    }
+
+    @Test
+    fun aCreditWithAWideGuestMarkerLeadsAsThePlainOneDoes() {
+        val pairs = listOf(
+            "Other Band feat. Corvo" to "Fake Band feat. Corvo",
+            "Other Band (feat. Corvo)" to "Fake Band (feat. Corvo)",
+            "Corvo" to "Fake Band feat. Corvo",
+            "Corvo Lantern" to "Fake Band feat. Corvo",
+            "Corvo Lantern" to "Fake Band (feat. Corvo)",
+            "Fake Band feat. Corvo" to "Fake Band",
+            "Fake Band feat. Corvo" to "Fake Band feat. Other",
+            "Fake Band (feat. Corvo)" to "Fake",
+            "Fake Band & Corvo" to "Corvo Lantern",
+        )
+        for ((name, credit) in pairs) {
+            val plain = SongNames.leadInside(name, credit)
+            val wideName = wide(name)
+            val wideCredit = wide(credit)
+            assertEquals("$name / $credit", plain, SongNames.leadInside(wideName, wideCredit))
+            assertEquals("$name / $credit", plain, SongNames.leadInside(name, wideCredit))
+            assertEquals("$name / $credit", plain, SongNames.leadInside(wideName, credit))
+        }
+    }
+
+    /** [credit] with its guest marker, brackets and "&" written in wide letters. */
+    private fun wide(credit: String) = credit.replace("feat.", "ｆｅａｔ．").replace("(", "（").replace(")", "）").replace("&", "＆")
+
+    @Test
     fun aGuestInsideALongerNameIsNoLeadInsideIt() {
         // Leads, each written inside the other's, as artistInside takes them.
         assertTrue(SongNames.leadInside("Corvo", "Corvo Lantern"))
