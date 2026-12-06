@@ -1638,6 +1638,41 @@ class ListeningTest {
         assertTrue(model.uiState.destinationUrls.values.none { "wrongsong00" in it.url })
     }
 
+    /**
+     * What Recent saves of a song [packageName] plays, opened from the bar, once Spotify's words are believed: its
+     * artist with them, as Spotify 9.2.4 names some songs it picks (Issue #1405), and no media ID or length.
+     */
+    private fun savedFromTheBar(packageName: String, label: String): String {
+        RecommendedWords(prefs()).run {
+            seen("Recommended for you", "Daft Punk")
+            seen("Recommended for you", "Justice")
+        }
+        val playing = appSession(packageName, label, label)
+        shadowOf(playing).setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "Let It Happen")
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, "Tame Impala • Recommended for you").build())
+        shadowOf(playing).setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f, SystemClock.elapsedRealtime()).build())
+        shadowOf(app.getSystemService(MediaSessionManager::class.java)).addController(playing)
+        MainActivity.playbackFactory = { MediaSessionPlayback(it) }
+        launch()
+        waitUntil(TIMEOUT_MS) { barShown() }
+        composeRule.onNodeWithTag(NOW_PLAYING_TAG).performClick()
+        val model = controllerModel()
+        waitUntil(TIMEOUT_MS) { model.uiState.history.any { it.metadata.title == "Let It Happen" } }
+        val saved = model.uiState.history.single().metadata.artist
+        assertEquals(saved, HistoryStore(prefs()).load().single().metadata.artist)
+        return saved
+    }
+
+    @Test
+    fun aSongSpotifyPlaysWithItsWordsAndNoIdIsSavedByItsArtistAlone() {
+        assertEquals("Tame Impala", savedFromTheBar(MusicService.SPOTIFY.packageName, "Spotify"))
+    }
+
+    @Test
+    fun aSongAnotherAppPlaysWithSpotifysWordsAndNoIdIsSavedAsItsAppNamesIt() {
+        assertEquals("Tame Impala • Recommended for you", savedFromTheBar(MusicService.YOUTUBE_MUSIC.packageName, "YouTube Music"))
+    }
+
     @Test
     fun spotifysWordsLearnedOnceTheScreenIsGoneAreLeftForTheNextOne() {
         // A song Spotify picked, saved before PR #1406, and a screen that came and went.

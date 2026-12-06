@@ -1655,7 +1655,7 @@ internal class MainViewModel(
         }
         if (!playing.playing.reportsState) return peekPlayingUnnamed()
         val song = playing.playing.asSong?.takeIf { cantName(playing.playing) } ?: return peekPlayingUnnamed()
-        if (uiState.result?.let { sameSong(it, song) } != true) showSong(song)
+        if (uiState.result?.let { sameSong(it, song) } != true) showSong(song, playedBy = playing.playing.app)
         if (uiState.player?.song != song) openPlayer(song, playing.playing.app, played = true)
     }
 
@@ -1712,7 +1712,7 @@ internal class MainViewModel(
     fun openPlayingNow() {
         val now = uiState.playingNow ?: return
         val song = withCollectionTrackAlbum(now.song)
-        if (uiState.result?.let { sameSong(it, song) } != true) showSong(song)
+        if (uiState.result?.let { sameSong(it, song) } != true) showSong(song, playedBy = now.following?.appPackage)
         if (uiState.player?.song != song) openPlayer(song, now.following?.appPackage, played = true)
     }
 
@@ -1758,16 +1758,16 @@ internal class MainViewModel(
      * Shows [song] as a result, like a pasted link, by the Shazam page [appleMusicId] names when it's
      * known. The player's own song's card goes under it; any other song takes the player's place.
      */
-    private fun showSong(song: MusicMetadata, appleMusicId: String? = null, checked: CheckedPlayerSong? = null) {
+    private fun showSong(song: MusicMetadata, appleMusicId: String? = null, checked: CheckedPlayerSong? = null, playedBy: String? = null) {
         val input = appleMusicId?.let { MusicLinks.parse("https://www.shazam.com/song/$it") } ?: MusicLinks.recognizedSong(song)
         uiState = uiState.copy(linkText = (input as? LinkInput.RecognizedSong)?.text ?: (input as LinkInput.Link).link.url)
-        resolve(input, openWhenReady = false, underPlayer = uiState.player?.let { sameSong(it.song, song) } == true, checked = checked)
+        resolve(input, openWhenReady = false, underPlayer = uiState.player?.let { sameSong(it.song, song) } == true, checked = checked, playedBy = playedBy)
     }
 
     private fun showHeard(heard: Heard.Song, lyrics: Boolean, byPhone: Boolean, checked: CheckedPlayerSong? = null) {
         TimingLog.note("recognized ${heard.offsetMs} at ${heard.startedAtMs} match ${heard.matchId} received ${now()} speed ${heard.speed} length ${heard.metadata.lengthMs}")
         retryListens = false
-        showSong(heard.metadata, heard.appleMusicId, checked)
+        showSong(heard.metadata, heard.appleMusicId, checked, playedBy = heard.app)
         alongByPhone = byPhone
         // Once it's shown, as showing it forgets what was heard for whatever was shown before.
         heardSong = heard.metadata
@@ -1795,7 +1795,8 @@ internal class MainViewModel(
      */
     private fun resolve(
         input: LinkInput, openWhenReady: Boolean, destination: Destination? = null, copied: Boolean = false,
-        here: Boolean = false, underPlayer: Boolean = false, keepsWords: Boolean = false, checked: CheckedPlayerSong? = null
+        here: Boolean = false, underPlayer: Boolean = false, keepsWords: Boolean = false, checked: CheckedPlayerSong? = null,
+        playedBy: String? = null
     ) {
         cancelContentWork(closesPlayer = !underPlayer, keepsWords = keepsWords)
         lastRequest = Request(input, openWhenReady, destination, here)
@@ -1831,7 +1832,7 @@ internal class MainViewModel(
             }
             if (!lookupGoesOn(video, copied, lookup, ::showLoading)) return@launchKept
             val (resolution, entry) = lookup.await()
-            lookedUp(resolution, entry, checked)
+            lookedUp(resolution, entry, checked, playedBy)
         }
     }
 
@@ -1869,7 +1870,7 @@ internal class MainViewModel(
     }
 
     /** What a link's lookup found, or why it failed; [saved] is how Recent had it. */
-    private suspend fun lookedUp(resolution: Resolution, saved: HistoryEntry?, checked: CheckedPlayerSong?) {
+    private suspend fun lookedUp(resolution: Resolution, saved: HistoryEntry?, checked: CheckedPlayerSong?, playedBy: String?) {
         when (resolution) {
             is Resolution.Failed -> {
                 // Offline, the link waits for the internet, as the field's icon says, and is looked up once it's back.
@@ -1882,7 +1883,7 @@ internal class MainViewModel(
                     handingOff = false
                 )
             }
-            is Resolution.Resolved -> onResolved(resolution, saved, checked)
+            is Resolution.Resolved -> onResolved(resolution, saved, checked, playedBy)
         }
     }
 
@@ -1902,15 +1903,15 @@ internal class MainViewModel(
         return resolution.copy(metadata = resolution.metadata.copy(artworkUrl = cover))
     }
 
-    /** [saved] is how Recent has it, including the links already found for it. */
-    private suspend fun onResolved(resolution: Resolution.Resolved, saved: HistoryEntry?, checked: CheckedPlayerSong?) {
+    /** [saved] is how Recent has it, including the links already found for it. [playedBy] is the app that played it. */
+    private suspend fun onResolved(resolution: Resolution.Resolved, saved: HistoryEntry?, checked: CheckedPlayerSong?, playedBy: String?) {
         // Keep saved retries. A search saved after exact matching failed needs a fresh lookup.
         val prepared = saved?.destinationLinks.orEmpty().filterValues { !it.lasting || it.exact || !it.matchingEnabled }
         val namedLink = checked?.takeIf { uiState.exactMatch }?.let {
             it.destination to preparedLink(it.destination, resolution.metadata, it.lookup)
         }
         val links = if (namedLink == null) prepared else prepared + (namedLink.first.key to namedLink.second)
-        val entry = HistoryEntry(resolution.link, resolution.metadata, links, albumChecked = saved?.albumChecked ?: true)
+        val entry = HistoryEntry(resolution.link, resolution.metadata, links, albumChecked = saved?.albumChecked ?: true, playedBy = playedBy)
         val history = historyStore.add(entry)
         // The box shows the clean link Crosstune works with, e.g. without "?si=" or a short link's redirect.
         uiState = uiState.copy(
@@ -3450,7 +3451,7 @@ internal class MainViewModel(
     private fun remember(heard: Heard.Song) {
         val link = heard.appleMusicId?.let { (MusicLinks.parse("https://www.shazam.com/song/$it") as? LinkInput.Link)?.link }
             ?: MusicLinks.recognizedSong(heard.metadata).let { MusicLink(null, ItemType.TRACK, it.url, it.url) }
-        uiState = uiState.copy(history = historyStore.add(HistoryEntry(link, heard.metadata)))
+        uiState = uiState.copy(history = historyStore.add(HistoryEntry(link, heard.metadata, playedBy = heard.app)))
         // Named by an app that gave no cover on the web, it's found by its name, so Recent and its words show one.
         if (heard.metadata.artworkUrl?.startsWith("https://") == true) return
         viewModelScope.launch {
