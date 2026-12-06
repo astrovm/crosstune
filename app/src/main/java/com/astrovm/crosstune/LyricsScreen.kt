@@ -2837,7 +2837,10 @@ private fun SongNames(state: UiState, modifier: Modifier) {
     val learning = state.learning
     Column(modifier) {
         SongName(song?.title.orEmpty(), learning.names.getOrNull(0), learning, MaterialTheme.typography.titleLarge)
-        learning.titleMeaning?.takeIf { learning.translation }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
+        learning.titleMeaning?.takeIf { learning.translation }?.let {
+            val style = MaterialTheme.typography.bodyMedium
+            Text(it, style = style, color = MaterialTheme.colorScheme.primary, autoSize = WholeWords(style.fontSize))
+        }
         song?.artist?.takeIf { it.isNotBlank() }?.let { SongName(it, learning.names.getOrNull(1), learning, MaterialTheme.typography.bodyLarge) }
     }
 }
@@ -2845,27 +2848,47 @@ private fun SongNames(state: UiState, modifier: Modifier) {
 @Composable
 private fun SongName(name: String, reading: LineReading?, learning: Learning, style: TextStyle) {
     val parts = reading?.parts?.takeIf { learning.readings && it.any { part -> part.reading != null } && it.joinToString("") { part -> part.text } == name }
-    if (parts != null) RubyLine(parts, style, learning.readingScale) else Text(name, style = style, autoSize = WholeWords(style.fontSize))
+    if (parts != null) WholeWordsRuby(parts, style, learning.readingScale) else Text(name, style = style, autoSize = WholeWords(style.fontSize))
     reading?.latin(learning.romajiTyped)?.takeIf { learning.romanized && it.isNotBlank() && it != name }?.let {
-        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val latin = MaterialTheme.typography.bodyMedium
+        Text(it, style = latin, color = MaterialTheme.colorScheme.onSurfaceVariant, autoSize = WholeWords(latin.fontSize))
     }
 }
 
-/**
- * The text as big as it's set, [largest], but made smaller, down to [SMALLEST_FITTED], where its lines break inside a word at that size,
- * as Android's text does only with a word too wide for a line on its own. At the smallest, a word still too wide wraps.
- */
-private data class WholeWords(private val largest: TextUnit) : TextAutoSize {
-    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
-        val breaks = BreakIterator.getLineInstance().apply { setText(text.text) }
-        var size = largest.value
-        while (size > SMALLEST_FITTED.value) {
-            val layout = performLayout(constraints, text, size.sp)
-            if ((0 until layout.lineCount - 1).all { breaks.isBoundary(layout.getLineEnd(it)) }) return size.sp
-            size -= FITTING_STEP
+/** [parts] with their readings over them, as [RubyLine] draws them, at the size [wholeWordsSize] picks in the width there is; the readings with it. */
+@Composable
+private fun WholeWordsRuby(parts: List<Ruby>, style: TextStyle, scale: Float) {
+    val measurer = rememberTextMeasurer()
+    val text = remember(parts, scale) { rubyText(parts, scale) }
+    BoxWithConstraints {
+        val width = constraints.maxWidth
+        val size = remember(text, style, width, measurer) {
+            wholeWordsSize(text.text, style.fontSize) { measurer.measure(text, style.copy(fontSize = it), constraints = Constraints(maxWidth = width)) }
         }
-        return SMALLEST_FITTED
+        RubyLine(parts, style.copy(fontSize = size), scale)
     }
+}
+
+/** Text as big as it's set, [largest], or as [wholeWordsSize] makes it smaller. */
+private data class WholeWords(private val largest: TextUnit) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
+        wholeWordsSize(text.text, largest) { performLayout(constraints, text, it) }
+}
+
+/**
+ * The size for [text], as big as it's set, [largest], but smaller, down to [SMALLEST_FITTED], where its lines break inside a word at that
+ * size as [layout] lays it out, as Android's text does only with a word too wide for a line on its own. At the smallest, a word still too
+ * wide wraps.
+ */
+private fun wholeWordsSize(text: String, largest: TextUnit, layout: (TextUnit) -> TextLayoutResult): TextUnit {
+    val breaks = BreakIterator.getLineInstance().apply { setText(text) }
+    var size = largest.value
+    while (size > SMALLEST_FITTED.value) {
+        val laidOut = layout(size.sp)
+        if ((0 until laidOut.lineCount - 1).all { breaks.isBoundary(laidOut.getLineEnd(it)) }) return size.sp
+        size -= FITTING_STEP
+    }
+    return SMALLEST_FITTED
 }
 
 /** How much smaller, in sp, each size [WholeWords] tries is than the last. */

@@ -3,6 +3,7 @@ package com.astrovm.crosstune
 import android.app.Application
 import android.icu.text.BreakIterator
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -46,8 +47,11 @@ class SongTitleFitTest {
     private lateinit var style: TextStyle
 
     /** The title as it's laid out in the sheet about a song named [title]. */
-    private fun title(title: String): TextLayoutResult {
-        val state = UiState(lyricsFor = MusicMetadata(title, "The Walkers"), lyrics = "Walking down the river road", lyricLines = listOf(LyricLine(1_000, "Walking down the river road")))
+    private fun title(title: String): TextLayoutResult = laidOut(UiState(lyricsFor = MusicMetadata(title, "The Walkers")), title)
+
+    /** [text] as it's laid out in the sheet about the song in [shown], over its words. */
+    private fun laidOut(shown: UiState, text: String): TextLayoutResult {
+        val state = shown.copy(lyrics = "Walking down the river road", lyricLines = listOf(LyricLine(1_000, "Walking down the river road")))
         composeRule.setContent {
             CrosstuneTheme {
                 measurer = rememberTextMeasurer()
@@ -58,8 +62,17 @@ class SongTitleFitTest {
         composeRule.onNode(hasContentDescription(app.getString(R.string.lyrics_about_song))).performClick()
         composeRule.waitForIdle()
         val layouts = mutableListOf<TextLayoutResult>()
-        composeRule.onNode(hasText(title) and hasAnyAncestor(isDialog()), useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        composeRule.onNode(hasText(text) and hasAnyAncestor(isDialog()), useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         return layouts.single()
+    }
+
+    /** A song named in kanji, with how they read, and then a Latin word, and the name in Latin letters. */
+    private val tokyo = LineReading(listOf(Ruby("東京", "とうきょう"), Ruby(" Riverbend")), "とうきょう Riverbend", "Toukyou Riverbend")
+
+    /** [layout] is whole, breaking only where a line may. */
+    private fun assertWholeWords(layout: TextLayoutResult) {
+        assertTrue("${lines(layout)} breaks inside a word", breaksWhereLinesMay(layout))
+        assertWhole(layout)
     }
 
     private fun lines(layout: TextLayoutResult) = (0 until layout.lineCount).map { layout.layoutInput.text.text.substring(layout.getLineStart(it), layout.getLineEnd(it)) }
@@ -110,6 +123,31 @@ class SongTitleFitTest {
         assertTrue("${lines(layout)} wraps", layout.lineCount > 1)
         assertTrue("${lines(layout)} is as big as it's set", drawnAt(layout, style.fontSize))
         assertWhole(layout)
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h800dp", fontScale = 2f)
+    fun aTitleWithReadingsOverItsKanjiBreaksOnlyBetweenWords() {
+        val name = "東京 Riverbend"
+        val shown = UiState(lyricsFor = MusicMetadata(name, "The Walkers"), learning = Learning(readings = true, names = listOf(tokyo)))
+        val layout = laidOut(shown, name)
+        // Drawn with its readings over it.
+        composeRule.onNode(SemanticsMatcher.expectValue(ReadingsShown, listOf("とうきょう")) and hasAnyAncestor(isDialog()), useUnmergedTree = true).assertExists()
+        assertWholeWords(layout)
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h800dp", fontScale = 2f)
+    fun aTitleInLatinLettersBreaksOnlyBetweenWords() {
+        val shown = UiState(lyricsFor = MusicMetadata("東京 Riverbend", "The Walkers"), learning = Learning(romanized = true, names = listOf(tokyo)))
+        assertWholeWords(laidOut(shown, "Toukyou Riverbend"))
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h800dp", fontScale = 2f)
+    fun whatATitleMeansBreaksOnlyBetweenWords() {
+        val shown = UiState(lyricsFor = MusicMetadata("Río", "The Walkers"), learning = Learning(translation = true, titleMeaning = "Der Flussweg"))
+        assertWholeWords(laidOut(shown, "Der Flussweg"))
     }
 
     @Test
