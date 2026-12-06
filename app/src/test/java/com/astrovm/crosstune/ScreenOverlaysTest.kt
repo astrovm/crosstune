@@ -40,6 +40,12 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.util.fastAny
 import org.junit.Assert.assertTrue
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
@@ -379,6 +385,114 @@ class ScreenOverlaysTest {
         compose.onNodeWithText("Header").performTouchInput { swipeDown(startY = centerY, endY = centerY + 600f, durationMillis = 200) }
         compose.waitForIdle()
         assertEquals(1, dismissed)
+    }
+
+    /** A sheet in the cover with a title that doesn't scroll over lines that do, [around] being what its screen is in. */
+    private fun headedSheet(around: Modifier = Modifier, title: @androidx.compose.runtime.Composable () -> Unit = { Text("Header") }) = compose.setContent {
+        CrosstuneTheme {
+            Box(around) {
+                WithOverlays(true, rememberOverlays { false }, true) {
+                    Box {
+                        if (alert) ScreenSheet({ dismissed++; alert = false }) {
+                            title()
+                            Column(Modifier.verticalScroll(rememberScrollState())) { repeat(LINES) { Text("Line $it") } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun inTheCoverASheetPulledFromItsTitleIsPutAwayByAShortFlickAndNotByASlowPullShortOfFar() {
+        headedSheet()
+        val open = top("Header")
+        // 30 px, short of far (56), at 75 px a second, short of a flick (125 dp a second): it goes back up.
+        compose.onNodeWithText("Header").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 15f), delayMillis = 200)
+            moveBy(Offset(0f, 15f), delayMillis = 200)
+        }
+        compose.waitForIdle()
+        assertTrue(top("Header") > open)
+        compose.onNodeWithText("Header").performTouchInput { up() }
+        compose.waitForIdle()
+        assertEquals(0, dismissed)
+        assertEquals(open, top("Header"))
+        // The same 30 px in 20 ms steps is a flick, and the speed it's lifted at puts the sheet away.
+        compose.onNodeWithText("Header").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 15f), delayMillis = 20)
+            moveBy(Offset(0f, 15f), delayMillis = 20)
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun inTheCoverAPullFromTheTitleIsTakenWholeSoWhatTheSheetIsInDoesntGetItToo() {
+        var unconsumed = 0
+        headedSheet(Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Main)
+                    if (event.changes.fastAny { it.pressed && it.positionChange().y != 0f && !it.isConsumed }) unconsumed++
+                }
+            }
+        })
+        compose.onNodeWithText("Header").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 30f))
+            repeat(3) { moveBy(Offset(0f, 5f)) }
+        }
+        compose.waitForIdle()
+        assertEquals(0, unconsumed)
+        compose.onNodeWithText("Header").performTouchInput { up() }
+    }
+
+    @Test
+    fun inTheCoverAPullFromTheTitleThatSomethingUnderItTakesOverGoesBackUpAtOnce() {
+        // The title's own gesture takes the pull over once it's 40 px down, as a control that scrolls or drags would.
+        headedSheet(title = {
+            Text("Header", Modifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var total = 0f
+                    while (true) {
+                        val change = awaitPointerEvent().changes.first()
+                        if (!change.pressed) break
+                        total += change.positionChange().y
+                        if (total > 40f) change.consume()
+                    }
+                }
+            })
+        })
+        val open = top("Header")
+        compose.onNodeWithText("Header").performTouchInput {
+            down(center)
+            repeat(3) { moveBy(Offset(0f, 15f), delayMillis = 100) }
+        }
+        compose.waitForIdle()
+        // Back up while the finger is still down.
+        assertEquals(open, top("Header"))
+        compose.onNodeWithText("Header").performTouchInput { up() }
+        compose.waitForIdle()
+        assertEquals(0, dismissed)
+    }
+
+    @Test
+    fun inTheCoverAScrollThatIsNoFingersAfterAFingerWentUpStillLeavesTheSheetWhereItIs() {
+        coverSheet()
+        val open = top("Line 0")
+        val lines = compose.onNode(hasScrollAction())
+        lines.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 30f) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Line 5").performTouchInput { down(center); up() }
+        compose.waitForIdle()
+        lines.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -500f) }
+        compose.waitForIdle()
+        assertEquals(open, top("Line 0"))
     }
 
     @Test

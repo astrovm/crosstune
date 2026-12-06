@@ -232,6 +232,28 @@ class SheetPullTest {
         assertEquals(0f, pull.down, 0f)
     }
 
+    @Test
+    fun aTouchTakenBackWhileASheetIsGoingOutFromTheTopLeavesItGoingOut() {
+        val pull = pulled(0f)
+        pull.letGo(FLICK, FAR, FLICK) { gone++ }
+        // Nothing's pulled down yet, so there's nothing for the touch to send back up.
+        pull.touchTaken()
+        frames.toTheEnd()
+        assertEquals(1, gone)
+    }
+
+    @Test
+    fun aTouchTakenBackAfterASheetStartedGoingOutSendsItBackUpInsteadOfOut() {
+        val pull = pulled(FAR)
+        pull.letGo(0f, FAR, FLICK) { gone++ }
+        frames.frame()
+        frames.frame()
+        pull.touchTaken()
+        frames.toTheEnd()
+        assertEquals(0, gone)
+        assertEquals(0f, pull.down, 0f)
+    }
+
     private companion object {
         const val TALL = 100f
         const val FAR = 56f
