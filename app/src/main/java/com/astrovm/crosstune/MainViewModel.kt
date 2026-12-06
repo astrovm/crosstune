@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -2307,7 +2308,9 @@ internal class MainViewModel(
     /**
      * An app that stops, or lets go of the song, as soon as Crosstune comes back over it only plays in front, as YouTube and YouTube Music without Premium,
      * which Crosstune can't learn by asking it from behind when it isn't running: asked to play on, it's brought back
-     * there, covered. Paused from Crosstune meanwhile, it's left paused.
+     * there, covered. Paused from Crosstune meanwhile, it's left paused. Already paused as Crosstune comes back, it was
+     * the user, with the app still in front, so it's left paused too. A pause the user makes just after looks the same
+     * as the app's own stop, as a media session gives no reason for one, so that one is played again.
      */
     private fun watchLeft(song: MusicMetadata) {
         leftJob?.cancel()
@@ -2315,7 +2318,10 @@ internal class MainViewModel(
         if (uiState.coveringApp) return
         viewModelScope.launchKept({ leftJob = it }) {
             // Stopped, or let go of altogether, as YouTube does, and not waiting under an ad, which YouTube Music plays on as if it were the song.
-            val stopped = withTimeoutOrNull(START_MS) { source.follow(song).dropWhile { it == null }.first { it == null || !it.clock.playing && !it.ad }; true }
+            // Only once seen playing: stopped at the first look, as Crosstune comes back, the user stopped it.
+            val stopped = withTimeoutOrNull(START_MS) {
+                source.follow(song).dropWhile { it == null }.map { it == null || !it.clock.playing && !it.ad }.withIndex().first { it.value }.index > 0
+            }
             if (stopped == true) source.playPause(song, true)
         }
     }
