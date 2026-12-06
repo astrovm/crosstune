@@ -103,7 +103,10 @@ class LyricsMenusOnTvTest {
             chatGpt = ChatGptState(email = "me@example.com"), singingModel = offer,
             savedLines = listOf(SavedLine(text = "A made up line", translation = "Una línea inventada", title = "Night Song", artist = "Band"))
         )
-        val actions = ScreenActions(onNextVisual = { nextVisuals++ }, onDropVisual = { droppedVisuals++ }, onVisualsChange = { shown = it }, onPractiseSong = { practised++ })
+        val actions = ScreenActions(
+            onNextVisual = { nextVisuals++ }, onDropVisual = { droppedVisuals++ }, onVisualsChange = { shown = it }, onPractiseSong = { practised++ },
+            onCloseSingingModel = { screen.value = screen.value.copy(singingModel = null) }
+        )
         val started = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         controller = started
         screen.value = state
@@ -343,6 +346,42 @@ class LyricsMenusOnTvTest {
         rule.waitForIdle()
         press(Key.DirectionUp)
         focused().assert(hasText(string(R.string.singing_model_download)))
+    }
+
+    @Test
+    fun closingTheSpeechModelOfferWithTheRemoteGivesFocusBackToTheBar() {
+        show(offer = ModelOffer.MISSING)
+        assertOnlyFocused(R.string.lyrics_learn)
+        press(Key.DirectionUp)
+        focused().assert(hasText(string(R.string.singing_model_download)))
+        press(Key.DirectionRight)
+        val close = bar(R.string.singing_model_close)
+        close.assertIsFocused()
+        press(Key.DirectionCenter)
+        close.assertDoesNotExist()
+        focused().assert(hasContentDescription(string(R.string.lyrics_learn)))
+    }
+
+    @Test
+    fun closingTheSpeechModelOfferWhileItsDownloadButtonHasFocusGivesFocusBackToTheBar() {
+        show(offer = ModelOffer.MISSING)
+        press(Key.DirectionUp)
+        focused().assert(hasText(string(R.string.singing_model_download)))
+        val close = bar(R.string.singing_model_close)
+        close.performClick()
+        close.assertDoesNotExist()
+        assertOnlyFocused(R.string.lyrics_learn)
+    }
+
+    @Test
+    fun closingTheSpeechModelOfferDoesNotMoveFocusFromAnotherBarTool() {
+        show(offer = ModelOffer.MISSING)
+        bar(R.string.lyrics_study).requestFocus()
+        assertOnlyFocused(R.string.lyrics_study)
+        val close = bar(R.string.singing_model_close)
+        close.performClick()
+        close.assertDoesNotExist()
+        assertOnlyFocused(R.string.lyrics_study)
     }
 
     // What a row's focus ring covers: a row's content starts, and ends, FOCUS_RING_ROOM inside it, while the content itself is where the card's padding puts it.

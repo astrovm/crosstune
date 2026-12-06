@@ -757,7 +757,9 @@ private fun LyricsActions(
                         StudyMenu(menu == BarMenu.STUDY && state.lyrics.isNotEmpty(), state, actions, onChooseLines, close, ends.last)
                         VisualsMenu(menu == BarMenu.VISUALS && state.visuals, state, actions, onOnlyVisuals, close, last = ends.last)
                     }
-                    state.singingModel?.let { SingingModelOffer(it, actions, ends.offer, ends.fromOffer(menu)) }
+                    state.singingModel?.let {
+                        SingingModelOffer(it, actions, ends.offer, ends.fromOffer(menu), onCloseWithFocus = { onFocusBar(true) })
+                    }
                 }
             }
             // Not while a menu is open, which it would push up under a finger.
@@ -945,13 +947,14 @@ private const val OFFER_ARM_MS = 500L
  * which isn't fetched on mobile data by itself: fetched by hand, on any network.
  */
 @Composable
-private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions, focus: FocusRequester, above: FocusRequester) {
+private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions, focus: FocusRequester, above: FocusRequester, onCloseWithFocus: () -> Unit) {
+    var hasFocus by remember { mutableStateOf(false) }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
         shape = MaterialTheme.shapes.extraLarge,
         shadowElevation = 6.dp,
         // What's in it goes Up to [above], the card's last row with a menu open.
-        modifier = Modifier.focusProperties { up = above }.padding(bottom = 8.dp)
+        modifier = Modifier.onFocusChanged { hasFocus = it.hasFocus }.focusProperties { up = above }.padding(bottom = 8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 20.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
             Text(
@@ -970,7 +973,14 @@ private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions, focus: 
                 }
             }
             // Fetching, it has no button but this to stop on.
-            IconButton(onClick = actions.onCloseSingingModel, modifier = if (offer == ModelOffer.FETCHING) Modifier.focusRequester(focus) else Modifier) { AppIcon(R.drawable.ic_close, contentDescription = stringResource(R.string.singing_model_close)) }
+            IconButton(
+                onClick = {
+                    // Ask the bar to take the remote before the offer is removed.
+                    if (hasFocus) onCloseWithFocus()
+                    actions.onCloseSingingModel()
+                },
+                modifier = if (offer == ModelOffer.FETCHING) Modifier.focusRequester(focus) else Modifier
+            ) { AppIcon(R.drawable.ic_close, contentDescription = stringResource(R.string.singing_model_close)) }
         }
     }
 }
