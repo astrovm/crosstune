@@ -34,7 +34,47 @@ class SheetPullTest {
         /** Long enough for any animation here to end. */
         fun toTheEnd() = repeat(FRAMES) { frame() }
 
-        private companion object {
+        @Test
+    fun aSheetThatGrowsWhileItGoesOutGoesOnToItsHeightNowBeforeItIsGone() {
+        val pull = pulled(FAR)
+        var downWhenGone = -1f
+        pull.letGo(0f, FAR, FLICK) { downWhenGone = pull.down }
+        frames.frame()
+        frames.frame()
+        // A long answer arrives and the sheet is 500 taller than the animation was set to take it.
+        pull.tallAs(TALL + 500f)
+        frames.toTheEnd()
+        assertEquals(TALL + 500f, downWhenGone, 0.5f)
+        assertEquals(0f, pull.down, 0f)
+    }
+
+    @Test
+    fun aTouchAndroidTookBackSendsASheetPulledDownBackUpAndNeverOut() {
+        val pull = pulled(FAR + 40)
+        pull.touchStarted()
+        pull.touchTaken()
+        frames.toTheEnd()
+        assertEquals(0f, pull.down, 0f)
+        // The end of what a scroll under it was doing is no let go either, whichever of the two comes first.
+        val connection = pull.pastTop { gone++ }
+        pull.by(FAR + 40)
+        runBlocking { assertEquals(Velocity(0f, 0f), connection.onPreFling(Velocity.Zero)) }
+        assertEquals(0, gone)
+        // And the next touch is its own.
+        pull.touchStarted()
+        runBlocking { connection.onPreFling(Velocity(0f, 5f)) }
+        assertEquals(1, gone)
+    }
+
+    @Test
+    fun aSheetNotPulledDownHasNothingToSendBackUp() {
+        val pull = pulled(0f)
+        pull.touchTaken()
+        frames.toTheEnd()
+        assertEquals(0f, pull.down, 0f)
+    }
+
+    private companion object {
             const val FRAME = 16_000_000L
             const val FRAMES = 300
         }
@@ -118,6 +158,7 @@ class SheetPullTest {
     private fun goingOut(touch: (androidx.compose.ui.input.nestedscroll.NestedScrollConnection) -> Unit): Int {
         gone = 0
         val pull = pulled(FAR + 4)
+        pull.touchStarted()
         val connection = pull.pastTop { velocity -> pull.letGo(velocity, FAR, FLICK) { gone++ } }
         pull.letGo(0f, FAR, FLICK) { gone++ }
         frames.frame()
@@ -161,14 +202,22 @@ class SheetPullTest {
     }
 
     @Test
-    fun scrollingDownPastTheTopOfTheContentPullsTheSheetDown() {
+    fun scrollingDownPastTheTopOfTheContentPullsTheSheetDownOnlyWhereAFingerIsOnIt() {
         val pull = pulled(0f)
         val connection = pull.pastTop { }
+        // A scroll that is no finger's, like Page Up or a screen reader's, leaves it.
+        assertEquals(Offset.Zero, connection.onPostScroll(Offset.Zero, Offset(0f, 5f), scroll))
+        assertEquals(0f, pull.down, 0f)
+        pull.touchStarted()
         assertEquals(Offset(0f, 5f), connection.onPostScroll(Offset.Zero, Offset(0f, 5f), scroll))
         assertEquals(5f, pull.down, 0f)
         // Not by a fling's own scroll, nor up.
         assertEquals(Offset.Zero, connection.onPostScroll(Offset.Zero, Offset(0f, 5f), NestedScrollSource.SideEffect))
         assertEquals(Offset.Zero, connection.onPostScroll(Offset.Zero, Offset(0f, -5f), scroll))
+        assertEquals(5f, pull.down, 0f)
+        // Once the finger is up, a scroll is no pull again.
+        pull.touchEnded()
+        assertEquals(Offset.Zero, connection.onPostScroll(Offset.Zero, Offset(0f, 5f), scroll))
         assertEquals(5f, pull.down, 0f)
     }
 

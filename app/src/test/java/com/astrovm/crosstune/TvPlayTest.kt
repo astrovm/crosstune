@@ -289,15 +289,19 @@ class TvPlayTest {
         assertFalse(listening())
     }
 
-    /** What Compose in the cover asks of its Back owner, as it does of an activity, lives as long as the cover does. */
+    /** What Compose in the cover asks of its Back owner, as it does of an activity, lives as long as the cover does, and no longer. */
     @Test
-    fun theCoversBackOwnerIsInSightForAsLongAsTheCoverIs() {
+    fun theCoversBackOwnerIsInSightForAsLongAsTheCoverIsAndGoneWithIt() {
         launch()
         val floating = playCovered()
         playing()
         waitUntil { shown("Demo one") }
-        val owner = requireNotNull(overlays(floating.get()).single().findViewTreeOnBackPressedDispatcherOwner())
+        val view = overlays(floating.get()).single()
+        val owner = requireNotNull(view.findViewTreeOnBackPressedDispatcherOwner())
         assertEquals(Lifecycle.State.RESUMED, owner.lifecycle.currentState)
+        floating.destroy()
+        assertEquals(Lifecycle.State.DESTROYED, owner.lifecycle.currentState)
+        assertEquals(emptyList<View>(), overlays(floating.get()))
     }
 
     @Test

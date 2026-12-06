@@ -36,6 +36,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -208,8 +210,10 @@ class ScreenOverlaysTest {
         handle.performTouchInput {
             down(center)
             repeat(STEPS) { moveBy(Offset(0f, 2f), delayMillis = 100) }
-            up()
         }
+        compose.waitForIdle()
+        assertTrue(top("Line 0") > open)
+        handle.performTouchInput { up() }
         compose.waitForIdle()
         assertEquals(0, dismissed)
         assertEquals(open, top("Line 0"))
@@ -282,21 +286,36 @@ class ScreenOverlaysTest {
         assertEquals(0, dismissed)
     }
 
-    @Test
-    fun inTheCoverASheetHeldOpenGoesOnToBeHeldSoFarAfterTheScreensDensityGrows() {
-        var density by mutableStateOf(1f)
-        compose.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(density)) {
-                CrosstuneTheme {
-                    WithOverlays(true, rememberOverlays { false }, true) {
-                        Box { if (alert) ScreenSheet({ dismissed++; alert = false }) { Column { repeat(LINES) { Text("Line $it") } } } }
-                    }
+    /** A sheet in the cover, as [coverSheet] is, on a screen whose density [density] changes: [content] is what's in it. */
+    private fun denseSheet(density: () -> Float, content: @androidx.compose.runtime.Composable () -> Unit) = compose.setContent {
+        CompositionLocalProvider(LocalDensity provides Density(density())) {
+            CrosstuneTheme {
+                WithOverlays(true, rememberOverlays { false }, true) {
+                    Box { if (alert) ScreenSheet({ dismissed++; alert = false }) { content() } }
                 }
             }
         }
-        // Far is 56 dp: at 3 pixels to the dp that's 168, and a pull of 100 slowly, short of it, leaves the sheet where it is.
+    }
+
+    @Test
+    fun inTheCoverASheetHeldOpenGoesOnToBeHeldSoFarAfterTheScreensDensityGrows() {
+        var density by mutableStateOf(1f)
+        denseSheet({ density }) { Column(Modifier.verticalScroll(rememberScrollState())) { repeat(LINES) { Text("Line $it") } } }
+        // Far is 56 dp: at 3 pixels to the dp that's 168. A pull of 100 slowly, short of it, from the top of the lines, and
+        // then from the handle, leaves the sheet where it is. At the first density it would have been put away.
         density = 3f
         compose.waitForIdle()
+        val open = top("Line 0")
+        compose.onNodeWithText("Line 2").performTouchInput {
+            down(center)
+            repeat(STEPS) { moveBy(Offset(0f, 10f), delayMillis = 100) }
+        }
+        compose.waitForIdle()
+        assertTrue(top("Line 0") > open)
+        compose.onNodeWithText("Line 2").performTouchInput { up() }
+        compose.waitForIdle()
+        assertEquals(0, dismissed)
+        assertEquals(open, top("Line 0"))
         handle.performTouchInput {
             down(center)
             repeat(STEPS) { moveBy(Offset(0f, 10f), delayMillis = 100) }
@@ -304,6 +323,77 @@ class ScreenOverlaysTest {
         }
         compose.waitForIdle()
         assertEquals(0, dismissed)
+        assertEquals(open, top("Line 0"))
+    }
+
+    @Test
+    fun aChangeOfDensityDoesNotComposeASheetsContentAgainWhenItIsTheSame() {
+        var density by mutableStateOf(1f)
+        var composed = 0
+        denseSheet({ density }) {
+            SideEffect { composed++ }
+            Text("Line 0")
+        }
+        assertEquals(1, composed)
+        density = 3f
+        compose.waitForIdle()
+        assertEquals(1, composed)
+    }
+
+    @Test
+    fun inTheCoverAPullTheSystemTakesBackSendsTheSheetBackUpAndDoesNotPutItAway() {
+        coverSheet()
+        val open = top("Line 0")
+        // From the handle, past far, and Android takes the touch, as it does to hand it to a gesture.
+        handle.performTouchInput {
+            down(center)
+            repeat(STEPS) { moveBy(Offset(0f, 20f), delayMillis = 100) }
+        }
+        compose.waitForIdle()
+        assertTrue(top("Line 0") > open)
+        handle.performTouchInput { cancel() }
+        compose.waitForIdle()
+        assertEquals(0, dismissed)
+        assertEquals(open, top("Line 0"))
+        // The same from the top of the lines.
+        compose.onNodeWithText("Line 2").performTouchInput {
+            down(center)
+            repeat(STEPS) { moveBy(Offset(0f, 20f), delayMillis = 100) }
+        }
+        compose.waitForIdle()
+        assertTrue(top("Line 0") > open)
+        compose.onNodeWithText("Line 2").performTouchInput { cancel() }
+        compose.waitForIdle()
+        assertEquals(0, dismissed)
+        assertEquals(open, top("Line 0"))
+    }
+
+    @Test
+    fun inTheCoverAScrollThatIsNoFingersLeavesTheSheetWhereItIs() {
+        coverSheet()
+        val open = top("Line 0")
+        val lines = compose.onNode(hasScrollAction())
+        // A little way down the lines, then up again by a screen reader, farther than they went.
+        lines.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 30f) }
+        compose.waitForIdle()
+        assertTrue(top("Line 0") < open)
+        lines.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -500f) }
+        compose.waitForIdle()
+        assertEquals(open, top("Line 0"))
+        assertEquals(0, dismissed)
+    }
+
+    @Test
+    fun inTheCoverASheetIsPulledDownFromWhatDoesNotScrollInItAsWellAsFromTheHandle() {
+        screen(inside = true, touch = true) {
+            if (alert) ScreenSheet({ dismissed++; alert = false }) {
+                Text("Header")
+                Column(Modifier.verticalScroll(rememberScrollState())) { repeat(LINES) { Text("Line $it") } }
+            }
+        }
+        compose.onNodeWithText("Header").performTouchInput { swipeDown(startY = centerY, endY = centerY + 600f, durationMillis = 200) }
+        compose.waitForIdle()
+        assertEquals(1, dismissed)
     }
 
     @Test

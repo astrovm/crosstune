@@ -50,7 +50,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.util.fastAny
+import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.dialog
 import androidx.compose.ui.semantics.semantics
@@ -58,9 +64,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.animation.core.animate
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.runtime.mutableFloatStateOf
@@ -273,7 +280,8 @@ private fun InlineAlert(
 /**
  * A sheet rising from the bottom over what's under it, which a tap beside it, or Back, puts away. Where it
  * [drags], as Material's sheet does in a window of its own, it has its handle, and follows a finger down, from
- * the handle or from the top of what's in it, and is put away once let go far enough down or flicked.
+ * anywhere on it that isn't a scroll, or from the top of what scrolls in it, and is put away once let go far enough
+ * down or flicked. A touch Android takes back, as it does the one it hands to a gesture, sends it back up instead.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -298,6 +306,8 @@ private fun InlineSheet(onDismiss: () -> Unit, drags: Boolean, content: @Composa
                 .onSizeChanged { pull.tallAs(it.height.toFloat()) }
                 .offset { IntOffset(0, pull.down.roundToInt()) }
                 .then(if (drags) Modifier.nestedScroll(remember(pull) { pull.pastTop { velocity -> letGo(velocity) } }) else Modifier)
+                .then(if (drags) Modifier.pointerInput(pull) { followsTheTouch(pull) } else Modifier)
+                .then(if (drags) Modifier.pointerInput(pull) { pullsDown(pull) { velocity -> letGo(velocity) } } else Modifier)
                 .keepsTheRemote()
         ) {
             Column(modifier = Modifier.navigationBarsPadding().padding(top = if (drags) 0.dp else 24.dp)) {
@@ -306,13 +316,52 @@ private fun InlineSheet(onDismiss: () -> Unit, drags: Boolean, content: @Composa
                     BottomSheetDefaults.DragHandle(
                         Modifier
                             .align(Alignment.CenterHorizontally)
-                            .draggable(rememberDraggableState { pull.by(it) }, Orientation.Vertical, onDragStopped = { letGo(it) })
                             .semantics(mergeDescendants = true) { dismiss { putAway(); true } }
                     )
                 }
                 content()
             }
         }
+    }
+}
+
+/**
+ * What a finger is doing on the sheet, seen before anything under it sees it: down, up, or taken back by Android. It
+ * is how a scroll that isn't a finger's, like Page Up or a screen reader's, is told from one that is.
+ */
+private suspend fun PointerInputScope.followsTheTouch(pull: SheetPull) = awaitEachGesture {
+    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+    pull.touchStarted()
+    try {
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+        } while (event.changes.fastAny { it.pressed })
+        pull.touchEnded()
+    } catch (taken: CancellationException) {
+        pull.touchTaken()
+        throw taken
+    }
+}
+
+/**
+ * A pull down from anywhere on the sheet that nothing under it scrolls or takes, as Material's sheet takes one on
+ * its whole surface: the sheet follows the finger, and is [letGo] at the speed it's lifted at.
+ */
+private suspend fun PointerInputScope.pullsDown(pull: SheetPull, letGo: (Float) -> Unit) = awaitEachGesture {
+    val first = awaitFirstDown(requireUnconsumed = false)
+    val speed = VelocityTracker()
+    val started = awaitVerticalTouchSlopOrCancellation(first.id) { change, over ->
+        change.consume()
+        speed.addPosition(change.uptimeMillis, change.position)
+        pull.by(over)
+    }
+    if (started != null) {
+        val lifted = verticalDrag(started.id) { change ->
+            speed.addPosition(change.uptimeMillis, change.position)
+            pull.by(change.positionChange().y)
+            change.consume()
+        }
+        if (lifted) letGo(speed.calculateVelocity().y) else pull.back()
     }
 }
 
@@ -331,6 +380,28 @@ internal class SheetPull(private val scope: CoroutineScope) {
 
     private var settling: Job? = null
 
+    /** A finger is on the sheet, which only a finger pulls: a scroll that isn't one leaves it where it is. */
+    private var touching = false
+
+    /** The last touch was taken back by Android, so what comes of its end is not a let go. */
+    private var taken = false
+
+    fun touchStarted() {
+        touching = true
+        taken = false
+    }
+
+    fun touchEnded() {
+        touching = false
+    }
+
+    /** Android took the touch back, as it does to hand it to a gesture: not let go, so the sheet goes back up. */
+    fun touchTaken() {
+        touching = false
+        taken = true
+        back()
+    }
+
     /** Pulls it [px] further down, or back up, no higher than open, and returns how much of that it took. */
     fun by(px: Float): Float {
         settling?.cancel()
@@ -339,9 +410,17 @@ internal class SheetPull(private val scope: CoroutineScope) {
         return down - from
     }
 
+    /** Back up to where it opened, if it's down. */
+    fun back() {
+        if (down <= 0f) return
+        settling?.cancel()
+        scope.launchKept({ settling = it }) { animate(down, 0f) { value, _ -> down = value } }
+    }
+
     /**
      * Let go at [velocity], down positive: past [far], or flicked down faster than [flick], it goes down and out of sight,
-     * then [gone]; else back up. Back where it was after, in case it's still to be shown.
+     * then [gone]; else back up. Back where it was after, in case it's still to be shown. The sheet may be taller by the
+     * time it's out of sight, as a long answer arriving makes it, so it goes on till it is.
      */
     fun letGo(velocity: Float, far: Float, flick: Float, gone: () -> Unit) {
         val out = velocity >= flick || (velocity > -flick && down >= far)
@@ -349,6 +428,7 @@ internal class SheetPull(private val scope: CoroutineScope) {
         scope.launchKept({ settling = it }) {
             animate(down, if (out) tall else 0f, velocity) { value, _ -> down = value }
             if (out) {
+                while (down < tall) animate(down, tall) { value, _ -> down = value }
                 gone()
                 down = 0f
             }
@@ -361,11 +441,11 @@ internal class SheetPull(private val scope: CoroutineScope) {
             if (available.y < 0f && down > 0f) Offset(0f, by(available.y)) else Offset.Zero
 
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
-            if (available.y > 0f && source == NestedScrollSource.UserInput) Offset(0f, by(available.y)) else Offset.Zero
+            if (available.y > 0f && source == NestedScrollSource.UserInput && touching) Offset(0f, by(available.y)) else Offset.Zero
 
         override suspend fun onPreFling(available: Velocity): Velocity {
             if (down <= 0f) return Velocity.Zero
-            letGo(available.y)
+            if (!taken) letGo(available.y)
             return available
         }
     }
