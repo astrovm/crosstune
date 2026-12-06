@@ -5,14 +5,19 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -111,24 +116,56 @@ public class ExcludedLinesTest {
         assertEquals(LINES.length + otherMatcher.size(), found);
     }
 
+    /**
+     * Each place's text, every line of it, as it was when its exclusion was written. A line added inside, or code added to
+     * a line, changes what a rule that names a method or a call can leave out there: look at the rule again, and give the
+     * place the hash this prints.
+     */
     @Test
     public void eachPlaceAnExclusionIsForHoldsTheCodeItWasMadeFor() throws IOException {
         Path app = Path.of(System.getProperty("appSources"));
         List<String> moved = new ArrayList<>();
         for (AppMutationExclusions.Place place : AppMutationExclusions.PLACES) {
             List<String> code = Files.readAllLines(app.resolve(place.file()));
-            if (place.to() > code.size() || !code.get(place.from() - 1).contains(place.first()) || !code.get(place.to() - 1).contains(place.last())) {
-                moved.add(place.file() + ":" + place.from() + "-" + place.to() + " " + place.method());
+            String at = place.file() + ":" + place.from() + "-" + place.to() + " " + place.method();
+            if (place.to() > code.size() || !code.get(place.from() - 1).trim().startsWith(place.first()) || !code.get(place.to() - 1).trim().startsWith(place.last())) {
+                moved.add(at + " moved");
+            } else if (!hash(code.subList(place.from() - 1, place.to())).equals(place.hash())) {
+                moved.add(at + " is now " + hash(code.subList(place.from() - 1, place.to())));
             }
         }
         assertEquals(List.of(), moved);
     }
 
+    @Test
+    public void aPlaceWithALineChangedInsideItNoLongerHoldsItsCode() {
+        List<String> lines = List.of("private fun ControlFor(control: Control) {", "    draw(control)", "}");
+        String hash = hash(lines);
+        assertEquals(hash, hash(List.of("private fun ControlFor(control: Control) {", "    draw(control)", "}")));
+        // A condition added inside, with a line taken out so the first and last lines stay as they were.
+        assertFalse(hash.equals(hash(List.of("private fun ControlFor(control: Control) {", "    if (control.on) draw(control)", "}"))));
+        // Code added to a line.
+        assertFalse(hash.equals(hash(List.of("private fun ControlFor(control: Control) {", "    draw(control); undo()", "}"))));
+    }
+
+    /** The start of the SHA-256 of [lines] as one text, a line apiece. */
+    static String hash(List<String> lines) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(String.join("\n", lines).getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest).substring(0, 12);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /**
-     * Every mutant PIT makes of the app as built, with the mutators it runs. A rule that matches one outside its places
-     * matches other code than it was written for, as a lambda's or a singleton's name went to other code; and a place
-     * that leaves nothing out is for code that's gone. Mutants at no line of the file, at 0 or past its end where Kotlin
-     * puts inlined code, are never on a line a branch changed, so PIT never runs them.
+     * Every mutant PIT makes, with the mutators it runs (its defaults), of the classes the Kotlin compiler writes for the
+     * debug build: the app has no Java, so they're all the app's code PIT mutates. A rule that matches one outside its
+     * places matches other code than it was written for, as a lambda's or a singleton's name went to other code; a place
+     * that leaves nothing out is for code that's gone; and what each place leaves out is held to excluded-mutants.tsv,
+     * so a mutant a rule newly leaves out, as of code added inside a place, fails here till it's looked at and listed.
+     * Mutants at no line of the file, at 0 or past its end where Kotlin puts inlined code, are never on a line a branch
+     * changed, so PIT never runs them.
      */
     @Test
     public void everyExclusionLeavesOutOnlyWhatsInItsPlacesAndEachPlaceSomething() throws IOException {
@@ -139,6 +176,7 @@ public class ExcludedLinesTest {
         Map<String, Integer> lengths = new HashMap<>();
         List<String> astray = new ArrayList<>();
         Set<AppMutationExclusions.Place> used = new HashSet<>();
+        Map<String, Integer> leftOut = new TreeMap<>();
         int mutants = 0;
         try (Stream<Path> files = Files.walk(classes)) {
             for (Path file : (Iterable<Path>) files.filter(it -> it.toString().endsWith(".class"))::iterator) {
@@ -151,6 +189,10 @@ public class ExcludedLinesTest {
                     List<AppMutationExclusions.Place> at = AppMutationExclusions.PLACES.stream().filter(place -> place.holds(mutation)).toList();
                     if (at.isEmpty()) astray.add(mutation.getFilename() + ":" + mutation.getLineNumber() + " " + mutation.getClassName().asInternalName() +
                         "::" + mutation.getMethod() + " " + mutation.getDescription());
+                    for (AppMutationExclusions.Place place : at) {
+                        leftOut.merge(place.file() + ":" + place.from() + "-" + place.to() + " " + place.owner() + "::" + place.method() + "\t" +
+                            mutation.getLineNumber() + "\t" + mutation.getDescription(), 1, Integer::sum);
+                    }
                     used.addAll(at);
                 }
             }
@@ -159,7 +201,19 @@ public class ExcludedLinesTest {
         assertEquals(List.of(), astray);
         assertEquals(List.of(), AppMutationExclusions.PLACES.stream().filter(place -> !used.contains(place))
             .map(place -> place.file() + ":" + place.from() + " " + place.method()).toList());
+        List<String> found = leftOut.entrySet().stream().map(it -> it.getKey() + "\t" + it.getValue()).toList();
+        Path now = Path.of("build/excluded-mutants.tsv");
+        Files.createDirectories(now.getParent());
+        Files.write(now, found);
+        List<String> listed = Files.readAllLines(Path.of(LISTED));
+        List<String> added = found.stream().filter(it -> !listed.contains(it)).toList();
+        List<String> gone = listed.stream().filter(it -> !found.contains(it)).toList();
+        assertEquals("Left out now, and not in " + LISTED + ": look at each, then copy " + now + " over it", List.of(), added);
+        assertEquals("In " + LISTED + ", and no longer left out: copy " + now + " over it", List.of(), gone);
     }
+
+    /** Each place, the line, what the change is, and how many mutants of it are left out there, in the app as built. */
+    private static final String LISTED = "src/test/resources/excluded-mutants.tsv";
 
     @Test
     public void aMutantAnExclusionMatchesIsLeftOutOnlyInItsPlace() {
