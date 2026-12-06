@@ -41,10 +41,14 @@ class PeekingBarTest {
         assertEquals(-1f, clear.calculateScrollDistance(offset = 19f, size = 40f, containerSize = 100f))
     }
 
-    /** One just as wide as the room between the fades, under the start fade, scrolls back until it's clear of both. */
+    /**
+     * One wider than the room between the fades, under only one of them, scrolls that end clear, as Compose's own does with no
+     * fades: its end just clear of the end fade, it scrolls back; its start just clear of the start fade, it scrolls on.
+     */
     @Test
-    fun aToolJustAsWideAsTheRoomBetweenTheFadesScrollsClearOfThem() {
+    fun aToolTooWideUnderOneFadeScrollsThatEndClear() {
         assertEquals(-10f, clear.calculateScrollDistance(offset = 10f, size = 70f, containerSize = 100f))
+        assertEquals(10f, clear.calculateScrollDistance(offset = 20f, size = 70f, containerSize = 100f))
     }
 
     @Test

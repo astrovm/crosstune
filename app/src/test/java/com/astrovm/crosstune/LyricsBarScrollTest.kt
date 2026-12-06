@@ -253,7 +253,10 @@ class LyricsBarScrollTest {
         assertTrue("under the fade, the peeking icon is fainter than a whole one: ink $peek, whole $whole", peek < whole * 4 / 5)
     }
 
-    /** A cover found later for the song playing is still that song: the bar stays where it was scrolled to. */
+    /**
+     * A cover found later for the song playing is still that song: the bar stays where it was scrolled to. Another name, another
+     * singer or another link, each on its own, is another song, which starts at the bar's start.
+     */
     @Test
     fun aCoverFoundLaterLeavesTheBarWhereItWas() {
         var shown by mutableStateOf(following())
@@ -261,14 +264,22 @@ class LyricsBarScrollTest {
         tool(followingTools.last()).performScrollTo()
         composeRule.waitForIdle()
         assertEquals(BarEnds(start = true, end = false), ends())
-        shown = shown.copy(lyricsFor = song.copy(artworkUrl = "https://covers.example/river-road.jpg"))
+        val covered = song.copy(artworkUrl = "https://covers.example/river-road.jpg")
+        shown = shown.copy(lyricsFor = covered)
         composeRule.waitForIdle()
         assertInSight(followingTools.last())
         assertEquals(BarEnds(start = true, end = false), ends())
-        // Another song by the same name from elsewhere is another song.
-        shown = shown.copy(lyricsFor = song.copy(url = "https://music.example/another-river-road"))
-        composeRule.waitForIdle()
-        assertEquals(BarEnds(start = false, end = true), ends())
+        val renamed = covered.copy(title = "River Road Again")
+        val resung = renamed.copy(artist = "The Runners")
+        val elsewhere = resung.copy(url = "https://music.example/another-river-road")
+        for (another in listOf(renamed, resung, elsewhere)) {
+            tool(followingTools.last()).performScrollTo()
+            composeRule.waitForIdle()
+            assertEquals(BarEnds(start = true, end = false), ends())
+            shown = shown.copy(lyricsFor = another)
+            composeRule.waitForIdle()
+            assertEquals("the bar for $another", BarEnds(start = false, end = true), ends())
+        }
     }
 
     /** A finger swipes the bar along to its last tool, which a tap then plays or pauses. */
