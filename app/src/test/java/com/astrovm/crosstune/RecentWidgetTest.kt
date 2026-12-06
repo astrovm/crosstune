@@ -22,6 +22,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAppWidgetManager
 
 /**
@@ -29,6 +30,9 @@ import org.robolectric.shadows.ShadowAppWidgetManager
  * rule holds back what Glance draws.
  */
 @RunWith(RobolectricTestRunner::class)
+// Glance learns once which widgets there are, then keeps it for every test the same Android runs: one with none placed
+// before this one left it knowing none, in some full runs. No other test runs on Android 12.1, so here Glance starts anew.
+@Config(sdk = [32])
 class RecentWidgetTest {
 
     private val app: Context = ApplicationProvider.getApplicationContext()
@@ -86,17 +90,10 @@ class RecentWidgetTest {
         val name = MusicMetadata("Technologic", "Daft Punk • Recommended for you")
         val song = MusicLinks.recognizedSong(name).url
         HistoryStore(prefs()).add(HistoryEntry(MusicLink(null, ItemType.TRACK, song, song), name.copy(playedBy = MusicService.SPOTIFY.packageName)))
-        // Placed as a launcher places one, with its broadcast. Glance learns whose widget it is from it: what it learned
-        // in an earlier test, with no widget placed, is kept for every test after.
-        app.sendBroadcast(
-            Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).setComponent(ComponentName(app, CrosstuneWidgetReceiver::class.java))
-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(WIDGET_ID))
-        )
-        shadowOf(Looper.getMainLooper()).idle()
         controller = Robolectric.buildActivity(MainActivity::class.java, Intent(app, MainActivity::class.java)).setup()
-        // Drawn once placed, and as the app opens, then left as it is.
+        // Drawn as the app opens, then left as it is.
         val first = drawnUntil { it != null }
-        assertNotNull("drawn once placed", first)
+        assertNotNull("drawn as the app opens", first)
         RecommendedWords(prefs()).run {
             seen("Recommended for you", "Justice")
             seen("Recommended for you", "Kavinsky")
