@@ -24,6 +24,9 @@ class TieBackTest {
     /** Ties a cover with a callback, in a window if [attached], at [sdk], and says how many callbacks the window was given. */
     private fun tied(sdk: Int, attached: Boolean): Int {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        // As the app is, from Android 16 on, where a window takes Back callbacks only once its app has turned them on.
+        val info = activity.applicationInfo
+        ReflectionHelpers.setField(info, "privateFlagsExt", ReflectionHelpers.getField<Int>(info, "privateFlagsExt") or ENABLE_ON_BACK_INVOKED_CALLBACK)
         val view = FrameLayout(activity)
         if (attached) activity.setContentView(view)
         val window = activity.window.decorView.findOnBackInvokedDispatcher()!!
@@ -48,5 +51,10 @@ class TieBackTest {
     @Test
     fun aViewWithNoWindowYetTiesNothing() {
         assertEquals(0, tied(Build.VERSION_CODES.TIRAMISU, attached = false))
+    }
+
+    private companion object {
+        /** ApplicationInfo.PRIVATE_FLAG_EXT_ENABLE_ON_BACK_INVOKED_CALLBACK, which the SDK keeps out of sight. */
+        const val ENABLE_ON_BACK_INVOKED_CALLBACK = 8
     }
 }

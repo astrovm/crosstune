@@ -4,6 +4,7 @@ import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.Velocity
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -15,18 +16,19 @@ import org.junit.Test
 class SheetPullTest {
     /** Animation frames that come when [frame] says. */
     private class Frames : MonotonicFrameClock {
-        private val waiting = mutableListOf<(Long) -> Unit>()
+        private val waiting = mutableListOf<Pair<CancellableContinuation<*>, (Long) -> Unit>>()
         private var nanos = 0L
 
         override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R = suspendCancellableCoroutine { waiter ->
-            waiting += { at -> waiter.resumeWith(runCatching { onFrame(at) }) }
+            waiting += waiter to { at -> waiter.resumeWith(runCatching { onFrame(at) }) }
         }
 
         fun frame() {
             nanos += FRAME
             val now = waiting.toList()
             waiting.clear()
-            now.forEach { it(nanos) }
+            // A frame is never given to what's been cancelled, as Compose's isn't.
+            now.filter { it.first.isActive }.forEach { it.second(nanos) }
         }
 
         /** Long enough for any animation here to end. */
