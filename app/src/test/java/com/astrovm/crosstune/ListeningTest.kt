@@ -6185,6 +6185,20 @@ class ListeningTest {
     }
 
     /**
+     * For a test that has Google Translate answer later, with [translationsAnswerNow]: what's asked before that, the song's
+     * name's translation still out on the fake's own threads too, keeps the answer it was asked under.
+     */
+    private fun translationsLaterAnswered() {
+        fake.answerAsAsked = true
+    }
+
+    /** Google Translate answers from now on; everything else, the words too, as before. */
+    private fun translationsAnswerNow() {
+        val before = fake.handler
+        fake.handler = { request -> if (request.url.host == GOOGLE_TRANSLATE_HOST) translation(request) else before(request) }
+    }
+
+    /**
      * Hears Demo, whose words LRCLIB has as [synced] lines, or else as [plain] ones; Google Translate,
      * and MyMemory where it can't, answer [translations], and [openAi] for ChatGPT when signed in.
      */
@@ -7603,7 +7617,9 @@ class ListeningTest {
         studyMenu()
         click(string(R.string.lyrics_chords))
         assertTrue(prefs().getBoolean("lyrics_chords", false))
-        waitUntil(TIMEOUT_MS) { fake.requestedUrls.any { it.startsWith("https://www.ultimate-guitar.com/search.php") } }
+        // Said only once its search was answered: an answer still out when it comes back up would find them.
+        waitUntil(TIMEOUT_MS) { shown(string(R.string.lyrics_chords_failed)) }
+        assertTrue(fake.requestedUrls.any { it.startsWith("https://www.ultimate-guitar.com/search.php") })
         assertNull(chordsOver("Walking down the river road"))
         up = true
         click(string(R.string.lyrics_chords))
@@ -8345,9 +8361,11 @@ class ListeningTest {
         waitForText("Stars")
         learnMenu()
         click(string(R.string.lyrics_translation))
-        // Not an error, and nothing worth saying: there's just nothing to translate them into.
-        waitUntil(TIMEOUT_MS) { fake.requestedUrls.any { GOOGLE_TRANSLATE_HOST in it } }
-        composeRule.waitForIdle()
+        // Not an error, and nothing worth saying: there's just nothing to translate them into. Google's answer comes on the
+        // fake's own threads, so it's looked at once translating is over, not once it's asked.
+        waitUntil(TIMEOUT_MS) {
+            fake.requestedUrls.any { GOOGLE_TRANSLATE_HOST in it } && composeRule.runOnIdle { !controllerModel().uiState.learning.translating }
+        }
         assertFalse(described(string(R.string.lyrics_translation_failed)))
 
         // The card covers the words, so it goes away before one can be held.
@@ -8457,12 +8475,13 @@ class ListeningTest {
         val connection = FakeConnection()
         MainActivity.connectionFactory = { connection }
         prefs().edit().putBoolean("lyrics_translation", true).commit()
+        translationsLaterAnswered()
         wordsOf("[00:00.00] Night sky\\n[00:30.00] Stars", "Night sky\\nStars", translations = 503)
         waitUntil(TIMEOUT_MS) { described(string(R.string.lyrics_translation_failed)) }
         // Offline, the bar says why, rather than a button to try again that can't work yet.
         connection.online.value = false
         waitUntil(TIMEOUT_MS) { described(string(R.string.offline)) && !described(string(R.string.lyrics_translation_failed)) }
-        fake.handler = { request -> translation(request) }
+        translationsAnswerNow()
         connection.online.value = true
         waitUntil(TIMEOUT_MS) { shown("[Stars]") }
     }
@@ -8470,12 +8489,13 @@ class ListeningTest {
     @Test
     fun aTranslationThatCantBeDoneOffersToTryAgain() {
         prefs().edit().putBoolean("lyrics_translation", true).commit()
+        translationsLaterAnswered()
         wordsOf("[00:00.00] Night sky\\n[00:30.00] Stars", "Night sky\\nStars", translations = 503)
         // Shown as a button to try again, with no words of its own.
         waitUntil(TIMEOUT_MS) { described(string(R.string.lyrics_translation_failed)) }
         assertFalse(shown(string(R.string.lyrics_translation_failed)))
         assertFalse(shown("[Stars]"))
-        fake.handler = { request -> translation(request) }
+        translationsAnswerNow()
         click(string(R.string.lyrics_translation_failed))
         waitUntil(TIMEOUT_MS) { shown("[Stars]") }
         assertFalse(described(string(R.string.lyrics_translation_failed)))
