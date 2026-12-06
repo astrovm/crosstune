@@ -103,6 +103,20 @@ class AlbumEditionTest {
     }
 
     @Test
+    fun aLinkThatSaysNoEditionKeepsDeezersOrder() {
+        // Made up: Deezer's search with the explicit edition first and another DAMN. after it that says no edition.
+        fake.handler = { request ->
+            when (request.url.encodedPath) {
+                "/search/album" -> FakeSpotify.html(request, """{"data":[{"id":$DEEZER_EXPLICIT,"title":"DAMN.","explicit_lyrics":true,"artist":{"name":"Kendrick Lamar"}},
+                    {"id":$DEEZER_REISSUE,"title":"DAMN.","artist":{"name":"Kendrick Lamar"}}]}""")
+                else -> answer(request)
+            }
+        }
+        spotifyEmbed = "<html></html>"
+        assertEquals(EXPLICIT, onTidal(SPOTIFY))
+    }
+
+    @Test
     fun aDeezerAlbumWhoseBarcodeTidalLacksIsFoundByItsName() {
         // Made up: TIDAL without the clean edition. The search asks it first, then opens the other edition, not TIDAL's search.
         missing = UPC_CLEAN

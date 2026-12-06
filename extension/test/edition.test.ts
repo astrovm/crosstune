@@ -66,6 +66,23 @@ test("a Spotify album opens the edition its songs say it is", async () => {
   assert.deepEqual(await onTidal(SPOTIFY, damn({}, EMBED.replaceAll('"isExplicit": true', '"isExplicit": false'))), CLEAN);
 });
 
+test("a link that says no edition keeps Deezer's order", async () => {
+  // Made up: Deezer's search with the explicit edition first and another DAMN. after it that says no edition, and a
+  // Spotify album with no songs listed.
+  const net = internet([
+    ["https://open.spotify.com/embed/album/4eLPsYPBmXABThSJ821sqY", EMBED.replace(/"trackList": \[.*\]/s, '"trackList": []')],
+    ["https://api.deezer.com/search/album", JSON.stringify({ data: [
+      { id: 39949511, title: "DAMN.", explicit_lyrics: true, artist: { name: "Kendrick Lamar" } },
+      { id: 1, title: "DAMN.", artist: { name: "Kendrick Lamar" } },
+    ] })],
+    ["https://api.deezer.com/album/39949511", fixture("deezer-album-damn-explicit.json")],
+    ["https://api.deezer.com/album/1", JSON.stringify({ id: 1, upc: "000000000001" })],
+    [`https://api.tidal.com/v1/albums?upc=${UPC_EXPLICIT}&`, fixture("tidal-albums-upc-damn-explicit.json")],
+    ["https://api.tidal.com/v1/albums?upc=000000000001&", JSON.stringify({ items: [{ id: 1, title: "DAMN.", artists: [{ name: "Kendrick Lamar" }] }] })],
+  ]);
+  assert.deepEqual(await onTidal(SPOTIFY, net), EXPLICIT);
+});
+
 test("a Deezer album whose barcode TIDAL lacks is found by its name", async () => {
   // Made up: TIDAL without the clean edition. The search asks it first, then opens the other edition, not TIDAL's search.
   const net = damn({ [UPC_CLEAN]: NOTHING_ON_TIDAL });
