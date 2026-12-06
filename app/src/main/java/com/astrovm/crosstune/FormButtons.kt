@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
@@ -40,6 +41,7 @@ import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.MultiContentMeasurePolicy
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
@@ -47,6 +49,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+
+/** The main action's icon, which has nothing to say to a screen reader, for tests to find it by. */
+internal const val FORM_BUTTON_ICON_TAG = "form-button-icon"
 
 /**
  * The buttons under a form in settings: Cancel, and the form's main action, filled, with its [icon] and
@@ -61,8 +66,8 @@ internal fun FormButtons(@DrawableRes icon: Int, label: String, onClick: () -> U
         first = { TextButton(onClick = onCancel) { LabelText(stringResource(R.string.cancel_button), LocalTextStyle.current.copy(textAlign = TextAlign.Center)) } },
         modifier = modifier
     ) {
-        Button(onClick = onClick, contentPadding = ButtonDefaults.ButtonWithIconContentPadding) {
-            LeadAndWords(lead = { AppIcon(icon, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize)) }, gap = ButtonDefaults.IconSpacing, whole = true) {
+        Button(onClick = onClick, contentPadding = FORM_BUTTON_PADDING) {
+            LeadAndWords(lead = { AppIcon(icon, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize).testTag(FORM_BUTTON_ICON_TAG)) }, gap = ButtonDefaults.IconSpacing, whole = true) {
                 LabelText(label, LocalTextStyle.current.copy(textAlign = TextAlign.Center))
             }
         }
@@ -106,6 +111,12 @@ private class SideBySideOrStackedPolicy(private val gap: Dp) : MultiContentMeasu
         }
     }
 }
+
+/**
+ * Around the main action's icon and word: as much on each side, so an icon over the word is in the button's
+ * middle, and as much in all as Material's for a button with an icon, 16 and 24, so it's as wide.
+ */
+private val FORM_BUTTON_PADDING = PaddingValues(horizontal = 20.dp, vertical = ButtonDefaults.ButtonWithIconContentPadding.calculateTopPadding())
 
 /** Between a form's buttons, side by side or one over the other. */
 private val FORM_BUTTONS_GAP = 4.dp

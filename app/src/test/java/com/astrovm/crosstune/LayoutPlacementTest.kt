@@ -155,9 +155,10 @@ class LayoutPlacementTest {
         // 30 + 12 + 40, their longest word, fits in 130; 30 + 12 + 100, all of them on a line, doesn't.
         show { LeadAndWords(lead = block("lead", 30, 30), modifier = Modifier.width(130.dp)) { sentence() } }
         assertAt(42f, 0f, 130f, 60f, at("words"))
+        // Kept whole, as a button's one word, the icon and the words go one over the other in the middle.
         show { LeadAndWords(lead = block("lead", 30, 30), modifier = Modifier.width(130.dp), whole = true) { sentence() } }
-        assertAt(0f, 0f, 30f, 30f, at("lead"))
-        assertAt(0f, 32f, 100f, 92f, at("words"))
+        assertAt(50f, 0f, 80f, 30f, at("lead"))
+        assertAt(15f, 32f, 115f, 92f, at("words"))
         // With room for all of them on a line, they're beside it, kept whole or not.
         show { LeadAndWords(lead = block("lead", 30, 30), modifier = Modifier.width(142.dp), whole = true) { sentence() } }
         assertAt(42f, 0f, 142f, 60f, at("words"))
@@ -193,7 +194,8 @@ class LayoutPlacementTest {
         // 20 + 20 + 100, all of them on a line, is more than 130.
         step = 4
         composeRule.waitForIdle()
-        assertEquals(0f, at("words").left.value, 0.5f)
+        assertAt(55f, 0f, 75f, 20f, at("smaller"))
+        assertEquals(15f, at("words").left.value, 0.5f)
         step = 5
         composeRule.waitForIdle()
         assertAt(40f, 0f, 140f, 60f, at("words"))

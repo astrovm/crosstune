@@ -81,7 +81,8 @@ internal fun LabelText(text: String, style: TextStyle, modifier: Modifier = Modi
  * An icon, or a step's number, [lead], with its [words] beside it; or the icon over the words where a
  * word of theirs wouldn't fit beside it, as at the biggest font, so no word is broken to make room.
  * Kept [whole], the words go under the icon unless all of them fit beside it on one line, as a button's
- * one word, which a line break would split, can't be broken into lines like a sentence can.
+ * one word, which a line break would split, can't be broken into lines like a sentence can; and under it,
+ * they're both in the middle, as a button's are.
  */
 @Composable
 internal fun LeadAndWords(lead: @Composable () -> Unit, modifier: Modifier = Modifier, gap: Dp = 12.dp, top: Boolean = false, whole: Boolean = false, words: @Composable () -> Unit) {
@@ -108,9 +109,12 @@ private class LeadAndWordsPolicy(private val gap: Dp, private val top: Boolean, 
         }
         val said = text.measure(Constraints(maxWidth = width))
         val below = STACKED_GAP.roundToPx()
-        return layout(maxOf(shown.width, said.width).coerceIn(constraints.minWidth, width), (shown.height + below + said.height).coerceAtLeast(constraints.minHeight)) {
-            shown.placeRelative(0, 0)
-            said.placeRelative(0, shown.height + below)
+        val wide = maxOf(shown.width, said.width).coerceIn(constraints.minWidth, width)
+        // A button's one word, kept whole, is in the middle under its icon, as the button centres the word's lines;
+        // a row's words start under their icon, at the row's start.
+        return layout(wide, (shown.height + below + said.height).coerceAtLeast(constraints.minHeight)) {
+            shown.placeRelative(if (whole) (wide - shown.width) / 2 else 0, 0)
+            said.placeRelative(if (whole) (wide - said.width) / 2 else 0, shown.height + below)
         }
     }
 

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -110,7 +111,7 @@ class FormButtonsFitTest(private val language: String, private val widthDp: Int,
         val field = composeRule.onAllNodes(hasSetTextAction())[0].unclipped()
         // The card: the page's margins, 16 on each side, and down from the form's fields, however far the page scrolls.
         val card = DpRect(root.left + 16.dp, field.bottom, root.right - 16.dp, Dp.Infinity)
-        // Each button's room for its word: its width less its edges, 16 and 24 for the main one with its icon, 12 and 12 for Cancel.
+        // Each button's room for its word: its width less its edges, 20 on each side for the main one with its icon, 12 for Cancel.
         val edges = mapOf(main to 40.dp, R.string.cancel_button to 24.dp)
         val buttons = listOf(main, R.string.cancel_button).map { id ->
             val name = string(id)
@@ -126,6 +127,14 @@ class FormButtonsFitTest(private val language: String, private val widthDp: Int,
             assertEquals("$said word reads as", listOf(name), words.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text })
             val drawn = words.unclipped()
             assertTrue("$said label at $drawn, out of its button at $bounds", drawn.right > drawn.left && drawn.inside(bounds))
+            // An icon over its word is in the middle of the button, over the word's centred lines.
+            if (id == main) {
+                val icon = composeRule.onNodeWithTag(FORM_BUTTON_ICON_TAG, useUnmergedTree = true).unclipped()
+                if (icon.bottom <= drawn.top) {
+                    val off = with(composeRule.density) { ((icon.left + icon.right) / 2 - (bounds.left + bounds.right) / 2).toPx() }
+                    assertEquals("$said icon's middle from its button's, in px, at $icon in $bounds", 0f, off, 1f)
+                }
+            }
             val layout = words.layout()
             assertFalse("$said label is cut short", (0 until layout.lineCount).any { layout.isLineEllipsized(it) })
             assertFalse("$said label is cut off at its foot", layout.didOverflowHeight)

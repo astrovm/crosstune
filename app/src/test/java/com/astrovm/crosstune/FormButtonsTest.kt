@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -27,6 +28,7 @@ import androidx.test.core.app.ApplicationProvider
 import android.content.Context
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -88,6 +90,19 @@ class FormButtonsTest {
     }
 
     @Test
+    @Config(qualifiers = "de", fontScale = 2f)
+    fun anIconOverItsWordIsInTheMiddleOfItsButton() {
+        // As wide as a form at 200 dp: "Hinzufügen" at the biggest font doesn't fit beside the icon.
+        composeRule.setContent { CrosstuneTheme { Box(Modifier.width(128.dp)) { FormButtons(R.drawable.ic_add, "Hinzufügen", onClick = {}, onCancel = {}) } } }
+        val button = composeRule.onNode(hasText("Hinzufügen") and hasClickAction()).getUnclippedBoundsInRoot()
+        val icon = composeRule.onNodeWithTag(FORM_BUTTON_ICON_TAG, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val word = composeRule.onNode(hasText("Hinzufügen") and !hasClickAction(), useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("the icon at $icon, over the word at $word", icon.bottom <= word.top)
+        val px = with(composeRule.density) { ((icon.left + icon.right) / 2 - (button.left + button.right) / 2).toPx() }
+        assertEquals("the icon's middle from its button's at $icon in $button, in px", 0f, px, 1f)
+    }
+
+    @Test
     @Config(qualifiers = "ja", fontScale = 2f)
     fun aWordThatFitsOnlyWithoutItsIconBesideItKeepsWholeUnderIt() {
         lateinit var measurer: TextMeasurer
@@ -101,7 +116,7 @@ class FormButtonsTest {
             }
         }
         val wide = with(composeRule.density) { measurer.measure("追加", style).size.width.toDp() }
-        // Room for the word and the button's edges, 16 and 24, but not for the icon and its gap, 18 and 8, beside it.
+        // Room for the word and the button's edges, 20 on each side, but not for the icon and its gap, 18 and 8, beside it.
         width = wide + 16.dp + 24.dp + 8.dp
         composeRule.waitForIdle()
         val layouts = mutableListOf<TextLayoutResult>()
