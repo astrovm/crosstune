@@ -16,6 +16,7 @@ import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -28,8 +29,10 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.Dp
@@ -83,16 +86,22 @@ class FixBarRoomTest {
     private fun show(state: UiState) = show(mutableStateOf(state))
 
     /**
-     * [state] drawn edge to edge, under a 24 dp status bar and a 24 dp gesture bar, as on the emulator, unless not [insets].
+     * [state] drawn edge to edge, under a 24 dp status bar and a [navigation] bar, 24 dp for gestures as on the emulator, unless not [insets].
      * It fills the window, or is [tall] where that's set, so a test can give the page more room or less in one go.
      */
-    private fun show(state: State<UiState>, tall: State<Dp?> = mutableStateOf(null), insets: Boolean = true) {
+    private fun show(
+        state: State<UiState>,
+        tall: State<Dp?> = mutableStateOf(null),
+        insets: Boolean = true,
+        navigation: Int = 24,
+        actions: ScreenActions = ScreenActions()
+    ) {
         lateinit var view: View
         compose.setContent {
             view = LocalView.current
             inputModes = LocalInputModeManager.current
             Box(tall.value?.let { Modifier.height(it) } ?: Modifier.fillMaxSize()) {
-                CrosstuneTheme { CrosstuneScreen(state.value, ScreenActions()) }
+                CrosstuneTheme { CrosstuneScreen(state.value, actions) }
             }
         }
         if (insets) compose.runOnIdle {
@@ -101,7 +110,7 @@ class FixBarRoomTest {
             WindowCompat.setDecorFitsSystemWindows(context.window, false)
             val insets = WindowInsetsCompat.Builder()
                 .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 24, 0, 0))
-                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 24))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, navigation))
                 .build()
             ViewCompat.dispatchApplyWindowInsets(context.window.decorView, insets)
         }
@@ -122,6 +131,19 @@ class FixBarRoomTest {
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         return counts
+    }
+
+    /** [n] songs in Recent, so the page is longer than the window. */
+    private fun recent(n: Int) = List(n) { i ->
+        val url = "https://open.spotify.com/track/song$i"
+        HistoryEntry(MusicLink(MusicService.SPOTIFY, ItemType.TRACK, url, url), MusicMetadata("Song $i", "Band"))
+    }
+
+    private fun song(i: Int) = compose.onNode(hasText("Song $i") and hasClickAction())
+
+    private fun scrollPage(by: Float) {
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
+        compose.waitForIdle()
     }
 
     /** As a remote does, so the buttons take focus. */
@@ -293,6 +315,15 @@ class FixBarRoomTest {
     }
 
     private fun focusedNode() = compose.onAllNodes(isFocused()).fetchSemanticsNodes().map { it.config.getOrElseNullable(SemanticsProperties.Text) { null } }
+
+    @Test
+    fun withNothingPlayingTheLastSongClearsAThreeButtonBar() {
+        show(mutableStateOf(allBroken.copy(playingNow = null, history = recent(8))), navigation = 48)
+        assertFalse(pinned())
+        scrollPage(100_000f)
+        val bottom = compose.onRoot().fetchSemanticsNode().boundsInRoot.bottom - 48
+        assertTrue("Song 7 ends at ${bounds(song(7)).bottom}, under the navigation bar from $bottom", bounds(song(7)).bottom <= bottom)
+    }
 
     @Test
     fun theBarGoesInThePageWhenPinnedItLeavesItUnderAThirdOfTheWindow() {
