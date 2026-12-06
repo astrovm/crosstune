@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
@@ -87,6 +88,8 @@ class LyricsLineBreaksTest {
         // Only the line with a word too wide gets smaller: the others keep the size they have, a page's while the song isn't followed.
         assertEquals(22.sp, sizeOf(short))
         assertTrue("${sizeOf(long)} is not smaller than 22.sp", sizeOf(long) < 22.sp)
+        // Made smaller, it's drawn in the same weight as the page around it.
+        assertEquals(FontWeight.SemiBold, layoutOf(long).layoutInput.style.fontWeight)
     }
 
     @Test
@@ -177,6 +180,7 @@ class LyricsLineBreaksTest {
         compose.waitForIdle()
         compose.onAllNodesWithTag(LYRIC_LINE_TAG).filterToOne(isSelected()).assertTextContains(long, substring = true)
         assertEquals(unlit, sizeOf(long))
+        assertEquals(FontWeight.Bold, layoutOf(long).layoutInput.style.fontWeight)
         assertWhole(long)
     }
 
