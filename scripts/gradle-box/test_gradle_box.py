@@ -1585,6 +1585,25 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
             for gate in ("launch.killed", "killed", "second"):
                 (self.dir / f"hold.{gate}").unlink(missing_ok=True)
 
+    @unittest.skipUnless(sys.platform == "linux", "Linux parent-death signal")
+    def test_a_system_that_refuses_the_parent_death_signal_still_builds(self):
+        # As a seccomp policy that denies prctl does: the call fails with EPERM.
+        refused = "libc.prctl(PR_SET_PDEATHSIG, ctypes.c_ulong(signal.SIGKILL), 0, 0, 0) != 0"
+        shim = (
+            f"import sys; source = sys.argv.pop(1); "
+            f"assert {refused!r} in source or 'PR_SET_PDEATHSIG' not in source; "
+            f"exec(source.replace({refused!r}, 'ctypes.set_errno(1) is not None'))"
+        )
+        self.tool("python3", f'if [ "$1" = -c ]; then\n'
+                  f'    shift\n    exec {shlex.quote(sys.executable)} -c {shlex.quote(shim)} "$@"\n'
+                  f'fi\nexec {shlex.quote(sys.executable)} "$@"\n')
+        build = self.start("a", "help")
+        output, _ = build.communicate(timeout=20)
+        self.assertEqual(build.returncode, 0, output)
+        refusal = "gradle-box: Podman runs without a parent-death signal: Operation not permitted"
+        self.assertEqual(output.count(refusal), 1, output)
+        self.assertTrue((self.dir / "started.a").exists())
+
     def test_reaps_a_box_created_after_the_dead_owners_record_was_removed(self):
         # A remote Podman service can still create a box after its local client dies.
         self.hold("killed")

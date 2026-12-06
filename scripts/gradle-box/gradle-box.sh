@@ -583,14 +583,17 @@ if [[ $host == Linux ]]; then
     # The Podman client must not create a box after a killed shell's owner record is reaped.
     # Check the parent after arming PR_SET_PDEATHSIG, in case it already died before prctl.
     # Exec keeps the same PID, so the shell still forwards a stop directly to Podman.
+    # A system that refuses prctl (a seccomp policy) still builds, with the late-box window
+    # the Mac has (Issue #1442), rather than not at all. BASHPID, not $$: the parent is the
+    # shell that runs this line, which is $$ only outside a subshell.
     launch+=(python3 -c 'import ctypes, os, signal, sys
 PR_SET_PDEATHSIG = 1
 libc = ctypes.CDLL(None, use_errno=True)
 if libc.prctl(PR_SET_PDEATHSIG, ctypes.c_ulong(signal.SIGKILL), 0, 0, 0) != 0:
-    sys.exit(f"gradle-box: cannot set Podman parent-death signal: {os.strerror(ctypes.get_errno())}")
-if os.getppid() != int(sys.argv[1]):
+    print(f"gradle-box: Podman runs without a parent-death signal: {os.strerror(ctypes.get_errno())}", file=sys.stderr)
+elif os.getppid() != int(sys.argv[1]):
     sys.exit(128 + signal.SIGKILL)
-os.execvp(sys.argv[2], sys.argv[2:])' "$$")
+os.execvp(sys.argv[2], sys.argv[2:])' "$BASHPID")
 fi
 "${launch[@]}" podman run "${box[@]}" "$image" "${run[@]}" &
 child=$!
