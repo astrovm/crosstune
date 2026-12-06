@@ -1829,10 +1829,13 @@ class MainViewModelTest {
         return model
     }
 
-    private fun litRadioLine(model: MainViewModel): String? = model.uiState.run {
+    private fun litRadioLineIndex(model: MainViewModel): Int? = model.uiState.run {
         val at = following?.takeIf { it.timingKnown }?.clock?.positionAt(SystemClock.elapsedRealtime()) ?: return null
-        lyricLines.getOrNull(SyncedLyrics.indexAt(lyricLines, at, byEar = false))?.text
+        SyncedLyrics.indexAt(lyricLines, at, byEar = false).takeIf { it >= 0 }
     }
+
+    private fun litRadioLine(model: MainViewModel): String? =
+        litRadioLineIndex(model)?.let { model.uiState.lyricLines[it].text }
 
     @Test
     fun theLastTimedLineOfWordsWithNoLengthIsLitWhileItsSungPastTheEndOfAnEdit() {
@@ -1868,6 +1871,37 @@ class MainViewModelTest {
         assertEquals("One far hearing", "Last", litRadioLine(model))
         pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
         assertEquals("Two agreeing hearings", "One", litRadioLine(model))
+    }
+
+    @Test
+    fun aLastLineMovedLaterCanStillBeFollowedAndWaitsForTwoFarHearings() {
+        val heard = heardSong(lengthMs = null, offsetMs = 274_000)
+        val ears = EarsOnThePhone(heard)
+        val model = followRadioEditWithWords("""[00:50] One\n[04:10] Last""", heard, ears)
+        assertEquals(1, litRadioLineIndex(model))
+        model.nudgeSync(40_000)
+        assertEquals(290_000L, model.uiState.lyricLines.last().timeMs)
+        pass(2 * MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("At the moved line", 1, litRadioLineIndex(model))
+        ears.answers = listOf(heardSong(lengthMs = null, offsetMs = 100_000))
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("One far hearing", 1, litRadioLineIndex(model))
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("Two agreeing hearings", 0, litRadioLineIndex(model))
+    }
+
+    @Test
+    fun aLastLineMovedEarlierDoesNotHoldUpAValidHearing() {
+        val heard = heardSong(lengthMs = null, offsetMs = 260_000)
+        val ears = EarsOnThePhone(heard)
+        val model = followRadioEditWithWords("""[00:50] One\n[04:10] Last""", heard, ears)
+        assertEquals(1, litRadioLineIndex(model))
+        model.nudgeSync(-40_000)
+        assertEquals(210_000L, model.uiState.lyricLines.last().timeMs)
+        assertNull("Past the moved line and its outro", litRadioLineIndex(model))
+        ears.answers = listOf(heardSong(lengthMs = null, offsetMs = 79_000))
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("First valid hearing", 0, litRadioLineIndex(model))
     }
 
     @Test

@@ -3392,12 +3392,12 @@ internal class MainViewModel(
     /**
      * Whether [clock], a place heard in what an app with no song named plays on the phone, is past the end of it, as the
      * app has it, and past the end of the words, or with none found yet to say it isn't. When the words don't say how
-     * long their recording is, leave room for the last line to be sung and for an outro. Its time is only its start.
+     * long their recording is, leave room for the last line to be sung and for an outro after its start as shown.
      */
     private fun pastWhatPlays(clock: PlaybackClock): Boolean {
         // A live stream says it's 0 long: that's no length to be past.
         val length = uiState.playingUnnamed.followingForHearing?.durationMs?.takeIf { alongByPhone && it > 0 } ?: return false
-        val wordsEnd = wordsMs ?: foundLines.lastOrNull()?.let { it.timeMs + WORDS_OUTRO_MS }
+        val wordsEnd = wordsMs ?: uiState.lyricLines.lastOrNull()?.takeIf { it.heard }?.let { it.timeMs + WORDS_OUTRO_MS }
         return clock.positionAt(now()) > maxOf(length, wordsEnd ?: length)
     }
 
@@ -6159,7 +6159,7 @@ internal class MainViewModel(
         /** How far apart two hearings of a song can be and still be the same place in it. */
         const val STEADY_MS = 2_000L
 
-        /** How far past the last line a hearing can place words that don't say how long their recording is. */
+        /** The last timestamp starts the line, so leave room for singing and a short outro. In the replay cache, 4 of 5 durationless sheets ended within 30 s of it. */
         private const val WORDS_OUTRO_MS = 30_000L
 
         /** How close a song heard by another name must be to where the one shown is to be the same recording. */
