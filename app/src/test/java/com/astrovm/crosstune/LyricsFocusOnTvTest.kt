@@ -644,4 +644,53 @@ class LyricsFocusOnTvTest {
         assertTrue("The card closed", cardOpen())
         assertOnlyFocused(saveLine)
     }
+
+    @Test
+    fun backFromALineOpenToStudyLandsOnThatLineNotOnDismiss() {
+        show(following = null)
+        studyAWordOf("The third made up line")
+        back()
+        assertFalse("The card stayed", cardOpen())
+        assertOnlyFocused(line("The third made up line"))
+    }
+
+    @Test
+    fun backFromALineOpenToStudyAfterTheToolsWentLandsOnThatLine() {
+        show()
+        studyAWordOf("The third made up line")
+        toolsGo()
+        back()
+        assertOnlyFocused(line("The third made up line"))
+    }
+
+    @Test
+    fun backFromALineWrittenAgainLandsOnThatLine() {
+        show(following = null)
+        studyAWordOf("The third made up line")
+        change { written(it, 2, "A third line written again") }
+        rule.waitUntil(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
+        back()
+        assertOnlyFocused(line("A third line written again"))
+    }
+
+    /** Words with no timing, read line by line, each with its translation under it. */
+    private fun untimed(state: UiState) = state.copy(lyricLines = emptyList(), learning = state.learning.copy(translation = true))
+
+    @Test
+    fun backFromAnotherLineOpenedAfterLandsOnThatOneToo() {
+        show(following = null)
+        studyAWordOf("The third made up line")
+        back()
+        studyAWordOf("The fifth made up line")
+        back()
+        assertOnlyFocused(line("The fifth made up line"))
+    }
+
+    @Test
+    fun backFromALineOfUntimedWordsLandsOnThatLine() {
+        show(following = null, more = ::untimed)
+        studyAWordOf("The third made up line")
+        back()
+        assertOnlyFocused(line("The third made up line"))
+    }
 }

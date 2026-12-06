@@ -319,6 +319,25 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     // The line being sung, which the remote is handed to as the tools go, and the words, for when that line takes no key.
     val sungLine = remember { FocusRequester() }
     val wordsList = remember { FocusRequester() }
+    // The line last open to study. As its card goes, the screen hands the remote to the first thing on it, Dismiss, which the next
+    // Select would press, so once the card's gone it goes back to that line; else to the line being sung, or the words, where that
+    // line's gone or out of sight; else to the bar.
+    var lastStudied by remember(song) { mutableStateOf<Int?>(null) }
+    val studiedLine = remember { FocusRequester() }
+    var backFromLine by remember { mutableStateOf(false) }
+    val study = { line: Int ->
+        studying = line
+        lastStudied = line
+    }
+    val closeLine = {
+        studying = null
+        backFromLine = tv
+    }
+    LaunchedEffect(backFromLine) {
+        if (!backFromLine) return@LaunchedEffect
+        if (!studiedLine.requestFocus() && !sungLine.requestFocus() && !wordsList.requestFocus()) bar.requestFocus()
+        backFromLine = false
+    }
     // They only go while timed words follow a song that's playing, where the words move on by themselves; paused, or read at
     // one's own pace, the tools stay. They also stay while there's something to do with them: a menu open, the words being put
     // in time, a sheet opened from them, which gives the remote back to the tool that opened it as it goes, or a screen reader
@@ -472,10 +491,10 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
                             )
                         }
                     } else if (shown == LyricsShown.TIMED) {
-                        TimedLyrics(state, actions, timedList, syncing, onStudy = { studying = it }, sungLine = sungLine, words = wordsList)
+                        TimedLyrics(state, actions, timedList, syncing, onStudy = study, sungLine = sungLine, words = wordsList, studied = lastStudied, studiedLine = studiedLine)
                     } else if (state.learning.shows || (state.chords.on && state.chords.sheet != null)) {
                         // Read line by line, each with what helps read it, or its chords.
-                        LyricLines(state, onStudy = { studying = it })
+                        LyricLines(state, onStudy = study, studied = lastStudied, studiedLine = studiedLine, words = wordsList)
                     } else {
                         PlainLyrics(state.lyrics, state.learning.wordsScale, state.wordsCentered)
                     }
@@ -538,7 +557,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     }
     studying?.let { line ->
         LineSheet(line, state, actions) {
-            studying = null
+            closeLine()
             actions.onDismissWord()
         }
     }
@@ -2073,7 +2092,10 @@ private fun TimedLyrics(
     /** The line being sung, which a TV's remote is handed to as the tools go. */
     sungLine: FocusRequester,
     /** The words, for the remote when the line being sung takes no key, as a gap with nowhere to jump to doesn't. */
-    words: FocusRequester
+    words: FocusRequester,
+    /** The line last open to study, which the remote goes back to as its card goes, by [studiedLine]. */
+    studied: Int?,
+    studiedLine: FocusRequester
 ) {
     val lines = state.lyricLines
     val following = state.following?.ahead(state.linesEarlyMs)
@@ -2115,7 +2137,7 @@ private fun TimedLyrics(
             centered = state.wordsCentered,
             look = look,
             // Before the first line, the first.
-            modifier = if (index == maxOf(active, 0)) Modifier.focusRequester(sungLine) else Modifier
+            modifier = (if (index == maxOf(active, 0)) Modifier.focusRequester(sungLine) else Modifier).studied(index == studied, studiedLine)
         )
     }
 }
@@ -2132,18 +2154,21 @@ private suspend fun LazyListState.bringToThird(index: Int, third: Int) {
 
 /** Words with no timings, line by line, when each has something under it to help read it. */
 @Composable
-private fun LyricLines(state: UiState, onStudy: (Int) -> Unit) {
+private fun LyricLines(state: UiState, onStudy: (Int) -> Unit, studied: Int?, studiedLine: FocusRequester, words: FocusRequester) {
     val lines = state.lyrics.lines()
     val chords = rememberChords(state.chords, lines)
     val list = rememberLazyListState()
     val look = WordsLook.on(state.phone)
-    WordsList(lines, list, look, top = 16.dp, bottom = BAR_ROOM) { index, line ->
+    WordsList(lines, list, look, top = 16.dp, bottom = BAR_ROOM, Modifier.focusRequester(words)) { index, line ->
         LyricLineText(
             line, place = null, chords = chords.getOrNull(index), onSeek = null, onStudy = { onStudy(index) }, help = state.learning.helpFor(index),
-            textScale = state.learning.wordsScale, centered = state.wordsCentered, look = look
+            textScale = state.learning.wordsScale, centered = state.wordsCentered, look = look, modifier = Modifier.studied(index == studied, studiedLine)
         )
     }
 }
+
+/** The line last open to study, asked for by [studiedLine] as its card goes. */
+private fun Modifier.studied(studied: Boolean, studiedLine: FocusRequester): Modifier = if (studied) focusRequester(studiedLine) else this
 
 /** A song's [lines] down the screen, each no wider than reads well and fading out at the list's edges. */
 @Composable
