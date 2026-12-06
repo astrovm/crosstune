@@ -503,7 +503,8 @@ CHECKOUT = ".checkout"
 
 def drop_gone(folder):
     """Removes the audits of checkouts whose folder is gone, a worktree moved or removed: nothing else would, as the
-    data folder is kept for good. One a step holds stays, so no step loses the audit it reads."""
+    data folder is kept for good. One a step holds stays, so no step loses the audit it reads. The lock files stay, as
+    another process may have one open: removed, a later one would lock a new file at the same path."""
     audits = folder / AUDITS
     if not audits.is_dir():
         return
@@ -523,7 +524,6 @@ def drop_gone(folder):
                 continue
             shutil.rmtree(found, ignore_errors=True)
             named.unlink(missing_ok=True)
-            lock_of(found).unlink(missing_ok=True)
         print(f"Removed the audit of {checkout}, a checkout that is gone")
 
 

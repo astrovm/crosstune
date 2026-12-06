@@ -1208,12 +1208,15 @@ class PerCheckout(unittest.TestCase):
         unnamed = self.folder / readingsaudit.AUDITS / "unnamed"
         unnamed.mkdir()
         audits = {root: readingsaudit.audit_of(self.folder, root) for root in (live, gone, read)}
+        lock = readingsaudit.lock_of(audits[gone])
+        inode = lock.stat().st_ino
         with readingsaudit.audit_held(audits[read]):
             self.run_audit(fake, root=live)
         left_now = sorted(path.name for path in (self.folder / readingsaudit.AUDITS).iterdir())
         name = audits[gone].name
         self.assertNotIn(name, left_now)
-        self.assertNotIn(name + ".lock", left_now)
+        # The lock file stays, the same file: a process that has it open locks what a later one does.
+        self.assertEqual(inode, lock.stat().st_ino)
         self.assertNotIn(name + readingsaudit.CHECKOUT, left_now)
         for kept in (audits[live], audits[read]):
             self.assertIn(kept.name, left_now)
