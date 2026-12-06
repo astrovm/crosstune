@@ -6,6 +6,7 @@ import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.util.Base64
 
 /** Runs under Robolectric for the real org.json implementation. */
 @RunWith(RobolectricTestRunner::class)
@@ -86,7 +87,7 @@ class MetadataParsersTest {
             <meta property="og:description" content="The Weeknd · album · 2020 · 14 songs">
         """
         assertEquals(
-            MusicMetadata("After Hours - Deluxe", "The Weeknd", ItemType.ALBUM),
+            MusicMetadata("After Hours - Deluxe", "The Weeknd", ItemType.ALBUM, releaseType = "album"),
             MetadataParsers.spotify(html, ItemType.ALBUM)
         )
         // Tracks keep their full title even when it looks like the album pattern.
@@ -99,7 +100,7 @@ class MetadataParsersTest {
             <meta property="og:title" content="Listen to Discovery - Album by Daft Punk | Spotify">
             <meta property="og:description" content="Daft Punk · album · 2001 · 14 songs">
         """
-        assertEquals(MusicMetadata("Discovery", "Daft Punk", ItemType.ALBUM, trackCount = null), MetadataParsers.spotify(listen, ItemType.ALBUM))
+        assertEquals(MusicMetadata("Discovery", "Daft Punk", ItemType.ALBUM, trackCount = null, releaseType = "album"), MetadataParsers.spotify(listen, ItemType.ALBUM))
         // One called that is still called that.
         val called = """<meta property="og:title" content="Listen to Listen to the Music - Single by The Doobie Brothers | Spotify"><meta property="og:description" content="The Doobie Brothers · single">"""
         assertEquals("Listen to the Music", MetadataParsers.spotify(called, ItemType.ALBUM)?.title)
@@ -432,7 +433,7 @@ class MetadataParsersTest {
         val timed = json("""{"results":[{"trackName":"Cut To The Feeling","artistName":"Carly Rae Jepsen","trackTimeMillis":207959}]}""")
         assertEquals(207_959L, MetadataParsers.appleMusic(timed, ItemType.TRACK)?.lengthMs)
         assertEquals(
-            MusicMetadata("Cut To The Feeling", "Carly Rae Jepsen", ItemType.ALBUM),
+            MusicMetadata("Cut To The Feeling", "Carly Rae Jepsen", ItemType.ALBUM, releaseType = "single"),
             MetadataParsers.appleMusic(lookup, ItemType.ALBUM)
         )
         assertEquals(
@@ -637,6 +638,104 @@ class MetadataParsersTest {
             MusicMetadata("Chill by Someone", "", ItemType.PLAYLIST),
             MetadataParsers.tidal("<title>Chill by Someone on TIDAL</title>", ItemType.PLAYLIST)
         )
+    }
+
+    @Test
+    fun anAlbumSaysWhichKindOfReleaseItIsWhereItsServiceDoes() {
+        // Deezer names it, Apple puts it after a single's or an EP's name, and Spotify's page says it second.
+        fun deezer(recordType: String) = MetadataParsers.deezer(json("""{"title":"DAMN.","record_type":"$recordType"}"""), ItemType.ALBUM)?.releaseType
+        assertEquals(listOf("album", "single", "ep", "compile", null), listOf("album", "single", "ep", "compile", "mixtape").map(::deezer))
+        assertNull(MetadataParsers.deezer(json("""{"title":"DNA.","record_type":"single"}"""), ItemType.TRACK)?.releaseType)
+        fun apple(name: String) = MetadataParsers.appleMusic(json("""{"results":[{"collectionName":"$name","artistName":"B"}]}"""), ItemType.ALBUM)
+        assertEquals(listOf("A" to "album", "A" to "single", "A" to "ep"), listOf("A", "A - Single", "A - EP").map { name -> apple(name).let { it?.title to it?.releaseType } })
+        val page = requireNotNull(javaClass.getResource("/tidal/spotify-album-damn.html")).readText()
+        assertEquals("album", MetadataParsers.spotify(page, ItemType.ALBUM)?.releaseType)
+        assertEquals("compile", MetadataParsers.spotify(page.replace(" · Album · ", " · Compilation · "), ItemType.ALBUM)?.releaseType)
+        assertNull(MetadataParsers.spotify(page.replace(" · Album · ", " · Álbum · "), ItemType.ALBUM)?.releaseType)
+        assertNull(MetadataParsers.spotify(page, ItemType.PLAYLIST)?.releaseType)
+    }
+
+    @Test
+    fun aSpotifyAlbumsPageSaysHowManySongsItHas() {
+        // What Spotify's page for DAMN.'s clean edition answered on 2026-12-06, trimmed: its data lists 1 of its songs and
+        // says it has 14, as no music:song_count does.
+        val damn = requireNotNull(javaClass.getResource("/tidal/spotify-album-damn-clean.html")).readText()
+        assertEquals(14, MetadataParsers.spotifyAlbumSongs(damn))
+        // A music:song_count, where a page has one, comes first.
+        assertEquals(15, MetadataParsers.spotifyAlbumSongs(damn.replace("</head>", """<meta name="music:song_count" content="15"></head>""")))
+        assertEquals(15, MetadataParsers.spotifyAlbumSongs("""<meta name="music:song_count" content="15">"""))
+        // Only an album's own total says it; one of none, data that isn't JSON or isn't base64, or no data, says nothing.
+        fun stated(data: String) = MetadataParsers.spotifyAlbumSongs("""<script id="initialState" type="text/plain">$data</script>""")
+        fun encoded(json: String) = Base64.getEncoder().encodeToString(json.toByteArray())
+        assertEquals(1, stated(encoded("""{"entities":{"items":{"spotify:album:1":{"tracksV2":{"totalCount":1}}}}}""")))
+        assertNull(stated(encoded("""{"entities":{"items":{"spotify:album:1":{"tracksV2":{"totalCount":0}}}}}""")))
+        assertNull(stated(encoded("""{"entities":{"items":{"spotify:playlist:1":{"tracksV2":{"totalCount":14}}}}}""")))
+        assertNull(stated(encoded("""{"session":{}}""")))
+        assertNull(stated(encoded("not JSON")))
+        assertNull(stated("not base64!"))
+        assertNull(MetadataParsers.spotifyAlbumSongs("""<meta property="og:title" content="DAMN.">"""))
+    }
+
+    @Test
+    fun anAlbumSaysWhichEditionItIsWhereItsServiceDoes() {
+        // What Deezer, Apple and Spotify answered for DAMN. on 2026-12-06, trimmed (Issue #1368).
+        val deezerClean = MetadataParsers.deezer(json(tidalFixture("deezer-album-damn-clean")), ItemType.ALBUM)
+        assertEquals(false to "602557608724", deezerClean?.explicit to deezerClean?.upc)
+        val deezerExplicit = MetadataParsers.deezer(json(tidalFixture("deezer-album-damn-explicit")), ItemType.ALBUM)
+        assertEquals(true to "602557608717", deezerExplicit?.explicit to deezerExplicit?.upc)
+        // A barcode is read without the spaces around it, and one that's blank, or an edition not said as true or false, is none.
+        val unsaid = MetadataParsers.deezer(json("""{"title":"DAMN.","upc":" 602557608724\n","explicit_lyrics":"no"}"""), ItemType.ALBUM)
+        assertEquals(null to "602557608724", unsaid?.explicit to unsaid?.upc)
+        assertNull(MetadataParsers.deezer(json("""{"title":"DAMN.","upc":" "}"""), ItemType.ALBUM)?.upc)
+        // A barcode given as a number isn't read, as the extension doesn't: it would have lost its leading zeros.
+        assertNull(MetadataParsers.deezer(json("""{"title":"DAMN.","upc":602557608724}"""), ItemType.ALBUM)?.upc)
+        // Only an album's: a song is found by its own code.
+        val song = MetadataParsers.deezer(json("""{"title":"DNA.","explicit_lyrics":true,"upc":"602557608717"}"""), ItemType.TRACK)
+        assertEquals(null to null, song?.explicit to song?.upc)
+
+        assertEquals(false, MetadataParsers.appleMusic(json(tidalFixture("itunes-lookup-album-damn-clean")), ItemType.ALBUM)?.explicit)
+        assertEquals(true, MetadataParsers.appleMusic(json(tidalFixture("itunes-lookup-album-damn-explicit")), ItemType.ALBUM)?.explicit)
+        fun apple(explicitness: String) =
+            MetadataParsers.appleMusic(json("""{"results":[{"collectionName":"A","artistName":"B","collectionExplicitness":"$explicitness"}]}"""), ItemType.ALBUM)?.explicit
+        assertEquals(false, apple("notExplicit"))
+        assertNull(apple("unknown"))
+        assertNull(MetadataParsers.appleMusic(json(tidalFixture("itunes-lookup-album-damn-explicit")), ItemType.TRACK)?.explicit)
+
+        val embed = requireNotNull(javaClass.getResource("/tidal/spotify-embed-album-damn.html")).readText()
+        assertEquals(true, MetadataParsers.spotifyEmbedExplicit(embed, null))
+        val cleanSong = "\"isExplicit\": false"
+        val clean = requireNotNull(javaClass.getResource("/tidal/spotify-embed-album-damn-clean.html")).readText()
+        // That none is explicit says it's clean only when the page lists as many as the album page says it has: 14 of
+        // DAMN.'s 14. Fewer may leave out an explicit one; more, or no count to go by, says nothing of what's left out.
+        assertEquals(false, MetadataParsers.spotifyEmbedExplicit(clean, 14))
+        assertNull(MetadataParsers.spotifyEmbedExplicit(clean, 15))
+        assertNull(MetadataParsers.spotifyEmbedExplicit(clean, 13))
+        assertNull(MetadataParsers.spotifyEmbedExplicit(clean, null))
+        assertEquals(true, MetadataParsers.spotifyEmbedExplicit(embed, 15))
+        // One explicit song makes the album explicit, wherever it is; Spotify's word on the album itself, which comes first, counts for nothing.
+        val lastSong = clean.lastIndexOf(cleanSong)
+        assertEquals(true, MetadataParsers.spotifyEmbedExplicit(clean.replaceRange(lastSong, lastSong + cleanSong.length, "\"isExplicit\": true"), null))
+        assertEquals(false, MetadataParsers.spotifyEmbedExplicit(clean.replaceFirst(cleanSong, "\"isExplicit\": true"), 14))
+        assertNull(MetadataParsers.spotifyEmbedExplicit("""<script id="__NEXT_DATA__" type="application/json">{"props":{}}</script>""", 14))
+        assertNull(MetadataParsers.spotifyEmbedExplicit("<html></html>", 14))
+        // And only when each song says so. It lists 100 at most, so with no count, one explicit among 100 still says it.
+        val trackList = Regex("\"trackList\": \\[.*\\]", RegexOption.DOT_MATCHES_ALL)
+        fun listing(count: Int?, vararg songs: String) =
+            MetadataParsers.spotifyEmbedExplicit(clean.replace(trackList, "\"trackList\": [${songs.joinToString(",")}]"), count)
+        val cleanOne = """{"title":"DNA.","isExplicit":false}"""
+        assertNull(listing(2, cleanOne, """{"title":"DNA."}"""))
+        assertNull(listing(1, "null"))
+        assertNull(listing(1, """{"title":"DNA.","isExplicit":"true"}"""))
+        assertNull(listing(null))
+        // A page that says none and lists none says nothing of an edition: clean needs a song that says it.
+        assertNull(listing(0))
+        assertEquals(true, listing(null, cleanOne, """{"title":"DNA.","isExplicit":"true"}""", """{"title":"DNA.","isExplicit":true}"""))
+        assertEquals(false, listing(1, cleanOne))
+        assertNull(listing(null, cleanOne))
+        assertNull(listing(1, cleanOne, cleanOne))
+        assertEquals(false, listing(100, *Array(100) { cleanOne }))
+        assertNull(listing(579, *Array(100) { cleanOne }))
+        assertEquals(true, listing(null, *Array(99) { cleanOne }, """{"title":"DNA.","isExplicit":true}"""))
     }
 
     @Test

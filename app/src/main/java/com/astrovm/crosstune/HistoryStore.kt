@@ -29,16 +29,17 @@ internal data class HistoryEntry(
     val link: MusicLink,
     val metadata: MusicMetadata,
     val destinationLinks: Map<String, PreparedLink> = emptyMap(),
-    /** Whether the catalogue has already been asked for this item's or its tracks' albums. */
+    /** Whether the catalogue has already been asked for this item's or its tracks' albums, and an album link its edition. */
     val albumChecked: Boolean = true
 ) {
+    /** With what the catalogue answered: an edition its service failed to give is asked again. */
     fun afterAlbumLookup(latest: MusicMetadata): HistoryEntry {
         val filled = metadata.withMissingCatalogueDetails(latest)
         // The album can rule out a saved recording. A name hold is only a search while waiting to match it.
         val links = if (filled.album == metadata.album) destinationLinks else destinationLinks.filterValues {
             !it.exact && it.retry?.heldAtMs != null
         }
-        return copy(metadata = filled, destinationLinks = links, albumChecked = true)
+        return copy(metadata = filled, destinationLinks = links, albumChecked = !filled.editionUnread)
     }
 }
 
@@ -128,10 +129,14 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
                     })
                     .putOpt("trackCount", entry.metadata.trackCount)
                     .putOpt("length", entry.metadata.lengthMs)
+                    // An album's edition, so Recent opens the same one again.
+                    .putOpt("explicit", entry.savedEdition)
+                    .putOpt("upc", entry.metadata.upc)
+                    .putOpt("releaseType", entry.metadata.releaseType)
                     .put("destinations", JSONObject().apply {
                         entry.destinationLinks.forEach { (key, prepared) ->
                             put(key, JSONObject().put("url", prepared.url).put("exact", prepared.exact)
-                                .put("matchingEnabled", prepared.matchingEnabled).put("matcher", prepared.olderMatcher ?: destinationMatchVersion(entry.link.type))
+                                .put("matchingEnabled", prepared.matchingEnabled).put("matcher", prepared.olderMatcher ?: destinationMatchVersion(entry.link.type, key))
                                 .putOpt("retry", prepared.retry?.toJson()))
                         }
                     })
@@ -168,10 +173,13 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val album = (if (isNull("album")) optString("instrumentalAlbum") else optString("album")).ifBlank { null }
         val metadata = MusicMetadata(
             title, optString("artist"), type, optString("artwork").ifEmpty { null }, tracks, trackCount = count, lengthMs = length,
-            album = album
+            album = album, explicit = opt("explicit") as? Boolean, upc = optString("upc").ifEmpty { null },
+            releaseType = optString("releaseType").ifEmpty { null },
+            // Kept before editions counted, or when its service failed to say: asked once more, as a missing album name is.
+            editionUnread = link.tellsEdition && !has("explicit")
         )
         val missingAlbum = if (type == ItemType.TRACK) album == null else tracks.any { it.album == null }
-        return HistoryEntry(link, metadata, prepared, albumChecked = !link.hasCatalogAlbum || has("album") || !missingAlbum)
+        return HistoryEntry(link, metadata, prepared, albumChecked = (!link.hasCatalogAlbum || has("album") || !missingAlbum) && !metadata.editionUnread)
     }
 
     private fun JSONObject.toDestinations(type: ItemType): Map<String, PreparedLink> = keys().asSequence().mapNotNull { key ->
@@ -181,17 +189,22 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         // Old exact links are looked up again. So are an album's searches, as what the matcher missed for an album was
         // once kept by its name alone; and Presto's from before it could match albums.
         val checkVersion = exact || foundAsAlbum(type)
-        val older = value.optInt("matcher", 1).takeIf { checkVersion && it != destinationMatchVersion(type) }
+        val older = value.optInt("matcher", 1).takeIf { checkVersion && it != destinationMatchVersion(type, key) }
         val retry = value.optJSONObject("retry")?.let { ExactMatcher.Retry.fromJson(it) }
         key to PreparedLink(url, exact, value.optBoolean("matchingEnabled"), retry, older)
     }.toMap()
 
     /**
-     * The matcher's version what's found for an item of [type] is kept at, so what was found before a fix for it is found
-     * again. An album's, and a playlist's looked up as an album, on every service, from [FIRST_LINK_ALBUM_MATCH_VERSION].
+     * The matcher's version what's found for an item of [type] on the destination [key] is kept at, so what was found before
+     * a fix for it is found again. An album's, and a playlist's looked up as an album, on every service, from
+     * [FIRST_LINK_ALBUM_MATCH_VERSION]; a TIDAL album's from [FIRST_TIDAL_EDITION_MATCH_VERSION].
      */
-    private fun destinationMatchVersion(type: ItemType): Int =
-        if (foundAsAlbum(type)) maxOf(MATCH_VERSION, FIRST_LINK_ALBUM_MATCH_VERSION) else MATCH_VERSION
+    private fun destinationMatchVersion(type: ItemType, key: String): Int = when {
+        type == ItemType.ALBUM && key.substringBefore(Destination.BUILD_SEPARATOR) == MusicService.TIDAL.name ->
+            maxOf(MATCH_VERSION, FIRST_TIDAL_EDITION_MATCH_VERSION)
+        foundAsAlbum(type) -> maxOf(MATCH_VERSION, FIRST_LINK_ALBUM_MATCH_VERSION)
+        else -> MATCH_VERSION
+    }
 
     /** An album, or a playlist, which is looked up as an album when its songs aren't known. */
     private fun foundAsAlbum(type: ItemType): Boolean = type == ItemType.ALBUM || type == ItemType.PLAYLIST
@@ -205,6 +218,11 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
          * It's past Presto's 12, when it could match albums.
          */
         internal const val FIRST_LINK_ALBUM_MATCH_VERSION = 20
+        /**
+         * TIDAL's albums from 21, when it opened an album's own edition, explicit or clean: before, a clean album's link
+         * could have kept the explicit one (Issue #1368).
+         */
+        internal const val FIRST_TIDAL_EDITION_MATCH_VERSION = 21
     }
 }
 
@@ -220,6 +238,14 @@ private fun HistoryEntry.isSameAs(other: HistoryEntry): Boolean =
         (link.type == ItemType.TRACK && other.link.type == ItemType.TRACK && (link.service == null || link.service != other.link.service) &&
             metadata.isNamedAs(other.metadata) && metadata.mayBeOnSameAlbum(other.metadata) && metadata.mayBeAsLongAs(other.metadata))
 
+/** What Recent keeps of an album's edition: null when its service was asked and didn't say, none when that's still unread. */
+private val HistoryEntry.savedEdition: Any?
+    get() = metadata.explicit ?: JSONObject.NULL.takeIf { link.tellsEdition && !metadata.editionUnread }
+
+/** An album whose service says which edition it is, explicit or clean. */
+private val MusicLink.tellsEdition: Boolean
+    get() = type == ItemType.ALBUM && service in setOf(MusicService.DEEZER, MusicService.APPLE_MUSIC, MusicService.SPOTIFY)
+
 private val MusicLink.hasCatalogAlbum: Boolean
     get() = type != ItemType.ARTIST && (service == MusicService.APPLE_MUSIC || service == MusicService.DEEZER)
 
@@ -232,7 +258,11 @@ private fun MusicMetadata.withMissingCatalogueDetails(latest: MusicMetadata): Mu
         url = url ?: latest.url,
         trackCount = trackCount ?: latest.trackCount,
         lengthMs = lengthMs ?: latest.lengthMs,
-        album = album ?: latest.album
+        album = album ?: latest.album,
+        explicit = explicit ?: latest.explicit,
+        upc = upc ?: latest.upc,
+        releaseType = releaseType ?: latest.releaseType,
+        editionUnread = editionUnread && latest.editionUnread
     )
 
 /** Use a name unique in both lists with a compatible length only when the saved track has no ID. */
