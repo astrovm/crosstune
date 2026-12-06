@@ -2526,62 +2526,60 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
     val saved = state.savedLines.any { it.text == text && it.title == state.lyricsFor?.title && it.artist == state.lyricsFor.artist }
     // Open all the way, so one back closes it rather than lowering it halfway first.
     ScreenSheet(onDismiss) {
-        // Scrolled, so a long explanation is read to its end. As wide as the line and what helps read it are laid out, so one with a word
-        // wider than that is made smaller to keep the word whole.
-        LineRoom(Modifier.verticalScroll(rememberScrollState()).padding(start = LINE_MARGIN, end = LINE_MARGIN, bottom = 24.dp), Alignment.TopStart) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // The line, once: each of its words underlined, to tap for its meaning, with its readings
-                // over the kanji, as in the lyrics.
-                val parts = reading?.parts?.takeIf { parts -> parts.any { it.reading != null } }
-                if (parts != null) {
-                    TappableRubyLine(parts, shownWords, state.word?.word, learning.readingScale) { actions.onLookUpWord(it, index) }
-                } else {
-                    TappableLine(text.ifBlank { "♪" }, words, state.word?.word) { actions.onLookUpWord(it, index) }
+        // Scrolled, so a long explanation is read to its end.
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
+        ) {
+            // The line, once: each of its words underlined, to tap for its meaning, with its readings
+            // over the kanji, as in the lyrics.
+            val parts = reading?.parts?.takeIf { parts -> parts.any { it.reading != null } }
+            if (parts != null) {
+                TappableRubyLine(parts, shownWords, state.word?.word, learning.readingScale) { actions.onLookUpWord(it, index) }
+            } else {
+                TappableLine(text.ifBlank { "♪" }, words, state.word?.word) { actions.onLookUpWord(it, index) }
+            }
+            reading?.latin(learning.romajiTyped)?.takeIf { it.isNotBlank() && it != reading.reading }?.let { FittedText(it, MaterialTheme.typography.bodyLarge, MaterialTheme.colorScheme.onSurfaceVariant) }
+            learning.translations.getOrNull(index)?.let { FittedText(it, MaterialTheme.typography.bodyLarge, MaterialTheme.colorScheme.primary) }
+            val signedIn = state.chatGpt.email != null
+            AnimatedContent(targetState = state.word, transitionSpec = { fade() }, label = "word") { meaning ->
+                if (meaning != null) {
+                    val examples = learning.examples?.takeIf { it.word == meaning.word && it.index == index }?.asking
+                    WordCard(
+                        meaning, examples, canFindExamples = signedIn, romajiTyped = learning.romajiTyped,
+                        // Offered only when the box takes it: a word and a reading, in a song with a title and an artist.
+                        onWrongReading = { markingWrong = meaning.word }
+                            .takeIf { state.lyricsFor?.let { ReadingReport.takes(it, meaning.word, meaning.word.shown(learning.romajiTyped)) } == true },
+                        flag = flag
+                    ) { actions.onFindExamples(index) }
                 }
-                reading?.latin(learning.romajiTyped)?.takeIf { it.isNotBlank() && it != reading.reading }?.let {
-                    Text(it, style = rememberFittingStyle(it, MaterialTheme.typography.bodyLarge), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            val explanation = learning.explanation?.takeIf { it.index == index }
+            // What can be done with the line, side by side, wrapping as they need: signed in, explained
+            // by ChatGPT, until it is; played again; and kept.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                if (signedIn && (explanation == null || explanation.mayAskAgain)) {
+                    LineAction(R.string.lyrics_explain_line, R.drawable.ic_info) { actions.onExplainLine(index) }
                 }
-                learning.translations.getOrNull(index)?.let { Text(it, style = rememberFittingStyle(it, MaterialTheme.typography.bodyLarge), color = MaterialTheme.colorScheme.primary) }
-                val signedIn = state.chatGpt.email != null
-                AnimatedContent(targetState = state.word, transitionSpec = { fade() }, label = "word") { meaning ->
-                    if (meaning != null) {
-                        val examples = learning.examples?.takeIf { it.word == meaning.word && it.index == index }?.asking
-                        WordCard(
-                            meaning, examples, canFindExamples = signedIn, romajiTyped = learning.romajiTyped,
-                            // Offered only when the box takes it: a word and a reading, in a song with a title and an artist.
-                            onWrongReading = { markingWrong = meaning.word }
-                                .takeIf { state.lyricsFor?.let { ReadingReport.takes(it, meaning.word, meaning.word.shown(learning.romajiTyped)) } == true },
-                            flag = flag
-                        ) { actions.onFindExamples(index) }
-                    }
-                }
-                val explanation = learning.explanation?.takeIf { it.index == index }
-                // What can be done with the line, side by side, wrapping as they need: signed in, explained
-                // by ChatGPT, until it is; played again; and kept.
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                    if (signedIn && (explanation == null || explanation.mayAskAgain)) {
-                        LineAction(R.string.lyrics_explain_line, R.drawable.ic_info) { actions.onExplainLine(index) }
-                    }
-                    // Only a music app the words follow, and that can be moved, can play a line again.
-                    if (state.following?.let { it.canSeek && it.timingKnown } == true && state.lyricLines.getOrNull(index)?.heard == true) {
-                        val repeating = state.repeating == index
-                        LineAction(
-                            if (repeating) R.string.lyrics_stop_repeating else R.string.lyrics_repeat_line, R.drawable.ic_repeat_one, selected = repeating,
-                            onClick = if (repeating) actions.onStopRepeating else ({ actions.onRepeatLine(index) })
-                        )
-                    }
+                // Only a music app the words follow, and that can be moved, can play a line again.
+                if (state.following?.let { it.canSeek && it.timingKnown } == true && state.lyricLines.getOrNull(index)?.heard == true) {
+                    val repeating = state.repeating == index
                     LineAction(
-                        if (saved) R.string.lyrics_line_saved else R.string.lyrics_save_line, if (saved) R.drawable.ic_bookmark_added else R.drawable.ic_bookmark,
-                        selected = saved
-                    ) { actions.onToggleSavedLine(index) }
+                        if (repeating) R.string.lyrics_stop_repeating else R.string.lyrics_repeat_line, R.drawable.ic_repeat_one, selected = repeating,
+                        onClick = if (repeating) actions.onStopRepeating else ({ actions.onRepeatLine(index) })
+                    )
                 }
-                if (explanation != null) {
-                    // Used up for now, it says so; failed, it can be asked again from its button.
-                    if (!explanation.failed) ExplanationCard(explanation)
-                    if (explanation.failed) Text(stringResource(R.string.lyrics_explain_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                    // Explained, more can be asked about it.
-                    if (explanation.done) LineQuestions(index, learning, actions)
-                }
+                LineAction(
+                    if (saved) R.string.lyrics_line_saved else R.string.lyrics_save_line, if (saved) R.drawable.ic_bookmark_added else R.drawable.ic_bookmark,
+                    selected = saved
+                ) { actions.onToggleSavedLine(index) }
+            }
+            if (explanation != null) {
+                // Used up for now, it says so; failed, it can be asked again from its button.
+                if (!explanation.failed) ExplanationCard(explanation)
+                if (explanation.failed) Text(stringResource(R.string.lyrics_explain_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                // Explained, more can be asked about it.
+                if (explanation.done) LineQuestions(index, learning, actions)
             }
         }
     }
@@ -2621,7 +2619,16 @@ private fun TappableLine(text: String, words: List<Word>, picked: Word?, onPick:
             from = at + word.text.length
         }
     }
-    Text(line, style = rememberFittingStyle(text, MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold).writing(text)), modifier = Modifier.testTag(STUDY_LINE_TAG))
+    // As wide as the line is laid out, so one with a word wider than that is made smaller to keep the word whole.
+    LineRoom(Modifier, Alignment.TopStart) {
+        Text(line, style = rememberFittingStyle(text, MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold).writing(text)), modifier = Modifier.testTag(STUDY_LINE_TAG))
+    }
+}
+
+/** [text] in [style], or smaller where a word of it is wider than the width it's laid out in, so the word is whole. */
+@Composable
+private fun FittedText(text: String, style: TextStyle, color: Color) {
+    LineRoom(Modifier, Alignment.TopStart) { Text(text, style = rememberFittingStyle(text, style), color = color) }
 }
 
 /** [word] as a link to its meaning: underlined, or standing out in [highlight] once [picked]. */
