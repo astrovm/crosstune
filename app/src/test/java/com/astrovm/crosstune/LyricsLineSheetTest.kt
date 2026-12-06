@@ -383,7 +383,7 @@ class LyricsLineSheetTest {
         outOfTouchMode {
             open(base(Learning(readings = true)).copy(phone = Phone.TV))
             val word = hasAnyAncestor(study) and SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus)
-            compose.waitUntil(5_000) { compose.onAllNodes(word, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntilRunningMain { compose.onAllNodes(word, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
             compose.onAllNodes(word, useUnmergedTree = true).onFirst().performSemanticsAction(SemanticsActions.RequestFocus)
             compose.waitForIdle()
             compose.onAllNodes(word, useUnmergedTree = true).onFirst().assertIsFocused()
@@ -401,7 +401,7 @@ class LyricsLineSheetTest {
             val first = LineReading(listOf(Ruby("Night", "nait"), Ruby(" "), Ruby("sky", "skai")), "nait skai", "nait skai")
             open(base(Learning(readings = true, lines = listOf(first))).copy(phone = Phone.TV))
             val word = hasAnyAncestor(study) and SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus)
-            compose.waitUntil(5_000) { compose.onAllNodes(word, useUnmergedTree = true).fetchSemanticsNodes().size >= 2 }
+            compose.waitUntilRunningMain { compose.onAllNodes(word, useUnmergedTree = true).fetchSemanticsNodes().size >= 2 }
             // Put the remote on the second piece, which goes away when the reading is rewritten as one piece.
             compose.onAllNodes(word, useUnmergedTree = true).onLast().performSemanticsAction(SemanticsActions.RequestFocus)
             compose.waitForIdle()
@@ -421,7 +421,7 @@ class LyricsLineSheetTest {
             open(base(Learning(readings = true, lines = listOf(first)), signedIn = true).copy(phone = Phone.TV))
             val word = hasAnyAncestor(study) and SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus)
             fun words() = compose.onAllNodes(word, useUnmergedTree = true)
-            compose.waitUntil(5_000) { words().fetchSemanticsNodes().size == 2 }
+            compose.waitUntilRunningMain { words().fetchSemanticsNodes().size == 2 }
             words().onFirst().performSemanticsAction(SemanticsActions.RequestFocus)
             words().onFirst().assertIsFocused()
             // The reading over the second word changes. The first word's link is still there.
@@ -438,7 +438,7 @@ class LyricsLineSheetTest {
     private fun onSkyWithTheClockHeld(signedIn: Boolean = false) {
         val first = LineReading(listOf(Ruby("Night", "nait"), Ruby(" "), Ruby("sky", "skai")), "nait skai", "nait skai")
         open(base(Learning(readings = true, lines = listOf(first)), signedIn = signedIn).copy(phone = Phone.TV))
-        compose.waitUntil(5_000) { words().fetchSemanticsNodes().size == 2 }
+        compose.waitUntilRunningMain { words().fetchSemanticsNodes().size == 2 }
         words().onLast().performSemanticsAction(SemanticsActions.RequestFocus)
         words().onLast().assertIsFocused()
         compose.mainClock.autoAdvance = false
