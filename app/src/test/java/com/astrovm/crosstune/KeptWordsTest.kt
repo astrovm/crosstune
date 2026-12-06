@@ -44,6 +44,20 @@ class KeptWordsTest {
     }
 
     @Test
+    fun humanRubyThatAgreedWithTheDictionaryStillProtectsTheWordAfterReopening() {
+        val line = all.learning.lines.single()
+        val base = line.copy(parts = line.parts.map { it.copy(by = null) })
+        val kept = all.copy(
+            learning = all.learning.copy(lines = listOf(base)),
+            humanReadings = listOf(ReadingFix(0, "日", "ひ", Reader.SUNG)),
+        )
+        val restored = checkNotNull(KeptWords.from(kept.json()))
+        assertEquals(kept, restored)
+        val heard = HeardReading(0, "晴れた".length, "日", "ひ", "にち")
+        assertEquals(listOf(base), withHeardReadings(restored.learning.lines, listOf(heard), restored.humanReadings))
+    }
+
+    @Test
     fun wordsWithNothingWorkedOutForThemReadBackSo() {
         val bare = KeptWords("Hello", listOf(LyricLine(0, "Hello")), false, null, emptyList(), null, emptyList(), Learning(), "[]", ChordsState())
         assertEquals(bare, KeptWords.from(bare.json()))
