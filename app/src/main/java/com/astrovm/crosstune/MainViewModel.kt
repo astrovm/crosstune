@@ -5693,7 +5693,7 @@ internal class MainViewModel(
     private suspend fun showReadingSource(song: MusicMetadata, lines: List<String>, base: List<LineReading>, human: List<ReadingFix>) {
         if (showingReadingWords(song, lines)) {
             val existing = heardReadingSheet?.takeIf { sameSong(it.song, song) && it.lines == lines }
-            val fixes = existing?.fixes ?: heardReadings?.load(song, lines)
+            val fixes = if (existing != null) existing.fixes else heardReadings?.load(song, lines)
             if (showingReadingWords(song, lines)) {
                 val displayed = fixes?.let {
                     val sheet = existing?.takeIf { it.base == base && it.human == human } ?: HeardReadingSheet(song, lines, human, base, fixes)

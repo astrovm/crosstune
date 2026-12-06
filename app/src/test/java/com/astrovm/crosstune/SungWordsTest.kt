@@ -651,6 +651,7 @@ class SungWordsTest {
         for (completed in listOf(false, true)) {
             for (enabled in listOf(false, true)) {
                 val received = mutableListOf<String>()
+                val toSilence = mutableListOf<Boolean>()
                 val times = mutableListOf<Triple<Int, Boolean, Long>>()
                 var elapsed = 100L
                 var checks = 0
@@ -658,12 +659,14 @@ class SungWordsTest {
                     clock = { elapsed },
                     logging = { checks++; enabled },
                     report = { count, silence, ms -> times += Triple(count, silence, ms) },
-                ) { bytes, _ ->
+                ) { bytes, encodeSilence ->
+                    toSilence += encodeSilence
                     elapsed += 20
                     if (completed || bytes.decodeToString() == "one") floatArrayOf(-5f) else null
                 }
                 assertEquals(completed, scorer.score(prompts, true) { text, _ -> received += text })
                 assertEquals(if (completed) prompts else prompts.take(1), received)
+                assertEquals(listOf(true, false), toSilence)
                 assertEquals(if (completed) 1 else 0, checks)
                 assertEquals(if (completed && enabled) listOf(Triple(2, true, 40L)) else emptyList(), times)
             }
