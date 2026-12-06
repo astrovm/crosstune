@@ -3,11 +3,9 @@ package com.astrovm.crosstune
 import android.app.Application
 import android.icu.text.BreakIterator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -55,16 +53,19 @@ class SongTitleFitTest {
     /** The title as it's laid out in the sheet about a song named [name]. */
     private fun title(name: String): TextLayoutResult = laidOut(UiState(lyricsFor = MusicMetadata(name, "The Walkers")), name)
 
+    /** What the open sheet shows; changed, it's shown again. */
+    private val shownNow = mutableStateOf(UiState())
+
     /** The sheet about the song in [shown], open over its words. */
     private fun openSheet(shown: UiState) {
-        val state = shown.copy(lyrics = "Walking down the river road", lyricLines = listOf(LyricLine(1_000, "Walking down the river road")))
+        shownNow.value = shown.copy(lyrics = "Walking down the river road", lyricLines = listOf(LyricLine(1_000, "Walking down the river road")))
         composeRule.setContent {
             CrosstuneTheme {
                 measurer = rememberTextMeasurer()
                 title = MaterialTheme.typography.titleLarge
                 body = MaterialTheme.typography.bodyMedium
                 artist = MaterialTheme.typography.bodyLarge
-                LyricsScreen(state, ScreenActions())
+                LyricsScreen(shownNow.value, ScreenActions())
             }
         }
         composeRule.onNode(hasContentDescription(app.getString(R.string.lyrics_about_song))).performClick()
@@ -109,41 +110,46 @@ class SongTitleFitTest {
         return again.getBoundingBox(0) == layout.getBoundingBox(0) && lines(again) == lines(layout)
     }
 
-    /** The size [layout] is drawn at in [style], of those the sheet tries, half an sp apart. */
-    private fun drawnSize(layout: TextLayoutResult, style: TextStyle): TextUnit =
-        generateSequence(style.fontSize.value) { it - 0.5f }.takeWhile { it >= 8f }.map { it.sp }.first { drawnAt(layout, it, style) }
-
     /** The text shown whole: none of it cut short or cut off. */
     private fun assertWhole(layout: TextLayoutResult) {
         assertFalse("${lines(layout)} is cut short", (0 until layout.lineCount).any(layout::isLineEllipsized))
         assertFalse("${lines(layout)} is cut off", layout.hasVisualOverflow)
     }
 
-    /** [layout] would break a word or [kept] apart as big as [style] sets it, and as made it doesn't. */
-    private fun assertMadeToFit(layout: TextLayoutResult, style: TextStyle, kept: IntRange = IntRange.EMPTY) {
-        val full = at(layout, style)
+    /**
+     * [layout] would break a word or [kept] apart as big as [style] sets it, and as made it doesn't. With readings over [parts], it's laid
+     * out at full size spaced out for them at that size, as the sheet does.
+     */
+    private fun assertMadeToFit(layout: TextLayoutResult, style: TextStyle, kept: IntRange = IntRange.EMPTY, parts: List<Ruby>? = null) {
+        val full = if (parts == null) at(layout, style) else {
+            val spaced = rubyText(parts, measurer.spacing(style, readingStyle(style, READING_SCALE), composeRule.density))
+            measurer.measure(spaced, style, constraints = layout.layoutInput.constraints)
+        }
         assertFalse("${lines(full)}, as big as it's set, keeps its words whole: nothing to show", breaksWhereLinesMay(full, kept))
         assertTrue("${lines(layout)} breaks inside a word", breaksWhereLinesMay(layout, kept))
         assertWhole(layout)
     }
 
+    /** The readings drawn over [text], as [RubyLine] draws them. */
+    private fun readings(text: String) = node(text).fetchSemanticsNode().config[ReadingsDrawn]
+
+    /** The size the words of [text] are drawn at, as their readings are drawn at [READING_SCALE] times it. */
+    private fun wordsSize(text: String) = readings(text).first().label.layoutInput.style.fontSize / READING_SCALE
+
     /**
-     * The readings over the first row of [text], as drawn: none of their ink is to the left or right of the column the name is in, where it
-     * would run over what's beside it, like the button to report a problem.
+     * The readings over every row of [text], as drawn: each within the column the name is in, not over what's beside it, like the button to
+     * report a problem; and none over another on its row.
      */
     private fun assertReadingsWithin(text: String) {
-        val drawn = node(text).fetchSemanticsNode()
-        val layout = layoutOf(node(text))
-        val left = drawn.positionInRoot.x.toInt()
-        val right = left + drawn.size.width
-        val top = drawn.positionInRoot.y.toInt()
-        // Over the words, the room the readings are drawn in.
-        val room = drawn.size.height - layout.size.height
-        val sheet = composeRule.onNode(isDialog()).captureToImage().asAndroidBitmap()
-        val background = sheet.getPixel(left - 2, top)
-        val ink = (top until top + room).flatMap { y -> (0 until sheet.width).filter { x -> sheet.getPixel(x, y) != background } }
-        assertTrue("no readings drawn over ${lines(layout)}", ink.isNotEmpty())
-        assertTrue("readings over ${lines(layout)} drawn from ${ink.min()} to ${ink.max()} px, past the column from $left to $right px", ink.min() >= left && ink.max() < right)
+        val drawn = readings(text)
+        val width = layoutOf(node(text)).size.width
+        assertTrue("no readings drawn over \"$text\"", drawn.isNotEmpty())
+        for (reading in drawn) {
+            assertTrue("\"${reading.label.layoutInput.text}\" drawn from ${reading.left} to ${reading.right} px, past the column, 0 to $width px", reading.left >= 0f && reading.right <= width)
+        }
+        for ((one, next) in drawn.sortedWith(compareBy({ it.row }, { it.left })).zipWithNext().filter { (one, next) -> one.row == next.row }) {
+            assertTrue("\"${one.label.layoutInput.text}\" ends at ${one.right} px, over \"${next.label.layoutInput.text}\" from ${next.left} px", one.right <= next.left)
+        }
     }
 
     /** How the title reads, with a reading over [kanji] and then [rest]. */
@@ -190,6 +196,7 @@ class SongTitleFitTest {
     @Config(qualifiers = "w411dp-h891dp")
     fun aTitleWithReadingsThatFitsIsAsBigAsEver() {
         val layout = withReadings("東京 Road", read("東京", "とうきょう", " Road"))
+        assertEquals(title.fontSize, wordsSize("東京 Road"))
         assertTrue("${lines(layout)} is as big as it's set", drawnAt(layout, title.fontSize))
     }
 
@@ -199,44 +206,125 @@ class SongTitleFitTest {
         val name = "東京 Riverbend"
         val reading = read("東京", "とうきょう", " Riverbend")
         val layout = withReadings(name, reading)
-        // Drawn with its readings over it.
-        val drawn = composeRule.onNode(SemanticsMatcher.expectValue(ReadingsShown, listOf("とうきょう")) and hasAnyAncestor(isDialog()), useUnmergedTree = true)
-        assertMadeToFit(layout, title)
-        // The room over the words for their readings, which are as big beside the words as ever.
-        val size = drawnSize(layout, title)
-        val room = drawn.fetchSemanticsNode().size.height - layout.size.height
-        val over = with(composeRule.density) { (size * READING_SCALE).toPx() } * (READING_SCALE + READING_GAP) / READING_SCALE
+        assertMadeToFit(layout, title, parts = reading.parts)
+        // The readings as big beside the words as ever, the words drawn at the size they say, and room over the words for them.
+        val size = wordsSize(name)
         assertTrue("$size, smaller than the title's ${title.fontSize}", size < title.fontSize)
-        assertEquals("px over the title at $size for its readings", over, room.toFloat(), 1f)
+        assertTrue("${lines(layout)} is drawn at $size", drawnAt(layout, size))
+        val room = node(name).fetchSemanticsNode().size.height - layout.size.height
+        assertEquals("px over the title at $size for its readings", composeRule.density.rowHeight(readingStyle(title.copy(fontSize = size), READING_SCALE)), room.toFloat(), 1f)
         assertReadingsWithin(name)
     }
 
     @Test
     @Config(qualifiers = "w200dp-h800dp", fontScale = 2f)
     fun aPieceWithAReadingIsntBrokenOverTwoLines() {
-        val layout = withReadings("東京都庁", read("東京都庁", "とうきょうとちょう"))
-        assertMadeToFit(layout, title, kept = 0..3)
+        val reading = read("東京都庁", "とうきょうとちょう")
+        val layout = withReadings("東京都庁", reading)
+        assertMadeToFit(layout, title, kept = 0..3, parts = reading.parts)
         assertReadingsWithin("東京都庁")
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h800dp", fontScale = 2f)
+    fun aPieceWithAReadingNarrowerThanItIsntBrokenOverTwoLines() {
+        // Its reading is narrower than it, so only keeping the piece whole makes it smaller.
+        val reading = read("四字熟語", "よじじゅくご")
+        val layout = withReadings("四字熟語", reading)
+        assertMadeToFit(layout, title, kept = 0..3, parts = reading.parts)
+        assertReadingsWithin("四字熟語")
     }
 
     @Test
     @Config(qualifiers = "w160dp-h800dp", fontScale = 2f)
     fun aShortPieceWithAReadingIsntBrokenOverTwoLines() {
-        val layout = withReadings("東京", read("東京", "とうきょう"))
-        assertMadeToFit(layout, title, kept = 0..1)
+        val reading = read("東京", "とうきょう")
+        val layout = withReadings("東京", reading)
+        assertMadeToFit(layout, title, kept = 0..1, parts = reading.parts)
         assertReadingsWithin("東京")
     }
 
     @Test
     @Config(qualifiers = "w200dp-h800dp", fontScale = 2f)
-    fun anArtistWithReadingsBreaksOnlyBetweenWords() {
-        val reading = read("大阪", "おおさか", " Riverbend")
-        val shown = UiState(lyricsFor = MusicMetadata("Road", "大阪 Riverbend"), learning = Learning(readings = true, names = listOf(read("道", "みち"), reading)))
+    fun aReadingWiderThanTheLineMakesTheTitleSmaller() {
+        // One kanji, so nothing to break: only its reading, wider than the line at full size, makes the title smaller, the reading with it.
+        val name = "夢"
+        val layout = withReadings(name, read(name, "ゆめのなかのせかい"))
+        val full = measurer.measure("ゆめのなかのせかい", readingStyle(title, READING_SCALE)).size.width
+        assertTrue("the reading at full size is $full px, in a ${layout.size.width} px column", full > layout.size.width)
+        val size = wordsSize(name)
+        assertTrue("$size, smaller than the title's ${title.fontSize}", size < title.fontSize)
+        assertTrue("${lines(layout)} is drawn at $size", drawnAt(layout, size))
+        assertReadingsWithin(name)
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h800dp", fontScale = 2f)
+    fun biggerReadingsMakeTheTitleSmallerAsTheyChange() {
+        val name = "夢"
+        val layout = withReadings(name, read(name, "ゆめのなか"))
+        assertTrue("${lines(layout)} is drawn as big as it's set", drawnAt(layout, title.fontSize))
+        val big = measurer.measure("ゆめのなか", readingStyle(title, MAX_READING_SCALE)).size.width
+        assertTrue("the readings made as big as they go are $big px, in a ${layout.size.width} px column", big > layout.size.width)
+        shownNow.value = shownNow.value.copy(learning = shownNow.value.learning.copy(readingScale = MAX_READING_SCALE))
+        composeRule.waitForIdle()
+        // The title is made smaller for them, and they're drawn as big beside it as they're set, as they fit.
+        val size = readings(name).single().label.layoutInput.style.fontSize / MAX_READING_SCALE
+        assertTrue("$size, smaller than the title's ${title.fontSize}", size < title.fontSize)
+        assertTrue("${lines(layoutOf(node(name)))} is drawn at $size", drawnAt(layoutOf(node(name)), size))
+        assertReadingsWithin(name)
+    }
+
+    @Test
+    @Config(qualifiers = "w160dp-h800dp", fontScale = 2f)
+    fun atTheSmallestAReadingStillDrawsWithinTheColumn() {
+        // Too long for the column even at the smallest the words get: its reading is made smaller still.
+        val name = "東京都庁舎"
+        val layout = withReadings(name, read(name, "とうきょうとちょうしゃ"))
+        assertTrue("${lines(layout)} is made the smallest", drawnAt(layout, 8.sp))
+        assertReadingsWithin(name)
+    }
+
+    @Test
+    @Config(qualifiers = "w160dp-h800dp", fontScale = 2f)
+    fun aPieceStillBrokenAtTheSmallestHasItsReadingWithinTheColumn() {
+        val name = "東京都庁"
+        withReadings(name, read(name, "とうきょうとちょう"))
+        assertReadingsWithin(name)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp", fontScale = 2f)
+    fun readingsSideBySideDontRunIntoEachOther() {
+        val name = "東京都庁"
+        val reading = LineReading(listOf(Ruby("東京", "とうきょう"), Ruby("都庁", "とちょう")), "とうきょうとちょう", "Toukyou Tochou")
+        withReadings(name, reading)
+        assertEquals(listOf(0, 0), readings(name).map { it.row })
+        assertReadingsWithin(name)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp", fontScale = 2f)
+    fun aPieceInTheMiddleOfARowIsAsWideAsItsReadingAsDrawn() {
+        // At font 2.0 Android grows the readings' small type more than the words', so counting letters leaves the piece too narrow.
+        val name = "の東京の"
+        val layout = withReadings(name, LineReading(listOf(Ruby("の"), Ruby("東京", "とうきょう"), Ruby("の")), "のとうきょうの", "no Toukyou no"))
+        assertEquals(1, layout.lineCount)
+        val piece = layout.getLineRight(0) - layout.getLineLeft(0) - 2 * layout.getBoundingBox(0).width
+        val reading = readings(name).single().label
+        assertEquals(22.sp * READING_SCALE, reading.layoutInput.style.fontSize)
+        assertEquals(reading.size.width.toFloat(), piece, 1.5f)
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h800dp", fontScale = 2f)
+    fun anArtistWithReadingsKeepsAPieceOnOneRow() {
+        val reading = read("四字熟語", "よじじゅくご")
+        val shown = UiState(lyricsFor = MusicMetadata("Road", "四字熟語"), learning = Learning(readings = true, names = listOf(read("道", "みち"), reading)))
         openSheet(shown)
-        val layout = layoutOf(node("大阪 Riverbend"))
-        composeRule.onNode(SemanticsMatcher.expectValue(ReadingsShown, listOf("おおさか")) and hasAnyAncestor(isDialog()), useUnmergedTree = true).assertExists()
-        assertMadeToFit(layout, artist)
-        assertReadingsWithin("大阪 Riverbend")
+        val layout = layoutOf(node("四字熟語"))
+        assertMadeToFit(layout, artist, kept = 0..3, parts = reading.parts)
+        assertReadingsWithin("四字熟語")
     }
 
     @Test

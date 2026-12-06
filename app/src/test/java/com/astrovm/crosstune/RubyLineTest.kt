@@ -35,31 +35,139 @@ class RubyLineTest {
 
     private val measurer = testTextMeasurer()
 
-    private fun laidOut(parts: List<Ruby>, width: Int) =
-        measurer.measure(rubyText(parts), TextStyle(fontSize = 20.sp), constraints = Constraints(maxWidth = width))
+    private val style = TextStyle(fontSize = 20.sp)
+
+    /** [parts] spaced out for their readings, [scale] times as big as the words, as measured. */
+    private fun spaced(parts: List<Ruby>, scale: Float = READING_SCALE, words: TextStyle = style) =
+        rubyText(parts, measurer.spacing(words, readingStyle(words, scale), Density(1f)))
+
+    private fun laidOut(parts: List<Ruby>, width: Int, words: TextStyle = style) =
+        measurer.measure(spaced(parts, words = words), words, constraints = Constraints(maxWidth = width))
+
+    private fun readingWidth(reading: String, scale: Float = READING_SCALE) = measurer.measure(reading, readingStyle(style, scale)).size.width.toFloat()
+
+    /**
+     * How wide [part] is, spaced out, in the middle of a line: there every Android spaces each letter on both sides, where Android 15 on
+     * leaves the spacing off at a line's start and end.
+     */
+    private fun midLineWidth(part: Ruby, scale: Float = READING_SCALE): Float {
+        val around = Ruby("あ")
+        val line = measurer.measure(spaced(listOf(around, part, around), scale), style).size.width
+        return (line - 2 * measurer.measure("あ", style).size.width).toFloat()
+    }
+
+    /** [parts] laid out with no room made for their readings, so readings side by side run into each other where they're centred. */
+    private fun unspaced(parts: List<Ruby>, width: Int) = measurer.measure(rubyText(parts) { _, _ -> 0f }, style, constraints = Constraints(maxWidth = width))
 
     @Test
     fun aPieceIsSpacedOutOnlyWhenItsReadingIsWider() {
         val parts = listOf(Ruby("夜空", "よぞら"), Ruby("に"), Ruby("星", "ほし"), Ruby("承", "うけたまわ"))
-        val text = rubyText(parts)
+        val text = spaced(parts)
         assertEquals("夜空に星承", text.text)
         // Three kana at under half size fit over two kanji, and two over one; five don't fit over one.
-        val spaced = text.spanStyles.single()
-        assertEquals(4 to 5, spaced.start to spaced.end)
-        assertEquals((5 * READING_SCALE - 1).toDouble(), spaced.item.letterSpacing.value.toDouble(), 1e-4)
-        assertTrue(spaced.item.letterSpacing.isEm)
-        assertEquals(0, rubyText(listOf(Ruby("夜空", "よぞら"), Ruby("に"))).spanStyles.size)
+        val spacing = text.spanStyles.single()
+        assertEquals(4 to 5, spacing.start to spacing.end)
+        assertTrue(spacing.item.letterSpacing.isEm)
+        // Spaced out to be as wide as its reading, as measured.
+        assertEquals(readingWidth("うけたまわ"), midLineWidth(Ruby("承", "うけたまわ")), 1.5f)
+        assertEquals(0, spaced(listOf(Ruby("夜空", "よぞら"), Ruby("に"))).spanStyles.size)
         // Spread over each letter of a piece of two.
-        val two = rubyText(listOf(Ruby("今日", "きょうのひる"))).spanStyles.single().item.letterSpacing
-        assertEquals(((6 * READING_SCALE - 2) / 2).toDouble(), two.value.toDouble(), 1e-4)
+        val two = listOf(Ruby("今日", "きょうのひる"))
+        assertEquals(0 to 2, spaced(two).spanStyles.single().let { it.start to it.end })
+        assertEquals(readingWidth("きょうのひる"), midLineWidth(two.single()), 1.5f)
+    }
+
+    @Test
+    fun aPieceWithNoLettersIsntSpacedOut() {
+        assertEquals(0, spaced(listOf(Ruby("", "よ"), Ruby("夜"))).spanStyles.size)
     }
 
     @Test
     fun biggerReadingsSpaceTheirPiecesOutMore() {
-        assertEquals(0, rubyText(listOf(Ruby("夜空", "よぞら"))).spanStyles.size)
+        assertEquals(0, spaced(listOf(Ruby("夜空", "よぞら"))).spanStyles.size)
         // Three kana at 0.8 are wider than two kanji.
-        val spaced = rubyText(listOf(Ruby("夜空", "よぞら")), scale = 0.8f).spanStyles.single().item.letterSpacing
-        assertEquals(((3 * 0.8 - 2) / 2), spaced.value.toDouble(), 1e-4)
+        val sky = listOf(Ruby("夜空", "よぞら"))
+        assertEquals(1, spaced(sky, scale = 0.8f).spanStyles.size)
+        assertEquals(readingWidth("よぞら", 0.8f), midLineWidth(sky.single(), 0.8f), 1.5f)
+    }
+
+    @Test
+    fun aReadingWiderThanTheLineIsMadeSmallerToFitIt() {
+        val parts = listOf(Ruby("夜", "よるよるよるよるよる"))
+        val words = laidOut(parts, 60)
+        val over = readingStyle(style, READING_SCALE)
+        assertTrue("the reading is ${readingWidth("よるよるよるよるよる")} px wide, the line 60", readingWidth("よるよるよるよるよる") > 60f)
+        val drawn = drawnReadings(parts, words, over, measurer).single()
+        assertTrue("drawn from ${drawn.left} to ${drawn.right} px, in a line ${words.size.width} px wide", drawn.left >= 0f && drawn.right <= words.size.width)
+        assertTrue(drawn.label.layoutInput.style.fontSize < over.fontSize)
+        // One that fits stays as it is.
+        val fits = drawnReadings(listOf(Ruby("夜", "よ")), laidOut(listOf(Ruby("夜", "よ")), 60), over, measurer).single()
+        assertEquals(over.fontSize, fits.label.layoutInput.style.fontSize)
+    }
+
+    @Test
+    fun aReadingIsMadeNoSmallerThanTheSmallest() {
+        val parts = listOf(Ruby("夜", "よ".repeat(400)))
+        val words = laidOut(parts, 20)
+        val drawn = drawnReadings(parts, words, readingStyle(style, READING_SCALE), measurer).single()
+        assertEquals(1f, drawn.label.layoutInput.style.fontSize.value, 0.001f)
+    }
+
+    @Test
+    fun readingsSideBySideAreMovedApartAlongTheirRow() {
+        val parts = listOf(Ruby("夜", "よるよる"), Ruby("空", "そらそら"), Ruby("にきらめく"), Ruby("星", "ほしほし"))
+        val words = unspaced(parts, 400)
+        val over = readingStyle(style, READING_SCALE)
+        val centred = readingPlaces(parts, words).map { it.center - readingWidth(it.reading) / 2 }
+        assertTrue("centred, they start at $centred", centred[1] < centred[0] + readingWidth("よるよる"))
+        val drawn = drawnReadings(parts, words, over, measurer)
+        assertEquals(listOf("よるよる", "そらそら", "ほしほし"), drawn.map { it.label.layoutInput.text.text })
+        drawn.zipWithNext().forEach { (left, right) -> assertTrue("${left.left} to ${left.right}, then ${right.left}", left.right <= right.left) }
+        assertTrue(drawn.first().left >= 0f && drawn.last().right <= words.size.width)
+        // Kept at their size, as they fit side by side.
+        drawn.forEach { assertEquals(over.fontSize, it.label.layoutInput.style.fontSize) }
+    }
+
+    @Test
+    fun readingsTooWideSideBySideAreMadeSmallerTogether() {
+        val parts = listOf(Ruby("夜", "よるよるよる"), Ruby("空", "そらそらそら"))
+        val words = unspaced(parts, 400)
+        assertTrue(readingWidth("よるよるよる") + readingWidth("そらそらそら") > words.size.width)
+        val drawn = drawnReadings(parts, words, readingStyle(style, READING_SCALE), measurer)
+        assertTrue("${drawn.map { it.left to it.right }} in ${words.size.width}", drawn[0].left >= 0f && drawn[0].right <= drawn[1].left && drawn[1].right <= words.size.width)
+        assertEquals(drawn[0].label.layoutInput.style.fontSize, drawn[1].label.layoutInput.style.fontSize)
+        assertTrue(drawn[0].label.layoutInput.style.fontSize < readingStyle(style, READING_SCALE).fontSize)
+    }
+
+    @Test
+    fun readingsOnDifferentRowsAreLeftWhereTheyAre() {
+        // Six a row: each piece starts a row, under the other's reading, and each reading stays centred over its own.
+        val parts = listOf(Ruby("夜", "よる"), Ruby("あいうえお"), Ruby("空", "そら"))
+        val words = unspaced(parts, 120)
+        val drawn = drawnReadings(parts, words, readingStyle(style, READING_SCALE), measurer)
+        assertEquals(listOf(0, 1), drawn.map { it.row })
+        readingPlaces(parts, words).zip(drawn).forEach { (place, it) -> assertEquals(place.center - it.label.size.width / 2f, it.left, 0.001f) }
+    }
+
+    @Test
+    fun aRowMayNotBreakOnlyInsideAPieceWithAReading() {
+        // の東京に都庁舎へ: inside 東京 at 2, inside 都庁舎 at 5 and 6. Before and after each piece, and inside one with no reading, it may.
+        val parts = listOf(Ruby("の"), Ruby("東京", "とうきょう"), Ruby("にの"), Ruby("都庁舎", "とちょうしゃ"), Ruby("へ"))
+        assertEquals(setOf(2, 6, 7), insideReadPieces(parts))
+        assertEquals(emptySet<Int>(), insideReadPieces(listOf(Ruby("夜", "よる"), Ruby("空", "そら"))))
+    }
+
+    @Test
+    fun aReadingExactlyAsWideAsTheRowFitsIt() {
+        val reading = "ゆめのなか"
+        val wide = measurer.measure(reading, readingStyle(style, READING_SCALE)).size.width
+        assertTrue(measurer.readingsFit(listOf(reading), style, READING_SCALE, wide)(style.fontSize))
+        assertFalse(measurer.readingsFit(listOf(reading), style, READING_SCALE, wide - 1)(style.fontSize))
+        // Every reading has to fit: one too wide is enough not to.
+        assertFalse(measurer.readingsFit(listOf("よ", reading), style, READING_SCALE, wide - 1)(style.fontSize))
+        // At the size asked, and as big beside it as asked.
+        assertTrue(measurer.readingsFit(listOf(reading), style, READING_SCALE, wide - 1)(style.fontSize * 0.5f))
+        assertFalse(measurer.readingsFit(listOf(reading), style, MAX_READING_SCALE, wide)(style.fontSize))
     }
 
     @Test
@@ -119,7 +227,7 @@ class RubyLineTest {
             }
         }
         // Seven a row: two rows, readings over the first only.
-        val words = measurer.measure(rubyText(parts), style, constraints = Constraints(maxWidth = 280))
+        val words = measurer.measure(spaced(parts, words = style), style, constraints = Constraints(maxWidth = 280))
         assertEquals(2, words.lineCount)
         // The words, and one row of readings, 40 × (0.45 + 0.05) high, over the first.
         assertEquals(words.size.height + 20, compose.onRoot().fetchSemanticsNode().size.height)
