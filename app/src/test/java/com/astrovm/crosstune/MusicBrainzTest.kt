@@ -554,6 +554,17 @@ class MusicBrainzTest {
         }
     }
 
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aRetryAfterThatsNeitherSecondsNorADateIsReadAsNotSaid() = runTest {
+        knowing(listOf("her" to "Stella Lefty"))
+        // Only digits are seconds, and only an HTTP date is a date: anything else gets the 2 s for none named, as in the extension.
+        for (retryAfter in listOf("-1", "1.5", "", "+5", "2030-10-21")) {
+            assertEquals(retryAfter, MusicBrainz.BUSY_WAIT_MS, askedAgainAfter(retryAfter))
+        }
+        assertEquals(3_000L, askedAgainAfter("Wed, 21 Oct 2030 07:28:03 GMT"))
+    }
+
     /**
      * How long after a busy answer saying [retryAfter] MusicBrainz is asked again, on the test's clock, with the phone's
      * time of day at Wed, 21 Oct 2030 07:28:00 GMT when it's asked first.

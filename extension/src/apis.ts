@@ -157,13 +157,15 @@ function untilGivenUp<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 /**
- * How long, in ms, a Retry-After of [value] asks for: seconds, up to MUSICBRAINZ_MAX_SECONDS_WAIT_MS, or a date taken
- * against [now], the time of day, up to MUSICBRAINZ_MAX_DATE_WAIT_MS, where one gone by is no wait. None for anything
- * else, read as not said.
+ * How long, in ms, a Retry-After of [value] asks for: seconds, only digits, up to MUSICBRAINZ_MAX_SECONDS_WAIT_MS, or
+ * a date taken against [now], the time of day, up to MUSICBRAINZ_MAX_DATE_WAIT_MS, where one gone by is no wait. None
+ * for anything else, read as not said, as in the app. An HTTP date names its day and month, so a value with no letters
+ * isn't one, though Date.parse makes "-1" a day in 2001.
  */
 function retryAfterMs(value: string | undefined, now: number): number | undefined {
   if (value === undefined) return undefined;
   if (/^\s*\d+\s*$/.test(value)) return Math.min(Number(value) * 1_000, MUSICBRAINZ_MAX_SECONDS_WAIT_MS);
+  if (!/[A-Za-z]/.test(value)) return undefined;
   const at = Date.parse(value);
   return Number.isNaN(at) ? undefined : Math.min(Math.max(0, at - now), MUSICBRAINZ_MAX_DATE_WAIT_MS);
 }
