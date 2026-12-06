@@ -601,6 +601,26 @@ class AlbumEditionTest {
     }
 
     @Test
+    fun aSpotifyAlbumWhoseEmbedListsSomeOfItsStatedSongsSaysNoEdition() {
+        // DAMN.'s explicit edition, its page and embed page as Spotify answered them on 2026-12-06: the page says it has 14
+        // songs, and the embed page is cut to LOVE., its one song that isn't explicit. One clean song of 14 isn't a clean album.
+        val embed = page("spotify-embed-album-damn.html")
+        val love = checkNotNull(Regex("""\{[^{}]*"title": "LOVE\. FEAT\. ZACARI\."[^{}]*\}""").find(embed)).value
+        val cut = embed.replace(checkNotNull(Regex(""""trackList": ?\[[^\]]*\]""").find(embed)).value, "\"trackList\": [$love]")
+        fake.handler = { request ->
+            when (request.url.encodedPath) {
+                "/album/4eLPsYPBmXABThSJ821sqY" -> FakeSpotify.html(request, page("spotify-album-damn-state.html"))
+                "/embed/album/4eLPsYPBmXABThSJ821sqY" -> FakeSpotify.html(request, cut)
+                else -> answer(request)
+            }
+        }
+        val damn = metadata(SPOTIFY)
+        assertEquals(listOf(1, 14, null, false), listOf(damn.tracks.size, damn.statedSongs, damn.explicit, damn.editionUnread))
+        // Saying no edition, Deezer's order stands: its first, the explicit one, not the clean one.
+        assertEquals(EXPLICIT, onTidal(SPOTIFY))
+    }
+
+    @Test
     fun onlyTidalRemembersAnAlbumsEditionsApart() {
         val cache = LookupCache(folder.newFile(), Dispatchers.Unconfined)
         val matcher = ExactMatcher(fake.client(), "US", cache = cache)

@@ -133,7 +133,8 @@ internal class LinkResolver(
                     val (response, body) = fetch("https://open.spotify.com/embed/${link.type.name.lowercase()}/${link.id}")
                     val covers = if (link.type == ItemType.PLAYLIST) MetadataParsers.spotifyCovers(page) else emptyMap()
                     if (response.isSuccessful) {
-                        if (link.type == ItemType.ALBUM) explicit = MetadataParsers.spotifyEmbedExplicit(body, metadata.trackCount)
+                        // Against how many songs its page says it has, as a cut list of only clean ones isn't a clean album.
+                        if (link.type == ItemType.ALBUM) explicit = MetadataParsers.spotifyEmbedExplicit(body, metadata.statedSongs)
                         editionUnread = false
                         MetadataParsers.spotifyEmbedTracks(body).map { track -> covers[track.url]?.let { track.copy(artworkUrl = it) } ?: track }
                     } else {
