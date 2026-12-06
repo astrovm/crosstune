@@ -830,6 +830,30 @@ class TvTest {
     }
 
     @Test
+    fun onATvOpeningADifferentRecentSongReplacesTheCardAndFocusesItsMainAction() {
+        prefs().edit().putString("default_target", "SPOTIFY").putBoolean("play_right_away", true).commit()
+        val history = HistoryStore(prefs())
+        history.add(recentSong(1))
+        history.add(recentSong(2))
+        launch()
+
+        val cardText = composeRule.onNodeWithTag(RESULT_TEXT_TAG)
+        val open = hasContentDescription(string(R.string.open_in_spotify)) and hasClickAction() and hasAnyAncestor(hasTestTag(RESULT_TAG))
+        recentRow(1).performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        cardText.assert(hasText("Song 1"))
+        focused().assert(open)
+        val firstCard = cardText.fetchSemanticsNode().id
+
+        recentRow(2).performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        cardText.assert(hasText("Song 2"))
+        focused().assert(open)
+        // Different songs get different cards, unlike filling in details on the same one.
+        assertNotEquals("A different song reused the previous card", firstCard, cardText.fetchSemanticsNode().id)
+    }
+
+    @Test
     fun onATvTheRecentCardKeepsFocusWhenTheAlbumLookupFillsItsArtistIn() {
         val arrived = CountDownLatch(1)
         val release = CountDownLatch(1)
