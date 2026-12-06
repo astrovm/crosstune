@@ -17,6 +17,7 @@ import android.window.OnBackInvokedDispatcher
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import android.view.View
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import android.view.WindowManager
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.input.key.Key
@@ -36,6 +37,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onRoot
@@ -285,6 +287,17 @@ class TvPlayTest {
         // Gone, the cover stops listening for where the user went.
         floating.destroy()
         assertFalse(listening())
+    }
+
+    /** What Compose in the cover asks of its Back owner, as it does of an activity, lives as long as the cover does. */
+    @Test
+    fun theCoversBackOwnerIsInSightForAsLongAsTheCoverIs() {
+        launch()
+        val floating = playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+        val owner = requireNotNull(overlays(floating.get()).single().findViewTreeOnBackPressedDispatcherOwner())
+        assertEquals(Lifecycle.State.RESUMED, owner.lifecycle.currentState)
     }
 
     @Test

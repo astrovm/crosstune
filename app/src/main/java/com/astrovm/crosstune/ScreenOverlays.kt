@@ -283,7 +283,8 @@ private fun InlineSheet(onDismiss: () -> Unit, drags: Boolean, content: @Composa
     val pull = remember(scope) { SheetPull(scope) }
     val putAway by rememberUpdatedState(onDismiss)
     val (far, flick) = with(LocalDensity.current) { SHEET_FAR.toPx() to SHEET_FLICK.toPx() }
-    val letGo = { velocity: Float -> pull.letGo(velocity, far, flick) { putAway() } }
+    // Read as it is when a finger lets go, so a change of density, which moves far and flick, is taken in what's already on the screen.
+    val letGo by rememberUpdatedState { velocity: Float -> pull.letGo(velocity, far, flick) { putAway() } }
     Box(contentAlignment = Alignment.BottomCenter, modifier = Modifier.fillMaxSize()) {
         Scrim(onDismiss)
         Surface(
@@ -294,9 +295,9 @@ private fun InlineSheet(onDismiss: () -> Unit, drags: Boolean, content: @Composa
                 .padding(top = 48.dp)
                 .widthIn(max = ContentMaxWidth)
                 .fillMaxWidth()
-                .onSizeChanged { pull.tall = it.height.toFloat() }
+                .onSizeChanged { pull.tallAs(it.height.toFloat()) }
                 .offset { IntOffset(0, pull.down.roundToInt()) }
-                .then(if (drags) Modifier.nestedScroll(remember(pull) { pull.pastTop(letGo) }) else Modifier)
+                .then(if (drags) Modifier.nestedScroll(remember(pull) { pull.pastTop { velocity -> letGo(velocity) } }) else Modifier)
                 .keepsTheRemote()
         ) {
             Column(modifier = Modifier.navigationBarsPadding().padding(top = if (drags) 0.dp else 24.dp)) {
@@ -322,7 +323,11 @@ internal class SheetPull(private val scope: CoroutineScope) {
         private set
 
     /** How tall the sheet is, as far as it goes down. */
-    var tall = 0f
+    private var tall = 0f
+
+    fun tallAs(px: Float) {
+        tall = px
+    }
 
     private var settling: Job? = null
 

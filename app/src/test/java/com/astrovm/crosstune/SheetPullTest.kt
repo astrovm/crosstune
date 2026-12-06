@@ -52,7 +52,7 @@ class SheetPullTest {
     }
 
     private fun pulled(by: Float) = SheetPull(CoroutineScope(Dispatchers.Unconfined + frames)).apply {
-        tall = TALL
+        tallAs(TALL)
         by(by)
     }
 

@@ -35,6 +35,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertTrue
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
@@ -275,6 +278,30 @@ class ScreenOverlaysTest {
         assertTrue(top("Line 0") < open)
         // Flicked up, its lines scroll on, the sheet staying.
         compose.onNodeWithText("Line 4").performTouchInput { swipeUp(startY = centerY, endY = centerY - 200f, durationMillis = 100) }
+        compose.waitForIdle()
+        assertEquals(0, dismissed)
+    }
+
+    @Test
+    fun inTheCoverASheetHeldOpenGoesOnToBeHeldSoFarAfterTheScreensDensityGrows() {
+        var density by mutableStateOf(1f)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(density)) {
+                CrosstuneTheme {
+                    WithOverlays(true, rememberOverlays { false }, true) {
+                        Box { if (alert) ScreenSheet({ dismissed++; alert = false }) { Column { repeat(LINES) { Text("Line $it") } } } }
+                    }
+                }
+            }
+        }
+        // Far is 56 dp: at 3 pixels to the dp that's 168, and a pull of 100 slowly, short of it, leaves the sheet where it is.
+        density = 3f
+        compose.waitForIdle()
+        handle.performTouchInput {
+            down(center)
+            repeat(STEPS) { moveBy(Offset(0f, 10f), delayMillis = 100) }
+            up()
+        }
         compose.waitForIdle()
         assertEquals(0, dismissed)
     }
