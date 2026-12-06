@@ -3,10 +3,12 @@ package com.astrovm.crosstune
 import android.icu.text.BreakIterator
 import android.icu.util.ULocale
 import android.util.LruCache
+import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,13 +36,21 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
 
 /** How wide a song's lines are laid out, in pixels, as [LineRoom] gives it: no narrower than that by default. */
 internal val LocalLineRoom = staticCompositionLocalOf { Constraints.Infinity }
 
+/**
+ * Where lines are fitted away from the screen: off the main thread, so a page's first frame and a list's scroll aren't held up. A test holds it to
+ * see a line before it's fitted.
+ */
+internal val LocalFitAway = staticCompositionLocalOf<CoroutineContext> { Dispatchers.Default }
+
 /** [content], placed by [contentAlignment], its lines fitted to the width it's laid out in, to the pixel, as Android draws them there. */
 @Composable
-internal fun LineRoom(modifier: Modifier = Modifier, contentAlignment: Alignment = Alignment.TopStart, content: @Composable () -> Unit) {
+@NonRestartableComposable
+internal fun LineRoom(modifier: Modifier, contentAlignment: Alignment, content: @Composable () -> Unit) {
     BoxWithConstraints(modifier, contentAlignment) { CompositionLocalProvider(LocalLineRoom provides constraints.maxWidth, content = content) }
 }
 
@@ -69,9 +79,10 @@ internal fun rememberFittingStyle(text: AnnotatedString, style: TextStyle): Text
 internal fun rememberFittingStyles(lines: List<Pair<AnnotatedString, TextStyle>>, now: Int): List<TextStyle> {
     val room = LocalLineRoom.current
     val fitter = rememberLineFitter()
+    val away = LocalFitAway.current
     var fittedAway by remember(fitter, lines, room) { mutableStateOf(false) }
     LaunchedEffect(fitter, lines, room) {
-        fitAway(fitter, lines.drop(now), room)
+        fitAway(away, fitter, lines.drop(now), room)
         fittedAway = true
     }
     return remember(fitter, lines, room, now, fittedAway) { lines.mapIndexed { index, (text, style) -> if (index < now) fitter.fit(text, style, room) else fitter.fitted(text, style, room) ?: style } }
@@ -79,18 +90,20 @@ internal fun rememberFittingStyles(lines: List<Pair<AnnotatedString, TextStyle>>
 
 /** Each of [lines], a text as drawn and its style, fitted to a [room] away from the screen, so a list's lines are fitted by the time it shows them. */
 @Composable
+@NonRestartableComposable
 internal fun FitAhead(lines: List<Pair<AnnotatedString, TextStyle>>, room: Int) {
     val fitter = rememberLineFitter()
-    LaunchedEffect(fitter, lines, room) { fitAway(fitter, lines, room) }
+    val away = LocalFitAway.current
+    LaunchedEffect(fitter, lines, room) { fitAway(away, fitter, lines, room) }
 }
 
-private suspend fun fitAway(fitter: LineFitter, lines: List<Pair<AnnotatedString, TextStyle>>, room: Int) = withContext(Dispatchers.Default) {
+/** Each of [lines] fitted to a [room] by a fitter like [fitter], on [away], until the lines or their room change, as for another song. */
+internal suspend fun fitAway(away: CoroutineContext, fitter: LineFitter, lines: List<Pair<AnnotatedString, TextStyle>>, room: Int) = withContext(away) {
     // Its own, as a measurer keeps what it measures.
-    val away = fitter.another()
+    val own = fitter.another()
     lines.forEach { (text, style) ->
-        // Stopped once the lines or their room change, as for another song.
         ensureActive()
-        away.fit(text, style, room)
+        own.fit(text, style, room)
     }
 }
 
@@ -114,7 +127,8 @@ internal class LineFitter(private val fonts: FontFamily.Resolver, private val lo
     /** How [text] in [style] was fitted to a [room], or null where it hasn't been yet. */
     fun fitted(text: AnnotatedString, style: TextStyle, room: Int): TextStyle? = if (room == Constraints.Infinity) style else kept[keyOf(text, style, room)]
 
-    private fun keyOf(text: AnnotatedString, style: TextStyle, room: Int) = Fit(text, style, room, density.density, density.fontScale, direction, locales)
+    /** What a line's fit is told apart by. */
+    private fun keyOf(text: AnnotatedString, style: TextStyle, room: Int): List<Any> = listOf(text, style, room, density.density, density.fontScale, direction, locales)
 
     /** [text] in [style], or smaller, so every word is whole in a [room] in pixels. */
     fun fit(text: AnnotatedString, style: TextStyle, room: Int): TextStyle {
@@ -149,15 +163,14 @@ internal class LineFitter(private val fonts: FontFamily.Resolver, private val lo
         val ends = listOf(getBoundingBox(start), getBoundingBox(last.coerceAtLeast(start)))
         return ends.maxOf { it.right } - ends.minOf { it.left }
     }
-
-    /** What a line's fit is told apart by. */
-    private data class Fit(val text: AnnotatedString, val style: TextStyle, val room: Int, val density: Float, val fontScale: Float, val direction: LayoutDirection, val locales: LocaleList)
-
-    private companion object {
-        /** Each line fitted, kept past the list items and screens showing it, so a line scrolled to again, or a song opened again, isn't measured again. */
-        val kept = LruCache<Fit, TextStyle>(FITS_KEPT)
-    }
 }
+
+/** Each line fitted, kept past the list items and screens showing it, so a line scrolled to again, or a song opened again, isn't measured again. */
+private val kept = LruCache<List<Any>, TextStyle>(FITS_KEPT)
+
+/** Every fit forgotten, so a test sees lines fitted as they would be the first time. */
+@VisibleForTesting
+internal fun forgetFits() = kept.evictAll()
 
 /** A few songs' lines, with their translations and Latin letters, in a style or two. */
 private const val FITS_KEPT = 2048
@@ -225,7 +238,13 @@ internal fun firstHolding(last: Int, guess: Int, holds: (Int) -> Boolean): Int? 
 internal fun lineBreaks(text: String): List<Int> {
     val breaks = BreakIterator.getLineInstance(LOOSELY)
     breaks.setText(text)
-    return generateSequence(breaks.first()) { breaks.next().takeIf { it != BreakIterator.DONE } }.toList()
+    return buildList {
+        var at = breaks.first()
+        while (at != BreakIterator.DONE) {
+            add(at)
+            at = breaks.next()
+        }
+    }
 }
 
 /** Any language, its rows broken as loosely as Android breaks the lyrics'. */

@@ -58,6 +58,15 @@ class LineFitTest {
     }
 
     @Test
+    fun aWordExactlyAsWideAsTheRoomFitsAndIsGuessedAtFirst() {
+        var widest = 0
+        // 624 px at 26 sp shrinks to 480 px, the room, at 20 sp exactly: guessed there, and only 20.25 sp tried besides.
+        val fitted = fittingStyle(style, 13.sp, 480, asIs, { widest++; 24f * it.fontSize.value }, { it.fontSize.value <= 20f }, noHope)
+        assertEquals(20.sp, fitted.fontSize)
+        assertEquals(3, widest)
+    }
+
+    @Test
     fun aWordAtABigFontIsGuessedAtByHowBigItsLettersAreDrawn() {
         // As Android draws sizes over 20 sp at a big font, growing them less.
         val drawn = { size: Float -> if (size > 20f) 20f + (size - 20f) / 4f else size }
@@ -156,6 +165,10 @@ class LineFitTest {
         tried.clear()
         assertEquals(6, firstHolding(10, 8) { tried += it; it >= 6 })
         assertEquals(listOf(8, 7, 6, 5), tried)
+        // Never past the first step, the line's own size, to a bigger one.
+        tried.clear()
+        assertEquals(0, firstHolding(10, 0) { tried += it; it >= -1 })
+        assertEquals(listOf(0), tried)
     }
 
     @Test
@@ -180,6 +193,7 @@ class LineFitTest {
         val breaks = listOf(0, 3, 8, 10)
         assertEquals(emptyList<Int>(), brokenRuns(emptyList(), breaks))
         assertEquals(emptyList<Int>(), brokenRuns(listOf(3, 8), breaks))
+        assertEquals(emptyList<Int>(), brokenRuns(listOf(0), breaks))
         assertEquals(listOf(1), brokenRuns(listOf(5), breaks))
         assertEquals(listOf(0, 2), brokenRuns(listOf(1, 3, 9), breaks))
     }

@@ -3,7 +3,9 @@ package com.astrovm.crosstune
 import android.icu.text.BreakIterator
 import android.icu.util.ULocale
 import android.os.SystemClock
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
@@ -30,6 +32,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalLocaleList
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -46,12 +49,20 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * The lines of a song at the largest font in a narrow window: a word wider than a line's room makes only that line
@@ -67,6 +78,10 @@ class LyricsLineBreaksTest {
     val compose = createComposeRule()
 
     private val song = MusicMetadata("Paper Lanterns", "The Made Up Band")
+
+    // Fits are kept for the whole app, so one test's would hide whether another's lines are fitted.
+    @Before
+    fun forget() = forgetFits()
 
     private fun show(lines: List<String>, timed: Boolean = true, learning: Learning = Learning()) {
         val state = UiState(
@@ -431,14 +446,101 @@ class LyricsLineBreaksTest {
     }
 
     @Test
-    fun aLongPageFitsItsFirstScreensAtOnceAndTheRestAwayFromThem() {
-        val near = "Moonlitwanderers nearby"
-        val far = "Starlitdreamersafar tonight"
-        val page = listOf(near) + List(80) { "We sail $it" } + far
-        show(page, timed = false)
-        assertTrue(sizeOf(near) < 22.sp)
-        compose.waitUntil(10_000) { sizeOf(far) < 22.sp }
-        assertWhole(far)
-        assertEquals(22.sp, sizeOf("We sail 79"))
+    fun aLongPageFitsItsFirstTwoScreensAtOnceAndTheRestAwayFromThem() {
+        HeldAway().use { away ->
+            var now = 0
+            var state by mutableStateOf<UiState?>(null)
+            compose.setContent {
+                CrosstuneTheme {
+                    // As many lines as two screens hold, at the page's line height.
+                    now = (LocalWindowInfo.current.containerSize.height / with(LocalDensity.current) { 34.sp.toPx() } * 2).toInt()
+                    CompositionLocalProvider(LocalFitAway provides away.context) { state?.let { LyricsScreen(it, ScreenActions()) } }
+                }
+            }
+            compose.waitForIdle()
+            assertTrue("$now lines on two screens", now in 2..30)
+            // Filler, but for the last line of the first two screens and the one after it, each too wide.
+            val near = "Moonlitwanderers nearby"
+            val far = "Starlitdreamersafar tonight"
+            val page = List(40) { index -> if (index == now - 1) near else if (index == now) far else "We sail $index" }
+            state = UiState(lyricsFor = song, lyrics = page.joinToString("\n"))
+            compose.waitForIdle()
+            assertTrue(sizeOf(near) < 22.sp)
+            assertWhole(near)
+            // Drawn in its own size until it's fitted away from the screen.
+            assertEquals(22.sp, sizeOf(far))
+            away.go()
+            compose.waitUntil(10_000) { sizeOf(far) < 22.sp }
+            assertWhole(far)
+            assertEquals(22.sp, sizeOf("We sail 39"))
+        }
+    }
+
+    @Test
+    fun linesFittedAwayStopOnceTheSongChanges() {
+        lateinit var fitter: LineFitter
+        compose.setContent { CrosstuneTheme { fitter = LineFitter(LocalFontFamilyResolver.current, LocalLocaleList.current, LocalDensity.current, LocalLayoutDirection.current) } }
+        compose.waitForIdle()
+        val style = TextStyle(fontSize = 22.sp, lineHeight = 28.sp)
+        val first = AnnotatedString("Moonlitwanderers first")
+        val second = AnnotatedString("Moonlitwanderers second")
+        runBlocking {
+            lateinit var fitting: Job
+            // The song changes as the second line is reached.
+            val lines = object : AbstractList<Pair<AnnotatedString, TextStyle>>() {
+                override val size = 2
+                override fun get(index: Int): Pair<AnnotatedString, TextStyle> {
+                    if (index == 1) fitting.cancel()
+                    return (if (index == 0) first else second) to style
+                }
+            }
+            fitting = launch { fitAway(EmptyCoroutineContext, fitter, lines, 300) }
+            fitting.join()
+        }
+        assertNotNull(fitter.fitted(first, style, 300))
+        assertNull(fitter.fitted(second, style, 300))
+    }
+
+    @Test
+    fun theFloatingLineSungIsLitTheNextBrightensAsItComesAndTheOneBeforeIsDim() {
+        val lines = listOf(LyricLine(0, "We sail on"), LyricLine(4_000, "Under paper lanterns"), LyricLine(8_000, "Hold the light"))
+        var state by mutableStateOf(
+            UiState(
+                lyricsFor = song,
+                lyricLines = lines,
+                following = Following(PlaybackClock(5_000, 0, playing = false), null, false),
+                linesEarlyMs = 0,
+                nextLineAheadMs = 4_000,
+                floating = FloatingOptions(previousLine = true)
+            )
+        )
+        compose.setContent { CrosstuneTheme { FloatingLyrics(state, Modifier.fillMaxWidth()) } }
+        compose.waitForIdle()
+        fun alphaOf(text: String) = layoutOf(text).layoutInput.style.color.alpha
+        assertEquals(0.7f, alphaOf("We sail on"), 0.01f)
+        assertEquals(1f, alphaOf("Under paper lanterns"), 0.01f)
+        assertEquals(0.9f, alphaOf("Hold the light"), 0.01f)
+        // Not yet coming, it's as dim as the one before.
+        state = state.copy(nextLineAheadMs = 0)
+        compose.waitForIdle()
+        assertEquals(0.7f, alphaOf("Hold the light"), 0.01f)
+    }
+}
+
+/** Lines fitted away from the screen held until [go], so a test sees them before they're fitted. */
+private class HeldAway : AutoCloseable {
+    private val gate = CountDownLatch(1)
+    private val pool = Executors.newSingleThreadExecutor()
+    val context = pool.asCoroutineDispatcher()
+
+    init {
+        pool.execute { gate.await() }
+    }
+
+    fun go() = gate.countDown()
+
+    override fun close() {
+        gate.countDown()
+        pool.shutdown()
     }
 }

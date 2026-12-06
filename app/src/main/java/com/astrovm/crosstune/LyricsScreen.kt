@@ -1704,7 +1704,8 @@ private fun PlainLyrics(words: String, scale: Float, centered: Boolean) {
             .verticalScroll(rememberScrollState())
             .padding(start = LINE_MARGIN, end = LINE_MARGIN, top = 16.dp, bottom = BAR_ROOM)
             // The words are the point, so they read as one block rather than by line.
-            .semantics(mergeDescendants = true) {}
+            .semantics(mergeDescendants = true) {},
+        Alignment.TopStart
     ) {
         // A line to a text, so one with a word too wide for it is made smaller, or hyphenated, on its own. Those on the first two screens
         // are fitted before they show, and the rest after, away from the screen.
@@ -1848,7 +1849,7 @@ private fun <T> WordsList(lines: List<T>, ahead: List<Pair<AnnotatedString, Text
     ) {
         itemsIndexed(lines) { index, one ->
             // As wide as each line is laid out, so one with a word wider than that is made smaller to keep the word whole.
-            LineRoom(Modifier.widthIn(max = look.width).fadedAtEdges(list, index)) {
+            LineRoom(Modifier.widthIn(max = look.width).fadedAtEdges(list, index), Alignment.TopStart) {
                 val seen = LocalLineRoom.current
                 SideEffect { room = seen }
                 line(index, one)
@@ -2527,7 +2528,7 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
     ScreenSheet(onDismiss) {
         // Scrolled, so a long explanation is read to its end. As wide as the line and what helps read it are laid out, so one with a word
         // wider than that is made smaller to keep the word whole.
-        LineRoom(Modifier.verticalScroll(rememberScrollState()).padding(start = LINE_MARGIN, end = LINE_MARGIN, bottom = 24.dp)) {
+        LineRoom(Modifier.verticalScroll(rememberScrollState()).padding(start = LINE_MARGIN, end = LINE_MARGIN, bottom = 24.dp), Alignment.TopStart) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // The line, once: each of its words underlined, to tap for its meaning, with its readings
                 // over the kanji, as in the lyrics.
