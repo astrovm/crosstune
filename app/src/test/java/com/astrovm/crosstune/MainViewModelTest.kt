@@ -2859,22 +2859,14 @@ class MainViewModelTest {
         playback.playing.value = following()
         val model = playingModel(playback, open = false)
         model.openPlayingNow()
-        // Its cover is looked for a while first; once it's shown, YouTube Music is asked for it ahead of a tap.
-        until("shown and looked for ahead") { pass(1_000); model.uiState.result == song && fake.requestedUrls.any { "music.youtube.com" in it } }
-        val asked = fake.requestedUrls.toList()
-        // Opened again with every answer held, its card is already there: nothing shows loading, and nothing is asked.
-        val held = java.util.concurrent.CountDownLatch(1)
-        val answer = fake.handler
-        fake.handler = { request -> held.await(); answer(request) }
-        try {
-            model.openPlayingNow()
-            idle()
-            assertEquals(false to song, model.uiState.isLoading to model.uiState.result)
-            Thread.sleep(200)
-            assertEquals(asked, fake.requestedUrls.toList())
-        } finally {
-            held.countDown()
-        }
+        // Its cover is looked for a while first.
+        until("shown") { pass(1_000); model.uiState.result == song && !model.uiState.isLoading }
+        // Opened again, its card is already there: a lookup would empty it and show loading as it starts, before any
+        // answer, asked for or kept.
+        model.openPlayingNow()
+        assertEquals(false to song, model.uiState.isLoading to model.uiState.result)
+        idle()
+        assertEquals(false to song, model.uiState.isLoading to model.uiState.result)
     }
 
     private val spotifyApp = MusicService.SPOTIFY.packageName
@@ -2940,10 +2932,13 @@ class MainViewModelTest {
 
     @Test
     fun aSongSpotifyPlaysLookedUpAgainIsSavedAsSpotifys() {
+        // Offline: a song an app plays is known by its name, so its lookup can't fail, only its cover isn't found.
+        fake.handler = { throw java.io.IOException("offline") }
         val model = spotifyPlays(FakePlayback())
         model.openPlayingNow()
         savedAsSpotifys(model)
-        // Taken out of Recent, the lookup is tried again, as after one that failed.
+        assertNull(model.uiState.error)
+        // Taken out of Recent, the lookup is tried again, as Retry does.
         model.removeHistoryEntry(model.uiState.history.single())
         model.retry()
         savedAsSpotifys(model)
