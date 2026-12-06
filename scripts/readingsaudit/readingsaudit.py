@@ -466,15 +466,23 @@ def audit_of(folder, root=ROOT):
     return folder / AUDITS / f"{root.name}-{hashlib.sha256(str(root).encode()).hexdigest()[:12]}"
 
 
+def no_audit(found):
+    return SystemExit(f"no audit in {found}: make it with readingsaudit.py run{' --shared' if found.name == SHARED else ''}")
+
+
+def lock_of(found):
+    return found.with_name(f"{found.name}.lock")
+
+
 @contextlib.contextmanager
 def audit_held(found, alone=False):
     """Holds the audit folder [found]: [alone] while `run` puts a new one in its place, else shared while a step reads
     it, so no step reads part of one run and part of another."""
     # A step that reads it says plainly that there is none, before the lock file would fail with a traceback.
-    if not alone and not found.is_dir():
-        raise SystemExit(f"no audit in {found}: make it with readingsaudit.py run{' --shared' if found.name == SHARED else ''}")
+    if not alone and not found.parent.is_dir():
+        raise no_audit(found)
     found.parent.mkdir(parents=True, exist_ok=True)
-    with open(found.with_name(f"{found.name}.lock"), "a") as lock:
+    with open(lock_of(found), "a") as lock:
         kind = fcntl.LOCK_EX if alone else fcntl.LOCK_SH
         try:
             fcntl.flock(lock, kind | fcntl.LOCK_NB)
@@ -482,6 +490,9 @@ def audit_held(found, alone=False):
             print(f"Waiting for another audit to {'finish with' if alone else 'finish writing'} {found}",
                   file=sys.stderr, flush=True)
             fcntl.flock(lock, kind)
+        # Looked for once held: while a run swaps a new audit in, there is none for a moment.
+        if not alone and not found.is_dir():
+            raise no_audit(found)
         yield
 
 

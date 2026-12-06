@@ -1019,7 +1019,11 @@ class PerCheckout(unittest.TestCase):
         self.assertEqual(readingsaudit.audit_of(self.folder, readingsaudit.ROOT), readingsaudit.audit_of(self.folder))
 
     def test_two_checkouts_runs_each_write_their_own_audit_in_their_own_checkout(self):
-        one, two = Path("/work/one"), Path("/work/two")
+        # Real folders: a run removes the audits of checkouts that are gone.
+        work = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        one, two = work / "one", work / "two"
+        one.mkdir()
+        two.mkdir()
         fake, calls = fake_audit({one: "ひ", two: "か"})
         self.run_audit(fake, root=one)
         self.run_audit(fake, root=two)
@@ -1120,6 +1124,34 @@ class PerCheckout(unittest.TestCase):
             readingsaudit.compare(self.folder, words=False)
         self.assertEqual(f"no audit in {found}: make it with readingsaudit.py run", stop.exception.code)
         self.assertEqual([], list((self.folder / "runs").iterdir()))
+    def test_a_reader_that_comes_during_the_swap_waits_for_the_new_audit(self):
+        found = readingsaudit.audit_of(self.folder)
+        found.parent.mkdir(parents=True)
+        said, read = io.StringIO(), []
+
+        def step():
+            with readingsaudit.audit_held(found):
+                read.append(sorted(songs_in(found)))
+        # The run holds the lock, the old audit moved out and the new one not in yet.
+        with open(readingsaudit.lock_of(found), "a") as held, contextlib.redirect_stderr(said):
+            fcntl.flock(held, fcntl.LOCK_EX)
+            waiting = threading.Thread(target=step)
+            waiting.start()
+            waited = time.monotonic() + 30
+            while not said.getvalue() and time.monotonic() < waited:
+                time.sleep(0.01)
+            found.mkdir()
+            (found / "a.json").write_text("{}")
+        waiting.join(timeout=30)
+        self.assertEqual([["a"]], read)
+
+    def test_a_step_finds_no_audit_of_its_own_among_others(self):
+        fake, _calls = fake_audit()
+        self.run_audit(fake, root=Path("/work/one"))
+        with self.assertRaises(SystemExit) as stop:
+            readingsaudit.compare(self.folder, words=False, root=Path("/work/two"))
+        found = readingsaudit.audit_of(self.folder, Path("/work/two"))
+        self.assertEqual(f"no audit in {found}: make it with readingsaudit.py run", stop.exception.code)
 
 
 class Run(unittest.TestCase):
