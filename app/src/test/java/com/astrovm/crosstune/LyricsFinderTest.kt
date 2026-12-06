@@ -504,6 +504,31 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun aLocalTitleWithItsOwnArtistCreditAndVideoNoteFindsTheTimedSong() {
+        val track = "Silver Kite"
+        val credit = "Mira Vale, North Radio"
+        val title = "$credit - $track"
+        val player = "Mira Vale, Night Channel"
+        val timed = "[00:02.00]Light above the roofs\n[00:05.00]A ribbon in the sky"
+        val sheet = answer(track, credit, "Light above the roofs\nA ribbon in the sky", timed)
+        val other = answer(track, "Mira Vale", "Words from a different recording")
+        fake.handler = { request ->
+            val url = request.url
+            FakeSpotify.html(request, when {
+                url.host != "lrclib.net" -> "{}"
+                url.queryParameter("q") == title -> "[$other,$sheet]"
+                url.queryParameter("track_name") != track -> "[]"
+                url.queryParameter("artist_name") == credit -> "[$sheet]"
+                url.queryParameter("artist_name") == "Mira Vale" -> "[$other]"
+                else -> "[]"
+            })
+        }
+        val lyrics = found(MusicMetadata("$title (Video Lyric)", player)) as? Lyrics.Found
+        assertEquals(SyncedLyrics.withPauses(SyncedLyrics.parse(timed)), lyrics?.lines)
+        assertEquals(Lyrics.None, found(MusicMetadata("$title (Club Remix)", player)))
+    }
+
+    @Test
     fun aLabelsTitleInPartsFindsTheSongByWhicheverPartIsItsSinger() {
         val searches = mutableListOf<String>()
         lrclibHas("Fake Tune" to "Fake Singer", "Fake Tune" to "Fake Film", searches = searches)
@@ -2785,6 +2810,71 @@ class LyricsFinderTest {
 
     private val song = MusicMetadata("Song", "Band")
     private val timedOnLrclib = answer("Song", "Band", "First\nSecond", synced = "[00:01.00] First\n[00:10.00] Second")
+
+    @Test
+    fun aLocalTitleCanGetTimingFromItsInitialsWhenTheWordsMatch() {
+        val title = "Winter X Tide (Night Drive)"
+        val artist = "Cloud Harbor"
+        val playing = MusicMetadata("$artist - $title", artist, lengthMs = 140_000)
+        val first = "The light is low beside the water"
+        val second = "I count the boats beyond the harbor"
+        val third = "The moon goes down behind the houses"
+        val words = "$first\n$second\n$third"
+        val sheet = "[${answer(title, artist, words)}]"
+        val timed = youTubeMusicPage(first to 2_000, second to 7_000, third to 11_000)
+        val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, youTubeMusicSong = {
+            "vid1".takeIf { _ -> it.title == "W X T" && it.artist == artist }
+        })
+        everywhere(sheet, timed, next = watching("2:20"))
+        val found = runBlocking { finder.lyricsOf(playing) } as Lyrics.Found
+        assertEquals(listOf(2_000L, 7_000L, 11_000L), found.lines.map { it.timeMs })
+        assertEquals(words, found.words)
+
+        everywhere(sheet, timed, next = watching("3:20"))
+        assertTrue((runBlocking { finder.lyricsOf(playing) } as Lyrics.Found).lines.isEmpty())
+
+        everywhere(sheet, timed, next = watching("2:20", type = "OMV"))
+        assertTrue((runBlocking { finder.lyricsOf(playing) } as Lyrics.Found).lines.isEmpty())
+
+        everywhere(sheet, youTubeMusicPage("Unrelated verse" to 2_000, "Different chorus" to 7_000), next = watching("2:20"))
+        assertTrue((runBlocking { finder.lyricsOf(playing) } as Lyrics.Found).lines.isEmpty())
+    }
+
+    @Test
+    fun aLocalTitleWithInitialsIsCheckedAgainWhenItsOldWordsHaveNoTiming() {
+        val artist = "Cloud Harbor"
+        val playing = MusicMetadata("$artist - Winter X Tide", artist)
+        val file = File.createTempFile("lyrics-initials", ".json").apply { delete(); deleteOnExit() }
+        val cache = LookupCache(file, Dispatchers.Unconfined)
+        val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache, youTubeMusicSong = {
+            "vid1".takeIf { _ -> it.title == "W X T" }
+        })
+        val first = "The light is low beside the water"
+        val middle = "I count the boats"
+        val last = "beyond the harbor"
+        val words = "$first\n$middle $last"
+        val old = """{"words":${quote(words)},"lines":[]}"""
+        try {
+            runBlocking {
+                val oldKey = "${LyricsFinder.CACHE_VERSION}\u0000${RecordingKey.of(playing)}"
+                cache.put(oldKey, """{"words":${quote(words)},"lines":[[1000,${quote(first)}]]}""")
+                assertEquals(listOf(1_000L), (finder.lyricsOf(playing) as Lyrics.Found).lines.map { it.timeMs })
+                assertTrue(fake.requestedUrls.isEmpty())
+
+                cache.put(oldKey, old)
+                cache.put("18\u0000${RecordingKey.of(playing)}", old)
+                fake.handler = { throw IOException("offline") }
+                assertEquals(words, (finder.firstLook(playing).lyrics as Lyrics.Found).words)
+
+                val sheet = "[${answer("Winter X Tide", artist, words)}]"
+                everywhere(sheet, youTubeMusicPage(first to 2_000, middle to 7_000, last to 9_000), next = watching("2:20"))
+                assertEquals(listOf(2_000L, 7_000L, 9_000L), (finder.lyricsOf(playing) as Lyrics.Found).lines.map { it.timeMs })
+                assertTrue(finder.cachedLineSets(playing).contains(listOf(first, middle, last)))
+            }
+        } finally {
+            file.delete()
+        }
+    }
 
     @Test
     fun anExactRecordingsOwnTimedLyricsBeatSearchResults() {

@@ -12,6 +12,17 @@ class BorrowedTimingsTest {
     private val sounds = words.map(BorrowedTimings::sound)
 
     @Test
+    fun theSameWordsCanProveASongEvenWithDifferentLineBreaks() {
+        val sheet = words.joinToString("\n")
+        assertTrue(BorrowedTimings.wordsAgree(sheet, "One two three four. Fivé six seven eight nine ten eleven twelve"))
+        assertTrue(BorrowedTimings.wordsAgree(sheet, sheet.replace("eleven", "elevent")))
+        assertFalse(BorrowedTimings.wordsAgree(sheet, words.reversed().joinToString(" ")))
+        assertFalse(BorrowedTimings.wordsAgree("one two three", "one two three"))
+        val longSheet = "word ".repeat(4_000)
+        assertFalse(BorrowedTimings.wordsAgree(longSheet, longSheet))
+    }
+
+    @Test
     fun linesTakeTheirTimesFromTheSameLinesElsewhere() {
         val other = listOf(LyricLine(10_000, "One two three"), LyricLine(20_000, "Four five six"), LyricLine(30_000, "Seven eight nine"), LyricLine(40_000, "Ten eleven twelve"))
         val timed = BorrowedTimings.retime(words, sounds, other, other.map { BorrowedTimings.sound(it.text) })

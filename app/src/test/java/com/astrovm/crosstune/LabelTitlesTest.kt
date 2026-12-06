@@ -26,6 +26,25 @@ class LabelTitlesTest {
     }
 
     @Test
+    fun anInitialedReleaseIsTriedOnlyForTheArtistAndWithoutAnotherTake() {
+        val artist = "Cloud Harbor"
+        assertEquals("W X T", LabelTitles.initials("Cloud Harbor - Winter × Tide (Night Drive)", artist))
+        assertNull(LabelTitles.initials("Winter X Tide", artist))
+        assertNull(LabelTitles.initials("Cloud Harbor - Winter X Tide", "A Different Band"))
+        assertNull(LabelTitles.initials("? - Winter X Tide", "?"))
+        assertNull(LabelTitles.initials("Cloud Harbor - Winter Tide", artist))
+        assertNull(LabelTitles.initials("Cloud Harbor - Winter X Tide (Club Remix)", artist))
+    }
+
+    @Test
+    fun onlyAWholeVideoNoteAtTheEndOfTheTitleIsRemoved() {
+        assertEquals("Fake Song", LabelTitles.withoutVideoNote("Fake Song  (VIDEO LYRIC) "))
+        assertEquals("Fake Song (Lyric Video) Again", LabelTitles.withoutVideoNote("Fake Song (Lyric Video) Again"))
+        assertEquals("Fake Song(Official Video)", LabelTitles.withoutVideoNote("Fake Song(Official Video)"))
+        assertEquals("Fake Song (Remix)", LabelTitles.withoutVideoNote("Fake Song (Remix)"))
+    }
+
+    @Test
     fun theSongIsTheFirstPartWithoutWhatItSaysOfTheUpload() {
         for ((part, song) in listOf(
             "Fake Song Song With Telugu Lyrics" to "Fake Song",

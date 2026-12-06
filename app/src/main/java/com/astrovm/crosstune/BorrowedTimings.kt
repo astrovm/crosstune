@@ -30,6 +30,29 @@ internal object BorrowedTimings {
         SongNames.unaccented(text, marks).replace(notSound, "")
 
     /**
+     * Whether nearly all the words in two sheets are in the same order, even when the sheets break lines differently.
+     * Count the common words in order, using only one row of the alignment at a time.
+     */
+    fun wordsAgree(one: String, other: String): Boolean {
+        val ours = SongNames.writtenWords(one)
+        val theirs = SongNames.writtenWords(other)
+        if (minOf(ours.size, theirs.size) < MIN_PROOF_WORDS || ours.size.toLong() * theirs.size > MAX_CELLS) return false
+        val lengths = IntArray(theirs.size + 1)
+        for (word in ours) {
+            var before = 0
+            theirs.forEachIndexed { i, candidate ->
+                val above = lengths[i + 1]
+                lengths[i + 1] = if (word == candidate) before + 1 else maxOf(lengths[i], above)
+                before = above
+            }
+        }
+        return lengths.last() * 100 >= maxOf(ours.size, theirs.size) * PROOF_PERCENT
+    }
+
+    private const val MIN_PROOF_WORDS = 12
+    private const val PROOF_PERCENT = 90
+
+    /**
      * [lines], said as [sounds], timed as [other], said as [otherSounds], times them; null when the
      * two don't hold the same words.
      */
