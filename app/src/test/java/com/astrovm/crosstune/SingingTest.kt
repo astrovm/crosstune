@@ -2921,29 +2921,52 @@ class SingingTest {
         lines = listOf("明日の予定", "身体を休める", "机の上の時計", "乾いた紙を折る")
         val times = listOf(3, 6, 9, 12)
         lyricsTimedFor(seconds = null, times = times, noSungReadings = true)
+        val readingPlanReady = CountDownLatch(1)
+        val answer = fake.handler
+        fake.handler = { request ->
+            // Human ruby is asked for after the local plan is installed, not just the dictionary shown.
+            if (request.url.host == "utaten.com") readingPlanReady.countDown()
+            answer(request)
+        }
         singing.answer = { sungAt(times, List(times.size) { 0L }) }
+        val playerReport = CompletableDeferred<Unit>()
+        playback.said = playerReport
+        val badScore = CompletableDeferred<Unit>()
+        val referenceScored = CompletableDeferred<Unit>()
         var first = true
-        singing.score = readingScorer { texts, silence ->
-            texts.map { text ->
-                when {
+        singing.score = ReadingScorer { texts, silence, received ->
+            for (text in texts) {
+                val score = when {
                     !silence && first && (allUnusable || "あすの予定" in text || "あしたの予定" in text) -> Float.NaN
                     !silence && !first && "あすの予定" in text -> -5f
                     else -> -30f
                 }
-            }.toFloatArray()
+                if (!score.isFinite() && "あすの予定" in text) badScore.complete(Unit)
+                received(text, score)
+            }
+            if (first && silence) referenceScored.complete(Unit)
+            true
         }
         openLyrics()
-        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        waitUntil { readingPlanReady.count == 0L }
+        assertEquals(Ruby("明日", "あした"), model().uiState.learning.lines.first().parts.first())
         plays(positionMs = 500)
+        playerReport.complete(Unit)
+        // Let the app receive the near-start report before moving more than 1.5 s past it.
+        waitUntil { model().uiState.following?.clock?.playing == true }
         passes(2_000)
-        waitUntil { singing.scoreOffers == listOf(true) && prefs().contains("sung_heard") }
+        waitUntil { badScore.isCompleted && referenceScored.isCompleted && prefs().contains("sung_heard") }
+        assertEquals(listOf(true), singing.scoreOffers)
+        assertFalse(prefs().contains("sung_readings_scored"))
         assertEquals(Ruby("明日", "あした"), model().uiState.learning.lines.first().parts.first())
         plays(positionMs = 10_000, playing = false)
+        waitUntil { model().uiState.following?.clock?.playing != true }
         first = false
         plays(positionMs = 500)
+        waitUntil { model().uiState.following?.clock?.playing == true }
         passes(2_000)
-        assertEquals(2, singing.scoreOffers.size)
-        assertEquals(Ruby("明日", "あす", Reader.HEARD), model().uiState.learning.lines.first().parts.first())
+        waitUntil { model().uiState.learning.lines.first().parts.first() == Ruby("明日", "あす", Reader.HEARD) }
+        assertEquals(listOf(true, true), singing.scoreOffers)
     }
 
     @Test
