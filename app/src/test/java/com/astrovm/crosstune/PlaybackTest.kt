@@ -6517,7 +6517,10 @@ class PlaybackTest {
         // Leaving the error, it's played again; already playing, or paused, it's left so.
         refusing("left.error").says(PlaybackState.STATE_BUFFERING)
         assertEquals(listOf("play"), asked())
-        refusing("plays.again").says(PlaybackState.STATE_PLAYING)
+        // Once it's out of the error, it's no longer watched: buffering later on is not played over.
+        val playsAgain = refusing("plays.again")
+        playsAgain.says(PlaybackState.STATE_PLAYING)
+        playsAgain.says(PlaybackState.STATE_BUFFERING)
         refusing("paused.after").says(PlaybackState.STATE_PAUSED)
         assertEquals(emptyList<String>(), asked())
         // Only soon after: off that never reaches it leaves Play to the user.

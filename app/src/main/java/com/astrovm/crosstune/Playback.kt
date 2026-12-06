@@ -1088,10 +1088,10 @@ internal class MediaSessionPlayback(
             handler.postDelayed(timeUp, REPEAT_ONE_ANSWER_MS)
         }
 
+        // Its time running out after it ended only ends it again, which does nothing.
         fun end() {
             repeatWatch.compareAndSet(this, null)
             app.unregisterCallback(this)
-            handler.removeCallbacks(timeUp)
             modesWatched()
         }
 
