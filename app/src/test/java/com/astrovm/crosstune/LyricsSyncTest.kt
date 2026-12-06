@@ -368,52 +368,79 @@ class LyricsSyncTest {
         assertFalse(LyricsSyncStore(prefs).byHand(song, lines))
     }
 
+    /** Lines at [lines]' times, with the words of [texts]. */
+    private fun worded(vararg texts: String) = lines.zip(texts) { line, text -> line.copy(text = text) }
+
+    /** A NetEase sheet as found, and the same lines spelled as a fix gives them back, each pair a way a spelling can change. */
+    private val respellings = listOf(
+        // NetEase leaves an accented letter out, or writes it plain; one sheet can have both.
+        worded("Estoy aqu", "La cancion, MAMA", "El ano", "Four") to worded("Estoy aquí", "La canción, MAMÁ", "El año", "Four"),
+        // Commas kept as apostrophes, spaces and capitals.
+        worded("Dont go", "dont  stop", "One", "Four") to worded("Don't go", "Don't stop", "ONE", "Four"),
+        // Letters written another way: ß as ss, full width, a ligature, an accent as one letter or as a letter and its mark.
+        worded("Straße", "ＡＢＣ", "ﬁre", "Café") to worded("Strasse", "ABC", "fire", "Cafe\u0301"),
+        // A Turkish capital İ, whose small letter differs by language.
+        worded("İstanbul", "Two", "Three", "Four") to worded("istanbul", "Two", "Three", "Four")
+    )
+
     @Test
     fun linesPutInTimeByHandHoldWhenAFixRespellsTheirWords() {
-        val found = listOf(LyricLine(10_000, "Estoy aqu"), LyricLine(20_000, "Dont go"), LyricLine(30_000, "año 2"))
-        val fixed = listOf(LyricLine(10_000, "  ESTOY AQUÍ, "), LyricLine(20_000, "Don't go"), LyricLine(30_000, "ao 2!"))
         val points = listOf(SyncPoint(10_000, 12_000), SyncPoint(30_000, 33_000))
-        LyricsSyncStore(prefs).save(song, found, points, 0.97, byHand = true)
-        val later = LyricsSyncStore(prefs)
-        assertEquals(points, later.load(song, fixed))
-        assertEquals(0.97, later.pace(song, fixed), 0.0)
-        assertTrue(later.byHand(song, fixed))
-        // On first use it moves to the words as they're spelt now, so it's theirs from then on.
-        val kept = JSONObject(checkNotNull(prefs.getString("lyrics_sync", null)))
-        assertEquals(1, kept.length())
-        val words = kept.getJSONObject(kept.keys().next()).getString("words")
-        LyricsSyncStore(prefs).save(song, fixed, points, 0.97, byHand = true)
-        val resaved = JSONObject(checkNotNull(prefs.getString("lyrics_sync", null)))
-        assertEquals(resaved.getJSONObject(resaved.keys().next()).getString("words"), words)
-        assertEquals(points, LyricsSyncStore(prefs).load(song, fixed))
+        respellings.forEach { (found, fixed) ->
+            prefs.edit().clear().commit()
+            LyricsSyncStore(prefs).save(song, found, points, 0.97, byHand = true, ownTimes = true)
+            val later = LyricsSyncStore(prefs)
+            assertEquals(fixed.toString(), points, later.load(song, fixed, ownTimes = true))
+            assertEquals(0.97, later.pace(song, fixed, ownTimes = true), 0.0)
+            assertTrue(later.byHand(song, fixed, ownTimes = true))
+            // On first use it moves to the words as they're spelled now: kept just as if set on them.
+            val moved = prefs.getString("lyrics_sync", null)
+            LyricsSyncStore(prefs).save(song, fixed, points, 0.97, byHand = true, ownTimes = true)
+            assertEquals(prefs.getString("lyrics_sync", null), moved)
+            // So the words as found, should they come back, are other words now, and take it back the same way.
+            assertEquals(points, LyricsSyncStore(prefs).load(song, found, ownTimes = true))
+        }
     }
 
     @Test
-    fun respeltWordsTakeOnlyTimingSetByHandOnTheSameLines() {
-        val respelt = lines.map { it.copy(text = it.text.uppercase() + "é") }
+    fun otherWordsTakeOnlyTimingSetByHandOnLinesAtTheSameTimes() {
+        val (found, fixed) = respellings.first()
         val points = listOf(SyncPoint(10_000, 12_000))
-        // Timed by itself: the new words are timed their own way.
-        LyricsSyncStore(prefs).save(song, lines, points)
-        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs).load(song, respelt))
-        LyricsSyncStore(prefs).save(song, lines, points, byHand = true)
+        fun loads(lines: List<LyricLine>, ownTimes: Boolean = true, of: MusicMetadata = song) = LyricsSyncStore(prefs).load(of, lines, ownTimes)
+        // Timed by itself, or by hand on times borrowed for other words: the new words are timed their own way.
+        LyricsSyncStore(prefs).save(song, found, points, ownTimes = true)
+        assertEquals(emptyList<SyncPoint>(), loads(fixed))
+        LyricsSyncStore(prefs).save(song, found, points, byHand = true)
+        assertEquals(emptyList<SyncPoint>(), loads(fixed))
+        // By hand on its place's own times, for words that have their own times too.
+        LyricsSyncStore(prefs).save(song, found, points, byHand = true, ownTimes = true)
         val before = prefs.getString("lyrics_sync", null)
-        // Any line at another time, other letters, or another line: not the same lines.
-        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs).load(song, respelt.map { it.copy(timeMs = it.timeMs + 1) }))
-        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs).load(song, lines.mapIndexed { index, line -> if (index == 1) line.copy(timeMs = 20_001) else line }))
-        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs).load(song, lines.map { it.copy(text = it.text + "s") }))
-        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs).load(song, lines.map { it.copy(text = it.text + "1") }))
-        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs).load(song, lines.dropLast(1)))
-        assertFalse(LyricsSyncStore(prefs).byHand(song, lines.dropLast(1)))
-        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs).load(MusicMetadata("Joanna", "S.Kiyotaka & Omega Tribe"), respelt))
+        assertEquals(emptyList<SyncPoint>(), loads(fixed, ownTimes = false))
+        assertFalse(LyricsSyncStore(prefs).byHand(song, fixed))
+        assertEquals(1.0, LyricsSyncStore(prefs).pace(song, fixed), 0.0)
+        // Any line at another time, a line more or less, or another song: not the same lines.
+        assertEquals(emptyList<SyncPoint>(), loads(fixed.map { it.copy(timeMs = it.timeMs + 1) }))
+        assertEquals(emptyList<SyncPoint>(), loads(fixed.mapIndexed { index, line -> if (index == 1) line.copy(timeMs = 20_001) else line }))
+        assertEquals(emptyList<SyncPoint>(), loads(fixed.dropLast(1)))
+        assertEquals(emptyList<SyncPoint>(), loads(fixed + LyricLine(50_000, "Five")))
+        assertEquals(emptyList<SyncPoint>(), loads(fixed, of = MusicMetadata("Joanna", "S.Kiyotaka & Omega Tribe")))
         // None of those took it, and the words it was set on still have it.
         assertEquals(before, prefs.getString("lyrics_sync", null))
-        assertEquals(points, LyricsSyncStore(prefs).load(song, lines))
-        // Kept by hand before the spelling was kept, it holds for its own words only.
+        assertEquals(points, loads(found, ownTimes = false))
+        // Kept by hand before the times were kept on their own, it holds for its own words only.
         val old = JSONObject(checkNotNull(before))
-        old.getJSONObject(old.keys().next()).remove("spelling")
+        old.getJSONObject(old.keys().next()).remove("times")
         prefs.edit().putString("lyrics_sync", old.toString()).commit()
-        assertEquals(points, LyricsSyncStore(prefs).load(song, lines))
-        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs).load(song, respelt))
+        assertEquals(points, loads(found))
+        assertEquals(emptyList<SyncPoint>(), loads(fixed))
+    }
+
+    @Test
+    fun wordsWithTimesBorrowedFromAnotherPlaceSayWhose() {
+        assertTrue(LyricsFinder.Lyrics.Found("One", source = LyricsFinder.NETEASE).timesItsOwn)
+        assertTrue(LyricsFinder.Lyrics.Found("One").timesItsOwn)
+        assertFalse(LyricsFinder.Lyrics.Found("One", source = "letras, timed by lrclib").timesItsOwn)
+        assertFalse(LyricsFinder.Lyrics.Found("One", source = "letras, timed by lrclib, the original's").timesItsOwn)
     }
 
     @Test

@@ -629,6 +629,9 @@ internal class LyricsFinder(
 
             /** Whether they're the words of the song a cover covers, it having none of its own. */
             val ofTheOriginal get() = source?.endsWith(OF_THE_ORIGINAL) == true
+
+            /** Whether their lines are timed as the place they came from has them, not with times borrowed for other words. */
+            val timesItsOwn get() = source?.contains(TIMED_BY) != true
         }
 
         /** The service answered, and holds none for this song. */
@@ -879,7 +882,7 @@ internal class LyricsFinder(
     }
 
     /** [found]'s words with [lines], LRCLIB's timing for them. */
-    private fun borrowing(found: Lyrics.Found, lines: List<LyricLine>) = Lyrics.Found(found.words, lines, source = "${found.source}, timed by $LRCLIB")
+    private fun borrowing(found: Lyrics.Found, lines: List<LyricLine>) = Lyrics.Found(found.words, lines, source = "${found.source}$TIMED_BY$LRCLIB")
 
     /** LRCLIB's copies of [metadata]'s song under [title]; none when it won't answer. */
     private suspend fun copiesNamed(metadata: MusicMetadata, title: String, timeoutMs: Long): List<Answer> {
@@ -1965,6 +1968,8 @@ internal class LyricsFinder(
 
         /** Said after the source of a cover's words that are the original's. */
         const val OF_THE_ORIGINAL = ", the original's"
+        /** How a source names the place its words borrowed their timing from. */
+        const val TIMED_BY = ", timed by "
 
         /** How many of the iTunes Store's songs of a name are asked for, to tell whose it first was. */
         private const val SONGS_OF_A_NAME = 50
