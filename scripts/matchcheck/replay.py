@@ -100,35 +100,53 @@ def credited(credit, whole=None):
     return {whole_name(n) for n in [*names, credit]} - {""}
 
 
-# The tags SongNames.withoutEditionTag cuts from a title's end, as it reads a name the same song's: a guest, "(feat. Cy)"
-# or " feat. Cy"; and its editionTag, a remaster, mono or stereo, an album, single or radio version, edit or mix, or a film's
-# or show's song, "(OST)". Not where the tag names another recording too, "(Live; 2013 Remaster)", or it's all the title.
-TAG_START = r"(?:\s+[-–]\s+|\s*[(\[（【])"
-IN_TAG = r"[^()\[\]（）【】]*"
-TAG_END = r"\s*[)\]）】]?\s*$"
-GUEST_TAG = re.compile(r"(?:\s*[(\[（【]\s*(?:feat|ft|featuring)\b\.?" + IN_TAG + r"[)\]）】]|\s+(?:feat|ft|featuring)\b\.?\s" + IN_TAG + r")\s*$", re.IGNORECASE)
+# What SongNames.withoutEditionTag cuts from a title, as it reads a name the same song's, in the patterns its comments give.
+# Its tag readers know only "(" and "[" as brackets and "-" and "–" as dashes (TitleDelimiters.tagOpens): "（" and "【" open
+# no tag to them. A guest, anywhere: "(feat. Cy)", or written out up to the next tag, " feat. Cy", though not "6 ft. Under"
+# in a title, as a credit has no feet. A music video's mark, "(M/V)" or " M/V". And its editionTag, at the end: a remaster,
+# mono or stereo, an album, single or radio version, edit or mix, or a film's or show's song, "(OST)"; not where the tag
+# names another recording too, "(Live; 2013 Remaster)", nor where it's all the title.
+GUEST_IN_BRACKETS = r"\s*[(\[]\s*(?:feat|ft|featuring)\b[^()\[\]]*[)\]]"
+GUEST_WRITTEN_OUT = r"\s+(?:feat\.?|ft\.?|featuring)\s+[^()\[\]]*?(?=\s*[(\[]|$)"
+TITLE_GUEST = re.compile(GUEST_IN_BRACKETS + r"|(?<!\d)" + GUEST_WRITTEN_OUT, re.IGNORECASE)
+CREDIT_GUEST = re.compile(GUEST_IN_BRACKETS + "|" + GUEST_WRITTEN_OUT, re.IGNORECASE)
+VIDEO_MARK = re.compile(r"\s*[(\[]\s*M/V\s*[)\]]|\s+M/V\b", re.IGNORECASE)
+IN_TAG = r"(?:(?!\s[-–]\s)[^()\[\]])"
 EDITION_TAG = re.compile(
-    TAG_START + r"(?:original|(?:album|single|short|original|radio)\s+(?:version|edit|mix)|" +
-    IN_TAG + r"\b(?:remaster(?:ed|iz(?:ed|ado|ada))?|mono|stereo)\b" + IN_TAG + "|" +
-    IN_TAG + r"(?:主[題题][曲歌]|挿入歌|插曲|片[頭头尾]曲|\bOST\b|\btheme\s+song\b)" + IN_TAG + ")" + TAG_END, re.IGNORECASE)
+    r"(?<!\s)(?:\s++[-–]\s++|\s*+[(\[]\s*+)(?=" + IN_TAG + r"*+\s*+[)\]]?$)" +
+    r"(?:original|(?:album|single|short|original|radio)\s+(?:version|edit|mix)|" +
+    IN_TAG + r"*\b(?:remaster(?:ed|iz(?:ed|ado|ada))?|mono|stereo)\b" + IN_TAG + "*+|" +
+    IN_TAG + r"*(?:主[題题][曲歌]|挿入歌|插曲|片[頭头尾]曲|\bOST\b|\btheme\s+song\b)" + IN_TAG + r"*+)\s*+[)\]]?$", re.IGNORECASE)
 # SongNames' OTHER_RECORDING: words that keep a remaster's tag, as it's another recording.
 OTHER_RECORDING = {"live", "remix", "acoustic", "demo", "instrumental", "unplugged", "karaoke", "cover", "session", "sessions"}
 
 
 def words(text):
-    """SongNames.words: the words of a title, in letters and digits, without accents or case."""
+    """SongNames.words: the words of a title in a to z and 0 to 9, without accents or case; kana and kanji make none."""
     folded = "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.category(c).startswith("M")).lower()
-    return {word for word in re.split(r"[^\w]+|_", folded) if word}
+    return {word for word in re.split(r"[^a-z0-9]+", folded) if word}
 
 
 def without_edition_tag(title):
-    """SongNames.withoutEditionTag, for the tags above: "Song - 2009 Remaster (feat. Cy)" is "Song"."""
-    name = title.strip()
+    """SongNames.withoutEditionTag: "Song - 2009 Remaster (feat. Cy)" is "Song". Each pass cuts the guests, the video marks
+    and the tag at the end, until one cuts nothing; one that would leave nothing is undone."""
+    name = title
     while True:
-        tag = GUEST_TAG.search(name) or EDITION_TAG.search(name)
-        if not tag or not name[:tag.start()].strip() or (tag.re is EDITION_TAG and words(tag.group()) & OTHER_RECORDING):
+        cut = VIDEO_MARK.sub("", TITLE_GUEST.sub("", name))
+        tag = EDITION_TAG.search(cut)
+        if tag and words(tag.group()) & OTHER_RECORDING:
+            return cut
+        if tag:
+            cut = cut[:tag.start()] + cut[tag.end():]
+        if cut == name or not cut.strip():
             return name
-        name = name[:tag.start()].strip()
+        name = cut
+
+
+def without_guests(credit):
+    """SongNames.withoutGuests: a credit without its guests, wherever they are, "Band & Other" of "Band (feat. Guest) &
+    Other"; one that's all guest leaves nothing."""
+    return CREDIT_GUEST.sub("", credit)
 
 
 def same_name(one, other):
@@ -143,20 +161,12 @@ def same_version(title, name, album=""):
     in the row's name or its album's. "Song (Extra)" isn't "Song"."""
     if same_name(without_edition_tag(title), without_edition_tag(name)):
         return True
-    named = without_edition_tag(title)
+    named = without_edition_tag(title).strip()
     bare = analyze.bare_title(named)
     if bare == named or not same_name(bare, analyze.bare_title(without_edition_tag(name))):
         return False
     version = words(named[len(bare):])
     return bool(version) and version <= words(name) | words(album)
-
-
-def without_guests(credit):
-    """SongNames.withoutGuests: a credit before its guests, "Band" of "Band feat. Guest" or "Band (feat. Guest)"."""
-    name = credit.strip()
-    while (tag := GUEST_TAG.search(name)) and name[:tag.start()].strip():
-        name = name[:tag.start()].strip()
-    return name
 
 
 def whole_credit(artist, credits):

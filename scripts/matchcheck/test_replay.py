@@ -176,8 +176,9 @@ class RightIdsTest(unittest.TestCase):
         self.assertEqual(["annlive0000", "extra000000"], replay.right_ids(song("Song (Live)"), [live, extra], []))
 
     def test_a_name_is_the_links_song_as_songnames_sameversion_reads_it(self):
-        # Each as SongNames.sameVersion answered it, run on these pairs in the app's own Kotlin: edition tags and guests
-        # aside, the same name; a version the link names, in the row's name or its album's.
+        # Each as SongNames.sameVersion answered it, run on these pairs in the app's own Kotlin: edition tags, guests and
+        # video marks aside, the same name; a version the link names, in the row's name or its album's, in a to z and 0 to 9.
+        # Only "(" and "[" open a tag, and "6 ft. Under" has no guest.
         pairs = [
             ("Song", "Song (Extra)", "", False),
             ("Song", "Song - 2009 Remaster", "", True),
@@ -208,9 +209,112 @@ class RightIdsTest(unittest.TestCase):
             ("Song", "Song (Stereo Mix)", "", True),
             ("Song", "Song - Single Version", "", True),
             ("Song", "Song (Album Version)", "", True),
+            ("Song", "Song （Remastered）", "", False),
+            ("Song", "Song【Remastered】", "", False),
+            ("Song", "Song （feat. Cy）", "", False),
+            ("Song", "Song【OST】", "", False),
+            ("Song 6", "Song 6 ft. Under", "", False),
+            ("曲", "曲 (ライブ)", "ライブ", False),
+            ("曲 (ライブ)", "曲", "ライブ", False),
+            ("Song", "Song (M/V)", "", True),
+            ("Song", "Song M/V", "", True),
+            ("Song feat. Cy (Live)", "Song (Live)", "", True),
+            ("Song (Live)", "Song feat. Cy (Live)", "", True),
+            ("Song", "Song (feat. Cy) - 2009 Remaster", "", True),
+            ("Song", "Song - 2009 Remaster (feat. Cy)", "", True),
+            ("Song", "Song – Remastered 2009", "", True),
+            ("Song", "Song — Remastered 2009", "", False),
+            ("Song", "Song (M/V) (feat. Cy)", "", True),
+            ("Song", "Song [M/V]", "", True),
+            ("Song", "Song m/v", "", True),
+            ("Song", "Song M/Video", "", False),
+            ("Song", "SongM/V", "", False),
+            ("Song", "Song (Remastered) (Live)", "", False),
+            ("Song (Live)", "Song (Live) (Remastered)", "", True),
+            ("Song", "Song (2009 Remaster) - Live", "", False),
+            ("Song", "Song ft. Cy & Dee", "", True),
+            ("Song", "Song featuring Cy", "", True),
+            ("Song", "Song (ft Cy)", "", True),
+            ("Song", "Song (featuring Cy)", "", True),
+            ("Song", "Song feat Cy", "", True),
+            ("Song", "Song (Feat. Cy) [Live]", "", False),
+            ("Song (Live)", "Song (Feat. Cy) [Live]", "", True),
+            ("Song 2", "Song 2 feat. Cy", "", False),
+            ("Song", "Song - Mono", "", True),
+            ("Song", "Song (Mono Version)", "", True),
+            ("Song", "Song (Stereo)", "", True),
+            ("Song", "Song (Short Version)", "", True),
+            ("Song", "Song (Short Edit)", "", True),
+            ("Song", "Song (Radio Mix)", "", True),
+            ("Song", "Song (Original Mix)", "", True),
+            ("Song", "Song (Original)", "", True),
+            ("Song", "Song (電影《我》主題曲)", "", True),
+            ("Song", "Song - Theme Song", "", True),
+            ("Song", "Song (Remasterizado)", "", True),
+            ("Song", "Song (Remasterizada 2020)", "", True),
+            ("Song (Remix)", "Song", "The Remix Album", True),
+            ("Song (Remix)", "Song (Remix)", "", True),
+            ("Song (Club Remix)", "Song (Remix)", "Club", True),
+            ("Song (Club Remix)", "Song (Remix)", "", False),
+            ("Song - Live", "Song (Live)", "", True),
+            ("Song (Live at Home)", "Song (Live)", "At Home", True),
+            ("Song (Live at Home)", "Song (Live)", "", False),
+            ("Song (Ver. 2)", "Song (Version 2)", "", False),
+            ("曲 (Live)", "曲", "Live", True),
+            ("曲", "曲 (Live)", "", False),
+            ("Ça", "Ca (Live)", "", False),
+            ("Song", "Song (Remastered) (feat. Cy)", "", True),
+            ("(feat. Cy)", "(feat. Cy)", "", True),
+            ("(feat. Cy)", "", "", False),
+            ("Song", "Song (Instrumental; Remastered)", "", False),
+            ("Song", "Song (Remastered; Acoustic)", "", False),
+            ("Song", "Song (Demo Remaster)", "", False),
+            ("Song", "Song (Remastered)    ", "", False),
+            ("  Song", "Song", "", True),
+            ("Song (feat. Cy)", "Song", "", True),
+            ("Song (Live) (feat. Cy)", "Song (Live)", "", True),
+            ("Song (Live) feat. Cy", "Song (Live)", "", True),
+            ("Song", "Song (Remastered", "", True),
+            ("Song", "Song Remastered)", "", False),
+            ("Song", "Song - Original - Remastered", "", True),
+            ("A - B", "A - B (Remastered)", "", True),
+            ("A - B", "A", "", False),
+            ("Song", "Song - 6 ft. Under", "", False),
+            ("Song", "Song ft.Cy", "", False),
+            ("Song", "Song [Remastered 2009] [feat. Cy]", "", True),
         ]
         for title, name, album, same in pairs:
             self.assertEqual(same, replay.same_version(title, name, album), (title, name, album))
+
+    def test_a_credit_is_without_its_guests_as_songnames_withoutguests_reads_it(self):
+        # Each as SongNames.withoutGuests answered it in the app's own Kotlin: a guest anywhere, in "(" or "[" or written out
+        # up to the next tag; a credit of a guest alone leaves nothing, and "（" opens no tag.
+        credits = [
+            ("(feat. Guest)", ""),
+            ("Band (feat. Guest) & Other", "Band & Other"),
+            ("Band （feat. Guest）", "Band （feat. Guest）"),
+            ("Band feat. Guest (Live)", "Band (Live)"),
+            ("Band feat. Guest", "Band"),
+            ("Band ft. Guest", "Band"),
+            ("Band featuring Guest", "Band"),
+            ("112 feat. Guest", "112"),
+            ("feat. Guest", "feat. Guest"),
+            ("Band Feat. Guest", "Band"),
+            ("AC/DC (feat. Guest)", "AC/DC"),
+            ("Band [feat. Guest]", "Band"),
+            ("Band (ft. A) (ft. B)", "Band"),
+            ("Band feat. A feat. B", "Band"),
+            ("Band ft Guest", "Band"),
+            ("Band featuring", "Band featuring"),
+            ("Band (featuring Guest", "Band (featuring Guest"),
+            ("Band feat.Guest", "Band feat.Guest"),
+            ("A & B feat. C, D", "A & B"),
+            ("Band (feat. Guest) (Live)", "Band (Live)"),
+            ("Band feat. Guest) x", "Band feat. Guest) x"),
+            ("Band   feat.   Guest", "Band"),
+        ]
+        for credit, lead in credits:
+            self.assertEqual(lead, replay.without_guests(credit), credit)
 
     def test_a_guests_song_credited_to_its_lead_alone_stays_the_leads(self):
         # As ExactMatcher.wholeCredit: the credit before its guests is the one name, so a "Band feat. Guest" row leaves a
@@ -223,8 +327,6 @@ class RightIdsTest(unittest.TestCase):
         dc, acdc = result("dc000000000", "DC"), result("acdc0000000", "AC/DC (feat. Guest)")
         self.assertEqual(["acdc0000000"], replay.right_ids({"title": "Song", "artist": "AC/DC feat. Guest", "native": []}, [dc, acdc], []))
         self.assertEqual("AC/DC", replay.whole_credit("AC/DC ft. Guest", ["AC/DC featuring Guest"]))
-        self.assertEqual("Band", replay.without_guests("Band (feat. Guest)"))
-        self.assertEqual("feat. Guest", replay.without_guests("feat. Guest"))
 
     def test_a_whole_name_is_read_as_the_rule_compares_names(self):
         # As SongNames.artists(credit, whole): accents, case and spaces aside, and only on a name's bounds.
