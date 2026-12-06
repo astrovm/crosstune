@@ -8,6 +8,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
@@ -17,6 +18,7 @@ import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -29,6 +31,7 @@ import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.io.IOException
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /** Runs under Robolectric for the real org.json. */
 @RunWith(RobolectricTestRunner::class)
@@ -576,6 +579,41 @@ class MusicBrainzTest {
         testScheduler.runCurrent()
         assertNull(lookup.await())
         assertEquals(listOf(0L, 1_100L), times)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aLookupGivenUpOnWhileItWaitsInLineHoldsNoWait() = runTest {
+        // MusicBrainz busy for an hour: the first lookup is told to come back then, and a second waits in line behind it.
+        linking({ busy("3600") })
+        val times = timed()
+        val turn = MusicBrainz.Turn(testScheduler.timeSource)
+        // Its answers read on the test's scheduler, so once the turn says to wait the hour, what follows runs at once.
+        val brainz = MusicBrainz(
+            fake.client(), "2.3.3", LookupCache(File(folder.root, "musicbrainz.json"), Dispatchers.Unconfined), turn,
+            StandardTestDispatcher(testScheduler), againAfterMs = MusicBrainz.AGAIN_AFTER_MS
+        )
+        val start = testScheduler.timeSource.markNow()
+        val asking = async { brainz.loveIsrcs() }
+        val waiting = async { brainz.loveIsrcs() }
+        // The busy answer comes back on OkHttp's own thread, and is read once the test runs it.
+        val deadline = System.nanoTime() + 10_000_000_000L
+        while (turn.next?.minus(start) != 3_600.seconds) {
+            assertTrue("next ask at ${turn.next?.minus(start)}", System.nanoTime() < deadline)
+            testScheduler.runCurrent()
+            Thread.sleep(1)
+        }
+        // The first now waits out its hour, and the second waits in line.
+        testScheduler.runCurrent()
+        // Both given up on: the second in line, the first during its hour.
+        waiting.cancel()
+        asking.cancel()
+        testScheduler.runCurrent()
+        assertFalse(turn.asking.isLocked)
+        // Nothing is left waiting: however long the clock may go on, there's nothing to run.
+        testScheduler.advanceUntilIdle()
+        assertEquals(0L, testScheduler.currentTime)
+        assertEquals(listOf(0L), times)
     }
 
     @Test
