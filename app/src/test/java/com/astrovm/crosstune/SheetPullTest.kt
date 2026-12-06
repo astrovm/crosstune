@@ -34,47 +34,7 @@ class SheetPullTest {
         /** Long enough for any animation here to end. */
         fun toTheEnd() = repeat(FRAMES) { frame() }
 
-        @Test
-    fun aSheetThatGrowsWhileItGoesOutGoesOnToItsHeightNowBeforeItIsGone() {
-        val pull = pulled(FAR)
-        var downWhenGone = -1f
-        pull.letGo(0f, FAR, FLICK) { downWhenGone = pull.down }
-        frames.frame()
-        frames.frame()
-        // A long answer arrives and the sheet is 500 taller than the animation was set to take it.
-        pull.tallAs(TALL + 500f)
-        frames.toTheEnd()
-        assertEquals(TALL + 500f, downWhenGone, 0.5f)
-        assertEquals(0f, pull.down, 0f)
-    }
-
-    @Test
-    fun aTouchAndroidTookBackSendsASheetPulledDownBackUpAndNeverOut() {
-        val pull = pulled(FAR + 40)
-        pull.touchStarted()
-        pull.touchTaken()
-        frames.toTheEnd()
-        assertEquals(0f, pull.down, 0f)
-        // The end of what a scroll under it was doing is no let go either, whichever of the two comes first.
-        val connection = pull.pastTop { gone++ }
-        pull.by(FAR + 40)
-        runBlocking { assertEquals(Velocity(0f, 0f), connection.onPreFling(Velocity.Zero)) }
-        assertEquals(0, gone)
-        // And the next touch is its own.
-        pull.touchStarted()
-        runBlocking { connection.onPreFling(Velocity(0f, 5f)) }
-        assertEquals(1, gone)
-    }
-
-    @Test
-    fun aSheetNotPulledDownHasNothingToSendBackUp() {
-        val pull = pulled(0f)
-        pull.touchTaken()
-        frames.toTheEnd()
-        assertEquals(0f, pull.down, 0f)
-    }
-
-    private companion object {
+        private companion object {
             const val FRAME = 16_000_000L
             const val FRAMES = 300
         }
@@ -230,6 +190,46 @@ class SheetPullTest {
         val down = pulled(1f).pastTop { letGoAt += it }
         assertEquals(Velocity(0f, 300f), down.onPreFling(Velocity(0f, 300f)))
         assertEquals(listOf(300f), letGoAt)
+    }
+
+    @Test
+    fun aSheetThatGrowsWhileItGoesOutGoesOnToItsHeightNowBeforeItIsGone() {
+        val pull = pulled(FAR)
+        var downWhenGone = -1f
+        pull.letGo(0f, FAR, FLICK) { downWhenGone = pull.down }
+        frames.frame()
+        frames.frame()
+        // A long answer arrives and the sheet is 500 taller than the animation was set to take it.
+        pull.tallAs(TALL + 500f)
+        frames.toTheEnd()
+        assertEquals(TALL + 500f, downWhenGone, 0.5f)
+        assertEquals(0f, pull.down, 0f)
+    }
+
+    @Test
+    fun aTouchAndroidTookBackSendsASheetPulledDownBackUpAndNeverOut() {
+        val pull = pulled(FAR + 40)
+        pull.touchStarted()
+        pull.touchTaken()
+        frames.toTheEnd()
+        assertEquals(0f, pull.down, 0f)
+        // The end of what a scroll under it was doing is no let go either, whichever of the two comes first.
+        val connection = pull.pastTop { gone++ }
+        pull.by(FAR + 40)
+        runBlocking { assertEquals(Velocity(0f, 0f), connection.onPreFling(Velocity.Zero)) }
+        assertEquals(0, gone)
+        // And the next touch is its own.
+        pull.touchStarted()
+        runBlocking { connection.onPreFling(Velocity(0f, 5f)) }
+        assertEquals(1, gone)
+    }
+
+    @Test
+    fun aSheetNotPulledDownHasNothingToSendBackUp() {
+        val pull = pulled(0f)
+        pull.touchTaken()
+        frames.toTheEnd()
+        assertEquals(0f, pull.down, 0f)
     }
 
     private companion object {
