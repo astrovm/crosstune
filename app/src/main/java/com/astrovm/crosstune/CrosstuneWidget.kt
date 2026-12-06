@@ -18,6 +18,9 @@ import androidx.compose.runtime.getValue
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
@@ -118,21 +121,24 @@ class CrosstuneWidget : GlanceAppWidget() {
          * Draws [content] with what [read] gives, read again each time one of [keys] changes in the app's preferences.
          * While a widget's session runs, the app's redraw only composes it again, so the widget follows what it shows
          * itself. It listens before it first reads, so nothing that changes during that read is lost, and reads once
-         * for every size it's drawn at. What reads the same as before draws nothing new.
+         * for all the sizes it's drawn at, away from the main thread. What reads the same as before draws nothing new.
          */
         suspend fun <T> GlanceAppWidget.provideFollowing(context: Context, keys: Set<String>, read: suspend () -> T, content: @Composable (T) -> Unit): Nothing =
             coroutineScope {
-                val preferences = followedPreferences(context)
+                val preferences = widgetPreferences(context)
                 val changed = Channel<Unit>(Channel.CONFLATED)
                 // Android holds a listener weakly: this one stays as long as the session does, here.
                 val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key in keys) changed.trySend(Unit) }
                 preferences.registerOnSharedPreferenceChangeListener(listener)
+                // Away from the main thread: all of Recent is read and parsed, with its covers.
+                val reading = suspend { withContext(widgetReads) { read() } }
                 try {
-                    var first = read()
-                    // What changed while it read is read again before it's drawn, so it's never drawn as it was.
-                    while (changed.tryReceive().isSuccess) first = read()
+                    var first = reading()
+                    // What changed while it read is read once more before it's drawn, so it isn't drawn as it was. Only
+                    // once: changes that keep coming are drawn as they're read, after.
+                    if (changed.tryReceive().isSuccess) first = reading()
                     val now = MutableStateFlow(first)
-                    launch { for (change in changed) now.value = read() }
+                    launch { for (change in changed) now.value = reading() }
                     provideContent {
                         val shown by now.collectAsState()
                         content(shown)
@@ -142,9 +148,16 @@ class CrosstuneWidget : GlanceAppWidget() {
                 }
             }
 
-        /** Where a widget listens for what it shows: the app's preferences; a test hands its own, to count who listens. */
+        /**
+         * Where a widget reads and listens for what it shows: the app's preferences; a test hands its own, to count who
+         * listens and reads.
+         */
         @VisibleForTesting
-        internal var followedPreferences: (Context) -> SharedPreferences = { it.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE) }
+        internal var widgetPreferences: (Context) -> SharedPreferences = { it.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE) }
+
+        /** Where a widget reads Recent, its covers and its color; a test hands its own, to know when reading is done. */
+        @VisibleForTesting
+        internal var widgetReads: CoroutineDispatcher = Dispatchers.IO
 
         /** Below this height there's only room for the button. */
         val LIST_MIN_HEIGHT = 100.dp
@@ -160,7 +173,7 @@ class CrosstuneWidget : GlanceAppWidget() {
 
         /** The color picked in the app, so the widgets wear it too. */
         fun widgetPalette(context: Context): Palette =
-            savedPalette(context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE).getString(MainViewModel.KEY_PALETTE, null))
+            savedPalette(widgetPreferences(context).getString(MainViewModel.KEY_PALETTE, null))
 
         /** The app's colors on the home screen: the wallpaper's where it's picked and Android shares it, or else [palette]'s. */
         @Composable
@@ -187,7 +200,7 @@ class CrosstuneWidget : GlanceAppWidget() {
 
         /** Recent, newest first, with the covers the app already saved, or downloads them, a few at once. */
         suspend fun widgetSongs(context: Context): List<WidgetSong> = coroutineScope {
-            val preferences = context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+            val preferences = widgetPreferences(context)
             val artwork = ArtworkLoader(coverClient.value, cacheDir = File(context.cacheDir, ARTWORK_DIR), keptDir = File(context.noBackupFilesDir, "$KEPT_OFFLINE_DIR/$ARTWORK_DIR"))
             val downloads = Semaphore(COVERS_AT_ONCE)
             HistoryStore(preferences).load().map { entry -> async {

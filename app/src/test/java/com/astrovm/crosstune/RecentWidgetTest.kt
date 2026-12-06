@@ -29,26 +29,63 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.shadows.ShadowAppWidgetManager
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.asCoroutineDispatcher
 import androidx.compose.ui.graphics.toArgb
 import com.astrovm.crosstune.ui.theme.Palette
+
+/** Every update a widget sends the launcher, in order, as Robolectric keeps only the last. */
+@Implements(AppWidgetManager::class)
+class RecordedWidgets : ShadowAppWidgetManager() {
+    val updates: MutableList<Pair<Int, RemoteViews>> = CopyOnWriteArrayList()
+
+    @Implementation
+    override fun updateAppWidget(appWidgetId: Int, views: RemoteViews) {
+        updates += appWidgetId to views
+        super.updateAppWidget(appWidgetId, views)
+    }
+}
 
 /**
  * The Recent widget on a home screen, drawn as Glance draws one, through WorkManager. Its own class, as Compose's test
  * rule holds back what Glance draws.
  */
 @RunWith(RobolectricTestRunner::class)
+@Config(shadows = [RecordedWidgets::class])
 class RecentWidgetTest {
 
     private val app: Context = ApplicationProvider.getApplicationContext()
     private val fake = FakeSpotify()
     private val widgets = AppWidgetManager.getInstance(app)
     private val coverClientBefore = CrosstuneWidget.coverClient
-    private val followedPreferencesBefore = CrosstuneWidget.followedPreferences
+    private val widgetPreferencesBefore = CrosstuneWidget.widgetPreferences
+    private val widgetReadsBefore = CrosstuneWidget.widgetReads
     private val listened = Listened(prefs())
+    private val reads = Reads()
 
-    /** The app's preferences, keeping who listens to them, as Android keeps them only weakly. */
+    /**
+     * The app's preferences as the widget has them: keeping who listens, as Android keeps them only weakly, how often
+     * Recent is read, and what's read on the main thread.
+     */
     private class Listened(private val preferences: SharedPreferences) : SharedPreferences by preferences {
-        val listening: MutableSet<SharedPreferences.OnSharedPreferenceChangeListener> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        val listening: MutableSet<SharedPreferences.OnSharedPreferenceChangeListener> = ConcurrentHashMap.newKeySet()
+        val recentReads = AtomicInteger()
+        val readOnMain: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        override fun getString(key: String?, defValue: String?): String? {
+            if (key == HistoryStore.KEY_HISTORY) recentReads.incrementAndGet()
+            if (Looper.myLooper() == Looper.getMainLooper()) readOnMain += key.orEmpty()
+            return preferences.getString(key, defValue)
+        }
 
         override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
             listening += listener
@@ -60,6 +97,26 @@ class RecentWidgetTest {
             preferences.unregisterOnSharedPreferenceChangeListener(listener)
         }
     }
+
+    /** Where the widget reads, one thing at a time, knowing whether one is still going. */
+    private class Reads : Executor {
+        private val thread = Executors.newSingleThreadExecutor()
+        val going = AtomicInteger()
+
+        override fun execute(command: Runnable) {
+            going.incrementAndGet()
+            thread.execute {
+                try {
+                    command.run()
+                } finally {
+                    going.decrementAndGet()
+                }
+            }
+        }
+
+        fun stop() = thread.shutdownNow()
+    }
+
     private var controller: ActivityController<MainActivity>? = null
 
     private fun prefs() = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
@@ -68,7 +125,8 @@ class RecentWidgetTest {
     fun setUp() {
         MainActivity.httpClientFactory = { fake.client() }
         CrosstuneWidget.coverClient = lazyOf(fake.client())
-        CrosstuneWidget.followedPreferences = { listened }
+        CrosstuneWidget.widgetPreferences = { listened }
+        CrosstuneWidget.widgetReads = reads.asCoroutineDispatcher()
         prefs().edit().clear().putBoolean("setup_complete", true).commit()
         WorkManagerTestInitHelper.initializeTestWorkManager(app, Configuration.Builder().setExecutor(SynchronousExecutor()).build())
         // Glance learns once which widgets there are and keeps it for the tests after, as an earlier one may have, with
@@ -112,16 +170,18 @@ class RecentWidgetTest {
         WorkManager.getInstance(app).cancelAllWork()
         MainActivity.httpClientFactory = ::httpClient
         CrosstuneWidget.coverClient = coverClientBefore
-        CrosstuneWidget.followedPreferences = followedPreferencesBefore
+        CrosstuneWidget.widgetPreferences = widgetPreferencesBefore
+        CrosstuneWidget.widgetReads = widgetReadsBefore
+        reads.stop()
         File(app.cacheDir, "artwork").delete()
     }
 
-    /** What widget [id] was last drawn with: Robolectric keeps it but doesn't say. */
-    private fun drawing(id: Int = WIDGET_ID): RemoteViews? {
-        val infos = ShadowAppWidgetManager::class.java.getDeclaredField("widgetInfos").apply { isAccessible = true }.get(shadowOf(widgets))
-        val info = (infos as Map<*, *>)[id] ?: return null
-        return info.javaClass.getDeclaredField("lastRemoteViews").apply { isAccessible = true }.get(info) as RemoteViews?
-    }
+    /** Each drawing of widget [id] the launcher got, in order. */
+    private fun drawings(id: Int = WIDGET_ID): List<RemoteViews> =
+        Shadow.extract<RecordedWidgets>(widgets).updates.filter { it.first == id }.map { it.second }
+
+    /** What widget [id] was last drawn with. */
+    private fun drawing(id: Int = WIDGET_ID): RemoteViews? = drawings(id).lastOrNull()
 
     /**
      * What [views] puts on the launcher's screen, at each size Glance drew and in each song of its list: its words, and
@@ -169,9 +229,6 @@ class RecentWidgetTest {
         val song = MusicLinks.recognizedSong(name).url
         HistoryStore(prefs()).add(HistoryEntry(MusicLink(null, ItemType.TRACK, song, song), name))
     }
-
-    /** How often a cover was asked for. */
-    private fun coversAsked() = fake.requestedUrls.count { it == COVER }
 
     /** Learns Spotify's words, as Crosstune does once two artists' songs end with them, even with the app closed. */
     private fun learnedSpotifysWords() = RecommendedWords(prefs()).run {
@@ -222,34 +279,74 @@ class RecentWidgetTest {
             FakeSpotify.image(request, FakeSpotify.png())
         }
         saved("Technologic", "Daft Punk", COVER)
+        val from = drawings().size
         MainActivity.redrawWidget(app)
         until { asked.count == 0L }
         saved("Robot Rock", "Daft Punk")
         picked(Palette.OCEAN)
         answer.countDown()
-        // Each drawing on the way, as the launcher would show it: none from before what changed.
-        val drawn = mutableListOf<List<String>>()
-        until { shown(drawing()).also { drawn += it }.let { "Robot Rock" in it && "Technologic" in it && wears(it, Palette.OCEAN) } }
         shows("drawn with what changed as it first read") { "Robot Rock" in it && "Technologic" in it && wears(it, Palette.OCEAN) }
-        assertTrue("drawn from its first read, before what changed", drawn.none { "Technologic" in it && "Robot Rock" !in it })
+        // Every drawing the launcher got on the way: none from before what changed.
+        val drawn = drawings().drop(from).map(::shown)
+        assertTrue("drawn from its first read, before what changed: $drawn", drawn.none { "Technologic" in it && "Robot Rock" !in it })
     }
 
     @Test
-    fun anotherSettingChangedReadsNoCoverAgain() {
-        // Each read of Recent reads its covers, from disk, or here from the network, as none can be kept.
+    fun changesThatKeepComingStillLetItDraw() {
+        // Each read downloads the cover again, as none can be kept, and each download is held while a change comes.
         File(app.cacheDir, "artwork").run { deleteRecursively(); createNewFile() }
-        fake.handler = { request -> FakeSpotify.image(request, FakeSpotify.png()) }
+        WorkManager.getInstance(app).cancelAllWork().result.get()
+        passes(STEP_MS)
+        val held = LinkedBlockingQueue<CountDownLatch>()
+        fake.handler = { request ->
+            CountDownLatch(1).also(held::put).await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            FakeSpotify.image(request, FakeSpotify.png())
+        }
         saved("Technologic", "Daft Punk", COVER)
-        shows("drawn with its cover") { "Technologic" in it }
-        val before = coversAsked()
+        val from = drawings().size
+        MainActivity.redrawWidget(app)
+        try {
+            repeat(CHANGES) { change ->
+                var download: CountDownLatch? = null
+                until { held.poll()?.also { download = it } != null }
+                picked(if (change % 2 == 0) Palette.OCEAN else Palette.FOREST)
+                download?.countDown()
+            }
+            until { drawings().drop(from).any { "Technologic" in shown(it) } }
+            assertTrue("drawn while changes kept coming", drawings().drop(from).any { "Technologic" in shown(it) })
+        } finally {
+            generateSequence { held.poll() }.forEach(CountDownLatch::countDown)
+        }
+    }
+
+    @Test
+    fun itReadsRecentAndItsColorOffTheMainThread() {
+        listOf(RecognizeWidgetReceiver(), LyricsWidgetReceiver()).forEachIndexed { index, receiver -> placed(receiver, BUTTON_ID + index) }
+        saved("Technologic", "Daft Punk")
+        picked(Palette.OCEAN)
+        shows("drawn with the song in the color picked") { "Technologic" in it && wears(it, Palette.OCEAN) }
+        for (id in BUTTON_ID..BUTTON_ID + 1) shows("a button drawn in the color picked", id) { wears(it, Palette.OCEAN) }
+        assertEquals("read on the main thread", emptySet<String>(), listened.readOnMain.toSet())
+    }
+
+    @Test
+    fun anotherSettingChangedReadsRecentNoMore() {
+        // Each read parses all of Recent and reads its covers.
+        saved("Technologic", "Daft Punk")
+        shows("drawn with the song") { "Technologic" in it }
+        until { reads.going.get() == 0 }
+        val before = listened.recentReads.get()
         prefs().edit().putBoolean("unrelated", true).commit()
-        // Android tells the widget's listener within the commit, and the widget reads on the main thread: once that's
-        // run all it has, any read the commit asked for has read Recent as it was, before the next song, and the next
-        // song's change can't be taken with it.
+        // Android tells the widget's listener within the commit, and the widget takes each change off its queue on the
+        // main thread, where its session runs, then reads elsewhere. Once the main thread has run all it has, a read the
+        // commit asked for has gone to the widget's reads; once those are done, it has read Recent as it was, so the
+        // next song's change can't be taken with it.
         shadowOf(Looper.getMainLooper()).idle()
+        until { reads.going.get() == 0 }
         saved("Robot Rock", "Daft Punk")
         shows("drawn with the next song") { "Robot Rock" in it }
-        assertEquals("covers read once, for the next song", before + 1, coversAsked())
+        until { reads.going.get() == 0 }
+        assertEquals("Recent read once, for the next song", before + 1, listened.recentReads.get())
     }
 
     @Test
@@ -298,5 +395,7 @@ class RecentWidgetTest {
         const val COVER = "https://covers.example/technologic.png"
         const val TIMEOUT_MS = 10_000L
         const val STEP_MS = 50L
+        /** More changes, one in each read, than a widget may read before it first draws. */
+        const val CHANGES = 4
     }
 }
