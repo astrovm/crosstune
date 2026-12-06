@@ -5730,6 +5730,23 @@ class ExactMatcherTest {
         assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/13735"), matcher.lookup(MusicService.TIDAL, love, link = link).match)
     }
 
+    @Test
+    fun aTidalArtistFoundBeforeTheFansRuleRanOnTheSongSearchIsLookedUpAgain() = runBlocking {
+        val directory = kotlin.io.path.createTempDirectory("lookups").toFile()
+        try {
+            lowOnDeezer()
+            val cache = LookupCache(directory.resolve("lookups.json"), Dispatchers.Unconfined)
+            // Another Low, as an earlier matcher could open for the band (Issue #1381).
+            cache.keep("find@18|TIDAL|ARTIST|Low||", "https://tidal.com/browse/artist/40977172")
+            val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, cache)
+            val band = "https://tidal.com/browse/artist/19151"
+            assertEquals(band, matcher.find(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST)))
+            assertEquals(band, cache.get("find@${maxOf(MATCH_VERSION, 19)}|TIDAL|ARTIST|Low||"))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     /** SoundCloud with its key already read, answering searches with [results]. */
     private fun soundCloud(results: (String) -> String) {
         fake.handler = { request ->

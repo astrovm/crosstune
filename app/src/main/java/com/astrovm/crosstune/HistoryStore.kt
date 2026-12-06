@@ -170,7 +170,11 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
     }.toMap()
 
     private fun destinationMatchVersion(type: ItemType, key: String): Int =
-        if (isPrestoAlbumDestination(type, key)) maxOf(MATCH_VERSION, FIRST_PRESTO_ALBUM_MATCH_VERSION) else MATCH_VERSION
+        if (isPrestoAlbumDestination(type, key)) {
+            maxOf(MATCH_VERSION, FIRST_PRESTO_ALBUM_MATCH_VERSION)
+        } else {
+            matchVersion(key.substringBefore(Destination.BUILD_SEPARATOR), type)
+        }
 
     private fun isPrestoAlbumDestination(type: ItemType, key: String): Boolean =
         type == ItemType.ALBUM && key.substringBefore(Destination.BUILD_SEPARATOR) == MusicService.PRESTO_MUSIC.name

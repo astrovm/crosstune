@@ -68,6 +68,16 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
 internal const val MATCH_VERSION = 18
 
 /**
+ * TIDAL's artists from 19, when the fans rule ran on Deezer's song search too: before, a less known artist's song first
+ * there could open them for a famous one of the name, as another Low for the band (Issue #1381).
+ */
+private const val FIRST_TIDAL_ARTIST_MATCH_VERSION = 19
+
+/** The matcher's version an item of [type] found on [service], by its name, is kept under, so one found before a fix for it is found again. */
+internal fun matchVersion(service: String, type: ItemType): Int =
+    if (service == MusicService.TIDAL.name && type == ItemType.ARTIST) maxOf(MATCH_VERSION, FIRST_TIDAL_ARTIST_MATCH_VERSION) else MATCH_VERSION
+
+/**
  * Finds a direct link to the same item using services' key-less search APIs: Apple's iTunes
  * Search API and Deezer's public API, plus the search behind Bandcamp's, YouTube Music's, TIDAL's,
  * SoundCloud's, Audiomack's and Presto Music's own sites, and Qobuz's store pages, which have no documented API.
@@ -315,7 +325,7 @@ internal class ExactMatcher(
     /** By the song's length too, when it's known, as an edit of a song is often named just like it; and by how songs are matched, so what was found before is looked for again. */
     private fun cacheKey(kind: String, target: String, metadata: MusicMetadata): String {
         val edition = if (metadata.requestsDisco()) "/disco" else ""
-        return (listOf("$kind@$MATCH_VERSION$edition", target, metadata.type.name, metadata.title, metadata.artist, metadata.url.orEmpty()) +
+        return (listOf("$kind@${matchVersion(target, metadata.type)}$edition", target, metadata.type.name, metadata.title, metadata.artist, metadata.url.orEmpty()) +
             listOfNotNull(metadata.linkLengthMs)).joinToString("|")
     }
 
