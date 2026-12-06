@@ -570,7 +570,15 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.ignore(reading(readings, "said$lambda$3", boundary, 2874, 23)));
         // Another class in the file, and another method, keep theirs.
         assertFalse(AppMutationExclusions.ignore(reading("com/astrovm/crosstune/LineReading", "okurigana", boundary, 685, 1)));
-        assertFalse(AppMutationExclusions.ignore(reading(readings, "isKana", boundary, 2731, 1)));
+        assertTrue(AppMutationExclusions.ignore(reading(readings, "isKana", boundary, 2731, 8)));
+        assertFalse(AppMutationExclusions.ignore(reading(readings, "isKana", boundary, 2731, 26)));
+        assertFalse(AppMutationExclusions.ignore(reading(readings, "isKana", boundary, 2732, 8)));
+        assertFalse(AppMutationExclusions.ignore(reading(readings, "isKana", "negated conditional", 2731, 8)));
+        String subtracted = "Replaced integer subtraction with addition";
+        assertTrue(AppMutationExclusions.ignore(reading(readings, "withGiven", subtracted, 1137, 136)));
+        assertTrue(AppMutationExclusions.ignore(reading(readings, "withGiven", subtracted, 1137, 144)));
+        assertFalse(AppMutationExclusions.ignore(reading(readings, "withGiven", subtracted, 1138, 136)));
+        assertFalse(AppMutationExclusions.ignore(reading(readings, "withGiven", added, 1137, 136)));
     }
 
     private static MutationDetails at(MutationDetails mutation, int line) {

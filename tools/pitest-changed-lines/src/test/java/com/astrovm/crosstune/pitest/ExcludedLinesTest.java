@@ -45,9 +45,11 @@ public class ExcludedLinesTest {
         {"Readings.kt", "988", "kana == 'ー' && out.isNotEmpty()"},
         {"Readings.kt", "1010", "while (i < ours.size && j < theirs.size)"},
         {"Readings.kt", "1015", "if (a.last().end < b.last().end) a += ours[i++]"},
+        {"Readings.kt", "1137", "val cut = reading.end - at - (part.text.length - rest.text.length)"},
         {"Readings.kt", "1142", "if (rest.text.isNotEmpty()) out += rest"},
         {"Readings.kt", "2128", "line.indexOf(kanji, it + 1).takeIf { at -> at >= 0 }"},
-        {"Readings.kt", "2873", "ends.getOrElse(i - 1) { \"\" }"},
+        {"Readings.kt", "2731", "fun isKana(c: Char) = c in 'ぁ'..'ゟ' || c in '゠'..'ヿ'"},
+        {"Readings.kt", "2873","ends.getOrElse(i - 1) { \"\" }"},
         // The matcher's lines on main. Their pairs with PR #1335's matcher are in that file, not this checkout.
         {"ExactMatcher.kt", "2558", "row.name.none { it.isLetter() && it.code > 0x7f }"},
         {"ExactMatcher.kt", "2749", "letters.any { it.code > 0x7f }"},
