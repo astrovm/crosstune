@@ -1,8 +1,9 @@
 package com.astrovm.crosstune
 
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
-import kotlinx.coroutines.withContext
+import java.security.MessageDigest
 
 /** How far a timed line can be from the singing and still give reading evidence. */
 internal const val READING_TIMING_MS = 700L
@@ -266,6 +267,10 @@ internal class HeardReadingStore(private val cache: LookupCache) {
         cache.save()
     }
 
-    private fun prefix(song: MusicMetadata) = "v1|${RecordingKey.of(song)}|"
-    private fun key(song: MusicMetadata, lines: List<String>) = prefix(song) + lines.hashCode()
+    private fun prefix(song: MusicMetadata) = "v2|${RecordingKey.of(song)}|"
+
+    private fun key(song: MusicMetadata, lines: List<String>): String {
+        val sheet = MessageDigest.getInstance("SHA-256").digest(JSONArray(lines).toString().encodeToByteArray())
+        return prefix(song) + sheet.joinToString("") { it.toUByte().toString(16).padStart(2, '0') }
+    }
 }

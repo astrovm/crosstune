@@ -206,6 +206,10 @@ class HeardReadingsTest {
         val key = cache.entries().single().first
         cache.put(key, "[[1]]")
         assertEquals(emptyList<HeardReading>(), store.load(song, lines))
+        val collidingSheets = listOf(lines + "Aa", lines + "BB")
+        assertEquals(collidingSheets[0].hashCode(), collidingSheets[1].hashCode())
+        store.save(song, collidingSheets[0], listOf(fix))
+        assertEquals(emptyList<HeardReading>(), store.load(song, collidingSheets[1]))
     }
 
     @Test
