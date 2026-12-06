@@ -36029,7 +36029,21 @@
 1871
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1871"
+"why": "AppMutationExclusions drops line 1871",
+"mut": {
+"part": "D01",
+"file": "Readings",
+"cls": "com.astrovm.crosstune.Readings",
+"method": "classical",
+"descr": "(Lcom/astrovm/crosstune/Readings$Piece;Lcom/astrovm/crosstune/Readings$Piece;)Ljava/lang/String;",
+"line": 1871,
+"mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
+"index": 268,
+"desc": "changed conditional boundary",
+"status": "EXCLUDED at 107f745a (was SURVIVED in D01)",
+"killing": null,
+"tests": "306"
+}
 },
 {
 "file": "Readings",
@@ -36048,7 +36062,21 @@
 1989
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1989"
+"why": "AppMutationExclusions drops line 1989",
+"mut": {
+"part": "D01",
+"file": "Readings",
+"cls": "com.astrovm.crosstune.Readings",
+"method": "stemOfVerb",
+"descr": "(Lcom/astrovm/crosstune/Readings$Piece;Lcom/astrovm/crosstune/Readings$Piece;)Z",
+"line": 1989,
+"mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
+"index": 12,
+"desc": "changed conditional boundary",
+"status": "EXCLUDED at 107f745a (was SURVIVED in D01)",
+"killing": null,
+"tests": "39"
+}
 },
 {
 "file": "Readings",
@@ -36922,7 +36950,21 @@
 900
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 899"
+"why": "AppMutationExclusions drops line 899",
+"mut": {
+"part": "D01",
+"file": "Readings",
+"cls": "com.astrovm.crosstune.Readings",
+"method": "modernPiece",
+"descr": "(Ljava/util/List;Ljava/lang/String;I)Ljava/util/List;",
+"line": 899,
+"mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
+"index": 558,
+"desc": "changed conditional boundary",
+"status": "EXCLUDED at 107f745a (was SURVIVED in D01)",
+"killing": null,
+"tests": "21"
+}
 },
 {
 "file": "Readings",
@@ -36947,7 +36989,21 @@
 900
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 899"
+"why": "AppMutationExclusions drops line 899",
+"mut": {
+"part": "D01",
+"file": "Readings",
+"cls": "com.astrovm.crosstune.Readings",
+"method": "modernPiece",
+"descr": "(Ljava/util/List;Ljava/lang/String;I)Ljava/util/List;",
+"line": 899,
+"mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
+"index": 551,
+"desc": "changed conditional boundary",
+"status": "EXCLUDED at 107f745a (was SURVIVED in D01)",
+"killing": null,
+"tests": "21"
+}
 },
 {
 "file": "ServiceApis",

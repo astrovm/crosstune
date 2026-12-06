@@ -11,7 +11,7 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `107f7
    f. No verdict: the mutant survives at the head.
 2. CI at the head: `./gradlew :app:ci :pitest-changed-lines:test` passed (BUILD SUCCESSFUL in 12m 49s).
 3. Row numbers below are line numbers in the `.tsv` file, counted from 1.
-4. `verdicts.json` has each row with its paired mutant: the PIT part, the line at the head, the status and the killing test.
+4. `verdicts.json` has each row with its paired mutant: the PIT part, the line at the head, the status and the killing test. For Readings rows 29, 30, 58 and 59 it is the mutant part D01 saw survive, which the exclusions now leave out.
 
 ## The PR branch
 
@@ -82,14 +82,14 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `107f7
 
 ## The 8 Readings.kt rows of the last round
 
-12. Row 12: line 989, `spelled`, NegateConditionalsMutator, index 195: killed. Killed by ReadingsEdgesTest.aWordUniDicSaysWithじKeepsTheぢItIsListedWith. Found by running the 1,889 UniDic entries said with じ where the lemma has ぢ or another letter, in 6 line contexts (9,120 lines): 1,355 read otherwise with this mutant.
-13. Row 13: line 989, `spelled`, NegateConditionalsMutator, index 198: killed. Killed by the same test. The same 9,120 lines: 4,329 read otherwise with this mutant.
-14. Row 27: line 1230, `getUnreadKatakana`, ConditionalsBoundaryMutator, index 37: killed. Killed by ReadingsEdgesTest.kanaTheDictionaryCantReadInEitherFormStayAsWritten (光ァヽタ). Found in 346,500 generated lines of a kanji and katakana runs with ァ next to an unread piece: 4,368 read otherwise, each with ヽ or ヾ.
-15. Row 28: line 1230, `getUnreadKatakana`, ConditionalsBoundaryMutator, index 40: killed. Killed by the same test (夜ニ・ー). Found in 65,000 generated lines with ・ next to an unread piece: 5,600 read otherwise.
-16. Row 29: line 1871, `classical`, ConditionalsBoundaryMutator, index 268: excluded. Excluded. `over` is the kana over the kanji. It is only れ when a kanji is read as れ alone, and no IPADIC entry (392,126), no UniDic entry (756,463) and no line of the app's reading lists reads a kanji so. Given readings are read after this step.
-17. Row 30: line 1989, `stemOfVerb`, ConditionalsBoundaryMutator, index 12: excluded. Excluded. No adjective piece is one letter: no IPADIC or UniDic adjective has a one-letter form, and the adjective pieces the app makes end in い or え after a stem, or are だりい.
-18. Row 58: line 897, `modernPiece`, ConditionalsBoundaryMutator, index 786: excluded. Excluded. Each token starts and ends at `origins` of a letter, which is where a letter or a pair of the old spelling starts, or at the end. A pair's change is its second letter, so it is never there. A changed ひ, ふ or へ makes one letter, so it is at a token edge only if a token starts on it, and line 891 returns null first. Measured too: 709,731 generated old-kana lines, 0 read otherwise, and an instrumented copy saw the edge 0 times in 384,294 checks.
-19. Row 59: line 897, `modernPiece`, ConditionalsBoundaryMutator, index 793: excluded. Excluded, for the same reason as row 58, at the token's other edge.
+12. Row 12: line 989, `spelled`, NegateConditionalsMutator, index 195. Killed by ReadingsEdgesTest.aWordUniDicSaysWithじKeepsTheぢItIsListedWith. Found by running the 1,889 UniDic entries said with じ where the lemma has ぢ or another letter, in 6 line contexts (9,120 lines): 1,355 read otherwise with this mutant.
+13. Row 13: line 989, `spelled`, NegateConditionalsMutator, index 198. Killed by the same test. The same 9,120 lines: 4,329 read otherwise with this mutant.
+14. Row 27: line 1230, `getUnreadKatakana`, ConditionalsBoundaryMutator, index 37. Killed by ReadingsEdgesTest.kanaTheDictionaryCantReadInEitherFormStayAsWritten (光ァヽタ). Found in 346,500 generated lines of a kanji and katakana runs with ァ next to an unread piece: 4,368 read otherwise, each with ヽ or ヾ.
+15. Row 28: line 1230, `getUnreadKatakana`, ConditionalsBoundaryMutator, index 40. Killed by the same test (夜ニ・ー). Found in 65,000 generated lines with ・ next to an unread piece: 5,600 read otherwise.
+16. Row 29: line 1871, `classical`, ConditionalsBoundaryMutator, index 268. Excluded. `over` is the kana over the kanji. It is only れ when a kanji is read as れ alone, and no IPADIC entry (392,126), no UniDic entry (756,463) and no line of the app's reading lists reads a kanji so. Given readings are read after this step.
+17. Row 30: line 1989, `stemOfVerb`, ConditionalsBoundaryMutator, index 12. Excluded. No adjective piece is one letter: no IPADIC or UniDic adjective has a one-letter form, and the adjective pieces the app makes end in い or え after a stem, or are だりい.
+18. Row 58: line 899, `modernPiece`, ConditionalsBoundaryMutator, index 558. Excluded. Each token starts and ends at `origins` of a letter, which is where a letter or a pair of the old spelling starts, or at the end. A pair's change is its second letter, so it is never there. A changed ひ, ふ or へ makes one letter, so it is at a token edge only if a token starts on it, and line 891 returns null first. Measured too: 709,731 generated old-kana lines, 0 read otherwise, and an instrumented copy saw the edge 0 times in 384,294 checks.
+19. Row 59: line 899, `modernPiece`, ConditionalsBoundaryMutator, index 551. Excluded, for the same reason as row 58, at the token's other edge.
 
 ## Rows with no verdict
 
