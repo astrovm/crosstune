@@ -1195,37 +1195,102 @@ class PerCheckout(unittest.TestCase):
         self.run_audit(fake, shared=True)
         self.assertEqual([], list(self.folder.glob("*" + readingsaudit.CHECKOUT)))
 
-    def test_a_run_removes_the_audits_of_checkouts_that_are_gone_but_not_one_a_step_reads(self):
+    def aged(self, root, seconds):
+        """The audit of the checkout at [root], made or last read [seconds] ago."""
+        found = readingsaudit.audit_of(self.folder, root)
+        then = time.time() - seconds
+        os.utime(readingsaudit.checkout_of(found), (then, then))
+        return found
+
+    def test_a_run_removes_the_audit_of_a_checkout_long_gone_and_keeps_its_lock_file(self):
         fake, _calls = fake_audit()
-        live = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        gone, read = live / "gone", live / "read"
-        for root in (live, gone, read):
-            root.mkdir(exist_ok=True)
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        live, gone, lately = work / "live", work / "gone", work / "lately"
+        for root in (live, gone, lately):
+            root.mkdir()
             self.run_audit(fake, root=root)
         gone.rmdir()
-        read.rmdir()
+        lately.rmdir()
+        # A day short of the limit: kept, as the folder may be back soon. Past it: gone for good.
+        day = 24 * 60 * 60
+        audits = {root: self.aged(root, readingsaudit.GONE_SECONDS + (-day if root == lately else day)) for root in (gone, lately)}
+        audits[live] = self.aged(live, readingsaudit.GONE_SECONDS + day)
         # An audit with no checkout named next to it is left: nothing says whose it is.
         unnamed = self.folder / readingsaudit.AUDITS / "unnamed"
         unnamed.mkdir()
-        audits = {root: readingsaudit.audit_of(self.folder, root) for root in (live, gone, read)}
         lock = readingsaudit.lock_of(audits[gone])
         inode = lock.stat().st_ino
-        with readingsaudit.audit_held(audits[read]):
-            self.run_audit(fake, root=live)
-        left_now = sorted(path.name for path in (self.folder / readingsaudit.AUDITS).iterdir())
-        name = audits[gone].name
-        self.assertNotIn(name, left_now)
+        readingsaudit.drop_gone(self.folder)
+        self.assertFalse(audits[gone].exists())
+        self.assertFalse(readingsaudit.checkout_of(audits[gone]).exists())
         # The lock file stays, the same file: a process that has it open locks what a later one does.
         self.assertEqual(inode, lock.stat().st_ino)
-        self.assertNotIn(name + readingsaudit.CHECKOUT, left_now)
-        for kept in (audits[live], audits[read]):
-            self.assertIn(kept.name, left_now)
-            self.assertIn(kept.name + readingsaudit.CHECKOUT, left_now)
-        self.assertIn("unnamed", left_now)
-        self.said.assert_any_call(f"Removed the audit of {gone}, a checkout that is gone")
-        # Once no step reads it, the next run takes it.
-        self.run_audit(fake, root=live)
-        self.assertFalse(audits[read].exists())
+        for kept in (audits[live], audits[lately], unnamed):
+            self.assertTrue(kept.is_dir(), kept)
+        self.said.assert_any_call(f"Removed the audit of {gone}, a checkout gone for 14 days")
+
+    def test_a_folder_missing_a_moment_keeps_its_audit(self):
+        # The reviewer's case: a worktree renamed away and back, with another checkout's run between.
+        fake, _calls = fake_audit()
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        one, away = work / "one", work / "away"
+        one.mkdir()
+        self.run_audit(fake, root=one)
+        one.rename(away)
+        self.run_audit(fake, shared=True)
+        away.rename(one)
+        self.assertEqual(["a", "b"], sorted(songs_in(readingsaudit.audit_of(self.folder, one))))
+
+    def test_an_audit_read_lately_is_kept_though_its_checkout_is_gone(self):
+        fake, _calls = fake_audit()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "gone"
+        root.mkdir()
+        self.run_audit(fake, root=root)
+        root.rmdir()
+        found = self.aged(root, readingsaudit.GONE_SECONDS + 60)
+        with readingsaudit.audit_held(found):
+            pass
+        readingsaudit.drop_gone(self.folder)
+        self.assertTrue(found.is_dir())
+
+    def test_an_audit_a_step_holds_is_kept(self):
+        fake, _calls = fake_audit()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "gone"
+        root.mkdir()
+        self.run_audit(fake, root=root)
+        root.rmdir()
+        found = readingsaudit.audit_of(self.folder, root)
+        with readingsaudit.audit_held(found):
+            later = time.time() + readingsaudit.GONE_SECONDS + 60
+            readingsaudit.drop_gone(self.folder, now=later)
+            self.assertTrue(found.is_dir())
+        readingsaudit.drop_gone(self.folder, now=later + readingsaudit.GONE_SECONDS)
+        self.assertFalse(found.exists())
+
+    def test_what_changes_before_the_lock_is_held_is_looked_at_again(self):
+        """The folder comes back, or a step reads the audit, between the first look and the lock."""
+        fake, _calls = fake_audit()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "gone"
+        for change in ("back", "read"):
+            with self.subTest(change=change):
+                root.mkdir()
+                self.run_audit(fake, root=root)
+                root.rmdir()
+                found = self.aged(root, readingsaudit.GONE_SECONDS + 60)
+                flock = fcntl.flock
+
+                def meanwhile(lock, kind, change=change, found=found):
+                    if kind == fcntl.LOCK_EX | fcntl.LOCK_NB:
+                        if change == "back":
+                            root.mkdir()
+                        else:
+                            os.utime(readingsaudit.checkout_of(found))
+                    return flock(lock, kind)
+                with mock.patch.object(readingsaudit.fcntl, "flock", side_effect=meanwhile):
+                    readingsaudit.drop_gone(self.folder)
+                self.assertTrue(found.is_dir())
+                if root.exists():
+                    root.rmdir()
 
     def test_a_checkout_name_another_run_removed_just_now_is_passed_over(self):
         fake, _calls = fake_audit()

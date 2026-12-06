@@ -31,7 +31,7 @@ audit/ instead, as the golden file names it by its hash and every checkout's `li
 `run --shared` makes it. A run writes a new folder in runs/ and puts it in place only once every song is in it, so a
 run stopped part way leaves the audit it had. Putting it in place holds its lock alone, and a step that reads an
 audit holds it shared, so no step reads part of one run and part of another. `run` also removes the audits of
-checkouts whose folder is gone, a worktree moved or removed, unless a step reads one.
+checkouts whose folder has been gone, and audit unused, for 14 days, a worktree moved or removed.
 Each lines, golden, table and fetch run keeps its job in a folder of its own in runs/, removed after; a run
 removes what a stopped one left there. Only the script writes in runs/: keep copies, like `before`, out of it.
 The truth is UtaTen's ruby, the kana it writes over each kanji as it's sung, on the page the app
@@ -494,27 +494,44 @@ def audit_held(found, alone=False):
         # Looked for once held: while a run swaps a new audit in, there is none for a moment.
         if not alone and not found.is_dir():
             raise no_audit(found)
+        if not alone:
+            # Read now: drop_gone leaves an audit that's in use.
+            with contextlib.suppress(FileNotFoundError):
+                os.utime(checkout_of(found))
         yield
 
 
-# Next to each checkout's audit, the path of its checkout, so `run` can tell which checkouts are gone.
+# Next to each checkout's audit, the path of its checkout, so `run` can tell which checkouts are gone. Its time is
+# when the audit was last made or read.
 CHECKOUT = ".checkout"
+# How long a checkout's folder must be gone, and its audit unused, before `run` removes the audit. A folder can be
+# missing for a moment, as a worktree is renamed or a disk is not mounted yet: only one long gone is gone for good.
+GONE_SECONDS = 14 * 24 * 60 * 60
 
 
-def drop_gone(folder):
-    """Removes the audits of checkouts whose folder is gone, a worktree moved or removed: nothing else would, as the
-    data folder is kept for good. One a step holds stays, so no step loses the audit it reads. The lock files stay, as
-    another process may have one open: removed, a later one would lock a new file at the same path."""
+def checkout_of(found):
+    return found.with_name(f"{found.name}{CHECKOUT}")
+
+
+def gone_for_good(named, now):
+    """The checkout path in the marker [named] when that folder is missing and the audit unused for GONE_SECONDS, else
+    None. None too when another run removed the marker just now."""
+    try:
+        checkout, used = named.read_text(), named.stat().st_mtime
+    except FileNotFoundError:
+        return None
+    return checkout if now - used >= GONE_SECONDS and not Path(checkout).exists() else None
+
+
+def drop_gone(folder, now=None):
+    """Removes the audits of checkouts long gone, a worktree moved or removed: nothing else would, as the data folder
+    is kept for good. One a step holds stays, so no step loses the audit it reads. The lock files stay, as another
+    process may have one open: removed, a later one would lock a new file at the same path."""
     audits = folder / AUDITS
     if not audits.is_dir():
         return
     for named in sorted(audits.glob(f"*{CHECKOUT}")):
-        try:
-            checkout = named.read_text()
-        except FileNotFoundError:
-            # Another run removed it just now.
-            continue
-        if Path(checkout).exists():
+        if gone_for_good(named, now or time.time()) is None:
             continue
         found = named.with_suffix("")
         with open(lock_of(found), "a") as lock:
@@ -522,9 +539,13 @@ def drop_gone(folder):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 continue
+            # Again once held: the folder may be back, or a step may have read the audit before it let go.
+            checkout = gone_for_good(named, now or time.time())
+            if checkout is None:
+                continue
             shutil.rmtree(found, ignore_errors=True)
             named.unlink(missing_ok=True)
-        print(f"Removed the audit of {checkout}, a checkout that is gone")
+        print(f"Removed the audit of {checkout}, a checkout gone for {GONE_SECONDS // 86400} days")
 
 
 # What exit_on_signals turns into an exit: held back while an audit is swapped, so the swap is never cut in half.
@@ -570,7 +591,7 @@ def run(folder, test=AUDIT_TEST, gradle=None, shared=False, root=ROOT):
             raise SystemExit(f"ReadingsAudit wrote {len(wanted & wrote)} of {len(wanted)} songs; {dest} stays as it was")
         with audit_held(dest, alone=True):
             if not shared:
-                dest.with_name(f"{dest.name}{CHECKOUT}").write_text(str(Path(root).resolve()))
+                checkout_of(dest).write_text(str(Path(root).resolve()))
             swap(new, dest, job / "old")
     print(f"audit in {dest}")
 
