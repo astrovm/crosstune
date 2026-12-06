@@ -514,7 +514,7 @@ class LyricsLineSheetTest {
 
     @Test
     @Config(qualifiers = "w960dp-h540dp")
-    fun onATvTheRemoteLandedOnceAndMovedOffTheToolsIsLeftBeByALaterChange() {
+    fun onATvTheRemoteMovedOffTheToolsAfterLandingStaysThroughALaterChange() {
         outOfTouchMode {
             onSkyWithTheClockHeld(signedIn = true)
             val explain = hasText("Explain this line") and hasClickAction()
