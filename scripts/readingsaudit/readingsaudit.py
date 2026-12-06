@@ -598,14 +598,16 @@ def drop_gone(folder, now=None):
                 checkout = gone_for_good(named, now or time.time())
                 if checkout is None:
                     continue
-                # The marker goes last: a prune stopped before it is done again by the next run, and one stopped
-                # after it leaves only files drop_strays takes. Should the audit not all go, the marker stays, and
-                # the next run tries again.
+                # The audit first: should it not all go, the marker and its note stay, and the next run tries again.
+                # The marker before the note, so a prune stopped between them leaves no marker to count 14 days
+                # again, only files drop_strays takes. The lock file last of all: once it is gone, a run can take a
+                # new one at its path and make a new audit and marker there, so nothing of this checkout is touched
+                # after it.
                 if found.exists():
                     shutil.rmtree(found)
-                lock_of(found).unlink(missing_ok=True)
                 named.unlink(missing_ok=True)
                 named.with_suffix(MISSING).unlink(missing_ok=True)
+                lock_of(found).unlink(missing_ok=True)
         except OSError as problem:
             print(f"Could not look at the audit in {found}: {problem}", file=sys.stderr)
             continue
@@ -624,8 +626,9 @@ def drop_strays(audits):
             with lock_held(lock_of(stray), fcntl.LOCK_EX) as held:
                 if not held or stray.exists() or checkout_of(stray).exists():
                     continue
-                lock_of(stray).unlink(missing_ok=True)
+                # The lock file last, as in drop_gone.
                 checkout_of(stray).with_suffix(MISSING).unlink(missing_ok=True)
+                lock_of(stray).unlink(missing_ok=True)
         except OSError as problem:
             print(f"Could not look at {lock_of(stray)}: {problem}", file=sys.stderr)
 

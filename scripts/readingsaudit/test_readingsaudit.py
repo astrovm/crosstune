@@ -1394,6 +1394,53 @@ class PerCheckout(unittest.TestCase):
         self.said.assert_any_call(f"Could not look at {readingsaudit.lock_of(stray)}: not yours", file=sys.stderr)
         self.assertTrue(readingsaudit.lock_of(stray).exists())
 
+    def after_unlinking(self, lock, then):
+        """Path.unlink that runs [then] once, right after it removes [lock]."""
+        unlink, done = Path.unlink, []
+
+        def unlinking(path, *args, **kwargs):
+            unlink(path, *args, **kwargs)
+            if path == lock and not done:
+                done.append(path)
+                then()
+        return mock.patch.object(Path, "unlink", unlinking), done
+
+    def test_a_new_audit_made_once_a_prune_removed_the_lock_file_keeps_its_marker(self):
+        root, found = self.long_missing()
+        fake, _calls = fake_audit()
+
+        def new_audit():
+            root.mkdir()
+            self.run_audit(fake, root=root)
+        patch, done = self.after_unlinking(readingsaudit.lock_of(found), new_audit)
+        with patch:
+            readingsaudit.drop_gone(self.folder)
+        self.assertEqual(1, len(done))
+        self.assertEqual(["a", "b"], sorted(songs_in(found)))
+        self.assertEqual(str(root.resolve()), readingsaudit.checkout_of(found).read_text())
+
+    def test_a_note_made_once_the_sweep_removed_a_stray_lock_file_stays(self):
+        fake, _calls = fake_audit()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "one"
+        found = readingsaudit.audit_of(self.folder, root)
+        found.parent.mkdir(parents=True)
+        for stray in (readingsaudit.lock_of(found), self.missing_of(found)):
+            stray.write_text("")
+
+        def new_note():
+            # A run makes the audit, and once the checkout is missing, another run notes it.
+            root.mkdir()
+            self.run_audit(fake, root=root)
+            root.rmdir()
+            readingsaudit.drop_gone(self.folder)
+        patch, done = self.after_unlinking(readingsaudit.lock_of(found), new_note)
+        with patch:
+            readingsaudit.drop_strays(found.parent)
+        self.assertEqual(1, len(done))
+        self.assertTrue(found.is_dir())
+        self.assertTrue(readingsaudit.checkout_of(found).exists())
+        self.assertTrue(self.missing_of(found).exists())
+
     def test_an_unreadable_marker_is_said_and_the_run_goes_on(self):
         _root, found = self.long_missing()
         read_text = Path.read_text
