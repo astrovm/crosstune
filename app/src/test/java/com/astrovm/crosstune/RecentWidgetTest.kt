@@ -243,8 +243,10 @@ class RecentWidgetTest {
         shows("drawn with its cover") { "Technologic" in it }
         val before = coversAsked()
         prefs().edit().putBoolean("unrelated", true).commit()
-        // Read now, a read would see Recent as it was, before the next song, and one more read would follow it.
-        passes(STEP_MS)
+        // Android tells the widget's listener within the commit, and the widget reads on the main thread: once that's
+        // run all it has, any read the commit asked for has read Recent as it was, before the next song, and the next
+        // song's change can't be taken with it.
+        shadowOf(Looper.getMainLooper()).idle()
         saved("Robot Rock", "Daft Punk")
         shows("drawn with the next song") { "Robot Rock" in it }
         assertEquals("covers read once, for the next song", before + 1, coversAsked())
