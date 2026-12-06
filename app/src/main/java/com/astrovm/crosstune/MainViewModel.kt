@@ -5813,10 +5813,10 @@ internal class MainViewModel(
             val destination = destinationFor(entry)
             val url = urlForHistory(entry, destination) ?: return@launchKept
             val prepared = uiState.history.firstOrNull { it.link.url == entry.link.url }?.destinationLinks?.get(destination.key)
+            // What opens is the search kept because the matcher found nothing there.
+            val missed = prepared?.takeIf { it.missed }?.url?.forSharing() == url
             val service = destination.matchService
-            if (prepared != null && prepared.url.forSharing() == url && !prepared.exact && prepared.matchingEnabled && service != null &&
-                canBeMissing(service, entry.metadata)
-            ) {
+            if (missed && service != null && canBeMissing(service, entry.metadata)) {
                 return@launchKept openMissing(entry.metadata, entry.link, destination, url, finishAfterOpen)
             }
             effectChannel.send(opening(url, destination.packageName, finishAfterOpen, entry.metadata))

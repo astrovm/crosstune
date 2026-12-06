@@ -16,6 +16,12 @@ internal data class PreparedLink(
 ) {
     val lasting: Boolean get() = retry == null && olderMatcher == null
 
+    /**
+     * A search because the matcher looked and found nothing: not one an older matcher kept, which is looked up again and
+     * opens only when that lookup can't answer, as a search.
+     */
+    val missed: Boolean get() = !exact && matchingEnabled && olderMatcher == null
+
     fun canUseFor(exactMatch: Boolean): Boolean = if (lasting) matchingEnabled == exactMatch else exactMatch
 }
 
