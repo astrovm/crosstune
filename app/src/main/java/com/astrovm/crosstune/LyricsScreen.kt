@@ -219,8 +219,8 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     // Named by the app playing it, a song often comes without a cover, which is then found for the result.
     val cover = lyricsFor.artworkUrl ?: state.result?.takeIf { SongNames.same(it.title, lyricsFor.title) && SongNames.sameArtist(it.artist, lyricsFor.artist) }?.artworkUrl
     // What's open for the song is kept until it's another song. A song heard comes with no cover, which is found by its name
-    // after: the same song, so it neither closes a menu nor offers the timing again (Issue #1485).
-    val song = lyricsFor.copy(artworkUrl = null)
+    // after: the same song, so it neither closes a menu or the line open to study, nor offers the timing again (Issues #1485, #1490).
+    val song = lyricsFor.identity
     // The line open to study, over the words.
     var studying by rememberSaveable(song) { mutableStateOf<Int?>(null) }
     // The sheet about the whole song, open at what it means, its words to know, or its artist.
