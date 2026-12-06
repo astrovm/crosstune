@@ -451,7 +451,7 @@ class MainActivity : ComponentActivity() {
             val matcher = ExactMatcher(
                 client, cache = LookupCache(File(app.cacheDir, "queue_lookups.json"), lookupDispatcher),
                 missingForMs = MISSING_FOR_MS, timeoutMs = QUEUE_LOOKUP_MS, spotifyArtist = musicBrainz::spotifyArtist,
-                artistAliases = musicBrainz.matcherArtistAliases, linkedArtistIsrcs = musicBrainz::linkedArtistIsrcs
+                artistAliases = musicBrainz.matcherArtistAliases
             )
             return PlayQueue(
                 playbackFactory(app),
