@@ -191,6 +191,39 @@ class LyricsKeepScreenTest {
     }
 
     @Test
+    fun aSwipeBackToWhereItStartedOrOfJustAQuarterOfTheWidthSkipsNothing() {
+        val skips = mutableListOf<Boolean>()
+        composeRule.setContent {
+            CrosstuneTheme { LyricsScreen(state().copy(canSkipNext = true, canSkipPrevious = false), ScreenActions(onSkipSong = { skips += it })) }
+        }
+        val header = composeRule.onNodeWithTag(LYRICS_SONG_TAG)
+        fun left() = composeRule.onNodeWithText("River Road", useUnmergedTree = true).fetchSemanticsNode().positionInRoot.x
+        val place = left()
+        val width = header.fetchSemanticsNode().size.width
+        composeRule.mainClock.autoAdvance = false
+        // Toward the next song it follows the finger; back to where it started, it's no way to go, so it gives a quarter.
+        header.performTouchInput {
+            down(center)
+            moveBy(Offset(-viewConfiguration.touchSlop - 40f, 0f))
+            moveBy(Offset(40f, 0f))
+        }
+        assertEquals(place - 30f, left(), 0.5f)
+        header.performTouchInput { up() }
+        composeRule.mainClock.advanceTimeBy(1_000)
+        assertEquals(place, left(), 0.5f)
+        // Just a quarter of the way across is not yet far enough to skip.
+        header.performTouchInput {
+            down(center)
+            moveBy(Offset(-viewConfiguration.touchSlop - width / 4f, 0f))
+            up()
+        }
+        composeRule.mainClock.advanceTimeBy(1_000)
+        assertTrue(skips.isEmpty())
+        assertEquals(place, left(), 0.5f)
+        composeRule.mainClock.autoAdvance = true
+    }
+
+    @Test
     fun theWordsStopWatchingForAScreenReaderOnceTheyGo() {
         val manager = composeRule.activity.getSystemService(AccessibilityManager::class.java)
         val listeners = AccessibilityManager::class.java.getDeclaredField("mTouchExplorationStateChangeListeners").apply { isAccessible = true }
