@@ -12,7 +12,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onRoot
@@ -24,8 +26,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.requestFocus
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.awaitCancellation
@@ -677,6 +681,87 @@ class SingingTest {
         waitUntil { singing.hears > heard }
         composeRule.waitForIdle()
         assertFalse(shown(R.string.singing_model_offer))
+    }
+
+    private class ModelDownload {
+        val result = CompletableDeferred<Boolean>()
+        val finished = CompletableDeferred<Unit>()
+    }
+
+    private fun withPendingSpeechModelDownload(check: (ModelDownload) -> Unit) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        // The singing tests normally start in touch mode, where a button can't hold keyboard focus.
+        instrumentation.setInTouchMode(false)
+        try {
+            val download = ModelDownload()
+            singing.missing = true
+            singing.answer = { if (singing.missing) null else sung(SHIFT_MS) }
+            singing.fetched = {
+                download.result.await().also { succeeded ->
+                    singing.missing = !succeeded
+                    download.finished.complete(Unit)
+                }
+            }
+            openLyrics()
+            plays(positionMs = 1_000)
+            waitUntil { shown(R.string.singing_model_offer) }
+            composeRule.onNodeWithText(app.getString(R.string.singing_model_download)).performClick()
+            waitUntil { singing.fetches == 1 && model().uiState.singingModel == ModelOffer.FETCHING }
+            check(download)
+        } finally {
+            instrumentation.setInTouchMode(true)
+        }
+    }
+
+    private fun assertLateDownloadLeavesTheScreenAlone(download: ModelDownload, succeeded: Boolean, stays: SemanticsNodeInteraction) {
+        stays.requestFocus()
+        stays.assertIsFocused()
+        val hears = singing.hears
+        composeRule.runOnIdle { download.result.complete(succeeded) }
+        waitUntil { download.finished.isCompleted }
+        composeRule.waitForIdle()
+        assertNull(model().uiState.singingModel)
+        assertFalse(shown(R.string.singing_model_failed))
+        stays.assertIsFocused()
+        if (succeeded) {
+            // A restart can wait until the next lyric line before opening the microphone.
+            passes(3_500)
+            assertEquals(hears, singing.hears)
+        }
+    }
+
+    @Test
+    fun dismissingTheSpeechModelOfferWinsOverALateFailure() = withPendingSpeechModelDownload { download ->
+        composeRule.onNodeWithContentDescription(app.getString(R.string.singing_model_close)).performClick()
+        assertLateDownloadLeavesTheScreenAlone(download, false, composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button)))
+    }
+
+    @Test
+    fun dismissingTheSpeechModelOfferWinsOverALateSuccess() = withPendingSpeechModelDownload { download ->
+        composeRule.onNodeWithContentDescription(app.getString(R.string.singing_model_close)).performClick()
+        assertLateDownloadLeavesTheScreenAlone(download, true, composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button)))
+        assertFalse(singing.missing)
+    }
+
+    @Test
+    fun leavingLyricsWinsOverALateSpeechModelFailure() = withPendingSpeechModelDownload { download ->
+        composeRule.runOnIdle { model().dismissLyrics() }
+        val label = app.getString(R.string.lyrics_button)
+        val lyrics = hasText(label) or hasContentDescription(label)
+        assertLateDownloadLeavesTheScreenAlone(download, false, composeRule.onAllNodes(lyrics)[0])
+        assertNull(model().uiState.lyricsFor)
+    }
+
+    @Test
+    fun changingSongsWinsOverALateSpeechModelFailure() = withPendingSpeechModelDownload { download ->
+        val next = MusicMetadata("Next", "Other band")
+        composeRule.runOnIdle {
+            playback.onThePhone = Heard.Song(next, null)
+            playback.playing.value = null
+        }
+        waitUntil { model().uiState.lyricsFor == next }
+        assertLateDownloadLeavesTheScreenAlone(download, false, composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button)))
+        assertEquals(next, model().uiState.lyricsFor)
     }
 
     @Test
