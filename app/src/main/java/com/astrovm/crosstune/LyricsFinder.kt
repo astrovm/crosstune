@@ -346,11 +346,13 @@ private fun List<LyricLine>.withLettersOf(lrc: List<String>): List<LyricLine> {
     if (accented.isEmpty()) return this
     val places = NetEaseSpellingPlaces(sung, forms, accented)
     val distinctLines = lrcWords.distinct()
+    val sameLineCount = size == lrcWords.size
     val byLine = matches.map { line -> line.map { it.value.lowercase() } }
     val words = byLine.flatten()
     var at = 0
     return mapIndexed { index, line ->
-        val paired = places.pair(byLine[index], distinctLines)
+        val atPlace = if (sameLineCount) lrcWords[index] else null
+        val paired = places.pair(byLine[index], atPlace, distinctLines)
         val repairs = buildMap {
             for ((inLine, match) in matches[index].withIndex()) {
                 val spelling = places.accentAt(words, at++, paired?.spellingAt(inLine))
@@ -439,15 +441,18 @@ private class NetEaseSpellingPlaces(
         if (size < 2) add(word)
     }
 
-    /** Use a whole line with at least three shared words. A tie is not enough to place a spelling. */
-    fun pair(words: List<String>, lrc: List<List<String>>): NetEaseLinePair? {
+    /** Use at least three shared words. A compatible line at this place wins over a repeat elsewhere. */
+    fun pair(words: List<String>, atPlace: List<String>?, lrc: List<List<String>>): NetEaseLinePair? {
         if (words.size < MIN_NETEASE_PAIRED_WORDS) return null
+        return atPlace?.let { pairWith(words, it) } ?: pairElsewhere(words, lrc)
+    }
+
+    /** With no match at this place, prefer an exact line elsewhere but don't break ties. */
+    private fun pairElsewhere(words: List<String>, lrc: List<List<String>>): NetEaseLinePair? {
         var best: NetEaseLinePair? = null
         var shared = 0
         for (line in lrc) {
-            if (line.size < MIN_NETEASE_PAIRED_WORDS) continue
             val paired = pairWith(words, line) ?: continue
-            // All words on both lines is stronger than one line missing a word.
             val score = when {
                 paired.shift != 0 -> minOf(words.size, line.size)
                 paired.gap == words.size -> words.size + 1
@@ -463,6 +468,7 @@ private class NetEaseSpellingPlaces(
     }
 
     private fun pairWith(words: List<String>, line: List<String>): NetEaseLinePair? {
+        if (line.size < MIN_NETEASE_PAIRED_WORDS) return null
         fun shares(yrc: Int, lrc: Int) = words[yrc] in forms.getValue(line[lrc])
         return when (line.size - words.size) {
             0 -> sameLengthPair(line) { shares(it, it) }

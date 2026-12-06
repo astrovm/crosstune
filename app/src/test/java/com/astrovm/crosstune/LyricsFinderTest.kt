@@ -1876,6 +1876,22 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun netEaseKeepsEachRepeatedLineSpelledAsItIsSungEvenWithAMissingWord() {
+        netEaseSpellingLines(
+            "[00:10.00]Dime que sí voy ahora\n[00:14.00]Dime que si no voy ahora",
+            "Dime que si voy ahora", "Dime que si voy ahora"
+        )
+        assertEquals("Dime que sí voy ahora\nDime que si voy ahora", words(song))
+        netEaseSpellingLines(
+            "[00:10.00]Dime que si no voy ahora\n[00:14.00]Dime que sí voy ahora",
+            "Dime que si voy ahora", "Dime que si voy ahora"
+        )
+        assertEquals("Dime que si voy ahora\nDime que sí voy ahora", words(song))
+        netEaseSpellingLines("[00:10.00]Dime si voy\n[00:14.00]Dime sí voy", "Dime si voy", "Dime si voy")
+        assertEquals("Dime si voy\nDime sí voy", words(song))
+    }
+
+    @Test
     fun netEaseUsesThePairedLineWhenOnlyTheTimedCopyHasAnExtraWord() {
         netEaseSpellingLines(
             "[00:10.00]Seguro canta que sí voy hoy\n[00:14.00]Dime si voy",
@@ -1901,11 +1917,23 @@ class LyricsFinderTest {
 
     @Test
     fun netEasePrefersAWholeLineToOneWithAnExtraWord() {
+        // With different line counts, a line's position isn't enough to place it.
         netEaseSpellingLines(
             "[00:10.00]Dime que si no voy ahora\n[00:14.00]Dime que sí voy ahora\n[00:18.00]Dice que si voy ahora",
             "Dime que si voy ahora"
         )
         assertEquals("Dime que sí voy ahora", words(song))
+    }
+
+    @Test
+    fun netEaseLooksElsewhereWhenTheLineAtItsPlaceDoesNotMatch() {
+        netEaseSpellingLines(
+            "[00:10.00]Nada cambia por la noche\n[00:14.00]Dime sí voy\n[00:18.00]Hoy dime si voy otra vez",
+            "Dime si voy", "Nada cambia por la noche", "Hoy dime si voy otra vez"
+        )
+        assertEquals("Dime sí voy\nNada cambia por la noche\nHoy dime si voy otra vez", words(song))
+        netEaseSpellingLines("[00:10.00]Si voy\n[00:14.00]Dime sí voy", "Dime si voy", "Si voy")
+        assertEquals("Dime sí voy\nSi voy", words(song))
     }
 
     @Test
