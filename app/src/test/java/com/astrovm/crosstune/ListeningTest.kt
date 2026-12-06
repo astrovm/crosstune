@@ -2423,7 +2423,8 @@ class ListeningTest {
         val saved = HistoryStore(prefs()).load().first()
         assertEquals(MusicMetadata("Demo", "Band", artworkUrl = "https://example.com/demo.jpg"), saved.metadata)
         assertEquals(null, saved.link.service)
-        // Shazam's cover is enough; nothing else is looked up.
+        // Shazam's cover is enough; nothing else is looked up. The card asks for the cover once it's shown.
+        waitUntil(TIMEOUT_MS) { fake.requestedUrls.any { it.toHttpUrl().host == "example.com" } }
         assertEquals(listOf("amp.shazam.com", "example.com"), fake.requestedUrls.map { it.toHttpUrl().host }.distinct())
     }
 
