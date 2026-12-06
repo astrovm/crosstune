@@ -80,6 +80,18 @@ class HeardReadingsTest {
     }
 
     @Test
+    fun aKeptReadingOnlyChangesAgainWithAClearWinner() {
+        val kept = lines.indices.map { HeardReading(it, 0, "明日", "あした", "あす") }
+        val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), kept, table)
+        val first = checkNotNull(plan.inWindow(timed, 0, 20_000))
+        val weak = checkNotNull(first.decode { _, silence -> if (silence) floatArrayOf(-20f, -20f) else floatArrayOf(-19f, -20f) })
+        assertEquals(kept, plan.heard(weak))
+        val second = checkNotNull(plan.inWindow(timed, 20_000, 40_000))
+        val strong = checkNotNull(second.decode { _, _ -> floatArrayOf(-15f, -20f) })
+        assertEquals(emptyList<HeardReading>(), plan.heard(strong))
+    }
+
+    @Test
     fun humanRubyWinsEvenWhenItAgreesAndKeepsOtherWordsOnTheSameLine() {
         val line = Readings.readAs(tomorrow.parts + listOf(Ruby(" "), Ruby("身体", "しんたい")))
         val reading = HeardReading(0, 0, "明日", "あした", "あす")

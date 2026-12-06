@@ -196,10 +196,11 @@ internal class HeardReadingPlan(
             val (text, word) = group
             val totals = word.options.indices.map { i -> votes.sumOf { it.value[i].toDouble() } }
             val order = totals.indices.sortedByDescending { totals[it] }
+            if (totals[order[0]] - totals[order[1]] < MARGIN) continue
             val best = word.options[order[0]]
             for (i in lines.indices.filter { lines[it] == text && word in words[it] }) {
                 reconsidered += i to word.start
-                if (totals[order[0]] - totals[order[1]] >= MARGIN && best != Readings.hiragana(word.before)) {
+                if (best != Readings.hiragana(word.before)) {
                     updated += HeardReading(i, word.start, word.text, word.before, best)
                 }
             }
