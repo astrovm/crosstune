@@ -375,6 +375,64 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    fun aGuestMarkedInStyledLettersIsCutAsInPlainOnes() {
+        // Issue #1472: a styled letter takes two UTF-16 letters, and reads as its plain one, in credits and titles.
+        for (marker in listOf("𝐟𝐞𝐚𝐭.", "𝑓𝑒𝑎𝑡.", "𝖿𝖾𝖺𝗍.", "𝐟𝐭.", "𝘧𝘵.", "𝗳𝗲𝗮𝘁𝘂𝗿𝗶𝗻𝗴")) {
+            assertEquals(marker, "Fake Band", SongNames.withoutGuests("Fake Band $marker Corvo"))
+            assertEquals(marker, "Fake Song", SongNames.withoutFeaturing("Fake Song ($marker Corvo)"))
+            assertEquals(marker, "Fake Song", SongNames.withoutFeaturing("Fake Song $marker Corvo"))
+            assertEquals(marker, listOf("Fake Band", "Corvo"), SongNames.artistNames("Fake Band $marker Corvo"))
+        }
+        // "with" is no marker, styled or plain.
+        for (with in listOf("with", "𝐰𝐢𝐭𝐡", "𝑤𝑖𝑡ℎ", "𝗐𝗂𝗍𝗁")) {
+            assertEquals(with, "Fake Band $with Corvo", SongNames.withoutGuests("Fake Band $with Corvo"))
+            assertEquals(with, "Fake Song $with Corvo", SongNames.withoutFeaturing("Fake Song $with Corvo"))
+            assertEquals(with, listOf("Fake Band $with Corvo"), SongNames.artistNames("Fake Band $with Corvo"))
+        }
+        // Styled and plain letters mixed, in the names and in the marker; what's left is as written.
+        assertEquals("𝐅𝐚𝐤𝐞 Band", SongNames.withoutGuests("𝐅𝐚𝐤𝐞 Band f𝐞a𝐭. 𝐂𝐨𝐫𝐯𝐨"))
+        assertEquals(listOf("𝐅𝐚𝐤𝐞 Band", "𝐂𝐨𝐫𝐯𝐨"), SongNames.artistNames("𝐅𝐚𝐤𝐞 Band f𝐞a𝐭. 𝐂𝐨𝐫𝐯𝐨"))
+        assertEquals("𝐅𝐚𝐤𝐞 Song𝟗", SongNames.withoutFeaturing("𝐅𝐚𝐤𝐞 Song （𝐟𝐭. 𝐂𝐨𝐫𝐯𝐨）𝟗"))
+        // A styled word that only starts as the marker does is a name.
+        assertEquals(listOf("𝐅𝐓𝐈𝐒𝐋𝐀𝐍𝐃"), SongNames.artistNames("𝐅𝐓𝐈𝐒𝐋𝐀𝐍𝐃"))
+        // Every cut and split lands between [text]'s characters: no half of a pair is left.
+        val written = listOf(
+            SongNames.withoutGuests("🎸 𝐁𝐚𝐧𝐝 𝐟𝐞𝐚𝐭. 🎸"), SongNames.withoutFeaturing("🎸𝐒𝐨𝐧𝐠 (𝐟𝐭. 🎸)🎸"), SongNames.withoutGuests("𝐁𝐚𝐧𝐝 ™ 𝐟𝐭. ﬀ"),
+        ) + SongNames.artistNames("🎸𝐁＆🎸 𝐟𝐭. 𝐂")
+        assertEquals(listOf("🎸 𝐁𝐚𝐧𝐝", "🎸𝐒𝐨𝐧𝐠🎸", "𝐁𝐚𝐧𝐝 ™", "🎸𝐁", "🎸", "𝐂"), written)
+        for (text in written) assertTrue(text, text.indices.all { at -> wholeLetter(text, at) })
+    }
+
+    /** Whether the letter at [at] in [text] is no half of a pair whose other half isn't there. */
+    private fun wholeLetter(text: String, at: Int) = when {
+        text[at].isHighSurrogate() -> text.getOrNull(at + 1)?.isLowSurrogate() == true
+        text[at].isLowSurrogate() -> text.getOrNull(at - 1)?.isHighSurrogate() == true
+        else -> true
+    }
+
+    @Test
+    fun aGuestMarkerSetOffByANoBreakSpaceIsCutAsByASpace() {
+        // U+00A0, a no-break space, reads as a space whether it's read as itself or as NFKC reads it.
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band\u00A0feat.\u00A0Corvo"))
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band\u00A0ｆｅａｔ．\u00A0Corvo"))
+        assertEquals("Fake Song", SongNames.withoutFeaturing("Fake Song\u00A0feat.\u00A0Corvo"))
+        assertEquals("Fake Song", SongNames.withoutFeaturing("Fake Song\u00A0（feat.\u00A0Corvo）"))
+        assertEquals(listOf("Fake Band", "Corvo"), SongNames.artistNames("Fake Band\u00A0ft.\u00A0Corvo"))
+    }
+
+    @Test
+    fun aWideBracketThatEndsTheTextOpensNoGuest() {
+        // Nothing, or only spaces, after a wide bracket: there's no marker to read, and the text stays.
+        for (text in listOf("Fake Band （", "Fake Band ［", "Fake Band （\u3000", "Fake Band （ ", "ｆｅａｔ． （")) {
+            assertEquals(text, text, SongNames.withoutGuests(text))
+            assertEquals(text, text, SongNames.withoutFeaturing(text))
+        }
+        // A guest's bracket that never closes is no guest's, as "Fake Band (feat" isn't.
+        assertEquals("Fake Band (feat", SongNames.withoutGuests("Fake Band (feat"))
+        assertEquals("Fake Band （feat", SongNames.withoutGuests("Fake Band （feat"))
+    }
+
+    @Test
     fun aWideBracketInAGuestsNameIsPartOfTheGuest() {
         // A wide bracket wraps a guest only when the marker opens it; after the marker it's the guest's own.
         assertEquals("Fake Band", SongNames.withoutGuests("Fake Band feat. 나비（NAVi）"))

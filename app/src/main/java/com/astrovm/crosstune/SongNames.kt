@@ -36,50 +36,40 @@ internal object SongNames {
      * video's title has it, "Despacito ft. Daddy Yankee", though not "6 ft. Under", up to the spaces before the next tag
      * or the end. Read in code as the pattern `\s*[(\[]\s*(?:feat|ft|featuring)\b[^()\[\]]*[)\]]|(?<!\d)\s+(?:feat\.?|ft\.?|
      * featuring)\s+[^()\[\]]*?(?=\s*[(\[]|$)` read it, from the left, as that pattern read on to the next bracket from
-     * each place, and took time squared on a long title. A guest marked in wide letters, "ｆｅａｔ．" or "（feat. Guest）",
-     * is cut too (Issue #1471), and what's left is as written.
+     * each place, and took time squared on a long title. A guest marked in wide or styled letters, "ｆｅａｔ．", "（feat. Guest）"
+     * or "𝐟𝐞𝐚𝐭.", is cut too (Issues #1471 and #1472), and what's left is as written.
      */
     fun withoutFeaturing(title: String): String = withoutGuestsIn(title, credit = false)
 
     /** [credit] without its guests, as [withoutFeaturing], but a credit has no feet: "112 feat. Guest" is 112's (Issue #1430). */
     fun withoutGuests(credit: String): String = withoutGuestsIn(credit, credit = true)
 
-    /** [text] without its guests, read [eachNarrow] and cut as written: a [credit]'s or a title's. */
-    private fun withoutGuestsIn(text: String, credit: Boolean): String =
-        CutTitle(guestBracketsOnly(text, eachNarrow(text))).apply { cutEach(CutTitle.ALL) { at, word -> guestEnd(this, at, word, credit) } }.keptOf(text)
+    /** [text] without its guests, found in its [NarrowText] reading and cut as written: a [credit]'s or a title's. */
+    private fun withoutGuestsIn(text: String, credit: Boolean): String {
+        val narrow = NarrowText(text)
+        return narrow.kept(CutTitle(guestBracketsOnly(narrow)).apply { cutEach(CutTitle.ALL) { at, word -> guestEnd(this, at, word, credit) } })
+    }
 
     /**
-     * [text] with each letter as NFKC reads it alone, where that is one letter: a wide "ｆｅａｔ．" as "feat.", "（" as "(",
-     * a wide space as a space. One NFKC reads as more, as "™", stays, so each place is the same place in [text], and a
-     * cut or a split read on this is made on [text] as written. Text NFKC leaves as it is comes back as it is.
+     * [narrow]'s reading with each bracket it made of a wide one written as in its text again, but one that opens a guest,
+     * "（ｆｅａｔ． Guest）", and the one that closes it. A wide bracket after the marker is part of the guest's name,
+     * "feat. 나비（NAVi）", which is cut with it, as before wide letters were read. No character NFKC reads as a bracket
+     * takes two letters, so each one put back takes the one place it was read in.
      */
-    private fun eachNarrow(text: String): String =
-        if (Normalizer.isNormalized(text, Normalizer.Form.NFKC)) text else String(CharArray(text.length) { narrowLetter(text[it]) })
-
-    /** [letter] as NFKC reads it alone, where that is one letter. Below U+00A0 NFKC changes nothing, so it isn't asked. */
-    private fun narrowLetter(letter: Char): Char =
-        if (letter < FIRST_WIDE) letter else Normalizer.normalize(letter.toString(), Normalizer.Form.NFKC).singleOrNull() ?: letter
-
-    private const val FIRST_WIDE = '\u00A0'
-
-    /**
-     * [read], [credit] read [eachNarrow], with each bracket it made of a wide one written as in [credit] again, but one
-     * that opens a guest, "（ｆｅａｔ． Guest）", and the one that closes it. A wide bracket after the marker is part of
-     * the guest's name, "feat. 나비（NAVi）", which is cut with it, as before wide letters were read.
-     */
-    private fun guestBracketsOnly(credit: String, read: String): String {
-        if (read === credit) return credit
+    private fun guestBracketsOnly(narrow: NarrowText): String {
+        val read = narrow.read
         val letters = read.toCharArray()
         val opened = ArrayDeque<Boolean>()
         for (at in letters.indices) {
             val bracket = letters[at]
-            if (bracket == credit[at]) continue
+            val written = narrow.text[narrow.start(at)]
+            if (bracket == written) continue
             val wraps = when (bracket) {
                 in TAG_OPENS -> opensGuest(read, at + 1).also(opened::addLast)
                 in TAG_CLOSES -> opened.removeLastOrNull() == true
                 else -> true
             }
-            if (!wraps) letters[at] = credit[at]
+            if (!wraps) letters[at] = written
         }
         return String(letters)
     }
@@ -384,16 +374,11 @@ internal object SongNames {
 
     /** Each name in a credit, split on the separators services use between them, wide ones too, as "＆" or "ｆｅａｔ．". */
     fun artistNames(credit: String): List<String> {
-        val read = eachNarrow(credit)
-        val names = if (read === credit) credit.split(artistSeparator) else splitAsRead(credit, read)
-        return names.map { it.trim() }.filter { it.isNotEmpty() }
-    }
-
-    /** [credit] split where [read], the same places read [eachNarrow], has a separator. */
-    private fun splitAsRead(credit: String, read: String): List<String> {
-        val ends = artistSeparator.matchesIn(read).map { it.range }.toList()
+        // Found in the credit's NarrowText reading, and split from the credit as written.
+        val narrow = NarrowText(credit)
+        val ends = artistSeparator.matchesIn(narrow.read).map { it.range }.toList()
         val starts = listOf(0) + ends.map { it.last + 1 }
-        return starts.mapIndexed { index, start -> credit.substring(start, ends.getOrNull(index)?.first ?: credit.length) }
+        return starts.mapIndexed { index, start -> narrow.written(start, ends.getOrNull(index)?.first ?: narrow.read.length).trim() }.filter { it.isNotEmpty() }
     }
 
     /** The same name, whatever punctuation, spacing, accents or case write it. */

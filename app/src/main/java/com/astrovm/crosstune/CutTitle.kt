@@ -242,8 +242,8 @@ internal class CutTitle(private val title: String) {
 
     override fun toString() = before(cuts)
 
-    /** What's left, read from [text] as written, which has a letter in each place the title has. */
-    fun keptOf(text: String): String = buildString { for (place in 0 until end) if (cutBy[place] == KEPT) append(text[place]) }
+    /** Whether no cut took the letter at [place]. */
+    fun isKept(place: Int) = cutBy[place] == KEPT
 
     companion object {
         /** [cutEach] looks at the whole title. */
