@@ -41,7 +41,12 @@ internal data class MusicMetadata(
      */
     val explicit: Boolean? = null,
     /** An album link's barcode, when its service gives it, as Deezer does: the edition itself, which TIDAL looks up. */
-    val upc: String? = null
+    val upc: String? = null,
+    /**
+     * Whether the link says its album's edition but it couldn't be read, as when Spotify's embed page failed, or Recent
+     * has it from before editions counted: no answer yet, unlike an album whose service doesn't say. See [explicit].
+     */
+    val editionUnread: Boolean = false
 ) {
     val instrumentalAlbum: String? = album?.takeIf(SongNames::albumOfInstrumentals)
 }
