@@ -1849,6 +1849,13 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun aOneLetterCapitalThatLostItsAccentedLetterKeepsOnlyItsFirstCapital() {
+        // "Él" written "L": one capital is no word in capitals, so it reads "Él", not "ÉL".
+        netEaseLostAccents("[10000,3000](10000,600,0)L (10600,600,0)canta, (11200,600,0)yo (11800,600,0)no", "[00:10.00]Él canta, yo no")
+        assertEquals("Él canta, yo no", words(song))
+    }
+
+    @Test
     fun onlyWholeSungWordsOfNetEaseAreRespelledAndOnlyFromItsSungLines() {
         // A tag and a credit name "Åse", but no line sings it. The lines write the accent of "raboté" apart from its letter.
         val lines = "[ar: Åse]\n[00:01.00]作曲 : Åse\n[00:10.00]Wir machen das\n[00:14.00]Maß und groß\n[00:18.00]Hey iPhöne rabote\u0301"
