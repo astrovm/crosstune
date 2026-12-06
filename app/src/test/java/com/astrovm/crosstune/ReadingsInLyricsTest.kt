@@ -108,6 +108,15 @@ class ReadingsInLyricsTest {
     }
 
     @Test
+    fun theWordCardLooksUpADigitCountAndItsCounterTogether() {
+        lyricsText = "約２１人が集まる\n何人来るかな"
+        openSong()
+        openWord("約２１人が集まる", "２１人", rubyPiece = "人")
+        waitUntil { composeRule.onAllNodes(hasText("21nin")).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil { composeRule.onAllNodes(hasText("[21人]")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
     fun theCopulaIsATappableWordInLyrics() {
         lyricsText = "無駄だから\n時代ですから"
         openSong()
