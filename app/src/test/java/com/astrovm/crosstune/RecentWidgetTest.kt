@@ -99,7 +99,11 @@ class RecentWidgetTest {
         }
     }
 
-    /** Where the widget reads, one thing at a time, knowing whether one is still going. */
+    /**
+     * Where the widget reads, one thing at a time, knowing whether one is still going. [going] counts only what runs here:
+     * a cover is read and downloaded on `Dispatchers.IO` and OkHttp's own threads (`ArtworkLoader`), so it's 0 while a
+     * cover loads. A test with covers waits for the download itself, in the fake's handler.
+     */
     private class Reads : Executor {
         private val thread = Executors.newSingleThreadExecutor()
         val going = AtomicInteger()
