@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -45,6 +46,7 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -700,5 +702,22 @@ class LyricsMenusOnTvTest {
         assertEquals(1, focusedNodes().size)
         // Up from the bar, which is what is above it, and not the screen's Dismiss at the far corner, where focus lands when nothing hands it on.
         rule.onNodeWithText(string(R.string.follow_turn_on)).assertIsFocused()
+    }
+
+    /** The color the text of a captured node is drawn in: after the background, the one most of its pixels have. */
+    private fun Bitmap.ink(): Int {
+        val pixels = IntArray(width * height)
+        getPixels(pixels, 0, width, 0, 0, width, height)
+        return pixels.toList().groupingBy { it }.eachCount().entries.sortedByDescending { it.value }[1].key
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-xxhdpi")
+    fun theDueCountOnPracticeIsDrawnInTheAccentAndTheLinesCountIsNot() {
+        show()
+        open(R.string.lyrics_study)
+        val due = rule.onNodeWithText(app.getString(R.string.practice_due, 1), useUnmergedTree = true).captureToImage().asAndroidBitmap()
+        val count = rule.onNodeWithText("1", useUnmergedTree = true).captureToImage().asAndroidBitmap()
+        assertNotEquals(count.ink(), due.ink())
     }
 }

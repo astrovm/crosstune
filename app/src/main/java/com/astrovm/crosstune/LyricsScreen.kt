@@ -886,7 +886,7 @@ private fun BarTools(
         }
         // Putting the words in time needs to know where the song is, and words timed by ear time themselves.
         if (state.lyricLines.isNotEmpty() && state.following != null && !state.lyricsTimedByEar) {
-            LitButton(syncing, R.drawable.ic_timer, stringResource(R.string.lyrics_sync), onClick = onSync)
+            LitButton(syncing, R.drawable.ic_timer, stringResource(R.string.lyrics_sync), modifier = Modifier, onClick = onSync)
         }
         SyncSource(state, actions)
     }
@@ -1100,10 +1100,10 @@ internal fun WordsOptions(
     val readings = (script == Script.JAPANESE || script == Script.CHINESE) && learning.showsAs == WordsAs.WRITTEN
     LayerChips(learning, actions, readings)
     if (script == Script.JAPANESE && (learning.romanized || learning.showsAs == WordsAs.LATIN)) {
-        MenuSwitch(R.string.lyrics_romaji_typed, learning.romajiTyped, style = MaterialTheme.typography.bodyMedium, onChange = actions.onRomajiTypedChange)
+        MenuSwitch(R.string.lyrics_romaji_typed, learning.romajiTyped, icon = null, style = MaterialTheme.typography.bodyMedium, modifier = Modifier, onChange = actions.onRomajiTypedChange)
     }
     if (script == Script.JAPANESE && learning.showsAs == WordsAs.KANA) {
-        MenuSwitch(R.string.lyrics_katakana_as_hiragana, learning.katakanaAsHiragana, style = MaterialTheme.typography.bodyMedium, onChange = actions.onKatakanaAsHiraganaChange)
+        MenuSwitch(R.string.lyrics_katakana_as_hiragana, learning.katakanaAsHiragana, icon = null, style = MaterialTheme.typography.bodyMedium, modifier = Modifier, onChange = actions.onKatakanaAsHiraganaChange)
     }
     underLayers()
     WordsSizes(learning, actions, centered, readings && learning.readings, folded, last, more)
@@ -1266,7 +1266,7 @@ private fun LayerChip(layer: ChipLayer, stackedSize: TextUnit?, modifier: Modifi
         .semantics { contentDescription = description }
     CompositionLocalProvider(LocalContentColor provides if (layer.on) colors.onSecondaryContainer else colors.onSurfaceVariant) {
         if (stackedSize != null) {
-            StackedWords({ layer.glyph(MaterialTheme.typography.labelLarge) }, layer.label, stackedSize, chip)
+            StackedWords({ layer.glyph(MaterialTheme.typography.labelLarge) }, layer.label, stackedSize, chip, after = {})
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = chip.padding(horizontal = CHIP_SIDE_PADDING, vertical = 8.dp)) {
                 // At least an icon's height, and taller with a letter at a large font, which a fixed height cuts off.
@@ -1282,7 +1282,7 @@ private fun LayerChip(layer: ChipLayer, stackedSize: TextUnit?, modifier: Modifi
  * stacks one under the other line up on the glyphs' left edge and the labels'. The label is [size], the one its whole stack shares. [after] goes behind the label.
  */
 @Composable
-private fun StackedWords(glyph: @Composable () -> Unit, label: String, size: TextUnit, modifier: Modifier, after: @Composable () -> Unit = {}) {
+private fun StackedWords(glyph: @Composable () -> Unit, label: String, size: TextUnit, modifier: Modifier, after: @Composable () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(STACKED_GAP), modifier = modifier.padding(horizontal = STACKED_GAP, vertical = 8.dp)) {
         // An icon's room whatever the glyph is, so the labels start at one place; a letter keeps its size at any font, as an icon
         // does, so a large font's room goes to the label, which is what the words are.
@@ -1357,7 +1357,7 @@ private fun StudyMenu(open: Boolean, state: UiState, actions: ScreenActions, onC
         val song = state.lyricsFor
         val here = if (song == null) emptyList() else state.savedLines.filter { it.isOf(song) }
         if (here.isNotEmpty()) {
-            MenuAction(R.drawable.ic_playlist_add, R.string.choose_lines, trailing = here.size.toString()) {
+            MenuAction(R.drawable.ic_playlist_add, R.string.choose_lines, trailing = here.size.toString(), accent = false, modifier = Modifier) {
                 onClose()
                 onChooseLines(false)
             }
@@ -1369,13 +1369,14 @@ private fun StudyMenu(open: Boolean, state: UiState, actions: ScreenActions, onC
             R.drawable.ic_play, R.string.practice_song,
             trailing = if (due > 0) stringResource(R.string.practice_due, due) else null,
             accent = true,
+            modifier = Modifier,
         ) {
             onClose()
             if (practisable.isEmpty()) onChooseLines(true) else actions.onPractiseSong()
         }
         // Chords are learned like lines are, so they're switched on here.
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        MenuSwitch(R.string.lyrics_chords, state.chords.on, R.drawable.ic_chords, modifier = Modifier.focusRequester(last), onChange = actions.onChordsChange)
+        MenuSwitch(R.string.lyrics_chords, state.chords.on, R.drawable.ic_chords, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.focusRequester(last), onChange = actions.onChordsChange)
     }
 }
 
@@ -1789,7 +1790,7 @@ private fun VisualsButton(on: Boolean, selected: Boolean, hears: Boolean, modifi
 
 /** A button in the bar, lit while what it does is on. */
 @Composable
-private fun LitButton(on: Boolean, icon: Int, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun LitButton(on: Boolean, icon: Int, description: String, modifier: Modifier, onClick: () -> Unit) {
     val background by animateColorAsState(if (on) MaterialTheme.colorScheme.primary else Color.Transparent, label = "button background")
     val tint by animateColorAsState(if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, label = "button tint")
     IconButton(onClick = onClick, modifier = modifier.semantics { selected = on }) {
@@ -1809,7 +1810,7 @@ private fun VisualsMenu(open: Boolean, state: UiState, actions: ScreenActions, o
     MenuCard("lyrics-visuals-options") {
         // Without the microphone they can't hear the music, so they don't move to it.
         if (!state.visualsPlay.hears) {
-            MenuAction(R.drawable.ic_recognize_off, R.string.fix_mic_title) {
+            MenuAction(R.drawable.ic_recognize_off, R.string.fix_mic_title, trailing = null, accent = false, modifier = Modifier) {
                 onClose()
                 actions.onVisualsChange(true)
             }
@@ -1843,19 +1844,19 @@ private fun VisualsMenu(open: Boolean, state: UiState, actions: ScreenActions, o
         }
         VisualsChangeRow(state.visualsSettings.changeMs, actions.onVisualsChangeEveryChange, modifier = Modifier.fillMaxWidth(), inset = 0.dp, icon = R.drawable.ic_timer)
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        MenuAction(R.drawable.ic_skip_next, R.string.visuals_next) {
+        MenuAction(R.drawable.ic_skip_next, R.string.visuals_next, trailing = null, accent = false, modifier = Modifier) {
             onClose()
             actions.onNextVisual()
         }
-        MenuAction(R.drawable.ic_visibility_off, R.string.visuals_drop) {
+        MenuAction(R.drawable.ic_visibility_off, R.string.visuals_drop, trailing = null, accent = false, modifier = Modifier) {
             onClose()
             actions.onDropVisual()
         }
-        MenuAction(R.drawable.ic_visuals, R.string.visuals_only) {
+        MenuAction(R.drawable.ic_visuals, R.string.visuals_only, trailing = null, accent = false, modifier = Modifier) {
             onClose()
             onOnlyVisuals()
         }
-        MenuAction(R.drawable.ic_close, R.string.visuals_hide, modifier = Modifier.focusRequester(last)) {
+        MenuAction(R.drawable.ic_close, R.string.visuals_hide, trailing = null, accent = false, modifier = Modifier.focusRequester(last)) {
             onClose()
             actions.onVisualsChange(false)
         }
@@ -1880,7 +1881,7 @@ private fun MenuCard(tag: String, vertical: Dp = 8.dp, content: @Composable () -
 
 /** One thing a card can do, with what it leads to on the right when there is any. */
 @Composable
-private fun MenuAction(@DrawableRes icon: Int, @StringRes label: Int, trailing: String? = null, accent: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun MenuAction(@DrawableRes icon: Int, @StringRes label: Int, trailing: String?, accent: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier.fillMaxWidth().ringRoom { heightIn(min = 48.dp).clickable(onClick = onClick) }
@@ -1902,7 +1903,7 @@ private fun MenuAction(@DrawableRes icon: Int, @StringRes label: Int, trailing: 
 
 /** A setting in a card, switched as soon as it changes, and the card stays open. */
 @Composable
-internal fun MenuSwitch(@StringRes label: Int, on: Boolean, @DrawableRes icon: Int? = null, style: TextStyle = MaterialTheme.typography.bodyLarge, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
+internal fun MenuSwitch(@StringRes label: Int, on: Boolean, @DrawableRes icon: Int?, style: TextStyle, modifier: Modifier, onChange: (Boolean) -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier.fillMaxWidth().ringRoom { heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange) }

@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -131,5 +132,16 @@ class LayerChipLookTest {
         val chip = composeRule.named(translation).captureToImage().asAndroidBitmap()
         // In a stack the icon is 12 dp from the chip's start, in a box of 24 dp, and the label starts 12 dp after that.
         assertTrue(chip.hasIn(host.colors.onSurfaceVariant.toArgb(), 3, 12, 36, 8, 40))
+    }
+
+    @Test
+    @Config(qualifiers = "en-w1000dp-h800dp-mdpi")
+    fun theSubOptionSwitchUsesTheSmallerBodyStyle() {
+        val host = OptionsHost(composeRule)
+        host.learning = Learning(script = Script.JAPANESE, romanized = true)
+        host.show(OPTIONS_WIDTH)
+        val drawn = composeRule.onNodeWithText(testApp.getString(R.string.lyrics_romaji_typed), useUnmergedTree = true).textLayout()
+        assertEquals(host.bodyMedium.fontSize, drawn.layoutInput.style.fontSize)
+        assertNotEquals(host.bodyLarge.fontSize, drawn.layoutInput.style.fontSize)
     }
 }

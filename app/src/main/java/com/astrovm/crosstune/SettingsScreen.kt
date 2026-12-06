@@ -640,7 +640,7 @@ private fun VisualsListRow(settings: VisualsSettings, modifier: Modifier, onOpen
         label = { LabelText(stringResource(R.string.settings_visuals_title), style = MaterialTheme.typography.bodyLarge) },
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
-        SummaryValue(stringResource(R.string.visuals_list_summary, names.count(settings::shows), names.size))
+        SummaryValue(stringResource(R.string.visuals_list_summary, names.count(settings::shows), names.size), mark = null)
     }
 }
 
@@ -672,7 +672,7 @@ internal fun VisualsChangeRow(changeMs: Long, onChange: (Long) -> Unit, modifier
  * before, with what it's set to beside it.
  */
 @Composable
-internal fun LinesEarlyRow(earlyMs: Long, onChange: (Long) -> Unit, modifier: Modifier = Modifier) {
+internal fun LinesEarlyRow(earlyMs: Long, onChange: (Long) -> Unit, modifier: Modifier) {
     val format = android.icu.text.MeasureFormat.getInstance(LocalConfiguration.current.locales[0], android.icu.text.MeasureFormat.FormatWidth.SHORT)
     StepsRow(stringResource(R.string.setting_lines_early), format.format(Measure(earlyMs / 1000.0, MeasureUnit.SECOND)), LINES_EARLY_STEPS, earlyMs, onChange, modifier, inset = 0.dp)
 }
@@ -760,7 +760,7 @@ private fun SourcesRow(sources: List<SourceSettings>, modifier: Modifier, onOpen
  * count in Korean or Japanese is not broken inside a word, and after its [mark] if it has one.
  */
 @Composable
-private fun SummaryValue(shown: String, mark: (@Composable () -> Unit)? = null) {
+private fun SummaryValue(shown: String, mark: (@Composable () -> Unit)?) {
     val usual = MaterialTheme.typography.bodyMedium
     val widthOf = rememberTextWidth()
     val oneLine = remember(widthOf, shown, usual) { widthOf(shown, usual) }

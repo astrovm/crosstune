@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.test.performClick
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -116,5 +119,29 @@ class WordsAsPickerTest {
         compose.waitForIdle()
         assertEquals(0.5f, play().shade, 0.001f)
         assertEquals(VISUALS_CEILING, play().ceiling, 0.001f)
+    }
+
+    @Test
+    fun changingTheScriptUpdatesWhichChoiceASegmentPicks() {
+        var script by mutableStateOf(Script.JAPANESE)
+        var picked: WordsAs? = null
+        val onChange: (WordsAs) -> Unit = { picked = it }
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = 1f)) {
+                CrosstuneTheme {
+                    Box(Modifier.width(320.dp)) {
+                        WordsAsPicker(script, WordsAs.WRITTEN, onChange)
+                    }
+                }
+            }
+        }
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val written = compose.onNodeWithContentDescription(app.getString(R.string.lyrics_as_written)).getBoundsInRoot()
+        val latin = compose.onNodeWithContentDescription(app.getString(R.string.lyrics_only_latin)).getBoundsInRoot()
+        assertEquals("Choices should share one row at 320 dp", written.top.value, latin.top.value, 1f)
+        compose.runOnIdle { script = Script.KOREAN }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(app.getString(R.string.lyrics_only_latin)).performClick()
+        assertEquals(WordsAs.LATIN, picked)
     }
 }

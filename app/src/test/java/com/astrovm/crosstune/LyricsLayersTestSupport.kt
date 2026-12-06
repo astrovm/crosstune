@@ -145,6 +145,8 @@ internal class OptionsHost(private val rule: ComposeContentTestRule, private val
     lateinit var small: TextStyle
     lateinit var large: TextStyle
     lateinit var title: TextStyle
+    lateinit var bodyMedium: TextStyle
+    lateinit var bodyLarge: TextStyle
     lateinit var colors: ColorScheme
 
     /** The density the options are drawn at, with the font scale. */
@@ -162,6 +164,8 @@ internal class OptionsHost(private val rule: ComposeContentTestRule, private val
                 small = MaterialTheme.typography.labelSmall
                 large = MaterialTheme.typography.labelLarge
                 title = MaterialTheme.typography.titleMedium
+                bodyMedium = MaterialTheme.typography.bodyMedium
+                bodyLarge = MaterialTheme.typography.bodyLarge
                 colors = MaterialTheme.colorScheme
                 density = LocalDensity.current
                 Column(Modifier.width(with(LocalDensity.current) { widthPx.toDp() })) { content() }
