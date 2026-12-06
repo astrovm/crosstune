@@ -64,17 +64,19 @@ jobs:
           title=$(jq -er '.title' <<< "$REPORT")
           body=$(jq -er '.body' <<< "$REPORT")
           # Find our own open issue by its marker, even if someone has changed its title.
-          issue=$(gh api --paginate "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
-            --jq '.[] | select(.user.login == "github-actions[bot]" and (has("pull_request") | not) and (.body // "" | startswith("<!-- crosstune-live-matcher -->"))) | .number')
-          if [[ -n "$issue" && ! "$issue" =~ ^[0-9]+$ ]]; then
-            echo "More than one open live matcher issue. No issue was changed." >&2
-            exit 1
-          fi
+          issues=$(gh api --paginate "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (has("pull_request") | not) and (.body // "" | contains("<!-- crosstune-live-matcher -->"))) | {number, body}')
+          issue=$(jq -ers 'if length > 1 then error("More than one open live matcher issue. No issue was changed.") else .[0].number // "" end' <<< "$issues")
           if [[ "$status" == healthy ]]; then
             if [[ -n "$issue" ]]; then
               gh issue close "$issue" --reason completed --comment "$body"
             fi
           elif [[ -n "$issue" ]]; then
+            links_key=$(jq -er '.linksKey | select(test("^[0-9a-f]{64}$"))' <<< "$REPORT")
+            previous=$(jq -ers '.[0].body' <<< "$issues")
+            if [[ "$previous" != *"<!-- crosstune-live-matcher-links: $links_key -->"* ]]; then
+              printf 'The set of links that did not match changed.\n\n%s\n' "$body" | gh issue comment "$issue" --body-file -
+            fi
             printf '%s\n' "$body" | gh issue edit "$issue" --body-file -
           else
             printf '%s\n' "$body" | gh issue create --title "$title" --body-file -
