@@ -7106,10 +7106,10 @@ class ListeningTest {
     }
 
     @Test
-    fun aKeptLineReadWithVersion31ReadsItsFullWidthNumberAgainOnStartup() {
+    fun aKeptLineReadWithVersion32ReadsItsFullWidthNumberAgainOnStartup() {
         prefs().edit().putString(
             "saved_lines",
-            """[{"text":"２１人","reading":"にひとり","romanized":"ni hitori","title":"Demo","artist":"Band","ruby":[["２","に"],["１人","ひとり"]],"readWith":31}]"""
+            """[{"text":"２１人","reading":"にひとり","romanized":"ni hitori","title":"Demo","artist":"Band","ruby":[["２","に"],["１人","ひとり"]],"readWith":32}]"""
         ).commit()
         launch()
         waitUntil(TIMEOUT_MS) { SavedLinesStore(prefs()).load().single().romanized == "21nin" }
