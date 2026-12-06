@@ -1,6 +1,10 @@
 package com.astrovm.crosstune
 
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -12,6 +16,8 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.swipeUp
@@ -8546,6 +8552,9 @@ class ListeningTest {
     private companion object {
         const val TIMEOUT_MS = 5_000L
 
+        /** More frames than the words written again take to show, one at a time. */
+        const val FRAMES_TO_SHOW = 10
+
         /**
          * For a dictionary that never comes to fail the test. The wait ends the moment it's here, 1 to 3 s in on a busy
          * machine, whatever this says. It stays under the 30 s mutation testing gives a test, so a change that never sets
@@ -8846,6 +8855,86 @@ class ListeningTest {
         // Once written, they're kept so.
         composeRule.runOnIdle { controllerModel().keep() }
         waitUntil(TIMEOUT_MS) { File(app.cacheDir, "kept_words.json").let { it.exists() && "넌 내 맘을 몰라" in it.readText() } }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun onATvTheRemoteOnAWordOfALineWrittenAgainGoesToItsFirstToolAndStaysThereAsTheNewWordsCome() {
+        val explain = hasText(string(R.string.lyrics_explain_line)) and hasClickAction()
+        val save = hasText(string(R.string.lyrics_save_line)) and hasClickAction()
+        aWordUnderTheRemoteWrittenAgain(
+            Phone.TV,
+            unread = {
+                // Its old words gone and the new ones not read yet, the remote is in the sheet, on its first tool.
+                composeRule.onNode(explain).assertIsFocused()
+            },
+            after = {
+                // The new words came as links, and the remote didn't jump to one of them, and still moves in the sheet.
+                composeRule.onNode(explain).assertIsFocused()
+                composeRule.onNode(explain).performKeyInput { pressKey(Key.DirectionRight) }
+                composeRule.waitForIdle()
+                composeRule.onNode(save).assertIsFocused()
+            }
+        )
+    }
+
+    @Test
+    fun onAPhoneAWordFocusedOfALineWrittenAgainSendsNothingToItsFirstTool() {
+        val explain = hasText(string(R.string.lyrics_explain_line)) and hasClickAction()
+        aWordUnderTheRemoteWrittenAgain(
+            Phone.PIXEL,
+            unread = { composeRule.onNode(explain).assertIsNotFocused() },
+            after = { composeRule.onNode(explain).assertIsNotFocused() }
+        )
+    }
+
+    /**
+     * On [phone], signed in, a line found in Latin letters open in its sheet with the focus on one of its words, then
+     * written again in Hangul by ChatGPT: [unread] looks once its old words are gone and before its new ones are read,
+     * and [after] looks once the new words are links.
+     */
+    private fun aWordUnderTheRemoteWrittenAgain(phone: Phone, unread: () -> Unit, after: () -> Unit = {}) {
+        // Out of touch mode, as a keyboard or a remote leaves it, so a word can take the focus.
+        outOfTouchMode {
+            MainActivity.phoneFactory = { phone }
+            val openAi = signedInWithChatGpt()
+            val answers = openAi.reply
+            // ChatGPT writes it again only once the focus is on a word.
+            val write = CountDownLatch(1)
+            openAi.reply = { body ->
+                if ("restore song lyrics written in Latin letters to Korean" in body.getString("instructions")) write.await(TIMEOUT_MS * 4, TimeUnit.MILLISECONDS)
+                answers(body)
+            }
+            val inLine = androidx.compose.ui.test.hasAnyAncestor(hasTestTag(STUDY_LINE_TAG)) and SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus)
+            fun words() = composeRule.onAllNodes(inLine, useUnmergedTree = true)
+            try {
+                wordsOf(ROMANIZED_KOREAN, "neon nae mameul molla\\ngeu ttae uri dasi", openAi = openAi)
+                waitForText("neon nae mameul molla")
+                composeRule.onAllNodes(hasText("neon nae mameul molla")).onFirst().performTouchInput { longClick() }
+                waitUntil(TIMEOUT_MS) { words().fetchSemanticsNodes().isNotEmpty() }
+                words().onFirst().performSemanticsAction(SemanticsActions.RequestFocus)
+                composeRule.waitForIdle()
+                words().onFirst().assertIsFocused()
+                // Frame by frame from here, to see the one between the old words and the new.
+                composeRule.mainClock.autoAdvance = false
+                write.countDown()
+                waitUntil(TIMEOUT_MS * 4) { controllerModel().uiState.lyrics.startsWith("넌 내 맘을 몰라") }
+                // The first frame that shows the line as written now has none of its words as links yet.
+                val written = hasTestTag(STUDY_LINE_TAG) and hasText("넌 내 맘을 몰라")
+                repeat(FRAMES_TO_SHOW) { if (composeRule.onAllNodes(written).fetchSemanticsNodes().isEmpty()) composeRule.mainClock.advanceTimeByFrame() }
+                composeRule.onNode(written).assertExists()
+                assertTrue(words().fetchSemanticsNodes().isEmpty())
+                // What that frame started runs, but no frame shows the new words.
+                shadowOf(Looper.getMainLooper()).idle()
+                unread()
+            } finally {
+                write.countDown()
+                composeRule.mainClock.autoAdvance = true
+            }
+            waitUntil(TIMEOUT_MS) { words().fetchSemanticsNodes().isNotEmpty() }
+            composeRule.waitForIdle()
+            after()
+        }
     }
 
     @Test

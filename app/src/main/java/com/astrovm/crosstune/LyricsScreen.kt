@@ -96,6 +96,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.animation.AnimatedContent
@@ -2477,6 +2478,31 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
     var markingWrong by remember { mutableStateOf<Word?>(null) }
     val flag = remember { FocusRequester() }
     val saved = state.savedLines.any { it.text == text && it.title == state.lyricsFor?.title && it.artist == state.lyricsFor.artist }
+    // The line's readings over it, when there are any to show.
+    val parts = reading?.parts?.takeIf { parts -> parts.any { it.reading != null } }
+    // On a TV, a word link that goes away should leave the remote on the line's first tool. If the link stays,
+    // as when the reading over another word changes, the remote stays where it is.
+    var onAWord by remember { mutableStateOf(false) }
+    // The remote was on a word when the words changed, and hasn't landed since. It outlasts the change: another one
+    // that comes before the frame that lands it finds the remote already off the word, and still has to land it.
+    var landing by remember { mutableStateOf(false) }
+    // The remote on one of the line's tools. If it got there before the frame that lands it, it's where the user put
+    // it, and landing would pull it back to the first tool.
+    var onATool by remember { mutableStateOf(false) }
+    val tools = remember { FocusRequester() }
+    val wasOnAWord = remember(words, parts) { state.phone == Phone.TV && onAWord }
+    val hasWords = words.isNotEmpty()
+    DisposableEffect(words, parts) {
+        if (wasOnAWord) landing = true
+        onDispose { }
+    }
+    LaunchedEffect(words, parts) {
+        if (!landing) return@LaunchedEffect
+        // A rewrite leaves no links until its new words are read. Otherwise let the links lay out before checking focus.
+        if (hasWords) withFrameNanos { }
+        if ((!hasWords || !onAWord) && !onATool) tools.requestFocus()
+        landing = false
+    }
     // Open all the way, so one back closes it rather than lowering it halfway first.
     ScreenSheet(onDismiss) {
         // Scrolled, so a long explanation is read to its end.
@@ -2486,11 +2512,12 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
         ) {
             // The line, once: each of its words underlined, to tap for its meaning, with its readings
             // over the kanji, as in the lyrics.
-            val parts = reading?.parts?.takeIf { parts -> parts.any { it.reading != null } }
-            if (parts != null) {
-                TappableRubyLine(parts, shownWords, state.word?.word, learning.readingScale) { actions.onLookUpWord(it, index) }
-            } else {
-                TappableLine(text.ifBlank { "♪" }, words, state.word?.word) { actions.onLookUpWord(it, index) }
+            Box(modifier = Modifier.onFocusChanged { onAWord = it.hasFocus }) {
+                if (parts != null) {
+                    TappableRubyLine(parts, shownWords, state.word?.word, learning.readingScale) { actions.onLookUpWord(it, index) }
+                } else {
+                    TappableLine(text.ifBlank { "♪" }, words, state.word?.word) { actions.onLookUpWord(it, index) }
+                }
             }
             reading?.latin(learning.romajiTyped)?.takeIf { it.isNotBlank() && it != reading.reading }?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             learning.translations.getOrNull(index)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary) }
@@ -2510,7 +2537,7 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
             val explanation = learning.explanation?.takeIf { it.index == index }
             // What can be done with the line, side by side, wrapping as they need: signed in, explained
             // by ChatGPT, until it is; played again; and kept.
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp).onFocusChanged { onATool = it.hasFocus }.focusRequester(tools).focusGroup()) {
                 if (signedIn && (explanation == null || explanation.mayAskAgain)) {
                     LineAction(R.string.lyrics_explain_line, R.drawable.ic_info) { actions.onExplainLine(index) }
                 }
