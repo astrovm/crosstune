@@ -35,7 +35,7 @@ class ReadingsEdgesTest {
         val lines = listOf("ㄅ一", "一ㄯ", "ㆠ一", "一ㆿ")
         for (line in Readings.of(lines, Script.CHINESE)) assertEquals(line.toString(), listOf(null), line.parts.map { it.reading }.distinct())
         // Past either end, 一 is the kanji, read yi.
-        val past = Readings.of(listOf("一㄰", "㄄一"), Script.CHINESE)
+        val past = Readings.of(listOf("一㄰", "㄄一", "一\u31C0"), Script.CHINESE)
         for (line in past) assertNotNull(line.toString(), line.parts.single { it.text == "一" }.reading)
     }
 
@@ -49,6 +49,8 @@ class ReadingsEdgesTest {
     fun aKatakanaWordEndingInTheBlocksLastLetterIsWhatTheSideIsOf() {
         // After a word in katakana, 側 is the side of it, がわ, not そば, near.
         assertEquals("ワヺがわに", Readings.of(listOf("ワヺ側に"), Script.JAPANESE).single().reading)
+        // The dot after it is no katakana: 側 there is near, そば.
+        assertEquals("わ・そばに", Readings.of(listOf("ワ・側に"), Script.JAPANESE).single().reading)
     }
 
     @Test
