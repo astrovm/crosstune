@@ -1,10 +1,12 @@
 package com.astrovm.crosstune
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.media.session.MediaController
 import android.media.session.MediaSession
 import android.os.Handler
 import android.os.Looper
+import androidx.core.content.edit
 import androidx.media3.common.Player
 import androidx.media3.session.SessionToken
 import java.util.concurrent.ConcurrentHashMap
@@ -14,6 +16,37 @@ import androidx.media3.session.MediaController as Media3Controller
 
 /** How a music app repeats: not at all, its whole list, or the one song. */
 internal enum class Repeat { OFF, ALL, ONE }
+
+/**
+ * The apps that answered being told to repeat the one song with an error, as Spotify's free plan does (Issue #1453),
+ * kept by package so none is told to again, even after Crosstune starts over. One seen repeating the song after all,
+ * set so in the app itself, as a paid plan may be, is told to again.
+ */
+internal class RepeatOneRefusals(private val preferences: SharedPreferences) {
+    private val refusing: MutableSet<String> by lazy { preferences.getStringSet(KEY, null).orEmpty().toMutableSet() }
+
+    /** Whether [app] refused it. */
+    @Synchronized
+    fun refuses(app: String) = app in refusing
+
+    /** [app] refused it. */
+    @Synchronized
+    fun refused(app: String) {
+        if (refusing.add(app)) save()
+    }
+
+    /** [app] repeats the song now, so it can. */
+    @Synchronized
+    fun accepted(app: String) {
+        if (refusing.remove(app)) save()
+    }
+
+    private fun save() = preferences.edit { putStringSet(KEY, refusing.toSet()) }
+
+    private companion object {
+        const val KEY = "repeat_one_refused"
+    }
+}
 
 /** A music app's shuffle and repeat, which Android's media sessions have no word for. */
 internal interface AppModes {

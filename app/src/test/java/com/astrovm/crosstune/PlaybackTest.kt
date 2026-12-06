@@ -6351,6 +6351,79 @@ class PlaybackTest {
         assertEquals(listOf("sendCustomAction loop_mode_action"), asked())
     }
 
+    /** What an app says of how it plays, as Spotify does once its player errors. */
+    private fun MediaController.says(state: Int) {
+        shadowOf(this).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(state, 1_000, 1f, PLAYED_AT).setActions(PlaybackState.ACTION_SEEK_TO).build())
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun anAppThatRefusesRepeatingTheSongWithAnErrorStopsRepeatingAndIsNeverToldToAgain() {
+        allow()
+        val spotify = player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd")
+        shadowOf(sessions).addController(spotify)
+        followed()
+        modes.repeats = Repeat.ALL
+        // Spotify's free plan answers being told to repeat the song with an error (Issue #1453): it's told not to
+        // repeat, and to play again, as pressing play in Spotify brings it back.
+        playback.repeat(song, Repeat.ONE)
+        assertEquals(listOf("com.spotify.music" to Repeat.ONE), modes.toldRepeat)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2_999))
+        spotify.says(PlaybackState.STATE_ERROR)
+        assertEquals(listOf("com.spotify.music" to Repeat.ONE, "com.spotify.music" to Repeat.OFF), modes.toldRepeat)
+        assertEquals(listOf("play"), asked())
+        // Once is enough: another error isn't answered again.
+        spotify.says(PlaybackState.STATE_ERROR)
+        assertEquals(2, modes.toldRepeat.size)
+        assertEquals(emptyList<String>(), asked())
+
+        // Asked again, from all of its list, it stops repeating rather than err, even once Crosstune starts over.
+        spotify.says(PlaybackState.STATE_PLAYING)
+        playback.repeat(song, Repeat.ONE)
+        MediaSessionPlayback(app, now = { NOW }, modes = modes, clockLog = PracticeClockLog(true)).repeat(song, Repeat.ONE)
+        spotify.says(PlaybackState.STATE_ERROR)
+        assertEquals(List(3) { "com.spotify.music" to Repeat.OFF }, modes.toldRepeat.drop(1))
+        assertEquals(emptyList<String>(), asked())
+        spotify.says(PlaybackState.STATE_PLAYING)
+        // The other ways are told as asked.
+        playback.repeat(song, Repeat.ALL)
+        assertEquals("com.spotify.music" to Repeat.ALL, modes.toldRepeat.last())
+        // An error after another way isn't taken for a refusal.
+        spotify.says(PlaybackState.STATE_ERROR)
+        spotify.says(PlaybackState.STATE_PLAYING)
+        assertEquals("com.spotify.music" to Repeat.ALL, modes.toldRepeat.last())
+
+        // Seen repeating the song after all, set so in the app itself, it's told to again.
+        modes.repeats = Repeat.ONE
+        modes.watching.single()()
+        playback.repeat(song, Repeat.ONE)
+        assertEquals("com.spotify.music" to Repeat.ONE, modes.toldRepeat.last())
+        MediaSessionPlayback(app, now = { NOW }, modes = modes, clockLog = PracticeClockLog(true)).repeat(song, Repeat.ONE)
+        assertEquals(List(2) { "com.spotify.music" to Repeat.ONE }, modes.toldRepeat.takeLast(2))
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun anAppThatRepeatsTheSongKeepsBeingToldTo() {
+        allow()
+        val spotify = player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", state = PlaybackState.STATE_PAUSED)
+        shadowOf(sessions).addController(spotify)
+        followed()
+        // Playing on, it took it; an error long after is something else.
+        playback.repeat(song, Repeat.ONE)
+        spotify.says(PlaybackState.STATE_PAUSED)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(3_000))
+        spotify.says(PlaybackState.STATE_ERROR)
+        spotify.says(PlaybackState.STATE_PAUSED)
+        playback.repeat(song, Repeat.ONE)
+        assertEquals(List(2) { "com.spotify.music" to Repeat.ONE }, modes.toldRepeat)
+        // Paused when it errs, it's not played: told not to repeat, it waits as it was.
+        spotify.says(PlaybackState.STATE_ERROR)
+        assertEquals("com.spotify.music" to Repeat.OFF, modes.toldRepeat.last())
+        assertEquals(emptyList<String>(), asked())
+    }
+
     @Test
     fun whetherASongIsLikedIsToldByHowItsAppDrawsTheLikeInAnyLanguage() {
         allow()

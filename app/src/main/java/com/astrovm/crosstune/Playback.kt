@@ -382,6 +382,7 @@ internal class MediaSessionPlayback(
     /** An app's queue; Robolectric shows a test none. */
     private val queueOf: (MediaController) -> List<MediaSession.QueueItem>? = MediaController::getQueue,
     private val lengths: SteadyLengths = SteadyLengths(context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)),
+    private val repeatOneRefusals: RepeatOneRefusals = RepeatOneRefusals(context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)),
     /** How a title and artist read in a media session. */
     readSong: (String, String, Boolean) -> MusicMetadata? = { title, artist, musicVideo ->
         if (musicVideo) MetadataParsers.playerSong(title, artist) else MetadataParsers.sessionSong(title, artist)
@@ -1022,8 +1023,35 @@ internal class MediaSessionPlayback(
             // One with a button of its own for it goes on to its next way as when it's tapped there: YouTube Music
             // only repeats a mix's song, never the endless mix, and won't be told to.
             val own = playing.playbackState?.customActions?.firstOrNull { it.action in REPEATS }
-            if (own != null) playing.transportControls.sendCustomAction(own, Bundle()) else modes.repeat(playing, how)
+            if (own != null) {
+                playing.transportControls.sendCustomAction(own, Bundle())
+                return
+            }
+            // One that refused the song goes from all of its list to not repeating, as a tap goes round.
+            val asked = if (how == Repeat.ONE && repeatOneRefusals.refuses(playing.packageName)) Repeat.OFF else how
+            if (asked == Repeat.ONE) watchRepeatOne(playing)
+            modes.repeat(playing, asked)
         }
+    }
+
+    /**
+     * Spotify's free plan answers being told to repeat the song with an error, its player stopped and its controls gone
+     * (Issue #1453). An app that does so, soon after, is remembered as refusing it, told not to repeat, and played again
+     * if it was playing, as pressing play in Spotify brings it back.
+     */
+    private fun watchRepeatOne(app: MediaController) {
+        val before = app.playbackState?.state
+        val callback = object : MediaController.Callback() {
+            override fun onPlaybackStateChanged(state: PlaybackState?) {
+                if (state?.state != PlaybackState.STATE_ERROR) return
+                app.unregisterCallback(this)
+                repeatOneRefusals.refused(app.packageName)
+                modes.repeat(app, Repeat.OFF)
+                if (before == PlaybackState.STATE_PLAYING) app.clockCommand("play") { play() }
+            }
+        }
+        app.registerCallback(callback, handler)
+        handler.postDelayed({ app.unregisterCallback(callback) }, REPEAT_ONE_ANSWER_MS)
     }
 
     override fun like(song: MusicMetadata, app: String?, session: Int?) {
@@ -1436,7 +1464,7 @@ internal class MediaSessionPlayback(
             canSkipPrevious = state.actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
             durationMs = metadata?.let { controller.lengthOf(it, asked) },
             shuffle = modes.shuffles(controller),
-            repeat = modes.repeats(controller),
+            repeat = modes.repeats(controller)?.also { if (it == Repeat.ONE) repeatOneRefusals.accepted(controller.packageName) },
             like = state.customActions.firstOrNull { it.action in LIKES }?.let { AppAction(it.action, it.name.toString(), it.icon, liked(controller.packageName, it)) },
             ad = ad
         )
@@ -1691,6 +1719,9 @@ private const val SPOTIFY_LIKED = "CHECK_FILL"
 
 /** A music app's own button to repeat, which goes round its ways as it does there, by what the app's session calls it. */
 private val REPEATS = setOf("loop_mode_action") // YouTube Music
+
+/** How long an app told to repeat the song has to refuse it with an error, as Spotify's free plan does at once. */
+private const val REPEAT_ONE_ANSWER_MS = 3_000L
 
 /** States in which an app plays nothing to follow. */
 private val NOT_PLAYING = setOf(PlaybackState.STATE_NONE, PlaybackState.STATE_STOPPED, PlaybackState.STATE_ERROR)
