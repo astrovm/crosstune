@@ -50,14 +50,15 @@ internal class YouTubeMusicAdEnd {
             ?.let { clock.takeIf { it.nearStart(elapsed) } }
         if (previous.item.length != item.length) {
             reset = null
-            end = beginEnd(previous, item, clock, priorReset?.clock ?: nearEndReset, at, elapsed)
+            end = beginEnd(previous, identified, clock, priorReset?.clock ?: nearEndReset, at, elapsed)
         } else {
             reset = priorReset ?: nearEndReset?.let { Reset(at, it) }
         }
-        return advanceEnd(item, clock, elapsed)
+        // Said in no item of a queue that has one, it's still the same song's wait (Issue #1400).
+        return advanceEnd(identified, clock, elapsed, between = identified != item)
     }
 
-    private fun advanceEnd(item: Item, clock: PlaybackClock, elapsed: Long): Item? {
+    private fun advanceEnd(item: Item, clock: PlaybackClock, elapsed: Long, between: Boolean): Item? {
         val pending = end ?: return null
         if (pending.next != item || clock.start() >= pending.deadlineElapsed) {
             end = null
@@ -72,6 +73,8 @@ internal class YouTubeMusicAdEnd {
             return null
         }
         if (clock.playing && clock.startsAfter(first)) {
+            // Between the ad's item and the song's, it has started neither: the song starts in its own item.
+            if (between) return null
             end = null
             return pending.old
         }

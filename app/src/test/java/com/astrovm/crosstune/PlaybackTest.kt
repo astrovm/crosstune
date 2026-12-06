@@ -2170,6 +2170,37 @@ class PlaybackTest {
     }
 
     @Test
+    fun threeAdEndsEachRestartTheFollowedClockThroughAStateInNoQueueItem() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        var at = NOW
+        repeat(3) { index ->
+            at += 20_000L + index * 20_000L
+            // Each told in its own turn, with where it is in no item of its queue between the length and the song's start
+            // (Issue #1400).
+            music.isAt(PlaybackState.STATE_PLAYING, at, 26)
+            music.says("Faded", "Alan Walker", 40_000L + index * 20_000L)
+            music.isAt(PlaybackState.STATE_PLAYING, at + 250, MediaSession.QueueItem.UNKNOWN_ID.toLong())
+            music.isAt(PlaybackState.STATE_PLAYING, at + 500, 26)
+            assertEquals(at + 500, seen.now().clock.startedAt())
+            at += 500
+        }
+    }
+
+    @Test
+    fun anAdEndsLengthToldInNoQueueItemStillRestartsTheFollowedClockWhereTheSongStarts() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW - 20_000, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 26)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW + 250, MediaSession.QueueItem.UNKNOWN_ID.toLong())
+        music.says("Faded", "Alan Walker", 40_000)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW + 500, 26)
+        assertEquals(NOW + 500, seen.now().clock.startedAt())
+    }
+
+    @Test
     fun threeAdEndsRetimingAFollowerThatMissesEachLength() {
         allow()
         val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW, item = 26)

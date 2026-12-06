@@ -149,6 +149,37 @@ class YouTubeMusicAdEndTest {
     }
 
     @Test
+    fun aStateInNoQueueItemKeepsTheWaitButOnlyTheSongsOwnItemStartsIt() {
+        // Issue #1400: between the length and the song's start, it says where it is in no item of its queue.
+        val history = pendingRestart()
+        assertNull(history.heard(item(40_000).copy(queueId = null), PlaybackClock(0, 30_250), 30_250, 30_250))
+        assertTrue(history.waitsFor(item(40_000)))
+        assertEquals(item(20_000), history.heard(item(40_000), PlaybackClock(0, 30_500), 30_500, 30_500))
+        assertFalse(history.waitsFor(item(40_000)))
+    }
+
+    @Test
+    fun aLengthToldInNoQueueItemWaitsForTheSongsOwnItem() {
+        val history = YouTubeMusicAdEnd()
+        assertNull(history.heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000))
+        assertNull(history.heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000))
+        assertNull(history.heard(item(40_000).copy(queueId = null), PlaybackClock(0, 30_250), 30_250, 30_250))
+        assertTrue(history.waitsFor(item(40_000)))
+        assertEquals(item(20_000), history.heard(item(40_000), PlaybackClock(0, 30_500), 30_500, 30_500))
+    }
+
+    @Test
+    fun aQueueThatNeverSaysAnItemStillStartsTheSongAfterItsAd() {
+        val history = YouTubeMusicAdEnd()
+        val old = item(20_000).copy(queueId = null)
+        val next = old.copy(length = 40_000)
+        assertNull(history.heard(old, PlaybackClock(0, 10_000), 10_000, 10_000))
+        assertNull(history.heard(old, PlaybackClock(0, 30_000), 30_000, 30_000))
+        assertNull(history.heard(next, PlaybackClock(0, 30_000), 30_000, 30_000))
+        assertEquals(old, history.heard(next, PlaybackClock(0, 30_500), 30_500, 30_500))
+    }
+
+    @Test
     fun aRateChangeAtTheCurrentPositionCannotConfirmARestart() {
         val pending = pendingRestart()
         assertNull(pending.heard(item(40_000), PlaybackClock(400, 30_400, speed = 2f), 30_400, 30_400))
