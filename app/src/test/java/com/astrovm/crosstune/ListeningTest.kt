@@ -1,6 +1,10 @@
 package com.astrovm.crosstune
 
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -12,6 +16,8 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.swipeUp
@@ -2216,7 +2222,8 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { barShown() }
         // Found by its name, the song leaves the box empty, yet still closes.
         click("A Song")
-        composeRule.onNodeWithTag(RESULT_TAG).assertExists()
+        // Its card waits on a cover it has none of, asked of the fake network on a thread of its own.
+        waitUntil(TIMEOUT_MS) { composeRule.onAllNodesWithTag(RESULT_TAG).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(barShown())
         composeRule.onAllNodes(hasSetTextAction())[0].performTextInput("Other Song")
         composeRule.waitForIdle()
@@ -3234,9 +3241,9 @@ class ListeningTest {
             return next.receive()
         }
 
-        /** [title] by [artist], heard [seconds] into it, just now, in the recording Shazam calls [matchId]. */
-        fun song(title: String, seconds: Double, matchId: String? = null, artist: String = "Band") =
-            next.trySend(Heard.Song(MusicMetadata(title, artist), null, (seconds * 1000).toLong(), SystemClock.elapsedRealtime(), matchId))
+        /** [title] by [artist], heard [seconds] into it, just now, in the recording Shazam calls [matchId], [lengthMs] long. */
+        fun song(title: String, seconds: Double, matchId: String? = null, artist: String = "Band", lengthMs: Long? = null) =
+            next.trySend(Heard.Song(MusicMetadata(title, artist, lengthMs = lengthMs), null, (seconds * 1000).toLong(), SystemClock.elapsedRealtime(), matchId))
     }
 
     /**
@@ -3892,9 +3899,15 @@ class ListeningTest {
         assertFalse(shown(string(R.string.lyrics_sync_hint)))
     }
 
-    private fun videoWithWords(hearing: FakeHearing, permission: Boolean = true, video: Boolean = true, durationMs: Long? = 62_000): FakePlayback {
+    private fun videoWithWords(
+        hearing: FakeHearing,
+        permission: Boolean = true,
+        video: Boolean = true,
+        durationMs: Long? = 62_000,
+        synced: String = "[00:00.00] Demo one\\n[00:10.00] Demo two\\n[00:40.00] Demo three",
+    ): FakePlayback {
         listeningAlong(hearing)
-        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band","duration":52,"syncedLyrics":"[00:00.00] Demo one\n[00:10.00] Demo two\n[00:40.00] Demo three"}]""" else "{}") }
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band","duration":52,"syncedLyrics":"$synced"}]""" else "{}") }
         val song = MusicMetadata("Demo", "Band", recordingId = "video:demo")
         val phone = FakePlayback().apply {
             access = true
@@ -3933,14 +3946,102 @@ class ListeningTest {
     }
 
     /** The song heard at [hearings], 10 seconds apart, while the video, [leadMs] ahead of it, plays. */
-    private fun hearIntro(phone: FakePlayback, hearing: FakeHearing, hearings: IntRange, leadMs: Long = 10_000) {
+    private fun hearIntro(phone: FakePlayback, hearing: FakeHearing, hearings: IntRange, leadMs: Long = 10_000, lengthMs: Long? = null) {
         for (index in hearings) {
             composeRule.runOnIdle {
                 val position = 2_000L + index * 10_000
                 phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(position + leadMs, SystemClock.elapsedRealtime()))
-                hearing.song("Demo", position / 1000.0)
+                hearing.song("Demo", position / 1000.0, lengthMs = lengthMs)
             }
             if (index < hearings.last) waitUntil(TIMEOUT_MS) { hearing.listens == index + 2 }
+        }
+    }
+
+    @Test
+    fun aVideoShazamPlacedInTheWordsRecordingIsntDoubtedByMusicAloneHeardWhereTheyreTimed() = musicAloneHeardWithALeadFrom(52_000, doubted = false)
+
+    @Test
+    fun aVideoShazamPlacedInAnotherTakeIsStillDoubtedByMusicAloneHeardWhereTheyreTimed() = musicAloneHeardWithALeadFrom(100_000, doubted = true)
+
+    @Test
+    fun aVideoShazamPlacedInTheWordsRecordingIsntDoubtedWhenPlayedAgainWithItsLeadKept() = musicAloneHeardWithALeadFrom(52_000, doubted = false) { phone, voice ->
+        // Played again later, its lead's kept, so Shazam isn't asked again: what it placed the song in is kept with it.
+        composeRule.runOnIdle { controllerModel().dismissLyrics() }
+        click(string(R.string.lyrics_button))
+        composeRule.waitForIdle()
+        musicAloneAgain(phone, voice, atMs = 35_000)
+        assertEquals(TimingLog.lastMinute(), true, controllerModel().uiState.following?.timingKnown)
+    }
+
+    @Test
+    fun aRecordingShazamPlacedOneSongInDoesntLiftADoubtFromTheNext() = musicAloneHeardWithALeadFrom(52_000, doubted = false) { phone, voice ->
+        // The next song's words are as long as the last's, and a music app plays the very release they're timed for. No
+        // fingerprint placed it, so music alone heard where they're timed still doubts them.
+        val synced = "[00:00.00] Other one\\n[00:10.00] Other two\\n[00:30.00] Sing to me tonight\\n[00:33.00] Under the bright stars\\n[00:36.00] Hold the morning light"
+        fake.handler = { request ->
+            FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Other","artistName":"Band","duration":52,"syncedLyrics":"$synced"}]""" else "{}")
+        }
+        composeRule.runOnIdle {
+            phone.playing.value = Following(PlaybackClock(25_000, SystemClock.elapsedRealtime()), "Music", canSeek = true, durationMs = 52_000)
+            controllerModel().dismissLyrics()
+            controllerModel().openNamedSong("Other", "Band")
+        }
+        waitForText("Other")
+        click(string(R.string.lyrics_button))
+        waitForText("Other one")
+        musicAloneAgain(phone, voice, atMs = 25_000)
+        assertEquals(TimingLog.lastMinute(), false, controllerModel().uiState.following?.timingKnown)
+    }
+
+    /** What plays put [atMs] in, a little before lines are sung, and one more while heard there, as music alone. */
+    private fun musicAloneAgain(phone: FakePlayback, voice: NoVoice, atMs: Long) {
+        TimingLog.clear()
+        composeRule.runOnIdle {
+            voice.answers = voice.hears + 1
+            phone.playing.value = checkNotNull(phone.playing.value) { "Expected something playing" }.copy(clock = PlaybackClock(atMs, SystemClock.elapsedRealtime()))
+        }
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(20))
+        waitUntil(TIMEOUT_MS) { "sung nothing to place" in TimingLog.lastMinute() }
+        composeRule.waitForIdle()
+    }
+
+    /**
+     * Issue #689: the speech model heard a sung while as music alone before the video's lead was known, and the lines
+     * stayed dark for a minute, though every fingerprint put the song where the words are timed, in a recording as long
+     * as theirs, [lengthMs]. One of another length may be another take, with more before the song than the one they're
+     * timed for: there they're still [doubted] once the lead is known. Then the test goes on [after].
+     */
+    private fun musicAloneHeardWithALeadFrom(lengthMs: Long, doubted: Boolean, after: (FakePlayback, NoVoice) -> Unit = { _, _ -> }) {
+        val realSinging = MainActivity.singingFactory
+        // One while heard, as music alone: the next takes as long as a while does on the phone, past the lead.
+        val voice = NoVoice(answers = 1)
+        MainActivity.singingFactory = { _, _ -> voice }
+        try {
+            val hearing = FakeHearing()
+            // Lines sung after where the song's placed, enough of them to be heard for.
+            val phone = videoWithWords(hearing, synced = "[00:00.00] Demo one\\n[00:10.00] Demo two\\n[00:30.00] Sing to me tonight\\n[00:33.00] Under the bright stars\\n[00:36.00] Hold the morning light")
+            waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+            val song = checkNotNull(controllerModel().uiState.lyricsFor) { "Expected controllerModel().uiState.lyricsFor to be non-null" }
+            // Two hearings are too few to know the lead by.
+            hearIntro(phone, hearing, 0..1, lengthMs = lengthMs)
+            waitUntil(TIMEOUT_MS) { hearing.listens == 3 }
+            assertNull(LeadStore(prefs()).load(song))
+            // The singing's heard where the next lines are sung, some seconds on, as music alone: no line's shown sung.
+            TimingLog.clear()
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(20))
+            waitUntil(TIMEOUT_MS) { "sung nothing to place" in TimingLog.lastMinute() }
+            waitUntil(TIMEOUT_MS) { controllerModel().uiState.following?.timingKnown == false }
+            // The third, where the video is now, puts the song where the words are timed.
+            composeRule.runOnIdle {
+                val at = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.clock.positionAt(SystemClock.elapsedRealtime())
+                hearing.song("Demo", (at - 10_000) / 1000.0, lengthMs = lengthMs)
+            }
+            waitUntil(TIMEOUT_MS) { LeadStore(prefs()).load(song) != null }
+            composeRule.waitForIdle()
+            assertEquals(TimingLog.lastMinute(), !doubted, controllerModel().uiState.following?.timingKnown)
+            after(phone, voice)
+        } finally {
+            MainActivity.singingFactory = realSinging
         }
     }
 
@@ -4278,8 +4379,11 @@ class ListeningTest {
         return phone
     }
 
-    /** Hears music and no voice in whatever it's given, as an instrumental's: counts how often it's asked. */
-    private class NoVoice : SingingHearing {
+    /**
+     * Hears music and no voice in whatever it's given, as an instrumental's: counts how often it's asked. Past
+     * [answers] whiles, the next is still being heard, as a while on the phone takes 20 seconds.
+     */
+    private class NoVoice(@Volatile var answers: Int = Int.MAX_VALUE) : SingingHearing {
         @Volatile
         var hears = 0
 
@@ -4289,6 +4393,7 @@ class ListeningTest {
         override suspend fun fetchModel() = true
 
         override suspend fun hear(language: String?, first: (suspend (Sung) -> Boolean)?): Sung {
+            if (hears >= answers) kotlinx.coroutines.awaitCancellation()
             hears++
             return Sung(0, listOf(HeardWord("[Music]", 0)))
         }
@@ -8543,8 +8648,60 @@ class ListeningTest {
         assertTrue(shown("思ひ出"))
     }
 
+    @Test
+    fun aTappedWordMeansWhatItsReadingSaysInTheLineSheet() = tapsTheMark(uniDic = false)
+
+    @Test
+    fun aTappedWordMeansWhatItsReadingSaysInTheLineSheetWithUniDic() = tapsTheMark(uniDic = true)
+
+    @Test
+    fun signedInWithChatGptATappedWordGoesToOpenAiWithItsLineEvenInEnglish() {
+        val openAi = signedInWithChatGpt()
+        tapsTheMark(uniDic = false, openAi = openAi, meaning = "the heavens")
+        // ChatGPT is asked the word in its line, as the privacy page says; the app's dictionary isn't what answers.
+        val asked = openAi.asked.filter { "a word in it" in it.getString("instructions") }
+        assertEquals(1, asked.size)
+        val input = org.json.JSONObject(asked.single().getJSONArray("input").getJSONObject(0).getString("content"))
+        assertEquals("印", input.getString("word"))
+        assertEquals("それが愛の印", input.getString("line"))
+        assertFalse(shown("mark; symbol; badge"))
+    }
+
+    @Test
+    fun whenChatGptsAnswerFailsATappedWordMeansWhatItsReadingSays() {
+        val openAi = signedInWithChatGpt()
+        val replies = openAi.reply
+        openAi.reply = { body -> if ("a word in it" in body.getString("instructions")) 500 to "" else replies(body) }
+        tapsTheMark(uniDic = false, openAi = openAi)
+        assertEquals(1, openAi.asked.count { "a word in it" in it.getString("instructions") })
+    }
+
+    /**
+     * 印 sung しるし, tapped in the line's sheet, is a mark, not a seal, whichever dictionary reads the line; signed in
+     * with [openAi], what ChatGPT says, [meaning].
+     */
+    private fun tapsTheMark(uniDic: Boolean, openAi: FakeOpenAi? = null, meaning: String = "mark; symbol; badge") {
+        prefs().edit().putBoolean("lyrics_readings", true).putBoolean("lyrics_translation", true).commit()
+        if (uniDic) {
+            TestUniDic.files.copyRecursively(File(app.noBackupFilesDir, "unidic/files"))
+            MainActivity.uniDicFactory = { _, client -> UniDic(client, File(app.noBackupFilesDir, "unidic"), mayFetch = { true }) }
+        }
+        wordsOf(null, "それが愛の印", openAi = openAi)
+        waitUntil(TIMEOUT_MS) { readingShown("しるし") }
+        composeRule.onAllNodesWithTag(LYRIC_LINE_TAG)[0].performClick()
+        composeRule.waitForIdle()
+        val word = hasText("印") and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag(STUDY_LINE_TAG))
+        waitUntil(TIMEOUT_MS) { runCatching { composeRule.onAllNodes(word).onFirst().performFirstLinkClick() }.isSuccess }
+        // Translations are into English, so the reading's own glosses show, or ChatGPT's answer, and the word isn't sent to a translator.
+        waitForText(meaning)
+        assertFalse(shown("[印]"))
+    }
+
     private companion object {
         const val TIMEOUT_MS = 5_000L
+
+        /** More frames than the words written again take to show, one at a time. */
+        const val FRAMES_TO_SHOW = 10
 
         /**
          * For a dictionary that never comes to fail the test. The wait ends the moment it's here, 1 to 3 s in on a busy
@@ -8846,6 +9003,86 @@ class ListeningTest {
         // Once written, they're kept so.
         composeRule.runOnIdle { controllerModel().keep() }
         waitUntil(TIMEOUT_MS) { File(app.cacheDir, "kept_words.json").let { it.exists() && "넌 내 맘을 몰라" in it.readText() } }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun onATvTheRemoteOnAWordOfALineWrittenAgainGoesToItsFirstToolAndStaysThereAsTheNewWordsCome() {
+        val explain = hasText(string(R.string.lyrics_explain_line)) and hasClickAction()
+        val save = hasText(string(R.string.lyrics_save_line)) and hasClickAction()
+        aWordUnderTheRemoteWrittenAgain(
+            Phone.TV,
+            unread = {
+                // Its old words gone and the new ones not read yet, the remote is in the sheet, on its first tool.
+                composeRule.onNode(explain).assertIsFocused()
+            },
+            after = {
+                // The new words came as links, and the remote didn't jump to one of them, and still moves in the sheet.
+                composeRule.onNode(explain).assertIsFocused()
+                composeRule.onNode(explain).performKeyInput { pressKey(Key.DirectionRight) }
+                composeRule.waitForIdle()
+                composeRule.onNode(save).assertIsFocused()
+            }
+        )
+    }
+
+    @Test
+    fun onAPhoneAWordFocusedOfALineWrittenAgainSendsNothingToItsFirstTool() {
+        val explain = hasText(string(R.string.lyrics_explain_line)) and hasClickAction()
+        aWordUnderTheRemoteWrittenAgain(
+            Phone.PIXEL,
+            unread = { composeRule.onNode(explain).assertIsNotFocused() },
+            after = { composeRule.onNode(explain).assertIsNotFocused() }
+        )
+    }
+
+    /**
+     * On [phone], signed in, a line found in Latin letters open in its sheet with the focus on one of its words, then
+     * written again in Hangul by ChatGPT: [unread] looks once its old words are gone and before its new ones are read,
+     * and [after] looks once the new words are links.
+     */
+    private fun aWordUnderTheRemoteWrittenAgain(phone: Phone, unread: () -> Unit, after: () -> Unit = {}) {
+        // Out of touch mode, as a keyboard or a remote leaves it, so a word can take the focus.
+        outOfTouchMode {
+            MainActivity.phoneFactory = { phone }
+            val openAi = signedInWithChatGpt()
+            val answers = openAi.reply
+            // ChatGPT writes it again only once the focus is on a word.
+            val write = CountDownLatch(1)
+            openAi.reply = { body ->
+                if ("restore song lyrics written in Latin letters to Korean" in body.getString("instructions")) write.await(TIMEOUT_MS * 4, TimeUnit.MILLISECONDS)
+                answers(body)
+            }
+            val inLine = androidx.compose.ui.test.hasAnyAncestor(hasTestTag(STUDY_LINE_TAG)) and SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus)
+            fun words() = composeRule.onAllNodes(inLine, useUnmergedTree = true)
+            try {
+                wordsOf(ROMANIZED_KOREAN, "neon nae mameul molla\\ngeu ttae uri dasi", openAi = openAi)
+                waitForText("neon nae mameul molla")
+                composeRule.onAllNodes(hasText("neon nae mameul molla")).onFirst().performTouchInput { longClick() }
+                waitUntil(TIMEOUT_MS) { words().fetchSemanticsNodes().isNotEmpty() }
+                words().onFirst().performSemanticsAction(SemanticsActions.RequestFocus)
+                composeRule.waitForIdle()
+                words().onFirst().assertIsFocused()
+                // Frame by frame from here, to see the one between the old words and the new.
+                composeRule.mainClock.autoAdvance = false
+                write.countDown()
+                waitUntil(TIMEOUT_MS * 4) { controllerModel().uiState.lyrics.startsWith("넌 내 맘을 몰라") }
+                // The first frame that shows the line as written now has none of its words as links yet.
+                val written = hasTestTag(STUDY_LINE_TAG) and hasText("넌 내 맘을 몰라")
+                repeat(FRAMES_TO_SHOW) { if (composeRule.onAllNodes(written).fetchSemanticsNodes().isEmpty()) composeRule.mainClock.advanceTimeByFrame() }
+                composeRule.onNode(written).assertExists()
+                assertTrue(words().fetchSemanticsNodes().isEmpty())
+                // What that frame started runs, but no frame shows the new words.
+                shadowOf(Looper.getMainLooper()).idle()
+                unread()
+            } finally {
+                write.countDown()
+                composeRule.mainClock.autoAdvance = true
+            }
+            waitUntil(TIMEOUT_MS) { words().fetchSemanticsNodes().isNotEmpty() }
+            composeRule.waitForIdle()
+            after()
+        }
     }
 
     @Test

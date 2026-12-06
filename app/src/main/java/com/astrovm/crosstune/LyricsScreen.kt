@@ -1,5 +1,13 @@
 package com.astrovm.crosstune
 
+import android.icu.lang.UCharacter
+import android.icu.lang.UCharacterCategory
+import androidx.compose.ui.layout.Layout
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.border
 import androidx.compose.material3.LocalContentColor
@@ -19,6 +27,7 @@ import androidx.compose.animation.fadeIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.sign
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -66,7 +75,6 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
-import androidx.compose.ui.unit.Constraints
 import android.icu.text.BreakIterator
 import androidx.compose.foundation.systemGestureExclusion
 import android.os.SystemClock
@@ -96,6 +104,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.Switch
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import java.text.NumberFormat
 import androidx.compose.material3.Checkbox
@@ -103,6 +112,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.animation.AnimatedContent
@@ -670,23 +680,69 @@ private fun LyricsHeader(
                     alpha = 1f - (abs(swiped.value) / size.width).coerceIn(0f, 1f)
                 }
         ) { shown ->
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-                CoverArt(shown.artworkUrl, actions.loadArtwork, size = 48.dp, modifier = Modifier.padding(start = 4.dp))
-                Column(modifier = Modifier.padding(start = 14.dp)) {
-                    Text(shown.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        shown.artist,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+            HeaderSong(shown, actions.loadArtwork)
         }
         AboutButton(showAbout, about, onAbout, onAboutFocus, info)
     }
 }
+
+/** The song in the header: its cover, its title and its artist. */
+@Composable
+internal fun HeaderSong(shown: MusicMetadata, loadArtwork: suspend (String) -> ImageBitmap?) {
+    val style = MaterialTheme.typography.titleMedium
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints {
+        // In a window as narrow as a split screen gives, at the largest font, the cover could leave the title only its "…"
+        // (Issue #1404). The title is what says which song it is, so it takes the cover's room unless it shows its start beside it;
+        // the cover's colour still tints the screen.
+        val room = (constraints.maxWidth - with(LocalDensity.current) { COVER_ROOM.roundToPx() }).coerceAtLeast(0)
+        val cover = remember(shown.title, style, room, measurer) {
+            measurer.measure(shown.title, style, TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = room)).showsStart()
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+            if (cover) CoverArt(shown.artworkUrl, loadArtwork, size = 48.dp, modifier = Modifier.padding(start = 4.dp))
+            Column(modifier = Modifier.padding(start = if (cover) 14.dp else 4.dp)) {
+                Text(shown.title, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    shown.artist,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/** What the header's cover takes of the song's room: its margin, itself and the gap to the title. */
+private val COVER_ROOM = 4.dp + 48.dp + 14.dp
+
+/**
+ * Whether a one-line text shows at least its first letter, as the reader sees one: whole, or cut after something to read with
+ * "…". A cut line shows up to where its "…" starts, which Android puts between letters, never inside one, and at the line's start
+ * when only "…" shows.
+ */
+internal fun TextLayoutResult.showsStart(): Boolean =
+    !isLineEllipsized(0) || layoutInput.text.text.take(getLineEnd(0, visibleEnd = true)).readable()
+
+/**
+ * Whether [this] has something to read: a letter, digit, symbol, emoji or punctuation. A combining mark with no letter to sit on, a
+ * space, or a format or control character is nothing to read on its own (Issue #1491). By the phone's own ICU, as Android lays text
+ * out by it.
+ */
+internal fun CharSequence.readable(): Boolean = codePoints().anyMatch { UCharacter.getType(it) !in UNREADABLE }
+
+private val UNREADABLE = listOf(
+    UCharacterCategory.NON_SPACING_MARK,
+    UCharacterCategory.ENCLOSING_MARK,
+    UCharacterCategory.COMBINING_SPACING_MARK,
+    UCharacterCategory.SPACE_SEPARATOR,
+    UCharacterCategory.LINE_SEPARATOR,
+    UCharacterCategory.PARAGRAPH_SEPARATOR,
+    UCharacterCategory.FORMAT,
+    UCharacterCategory.CONTROL
+).map(Byte::toInt).toSet()
 
 /** The song's info button. It fades out of its place rather than leave it, so the song doesn't move. */
 @Composable
@@ -732,6 +788,8 @@ private fun LyricsActions(
     // The bar's place stays when it goes, so the offer over it doesn't move for it.
     var barHeight by remember { mutableIntStateOf(0) }
     var offerFocused by remember { mutableStateOf(false) }
+    // Where the bar is scrolled to, kept while it fades away and back, so the tool scrolled to is still there; a new song starts at the bar's start.
+    val barScroll = remember(state.lyricsFor?.identity) { ScrollState(0) }
     Box(modifier = modifier.widthIn(max = 392.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             val close = { onMenuChange(null) }
@@ -771,7 +829,7 @@ private fun LyricsActions(
                         shadowElevation = 6.dp,
                         modifier = Modifier.onSizeChanged { barHeight = maxOf(barHeight, it.height) }
                     ) {
-                        BarTools(state, actions, syncing, menu, onMenuChange, onSync, focus, study)
+                        BarTools(state, actions, syncing, menu, onMenuChange, onSync, focus, study, barScroll)
                     }
                 }
             }
@@ -780,6 +838,74 @@ private fun LyricsActions(
 }
 
 private enum class BarMenu { LEARN, STUDY, VISUALS }
+
+internal const val LYRICS_BAR_TAG = "lyrics-bar"
+
+/** Which of the bar's ends have tools past them, and so fade: the [start] and the [end], as the language reads. */
+internal data class BarEnds(val start: Boolean, val end: Boolean)
+
+/** The ends of the bar that fade, for the tests. */
+internal val BarEndsFaded = SemanticsPropertyKey<BarEnds>("BarEndsFaded")
+
+/** Fades the [ends] that have tools past them, so a bar that scrolls shows it, with no word or arrow for it. */
+internal fun Modifier.fadedEnds(ends: BarEnds): Modifier = if (!ends.start && !ends.end) this else graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    val fade = BAR_END_FADE.toPx()
+    val ltr = layoutDirection == LayoutDirection.Ltr
+    // Black keeps what's under it, clear rubs it out.
+    if (if (ltr) ends.start else ends.end) drawRect(Brush.horizontalGradient(0f to Color.Transparent, 1f to Color.Black, startX = 0f, endX = fade), size = Size(fade, size.height), blendMode = BlendMode.DstIn)
+    if (if (ltr) ends.end else ends.start) {
+        drawRect(Brush.horizontalGradient(0f to Color.Black, 1f to Color.Transparent, startX = size.width - fade, endX = size.width), topLeft = Offset(size.width - fade, 0f), size = Size(fade, size.height), blendMode = BlendMode.DstIn)
+    }
+}
+
+/** How far in from an end of the bar its tools fade out, where more are past it. */
+private val BAR_END_FADE = 20.dp
+
+/**
+ * The bar's tools in a row in [room] pixels. Where they don't all fit, they spread apart, the same gap between each, until the
+ * bar's end falls across the middle of the next one, so half of it peeks out under the fade at that end.
+ */
+@Composable
+internal fun PeekingRow(room: Int, modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier) { measurables, constraints ->
+        val tools = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        val gap = peekGap(tools.map { it.width }, room)
+        // As tall as the tallest tool; max() rather than a comparison here, as which of two equal heights wins makes no difference.
+        val height = tools.fold(0) { tallest, tool -> max(tallest, tool.height) }
+        layout(tools.sumOf { it.width } + gap * (tools.size - 1), height) {
+            var x = 0
+            for (tool in tools) {
+                tool.placeRelative(x, (height - tool.height) / 2)
+                x += tool.width + gap
+            }
+        }
+    }
+}
+
+/**
+ * The gap between tools [widths] wide in [room], so the most of them that can be whole are, with the middle of the next one at
+ * the room's end. None where they all fit, or where not even the first is whole beside half the next.
+ */
+internal fun peekGap(widths: List<Int>, room: Int): Int {
+    if (widths.sum() <= room) return 0
+    val whole = (widths.size - 1 downTo 1).firstOrNull { widths.take(it).sum() + widths[it] / 2 <= room } ?: return 0
+    return (room - widths.take(whole).sum() - widths[whole] / 2) / whole
+}
+
+/** Brings a tool into the bar's view with [margin] pixels to spare at each end, clear of the fades there, where it has the room. */
+internal class ClearOfFade(private val margin: Float) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val before = offset - margin
+        val after = offset + size + margin - containerSize
+        return when {
+            before < 0f && after > 0f -> 0f
+            before < 0f -> before
+            // Under the end fade it scrolls on; clear of both, not at all.
+            else -> max(after, 0f)
+        }
+    }
+}
 
 /** The bar's tools in a row: what helps read the words, the visuals, floating, putting them in time, and what they follow. */
 @Composable
@@ -791,28 +917,45 @@ private fun BarTools(
     onMenuChange: (BarMenu?) -> Unit,
     onSync: () -> Unit,
     focus: FocusRequester,
-    study: FocusRequester
+    study: FocusRequester,
+    scroll: ScrollState
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.focusRequester(focus).focusGroup().padding(horizontal = 6.dp, vertical = 2.dp)) {
-        // Offline, what needs the internet waits for it: said once, here, rather than by each part failing.
-        if (state.offline) Offline(Modifier.size(48.dp))
-        if (state.lyrics.isNotEmpty()) {
-            BreathingButton(state.learning.translating, R.drawable.ic_translate, R.string.lyrics_learn, selected = menu == BarMenu.LEARN, onClick = { onMenuChange(if (menu == BarMenu.LEARN) null else BarMenu.LEARN) })
+    // In a window too narrow for every tool, the bar scrolls rather than squeeze its last ones below a finger's width (Issue #1404).
+    // It fades out at an end with more tools past it, where the next tool peeks out from under the fade, so it's seen to be there.
+    val ends = BarEnds(start = scroll.canScrollBackward, end = scroll.canScrollForward)
+    BoxWithConstraints(
+        modifier = Modifier.focusRequester(focus).focusGroup()
+            .testTag(LYRICS_BAR_TAG)
+            .semantics { set(BarEndsFaded, ends) }
+            // The bar's own inset stays put, so scrolled to the end, its last tool is whole and that end has nothing to fade.
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    ) {
+        val room = constraints.maxWidth
+        val fade = with(LocalDensity.current) { BAR_END_FADE.toPx() }
+        // A tool the keyboard or the remote comes to scrolls clear of the fade, so only the one peeking is ever under it.
+        CompositionLocalProvider(LocalBringIntoViewSpec provides remember(fade) { ClearOfFade(fade) }) {
+            PeekingRow(room, Modifier.fadedEnds(ends).horizontalScroll(scroll)) {
+                // Offline, what needs the internet waits for it: said once, here, rather than by each part failing.
+                if (state.offline) Offline(Modifier.size(48.dp))
+                if (state.lyrics.isNotEmpty()) {
+                    BreathingButton(state.learning.translating, R.drawable.ic_translate, R.string.lyrics_learn, selected = menu == BarMenu.LEARN, onClick = { onMenuChange(if (menu == BarMenu.LEARN) null else BarMenu.LEARN) })
+                }
+                // The song's lines are learned, and lines kept are studied.
+                if (state.lyrics.isNotEmpty()) {
+                    BreathingButton(state.chords.loading, R.drawable.ic_school, R.string.lyrics_study, selected = menu == BarMenu.STUDY, modifier = Modifier.focusRequester(study), onClick = { onMenuChange(if (menu == BarMenu.STUDY) null else BarMenu.STUDY) })
+                }
+                VisualsButton(state.visuals, selected = menu == BarMenu.VISUALS, hears = state.visualsPlay.hears, onClick = { if (state.visuals) onMenuChange(if (menu == BarMenu.VISUALS) null else BarMenu.VISUALS) else actions.onVisualsChange(true) })
+                // Floating shows the line being sung, which only timed words have.
+                if (state.lyricLines.isNotEmpty()) {
+                    IconButton(onClick = actions.onFloat) { AppIcon(R.drawable.ic_float, contentDescription = stringResource(R.string.floating_float)) }
+                }
+                // Putting the words in time needs to know where the song is, and words timed by ear time themselves.
+                if (state.lyricLines.isNotEmpty() && state.following != null && !state.lyricsTimedByEar) {
+                    LitButton(syncing, R.drawable.ic_timer, stringResource(R.string.lyrics_sync), onClick = onSync)
+                }
+                SyncSource(state, actions)
+            }
         }
-        // The song's lines are learned, and lines kept are studied.
-        if (state.lyrics.isNotEmpty()) {
-            BreathingButton(state.chords.loading, R.drawable.ic_school, R.string.lyrics_study, selected = menu == BarMenu.STUDY, modifier = Modifier.focusRequester(study), onClick = { onMenuChange(if (menu == BarMenu.STUDY) null else BarMenu.STUDY) })
-        }
-        VisualsButton(state.visuals, selected = menu == BarMenu.VISUALS, hears = state.visualsPlay.hears, onClick = { if (state.visuals) onMenuChange(if (menu == BarMenu.VISUALS) null else BarMenu.VISUALS) else actions.onVisualsChange(true) })
-        // Floating shows the line being sung, which only timed words have.
-        if (state.lyricLines.isNotEmpty()) {
-            IconButton(onClick = actions.onFloat) { AppIcon(R.drawable.ic_float, contentDescription = stringResource(R.string.floating_float)) }
-        }
-        // Putting the words in time needs to know where the song is, and words timed by ear time themselves.
-        if (state.lyricLines.isNotEmpty() && state.following != null && !state.lyricsTimedByEar) {
-            LitButton(syncing, R.drawable.ic_timer, stringResource(R.string.lyrics_sync), onClick = onSync)
-        }
-        SyncSource(state, actions)
     }
 }
 
@@ -1787,7 +1930,7 @@ private fun TimedLyrics(
     val look = WordsLook.on(state.phone)
     LaunchedEffect(active) {
         SystemClock.elapsedRealtime().let { now -> TimingLog.note("lit $active at $now pos ${state.following?.clock?.positionAt(now)}") }
-        if (active >= 0) list.animateScrollToItem(active, scrollOffset = -third)
+        if (active >= 0) list.bringToThird(active, third)
     }
     WordsList(lines, list, look, top = 24.dp, bottom = 160.dp) { index, line ->
         LyricLineText(
@@ -1815,6 +1958,16 @@ private fun TimedLyrics(
             look = look
         )
     }
+}
+
+/**
+ * Puts line [index] [third] down from the top: a glide from a line on screen, as each line comes in
+ * turn, and a jump to one that isn't, as when the words open partway through a song or it's moved far
+ * on. A glide there lays out every line on the way, frame by frame, only for them to flash past.
+ */
+private suspend fun LazyListState.bringToThird(index: Int, third: Int) {
+    if (layoutInfo.visibleItemsInfo.any { it.index == index }) animateScrollToItem(index, scrollOffset = -third)
+    else scrollToItem(index, scrollOffset = -third)
 }
 
 /** Words with no timings, line by line, when each has something under it to help read it. */
@@ -2485,6 +2638,31 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
     var markingWrong by remember { mutableStateOf<Word?>(null) }
     val flag = remember { FocusRequester() }
     val saved = state.savedLines.any { it.text == text && it.title == state.lyricsFor?.title && it.artist == state.lyricsFor.artist }
+    // The line's readings over it, when there are any to show.
+    val parts = reading?.parts?.takeIf { parts -> parts.any { it.reading != null } }
+    // On a TV, a word link that goes away should leave the remote on the line's first tool. If the link stays,
+    // as when the reading over another word changes, the remote stays where it is.
+    var onAWord by remember { mutableStateOf(false) }
+    // The remote was on a word when the words changed, and hasn't landed since. It outlasts the change: another one
+    // that comes before the frame that lands it finds the remote already off the word, and still has to land it.
+    var landing by remember { mutableStateOf(false) }
+    // The remote on one of the line's tools. If it got there before the frame that lands it, it's where the user put
+    // it, and landing would pull it back to the first tool.
+    var onATool by remember { mutableStateOf(false) }
+    val tools = remember { FocusRequester() }
+    val wasOnAWord = remember(words, parts) { state.phone == Phone.TV && onAWord }
+    val hasWords = words.isNotEmpty()
+    DisposableEffect(words, parts) {
+        if (wasOnAWord) landing = true
+        onDispose { }
+    }
+    LaunchedEffect(words, parts) {
+        if (!landing) return@LaunchedEffect
+        // A rewrite leaves no links until its new words are read. Otherwise let the links lay out before checking focus.
+        if (hasWords) withFrameNanos { }
+        if ((!hasWords || !onAWord) && !onATool) tools.requestFocus()
+        landing = false
+    }
     // Open all the way, so one back closes it rather than lowering it halfway first.
     ScreenSheet(onDismiss) {
         // Scrolled, so a long explanation is read to its end.
@@ -2494,11 +2672,12 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
         ) {
             // The line, once: each of its words underlined, to tap for its meaning, with its readings
             // over the kanji, as in the lyrics.
-            val parts = reading?.parts?.takeIf { parts -> parts.any { it.reading != null } }
-            if (parts != null) {
-                TappableRubyLine(parts, shownWords, state.word?.word, learning.readingScale) { actions.onLookUpWord(it, index) }
-            } else {
-                TappableLine(text.ifBlank { "♪" }, words, state.word?.word) { actions.onLookUpWord(it, index) }
+            Box(modifier = Modifier.onFocusChanged { onAWord = it.hasFocus }) {
+                if (parts != null) {
+                    TappableRubyLine(parts, shownWords, state.word?.word, learning.readingScale) { actions.onLookUpWord(it, index) }
+                } else {
+                    TappableLine(text.ifBlank { "♪" }, words, state.word?.word) { actions.onLookUpWord(it, index) }
+                }
             }
             reading?.latin(learning.romajiTyped)?.takeIf { it.isNotBlank() && it != reading.reading }?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             learning.translations.getOrNull(index)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary) }
@@ -2518,7 +2697,7 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
             val explanation = learning.explanation?.takeIf { it.index == index }
             // What can be done with the line, side by side, wrapping as they need: signed in, explained
             // by ChatGPT, until it is; played again; and kept.
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp).onFocusChanged { onATool = it.hasFocus }.focusRequester(tools).focusGroup()) {
                 if (signedIn && (explanation == null || explanation.mayAskAgain)) {
                     LineAction(R.string.lyrics_explain_line, R.drawable.ic_info) { actions.onExplainLine(index) }
                 }

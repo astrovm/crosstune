@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.security.MessageDigest
 import kotlin.math.abs
 
 /** A line put in time by hand: the words had it at [lineMs], and the user heard it at [songMs]. */
@@ -115,10 +116,17 @@ internal object LyricsSync {
     private const val MAX_PACE = 0.05
 }
 
+/** Which words these are, timings and all, in a few characters: how the stores of [LyricsSyncStore] and [SungStore] tell them. */
+internal fun wordsFingerprint(lines: List<LyricLine>) = lines.joinToString("\n") { "${it.timeMs} ${it.text}" }.hashCode().toString(16)
+
 /**
  * The lines put in time by hand, per song, on the phone only, and the pace the words go on at past
  * them, and whether a person put them in time. They hold for the words they were set on: other words
- * for the song, e.g. from another place, are timed their own way, so they start over.
+ * for the song, e.g. from another place, are timed their own way, so they start over. Lines put in time
+ * by hand also hold for other words at the very same times, as when a fix gives back the accents a place
+ * lost: the points tie a line's time to the song's, so they still fit, and a person shouldn't set them
+ * twice. Only for times the words' place has itself, though: times borrowed for words from
+ * elsewhere can be the same for words that aren't, so those hold for their own words only.
  */
 internal class LyricsSyncStore(private val preferences: SharedPreferences) {
 
@@ -155,33 +163,52 @@ internal class LyricsSyncStore(private val preferences: SharedPreferences) {
         try { JSONObject(it) } catch (_: JSONException) { null }
     } ?: JSONObject()
 
-    fun load(song: MusicMetadata, lines: List<LyricLine>): List<SyncPoint> {
-        val array = saved(song, lines)?.optJSONArray("points") ?: JSONArray()
+    fun load(song: MusicMetadata, lines: List<LyricLine>, ownTimes: Boolean = false): List<SyncPoint> {
+        val array = saved(song, lines, ownTimes)?.optJSONArray("points") ?: JSONArray()
         return LyricsSync.withoutSlips((0 until array.length()).mapNotNull { index ->
             array.optJSONArray(index)?.let { SyncPoint(it.optLong(0), it.optLong(1)) }
         }.sortedBy { it.lineMs })
     }
 
     /** How much of [song] plays per ms of its [lines], as learnt: the same unless it's sped up or slowed. */
-    fun pace(song: MusicMetadata, lines: List<LyricLine>): Double = saved(song, lines)?.optDouble("pace", 1.0) ?: 1.0
+    fun pace(song: MusicMetadata, lines: List<LyricLine>, ownTimes: Boolean = false): Double = saved(song, lines, ownTimes)?.optDouble("pace", 1.0) ?: 1.0
 
     /** Whether [song]'s [lines] were put in time by hand, the points or Shazam's gap for them; kept from before this was, they weren't. */
-    fun byHand(song: MusicMetadata, lines: List<LyricLine>): Boolean = saved(song, lines)?.optBoolean("hand") == true
+    fun byHand(song: MusicMetadata, lines: List<LyricLine>, ownTimes: Boolean = false): Boolean = saved(song, lines, ownTimes)?.optBoolean("hand") == true
 
-    fun save(song: MusicMetadata, lines: List<LyricLine>, points: List<SyncPoint>, pace: Double = 1.0, byHand: Boolean = false) {
+    /** Keeps [points] for [song]'s [lines]; [ownTimes] when those lines are timed as their place has them, see [LyricsSyncStore]. */
+    fun save(song: MusicMetadata, lines: List<LyricLine>, points: List<SyncPoint>, pace: Double = 1.0, byHand: Boolean = false, ownTimes: Boolean = false) {
         val all = all() ?: JSONObject()
         val key = keyOf(song)
         all.remove(key)
-        if (points.isNotEmpty() || pace != 1.0 || byHand) {
-            val array = JSONArray().apply { points.forEach { put(JSONArray().put(it.lineMs).put(it.songMs)) } }
-            all.put(key, JSONObject().put("words", fingerprint(lines)).put("points", array).apply { if (pace != 1.0) put("pace", pace) }.apply { if (byHand) put("hand", true) })
-        }
+        if (points.isNotEmpty() || pace != 1.0 || byHand) all.put(key, entry(lines, points, pace, byHand, ownTimes))
         // The oldest go first once there are many; JSONObject keeps the order they were put in.
         while (all.length() > MAX_SONGS) all.remove(all.keys().next())
         preferences.edit { putString(KEY, all.toString()) }
     }
 
-    private fun saved(song: MusicMetadata, lines: List<LyricLine>) = all()?.optJSONObject(keyOf(song))?.takeIf { it.optString("words") == fingerprint(lines) }
+    /** What's kept of [points] for [lines]; the line times on their own only when set by hand on their place's own times. */
+    private fun entry(lines: List<LyricLine>, points: List<SyncPoint>, pace: Double, byHand: Boolean, ownTimes: Boolean): JSONObject {
+        val array = JSONArray().apply { points.forEach { put(JSONArray().put(it.lineMs).put(it.songMs)) } }
+        return JSONObject().put("words", fingerprint(lines)).put("points", array).apply { if (pace != 1.0) put("pace", pace) }
+            .apply { if (byHand) put("hand", true) }.apply { if (byHand && ownTimes) put("times", timesFingerprint(lines)) }
+    }
+
+    private fun saved(song: MusicMetadata, lines: List<LyricLine>, ownTimes: Boolean): JSONObject? {
+        val all = all() ?: return null
+        val key = keyOf(song)
+        val saved = all.optJSONObject(key) ?: return null
+        val words = fingerprint(lines)
+        val was = saved.optString("words")
+        if (was == words) return saved
+        // Set by hand on other words at these same times, e.g. spelled another way: it moves to these words, so the next look finds it at once.
+        if (!ownTimes || saved.optString("times") != timesFingerprint(lines)) return null
+        // Heard sung as they were, they're heard as they are now: the singing is the same.
+        SungStore(preferences).carry(song, was, lines)
+        all.put(key, saved.put("words", words))
+        preferences.edit { putString(KEY, all.toString()) }
+        return saved
+    }
 
     private fun all(): JSONObject? = preferences.getString(KEY, null)?.let {
         try {
@@ -196,8 +223,15 @@ internal class LyricsSyncStore(private val preferences: SharedPreferences) {
     /** Pending evidence can use a link when a player supplies only a blank ID. */
     private fun pendingKey(song: MusicMetadata) = RecordingKey.withLinkWhenIdBlank(song)
 
-    /** Which words these are, timings and all, in a few characters. */
-    private fun fingerprint(lines: List<LyricLine>) = lines.joinToString("\n") { "${it.timeMs} ${it.text}" }.hashCode().toString(16)
+    private fun fingerprint(lines: List<LyricLine>) = wordsFingerprint(lines)
+
+    /**
+     * When each line is sung: what a fix to the words' spelling leaves alone, however it spells them ("aqu" or
+     * "aqui" for "aquí", "ß" for "ss"), and all the points depend on. A SHA-256, as two lists of times can
+     * share a 32-bit hash, and a sheet at other times mustn't take what was set by hand.
+     */
+    private fun timesFingerprint(lines: List<LyricLine>) = MessageDigest.getInstance("SHA-256")
+        .digest(lines.joinToString("\n") { "${it.timeMs}" }.toByteArray()).joinToString("") { it.toUByte().toString(16).padStart(2, '0') }
 
     private companion object {
         const val KEY = "lyrics_sync"
