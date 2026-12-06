@@ -619,8 +619,9 @@ class LyricsLineBreaksTest {
     fun wordsJoinedOrMarkedInsideStayOnePiece() {
         // Persian with a zero-width non-joiner, Sinhala with a zero-width joiner making its conjunct, Hebrew with a gershayim and a geresh.
         assertEquals(listOf("می\u200Cخواهم ", "ශ්\u200Dරී ", "צה״ל ", "ז׳"), wrapPieces("می\u200Cخواهم ශ්\u200Dරී צה״ל ז׳"))
-        // Thai, written without spaces, whole up to its space; a Latin letter with an accent made of a mark; a mark that starts the line.
-        assertEquals(listOf("ฉันรักเธอ ", "มาก"), wrapPieces("ฉันรักเธอ มาก"))
+        // Thai, written without spaces, between its words as the line breaker finds them, each word whole; a Latin letter with an accent made
+        // of a mark; a mark that starts the line.
+        assertEquals(listOf("ฉัน", "รัก", "เธอ ", "มาก"), wrapPieces("ฉันรักเธอ มาก"))
         assertEquals(listOf("Que\u0301 ", "bien"), wrapPieces("Que\u0301 bien"))
         assertEquals(listOf("\u0301abc"), wrapPieces("\u0301abc"))
     }
@@ -639,6 +640,52 @@ class LyricsLineBreaksTest {
         assertEquals(listOf("¿ Qué", "夜."), wrapPieces("¿ Qué夜."))
         // One with nothing to stay with stands alone.
         assertEquals(listOf("」", "夜", "「"), wrapPieces("」夜「"))
+    }
+
+    /** [line] as the study sheet cuts it when nothing is read over it: the text of each item, which put together give the line back. */
+    private fun wrapPieces(line: String) = studyItemsOf(listOf(Ruby(line))).map { item -> item.joinToString("") { it.text } }
+
+    /** [parts] as the study sheet lays them out, which put together give the parts back, each with its reading. */
+    private fun studyItemsOf(parts: List<Ruby>) = studyItems(parts).also { items ->
+        assertEquals(parts.joinToString("") { it.text }, items.flatten().joinToString("") { it.text })
+        assertEquals(parts.mapNotNull { it.reading }, items.flatten().mapNotNull { it.reading })
+    }
+
+    private fun assertPieces(pieces: List<String>, line: String) = assertEquals(pieces, wrapPieces(line))
+
+    @Test
+    fun aLineIsCutOnlyWhereTheLineBreakerMayEndARow() {
+        // No row ends before an opening bracket inside a word, nor inside quotes, whichever way they face.
+        assertPieces(listOf("Yeah(yeah)"), "Yeah(yeah)")
+        assertPieces(listOf("foo(bar) ", "baz"), "foo(bar) baz")
+        assertPieces(listOf("\"Hello\" ", "君", "に"), "\"Hello\" 君に")
+        assertPieces(listOf("»Hallo« ", "sagte"), "»Hallo« sagte")
+        assertPieces(listOf("„Hallo“ ", "sagte"), "„Hallo“ sagte")
+        assertPieces(listOf("”Hej” ", "sa"), "”Hej” sa")
+        // Commas and question marks of other scripts, and what joins to a word or a number.
+        assertPieces(listOf("مرحبا، ", "كيف"), "مرحبا، كيف")
+        assertPieces(listOf("नमस्ते। ", "क्षत्रिय"), "नमस्ते। क्षत्रिय")
+        assertPieces(listOf("Τι\u037E ", "Ναι"), "Τι\u037E Ναι")
+        assertPieces(listOf("100% ", "\$5 ", "#1 ", "@you"), "100% \$5 #1 @you")
+    }
+
+    @Test
+    fun aGraphemeIsNeverCutNorAKoreanWord() {
+        // A keycap, a syllable of conjoining jamo, a Devanagari conjunct, and Korean words, kept whole as Korean wraps them, by word.
+        assertPieces(listOf("a ", "1\uFE0F\u20E3 ", "b"), "a 1\uFE0F\u20E3 b")
+        assertPieces(listOf("\u1100\u1161\u11A8\u1100\u1161 ", "x"), "\u1100\u1161\u11A8\u1100\u1161 x")
+        assertPieces(listOf("क्षत्रिय ", "x"), "क्षत्रिय x")
+        assertPieces(listOf("안녕하세요 ", "세계"), "안녕하세요 세계")
+    }
+
+    @Test
+    fun partsWithReadingsAreKeptWithTheMarksNoRowMayEndOrStartBetween() {
+        // Japanese: brackets and a full stop beside a word read over it.
+        val japanese = listOf(Ruby("「"), Ruby("夜", "よる"), Ruby("」の"), Ruby("空", "そら"), Ruby("。"))
+        assertEquals(listOf(listOf(Ruby("「"), Ruby("夜", "よる"), Ruby("」")), listOf(Ruby("の")), listOf(Ruby("空", "そら"), Ruby("。"))), studyItemsOf(japanese))
+        // Chinese, each character read on its own, and a comma after one.
+        val chinese = listOf(Ruby("你", "nǐ"), Ruby("好", "hǎo"), Ruby("，"), Ruby("世", "shì"), Ruby("界", "jiè"))
+        assertEquals(listOf(listOf(Ruby("你", "nǐ")), listOf(Ruby("好", "hǎo"), Ruby("，")), listOf(Ruby("世", "shì")), listOf(Ruby("界", "jiè"))), studyItemsOf(chinese))
     }
 
     @Test

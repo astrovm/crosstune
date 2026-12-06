@@ -2667,75 +2667,42 @@ private const val READING_GAP = 0.05f
  * bracket, stays with what's before it, even past spaces; what can't end one, like 「 or ¿, with what's after it. Told apart letter by
  * letter rather than by a pattern, so a phone reads it as the tests do.
  */
-internal fun wrapPieces(text: String): List<String> {
-    val pieces = mutableListOf<String>()
-    // Opening marks, and the spaces after them, waiting for what they open.
-    var opening = ""
-    unitsOf(text).forEach { unit ->
-        val spaces = isPatternSpace(unit[0])
-        when {
-            opening.isEmpty() && pieces.isNotEmpty() && endsPiece(unit) -> pieces[pieces.lastIndex] += unit
-            spaces && opening.isEmpty() -> pieces += unit
-            spaces || isOpeningMark(unit.codePointAt(0)) -> opening += unit
-            else -> {
-                pieces += opening + unit
-                opening = ""
-            }
+/**
+ * [parts] of a line as the study sheet lays them out: items no row may end inside, each the parts, or pieces of them, it shows side by side.
+ * A row ends only where the line breaker may end one, as the lines are fitted, each grapheme whole, and a part with a reading over it is never
+ * cut. Two more are kept together: ー or a small kana with what's before it, as no row starts with one in Japanese, and Korean, which wraps by
+ * word.
+ */
+internal fun studyItems(parts: List<Ruby>): List<List<Ruby>> {
+    val line = parts.joinToString("") { it.text }
+    val ends = rowEnds(line)
+    val items = mutableListOf<MutableList<Ruby>>()
+    var start = 0
+    parts.forEach { part ->
+        val end = start + part.text.length
+        val cuts = if (part.reading == null) ends.filter { it in start + 1 until end }.sorted() else emptyList()
+        (listOf(start) + cuts).zip(cuts + end).forEach { (from, to) ->
+            val piece = part.copy(text = line.substring(from, to))
+            if (from in ends) items += mutableListOf(piece) else items.last() += piece
         }
-    }
-    if (opening.isNotEmpty()) pieces += opening
-    return pieces
-}
-
-/** Whether [unit] goes on the end of the piece before it: spaces, or a mark that can't start a row. */
-private fun endsPiece(unit: String) = isPatternSpace(unit[0]) || isClosingMark(unit.codePointAt(0))
-
-/** [text] cut into runs of spaces, words, and single graphemes otherwise, each grapheme whole: a letter with its marks, an emoji with its skin tone. */
-private fun unitsOf(text: String): List<String> {
-    val graphemes = BreakIterator.getCharacterInstance().apply { setText(text) }
-    val units = mutableListOf<String>()
-    var before: Run? = null
-    var start = graphemes.first()
-    var end = graphemes.next()
-    while (end != BreakIterator.DONE) {
-        val grapheme = text.substring(start, end)
-        val kind = unitOf(grapheme)
-        if (kind == before && kind != Run.SINGLE) units[units.lastIndex] += grapheme else units += grapheme
-        before = kind
         start = end
-        end = graphemes.next()
     }
-    return units
+    return items
 }
 
-/** What a piece of a line is made of. */
-private enum class Run { SPACES, WORD, SINGLE }
-
-private fun unitOf(grapheme: String): Run {
-    val first = grapheme.codePointAt(0)
-    return when {
-        isPatternSpace(grapheme[0]) -> Run.SPACES
-        inWord(first) && !isOpeningMark(first) -> Run.WORD
-        else -> Run.SINGLE
-    }
+/** Where a row of [line] may end in the study sheet: where the line breaker may end one, between graphemes, but for [keptTogether]. */
+private fun rowEnds(line: String): Set<Int> {
+    val graphemes = BreakIterator.getCharacterInstance().apply { setText(line) }
+    return lineBreaks(line).filterTo(HashSet()) { at -> graphemes.isBoundary(at) && !keptTogether(line, at) }
 }
 
-/** A letter, mark, digit, joiner or punctuation a word holds, in a script that isn't Chinese or Japanese. */
-private fun inWord(code: Int) =
-    (Character.isLetter(code) || isMark(code) || Character.getType(code).toByte() in NUMBERS || code in IN_WORDS) && Character.UnicodeScript.of(code) !in WRAPPED_ANYWHERE
+private fun keptTogether(line: String, at: Int) =
+    at in 1 until line.length && (line[at] in NO_ROW_START || korean(Character.codePointBefore(line, at)) && korean(line.codePointAt(at)))
 
-private fun isMark(code: Int) = Character.getType(code).toByte() in MARKS
+private fun korean(code: Int) = Character.UnicodeScript.of(code) == Character.UnicodeScript.HANGUL
 
-/** What can't start a row: a closing bracket or quote, or one of [CLOSING]. */
-private fun isClosingMark(code: Int) = Character.getType(code).toByte().let { it == Character.END_PUNCTUATION || it == Character.FINAL_QUOTE_PUNCTUATION } || code in CLOSING
-
-private val MARKS = setOf(Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.COMBINING_SPACING_MARK)
-private val NUMBERS = setOf(Character.DECIMAL_DIGIT_NUMBER, Character.LETTER_NUMBER, Character.OTHER_NUMBER)
-
-/** Punctuation in words, and what joins letters or marks a word's letters: zero-width non-joiner and joiner, the Hebrew geresh and gershayim. */
-private val IN_WORDS = "'’.,!?:;&()-\u200C\u200D\u05F3\u05F4".codePoints().toArray().toSet()
-private val CLOSING = "!?.,;:…‥ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ・、。，．！？：；".codePoints().toArray().toSet()
-private val WRAPPED_ANYWHERE = setOf(Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA)
+/** What no row of Japanese starts with: ー, small kana and ・. */
+private val NO_ROW_START = "ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ・".toSet()
 
 /**
  * One line, open to study: what helps read it, its words to tap for their meaning and, signed in, examples, and what can be
@@ -2915,22 +2882,24 @@ private fun TappableRubyLine(parts: List<Ruby>, words: List<Word>, picked: Word?
     val drawn = remember(parts, scale) { rubyText(parts, scale) }
     val style = rememberFittingStyle(drawn, MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
     val over = readingStyle(style, scale)
+    val items = remember(parts) { studyItems(parts) }
     FlowRow(modifier = Modifier.testTag(STUDY_LINE_TAG)) {
         var at = 0
-        parts.forEach { part ->
-            // A part with a reading stays whole; one without wraps as the lyrics do.
-            val pieces = if (part.reading == null) wrapPieces(part.text) else listOf(part.text)
-            pieces.forEach { piece ->
-                val start = at
-                at += piece.length
-                val word = spans.firstOrNull { start in it.first }?.second
-                val shown = buildAnnotatedString {
-                    append(piece)
-                    if (word != null) addLink(wordLink(word, word == picked, highlight, onPick), 0, piece.trimEnd().length)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.align(Alignment.Bottom)) {
-                    if (part.reading != null) Text(part.reading, style = over, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(shown, style = style)
+        items.forEach { item ->
+            // What no row may end inside, side by side; a part with a reading over it is never cut.
+            Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.align(Alignment.Bottom)) {
+                item.forEach { piece ->
+                    val start = at
+                    at += piece.text.length
+                    val word = spans.firstOrNull { start in it.first }?.second
+                    val shown = buildAnnotatedString {
+                        append(piece.text)
+                        if (word != null) addLink(wordLink(word, word == picked, highlight, onPick), 0, piece.text.trimEnd().length)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (piece.reading != null) Text(piece.reading, style = over, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(shown, style = style)
+                    }
                 }
             }
         }
