@@ -407,11 +407,11 @@ class ScreenOverlaysTest {
     fun inTheCoverASheetPulledFromItsTitleIsPutAwayByAShortFlickAndNotByASlowPullShortOfFar() {
         headedSheet()
         val open = top("Header")
-        // 30 px, short of far (56), at 75 px a second, short of a flick (125 dp a second): it goes back up.
+        // 40 px, short of far (56), at 50 px a second, short of a flick (125 dp a second): it goes back up.
         compose.onNodeWithText("Header").performTouchInput {
             down(center)
-            moveBy(Offset(0f, 15f), delayMillis = 200)
-            moveBy(Offset(0f, 15f), delayMillis = 200)
+            moveBy(Offset(0f, 25f), delayMillis = 500)
+            moveBy(Offset(0f, 15f), delayMillis = 300)
         }
         compose.waitForIdle()
         assertTrue(top("Header") > open)
@@ -419,10 +419,10 @@ class ScreenOverlaysTest {
         compose.waitForIdle()
         assertEquals(0, dismissed)
         assertEquals(open, top("Header"))
-        // The same 30 px in 20 ms steps is a flick, and the speed it's lifted at puts the sheet away.
+        // The same 40 px in 20 ms steps is a flick, and the speed it's lifted at puts the sheet away.
         compose.onNodeWithText("Header").performTouchInput {
             down(center)
-            moveBy(Offset(0f, 15f), delayMillis = 20)
+            moveBy(Offset(0f, 25f), delayMillis = 20)
             moveBy(Offset(0f, 15f), delayMillis = 20)
             advanceEventTime(10)
             up()
@@ -435,11 +435,11 @@ class ScreenOverlaysTest {
     fun inTheCoverASheetPulledFastAndShortThenHeldStillBeforeItIsLiftedGoesBackUp() {
         headedSheet()
         val open = top("Header")
-        // From a title that doesn't scroll, and from the top of the lines that do: fast, 30 px, 300 ms still, then lifted.
+        // From a title that doesn't scroll, and from the top of the lines that do: fast, 40 px, 300 ms still, then lifted.
         for (text in listOf("Header", "Line 2")) {
             compose.onNodeWithText(text).performTouchInput {
                 down(center)
-                moveBy(Offset(0f, 15f), delayMillis = 20)
+                moveBy(Offset(0f, 25f), delayMillis = 20)
                 moveBy(Offset(0f, 15f), delayMillis = 20)
                 advanceEventTime(300)
                 up()
