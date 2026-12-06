@@ -3393,7 +3393,7 @@ class MainViewModelTest {
         assertNull(store.load().single().readWith)
         val model = modelWithReadingCache { lyrics, sung ->
             lyrics.putCachedLyrics(song, text)
-            sung.putCachedSung(song, listOf(text), version = 4, answer = "[]")
+            sung.putCachedSung(song, listOf(text), version = SungReadings.CACHE_VERSION, answer = "[]")
         }
         model.startPractice()
         idle()
@@ -3432,14 +3432,14 @@ class MainViewModelTest {
             kept.filter { it != noLyrics }.forEach { line ->
                 lyrics.putCachedLyrics(MusicMetadata(line.title, line.artist), if (line == different) "三本の花に" else line.text)
             }
-            sung.putCachedSung(MusicMetadata(noLyrics.title, noLyrics.artist), listOf(text), version = 4, answer = "[]")
-            sung.putCachedSung(MusicMetadata(noSung.title, noSung.artist), listOf("違う歌詞", text), version = 4, answer = "[]")
-            sung.putCachedSung(MusicMetadata(corrupt.title, corrupt.artist), listOf(text), version = 4, answer = "not json")
+            sung.putCachedSung(MusicMetadata(noLyrics.title, noLyrics.artist), listOf(text), version = SungReadings.CACHE_VERSION, answer = "[]")
+            sung.putCachedSung(MusicMetadata(noSung.title, noSung.artist), listOf("違う歌詞", text), version = SungReadings.CACHE_VERSION, answer = "[]")
+            sung.putCachedSung(MusicMetadata(corrupt.title, corrupt.artist), listOf(text), version = SungReadings.CACHE_VERSION, answer = "not json")
             sung.putCachedSung(MusicMetadata(oldNone.title, oldNone.artist), listOf(text), version = 3, answer = "[]")
             sung.putCachedSung(MusicMetadata(olderNone.title, olderNone.artist), listOf(text), version = 2, answer = "[]")
-            sung.putCachedSung(MusicMetadata(different.title, different.artist), listOf("三本の花に"), version = 4, answer = "[]")
+            sung.putCachedSung(MusicMetadata(different.title, different.artist), listOf("三本の花に"), version = SungReadings.CACHE_VERSION, answer = "[]")
             for (line in listOf(otherTake, current, edited, word, chinese)) {
-                sung.putCachedSung(MusicMetadata(line.title, line.artist), listOf(line.text), version = 4, answer = "[]")
+                sung.putCachedSung(MusicMetadata(line.title, line.artist), listOf(line.text), version = SungReadings.CACHE_VERSION, answer = "[]")
             }
         }
         idle()
@@ -3478,7 +3478,7 @@ class MainViewModelTest {
         val model = modelWithReadingCache { lyrics, sung ->
             val key = "16\u0000${RecordingKey.of(song.copy(lengthMs = null))}"
             lyrics.put(key, """{"words":"$text","lines":[],"length":80000}""")
-            sung.putCachedSung(song, listOf(text), version = 4, answer = "[]")
+            sung.putCachedSung(song, listOf(text), version = SungReadings.CACHE_VERSION, answer = "[]")
         }
         idle()
         assertEquals(line, model.uiState.savedLines.single())
@@ -3499,7 +3499,7 @@ class MainViewModelTest {
             lyrics.putCachedLyrics(song, lines.joinToString("\n"))
             sung.putCachedSung(song, lines, version = 2, answer = """[[0,"都会","まち"]]""")
             sung.putCachedSung(song, lines, version = 3, answer = """[[0,"都会","みやこ"]]""")
-            sung.putCachedSung(song, lines, version = 4, answer = """[[0,"都会","まち"]]""")
+            sung.putCachedSung(song, lines, version = SungReadings.CACHE_VERSION, answer = """[[0,"都会","まち"]]""")
         }
         idle()
         assertEquals(line, model.uiState.savedLines.first())
@@ -3653,7 +3653,7 @@ class MainViewModelTest {
         store.addAll(listOf(line))
         val model = modelWithReadingCache { lyrics, sung ->
             lyrics.putCachedLyrics(song, "$text\n$text")
-            sung.putCachedSung(song, listOf(text, text), version = 4, answer = """[[0,"都会","まち"],[1,"都会","みやこ"]]""")
+            sung.putCachedSung(song, listOf(text, text), version = SungReadings.CACHE_VERSION, answer = """[[0,"都会","まち"],[1,"都会","みやこ"]]""")
         }
         idle()
         assertEquals(line, model.uiState.savedLines.single())
@@ -3688,7 +3688,7 @@ class MainViewModelTest {
         SavedLinesStore(prefs()).addAll(listOf(line))
         val model = modelWithReadingCache(tutored = { it.put("readings|gpt-x|Another song|Band|42", "[]") }) { lyrics, sung ->
             lyrics.putCachedLyrics(song, text)
-            sung.putCachedSung(song, listOf(text), version = 4, answer = "[]")
+            sung.putCachedSung(song, listOf(text), version = SungReadings.CACHE_VERSION, answer = "[]")
         }
         idle()
         assertEquals(line, model.uiState.savedLines.single())
@@ -3706,7 +3706,7 @@ class MainViewModelTest {
         SavedLinesStore(prefs()).addAll(listOf(line))
         val model = modelWithReadingCache(tutored = { it.put("translation|gpt-x|Another song", "[]") }) { lyrics, sung ->
             lyrics.putCachedLyrics(song, text)
-            sung.putCachedSung(song, listOf(text), version = 4, answer = "[]")
+            sung.putCachedSung(song, listOf(text), version = SungReadings.CACHE_VERSION, answer = "[]")
         }
         idle()
         assertEquals("さんぼんのはな", model.uiState.savedLines.single().reading)
@@ -4280,6 +4280,361 @@ class MainViewModelTest {
         playback.onThePhone = Heard.Song(MusicMetadata("Third", "Band"), null, app = "com.spotify")
         pass(2_000)
         assertEquals(calm, model.uiState.lyricsFor)
+    }
+
+    /**
+     * A public upload played with its title alone and no artist, which names no song, as YouTube Music played one (Issue #1353);
+     * here in the app the other tests play in.
+     */
+    private val upload = Unnamed("com.spotify", "Spotify", "Tum Hi Ho (Aashiqui 2) Full HD Video Song | Arijit Singh | AdityaRoy Kapur,Shraddha Kapoor RE-UPLOAD", said = false)
+
+    @Test
+    fun theWordsOfASongPlayedGoOnceItsAppGoesOnToWhatNamesNoSong() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        // The app goes on to what names no song, on its own clock: the song before isn't played there any more.
+        playback.onThePhone = null
+        playback.unnamed.value = upload
+        pass(5_000)
+        assertNull("the words of the song before stayed", model.uiState.lyricsFor)
+        assertTrue(model.uiState.lyrics.isEmpty())
+        // Its player shows it as it names it, with no words, and so does the bar.
+        assertEquals(upload.played, model.uiState.player?.song)
+        assertEquals(true, model.uiState.player?.songless)
+        assertTrue(model.uiState.player?.lines.orEmpty().isEmpty())
+        assertNull(model.uiState.playingNow)
+        assertEquals(upload, model.uiState.playingUnnamed?.playing)
+    }
+
+    @Test
+    fun theWordsOpenedWithNoPlayerUnderThemGoToOneOnWhatNamesNoSong() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        model.closePlayer()
+        idle()
+        assertEquals(song, model.uiState.lyricsFor)
+        playback.onThePhone = null
+        playback.unnamed.value = upload
+        pass(5_000)
+        assertNull(model.uiState.lyricsFor)
+        assertEquals(upload.played, model.uiState.player?.song)
+        assertEquals(true, model.uiState.player?.songless)
+    }
+
+    @Test
+    fun aMomentWithNothingNamedBetweenTwoSongsLeavesTheWordsToTheNextOne() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        val next = MusicMetadata("Moon", "Luna")
+        // Going on, the app says nothing at all for a moment, then the next song's title alone, then who sings it.
+        playback.onThePhone = null
+        playback.unnamed.value = Unnamed("com.spotify", "Spotify", null)
+        pass(1_000)
+        playback.unnamed.value = Unnamed("com.spotify", "Spotify", "Moon")
+        pass(1_000)
+        assertEquals(song, model.uiState.lyricsFor)
+        // Then it names the next song, as the other tests have an app go on to one.
+        playback.unnamed.value = null
+        playback.playing.value = null
+        playback.onThePhone = Heard.Song(next, null, app = "com.spotify")
+        until("the next song's words") { model.uiState.lyricsFor == next }
+        pass(5_000)
+        assertEquals(next, model.uiState.lyricsFor)
+    }
+
+    @Test
+    fun whatNamesNoSongInAnotherAppLeavesTheWordsOfASongItsAppStopped() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        // The song's app let go of it, and another plays what names no song: the words stay where the song stopped.
+        playback.playing.value = null
+        playback.onThePhone = null
+        playback.unnamed.value = upload.copy(app = "com.other")
+        pass(5_000)
+        assertEquals(song, model.uiState.lyricsFor)
+    }
+
+    private val youTube = "com.google.android.youtube"
+
+    /** An ad YouTube plays without Premium, which it names by its title alone. */
+    private fun ad(title: String) = Unnamed(youTube, "YouTube", title, said = false)
+
+    @Test
+    fun youTubeNamingTheSongByItsTitleAloneKeepsTheWordsAndPlayer() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = youTube))
+        playback.playing.value = null
+        playback.onThePhone = null
+        playback.unnamed.value = ad(song.title)
+        pass(5_000)
+        assertEquals("the same YouTube video lost its words", song, model.uiState.lyricsFor)
+        assertEquals(song, model.uiState.player?.song)
+        assertEquals(false, model.uiState.player?.songless)
+
+        // A different title is still something else playing without a song named.
+        val next = ad("Shop now at Example")
+        playback.unnamed.value = next
+        pass(5_000)
+        assertNull(model.uiState.lyricsFor)
+        assertEquals(next.played, model.uiState.player?.song)
+        assertEquals(true, model.uiState.player?.songless)
+    }
+
+    /** [playback]'s app [app] going on from what names no song to [next], by name. */
+    private fun goesOnTo(playback: FakePlayback, next: MusicMetadata, app: String = youTube) {
+        playback.unnamed.value = null
+        playback.playing.value = null
+        playback.onThePhone = Heard.Song(next, null, app = app)
+    }
+
+    @Test
+    fun theWordsThatCloseOnAnAdBetweenTwoVideosComeBackWithTheNextOne() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = youTube))
+        val next = MusicMetadata("Moon", "Luna")
+        // YouTube without Premium plays two 15 s ads between two videos, each by its title alone.
+        playback.onThePhone = null
+        playback.unnamed.value = ad("Shop now at Example")
+        pass(15_000)
+        assertNull("the words stayed on the ad", model.uiState.lyricsFor)
+        assertEquals(ad("Shop now at Example").played, model.uiState.player?.song)
+        playback.unnamed.value = ad("Try Example free")
+        pass(15_000)
+        assertEquals(ad("Try Example free").played, model.uiState.player?.song)
+        assertNull(model.uiState.lyricsFor)
+        // Then the next video, by name: its words show, over its player.
+        goesOnTo(playback, next)
+        until("the next video's words") { model.uiState.lyricsFor == next }
+        assertEquals(next, model.uiState.player?.song)
+        // It joins Recent, as any song the words go on to.
+        assertEquals(next, model.uiState.history.first().metadata)
+        pass(5_000)
+        assertEquals(next, model.uiState.lyricsFor)
+    }
+
+    @Test
+    fun theWordsThatCloseOnAStationsNameBetweenTwoSongsComeBackWithTheNextOne() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = station.app))
+        val next = MusicMetadata("Moon", "Luna")
+        // Between two songs the station talks, and its app says the station's name alone.
+        playback.onThePhone = null
+        playback.unnamed.value = station.copy(said = false)
+        pass(30_000)
+        assertNull("the words stayed on the talk", model.uiState.lyricsFor)
+        goesOnTo(playback, next, station.app)
+        until("the next song's words") { model.uiState.lyricsFor == next }
+        pass(5_000)
+        assertEquals(next, model.uiState.lyricsFor)
+    }
+
+    @Test
+    fun theWordsThatClosedComeBackOnlyForTheSameAppSoonAndWithThePlayerStillOpen() {
+        val next = MusicMetadata("Moon", "Luna")
+        // Two ads long: the next video named as the time's up still gets them back.
+        closedOnAnAd().let { (playback, model) ->
+            passTo(checkNotNull(model.uiState.player?.wordsBackUntilMs))
+            goesOnTo(playback, next)
+            idle()
+            assertEquals("words not back at the end of the time", next, model.uiState.lyricsFor)
+        }
+        // Longer than two ads, it was more than an ad: the next video plays in the player alone.
+        closedOnAnAd().let { (playback, model) ->
+            passTo(checkNotNull(model.uiState.player?.wordsBackUntilMs) + 1)
+            goesOnTo(playback, next)
+            until("the player on the next video") { model.uiState.player?.song == next }
+            pass(5_000)
+            assertNull("words came back long after", model.uiState.lyricsFor)
+        }
+        // Another app playing a song isn't the one whose words closed.
+        closedOnAnAd().let { (playback, model) ->
+            goesOnTo(playback, next, app = "com.spotify")
+            until("the player on the next song") { model.uiState.player?.song == next }
+            pass(5_000)
+            assertNull("words came back for another app", model.uiState.lyricsFor)
+        }
+        // Closed, the player brings nothing back.
+        closedOnAnAd().let { (playback, model) ->
+            model.closePlayer()
+            goesOnTo(playback, next)
+            pass(5_000)
+            assertNull("words came back after the player was closed", model.uiState.lyricsFor)
+        }
+    }
+
+    /** The words of [song], played in YouTube, closed on an ad it went on to. */
+    private fun closedOnAnAd(): Pair<FakePlayback, MainViewModel> {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = youTube))
+        playback.onThePhone = null
+        playback.unnamed.value = ad("Shop now at Example")
+        pass(5_000)
+        assertNull(model.uiState.lyricsFor)
+        return playback to model
+    }
+
+    /** The clock moved on to [atMs], as [android.os.SystemClock.elapsedRealtime] has it. */
+    private fun passTo(atMs: Long) {
+        val left = atMs - android.os.SystemClock.elapsedRealtime()
+        assertTrue("already past", left >= 0)
+        pass(left)
+    }
+
+    @Test
+    fun theWordsThatClosedOnAnAdWaitForCrosstuneToBeBackForTheNextVideo() {
+        val (playback, model) = closedOnAnAd()
+        val next = MusicMetadata("Moon", "Luna")
+        // Out of sight and back on the ad, nothing comes back, and the next video in sight still brings the words.
+        model.pauseFollowingNext()
+        model.resumeFollowingNext()
+        assertNull(model.uiState.lyricsFor)
+        assertTrue("the ad joined Recent", model.uiState.history.none { it.metadata.unnamed })
+        // Out of sight, the next video starts: its words do not open and Crosstune does not listen along.
+        model.pauseListeningAlong()
+        model.pauseFollowingNext()
+        goesOnTo(playback, next)
+        until("the player on the next video") { model.uiState.player?.song == next }
+        pass(5_000)
+        assertNull("words opened out of sight", model.uiState.lyricsFor)
+        assertFalse(model.uiState.listeningAlong)
+        // Back in sight as the time is up, they still show, and the video joins Recent.
+        passTo(checkNotNull(model.uiState.player?.wordsBackUntilMs))
+        model.resumeFollowingNext()
+        until("the next video's words") { model.uiState.lyricsFor == next }
+        assertEquals(next, model.uiState.history.first().metadata)
+        // Once: closed, they stay closed when Crosstune is left and back again.
+        model.dismissLyrics()
+        model.pauseFollowingNext()
+        model.resumeFollowingNext()
+        pass(5_000)
+        assertNull("closed words came back", model.uiState.lyricsFor)
+    }
+
+    @Test
+    fun theWordsKeptForTheNextVideoDoNotOpenWhenCrosstuneComesBackTooLate() {
+        val (playback, model) = closedOnAnAd()
+        val untilMs = checkNotNull(model.uiState.player?.wordsBackUntilMs)
+        val next = MusicMetadata("Moon", "Luna")
+        model.pauseFollowingNext()
+        goesOnTo(playback, next)
+        until("the player on the next video") { model.uiState.player?.song == next }
+        assertEquals(untilMs, model.uiState.player?.wordsBackUntilMs)
+        assertNull(model.uiState.lyricsFor)
+        // The player stays on the last video, as when autoplay is off.
+        passTo(untilMs + 1)
+        model.resumeFollowingNext()
+        assertNull("kept words opened after the time was up", model.uiState.lyricsFor)
+        assertNull(model.uiState.player?.wordsBackUntilMs)
+        assertEquals(next, model.uiState.player?.song)
+    }
+
+    @Test
+    fun theWordsThatStartFloatingDuringTheWaitStayOverTheAd() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = youTube))
+        playback.onThePhone = null
+        playback.unnamed.value = ad("Shop now at Example")
+        pass(1_000)
+        assertEquals(song, model.uiState.lyricsFor)
+        model.floatWords(true)
+        // Past the 3 s wait from when the ad started, the overlay still has the words.
+        pass(MainViewModel.NAMELESS_NEXT_MS)
+        assertEquals("words closed after they started floating", song, model.uiState.lyricsFor)
+        assertTrue(model.uiState.lyricLines.isNotEmpty())
+    }
+
+    @Test
+    fun floatingWordsStayOverAnAdUntilTheNextVideoAndGoOnceTheyStopFloating() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = youTube))
+        val next = MusicMetadata("Moon", "Luna")
+        model.floatWords(true)
+        // Floating over YouTube, the words are all of Crosstune there is: an ad leaves them as they are.
+        playback.onThePhone = null
+        playback.unnamed.value = ad("Shop now at Example")
+        pass(10_000)
+        assertEquals("floating words closed on an ad", song, model.uiState.lyricsFor)
+        // The next video takes them over.
+        goesOnTo(playback, next)
+        until("the next video's words") { model.uiState.lyricsFor == next }
+        playback.playing.value = following(app = youTube)
+        idle()
+        // Back from floating on another ad, Crosstune shows the player on it.
+        playback.onThePhone = null
+        playback.unnamed.value = ad("Try Example free")
+        pass(10_000)
+        assertEquals(next, model.uiState.lyricsFor)
+        model.floatWords(false)
+        pass(5_000)
+        assertNull("words stayed on the ad once in sight", model.uiState.lyricsFor)
+        assertEquals(ad("Try Example free").played, model.uiState.player?.song)
+    }
+
+    @Test
+    fun theWordsOfASongStillLoadingGoOnceItsAppGoesOnToWhatNamesNoSong() {
+        val arrived = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        fake.handler = { request ->
+            if (request.url.host == "lrclib.net") {
+                arrived.countDown()
+                release.await(10, TimeUnit.SECONDS)
+                FakeSpotify.html(request, timed)
+            } else FakeSpotify.html(request, "")
+        }
+        val playback = FakePlayback().apply { playing.value = following() }
+        val finder = LyricsFinder(fake.client(), "test", Dispatchers.IO, busyPauseMs = 0)
+        val model = playingModel(playback, lyricsFinder = finder, lookAhead = false)
+        try {
+            model.playerLyrics()
+            assertTrue(arrived.await(5, TimeUnit.SECONDS))
+            idle()
+            assertTrue(model.uiState.isLoadingLyrics)
+            // Still looking the words up, the app goes on to an upload by its title alone.
+            playback.onThePhone = null
+            playback.unnamed.value = upload
+            pass(5_000)
+            assertNull("the words still loading stayed", model.uiState.lyricsFor)
+            assertEquals(upload.played, model.uiState.player?.song)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun theWordsLeftOutOfSightGoBackInSightOnceTheirAppIsOnWhatNamesNoSong() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        model.pauseFollowingNext()
+        playback.onThePhone = null
+        playback.unnamed.value = upload
+        pass(5_000)
+        assertEquals(song, model.uiState.lyricsFor)
+        model.resumeFollowingNext()
+        pass(5_000)
+        assertNull("the words stayed back in sight", model.uiState.lyricsFor)
+    }
+
+    @Test
+    fun whatSaysNothingAtAllInTheWordsAppLeavesTheWords() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        playback.onThePhone = null
+        playback.unnamed.value = Unnamed("com.spotify", "Spotify", null)
+        pass(30_000)
+        assertEquals(song, model.uiState.lyricsFor)
+    }
+
+    @Test
+    fun practiceStartedAsTheAppGoesOnToWhatNamesNoSongKeepsTheWords() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        playback.onThePhone = null
+        playback.unnamed.value = upload
+        pass(1_000)
+        model.startPractice()
+        until("practice") { model.uiState.practice != null }
+        pass(5_000)
+        assertEquals("practice closed the words", song, model.uiState.lyricsFor)
     }
 
     /** The music app at [ms] into the song now. */
