@@ -20,8 +20,8 @@ export interface Io {
   fetch: Fetcher;
   /** The two-letter country the user is in, or blank when unknown. */
   country: string;
-  /** How a wait between two requests to MusicBrainz is waited out; a timer unless a test says otherwise. */
-  pause?: (ms: number) => Promise<void>;
+  /** How a wait between two requests to MusicBrainz is waited out, cut short by the signal; a timer unless a test says otherwise. */
+  pause?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
 const LEAVE: Decision = { kind: "leave" };

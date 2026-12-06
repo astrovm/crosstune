@@ -3,7 +3,7 @@
 // them may stop answering; whatever uses them then falls back to the service's search.
 
 import pkg from "../package.json" with { type: "json" };
-import { Unreachable, json, parseJson, type Fetcher } from "./http.ts";
+import { Unreachable, json, parseJson, type Fetcher, type Reply } from "./http.ts";
 import { list, obj, objects, runsText, str, type Obj, listItems } from "./json.ts";
 import type { MusicLink } from "./links.ts";
 import { spotify } from "./parsers.ts";
@@ -34,10 +34,28 @@ const LISTENBRAINZ_SPOTIFY_IDS = "https://labs.api.listenbrainz.org/spotify-id-f
 const MUSICBRAINZ_API = "https://musicbrainz.org/ws/2";
 /** How long MusicBrainz is left between two requests, as it takes one a second from one address, as in the app. */
 export const MUSICBRAINZ_GAP_MS = 1_100;
-/** MusicBrainz asks each caller to say who it is and where to reach whoever makes it. Chrome sends its own instead. */
+/**
+ * How long MusicBrainz is left alone when it's busy and doesn't say for how long, as in the app: it turns an address
+ * away until it slows down. Chrome and Firefox let the extension read how long it asks only if MusicBrainz says it may.
+ */
+export const MUSICBRAINZ_BUSY_MS = 2_000;
+/**
+ * MusicBrainz asks each caller to say who it is and where to reach whoever makes it, by the User-Agent. Firefox sends
+ * this one; Chrome sends its own instead (Chromium 158, 2026-12-06), so each request's address names the extension and
+ * its version too, as MUSICBRAINZ_CLIENT, the way MusicBrainz asks a client to name itself in the address.
+ */
 const MUSICBRAINZ_AGENT = `Crosstune/${pkg.version} (https://github.com/astrovm/crosstune)`;
-/** How many of an artist's recordings with an ISRC MusicBrainz is asked for; TIDAL is asked by the first few codes. */
-const MUSICBRAINZ_RECORDINGS = 5;
+const MUSICBRAINZ_CLIENT = `crosstune.extension-${pkg.version}`;
+/**
+ * How many of an artist's recordings with an ISRC MusicBrainz is asked for; TIDAL is asked by the first few codes of those
+ * credited to them alone.
+ */
+const MUSICBRAINZ_RECORDINGS = 10;
+/**
+ * The kinds of link MusicBrainz keeps an artist's own page on Spotify, Apple Music, iTunes, YouTube and YouTube Music
+ * under, as on 2026-12-06, as in the app; other kinds, such as a fan's page, are someone else's.
+ */
+const MUSICBRAINZ_ARTIST_PAGES = new Set(["free streaming", "streaming", "purchase for download", "youtube", "youtube music"]);
 const soundCloudScriptRegex = /<script crossorigin src="(https:\/\/a-v2\.sndcdn\.com\/assets\/[^"]+\.js)"/g;
 const soundCloudIdRegex = /client_id:"([A-Za-z0-9]{32})"/;
 
@@ -76,9 +94,62 @@ function query(params: Record<string, string>): string {
   return new URLSearchParams(params).toString();
 }
 
-/** Whose turn it is to ask MusicBrainz, and when it last was, shared by every lookup the extension makes. */
-let musicBrainzTurn: Promise<unknown> = Promise.resolve();
-let musicBrainzAskedAt = 0;
+/**
+ * Whose turn it is to ask MusicBrainz, and when the next request may go, by [now], a monotonic clock, so setting the
+ * computer's clock back holds nothing up. One for the whole extension keeps it to MusicBrainz's one request a second;
+ * MusicBrainz counts by address, so the app, or another computer, on the same network asks on top of it.
+ */
+export class MusicBrainzTurn {
+  /** The last request asked for, which the next waits behind. */
+  queue: Promise<unknown> = Promise.resolve();
+  private nextAt = -Infinity;
+  readonly now: () => number;
+
+  constructor(now = (): number => performance.now()) {
+    this.now = now;
+  }
+
+  /** How long until the next request may go. */
+  get wait(): number {
+    return Math.max(0, this.nextAt - this.now());
+  }
+
+  /** Leaves MusicBrainz alone for [ms] from now, or longer when it's already left alone for longer. */
+  waitFor(ms: number): void {
+    this.nextAt = Math.max(this.nextAt, this.now() + ms);
+  }
+}
+
+const musicBrainzTurn = new MusicBrainzTurn();
+
+/** A timer for [ms], cut short when [signal] gives up. */
+function pauseFor(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
+  });
+}
+
+/** What [promise] gives, or Unreachable as soon as [signal] gives up waiting for it. */
+function untilGivenUp<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const stop = (): void => reject(new Unreachable("MusicBrainz took longer than the lookup had"));
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+
+/** How long, in ms, a Retry-After of [value] seconds asks for; none for a date or anything else, read as not said. */
+function retryAfterMs(value: string | undefined): number | undefined {
+  if (value === undefined || !/^\s*\d+\s*$/.test(value)) return undefined;
+  return Number(value) * 1_000;
+}
 
 /**
  * The addresses MusicBrainz may keep for the artist [link] is, as it links an artist to their pages elsewhere: Apple
@@ -102,12 +173,14 @@ export class Apis {
   /** SoundCloud's key is read from its website's code once, and again if SoundCloud stops taking it. */
   private clientId: Promise<string> | undefined;
 
-  private readonly pause: (ms: number) => Promise<void>;
+  private readonly pause: (ms: number, signal?: AbortSignal) => Promise<void>;
+  private readonly turn: MusicBrainzTurn;
 
-  constructor(fetcher: Fetcher, country: string, pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))) {
+  constructor(fetcher: Fetcher, country: string, pause = pauseFor, turn = musicBrainzTurn) {
     this.fetcher = fetcher;
     this.country = country;
     this.pause = pause;
+    this.turn = turn;
   }
 
   /** The storefront for Apple Music's search, or none when the country isn't known. */
@@ -214,37 +287,59 @@ export class Apis {
 
   // MusicBrainz, which people keep in order
 
-  /** What MusicBrainz answers at [path], one request at a time and MUSICBRAINZ_GAP_MS apart; undefined for a 404. */
-  private musicBrainz(path: string, params: [string, string][]): Promise<Obj | undefined> {
-    const url = `${MUSICBRAINZ_API}/${path}?${new URLSearchParams([...params, ["fmt", "json"]]).toString()}`;
-    const ask = musicBrainzTurn.then(async () => {
-      await this.pause(Math.max(0, musicBrainzAskedAt + MUSICBRAINZ_GAP_MS - Date.now()));
-      try {
-        return obj(await this.getJson(url, { "User-Agent": MUSICBRAINZ_AGENT }));
-      } catch (error) {
-        if (error instanceof ServiceRefused && error.code === 404) return undefined;
-        throw error;
-      } finally {
-        musicBrainzAskedAt = Date.now();
-      }
-    });
-    musicBrainzTurn = ask.catch(() => undefined);
-    return ask;
+  /**
+   * What MusicBrainz answers at [path], one request at a time, MUSICBRAINZ_GAP_MS apart, or longer when it says it's
+   * busy; undefined for a 404. Given up on by [signal], it no longer waits, and when its turn comes, it isn't asked.
+   */
+  private musicBrainz(path: string, params: [string, string][], signal: AbortSignal): Promise<Obj | undefined> {
+    const url = `${MUSICBRAINZ_API}/${path}?${new URLSearchParams([...params, ["fmt", "json"], ["client", MUSICBRAINZ_CLIENT]]).toString()}`;
+    const ask = this.turn.queue.then(() => this.askMusicBrainz(url, signal));
+    this.turn.queue = ask.catch(() => undefined);
+    return untilGivenUp(ask, signal);
+  }
+
+  private async askMusicBrainz(url: string, signal: AbortSignal): Promise<Obj | undefined> {
+    const given = (): Unreachable => new Unreachable("MusicBrainz's turn came after the lookup gave up");
+    if (signal.aborted) throw given();
+    await this.pause(this.turn.wait, signal);
+    if (signal.aborted) throw given();
+    let reply: Reply;
+    try {
+      reply = await this.fetcher(url, { headers: { "User-Agent": MUSICBRAINZ_AGENT }, signal });
+    } finally {
+      this.turn.waitFor(MUSICBRAINZ_GAP_MS);
+    }
+    if (reply.status === 404) return undefined;
+    if (reply.status === 503) this.turn.waitFor(retryAfterMs(reply.retryAfter) ?? MUSICBRAINZ_BUSY_MS);
+    if (!reply.ok) throw new ServiceRefused(reply.status, new URL(reply.url).hostname);
+    return obj(parseJson(reply));
   }
 
   /**
-   * ISRCs of the one artist MusicBrainz links to any of [pages], their pages on other services; none when it links
-   * them to no one, or to more than one.
+   * ISRCs of the recordings MusicBrainz credits to the one artist it keeps any of [pages] as the own page of, when
+   * [named] takes their name; none when it keeps them as no one's, or as more than one's, or the artist is named otherwise.
    */
-  async musicBrainzArtistIsrcs(pages: string[]): Promise<string[]> {
-    const asked = await this.musicBrainz("url", [...pages.map((page): [string, string] => ["resource", page]), ["inc", "artist-rels"]]);
+  async musicBrainzArtistIsrcs(pages: string[], named: (name: string) => boolean, signal: AbortSignal): Promise<string[]> {
+    const asked = await this.musicBrainz("url", [...pages.map((page): [string, string] => ["resource", page]), ["inc", "artist-rels"]], signal);
     // Asked for one page, MusicBrainz answers that one, or 404; asked for more, a list of those it has.
     const urls = asked === undefined ? [] : "urls" in asked ? objects(asked["urls"]) : [asked];
-    const ids = urls.flatMap((url) => objects(url["relations"])).map((relation) => str(obj(relation["artist"])?.["id"]));
-    const [artist, ...others] = [...new Set(ids.filter((id) => id !== ""))];
-    if (artist === undefined || others.length > 0) return [];
-    const found = await this.musicBrainz("recording", [["query", `arid:${artist} AND isrc:*`], ["limit", String(MUSICBRAINZ_RECORDINGS)]]);
-    const isrcs = objects(found?.["recordings"]).flatMap((recording) => list(recording["isrcs"]).map((isrc) => str(isrc).trim()));
+    // Only a page MusicBrainz keeps as the artist's own, as their Spotify page or YouTube channel, and still theirs.
+    const artists = new Map<string, Obj>();
+    for (const relation of urls.flatMap((url) => objects(url["relations"]))) {
+      const artist = obj(relation["artist"]);
+      const id = str(artist?.["id"]).trim();
+      if (artist !== undefined && id !== "" && MUSICBRAINZ_ARTIST_PAGES.has(str(relation["type"])) && relation["ended"] !== true) artists.set(id, artist);
+    }
+    const [only, ...others] = [...artists];
+    if (only === undefined || others.length > 0 || !named(str(only[1]["name"]))) return [];
+    const [id] = only;
+    const found = await this.musicBrainz("recording", [["query", `arid:${id} AND isrc:*`], ["limit", String(MUSICBRAINZ_RECORDINGS)]], signal);
+    // Only those credited to the artist alone: a song with another is often under the other's name on TIDAL.
+    const alone = objects(found?.["recordings"]).filter((recording) => {
+      const credit = objects(recording["artist-credit"]);
+      return credit.length === 1 && str(obj(credit[0]?.["artist"])?.["id"]).trim() === id;
+    });
+    const isrcs = alone.flatMap((recording) => list(recording["isrcs"]).map((isrc) => str(isrc).trim()));
     return [...new Set(isrcs.filter((isrc) => isrc !== ""))];
   }
 
