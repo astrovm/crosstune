@@ -23,6 +23,7 @@ import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * In-memory stand-in for Spotify's web endpoints so tests never touch the network.
@@ -49,10 +50,27 @@ class FakeSpotify : Interceptor {
 
     private val handlerWhenAsked: MutableMap<Call, (Request) -> Response> = Collections.synchronizedMap(WeakHashMap())
 
-    /** Made with each call, on the thread that makes it. */
+    private val out = AtomicInteger()
+
+    /** Calls the app has asked through [client] or [inlineClient] that aren't over yet: none once all it asked is answered. */
+    val callsOut: Int get() = out.get()
+
+    /** Made with each call, on the thread that makes it; told when it's asked, on that thread too, and when it's over. */
     private val asked = EventListener.Factory { call ->
         if (answerAsAsked) handlerWhenAsked[call] = handler
-        EventListener.NONE
+        object : EventListener() {
+            override fun callStart(call: Call) {
+                out.incrementAndGet()
+            }
+
+            override fun callEnd(call: Call) {
+                out.decrementAndGet()
+            }
+
+            override fun callFailed(call: Call, ioe: IOException) {
+                out.decrementAndGet()
+            }
+        }
     }
 
     /** How long each answer takes to arrive, for a test of a lookup that runs out of time. */

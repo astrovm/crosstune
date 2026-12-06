@@ -6192,6 +6192,21 @@ class ListeningTest {
         fake.answerAsAsked = true
     }
 
+    /**
+     * Waits until the app has nothing out with the fake: the main looper's work run, every call asked answered, and nothing
+     * new asked over [QUIET_MS], so a check that nothing was asked also sees what's asked a moment late.
+     */
+    private fun quietNetwork() {
+        var seen = -1
+        waitUntil(TIMEOUT_MS) {
+            val asked = fake.requestedUrls.size
+            (fake.callsOut == 0 && asked == seen).also {
+                seen = asked
+                if (!it) Thread.sleep(QUIET_MS)
+            }
+        }
+    }
+
     /** Google Translate answers from now on; everything else, the words too, as before. */
     private fun translationsAnswerNow() {
         val before = fake.handler
@@ -7900,17 +7915,25 @@ class ListeningTest {
         }
         assertEquals(listOf("G", "C"), chordsOver("Walking down the river road"))
         assertTrue(shown("[Singing to the morning light]"))
+        // Nothing asked again, even a moment later: a lookup started after showing them would only reach the fake then.
+        quietNetwork()
         val again = fake.requestedUrls.drop(asked)
         assertTrue(again.toString(), again.none { "ultimate-guitar" in it || GOOGLE_TRANSLATE_HOST in it || "lrclib" in it })
 
-        // Translated into another language since, the lines are translated again.
+        // Translated into another language since, the lines are translated again, and the chords are still the ones kept.
+        val beforeGerman = fake.requestedUrls.size
         composeRule.runOnIdle {
             controllerModel().dismissLyrics()
             controllerModel().setTranslateInto("de")
             controllerModel().showLyrics()
         }
         waitUntil(TIMEOUT_MS) { fake.requestedUrls.any { GOOGLE_TRANSLATE_HOST in it && "tl=de" in it } }
-        assertEquals(listOf("G", "C"), chordsOver("Walking down the river road"))
+        // Asked isn't drawn: the words and their chords are waited for, as on a slow machine they came after the request.
+        waitForText("Walking down the river road")
+        waitUntil(TIMEOUT_MS) { chordsOver("Walking down the river road") == listOf("G", "C") }
+        quietNetwork()
+        val german = fake.requestedUrls.drop(beforeGerman)
+        assertTrue(german.toString(), german.none { "ultimate-guitar" in it || "lrclib" in it })
     }
 
     @Test
@@ -7959,6 +7982,8 @@ class ListeningTest {
             assertNotNull(state.chords.sheet)
         }
         assertEquals(listOf("G", "C"), chordsOver("Walking down the river road"))
+        // Nothing asked again, even a moment later: a lookup started after showing them would only reach the fake then.
+        quietNetwork()
         val again = fake.requestedUrls.drop(asked)
         assertTrue(again.toString(), again.none { "ultimate-guitar" in it || GOOGLE_TRANSLATE_HOST in it || "lrclib" in it })
     }
@@ -8284,9 +8309,9 @@ class ListeningTest {
         learnMenu()
         click(string(R.string.lyrics_translation))
         waitUntil(TIMEOUT_MS) { shown("[夜空に星が]") }
-        // Translated already, switched off, it goes.
-        waitUntil(TIMEOUT_MS) { fake.requestedUrls.count { it.contains(GOOGLE_TRANSLATE_HOST) } >= 2 }
-        composeRule.waitForIdle()
+        // Translated already, switched off, it goes. The name's translation comes on the fake's own threads, after the
+        // words', so it's waited for as it's taken in, not as it's asked: one taken in after the check would go unseen.
+        waitUntil(TIMEOUT_MS) { composeRule.runOnIdle { controllerModel().uiState.learning.titleMeaning } == "[東京]" }
         click(string(R.string.lyrics_translation))
         click(string(R.string.lyrics_learn))
         aboutSong()
@@ -8571,6 +8596,9 @@ class ListeningTest {
 
     private companion object {
         const val TIMEOUT_MS = 5_000L
+
+        /** How long nothing new is asked before the app counts as done asking. */
+        const val QUIET_MS = 100L
 
         /**
          * For a dictionary that never comes to fail the test. The wait ends the moment it's here, 1 to 3 s in on a busy
