@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -25,6 +26,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -64,11 +68,19 @@ internal const val FORM_BUTTON_ICON_TAG = "form-button-icon"
  */
 @Composable
 internal fun FormButtons(@DrawableRes icon: Int, label: String, onClick: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+    val main = remember { FocusRequester() }
     SideBySideOrStacked(
         first = { TextButton(onClick = onCancel) { LabelText(stringResource(R.string.cancel_button), LocalTextStyle.current.copy(textAlign = TextAlign.Center)) } },
         modifier = modifier
+            .focusProperties {
+                // A remote coming down from the form's fields lands on what the form is for, though Cancel is under them too.
+                onEnter = { if (requestedFocusDirection == FocusDirection.Down) main.requestFocus() }
+                // Left and right stay with the buttons, rather than jumping the remote up the page.
+                onExit = { if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right) cancelFocusChange() }
+            }
+            .focusGroup()
     ) {
-        Button(onClick = onClick, contentPadding = FORM_BUTTON_PADDING) {
+        Button(onClick = onClick, contentPadding = FORM_BUTTON_PADDING, modifier = Modifier.focusRequester(main)) {
             LeadAndWords(lead = { AppIcon(icon, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize).testTag(FORM_BUTTON_ICON_TAG)) }, gap = ButtonDefaults.IconSpacing, whole = true) {
                 LabelText(label, LocalTextStyle.current.copy(textAlign = TextAlign.Center))
             }

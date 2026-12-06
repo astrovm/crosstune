@@ -1328,6 +1328,16 @@ class TvTest {
         cancel.assertIsFocused()
         pressOnFocused(Key.DirectionUp)
         add.assertIsFocused()
+        // Beside them is nothing of theirs: the remote stays on the button.
+        for (key in listOf(Key.DirectionLeft, Key.DirectionRight)) {
+            pressOnFocused(key)
+            assertEquals(string(R.string.add_button), remoteOn())
+        }
+        cancel.requestFocus()
+        for (key in listOf(Key.DirectionLeft, Key.DirectionRight)) {
+            pressOnFocused(key)
+            assertEquals(string(R.string.cancel_button), remoteOn())
+        }
     }
 
     @Test
@@ -1344,11 +1354,15 @@ class TvTest {
         nameField().assertIsFocused()
         pressOnFocused(Key.DirectionDown)
         address.assertIsFocused()
+        // Down from the last field is the form's main action, Add, though Cancel is under it too.
         pressOnFocused(Key.DirectionDown)
-        val onButton = focused().fetchSemanticsNode().config[SemanticsProperties.Text].single().text
-        assertTrue("the remote on $onButton", onButton in listOf(string(R.string.add_button), string(R.string.cancel_button)))
+        assertEquals(string(R.string.add_button), remoteOn())
         pressOnFocused(Key.DirectionUp)
         address.assertIsFocused()
+        // A keyboard's Tab goes on in the order they're read, Cancel first.
+        pressOnFocused(Key.Tab)
+        assertEquals(string(R.string.cancel_button), remoteOn())
+        address.requestFocus()
         pressOnFocused(Key.DirectionUp)
         nameField().assertIsFocused()
     }
@@ -1437,5 +1451,11 @@ class TvTest {
         add.assertIsFocused()
         pressOnFocused(Key.DirectionLeft)
         cancel.assertIsFocused()
+        // At the row's ends the remote stays in it, rather than jumping up the page.
+        pressOnFocused(Key.DirectionLeft)
+        assertEquals(string(R.string.cancel_button), remoteOn())
+        add.requestFocus()
+        pressOnFocused(Key.DirectionRight)
+        assertEquals(string(R.string.add_button), remoteOn())
     }
 }
