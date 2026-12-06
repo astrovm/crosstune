@@ -14,10 +14,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.core.view.children
 import androidx.test.core.app.ApplicationProvider
-import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -207,9 +206,14 @@ class MilkdropVisualsTest {
     @Test
     fun framesAreDrawnNoFasterThan30ASecond() {
         val renderer = drawing()
-        val from = System.nanoTime()
-        renderer.frame()
-        assertTrue(System.nanoTime() - from >= TimeUnit.MILLISECONDS.toNanos(MilkdropRenderer.FRAME_MS))
+        // Right after the last frame, the next waits out the rest of its time on this thread. Interrupted, a wait ends at once
+        // and says so: only a real wait does. How long it waits is MilkdropTest's, on a clock of its own.
+        Thread.currentThread().interrupt()
+        try {
+            assertThrows(InterruptedException::class.java) { renderer.frame() }
+        } finally {
+            Thread.interrupted()
+        }
     }
 
     @Test
