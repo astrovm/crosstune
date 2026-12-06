@@ -128,7 +128,10 @@ class CrosstuneWidget : GlanceAppWidget() {
                 val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key in keys) changed.trySend(Unit) }
                 preferences.registerOnSharedPreferenceChangeListener(listener)
                 try {
-                    val now = MutableStateFlow(read())
+                    var first = read()
+                    // What changed while it read is read again before it's drawn, so it's never drawn as it was.
+                    while (changed.tryReceive().isSuccess) first = read()
+                    val now = MutableStateFlow(first)
                     launch { for (change in changed) now.value = read() }
                     provideContent {
                         val shown by now.collectAsState()

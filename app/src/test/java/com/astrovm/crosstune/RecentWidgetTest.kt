@@ -227,7 +227,11 @@ class RecentWidgetTest {
         saved("Robot Rock", "Daft Punk")
         picked(Palette.OCEAN)
         answer.countDown()
+        // Each drawing on the way, as the launcher would show it: none from before what changed.
+        val drawn = mutableListOf<List<String>>()
+        until { shown(drawing()).also { drawn += it }.let { "Robot Rock" in it && "Technologic" in it && wears(it, Palette.OCEAN) } }
         shows("drawn with what changed as it first read") { "Robot Rock" in it && "Technologic" in it && wears(it, Palette.OCEAN) }
+        assertTrue("drawn from its first read, before what changed", drawn.none { "Technologic" in it && "Robot Rock" !in it })
     }
 
     @Test
