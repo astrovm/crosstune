@@ -33,8 +33,9 @@ abstract class ActionWidget : GlanceAppWidget() {
 
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val words = AppLanguage.words(context)
         val palette = CrosstuneWidget.widgetPalette(context)
-        provideContent { CrosstuneWidget.WidgetTheme(palette) { ActionContent(icon, label, intent(context)) } }
+        provideContent { CrosstuneWidget.InAppLanguage(words) { CrosstuneWidget.WidgetTheme(palette) { ActionContent(icon, label, intent(context)) } } }
     }
 }
 

@@ -46,6 +46,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
@@ -883,7 +884,11 @@ class MainActivity : ComponentActivity() {
         onOfflineLikesChange = viewModel.offlineKeeping::setLikes,
         onWakesForNextSongChange = viewModel::setWakesForNextSong,
         onOnlyMusicVideosChange = viewModel::setOnlyMusicVideos,
-        onLanguageChange = { AppLanguage.set(this, it) },
+        onLanguageChange = { tag ->
+            AppLanguage.set(this, tag)
+            // The widgets speak it too. Not this screen's scope: the screen's made again in the new language.
+            viewModel.viewModelScope.launch { CrosstuneWidget.updateAllWidgets(applicationContext) }
+        },
         onCopySearch = ::copySearch,
         onCopyLink = ::copyLink,
         onShareSearch = ::shareSearch,

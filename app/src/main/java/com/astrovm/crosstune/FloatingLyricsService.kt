@@ -74,6 +74,10 @@ internal interface FloatingHost {
  */
 class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner, OnBackPressedDispatcherOwner {
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguage.words(newBase))
+    }
+
     // The words' window is in sight, and so as live as a screen in front, from when it's shown.
     private val registry = LifecycleRegistry(this)
     override val lifecycle: Lifecycle get() = registry

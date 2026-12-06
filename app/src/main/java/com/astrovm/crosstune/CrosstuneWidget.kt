@@ -14,6 +14,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -81,9 +82,10 @@ class CrosstuneWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(PILL, NARROW_LIST, LIST))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val songs = widgetSongs(context)
+        val words = AppLanguage.words(context)
+        val songs = widgetSongs(words)
         val palette = widgetPalette(context)
-        provideContent { WidgetTheme(palette) { WidgetContent(songs) } }
+        provideContent { InAppLanguage(words) { WidgetTheme(palette) { WidgetContent(songs) } } }
     }
 
     internal companion object {
@@ -106,6 +108,10 @@ class CrosstuneWidget : GlanceAppWidget() {
         /** The color picked in the app, so the widgets wear it too. */
         fun widgetPalette(context: Context): Palette =
             savedPalette(context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE).getString(MainViewModel.KEY_PALETTE, null))
+
+        /** [content] in [words], the language picked in Crosstune, where a widget would get the phone's. */
+        @Composable
+        fun InAppLanguage(words: Context, content: @Composable () -> Unit) = CompositionLocalProvider(LocalContext provides words, content = content)
 
         /** The app's colors on the home screen: the wallpaper's where it's picked and Android shares it, or else [palette]'s. */
         @Composable

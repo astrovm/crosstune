@@ -78,25 +78,28 @@ internal object AppLanguage {
         }
     }
 
-    /** Applies the saved language to a screen on versions where Android doesn't. */
+    /**
+     * Applies the saved language to a screen on versions where Android doesn't. Every screen that
+     * shows words takes it, as Android knows nothing of it there: one left out speaks the phone's.
+     */
     fun wrap(base: Context, sdk: Int = Build.VERSION.SDK_INT): Context {
         if (sdk >= Build.VERSION_CODES.TIRAMISU) return base
-        val tag = preferences(base).getString(KEY, null) ?: return base
-        val configuration = Configuration(base.resources.configuration)
-        configuration.setLocale(Locale.forLanguageTag(tag))
-        return base.createConfigurationContext(configuration)
+        return inLanguage(base, preferences(base).getString(KEY, null) ?: return base)
     }
 
     /**
-     * [base] in the picked language, on every version. For what runs with no screen, like the daily alarm:
-     * Android 13 sets the app's language on screens, not on the app a broadcast starts.
+     * [base] in the picked language, on every version. For what runs with no screen, like the daily
+     * alarm, a widget or a service's notice: Android 13 sets the app's language on screens, not on
+     * the app a broadcast starts.
      */
-    fun words(base: Context, sdk: Int = Build.VERSION.SDK_INT): Context {
-        val tags = current(base, sdk) ?: return base
-        val configuration = Configuration(base.resources.configuration)
-        configuration.setLocales(LocaleList.forLanguageTags(tags))
-        return base.createConfigurationContext(configuration)
-    }
+    fun words(base: Context, sdk: Int = Build.VERSION.SDK_INT): Context = inLanguage(base, current(base, sdk) ?: return base)
+
+    /**
+     * [base] with only its language changed. The rest, like the screen's size, still follows Android,
+     * so a service or a screen that's turned rather than made again doesn't keep the size it started with.
+     */
+    private fun inLanguage(base: Context, tags: String): Context =
+        base.createConfigurationContext(Configuration().apply { setLocales(LocaleList.forLanguageTags(tags)) })
 
     /** A language's name in that language, e.g. "Español" or "日本語". */
     fun displayName(tag: String): String {
