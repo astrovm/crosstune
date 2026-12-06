@@ -5259,10 +5259,11 @@ internal class MainViewModel(
     /** This line, timed as line [index] of the timed words shown, when they are, with the app playing them. */
     private fun SavedLine.timedAt(index: Int): SavedLine {
         val lines = uiState.lyricLines
-        val start = lines.getOrNull(index)?.takeIf { it.heard }?.timeMs ?: return copy(artworkUrl = uiState.lyricsFor?.artworkUrl)
+        val kept = atOccurrence(wordLines(), index)
+        val start = lines.getOrNull(index)?.takeIf { it.heard }?.timeMs ?: return kept.copy(artworkUrl = uiState.lyricsFor?.artworkUrl)
         // Timed again, it stays with the app it was kept from, when none follows the words now.
         val app = appFollowing
-        return copy(
+        return kept.copy(
             startMs = start, endMs = endOf(lines, index), nextMs = nextStart(lines, index), lengthMs = recordingLength(),
             leadMs = appLeadMs?.takeIf { app?.video == true } ?: leadMs.takeIf { app == null } ?: 0L,
             app = app?.appPackage ?: this.app, artworkUrl = uiState.lyricsFor?.artworkUrl ?: artworkUrl
@@ -5309,14 +5310,24 @@ internal class MainViewModel(
         }?.let { uiState = uiState.copy(savedLines = it) }
     }
 
-    /** Finds the same occurrence by its time when a line's words are sung again. */
+    private fun SavedLine.atOccurrence(lines: List<String>, index: Int): SavedLine {
+        val words = line ?: text
+        val matches = lines.indices.filter { lines[it] == words }
+        val place = matches.indexOf(index)
+        return copy(repeat = place.takeIf { it >= 0 && matches.size > 1 }?.let { SavedRepeat(it, matches.size) })
+    }
+
+    /** Older cards only have a time. Don't choose between repeats until they can all be compared. */
     private fun SavedLine.occurrenceIn(lines: List<String>, timed: List<LyricLine>): Int? {
         val words = line ?: text
         val matches = lines.indices.filter { lines[it] == words }
-        val start = startMs ?: return matches.firstOrNull()
-        return matches.mapNotNull { index ->
-            timed.getOrNull(index)?.takeIf { it.heard && it.text == words }?.let { index to abs(it.timeMs - start) }
-        }.minByOrNull { it.second }?.first ?: matches.firstOrNull()
+        repeat?.let { kept -> return matches.takeIf { it.size == kept.count }?.getOrNull(kept.index) }
+        matches.singleOrNull()?.let { return it }
+        val start = startMs ?: return null
+        val starts = matches.map { index ->
+            timed.getOrNull(index)?.takeIf { it.heard && it.text == words }?.timeMs ?: return null
+        }
+        return starts.indices.minByOrNull { abs(starts[it] - start) }?.let(matches::get)
     }
 
     /**
@@ -5335,10 +5346,10 @@ internal class MainViewModel(
             val index = lineNow(was, saved.startMs, lines, times).takeIf { it >= 0 } ?: return@mapNotNull null
             val now = lines[index]
             // A word kept stays with its line, while it's still sung in it.
-            if (saved.line != null) return@mapNotNull (saved to saved.copy(line = now)).takeIf { saved.text in now }
+            if (saved.line != null) return@mapNotNull (saved to saved.copy(line = now).atOccurrence(lines, index)).takeIf { saved.text in now }
             if (!taken.add(now)) return@mapNotNull null
             val read = savedLineAt(index) ?: return@mapNotNull null
-            val moved = saved.copy(text = now, reading = read.reading, romanized = read.romanized, ruby = read.ruby, readByHand = false, typed = read.typed, readWith = read.readWith, translation = read.translation ?: saved.translation)
+            val moved = saved.copy(text = now, reading = read.reading, romanized = read.romanized, ruby = read.ruby, readByHand = false, typed = read.typed, readWith = read.readWith, translation = read.translation ?: saved.translation, repeat = read.repeat)
             saved to if (times != null) moved.timedAt(index) else moved
         }
         if (changes.isEmpty()) return
@@ -5360,8 +5371,9 @@ internal class MainViewModel(
             val change = changes.firstOrNull { it.first.isSame(saved) }
             if (change == null) saved else {
                 val (was, moved) = change
-                if (saved.line != null) saved.copy(line = if (saved.line == was.line) moved.line else saved.line)
-                else if (!occupied.add(moved.text)) saved
+                if (saved.line != null) {
+                    if (saved.line == was.line) saved.copy(line = moved.line, repeat = moved.repeat) else saved
+                } else if (!occupied.add(moved.text)) saved
                 else movedSavedLine(saved, was, moved, script)
             }
         }
@@ -5372,7 +5384,7 @@ internal class MainViewModel(
         val timing = if (saved.startMs == was.startMs && saved.endMs == was.endMs && saved.nextMs == was.nextMs) moved else saved
         val replacement = saved.copy(
             text = moved.text, reading = moved.reading, romanized = moved.romanized, ruby = moved.ruby,
-            readByHand = false, typed = moved.typed, readWith = moved.readWith,
+            readByHand = false, typed = moved.typed, readWith = moved.readWith, repeat = moved.repeat,
             translation = if (saved.translation == was.translation) moved.translation else saved.translation,
             startMs = timing.startMs, endMs = timing.endMs, nextMs = timing.nextMs,
             lengthMs = if (saved.lengthMs == was.lengthMs) moved.lengthMs else saved.lengthMs,
@@ -5418,7 +5430,8 @@ internal class MainViewModel(
         val texts = lines.map(LyricLine::text)
         val untimed = uiState.savedLines.filter { it.isOf(song) && (again || !it.timed) }
         untimed.forEach { saved ->
-            val index = saved.occurrenceIn(texts, before)?.takeIf { lines[it].heard } ?: return@forEach
+            val index = saved.occurrenceIn(texts, before) ?: saved.occurrenceIn(texts, lines) ?: return@forEach
+            if (!lines[index].heard) return@forEach
             uiState = uiState.copy(savedLines = savedLinesStore.timed(saved.timedAt(index), again))
         }
     }

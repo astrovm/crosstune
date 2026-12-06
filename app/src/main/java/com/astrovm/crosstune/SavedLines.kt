@@ -61,7 +61,9 @@ internal data class SavedLine(
      * [ruby] has no [Ruby.by] is that version's. Null when not read, or kept before this was, when what UtaTen
      * or ChatGPT put right wasn't marked either, so the dictionary's can't be told from theirs.
      */
-    val readWith: Int? = null
+    val readWith: Int? = null,
+    /** Which copy of the same words was kept, even when none of them had times yet. */
+    val repeat: SavedRepeat? = null,
 ) {
     /** It as the card of kind [id], with that card's schedule in the place of the first kind's. */
     fun forType(id: String): SavedLine {
@@ -211,6 +213,9 @@ internal data class SavedLine(
     }
 }
 
+/** The index among [count] identical lines, counting from zero. */
+internal data class SavedRepeat(val index: Int, val count: Int)
+
 /**
  * The text layers and sizes picked independently for one side of a practice card. The words are written as
  * the lyrics write them, unless [wordsAs] is picked for this side; their Latin letters are always spelled as the lyrics spell them.
@@ -317,7 +322,8 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
                 text, json.text("reading"), json.text("romanized"), json.text("translation"), json.optString("title"), json.optString("artist"), json.text("explanation"),
                 json.interval(), json.optInt("ease", START_EASE), json.optInt("step"), json.optLong("due"), json.time("start"), json.time("end"), json.time("next"), json.span("length"), json.optLong("lead"), json.text("app"), json.text("artwork"),
                 json.text("line"), json.ruby(), json.optBoolean("byHand"), json.text("typed"), json.reviews(),
-                readWith = (json.opt(READ_WITH) as? Int)?.takeIf { it > 0 }
+                readWith = (json.opt(READ_WITH) as? Int)?.takeIf { it > 0 },
+                repeat = json.repeat()
             )
         })
     }
@@ -375,7 +381,7 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
     fun timed(line: SavedLine, again: Boolean = false): List<SavedLine> = update(line) {
         if (again || !it.timed) it.copy(
             startMs = line.startMs, endMs = line.endMs, nextMs = line.nextMs, lengthMs = line.lengthMs ?: it.lengthMs,
-            leadMs = line.leadMs, app = line.app ?: it.app, artworkUrl = it.artworkUrl ?: line.artworkUrl
+            leadMs = line.leadMs, app = line.app ?: it.app, artworkUrl = it.artworkUrl ?: line.artworkUrl, repeat = line.repeat
         ) else it
     }
 
@@ -423,6 +429,7 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
                     .apply { if (line.readByHand) put("byHand", true) }
                     .apply { if (line.reviews.isNotEmpty()) put("reviews", reviewsJson(line.reviews)) }
                     .apply { line.readWith?.let { put(READ_WITH, it) } }
+                    .apply { line.repeat?.let { put("repeat", JSONArray().put(it.index).put(it.count)) } }
             )
         }
         preferences.edit { putString(KEY, array.toString()) }
@@ -430,6 +437,12 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
     }
 
     private fun JSONObject.text(name: String): String? = optString(name).takeIf { has(name) && it.isNotEmpty() }
+
+    private fun JSONObject.repeat(): SavedRepeat? = optJSONArray("repeat")?.let {
+        val count = it.optInt(1)
+        val index = it.optInt(0, -1)
+        SavedRepeat(index, count).takeIf { count > 1 && index in 0 until count }
+    }
 
     /**
      * The pieces of a line with their readings, as [text, reading or null] each, then what put the reading right
