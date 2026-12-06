@@ -547,6 +547,11 @@ class ReadingsTest {
     ))
 
     @Test
+    fun kansaiEeConsumesBothFillersAndKeepsTheFollowingWords() = assertReadsInBothModes(listOf(
+        "ええ子と犬" to ("ee ko to inu" to "ええ=いい|子=子|と=と|犬=犬")
+    ))
+
+    @Test
     fun aSmallEDrawsOutAShiftedAdjectiveAsAFullOneDoes() = assertReadsInBothModes(listOf(
         "頭がいてぇ" to ("atama ga itee" to "頭=頭|が=が|いてぇ=いたい"),
         "すげぇ" to ("sugee" to "すげぇ=すごい"),
@@ -668,6 +673,11 @@ class ReadingsTest {
         // at the start of the line.
         "まどいつも" to ("mado itsumo" to "まど=ま|いつも=いつも"),
         "かどいつも" to ("ka do itsumo" to "か=か|ど=ど|いつも=いつも")
+    ))
+
+    @Test
+    fun aCornerAfterADeterminerIsNotAQuestionWord() = assertReadsInBothModes(listOf(
+        "このかどいつも曲がる" to ("kono kado itsumo magaru" to "この=この|かど=かど|いつも=いつも|曲がる=曲がる")
     ))
 
     @Test
@@ -4234,6 +4244,8 @@ class ReadingsTest {
             assertEquals("$withUniDic", "むこうがわ", read("向こう側").reading)
             assertTrue("$withUniDic", read("反対側").reading.endsWith("がわ"))
             assertTrue("$withUniDic", read("ソファ側").reading.endsWith("がわ"))
+            // The dot right after the katakana range isn't a katakana letter.
+            assertEquals("$withUniDic ・側", "・そば", read("・側").reading)
             assertTrue("$withUniDic", read("サーバー側").reading.endsWith("がわ"))
             // 羽 stays the noun. A space can make はね look like the verb 跳ね, and rewriting every one would also rewrite 鳥はねた.
             assertEquals("$withUniDic", "hane o hirogete", read("羽を広げて").romanized)

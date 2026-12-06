@@ -213,6 +213,13 @@ internal object Readings {
             val last = lastOrNull()
             val rest = last?.takeIf { startsPhrase(lastIndex) }?.let { afterWhichOne(it.surface, piece.surface) }
             when {
+                // After a word that needs a noun, か can't be a particle: このかどいつも is this corner, always.
+                rest == "も" && last.surface == "ど" && getOrNull(lastIndex - 1)?.surface == "か" &&
+                    getOrNull(lastIndex - 2)?.kind == "連体詞" -> {
+                    set(lastIndex - 1, Piece("かど", "かど", "名詞", "一般", end = last.end, reader = Reader.RULES))
+                    removeAt(lastIndex)
+                    add(piece)
+                }
                 rest != null -> {
                     set(lastIndex, Piece("どいつ", "どいつ", "名詞", "代名詞", end = piece.end - rest.length, reader = Reader.RULES))
                     WHICH_ONE_ENDS[rest]?.let { (kind, subkind) -> add(Piece(rest, rest, kind, subkind, end = piece.end, reader = Reader.RULES)) }
@@ -1412,7 +1419,7 @@ internal object Readings {
         if (text.startsWith("くれ") && !subject) return false
         if (modifiesNoun(text, first, after.firstOrNull())) return true
         val starts = before == null || before.subkind == "代名詞" || (first.kind != "名詞" && subject && !personSubject(ahead))
-        return starts && (phraseEnds(after) || (first.kind == "動詞" && goesOn(after)))
+        return starts && (phraseEnds(after) || (first.kind == "動詞" && goesOn(after.first())))
     }
 
     /** A noun right after [text], bar the ん and の that explain, and a noun said long, あめーちょうだい, candy. */
@@ -1426,10 +1433,8 @@ internal object Readings {
     private fun explains(piece: Piece) = piece.surface in setOf("ん", "の") && piece.subkind == "非自立"
 
     /** What an adjective goes on with but a command can't: an explaining ん or の, or a clause's から, けど or し. */
-    private fun goesOn(after: List<Piece>): Boolean {
-        val next = after.firstOrNull() ?: return false
-        return explains(next) || (next.kind == "助詞" && next.subkind == "接続助詞" && next.surface in setOf("から", "けど", "し"))
-    }
+    private fun goesOn(next: Piece) =
+        explains(next) || (next.kind == "助詞" && next.subkind == "接続助詞" && next.surface in setOf("から", "けど", "し"))
 
     private fun shiftedNoun(surface: String): Piece? {
         if (surface.length < 3 || surface.last() !in "えー" || surface.any(::isHan)) return null
@@ -1539,7 +1544,8 @@ internal object Readings {
      * ボロなんでも only ends in なん.
      */
     private fun askedBefore(ahead: List<Piece>): Boolean {
-        val start = (ahead.lastIndex - 1 downTo 0).firstOrNull { ahead.startsPhrase(it) } ?: return false
+        // The first piece always starts a phrase. A lone でも is not a question word either.
+        val start = (ahead.lastIndex - 1 downTo 1).firstOrNull { ahead.startsPhrase(it) } ?: 0
         return ahead[start].surface in QUESTION_WORDS
     }
 
@@ -1719,12 +1725,13 @@ internal object Readings {
      * mark, it is yes.
      */
     private fun kansaiIi(pieces: List<Piece>): List<Piece> = buildList {
-        var at = 0
-        while (at < pieces.size) {
+        var end = 0
+        for (at in pieces.indices) {
+            if (at < end) continue
             val length = iiAt(pieces, at)
-            if (length == 0) add(pieces[at++]) else {
+            if (length == 0) add(pieces[at]) else {
                 add(Piece("ええ", "ええ", "形容詞", "自立", "いい", reader = Reader.RULES))
-                at += length
+                end = at + length
             }
         }
     }
