@@ -86,10 +86,17 @@ class RecentWidgetTest {
         val name = MusicMetadata("Technologic", "Daft Punk • Recommended for you")
         val song = MusicLinks.recognizedSong(name).url
         HistoryStore(prefs()).add(HistoryEntry(MusicLink(null, ItemType.TRACK, song, song), name.copy(playedBy = MusicService.SPOTIFY.packageName)))
+        // Placed as a launcher places one, with its broadcast. Glance learns whose widget it is from it: what it learned
+        // in an earlier test, with no widget placed, is kept for every test after.
+        app.sendBroadcast(
+            Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).setComponent(ComponentName(app, CrosstuneWidgetReceiver::class.java))
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(WIDGET_ID))
+        )
+        shadowOf(Looper.getMainLooper()).idle()
         controller = Robolectric.buildActivity(MainActivity::class.java, Intent(app, MainActivity::class.java)).setup()
-        // Drawn as the app opens, then left as it is.
+        // Drawn once placed, and as the app opens, then left as it is.
         val first = drawnUntil { it != null }
-        assertNotNull("drawn as the app opens", first)
+        assertNotNull("drawn once placed", first)
         RecommendedWords(prefs()).run {
             seen("Recommended for you", "Justice")
             seen("Recommended for you", "Kavinsky")
