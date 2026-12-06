@@ -2299,8 +2299,11 @@ class ListeningTest {
         val saved = HistoryStore(prefs()).load().first()
         assertEquals(MusicMetadata("Demo", "Band", artworkUrl = "https://example.com/demo.jpg"), saved.metadata)
         assertEquals(null, saved.link.service)
-        // Shazam's cover is enough; nothing else is looked up.
-        assertEquals(listOf("amp.shazam.com", "example.com"), fake.requestedUrls.map { it.toHttpUrl().host }.distinct())
+        // Shazam's cover is enough; nothing else is looked up. The cover loads on its own, after the title shows: on a
+        // busy machine its request came after the title was seen.
+        fun hosts() = fake.requestedUrls.map { it.toHttpUrl().host }.distinct()
+        waitUntil(TIMEOUT_MS) { "example.com" in hosts() }
+        assertEquals(listOf("amp.shazam.com", "example.com"), hosts())
     }
 
     @Test
