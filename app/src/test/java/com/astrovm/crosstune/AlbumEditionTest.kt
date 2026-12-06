@@ -577,6 +577,30 @@ class AlbumEditionTest {
     }
 
     @Test
+    fun aSpotifyAlbumIsOrderedByTheTotalItsPageSays() {
+        // DAMN.'s clean edition, its page as Spotify answered it on 2026-12-06, which says it has 14 songs in its own data;
+        // its embed page lists 1, as when it's cut. Made up: Deezer lists a 1-song release of the name, then a 14-song one.
+        val embed = page("spotify-embed-album-damn-clean.html")
+        val list = Regex(""""trackList": ?\[(\{[^}]*\})[^\]]*\]""").find(embed)
+        fake.handler = { request ->
+            val url = request.url
+            when {
+                url.encodedPath == "/album/$SPOTIFY_CLEAN_ID" -> FakeSpotify.html(request, page("spotify-album-damn-clean-state.html"))
+                url.encodedPath.startsWith("/embed/") -> FakeSpotify.html(request, checkNotNull(list).let { embed.replace(it.value, "\"trackList\":[${it.groupValues[1]}]") })
+                url.host == "open.spotify.com" -> answer(request)
+                else -> FakeSpotify.html(request, when {
+                    url.encodedPath == "/search/album" -> deezerAlbums("""{"id":1,"nb_tracks":1}""", """{"id":2,"nb_tracks":14}""")
+                    url.encodedPath.startsWith("/album/") -> """{"upc":"${url.encodedPath.removePrefix("/album/")}"}"""
+                    else -> tidalAlbums("""{"id":${url.queryParameter("upc")}}""")
+                })
+            }
+        }
+        val damn = metadata("https://open.spotify.com/album/$SPOTIFY_CLEAN_ID")
+        assertEquals(listOf(1, 14), listOf(damn.tracks.size, damn.statedSongs))
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/2"), onTidal("https://open.spotify.com/album/$SPOTIFY_CLEAN_ID"))
+    }
+
+    @Test
     fun onlyTidalRemembersAnAlbumsEditionsApart() {
         val cache = LookupCache(folder.newFile(), Dispatchers.Unconfined)
         val matcher = ExactMatcher(fake.client(), "US", cache = cache)

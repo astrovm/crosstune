@@ -249,7 +249,7 @@ internal object MetadataParsers {
         val release = releaseType(tags["og:description"]?.split(" · ")?.getOrNull(1)).takeIf { type == ItemType.ALBUM }
         return MusicMetadata(
             title, artist, type, tags.image(), trackCount = count, lengthMs = length, releaseType = release,
-            statedSongs = count.takeIf { type == ItemType.ALBUM }
+            statedSongs = if (type == ItemType.ALBUM) count ?: spotifyAlbumSongs(html) else null
         )
     }
 
@@ -265,14 +265,29 @@ internal object MetadataParsers {
 
     private val spotifyStateRegex = phoneRegex("""<script id="initialState" type="text/plain">([^<]*)</script>""")
 
+    /** What a Spotify page is about, by its "spotify:kind:ID", in the page's own data, which is base64-encoded JSON. */
+    private fun spotifyEntities(html: String): JSONObject? {
+        val encoded = spotifyStateRegex.find(html)?.groupValues?.get(1) ?: return null
+        val state = runCatching { JSONObject(String(Base64.getDecoder().decode(encoded.trim()))) }.getOrNull() ?: return null
+        return state.optJSONObject("entities")?.optJSONObject("items")
+    }
+
+    /**
+     * How many songs a Spotify album's page says it has, in its own data: the album's total, which stays when the page
+     * lists only some of them, unlike the embed page's list, which can fail or be cut.
+     */
+    private fun spotifyAlbumSongs(html: String): Int? {
+        val items = spotifyEntities(html) ?: return null
+        return items.keys().asSequence().filter { it.startsWith("spotify:album:") }
+            .firstNotNullOfOrNull { key -> items.optJSONObject(key)?.optJSONObject("tracksV2")?.optInt("totalCount")?.takeIf { it > 0 } }
+    }
+
     /**
      * Spotify's playlist page lists its first songs with their album covers, by song link, in its
      * own data, which is base64-encoded JSON.
      */
     fun spotifyCovers(html: String): Map<String, String> {
-        val encoded = spotifyStateRegex.find(html)?.groupValues?.get(1) ?: return emptyMap()
-        val state = runCatching { JSONObject(String(Base64.getDecoder().decode(encoded.trim()))) }.getOrNull() ?: return emptyMap()
-        val items = state.optJSONObject("entities")?.optJSONObject("items") ?: return emptyMap()
+        val items = spotifyEntities(html) ?: return emptyMap()
         return items.keys().asSequence().mapNotNull { items.optJSONObject(it)?.optJSONObject("content")?.optJSONArray("items") }
             .flatMap { list -> list.objects().mapNotNull { it.optJSONObject("itemV2")?.optJSONObject("data") } }
             .mapNotNull { song ->
