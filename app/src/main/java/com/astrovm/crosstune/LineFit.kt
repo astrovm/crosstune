@@ -112,9 +112,12 @@ internal class LineFitter(private val fonts: FontFamily.Resolver, private val lo
     /** How [text] in [style] was fitted to a [room], or null where it hasn't been yet. */
     fun fitted(text: AnnotatedString, style: TextStyle, room: Int): TextStyle? = if (room == Constraints.Infinity) style else kept[keyOf(text, style, room)]
 
-    /** What a line's fit is told apart by: what it measures, down to the fonts it's drawn in, as they are now. */
+    /**
+     * What a line's fit is told apart by: what it measures, down to the typeface it's drawn in now. The typeface, not the fonts that pick it, so a
+     * window made again, as when the phone turns, finds its lines fitted.
+     */
     private fun keyOf(text: AnnotatedString, style: TextStyle, room: Int): List<Any> =
-        listOf(text, style, room, density.density, density.fontScale, direction, locales, fonts, typefaceOf(style))
+        listOf(text, style, room, density.density, density.fontScale, direction, locales, typefaceOf(style))
 
     /** The typeface [style] is drawn in now: until a font that loads later does, the one drawn instead. */
     fun typefaceOf(style: TextStyle): Any =

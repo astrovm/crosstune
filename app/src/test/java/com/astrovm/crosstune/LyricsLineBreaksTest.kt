@@ -618,7 +618,7 @@ class LyricsLineBreaksTest {
     }
 
     @Test
-    fun aLineFittedInAnotherWindowsFontsIsFittedAgainInThese() {
+    fun aLineFittedInAnotherWindowIsKeptWhereItsLettersAreDrawnTheSame() {
         lateinit var fitter: LineFitter
         lateinit var other: LineFitter
         compose.setContent {
@@ -627,15 +627,16 @@ class LyricsLineBreaksTest {
                 val density = LocalDensity.current
                 val direction = LocalLayoutDirection.current
                 fitter = LineFitter(LocalFontFamilyResolver.current, locales, density, direction)
+                // Another window's fonts, as when the phone turns: they draw the same typeface.
                 other = LineFitter(createFontFamilyResolver(LocalContext.current), locales, density, direction)
             }
         }
         compose.waitForIdle()
         val text = AnnotatedString("Moonlitwanderers tonight")
         val style = TextStyle(fontSize = 22.sp, lineHeight = 28.sp)
-        fitter.fit(text, style, 300)
-        assertNotNull(fitter.fitted(text, style, 300))
         assertNull(other.fitted(text, style, 300))
+        val fitted = fitter.fit(text, style, 300)
+        assertEquals(fitted, other.fitted(text, style, 300))
     }
 
     /** Scrolls the words down until [text] is all on the screen. */
