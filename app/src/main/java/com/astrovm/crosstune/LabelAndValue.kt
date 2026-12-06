@@ -80,14 +80,16 @@ internal fun LabelText(text: String, style: TextStyle, modifier: Modifier = Modi
 /**
  * An icon, or a step's number, [lead], with its [words] beside it; or the icon over the words where a
  * word of theirs wouldn't fit beside it, as at the biggest font, so no word is broken to make room.
+ * Kept [whole], the words go under the icon unless all of them fit beside it on one line, as a button's
+ * one word, which a line break would split, can't be broken into lines like a sentence can.
  */
 @Composable
-internal fun LeadAndWords(lead: @Composable () -> Unit, modifier: Modifier = Modifier, gap: Dp = 12.dp, top: Boolean = false, words: @Composable () -> Unit) {
-    Layout(contents = listOf(lead, words), modifier = modifier, measurePolicy = LeadAndWordsPolicy(gap, top))
+internal fun LeadAndWords(lead: @Composable () -> Unit, modifier: Modifier = Modifier, gap: Dp = 12.dp, top: Boolean = false, whole: Boolean = false, words: @Composable () -> Unit) {
+    Layout(contents = listOf(lead, words), modifier = modifier, measurePolicy = LeadAndWordsPolicy(gap, top, whole))
 }
 
 /** Beside the words, the icon is in the middle of them, or at their [top] where more goes under them. */
-private class LeadAndWordsPolicy(private val gap: Dp, private val top: Boolean) : MultiContentMeasurePolicy {
+private class LeadAndWordsPolicy(private val gap: Dp, private val top: Boolean, private val whole: Boolean) : MultiContentMeasurePolicy {
     override fun MeasureScope.measure(measurables: List<List<Measurable>>, constraints: Constraints): MeasureResult {
         val icon = measurables[0].single()
         val text = measurables[1].single()
@@ -95,7 +97,8 @@ private class LeadAndWordsPolicy(private val gap: Dp, private val top: Boolean) 
         // Asked how tall it is at no width in particular, it's side by side.
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth else icon.maxIntrinsicWidth(Constraints.Infinity) + space + text.maxIntrinsicWidth(Constraints.Infinity)
         val shown = icon.measure(Constraints(maxWidth = width))
-        if (shown.width + space + text.minIntrinsicWidth(Constraints.Infinity) <= width) {
+        val needs = if (whole) text.maxIntrinsicWidth(Constraints.Infinity) else text.minIntrinsicWidth(Constraints.Infinity)
+        if (shown.width + space + needs <= width) {
             val said = text.measure(Constraints(maxWidth = width - shown.width - space))
             val height = maxOf(shown.height, said.height).coerceAtLeast(constraints.minHeight)
             return layout((shown.width + space + said.width).coerceIn(constraints.minWidth, width), height) {

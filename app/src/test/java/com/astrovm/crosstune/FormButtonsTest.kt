@@ -1,15 +1,26 @@
 package com.astrovm.crosstune
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
@@ -18,9 +29,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** A form's buttons, given another word, other actions or another place while they're on screen, show and do the new ones. */
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FormButtonsTest {
 
     @get:Rule
@@ -57,5 +71,27 @@ class FormButtonsTest {
         step = 4
         composeRule.onNodeWithTag("buttons again").assertExists()
         assertEquals(listOf("added", "cancelled", "added", "saved", "left"), done)
+    }
+
+    @Test
+    @Config(qualifiers = "ja", fontScale = 2f)
+    fun aWordThatFitsOnlyWithoutItsIconBesideItKeepsWholeUnderIt() {
+        lateinit var measurer: TextMeasurer
+        lateinit var style: TextStyle
+        var width by mutableStateOf<Dp?>(null)
+        composeRule.setContent {
+            CrosstuneTheme {
+                measurer = rememberTextMeasurer()
+                style = MaterialTheme.typography.labelLarge
+                width?.let { Box(Modifier.width(it)) { FormButtons(R.drawable.ic_add, "追加", onClick = {}, onCancel = {}) } }
+            }
+        }
+        val wide = with(composeRule.density) { measurer.measure("追加", style).size.width.toDp() }
+        // Room for the word and the button's edges, 16 and 24, but not for the icon and its gap, 18 and 8, beside it.
+        width = wide + 16.dp + 24.dp + 8.dp
+        composeRule.waitForIdle()
+        val layouts = mutableListOf<TextLayoutResult>()
+        composeRule.onNode(hasText("追加"), useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertEquals("追加's lines in a ${width} button", 1, layouts.single().lineCount)
     }
 }

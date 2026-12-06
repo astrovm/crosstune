@@ -10,6 +10,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -131,6 +138,28 @@ class LayoutPlacementTest {
         assertAt(0f, 0f, 30f, 30f, at("lead"))
         assertAt(0f, 32f, 100f, 92f, at("words"))
         assertAt(0f, 0f, 120f, 92f, at("row"))
+    }
+
+    /** Words 100 wide on one line, 40 at their narrowest, as a sentence whose longest word is 40: 60 tall, however wide. */
+    private val sentence: @Composable () -> Unit = {
+        Layout(content = {}, modifier = Modifier.testTag("words"), measurePolicy = object : MeasurePolicy {
+            override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints) = layout(minOf(100, constraints.maxWidth), 60) {}
+            override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) = 40
+            override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) = 100
+        })
+    }
+
+    @Test
+    fun wordsThatWouldBreakBesideTheIconStayBesideItButKeptWholeGoUnderIt() {
+        // 30 + 12 + 40, their longest word, fits in 130; 30 + 12 + 100, all of them on a line, doesn't.
+        show { LeadAndWords(lead = block("lead", 30, 30), modifier = Modifier.width(130.dp)) { sentence() } }
+        assertAt(42f, 0f, 130f, 60f, at("words"))
+        show { LeadAndWords(lead = block("lead", 30, 30), modifier = Modifier.width(130.dp), whole = true) { sentence() } }
+        assertAt(0f, 0f, 30f, 30f, at("lead"))
+        assertAt(0f, 32f, 100f, 92f, at("words"))
+        // With room for all of them on a line, they're beside it, kept whole or not.
+        show { LeadAndWords(lead = block("lead", 30, 30), modifier = Modifier.width(142.dp), whole = true) { sentence() } }
+        assertAt(42f, 0f, 142f, 60f, at("words"))
     }
 
     @Test

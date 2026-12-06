@@ -26,7 +26,8 @@ import androidx.compose.ui.unit.dp
  * The buttons under a form in settings: Cancel, and the form's main action, filled, with its [icon] and
  * one word, [label]. Laid out by [SideBySideOrStacked], so at the biggest font in a narrow window neither
  * is pushed out of the card or squeezed to nothing, with no word to see or for the screen reader to say.
- * A word wider than its whole button is broken with a hyphen, its lines centred, and the icon goes over it.
+ * The icon goes over the word where the word wouldn't fit beside it on one line, and a word wider than its
+ * whole button is broken with a hyphen, its lines centred.
  */
 @Composable
 internal fun FormButtons(@DrawableRes icon: Int, label: String, onClick: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
@@ -35,7 +36,7 @@ internal fun FormButtons(@DrawableRes icon: Int, label: String, onClick: () -> U
         modifier = modifier
     ) {
         Button(onClick = onClick, contentPadding = ButtonDefaults.ButtonWithIconContentPadding) {
-            LeadAndWords(lead = { AppIcon(icon, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize)) }, gap = ButtonDefaults.IconSpacing) {
+            LeadAndWords(lead = { AppIcon(icon, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize)) }, gap = ButtonDefaults.IconSpacing, whole = true) {
                 LabelText(label, LocalTextStyle.current.copy(textAlign = TextAlign.Center))
             }
         }
