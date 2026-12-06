@@ -272,7 +272,8 @@ reap_late_boxes() {
     local names name
     # Podman can create a box after we tried to remove it and cleared its record. The label
     # travels with the box, so the next attempt to take a slot can find it without that record.
-    # Only ask Podman when this waiter can take a slot, not on every pass by every waiter.
+    # Only ask Podman when the queue lets this waiter through. Do it even under memory pressure,
+    # since the late box may be the reason the machine is under pressure.
     names=$(podman ps --all --filter "label=$box_label" --filter "name=^$box_prefix" --format '{{.Names}}')
     while IFS= read -r name; do
         box_owner_gone "$name" || continue
@@ -427,9 +428,9 @@ while :; do
     lately=$(stalled avg10)
     # The first in line always fits, as nothing is ahead of it.
     fits=$((!overlap && !waiting && ahead < cap && (ahead == 0 || asked_ahead + memory <= budget)))
-    if ((fits && lately <= stall_limit)); then
+    if ((fits)); then
         reap_late_boxes
-        if take_a_slot; then
+        if ((lately <= stall_limit)) && take_a_slot; then
             break
         fi
     fi
