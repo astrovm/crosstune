@@ -5557,6 +5557,60 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongNamedOtherwiseStaysTheSongThroughWhatItsPausedSessionSaysAgain() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        playNamedOtherwise(playback)
+        // Paused, it's named no more before its session says so, and then says it again, as with a cover that came late.
+        playback.onThePhone = null
+        playback.inApp(ytMusic).value = AppPlays(namedOtherwise, null, playing = false)
+        pass(200)
+        playback.inApp(ytMusic).value = AppPlays(namedOtherwise.copy(artworkUrl = "https://example.com/cover.jpg"), null, playing = false)
+        pass(SONG_HELD_MS - 700)
+        until("back as for a song that plays on") { playback.cameBack == 1 }
+    }
+
+    @Test
+    fun anotherSongPausedInTheFirstSecondOfOneNamedOtherwiseIsntTakenForIt() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        val model = playNamedOtherwise(playback)
+        // The app went on to another song and was paused there: no longer on the one it played.
+        playback.inApp(ytMusic).value = AppPlays(MusicMetadata("Another", "Someone else"), null, playing = false)
+        playback.onThePhone = null
+        pass(SONG_HELD_MS)
+        assertEquals(0, playback.cameBack)
+        assertNotNull(model.uiState.player)
+        // Once it plays one on, that's taken.
+        playback.inApp(ytMusic).value = AppPlays(namedOtherwise, null)
+        playback.onThePhone = Heard.Song(namedOtherwise, null, app = ytMusic)
+        playsOn()
+        until("back once one plays on") { playback.cameBack == 1 }
+    }
+
+    @Test
+    fun aSongNamedOtherwiseThatEndsInItsFirstSecondIsntKeptByItsSession() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        playNamedOtherwise(playback)
+        playback.inApp(ytMusic).value = AppPlays(namedOtherwise, null, ended = true, playing = false)
+        playback.onThePhone = null
+        pass(SONG_HELD_MS)
+        assertEquals(0, playback.cameBack)
+    }
+
+    /** A song YouTube Music names its own way. */
+    private val namedOtherwise = MusicMetadata("抱かれにきた女", "浜田省吾")
+
+    /** A Play tap on a YouTube Music link whose song the app plays, named its own way, for half a second. */
+    private fun playNamedOtherwise(playback: FakePlayback): MainViewModel {
+        val model = ytMusicModel(playback)
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        playback.inApp(ytMusic).value = AppPlays(namedOtherwise, null)
+        playback.onThePhone = Heard.Song(namedOtherwise, null, app = ytMusic)
+        pass(500)
+        return model
+    }
+
+    @Test
     fun anAdPausedInItsFirstSecondIsntTheSongPlayStarted() {
         val playback = FakePlayback().apply { access = true; canPlaySongs = false }
         val model = ytMusicModel(playback)
