@@ -53,6 +53,7 @@ import org.junit.runner.RunWith
 import org.json.JSONArray
 import org.json.JSONObject
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.ShadowNetworkCapabilities
@@ -6809,6 +6810,206 @@ class MainViewModelTest {
         until("done playing it") { !model.uiState.playingResult }
         assertTrue(playback.opened.isEmpty())
         assertTrue(playback.plays.isEmpty())
+    }
+
+    /** Opens the links of [sources], as Settings → Open links from does, with YouTube Music where songs play. */
+    private fun listeningInYouTubeMusicWithLinksFrom(vararg sources: MusicService) {
+        DestinationStore(prefs()).setDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        sources.forEach { LinkInterception(app).setEnabled(it, true) }
+        // Gone through once, so a change can be seen to bring it back; and on a version that keeps what Crosstune
+        // turned off, so YouTube Music's links being off is the user's own doing.
+        prefs().edit().putBoolean("link_settings_helper_dismissed", true).putStringSet("links_off_for_the_app", emptySet()).commit()
+    }
+
+    private val fourSources = setOf(MusicService.SPOTIFY, MusicService.APPLE_MUSIC, MusicService.DEEZER, MusicService.TIDAL)
+
+    @Test
+    fun linksTurnedOffForTheMusicAppOpenHereAgainOnceSongsPlayElsewhere() {
+        listeningInYouTubeMusicWithLinksFrom(*fourSources.toTypedArray())
+        val model = model()
+        model.refreshSystemState()
+        assertEquals(fourSources, model.uiState.intercepted)
+        assertFalse(model.uiState.showLinkSettingsHelper)
+
+        // TIDAL's links would only go back to TIDAL.
+        model.selectDefault(Destination.Service(MusicService.TIDAL))
+        assertEquals(fourSources - MusicService.TIDAL, model.uiState.intercepted)
+        assertFalse(model.uiState.showLinkSettingsHelper)
+
+        // Playing in YouTube Music again, they're worth opening here again, and Android may have to allow them again.
+        model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(fourSources, model.uiState.intercepted)
+        assertTrue(model.uiState.showLinkSettingsHelper)
+        // Once back, they're nothing Crosstune turned off any more.
+        assertTrue(prefs().getStringSet("links_off_for_the_app", null).orEmpty().isEmpty())
+
+        // A web frontend is somewhere else to play songs too.
+        model.selectDefault(Destination.Service(MusicService.TIDAL))
+        model.selectDefault(Destination.Alternative(Frontend.INVIDIOUS))
+        assertEquals(fourSources, model.uiState.intercepted)
+    }
+
+    @Test
+    fun linksTheUserTurnedOffStayOffAfterTheirAppIsPickedAndLeft() {
+        listeningInYouTubeMusicWithLinksFrom(*fourSources.toTypedArray())
+        val model = model()
+        model.setIntercepted(MusicService.TIDAL, false)
+        model.selectDefault(Destination.Service(MusicService.TIDAL))
+        model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(fourSources - MusicService.TIDAL, model.uiState.intercepted)
+
+        // Turned off by Crosstune, then on and off again by the user, the choice is the user's.
+        model.setIntercepted(MusicService.DEEZER, true)
+        model.selectDefault(Destination.Service(MusicService.DEEZER))
+        assertFalse(MusicService.DEEZER in model.uiState.intercepted)
+        model.setIntercepted(MusicService.DEEZER, true)
+        model.setIntercepted(MusicService.DEEZER, false)
+        model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(setOf(MusicService.SPOTIFY, MusicService.APPLE_MUSIC), model.uiState.intercepted)
+    }
+
+    @Test
+    fun linksTurnedOffForTheMusicAppComeBackAfterARestart() {
+        listeningInYouTubeMusicWithLinksFrom(*fourSources.toTypedArray())
+        val before = model()
+        before.selectDefault(Destination.Service(MusicService.TIDAL))
+        assertFalse(LinkInterception(app).isEnabled(MusicService.TIDAL))
+        before.onClearedForTest()
+
+        val after = model()
+        after.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(fourSources, after.uiState.intercepted)
+    }
+
+    @Test
+    fun linksTurnedOffWhenTheirRuleGoesOpenHereAgainWithARule() {
+        listeningInYouTubeMusicWithLinksFrom(MusicService.SPOTIFY, MusicService.YOUTUBE_MUSIC)
+        DestinationStore(prefs()).setRule(MusicService.YOUTUBE_MUSIC, Destination.Service(MusicService.SPOTIFY))
+        val model = model()
+        model.refreshSystemState()
+        assertEquals(setOf(MusicService.SPOTIFY, MusicService.YOUTUBE_MUSIC), model.uiState.intercepted)
+
+        // Without the rule they'd only go back to YouTube Music, where songs still play.
+        model.setRule(MusicService.YOUTUBE_MUSIC, null)
+        assertEquals(setOf(MusicService.SPOTIFY), model.uiState.intercepted)
+        model.setRule(MusicService.YOUTUBE_MUSIC, Destination.Service(MusicService.APPLE_MUSIC))
+        assertEquals(setOf(MusicService.SPOTIFY, MusicService.YOUTUBE_MUSIC), model.uiState.intercepted)
+        assertTrue(model.uiState.showLinkSettingsHelper)
+
+        // Picked as the music app, a rule for its links brings them back too.
+        model.selectDefault(Destination.Service(MusicService.SPOTIFY))
+        assertFalse(MusicService.SPOTIFY in model.uiState.intercepted)
+        model.setRule(MusicService.SPOTIFY, Destination.Service(MusicService.DEEZER))
+        assertTrue(MusicService.SPOTIFY in model.uiState.intercepted)
+    }
+
+    /** An install from before Crosstune kept what it turned off: TIDAL is the music app, and its links are off. */
+    private fun updatedWithTidalsLinksOff() {
+        DestinationStore(prefs()).setDefault(Destination.Service(MusicService.TIDAL))
+        (fourSources - MusicService.TIDAL).forEach { LinkInterception(app).setEnabled(it, true) }
+    }
+
+    private fun takenAsTurnedOff(): Set<String>? = prefs().getStringSet("links_off_for_the_app", null)
+
+    @Test
+    fun anUpdateWithTheMusicAppsLinksOffGetsThemBackOnceSongsPlayElsewhere() {
+        updatedWithTidalsLinksOff()
+        val model = model()
+        model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(fourSources, model.uiState.intercepted)
+    }
+
+    @Test
+    fun theMusicAppsLinksOffAreTakenAsCrosstunesOnlyOnce() {
+        // Written already, even with nothing in it, they're the user's.
+        updatedWithTidalsLinksOff()
+        prefs().edit().putStringSet("links_off_for_the_app", emptySet()).commit()
+        model().selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(fourSources - MusicService.TIDAL, LinkInterception(app).let { links -> fourSources.filter(links::isEnabled).toSet() })
+
+        // With nothing to take, the first start writes it all the same, so links turned off after it stay off.
+        prefs().edit().clear().putBoolean("setup_complete", true).commit()
+        updatedWithTidalsLinksOff()
+        LinkInterception(app).setEnabled(MusicService.TIDAL, true)
+        model().onClearedForTest()
+        assertEquals(emptySet<String>(), takenAsTurnedOff())
+        LinkInterception(app).setEnabled(MusicService.TIDAL, false)
+        model().selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertFalse(LinkInterception(app).isEnabled(MusicService.TIDAL))
+    }
+
+    @Test
+    fun onlyTheMusicAppsOwnLinksOffWithNoRuleAreTakenAsCrosstunes() {
+        fun taken(phone: Phone = Phone.OTHER, setUp: () -> Unit = {}): Set<String>? {
+            prefs().edit().clear().putBoolean("setup_complete", true).commit()
+            MusicService.entries.filter { it.opensTappedLinks }.forEach { LinkInterception(app).setEnabled(it, false) }
+            updatedWithTidalsLinksOff()
+            setUp()
+            model(phone = phone).onClearedForTest()
+            return takenAsTurnedOff()
+        }
+        assertEquals(setOf("TIDAL"), taken())
+        // A TV opens no links, so it turned none off.
+        assertEquals(emptySet<String>(), taken(Phone.TV))
+        // Shown in Crosstune first, the app's own links come here too, so Crosstune never turned them off.
+        assertEquals(emptySet<String>(), taken { prefs().edit().putBoolean("links_in_crosstune", true).commit() })
+        // Sent elsewhere by a rule, they were worth opening.
+        assertEquals(emptySet<String>(), taken { DestinationStore(prefs()).setRule(MusicService.TIDAL, Destination.Service(MusicService.SPOTIFY)) })
+        assertEquals(emptySet<String>(), taken { LinkInterception(app).setEnabled(MusicService.TIDAL, true) })
+        // With no app picked, YouTube Music only stands in for one.
+        assertEquals(emptySet<String>(), taken { prefs().edit().remove("default_target").commit() })
+        // An app whose links Crosstune never opens, or a web frontend, had none to turn off.
+        assertEquals(emptySet<String>(), taken { DestinationStore(prefs()).setDefault(Destination.Service(MusicService.QOBUZ)) })
+        assertEquals(emptySet<String>(), taken { DestinationStore(prefs()).setDefault(Destination.Alternative(Frontend.INVIDIOUS)) })
+    }
+
+    @Test
+    @Config(sdk = [30])
+    fun beforeAndroid12LinksBackOnAskForANewLinkTestThoughOnePassed() {
+        shadowOf(app.packageManager).installPackage(installedApp(MusicService.TIDAL.packageName, "TIDAL"))
+        listeningInYouTubeMusicWithLinksFrom(*fourSources.toTypedArray())
+        val model = model()
+        model.refreshSystemState()
+        idle()
+        model.linkTested(testHost(MusicService.TIDAL))
+        val tidalApp = Need.StopApp(LinkApp(MusicService.TIDAL.packageName, "TIDAL")).key
+        assertTrue(tidalApp in model.uiState.linksTested)
+        assertEquals(true, model.uiState.linksCheck())
+        model.selectDefault(Destination.Service(MusicService.TIDAL))
+        assertEquals(true, model.uiState.linksCheck())
+
+        // Back on, Android may ask which app opens them again, so the links show to fix; TIDAL's app was checked already.
+        model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(false, model.uiState.linksCheck())
+        assertTrue(tidalApp in model.uiState.linksTested)
+    }
+
+    @Test
+    @Config(sdk = [30])
+    fun beforeAndroid12ALinkTurnedOnByHandAsksForANewLinkTestThoughOnePassed() {
+        listeningInYouTubeMusicWithLinksFrom(*fourSources.toTypedArray())
+        val model = model()
+        model.refreshSystemState()
+        model.linkTested(testHost(MusicService.SPOTIFY))
+        // Turning one off leaves the rest as they were tested.
+        model.setIntercepted(MusicService.DEEZER, false)
+        assertEquals(true, model.uiState.linksCheck())
+        model.setIntercepted(MusicService.YOUTUBE, true)
+        assertEquals(false, model.uiState.linksCheck())
+    }
+
+    /** Whether the fix list has Crosstune's links done: null when Android can't tell. */
+    private fun UiState.linksCheck(): Boolean? = checks().single { it.need == Need.Links }.done
+
+    @Test
+    fun onATvPickingAndLeavingAMusicAppOpensNoLinks() {
+        DestinationStore(prefs()).setDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        val model = model(phone = Phone.TV)
+        model.selectDefault(Destination.Service(MusicService.TIDAL))
+        model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        model.setRule(MusicService.YOUTUBE_MUSIC, null)
+        model.setRule(MusicService.YOUTUBE_MUSIC, Destination.Service(MusicService.SPOTIFY))
+        assertTrue(model.uiState.intercepted.isEmpty())
     }
 
     private companion object {
