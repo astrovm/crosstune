@@ -353,7 +353,7 @@ grep -q "inputs on main differ" "$work/verify" || fail "CI did not reject outdat
 [ -z "$(calls)" ] || fail "the stale checkout asked gh"
 
 # When main changes an input after remake, reject its artifact before pushing or calling GitHub.
-for input in "$TABLES/notices/jmdict-documentation.txt" "$readings_file" "$test_unidic" app/build.gradle.kts \
+for input in "$TABLES/notices/jmdict-documentation.txt" "$TABLES/jmdict-meanings.txt" "$readings_file" "$test_unidic" app/build.gradle.kts \
   gradle/libs.versions.toml gradle/wrapper/gradle-wrapper.properties app/src/test/resources/robolectric.properties; do
   old_commit=$SOURCE_COMMIT
   mkdir -p "$(dirname "$input")"
