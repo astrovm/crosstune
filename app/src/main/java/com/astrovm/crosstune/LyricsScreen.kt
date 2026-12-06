@@ -25,6 +25,7 @@ import androidx.compose.animation.fadeIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.sign
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -844,7 +845,8 @@ internal fun PeekingRow(room: Int, modifier: Modifier, content: @Composable () -
     Layout(content, modifier) { measurables, constraints ->
         val tools = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
         val gap = peekGap(tools.map { it.width }, room)
-        val height = tools.maxOf { it.height }
+        // As tall as the tallest tool; max() rather than a comparison here, as which of two equal heights wins makes no difference.
+        val height = tools.fold(0) { tallest, tool -> max(tallest, tool.height) }
         layout(tools.sumOf { it.width } + gap * (tools.size - 1), height) {
             var x = 0
             for (tool in tools) {
@@ -873,8 +875,8 @@ internal class ClearOfFade(private val margin: Float) : BringIntoViewSpec {
         return when {
             before < 0f && after > 0f -> 0f
             before < 0f -> before
-            after > 0f -> after
-            else -> 0f
+            // Under the end fade it scrolls on; clear of both, not at all.
+            else -> max(after, 0f)
         }
     }
 }
