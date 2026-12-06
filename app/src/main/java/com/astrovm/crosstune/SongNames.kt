@@ -50,11 +50,16 @@ internal object SongNames {
     /**
      * [text] with each letter as NFKC reads it alone, where that is one letter: a wide "ｆｅａｔ．" as "feat.", "（" as "(",
      * a wide space as a space. One NFKC reads as more, as "™", stays, so each place is the same place in [text], and a
-     * cut or a split read on this is made on [text] as written.
+     * cut or a split read on this is made on [text] as written. Text NFKC leaves as it is comes back as it is.
      */
     private fun eachNarrow(text: String): String =
-        if (Normalizer.isNormalized(text, Normalizer.Form.NFKC)) text
-        else String(CharArray(text.length) { Normalizer.normalize(text[it].toString(), Normalizer.Form.NFKC).singleOrNull() ?: text[it] })
+        if (Normalizer.isNormalized(text, Normalizer.Form.NFKC)) text else String(CharArray(text.length) { narrowLetter(text[it]) })
+
+    /** [letter] as NFKC reads it alone, where that is one letter. Below U+00A0 NFKC changes nothing, so it isn't asked. */
+    private fun narrowLetter(letter: Char): Char =
+        if (letter < FIRST_WIDE) letter else Normalizer.normalize(letter.toString(), Normalizer.Form.NFKC).singleOrNull() ?: letter
+
+    private const val FIRST_WIDE = '\u00A0'
 
     /**
      * [read], [credit] read [eachNarrow], with each bracket it made of a wide one written as in [credit] again, but one
@@ -378,9 +383,16 @@ internal object SongNames {
 
     /** Each name in a credit, split on the separators services use between them, wide ones too, as "＆" or "ｆｅａｔ．". */
     fun artistNames(credit: String): List<String> {
-        val ends = artistSeparator.matchesIn(eachNarrow(credit)).map { it.range }.toList()
+        val read = eachNarrow(credit)
+        val names = if (read === credit) credit.split(artistSeparator) else splitAsRead(credit, read)
+        return names.map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    /** [credit] split where [read], the same places read [eachNarrow], has a separator. */
+    private fun splitAsRead(credit: String, read: String): List<String> {
+        val ends = artistSeparator.matchesIn(read).map { it.range }.toList()
         val starts = listOf(0) + ends.map { it.last + 1 }
-        return starts.mapIndexed { index, start -> credit.substring(start, ends.getOrNull(index)?.first ?: credit.length).trim() }.filter { it.isNotEmpty() }
+        return starts.mapIndexed { index, start -> credit.substring(start, ends.getOrNull(index)?.first ?: credit.length) }
     }
 
     /** The same name, whatever punctuation, spacing, accents or case write it. */
