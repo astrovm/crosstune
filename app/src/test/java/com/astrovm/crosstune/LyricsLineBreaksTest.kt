@@ -616,6 +616,32 @@ class LyricsLineBreaksTest {
     }
 
     @Test
+    fun wordsJoinedOrMarkedInsideStayOnePiece() {
+        // Persian with a zero-width non-joiner, Sinhala with a zero-width joiner making its conjunct, Hebrew with a gershayim and a geresh.
+        assertEquals(listOf("می\u200Cخواهم ", "ශ්\u200Dරී ", "צה״ל ", "ז׳"), wrapPieces("می\u200Cخواهم ශ්\u200Dරී צה״ל ז׳"))
+        // Thai, written without spaces, whole up to its space; a Latin letter with an accent made of a mark; a mark that starts the line.
+        assertEquals(listOf("ฉันรักเธอ ", "มาก"), wrapPieces("ฉันรักเธอ มาก"))
+        assertEquals(listOf("Que\u0301 ", "bien"), wrapPieces("Que\u0301 bien"))
+        assertEquals(listOf("\u0301abc"), wrapPieces("\u0301abc"))
+    }
+
+    @Test
+    fun anEmojiMadeOfSeveralIsNeverCut() {
+        // A skin tone, a family joined by zero-width joiners, flags, and hearts drawn as emoji.
+        assertEquals(listOf("👍🏽", "👨\u200D👩\u200D👧\u200D👦", "🇦🇷", "🇺🇾 ", "❤\uFE0F", "❤\uFE0F"), wrapPieces("👍🏽👨\u200D👩\u200D👧\u200D👦🇦🇷🇺🇾 ❤\uFE0F❤\uFE0F"))
+    }
+
+    @Test
+    fun aClosingMarkStaysWithWhatItClosesAndAnOpeningOneWithWhatItOpens() {
+        assertEquals(listOf("行", "く", "よ!"), wrapPieces("行くよ!"))
+        assertEquals(listOf("「夜」", "の", "（空）"), wrapPieces("「夜」の（空）"))
+        assertEquals(listOf("¿Qué? ", "¡Sí! ", "« Bonjour » ", "foo ", "( bar )"), wrapPieces("¿Qué? ¡Sí! « Bonjour » foo ( bar )"))
+        assertEquals(listOf("¿ Qué", "夜."), wrapPieces("¿ Qué夜."))
+        // One with nothing to stay with stands alone.
+        assertEquals(listOf("」", "夜", "「"), wrapPieces("」夜「"))
+    }
+
+    @Test
     fun kanaAndKanjiInALineOpenToStudyStillWrapACharacterAtATime() {
         val pieces = studyPieces(listOf(Ruby("夜空", "よぞら"), Ruby("のちょっと光る、ラーメン")))
         // A mark that can't start a row stays with the character before it.

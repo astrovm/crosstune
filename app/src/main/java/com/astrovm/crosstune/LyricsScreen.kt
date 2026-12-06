@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import android.icu.lang.UCharacter
 import android.icu.lang.UCharacterCategory
+import android.icu.text.BreakIterator
 import androidx.compose.ui.layout.Layout
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -2660,41 +2661,80 @@ private val TRANSLATION_LINE = 20.sp
 private const val READING_GAP = 0.05f
 
 /**
- * What a line can wrap between: a word with the spaces after it, in letters of any script but Chinese and Japanese, with their marks, so an
- * Arabic word stays joined and a Cyrillic one whole; or, since Japanese and Chinese wrap anywhere, a single character, keeping its marks
- * and those that can't start a line, like 。 or ー or small kana, with it. Told apart letter by letter rather than by a pattern, so a phone
- * reads it as the tests do.
+ * What a line can wrap between, each piece cut whole: a word with the spaces after it, in letters of any script but Chinese and Japanese,
+ * with their marks and joiners, so an Arabic word stays joined and a Cyrillic one whole; or, since Japanese and Chinese wrap anywhere, a
+ * single character; or anything else, as an emoji, one as it's drawn. What can't start a row, like 。 or ー or small kana, a ! or a closing
+ * bracket, stays with what's before it, even past spaces; what can't end one, like 「 or ¿, with what's after it. Told apart letter by
+ * letter rather than by a pattern, so a phone reads it as the tests do.
  */
-internal fun wrapPieces(text: String): List<String> = buildList {
-    var at = 0
-    fun takeWhile(keeps: (Int) -> Boolean) {
-        while (at < text.length && keeps(text.codePointAt(at))) at += Character.charCount(text.codePointAt(at))
-    }
-    while (at < text.length) {
-        val start = at
-        val first = text.codePointAt(at)
-        at += Character.charCount(first)
+internal fun wrapPieces(text: String): List<String> {
+    val pieces = mutableListOf<String>()
+    // Opening marks, and the spaces after them, waiting for what they open.
+    var opening = ""
+    unitsOf(text).forEach { unit ->
+        val spaces = isPatternSpace(unit[0])
         when {
-            isPatternSpace(text[start]) -> {}
-            inWord(first) -> takeWhile(::inWord)
-            else -> takeWhile { it in KEPT_WITH_BEFORE || isMark(it) }
+            opening.isEmpty() && pieces.isNotEmpty() && endsPiece(unit) -> pieces[pieces.lastIndex] += unit
+            spaces && opening.isEmpty() -> pieces += unit
+            spaces || isOpeningMark(unit.codePointAt(0)) -> opening += unit
+            else -> {
+                pieces += opening + unit
+                opening = ""
+            }
         }
-        // No space is past the basic plane, so a letter's half is never one.
-        while (at < text.length && isPatternSpace(text[at])) at++
-        add(text.substring(start, at))
+    }
+    if (opening.isNotEmpty()) pieces += opening
+    return pieces
+}
+
+/** Whether [unit] goes on the end of the piece before it: spaces, or a mark that can't start a row. */
+private fun endsPiece(unit: String) = isPatternSpace(unit[0]) || isClosingMark(unit.codePointAt(0))
+
+/** [text] cut into runs of spaces, words, and single graphemes otherwise, each grapheme whole: a letter with its marks, an emoji with its skin tone. */
+private fun unitsOf(text: String): List<String> {
+    val graphemes = BreakIterator.getCharacterInstance().apply { setText(text) }
+    val units = mutableListOf<String>()
+    var before: Run? = null
+    var start = graphemes.first()
+    var end = graphemes.next()
+    while (end != BreakIterator.DONE) {
+        val grapheme = text.substring(start, end)
+        val kind = unitOf(grapheme)
+        if (kind == before && kind != Run.SINGLE) units[units.lastIndex] += grapheme else units += grapheme
+        before = kind
+        start = end
+        end = graphemes.next()
+    }
+    return units
+}
+
+/** What a piece of a line is made of. */
+private enum class Run { SPACES, WORD, SINGLE }
+
+private fun unitOf(grapheme: String): Run {
+    val first = grapheme.codePointAt(0)
+    return when {
+        isPatternSpace(grapheme[0]) -> Run.SPACES
+        inWord(first) && !isOpeningMark(first) -> Run.WORD
+        else -> Run.SINGLE
     }
 }
 
-/** A letter, mark, digit or punctuation a word holds, in a script that isn't Chinese or Japanese. */
+/** A letter, mark, digit, joiner or punctuation a word holds, in a script that isn't Chinese or Japanese. */
 private fun inWord(code: Int) =
     (Character.isLetter(code) || isMark(code) || Character.getType(code).toByte() in NUMBERS || code in IN_WORDS) && Character.UnicodeScript.of(code) !in WRAPPED_ANYWHERE
 
 private fun isMark(code: Int) = Character.getType(code).toByte() in MARKS
 
+/** What can't start a row: a closing bracket or quote, or one of [CLOSING]. */
+private fun isClosingMark(code: Int) = Character.getType(code).toByte().let { it == Character.END_PUNCTUATION || it == Character.FINAL_QUOTE_PUNCTUATION } || code in CLOSING
+
 private val MARKS = setOf(Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.COMBINING_SPACING_MARK)
 private val NUMBERS = setOf(Character.DECIMAL_DIGIT_NUMBER, Character.LETTER_NUMBER, Character.OTHER_NUMBER)
-private val IN_WORDS = "'’.,!?:;&()-".codePoints().toArray().toSet()
-private val KEPT_WITH_BEFORE = "ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ・、。，．！？」』）〕】".codePoints().toArray().toSet()
+
+/** Punctuation in words, and what joins letters or marks a word's letters: zero-width non-joiner and joiner, the Hebrew geresh and gershayim. */
+private val IN_WORDS = "'’.,!?:;&()-\u200C\u200D\u05F3\u05F4".codePoints().toArray().toSet()
+private val CLOSING = "!?.,;:…‥ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ・、。，．！？：；".codePoints().toArray().toSet()
 private val WRAPPED_ANYWHERE = setOf(Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA)
 
 /**
