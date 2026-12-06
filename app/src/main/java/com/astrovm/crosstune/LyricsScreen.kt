@@ -315,7 +315,8 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     val following = state.following
     val gliding = state.lyricLines.isNotEmpty() && following != null && following.timingKnown && following.clock.playing
     val reader = rememberScreenReaderOn()
-    val sheetOpen = songTab != null || reporting || choosing != null
+    // The song's report opens over its sheet, which can't close under it, so the sheet keeps the tools for it too.
+    val sheetOpen = songTab != null || choosing != null
     val toolsShown = awake || !gliding || barMenu != null || sheetOpen || syncing || reader
     // Going, they hand the remote to the words, to the line being sung by name. Moved Up or Down from where it was, it could
     // land on Dismiss, which the next Select would press (Issue #1483). Coming back, by a key or by themselves as the song is

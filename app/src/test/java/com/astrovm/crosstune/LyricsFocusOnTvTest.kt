@@ -429,6 +429,7 @@ class LyricsFocusOnTvTest {
         press(Key.DirectionCenter)
         passes(6_000)
         assertTrue("The tools went while the report was open", described(R.string.lyrics_learn))
+        // The report is on top: Back closes it, not the song's sheet under it, which keeps the tools.
         back()
         assertOnlyFocused(tool(R.string.report_problem))
         back()
