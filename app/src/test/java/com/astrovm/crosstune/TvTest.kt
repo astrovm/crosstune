@@ -1279,6 +1279,34 @@ class TvTest {
         addAnAppOrSite().assertIsFocused()
     }
 
+    /** Whether the button is there yet, and has the remote. */
+    private fun addHasTheRemote() = composeRule.onAllNodes(hasText(string(R.string.add_custom_destination_button)) and hasClickAction()).fetchSemanticsNodes()
+        .any { it.config.getOrElseNullable(SemanticsProperties.Focused) { null } == true }
+
+    @Test
+    fun onATvTheFormOpenedAgainAsItFadesOutStillTakesTheRemoteIntoIt() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        nameField().assertIsFocused()
+        // A frame at a time, so the second press lands while the form is still going.
+        composeRule.mainClock.autoAdvance = false
+        formButton(R.string.cancel_button).performScrollTo().requestFocus()
+        formButton(R.string.cancel_button).performKeyInput { pressKey(Key.DirectionCenter) }
+        var frames = 0
+        while (!addHasTheRemote() && frames < 20) {
+            composeRule.mainClock.advanceTimeByFrame()
+            frames++
+        }
+        assertTrue("Add app or site has the remote after $frames frames", addHasTheRemote())
+        // Still there, fading out.
+        nameField().assertExists()
+        addAnAppOrSite().performKeyInput { pressKey(Key.DirectionCenter) }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        nameField().assertIsFocused()
+    }
+
     @Test
     @Config(qualifiers = "w200dp-h900dp", fontScale = 2f)
     fun inANarrowWindowAtTheBiggestFontTheRemoteGoesFromAddDownToCancelAndBack() {

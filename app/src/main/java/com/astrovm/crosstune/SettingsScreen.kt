@@ -1179,7 +1179,8 @@ private fun CustomDestinations(destinations: List<Destination>, installed: Set<M
         }
         AnimatedContent(targetState = addingCustom, transitionSpec = { swap() }, label = "add") { adding ->
             val remote = remember { FocusRequester() }
-            if (tv && opened) LaunchedEffect(Unit) { remote.requestFocus() }
+            // Keyed on where it's going, as the form opened again while it fades out is the same one, kept.
+            if (tv && opened) LaunchedEffect(addingCustom) { if (adding == addingCustom) remote.requestFocus() }
             if (adding) {
                 AddCustomDestinationForm(
                     onAdd = { name, template ->
