@@ -2128,6 +2128,10 @@ class MainActivityTest {
         resolveTyped("https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk")
         waitForDestinationReady()
         assertEquals("https://tidal.com/browse/artist/13735", model.destinationUrl())
+        // And that's what opens.
+        click(string(MusicService.TIDAL.openLabelRes))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://tidal.com/browse/artist/13735", checkNotNull(nextStartedActivity()).dataString)
     }
 
     @Test
