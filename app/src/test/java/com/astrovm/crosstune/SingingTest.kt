@@ -31,6 +31,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -2951,7 +2952,11 @@ class SingingTest {
     @Test
     fun newHumanRubyDiscardsAWindowWaitingToDecode() = humanRubyLetsTheNextWindowUseTheDecoder(beforeDecoding = true)
 
-    private fun humanRubyLetsTheNextWindowUseTheDecoder(beforeDecoding: Boolean) {
+    @Test
+    fun newHumanRubyKeepsTheNextWindowWhileTheOldNativeCallReturns() =
+        humanRubyLetsTheNextWindowUseTheDecoder(beforeDecoding = false, slowCancel = true)
+
+    private fun humanRubyLetsTheNextWindowUseTheDecoder(beforeDecoding: Boolean, slowCancel: Boolean = false) {
         MainActivity.uniDicFactory = { _, _ -> null }
         lines = listOf("明日を描こう", "夜空の色", "川からの声", "明日の予定", "乾いた紙を折る", "新しい鍵を作る")
         val times = listOf(3, 6, 9, 25, 28, 31)
@@ -2977,13 +2982,21 @@ class SingingTest {
         val decoding = CompletableDeferred<Unit>()
         val oldDecoder = CompletableDeferred<Unit>()
         val offerOldWindow = CompletableDeferred<Unit>()
+        val nextDecoding = CompletableDeferred<Unit>()
         if (beforeDecoding) {
             singing.beforeScore = {
                 if (decoding.complete(Unit)) offerOldWindow.await()
             }
         }
         singing.score = ReadingScorer { texts, silence, received ->
-            if (texts.any { "を描こう" in it }) { decoding.complete(Unit); oldDecoder.await() }
+            if (texts.any { "を描こう" in it }) {
+                decoding.complete(Unit)
+                if (slowCancel) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { oldDecoder.await() }
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                } else oldDecoder.await()
+            }
+            if (!silence && texts.any { "の予定" in it }) nextDecoding.complete(Unit)
             for (text in texts) received(text, if (!silence && "あすの予定" in text) -5f else -30f)
             true
         }
@@ -2997,8 +3010,12 @@ class SingingTest {
             offerOldWindow.complete(Unit)
             passes(22_100)
             assertEquals(listOf(!beforeDecoding, true), singing.scoreOffers)
+            if (slowCancel) {
+                assertFalse(nextDecoding.isCompleted)
+                oldDecoder.complete(Unit)
+            }
+            waitUntil { model().uiState.learning.lines[3].parts.first() == Ruby("明日", "あす", Reader.HEARD) }
             assertEquals(if (beforeDecoding) 0 else 1, singing.stopped)
-            assertEquals(Ruby("明日", "あす", Reader.HEARD), model().uiState.learning.lines[3].parts.first())
         } finally {
             release.countDown()
             offerOldWindow.complete(Unit)
@@ -3010,19 +3027,26 @@ class SingingTest {
     fun wordsLinedUpBeforeReadingsWereOnCanStillHearTheirReading() {
         MainActivity.uniDicFactory = { _, _ -> null }
         prefs().edit().putBoolean("lyrics_readings", false).commit()
-        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る")
-        // Leave room for every candidate's end, including the last line, in one capture.
-        val times = listOf(1, 3, 5, 7)
+        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "身体を休める", "花を持って帰る", "白い窓を閉める")
+        val times = listOf(1, 4, 7, 23, 26, 28)
         lyricsTimedFor(seconds = null, times = times, noSungReadings = true)
         singing.answer = { sungAt(times, List(times.size) { 0L }) }
         openLyrics()
         plays(positionMs = 0)
         passes(2_000)
+        passes(22_100)
         waitUntil { prefs().contains("sung_heard") }
         val placed = model().uiState.lyricLines
         singing.answer = { sungAt(times, List(times.size) { 300L }) }
-        singing.score = readingScorer { texts, silence ->
-            texts.map { if (!silence && "あすの予定" in it) -5f else -30f }.toFloatArray()
+        val decoding = CompletableDeferred<Unit>()
+        val held = CompletableDeferred<Unit>()
+        singing.score = ReadingScorer { texts, silence, received ->
+            if (!silence && texts.any { "あすの予定" in it }) {
+                decoding.complete(Unit)
+                held.await()
+            }
+            for (text in texts) received(text, if (!silence && "あすの予定" in text) -5f else -30f)
+            true
         }
         plays(positionMs = 10_000, playing = false)
         // The existing start is 500 ms inside the audio, the heard start 800 ms. No new player
@@ -3030,10 +3054,16 @@ class SingingTest {
         plays(positionMs = 500)
         composeRule.runOnIdle { model().setReadings(true) }
         passes(2_000)
+        try {
+            waitUntil { decoding.isCompleted }
+            passes(22_100)
+            waitUntil { singing.scoreOffers.size == 2 }
+        } finally {
+            held.complete(Unit)
+        }
         waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == Ruby("明日", "あす", Reader.HEARD) }
         assertEquals(placed, model().uiState.lyricLines)
         waitUntil { prefs().contains("sung_readings_scored") }
-        assertEquals(listOf(true), singing.scoreOffers)
         plays(positionMs = 9_000, playing = false)
         composeRule.runOnIdle { model().dismissLyrics(); model().showLyrics() }
         waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == Ruby("明日", "あす", Reader.HEARD) }
@@ -3125,25 +3155,37 @@ class SingingTest {
     }
 
     @Test
-    fun aReadingStillBeingScoredDoesNotHoldTheNextCapture() {
+    fun aReadingStillBeingScoredDoesNotHoldTheNextCaptureOrLoseItsReading() {
         MainActivity.uniDicFactory = { _, _ -> null }
-        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "明日の便り", "花を持って帰る", "白い窓を閉める")
+        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "身体を休める", "花を持って帰る", "白い窓を閉める")
         val times = listOf(3, 6, 9, 25, 28, 31)
         lyricsTimedFor(seconds = null, times = times, noSungReadings = true)
         val held = CompletableDeferred<Unit>()
         val decoding = CompletableDeferred<Unit>()
         var next: Sung? = null
         singing.answer = { sungAt(times, List(times.size) { 0L }).also { if (singing.hears > 1) next = it } }
-        singing.score = ReadingScorer { _, _, _ -> decoding.complete(Unit); held.await(); false }
         openLyrics()
         waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        val body = model().uiState.learning.lines[3].parts.first()
+        val other = if (body.reading == "からだ") "しんたい" else "からだ"
+        singing.score = ReadingScorer { texts, silence, received ->
+            if (!silence && texts.any { "明日の予定" in it || "あすの予定" in it }) {
+                decoding.complete(Unit)
+                held.await()
+            }
+            for (text in texts) received(text, if (!silence && ("あすの予定" in text || "${other}を休める" in text)) -5f else -30f)
+            true
+        }
         try {
             plays(positionMs = 2_000)
             waitUntil { decoding.isCompleted }
             passes(22_100)
             val heard = checkNotNull(next) { "The next capture must not wait for the reading scores" }
             assertTrue(heard.words.any { it.text == lines[3] })
-            assertEquals(listOf(true, false), singing.scoreOffers)
+            assertEquals(body, model().uiState.learning.lines[3].parts.first())
+            held.complete(Unit)
+            waitUntil { model().uiState.learning.lines[3].parts.first() == Ruby("身体", other, Reader.HEARD) }
+            assertEquals(Ruby("明日", "あす", Reader.HEARD), model().uiState.learning.lines[0].parts.first())
         } finally {
             held.complete(Unit)
         }
@@ -3482,14 +3524,15 @@ class SingingTest {
                 if (sung == null || decoder == null || window == null) return sung
                 val delivery = window.delivery ?: return sung.copy(readings = window.decode(decoder))
                 beforeScore?.invoke()
-                scoreOffers += delivery.start({
+                val decode: suspend (ReadingWindow) -> ReadingScores? = { wanted ->
                     try {
-                        window.decode(decoder)
+                        wanted.decode(decoder)
                     } catch (stop: kotlinx.coroutines.CancellationException) {
                         stopped++
                         throw stop
                     }
-                }, {})
+                }
+                scoreOffers += delivery.start(decode, {}, decode) != ReadingOffer.DROPPED
                 sung
             } catch (stop: kotlinx.coroutines.CancellationException) {
                 stopped++

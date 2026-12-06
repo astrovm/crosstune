@@ -68,6 +68,14 @@ class NativeWhisperTest(unittest.TestCase):
     def test_forced_scores_use_the_encoded_sound(self):
         self.run_outcome("scores")
 
+    def test_queued_audio_scores_without_a_transcription(self):
+        self.run_outcome("scores-queued")
+
+    def test_failed_queued_audio_does_not_score_an_old_window(self):
+        for outcome in ("encode-error-44", "encode-error-45"):
+            with self.subTest(outcome=outcome):
+                self.run_outcome(outcome)
+
     def test_english_transcription_keeps_the_start_of_the_window(self):
         self.run_outcome("scores-en")
 

@@ -611,12 +611,12 @@ class SungWordsTest {
             }
             val alternatives = AmbiguousReadings.Word(0, "明日", "あした", listOf("あした", "あす"))
             val texts = alternatives.prompts("明日を")
-            val delivery = ReadingDelivery { decode, close ->
+            val delivery = ReadingDelivery { decode, close, _ ->
                 if (accepted) {
-                    score = decode
+                    score = { decode(ReadingWindow(listOf(ReadingQuery(0, alternatives, texts)), texts)) }
                     release = close
                 }
-                accepted
+                if (accepted) ReadingOffer.STARTED else ReadingOffer.DROPPED
             }
             val result = listener(FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }, hearing = decoder)
                 .hear("ja", readings = { ReadingWindow(listOf(ReadingQuery(0, alternatives, texts)), texts, delivery = delivery) })
@@ -627,6 +627,78 @@ class SungWordsTest {
                 checkNotNull(release).invoke()
             }
             assertEquals(1, closed)
+        }
+    }
+
+    @Test
+    fun aQueuedReadingClosesTheOriginalDecoderAndEncodesTheSameSoundInAFreshOne() = runBlocking {
+        val alternatives = AmbiguousReadings.Word(0, "明日", "あした", listOf("あした", "あす"))
+        val texts = alternatives.prompts("明日を")
+        val window = ReadingWindow(listOf(ReadingQuery(0, alternatives, texts)), texts)
+        for (mode in listOf("encodes", "bad audio", "no model", "no encoder")) {
+            val calls = mutableListOf<String>()
+            var recorded = floatArrayOf()
+            val original = object : WordHearing, ReadingScorer, Closeable {
+                override fun words(samples: FloatArray, language: String?): List<HeardWord> {
+                    calls += "words"
+                    recorded = samples
+                    assertEquals(320_000, samples.size)
+                    return listOf(HeardWord("明日", 700))
+                }
+
+                override suspend fun score(lines: List<String>, silence: Boolean, received: (String, Float) -> Unit): Boolean =
+                    error("The original decoder is closed before queued scoring")
+
+                override fun close() { calls += "close original" }
+            }
+            val fresh = object : WordHearing, ReadingEncoder, Closeable {
+                override fun words(samples: FloatArray, language: String?): List<HeardWord> =
+                    error("A queued reading must not transcribe again")
+
+                override fun encode(samples: FloatArray): Boolean {
+                    assertTrue(samples.contentEquals(recorded))
+                    calls += "encode"
+                    return mode == "encodes"
+                }
+
+                override suspend fun score(lines: List<String>, silence: Boolean, received: (String, Float) -> Unit): Boolean {
+                    calls += if (silence) "silence" else "score"
+                    lines.forEach { received(it, if (silence) -30f else -10f) }
+                    return true
+                }
+
+                override fun close() { calls += "close fresh" }
+            }
+            val next = when (mode) {
+                "no model" -> null
+                "no encoder" -> FakeWords(emptyList())
+                else -> fresh
+            }
+            var queued: (suspend (ReadingWindow) -> ReadingScores?)? = null
+            val delivery = ReadingDelivery { _, _, later ->
+                queued = later
+                ReadingOffer.QUEUED
+            }
+            val hearing = listOf(original, next).iterator()
+            val recorder = SingingListener(FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) },
+                { File("model") }, { hearing.next() }, Dispatchers.Unconfined, Dispatchers.Unconfined, clock = { 1_234L })
+            assertEquals(Sung(1_234, listOf(HeardWord("明日", 700))), recorder.hear("en", readings = { window.copy(delivery = delivery) }))
+            assertEquals(listOf("words", "close original"), calls)
+            val scores = checkNotNull(queued).invoke(window.copy(reference = ReadingSilence()))
+            when (mode) {
+                "encodes" -> {
+                    assertEquals(-10f, scores?.audio?.get("あすを"))
+                    assertEquals(listOf("words", "close original", "encode", "score", "silence", "close fresh"), calls)
+                }
+                "bad audio" -> {
+                    assertNull(scores)
+                    assertEquals(listOf("words", "close original", "encode", "close fresh"), calls)
+                }
+                else -> {
+                    assertNull(scores)
+                    assertEquals(listOf("words", "close original"), calls)
+                }
+            }
         }
     }
 

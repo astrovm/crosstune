@@ -4,7 +4,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
-import java.security.MessageDigest
 
 /** How far a timed line can be from the singing and still give reading evidence. */
 internal const val READING_TIMING_MS = 700L
@@ -123,18 +122,56 @@ internal data class ReadingWindow(
     val delivery: ReadingDelivery? = null,
 ) {
     val texts = queries.flatMap(ReadingQuery::text).distinct()
+
+    fun only(keep: (ReadingQuery) -> Boolean): ReadingWindow? {
+        val wanted = queries.filter(keep)
+        if (wanted.isEmpty()) return null
+        if (wanted.size == queries.size) return this
+        return copy(queries = wanted, silence = reference.missing(wanted.flatMap(ReadingQuery::text).distinct()))
+    }
 }
 
-/** Gives the scoring job its own context and the responsibility to release it when done. */
+/** [ReadingOffer.STARTED] hands off the context. [ReadingOffer.QUEUED] keeps only the sound. */
 internal fun interface ReadingDelivery {
-    fun start(decode: suspend () -> ReadingScores?, release: () -> Unit): Boolean
+    fun start(
+        decode: suspend (ReadingWindow) -> ReadingScores?,
+        release: () -> Unit,
+        later: suspend (ReadingWindow) -> ReadingScores?,
+    ): ReadingOffer
+}
+
+internal enum class ReadingOffer { STARTED, QUEUED, DROPPED }
+
+internal data class ReadingWork(val window: ReadingWindow, val score: suspend (ReadingWindow) -> Unit)
+
+/** Keep the newest sound offered for each word, with room for at most three 640 KB recordings. */
+internal class ReadingBacklog {
+    private val waiting = ArrayDeque<ReadingWork>()
+
+    fun add(work: ReadingWork) {
+        val newer = work.window.queries.mapTo(mutableSetOf(), ReadingQuery::target)
+        repeat(waiting.size) {
+            val older = waiting.removeFirst()
+            older.window.only { it.target !in newer }?.let { waiting.addLast(older.copy(window = it)) }
+        }
+        if (waiting.size == MAX_WINDOWS) waiting.removeFirst()
+        waiting.addLast(work)
+    }
+
+    fun next(): ReadingWork? = waiting.removeFirstOrNull()
+
+    private companion object {
+        const val MAX_WINDOWS = 3
+    }
 }
 
 internal data class ReadingQuery(
     val line: Int,
     val word: AmbiguousReadings.Word,
     val text: List<String>,
-)
+) {
+    val target get() = line to word
+}
 
 internal data class ReadingScores(
     val window: ReadingWindow,
@@ -191,6 +228,8 @@ internal class HeardReadingPlan(
     val heardCount: Int get() = heard.size
 
     fun hasUnheard(): Boolean = words.withIndex().any { (line, candidates) -> candidates.any { (line to it) !in heard } }
+
+    fun unheard(query: ReadingQuery): Boolean = query.target !in heard
 
     fun inWindow(timed: List<LyricLine>, from: Long, to: Long): ReadingWindow? {
         if (timed.size != lines.size) return null
@@ -283,8 +322,5 @@ internal class HeardReadingStore(private val cache: LookupCache) {
 
     private fun prefix(song: MusicMetadata) = "v3|${RecordingKey.of(song)}|"
 
-    private fun key(song: MusicMetadata, lines: List<String>): String {
-        val sheet = MessageDigest.getInstance("SHA-256").digest(JSONArray(lines).toString().encodeToByteArray())
-        return prefix(song) + sheet.joinToString("") { it.toUByte().toString(16).padStart(2, '0') }
-    }
+    private fun key(song: MusicMetadata, lines: List<String>): String = prefix(song) + wordsSheetId(lines)
 }

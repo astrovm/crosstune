@@ -6,6 +6,7 @@ import java.util.Arrays;
 public class NativeWhisper {
     private native long nativeOpen(String model);
     private native byte[] nativeWords(long instance, float[] samples, String language, int threads);
+    private native boolean nativeEncode(long instance, float[] samples, int threads);
     private native float[] nativeScores(long instance, byte[][] lines, boolean silence, int threads);
     private native void nativeClose(long instance);
 
@@ -23,7 +24,11 @@ public class NativeWhisper {
                     case "scores-auto" -> null;
                     default -> "ja";
                 };
-                bridge.nativeWords(instance, samples, language, 1);
+                if (args[1].equals("scores-queued")) {
+                    if (!bridge.nativeEncode(instance, samples, 1)) throw new AssertionError("could not encode queued audio");
+                } else {
+                    bridge.nativeWords(instance, samples, language, 1);
+                }
                 byte[][] lines = Arrays.stream(new String[]{"あす😀", "あした", ""})
                     .map(line -> line.getBytes(StandardCharsets.UTF_8)).toArray(byte[][]::new);
                 float[] heard = bridge.nativeScores(instance, lines, false, 1);
@@ -36,6 +41,17 @@ public class NativeWhisper {
                     || !(heard[0] > heard[1] && silence[0] < silence[1])
                     || !Float.isNaN(heard[2]) || !Float.isNaN(silence[2])) {
                     throw new AssertionError("forced scores " + Arrays.toString(heard) + " and " + Arrays.toString(silence));
+                }
+                return;
+            }
+            if (args[1].startsWith("encode-error-")) {
+                float[] samples = new float[20 * 16000];
+                samples[0] = 1;
+                if (!bridge.nativeEncode(instance, samples, 1)) throw new AssertionError("could not encode first window");
+                samples[0] = Integer.parseInt(args[1].substring("encode-error-".length()));
+                if (bridge.nativeEncode(instance, samples, 1) ||
+                    bridge.nativeScores(instance, new byte[][] {{'a'}}, false, 1) != null) {
+                    throw new AssertionError("scored audio after a failed encode");
                 }
                 return;
             }

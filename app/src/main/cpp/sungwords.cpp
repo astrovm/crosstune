@@ -138,7 +138,25 @@ JNIEXPORT void JNICALL Java_com_astrovm_crosstune_NativeWhisper_nativeClose(JNIE
     delete opened;
 }
 
-// The song was already encoded by nativeWords, on this same context. The silence
+// A busy scoring job keeps only the PCM of later windows. Rebuild the same whole-window
+// encoding without asking Whisper to transcribe words that were already placed.
+JNIEXPORT jboolean JNICALL Java_com_astrovm_crosstune_NativeWhisper_nativeEncode(
+    JNIEnv* env, jobject, jlong instance, jfloatArray samples, jint threads) {
+    auto* opened = session(instance);
+    opened->ready_to_score = false;
+    const jsize count = env->GetArrayLength(samples);
+    jfloat* sound = env->GetFloatArrayElements(samples, nullptr);
+    if (sound == nullptr) return false;
+    try {
+        opened->ready_to_score = sung::encode(opened->context, sound, count, threads);
+    } catch (...) {
+        // Leave the dictionary reading when the encoder runs out of memory.
+    }
+    env->ReleaseFloatArrayElements(samples, sound, JNI_ABORT);
+    return opened->ready_to_score;
+}
+
+// The song was already encoded on this same context. The silence
 // reference is requested after the sound scores, once for the song's queries.
 JNIEXPORT jfloatArray JNICALL Java_com_astrovm_crosstune_NativeWhisper_nativeScores(
     JNIEnv* env, jobject, jlong instance, jobjectArray lines, jboolean silence, jint threads) try {

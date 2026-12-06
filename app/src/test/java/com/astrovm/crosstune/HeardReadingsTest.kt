@@ -30,6 +30,31 @@ class HeardReadingsTest {
     private val timed = listOf(LyricLine(2_000, lines[0], endMs = 4_000), LyricLine(24_000, lines[1], endMs = 26_000))
 
     @Test
+    fun queuedWindowsKeepTheNewestSoundForEachWordAndOnlyThreeRecordings() = runBlocking {
+        val backlog = ReadingBacklog()
+        val scored = mutableListOf<Pair<String, List<Int>>>()
+        val word = table.candidates(tomorrow, emptyList()).single()
+        fun offer(name: String, vararg positions: Int) {
+            val queries = positions.map { ReadingQuery(it, word, listOf("$name:$it")) }
+            backlog.add(ReadingWork(ReadingWindow(queries, queries.flatMap(ReadingQuery::text))) {
+                assertEquals(it.texts, it.silence)
+                scored += name to it.queries.map(ReadingQuery::line)
+            })
+        }
+        offer("oldest", 0)
+        offer("first", 1, 2)
+        offer("replaced", 2, 3)
+        offer("latest", 2, 3, 4)
+        offer("last", 5)
+        repeat(3) {
+            val next = checkNotNull(backlog.next())
+            next.score(next.window)
+        }
+        assertNull(backlog.next())
+        assertEquals(listOf("first" to listOf(1), "latest" to listOf(2, 3, 4), "last" to listOf(5)), scored)
+    }
+
+    @Test
     fun aTextPreferenceWithEqualAudioGainDoesNotChangeTheDictionary() = runBlocking {
         val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
         val window = checkNotNull(plan.inWindow(timed, 0, 20_000))

@@ -35,6 +35,11 @@ internal fun interface WordHearing {
     fun words(samples: FloatArray, language: String?): List<HeardWord>?
 }
 
+/** Encode a whole window for forced scoring, without transcribing its words again. */
+internal interface ReadingEncoder : ReadingScorer {
+    fun encode(samples: FloatArray): Boolean
+}
+
 /** Score one prompt at a time so a move or pause can stop the rest. Encode silence only once. */
 internal suspend fun scoreReadings(
     lines: List<String>,
@@ -214,7 +219,7 @@ internal class SingingListener(
             try {
                 Busy.during {
                     val samples = audio.second
-                    val words = hears.words(FloatArray(samples.size) { samples[it] / 32768f }, language) ?: return@during null
+                    val words = hears.words(samples.asFloats(), language) ?: return@during null
                     val sung = Sung(audio.first, words)
                     // Place the timing on the caller before decoding readings. Keep this context's audio encoding.
                     val window = readings?.let { withContext(caller) { it(sung) } }
@@ -222,7 +227,11 @@ internal class SingingListener(
                     if (window == null || scorer == null) return@during sung
                     val delivery = window.delivery ?: return@during sung.copy(readings = window.decode(scorer))
                     withContext(caller) {
-                        handedOff = delivery.start({ withContext(computeDispatcher) { Busy.during { window.decode(scorer) } } }, release)
+                        handedOff = delivery.start(
+                            { wanted -> withContext(computeDispatcher) { Busy.during { wanted.decode(scorer) } } },
+                            release,
+                            { wanted -> scoreLater(model, samples, wanted) },
+                        ) == ReadingOffer.STARTED
                     }
                     sung
                 }
@@ -231,6 +240,22 @@ internal class SingingListener(
             }
         }
     }
+
+    private fun ShortArray.asFloats() = FloatArray(size) { this[it] / 32768f }
+
+    private suspend fun scoreLater(model: File, samples: ShortArray, window: ReadingWindow): ReadingScores? =
+        withContext(computeDispatcher) {
+            val hears = hearing(model) ?: return@withContext null
+            try {
+                Busy.during {
+                    val encoder = hears as? ReadingEncoder ?: return@during null
+                    if (!encoder.encode(samples.asFloats())) return@during null
+                    window.decode(encoder)
+                }
+            } finally {
+                (hears as? Closeable)?.close()
+            }
+        }
 
     /**
      * When the sound started, and all of it; null when there's no sound to hear, or not all of it.

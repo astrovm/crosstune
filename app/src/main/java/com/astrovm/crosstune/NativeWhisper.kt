@@ -6,9 +6,11 @@ import java.io.Closeable
 import java.io.File
 
 /** whisper.cpp on the phone, through `libsungwords`: hears the words sung, with [model]. */
-internal class NativeWhisper private constructor(private var handle: Long) : WordHearing, ReadingScorer, Closeable {
+internal class NativeWhisper private constructor(private var handle: Long) : WordHearing, ReadingEncoder, Closeable {
     override fun words(samples: FloatArray, language: String?): List<HeardWord>? =
         nativeWords(handle, samples, language, THREADS)?.let(HeardWords::parse)
+
+    override fun encode(samples: FloatArray): Boolean = nativeEncode(handle, samples, THREADS)
 
     private val scorer = TimedReadingScorer(
         clock = SystemClock::elapsedRealtime,
@@ -25,6 +27,7 @@ internal class NativeWhisper private constructor(private var handle: Long) : Wor
     }
 
     private external fun nativeWords(instance: Long, samples: FloatArray, language: String?, threads: Int): ByteArray?
+    private external fun nativeEncode(instance: Long, samples: FloatArray, threads: Int): Boolean
     private external fun nativeScores(instance: Long, lines: Array<ByteArray>, silence: Boolean, threads: Int): FloatArray?
     private external fun nativeClose(instance: Long)
 

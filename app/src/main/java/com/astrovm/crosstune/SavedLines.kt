@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -214,7 +215,54 @@ internal data class SavedLine(
 }
 
 /** The index among [count] identical lines, counting from zero. */
-internal data class SavedRepeat(val index: Int, val count: Int)
+internal data class SavedRepeat(
+    val index: Int,
+    val count: Int,
+    val sheet: String?,
+    val before: String?,
+    val after: String?,
+) {
+    fun find(lines: List<String>, matches: List<Int>, timed: List<LyricLine>, savedAt: Long?): Int? {
+        if (sheet != null && sheet == wordsSheetId(lines)) return matches.getOrNull(index)
+
+        // Another source can insert a chorus or replace an earlier copy. The ordinal no longer identifies it.
+        val byContext = matches.groupBy { line ->
+            listOf(before to neighbour(lines, line, -1), after to neighbour(lines, line, 1))
+                .count { (saved, here) -> saved != null && saved == here }
+        }
+        val strength = byContext.keys.maxOrNull() ?: return null
+        val candidates = byContext.getValue(strength)
+        if (strength > 0) candidates.singleOrNull()?.let { return it }
+        return savedAt?.let { nearest(lines, candidates, timed, it) }
+    }
+
+    private fun nearest(lines: List<String>, candidates: List<Int>, timed: List<LyricLine>, start: Long): Int? {
+        val distances = candidates.groupBy { index ->
+            val row = timed.getOrNull(index)?.takeIf { it.heard && it.text == lines[index] } ?: return null
+            abs(row.timeMs - start)
+        }
+        val closest = distances.keys.min()
+        // With no unique context, a different repeat far from the original time isn't a match.
+        return distances.getValue(closest).singleOrNull().takeIf { closest <= MAX_TIME_CHANGE_MS }
+    }
+
+    companion object {
+        fun of(lines: List<String>, line: Int, index: Int, count: Int) =
+            SavedRepeat(index, count, wordsSheetId(lines), neighbour(lines, line, -1), neighbour(lines, line, 1))
+
+        private fun neighbour(lines: List<String>, line: Int, side: Int) =
+            lines.getOrNull(line + side)?.takeUnless { it.isBlank() || it == lines[line] }?.let(::wordsDigest)
+
+        private const val MAX_TIME_CHANGE_MS = 2_000L
+    }
+}
+
+/** The same ordered lyrics, without depending on the source or on any timing. */
+internal fun wordsSheetId(lines: List<String>): String = wordsDigest(JSONArray(lines).toString())
+
+private fun wordsDigest(text: String) =
+    MessageDigest.getInstance("SHA-256").digest(text.encodeToByteArray())
+        .joinToString("") { it.toUByte().toString(16).padStart(2, '0') }
 
 /**
  * The text layers and sizes picked independently for one side of a practice card. The words are written as
@@ -429,7 +477,7 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
                     .apply { if (line.readByHand) put("byHand", true) }
                     .apply { if (line.reviews.isNotEmpty()) put("reviews", reviewsJson(line.reviews)) }
                     .apply { line.readWith?.let { put(READ_WITH, it) } }
-                    .apply { line.repeat?.let { put("repeat", JSONArray().put(it.index).put(it.count)) } }
+                    .apply { line.repeat?.let { put("repeat", JSONArray(listOf(it.index, it.count, it.sheet, it.before, it.after))) } }
             )
         }
         preferences.edit { putString(KEY, array.toString()) }
@@ -441,7 +489,8 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
     private fun JSONObject.repeat(): SavedRepeat? = optJSONArray("repeat")?.let {
         val count = it.optInt(1)
         val index = it.optInt(0, -1)
-        SavedRepeat(index, count).takeIf { count > 1 && index in 0 until count }
+        fun text(at: Int) = if (it.isNull(at)) null else it.optString(at)
+        SavedRepeat(index, count, text(2), text(3), text(4)).takeIf { count > 1 && index in 0 until count }
     }
 
     /**

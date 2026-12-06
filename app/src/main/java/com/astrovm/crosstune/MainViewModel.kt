@@ -2832,6 +2832,7 @@ internal class MainViewModel(
     /** Hearing the words sung, to line them up, or to time them; [singingTries] since the app's clock last started or jumped. */
     private var singingJob: Job? = null
     private var readingScoreJob: Job? = null
+    private val readingDecoder = Mutex()
 
     /** What was heard sung of the song shown, its words found with no timing, to time them by: this time, and the times before. */
     private var heardStretches: List<HeardStretch> = emptyList()
@@ -3850,17 +3851,16 @@ internal class MainViewModel(
         return singingTries >= SINGING_TRIES
     }
 
-    /** One score job at a time, with no queue. A slow job must not stop the next window hearing the timing. */
+    /** A slow decoder must not stop the next capture or lose the words heard in it. */
     private inner class ReadingPass(
         private val scope: CoroutineScope,
         private val song: MusicMetadata,
         private val lines: List<LyricLine>,
         private val putInTime: Boolean,
     ) {
-        private var expected = 0
-        private var scored = 0
         private var lastScored: HeardReadingSheet? = null
         private var scoring: Job? = null
+        private var pending: ReadingBacklog? = null
 
         fun window(sung: Sung, playing: Following, shown: List<LyricLine>, shift: Long?, end: Long): ReadingWindow? {
             // Score the lines that fit after this window moves them. A far match may be a different chorus.
@@ -3870,30 +3870,74 @@ internal class MainViewModel(
             val points = if (putInTime) shownPoints else heardAt(sung, clock, shown, readingShift, shownPoints).second
             val window = sheet.plan.inWindow(adjustedLines(points), clock.positionAt(sung.startedAtMs), clock.positionAt(end)) ?: return null
             if (!bindReadingPlayback(sheet.song, playing)) return null
-            expected++
-            return window.copy(delivery = ReadingDelivery { decode, release -> deliver(sheet, playing, decode, release) })
+            return window.copy(delivery = ReadingDelivery { decode, release, later ->
+                deliver(sheet, playing, window, decode, release, later)
+            })
         }
 
-        private fun deliver(sheet: HeardReadingSheet, playing: Following, decode: suspend () -> ReadingScores?, release: () -> Unit): Boolean {
+        private fun deliver(
+            sheet: HeardReadingSheet,
+            playing: Following,
+            window: ReadingWindow,
+            decode: suspend (ReadingWindow) -> ReadingScores?,
+            release: () -> Unit,
+            later: suspend (ReadingWindow) -> ReadingScores?,
+        ): ReadingOffer {
             // The recognizer hands the window back later. A new sheet can arrive before it offers the context.
-            if (sheet !== heardReadingSheet) return false
-            if (readingScoreJob?.isCompleted == false || !stillPlays(song, lines, playing) || !uiState.learning.reads) return false
-            val job = scope.launch(start = CoroutineStart.LAZY) {
-                val scores = decode() ?: return@launch
-                if (!stillPlays(song, lines, playing) || !mayCalibrate() || sheet !== hearingReadings(song, lines)) return@launch
-                if (wordLines() != sheet.lines) return@launch
-                val heard = sheet.plan.heardCount
-                keepHeardReadings(sheet, scores)
-                if (sheet.plan.heardCount != heard) {
-                    scored++
-                    lastScored = sheet
-                }
+            if (sheet !== heardReadingSheet || !stillPlays(song, lines, playing) || !uiState.learning.reads) return ReadingOffer.DROPPED
+            if (scoring?.isActive == true) {
+                checkNotNull(pending).add(ReadingWork(window) { score(sheet, playing, it, later) })
+                return ReadingOffer.QUEUED
             }
+            // A canceled native call may still be coming out. Wait for it without holding another context.
+            val reuse = readingScoreJob?.isCompleted != false
+            val backlog = ReadingBacklog()
+            val first = if (reuse) decode else later
+            var close = release.takeIf { reuse }
+            fun closeFirst() {
+                val owned = close
+                close = null
+                owned?.invoke()
+            }
+            val job = scope.launch(start = CoroutineStart.LAZY) {
+                drain(ReadingWork(window) { score(sheet, playing, it, first) }, backlog, ::closeFirst)
+            }
+            pending = backlog
             scoring = job
             readingScoreJob = job
-            job.invokeOnCompletion { release() }
+            job.invokeOnCompletion { closeFirst() }
             job.start()
-            return true
+            return if (reuse) ReadingOffer.STARTED else ReadingOffer.QUEUED
+        }
+
+        private suspend fun drain(first: ReadingWork, backlog: ReadingBacklog, closeFirst: () -> Unit) {
+            readingDecoder.withLock {
+                try {
+                    first.score(first.window)
+                } finally {
+                    closeFirst()
+                }
+                while (true) {
+                    val work = backlog.next() ?: break
+                    work.score(work.window)
+                }
+            }
+        }
+
+        private suspend fun score(
+            sheet: HeardReadingSheet,
+            playing: Following,
+            window: ReadingWindow,
+            decode: suspend (ReadingWindow) -> ReadingScores?,
+        ) {
+            if (sheet !== heardReadingSheet || !stillPlays(song, lines, playing)) return
+            val wanted = window.only(sheet.plan::unheard) ?: return
+            val scores = decode(wanted) ?: return
+            if (!stillPlays(song, lines, playing) || !mayCalibrate() || sheet !== hearingReadings(song, lines)) return
+            if (wordLines() != sheet.lines) return
+            val heard = sheet.plan.heardCount
+            keepHeardReadings(sheet, scores)
+            if (sheet.plan.heardCount != heard) lastScored = sheet
         }
 
         suspend fun finished() {
@@ -3901,8 +3945,7 @@ internal class MainViewModel(
             scoring?.join()
             val atEnd = clockSure && singingTries == 0
             val sheet = lastScored ?: return
-            val complete = scored == expected && !sheet.plan.hasUnheard()
-            if (atEnd && complete && sheet === hearingReadings(song, lines)) {
+            if (atEnd && !sheet.plan.hasUnheard() && sheet === hearingReadings(song, lines)) {
                 sungStore.saveScores(song, lines)
             }
         }
@@ -5314,14 +5357,15 @@ internal class MainViewModel(
         val words = line ?: text
         val matches = lines.indices.filter { lines[it] == words }
         val place = matches.indexOf(index)
-        return copy(repeat = place.takeIf { it >= 0 && matches.size > 1 }?.let { SavedRepeat(it, matches.size) })
+        if (place < 0 || matches.size == 1) return this
+        return copy(repeat = SavedRepeat.of(lines, index, place, matches.size))
     }
 
     /** Older cards only have a time. Don't choose between repeats until they can all be compared. */
     private fun SavedLine.occurrenceIn(lines: List<String>, timed: List<LyricLine>): Int? {
         val words = line ?: text
         val matches = lines.indices.filter { lines[it] == words }
-        repeat?.let { kept -> return matches.takeIf { it.size == kept.count }?.getOrNull(kept.index) }
+        repeat?.let { return it.find(lines, matches, timed, startMs) }
         matches.singleOrNull()?.let { return it }
         val start = startMs ?: return null
         val starts = matches.map { index ->

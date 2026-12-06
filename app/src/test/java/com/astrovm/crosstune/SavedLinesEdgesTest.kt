@@ -29,6 +29,23 @@ class SavedLinesEdgesTest {
     }
 
     @Test
+    fun aRepeatFromAnotherSourceNeedsDistinctNeighboursOrAUniqueCloseTime() {
+        val text = "Take me home"
+        val old = listOf(text, "The stars are bright", text)
+        val kept = SavedRepeat.of(old, 2, 1, 2)
+        val now = listOf(text, "", text, text)
+        val matches = listOf(0, 2, 3)
+        val timed = listOf(LyricLine(9_000, text), LyricLine(10_000, ""), LyricLine(13_000, text), LyricLine(25_000, text))
+        assertEquals(2, kept.find(old, listOf(0, 2), emptyList(), null))
+        assertEquals(2, kept.find(now, matches, timed, 15_000))
+        assertNull(kept.find(now, matches, timed, 15_001))
+        assertNull(kept.find(now, matches, timed, 11_000))
+        assertNull(kept.find(now, matches, timed, null))
+        assertNull(kept.find(now, matches, timed.dropLast(1), 13_000))
+        assertNull(kept.find(now, emptyList(), timed, 13_000))
+    }
+
+    @Test
     fun aLineKeptWithItsReadingOverKanaAmongKanjiLoadsWithItOverTheKanjiOnly() {
         val old = SavedLine(
             "窓辺からやがて飛び立つ", reading = "まどべからやがてとびたつ", romanized = "madobe", title = "Demo", artist = "Band",

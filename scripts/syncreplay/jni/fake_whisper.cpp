@@ -40,6 +40,8 @@ const char* whisper_full_get_token_text(whisper_context*, int, int) { return " h
 
 int whisper_pcm_to_mel(whisper_context* ctx, const float* samples, int count, int) {
     ctx->outcome = count > 0 ? static_cast<int>(samples[0]) : -1;
+    if (ctx->outcome == 44) return -1;
+    if (ctx->outcome == 45) throw std::bad_alloc();
     return 0;
 }
 int whisper_encode(whisper_context*, int, int) { return 0; }
