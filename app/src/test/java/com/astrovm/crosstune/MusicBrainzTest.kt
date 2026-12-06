@@ -513,6 +513,23 @@ class MusicBrainzTest {
     }
 
     @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aBusyMusicBrainzThatAsksForNoWaitIsAskedAgainAtTheUsualGap() = runTest {
+        knowing(listOf("her" to "Stella Lefty"))
+        val times = mutableListOf<Long>()
+        val answer = fake.handler
+        fake.handler = { request ->
+            times += testScheduler.currentTime
+            if (times.size == 1) FakeSpotify.html(request, tidalFixture("musicbrainz-busy"), code = 503).newBuilder().header("Retry-After", "0").build() else answer(request)
+        }
+        val brainz = brainz(gapMs = MusicBrainz.ASK_GAP_MS, turn = MusicBrainz.Turn(testScheduler.timeSource), busyWaitMs = MusicBrainz.BUSY_WAIT_MS)
+        assertNull(brainz.spotifyArtist("Stella Lefty"))
+        assertNull(brainz.spotifyArtist("Stella Lefty"))
+        // "Retry-After: 0" is a wait MusicBrainz names, not a missing one, so the 2 s for a busy MusicBrainz that names none don't apply.
+        assertEquals(listOf(0L, MusicBrainz.ASK_GAP_MS), times.take(2))
+    }
+
+    @Test
     fun twoAsksAtOnceKeepToTheOneASecond() {
         knowing(listOf("her" to "Stella Lefty"))
         val times = mutableListOf<Long>()
