@@ -432,6 +432,8 @@ class LyricsMenusOnTvTest {
         result.complete(true)
         bar(R.string.singing_model_close).assertDoesNotExist()
         assertOnlyFocused(R.string.lyrics_learn)
+        rule.mainClock.advanceTimeBy(6_000)
+        bar(R.string.lyrics_learn).assertDoesNotExist()
     }
 
     @Test
