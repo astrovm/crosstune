@@ -281,6 +281,24 @@ class MatcherEditionsTest {
     }
 
     /**
+     * Issue #1430: a guest marked in wide letters is cut as the plain one is, so another band that features it is no lead
+     * either, and a wide bracket after the marker is the guest's own name, alias and all.
+     */
+    @Test
+    fun aSharedGuestMarkedInWideLettersIsNoLeadArtist() {
+        val link = MusicMetadata("Song", "Fake Band ｆｅａｔ． Guest", lengthMs = 447_000)
+        val other = row("Song", "Other Band ｆｅａｔ． Guest • Album • 7:27", "other000000")
+        assertEquals(null, opens(link, listOf(other), emptyList(), ""))
+        val bracketed = row("Song", "Other Band （ｆｅａｔ． Guest） • Album • 7:27", "other000000")
+        assertEquals(null, opens(link.copy(artist = "Fake Band （ｆｅａｔ． Guest）"), listOf(bracketed), emptyList(), ""))
+        val alias = row("Song", "Other Band feat. Corvo［Alias／Guest］ • Album • 7:27", "other000000")
+        assertEquals(null, opens(link.copy(artist = "Fake Band feat. Guest"), listOf(alias), emptyList(), ""))
+        // The band's own row, and a link by the guest alone, still open.
+        assertEquals("own00000000", opens(link, listOf(row("Song", "Fake Band ｆｅａｔ． Guest • Album • 7:27", "own00000000")), emptyList(), ""))
+        assertEquals("other000000", opens(link.copy(artist = "Guest"), listOf(other), emptyList(), ""))
+    }
+
+    /**
      * PR #1335's review: the link's lead written in another script, "米津玄師" for "Kenshi Yonezu", can't be told from another
      * artist, so the guest both credits share still matches, as on main, on YouTube Music, Apple Music and Deezer.
      */
