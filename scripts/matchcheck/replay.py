@@ -151,12 +151,22 @@ def same_version(title, name, album=""):
     return bool(version) and version <= words(name) | words(album)
 
 
+def without_guests(credit):
+    """SongNames.withoutGuests: a credit before its guests, "Band" of "Band feat. Guest" or "Band (feat. Guest)"."""
+    name = credit.strip()
+    while (tag := GUEST_TAG.search(name)) and name[:tag.start()].strip():
+        name = name[:tag.start()].strip()
+    return name
+
+
 def whole_credit(artist, credits):
-    """ExactMatcher.wholeCredit: [artist] as one name, when one of [credits], of results that are the song, is all of it,
-    as a row credited "AC/DC" says it's one band (Issue #1474). Else None, and for no artist."""
-    whole = whole_name(artist)
-    one = any(whole_name(credit) == whole for credit in credits)
-    return artist if whole and one else None
+    """ExactMatcher.wholeCredit: [artist] before its guests as one name, when one of [credits], of results that are the
+    song, is all of it before theirs, as a row credited "AC/DC" says it's one band (Issue #1474). Else None, and for no
+    artist. A guest's song credited to its lead alone, "Band" for "Band feat. Guest", is the lead's, not a part's."""
+    lead = without_guests(artist)
+    whole = whole_name(lead)
+    one = any(whole_name(without_guests(credit)) == whole for credit in credits)
+    return lead if whole and one else None
 
 
 def own_channel(uploader, credits, whole=None):

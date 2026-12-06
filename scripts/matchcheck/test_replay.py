@@ -212,6 +212,20 @@ class RightIdsTest(unittest.TestCase):
         for title, name, album, same in pairs:
             self.assertEqual(same, replay.same_version(title, name, album), (title, name, album))
 
+    def test_a_guests_song_credited_to_its_lead_alone_stays_the_leads(self):
+        # As ExactMatcher.wholeCredit: the credit before its guests is the one name, so a "Band feat. Guest" row leaves a
+        # "Band" row the song's, and an "AC/DC feat. Guest" row still rules out a "DC" one.
+        def result(row_id, credit):
+            return {"id": row_id, "name": "Song", "details": [credit, "Album", "3:00"]}
+
+        band, full = result("band0000000", "Band"), result("full0000000", "Band feat. Guest")
+        self.assertEqual(["band0000000", "full0000000"], replay.right_ids({"title": "Song", "artist": "Band Feat. Guest", "native": []}, [band, full], []))
+        dc, acdc = result("dc000000000", "DC"), result("acdc0000000", "AC/DC (feat. Guest)")
+        self.assertEqual(["acdc0000000"], replay.right_ids({"title": "Song", "artist": "AC/DC feat. Guest", "native": []}, [dc, acdc], []))
+        self.assertEqual("AC/DC", replay.whole_credit("AC/DC ft. Guest", ["AC/DC featuring Guest"]))
+        self.assertEqual("Band", replay.without_guests("Band (feat. Guest)"))
+        self.assertEqual("feat. Guest", replay.without_guests("feat. Guest"))
+
     def test_a_whole_name_is_read_as_the_rule_compares_names(self):
         # As SongNames.artists(credit, whole): accents, case and spaces aside, and only on a name's bounds.
         self.assertEqual({"acdc", "guest", "acdcguest"}, replay.credited("AC/DC & Guest", "ÁC/DC"))

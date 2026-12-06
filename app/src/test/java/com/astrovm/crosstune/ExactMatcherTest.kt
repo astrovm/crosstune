@@ -5055,6 +5055,16 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aSongByAcDcWithAGuestRulesOutOneByDcOnDeezer() {
+        // The credit before its guest is the one name: "AC/DC" with a guest says it's one band, as "AC/DC" alone does.
+        respond(
+            """{"data":[{"title":"Back In Black","link":"https://www.deezer.com/track/1","artist":{"name":"DC"},"duration":255},
+                {"title":"Back In Black","link":"https://www.deezer.com/track/2","artist":{"name":"AC/DC feat. Guest"},"duration":255}]}"""
+        )
+        assertEquals("https://www.deezer.com/track/2", find(MusicService.DEEZER, backInBlackTimed.copy(artist = "AC/DC Feat. Guest")))
+    }
+
+    @Test
     fun anAlbumTidalHasNoneOfUnderTheWholeCreditsBarcodeIsAskedUnderTheOther() {
         fake.handler = { request ->
             val body = when (request.url.encodedPath) {
@@ -5115,6 +5125,44 @@ class ExactMatcherTest {
         val guest = youTubeMusicRow("Song", "AC/DC & Someone • Hits • 3:15", videoId = "guest000000")
         namesAndTabs(songs = listOf(short, long, guest), apple = mapOf("US" to appleSong("Song", "AC/DC", 195_000)))
         assertEquals("https://music.youtube.com/watch?v=guest000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Song", "AC/DC")) })
+    }
+
+    @Test
+    fun aRowCreditedAsTheLinkWithAGuestIsTheSongAppleNames() {
+        // As above, with the link's credit, guest and all, word for word on each row: read whole, it's still the artist's,
+        // though its guest marker isn't a lead's name. Shazam writes "Feat.", and "ft." and "featuring" are the same.
+        for (credit in listOf("Band feat. Guest", "Band ft. Guest", "Band featuring Guest")) {
+            val short = youTubeMusicRow("Song", "$credit • Album One • 2:54", videoId = "short000000")
+            val long = youTubeMusicRow("Song", "$credit • Album Two • 3:06", videoId = "long0000000")
+            val apples = youTubeMusicRow("Song", "$credit • Hits • 3:15", videoId = "apples00000")
+            namesAndTabs(songs = listOf(short, long, apples), apple = mapOf("US" to appleSong("Song", credit, 195_000)))
+            val link = MusicMetadata("Song", credit.replace("feat.", "Feat."))
+            assertEquals(credit, "https://music.youtube.com/watch?v=apples00000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, link) })
+        }
+    }
+
+    @Test
+    fun aRowByTheLeadAloneIsTheSongAppleNamesBesideOneByTheLinksWholeCredit() {
+        // Services credit a guest's song to its lead alone, "Band": a row credited "Band feat. Guest" word for word, a
+        // remix of another length, doesn't make the lead's rows a part's, as a "DC" is of "AC/DC".
+        val short = youTubeMusicRow("Song", "Band • Album One • 2:54", videoId = "short000000")
+        val long = youTubeMusicRow("Song", "Band • Album Two • 3:06", videoId = "long0000000")
+        val apples = youTubeMusicRow("Song", "Band • Hits • 3:15", videoId = "apples00000")
+        val remix = youTubeMusicRow("Song", "Band feat. Guest • Remixes • 4:30", videoId = "remix000000")
+        namesAndTabs(songs = listOf(short, long, apples, remix), apple = mapOf("US" to appleSong("Song", "Band feat. Guest", 195_000)))
+        val found = runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Song", "Band Feat. Guest")) }
+        assertEquals("https://music.youtube.com/watch?v=apples00000", found)
+    }
+
+    @Test
+    fun aRowByAnotherLeadWithTheLinksGuestIsntTheSongAppleNames() {
+        // PR #1335's rule, with the credit read whole: a guest both credits feature leads neither.
+        val short = youTubeMusicRow("Song", "AC/DC feat. Guest • Album One • 2:54", videoId = "short000000")
+        val long = youTubeMusicRow("Song", "AC/DC feat. Guest • Album Two • 3:06", videoId = "long0000000")
+        val other = youTubeMusicRow("Song", "Other feat. Guest • Hits • 3:15", videoId = "other000000")
+        namesAndTabs(songs = listOf(short, long, other), apple = mapOf("US" to appleSong("Song", "AC/DC feat. Guest", 195_000)))
+        val found = runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Song", "AC/DC feat. Guest")) }
+        assertNotEquals("https://music.youtube.com/watch?v=other000000", found)
     }
 
     @Test

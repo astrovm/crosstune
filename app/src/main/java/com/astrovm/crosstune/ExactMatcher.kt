@@ -2276,7 +2276,7 @@ internal class ExactMatcher(
         val failedLookups: Set<String>,
         /** The one album Apple has the song on, among its editions as long as the link, whoever it credits. */
         val editionAlbum: String?,
-        /** The link's credit, when a row is credited to all of it, as one name: see [wholeCredit]. */
+        /** The link's credit before its guests, when a row is credited to all of it, as one name: see [wholeCredit]. */
         val wholeCredit: String?
     ) {
         val rejectedCandidates: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
@@ -2889,14 +2889,17 @@ internal class ExactMatcher(
     }
 
     /**
-     * [metadata]'s credit as one name, when one of [credits], of candidates found to be the song, is credited to all of
-     * it: a service crediting "AC/DC" whole says it's one band, not an "AC" and a "DC" (Issue #1474). None where no
-     * candidate credits all of it, as "X/Y" may credit two artists, and a row by either is theirs; nor for no artist, as
-     * an artist's own link has, whose rows may name none. A credit of one name is all of it already: nothing changes.
+     * [metadata]'s credit before its guests as one name, when one of [credits], of candidates found to be the song, is
+     * credited to all of it: a service crediting "AC/DC" whole says it's one band, not an "AC" and a "DC" (Issue #1474).
+     * None where no candidate credits all of it, as "X/Y" may credit two artists, and a row by either is theirs; nor for no
+     * artist, as an artist's own link has, whose rows may name none. A credit of one name is all of it already: nothing
+     * changes. Guests aren't part of it: a guest's song is often credited to its lead alone, "Band" for "Band feat. Guest",
+     * and that's the lead's, not a part's.
      */
     private fun wholeCredit(metadata: MusicMetadata, credits: List<String>): String? {
-        val whole = SongNames.wholeArtist(metadata.artist)
-        return metadata.artist.takeIf { whole.isNotEmpty() && credits.any { credit -> SongNames.wholeArtist(credit) == whole } }
+        val lead = SongNames.withoutGuests(metadata.artist)
+        val whole = SongNames.wholeArtist(lead)
+        return lead.takeIf { whole.isNotEmpty() && credits.any { credit -> SongNames.wholeArtist(SongNames.withoutGuests(credit)) == whole } }
     }
 
     /**
