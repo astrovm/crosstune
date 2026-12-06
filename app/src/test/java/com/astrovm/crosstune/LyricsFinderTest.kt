@@ -2873,22 +2873,25 @@ class LyricsFinderTest {
     }
 
     @Test
-    fun localReviewTimingNeverReplacesAVerseOrPutsItInTime() {
+    fun localReviewTimingNeverReplacesAVerseOrPutsItInTime() = reviewInitialsCache { cache ->
         fun words(prefix: String, from: Int, end: Int) = (from until end).joinToString(" ") { "$prefix$it" }
         val lines = (0..9).map { row -> words(if (row == 5) "original" else "shared", row * 20, (row + 1) * 20) }
         val original = lines.joinToString("\n")
         val candidate = lines.mapIndexed { i, line -> (if (i == 5) words("replacement", 100, 120) else line) to (i + 1) * 5_000L }
         everywhere("[${answer("Winter X Tide", reviewSong.artist, original)}]", youTubeMusicPage(*candidate.toTypedArray()), watching("1:20"))
         initialsSearch(reviewSong.artist)
-        val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, youTubeMusicSong = { "vid1".takeIf { _ -> it.title == "W X T" } })
-        val found = runBlocking { finder.lyricsOf(reviewSong) } as Lyrics.Found
+        val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache, youTubeMusicSong = { "vid1".takeIf { _ -> it.title == "W X T" } })
+        val found = finder.lyricsOf(reviewSong) as Lyrics.Found
         assertEquals(original, found.words)
         assertEquals(lines, found.lines.map { it.text })
-        assertEquals(LyricLine.NOT_HEARD, found.lines[5].timeMs)
+        assertEquals(LyricLine.UNMATCHED_CUE, found.lines[5].timeMs)
         assertEquals(20_000L, found.lines[3].timeMs)
         assertEquals(-1, SyncedLyrics.indexAt(found.lines, 32_000, byEar = false))
         val adjusted = LyricsSync.adjust(found.lines, listOf(SyncPoint(20_000, 21_000)))
-        assertEquals(LyricLine.NOT_HEARD, adjusted[5].timeMs)
+        assertEquals(LyricLine.UNMATCHED_CUE, adjusted[5].timeMs)
+        val kept = finder.firstLook(reviewSong)
+        assertTrue(kept.final)
+        assertEquals(found.lines, (kept.lyrics as Lyrics.Found).lines)
     }
 
     @Test
@@ -2913,6 +2916,7 @@ class LyricsFinderTest {
             }
         })
         assertTrue((finder.lyricsOf(reviewSong, timeoutMs = 1_500) as Lyrics.Found).lines.isEmpty())
+        assertEquals(1, directAttempts.get())
         assertEquals(listOf(2_000L, 7_000L), (finder.lyricsOf(reviewSong) as Lyrics.Found).lines.map { it.timeMs })
     }
 

@@ -7,11 +7,14 @@ package com.astrovm.crosstune
  */
 internal data class LyricLine(val timeMs: Long, val text: String, val words: List<TimedWord> = emptyList(), val endMs: Long? = null) {
     /** Whether it's known when it's sung. A line not matched to a timing sheet or heard yet stays untimed. */
-    val heard: Boolean get() = timeMs != NOT_HEARD
+    val heard: Boolean get() = timeMs < UNMATCHED_CUE
 
     companion object {
         /** When a line not heard yet is sung: never, so it's never lit, though it's shown in its place. */
         const val NOT_HEARD = Long.MAX_VALUE
+
+        /** A line the timing sheet couldn't place, unlike a line the app hasn't heard yet. */
+        const val UNMATCHED_CUE = Long.MAX_VALUE - 1
     }
 }
 
@@ -152,7 +155,7 @@ internal object SyncedLyrics {
      * A normal timed sheet stays lit until the next line.
      */
     private fun litTill(lines: List<LyricLine>, at: Int, byEar: Boolean): Long? =
-        lines.getOrNull(at)?.endMs?.takeIf { byEar || lines.getOrNull(at + 1)?.heard == false }
+        lines.getOrNull(at)?.endMs?.takeIf { byEar || lines.getOrNull(at + 1)?.timeMs == LyricLine.UNMATCHED_CUE }
 
     /** Where the next of [times] after [positionMs] is, when the line or word lit changes; null after the last. */
     fun nextAfter(times: List<Long>, positionMs: Long): Long? = times.filter { it > positionMs }.minOrNull()

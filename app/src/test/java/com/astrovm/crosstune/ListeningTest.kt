@@ -5028,7 +5028,7 @@ class ListeningTest {
         val artist = "Cloud Harbor"
         val song = MusicMetadata("$artist - Winter X Tide", artist, url = "file:///music/fake.ogg")
         val hearing = FakeHearing()
-        MainActivity.hearingFactory = { hearing }
+        listeningAlong(hearing)
         allowMicrophone()
         val first = "The light is low beside the water"
         val second = "I count the boats beyond the harbor"
@@ -5053,11 +5053,10 @@ class ListeningTest {
                 else -> FakeSpotify.html(request, """{"results":[]}""")
             }
         }
-        hearing.next.trySend(Heard.Song(song, null, null, null))
+        hearing.next.trySend(Heard.Song(song, null, 2_000, SystemClock.elapsedRealtime()))
         launch(MainActivity.lyricsIntent(app))
-        waitForText(first)
-        waitUntil(TIMEOUT_MS) { initialsFailed.get() && controllerModel().uiState.result?.title == song.title }
-        composeRule.waitForIdle()
+        waitForText("$first\n$second")
+        waitUntil(TIMEOUT_MS) { initialsFailed.get() && !controllerModel().findingWords }
         assertTrue(controllerModel().uiState.lyricLines.isEmpty())
         closeWords()
         click(string(R.string.lyrics_button))

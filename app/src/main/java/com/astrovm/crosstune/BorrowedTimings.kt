@@ -50,7 +50,7 @@ internal object BorrowedTimings {
 
     /** Without word timings, only the beginning of a cue can time a line. The rest may span several cues. */
     private fun matchingLine(text: String, from: Int, to: Int, matches: IntArray, cueAt: List<Int>, timed: List<LyricLine>): LyricLine {
-        val unknown = LyricLine(LyricLine.NOT_HEARD, text)
+        val unknown = LyricLine(LyricLine.UNMATCHED_CUE, text)
         if (from == to) return unknown
         val first = matches[from]
         if (first < 0 || (from until to).any { matches[it] != first + it - from }) return unknown
