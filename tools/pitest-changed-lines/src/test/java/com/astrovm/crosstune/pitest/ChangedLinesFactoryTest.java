@@ -670,12 +670,18 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.ignore(at(changedCall(matcher, file, "pickedFrom", boundary), 2060)));
         assertFalse(AppMutationExclusions.ignore(at(changedCall(matcher, file, "pickedFrom", boundary), 1906)));
         String emptySet = "replaced return value with Collections.emptySet for " + matcher + "::equivalentAlbumReleases";
-        assertTrue(AppMutationExclusions.ignore(at(changedCall(matcher, file, "equivalentAlbumReleases", emptySet), 1708)));
+        for (int line : new int[] {1708, 1538}) {
+            assertTrue(AppMutationExclusions.ignore(at(changedCall(matcher, file, "equivalentAlbumReleases", emptySet), line)));
+        }
         // The releases found are no empty set.
         assertFalse(AppMutationExclusions.ignore(at(changedCall(matcher, file, "equivalentAlbumReleases", emptySet), 1719)));
-        for (int line : new int[] {1711, 1718}) {
+        for (int line : new int[] {1711, 1541}) {
             assertTrue(AppMutationExclusions.ignore(at(changedCall(matcher, file, "equivalentAlbumReleases", boundary), line)));
             assertFalse(AppMutationExclusions.ignore(at(changedCall(matcher, file, "equivalentAlbumReleases", negated), line)));
+        }
+        // A lone best-of row beside a live row its name shares is caught: ExactMatcherTest keeps the two ambiguous.
+        for (int line : new int[] {1718, 1548}) {
+            assertFalse(AppMutationExclusions.ignore(at(changedCall(matcher, file, "equivalentAlbumReleases", boundary), line)));
         }
         String emptyList = "replaced return value with Collections.emptyList for " + matcher + "::deezerNames";
         for (int line : new int[] {2377, 2225}) {

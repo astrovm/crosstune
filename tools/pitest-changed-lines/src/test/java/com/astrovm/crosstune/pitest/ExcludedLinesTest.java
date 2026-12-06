@@ -61,7 +61,6 @@ public class ExcludedLinesTest {
         {"ExactMatcher.kt", "2059", "search.names.lengthsMs.minOfOrNull"},
         {"ExactMatcher.kt", "1708", "if (live || !names.appleFound) return emptySet()"},
         {"ExactMatcher.kt", "1711", "if (primary != null && group.size > 1)"},
-        {"ExactMatcher.kt", "1718", "first.takeIf { group.size > 1"},
         {"ExactMatcher.kt", "2377", "deezerArtistId(first) ?: return emptyList()"},
         {"ExactMatcher.kt", "2125", "if (start < 1 || !isPatternSpace(this[start - 1])"},
         {"ExactMatcher.kt", "1271", "if (videoNamesDifferentEdition(row.name, names)) return false"},
@@ -85,7 +84,7 @@ public class ExcludedLinesTest {
         Set<String> held = new HashSet<>();
         for (String[] line : LINES) held.add(line[1]);
         // PR #1335's matcher's lines, in its own version of the file.
-        Set<String> otherMatcher = Set.of("2407", "2599", "1905", "2225", "1971", "1111");
+        Set<String> otherMatcher = Set.of("2407", "2599", "1905", "2225", "1971", "1111", "1538", "1541");
         Matcher named = Pattern.compile("(?:getLineNumber\\(\\) ==|line ==) (\\d+)").matcher(exclusions);
         List<String> unheld = new ArrayList<>();
         int found = 0;

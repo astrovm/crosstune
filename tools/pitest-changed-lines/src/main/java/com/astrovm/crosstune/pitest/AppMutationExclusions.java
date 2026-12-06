@@ -270,10 +270,11 @@ final class AppMutationExclusions {
             case "titleIn" -> change.equals(boundary) && (line == 2749 || line == 2599);
             // Of two equal offsets, either is the smallest.
             case "pickedFrom" -> change.equals(boundary) && (line == 2059 || line == 1905);
-            // Java's empty set and Kotlin's are the same empty set to every caller. A group from groupBy has a row at least,
-            // and a group of one row is never ambiguous: anotherScriptRows reads it alone, and appleSongRow picks one first.
-            case "equivalentAlbumReleases" -> line == 1708 && change.equals("replaced return value with Collections.emptySet for " + MATCHER + method) ||
-                change.equals(boundary) && (line == 1711 || line == 1718);
+            // Java's empty set and Kotlin's are the same empty set to every caller.
+            // A lone row at the primary edition is as live as it, as every row read here has a length: anotherScriptRows
+            // only reads rows with one, and appleSongRow's chooseNamedRecording has already picked a lone row.
+            case "equivalentAlbumReleases" -> change.equals("replaced return value with Collections.emptySet for " + MATCHER + method) && (line == 1708 || line == 1538) ||
+                change.equals(boundary) && (line == 1711 || line == 1541);
             // Java's empty list and Kotlin's are the same empty list to every caller.
             case "deezerNames" -> change.equals("replaced return value with Collections.emptyList for " + MATCHER + method) && (line == 2377 || line == 2225);
             // The title is trimmed by SongNames.bareTitle first, so the word starts at 1 only after a space that isn't there.
