@@ -40,7 +40,7 @@ class FormKeyboardTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    private fun string(id: Int) = ApplicationProvider.getApplicationContext<Context>().getString(id)
+    private fun string(id: Int, vararg args: Any) = ApplicationProvider.getApplicationContext<Context>().getString(id, *args)
 
     private lateinit var view: View
 
@@ -95,5 +95,32 @@ class FormKeyboardTest {
         keyboard(300.dp)
         assertTrue("Name under the keyboard", field(R.string.custom_name_label).over(300.dp))
         assertTrue("Add under the keyboard, typing a name", button(R.string.add_button).over(300.dp))
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h900dp", fontScale = 2f)
+    fun aFormThatGrowsWhileTypedInKeepsItsButtonsOverTheKeyboard() {
+        val site = Destination.Alternative(Frontend.INVIDIOUS, "https://yewtu.be")
+        composeRule.setContent {
+            view = LocalView.current
+            // These actions take no site, so Save says what's wrong under the field.
+            CrosstuneTheme { SettingsScreen(UiState(destinations = listOf(site)), ScreenActions(), onBack = {}, openSource = Destination.FRONTEND_PREFIX + Frontend.INVIDIOUS.name) }
+        }
+        composeRule.onNode(hasText(string(R.string.frontend_site_on, "yewtu.be")) and hasClickAction()).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(hasSetTextAction()).requestFocus()
+        // A keyboard whose top is at the foot of the form's lower button, Cancel under Save at this size, so the form has no room to grow over it.
+        val foot = maxOf(button(R.string.save_button).getUnclippedBoundsInRoot().bottom, button(R.string.cancel_button).getUnclippedBoundsInRoot().bottom)
+        val keyboard = composeRule.onRoot().getUnclippedBoundsInRoot().bottom - foot
+        assertTrue("the form's foot at $foot", keyboard > 0.dp && keyboard < 600.dp)
+        keyboard(keyboard)
+        assertTrue("Cancel under the keyboard", button(R.string.cancel_button).over(keyboard))
+        button(R.string.save_button).performClick()
+        composeRule.waitForIdle()
+        // The error, some lines at this size, pushes the buttons down: they're brought back over the keyboard.
+        composeRule.onNode(hasText(string(R.string.frontend_address_invalid))).assertExists()
+        assertTrue("Save under the keyboard once the form grew", button(R.string.save_button).over(keyboard))
+        assertTrue("Cancel under the keyboard once the form grew", button(R.string.cancel_button).over(keyboard))
+        assertTrue("the field under the keyboard once the form grew", composeRule.onNode(hasSetTextAction()).over(keyboard))
     }
 }

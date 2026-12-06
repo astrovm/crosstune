@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -112,13 +113,14 @@ private val FORM_BUTTONS_GAP = 4.dp
 /**
  * A form in settings: its fields, and its [FormButtons] under them. While one of its fields is typed in,
  * the page shows that field and all under it over the keyboard, rather than the field alone, with its
- * buttons under the keyboard.
+ * buttons under the keyboard; again as the keyboard changes, and as the form grows, as when an error
+ * shows under a field.
  */
 @Composable
 internal fun Form(content: @Composable FormInView.() -> Unit) {
     val inView = remember { FormInView() }
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
-    LaunchedEffect(inView.typedIn, keyboard) { inView.show() }
+    LaunchedEffect(inView.typedIn, keyboard, inView.tall) { inView.show() }
     Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp).then(inView.frame)) {
         inView.content()
     }
@@ -135,7 +137,11 @@ internal class FormInView {
     var typedIn by mutableStateOf<Int?>(null)
         private set
 
-    internal val frame = Modifier.bringIntoViewRequester(requester).onGloballyPositioned { form = it }
+    /** How tall the form is, in pixels. */
+    var tall by mutableIntStateOf(0)
+        private set
+
+    internal val frame = Modifier.bringIntoViewRequester(requester).onGloballyPositioned { form = it; tall = it.size.height }
 
     /** On the form's field at [place]. */
     fun Modifier.field(place: Int): Modifier = onGloballyPositioned { fields[place] = it }
