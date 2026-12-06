@@ -520,16 +520,18 @@ class MusicBrainzTest {
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
     fun aMusicBrainzBusyFourTimesInARowIsNoAnswerAndTheNextAskStillKeepsThePace() = runTest {
-        linking({ busy("1") })
+        // Asking for a second each time, and for 3 s the last time.
+        val asks = mutableListOf("1", "1", "1", "3")
+        linking({ busy(asks.removeAt(0)) })
         val times = timed()
         val brainz = atItsPace()
         assertNull(brainz.loveIsrcs())
-        // Asked three more times, the last after 4.4 s, and then left alone for the usual gap, as no wait is left to grow.
+        // Asked three more times, the last after 4.4 s, and then left alone for as long as it asks, as no wait is left to grow.
         assertEquals(listOf(0L, 1_100L, 3_300L, 7_700L), times)
         linking({ null })
         val next = timed()
         assertEquals("USEE10180966", brainz.loveIsrcs()?.first())
-        assertEquals(listOf(8_800L, 9_900L), next)
+        assertEquals(listOf(10_700L, 11_800L), next)
     }
 
     @Test
