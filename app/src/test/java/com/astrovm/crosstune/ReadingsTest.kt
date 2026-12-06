@@ -701,7 +701,24 @@ class ReadingsTest {
     fun aCornerAfterANounWithNoIsNotAQuestionWord() = assertReadsInBothModes(listOf(
         "例のかどいつも曲がる" to ("ree no kado itsumo magaru" to "例=例|の=の|かど=かど|いつも=いつも|曲がる=曲がる"),
         "君のかどいつも曲がる" to ("kimi no kado itsumo magaru" to "君=君|の=の|かど=かど|いつも=いつも|曲がる=曲がる"),
-        "駅のかどいつも曲がる" to ("eki no kado itsumo magaru" to "駅=駅|の=の|かど=かど|いつも=いつも|曲がる=曲がる")
+        "君のかどいつも 曲がる" to ("kimi no kado itsumo magaru" to "君=君|の=の|かど=かど|いつも=いつも|曲がる=曲がる"),
+        "駅のかどいつも曲がる" to ("eki no kado itsumo magaru" to "駅=駅|の=の|かど=かど|いつも=いつも|曲がる=曲がる"),
+        "机のかどいつも痛い" to ("tsukue no kado itsumo itai" to "机=机|の=の|かど=かど|いつも=いつも|痛い=痛い")
+    ))
+
+    @Test
+    fun doitsuCanFollowAQuestionAfterANounsNo() = assertReadsInBothModes(listOf(
+        "これは君のかどいつも聞いてくる" to ("kore wa kimi no ka doitsu mo kiite kuru" to
+            "これ=これ|は=は|君=君|の=の|か=か|どいつ=どいつ|も=も|聞いて=聞く|くる=くる"),
+        "それ君のかどいつも聞く" to ("sore kimi no ka doitsu mo kiku" to "それ=それ|君=君|の=の|か=か|どいつ=どいつ|も=も|聞く=聞く"),
+        "誰のかどいつも知りたがる" to ("dare no ka doitsu mo shiritagaru" to "誰=誰|の=の|か=か|どいつ=どいつ|も=も|知りたがる=知る"),
+        "何のかどいつもわからない" to ("nan no ka doitsu mo wakaranai" to "何=何|の=の|か=か|どいつ=どいつ|も=も|わからない=わかる"),
+        // A question verb also works after a noun other than a pronoun, and a pronoun can stand without one.
+        "兄のかどいつも聞く" to ("ani no ka doitsu mo kiku" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|聞く=聞く"),
+        "これは君のかどいつも笑う" to ("kore wa kimi no ka doitsu mo warau" to "これ=これ|は=は|君=君|の=の|か=か|どいつ=どいつ|も=も|笑う=笑う"),
+        "誰のかどいつも曲がる" to ("dare no ka doitsu mo magaru" to "誰=誰|の=の|か=か|どいつ=どいつ|も=も|曲がる=曲がる"),
+        "君のかどいつも" to ("kimi no ka doitsu mo" to "君=君|の=の|か=か|どいつ=どいつ|も=も"),
+        "するのかどうか" to ("suru no ka doo ka" to "する=する|の=の|か=か|どう=どう|か=か")
     ))
 
     @Test

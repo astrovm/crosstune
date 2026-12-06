@@ -210,13 +210,13 @@ internal object Readings {
      * after 誰 they're particles.
      */
     private fun whichOne(pieces: List<Piece>): List<Piece> = buildList {
-        for (piece in pieces) {
+        for ((at, piece) in pieces.withIndex()) {
             val last = lastOrNull()
             val rest = last?.takeIf { startsPhrase(lastIndex) }?.let { afterWhichOne(it.surface, piece.surface) }
             when {
-                // After a determiner or a noun's の, take かど as the corner, not か as the question particle.
+                // Take かど as the corner when the words around it point to one.
                 rest == "も" && last.surface == "ど" && getOrNull(lastIndex - 1)?.surface == "か" &&
-                    cornerFollows(lastIndex - 2) -> {
+                    cornerFollows(lastIndex - 2, pieces.subList(at + 1, pieces.size)) -> {
                     set(lastIndex - 1, Piece("かど", "かど", "名詞", "一般", end = last.end, reader = Reader.RULES))
                     removeAt(lastIndex)
                     add(piece)
@@ -233,11 +233,28 @@ internal object Readings {
     }
 
     /** Whether the piece at [at] points to the corner. IPADIC can tag あの as a filler and a noun's の as another noun. */
-    private fun List<Piece>.cornerFollows(at: Int): Boolean {
+    private fun List<Piece>.cornerFollows(at: Int, after: List<Piece>): Boolean {
         val before = get(at)
-        return before.kind == "連体詞" || before.surface == "あの" ||
-            (before.surface == "の" && getOrNull(at - 1)?.isNoun == true)
+        if (before.kind == "連体詞" || before.surface == "あの") return true
+        val owner = getOrNull(at - 1)
+        return before.surface == "の" && owner?.isNoun == true && cornerAfterOwner(owner, after)
     }
+
+    /**
+     * 君のか can be "is it yours?" as well as the start of "your corner". A question word or a verb of asking or
+     * knowing points to the question. So does a pronoun unless the next verb is "turn", as in 君のかどいつも曲がる.
+     */
+    private fun cornerAfterOwner(owner: Piece, after: List<Piece>): Boolean {
+        val verb = after.firstOrNull { it.surface.isNotBlank() }?.takeIf { it.kind == "動詞" }?.base
+        return when {
+            owner.surface in QUESTION_WORDS -> false
+            verb in CORNER_TURNS -> true
+            else -> owner.subkind != "代名詞" && verb !in QUESTION_PREDICATES
+        }
+    }
+
+    private val CORNER_TURNS = setOf("曲がる", "まがる", "曲る")
+    private val QUESTION_PREDICATES = setOf("聞く", "訊く", "きく", "尋ねる", "たずねる", "問う", "知る", "しる", "分かる", "わかる", "解る", "判る")
 
     /** What [surface] adds to どいつ after [last], どい or ど, when its start finishes the word: つら gives ら. Null when it doesn't. */
     private fun afterWhichOne(last: String, surface: String): String? {
