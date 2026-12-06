@@ -29,7 +29,7 @@ class TieBackTest {
         ReflectionHelpers.setField(info, "privateFlagsExt", ReflectionHelpers.getField<Int>(info, "privateFlagsExt") or ENABLE_ON_BACK_INVOKED_CALLBACK)
         val view = FrameLayout(activity)
         if (attached) activity.setContentView(view)
-        val window = activity.window.decorView.findOnBackInvokedDispatcher()!!
+        val window = requireNotNull(activity.window.decorView.findOnBackInvokedDispatcher())
         val given = { ReflectionHelpers.getField<Map<*, *>>(window, "mAllCallbacks").size }
         val before = given()
         ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk)

@@ -227,7 +227,7 @@ class ScreenOverlaysTest {
     @Test
     fun theHandlesDismissActionSaysItWasDone() {
         coverSheet()
-        assertTrue(handle.fetchSemanticsNode().config[SemanticsActions.Dismiss].action!!.invoke())
+        assertTrue(requireNotNull(handle.fetchSemanticsNode().config[SemanticsActions.Dismiss].action).invoke())
         assertEquals(1, dismissed)
     }
 
