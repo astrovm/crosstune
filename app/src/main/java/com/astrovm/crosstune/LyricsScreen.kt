@@ -260,12 +260,11 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     var syncingAsked by rememberSaveable(song) { mutableStateOf(false) }
     val syncing = syncingAsked && state.lyricLines.isNotEmpty() && state.following != null && !state.lyricsTimedByEar
     // Words timed for another take of the song are likely off, so putting them in time is offered once for each song, as soon as
-    // there's a clock that says where the song is. Keyed on the song too: the next song's words can be timed for another take as
-    // well, with nothing between; and on the clock being known, not on there being one, as one can come before it says where.
+    // there's a clock. Keyed on the song too: the next song's words can be timed for another take as well, with nothing between.
+    // Not on the clock coming to say where the song is: a video's does once a hearing lines it up, which puts the words in time.
     var offered by rememberSaveable(song) { mutableStateOf(false) }
-    val clocked = state.following?.timingKnown == true
-    LaunchedEffect(song, state.lyricsOffTake, clocked) {
-        if (state.lyricsOffTake && clocked && !offered) {
+    LaunchedEffect(song, state.lyricsOffTake, state.following != null) {
+        if (state.lyricsOffTake && state.following?.timingKnown == true && !offered) {
             offered = true
             syncingAsked = true
         }

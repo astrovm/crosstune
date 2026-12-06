@@ -496,11 +496,12 @@ class LyricsFocusOnTvTest {
     }
 
     @Test
-    fun theTimingCardOpensByItselfOnceTheClockSaysWhereTheSongIs() {
-        show(following = playing(false).copy(timingKnown = false), offTake = true)
+    fun theTimingCardDoesntOpenAsAHearingLinesUpAVideo() {
+        // A video's clock is in the video, not in the song, till a hearing lines it up, which puts the words in time itself.
+        show(following = playing(false).copy(video = true, timingKnown = false), offTake = true)
         assertFalse("The timing card opened with no clock to tap the lines against", timingCard())
         change { it.copy(following = it.following?.copy(timingKnown = true)) }
-        assertTrue("The timing card didn't open once the clock was known", timingCard())
+        assertFalse("The timing card opened as a hearing lined the video up", timingCard())
     }
 
     @Test
