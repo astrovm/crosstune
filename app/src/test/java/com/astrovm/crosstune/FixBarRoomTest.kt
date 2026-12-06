@@ -202,6 +202,9 @@ class FixBarRoomTest {
         val field = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText))
         assertTrue("${bounds(fixBar())} over ${bounds(field)}", bounds(fixBar()).bottom <= bounds(field).top)
         assertTrue(bounds(fixBar()).top >= page().top)
+        // As wide as pinned, so as tall: over the page's gutters, to 12 dp from the window's edges.
+        assertEquals(12f, bounds(fixBar()).left, 1f)
+        assertEquals(200f - 12f, bounds(fixBar()).right, 1f)
         // It still opens the list of things to fix.
         fixBar().assert(hasClickAction())
     }
@@ -412,6 +415,18 @@ class FixBarRoomTest {
         scrollPage(100_000f)
         val bottom = compose.onRoot().fetchSemanticsNode().boundsInRoot.bottom - 48
         assertTrue("Song 7 ends at ${bounds(song(7)).bottom}, under the navigation bar from $bottom", bounds(song(7)).bottom <= bottom)
+    }
+
+    @Test
+    fun onATvTheRemoteElsewhereStaysWhereItIsOnceAllsFixed() {
+        val state = mutableStateOf(allBroken.copy(phone = Phone.TV))
+        show(state)
+        byRemote()
+        recentSong().performScrollTo().requestFocus()
+        state.value = allBroken.copy(phone = Phone.TV, intercepted = emptySet(), canFollowApps = true, reminder = Reminder())
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithTag(FIX_BAR_TAG).fetchSemanticsNodes().isEmpty())
+        assertTrue("The remote is on ${focusedNode()}", focused(recentSong()))
     }
 
     @Test
