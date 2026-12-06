@@ -50,6 +50,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -450,6 +451,23 @@ class LyricsMenusOnTvTest {
         assertOnlyFocused(R.string.lyrics_learn)
         rule.mainClock.advanceTimeBy(6_000)
         bar(R.string.lyrics_learn).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-w240dp-h540dp")
+    fun theScrolledBarGoesUpToTheSpeechModelOfferAndBackToItsFirstTool() {
+        show(offer = ModelOffer.MISSING, playing = true)
+        open(R.string.lyrics_study)
+        bar(R.string.lyrics_sync).performScrollTo().requestFocus()
+        assertOnlyFocused(R.string.lyrics_sync)
+        val viewport = rule.onNodeWithTag(LYRICS_BAR_TAG)
+        assertTrue(viewport.fetchSemanticsNode().config[BarEndsFaded].start)
+
+        press(Key.DirectionUp)
+        focused().assert(hasText(string(R.string.singing_model_download)))
+        bar(R.string.singing_model_close).performClick()
+        assertOnlyFocused(R.string.lyrics_learn)
+        assertFalse(viewport.fetchSemanticsNode().config[BarEndsFaded].start)
     }
 
     @Test
