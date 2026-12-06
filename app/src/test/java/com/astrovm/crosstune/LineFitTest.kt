@@ -205,4 +205,19 @@ class LineFitTest {
         assertFalse(rowsInRoom(listOf(0f..300f, -0.5f..300f), 456))
         assertFalse(rowsInRoom(listOf(0f..300f, 0f..456.5f), 456))
     }
+
+    @Test
+    fun aRowSurelyEndsWellAfterASpaceOrBetweenTwoChineseOrJapaneseLetters() {
+        assertTrue(surelyBreaks("We sail", 3))
+        assertFalse(surelyBreaks("We sail", 4))
+        assertTrue(surelyBreaks("夜空の星", 2))
+        assertTrue(surelyBreaks("夜カナ", 2))
+        // Only one side Chinese or Japanese, or neither a space: left to the line breaker.
+        assertFalse(surelyBreaks("夜a", 1))
+        assertFalse(surelyBreaks("a夜", 1))
+        assertFalse(surelyBreaks("Moon\u200Blit", 5))
+        // Not a row's end at all.
+        assertFalse(surelyBreaks(" We", 0))
+        assertFalse(surelyBreaks("We ", 3))
+    }
 }

@@ -128,8 +128,11 @@ internal class LineFitter(private val fonts: FontFamily.Resolver, private val lo
     }
 
     private fun fitting(text: AnnotatedString, style: TextStyle, room: Int): TextStyle {
+        val first = measurer.measure(text, style, constraints = Constraints(maxWidth = room))
+        // Most lines fit as they are, their rows ending where any line breaker may end one: those need nothing more worked out.
+        if (first.rowEnds().all { surelyBreaks(text.text, it) } && first.rowsInRoom(room)) return style
         val breaks = lineBreaks(text.text)
-        fun laid(tried: TextStyle) = measurer.measure(text, tried, constraints = Constraints(maxWidth = room))
+        fun laid(tried: TextStyle) = if (tried === style) first else measurer.measure(text, tried, constraints = Constraints(maxWidth = room))
         // On one row, as wide as each run between two breaks is drawn.
         fun widths(tried: TextStyle) = measurer.measure(text, tried).let { row -> breaks.zipWithNext { start, end -> row.widthOf(start, end) } }
         // Half its size at the usual font, the smallest it gets, is still read with ease from a phone held close.
@@ -239,6 +242,16 @@ internal fun lineBreaks(text: String): List<Int> {
 
 /** Any language, its rows broken as loosely as Android breaks the lyrics'. */
 private val LOOSELY = ULocale.ROOT.setKeywordValue("lb", "loose")
+
+/**
+ * Whether a row ending at [at] in [text] ends where every line breaker may end one, as Android's does and ICU loosely: after a space, or
+ * between two Chinese or Japanese characters. Anywhere else, ICU is asked.
+ */
+internal fun surelyBreaks(text: String, at: Int): Boolean = at in 1 until text.length && (text[at - 1] == ' ' || ideographic(text[at - 1]) && ideographic(text[at]))
+
+private fun ideographic(letter: Char) = Character.UnicodeScript.of(letter.code) in IDEOGRAPHIC
+
+private val IDEOGRAPHIC = setOf(Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA)
 
 /** Which of the runs between [breaks] rows that end at [ends] end inside of, by their place in [breaks]. */
 internal fun brokenRuns(ends: List<Int>, breaks: List<Int>): List<Int> = ends.map { breaks.binarySearch(it) }.filter { it < 0 }.map { -it - 2 }
