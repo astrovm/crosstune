@@ -916,8 +916,9 @@ internal object MetadataParsers {
         val author = json.optString("author_name").trim()
         val artwork = json.optString("thumbnail_url").ifBlank { null }
         if (type == ItemType.ARTIST) return MusicMetadata(author.ifEmpty { title }, "", type, artwork)
+        // By no one, " by " can't end a title, as it's trimmed.
         val byAuthor = " by $author"
-        return if (author.isNotEmpty() && title.endsWith(byAuthor)) {
+        return if (title.endsWith(byAuthor)) {
             MusicMetadata(title.removeSuffix(byAuthor), author, type, artwork)
         } else {
             MusicMetadata(title, author, type, artwork)

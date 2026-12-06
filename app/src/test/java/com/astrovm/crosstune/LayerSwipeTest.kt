@@ -4,22 +4,29 @@ import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -112,6 +119,91 @@ class LayerSwipeTest {
         swipe.drag(-50f, 0)
         swipe.release(-800f)
         assertEquals(true, swipe.carryOn)
+    }
+
+    @Test
+    fun exactDistanceAndSpeedCutoffsDecideTheSwipe() {
+        swipe.drag(300f, 0)
+        swipe.release(0f)
+        assertEquals(true, swipe.carryOn)
+        swipe.finish()
+        swipe.drag(50f, 0)
+        swipe.release(500f)
+        assertEquals(true, swipe.carryOn)
+        swipe.finish()
+        swipe.drag(600f, 0)
+        swipe.release(-500f)
+        assertEquals(false, swipe.carryOn)
+    }
+
+    @Test
+    fun aFlickUsesItsOwnTouchHistory() {
+        swipe.drag(20f, 0)
+        swipe.drag(20f, 20)
+        swipe.drag(20f, 40)
+        swipe.release()
+        assertEquals(true, swipe.carryOn)
+        swipe.finish()
+
+        swipe.drag(20f, 100)
+        swipe.drag(-20f, 110)
+        swipe.drag(-20f, 120)
+        swipe.release(0f)
+        swipe.finish()
+        swipe.drag(-40f, 130)
+        swipe.release()
+        assertEquals(false, swipe.carryOn)
+    }
+
+    @Test
+    fun aZeroVerticalDeltaDoesNotOpenTheLayerAbove() {
+        assertEquals(0f, swipe.drag(0f, 0), 0f)
+        assertEquals(Screen.MAIN, swipe.to)
+        swipe.release(0f)
+        assertEquals(false, swipe.carryOn)
+        assertEquals(emptyList<String>(), said)
+    }
+
+    @Test
+    fun aDownwardDragBelowTheHeaderOnlyContinuesOneAlreadyStarted() {
+        var zone = 0f
+        var touchSlop = 0f
+        compose.setContent {
+            val density = LocalDensity.current
+            val edge = WindowInsets.statusBars.getTop(density) + with(density) { 96.dp.toPx() }
+            val slop = LocalViewConfiguration.current.touchSlop
+            SideEffect {
+                zone = edge
+                touchSlop = slop
+            }
+            CompositionLocalProvider(LocalLayerSwipe provides swipe) {
+                Box(Modifier.fillMaxSize().swipeLayers(downFromTop = true).testTag("layer"))
+            }
+        }
+        val layer = compose.onNodeWithTag("layer")
+        layer.performTouchInput {
+            down(Offset(centerX, zone + 1f))
+            moveBy(Offset(0f, touchSlop + 10f))
+            cancel()
+        }
+        compose.runOnIdle { assertNull(swipe.to) }
+
+        layer.performTouchInput {
+            down(Offset(centerX, zone))
+            moveBy(Offset(0f, touchSlop + 10f))
+        }
+        compose.runOnIdle { assertTrue(swipe.swiping) }
+        layer.performTouchInput { cancel() }
+        compose.runOnIdle { swipe.finish() }
+
+        // Reaching touch slop exactly starts with no vertical delta. The next movement can continue it.
+        layer.performTouchInput {
+            down(Offset(centerX, zone + 1f))
+            moveBy(Offset(0f, touchSlop))
+            moveBy(Offset(0f, 20f))
+        }
+        compose.runOnIdle { assertEquals(0.02f, swipe.fraction, 0.001f) }
+        layer.performTouchInput { cancel() }
     }
 
     @Test

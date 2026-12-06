@@ -98,10 +98,9 @@ internal object BorrowedTimings {
         val from = ByteArray((n + 1) * (m + 1))
         var previous = IntArray(m + 1) { -it }
         var current = IntArray(m + 1)
-        for (j in 1..m) from[j] = 2
+        // The first row and column are never followed back: the walk stops once either word is used up.
         for (i in 1..n) {
             current[0] = -i
-            from[i * (m + 1)] = 1
             for (j in 1..m) {
                 val both = previous[j - 1] + if (a[i - 1] == b[j - 1]) 1 else -1
                 val skipA = previous[j] - 1

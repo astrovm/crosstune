@@ -97,6 +97,16 @@ class RubyLineTest {
     }
 
     @Test
+    fun aReadingIsCentredOverItsPieceButKeptWithinTheLine() {
+        assertEquals(40f, centeredStart(center = 50f, width = 20f, room = 100f))
+        // Near either edge, it's moved in rather than cut off.
+        assertEquals(0f, centeredStart(center = 5f, width = 20f, room = 100f))
+        assertEquals(80f, centeredStart(center = 95f, width = 20f, room = 100f))
+        // Wider than the line, it starts at the start.
+        assertEquals(0f, centeredStart(center = 50f, width = 120f, room = 100f))
+    }
+
+    @Test
     fun onlyRowsWithReadingsHaveRoomOverThem() {
         // Seven kanji and kana a row, at most: the last piece goes to the next row.
         val first = listOf(Ruby("夜空", "よぞら"), Ruby("にきらめく"), Ruby("星"))
@@ -141,6 +151,33 @@ class RubyLineTest {
         val place = readingPlaces(parts, words).single()
         assertEquals((words.getBoundingBox(5).left + words.getLineRight(0)) / 2, place.center, 0.5f)
         assertEquals(words.getLineTop(0), place.top)
+    }
+
+    @Test
+    fun aPieceEndingALetterShortOfItsRowsEndHasItsReadingOverItselfAlone() {
+        val parts = listOf(Ruby("あいう"), Ruby("夜空", "よぞら"), Ruby("えおか"))
+        // Six a row: 夜空 and え end the first, お starts the second.
+        val words = laidOut(parts, 120)
+        assertEquals(0, words.getLineForOffset(5))
+        assertEquals(1, words.getLineForOffset(6))
+        val place = readingPlaces(parts, words).single()
+        assertEquals((words.getBoundingBox(3).left + words.getBoundingBox(4).right) / 2, place.center, 0.5f)
+    }
+
+    @Test
+    fun theWordsShowOnTheirFirstFrameBeforeTheirRowsAreMovedApart() {
+        // Its rows are moved apart once the words are laid out, a frame later; until then the words show where they are.
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                Box(Modifier.width(400.dp)) {
+                    RubyLine(listOf(Ruby("夜空", "よぞら")), TextStyle(fontSize = 40.sp, lineHeight = 48.sp))
+                }
+            }
+        }
+        val image = compose.onRoot().captureToImage().asAndroidBitmap()
+        val ground = image.getPixel(image.width - 1, image.height - 1)
+        assertTrue((0 until 80).any { x -> (0 until image.height).any { y -> image.getPixel(x, y) != ground } })
     }
 
     @Test

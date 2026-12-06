@@ -13,6 +13,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
@@ -178,7 +179,9 @@ class ExactMatcherTest {
         val live = youTubeMusicRow("別名", "アーティスト • Live at Budokan • 1:30", videoId = "live0000000")
         val editions = appleSong("Song", "アーティスト", 90_000, album = "Studio") + "," +
             appleSong("Song", "アーティスト", 240_000, id = 8, album = "Live at Budokan")
-        for (rows in listOf(listOf(studio, live), listOf(live, studio))) {
+        // A best-of album is no surer: with the live row out, it's the only row of its name left, which proves no release alike.
+        val best = youTubeMusicRow("別名", "アーティスト • Best Hits • 1:30", videoId = "studio00000")
+        for (rows in listOf(listOf(studio, live), listOf(live, studio), listOf(best, live), listOf(live, best))) {
             namesAndTabs(songs = rows, apple = mapOf("US" to editions))
             assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
         }
@@ -917,6 +920,14 @@ class ExactMatcherTest {
         respond(
             """{"auto":{"results":[
                 {"type":"t","name":"Beyoncé Song","band_name":"Carly Rae Jepsen","item_url_root":"https://fanuploader.bandcamp.com","item_url_path":"https://fanuploader.bandcamp.com/track/beyonce-song"}
+            ]}}"""
+        )
+        assertNull(runBlocking { matcher().find(MusicService.BANDCAMP, song) })
+
+        // An item's link is not proof of whose page it was posted on.
+        respond(
+            """{"auto":{"results":[
+                {"type":"t","name":"Beyoncé Song","band_name":"Carly Rae Jepsen","item_url_root":"","item_url_path":"https://fanuploader.bandcamp.com/track/beyonce-song"}
             ]}}"""
         )
         assertNull(runBlocking { matcher().find(MusicService.BANDCAMP, song) })
@@ -5755,7 +5766,8 @@ class ExactMatcherTest {
             assertTrue("The retry reached the store", retryStarted.await(30, SECONDS))
             firstMayAnswer.countDown()
             // The retry cannot answer until cleanup. The first answer must finish the lookup.
-            assertEquals("https://play.qobuz.com/track/625089", lookup.await())
+            val found = withContext(Dispatchers.Default) { withTimeoutOrNull(3_000) { lookup.await() } }
+            assertEquals("https://play.qobuz.com/track/625089", found)
         } finally {
             firstMayAnswer.countDown()
             retryMayAnswer.countDown()
@@ -5812,7 +5824,8 @@ class ExactMatcherTest {
                 <button data-url="&#x2F;v4&#x2F;ajax&#x2F;popin-add-cart&#x2F;track&#x2F;$track"></button>
             </div></li>"""
         val page = "<ul class=\"ListContainer\">" + item("Song (Live)", "Band • Live Record", "11", "live1") +
-            item("Song", "Band\n •\n Studio &amp; Co", "12", "studio2") + item("Broken", "", "", "") + "</ul>"
+            item("Song", "Band\n •\n Studio &amp; Co", "12", "studio2") + item("Another Song", "Band", "13", "") +
+            item("Broken", "", "", "") + "</ul>"
         // Qobuz's store answers only a phone's browser, as measured: a desktop browser's name, or OkHttp's, gets a 403 (#673).
         fake.handler = { request ->
             if (request.header("User-Agent").orEmpty().contains("Mobile")) FakeSpotify.html(request, page) else FakeSpotify.html(request, "Access Denied", code = 403)
@@ -5820,6 +5833,7 @@ class ExactMatcherTest {
         assertEquals("https://play.qobuz.com/track/12", find(MusicService.QOBUZ, MusicMetadata("Song", "Band")))
         assertTrue(fake.requestedUrls.last().startsWith("https://www.qobuz.com/gb-en/search/tracks/Song%20Band"))
         assertEquals("https://play.qobuz.com/album/studio2", find(MusicService.QOBUZ, MusicMetadata("Studio & Co", "Band", ItemType.ALBUM)))
+        assertEquals("https://play.qobuz.com/track/13", find(MusicService.QOBUZ, MusicMetadata("Another Song", "Band")))
         // Qobuz's artists aren't told apart, so there's nothing to look up, and the search stands in.
         val asked = fake.requestedUrls.size
         assertNull(find(MusicService.QOBUZ, MusicMetadata("Band", "", ItemType.ARTIST)))

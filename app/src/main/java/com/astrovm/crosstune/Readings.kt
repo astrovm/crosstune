@@ -2682,8 +2682,8 @@ internal object Readings {
                 out.append(cyrillic[at++])
                 continue
             }
-            // The word, with its vowel signs and joiners.
-            var end = at
+            // The word, with its vowel signs and joiners. Its first letter is in the script, as just read.
+            var end = at + 1
             while (end < cyrillic.length && Character.UnicodeScript.of(cyrillic.codePointAt(end)).let { it == script || it == Character.UnicodeScript.INHERITED }) end++
             val word = cyrillic.substring(at, end)
             val letters = (indicLatinizer ?: Transliterator.getInstance("Any-Latin").also { indicLatinizer = it }).transliterate(word)

@@ -36,7 +36,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -108,15 +107,14 @@ internal fun FloatingLyrics(state: UiState, modifier: Modifier) {
         modifier = modifier
             .testTag(FLOATING_LYRICS_TAG)
             .heightIn(min = with(LocalDensity.current) { tallest.toDp() })
-            .onSizeChanged { if (it.height > tallest) tallest = it.height }
+            .onSizeChanged { tallest = maxOf(it.height, tallest) }
             .clip(MaterialTheme.shapes.large)
-            .then(if (options.visuals) Modifier else Modifier.background(shade))
     ) {
-        // The visuals behind the words, shaded as dark as the background is set.
+        // Shade the background once, whether the visuals are behind the words or not.
         if (options.visuals) {
             LocalVisuals.current(state.visualsPlay.copy(ceiling = VISUALS_CEILING), Modifier.matchParentSize())
-            Box(Modifier.matchParentSize().background(shade))
         }
+        Box(Modifier.matchParentSize().background(shade))
         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             // Each line rises in as it's sung.
             AnimatedContent(targetState = sung, transitionSpec = { rise(up = true) }, label = "floating line") { line ->
@@ -210,14 +208,14 @@ internal class FloatingActions(
  */
 @Composable
 internal fun FloatingOverApps(state: UiState, actions: FloatingActions, controls: Boolean, onControls: (Boolean) -> Unit) {
-    var settings by remember { mutableStateOf(false) }
-    LaunchedEffect(controls) { if (!controls) settings = false }
+    // The settings go away with the controls, so the buttons are what come out with them next time.
+    var settings by remember(controls) { mutableStateOf(false) }
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         FloatingLyrics(
             state,
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (controls) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large) else Modifier)
+                .controlOutline(controls)
                 // A click, not just a tap, so TalkBack can bring the buttons out too; without the ripple,
                 // since the outline says it.
                 .clickable(interactionSource = null, indication = null) { onControls(!controls) }
@@ -229,7 +227,7 @@ internal fun FloatingOverApps(state: UiState, actions: FloatingActions, controls
         }
         AnimatedContent(targetState = shown, transitionSpec = { fade() }, label = "floating panel") { panel ->
             when (panel) {
-                FloatingPanel.NONE -> Box(Modifier.fillMaxWidth())
+                FloatingPanel.NONE -> EmptyFloatingPanel()
                 FloatingPanel.BUTTONS -> FloatingButtons(state, actions, onSettings = { settings = true })
                 else -> FloatingSettings(
                     state, actions,
@@ -245,6 +243,15 @@ internal fun FloatingOverApps(state: UiState, actions: FloatingActions, controls
 }
 
 private enum class FloatingPanel { NONE, BUTTONS, SETTINGS }
+
+/** Keeps the panel's width while it has no controls or content. */
+@Composable
+private fun EmptyFloatingPanel() = Box(Modifier.fillMaxWidth())
+
+/** The outline says the controls are out, without changing what a tap does. */
+@Composable
+private fun Modifier.controlOutline(controls: Boolean): Modifier =
+    if (controls) border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large) else this
 
 /**
  * The few things done most: play or pause the song in the app it follows, or, with no app, listen
@@ -263,19 +270,21 @@ private fun FloatingButtons(state: UiState, actions: FloatingActions, onSettings
             if (app != null) {
                 val playing = app.clock.playing
                 FilledIconButton(onClick = actions.onPlayPause) {
+                    val (icon, label) = if (playing) R.drawable.ic_pause to R.string.lyrics_pause else R.drawable.ic_play to R.string.lyrics_play
                     AppIcon(
-                        if (playing) R.drawable.ic_pause else R.drawable.ic_play,
-                        contentDescription = stringResource(if (playing) R.string.lyrics_pause else R.string.lyrics_play)
+                        icon,
+                        contentDescription = stringResource(label)
                     )
                 }
             } else {
                 val listening = state.listeningAlong
                 IconToggleButton(checked = listening, onCheckedChange = { actions.onToggleListening() }) {
+                    val (label, tint) = if (listening) R.string.lyrics_stop_listening to MaterialTheme.colorScheme.primary else R.string.lyrics_listen_along to LocalContentColor.current
                     AppIcon(
                         // Crossed out without the microphone, as in the lyrics' bar.
                         if (state.microphone == MicAccess.ALLOWED) R.drawable.ic_recognize else R.drawable.ic_recognize_off,
-                        contentDescription = stringResource(if (listening) R.string.lyrics_stop_listening else R.string.lyrics_listen_along),
-                        tint = if (listening) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                        contentDescription = stringResource(label),
+                        tint = tint
                     )
                 }
             }

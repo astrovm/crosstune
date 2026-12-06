@@ -1,20 +1,30 @@
 package com.astrovm.crosstune
 
+import android.app.Activity
 import android.app.Application
 import android.media.audiofx.AudioEffect
 import android.media.audiofx.Visualizer
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowVisualizer
 import kotlin.random.Random
@@ -34,8 +44,11 @@ class MilkdropTest {
         }
         /** Presets this phone can't load. */
         var broken = emptySet<String>()
+        /** How many presets it may be asked to show: a renderer that keeps asking fails here, rather than once the memory's gone. */
+        var showsLeft = Int.MAX_VALUE
 
         override fun show(preset: String, smooth: Boolean): Boolean {
+            check(showsLeft-- > 0) { "Asked to show more presets than the test allows" }
             calls += "show $preset${if (smooth) " smoothly" else ""}"
             return preset !in broken
         }
@@ -107,11 +120,11 @@ class MilkdropTest {
         renderer.created()
         renderer.frame()
         assertEquals("draw", milkdrop.calls.last())
-        renderer.shade = 0.6f
+        renderer.follow(VisualsPlay(shade = 0.6f))
         clock += 40
         renderer.frame()
         assertEquals(listOf("draw", "darken 0.6 1.0"), milkdrop.calls.takeLast(2))
-        renderer.ceiling = 0.2f
+        renderer.follow(VisualsPlay(shade = 0.6f, ceiling = 0.2f))
         clock += 40
         renderer.frame()
         assertEquals(listOf("draw", "darken 0.6 0.2"), milkdrop.calls.takeLast(2))
@@ -132,7 +145,7 @@ class MilkdropTest {
         val milkdrop = FakeMilkdrop()
         val renderer = renderer(milkdrop)
         renderer.created()
-        renderer.ceiling = 0.2f
+        renderer.follow(VisualsPlay(ceiling = 0.2f))
         renderer.frame()
         assertEquals(listOf("draw", "darken 0.0 0.2"), milkdrop.calls.takeLast(2))
     }
@@ -150,15 +163,17 @@ class MilkdropTest {
         clock += 10
         renderer.frame()
         assertEquals(listOf(MilkdropRenderer.FRAME_MS - 10), sleeps)
-        // Asked late, it draws at once.
+        // Asked late, it draws at once; asked right on time, too.
         clock += 100
+        renderer.frame()
+        clock += MilkdropRenderer.FRAME_MS
         renderer.frame()
         assertEquals(1, sleeps.size)
 
         // Nothing heard, a soft wave instead, so presets that fade in silence still show.
         tap.sound = byteArrayOf()
         renderer.frame()
-        assertEquals(4, milkdrop.heard.size)
+        assertEquals(5, milkdrop.heard.size)
         assertEquals(OutputMixTap.SAMPLES, milkdrop.heard.last().size)
         assertTrue(milkdrop.heard.last().any { it != 128.toByte() })
 
@@ -168,6 +183,17 @@ class MilkdropTest {
         renderer.frame()
         assertEquals(OutputMixTap.SAMPLES, milkdrop.heard.last().size)
         assertTrue(milkdrop.heard.last().any { it != 128.toByte() })
+        // So is a hair either side of the centre, but no more than a hair.
+        tap.sound = byteArrayOf(126.toByte(), 130.toByte())
+        clock += 100
+        renderer.frame()
+        assertEquals(OutputMixTap.SAMPLES, milkdrop.heard.last().size)
+        listOf(125, 131).forEach { sample ->
+            tap.sound = byteArrayOf(128.toByte(), sample.toByte())
+            clock += 100
+            renderer.frame()
+            assertEquals(listOf(128.toByte(), sample.toByte()), milkdrop.heard.last())
+        }
     }
 
     @Test
@@ -225,6 +251,17 @@ class MilkdropTest {
     }
 
     @Test
+    fun onAPhoneProjectMWasntBuiltForThereAreNoVisuals() {
+        // The tests' computer has no projectM built for it, as such a phone has none.
+        var tapped = false
+        val renderer = MilkdropRenderer(NativeMilkdrop(ApplicationProvider.getApplicationContext()), { listOf("a") }, { tapped = true; FakeTap() })
+        renderer.created()
+        renderer.frame()
+        renderer.stop()
+        assertFalse(tapped)
+    }
+
+    @Test
     fun withNothingToHearOrNoPresetsItStillDraws() {
         val milkdrop = FakeMilkdrop()
         val renderer = renderer(milkdrop, tap = null, presets = emptyList())
@@ -234,6 +271,114 @@ class MilkdropTest {
         renderer.stop()
         assertEquals(listOf("open", "draw", "close"), milkdrop.calls)
         assertTrue(milkdrop.heard.all { it.size == OutputMixTap.SAMPLES })
+    }
+
+    @Test
+    fun theIdleWaveSentToPresetsStaysSoftAndChangesOverTime() {
+        val milkdrop = FakeMilkdrop()
+        val renderer = renderer(milkdrop, tap = null)
+        renderer.created()
+        repeat(99) { renderer.frame() }
+        val positions = listOf(0, 7, 43, 173, 501, 1023)
+        // Samples from the original idle sound, at several places in the buffer and several frames.
+        val expected = mapOf(
+            1 to listOf(135, 139, 133, 120, 101, 146),
+            5 to listOf(145, 164, 152, 119, 87, 167),
+            23 to listOf(150, 153, 171, 81, 110, 127),
+            99 to listOf(131, 132, 144, 117, 121, 138)
+        )
+        assertEquals(99, milkdrop.heard.size)
+        expected.forEach { (frame, samples) ->
+            val heard = milkdrop.heard[frame - 1]
+            assertEquals(1024, heard.size)
+            assertEquals("Frame $frame", samples, positions.map { heard[it].toUByte().toInt() })
+        }
+    }
+
+    @Test
+    fun eachAssetReadForTheVisualsIsClosedOnceRead() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val name = milkdropPresets(app.assets).first()
+        // Android counts the assets open on the app's AssetManager: each one left open holds a file of the app's open.
+        val count = android.content.res.AssetManager::class.java.getDeclaredField("mNumRefs").apply { isAccessible = true }
+        fun open() = (count.get(app.assets) as java.util.concurrent.atomic.AtomicInteger).get()
+        val before = open()
+        val read = app.assets.open("milkdrop-kinds.txt")
+        assertEquals(before + 1, open())
+        read.close()
+        assertEquals(before, open())
+        milkdropPreset(app.assets, name)
+        assertEquals("preset", before, open())
+        assertNotNull(milkdropThumb(app.assets, name))
+        assertEquals("still", before, open())
+        // Copied again, as on a first start: with this install's copies there already, none is read.
+        val textures = File(app.noBackupFilesDir, "milkdrop-textures")
+        textures.deleteRecursively()
+        val copies = Copies()
+        assertEquals(textures, milkdropTextures(app, write = copies::write))
+        assertEquals("textures", before, open())
+        val names = app.assets.list("milkdrop-textures").orEmpty().toList()
+        assertEquals(names.toSet(), textures.list().orEmpty().toSet() - ".installed")
+        // And each file they're copied to, which holds a file of the process's own till it's closed.
+        assertEquals("copies", names.sorted(), copies.closed.sorted())
+    }
+
+    @Test
+    fun aTextureCopyCutShortLeavesNoFileOpen() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        File(app.noBackupFilesDir, "milkdrop-textures").deleteRecursively()
+        val read = mutableListOf<String>()
+        // An asset that breaks after its first bytes, as a damaged install's does: its copy stops partway, with the file it went to open.
+        fun breaking(path: String) = object : java.io.FilterInputStream(app.assets.open(path)) {
+            var got = 0
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (got > 0) throw java.io.IOException("cut short")
+                return super.read(b, off, len).also { got += it }
+            }
+
+            override fun close() {
+                read += path.substringAfter('/')
+                super.close()
+            }
+        }
+        val copies = Copies()
+        assertNull(milkdropTextures(app, ::breaking, copies::write))
+        assertEquals("the copy", copies.opened, copies.closed)
+        assertEquals("the asset", copies.opened, read)
+        assertEquals(1, copies.opened.size)
+    }
+
+    /** The texture files copied to, by name, as each is opened and closed. */
+    private class Copies {
+        val opened = mutableListOf<String>()
+        val closed = mutableListOf<String>()
+
+        fun write(file: File): java.io.OutputStream {
+            opened += file.name
+            return object : java.io.FilterOutputStream(file.outputStream()) {
+                override fun write(b: ByteArray, off: Int, len: Int) = out.write(b, off, len)
+
+                override fun close() {
+                    closed += file.name
+                    super.close()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun texturesThatCantBeCopiedOutLeaveNoAssetOpen() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        // A file where their folder goes: the first copy can't be made, even for a user who may write anywhere.
+        val folder = app.noBackupFilesDir
+        folder.deleteRecursively()
+        folder.writeText("in the way")
+        val count = android.content.res.AssetManager::class.java.getDeclaredField("mNumRefs").apply { isAccessible = true }
+        fun open() = (count.get(app.assets) as java.util.concurrent.atomic.AtomicInteger).get()
+        val before = open()
+        assertNull(milkdropTextures(app))
+        assertEquals(before, open())
     }
 
     @Test
@@ -301,6 +446,59 @@ class MilkdropTest {
         })
         assertEquals(0, tap.read(samples))
         tap.close()
+    }
+
+    @Test
+    @Config(shadows = [AudibleMixVisualizer::class])
+    fun theActivitySharesThePhonesOutputMixThroughItsRealTap() {
+        val first = checkNotNull(MainActivity.soundTapFactory())
+        try {
+            val second = checkNotNull(MainActivity.soundTapFactory())
+            try {
+                val samples = ByteArray(OutputMixTap.SAMPLES)
+                assertEquals(OutputMixTap.SAMPLES, first.read(samples))
+                assertArrayEquals(ByteArray(OutputMixTap.SAMPLES) { 7 }, samples)
+
+                first.close()
+
+                assertEquals(0, first.read(samples))
+                assertEquals(OutputMixTap.SAMPLES, second.read(samples))
+            } finally {
+                second.close()
+            }
+        } finally {
+            first.close()
+        }
+    }
+
+    @Implements(Visualizer::class)
+    class AudibleMixVisualizer : ShadowVisualizer() {
+        @Implementation
+        override fun native_getWaveForm(waveform: ByteArray): Int {
+            waveform.fill(7)
+            return Visualizer.SUCCESS
+        }
+    }
+
+    @Test
+    @Config(shadows = [SamplingRateVisualizer::class])
+    fun theTapReportsHertzAndClosesTheVisualizerWhenDone() {
+        for ((millihertz, hertz) in listOf(44_100_000 to 44_100, 1_000 to 1, 999 to 48_000, -1_000 to 48_000)) {
+            val visualizer = Visualizer(0)
+            Shadow.extract<SamplingRateVisualizer>(visualizer).millihertz = millihertz
+            val tap = checkNotNull(OutputMixTap.open { visualizer })
+            assertEquals(hertz, tap.rateHz)
+            tap.close()
+            assertThrows(IllegalStateException::class.java) { visualizer.enabled }
+        }
+    }
+
+    @Implements(Visualizer::class)
+    class SamplingRateVisualizer : ShadowVisualizer() {
+        var millihertz = 0
+
+        @Implementation
+        override fun native_getSamplingRate() = millihertz
     }
 
     @Test
@@ -399,9 +597,49 @@ class MilkdropTest {
             override fun release() = released.countDown()
         }
         view.onSurfaceTextureAvailable(surface, 100, 100)
-        // Drawing, the thread does, once it's stopped, without the screen waiting for it.
-        assertFalse(view.onSurfaceTextureDestroyed(surface))
-        assertTrue(released.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        // Drawing, the thread does, once it's stopped, without the screen waiting for it: a thread
+        // that keeps hold of the drawing's lock fails here, rather than holding up the tests.
+        val screen = Executors.newSingleThreadExecutor { Thread(it, "Test screen").apply { isDaemon = true } }
+        try {
+            assertFalse(screen.submit<Boolean> { view.onSurfaceTextureDestroyed(surface) }.get(2, TimeUnit.SECONDS))
+        } finally {
+            screen.shutdownNow()
+        }
+        assertTrue(released.await(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun thePreviewsFramesFollowTheSizeThePresetIsDrawnAt() {
+        // Keeping up at half the size and at two thirds, it's tried sharper; too slow at full size, back.
+        val milkdrop = SizedMilkdrop(listOf(60L, 20L, 20L, 20L))
+        val (renderer) = sized(milkdrop)
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val view = MilkdropView(activity, renderer)
+        // Android tells the view itself when its surface comes and goes.
+        assertSame(view, view.surfaceTextureListener)
+        activity.setContentView(view)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(view.width > 0 && view.height > 0)
+        val buffers = mutableListOf<Pair<Int, Int>>()
+        val surface = object : android.graphics.SurfaceTexture(0) {
+            override fun setDefaultBufferSize(width: Int, height: Int) {
+                buffers += width to height
+            }
+        }
+        renderer.created()
+        // A size changed before there's a surface waits for one.
+        renderer.drawFor(9_000)
+        assertEquals(1, renderer.size)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(emptyList<Pair<Int, Int>>(), buffers)
+        view.setSurfaceTexture(surface)
+        renderer.drawFor(5_500)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(drawn(view.width, 0) to drawn(view.height, 0), buffers.last())
+        renderer.drawFor(2_000)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(drawn(view.width, 1) to drawn(view.height, 1), buffers.last())
+        surface.release()
     }
 
     private fun visualizerOf(tap: OutputMixTap): Visualizer =
@@ -416,7 +654,10 @@ class MilkdropTest {
         renderer.created()
         assertEquals(listOf("show ${order[0]}", "show ${order[1]}"), milkdrop.calls.filter { it.startsWith("show") })
         // None loading at all, each is tried once, and it still draws.
-        val none = FakeMilkdrop().apply { broken = setOf("a", "b", "c") }
+        val none = FakeMilkdrop().apply {
+            broken = setOf("a", "b", "c")
+            showsLeft = 3
+        }
         renderer(none).apply { created(); frame() }
         assertEquals(3, none.calls.count { it.startsWith("show") })
         assertEquals("draw", none.calls.last())
@@ -452,7 +693,10 @@ class MilkdropTest {
             showing = preset
             return true
         }
-        override fun hear(samples: ByteArray, count: Int) = Unit
+        var hears = 0
+        override fun hear(samples: ByteArray, count: Int) {
+            hears++
+        }
         override fun draw() {
             clock += drawMs.getValue(showing)
         }
@@ -781,6 +1025,118 @@ class MilkdropTest {
     }
 
     @Test
+    fun theFrameRateSkipsAnExactSecondOffScreenAndReportsOnTheNextSecond() {
+        val rates = mutableListOf<Int>()
+        val renderer = MilkdropRenderer(
+            FakeMilkdrop(), { listOf("a") }, { null }, Random(1),
+            now = { clock }, sleep = { clock += it }, onFps = { rates += it }
+        )
+        renderer.created()
+        // Nothing has drawn since time zero. Do not report a frame for the second out of sight.
+        renderer.frame()
+        assertTrue(rates.isEmpty())
+        clock = 1_999
+        renderer.frame()
+        assertTrue(rates.isEmpty())
+        clock = 2_000
+        renderer.frame()
+        assertEquals(listOf(2), rates)
+    }
+
+    @Test
+    fun slowVisualsStepDownOnTheTwentiethFrameAtTheEndOfTheFirstTimingWindow() {
+        val sizes = mutableListOf<Int>()
+        val renderer = MilkdropRenderer(
+            FakeMilkdrop(), { listOf("a") }, { null }, Random(1),
+            now = { clock }, sleep = { clock += it }, onSized = { _, size -> sizes += size }
+        )
+        renderer.created()
+        fun drawAt(ms: Long) {
+            clock = ms
+            renderer.frame()
+        }
+
+        drawAt(4_400)
+        // The first timed frame is at 4.5 s, the moment the preset has blended in.
+        for (at in 4_500L..6_400L step 100) if (at != 5_000L) drawAt(at)
+        assertEquals(MilkdropRenderer.START_SIZE, renderer.size)
+        assertTrue(sizes.isEmpty())
+        // Exactly twenty timed frames, including the one at the start of this two-second window.
+        drawAt(6_500)
+        assertEquals(listOf(MilkdropRenderer.START_SIZE + 1), sizes)
+    }
+
+    @Test
+    fun oneSecondOffScreenDoesNotCountAsATimedFrame() {
+        val sizes = mutableListOf<Int>()
+        val renderer = MilkdropRenderer(
+            FakeMilkdrop(), { listOf("a") }, { null }, Random(1),
+            now = { clock }, sleep = { clock += it }, onSized = { _, size -> sizes += size }
+        )
+        renderer.created()
+        fun drawAt(ms: Long) {
+            clock = ms
+            renderer.frame()
+        }
+
+        drawAt(3_500)
+        drawAt(4_500)
+        for (at in 4_600L..6_500L step 100) if (at != 5_000L) drawAt(at)
+        // Nineteen frames count. The one-second pause does not make twenty.
+        assertTrue(sizes.isEmpty())
+        drawAt(6_600)
+        assertEquals(listOf(MilkdropRenderer.START_SIZE + 1), sizes)
+    }
+
+    @Test
+    fun fastVisualsTryASharperFrameAtFiveSecondsOfTiming() {
+        val sizes = mutableListOf<Int>()
+        val renderer = MilkdropRenderer(
+            TimedMilkdrop(mapOf("a" to 0L)), { listOf("a") }, { null }, Random(1),
+            now = { clock }, sleep = { clock += it }, onSized = { _, size -> sizes += size }
+        )
+        renderer.created()
+        clock = 4_480
+        renderer.frame()
+        // Each completed frame takes 20 ms, then waits out the cap before the next one starts.
+        while (clock + 20 <= 9_483) {
+            clock += 20
+            renderer.frame()
+        }
+        assertTrue(sizes.isEmpty())
+        clock = 9_500
+        renderer.frame()
+        assertEquals(listOf(MilkdropRenderer.START_SIZE - 1), sizes)
+    }
+
+    @Test
+    fun theFiveSecondWindowKeepsItsOldestFrameUntilItAgesOut() {
+        val sizes = mutableListOf<Int>()
+        var busy = false
+        val renderer = MilkdropRenderer(
+            FakeMilkdrop(), { listOf("a") }, { null }, Random(1),
+            now = { clock }, sleep = { clock += it }, onSized = { _, size -> sizes += size }, busy = { busy }
+        )
+        renderer.created()
+        fun drawAt(at: Long, took: Long) {
+            busy = true
+            clock = at - took
+            renderer.frame()
+            busy = false
+            clock = at
+            renderer.frame()
+        }
+
+        // Ten slow frames and ten fast frames, with no twenty frames close enough to step down.
+        repeat(19) { index -> drawAt(4_500L + index * 250, if (index < 10) 40 else 20) }
+        drawAt(9_500, 20)
+        // Exactly five seconds old, the first slow frame still counts. Without it, the preset steps up too early.
+        assertTrue(sizes.isEmpty())
+        drawAt(9_750, 20)
+        assertEquals(listOf(MilkdropRenderer.START_SIZE - 1), sizes)
+    }
+
+    @Test
     fun aPresetTooSlowToDrawTwiceIsPassedOverAndKeptSo() {
         val order = listOf("a", "b", "c").shuffled(Random(1))
         val kept = mutableListOf<String>()
@@ -792,11 +1148,24 @@ class MilkdropTest {
         assertEquals(listOf(order[0]), first.shows)
         // Slow again, it's cut straight from.
         val milkdrop = TimedMilkdrop(mapOf(order[0] to 60L, order[1] to 10L, order[2] to 10L))
-        timed(milkdrop, VisualsSettings(slowOnce = kept.toSet()), onTooSlow = { kept += it }).apply { created(); repeat(100) { frame() } }
+        val second = timed(milkdrop, VisualsSettings(slowOnce = kept.toSet()), onTooSlow = { kept += it }).apply { created(); repeat(100) { frame() } }
         assertEquals(listOf(order[0], order[0]), kept)
         assertEquals(listOf(order[0], order[1]), milkdrop.shows)
         // One fast enough stays on.
         assertEquals(order[1], milkdrop.shows.last())
+        // Its turn come again before settings have caught up, it's passed over still; turned on
+        // anyway meanwhile, or with heavy ones kept, it shows.
+        var skips = 0
+        fun next(): String {
+            second.skipTo(++skips)
+            second.frame()
+            return milkdrop.shows.last()
+        }
+        assertEquals(listOf(order[2], order[1]), listOf(next(), next()))
+        second.settings = VisualsSettings(keep = setOf(order[0]))
+        assertEquals(listOf(order[2], order[0]), listOf(next(), next()))
+        second.settings = VisualsSettings(skipHeavy = false)
+        assertEquals(listOf(order[1], order[2], order[0]), listOf(next(), next(), next()))
 
         // Next time, it's passed over from the start, and again when its turn comes.
         val again = TimedMilkdrop(mapOf(order[0] to 60L, order[1] to 10L, order[2] to 10L))
@@ -845,10 +1214,28 @@ class MilkdropTest {
     }
 
     @Test
+    fun withEveryPresetTooSlowOrOffItShowsTheSlowOnesAndWithEveryOneOffAnyOfThem() {
+        val order = listOf("a", "b", "c").shuffled(Random(1))
+        val milkdrop = TimedMilkdrop(mapOf("a" to 10L, "b" to 10L, "c" to 10L))
+        val renderer = timed(milkdrop, VisualsSettings(heavy = setOf(order[0], order[1]), off = setOf(order[2])))
+        renderer.created()
+        (1..5).forEach {
+            renderer.skipTo(it)
+            renderer.frame()
+        }
+        assertEquals(listOf(order[0], order[1], order[0], order[1], order[0], order[1]), milkdrop.shows)
+        // Every one turned off, they still show, rather than nothing.
+        val off = TimedMilkdrop(mapOf("a" to 10L, "b" to 10L, "c" to 10L))
+        timed(off, VisualsSettings(off = setOf("a", "b", "c"))).created()
+        assertEquals(listOf(order[0]), off.shows)
+    }
+
+    @Test
     fun theDebugModeTimesEachPresetAsFastAsItDrawsThenGoesOnAsUsual() {
         val order = listOf("a", "b", "c").shuffled(Random(1))
-        // a draws in 20 ms, b in 50, c in 10, each waited for till it's on the screen.
-        val milkdrop = TimedMilkdrop(mapOf("a" to 20L, "b" to 50L, "c" to 10L))
+        // a draws in 20 ms, b in 50, c in 10, each waited for till it's on the screen: half of a's
+        // and of b's time is the phone putting it there after it's asked for.
+        val milkdrop = TimedMilkdrop(mapOf("a" to 10L, "b" to 25L, "c" to 10L), mapOf("a" to 10L, "b" to 25L))
         val reports = mutableListOf<String>()
         val renderer = MilkdropRenderer(
             milkdrop, { listOf("a", "b", "c") }, { null }, Random(1), now = { clock }, sleep = { clock += it },
@@ -861,6 +1248,8 @@ class MilkdropTest {
         assertEquals(order.map { "$it: ${fps.getValue(it)}" }, reports.take(3))
         assertEquals("slowest first: " + listOf("b", "a", "c").joinToString { "$it: ${fps.getValue(it)}" }, reports[3])
         assertEquals(4, reports.size)
+        // Moving to what it hears all the while.
+        assertEquals(400, milkdrop.hears)
         // Then as usual: the one too slow is passed over.
         assertEquals(order + order.first { it != "b" }, milkdrop.shows.take(4))
     }

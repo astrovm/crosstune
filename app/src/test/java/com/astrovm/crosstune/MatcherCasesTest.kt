@@ -910,6 +910,29 @@ class MatcherCasesTest {
     }
 
     @Test
+    fun aTranslatedPartKeepsItsNumberAtEachEndOfTheNumeralRanges() {
+        for ((part, localized) in listOf(1 to "Ⅰ", 12 to "Ⅻ", 1 to "ⅰ", 12 to "ⅻ", 10 to "Ⅹ")) {
+            val case = Case(
+                "part $part written $localized", "song1", title = "Fake Song, Pt. $part", japan = japanese("偽の歌 Part $part"),
+                songs = listOf(row("偽の歌 Ⅲ"), row("偽の歌 $localized"))
+            )
+            assertEquals(case.what, case.main, find(case))
+        }
+        for (outside in listOf("Ⅼ", "ⅼ")) {
+            val case = Case(
+                "the translated title ends with $outside", null, title = "Fake Song, Pt. 50", japan = japanese("偽の歌 Part 50"),
+                songs = listOf(row("偽の歌 Ⅲ"), row("偽の歌 $outside"))
+            )
+            assertEquals(case.what, null, find(case))
+        }
+        val punctuation = Case(
+            "a colon after Part is not a number", "song0", title = "Fake Song Part:", japan = japanese("偽の歌 Part"),
+            songs = listOf(row("偽の歌 Part"))
+        )
+        assertEquals(punctuation.what, punctuation.main, find(punctuation))
+    }
+
+    @Test
     fun discoNotesOnSongsAlbumsAndVideosNeedLinkEvidenceInEveryPickerMode() {
         val title = "Fake Song (DISCOバージョン)"
         val fixtures = listOf(

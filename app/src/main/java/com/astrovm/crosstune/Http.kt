@@ -43,6 +43,7 @@ internal fun ResponseBody.stringAtMost(maxBytes: Long = MAX_RESPONSE_BYTES): Str
  * [block]'s answer, or [fallback] when the network fails or what came back isn't the JSON it should be:
  * only those two, so a lookup that's cancelled still stops, and any other error still shows.
  */
+@JvmSynthetic // Called from Kotlin only, where this helper is inlined into the caller.
 internal inline fun <T> answeredOr(fallback: T, block: () -> T): T = try {
     block()
 } catch (_: IOException) {

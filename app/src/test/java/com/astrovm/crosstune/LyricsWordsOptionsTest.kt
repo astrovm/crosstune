@@ -1,6 +1,12 @@
 package com.astrovm.crosstune
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -57,6 +63,22 @@ class LyricsWordsOptionsTest {
         show(Learning())
         offered("Translation", "Words size")
         notOffered("Readings over the words", "In Latin letters", "Align words to the start", "Reading size", "Translation size")
+    }
+
+    /** The letters a chip named [name] shows over its label. */
+    private fun glyphOf(name: String, glyph: String) =
+        compose.onAllNodes(hasText(glyph) and hasAnyAncestor(hasContentDescription(name)), useUnmergedTree = true).assertCountEquals(1)
+
+    @Test
+    fun eachChipShowsTheLettersItAddsReadingsInKanaForJapaneseAndInPinyinForChinese() {
+        var script by mutableStateOf(Script.JAPANESE)
+        compose.setContent { CrosstuneTheme { WordsOptions(Learning(script = script), actions) } }
+        glyphOf("Readings over the words", "あ")
+        glyphOf("In Latin letters", "Aa")
+        script = Script.CHINESE
+        compose.waitForIdle()
+        glyphOf("Readings over the words", "拼")
+        glyphOf("In Latin letters", "Aa")
     }
 
     @Test

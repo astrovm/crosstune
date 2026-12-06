@@ -16,6 +16,11 @@ import java.util.UUID
  */
 internal object FakeDomainVerification {
 
+    /** Match the missing Robolectric service without letting Android log failed binder lookups. */
+    fun absent(app: Application) {
+        Shadow.extract<ShadowContextImpl>(app.baseContext).setSystemService(Context.DOMAIN_VERIFICATION_SERVICE, null)
+    }
+
     /** [hostStates] null makes the system report the package as unknown. */
     fun install(app: Application, hostStates: () -> Map<String, Int>?) =
         installPerPackage(app) { hostStates() }

@@ -53,6 +53,7 @@ class ServiceApisTest {
             .put("album", JSONObject().put("cover", "aa-bb-cc"))
         fake.handler = { request ->
             val offset = checkNotNull(request.url.queryParameter("offset")) { "Expected request.url.queryParameter(\"offset\") to be non-null" }.toInt()
+            check(offset == 0 || offset == 100) { "Unexpected page at $offset" }
             val items = JSONArray((offset until minOf(offset + 100, 150)).map(::track))
             FakeSpotify.html(request, JSONObject().put("items", items).put("totalNumberOfItems", 150).toString())
         }
@@ -67,6 +68,33 @@ class ServiceApisTest {
         assertEquals(listOf(MusicMetadata("Song (Remix)", "Solo", url = "https://tidal.com/browse/track/7")), runBlocking { apis().tidalTracks(ItemType.ALBUM, "42") })
         assertTrue(fake.requestedUrls.last().contains("/v1/albums/42/tracks"))
         assertNull(ServiceApis.tidalCover("null"))
+    }
+
+    @Test
+    fun aFullTidalPageEndsAtEitherTheReportedTotalOrTheAppsLimit() {
+        fun fetch(total: Int, offsets: List<Int>, nameless: Set<Int> = emptySet()): List<MusicMetadata> {
+            val asked = mutableListOf<Int>()
+            fake.handler = { request ->
+                val offset = checkNotNull(request.url.queryParameter("offset")).toInt()
+                check(offsets.getOrNull(asked.size) == offset) { "Unexpected page at $offset for $total songs" }
+                asked += offset
+                val rows = JSONArray((offset until offset + 100).map { id ->
+                    JSONObject().put("id", id).put("title", if (id in nameless) "" else "Song $id").put("artist", JSONObject().put("name", "Band"))
+                })
+                FakeSpotify.html(request, JSONObject().put("items", rows).put("totalNumberOfItems", total).toString())
+            }
+            return runBlocking { apis().tidalTracks(ItemType.PLAYLIST, "full-pages") }.also { assertEquals(offsets, asked) }
+        }
+
+        assertEquals("Song 99", fetch(100, listOf(0)).last().title)
+        val long = fetch(700, listOf(0, 100, 200, 300, 400))
+        assertEquals(500, long.size)
+        assertEquals("Song 499", long.last().title)
+        // A song with no name isn't one, but the next page still starts after it: none comes twice.
+        val gap = fetch(200, listOf(0, 100), nameless = setOf(5))
+        assertEquals((0 until 200).filter { it != 5 }.map { "Song $it" }, gap.map { it.title })
+        // Pages of songs with no name end too.
+        assertEquals(emptyList<MusicMetadata>(), fetch(200, listOf(0, 100), nameless = (0 until 200).toSet()))
     }
 
     /** SoundCloud's home page, whose last script holds the key [key]. */
@@ -107,9 +135,18 @@ class ServiceApisTest {
         runBlocking { apis.soundCloudSearch("users", "Band") }
         assertEquals(2, fake.requestedUrls.count { it == ServiceApis.SOUNDCLOUD_URL })
 
-        // Other refusals aren't the key's fault.
+        // Forbidden is turned away too.
+        var forbidden = 1
+        soundCloud { request ->
+            if (forbidden-- > 0) FakeSpotify.html(request, "", code = 403) else FakeSpotify.html(request, """{"collection":[{"title":"Song"}]}""")
+        }
+        assertEquals(1, runBlocking { apis().soundCloudSearch("tracks", "Song") }.size)
+
+        // Other refusals aren't the key's fault, and the website isn't read again for them.
         soundCloud { request -> FakeSpotify.html(request, "", code = 500) }
+        fake.requestedUrls.clear()
         assertEquals(500, runCatching { runBlocking { apis().soundCloudSearch("tracks", "Song") } }.exceptionOrNull().let { (it as ServiceApis.ServiceException).code })
+        assertEquals(1, fake.requestedUrls.count { it == ServiceApis.SOUNDCLOUD_URL })
         // No key to be found at all.
         fake.handler = { request -> FakeSpotify.html(request, "<html></html>") }
         assertTrue(runCatching { runBlocking { apis().soundCloudSearch("tracks", "Song") } }.exceptionOrNull() is IOException)
@@ -157,6 +194,13 @@ class ServiceApisTest {
         assertEquals("dfreO/7OGDNPsk6qznX8JJ1+4P0=", signed["oauth_signature"])
         assertEquals(ServiceApis.AUDIOMACK_KEY, signed["oauth_consumer_key"])
         assertEquals("1700000000", signed["oauth_timestamp"])
+        // Unfixed, each is signed at the time, in seconds, with a new one-off string.
+        val before = System.currentTimeMillis() / 1000
+        val real = ServiceApis(fake.client(), "AR", Dispatchers.Unconfined)
+        val now = real.signed("GET", "https://api.audiomack.com/v1/search", emptyMap()).toMap()
+        assertTrue(checkNotNull(now["oauth_timestamp"]).toLong() in before..System.currentTimeMillis() / 1000)
+        assertTrue(checkNotNull(now["oauth_nonce"]).matches(Regex("[0-9a-f]{32}")))
+        assertTrue(now["oauth_nonce"] != real.signed("GET", "https://api.audiomack.com/v1/search", emptyMap()).toMap()["oauth_nonce"])
 
         fake.handler = { request -> FakeSpotify.html(request, """{"results":[{"title":"Song"}]}""") }
         assertEquals(1, runBlocking { apis().audiomackSearch("songs", "Song") }.size)
@@ -185,10 +229,16 @@ class ServiceApisTest {
             runBlocking { apis().audiomackTracks(ItemType.ALBUM, "band/record") }
         )
         assertEquals("/v1/music/album/band/record", fake.requestedUrls.single().toHttpUrl().encodedPath)
-        // A playlist's songs each name their own uploader; a song with no name to link to has no link.
-        fake.handler = { request -> FakeSpotify.html(request, """{"results":{"tracks":[{"title":"Three","artist":"Other","uploader":{"url_slug":"other"},"url_slug":"three"},{"title":"Four","artist":"X"}]}}""") }
+        // A playlist's songs each name their own uploader; a song with no name to link to, or no uploader, has no link.
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                """{"results":{"tracks":[{"title":"Three","artist":"Other","uploader":{"url_slug":"other"},"url_slug":"three"},{"title":"Four","artist":"X"},
+                    {"title":"Five","artist":"X","uploader":{"url_slug":"other"}},{"title":"Six","artist":"X","url_slug":"six"}]}}"""
+            )
+        }
         val playlist = runBlocking { apis().audiomackTracks(ItemType.PLAYLIST, "dj/mix") }
-        assertEquals(listOf("https://audiomack.com/other/song/three", null), playlist.map { it.url })
+        assertEquals(listOf("https://audiomack.com/other/song/three", null, null, null), playlist.map { it.url })
         assertEquals("/v1/playlist/dj/mix", fake.requestedUrls.last().toHttpUrl().encodedPath)
         // Something else than a list's answer.
         fake.handler = { request -> FakeSpotify.html(request, "[]") }

@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.Response
@@ -37,8 +38,11 @@ class MusicBrainzTest {
 
     private val app: Context = ApplicationProvider.getApplicationContext()
 
+    /** A fake request should never spend longer than this waiting for its turn. */
+    private fun <T> ask(block: suspend () -> T): T = runBlocking { withTimeout(3_000L) { block() } }
+
     @Test
-    fun anArtistAliasRequiresOneExactArtistAndIgnoresSearchHints() = runBlocking {
+    fun anArtistAliasRequiresOneExactArtistAndIgnoresSearchHints() = ask {
         val response = """{"artists":[{"id":"artist-1","name":"米津玄師","aliases":[{"name":"Kenshi Yonezu","type":"Artist name"},{"name":"Unrelated","type":"Search hint"}]}]}"""
         fake.handler = { request -> FakeSpotify.html(request, response) }
         val service = brainz()
@@ -53,7 +57,7 @@ class MusicBrainzTest {
     }
 
     @Test
-    fun aFailedArtistAliasSearchIsRetried() = runBlocking {
+    fun aFailedArtistAliasSearchIsRetried() = ask {
         val service = brainz()
         assertEquals(emptySet<String>(), service.artistAliases(""))
         fake.handler = { throw IOException("offline") }
@@ -64,8 +68,12 @@ class MusicBrainzTest {
         assertEquals(setOf("米津玄師"), service.artistAliases("米津玄師"))
     }
 
-    private fun brainz(file: File = File(folder.root, "musicbrainz.json"), gapMs: Long = 0, turn: MusicBrainz.Turn = MusicBrainz.Turn()) =
-        MusicBrainz(fake.client(), "2.3.3", LookupCache(file, Dispatchers.Unconfined), turn, Dispatchers.Unconfined, gapMs)
+    private fun brainz(
+        file: File = File(folder.root, "musicbrainz.json"),
+        gapMs: Long = 0,
+        turn: MusicBrainz.Turn = MusicBrainz.Turn(),
+        now: () -> Long = System::currentTimeMillis
+    ) = MusicBrainz(fake.client(), "2.3.3", LookupCache(file, Dispatchers.Unconfined), turn, Dispatchers.Unconfined, gapMs, now)
 
     /** An app other than [app], as the next test's is. */
     private fun anotherApp(): Context = object : ContextWrapper(app) {
@@ -102,7 +110,7 @@ class MusicBrainzTest {
         }
     }
 
-    private fun facts(song: MusicMetadata = this.song, brainz: MusicBrainz = brainz()) = runBlocking { brainz.release(song) }
+    private fun facts(song: MusicMetadata = this.song, brainz: MusicBrainz = brainz()) = ask { brainz.release(song) }
 
     @Test
     fun theYearIsTheEarliestRecordingsAndTheAlbumIsThePlainOneItCameOutOn() {
@@ -268,7 +276,7 @@ class MusicBrainzTest {
         }
     }
 
-    private fun spotifyArtist(name: String, file: File = File(folder.root, "musicbrainz.json")) = runBlocking { brainz(file).spotifyArtist(name) }
+    private fun spotifyArtist(name: String, file: File = File(folder.root, "musicbrainz.json")) = ask { brainz(file).spotifyArtist(name) }
 
     @Test
     fun anArtistsSpotifyIdIsFromTheLinksMusicBrainzKeepsOfTheArtistOfThatName() {
@@ -301,16 +309,21 @@ class MusicBrainzTest {
     }
 
     @Test
-    fun requestsKeepToTheOneASecondMusicBrainzAllowsAlsoFromAnotherOfItsUsers() {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun requestsKeepToTheOneASecondMusicBrainzAllowsAlsoFromAnotherOfItsUsers() = runTest {
         knowing(listOf("her" to "Stella Lefty"))
         val times = mutableListOf<Long>()
         val answer = fake.handler
-        fake.handler = { request -> times += System.nanoTime(); answer(request) }
+        fake.handler = { request ->
+            times += testScheduler.currentTime
+            answer(request)
+        }
+        val now = { 1_700_000_000_000L + testScheduler.currentTime }
+        val turn = MainActivity.musicBrainzTurn(app)
         // As the app's own lookups and its queue's each ask it.
-        runBlocking { brainz(gapMs = 150, turn = MainActivity.musicBrainzTurn(app)).spotifyArtist("Stella Lefty") }
-        runBlocking { brainz(File(folder.root, "queue.json"), gapMs = 150, turn = MainActivity.musicBrainzTurn(app)).spotifyArtist("Stella Lefty") }
-        assertEquals(4, times.size)
-        assertTrue("${(times[2] - times[1]) / 1_000_000} ms between them", times[2] - times[1] >= 140_000_000)
+        brainz(gapMs = 1_100L, turn = turn, now = now).spotifyArtist("Stella Lefty")
+        brainz(File(folder.root, "queue.json"), gapMs = 1_100L, turn = turn, now = now).spotifyArtist("Stella Lefty")
+        assertEquals(listOf(0L, 1_100L, 2_200L, 3_300L), times)
     }
 
     @Test

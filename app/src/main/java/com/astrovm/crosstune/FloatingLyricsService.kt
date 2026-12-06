@@ -31,7 +31,6 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
-import androidx.activity.setViewTreeOnBackPressedDispatcherOwner
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.ComposeView
@@ -55,8 +54,7 @@ import kotlin.math.hypot
 internal interface FloatingHost {
     val state: UiState
     val dark: Boolean
-    val learningActions: ScreenActions
-    /** Everything Crosstune's screen does, for the one covering another app on a TV. */
+    /** The same actions as on Crosstune's screen, including the floating words' settings. */
     val actions: ScreenActions
     fun toggleListening()
     /** Plays or pauses the song in the music app the words follow. */
@@ -167,7 +165,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
 
     override fun onCreate() {
         super.onCreate()
-        savedState.performAttach()
+        // Restoring attaches the saved state to the service's lifecycle too.
         savedState.performRestore(null)
         registry.currentState = Lifecycle.State.CREATED
         getSystemService(AppOpsManager::class.java).startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, packageName, overlayAllowed)
@@ -277,7 +275,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
                             onChange = host::update,
                             onSave = { host.update(host.state.floating) },
                             onEditorAt = { editor = it },
-                            learning = host.learningActions
+                            learning = host.actions
                         ),
                         controls = controls.value,
                         onControls = { controls.value = it }
@@ -323,7 +321,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
             addView(content)
             setViewTreeLifecycleOwner(this@FloatingLyricsService)
             setViewTreeSavedStateRegistryOwner(this@FloatingLyricsService)
-            setViewTreeOnBackPressedDispatcherOwner(this@FloatingLyricsService)
+            // Back needs no owner set here: Compose finds the service's dispatcher from the screen's context.
         }
         this.view = view
         registry.currentState = Lifecycle.State.RESUMED
@@ -402,7 +400,8 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
         private var gesture = Gesture.NONE
         private var downX = 0f
         private var downY = 0f
-        private var from = Rect()
+        private var fromX = 0
+        private var fromY = 0
         private var pinchFrom = 0f
         private var scaleFrom = 1f
 
@@ -417,7 +416,8 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX
                     downY = event.rawY
-                    from = Rect(params.x, params.y, params.x + params.width, params.y)
+                    fromX = params.x
+                    fromY = params.y
                     gesture = if (editor?.contains(event.x.toInt(), event.y.toInt()) == true) Gesture.EDITOR else Gesture.NONE
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> if (gesture != Gesture.EDITOR) {
@@ -496,8 +496,8 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
                     return
                 }
                 else -> {
-                    params.x = (from.left + dx).coerceIn(0, maxOf(0, screen.widthPixels - params.width))
-                    params.y = (from.top + dy).coerceIn(0, maxOf(0, screen.heightPixels - height))
+                    params.x = (fromX + dx).coerceIn(0, maxOf(0, screen.widthPixels - params.width))
+                    params.y = (fromY + dy).coerceIn(0, maxOf(0, screen.heightPixels - height))
                     showCloseTarget()
                     hover(event.rawX, event.rawY)
                 }
