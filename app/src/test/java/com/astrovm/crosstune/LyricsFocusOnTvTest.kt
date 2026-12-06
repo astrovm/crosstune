@@ -7,16 +7,21 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
@@ -587,5 +592,56 @@ class LyricsFocusOnTvTest {
         focus(rule.onAllNodes(hasText(string(R.string.visuals_drop)))[0])
         change { it.copy(lyricsFor = song.copy(artworkUrl = "https://example.com/cover.jpg")) }
         assertOnlyFocused(rule.onAllNodes(hasText(string(R.string.visuals_drop)))[0])
+    }
+
+    // A line open to study, in its card over the words: the remote stays in the card as the line changes under it, and goes back to
+    // the words, never to Dismiss, as the card goes.
+
+    /** The line on the words that says [text]. */
+    private fun line(text: String) = rule.onNode(hasTestTag(LYRIC_LINE_TAG) and hasText(text))
+
+    private val saveLine get() = rule.onNode(hasText(string(R.string.lyrics_save_line)) and hasClickAction())
+
+    private fun wordsOfTheCard() = rule.onAllNodes(hasAnyAncestor(hasTestTag(STUDY_LINE_TAG)) and SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus), useUnmergedTree = true)
+
+    /** The line that says [text] open to study, as a long Select opens it, with the remote on its first word. */
+    private fun studyAWordOf(text: String) {
+        // The remote reaches the line by a key, as the remote can't be put on it any other way.
+        focus(line(text))
+        press(Key.ShiftLeft)
+        line(text).performSemanticsAction(SemanticsActions.OnLongClick)
+        rule.waitUntil(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
+        wordsOfTheCard().onFirst().performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        wordsOfTheCard().onFirst().assertIsFocused()
+    }
+
+    private fun cardOpen() = rule.onAllNodes(hasTestTag(STUDY_LINE_TAG)).fetchSemanticsNodes().isNotEmpty()
+
+    /** The words with the line at [index] written as [text]. */
+    private fun written(state: UiState, index: Int, text: String): UiState {
+        val now = lines.mapIndexed { at, one -> if (at == index) one.copy(text = text) else one }
+        return state.copy(lyrics = now.joinToString("\n") { it.text }, lyricLines = now)
+    }
+
+    @Test
+    fun theWordUnderTheRemoteWrittenAgainLeavesTheRemoteOnTheCardsFirstToolNotOnTheBar() {
+        // With no song to follow, the tools stay, as does the bar's claim on a remote with nowhere to be.
+        show(following = null)
+        studyAWordOf("The first made up line")
+        change { written(it, 0, "A first line written again") }
+        rule.waitUntil(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        assertTrue("The card closed", cardOpen())
+        assertOnlyFocused(saveLine)
+    }
+
+    @Test
+    fun theWordsGoingBackToLoadingLeaveTheRemoteOnTheCardsFirstToolNotOnTheBar() {
+        show(following = null)
+        studyAWordOf("The first made up line")
+        change { words(it, loading = true) }
+        assertTrue("The card closed", cardOpen())
+        assertOnlyFocused(saveLine)
     }
 }
