@@ -1275,8 +1275,11 @@ test("a MusicBrainz busy until its fourth ask still opens the TIDAL artist withi
   assert.ok(ms >= 8_800 && ms < 12_000, `${ms} ms`);
 });
 
-test("a TIDAL artist's lookup leaves no timer behind once it's over", async (t) => {
-  // Each timer the lookup sets, by the time it was set for, until it runs or is cleared.
+/**
+ * The timers set from now on, by the time each was set for, until each runs or is cleared; [clearAll] clears those left,
+ * so a test that finds one doesn't hold the test run up for it.
+ */
+function trackTimers(t: TestContext): { pending: Map<ReturnType<typeof setTimeout>, number>; clearAll: () => void } {
   const pending = new Map<ReturnType<typeof setTimeout>, number>();
   const set = globalThis.setTimeout;
   const clear = globalThis.clearTimeout;
@@ -1292,10 +1295,47 @@ test("a TIDAL artist's lookup leaves no timer behind once it's over", async (t) 
     pending.delete(id);
     clear(id);
   }) as typeof clearTimeout);
+  return {
+    pending,
+    clearAll: () => {
+      for (const id of pending.keys()) clear(id);
+      pending.clear();
+    },
+  };
+}
+
+test("a TIDAL artist's lookup leaves no timer behind once it's over", async (t) => {
+  const { pending } = trackTimers(t);
   const found = await lookFor("tidal", LOVE_LINKED, new Apis(love().fetch, "US", async () => {}, new MusicBrainzTurn()));
   assert.deepEqual(found, { kind: "found", url: "https://tidal.com/browse/artist/13735" });
   // None left to hold the browser's worker up, as MusicBrainz's 9.6 s would.
   assert.deepEqual([...pending.values()], []);
+});
+
+test("a MusicBrainz ask given up on while it waits in line is dropped without a timer", async (t) => {
+  const { pending, clearAll } = trackTimers(t);
+  // MusicBrainz busy for an hour, with real timers: the first ask is told to come back then, and a second waits in line behind it.
+  const apis = new Apis(love({ url: busyFor("3600") }).fetch, "US", undefined, new MusicBrainzTurn());
+  const first = new AbortController();
+  const second = new AbortController();
+  const asking = apis.musicBrainzArtistIsrcs([LOVE], () => true, first.signal);
+  const waiting = apis.musicBrainzArtistIsrcs([LOVE], () => true, second.signal);
+  try {
+    for (let step = 0; ![...pending.values()].some((ms) => ms > 3_000_000); step++) {
+      assert.ok(step < 1_000, "the first ask waits out the hour");
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    // The second's time runs out while it waits in line, then the first's, during its hour.
+    second.abort();
+    await assert.rejects(waiting);
+    first.abort();
+    await assert.rejects(asking);
+    for (let step = 0; step < 20; step++) await new Promise((resolve) => setImmediate(resolve));
+    // The second's turn has come, and it's dropped: no timer for the hour it would have waited.
+    assert.deepEqual([...pending.values()], []);
+  } finally {
+    clearAll();
+  }
 });
 
 test("only a TIDAL artist with a link has longer than the lookup's time", async (t) => {

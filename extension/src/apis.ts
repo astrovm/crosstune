@@ -381,9 +381,13 @@ export class Apis {
   }
 
   private async askMusicBrainzOnce(url: string, signal: AbortSignal): Promise<Reply> {
+    const given = (): Unreachable => new Unreachable("MusicBrainz's turn came after the lookup gave up");
+    // Given up on while it waited in line: dropped, with no wait, as a pause given an aborted signal runs its whole time,
+    // an hour when MusicBrainz asked for one.
+    if (signal.aborted) throw given();
     await this.pause(this.turn.wait, signal);
-    // Given up on before its turn, or while it waited for it: one given up on first waits only as long as the next would.
-    if (signal.aborted) throw new Unreachable("MusicBrainz's turn came after the lookup gave up");
+    // Given up on while it waited for its turn.
+    if (signal.aborted) throw given();
     try {
       return await this.fetcher(url, { headers: { "User-Agent": MUSICBRAINZ_AGENT }, signal });
     } finally {
