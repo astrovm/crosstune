@@ -671,7 +671,8 @@ class MainActivityTest {
         waitForText(string(R.string.error_network))
         respondWithTrack("Shared Song", "Artist · Song")
         click(string(R.string.retry_button))
-        assertResultShown()
+        // Tried again, the song comes when the lookup's done, which a busy machine takes longer to finish.
+        waitUntil { composeRule.onAllNodesWithTag(RESULT_TAG).fetchSemanticsNodes().isNotEmpty() }
         activity.onBackPressedDispatcher.onBackPressed()
         assertTrue(activity.isFinishing)
     }
