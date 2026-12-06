@@ -4,6 +4,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.security.DigestInputStream
 import java.security.MessageDigest
 
 /**
@@ -21,25 +23,20 @@ internal fun OkHttpClient.fetchChecked(url: String, sha256: String, file: File, 
     try {
         downloadClient(DOWNLOAD_CONNECT_TIMEOUT_MS, readTimeoutMs).newCall(Request.Builder().url(url).build()).execute().use { response ->
             if (!response.isSuccessful) return false
-            val digest = MessageDigest.getInstance("SHA-256")
-            part.outputStream().use { out ->
-                response.body.byteStream().use { input ->
-                    val buffer = ByteArray(BUFFER)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        digest.update(buffer, 0, read)
-                        out.write(buffer, 0, read)
-                    }
-                }
-            }
-            return digest.digest().joinToString("") { "%02x".format(it) } == sha256 && part.renameTo(file)
+            return copyHashed(response.body.byteStream(), part) == sha256 && part.renameTo(file)
         }
     } catch (_: IOException) {
         return false
     } finally {
         part.delete()
     }
+}
+
+/** Writes [input] into [part] and returns its SHA-256 hex digest. */
+private fun copyHashed(input: InputStream, part: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    part.outputStream().use { out -> DigestInputStream(input, digest).copyTo(out, BUFFER) }
+    return digest.digest().joinToString("") { "%02x".format(it) }
 }
 
 private const val BUFFER = 64 * 1024

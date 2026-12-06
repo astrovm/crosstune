@@ -74,7 +74,6 @@
     <ID>CyclomaticComplexMethod:SongListener.kt$SongListener$override suspend fun listen(): Heard</ID>
     <ID>CyclomaticComplexMethod:Translator.kt$Translator$private suspend fun google(lines: List&lt;String&gt;, target: String, onFound: suspend (String, String) -&gt; Unit): Boolean</ID>
     <ID>NestedBlockDepth:ChatGpt.kt$ChatGpt.Callback$suspend fun await(): HttpUrl</ID>
-    <ID>NestedBlockDepth:Fetched.kt$internal fun OkHttpClient.fetchChecked(url: String, sha256: String, file: File): Boolean</ID>
     <ID>NestedBlockDepth:LinkResolver.kt$LinkResolver$private fun metadataUrl(link: MusicLink): String</ID>
     <ID>NestedBlockDepth:Milkdrop.kt$GlThread$private fun draw()</ID>
     <ID>NestedBlockDepth:Readings.kt$Readings$private fun readAs(parts: List&lt;Ruby&gt;): LineReading</ID>

@@ -1,7 +1,15 @@
 package com.astrovm.crosstune
 
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.BufferedSource
+import okio.ForwardingSource
+import okio.buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,6 +24,9 @@ import java.io.IOException
 import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
+import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -113,6 +124,29 @@ class HttpTest {
     }
 
     @Test
+    fun fetchCheckedClosesResponseAndOutputFileOnEveryPath() {
+        val bytes = "tracked-body".toByteArray()
+        val okBody = TrackingBody(bytes)
+        val okClient = FakeSpotify().apply { handler = { trackingResponse(it, okBody, code = 200) } }.client()
+        val okFile = File(folder.root, "ok.bin")
+        assertTrue(okClient.fetchChecked("https://files.test/ok.bin", sha256(bytes), okFile))
+        assertTrue(okBody.closed)
+        assertNoOpenFiles(folder.root)
+
+        val errorBody = TrackingBody(bytes)
+        val errorClient = FakeSpotify().apply { handler = { trackingResponse(it, errorBody, code = 404) } }.client()
+        assertFalse(errorClient.fetchChecked("https://files.test/missing.bin", sha256(bytes), File(folder.root, "missing.bin")))
+        assertTrue(errorBody.closed)
+        assertNoOpenFiles(folder.root)
+
+        val brokenBody = TrackingBody(bytes, failOnRead = true)
+        val brokenClient = FakeSpotify().apply { handler = { trackingResponse(it, brokenBody, code = 200) } }.client()
+        assertFalse(brokenClient.fetchChecked("https://files.test/broken.bin", sha256(bytes), File(folder.root, "broken.bin")))
+        assertTrue(brokenBody.closed)
+        assertNoOpenFiles(folder.root)
+    }
+
+    @Test
     fun bodiesUpToTheLimitAreRead() {
         assertArrayEquals(byteArrayOf(1, 2, 3), byteArrayOf(1, 2, 3).toResponseBody().bytesAtMost(3))
         assertEquals("héllo", "héllo".toByteArray(Charsets.ISO_8859_1).toResponseBody("text/html; charset=iso-8859-1".toMediaType()).stringAtMost())
@@ -131,6 +165,53 @@ class HttpTest {
 
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    private fun trackingResponse(request: Request, body: ResponseBody, code: Int): Response = Response.Builder()
+        .request(request)
+        .protocol(Protocol.HTTP_1_1)
+        .code(code)
+        .message("Status $code")
+        .body(body)
+        .build()
+
+    private class TrackingBody(bytes: ByteArray, failOnRead: Boolean = false) : ResponseBody() {
+        var closed = false
+            private set
+
+        private val bodySource: BufferedSource = if (failOnRead) {
+            object : ForwardingSource(Buffer()) {
+                override fun read(sink: Buffer, byteCount: Long): Long = throw IOException("stream reset")
+            }.buffer()
+        } else {
+            Buffer().write(bytes)
+        }
+
+        private val length = if (failOnRead) -1L else bytes.size.toLong()
+
+        override fun contentType() = "application/octet-stream".toMediaType()
+        override fun contentLength() = length
+        override fun source() = bodySource
+        override fun close() {
+            closed = true
+            super.close()
+        }
+    }
+
+    private fun assertNoOpenFiles(dir: File) {
+        val descriptors = Path.of("/proc/self/fd")
+        if (!Files.isDirectory(descriptors)) return
+        val root = dir.toPath().toRealPath()
+        val open = Files.newDirectoryStream(descriptors).use { entries ->
+            entries.mapNotNull { entry ->
+                try {
+                    Files.readSymbolicLink(entry).takeIf { it.startsWith(root) }
+                } catch (_: NoSuchFileException) {
+                    null
+                }
+            }.sorted()
+        }
+        assertEquals("Open files left in $root", emptyList<Path>(), open)
+    }
 
     /**
      * Serves one HTTP/1.1 response over loopback so OkHttp's real connect, read and call timeouts run.
