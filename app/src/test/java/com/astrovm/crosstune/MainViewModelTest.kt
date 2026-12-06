@@ -3000,8 +3000,11 @@ class MainViewModelTest {
     @Test
     fun aSongSavedBeforeItsAppWasKeptOpenedAgainStillLosesSpotifysWords() {
         savedWithSpotifysWords(playedBy = null)
-        assertEquals("Daft Punk", openedAgainThenWordsLearned(model()))
+        val model = model()
+        assertEquals("Daft Punk", openedAgainThenWordsLearned(model))
         assertEquals("Daft Punk", HistoryStore(prefs()).load().single().metadata.artist)
+        // Not knowing which app played it is Recent's to know: the song looked up names none.
+        assertNull(model.uiState.result?.playedBy)
     }
 
     @Test

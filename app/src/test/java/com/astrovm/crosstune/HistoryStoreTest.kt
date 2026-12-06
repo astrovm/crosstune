@@ -460,7 +460,8 @@ class HistoryStoreTest {
         assertEquals("Daft Punk • Recommended for you", store.load().single().metadata.artist)
         words.seen("Recommended for you", "Justice")
         val song = store.load().single()
-        assertEquals(MusicMetadata("Technologic", "Daft Punk", lengthMs = 284_000, playedBy = PLAYED_BY_UNKNOWN), song.metadata)
+        assertEquals(MusicMetadata("Technologic", "Daft Punk", lengthMs = 284_000), song.metadata)
+        assertEquals(PLAYED_BY_UNKNOWN, song.playedBy)
         // The link found by the name with the words is found again; the song's own link stays, as Recent knows it by it.
         assertEquals(emptyMap<String, PreparedLink>(), song.destinationLinks)
         assertEquals(searchFor("Technologic", "Daft Punk • Recommended for you"), song.link.url)
@@ -561,6 +562,24 @@ class HistoryStoreTest {
         assertEquals(MusicService.SPOTIFY.packageName, HistoryStore(preferences).load().single().playedBy)
         believe("Recommended for you")
         assertEquals("Daft Punk", HistoryStore(preferences).tidy().single().metadata.artist)
+    }
+
+    @Test
+    fun notKnowingWhoPlayedASongStaysWithItsEntry() {
+        // Saved before Crosstune kept which app played it, then saved again, so kept with the mark for that.
+        stored(savedWithSpotifysWords())
+        store.add(played("Genesis", "Justice • Recommended for you", null))
+        assertEquals(listOf("", PLAYED_BY_UNKNOWN), org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null)).objects().map { it.getString("playedBy") })
+        // Read back, the mark is the entry's: the song itself names no app.
+        val old = HistoryStore(preferences).load().last()
+        assertEquals(PLAYED_BY_UNKNOWN to null, old.playedBy to old.metadata.playedBy)
+        // Played again by an app, it's that app's.
+        store.add(played("Technologic", "Daft Punk • Recommended for you", MusicService.YOUTUBE_MUSIC.packageName))
+        believe("Recommended for you")
+        assertEquals(listOf("Daft Punk • Recommended for you", "Justice • Recommended for you"), HistoryStore(preferences).load().map { it.metadata.artist })
+        // A link to a song in a catalogue is no song an app played, whatever it was kept with.
+        stored(org.json.JSONObject(savedWithSpotifysWords()).put("service", "SPOTIFY").put("playedBy", MusicService.SPOTIFY.packageName).toString())
+        assertEquals(null to null, HistoryStore(preferences).load().single().let { it.playedBy to it.metadata.playedBy })
     }
 
     @Test

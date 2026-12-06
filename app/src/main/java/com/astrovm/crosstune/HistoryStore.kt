@@ -22,14 +22,16 @@ internal data class HistoryEntry(
     /** Whether the catalogue has already been asked for this item's or its tracks' albums. */
     val albumChecked: Boolean = true,
     /** Whether Spotify's words were taken off its artist: they're taken off once, whatever words are known later. */
-    val spotifyWordsOff: Boolean = false
+    val spotifyWordsOff: Boolean = false,
+    /** Whether it's a song saved by its name before Crosstune kept which app played it, so any may have, Spotify too. */
+    val playedByUnknown: Boolean = false
 ) {
     /**
      * The app that played a song saved by its name, by package, as the song says; null when none did, as for one
-     * Shazam heard or one typed. A song saved before Crosstune kept it is [PLAYED_BY_UNKNOWN]. Kept on the song itself,
+     * Shazam heard or one typed, and [PLAYED_BY_UNKNOWN] when [playedByUnknown]. The song carries only an app it knows,
      * so a song opened again from Recent is saved again with it, and one read back is the one that was kept.
      */
-    val playedBy: String? get() = metadata.playedBy
+    val playedBy: String? get() = if (playedByUnknown) PLAYED_BY_UNKNOWN else metadata.playedBy
 
     fun afterAlbumLookup(latest: MusicMetadata) =
         copy(metadata = metadata.withMissingCatalogueDetails(latest), albumChecked = true)
@@ -59,9 +61,12 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
 
     fun add(entry: HistoryEntry): List<HistoryEntry> {
         // Only songs Spotify played may have its words taken off, as only its player says them: the song says which app
-        // played it, whichever way it got here.
-        val added = entry.copy(metadata = entry.metadata.copy(playedBy = entry.playedBy.takeIf { entry.link.isPlayedSong }))
-        return save((listOf(added) + load().filterNot { it.isSameAs(added) }).take(MAX_ENTRIES))
+        // played it, whichever way it got here. Opened again from Recent, one saved before that was kept stays unknown.
+        val saved = load()
+        val played = entry.metadata.playedBy.takeIf { entry.link.isPlayedSong }
+        val unknown = played == null && saved.any { it.link.url == entry.link.url && it.playedByUnknown }
+        val added = entry.copy(metadata = entry.metadata.copy(playedBy = played), playedByUnknown = unknown)
+        return save((listOf(added) + saved.filterNot { it.isSameAs(added) }).take(MAX_ENTRIES))
     }
 
     /**
@@ -105,7 +110,7 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
                 val latest = metadata.withMissingCatalogueDetails(entry.metadata)
                 val artist = if (entry.spotifyWordsOff) entry.metadata.artist else latest.artist
                 // The catalogue's answer doesn't say which app played it; the song kept says.
-                entry.copy(metadata = latest.copy(artist = artist, playedBy = entry.playedBy), albumChecked = entry.albumChecked || albumChecked)
+                entry.copy(metadata = latest.copy(artist = artist, playedBy = entry.metadata.playedBy), albumChecked = entry.albumChecked || albumChecked)
             } else {
                 entry
             }
@@ -195,16 +200,13 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val metadata = MusicMetadata(
             title, optString("artist"), type, optString("artwork").ifEmpty { null }, tracks, trackCount = count, lengthMs = length,
             album = album,
-            playedBy = when {
-                !link.isPlayedSong -> null
-                !has("playedBy") -> PLAYED_BY_UNKNOWN
-                else -> optString("playedBy").ifEmpty { null }
-            }
+            playedBy = optString("playedBy").takeIf { link.isPlayedSong && it.isNotEmpty() && it != PLAYED_BY_UNKNOWN }
         )
         val missingAlbum = if (type == ItemType.TRACK) album == null else tracks.any { it.album == null }
         return HistoryEntry(
             link, metadata, prepared, albumChecked = !link.hasCatalogAlbum || has("album") || !missingAlbum,
-            spotifyWordsOff = optBoolean("spotifyWordsOff")
+            spotifyWordsOff = optBoolean("spotifyWordsOff"),
+            playedByUnknown = link.isPlayedSong && optString("playedBy", PLAYED_BY_UNKNOWN) == PLAYED_BY_UNKNOWN
         )
     }
 
