@@ -1,7 +1,13 @@
 // A decoder with deterministic outcomes, linked to the production JNI bridge on the host.
 #include <whisper.h>
+#include <cstring>
+#include <limits>
+#include <new>
 
-struct whisper_context { int outcome; };
+struct whisper_context {
+    int outcome;
+    float logits[6 * 8];
+};
 
 extern "C" {
 void whisper_log_set(ggml_log_callback, void*) {}
@@ -9,11 +15,19 @@ whisper_context_params whisper_context_default_params() { return {}; }
 whisper_context* whisper_init_from_file_with_params(const char*, whisper_context_params) { return new whisper_context{}; }
 void whisper_free(whisper_context* ctx) { delete ctx; }
 whisper_full_params whisper_full_default_params(whisper_sampling_strategy) { return {}; }
-int whisper_full(whisper_context* ctx, whisper_full_params, const float* samples, int count) {
+int whisper_full(whisper_context* ctx, whisper_full_params params, const float* samples, int count) {
     ctx->outcome = count > 0 ? static_cast<int>(samples[0]) : 0;
+    if (count >= 20 * 16000) {
+        if (params.encoder_begin_callback != nullptr) {
+            if (!params.encoder_begin_callback(ctx, nullptr, params.encoder_begin_callback_user_data) ||
+                !params.encoder_begin_callback(ctx, nullptr, params.encoder_begin_callback_user_data)) return 2;
+        }
+        ctx->outcome = 0;
+        return 0;
+    }
     return ctx->outcome == 1 ? 0 : ctx->outcome;
 }
-whisper_token whisper_token_eot(whisper_context*) { return 100; }
+whisper_token whisper_token_eot(whisper_context*) { return 3; }
 int whisper_full_n_segments(whisper_context* ctx) { return ctx->outcome == 1 ? 1 : 0; }
 int whisper_full_n_tokens(whisper_context*, int) { return 1; }
 whisper_token_data whisper_full_get_token_data(whisper_context*, int, int) {
@@ -23,4 +37,39 @@ whisper_token_data whisper_full_get_token_data(whisper_context*, int, int) {
     return data;
 }
 const char* whisper_full_get_token_text(whisper_context*, int, int) { return " hello"; }
+
+int whisper_pcm_to_mel(whisper_context* ctx, const float* samples, int count, int) {
+    ctx->outcome = count > 0 ? static_cast<int>(samples[0]) : -1;
+    return 0;
+}
+int whisper_encode(whisper_context*, int, int) { return 0; }
+int whisper_n_text_ctx(whisper_context*) { return 6; }
+int whisper_n_vocab(whisper_context*) { return 8; }
+int whisper_lang_id(const char*) { return 0; }
+whisper_token whisper_token_sot(whisper_context*) { return 4; }
+whisper_token whisper_token_lang(whisper_context*, int) { return 5; }
+whisper_token whisper_token_transcribe(whisper_context*) { return 6; }
+whisper_token whisper_token_not(whisper_context*) { return 7; }
+int whisper_token_count(whisper_context*, const char* text) { return std::strlen(text) == 0 ? 0 : 2; }
+int whisper_tokenize(whisper_context*, const char* text, whisper_token* tokens, int n) {
+    if (n != 2) return -2;
+    tokens[0] = 0;
+    tokens[1] = std::strcmp(text, "あす😀") == 0 ? 1 : 2;
+    return n;
+}
+int crosstune_whisper_decode_line(whisper_context* ctx, const whisper_token* tokens, int n, int past, int) {
+    if (ctx->outcome == 43) throw std::bad_alloc();
+    if (past != 0 || n != 6 || tokens[0] != 4 || tokens[1] != 5 || tokens[2] != 6 || tokens[3] != 7 || tokens[4] != 0) return 1;
+    ctx->logits[3 * 8] = 3;
+    ctx->logits[4 * 8 + 1] = ctx->outcome == 1 ? 4 : 0;
+    ctx->logits[4 * 8 + 2] = ctx->outcome == 1 ? 0 : 4;
+    return 0;
+}
+float* whisper_get_logits(whisper_context* ctx) { return ctx->logits; }
+size_t crosstune_whisper_cross_cache(whisper_context* ctx, void* bytes, bool restore) {
+    if (!restore && bytes == nullptr && ctx->outcome == 42) return std::numeric_limits<size_t>::max();
+    if (restore) std::memcpy(&ctx->outcome, bytes, sizeof(ctx->outcome));
+    else if (bytes != nullptr) std::memcpy(bytes, &ctx->outcome, sizeof(ctx->outcome));
+    return sizeof(ctx->outcome);
+}
 }

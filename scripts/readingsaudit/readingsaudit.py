@@ -45,6 +45,7 @@ import fcntl
 import hashlib
 import http.client
 import io
+import itertools
 import json
 import os
 import re
@@ -304,6 +305,8 @@ def oldkana(folder):
     no_downgrade(jmdict["dictDate"], OLD_KANA)
     no_downgrade(jmdict["dictDate"], OLD_KANA.with_name("shifted-words.txt"))
     no_downgrade(jmdict["dictDate"], OLD_KANA.with_name("common-split-words.txt"))
+    ambiguous = OLD_KANA.with_name("ambiguous-readings.txt")
+    no_downgrade(jmdict["dictDate"], ambiguous)
     today, modern = old_kana(jmdict["words"])
     header = old_kana_header(jmdict["dictDate"], jmdict["version"])
     small = small_kana(jmdict["words"])
@@ -322,7 +325,41 @@ def oldkana(folder):
     OLD_KANA.write_text("\n".join(header + [f"{kana}\t{lookup}" for kana, lookup in today.items()] + modern
                                    + [f"+{kana}\t{lookup}" for kana, lookup in small.items()]
                                    + [f"~{kana}\t" + "\t".join(forms) for kana, forms in adjectives.items()]) + "\n")
+    write_ambiguous(jmdict, ambiguous)
     print(f"{len(today)} words today and {len(modern)} modern words in {OLD_KANA}; {len(small)} small-kana words for search")
+
+
+def ambiguous_readings(words):
+    """Common readings of forms with kanji then kana, only where the kanji can read more than one way."""
+    by_head = defaultdict(lambda: defaultdict(set))
+    for entry in words:
+        for kanji in entry["kanji"]:
+            form = kanji["text"]
+            head = "".join(itertools.takewhile(is_han, form))
+            tail = form[len(head):]
+            if not head or not all("ぁ" <= c <= "ゖ" for c in tail) or set(kanji["tags"]) & ODD_FORMS:
+                continue
+            for reading in entry["kana"]:
+                if not reading["common"] or set(reading["tags"]) & ODD_KANA:
+                    continue
+                if "*" not in reading["appliesToKanji"] and form not in reading["appliesToKanji"]:
+                    continue
+                kana = hiragana(reading["text"])
+                if len(kana) > len(tail) and kana.endswith(tail):
+                    by_head[head][tail].add(kana)
+    return [f"{head}{tail}\t{','.join(sorted(kana))}" for head, forms in sorted(by_head.items())
+            if len({r.removesuffix(tail) for tail, readings in forms.items() for r in readings}) >= 2
+            for tail, kana in sorted(forms.items())]
+
+
+def write_ambiguous(jmdict, path):
+    header = table_header(jmdict["dictDate"], jmdict["version"])[:3]
+    variants = ambiguous_readings(jmdict["words"])
+    path.write_text("\n".join(header + [
+        "# Changed: common readings of forms with kanji then kana, grouped by their kanji.",
+        "# The forms here have two or more possible readings of their kanji across the group.",
+        "# Made by scripts/readingsaudit/readingsaudit.py oldkana.",
+    ] + variants) + "\n")
 
 
 OLD_KANA = ROOT / "app/src/main/resources/com/astrovm/crosstune/old-kana.txt"
@@ -957,7 +994,9 @@ def main(argv=None):
     elif args.step == "fetch":
         fetch(folder, args.tag)
     elif args.step == "age":
-        sys.exit(age([TABLE, OLD_KANA, OLD_KANA.with_name("shifted-words.txt"), OLD_KANA.with_name("common-split-words.txt")], datetime.date.today()))
+        sys.exit(age([TABLE, OLD_KANA, *(OLD_KANA.with_name(name) for name in (
+            "shifted-words.txt", "common-split-words.txt", "ambiguous-readings.txt",
+        ))], datetime.date.today()))
     elif args.step == "lines":
         # wholelines.py reads this module's audit too.
         import wholelines

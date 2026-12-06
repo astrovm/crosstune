@@ -106,6 +106,7 @@ class MainViewModelTest {
         listener: SongHearing = SongHearing { Heard.Nothing },
         queueOrder: QueueOrder? = null,
         offline: OfflineSongs? = null,
+        heardReadings: HeardReadingStore? = null,
         qobuzNumbers: QobuzNumbers? = null,
         playQueue: PlayQueue? = null,
         lookAhead: Boolean = true,
@@ -142,6 +143,7 @@ class MainViewModelTest {
             lookAhead = lookAhead,
             qobuzNumbers = qobuzNumbers,
             offline = offline,
+            heardReadings = heardReadings,
             reminders = reminders,
             sungReadings = sungReadings,
             mayCalibrate = mayCalibrate,
@@ -238,6 +240,70 @@ class MainViewModelTest {
         idle()
         assertEquals(listOf(true), model.uiState.keptOffline.map { it.done })
         File(app.cacheDir, "kept-no-lyrics").deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun keepingTheDisplayedSongOfflinePreservesTheReadingItAlreadyHeard() = runBlocking {
+        val dir = File(app.cacheDir, "kept-heard-reading").apply { deleteRecursively() }
+        val file = File(dir, "heard.json")
+        fun cache() = LookupCache(file, Dispatchers.Unconfined, maxEntries = 1)
+        val onDisk = cache()
+        val store = HeardReadingStore(onDisk)
+        val kept = OfflineSongs(File(dir, "songs.json"), listOf(onDisk), null, Dispatchers.Unconfined)
+        val lines = listOf("明日の予定")
+        val fix = listOf(HeardReading(0, 0, "明日", "あした", "あす"))
+        val playback = FakePlayback().apply {
+            access = true
+            onThePhone = Heard.Song(song, null, app = "com.spotify")
+            playing.value = following(playing = false)
+        }
+        val model = model(playback = playback, offline = kept, heardReadings = store, lookAhead = false)
+        model.viewModelScope.launch { model.watchPlayingNow() }
+        until("the song is on the bar") { model.uiState.playingNow != null }
+        model.openPlayingNow()
+        until("the song card is open") { model.uiState.result != null }
+        val shown = checkNotNull(model.uiState.result)
+        store.save(shown, lines, fix)
+        model.offlineKeeping.keep()
+        until("the song is kept offline") { model.uiState.keptOffline.isNotEmpty() }
+        val reopened = HeardReadingStore(cache())
+        reopened.save(MusicMetadata("Another", "Band"), lines, fix)
+        assertEquals(fix, reopened.load(shown, lines))
+        dir.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun keepingALinkAlsoPinsThePlaybackRecordingThatSuppliedTheReading() = runBlocking {
+        val dir = File(app.cacheDir, "kept-linked-reading").apply { deleteRecursively() }
+        val file = File(dir, "heard.json")
+        fun cache() = LookupCache(file, Dispatchers.Unconfined, maxEntries = 1)
+        val onDisk = cache()
+        val store = HeardReadingStore(onDisk)
+        val kept = OfflineSongs(File(dir, "songs.json"), listOf(onDisk), null, Dispatchers.Unconfined)
+        val linked = song.copy(url = "https://open.spotify.com/track/6rqhFgbbKwnb9MLmUQDhG6")
+        val played = linked.copy(recordingId = "com.spotify.music:the-recording", lengthMs = 60_000)
+        val lines = listOf("明日の予定")
+        val fix = listOf(HeardReading(0, 0, "明日", "あした", "あす"))
+        val playback = FakePlayback().apply {
+            access = true
+            onThePhone = Heard.Song(linked, null, app = "com.spotify")
+            playing.value = following(playing = false)
+        }
+        val model = model(playback = playback, offline = kept, heardReadings = store, lookAhead = false)
+        model.viewModelScope.launch { model.watchPlayingNow() }
+        until("the song is on the bar") { model.uiState.playingNow != null }
+        model.openPlayingNow()
+        until("the linked song card is open") { model.uiState.result?.url == linked.url }
+        assertTrue(RecordingKey.of(checkNotNull(model.uiState.result)) != RecordingKey.of(played))
+        store.save(played, lines, fix)
+        model.offlineKeeping.keep()
+        until("the linked song is kept offline") { model.uiState.keptOffline.isNotEmpty() }
+        val reopened = HeardReadingStore(cache())
+        reopened.save(MusicMetadata("Another", "Band"), lines, fix)
+        assertEquals(fix, reopened.load(played, lines))
+        dir.deleteRecursively()
         Unit
     }
 
@@ -4103,6 +4169,47 @@ class MainViewModelTest {
         // Another session whose services have nothing shows the words it kept.
         val second = lyricsModel(FakePlayback(), answer = "[]", keptOnDisk = LookupCache(disk, Dispatchers.Unconfined))
         assertEquals("One\nTwo\nThree", second.uiState.lyrics)
+    }
+
+    @Test
+    fun aFinishedJapaneseSheetKeepsChatGptsReadingAfterSignOut() {
+        prefs().edit().putBoolean("lyrics_readings", true).commit()
+        val kept = SavedLinesStore(prefs())
+        kept.addAll(listOf(SavedLine("明日を描こう", title = song.title, artist = song.artist)))
+        val openAi = FakeOpenAi(System::currentTimeMillis).apply {
+            reply = { 200 to FakeOpenAi.stream("""[{"line":1,"kanji":"明日","reading":"あす"}]""") }
+        }
+        val account = account(openAi, accountFile(), signedIn = true)
+        fake.handler = { request ->
+            openAi.answer(request) ?: FakeSpotify.html(request, if (request.url.host == "lrclib.net") {
+                """[{"trackName":"Hush","artistName":"Band","duration":60,"syncedLyrics":"[00:03.00] 明日を描こう"}]"""
+            } else "")
+        }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0)
+        val playback = FakePlayback().apply {
+            access = true
+            onThePhone = Heard.Song(song, null, app = "com.spotify")
+            playing.value = following(playing = false)
+        }
+        val tutor = ChatGptTutor(account, LookupCache(File(app.cacheDir, "kept-chatgpt.json").apply { delete() }, Dispatchers.Unconfined))
+        val model = model(playback = playback, lyricsFinder = finder, chatGpt = account, tutor = tutor, lookAhead = false)
+        model.viewModelScope.launch { model.watchPlayingNow() }
+        idle()
+        until("read the account") { model.uiState.chatGpt.email != null }
+        model.peekPlayingNow()
+        idle()
+        model.playerLyrics()
+        val correction = Ruby("明日", "あす", Reader.CHATGPT)
+        until("show ChatGPT's correction") { model.uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == correction }
+        until("the practice card has ChatGPT's correction") { kept.load().single().ruby?.firstOrNull() == correction }
+        val asked = lrclibAsked()
+        model.dismissLyrics()
+        model.signOutOfChatGpt()
+        model.playerLyrics()
+        idle()
+        assertEquals(correction, model.uiState.learning.lines.single().parts.first())
+        assertEquals(asked, lrclibAsked())
+        assertEquals(1, openAi.asked.size)
     }
 
     @Test

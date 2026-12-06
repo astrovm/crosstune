@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS reports (
   -- How the word's details read it, each way it shows, " / " between: "くん / kun".
   reading_shown TEXT,
   -- What read it, "+" between when more than one did: "ipadic", "unidic", "crosstune_rules", "lyrics_ruby",
-  -- "utaten", "chatgpt", "android_pinyin", "crosstune_romaja", "android_latin".
+  -- "utaten", "chatgpt", "whisper", "android_pinyin", "crosstune_romaja", "android_latin".
   reader TEXT,
   -- The script it was read in: "japanese", "chinese", "korean", "cyrillic", and so on.
   language TEXT,

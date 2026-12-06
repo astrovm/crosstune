@@ -260,6 +260,20 @@ class OldKana(unittest.TestCase):
                 self.assertIn(part, header)
             self.assertEqual(["おもいで\t思い出", "くふう\t工夫", "くふう", "+でんしゃ\t電車"], [line for line in lines if not line.startswith("#")])
             self.assertIn("2 words today and 1 modern words", said.call_args.args[0])
+            self.assertIn("CC BY-SA 4.0", (folder / "ambiguous-readings.txt").read_text())
+
+    def test_ambiguous_readings_keep_only_common_kana_for_their_written_forms(self):
+        words = [
+            word([("身体", [], False), ("体", [], True)], [
+                ("しんたい", [], True, ["身体"]), ("からだ", [], True, ["*"]),
+                ("したい", [], False, ["*"]), ("からた", ["ik"], True, ["*"]),
+            ], [(["n"], [])]),
+            word([("開く", [], True), ("開ける", [], False), ("開", ["oK"], True)], [
+                ("ひらく", [], True, ["開く"]), ("あく", [], True, ["開く"]),
+                ("あける", [], True, ["開ける"]), ("かい", [], True, ["開"]),
+            ], [(["v5k"], [])]),
+        ]
+        self.assertEqual(["身体\tからだ,しんたい", "開く\tあく,ひらく", "開ける\tあける"], readingsaudit.ambiguous_readings(words))
 
     def test_the_committed_table_has_the_header_a_remake_writes(self):
         header = [line for line in readingsaudit.OLD_KANA.read_text().splitlines() if line.startswith("#")]
@@ -659,7 +673,9 @@ class NoDowngrade(unittest.TestCase):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(mock.patch("builtins.print"))
         self.committed = dated(self.folder, "committed.txt", "2000-02-01")
-        jmdict = {"version": "9.9.9", "dictDate": "2000-01-01", "words": [entry([("星空", [])], [("ほしぞら", [], ["*"])])]}
+        jmdict = {"version": "9.9.9", "dictDate": "2000-01-01", "words": [
+            word([("星空", [], True)], [("ほしぞら", [], True, ["*"])], []),
+        ]}
         (self.folder / "jmdict.json").write_text(json.dumps(jmdict, ensure_ascii=False))
 
     def test_table_stops_on_an_older_jmdict_and_says_why(self):
@@ -1031,7 +1047,7 @@ class Main(unittest.TestCase):
                 readingsaudit.main(["age"])
             self.assertEqual(1, stop.exception.code)
             self.assertEqual([readingsaudit.TABLE, readingsaudit.OLD_KANA, readingsaudit.OLD_KANA.with_name("shifted-words.txt"),
-                              readingsaudit.OLD_KANA.with_name("common-split-words.txt")],
+                              readingsaudit.OLD_KANA.with_name("common-split-words.txt"), readingsaudit.OLD_KANA.with_name("ambiguous-readings.txt")],
                                  age.call_args.args[0])
 
 

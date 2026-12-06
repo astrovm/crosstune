@@ -6,7 +6,10 @@ import androidx.core.content.edit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
@@ -32,8 +35,38 @@ internal fun interface WordHearing {
     fun words(samples: FloatArray, language: String?): List<HeardWord>?
 }
 
+/** Score one prompt at a time so a move or pause can stop the rest. Encode silence only once. */
+internal suspend fun scoreReadings(
+    lines: List<String>,
+    silence: Boolean,
+    received: (String, Float) -> Unit,
+    decode: (ByteArray, Boolean) -> FloatArray?,
+): Boolean {
+    for ((index, line) in lines.withIndex()) {
+        currentCoroutineContext().ensureActive()
+        val score = decode(line.encodeToByteArray(), silence && index == 0)?.singleOrNull() ?: return false
+        received(line, score)
+    }
+    return true
+}
+
+/** Reports the time for a completed batch, and only when the caller wants it. */
+internal class TimedReadingScorer(
+    private val clock: () -> Long,
+    private val logging: () -> Boolean,
+    private val report: (count: Int, silence: Boolean, elapsedMs: Long) -> Unit,
+    private val decode: (ByteArray, Boolean) -> FloatArray?,
+) : ReadingScorer {
+    override suspend fun score(lines: List<String>, silence: Boolean, received: (String, Float) -> Unit): Boolean {
+        val start = clock()
+        val completed = scoreReadings(lines, silence, received, decode)
+        if (completed && logging()) report(lines.size, silence, clock() - start)
+        return completed
+    }
+}
+
 /** What was heard sung, from [startedAtMs] on the clock that counts since the phone started. */
-internal data class Sung(val startedAtMs: Long, val words: List<HeardWord>) {
+internal data class Sung(val startedAtMs: Long, val words: List<HeardWord>, val readings: ReadingScores? = null) {
     /** When, into what was heard, the first word's sung, not just the sound the model tells of, as "[MUSIC]", "(upbeat music)" or "♪"; null when none is. */
     val voiceAtMs: Long?
         get() {
@@ -73,7 +106,11 @@ internal interface SingingHearing {
      * in are heard and told it too, as the speech model sometimes hears singing as music alone,
      * depending on just where what it hears starts.
      */
-    suspend fun hear(language: String?, first: (suspend (Sung) -> Boolean)?): Sung?
+    suspend fun hear(
+        language: String?,
+        readings: (suspend (Sung) -> ReadingWindow?)? = null,
+        first: (suspend (Sung) -> Boolean)? = null,
+    ): Sung?
 
     /** Whether the last try heard nothing for want of the speech model, which wasn't fetched then, e.g. on mobile data. */
     val missesModel: Boolean
@@ -123,7 +160,7 @@ internal class SingingListener(
 
     override suspend fun fetchModel(): Boolean = fetch() != null
 
-    override suspend fun hear(language: String?, first: (suspend (Sung) -> Boolean)?): Sung? {
+    override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? {
         // A phone that won't share its sound has nothing to hear, so the model isn't fetched for it.
         val recording = withContext(recordDispatcher) { sound.open() }
         heardNoSound = recording == null
@@ -141,7 +178,11 @@ internal class SingingListener(
                         record(recording, again) { startedAt, part ->
                             // Told back where it was asked, while the rest is still heard.
                             // Nothing heard in them tells nothing.
-                            if (first != null) this@coroutineScope.launch { words(file, part, language)?.ifEmpty { null }?.let { if (first(Sung(startedAt, it))) hearAgain(file, again.await(), language, first) } }
+                            if (first != null) this@coroutineScope.launch {
+                                words(file, startedAt to part, language)?.takeIf { it.words.isNotEmpty() }?.let {
+                                    if (first(it)) hearAgain(file, again.await(), language, first)
+                                }
+                            }
                         }
                     }
                     // Sound that ended before them has none to hear again.
@@ -155,22 +196,39 @@ internal class SingingListener(
         heardNoSound = heard.second.all { it.toInt() == 0 }
         if (heardNoSound) return null
         keepTo?.let { File(it, "heard-${heard.first}.pcm").writeBytes(ByteBuffer.allocate(heard.second.size * 2).order(ByteOrder.LITTLE_ENDIAN).apply { asShortBuffer().put(heard.second) }.array()) }
-        val words = words(file, heard.second, language) ?: return null
-        return Sung(heard.first, words)
+        return words(file, heard, language, readings)
     }
 
     /** The sound in [part], from when it started, heard with [model] and told [first]. */
     private suspend fun hearAgain(model: File, part: Pair<Long, ShortArray>, language: String?, first: suspend (Sung) -> Boolean) {
-        words(model, part.second, language)?.ifEmpty { null }?.let { first(Sung(part.first, it)) }
+        words(model, part, language)?.takeIf { it.words.isNotEmpty() }?.let { first(it) }
     }
 
     /** The words sung in [audio], heard with [model], in [language] when it's known: none when none are sung; null when it can't be loaded or fails on them. */
-    private suspend fun words(model: File, audio: ShortArray, language: String?): List<HeardWord>? = withContext(computeDispatcher) {
-        val hears = hearing(model) ?: return@withContext null
-        try {
-            Busy.during { hears.words(FloatArray(audio.size) { audio[it] / 32768f }, language) }
-        } finally {
-            (hears as? Closeable)?.close()
+    private suspend fun words(model: File, audio: Pair<Long, ShortArray>, language: String?, readings: (suspend (Sung) -> ReadingWindow?)? = null): Sung? {
+        val caller = currentCoroutineContext().minusKey(Job)
+        return withContext(computeDispatcher) {
+            val hears = hearing(model) ?: return@withContext null
+            val release = { (hears as? Closeable)?.close(); Unit }
+            var handedOff = false
+            try {
+                Busy.during {
+                    val samples = audio.second
+                    val words = hears.words(FloatArray(samples.size) { samples[it] / 32768f }, language) ?: return@during null
+                    val sung = Sung(audio.first, words)
+                    // Place the timing on the caller before decoding readings. Keep this context's audio encoding.
+                    val window = readings?.let { withContext(caller) { it(sung) } }
+                    val scorer = hears as? ReadingScorer
+                    if (window == null || scorer == null) return@during sung
+                    val delivery = window.delivery ?: return@during sung.copy(readings = window.decode(scorer))
+                    withContext(caller) {
+                        handedOff = delivery.start({ withContext(computeDispatcher) { Busy.during { window.decode(scorer) } } }, release)
+                    }
+                    sung
+                }
+            } finally {
+                if (!handedOff) release()
+            }
         }
     }
 
@@ -534,22 +592,29 @@ internal class HeardSongs(private val cache: LookupCache) {
 
 /** The songs whose words were heard sung and lined up, per recording and words, so each is heard once. */
 internal class SungStore(private val preferences: SharedPreferences) {
-    fun heard(song: MusicMetadata, lines: List<LyricLine>): Boolean = keyOf(song, lines) in all()
+    fun heard(song: MusicMetadata, lines: List<LyricLine>): Boolean = keyOf(song, lines) in all(TIMING)
 
-    fun save(song: MusicMetadata, lines: List<LyricLine>) {
+    fun save(song: MusicMetadata, lines: List<LyricLine>) = save(TIMING, song, lines)
+
+    fun scored(song: MusicMetadata, lines: List<LyricLine>): Boolean = keyOf(song, lines) in all(READINGS)
+
+    fun saveScores(song: MusicMetadata, lines: List<LyricLine>) = save(READINGS, song, lines)
+
+    private fun save(key: String, song: MusicMetadata, lines: List<LyricLine>) {
         // The oldest go first once there are many.
-        val all = (all() - keyOf(song, lines)).toList().takeLast(MAX_SONGS - 1) + keyOf(song, lines)
-        preferences.edit { putString(KEY, all.joinToString("\n")) }
+        val all = (all(key) - keyOf(song, lines)).toList().takeLast(MAX_SONGS - 1) + keyOf(song, lines)
+        preferences.edit { putString(key, all.joinToString("\n")) }
     }
 
-    private fun all(): Set<String> = preferences.getString(KEY, null)?.split('\n')?.toCollection(LinkedHashSet()) ?: emptySet()
+    private fun all(key: String): Set<String> = preferences.getString(key, null)?.split('\n')?.toCollection(LinkedHashSet()) ?: emptySet()
 
     /** Other words for the song are timed their own way, so they're heard again. */
     private fun keyOf(song: MusicMetadata, lines: List<LyricLine>) =
         (RecordingKey.of(song) + "\u0000" + lines.joinToString("\n") { "${it.timeMs} ${it.text}" }.hashCode().toString(16)).replace('\n', ' ')
 
     private companion object {
-        const val KEY = "sung_heard"
+        const val TIMING = "sung_heard"
+        const val READINGS = "sung_readings_scored"
         const val MAX_SONGS = 300
     }
 }
