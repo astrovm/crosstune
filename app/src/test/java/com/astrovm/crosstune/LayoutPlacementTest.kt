@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -160,6 +161,45 @@ class LayoutPlacementTest {
         // With room for all of them on a line, they're beside it, kept whole or not.
         show { LeadAndWords(lead = block("lead", 30, 30), modifier = Modifier.width(142.dp), whole = true) { sentence() } }
         assertAt(42f, 0f, 142f, 60f, at("words"))
+    }
+
+    @Test
+    fun whatAnIconAndItsWordsAreGivenChangedWhileShownIsWhatShows() {
+        var step by mutableIntStateOf(0)
+        val lead = block("lead", 30, 30)
+        val smaller = block("smaller", 20, 20)
+        val other = block("other words", 50, 10)
+        show {
+            LeadAndWords(
+                lead = if (step < 1) lead else smaller,
+                modifier = Modifier.width(if (step < 5) 130.dp else 142.dp),
+                gap = if (step < 2) 12.dp else 20.dp,
+                top = step >= 3,
+                whole = step >= 4,
+                words = if (step < 6) sentence else other
+            )
+        }
+        assertAt(42f, 0f, 130f, 60f, at("words"))
+        step = 1
+        composeRule.waitForIdle()
+        assertAt(0f, 20f, 20f, 40f, at("smaller"))
+        assertAt(32f, 0f, 130f, 60f, at("words"))
+        step = 2
+        composeRule.waitForIdle()
+        assertAt(40f, 0f, 130f, 60f, at("words"))
+        step = 3
+        composeRule.waitForIdle()
+        assertAt(0f, 0f, 20f, 20f, at("smaller"))
+        // 20 + 20 + 100, all of them on a line, is more than 130.
+        step = 4
+        composeRule.waitForIdle()
+        assertEquals(0f, at("words").left.value, 0.5f)
+        step = 5
+        composeRule.waitForIdle()
+        assertAt(40f, 0f, 140f, 60f, at("words"))
+        step = 6
+        composeRule.waitForIdle()
+        assertAt(40f, 0f, 90f, 10f, at("other words"))
     }
 
     @Test
