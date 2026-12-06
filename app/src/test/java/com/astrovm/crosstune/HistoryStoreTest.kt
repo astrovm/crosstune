@@ -581,18 +581,49 @@ class HistoryStoreTest {
         assertEquals(listOf(MusicService.SPOTIFY.packageName, MusicService.YOUTUBE_MUSIC.packageName, null), store.load().map { it.playedBy })
     }
 
-    @Test
-    fun aCoverFoundLateKeepsSpotifysWordsOff() {
-        // Saved as Spotify played it, before its words were believed; its cover is still being looked for.
+    /** Saved as Spotify played it, with its words, still looking for its cover when they're believed and come off. */
+    private fun cutBeforeItsCover(): HistoryEntry {
         val song = played("Technologic", "Daft Punk • Recommended for you", MusicService.SPOTIFY.packageName)
         store.add(song)
         believe("Recommended for you")
         assertEquals("Daft Punk", store.tidy().single().metadata.artist)
+        return song
+    }
+
+    @Test
+    fun aCoverFoundLateKeepsTheArtistAloneAndTheLinksFoundByIt() {
+        val song = cutBeforeItsCover()
+        // A link found by the artist alone meanwhile, then the cover, with the artist as it was before.
+        val found = PreparedLink("https://music.youtube.com/watch?v=technologic", exact = true, matchingEnabled = true)
+        store.remember(song.link.url, "YOUTUBE_MUSIC", found)
         val cover = "https://example.com/human-after-all.jpg"
         val updated = store.update(song.link.url, song.metadata.copy(artworkUrl = cover)).single()
         assertEquals("Daft Punk" to cover, updated.metadata.artist to updated.metadata.artworkUrl)
+        assertEquals(mapOf("YOUTUBE_MUSIC" to found), updated.destinationLinks)
+        assertTrue(updated.spotifyWordsOff)
         assertEquals(listOf("Daft Punk"), storedArtists())
-        assertEquals("Daft Punk", HistoryStore(preferences).load().single().metadata.artist)
+        val read = HistoryStore(preferences).load().single()
+        assertEquals(Triple("Daft Punk", mapOf("YOUTUBE_MUSIC" to found), true), Triple(read.metadata.artist, read.destinationLinks, read.spotifyWordsOff))
+    }
+
+    @Test
+    fun aLateUpdateNamingAnotherArtistWithTheWordsKeepsTheArtistAlone() {
+        val song = cutBeforeItsCover()
+        val updated = store.update(song.link.url, song.metadata.copy(artist = "Justice • Recommended for you", album = "Cross")).single()
+        assertEquals("Daft Punk" to "Cross", updated.metadata.artist to updated.metadata.album)
+        assertTrue(updated.spotifyWordsOff)
+        assertEquals(listOf("Daft Punk"), storedArtists())
+    }
+
+    @Test
+    fun aCoverFoundOnceTheWordsAreForgottenKeepsTheArtistAlone() {
+        val song = cutBeforeItsCover()
+        // Words of more languages than are kept are believed since, so these are forgotten.
+        (1..8).forEach { believe("Words $it") }
+        assertFalse("Recommended for you" in words.known())
+        val cover = "https://example.com/human-after-all.jpg"
+        assertEquals("Daft Punk", store.update(song.link.url, song.metadata.copy(artworkUrl = cover)).single().metadata.artist)
+        assertEquals(listOf("Daft Punk"), storedArtists())
     }
 
     @Test

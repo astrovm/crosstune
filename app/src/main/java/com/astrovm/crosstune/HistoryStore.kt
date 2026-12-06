@@ -24,7 +24,7 @@ internal data class HistoryEntry(
     /** Whether Spotify's words were taken off its artist: they're taken off once, whatever words are known later. */
     val spotifyWordsOff: Boolean = false,
     /**
-     * The app that played a song saved by its name, by package, as its recording says; null when none did, as for one
+     * The app that played a song saved by its name, by package, as it followed it or as its recording says; null when none did, as for one
      * Shazam heard or one typed. A song saved before Crosstune kept it is [PLAYED_BY_UNKNOWN].
      */
     val playedBy: String? = null
@@ -56,7 +56,8 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
     }
 
     fun add(entry: HistoryEntry): List<HistoryEntry> {
-        // Only songs Spotify played may have its words taken off, as only its player says them.
+        // Only songs Spotify played may have its words taken off, as only its player says them. Saved with no app named,
+        // e.g. the player's song from its card, its recording still names the app, when the player gave one.
         val played = entry.metadata.recordingId?.substringBefore(':', "")?.ifEmpty { null }
         val added = if (entry.link.isPlayedSong && entry.playedBy == null) entry.copy(playedBy = played) else entry
         return save((listOf(added) + load().filterNot { it.isSameAs(added) }).take(MAX_ENTRIES))
@@ -99,12 +100,10 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val updated = load().map { entry ->
             if (entry.link.url == sourceUrl) {
                 // A cover lookup may finish with a snapshot taken before the album lookup, or before Spotify's words came
-                // off the artist: then they come off again.
+                // off the artist: the artist stays as it was cut, as the words may be forgotten by then.
                 val latest = metadata.withMissingCatalogueDetails(entry.metadata)
-                entry.copy(
-                    metadata = latest, albumChecked = entry.albumChecked || albumChecked,
-                    spotifyWordsOff = entry.spotifyWordsOff && latest.artist == entry.metadata.artist
-                )
+                val artist = if (entry.spotifyWordsOff) entry.metadata.artist else latest.artist
+                entry.copy(metadata = latest.copy(artist = artist), albumChecked = entry.albumChecked || albumChecked)
             } else {
                 entry
             }
