@@ -1629,7 +1629,8 @@ class ListeningTest {
             .filter { it.queryParameter("track_name") == "Technologic" }
         waitUntil(TIMEOUT_MS) { lyricsAsked().isNotEmpty() && model.uiState.result?.title == "Technologic" }
         assertEquals(listOf("Daft Punk"), lyricsAsked().map { it.queryParameter("artist_name") }.distinct())
-        assertEquals(MusicMetadata("Technologic", "Daft Punk", lengthMs = 284_000), model.uiState.result)
+        // Saved before Crosstune kept which app played it, it still says so.
+        assertEquals(MusicMetadata("Technologic", "Daft Punk", lengthMs = 284_000, playedBy = PLAYED_BY_UNKNOWN), model.uiState.result)
         // Nothing is asked for by the name with the words, by link or YouTube Music's search, and the link found by it
         // isn't opened.
         waitUntil(TIMEOUT_MS) { fake.requestBodies.any { "Technologic" in it } }
