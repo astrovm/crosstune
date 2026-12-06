@@ -2156,6 +2156,21 @@ class MainActivityTest {
         assertTrue(recent.load().single().albumChecked)
     }
 
+    @Test
+    fun aRecentAlbumOpenedInItsOwnAppIsAskedItsEditionOnce() {
+        // Opened on Deezer itself, nothing found is kept after, so only the check itself tells Recent it's done.
+        keepDamnAsBeforeEditionsCounted()
+        prefs().edit().putString("default_target", "DEEZER").commit()
+        fake.handler = { request -> FakeSpotify.html(request, damnAnswer(request)) }
+        launch()
+        repeat(2) {
+            click(string(R.string.history_open, "DAMN."))
+            waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+            assertNotNull(nextStartedActivity())
+        }
+        assertEquals(1, fake.requestedUrls.count { it.toHttpUrl().encodedPath == "/album/39941941" })
+    }
+
     /** What Deezer and TIDAL answered for DAMN. on 2026-12-06, trimmed. */
     private fun damnAnswer(request: Request): String {
         val url = request.url
