@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import golden
 import readingsaudit
 from source_calls import called, declared
-from test_readingsaudit import held_shared, left
+from test_readingsaudit import fake_audit, held_shared, left, write_songs
 
 
 def audit_line(text, built, uni=None, truth=None):
@@ -19,8 +19,8 @@ def audit_line(text, built, uni=None, truth=None):
 
 
 def write_audit(folder, lines):
-    audit = folder / "audit"
-    audit.mkdir()
+    audit = readingsaudit.audit_of(folder)
+    audit.mkdir(parents=True)
     # A title and an artist are in the song, and must not land in the golden file.
     (audit / "t-01.json").write_text(json.dumps({"id": "t-01", "title": "Not A Real Title", "artist": "Not An Artist", "lines": lines}, ensure_ascii=False))
 
@@ -507,7 +507,29 @@ class Golden(unittest.TestCase):
             for step in (lambda: golden.golden(folder, folder.parent / "golden.tsv", []), lambda: golden.hole(folder, [])):
                 with self.assertRaises(SystemExit) as stop:
                     step()
-                self.assertEqual(f"no audit in {folder / 'audit'}", stop.exception.code)
+                self.assertEqual(f"no audit in {readingsaudit.audit_of(folder)}: make it with readingsaudit.py run", stop.exception.code)
+
+    def test_each_checkouts_golden_and_hole_read_the_readings_its_own_run_wrote(self):
+        """Issue #1399: checkout two's run ends after checkout one's, and one's golden still reads one's readings."""
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            # Real folders: a run removes the audits of checkouts that are gone.
+            one, two = folder / "one", folder / "two"
+            one.mkdir()
+            two.mkdir()
+            write_songs(folder, "t-01")
+            # Checkout one reads 日 as it is sung; checkout two's code reads it otherwise.
+            fake, _calls = fake_audit({one: "ひ", two: "か"})
+            with mock.patch.object(readingsaudit, "songcheck", side_effect=fake), mock.patch("builtins.print"):
+                readingsaudit.run(folder, root=one)
+                readingsaudit.run(folder, root=two)
+            for root, rows, right in ((one, [["日", "日", "", "ひ", "日=ひ", "", "", "both"]], 2), (two, [], 0)):
+                dest = folder / f"{root.name}.tsv"
+                with mock.patch("builtins.print") as said:
+                    self.assertEqual(0, golden.golden(folder, dest, [], FakeContexts(APP), 0, None, root=root))
+                    self.assertEqual(0, golden.hole(folder, [dest], FakeContexts(APP), root=root))
+                self.assertEqual(rows, golden_rows(dest))
+                self.assertIn(f"Of {right} right readings", said.call_args_list[-1].args[0])
 
     def test_golden_and_hole_read_the_audit_while_no_run_writes_it(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -570,7 +592,7 @@ class Golden(unittest.TestCase):
             dest = folder / "golden.tsv"
             self.run_golden(folder, dest)
             # The app now reads it another way, and the song is sung that way.
-            (folder / "audit" / "t-01.json").write_text(json.dumps({"id": "t-01", "lines": [
+            (readingsaudit.audit_of(folder) / "t-01.json").write_text(json.dumps({"id": "t-01", "lines": [
                 audit_line("甲乙", [["甲乙", "こういつ"]]),
             ]}, ensure_ascii=False))
             app = lexicon_reader({**WORDS, "甲乙": "こういつ"})

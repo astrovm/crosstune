@@ -51,6 +51,12 @@ internal data class MusicMetadata(
     val releaseType: String? = null
 ) {
     val instrumentalAlbum: String? = album?.takeIf(SongNames::albumOfInstrumentals)
+
+    /**
+     * Which song this is on a screen, to keep what was done for it until another comes: all of it but its cover, which can come
+     * later for the same song. Two recordings of one song, told apart by their player's ids, are two songs.
+     */
+    val identity: MusicMetadata get() = copy(artworkUrl = null)
 }
 
 /** Turns each service's page, oEmbed or API response into [MusicMetadata]. Returns null when unusable. */

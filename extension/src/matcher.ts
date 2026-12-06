@@ -47,12 +47,12 @@ const YOUTUBE_WATCH_URL = "https://www.youtube.com/watch?v=";
 /**
  * Whether a lookup of [type] in [target] can say it isn't there, rather than that it couldn't
  * look. A playlist is someone's own and is never anywhere else; Spotify's search needs an
- * account, so only its songs are found, through ListenBrainz; Amazon Music's pages show nothing
- * without JavaScript, so it has no lookup at all.
+ * account, so only its songs are found, through ListenBrainz; YouTube can open the songs YouTube
+ * Music finds but not its albums or artists. Amazon Music has no lookup at all.
  */
 export function canMatchExactly(target: Service, type: ItemType): boolean {
   if (type === "playlist" || target === "amazonmusic") return false;
-  return !(target === "spotify" && type !== "track");
+  return !((target === "spotify" || target === "youtube") && type !== "track");
 }
 
 /** Whether [name] is one of [metadata]'s artists, e.g. the account an upload is on. */
@@ -487,8 +487,6 @@ function lengthMsOf(text: string): number | undefined {
 async function findOnYouTubeMusic(metadata: Metadata, apis: Apis, watchUrl: string): Promise<string | undefined> {
   const isSong = metadata.type === "track";
   const params = isSong ? YOUTUBE_MUSIC_SONGS : metadata.type === "album" ? YOUTUBE_MUSIC_ALBUMS : YOUTUBE_MUSIC_ARTISTS;
-  // Only songs play on YouTube itself, and it would just be a search for the rest.
-  if (!isSong && watchUrl === YOUTUBE_WATCH_URL) return undefined;
   const items = await apis.youtubeMusicSearch(searchQuery(metadata), params);
   const found: { url: string; lengthMs: number | undefined }[] = [];
   for (const item of items) {

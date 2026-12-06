@@ -165,6 +165,144 @@ ensure_box_image() {
 }
 ensure_box_image
 
+# A shared Podman store can see PIDs from different hosts and PID namespaces. Only this queue, user
+# and process view can tell whether one of its owners is gone. A hostname does not identify that view.
+read -r scope nonce < <(python3 -c 'import hashlib, os, subprocess, sys, uuid
+from pathlib import Path
+view = ""
+if sys.argv[1] == "Linux":
+    try:
+        # NSpid starts in the namespace that mounted procfs. More than one entry
+        # means /proc/<pid> and kill <pid> use different views, even if the numbers match.
+        status = Path("/proc/self/status").read_text()
+        pids = next((line.split()[1:] for line in status.splitlines() if line.startswith("NSpid:")), [])
+        if pids == [str(os.getpid())]:
+            boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+            namespace = os.readlink("/proc/self/ns/pid")
+            view = f"{boot}:{namespace}"
+    except OSError:
+        pass
+else:
+    view = subprocess.check_output(["sysctl", "-n", "kern.bootsessionuuid"], text=True).strip()
+key = f"{view}:{os.getuid()}:{os.path.realpath(sys.argv[2])}"
+print(hashlib.sha256(key.encode()).hexdigest() if view else "unverified", uuid.uuid4().hex)' "$host" "$state")
+
+process_start() {
+    local pid=$1 info
+    local -a fields
+    if [[ $host == Linux ]]; then
+        # Read to EOF, since the parenthesized command name can contain spaces, parentheses and newlines.
+        { IFS= read -r -d '' info || [[ -n ${info:-} ]]; } 2>/dev/null < "/proc/$pid/stat" || return 1
+        read -r -a fields <<< "${info##*) }"
+        # Fields after the command name start at 3. The start time is field 22, in ticks since boot.
+        [[ ${fields[19]:-} =~ ^[0-9]+$ ]] || return 1
+        printf '%s\n' "${fields[19]}"
+    else
+        info=$(TZ=UTC0 LC_ALL=C ps -o lstart= -p "$pid" 2>/dev/null) || return 1
+        info=${info//[[:space:]]/}
+        [[ -n $info ]] || return 1
+        printf '%s\n' "${info//:/_}"
+    fi
+}
+
+owner_gone() {
+    local pid=$1 expected=$2 actual
+    if actual=$(process_start "$pid"); then
+        [[ $actual != "$expected" ]]
+    else
+        # If the process still exists but we could not read its start time, leave its box alone.
+        if kill -0 "$pid" 2>/dev/null; then
+            return 1
+        fi
+        return 0
+    fi
+}
+
+if [[ $scope == unverified ]] || ! started_at=$(process_start "$$"); then
+    # Build as before this cleanup. Do not publish an owner that a trusted reaper could misread.
+    scope=unverified
+    started_at=unknown
+fi
+box_prefix=gradle-box-v2-$scope-
+box_label=io.github.astrovm.crosstune.gradle-box.scope=$scope
+owners=$state/owners/$scope
+# Each run gets its own random suffix, even if two clients share a PID and start time. Podman refuses
+# a duplicate name instead of replacing a live box. Reapers use the exact name, never just its PID.
+box_name=$box_prefix$$-$started_at-$nonce
+
+box_owner_gone() {
+    local name=$1
+    [[ $name == "$box_prefix"* && ${name#"$box_prefix"} =~ ^([1-9][0-9]*)-([a-zA-Z0-9_]+)-[0-9a-f]{32}$ ]] || return 1
+    [[ $# == 1 || ${BASH_REMATCH[1]} == "$2" ]] || return 1
+    owner_gone "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+}
+
+remove_orphaned_box() {
+    if ! podman rm --force --time 0 --ignore "$1" >/dev/null; then
+        echo "gradle-box: cannot remove the orphaned box $1" >&2
+        return 1
+    fi
+}
+
+# A SIGKILL skips the exit trap and the box goes on building (Issue #1408). Keep ownership apart
+# from the ticket, which an older waiter may delete. Check this small directory on every wait.
+reap_owned_boxes() {
+    [[ $scope != unverified ]] || return 0
+    local owned entry name pid current
+    for owned in "$owners"/*; do
+        IFS= read -r name 2>/dev/null < "$owned" || continue
+        entry=${owned##*/}
+        pid=${entry##*.}
+        box_owner_gone "$name" "$pid" || continue
+        remove_orphaned_box "$name" || return 1
+        # Another reaper may have finished first. Do not remove a new ticket or start marker that
+        # has since taken its place, even if the clock moved back and the PID was reused.
+        exec 7>"$state/queue.lock"
+        lock 7
+        if IFS= read -r current 2>/dev/null < "$owned" && [[ $current == "$name" ]]; then
+            rm -f "$state/queue/$entry" "$state/checkouts/$entry" "$owned"
+            kill -0 "$pid" 2>/dev/null || rm -f "$state/started/$pid"
+        fi
+        exec 7>&-
+    done
+}
+
+list_boxes() {
+    # macOS has no timeout(1), and not every Linux timeout kills helpers that keep the pipe open.
+    python3 -c 'import contextlib, os, signal, subprocess, sys
+listing = subprocess.Popen(sys.argv[1:], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, start_new_session=True)
+try:
+    names, _ = listing.communicate(timeout=2)
+except subprocess.TimeoutExpired:
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(listing.pid, signal.SIGKILL)
+    sys.exit(1)
+if listing.returncode:
+    sys.exit(1)
+sys.stdout.buffer.write(names)' "$@"
+}
+
+warned_late_sweep=
+reap_late_boxes() {
+    [[ $scope != unverified ]] || return 0
+    local names name
+    # Podman can create a box after we tried to remove it and cleared its record. The label
+    # travels with the box, so the next attempt to take a slot can find it without that record.
+    # Only ask Podman when the queue lets this waiter through. Do it even under memory pressure,
+    # since the late box may be the reason the machine is under pressure.
+    if ! names=$(list_boxes podman ps --all --filter "label=$box_label" --filter "name=^$box_prefix" --format '{{.Names}}' 2>/dev/null); then
+        if [[ -z $warned_late_sweep ]]; then
+            echo "gradle-box: skipping the late box sweep, Podman listing failed or timed out" >&2
+            warned_late_sweep=1
+        fi
+        return 0
+    fi
+    while IFS= read -r name; do
+        box_owner_gone "$name" || continue
+        remove_orphaned_box "$name" || return 1
+    done <<< "$names"
+}
+
 memory=${GRADLE_BOX_MEMORY:-16}
 limit=${memory}g
 if [[ -z $machine ]]; then
@@ -201,13 +339,13 @@ fi
 
 # A ticket's name sorts by when it asked and ends in who asked, so one left by a killed build can go.
 # Keep the memory ticket readable by older checkouts. Store checkout paths beside it.
-mkdir -p "$state/queue" "$state/checkouts" "$state/started"
+mkdir -p "$state/queue" "$state/checkouts" "$state/started" "$owners"
 # Name and publish in one turn. A later build must not overtake an unpublished earlier ticket.
 exec 7>"$state/queue.lock"
 lock 7
 stamp=$(date +%s%N)
 # A clock step or an equal timestamp must not put a new build before one already published.
-for queued in "$state"/queue/*; do
+for queued in "$state"/queue/* "$owners"/*; do
     [[ -f $queued ]] || continue
     order=${queued##*/}
     order=${order%.*}
@@ -217,6 +355,7 @@ done
 ticket=$state/queue/$stamp.$$
 checkout_ticket=$state/checkouts/${ticket##*/}
 started_ticket=$state/started/${ticket##*.}
+owner_ticket=$owners/${ticket##*/}
 rm -f "$started_ticket"
 for recorded in "$state"/checkouts/*; do
     [[ -f $recorded ]] || continue
@@ -225,18 +364,23 @@ done
 printf '%s\n' "${checkouts[@]}" > "$state/checkouts.$$"
 mv "$state/checkouts.$$" "$checkout_ticket"
 echo "$memory" > "$state/ticket.$$"
+if [[ $scope != unverified ]]; then
+    printf '%s\n' "$box_name" > "$state/owner.$$"
+    mv "$state/owner.$$" "$owner_ticket"
+fi
 mv "$state/ticket.$$" "$ticket"
 exec 7>&-
 sdk_properties=
-trap 'rm -f "$ticket" "$checkout_ticket" "$started_ticket" "$state/started.$$.tmp"; if [[ -n $sdk_properties ]]; then rm -f "$sdk_properties"; fi' EXIT
+trap 'rm -f "$ticket" "$checkout_ticket" "$started_ticket" "$owner_ticket" "$state/started.$$.tmp"; if [[ -n $sdk_properties ]]; then rm -f "$sdk_properties"; fi' EXIT
 
 # How many asked before this build and aren't done, and the memory they asked for, added up. A ticket
 # with nothing in it is from a checkout whose script doesn't write it: that one asked for 16 or less.
 ahead_of_me() {
-    local other asked checkout line recorded started limit count=0 sum=0 overlap=0 waiting=0 cap=$slots
+    local other asked checkout line recorded started limit owned entry count=0 sum=0 overlap=0 waiting=0 cap=$slots
     for other in "$state"/queue/*; do
         [[ $other == "$ticket" || $other > "$ticket" ]] && continue
-        if kill -0 "${other##*.}" 2>/dev/null; then
+        # If a newer owner dies after the sweep, keep its place until the next sweep removes its box.
+        if [[ -f $owners/${other##*/} ]] || kill -0 "${other##*.}" 2>/dev/null; then
             asked=$(head -n 1 "$other" 2>/dev/null) || continue
             [[ $asked =~ ^[0-9]+$ ]] || asked=16
             count=$((count + 1))
@@ -261,6 +405,14 @@ ahead_of_me() {
             done < <(cat "$recorded" 2>/dev/null)
         else
             rm -f "$other" "$state/checkouts/${other##*/}" "$state/started/${other##*.}"
+        fi
+    done
+    # An older waiter may have dropped a ticket since the sweep. A box the line can no longer
+    # count must finish or be reaped before this build starts.
+    for owned in "$owners"/*; do
+        entry=${owned##*/}
+        if [[ -f $owned && $entry < ${ticket##*/} && ! -f $state/queue/$entry ]]; then
+            waiting=1
         fi
     done
     echo "$count $sum $overlap $waiting $cap"
@@ -293,12 +445,16 @@ take_a_slot() {
 
 said=
 while :; do
+    reap_owned_boxes
     read -r ahead asked_ahead overlap waiting cap < <(ahead_of_me)
     lately=$(stalled avg10)
     # The first in line always fits, as nothing is ahead of it.
     fits=$((!overlap && !waiting && ahead < cap && (ahead == 0 || asked_ahead + memory <= budget)))
-    if ((fits && lately <= stall_limit)) && take_a_slot; then
-        break
+    if ((fits)); then
+        reap_late_boxes
+        if ((lately <= stall_limit)) && take_a_slot; then
+            break
+        fi
     fi
     if ((overlap)); then
         why="a checkout is already in use, $ahead ahead of you"
@@ -339,9 +495,12 @@ bytes() {
 if [[ -d $seed/wrapper && ! -d $home/wrapper ]]; then
     copy "$seed/wrapper" "$home/wrapper"
 fi
-box=(--rm "${platform[@]+"${platform[@]}"}" --cpus "$cpus" --memory "$limit" --memory-swap "$limit"
+box=(--rm --name "$box_name" "${platform[@]+"${platform[@]}"}" --cpus "$cpus" --memory "$limit" --memory-swap "$limit"
     -v "$root:$root" -v "$sdk:$sdk:ro" -v "$home:$home"
     -w "$root" -e "ANDROID_HOME=$sdk" -e "GRADLE_USER_HOME=$home")
+if [[ $scope != unverified ]]; then
+    box+=(--label "$box_label")
+fi
 # So the box can tell how the machine runs amd64 (in-box.sh). Under Rosetta each Java process's threads also take
 # malloc arenas of their own, which Gradle on an M1 filled with 1.4 GiB. With two arenas the daemon's peak during R8
 # was 4.5 GiB in one run, where three runs without them had 5.2 to 5.7 GiB, in the same time, and the unit tests ran
@@ -419,7 +578,25 @@ run=(bash "$root/scripts/gradle-box/in-box.sh" "${run[@]}")
 child=
 stopped=
 trap 'stopped=1; [[ -z $child ]] || kill -TERM "$child" 2>/dev/null || true' INT TERM
-nice -n 10 podman run "${box[@]}" "$image" "${run[@]}" &
+launch=(nice -n 10)
+if [[ $host == Linux ]]; then
+    # The Podman client must not create a box after a killed shell's owner record is reaped.
+    # Check the parent after arming PR_SET_PDEATHSIG, in case it already died before prctl.
+    # Exec keeps the same PID, so the shell still forwards a stop directly to Podman.
+    # A system that refuses prctl (a seccomp policy) still builds, with the late-box window
+    # the Mac has (Issue #1442), rather than not at all. It still checks the parent, so a
+    # shell that died before this line starts no box. BASHPID, not $$: the parent is the
+    # shell that runs this line, which is $$ only outside a subshell.
+    launch+=(python3 -c 'import ctypes, os, signal, sys
+PR_SET_PDEATHSIG = 1
+libc = ctypes.CDLL(None, use_errno=True)
+if libc.prctl(PR_SET_PDEATHSIG, ctypes.c_ulong(signal.SIGKILL), 0, 0, 0) != 0:
+    print(f"gradle-box: Podman runs without a parent-death signal: {os.strerror(ctypes.get_errno())}", file=sys.stderr)
+if os.getppid() != int(sys.argv[1]):
+    sys.exit(128 + signal.SIGKILL)
+os.execvp(sys.argv[2], sys.argv[2:])' "$BASHPID")
+fi
+"${launch[@]}" podman run "${box[@]}" "$image" "${run[@]}" &
 child=$!
 [[ -z $stopped ]] || kill -TERM "$child" 2>/dev/null || true
 # A stop ends the wait early, with 128 and the signal: while the build still runs, wait again for its own code.

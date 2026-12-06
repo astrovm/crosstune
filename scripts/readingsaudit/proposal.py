@@ -22,6 +22,8 @@ BUILD_INPUTS = (
 )
 GENERATOR_INPUTS = (
     *READING_SOURCES,
+    # Written by the same remake, but no reading comes from it: an input to the snapshot, not to the readings digest.
+    "app/src/main/resources/com/astrovm/crosstune/jmdict-meanings.txt",
     *BUILD_INPUTS,
     ".gitattributes",
     ".github/workflows/jmdict.yml",
