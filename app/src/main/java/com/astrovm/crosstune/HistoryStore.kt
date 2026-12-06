@@ -165,8 +165,7 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
                         .putOpt("retry", prepared.retry?.toJson()))
                 }
             })
-            .apply { if (entry.spotifyWordsOff) put("spotifyWordsOff", true) }
-            .apply { if (entry.link.isPlayedSong) put("playedBy", entry.playedBy.orEmpty()) }
+            .withSpotifysWordsOf(entry)
 
     private fun JSONObject.toEntry(): HistoryEntry? {
         val type = ItemType.entries.firstOrNull { it.name == optString("type") } ?: return null
@@ -256,6 +255,12 @@ private fun HistoryEntry.withoutRecommended(words: Set<String>): HistoryEntry {
     val alone = withoutRecommended(metadata.artist, words)
     if (alone == metadata.artist) return this
     return copy(metadata = metadata.copy(artist = alone), destinationLinks = emptyMap(), spotifyWordsOff = true)
+}
+
+/** Whether Spotify's words came off [entry], and what played a song saved by its name, "" for no app. */
+private fun JSONObject.withSpotifysWordsOf(entry: HistoryEntry): JSONObject = apply {
+    if (entry.spotifyWordsOff) put("spotifyWordsOff", true)
+    if (entry.link.isPlayedSong) put("playedBy", entry.playedBy.orEmpty())
 }
 
 /** What played a song saved before Crosstune kept it: it may have been Spotify. */
