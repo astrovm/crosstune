@@ -63,19 +63,26 @@ export function spotify(html: string, type: ItemType): Metadata | null {
         : "";
   const lengthMs = num(entity["duration"]);
   if (type === "album") {
-    const explicit = spotifyExplicit(list(entity["trackList"]));
+    const explicit = spotifyExplicit(entity["trackList"]);
     return explicit === undefined ? { title, artist, type } : { title, artist, type, explicit };
   }
   return type === "track" && lengthMs > 0 ? { title, artist, type, lengthMs } : { title, artist, type };
 }
 
+/** How many songs Spotify's embed page lists at most. */
+const SPOTIFY_EMBED_SONGS = 100;
+
 /**
  * Whether an album on Spotify's embed page is its explicit edition, by its songs: Spotify calls the album itself not
- * explicit even when it is, as DAMN.'s explicit edition, 13 of whose 14 songs it calls explicit. With no songs listed,
- * it doesn't say.
+ * explicit even when it is, as DAMN.'s explicit edition, 13 of whose 14 songs it calls explicit. One explicit song says
+ * it is. That none is says it isn't only when the page lists them all and says of each: it lists 100 at most (The
+ * Complete Stevie Wonder's 579, 2026-12-06). The app also has the album page's count; a browser isn't given it.
  */
-function spotifyExplicit(songs: unknown[]): boolean | undefined {
-  return songs.length === 0 ? undefined : songs.some((song) => obj(song)?.["isExplicit"] === true);
+function spotifyExplicit(trackList: unknown): boolean | undefined {
+  const said = list(trackList).map((song) => obj(song)?.["isExplicit"]);
+  if (said.includes(true)) return true;
+  const whole = said.length > 0 && said.length < SPOTIFY_EMBED_SONGS && said.every((explicit) => typeof explicit === "boolean");
+  return whole ? false : undefined;
 }
 
 // Video titles often carry release noise such as "(Official Video)" or "[Lyrics]".
@@ -272,7 +279,8 @@ export function deezer(answer: unknown, type: ItemType): Metadata | null {
   if (type === "album") {
     // An album says which edition it is, and its barcode, which finds that edition on TIDAL.
     const explicit = json["explicit_lyrics"];
-    const upc = str(json["upc"]).trim();
+    // Only as text, as a number would have lost a barcode's leading zeros.
+    const upc = typeof json["upc"] === "string" ? json["upc"].trim() : "";
     return { title, artist, type, ...(typeof explicit === "boolean" ? { explicit } : {}), ...(upc === "" ? {} : { upc }) };
   }
   return { title, artist, type, ...(type === "track" && length > 0 ? { lengthMs: length * 1000 } : {}) };
