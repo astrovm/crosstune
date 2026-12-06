@@ -797,6 +797,15 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.matches(changedCall(assets, file, "milkdropTextures", "(Landroid/content/Context;)Ljava/io/File;", close)));
         assertFalse(AppMutationExclusions.matches(changedCall(assets, file, "milkdropPresets", "(Landroid/content/res/AssetManager;)Ljava/util/List;", close)));
         assertFalse(AppMutationExclusions.matches(changedCall(assets, file, "milkdropTextures", "(Landroid/content/Context;)Ljava/io/File;", "removed call to kotlin/io/ByteStreamsKt::copyTo$default")));
+        // Of the four closes on the line that copies a texture, only the file's on a copy that fails midway is left out:
+        // the file's on a copy that ends (179), and the asset's either way (209, 224), are seen by MilkdropTest.
+        Location textures = Location.location(ClassName.fromString(assets), "milkdropTextures", "(Landroid/content/Context;)Ljava/io/File;");
+        for (int index : new int[] {179, 194, 209, 224}) {
+            MutationDetails mutation = new MutationDetails(new MutationIdentifier(textures, index, "VOID_METHOD_CALLS"), file, close, 310, 0);
+            assertEquals("index " + index, index == 194, AppMutationExclusions.ignore(mutation));
+        }
+        MutationDetails elsewhere = new MutationDetails(new MutationIdentifier(textures, 194, "VOID_METHOD_CALLS"), file, close, 311, 0);
+        assertFalse(AppMutationExclusions.matches(elsewhere));
     }
 
     @Test

@@ -218,6 +218,7 @@ final class AppMutationExclusions {
         place("MetadataParsers.kt", "MetadataParsers", "beforeItInJapanese", 663, 665, "val dash = artistSeparator(title).takeIf { it > 0 } ?: retur", "val artist = first.indexOfFirst(::japanese).takeIf { it > 0 "),
         place("Milkdrop.kt", "MilkdropBehind", "onVisibilityAggregated", 950, "super.onVisibilityAggregated(isVisible)"),
         place("Milkdrop.kt", "MilkdropBehind", "surfaceCreated$lambda$0", 931, "val drawing = GlThread(surface, renderer, frames = FrameSize"),
+        place("Milkdrop.kt", "MilkdropKt", "milkdropTextures", 310, "context.assets.open(\"$TEXTURES/$name\").use { input -> File(dir, n"),
         place("Milkdrop.kt", "MilkdropView", "onVisibilityAggregated", 903, "super.onVisibilityAggregated(isVisible)"),
         place("Milkdrop.kt", "NativeMilkdrop", "close", 147, "nativeDestroy(instance)"),
         place("Milkdrop.kt", "NativeMilkdrop", "draw", 92, "override fun draw() = nativeDraw(instance)"),
@@ -438,7 +439,8 @@ final class AppMutationExclusions {
             // Shizuku never has the root flag. A true flag would choose the wrong setup path.
             case "ShizukuShell.kt" -> rootFlag(mutation, method, change, "com/astrovm/crosstune/ShizukuShell", false);
             case "SongRecognizers.kt" -> recognizerWiring(mutation, method, change);
-            case "Milkdrop.kt" -> visualVisibilityWiring(mutation, method, change) || projectMCall(mutation, method, change);
+            case "Milkdrop.kt" -> visualVisibilityWiring(mutation, method, change) || projectMCall(mutation, method, change) ||
+                copyCutShort(mutation, method, change);
             // The framework's tile callback is empty. The calls that open lyrics or paste a link are tested.
             case "LyricsTileService.kt", "ClipboardTileService.kt" -> change.equals(CALL + "android/service/quicksettings/TileService::onClick");
             // At an anchor's own letter, the anchors on either side give that anchor's time; `after == 0` is checked first.
@@ -613,6 +615,15 @@ final class AppMutationExclusions {
             case "com/astrovm/crosstune/MilkdropBehind" -> change.equals(CALL + "android/view/SurfaceView::onVisibilityAggregated");
             default -> false;
         };
+    }
+
+    private static boolean copyCutShort(MutationDetails mutation, String method, String change) {
+        // The texture file's close when a copy into it fails midway, as a full disk does on a phone. On the computer the
+        // tests run on, no file the app may make fails a write once it's open: a test that can't make the file never
+        // gets here, and one that can always writes it whole. The close on a copy that ends, and the asset's close
+        // either way, stay in scope, and MilkdropTest sees them.
+        return mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MilkdropKt") && method.equals("milkdropTextures") &&
+            mutation.getLineNumber() == 310 && mutation.getFirstIndex() == 194 && change.equals(CALL + "kotlin/io/CloseableKt::closeFinally");
     }
 
     private static boolean projectMCall(MutationDetails mutation, String method, String change) {
