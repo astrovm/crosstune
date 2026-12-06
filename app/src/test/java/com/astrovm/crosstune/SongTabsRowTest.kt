@@ -1,17 +1,21 @@
 package com.astrovm.crosstune
 
 import android.app.Application
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,7 +25,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The tabs of the sheet about the song where their words have room: on a common phone at the usual font they share
- * the row in thirds, starting with the sheet's words, as they did before a word too wide for its third could widen its tab.
+ * the row in thirds, starting with the sheet's words, over a line that keeps to the sheet's margins, as they did before
+ * a word too wide for its third could widen its tab.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -40,10 +45,14 @@ class SongTabsRowTest {
 
     private fun tab(tab: SongTab) = composeRule.onNode(hasText(string(tab.label)) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
 
-    private fun thirds(widthDp: Int) {
+    private fun openSheet() {
         composeRule.setContent { CrosstuneTheme { LyricsScreen(state, ScreenActions()) } }
         composeRule.onNode(hasContentDescription(string(R.string.lyrics_about_song))).performClick()
         composeRule.waitForIdle()
+    }
+
+    private fun thirds(widthDp: Int) {
+        openSheet()
         val tabs = SongTab.entries.map { tab(it).fetchSemanticsNode() }
         val room = with(composeRule.density) { (widthDp.dp - 48.dp).toPx() }
         val start = with(composeRule.density) { 24.dp.toPx() }
@@ -64,4 +73,21 @@ class SongTabsRowTest {
     @Test
     @Config(qualifiers = "ja-w411dp-h891dp")
     fun inJapaneseTheTabsShareTheRowInThirds() = thirds(411)
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    fun aLineUnderTheTabsKeepsToTheMargins() {
+        openSheet()
+        val last = tab(SongTab.ARTIST).fetchSemanticsNode()
+        val sheet = composeRule.onNode(isDialog()).captureToImage().asAndroidBitmap()
+        // The line is along the bottom of the row; the last tab, not shown, has no mark of its own over it.
+        val line = (last.positionInRoot.y + last.size.height - 1).toInt()
+        val end = (last.positionInRoot.x + last.size.width).toInt()
+        val gap = with(composeRule.density) { 4.dp.roundToPx() }
+        val under = sheet.getPixel(end - gap, line)
+        val over = sheet.getPixel(end - gap, line - gap)
+        val beside = sheet.getPixel(end + gap, line)
+        assertNotEquals("a line runs under the tabs", over, under)
+        assertEquals("the line stops at the sheet's margin", over, beside)
+    }
 }
