@@ -2222,7 +2222,8 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { barShown() }
         // Found by its name, the song leaves the box empty, yet still closes.
         click("A Song")
-        composeRule.onNodeWithTag(RESULT_TAG).assertExists()
+        // Its card waits on a cover it has none of, asked of the fake network on a thread of its own.
+        waitUntil(TIMEOUT_MS) { composeRule.onAllNodesWithTag(RESULT_TAG).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(barShown())
         composeRule.onAllNodes(hasSetTextAction())[0].performTextInput("Other Song")
         composeRule.waitForIdle()
@@ -7108,6 +7109,20 @@ class ListeningTest {
         val other = kept.filter { it.title == "Other" }
         assertEquals(listOf("さんほんのはな", "さんほんのき", "まちのさんほん", "さんほん"), other.map { it.reading })
         assertTrue(other.all { readWith(it.text, "Other") == null })
+    }
+
+    @Test
+    fun aKeptLineReadWithVersion32ReadsItsFullWidthNumberAgainOnStartup() {
+        prefs().edit().putString(
+            "saved_lines",
+            """[{"text":"２１人","reading":"にひとり","romanized":"ni hitori","title":"Demo","artist":"Band","ruby":[["２","に"],["１人","ひとり"]],"readWith":32}]"""
+        ).commit()
+        launch()
+        waitUntil(TIMEOUT_MS) { SavedLinesStore(prefs()).load().single().romanized == "21nin" }
+        val kept = SavedLinesStore(prefs()).load().single()
+        assertEquals("21にん", kept.reading)
+        assertEquals(listOf(Ruby("２１"), Ruby("人", "にん")), kept.ruby.orEmpty().map { it.copy(by = null) })
+        assertEquals(Readings.VERSION, readWith("２１人", "Demo"))
     }
 
     @Test
