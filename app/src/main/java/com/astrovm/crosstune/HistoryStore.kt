@@ -24,7 +24,7 @@ internal data class HistoryEntry(
     /** Whether Spotify's words were taken off its artist: they're taken off once, whatever words are known later. */
     val spotifyWordsOff: Boolean = false,
     /**
-     * The app that played a song saved by its name, by package, as it followed it or as its recording says; null when none did, as for one
+     * The app that played a song saved by its name, by package, as the song says; null when none did, as for one
      * Shazam heard or one typed. A song saved before Crosstune kept it is [PLAYED_BY_UNKNOWN].
      */
     val playedBy: String? = null
@@ -56,10 +56,9 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
     }
 
     fun add(entry: HistoryEntry): List<HistoryEntry> {
-        // Only songs Spotify played may have its words taken off, as only its player says them. Saved with no app named,
-        // e.g. the player's song from its card, its recording still names the app, when the player gave one.
-        val played = entry.metadata.recordingId?.substringBefore(':', "")?.ifEmpty { null }
-        val added = if (entry.link.isPlayedSong && entry.playedBy == null) entry.copy(playedBy = played) else entry
+        // Only songs Spotify played may have its words taken off, as only its player says them: the song says which app
+        // played it, whichever way it got here.
+        val added = entry.copy(playedBy = entry.metadata.playedBy.takeIf { entry.link.isPlayedSong })
         return save((listOf(added) + load().filterNot { it.isSameAs(added) }).take(MAX_ENTRIES))
     }
 

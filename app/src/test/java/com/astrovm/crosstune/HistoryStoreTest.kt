@@ -574,7 +574,7 @@ class HistoryStoreTest {
     /** A song saved by its name, as Crosstune saves one [app] played, or one Shazam heard or one typed when null. */
     private fun played(title: String, artist: String, app: String?): HistoryEntry {
         val url = searchFor(title.replace(" ", "%20"), artist)
-        return HistoryEntry(MusicLink(null, ItemType.TRACK, url, url), MusicMetadata(title, artist, recordingId = app?.let { "$it:$title" }))
+        return HistoryEntry(MusicLink(null, ItemType.TRACK, url, url), MusicMetadata(title, artist, playedBy = app))
     }
 
     @Test

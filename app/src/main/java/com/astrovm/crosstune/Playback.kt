@@ -1371,7 +1371,8 @@ internal class MediaSessionPlayback(
         return Heard.Song(named.copy(
             artworkUrl = artwork,
             url = uri?.takeIf(String::isNotBlank) ?: id?.takeIf { MusicLinks.parse(it) is LinkInput.Link },
-            recordingId = RecordingKey.playing(controller.packageName, id, duration)
+            recordingId = RecordingKey.playing(controller.packageName, id, duration),
+            playedBy = controller.packageName
         ), appleMusicId = null, offsetMs = clock?.positionMs, startedAtMs = clock?.atMs, app = controller.packageName, speed = clock?.speed ?: 1f, ad = follows?.ad == true)
     }
 
