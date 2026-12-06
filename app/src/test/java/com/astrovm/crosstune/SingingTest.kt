@@ -142,13 +142,13 @@ class SingingTest {
         composeRule.waitUntil(TIMEOUT_MS) { shadowOf(android.os.Looper.getMainLooper()).idle(); condition() }
 
     /** LRCLIB has the six lines, three seconds apart or at [times] seconds, timed for a recording [seconds] long, when it says. */
-    private fun lyricsTimedFor(seconds: Int?, times: List<Int> = lines.indices.map { it * 3 }) {
+    private fun lyricsTimedFor(seconds: Int?, times: List<Int> = lines.indices.map { it * 3 }, song: MusicMetadata = MusicMetadata("Demo", "Band")) {
         val synced = lines.zip(times) { line, at -> "[%02d:%02d.00] %s".format(at / 60, at % 60, line) }.joinToString("\n")
         val duration = seconds?.let { "\"duration\":$it," }.orEmpty()
         fake.handler = { request ->
             FakeSpotify.html(
                 request,
-                if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band",$duration"syncedLyrics":"$synced"}]"""
+                if (request.url.host == "lrclib.net") """[{"trackName":"${song.title}","artistName":"${song.artist}",$duration"syncedLyrics":"$synced"}]"""
                 else """{"title":"Demo","author_name":"Band"}"""
             )
         }
@@ -744,24 +744,100 @@ class SingingTest {
     }
 
     @Test
-    fun leavingLyricsWinsOverALateSpeechModelFailure() = withPendingSpeechModelDownload { download ->
+    fun leavingLyricsWinsOverALateSpeechModelFailure() = leavingLyricsBeforeTheSpeechModelFinishes(succeeded = false)
+
+    @Test
+    fun leavingLyricsWinsOverALateSpeechModelSuccess() = leavingLyricsBeforeTheSpeechModelFinishes(succeeded = true)
+
+    private fun leavingLyricsBeforeTheSpeechModelFinishes(succeeded: Boolean) = withPendingSpeechModelDownload { download ->
+        assertLateDownloadLeavesTheScreenAlone(download, succeeded, leaveLyricsForSpeechModelDownload())
+        assertNull(model().uiState.lyricsFor)
+    }
+
+    private fun leaveLyricsForSpeechModelDownload(): SemanticsNodeInteraction {
         composeRule.runOnIdle { model().dismissLyrics() }
         val label = app.getString(R.string.lyrics_button)
         val lyrics = hasText(label) or hasContentDescription(label)
-        assertLateDownloadLeavesTheScreenAlone(download, false, composeRule.onAllNodes(lyrics)[0])
+        return composeRule.onAllNodes(lyrics)[0]
+    }
+
+    @Test
+    fun changingSongsWinsOverALateSpeechModelFailure() = changingSongsBeforeTheSpeechModelFinishes(succeeded = false)
+
+    @Test
+    fun changingSongsWinsOverALateSpeechModelSuccess() = changingSongsBeforeTheSpeechModelFinishes(succeeded = true)
+
+    private fun changingSongsBeforeTheSpeechModelFinishes(succeeded: Boolean) = withPendingSpeechModelDownload { download ->
+        val next = changeSongWhileTheSpeechModelDownloads()
+        assertLateDownloadLeavesTheScreenAlone(download, succeeded, composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button)))
+        assertEquals(next, model().uiState.lyricsFor)
+    }
+
+    private fun changeSongWhileTheSpeechModelDownloads(): MusicMetadata {
+        val next = MusicMetadata("Next", "Other band")
+        composeRule.runOnIdle {
+            lyricsTimedFor(null, song = next)
+            playback.onThePhone = Heard.Song(next, null)
+            playback.playing.value = null
+        }
+        waitUntil { model().uiState.lyricsFor == next && model().uiState.lyricLines.size == lines.size }
+        return next
+    }
+
+    private fun hearTheNextSongBeforeTheSpeechModelFinishes(download: ModelDownload): MusicMetadata {
+        val next = changeSongWhileTheSpeechModelDownloads()
+        val heard = singing.hears
+        plays()
+        // The fake returns null directly when it misses the model, without calling its answer.
+        waitUntil { singing.hears > heard }
+        composeRule.waitForIdle()
+        assertFalse(download.finished.isCompleted)
+        assertNull(model().uiState.singingModel)
+        return next
+    }
+
+    @Test
+    fun aNewSongCanOfferTheSpeechModelAfterTheOldDownloadFails() = withPendingSpeechModelDownload { download ->
+        val next = hearTheNextSongBeforeTheSpeechModelFinishes(download)
+        composeRule.runOnIdle { download.result.complete(false) }
+        waitUntil { download.finished.isCompleted }
+        composeRule.waitForIdle()
+        assertEquals(next, model().uiState.lyricsFor)
+        assertEquals(ModelOffer.MISSING, model().uiState.singingModel)
+        assertTrue(shown(R.string.singing_model_download))
+        assertFalse(shown(R.string.singing_model_failed))
+    }
+
+    @Test
+    fun aNewSongDoesNotOfferTheSpeechModelAfterTheOldDownloadSucceeds() = withPendingSpeechModelDownload { download ->
+        val next = hearTheNextSongBeforeTheSpeechModelFinishes(download)
+        assertLateDownloadLeavesTheScreenAlone(download, true, composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button)))
+        assertEquals(next, model().uiState.lyricsFor)
+    }
+
+    @Test
+    fun leavingTheNewSongClearsItsWaitingSpeechModelOffer() = withPendingSpeechModelDownload { download ->
+        hearTheNextSongBeforeTheSpeechModelFinishes(download)
+        assertLateDownloadLeavesTheScreenAlone(download, false, leaveLyricsForSpeechModelDownload())
         assertNull(model().uiState.lyricsFor)
     }
 
     @Test
-    fun changingSongsWinsOverALateSpeechModelFailure() = withPendingSpeechModelDownload { download ->
-        val next = MusicMetadata("Next", "Other band")
-        composeRule.runOnIdle {
-            playback.onThePhone = Heard.Song(next, null)
-            playback.playing.value = null
-        }
-        waitUntil { model().uiState.lyricsFor == next }
-        assertLateDownloadLeavesTheScreenAlone(download, false, composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button)))
-        assertEquals(next, model().uiState.lyricsFor)
+    fun recreatingLyricsKeepsTheRunningSpeechModelDownload() = withPendingSpeechModelDownload { download ->
+        val before = model()
+        val song = before.uiState.lyricsFor
+        controller = checkNotNull(controller).recreate()
+        composeRule.waitForIdle()
+        assertEquals(before, model())
+        assertEquals(song, model().uiState.lyricsFor)
+        assertEquals(ModelOffer.FETCHING, model().uiState.singingModel)
+        composeRule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate)).assertExists()
+        assertFalse(shown(R.string.singing_model_download))
+        assertEquals(1, singing.fetches)
+        composeRule.runOnIdle { download.result.complete(false) }
+        waitUntil { shown(R.string.singing_model_failed) }
+        assertTrue(shown(R.string.singing_model_download))
+        assertEquals(1, singing.fetches)
     }
 
     @Test
