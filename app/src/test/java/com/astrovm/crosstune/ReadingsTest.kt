@@ -702,8 +702,7 @@ class ReadingsTest {
         "例のかどいつも曲がる" to ("ree no kado itsumo magaru" to "例=例|の=の|かど=かど|いつも=いつも|曲がる=曲がる"),
         "君のかどいつも曲がる" to ("kimi no kado itsumo magaru" to "君=君|の=の|かど=かど|いつも=いつも|曲がる=曲がる"),
         "君のかどいつも 曲がる" to ("kimi no kado itsumo magaru" to "君=君|の=の|かど=かど|いつも=いつも|曲がる=曲がる"),
-        "駅のかどいつも曲がる" to ("eki no kado itsumo magaru" to "駅=駅|の=の|かど=かど|いつも=いつも|曲がる=曲がる"),
-        "机のかどいつも痛い" to ("tsukue no kado itsumo itai" to "机=机|の=の|かど=かど|いつも=いつも|痛い=痛い")
+        "駅のかどいつも曲がる" to ("eki no kado itsumo magaru" to "駅=駅|の=の|かど=かど|いつも=いつも|曲がる=曲がる")
     ))
 
     @Test
@@ -713,11 +712,8 @@ class ReadingsTest {
         "それ君のかどいつも聞く" to ("sore kimi no ka doitsu mo kiku" to "それ=それ|君=君|の=の|か=か|どいつ=どいつ|も=も|聞く=聞く"),
         "誰のかどいつも知りたがる" to ("dare no ka doitsu mo shiritagaru" to "誰=誰|の=の|か=か|どいつ=どいつ|も=も|知りたがる=知る"),
         "何のかどいつもわからない" to ("nan no ka doitsu mo wakaranai" to "何=何|の=の|か=か|どいつ=どいつ|も=も|わからない=わかる"),
-        // A question verb also works after a noun other than a pronoun, and a pronoun can stand without one.
+        // A question verb also works after a noun other than a pronoun.
         "兄のかどいつも聞く" to ("ani no ka doitsu mo kiku" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|聞く=聞く"),
-        "これは君のかどいつも笑う" to ("kore wa kimi no ka doitsu mo warau" to "これ=これ|は=は|君=君|の=の|か=か|どいつ=どいつ|も=も|笑う=笑う"),
-        "君のかどいつも" to ("kimi no ka doitsu mo" to "君=君|の=の|か=か|どいつ=どいつ|も=も"),
-        "お前のかどいつも痛い" to ("omae no ka doitsu mo itai" to "お前=お前|の=の|か=か|どいつ=どいつ|も=も|痛い=痛い"),
         "するのかどうか" to ("suru no ka doo ka" to "する=する|の=の|か=か|どう=どう|か=か")
     ))
 
@@ -725,7 +721,16 @@ class ReadingsTest {
     fun aCornerKeepsItsukaAsOneWord() = assertReadsInBothModes(listOf(
         "このかどいつか曲がる" to ("kono kado itsuka magaru" to "この=この|かど=かど|いつか=いつか|曲がる=曲がる"),
         "駅のかどいつか曲がる" to ("eki no kado itsuka magaru" to "駅=駅|の=の|かど=かど|いつか=いつか|曲がる=曲がる"),
+        "君のかどいつか曲がる" to ("kimi no kado itsuka magaru" to "君=君|の=の|かど=かど|いつか=いつか|曲がる=曲がる"),
         "あのかどいつか" to ("ano kado itsuka" to "あの=あの|かど=かど|いつか=いつか")
+    ))
+
+    @Test
+    fun itsukaStaysWithAnOwnerEvenWithoutACornerClue() = assertReadsInBothModes(listOf(
+        "君のかどいつか" to ("kimi no ka do itsuka" to "君=君|の=の|か=か|ど=ど|いつか=いつか"),
+        "君のかどいつか見た" to ("kimi no ka do itsuka mita" to "君=君|の=の|か=か|ど=ど|いつか=いつか|見た=見る"),
+        "誰のかどいつか分かる" to ("dare no ka do itsuka wakaru" to "誰=誰|の=の|か=か|ど=ど|いつか=いつか|分かる=分かる"),
+        "これは君のかどいつか聞く" to ("kore wa kimi no ka do itsuka kiku" to "これ=これ|は=は|君=君|の=の|か=か|ど=ど|いつか=いつか|聞く=聞く")
     ))
 
     @Test
@@ -739,19 +744,52 @@ class ReadingsTest {
     fun aCornerClueCanFollowAnAdverbOrParticlePhrase() = assertReadsInBothModes(listOf(
         "君のかどいつも右に曲がる" to ("kimi no kado itsumo migi ni magaru" to "君=君|の=の|かど=かど|いつも=いつも|右=右|に=に|曲がる=曲がる"),
         "君のかどいつもすぐ曲がる" to ("kimi no kado itsumo sugu magaru" to "君=君|の=の|かど=かど|いつも=いつも|すぐ=すぐ|曲がる=曲がる"),
-        "兄のかどいつもすぐ聞く" to ("ani no ka doitsu mo sugu kiku" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|すぐ=すぐ|聞く=聞く"),
-        // 痛い is the first clue. A verb later in the same line does not replace it.
-        "お前のかどいつも痛くて曲がる" to ("omae no ka doitsu mo itakute magaru" to
-            "お前=お前|の=の|か=か|どいつ=どいつ|も=も|痛くて=痛い|曲がる=曲がる")
+        "兄のかどいつもすぐ聞く" to ("ani no ka doitsu mo sugu kiku" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|すぐ=すぐ|聞く=聞く")
     ))
 
     @Test
     fun cornerCluesCrossACommaButNotASentenceEnd() = assertReadsInBothModes(listOf(
         "君のかどいつも、曲がる" to ("kimi no kado itsumo、 magaru" to "君=君|の=の|かど=かど|いつも=いつも|曲がる=曲がる"),
         "兄のかどいつも、聞く" to ("ani no ka doitsu mo、 kiku" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|聞く=聞く"),
-        "君のかどいつも。曲がる" to ("kimi no ka doitsu mo。 magaru" to "君=君|の=の|か=か|どいつ=どいつ|も=も|曲がる=曲がる"),
-        "君のかどいつも\n曲がる" to ("kimi no ka doitsu mo magaru" to "君=君|の=の|か=か|どいつ=どいつ|も=も|曲がる=曲がる"),
-        "兄のかどいつも。聞く" to ("ani no kado itsumo。 kiku" to "兄=兄|の=の|かど=かど|いつも=いつも|聞く=聞く")
+        "君のかどいつも。曲がる" to ("kimi no ka do itsumo。 magaru" to "君=君|の=の|か=か|ど=ど|いつも=いつも|曲がる=曲がる"),
+        "君のかどいつも\n曲がる" to ("kimi no ka do itsumo magaru" to "君=君|の=の|か=か|ど=ど|いつも=いつも|曲がる=曲がる"),
+        "兄のかどいつも。聞く" to ("ani no ka do itsumo。 kiku" to "兄=兄|の=の|か=か|ど=ど|いつも=いつも|聞く=聞く")
+    ))
+
+    @Test
+    fun aClosingQuoteOrParenthesisStopsCornerClues() = assertReadsInBothModes(listOf(
+        "「これ君のかどいつも」曲がる道で聞く" to ("「kore kimi no ka do itsumo」 magaru michi de kiku" to
+            "これ=これ|君=君|の=の|か=か|ど=ど|いつも=いつも|曲がる=曲がる|道=道|で=で|聞く=聞く"),
+        "『これ君のかどいつも』曲がる道で聞く" to ("『kore kimi no ka do itsumo』 magaru michi de kiku" to
+            "これ=これ|君=君|の=の|か=か|ど=ど|いつも=いつも|曲がる=曲がる|道=道|で=で|聞く=聞く"),
+        "（これ君のかどいつも）曲がる道で聞く" to ("（kore kimi no ka do itsumo） magaru michi de kiku" to
+            "これ=これ|君=君|の=の|か=か|ど=ど|いつも=いつも|曲がる=曲がる|道=道|で=で|聞く=聞く"),
+        "「兄のかどいつも」聞く" to ("「ani no ka do itsumo」 kiku" to "兄=兄|の=の|か=か|ど=ど|いつも=いつも|聞く=聞く")
+    ))
+
+    @Test
+    fun potentialAskingVerbsKeepTheQuestionParticle() = assertReadsInBothModes(listOf(
+        "兄のかどいつも聞けない" to ("ani no ka doitsu mo kikenai" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|聞けない=聞ける"),
+        "兄のかどいつも怖くて聞けない" to ("ani no ka doitsu mo kowakute kikenai" to
+            "兄=兄|の=の|か=か|どいつ=どいつ|も=も|怖くて=怖い|聞けない=聞ける"),
+        // IPADIC gives 訊け the base 訊く, unlike 聞ける.
+        "兄のかどいつも訊けない" to ("ani no ka doitsu mo kike nai" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|訊け=訊く|ない=ない"),
+        "兄のかどいつも問えない" to ("ani no ka doitsu mo toenai" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|問えない=問える"),
+        "兄のかどいつも知れない" to ("ani no ka doitsu mo shirenai" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|知れない=知れる")
+    ))
+
+    @Test
+    fun weakOrConflictingCornerCluesKeepTheDictionaryPieces() = assertReadsInBothModes(listOf(
+        "これは兄のかどいつも、曲がる前に聞く" to ("kore wa ani no ka do itsumo、 magaru mae ni kiku" to
+            "これ=これ|は=は|兄=兄|の=の|か=か|ど=ど|いつも=いつも|曲がる=曲がる|前=前|に=に|聞く=聞く"),
+        "君のかどいつも狭くて曲がりにくい" to ("kimi no ka do itsumo semakute magari nikui" to
+            "君=君|の=の|か=か|ど=ど|いつも=いつも|狭くて=狭い|曲がり=曲がる|にくい=にくい"),
+        "お前のかどいつも痛くて曲がる" to ("omae no ka do itsumo itakute magaru" to
+            "お前=お前|の=の|か=か|ど=ど|いつも=いつも|痛くて=痛い|曲がる=曲がる"),
+        "机のかどいつも痛い" to ("tsukue no ka do itsumo itai" to "机=机|の=の|か=か|ど=ど|いつも=いつも|痛い=痛い"),
+        "これは君のかどいつも笑う" to ("kore wa kimi no ka do itsumo warau" to "これ=これ|は=は|君=君|の=の|か=か|ど=ど|いつも=いつも|笑う=笑う"),
+        "君のかどいつも" to ("kimi no ka do itsumo" to "君=君|の=の|か=か|ど=ど|いつも=いつも"),
+        "お前のかどいつも痛い" to ("omae no ka do itsumo itai" to "お前=お前|の=の|か=か|ど=ど|いつも=いつも|痛い=痛い")
     ))
 
     @Test

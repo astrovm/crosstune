@@ -213,56 +213,58 @@ internal object Readings {
         for ((at, piece) in pieces.withIndex()) {
             val last = lastOrNull()
             val rest = last?.takeIf { startsPhrase(lastIndex) }?.let { afterWhichOne(it.surface, piece.surface) }
-            when {
-                // Take かど as the corner when the words around it point to one.
-                (rest == "も" || rest == "か") && last.surface == "ど" && getOrNull(lastIndex - 1)?.surface == "か" &&
-                    cornerFollows(lastIndex - 2, pieces.subList(at + 1, pieces.size)) -> {
+            if (rest == null) {
+                if (piece.surface in setOf("で", "が") && last?.surface == "どいつ") {
+                    add(Piece(piece.surface, piece.surface, "助詞", "格助詞", end = piece.end, reader = Reader.RULES))
+                } else add(piece)
+                continue
+            }
+            val afterKaDo = last.surface == "ど" && getOrNull(lastIndex - 1)?.surface == "か"
+            val reading = if (afterKaDo && rest in setOf("も", "か")) {
+                cornerChoice(lastIndex - 2, rest, pieces.subList(at + 1, pieces.size))
+            } else CornerChoice.QUESTION
+            when (reading) {
+                CornerChoice.CORNER -> {
                     set(lastIndex - 1, Piece("かど", "かど", "名詞", "一般", end = last.end, reader = Reader.RULES))
                     removeAt(lastIndex)
                     add(piece)
                 }
-                rest != null -> {
+                CornerChoice.QUESTION -> {
                     set(lastIndex, Piece("どいつ", "どいつ", "名詞", "代名詞", end = piece.end - rest.length, reader = Reader.RULES))
                     WHICH_ONE_ENDS[rest]?.let { (kind, subkind) -> add(Piece(rest, rest, kind, subkind, end = piece.end, reader = Reader.RULES)) }
                 }
-                piece.surface in setOf("で", "が") && last?.surface == "どいつ" ->
-                    add(Piece(piece.surface, piece.surface, "助詞", "格助詞", end = piece.end, reader = Reader.RULES))
-                else -> add(piece)
+                CornerChoice.DICTIONARY -> add(piece)
             }
         }
     }
 
-    /**
-     * Whether the word at [at], before か, and the words [after] いつも or いつか point to a corner.
-     * IPADIC can tag あの as a filler and a noun's の as another noun.
-     */
-    private fun List<Piece>.cornerFollows(at: Int, after: List<Piece>): Boolean {
-        val before = get(at)
-        if (before.kind == "連体詞" || before.surface == "あの") return true
-        val owner = getOrNull(at - 1)
-        return before.surface == "の" && owner?.isNoun == true && cornerAfterOwner(owner, after)
-    }
+    private enum class CornerChoice { CORNER, QUESTION, DICTIONARY }
 
     /**
-     * 君のか can be "is it yours?" as well as the start of "your corner". The first verb or adjective in the
-     * clause is the clue, even after an adverb or a comma. Turning points to a corner, even with a question
-     * word before の. Otherwise a question word, a pronoun, or a verb like "ask" points to the question.
+     * The word [at] before か and the words [after] いつも or いつか decide what to keep. After a noun's の,
+     * the first verb or adjective can point to a turn. An asking verb anywhere before the end of the line,
+     * sentence or quote can point to a question. Keep the dictionary's parts when neither clue wins. Don't
+     * turn いつか into どいつ + か after an owner just because the line asks something.
      */
-    private fun cornerAfterOwner(owner: Piece, after: List<Piece>): Boolean {
-        val predicate = after.asSequence()
-            .takeWhile { piece -> piece.surface.none { it in "。．.！？!?" || isLineBreak(it) } }
-            .firstOrNull { it.kind in INFLECTED }?.base
+    private fun List<Piece>.cornerChoice(at: Int, rest: String, after: List<Piece>): CornerChoice {
+        val before = get(at)
+        if (before.kind == "連体詞" || before.surface == "あの") return CornerChoice.CORNER
+        if (before.surface != "の" || getOrNull(at - 1)?.isNoun != true) return CornerChoice.QUESTION
+        val predicates = after.asSequence()
+            .takeWhile { piece -> piece.subkind != "括弧閉" && piece.surface.none { it in "。．.！？!?" || isLineBreak(it) } }
+            .filter { it.kind in INFLECTED }.map { it.base }.toList()
+        val asks = predicates.any { it in QUESTION_PREDICATES }
         return when {
-            predicate in CORNER_TURNS -> true
-            owner.surface in QUESTION_WORDS -> false
-            else -> owner.subkind != "代名詞" && predicate !in QUESTION_PREDICATES
+            !asks && predicates.firstOrNull() in CORNER_TURNS -> CornerChoice.CORNER
+            rest == "も" && asks && predicates.none { it in CORNER_TURNS } -> CornerChoice.QUESTION
+            else -> CornerChoice.DICTIONARY
         }
     }
 
     private val CORNER_TURNS = setOf("曲がる", "まがる", "曲る", "回る", "まわる")
     private val QUESTION_PREDICATES = setOf(
         "聞く", "訊く", "きく", "尋ねる", "訊ねる", "たずねる", "問う", "知る", "しる", "分かる", "わかる", "解る", "判る",
-        "確かめる", "疑う", "迷う", "調べる"
+        "確かめる", "疑う", "迷う", "調べる", "聞ける", "問える", "知れる"
     )
 
     /** What [surface] adds to どいつ after [last], どい or ど, when its start finishes the word: つら gives ら. Null when it doesn't. */
