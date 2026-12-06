@@ -63,6 +63,32 @@ class HistoryStoreTest {
     }
 
     @Test
+    fun albumsKeptBeforeEditionsCountedAreAskedTheirsAndFoundOnTidalAgain() {
+        val tidal = MusicService.TIDAL.name
+        val album = entry(1, ItemType.ALBUM).copy(destinationLinks = mapOf(tidal to PreparedLink("https://tidal.com/browse/album/1", true, true)))
+        val song = entry(2).copy(destinationLinks = mapOf(tidal to PreparedLink("https://tidal.com/browse/track/2", true, true)))
+        // An album whose service doesn't say its edition, as YouTube Music's.
+        val unsaid = entry(3, ItemType.ALBUM, MusicService.YOUTUBE_MUSIC)
+        store.replace(listOf(album, song, unsaid))
+        assertEquals(listOf(album, song, unsaid), HistoryStore(preferences).load())
+        val stored = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        fun matcher(index: Int) = stored.getJSONObject(index).getJSONObject("destinations").getJSONObject(tidal).getInt("matcher")
+        assertEquals(maxOf(MATCH_VERSION, 19) to MATCH_VERSION, matcher(0) to matcher(1))
+
+        // As the version before kept them: no edition, and TIDAL's album found by its older matching.
+        stored.getJSONObject(0).apply { remove("explicit") }.getJSONObject("destinations").getJSONObject(tidal).put("matcher", 18)
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, stored.toString()) }
+        // The album is asked its edition and looked for on TIDAL again; the song stays.
+        assertEquals(
+            listOf(album.copy(destinationLinks = emptyMap(), albumChecked = false), song, unsaid),
+            HistoryStore(preferences).load()
+        )
+        // Kept again before it was asked, it's still to be asked.
+        store.replace(HistoryStore(preferences).load())
+        assertEquals(false, HistoryStore(preferences).load().first().albumChecked)
+    }
+
+    @Test
     fun whatsReadIsKeptUntilAnotherWritesInstead() {
         store.add(entry(1))
         val first = store.load()
@@ -281,7 +307,8 @@ class HistoryStoreTest {
             MusicService.SPOTIFY, ItemType.ALBUM, "4yP0hdKOZPNshxUOjY0cZj",
             "https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj"
         )
-        assertEquals(listOf(HistoryEntry(link, MusicMetadata("After Hours", "The Weeknd", ItemType.ALBUM))), store.load())
+        // Kept before editions counted, it's asked its edition once.
+        assertEquals(listOf(HistoryEntry(link, MusicMetadata("After Hours", "The Weeknd", ItemType.ALBUM), albumChecked = false)), store.load())
     }
 
     @Test

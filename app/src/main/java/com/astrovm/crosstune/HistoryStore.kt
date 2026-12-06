@@ -113,7 +113,7 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
                     .putOpt("trackCount", entry.metadata.trackCount)
                     .putOpt("length", entry.metadata.lengthMs)
                     // An album's edition, so Recent opens the same one again.
-                    .putOpt("explicit", entry.metadata.explicit)
+                    .putOpt("explicit", entry.savedEdition)
                     .putOpt("upc", entry.metadata.upc)
                     .put("destinations", JSONObject().apply {
                         entry.destinationLinks.forEach { (key, prepared) ->
@@ -158,7 +158,9 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
             album = album, explicit = opt("explicit") as? Boolean, upc = optString("upc").ifEmpty { null }
         )
         val missingAlbum = if (type == ItemType.TRACK) album == null else tracks.any { it.album == null }
-        return HistoryEntry(link, metadata, prepared, albumChecked = !link.hasCatalogAlbum || has("album") || !missingAlbum)
+        // An album kept before editions counted is asked its edition once, as a missing album name is.
+        val editionChecked = !link.tellsEdition || has("explicit")
+        return HistoryEntry(link, metadata, prepared, albumChecked = (!link.hasCatalogAlbum || has("album") || !missingAlbum) && editionChecked)
     }
 
     private fun JSONObject.toDestinations(type: ItemType): Map<String, PreparedLink> = keys().asSequence().mapNotNull { key ->
@@ -172,8 +174,9 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         key to PreparedLink(url, exact, value.optBoolean("matchingEnabled"), retry)
     }.toMap()
 
+    /** An album found on a service before a version that found albums there otherwise is looked up again. */
     private fun destinationMatchVersion(type: ItemType, key: String): Int =
-        if (isPrestoAlbumDestination(type, key)) maxOf(MATCH_VERSION, FIRST_PRESTO_ALBUM_MATCH_VERSION) else MATCH_VERSION
+        maxOf(MATCH_VERSION, FIRST_ALBUM_MATCH_VERSION[key.substringBefore(Destination.BUILD_SEPARATOR)].takeIf { type == ItemType.ALBUM } ?: 0)
 
     private fun isPrestoAlbumDestination(type: ItemType, key: String): Boolean =
         type == ItemType.ALBUM && key.substringBefore(Destination.BUILD_SEPARATOR) == MusicService.PRESTO_MUSIC.name
@@ -181,7 +184,11 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
     companion object {
         const val KEY_HISTORY = "history"
         private const val MAX_ENTRIES = 20
-        private const val FIRST_PRESTO_ALBUM_MATCH_VERSION = 12
+        /**
+         * Presto from 12, when it could match albums, and TIDAL from 19, when it opened an album's own edition, explicit or
+         * clean: before, a clean album's link could have kept the explicit one (Issue #1368).
+         */
+        private val FIRST_ALBUM_MATCH_VERSION = mapOf(MusicService.PRESTO_MUSIC.name to 12, MusicService.TIDAL.name to 19)
     }
 }
 
@@ -196,6 +203,14 @@ private fun HistoryEntry.isSameAs(other: HistoryEntry): Boolean =
         (link.service != null && link.service == other.link.service && link.type == other.link.type && link.id == other.link.id) ||
         (link.type == ItemType.TRACK && other.link.type == ItemType.TRACK && (link.service == null || link.service != other.link.service) &&
             metadata.isNamedAs(other.metadata) && metadata.mayBeOnSameAlbum(other.metadata) && metadata.mayBeAsLongAs(other.metadata))
+
+/** What Recent keeps of an album's edition: null when its service was asked and didn't say, none when it wasn't asked yet. */
+private val HistoryEntry.savedEdition: Any?
+    get() = metadata.explicit ?: JSONObject.NULL.takeIf { albumChecked && link.tellsEdition }
+
+/** An album whose service says which edition it is, explicit or clean. */
+private val MusicLink.tellsEdition: Boolean
+    get() = type == ItemType.ALBUM && service in setOf(MusicService.DEEZER, MusicService.APPLE_MUSIC, MusicService.SPOTIFY)
 
 private val MusicLink.hasCatalogAlbum: Boolean
     get() = type != ItemType.ARTIST && (service == MusicService.APPLE_MUSIC || service == MusicService.DEEZER)

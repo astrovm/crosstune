@@ -5800,9 +5800,14 @@ internal class MainViewModel(
         openSaved(entry, finishAfterOpen = true)
     }
 
-    private fun openSaved(entry: HistoryEntry, finishAfterOpen: Boolean) {
+    private fun openSaved(saved: HistoryEntry, finishAfterOpen: Boolean) {
         cancelContentWork()
         viewModelScope.launchKept({ job = it }) {
+            // An album kept by an older version is asked its edition first, as the card and an opened link do.
+            val entry = refreshSavedAlbum(saved)
+            if (!saved.albumChecked && entry.albumChecked) {
+                uiState = uiState.copy(history = historyStore.update(saved.link.url, entry.metadata, albumChecked = true))
+            }
             val destination = destinationFor(entry)
             val url = urlForHistory(entry, destination) ?: return@launchKept
             val prepared = uiState.history.firstOrNull { it.link.url == entry.link.url }?.destinationLinks?.get(destination.key)

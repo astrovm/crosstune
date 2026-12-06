@@ -2121,6 +2121,51 @@ class MainActivityTest {
     }
 
     @Test
+    fun aRecentAlbumKeptBeforeEditionsCountedOpensItsOwnEditionOnTidal() {
+        val recent = keepDamnAsBeforeEditionsCounted()
+        fake.handler = { request ->
+            val url = request.url
+            FakeSpotify.html(request, when {
+                url.host == "api.tidal.com" -> tidalFixture(if (url.queryParameter("upc") == "602557608724") "tidal-albums-upc-damn-clean" else "tidal-albums-upc-damn-explicit")
+                url.encodedPath == "/album/39941941" -> tidalFixture("deezer-album-damn-clean")
+                url.encodedPath == "/album/39949511" -> tidalFixture("deezer-album-damn-explicit")
+                url.encodedPath == "/search/album" -> tidalFixture("deezer-search-album-damn")
+                else -> """{"error":{"type":"DataException","message":"no data","code":800}}"""
+            })
+        }
+        launch()
+        click(string(R.string.history_open, "DAMN."))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://tidal.com/browse/album/72694621", checkNotNull(nextStartedActivity()).dataString)
+        // Asked once: Recent now has its edition.
+        val saved = recent.load().single()
+        assertEquals(Triple(true, false, "602557608724"), Triple(saved.albumChecked, saved.metadata.explicit, saved.metadata.upc))
+    }
+
+    @Test
+    fun aRecentAlbumKeptBeforeEditionsCountedIsAskedAgainWhenDeezerDoesntAnswer() {
+        val recent = keepDamnAsBeforeEditionsCounted()
+        fake.handler = { request -> FakeSpotify.html(request, "{}", code = 503) }
+        launch()
+        click(string(R.string.history_open, "DAMN."))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertFalse(recent.load().single().albumChecked)
+    }
+
+    /** DAMN.'s clean edition on Deezer, kept by the version before with TIDAL's explicit one, as Issue #1368 opened it. */
+    private fun keepDamnAsBeforeEditionsCounted(): HistoryStore {
+        prefs().edit().putString("default_target", "TIDAL").putBoolean("play_right_away", true).commit()
+        val source = "https://www.deezer.com/album/39941941"
+        val wrong = PreparedLink("https://tidal.com/browse/album/72694579", exact = true, matchingEnabled = true)
+        val recent = HistoryStore(prefs())
+        recent.add(HistoryEntry(checkNotNull(MusicLinks.linkFor(source)), MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM), mapOf("TIDAL" to wrong)))
+        val old = org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null))
+        old.getJSONObject(0).apply { remove("explicit") }.getJSONObject("destinations").getJSONObject("TIDAL").put("matcher", 18)
+        prefs().edit().putString(HistoryStore.KEY_HISTORY, old.toString()).commit()
+        return recent
+    }
+
+    @Test
     fun anIncomingLinkRefreshesItsSavedAlbumAndKeepsItsNameHold() {
         prefs().edit().putString("default_target", "YOUTUBE_MUSIC").putBoolean("play_right_away", true).commit()
         val source = "https://www.deezer.com/track/123"
