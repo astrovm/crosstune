@@ -1,6 +1,5 @@
-"""Tests of the synthetic inputs to the real-model readings replay."""
+"""Tests of the offline harness around the app's actual reading plan."""
 import unittest
-from collections import Counter
 
 import forced_readings as replay
 
@@ -11,32 +10,29 @@ class ForcedReadingsTest(unittest.TestCase):
         self.assertEqual(16, len(songs))
         self.assertEqual(7, sum(replay.held_out(recording) for _, recording in songs))
 
-    def test_nouns_and_verbs_only_compete_in_their_context(self):
-        rows = {"開": [("", "かい"), ("く", "あく"), ("ける", "ひらける")]}
-        self.assertEqual(["あ", "ひら"], replay.variants("開けた", (0, 1), "あ", rows))
-        self.assertEqual(["あ", "かい"], replay.variants("開と書く", (0, 1), "あ", rows))
-        self.assertEqual([], replay.variants("開っぽい", (0, 1), "かい", {}))
+    def test_only_dictionary_parts_go_to_the_app_and_windows_match_playback_order(self):
+        lines = ["明日を", "青い空"]
+        parts = [[("明日", "あした"), ("を", None)], [("青", "あお"), ("い空", None)]]
+        spans = {0: (1_000, 2_000)}
+        request = replay.app_input(lines, parts, spans, 700, 59_999)
+        self.assertEqual(
+            [f"L\t1700\t2700\t{replay.pack(lines[0])}",
+             f"P\t{replay.pack('明日')}\t{replay.pack('あした')}\t",
+             f"P\t{replay.pack('を')}\t-\t",
+             f"L\t{2**63 - 1}\tNone\t{replay.pack(lines[1])}",
+             f"P\t{replay.pack('青')}\t{replay.pack('あお')}\t",
+             f"P\t{replay.pack('い空')}\t-\t",
+             "W\t0", "W\t20000"],
+            request.splitlines(),
+        )
 
-    def test_a_window_keeps_whole_lines_in_order_and_moves_with_their_timing(self):
-        spans = replay.line_spans({0: 500, 1: 6200, 2: 20_400, 3: 24_400})
-        self.assertEqual((4000, [1, 2]), replay.window(spans, 1, 0))
-        self.assertEqual((3000, [1]), replay.window(spans, 1, -700))
-        self.assertEqual((4000, [1]), replay.window(spans, 1, 700))
-
-    def test_silence_discount_and_repeat_votes_pass_only_at_the_margin(self):
-        lines = ["明日を", "風が吹く", "明日を"]
-        spans = {0: (2000, 3000), 1: (4000, 5000), 2: (24_000, 25_000)}
-        examples = [(lines[0], (0, 2), "あす", ((False, "あした", ["あした", "あす"]), (True, "あした", ["あした", "あす"])), [0, 2])]
-        plans, jobs = replay.queries(lines, examples, spans, 0)
-        self.assertEqual(["あしたを", "あすを"], list(plans[-1]))
-        self.assertEqual(["あしたを 風が吹く", "あすを 風が吹く"], list(plans[0]))
-        self.assertEqual(["あしたを", "あすを"], list(plans[22_000]))
-        scores = {-1: dict(zip(plans[-1], [-10, -19], strict=True)),
-                  0: dict(zip(plans[0], [-10, -10], strict=True)),
-                  22_000: dict(zip(plans[22_000], [-10, -10], strict=True))}
-        got = Counter(replay.results(jobs, scores))
-        self.assertEqual(1, got["builtIn", "fixes"])
-        self.assertEqual(1, got["uniDic", "breaks"])
-        scores[22_000]["あすを"] = -10.01
-        self.assertEqual(0, Counter(replay.results(jobs, scores))["builtIn", "fixes"])
-        self.assertIsNone(replay.winner([0, float("nan")], ["あした", "あす"]))
+    def test_a_wrong_reading_that_was_withdrawn_still_counts_as_a_break(self):
+        rows = ["W\t20000", f"F\t0\t0\t{replay.pack('明日')}\t{replay.pack('あす')}", "W\t40000"]
+        shown = list(replay.snapshots(rows))
+        parts = [[("明日", "あした"), ("を", None)]]
+        truth = [[["明日", "あした"], ["を", None]]]
+        tally = replay.decisions(["明日を"], parts, truth, {0: (1000, 2000)}, {"明日": ["あした", "あす"]}, shown, 45000)
+        self.assertEqual(1, tally["words"])
+        self.assertEqual(1, tally["breaks"])
+        self.assertEqual(0, tally["fixes"])
+        self.assertEqual(20000, tally["wrong ms"])

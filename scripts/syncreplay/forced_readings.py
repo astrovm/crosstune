@@ -7,12 +7,14 @@ The benchmark uses UtaTen only as truth, never as input to the scorer. It report
 counts by split and timing shift. It does not write or print songs' words.
 """
 import argparse
+import base64
 import hashlib
 import json
 import math
 import statistics
 import subprocess
 import sys
+import tempfile
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -23,16 +25,13 @@ sys.path.insert(0, str(replay.ROOT / "scripts" / "readingsaudit"))
 import readingsaudit as audit
 
 MANIFEST = Path(__file__).with_name("forced-readings.tsv")
-TABLE = audit.TABLE.with_name("ambiguous-readings.txt")
 READERS = ("builtIn", "uniDic")
 SHIFTS = (0, -700, 700)
-MARGIN = 9
-PARTICLES = frozenset("のがをにはへとでもやだじなかよねさぞわっ")
-ROWS = dict(zip("うくぐすつぬぶむるい", (
-    "わいうえおっ", "かきくけこい", "がぎぐげごい", "さしすせそ", "たちつてとっ",
-    "なにぬねのん", "ばびぶべぼん", "まみむめもん", "らりるれろっ", "くかけさいそ",
-)))
-E_I = frozenset("えけげせぜてでねへべぺめれいきぎしじちぢにひびぴみり")
+WINDOW_MS = 20_000
+JVM_ENTRY = "com.astrovm.crosstune.ForcedReadingReplayKt"
+APP = replay.ROOT / "app/src/main/java/com/astrovm/crosstune"
+RESOURCES = replay.ROOT / "app/src/main/resources"
+HARNESS = Path(__file__).with_name("ForcedReadingReplay.kt")
 
 
 def manifest():
@@ -43,33 +42,52 @@ def held_out(recording):
     return int(hashlib.sha1(recording.encode(), usedforsecurity=False).hexdigest(), 16) % 3 == 0
 
 
-def table(path=TABLE):
-    by = defaultdict(list)
-    for line in path.read_text().splitlines():
-        if line.startswith("#") or not line:
-            continue
-        form, readings = line.split("\t")
-        head = "".join(c for c in form if audit.is_han(c))
-        by[head].extend((form[len(head):], r) for r in readings.split(","))
-    return by
+def kotlin_source(readings, hearing, lyrics):
+    """Compile the app's Android-free declarations. Fail if a moved declaration needs a new source."""
+    def between(text, start, end):
+        return text[text.index(start):text.index(end, text.index(start))]
+
+    def line(text, start):
+        return next(row for row in text.splitlines() if row.startswith(start))
+
+    return "\n".join((
+        "package com.astrovm.crosstune",
+        between(readings, "internal enum class Reader", "/**\n * A word of a line:"),
+        line(readings, "internal data class ReadingFix("),
+        "internal object Readings {",
+        line(readings, "    fun isHan("),
+        line(readings, "    fun hiragana("),
+        "}",
+        between(lyrics, "internal data class LyricLine(", "/** Timed words,"),
+        between(hearing, "internal const val READING_TIMING_MS", "/** A reading changes only"),
+        between(hearing, "/** Queries for one", "internal class HeardReadingStore"),
+    ))
 
 
-def fits(tail, after, reading):
-    if not tail:
-        return not after or not "ぁ" <= after[0] <= "ゖ" or after[0] in PARTICLES
-    stem, end = tail[:-1], tail[-1]
-    if not after.startswith(stem) or len(after) <= len(stem):
-        return False
-    if end == "る" and (reading[-2:-1] in E_I):
-        return True
-    return after[len(stem)] in ROWS.get(end, ())
+def kotlin_command(cache):
+    paths = [APP / name for name in ("Readings.kt", "HeardReadings.kt", "SyncedLyrics.kt")]
+    jars = replay.kotlin_jars()
+    compiler = ":".join(map(str, jars))
+    stdlib = next(str(jar) for jar in jars if jar.name.startswith("kotlin-stdlib-"))
+
+    def build(classes):
+        source = classes / "AppReadings.kt"
+        source.write_text(kotlin_source(*(path.read_text() for path in paths)))
+        subprocess.run(["java", "-cp", compiler, "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
+                        "-no-stdlib", "-no-reflect", "-cp", stdlib, "-d", str(classes),
+                        str(source), str(HARNESS)], check=True)
+        source.unlink()
+
+    classes = replay.compiled_cache(cache / "forced-classes", replay.kotlin_cache_key([*paths, HARNESS, Path(__file__)]), build)
+    return ["java", "-cp", f"{classes}:{stdlib}:{RESOURCES}", JVM_ENTRY]
 
 
-def variants(text, span, shown, rows):
-    start, end = span
-    after = audit.hiragana(text[end:])
-    alts = {audit.norm(reading.removesuffix(tail)) for tail, reading in rows.get(text[start:end], ()) if fits(tail, after, reading)}
-    return sorted(alts | {shown}) if alts else []
+def pack(text):
+    return base64.b64encode(text.encode()).decode()
+
+
+def unpack(text):
+    return base64.b64decode(text).decode()
 
 
 def line_spans(starts):
@@ -78,89 +96,116 @@ def line_spans(starts):
             for i, n in enumerate(known)}
 
 
-def window(spans, target, shift):
-    left = max(0, (spans[target][0] + shift - 2_000) // 1_000 * 1_000)
-    present = [n for n, (start, end) in sorted(spans.items()) if start + shift >= left and end + shift <= left + 20_500]
-    return left, present
+def app_input(lines, parts, spans, shift, length):
+    rows = []
+    for i, text in enumerate(lines):
+        start, end = spans.get(i, (2**63 - 1, None))
+        if end is not None:
+            start, end = start + shift, end + shift
+        rows.append(f"L\t{start}\t{end}\t{pack(text)}")
+        for part, kana, *by in parts[i]:
+            reading = "-" if kana is None else pack(kana)
+            rows.append(f"P\t{pack(part)}\t{reading}\t{by[0] if by else ''}")
+    rows.extend(f"W\t{at}" for at in range(0, length - WINDOW_MS + 1, WINDOW_MS))
+    return "\n".join(rows) + "\n"
 
 
-def comparison(line, rows, wide):
-    """What the two app dictionaries read, the competing candidates, and UtaTen's truth."""
-    text = line["text"]
-    units = audit.truth_units(text, line["truth"])
-    readers = [{span: (word, audit.norm(shown), audit.norm(right), ok)
-                for word, shown, right, ok, span in audit.compare_line(text, line[reader], units)} for reader in READERS]
-    for span, (word, first, right, ok) in readers[0].items():
-        if span not in readers[1]:
-            continue
-        _, second, _, other_ok = readers[1][span]
-        broad = {audit.norm(kana) for kana in wide.get(word, ())} | {first, second}
-        if len(broad) >= 2:
-            yield span, right, ((ok, first, variants(text, span, first, rows)), (other_ok, second, variants(text, span, second, rows)))
+def app_output(command, request, *mode):
+    return subprocess.run([*command, *mode], input=request, text=True, capture_output=True, check=True).stdout.splitlines()
 
 
-def cases(lines, audit_lines, spans, rows, wide):
-    occurs = defaultdict(list)
-    for index, line in enumerate(lines):
-        if index in spans:
-            occurs[line].append(index)
+def add_queries(plans, rows):
+    for row in rows:
+        _, at, text = row.split("\t")
+        plans[int(at)][unpack(text)] = None
+
+
+def score_input(scores, at):
+    # The app receives Float values, whose string form expects uppercase NaN.
+    return "".join(f"S\t{at}\t{pack(text)}\t{str(score).replace('nan', 'NaN')}\n" for text, score in scores[at].items())
+
+
+def snapshots(rows):
+    at, fixes = None, defaultdict(list)
+    for row in rows:
+        kind, *fields = row.split("\t")
+        if kind == "W":
+            if at is not None:
+                yield at, fixes
+            at, fixes = int(fields[0]), defaultdict(list)
+        else:
+            line, start, text, kana = fields
+            fixes[int(line)].append((int(start), unpack(text), unpack(kana)))
+    if at is not None:
+        yield at, fixes
+
+
+def reading_parts(parts, fixes):
+    """The parts shown after the app's span fixes. Use its spans even when UtaTen split the words another way."""
+    at, by_start = 0, {}
+    for text, kana, *_ in parts:
+        by_start[at] = at + len(text), text, kana
+        at += len(text)
+    for start, word, kana in fixes:
+        end = start + len(word)
+        for i in tuple(by_start):
+            if start <= i < end:
+                del by_start[i]
+        by_start[start] = end, word, kana
+    return [(text, kana) for _, text, kana in sorted(by_start.values())]
+
+
+def decisions(lines, parts, ruby, spans, wide, shown, length):
+    tally = Counter()
     seen = set()
-    for row in audit_lines:
-        text = row["text"]
-        if text not in occurs or text in seen or not row.get("truth"):
+    # Repeated identical lines vote together and count once, as in the original table.
+    for index, text in enumerate(lines):
+        if index not in spans or text in seen or not ruby[index]:
             continue
         seen.add(text)
-        for span, truth, readers in comparison(row, rows, wide):
-            yield text, span, truth, readers, occurs[text]
+        units = audit.truth_units(text, ruby[index])
 
+        def readings(fixes):
+            rendered = reading_parts(parts[index], fixes)
+            compared = {span: (word, audit.norm(kana), right)
+                        for word, kana, _, right, span in audit.compare_line(text, rendered, units)}
+            bounds = audit.spans(rendered)
+            out = {}
+            spans_seen = set()
+            for start, end, _ in units:
+                got = audit.reading_over(bounds, text, start, end)
+                if got is None or got[:2] in spans_seen or got[:2] not in compared:
+                    continue
+                spans_seen.add(got[:2])
+                out[start, end] = compared[got[:2]]
+            return out
 
-def queries(lines, examples, spans, shift):
-    plans = defaultdict(dict)
-    jobs = []
-    for text, (start, end), truth, readers, occurs in examples:
-        queries_by_reader = []
-        for ok, shown, candidates in readers:
-            refs = []
-            if len(candidates) >= 2:
-                forms = [text[:start] + c + text[end:] for c in candidates]
-                plans[-1].update(dict.fromkeys(forms))
-                for occurrence in occurs:
-                    left, inside = window(spans, occurrence, shift)
-                    if occurrence in inside:
-                        texts = [" ".join(form if n == occurrence else lines[n] for n in inside) for form in forms]
-                        plans[left].update(dict.fromkeys(texts))
-                        refs.append((left, texts, forms))
-            queries_by_reader.append((ok, shown, candidates, refs))
-        jobs.append((truth, queries_by_reader))
-    return plans, jobs
-
-
-def winner(totals, candidates, margin=MARGIN):
-    if len(totals) < 2 or not all(map(math.isfinite, totals)):
-        return None
-    first, second, *_ = sorted(range(len(totals)), key=totals.__getitem__, reverse=True)
-    return candidates[first] if totals[first] - totals[second] >= margin else None
-
-
-def results(jobs, scores):
-    for truth, readers in jobs:
-        for reader, (ok, shown, candidates, refs) in zip(READERS, readers, strict=True):
-            occurrences = [[evidence(scores[left][form], scores[-1][prior]) for form, prior in zip(forms, priors, strict=True)]
-                           for left, forms, priors in refs]
-            picked = winner([sum(column) for column in zip(*occurrences, strict=True)], candidates)
-            yield reader, "words"
-            if not ok:
-                yield reader, "wrong"
-            if picked and picked != shown:
-                yield reader, "breaks" if ok else "fixes" if picked == truth else "wrong to wrong"
-
-
-def evidence(audio, silence):
-    """The audio score plus half the score that only the audio adds."""
-    return audio + 0.5 * (audio - silence)
+        baseline = readings(())
+        scans = [(at, readings(fixes[index]) if fixes[index] else baseline) for at, fixes in shown]
+        for key, (word, before, was_right) in baseline.items():
+            if len({audit.norm(kana) for kana in wide.get(word, ())} | {before}) < 2:
+                continue
+            tally["words"] += 1
+            tally["wrong"] += not was_right
+            final = scans[-1][1].get(key, (word, "", False)) if scans else baseline[key]
+            tally["fixes"] += not was_right and final[2]
+            broke = changed_wrong = False
+            for i, (at, read) in enumerate(scans):
+                _, kana, right = read.get(key, (word, "", False))
+                if kana == before or right:
+                    continue
+                duration = (scans[i + 1][0] if i + 1 < len(scans) else length) - at
+                tally["wrong ms"] += duration
+                broke |= was_right
+                changed_wrong |= not was_right
+            tally["breaks"] += broke
+            tally["wrong to wrong"] += changed_wrong
+    return tally
 
 
 def score(binary, model, pcm, plans, threads, gpu):
+    if not plans:
+        return {}, []
     requests = "".join("\t".join([str(at * 16 if at >= 0 else -1), *forms]) + "\n" for at, forms in plans.items())
     command = [str(binary), str(model), str(pcm), str(threads)] + (["gpu"] if gpu else [])
     decoded = subprocess.run(command, input=requests, capture_output=True, text=True, check=True).stdout.splitlines()
@@ -182,7 +227,7 @@ def prep(aid, recording, folder):
     replay.prep(argparse.Namespace(id=recording, lyrics=source))
 
 
-def measure(aid, recording, folder, args, by, wide):
+def measure(aid, recording, folder, args, command, wide):
     wave = replay.OUT / f"{recording}.wav"
     if not wave.is_file() or not (replay.OUT / f"{recording}.truth.jsonl").is_file():
         return None
@@ -190,20 +235,30 @@ def measure(aid, recording, folder, args, by, wide):
     read = json.loads((folder / "audit" / f"{aid}.json").read_text())
     known = [json.loads(line) for line in (replay.OUT / f"{recording}.truth.jsonl").read_text().splitlines()]
     spans = line_spans({item["line"]: round(item["start"] * 1000) for item in known})
-    examples = list(cases(lines, read["lines"], spans, by, wide))
-    temp = replay.OUT / f"{recording}.visualizer.f32"
-    replay.as_the_phone_hears(wave).astype("<f4", copy=False).tofile(temp)
-    try:
-        answer, costs = {}, []
-        for shift in SHIFTS:
-            plans, jobs = queries(lines, examples, spans, shift)
-            output, timings = score(args.binary, args.model, temp, plans, args.threads, args.gpu)
-            answer[shift] = Counter(results(jobs, output))
-            costs.extend(ms / count for count, ms in timings if count)
-        print(f"{aid}: {len(examples)} words in timed lines, {len(spans)} timed lines", flush=True)
-        return answer, costs
-    finally:
-        temp.unlink()
+    by_text = {row["text"]: row for row in read["lines"]}
+    ruby = [by_text.get(text, {}).get("truth") for text in lines]
+    sound = replay.as_the_phone_hears(wave).astype("<f4", copy=False)
+    length = len(sound) // 16
+    with tempfile.TemporaryDirectory(dir=args.scratch) as temp:
+        pcm = Path(temp) / "audio.f32"
+        sound.tofile(pcm)
+        plans, requests = defaultdict(dict), {}
+        for reader in READERS:
+            parts = [by_text.get(text, {}).get(reader, [(text, None)]) for text in lines]
+            for shift in SHIFTS:
+                request = app_input(lines, parts, spans, shift, length)
+                requests[shift, reader] = parts, request
+                add_queries(plans, app_output(command, request))
+        scores, timings = score(args.binary, args.model, pcm, plans, args.threads, args.gpu)
+    # Each row reflects the entire set of fixes the app would show after that window.
+    all_scores = "".join(score_input(scores, at) for at in scores)
+    answer = defaultdict(Counter)
+    for (shift, reader), (parts, request) in requests.items():
+        shown = list(snapshots(app_output(command, request + all_scores, "scores")))
+        tally = decisions(lines, parts, ruby, spans, wide, shown, length)
+        answer[shift].update({(reader, key): value for key, value in tally.items()})
+    print(f"{aid}: {len(spans)} timed lines, {len(plans)} batches", flush=True)
+    return answer, [ms / count for count, ms in timings if count]
 
 
 def main(argv=None):
@@ -215,6 +270,7 @@ def main(argv=None):
     parser.add_argument("--gpu", action="store_true")
     parser.add_argument("--prep", action="store_true")
     parser.add_argument("--song", action="append")
+    parser.add_argument("--scratch", type=Path, default=replay.ROOT / "build/forced-replay")
     args = parser.parse_args(argv)
     folder = audit.data_dir()
     inputs = [(aid, recording) for aid, recording in manifest() if not args.song or aid in args.song]
@@ -222,12 +278,14 @@ def main(argv=None):
         with ThreadPoolExecutor(args.jobs) as pool:
             list(pool.map(lambda item: prep(*item, folder), inputs))
         return 0
-    by, wide = table(), audit.load_jmdict(folder)
+    wide = audit.load_jmdict(folder)
     if wide is None:
         parser.error("the audit needs jmdict.json to count the same baseline as Issue #932")
+    args.scratch.mkdir(parents=True, exist_ok=True)
+    command = kotlin_command(args.scratch)
     sums, costs, counts = defaultdict(Counter), [], Counter()
     with ThreadPoolExecutor(args.jobs) as pool:
-        done = pool.map(lambda item: measure(*item, folder, args, by, wide), inputs)
+        done = pool.map(lambda item: measure(*item, folder, args, command, wide), inputs)
         for (aid, recording), result in zip(inputs, done, strict=True):
             if result is None:
                 print(f"{aid}: missing audio or timing")
@@ -242,7 +300,7 @@ def main(argv=None):
     for (shift, split), tally in sorted(sums.items()):
         for reader in READERS:
             print(shift, split, reader, ", ".join(f"{key} {tally[reader, key]}"
-                  for key in ("words", "wrong", "fixes", "breaks", "wrong to wrong")))
+                  for key in ("words", "wrong", "fixes", "breaks", "wrong to wrong", "wrong ms")))
     if costs:
         print(f"Median decoder time {statistics.median(costs):.1f} ms per candidate per window")
     print(f"Songs measured: {counts['tune']} tune, {counts['held']} held out")
