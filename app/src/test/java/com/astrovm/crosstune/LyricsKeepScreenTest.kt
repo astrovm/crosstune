@@ -25,6 +25,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -327,6 +328,8 @@ class LyricsKeepScreenTest {
         }
         val button = composeRule.onNodeWithContentDescription(composeRule.activity.getString(R.string.lyrics_following_app, "Music"))
         fun picture(): List<Color> {
+            // Main's bar scrolls, and the app's button can start past its end.
+            button.performScrollTo()
             composeRule.waitForIdle()
             val pixels = button.captureToImage().toPixelMap()
             // The play badge is at the bottom right, away from the app picture or note in the middle.
