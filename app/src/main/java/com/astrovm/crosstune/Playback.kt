@@ -1159,7 +1159,8 @@ internal class MediaSessionPlayback(
 
         private fun offReached() {
             // As it is now, which may be ahead of what it said so far: paused, or on another song, it's left so.
-            val now = app.playbackState?.state
+            // Saying nothing of how it plays now, it isn't known to have stopped: it's left so.
+            val now = app.playbackState?.state ?: return end()
             val again = !paused && now != PlaybackState.STATE_PLAYING && now != PlaybackState.STATE_PAUSED && sameItem &&
                 runCatching { activeSessions().any { it.sessionToken == app.sessionToken } }.getOrDefault(false)
             end()

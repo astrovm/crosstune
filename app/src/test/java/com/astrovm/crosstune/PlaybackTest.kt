@@ -6692,6 +6692,16 @@ class PlaybackTest {
     }
 
     @Test
+    @Config(shadows = [AppAsked::class])
+    fun anAppThatRefusedAndNowSaysNothingOfHowItPlaysIsNotPlayed() {
+        // Its error said, then no state at all by the time off is said: nothing's sent.
+        val gone = refusing("says.nothing.now")
+        shadowOf(gone).setPlaybackState(null)
+        reportsRepeat(Repeat.OFF)
+        assertEquals(emptyList<String>(), asked())
+    }
+
+    @Test
     fun anAskEndsWithItsSongThoughTheAppComesBackToIt() {
         // Moved on to another song, then back, an error on the song asked of is no answer: the ask ended with it.
         val away = music("away.and.back")
