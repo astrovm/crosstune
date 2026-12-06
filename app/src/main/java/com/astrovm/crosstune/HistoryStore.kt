@@ -162,8 +162,9 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val value = optJSONObject(key) ?: return@mapNotNull null
         val url = value.optString("url").ifBlank { return@mapNotNull null }
         val exact = value.optBoolean("exact")
-        // Look up old exact links again. Presto album searches from before it could match albums also need a lookup.
-        val checkVersion = exact || isPrestoAlbumDestination(type, key)
+        // Look up old exact links again. Presto album searches from before it could match albums also need a lookup, and
+        // so do TIDAL artist searches from before it could find an artist Deezer doesn't settle (Issue #1369).
+        val checkVersion = exact || isPrestoAlbumDestination(type, key) || isTidalArtistDestination(type, key)
         if (checkVersion && value.optInt("matcher", 1) != destinationMatchVersion(type, key)) return@mapNotNull null
         val retry = value.optJSONObject("retry")?.let { ExactMatcher.Retry.fromJson(it) }
         key to PreparedLink(url, exact, value.optBoolean("matchingEnabled"), retry)
@@ -175,6 +176,9 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         } else {
             matchVersion(key.substringBefore(Destination.BUILD_SEPARATOR), type)
         }
+
+    private fun isTidalArtistDestination(type: ItemType, key: String): Boolean =
+        type == ItemType.ARTIST && key.substringBefore(Destination.BUILD_SEPARATOR) == MusicService.TIDAL.name
 
     private fun isPrestoAlbumDestination(type: ItemType, key: String): Boolean =
         type == ItemType.ALBUM && key.substringBefore(Destination.BUILD_SEPARATOR) == MusicService.PRESTO_MUSIC.name
