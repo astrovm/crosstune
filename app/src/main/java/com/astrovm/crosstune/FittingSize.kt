@@ -85,10 +85,12 @@ internal fun joinValueWords(value: String): String {
     if (value.codePoints().noneMatch { Character.UnicodeScript.of(it) in JOINED_SCRIPTS }) return value
     if (value.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HANGUL }) return value
     val words = valueWordBreaks(value)
+    // A word joiner must not come between a letter and a mark that forms its glyph.
+    val characters = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(value) }
     return buildString {
         var start = 0
         while (start < value.length) {
-            val end = value.offsetByCodePoints(start, 1)
+            val end = characters.following(start)
             append(value, start, end)
             if (end < value.length && joinsAcross(value, start, end) && !endsAWord(value, end, words)) append(WORD_JOINER)
             start = end
@@ -106,7 +108,8 @@ private fun endsAWord(text: String, end: Int, words: BreakIterator) = words.isBo
 /**
  * Whether every line of a [text] ends where a word does, as Unicode has them, which Chinese and Japanese have without spaces: a hyphen ends one too.
  * [ends] are where the lines end. A line is not to end where Unicode has a boundary but the reader has none: inside a run of Hangul, between Latin
- * or a number and the Hangul that follows it ("YouTube Music|에서", "150|개"), before a counter ("150|個"), or before a Japanese particle or small kana.
+ * or a number and the Hangul that follows it ("YouTube Music|에서", "150|개"), before a counter ("150|個"), or when a Japanese particle or small
+ * kana follows a letter or a number.
  */
 internal fun endsAtWords(text: String, ends: List<Int>): Boolean {
     val plain = text.replace(WORD_JOINER.toString(), "")
@@ -117,18 +120,21 @@ internal fun endsAtWords(text: String, ends: List<Int>): Boolean {
     }
 }
 
-/** Whether a line that ends at [end] in a [text] with no space there splits a word of a reader's, as [endsAtWords] says. */
+/** Whether a Unicode word boundary at [end] in [text] still splits a word of a reader's. */
 private fun splitsAWord(text: String, end: Int): Boolean {
     if (end <= 0 || end >= text.length) return false
     val before = text.codePointBefore(end)
     val after = text.codePointAt(end)
-    if (Character.isWhitespace(before) || Character.isWhitespace(after) || before == '-'.code) return false
     val script = Character.UnicodeScript.of(after)
-    val hangul = script == Character.UnicodeScript.HANGUL && Character.isLetterOrDigit(before)
-    val counter = script == Character.UnicodeScript.HAN && Character.isDigit(before)
-    val particle = script == Character.UnicodeScript.HIRAGANA || after == PROLONGED_SOUND || after in SMALL_KANA
+    val afterWord = Character.isLetterOrDigit(before)
+    val hangul = script == Character.UnicodeScript.HANGUL && afterWord
+    val counter = after in HAN_COUNTERS && Character.isDigit(before)
+    val particle = afterWord && (script == Character.UnicodeScript.HIRAGANA || after == PROLONGED_SOUND || after in SMALL_KANA)
     return hangul || counter || particle
 }
+
+/** The app's Japanese and Chinese counters and common suffixes for dates, time, people and quantities in custom names. */
+private val HAN_COUNTERS = "個个曲首件回本枚年月日人秒分歩步条條項项次张張".codePoints().toArray().toSet()
 
 private const val PROLONGED_SOUND = 'ー'.code
 private val SMALL_KANA = "ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ".codePoints().toArray().toSet()
