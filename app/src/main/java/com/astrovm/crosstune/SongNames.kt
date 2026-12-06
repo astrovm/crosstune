@@ -331,26 +331,8 @@ internal object SongNames {
             .map { name -> normalize(name.replace(leadingArticle, "")) }.filter { it.isNotEmpty() }.toSet()
 
     /** Each name in a credit, split on the separators services use between them. */
-    fun artistNames(credit: String): List<String> {
-        val ends = separatorsIn(credit).map { it.range }.toList()
-        val starts = listOf(0) + ends.map { it.last + 1 }
-        return starts.mapIndexed { index, start -> credit.substring(start, ends.getOrNull(index)?.first ?: credit.length) }
-            .map { it.trim() }.filter { it.isNotEmpty() }
-    }
-
-    /** The separators between names in [credit], as [artistSeparator] finds them, but a sign inside one name ([insideAName]). */
-    private fun separatorsIn(credit: String): Sequence<MatchResult> = artistSeparator.matchesIn(credit).filterNot { insideAName(credit, it.range) }
-
-    /**
-     * Whether [sign], a separator [artistSeparator] found in [credit], is part of one name: an "&" or a "/" with a letter
-     * or a digit right on both sides, as "AC/DC" (Issue #1474), so a song by a "DC" is no song of theirs. With a space,
-     * or the end of the credit, on a side, as "A & B" and "A / B", it's between two names, as services credit two.
-     */
-    private fun insideAName(credit: String, sign: IntRange): Boolean =
-        sign.first == sign.last && credit[sign.first] in GLUED_SIGNS && sign.first > 0 && sign.last + 1 < credit.length &&
-            Character.isLetterOrDigit(credit.codePointBefore(sign.first)) && Character.isLetterOrDigit(credit.codePointAt(sign.last + 1))
-
-    private const val GLUED_SIGNS = "&/"
+    fun artistNames(credit: String): List<String> =
+        credit.split(artistSeparator).map { it.trim() }.filter { it.isNotEmpty() }
 
     /** The same name, whatever punctuation, spacing, accents or case write it. */
     fun same(one: String, other: String): Boolean =
@@ -476,7 +458,7 @@ internal object SongNames {
         /** Once a name ended by a separator or a conjunction is theirs, it's before each later dash too. */
         private var settled = theirs.isEmpty()
         private val whole = Letters(leadingArticle.find(name)?.value?.length ?: 0)
-        private val separators = separatorsIn(name).iterator()
+        private val separators = artistSeparator.matchesIn(name).iterator()
         private var separator = separators.nextOrNull()
         private var piece = Piece(0)
 

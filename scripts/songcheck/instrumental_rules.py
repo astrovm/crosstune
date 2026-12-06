@@ -88,8 +88,7 @@ def copies(song):
 
 FEATURING = re.compile(r"\s*[(\[]\s*(?:feat|ft|featuring)\b[^()\[\]]*[)\]]", re.IGNORECASE)
 EDITION = re.compile(r"(?:\s+[-–]\s+|\s*[(\[])[^()\[\]]*\b(?:remaster(?:ed)?|mono|stereo)\b[^()\[\]]*[)\]]?$", re.IGNORECASE)
-# SongNames' separators and conjunctions; an "&" or a "/" with a letter or a digit right on both sides is in one name, "AC/DC".
-SEPARATOR = re.compile(r"\s*(?:,|(?<![^\W_])[&/]|[&/](?![^\W_])|\+|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*|\s+(?:and|y|und|et)\s+", re.IGNORECASE)
+SEPARATOR = re.compile(r"\s*(?:,|&|\+|/|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*|\s+(?:and|y|und|et)\s+", re.IGNORECASE)
 
 
 def plain(text):

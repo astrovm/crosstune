@@ -1543,19 +1543,19 @@ class ExactMatcherTest {
     }
 
     @Test
-    fun aBandWithASignInItsNameIsLookedAmongForWhole() {
-        // Issue #1474: the most played songs of "AC/DC" are asked for, not those of an "AC".
-        val song = "3backInBlackDDDDDDDDDD"
+    fun theFirstOfTwoArtistsWrittenWithASlashIsLookedAmong() {
+        // Issue #1474: "川村ミナ/Blue Sky Band" credits two artists, and the songs of the first are asked for.
+        val song = "3songDDDDDDDDDDDDDDDDD"
         fake.handler = { request ->
             when (request.url.host) {
                 "labs.api.listenbrainz.org" -> FakeSpotify.html(request, """[{"spotify_track_ids":[]}]""")
-                else -> FakeSpotify.html(request, FakeSpotify.artistPage("AC/DC", Triple("Back In Black", song, 255)))
+                else -> FakeSpotify.html(request, FakeSpotify.artistPage("川村ミナ, Blue Sky Band", Triple("Song", song, 200)))
             }
         }
         val asked = mutableListOf<String>()
-        val matcher = ExactMatcher(fake.client(), "AR", spotifyArtist = { name -> asked += name; "1acdcAAAAAAAAAAAAAAAAA".takeIf { name == "AC/DC" } })
-        assertEquals("https://open.spotify.com/track/$song", runBlocking { matcher.find(MusicService.SPOTIFY, MusicMetadata("Back In Black", "AC/DC", lengthMs = 255_000)) })
-        assertEquals(listOf("AC/DC"), asked)
+        val matcher = ExactMatcher(fake.client(), "AR", spotifyArtist = { name -> asked += name; "1minaAAAAAAAAAAAAAAAAA".takeIf { name == "川村ミナ" } })
+        assertEquals("https://open.spotify.com/track/$song", runBlocking { matcher.find(MusicService.SPOTIFY, MusicMetadata("Song", "川村ミナ/Blue Sky Band", lengthMs = 200_000)) })
+        assertEquals(listOf("川村ミナ"), asked)
     }
 
     @Test
@@ -4379,12 +4379,15 @@ class ExactMatcherTest {
     private val video = "https://music.youtube.com/watch?v=video000000"
 
     @Test
-    fun aBandWithASignInItsNameIsNoSongByHalfOfIt() {
-        // Issue #1474: "AC/DC" is one band, and a "DC" with a song of the same name is another.
-        assertNull(findsVideo("Back In Black", "AC/DC", "Back In Black", "DC"))
-        assertNull(findsVideo("Back In Black", "AC/DC", "Back In Black", "AC"))
+    fun aSignWithoutSpacesStillSplitsACreditIntoItsArtists() {
+        // Issue #1474: real credits write two artists as "X/Y", so a row by either one is theirs.
+        assertEquals(video, findsVideo("Song", "川村ミナ/Blue Sky Band", "Song", "川村ミナ"))
+        assertEquals(video, findsVideo("Song", "川村ミナ/Blue Sky Band", "Song", "Blue Sky Band"))
+        // An act named with "&" matches itself whole, and a row by half of it, as main has it.
+        assertEquals(video, findsVideo("Song", "Lena&Linus", "Song", "Lena&Linus"))
+        assertEquals(video, findsVideo("Song", "Lena&Linus", "Song", "Linus"))
         assertEquals(video, findsVideo("Back In Black", "AC/DC", "Back In Black", "AC/DC"))
-        // A duo credited with spaces around the sign still matches a row by either one.
+        // A duo credited with spaces around the sign matches a row by either one.
         assertEquals(video, findsVideo("Song", "Fake Duo & Corvo", "Song", "Corvo"))
         assertEquals(video, findsVideo("Song", "Fake Duo / Corvo", "Song", "Fake Duo"))
     }

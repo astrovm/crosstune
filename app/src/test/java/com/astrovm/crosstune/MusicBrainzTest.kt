@@ -129,11 +129,11 @@ class MusicBrainzTest {
     }
 
     @Test
-    fun aBandWithASignInItsNameIsAskedForWhole() {
-        // Issue #1474: "AC/DC" is one band, searched for whole, and no recording of a "DC"'s is theirs.
-        answering(listOf(recording("dc", "1975", title = "Back In Black", credit = "DC"), recording("studio", "1980", title = "Back In Black", credit = "AC/DC")))
-        assertEquals(1980, facts(MusicMetadata("Back In Black", "AC/DC"))?.year)
-        assertEquals("artist:\"AC/DC\"", fake.requestedUrls.first().toHttpUrl().queryParameter("query")?.substringAfter(" AND ")?.substringBefore(" AND "))
+    fun theFirstOfTwoArtistsWrittenWithASlashIsAskedFor() {
+        // Issue #1474: "川村ミナ/Blue Sky Band" credits two artists; the first is searched for, and a recording of hers is the song.
+        answering(listOf(recording("studio", "1990", title = "Song", credit = "川村ミナ")))
+        assertEquals(1990, facts(MusicMetadata("Song", "川村ミナ/Blue Sky Band"))?.year)
+        assertEquals("artist:\"川村ミナ\"", fake.requestedUrls.first().toHttpUrl().queryParameter("query")?.substringAfter(" AND ")?.substringBefore(" AND "))
     }
 
     @Test

@@ -2087,15 +2087,15 @@ Singing to the morning light</div>"""
     }
 
     @Test
-    fun aBandWithASignInItsNameIsSearchedForWholeOnChordWiki() {
-        // Issue #1474: a band with a "/" in its name, "Fake/Band", is searched for whole, not as a "Fake".
+    fun theFirstOfTwoArtistsWrittenWithASlashIsSearchedForOnChordWiki() {
+        // Issue #1474: "川村ミナ/Blue Sky Band" credits two artists; ChordWiki is searched by the song and the first.
         noOtherChordSites()
         val queries = mutableListOf<String>()
-        chords(MusicMetadata("川の道", "Fake/Band"), japanese, withWiki(ChordWikiPages { url ->
+        chords(MusicMetadata("川の道", "川村ミナ/Blue Sky Band"), japanese, withWiki(ChordWikiPages { url ->
             if ("search.html" in url) queries += java.net.URLDecoder.decode(url, "UTF-8").substringAfter("q=")
             ""
         }))
-        assertEquals(listOf("川の道 Fake/Band"), queries.distinct())
+        assertEquals(listOf("川の道 川村ミナ"), queries.distinct())
     }
 
     @Test

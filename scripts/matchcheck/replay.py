@@ -63,10 +63,9 @@ def ytm_path(out, query, params, language="en"):
 CHANNEL_SUFFIXES = {"topic", "vevo", "official", "music", "tv"}
 # Qobuz names the same artist both ways on this album: https://www.qobuz.com/us-en/album/kifak-inta-fairuz/mx9y215fx1z8a
 ARTIST_ALIASES = {"fairouz": {"fairuz"}, "fairuz": {"fairouz"}}
-# SongNames' leadingArticle, artistSeparator and conjunction, which split a credit into its artists. An "&" or a "/"
-# with a letter or a digit right on both sides is part of one name, "AC/DC", as SongNames.insideAName says.
+# SongNames' leadingArticle, artistSeparator and conjunction, which split a credit into its artists.
 LEADING_ARTICLE = re.compile(r"^the\s+", re.IGNORECASE)
-CREDIT_SEPARATOR = re.compile(r"\s*(?:,|(?<![^\W_])[&/]|[&/](?![^\W_])|\+|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*", re.IGNORECASE)
+CREDIT_SEPARATOR = re.compile(r"\s*(?:,|&|\+|/|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*", re.IGNORECASE)
 CONJUNCTION = re.compile(r"\s+(?:and|y|und|et)\s+", re.IGNORECASE)
 
 
