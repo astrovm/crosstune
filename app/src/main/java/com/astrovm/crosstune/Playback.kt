@@ -738,15 +738,7 @@ internal class MediaSessionPlayback(
                     }
                 }
             }
-            // An app that errs, as Spotify's free plan when told to repeat the song (Issue #1453), may say nothing it
-            // can do. Its player keeps what it last showed, stopped there, so its buttons still reach the session.
-            val erred = controller.playbackState?.state == PlaybackState.STATE_ERROR
-            lastSeen = if (erred) lastSeen?.let { last ->
-                last.copy(
-                    clock = last.clock.copy(positionMs = last.clock.positionAt(now()), atMs = now(), playing = false),
-                    shuffle = modes.shuffles(controller) ?: last.shuffle, repeat = modes.repeats(controller) ?: last.repeat
-                )
-            } else seen
+            lastSeen = if (controller.playbackState?.state == PlaybackState.STATE_ERROR) stalled(controller, lastSeen) else seen
             return lastSeen
         }
         val callback = object : MediaController.Callback() {
@@ -831,6 +823,16 @@ internal class MediaSessionPlayback(
             }
         }
     }.distinctUntilChanged()
+
+    /**
+     * What [controller] shows while it errs: [last], what it last said. An app that errs, as Spotify's free plan when told
+     * to repeat the song (Issue #1453), may say nothing it can do. Its player keeps what it last showed, stopped there, so
+     * its buttons still reach the session; its own modes, once it says them again, show.
+     */
+    private fun stalled(controller: MediaController, last: Following?): Following? = last?.copy(
+        clock = last.clock.copy(positionMs = last.clock.positionAt(now()), atMs = now(), playing = false),
+        shuffle = modes.shuffles(controller) ?: last.shuffle, repeat = modes.repeats(controller) ?: last.repeat
+    )
 
     private fun controllerToFollow(
         song: MusicMetadata, controllers: List<MediaController>, app: String?, token: MediaSession.Token?, session: Int?
