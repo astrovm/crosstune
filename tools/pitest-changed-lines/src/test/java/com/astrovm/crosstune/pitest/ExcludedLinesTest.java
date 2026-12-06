@@ -94,7 +94,9 @@ public class ExcludedLinesTest {
         for (String[] line : LINES) {
             List<String> code = Files.readAllLines(app.resolve(line[0]));
             int at = Integer.parseInt(line[1]);
-            if (at > code.size() || !code.get(at - 1).contains(line[2])) moved.add(line[0] + ":" + at);
+            if (at > code.size() || !code.get(at - 1).contains(line[2])) {
+                moved.add(line[0] + ":" + at + " holds " + found(code, at) + "; \"" + line[2] + "\" is at " + where(code, it -> it.contains(line[2])));
+            }
         }
         assertEquals(List.of(), moved);
     }
@@ -128,14 +130,39 @@ public class ExcludedLinesTest {
         List<String> moved = new ArrayList<>();
         for (AppMutationExclusions.Place place : AppMutationExclusions.PLACES) {
             List<String> code = Files.readAllLines(app.resolve(place.file()));
-            String at = place.file() + ":" + place.from() + "-" + place.to() + " " + place.method();
+            String at = place.file() + ":" + place.from() + "-" + place.to() + " " + place.owner() + "::" + place.method();
             if (place.to() > code.size() || !code.get(place.from() - 1).trim().startsWith(place.first()) || !code.get(place.to() - 1).trim().startsWith(place.last())) {
-                moved.add(at + " moved");
+                List<Integer> starts = where(code, it -> it.trim().startsWith(place.first()));
+                String now = starts.size() == 1 && starts.get(0) - 1 + place.to() - place.from() < code.size()
+                    ? "; from " + starts.get(0) + " to " + (starts.get(0) + place.to() - place.from()) + " its hash is " +
+                        hash(code.subList(starts.get(0) - 1, starts.get(0) + place.to() - place.from()))
+                    : "";
+                moved.add(at + ": line " + place.from() + " holds " + found(code, place.from()) + "; \"" + place.first() + "\" starts lines " + starts + now);
             } else if (!hash(code.subList(place.from() - 1, place.to())).equals(place.hash())) {
                 moved.add(at + " is now " + hash(code.subList(place.from() - 1, place.to())));
             }
         }
         assertEquals(List.of(), moved);
+    }
+
+    /** The lines of [code], counted from 1, that [holds] says hold what's looked for. */
+    private static List<Integer> where(List<String> code, java.util.function.Predicate<String> holds) {
+        List<Integer> lines = new ArrayList<>();
+        for (int i = 0; i < code.size(); i++) if (holds.test(code.get(i))) lines.add(i + 1);
+        return lines;
+    }
+
+    /** What [code] has at [line], counted from 1, or that it's past the end. */
+    private static String found(List<String> code, int line) {
+        return line > code.size() ? "nothing, past the end at " + code.size() : "\"" + code.get(line - 1).trim() + "\"";
+    }
+
+    @Test
+    public void aMovedPlaceIsFoundWhereItsCodeWent() {
+        List<String> code = List.of("val a = 1", "private fun ControlFor(control: Control) {", "    draw(control)", "}");
+        assertEquals(List.of(2), where(code, it -> it.trim().startsWith("private fun ControlFor(")));
+        assertEquals("\"val a = 1\"", found(code, 1));
+        assertEquals("nothing, past the end at 4", found(code, 5));
     }
 
     @Test
