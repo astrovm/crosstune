@@ -100,7 +100,7 @@
     ],
     [
       "p",
-      "リンクの曲を調べるため、Crosstune はリンク元のサービス (Spotify、YouTube、YouTube Music、Apple Music、Deezer、TIDAL、SoundCloud、Bandcamp、Audiomack、Presto Music、Shazam、Google) の公開ページまたは公開 API を読み取り、カバー画像を読み込みます。ほかのアプリで開くため、タイトルとアーティストをそのアプリの検索に送ります。その検索で確信が持てないときは、Apple と Deezer の検索にも送ります。アーティストを特定するため、Deezer にアーティスト名だけを送ることもあります。TIDAL の場合は代わりに Deezer の検索に送り、TIDAL には曲の ISRC かアルバムのバーコードを送ります。Deezer でアーティストが決まらないときは、MusicBrainz にアーティストのリンクのアドレスを送ります。Spotify の場合は ListenBrainz に送り、アーティスト名は MusicBrainz に送り、Spotify の公開ページを読み込みます。「すべて再生」と「シャッフル」は各曲に対して同じことを行い、YouTube は見つかった動画からプレイリストを作ります。入力した曲名は Deezer と Apple の検索に送られます。自分で追加した開き先には、設定したアドレスの中で検索語が渡されます。 Presto Music でアルバムを探すために、Android アプリはアルバムのタイトルとアーティストを Presto Music の検索 API に送信します。 同じ録音か確認するため、検索結果の曲名とアーティストを Apple に送ることもあります。 アーティストの別名を確認するため、MusicBrainz にアーティスト名を送ることがあります。"
+      "リンクの曲を調べるため、Crosstune はリンク元のサービス (Spotify、YouTube、YouTube Music、Apple Music、Deezer、TIDAL、SoundCloud、Bandcamp、Audiomack、Presto Music、Shazam、Google) の公開ページまたは公開 API を読み取り、カバー画像を読み込みます。ほかのアプリで開くため、タイトルとアーティストをそのアプリの検索に送ります。その検索で確信が持てないときは、Apple と Deezer の検索にも送ります。アーティストを特定するため、Deezer にアーティスト名だけを送ることもあります。TIDAL の場合は代わりに Deezer の検索に送り、TIDAL には曲の ISRC かアルバムのバーコードを送ります。Deezer で決まらない TIDAL のアーティストについては、MusicBrainz にアーティストのリンクのアドレスを送り、続けて録音を探すためにそのアーティストの MusicBrainz ID を送ります。TIDAL にはそれらの録音の ISRC を最大 3 件送ります。Spotify の場合は ListenBrainz に送り、アーティスト名は MusicBrainz に送り、Spotify の公開ページを読み込みます。「すべて再生」と「シャッフル」は各曲に対して同じことを行い、YouTube は見つかった動画からプレイリストを作ります。入力した曲名は Deezer と Apple の検索に送られます。自分で追加した開き先には、設定したアドレスの中で検索語が渡されます。 Presto Music でアルバムを探すために、Android アプリはアルバムのタイトルとアーティストを Presto Music の検索 API に送信します。 同じ録音か確認するため、検索結果の曲名とアーティストを Apple に送ることもあります。 アーティストの別名を確認するため、MusicBrainz にアーティスト名を送ることがあります。"
     ],
     [
       "p",
@@ -168,7 +168,7 @@
     ],
     [
       "p",
-      "Chrome、Edge、Brave、Firefox 向けの拡張機能は、対応する音楽サイトでだけ動作します。アプリと同じ送信先に、リンクのタイトルとアーティスト、アーティストのリンクのアドレスを送り、歌詞パネルを開いている間だけ、LRCLIB、YouTube Music、NetEase Cloud Music、Letras、Genius にも送ります。パネルで翻訳をオンにすると、行は Google Translate か MyMemory に送られます。ブラウザがあなたの言語だと確実に判断できる行は送られません。判断できない行は、あなたの言語でも送られます。ローマ字はブラウザ内で作られます。設定はブラウザ内に保存され、開発者には何も送りません。"
+      "Chrome、Edge、Brave、Firefox 向けの拡張機能は、対応する音楽サイトでだけ動作します。アプリと同じ送信先に、リンクのタイトルとアーティストを送り、歌詞パネルを開いている間だけ、LRCLIB、YouTube Music、NetEase Cloud Music、Letras、Genius にも送ります。アプリと同じく、Deezer で決まらない TIDAL のアーティストについては、アーティストのリンクのアドレスとアーティストの MusicBrainz ID を MusicBrainz に、録音の ISRC を最大 3 件 TIDAL に送ります。パネルで翻訳をオンにすると、行は Google Translate か MyMemory に送られます。ブラウザがあなたの言語だと確実に判断できる行は送られません。判断できない行は、あなたの言語でも送られます。ローマ字はブラウザ内で作られます。設定はブラウザ内に保存され、開発者には何も送りません。"
     ],
     [
       "h2",
