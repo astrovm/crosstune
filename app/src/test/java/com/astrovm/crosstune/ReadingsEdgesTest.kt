@@ -60,6 +60,12 @@ class ReadingsEdgesTest {
     }
 
     @Test
+    fun aWordUniDicSaysWithじKeepsTheぢItIsListedWith() {
+        // UniDic says おし縮める おしちじめる, and lists it おしちぢめる: the reading is spelled as listed.
+        assertEquals("おしちぢめる", TestUniDic.reading { Readings.of(listOf("おし縮める"), Script.JAPANESE).single().reading })
+    }
+
+    @Test
     fun anOldKanaWordReadsAsTodaysSpelling() {
         assertEquals("きょうははれ", Readings.of(listOf("けふは晴れ"), Script.JAPANESE).single().reading)
     }
