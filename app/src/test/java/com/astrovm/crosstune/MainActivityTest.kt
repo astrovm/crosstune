@@ -84,7 +84,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextReplacement
-import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
@@ -160,7 +159,7 @@ class MainActivityTest {
         MainActivity.lyricsBusyPauseMs = LYRICS_BUSY_PAUSE_MS
         MainActivity.musicBrainzGapMs = MusicBrainz.ASK_GAP_MS
         MainActivity.lookAheadLyrics = true
-        MainActivity.redrawRecentWidget = { CrosstuneWidget().updateAll(it) }
+        MainActivity.redrawRecentWidget = { MainActivity.redrawWidget(it) }
         MainActivity.shellFactory = { listOf(ShizukuShell(), RootShell()) }
         MainActivity.checksForUpdates = ::looksForUpdates
         MainActivity.connectionFactory = ::AndroidConnection
@@ -4163,7 +4162,8 @@ class MainActivityTest {
         waitUntil(TIMEOUT_MS) { model.uiState.history[3].metadata.artist == "Daft Punk" }
         // Saved so, and drawn again in the widget, though it's below the songs the launcher shows.
         assertEquals("Daft Punk", HistoryStore(prefs()).load()[3].metadata.artist)
-        waitUntil(TIMEOUT_MS) { redraws.get() > drawn }
+        // A phone tells what watches Recent from outside the screen of a change each frame; here the test does.
+        waitUntil(TIMEOUT_MS) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); redraws.get() > drawn }
         assertTrue(composeRule.onAllNodes(hasText("Recommended for you", substring = true)).fetchSemanticsNodes().isEmpty())
         click("Technologic")
         waitUntil(TIMEOUT_MS) { fake.requestedUrls.any { it.startsWith(LyricsFinder.SEARCH_URL) } }

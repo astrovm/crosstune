@@ -511,9 +511,17 @@ class MainActivity : ComponentActivity() {
                 .also { qobuzNumbers = app to it }
         }
 
-        /** Draws the Recent widget again; a test counts it, as Robolectric has no launcher to draw it in. */
+        /**
+         * Has the Recent widget drawn again, away from the screen; a test counts it, as Robolectric has no launcher to
+         * draw it in.
+         */
         @VisibleForTesting
-        internal var redrawRecentWidget: suspend (Context) -> Unit = { CrosstuneWidget().updateAll(it) }
+        internal var redrawRecentWidget: (Context) -> Unit = ::redrawWidget
+
+        /** Draws the Recent widget again, away from the screen. */
+        internal fun redrawWidget(context: Context) {
+            widgetUpdates.launch { CrosstuneWidget().updateAll(context) }
+        }
 
         /** Whether a song's lyrics are looked up as its card shows; off where a test counts what's asked. */
         @VisibleForTesting
@@ -675,7 +683,7 @@ class MainActivity : ComponentActivity() {
                 }
                     .filterNotNull()
                     .distinctUntilChanged()
-                    .collectLatest { widgetUpdates.launch { redrawRecentWidget(applicationContext) } }
+                    .collectLatest { redrawRecentWidget(applicationContext) }
             }
         }
         lifecycleScope.launch {
