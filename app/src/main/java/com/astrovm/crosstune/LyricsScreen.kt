@@ -2535,7 +2535,7 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
             // over the kanji, as in the lyrics.
             val parts = reading?.parts?.takeIf { parts -> parts.any { it.reading != null } }
             if (parts != null) {
-                TappableRubyLine(parts, shownWords, state.word?.word, learning.readingScale) { actions.onLookUpWord(it, index) }
+                LineRoom(Modifier, Alignment.TopStart) { TappableRubyLine(parts, shownWords, state.word?.word, learning.readingScale) { actions.onLookUpWord(it, index) } }
             } else {
                 TappableLine(text.ifBlank { "♪" }, words, state.word?.word) { actions.onLookUpWord(it, index) }
             }
@@ -2651,9 +2651,11 @@ private fun TappableRubyLine(parts: List<Ruby>, words: List<Word>, picked: Word?
             from = at + word.text.length
         }
     }
-    val style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
-    val over = readingStyle(style, scale)
     val highlight = SpanStyle(background = MaterialTheme.colorScheme.primaryContainer, color = MaterialTheme.colorScheme.onPrimaryContainer)
+    // Sized as the line reads with its readings' room, so a word too wide for the sheet is made smaller rather than split.
+    val drawn = remember(parts, scale) { rubyText(parts, scale) }
+    val style = rememberFittingStyle(drawn, MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
+    val over = readingStyle(style, scale)
     FlowRow(modifier = Modifier.testTag(STUDY_LINE_TAG)) {
         var at = 0
         parts.forEach { part ->

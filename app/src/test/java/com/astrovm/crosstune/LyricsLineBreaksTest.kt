@@ -20,6 +20,8 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performTouchInput
@@ -510,6 +512,23 @@ class LyricsLineBreaksTest {
         }
         assertNotNull(fitter.fitted(first, style, 300))
         assertNull(fitter.fitted(second, style, 300))
+    }
+
+    @Test
+    fun aLineWithReadingsOpenToStudyKeepsItsLatinWordsWhole() {
+        val mixed = "夜 Moonlitwanderers tonight"
+        val reading = LineReading(listOf(Ruby("夜", "よる"), Ruby(" Moonlitwanderers tonight")), "よる Moonlitwanderers tonight", "yoru Moonlitwanderers tonight")
+        show(listOf(mixed), learning = Learning(script = Script.JAPANESE, readings = true, lines = listOf(reading)))
+        compose.onAllNodesWithText(mixed, useUnmergedTree = true).onFirst().performTouchInput { longClick() }
+        compose.waitForIdle()
+        fun studied(text: String) = compose.onAllNodes(hasAnyAncestor(hasTestTag(STUDY_LINE_TAG)) and hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().single()
+        val word = layoutOf(studied("Moonlitwanderers"))
+        assertNull(problem(word))
+        val size = word.layoutInput.style.fontSize
+        assertTrue("$size", size < 24.sp)
+        // The rest of the line in the same size, and its reading in step with it.
+        assertEquals(size, layoutOf(studied("夜")).layoutInput.style.fontSize)
+        assertEquals(size.value * READING_SCALE, layoutOf(studied("よる")).layoutInput.style.fontSize.value, 0.01f)
     }
 
     @Test
