@@ -357,6 +357,8 @@ class SongNamesEdgesTest {
         // Only on a name's bounds: "MAC/DC" holds "AC/DC" in its letters, but is another name.
         assertEquals(SongNames.artists("MAC/DC & Guest"), SongNames.artists("MAC/DC & Guest", "AC/DC"))
         assertEquals(SongNames.artists("AC/DCX & Guest"), SongNames.artists("AC/DCX & Guest", "AC/DC"))
+        // A name of no letters is no name.
+        assertEquals(setOf("acdc"), SongNames.artists("AC/DC & ???", "AC/DC"))
     }
 
     @Test
