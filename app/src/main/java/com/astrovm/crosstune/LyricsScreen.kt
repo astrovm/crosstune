@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.ScrollState
@@ -832,6 +833,36 @@ internal fun Modifier.fadedEnds(ends: BarEnds): Modifier = if (!ends.start && !e
 /** How far in from an end of the bar its tools fade out, where more are past it. */
 private val BAR_END_FADE = 20.dp
 
+/**
+ * The bar's tools in a row in [room] pixels. Where they don't all fit, they spread apart, the same gap between each, until the
+ * bar's end falls across the middle of the next one, so half of it peeks out under the fade at that end.
+ */
+@Composable
+private fun PeekingRow(room: Int, modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier) { measurables, constraints ->
+        val tools = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        val gap = peekGap(tools.map { it.width }, room)
+        val height = tools.maxOf { it.height }
+        layout(tools.sumOf { it.width } + gap * (tools.size - 1), height) {
+            var x = 0
+            for (tool in tools) {
+                tool.placeRelative(x, (height - tool.height) / 2)
+                x += tool.width + gap
+            }
+        }
+    }
+}
+
+/**
+ * The gap between tools [widths] wide in [room], so the most of them that can be whole are, with the middle of the next one at
+ * the room's end. None where they all fit, or where not even the first is whole beside half the next.
+ */
+internal fun peekGap(widths: List<Int>, room: Int): Int {
+    if (widths.sum() <= room) return 0
+    val whole = (widths.size - 1 downTo 1).firstOrNull { widths.take(it).sum() + widths[it] / 2 <= room } ?: return 0
+    return (room - widths.take(whole).sum() - widths[whole] / 2) / whole
+}
+
 /** The bar's tools in a row: what helps read the words, the visuals, floating, putting them in time, and what they follow. */
 @Composable
 private fun BarTools(
@@ -845,38 +876,38 @@ private fun BarTools(
     study: FocusRequester,
     scroll: ScrollState
 ) {
-    // In a window too narrow for every tool, the bar scrolls rather than squeeze its last ones below a finger's width (Issue #1404),
-    // and fades out at an end with more tools past it, so they're seen to be there.
+    // In a window too narrow for every tool, the bar scrolls rather than squeeze its last ones below a finger's width (Issue #1404).
+    // It fades out at an end with more tools past it, where the next tool peeks out from under the fade, so it's seen to be there.
     val ends = BarEnds(start = scroll.canScrollBackward, end = scroll.canScrollForward)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    BoxWithConstraints(
         modifier = Modifier.focusRequester(focus).focusGroup()
             .testTag(LYRICS_BAR_TAG)
             .semantics { set(BarEndsFaded, ends) }
-            .fadedEnds(ends)
             // The bar's own inset stays put, so scrolled to the end, its last tool is whole and that end has nothing to fade.
             .padding(horizontal = 6.dp, vertical = 2.dp)
-            .horizontalScroll(scroll)
     ) {
-        // Offline, what needs the internet waits for it: said once, here, rather than by each part failing.
-        if (state.offline) Offline(Modifier.size(48.dp))
-        if (state.lyrics.isNotEmpty()) {
-            BreathingButton(state.learning.translating, R.drawable.ic_translate, R.string.lyrics_learn, selected = menu == BarMenu.LEARN, onClick = { onMenuChange(if (menu == BarMenu.LEARN) null else BarMenu.LEARN) })
+        val room = constraints.maxWidth
+        PeekingRow(room, Modifier.fadedEnds(ends).horizontalScroll(scroll)) {
+            // Offline, what needs the internet waits for it: said once, here, rather than by each part failing.
+            if (state.offline) Offline(Modifier.size(48.dp))
+            if (state.lyrics.isNotEmpty()) {
+                BreathingButton(state.learning.translating, R.drawable.ic_translate, R.string.lyrics_learn, selected = menu == BarMenu.LEARN, onClick = { onMenuChange(if (menu == BarMenu.LEARN) null else BarMenu.LEARN) })
+            }
+            // The song's lines are learned, and lines kept are studied.
+            if (state.lyrics.isNotEmpty()) {
+                BreathingButton(state.chords.loading, R.drawable.ic_school, R.string.lyrics_study, selected = menu == BarMenu.STUDY, modifier = Modifier.focusRequester(study), onClick = { onMenuChange(if (menu == BarMenu.STUDY) null else BarMenu.STUDY) })
+            }
+            VisualsButton(state.visuals, selected = menu == BarMenu.VISUALS, hears = state.visualsPlay.hears, onClick = { if (state.visuals) onMenuChange(if (menu == BarMenu.VISUALS) null else BarMenu.VISUALS) else actions.onVisualsChange(true) })
+            // Floating shows the line being sung, which only timed words have.
+            if (state.lyricLines.isNotEmpty()) {
+                IconButton(onClick = actions.onFloat) { AppIcon(R.drawable.ic_float, contentDescription = stringResource(R.string.floating_float)) }
+            }
+            // Putting the words in time needs to know where the song is, and words timed by ear time themselves.
+            if (state.lyricLines.isNotEmpty() && state.following != null && !state.lyricsTimedByEar) {
+                LitButton(syncing, R.drawable.ic_timer, stringResource(R.string.lyrics_sync), onClick = onSync)
+            }
+            SyncSource(state, actions)
         }
-        // The song's lines are learned, and lines kept are studied.
-        if (state.lyrics.isNotEmpty()) {
-            BreathingButton(state.chords.loading, R.drawable.ic_school, R.string.lyrics_study, selected = menu == BarMenu.STUDY, modifier = Modifier.focusRequester(study), onClick = { onMenuChange(if (menu == BarMenu.STUDY) null else BarMenu.STUDY) })
-        }
-        VisualsButton(state.visuals, selected = menu == BarMenu.VISUALS, hears = state.visualsPlay.hears, onClick = { if (state.visuals) onMenuChange(if (menu == BarMenu.VISUALS) null else BarMenu.VISUALS) else actions.onVisualsChange(true) })
-        // Floating shows the line being sung, which only timed words have.
-        if (state.lyricLines.isNotEmpty()) {
-            IconButton(onClick = actions.onFloat) { AppIcon(R.drawable.ic_float, contentDescription = stringResource(R.string.floating_float)) }
-        }
-        // Putting the words in time needs to know where the song is, and words timed by ear time themselves.
-        if (state.lyricLines.isNotEmpty() && state.following != null && !state.lyricsTimedByEar) {
-            LitButton(syncing, R.drawable.ic_timer, stringResource(R.string.lyrics_sync), onClick = onSync)
-        }
-        SyncSource(state, actions)
     }
 }
 

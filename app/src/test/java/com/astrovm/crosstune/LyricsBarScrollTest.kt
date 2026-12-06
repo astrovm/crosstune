@@ -170,6 +170,33 @@ class LyricsBarScrollTest {
         assertEquals(BarEnds(start = false, end = false), ends())
     }
 
+    /**
+     * At 240 dp the bar spreads its whole tools so the next one, the visuals', peeks out under the fade: its icon is drawn there,
+     * fainter than a whole tool's.
+     */
+    @Test
+    @Config(qualifiers = "en-w240dp-h800dp", fontScale = 2f)
+    fun at240DpTheNextToolPeeksOutUnderTheFade() {
+        show(following())
+        val image = bar.captureToImage().asAndroidBitmap()
+        val pill = bar.getUnclippedBoundsInRoot()
+        fun px(dp: androidx.compose.ui.unit.Dp) = with(composeRule.density) { dp.toPx() }.toInt()
+        val middle = image.height / 2
+        val viewEnd = image.width - px(INSET)
+        // The bar's own colour, in its inset past the tools.
+        val ground = image.getPixel(viewEnd + px(INSET) / 2, middle)
+        fun ink(x: Int, y: Int) = image.getPixel(x, y).let { maxOf(abs(Color.red(it) - Color.red(ground)), abs(Color.green(it) - Color.green(ground)), abs(Color.blue(it) - Color.blue(ground))) }
+        fun inkOver(from: Int, to: Int) = (from until to).maxOf { x -> (middle - px(ICON) / 2..middle + px(ICON) / 2).maxOf { y -> ink(x, y) } }
+        val peeking = tool(string(R.string.visuals_show)).getUnclippedBoundsInRoot()
+        assertTrue("the visuals' button starts at ${peeking.left}, past the bar's end at ${pill.right - INSET}", peeking.left < pill.right - INSET)
+        assertTrue("the visuals' button ends at ${peeking.right}, inside the bar's end at ${pill.right - INSET}", peeking.right > pill.right - INSET)
+        val learn = tool(string(R.string.lyrics_learn)).getUnclippedBoundsInRoot()
+        val whole = inkOver(px(learn.left - pill.left), px(learn.right - pill.left))
+        val peek = inkOver(viewEnd - px(FADE), viewEnd)
+        assertTrue("under the fade, the peeking icon is drawn: ink $peek", peek > DRAWN)
+        assertTrue("under the fade, the peeking icon is fainter than a whole one: ink $peek, whole $whole", peek < whole * 4 / 5)
+    }
+
     /** A cover found later for the song playing is still that song: the bar stays where it was scrolled to. */
     @Test
     fun aCoverFoundLaterLeavesTheBarWhereItWas() {
