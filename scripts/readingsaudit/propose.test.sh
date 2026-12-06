@@ -95,7 +95,8 @@ grep -q "pr create --head $BRANCH --base main --title chore(readings): remake th
 grep -qxF "To run CI, select **Approve workflows to run** at the bottom of this pull request." "$FAKE/body" || fail "body doesn't ask a person to approve the runs"
 grep -q "were from JMdict 2000-01-01" "$FAKE/body" || fail "body lacks the old date"
 grep -q "jmdict-simplified \`$TAG\` (JMdict 2000-02-01)" "$FAKE/body" || fail "body lacks the release"
-grep -q "4 files changed" "$FAKE/body" || fail "body lacks the diff"
+grep -q "5 files changed" "$FAKE/body" || fail "body lacks the diff"
+grep -q "ambiguous-readings.txt" "$FAKE/body" || fail "body lacks the ambiguous readings diff"
 verified origin/main || fail "the proposed input fingerprint or body was invalid"
 grep -qF "add a line \`golden: none\` here when no reading changes" "$FAKE/body" || fail "body doesn't say how to pass the locked readings check"
 # A mark is a whole line of the body: the hint must never be one, or the check would pass by itself.
@@ -109,7 +110,7 @@ printf '\ngolden: none\ngolden: lines checked 0123456789abcdef\n' >> "$FAKE/body
 pushed=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
 propose || { cat "$work/out"; fail "second run failed"; }
 grep -q "already has the snapshot" "$work/out" || fail "no notice for a branch already up to date"
-grep -q "4 files changed" "$FAKE/body" || fail "body lacks the diff of origin's branch"
+grep -q "5 files changed" "$FAKE/body" || fail "body lacks the diff of origin's branch"
 [ "$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)" = "$pushed" ] || fail "pushed a branch already up to date"
 grep -q "^pr edit " "$FAKE/calls" && fail "same snapshot replaced the body"
 grep -qx 'golden: lines checked 0123456789abcdef' "$FAKE/body" || fail "same snapshot erased the readings proof"
