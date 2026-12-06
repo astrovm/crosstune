@@ -29,16 +29,23 @@ internal data class HistoryEntry(
 /** Keeps the most recent resolved items, newest first, in SharedPreferences. */
 internal class HistoryStore(private val preferences: SharedPreferences) {
 
-    /** The entries last read or saved, with the text they're kept as, so the same text isn't read again. */
-    private var known: Pair<String, List<HistoryEntry>>? = null
+    /** Spotify's words for a song it picked, which songs saved before Crosstune cut them still have after the artist. */
+    private val recommended = RecommendedWords(preferences)
+
+    /**
+     * The entries last read or saved, with the text they're kept as and Spotify's words they were read with, so the
+     * same text isn't read again.
+     */
+    private var known: Pair<Pair<String, String?>, List<HistoryEntry>>? = null
 
     fun load(): List<HistoryEntry> {
         val stored = preferences.getString(KEY_HISTORY, null) ?: return emptyList()
-        known?.takeIf { it.first == stored }?.let { return it.second }
+        val words = recommended.last()
+        known?.takeIf { it.first == stored to words }?.let { return it.second }
         val array = runCatching { JSONArray(stored) }.getOrNull() ?: return emptyList()
-        val entries = array.objects().mapNotNull { it.toEntry() }
+        val entries = array.objects().mapNotNull { it.toEntry()?.withoutRecommended(words) }
         // Kept by a version that listed a song once per app it came from: only its latest stays.
-        return entries.filterIndexed { index, entry -> entries.take(index).none { it.isSameAs(entry) } }.also { known = stored to it }
+        return entries.filterIndexed { index, entry -> entries.take(index).none { it.isSameAs(entry) } }.also { known = (stored to words) to it }
     }
 
     fun add(entry: HistoryEntry): List<HistoryEntry> {
@@ -122,7 +129,7 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
             )
         }
         val stored = array.toString()
-        known = stored to entries
+        known = (stored to recommended.last()) to entries
         preferences.edit { putString(KEY_HISTORY, stored) }
     }
 
@@ -193,6 +200,17 @@ private fun HistoryEntry.isSameAs(other: HistoryEntry): Boolean =
         (link.service != null && link.service == other.link.service && link.type == other.link.type && link.id == other.link.id) ||
         (link.type == ItemType.TRACK && other.link.type == ItemType.TRACK && (link.service == null || link.service != other.link.service) &&
             metadata.isNamedAs(other.metadata) && metadata.mayBeOnSameAlbum(other.metadata) && metadata.mayBeAsLongAs(other.metadata))
+
+/**
+ * A song Spotify picked by itself, saved before Crosstune named it by its artist alone, with Spotify's [words] after
+ * the artist (Issue #1415): by its artist alone, as it's saved now. Its links were found by the name with the words, so
+ * they're found again.
+ */
+private fun HistoryEntry.withoutRecommended(words: String?): HistoryEntry {
+    val alone = withoutRecommended(metadata.artist, words)
+    if (alone == metadata.artist) return this
+    return copy(metadata = metadata.copy(artist = alone), destinationLinks = emptyMap())
+}
 
 private val MusicLink.hasCatalogAlbum: Boolean
     get() = type != ItemType.ARTIST && (service == MusicService.APPLE_MUSIC || service == MusicService.DEEZER)

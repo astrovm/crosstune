@@ -177,7 +177,11 @@ class PlaybackTest {
         assertEquals("Daft Punk", runBlocking { playback.plays("com.spotify.music").first() }?.song?.artist)
         // What's saved and looked up is the song Crosstune follows, by its artist alone.
         assertNotNull(followed(MusicMetadata("Technologic", "Daft Punk")).last())
+        // Spotify's own words are kept, for Recent to take them off songs saved with them (Issue #1415).
+        assertEquals("Recommended for you", recommendedWords())
     }
+
+    private fun recommendedWords() = RecommendedWords(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)).last()
 
     @Test
     fun aSongSpotifyRecommendsKeepsAllItsArtists() {
@@ -187,6 +191,7 @@ class PlaybackTest {
         // One whose first artist isn't keeps the words (Issue #1405).
         spotifyRecommends("Daft Punk, Pharrell Williams • Te recomendamos esto", "Daft Punk")
         assertEquals("Daft Punk, Pharrell Williams", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+        assertEquals("Te recomendamos esto", recommendedWords())
     }
 
     @Test
@@ -204,6 +209,8 @@ class PlaybackTest {
         assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
         says(music, "Kira • Lumen", "Kira", recommended = null)
         assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+        // Nothing was cut, so there are no words of Spotify's to keep.
+        assertNull(recommendedWords())
     }
 
     @Test
@@ -212,6 +219,7 @@ class PlaybackTest {
         sounding()
         spotifyRecommends("Kira • Lumen • Recommended for you", "Kira")
         assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+        assertEquals("Recommended for you", recommendedWords())
     }
 
     @Test

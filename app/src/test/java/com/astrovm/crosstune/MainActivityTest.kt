@@ -4129,6 +4129,36 @@ class MainActivityTest {
     }
 
     @Test
+    fun aSongSpotifyPickedSavedWithItsWordsIsLookedUpByItsArtistAlone() {
+        // As a build before PR #1406 saved a song Spotify picked by itself (Issue #1415): Spotify's words after the
+        // artist, and a YouTube Music link found by that name.
+        val url = "https://www.google.com/search?q=Technologic%20by%20Daft%20Punk%20%E2%80%A2%20Recommended%20for%20you#length=284000"
+        prefs().edit().putString(
+            HistoryStore.KEY_HISTORY,
+            """[{"service":"RECOGNIZED_SONG","type":"TRACK","id":"$url","url":"$url","title":"Technologic",
+              "artist":"Daft Punk • Recommended for you","tracks":[],"length":284000,"destinations":{"YOUTUBE_MUSIC":
+              {"url":"https://music.youtube.com/watch?v=wrongsong00","exact":true,"matchingEnabled":true,"matcher":$MATCH_VERSION}}}]"""
+        ).commit()
+        // Spotify said its words again on a song it picked, as PR #1406's build heard it.
+        RecommendedWords(prefs()).seen("Recommended for you")
+        fake.handler = { request ->
+            if (request.url.host == "lrclib.net") FakeSpotify.html(request, """[{"trackName":"Technologic","artistName":"Daft Punk","plainLyrics":"Buy it, use it"}]""")
+            else FakeSpotify.html(request, "{}")
+        }
+        MainActivity.lookAheadLyrics = true
+        val model = ViewModelProvider(launch())[MainViewModel::class.java]
+        assertTrue(composeRule.onAllNodes(hasText("Recommended for you", substring = true)).fetchSemanticsNodes().isEmpty())
+        click("Technologic")
+        waitUntil(TIMEOUT_MS) { fake.requestedUrls.any { it.startsWith(LyricsFinder.SEARCH_URL) } }
+        val words = fake.requestedUrls.filter { it.startsWith(LyricsFinder.SEARCH_URL) }.map { it.toHttpUrl().queryParameter("artist_name") }
+        assertEquals(listOf("Daft Punk"), words.distinct())
+        assertEquals(MusicMetadata("Technologic", "Daft Punk", lengthMs = 284_000), model.uiState.result)
+        // Nothing is asked for by the name with the words, and the link found by it isn't opened.
+        assertTrue(fake.requestedUrls.toString(), fake.requestedUrls.none { "Recommended" in it || "%E2%80%A2" in it })
+        assertTrue(model.uiState.destinationUrls.values.none { "wrongsong00" in it.url })
+    }
+
+    @Test
     fun aSongShowsItsWordsAndSaysSoWhenItHasNoneOrTheServiceIsBusy() {
         MainActivity.lookAheadLyrics = true
         fun lyrics(json: String) {
