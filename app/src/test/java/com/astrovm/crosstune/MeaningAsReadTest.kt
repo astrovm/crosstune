@@ -148,23 +148,34 @@ class MeaningAsReadTest {
     }
 
     @Test
-    fun aLongMarkReadsAsTheVowelBeforeIt() {
+    fun aLongMarkReadsAsTheVowelItDrawsOut() {
         // ちゅー is ちゅう, ジュー じゅう: a lyric's ruby can write either.
         assertEquals(listOf("medium (size)", "in", "during"), ReadingMeanings.of(Word("中", reading = "ちゅー")))
         assertEquals(listOf("(all) through (e.g. the night)", "within (e.g. the week)", "all over"), ReadingMeanings.of(Word("中", reading = "ジュー")))
+        // After an o sound a long mark is う or お, after an e sound い or え: 方 sung ほー is ほう, 背 sung せー is せい, a height.
+        assertEquals(listOf("direction", "side (of an argument, etc.)", "type"), ReadingMeanings.of(Word("方", reading = "ほー")))
+        assertEquals(listOf("height"), ReadingMeanings.of(Word("背", reading = "せー")))
         // A long mark in the table reads so too: 米 sung めえとる is JMdict's めーとる, a metre.
         assertEquals(listOf("metre (unit of length)", "meter"), ReadingMeanings.of(Word("米", reading = "めえとる")))
-        // おー is おお, never おう; and with no long mark either side, a vowel is only itself: おお isn't おう.
-        ReadingMeanings.goBy(mapOf("王" to mapOf("おう" to listOf("king"), "おお" to listOf("big"), "わん" to listOf("one"))))
-        assertEquals(listOf("big"), ReadingMeanings.of(Word("王", reading = "おー")))
-        assertEquals(listOf("king"), ReadingMeanings.of(Word("王", reading = "おう")))
+        // Vowels written out are only themselves: おお isn't おう. A long mark after お finds either.
         ReadingMeanings.goBy(mapOf("王" to mapOf("おう" to listOf("king"), "わん" to listOf("one"))))
         assertNull(ReadingMeanings.of(Word("王", reading = "おお")))
-        assertNull(ReadingMeanings.of(Word("王", reading = "おー")))
-        assertEquals("めえとる", ReadingMeanings.spelledOut("めーとる"))
-        assertEquals("じょおず ねええ ぁあ", ReadingMeanings.spelledOut("じょーず ねーー ぁー"))
-        // A long mark with no kana before it stays as it is.
-        assertEquals("ーあ", ReadingMeanings.spelledOut("ーあ"))
+        assertEquals(listOf("king"), ReadingMeanings.of(Word("王", reading = "おー")))
+        ReadingMeanings.goBy(mapOf("王" to mapOf("おお" to listOf("big"), "わん" to listOf("one"))))
+        assertEquals(listOf("big"), ReadingMeanings.of(Word("王", reading = "おー")))
+        assertNull(ReadingMeanings.of(Word("王", reading = "おう")))
+        // Where it finds both, う wins over お and い over え, as JMdict spells a long o or e: おう, not おお.
+        ReadingMeanings.goBy(mapOf("王" to mapOf("おお" to listOf("big"), "おう" to listOf("king"))))
+        assertEquals(listOf("king"), ReadingMeanings.of(Word("王", reading = "おー")))
+        ReadingMeanings.goBy(mapOf("姉" to mapOf("ねえ" to listOf("sis"), "ねい" to listOf("rather"))))
+        assertEquals(listOf("rather"), ReadingMeanings.of(Word("姉", reading = "ねー")))
+        assertEquals(listOf("めいとる", "めえとる"), ReadingMeanings.spellings("めーとる"))
+        assertEquals(listOf("じょうず", "じょおず"), ReadingMeanings.spellings("じょーず"))
+        assertEquals(listOf("ねいい", "ねえい", "ねええ"), ReadingMeanings.spellings("ねーー"))
+        assertEquals(listOf("ぁあ", "ちゅう"), listOf(ReadingMeanings.spellings("ぁー").single(), ReadingMeanings.spellings("ちゅー").single()))
+        // A long mark with no kana before it, or after ん, stays as it is.
+        assertEquals(listOf("ーあ"), ReadingMeanings.spellings("ーあ"))
+        assertEquals(listOf("んー"), ReadingMeanings.spellings("んー"))
     }
 
     @Test
