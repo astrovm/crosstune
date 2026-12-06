@@ -2,8 +2,6 @@ package com.astrovm.crosstune
 
 import android.os.SystemClock
 import android.util.Log
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import java.io.Closeable
 import java.io.File
 
@@ -14,15 +12,13 @@ internal class NativeWhisper private constructor(private var handle: Long) : Wor
 
     override suspend fun score(lines: List<String>, silence: Boolean, received: (String, Float) -> Unit): Boolean {
         val start = SystemClock.elapsedRealtime()
-        for ((index, line) in lines.withIndex()) {
-            currentCoroutineContext().ensureActive()
-            val score = nativeScores(handle, arrayOf(line.encodeToByteArray()), silence && index == 0, THREADS)?.single() ?: return false
-            received(line, score)
+        val complete = scoreReadings(lines, silence, received) { prompt, encodeSilence ->
+            nativeScores(handle, arrayOf(prompt), encodeSilence, THREADS)
         }
-        if (Log.isLoggable(READING_LOG, Log.DEBUG)) {
+        if (complete && Log.isLoggable(READING_LOG, Log.DEBUG)) {
             Log.d(READING_LOG, "${lines.size} candidates, silence $silence, ${SystemClock.elapsedRealtime() - start} ms, $THREADS threads")
         }
-        return true
+        return complete
     }
 
     override fun close() {

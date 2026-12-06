@@ -40,6 +40,33 @@ class HeardReadingsTest {
     }
 
     @Test
+    fun aPromptNeedsExactlyNinePointsOfAcousticLeadEvenWhenSilencePrefersTheDictionary() = runBlocking {
+        for (lead in listOf(8f, 9f)) {
+            val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
+            val window = checkNotNull(plan.inWindow(timed, 0, 20_000))
+            val scores = checkNotNull(window.decode { _, silence ->
+                if (silence) floatArrayOf(-10f, -30f) else floatArrayOf(-13f, -33f + lead)
+            })
+            val expected = if (lead == 9f) listOf(HeardReading(0, 0, "明日", "あした", "あす")) else emptyList()
+            assertEquals(expected, plan.heard(scores))
+        }
+    }
+
+    @Test
+    fun aReadingPlanStopsAskingWhenThereAreNoCandidatesLeft() = runBlocking {
+        val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
+        val protected = listOf(ReadingFix(0, "明日", "あした", Reader.SUNG), ReadingFix(1, "明日", "あした", Reader.SUNG))
+        assertFalse(HeardReadingPlan(lines, listOf(tomorrow, tomorrow), protected, emptyList(), table).hasUnheard())
+        for (i in lines.indices) {
+            assertTrue(plan.hasUnheard())
+            val from = i * 20_000L
+            val window = checkNotNull(plan.inWindow(timed, from, from + 20_000))
+            plan.heard(checkNotNull(window.decode { _, _ -> floatArrayOf(-30f, -30f) }))
+        }
+        assertFalse(plan.hasUnheard())
+    }
+
+    @Test
     fun twoIdenticalLinesCanBeSungWithDifferentReadings() = runBlocking {
         val original = listOf(tomorrow, tomorrow)
         val plan = HeardReadingPlan(lines, original, emptyList(), emptyList(), table)

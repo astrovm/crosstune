@@ -2,7 +2,9 @@ package com.astrovm.crosstune
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -626,6 +628,50 @@ class SungWordsTest {
             }
             assertEquals(1, closed)
         }
+    }
+
+    @Test
+    fun scoringEncodesSilenceOnlyForTheFirstOfItsUtf8Prompts() = runBlocking {
+        val prompts = listOf("あした", "あす", "みょうにち")
+        for (silence in listOf(false, true)) {
+            val encoded = mutableListOf<Pair<String, Boolean>>()
+            val received = mutableListOf<Pair<String, Float>>()
+            assertTrue(scoreReadings(prompts, silence, { text, score -> received += text to score }) { bytes, quiet ->
+                encoded += bytes.decodeToString() to quiet
+                floatArrayOf(-encoded.size.toFloat())
+            })
+            assertEquals(prompts.mapIndexed { i, text -> text to (silence && i == 0) }, encoded)
+            assertEquals(prompts.mapIndexed { i, text -> text to -(i + 1).toFloat() }, received)
+        }
+    }
+
+    @Test
+    fun aFailedPromptKeepsOnlyTheScoresAlreadyReceived() = runBlocking {
+        for (failed in listOf(null, floatArrayOf(), floatArrayOf(-5f, -10f))) {
+            val received = mutableListOf<String>()
+            val asked = mutableListOf<String>()
+            assertFalse(scoreReadings(listOf("one", "two", "three"), false, { text, _ -> received += text }) { bytes, _ ->
+                val text = bytes.decodeToString()
+                asked += text
+                if (text == "one") floatArrayOf(-5f) else failed
+            })
+            assertEquals(listOf("one", "two"), asked)
+            assertEquals(listOf("one"), received)
+        }
+    }
+
+    @Test
+    fun cancelingAfterOnePromptDoesNotDecodeTheNext() = runBlocking {
+        val asked = mutableListOf<String>()
+        val job = launch {
+            scoreReadings(listOf("one", "two"), false, { _, _ -> cancel() }) { bytes, _ ->
+                asked += bytes.decodeToString()
+                floatArrayOf(-5f)
+            }
+        }
+        job.join()
+        assertTrue(job.isCancelled)
+        assertEquals(listOf("one"), asked)
     }
 
     @Test

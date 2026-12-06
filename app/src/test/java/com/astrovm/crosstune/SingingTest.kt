@@ -2835,12 +2835,12 @@ class SingingTest {
     @Test
     fun wordsLinedUpBeforeReadingsWereOnCanStillHearTheirReading() {
         MainActivity.uniDicFactory = { _, _ -> null }
+        prefs().edit().putBoolean("lyrics_readings", false).commit()
         lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る")
-        val times = listOf(3, 6, 9, 12)
+        val times = listOf(1, 4, 7, 10)
         lyricsTimedFor(seconds = null, times = times, noSungReadings = true)
         singing.answer = { sungAt(times, List(times.size) { 0L }) }
         openLyrics()
-        composeRule.runOnIdle { model().setReadings(false) }
         plays(positionMs = 0)
         passes(2_000)
         waitUntil { prefs().contains("sung_heard") }
@@ -2850,18 +2850,108 @@ class SingingTest {
             texts.map { if (!silence && "あすの予定" in it) -5f else -30f }.toFloatArray()
         }
         plays(positionMs = 10_000, playing = false)
+        // The existing start is 500 ms inside the audio, the heard start 800 ms. No new player
+        // update arrives after the first local reading plan is ready.
+        plays(positionMs = 500)
         composeRule.runOnIdle { model().setReadings(true) }
-        plays(positionMs = 0)
         passes(2_000)
         waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == Ruby("明日", "あす", Reader.HEARD) }
         assertEquals(placed, model().uiState.lyricLines)
         waitUntil { prefs().contains("sung_readings_scored") }
+        plays(positionMs = 9_000, playing = false)
+        composeRule.runOnIdle { model().dismissLyrics(); model().showLyrics() }
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == Ruby("明日", "あす", Reader.HEARD) }
+        val finished = singing.hears
+        plays(positionMs = 500)
+        passes(2_000)
+        assertEquals(finished, singing.hears)
+    }
+
+    @Test
+    fun aReadingOnlyPassStopsAfterThreeWindowsWithNoMatch() {
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る")
+        lyricsTimedFor(seconds = null, times = listOf(1, 4, 7, 10), noSungReadings = true)
+        singing.answer = { Sung(SystemClock.elapsedRealtime(), emptyList()) }
+        openLyrics()
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        val sheet = model().uiState.lyricLines
+        SungStore(prefs()).save(checkNotNull(model().uiState.lyricsFor), sheet)
+        plays(positionMs = 500)
+        repeat(4) { passes(20_000) }
+        assertEquals(3, singing.hears)
+        assertEquals(sheet, model().uiState.lyricLines)
+    }
+
+    @Test
+    fun replayFinishesLiningUpTheSongEvenWithReadingsOff() {
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る", "花を持って帰る", "白い窓を閉める")
+        val times = listOf(3, 6, 9, 30, 33, 36)
+        lyricsTimedFor(seconds = null, times = times, noSungReadings = true)
+        singing.answer = { sungAt(times, List(times.size) { 300L }) }
+        openLyrics()
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        composeRule.runOnIdle { model().setReadings(false) }
+        plays(positionMs = 500)
+        passes(1_100)
+        waitUntil { singing.hears == 1 && model().uiState.lyricsSynced }
+        assertFalse(prefs().contains("sung_heard"))
+        plays(positionMs = 9_000, playing = false)
+        plays(positionMs = 500)
+        passes(1_500)
+        assertEquals(2, singing.hears)
+        passes(28_000)
+        waitUntil { prefs().contains("sung_heard") && model().uiState.lyricsSynced }
+    }
+
+    @Test
+    fun turningOffReadingsStopsTheDecoderAndTurningOnStartsItAgainWithoutAnotherClock() {
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る")
+        val times = listOf(3, 6, 9, 12)
+        lyricsTimedFor(seconds = null, times = times, noSungReadings = true)
+        singing.answer = { sungAt(times, List(times.size) { 0L }) }
+        val scoring = CompletableDeferred<Unit>()
+        singing.score = ReadingScorer { _, _, _ -> scoring.complete(Unit); kotlinx.coroutines.awaitCancellation() }
+        openLyrics()
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        SungStore(prefs()).save(checkNotNull(model().uiState.lyricsFor), model().uiState.lyricLines)
+        plays(positionMs = 500)
+        passes(1_000)
+        waitUntil { scoring.isCompleted }
+        composeRule.runOnIdle { model().setReadings(false) }
+        waitUntil { singing.stopped == 1 }
+        singing.score = readingScorer { texts, silence ->
+            texts.map { if (!silence && "あすの予定" in it) -5f else -30f }.toFloatArray()
+        }
+        composeRule.runOnIdle { model().setReadings(true) }
+        waitUntil { model().uiState.learning.lines.first().parts.first() == Ruby("明日", "あす", Reader.HEARD) }
+        assertEquals(listOf(true, true), singing.scoreOffers)
+    }
+
+    @Test
+    fun losingThePlayerCancelsItsPendingScores() {
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る")
+        val times = listOf(3, 6, 9, 12)
+        lyricsTimedFor(seconds = null, times = times, noSungReadings = true)
+        singing.answer = { sungAt(times, List(times.size) { 0L }) }
+        val scoring = CompletableDeferred<Unit>()
+        singing.score = ReadingScorer { _, _, _ -> scoring.complete(Unit); kotlinx.coroutines.awaitCancellation() }
+        openLyrics()
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        plays(positionMs = 2_000)
+        waitUntil { scoring.isCompleted }
+        playback.playing.value = null
+        waitUntil { singing.stopped == 1 }
+        assertEquals(Ruby("明日", "あした"), model().uiState.learning.lines.first().parts.first())
     }
 
     @Test
     fun aReadingStillBeingScoredDoesNotHoldTheNextCapture() {
         MainActivity.uniDicFactory = { _, _ -> null }
-        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る", "花を持って帰る", "白い窓を閉める")
+        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "明日の便り", "花を持って帰る", "白い窓を閉める")
         val times = listOf(3, 6, 9, 25, 28, 31)
         lyricsTimedFor(seconds = null, times = times, noSungReadings = true)
         val held = CompletableDeferred<Unit>()
@@ -2877,6 +2967,7 @@ class SingingTest {
             passes(22_100)
             val heard = checkNotNull(next) { "The next capture must not wait for the reading scores" }
             assertTrue(heard.words.any { it.text == lines[3] })
+            assertEquals(listOf(true, false), singing.scoreOffers)
         } finally {
             held.complete(Unit)
         }
@@ -3188,6 +3279,7 @@ class SingingTest {
         var agains = 0
 
         var score: ReadingScorer? = null
+        val scoreOffers: MutableList<Boolean> = CopyOnWriteArrayList()
 
         private var hearingAt = Long.MIN_VALUE
         private var hearingsThen = 0
@@ -3212,7 +3304,7 @@ class SingingTest {
                 val window = sung?.let { readings?.invoke(it) }
                 if (sung == null || decoder == null || window == null) return sung
                 val delivery = window.delivery ?: return sung.copy(readings = window.decode(decoder))
-                delivery.start({
+                scoreOffers += delivery.start({
                     try {
                         window.decode(decoder)
                     } catch (stop: kotlinx.coroutines.CancellationException) {

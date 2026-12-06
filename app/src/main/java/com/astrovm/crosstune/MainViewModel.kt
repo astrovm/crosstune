@@ -3969,8 +3969,7 @@ internal class MainViewModel(
 
     /** Whether [song] still plays as it did by [before], with the same words. */
     private fun stillPlays(song: MusicMetadata, lines: List<LyricLine>, before: Following): Boolean {
-        val playing = uiState.following ?: return false
-        return uiState.lyricsFor == song && foundLines == lines && samePlayback(before, playing)
+        return uiState.lyricsFor == song && foundLines == lines && samePlayback(before, uiState.following)
     }
 
     /** A sheet can follow another app's clock, but doesn't take readings from a new session until reopened. */
@@ -4367,12 +4366,13 @@ internal class MainViewModel(
     private fun stopInterruptedReadings(previous: Following?, current: Following?) {
         if (heardReadingSheet == null || foundLines.isEmpty()) return
         val before = previous?.takeIf { it.clock.playing } ?: return
-        if (current != null && samePlayback(before, current)) return
+        if (samePlayback(before, current)) return
         singingJob?.cancel()
         singingJob = null
     }
 
-    private fun samePlayback(before: Following, current: Following): Boolean {
+    private fun samePlayback(before: Following, current: Following?): Boolean {
+        if (current == null) return false
         val at = now()
         return before.session == current.session && before.appPackage == current.appPackage &&
             current.clock.playing && current.clock.speed == before.clock.speed &&
@@ -5754,9 +5754,8 @@ internal class MainViewModel(
     fun setReadings(on: Boolean) {
         preferences.edit { putBoolean(KEY_READINGS, on) }
         uiState = uiState.copy(learning = uiState.learning.copy(readings = on))
-        if (!on) readingScoreJob?.cancel()
+        if (on) hearSinging() else readingScoreJob?.cancel()
         learn()
-        if (on) hearSinging()
     }
 
     /** Kept only once let go, [save], rather than at every step of the slider. */

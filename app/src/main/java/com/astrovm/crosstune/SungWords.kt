@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
@@ -32,6 +33,21 @@ internal data class HeardWord(val text: String, val atMs: Long)
  */
 internal fun interface WordHearing {
     fun words(samples: FloatArray, language: String?): List<HeardWord>?
+}
+
+/** Score one prompt at a time so a move or pause can stop the rest. Encode silence only once. */
+internal suspend fun scoreReadings(
+    lines: List<String>,
+    silence: Boolean,
+    received: (String, Float) -> Unit,
+    decode: (ByteArray, Boolean) -> FloatArray?,
+): Boolean {
+    for ((index, line) in lines.withIndex()) {
+        currentCoroutineContext().ensureActive()
+        val score = decode(line.encodeToByteArray(), silence && index == 0)?.singleOrNull() ?: return false
+        received(line, score)
+    }
+    return true
 }
 
 /** What was heard sung, from [startedAtMs] on the clock that counts since the phone started. */
