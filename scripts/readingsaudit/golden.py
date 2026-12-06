@@ -5,6 +5,8 @@
   python3 scripts/readingsaudit/readingsaudit.py golden --accept WORD KANA   # and drop the lock on WORD read as KANA, on purpose
   python3 scripts/readingsaudit/readingsaudit.py hole      # how many right readings the file guards on every wider stretch of their line
 
+Both read the audit of the checkout they run in, the one its `run` wrote, as the right readings are the ones its code reads.
+
 A row locks a reading's kana and the parts they go over, and, where the app gives them on the row's stretch, the word
 sheet's romaji, as said and as typed (Readings.words), and the parts shown once the song's words put the reading right
 (Readings.corrected). No row locks a line's romaji, the word sheet as shown (Readings.asShown) or a song's script
@@ -106,9 +108,8 @@ def find_starts(line, word):
         at = found + 1
 
 
-def iter_audit_lines(folder):
-    """Each lyric line the audit compared, once per song: its text and the two dictionaries' parts."""
-    found = folder / "audit"
+def iter_audit_lines(found):
+    """Each lyric line the audit in [found] compared, once per song: its text and the two dictionaries' parts."""
     if not found.is_dir():
         raise SystemExit(f"no audit in {found}")
     for path in sorted(found.glob("*.json")):
@@ -134,10 +135,10 @@ def ruby_over(parts, start, end):
     return "|".join(out)
 
 
-def right_cases(folder):
+def right_cases(found):
     """Every reading the audit found right, once: {(line, word, occurrence from 0, ipadic or unidic): (kana, ruby)}."""
     cases = {}
-    for line in iter_audit_lines(folder):
+    for line in iter_audit_lines(found):
         text = line["text"]
         units = audit.truth_units(text, line["truth"])
         for name, key in (("ipadic", "builtIn"), ("unidic", "uniDic")):
@@ -252,10 +253,10 @@ def span_of(row, line, word, start):
     return (begin, begin + len(row[0])) if begin >= 0 and line[begin:begin + len(row[0])] == row[0] else None
 
 
-def song_lines(folder):
+def song_lines(found):
     """Each song's lyric lines, once each: {song: set of lines}. A row whose stretch is one of them holds that line whole."""
     return {path.stem: {line["text"] for line in json.loads(path.read_text()).get("lines") or [] if line.get("text")}
-            for path in sorted((folder / "audit").glob("*.json"))}
+            for path in sorted(found.glob("*.json"))}
 
 
 # The most of one song's lines the file may hold whole. Bits of lines are fine; a song is not.
@@ -393,15 +394,16 @@ def summary(rows, songs):
             f"stretches median {median} and longest {lengths[-1] if lengths else 0} characters")
 
 
-def golden(folder, dest, accept, contexts=golden_contexts, width=CONTEXT, union_share=UNION_SHARE):
-    """Write [dest] from the audit, every right reading locked on a stable stretch with [width] letters of its line on each
+def golden(folder, dest, accept, contexts=golden_contexts, width=CONTEXT, union_share=UNION_SHARE, root=audit.ROOT):
+    """Write [dest] from the audit of the checkout at [root], every right reading locked on a stable stretch with [width] letters of its line on each
     side, and at most [union_share] of a song's lines spelled by the rows together. Add rows. Never drop or edit one,
     unless [accept] names its word and kana."""
     accept = {tuple(pair) for pair in accept}
     old = read_golden(dest)
-    with audit.audit_held(folder):
-        cases = right_cases(folder)
-        songs = song_lines(folder)
+    found = audit.audit_of(folder, root)
+    with audit.audit_held(found):
+        cases = right_cases(found)
+        songs = song_lines(found)
     keys = sorted(key for key, (_kana, ruby) in cases.items() if writable(key[1], ruby))
     tried = cases_tried(cases, keys, old)
     answer = contexts(folder, job_of(cases, keys, old, tried, set().union(*songs.values()) if songs else set(), width))
@@ -451,12 +453,14 @@ def golden(folder, dest, accept, contexts=golden_contexts, width=CONTEXT, union_
     return 1 if regressions or not_locked else 0
 
 
-def hole(folder, files, contexts=golden_contexts):
-    """How well each golden file in [files] guards the readings the audit found right, with the app as it is now.
+def hole(folder, files, contexts=golden_contexts, root=audit.ROOT):
+    """How well each golden file in [files] guards the readings the audit of the checkout at [root] found right, with
+    the app as it is now.
     A case is guarded when a row of the file holds on its stretch and on every wider one of its line. A case the app
     now reads otherwise on its whole line is caught when a row it has fails."""
-    with audit.audit_held(folder):
-        cases = right_cases(folder)
+    found = audit.audit_of(folder, root)
+    with audit.audit_held(found):
+        cases = right_cases(found)
     keys = sorted(key for key, (_kana, ruby) in cases.items() if writable(key[1], ruby))
     owner, rows = [], []
     for path in files:
