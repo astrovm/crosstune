@@ -913,6 +913,22 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun bandcampPageNamedForTheWholeCreditIsTheArtistsOwn() {
+        // Issue #1474: a name written with "&" or "/" is on a page named for all of it, as each of its names may be.
+        fun page(host: String, band: String) =
+            """{"auto":{"results":[{"type":"t","name":"Song","band_name":"$band","item_url_root":"https://$host.bandcamp.com","item_url_path":"https://$host.bandcamp.com/track/song"}]}}"""
+        respond(page("lenalinus", "Lena&Linus"))
+        assertEquals("https://lenalinus.bandcamp.com/track/song", runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "Lena&Linus")) })
+        respond(page("acdc", "AC/DC"))
+        assertEquals("https://acdc.bandcamp.com/track/song", runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "AC/DC")) })
+        respond(page("linus", "Linus"))
+        assertEquals("https://linus.bandcamp.com/track/song", runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "Lena&Linus")) })
+        // A page named for more than the credit is still someone else's.
+        respond(page("lenalinusfans", "Lena&Linus"))
+        assertNull(runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "Lena&Linus")) })
+    }
+
+    @Test
     fun bandcampIgnoresUploadsCreditedToTheArtistFromSomeoneElsesPage() {
         respond(
             """{"auto":{"results":[
@@ -1540,6 +1556,22 @@ class ExactMatcherTest {
         val before = asked.size
         assertNull(runBlocking { matcher.find(MusicService.SPOTIFY, song.copy(artist = "")) })
         assertEquals(before, asked.size)
+    }
+
+    @Test
+    fun theFirstOfTwoArtistsWrittenWithASlashIsLookedAmong() {
+        // Issue #1474: "川村ミナ/Blue Sky Band" credits two artists, and the songs of the first are asked for.
+        val song = "3songDDDDDDDDDDDDDDDDD"
+        fake.handler = { request ->
+            when (request.url.host) {
+                "labs.api.listenbrainz.org" -> FakeSpotify.html(request, """[{"spotify_track_ids":[]}]""")
+                else -> FakeSpotify.html(request, FakeSpotify.artistPage("川村ミナ, Blue Sky Band", Triple("Song", song, 200)))
+            }
+        }
+        val asked = mutableListOf<String>()
+        val matcher = ExactMatcher(fake.client(), "AR", spotifyArtist = { name -> asked += name; "1minaAAAAAAAAAAAAAAAAA".takeIf { name == "川村ミナ" } })
+        assertEquals("https://open.spotify.com/track/$song", runBlocking { matcher.find(MusicService.SPOTIFY, MusicMetadata("Song", "川村ミナ/Blue Sky Band", lengthMs = 200_000)) })
+        assertEquals(listOf("川村ミナ"), asked)
     }
 
     @Test
@@ -4361,6 +4393,132 @@ class ExactMatcherTest {
     }
 
     private val video = "https://music.youtube.com/watch?v=video000000"
+
+    @Test
+    fun aSignWithoutSpacesStillSplitsACreditIntoItsArtists() {
+        // Issue #1474: real credits write two artists as "X/Y", so a row by either one is theirs.
+        assertEquals(video, findsVideo("Song", "川村ミナ/Blue Sky Band", "Song", "川村ミナ"))
+        assertEquals(video, findsVideo("Song", "川村ミナ/Blue Sky Band", "Song", "Blue Sky Band"))
+        // An act named with "&" matches itself whole, and a row by half of it, as main has it.
+        assertEquals(video, findsVideo("Song", "Lena&Linus", "Song", "Lena&Linus"))
+        assertEquals(video, findsVideo("Song", "Lena&Linus", "Song", "Linus"))
+        assertEquals(video, findsVideo("Back In Black", "AC/DC", "Back In Black", "AC/DC"))
+        // A duo credited with spaces around the sign matches a row by either one.
+        assertEquals(video, findsVideo("Song", "Fake Duo & Corvo", "Song", "Corvo"))
+        assertEquals(video, findsVideo("Song", "Fake Duo / Corvo", "Song", "Fake Duo"))
+    }
+
+    /** The row YouTube Music's song search picks for "Song" by [artist], among rows of that name by each of [credits], in order. */
+    private fun youTubeMusicPicks(artist: String, vararg credits: String, title: String = "Song"): String? {
+        val rows = credits.mapIndexed { index, credit -> youTubeMusicRow(title, "$credit • Album • 3:00", videoId = "row$index".padEnd(11, '0')) }
+        respond(youTubeMusicPage(*rows.toTypedArray()))
+        return runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, MusicMetadata(title, artist)) }?.substringAfter("v=")
+    }
+
+    @Test
+    fun aRowByAcDcIsTakenOverAnEarlierRowByDcOnYouTubeMusic() {
+        // Issue #1474: a row by "AC/DC" says it's one band, so a "DC"'s song of the same name, though first, is another's.
+        assertEquals("row10000000", youTubeMusicPicks("AC/DC", "DC", "AC/DC", title = "Back In Black"))
+        // All of it with a guest is still theirs.
+        assertEquals("row10000000", youTubeMusicPicks("AC/DC", "DC", "AC/DC & Guest", "AC/DC", title = "Back In Black"))
+    }
+
+    @Test
+    fun aRowBySimonAndGarfunkelIsTakenOverAnEarlierRowBySimonOnYouTubeMusic() {
+        assertEquals("row10000000", youTubeMusicPicks("Simon & Garfunkel", "Simon", "Simon & Garfunkel"))
+    }
+
+    @Test
+    fun aRowByBothOfTwoArtistsIsTakenOverAnEarlierRowByOneOnYouTubeMusic() {
+        assertEquals("row10000000", youTubeMusicPicks("川村ミナ/青空バンド", "川村ミナ", "川村ミナ/青空バンド"))
+    }
+
+    @Test
+    fun aRowByEitherOfTwoArtistsIsTheirsWhereNoneIsByBothOnYouTubeMusic() {
+        // "X/Y" credits two artists: with no row by all of it, a row by either is theirs.
+        assertEquals("row00000000", youTubeMusicPicks("川村ミナ/青空バンド", "川村ミナ"))
+        assertEquals("row00000000", youTubeMusicPicks("川村ミナ/青空バンド", "青空バンド"))
+        // An act named with "&" matches a row by half of it, as on main, where no row is by all of it.
+        assertEquals("row00000000", youTubeMusicPicks("Lena&Linus", "Linus"))
+    }
+
+    @Test
+    fun knownLimitAnAcDcLinkStillTakesARowByDcWhereNoRowIsByAcDc() {
+        // Issue #1474's known limit: with no row by all of "AC/DC", nothing says it's one band, so its names count apart, as
+        // two artists' "X/Y" does, and a "DC"'s song of the same name is taken.
+        assertEquals("row00000000", youTubeMusicPicks("AC/DC", "DC", title = "Back In Black"))
+    }
+
+    private val backInBlack = MusicMetadata("Back In Black", "AC/DC")
+
+    @Test
+    fun aSongByAcDcIsTakenOverAnEarlierSongByDcOnApple() {
+        respond(
+            """{"results":[
+                {"trackName":"Back In Black","artistName":"DC","trackViewUrl":"https://music.apple.com/dc"},
+                {"trackName":"Back In Black","artistName":"AC/DC","trackViewUrl":"https://music.apple.com/acdc"}
+            ]}"""
+        )
+        assertEquals("https://music.apple.com/acdc", find(MusicService.APPLE_MUSIC, backInBlack))
+    }
+
+    @Test
+    fun aSongByAcDcIsTakenOverAnEarlierSongByDcOnDeezer() {
+        respond(
+            """{"data":[{"title":"Back In Black","link":"https://www.deezer.com/track/1","artist":{"name":"DC"}},
+                {"title":"Back In Black","link":"https://www.deezer.com/track/2","artist":{"name":"AC/DC"}}]}"""
+        )
+        assertEquals("https://www.deezer.com/track/2", find(MusicService.DEEZER, backInBlack))
+    }
+
+    @Test
+    fun aSongByAcDcIsTakenOverAnEarlierSongByDcOnSpotify() {
+        val dc = "1dcAAAAAAAAAAAAAAAAAAA"
+        val band = "2acdcBBBBBBBBBBBBBBBBB"
+        spotifyKnows(listOf(dc, band), mapOf(dc to spotifyPage("Back In Black", "DC · Album · Song · 1990", 255), band to spotifyPage("Back In Black", "AC/DC · Back In Black · Song · 1980", 255)))
+        assertEquals("https://open.spotify.com/track/$band", find(MusicService.SPOTIFY, backInBlack))
+    }
+
+    @Test
+    fun aCopyByAcDcIsTakenOverAMorePlayedCopyByDcOnTidal() {
+        // TIDAL's copies under the code Deezer gives, the "DC"'s most played.
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                if (request.url.queryParameter("isrc") == null) {
+                    """{"data":[{"title":"Back In Black","artist":{"name":"AC/DC"},"isrc":"AU0000000001","duration":255}]}"""
+                } else {
+                    """{"items":[{"id":1,"title":"Back In Black","artists":[{"name":"DC"}],"duration":255,"popularity":90},
+                        {"id":2,"title":"Back In Black","artists":[{"name":"AC/DC"}],"duration":255,"popularity":10}]}"""
+                }
+            )
+        }
+        assertEquals("https://tidal.com/browse/track/2", find(MusicService.TIDAL, backInBlack))
+    }
+
+    @Test
+    fun aSongByEitherOfTwoArtistsIsTakenOnAppleDeezerSpotifyAndTidalWhereNoneIsByBoth() {
+        // Issue #1474: "川村ミナ/青空バンド" credits two artists, and no song by all of it says otherwise.
+        val two = MusicMetadata("Song", "川村ミナ/青空バンド")
+        respond("""{"results":[{"trackName":"Song","artistName":"青空バンド","trackViewUrl":"https://music.apple.com/sora"}]}""")
+        assertEquals("https://music.apple.com/sora", find(MusicService.APPLE_MUSIC, two))
+        respond("""{"data":[{"title":"Song","link":"https://www.deezer.com/track/1","artist":{"name":"川村ミナ"}}]}""")
+        assertEquals("https://www.deezer.com/track/1", find(MusicService.DEEZER, two))
+        val mina = "1minaAAAAAAAAAAAAAAAAA"
+        spotifyKnows(listOf(mina), mapOf(mina to spotifyPage("Song", "川村ミナ · Album · Song · 1990", 200)))
+        assertEquals("https://open.spotify.com/track/$mina", find(MusicService.SPOTIFY, two))
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                if (request.url.queryParameter("isrc") == null) {
+                    """{"data":[{"title":"Song","artist":{"name":"川村ミナ"},"isrc":"JP0000000001","duration":200}]}"""
+                } else {
+                    """{"items":[{"id":3,"title":"Song","artists":[{"name":"青空バンド"}],"duration":200,"popularity":10}]}"""
+                }
+            )
+        }
+        assertEquals("https://tidal.com/browse/track/3", find(MusicService.TIDAL, two))
+    }
 
     @Test
     fun titleTagsAreIgnoredInEveryFormAndCase() {
