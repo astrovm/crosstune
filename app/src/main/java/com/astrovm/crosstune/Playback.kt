@@ -382,6 +382,8 @@ internal class MediaSessionPlayback(
     /** An app's queue; Robolectric shows a test none. */
     private val queueOf: (MediaController) -> List<MediaSession.QueueItem>? = MediaController::getQueue,
     private val lengths: SteadyLengths = SteadyLengths(context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)),
+    /** Spotify's words for a song it picked, kept so Recent can take them off songs saved with them. */
+    private val recommendedWords: RecommendedWords = RecommendedWords(context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)),
     /** How a title and artist read in a media session. */
     readSong: (String, String, Boolean) -> MusicMetadata? = { title, artist, musicVideo ->
         if (musicVideo) MetadataParsers.playerSong(title, artist) else MetadataParsers.sessionSong(title, artist)
@@ -429,7 +431,10 @@ internal class MediaSessionPlayback(
         val recommended = runCatching { playbackState?.extras?.getBoolean(RECOMMENDATION) }.getOrNull() == true
         val alone = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)?.takeIf { it.isNotBlank() }
         if (!recommended || alone == null) return artist
-        return artist.substringBeforeLast(RECOMMENDED_AFTER, "").takeIf { it.startsWith(alone) } ?: artist
+        val cut = artist.substringBeforeLast(RECOMMENDED_AFTER, "").takeIf { it.startsWith(alone) } ?: return artist
+        // The words are Spotify's own, in the phone's language: Recent takes the same off songs saved before (Issue #1415).
+        recommendedWords.seen(artist.substringAfterLast(RECOMMENDED_AFTER), alone)
+        return cut
     }
 
     private fun MediaController.songName(title: String, artist: String): MusicMetadata? {
@@ -1366,7 +1371,8 @@ internal class MediaSessionPlayback(
         return Heard.Song(named.copy(
             artworkUrl = artwork,
             url = uri?.takeIf(String::isNotBlank) ?: id?.takeIf { MusicLinks.parse(it) is LinkInput.Link },
-            recordingId = RecordingKey.playing(controller.packageName, id, duration)
+            recordingId = RecordingKey.playing(controller.packageName, id, duration),
+            playedBy = controller.packageName
         ), appleMusicId = null, offsetMs = clock?.positionMs, startedAtMs = clock?.atMs, app = controller.packageName, speed = clock?.speed ?: 1f, ad = follows?.ad == true)
     }
 

@@ -34,7 +34,12 @@ internal data class MusicMetadata(
      */
     val unnamed: Boolean = false,
     /** The recording's album name, when the service or playing app gives one. */
-    val album: String? = null
+    val album: String? = null,
+    /**
+     * The app that plays it, by package, when it was named by what that app says, so Recent knows which app's words its
+     * artist may carry. Kept with the song in Recent, never sent anywhere; Shazam's names have none.
+     */
+    val playedBy: String? = null
 ) {
     val instrumentalAlbum: String? = album?.takeIf(SongNames::albumOfInstrumentals)
 }

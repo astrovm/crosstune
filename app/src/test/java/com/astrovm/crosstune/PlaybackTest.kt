@@ -170,14 +170,44 @@ class PlaybackTest {
     fun aSongSpotifyRecommendsIsByItsArtistAlone() {
         allow()
         sounding()
-        spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
-        val heard = (playback.whatPlays() as WhatPlays.Named).song.metadata
+        val music = spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
+        val heard = (playback.whatPlays() as WhatPlays.Named).song.named
         assertEquals("Technologic" to "Daft Punk", heard.title to heard.artist)
-        assertEquals("Daft Punk", playback.nowPlaying()?.metadata?.artist)
+        assertEquals("Daft Punk", playback.nowPlaying()?.named?.artist)
         assertEquals("Daft Punk", runBlocking { playback.plays("com.spotify.music").first() }?.song?.artist)
         // What's saved and looked up is the song Crosstune follows, by its artist alone.
         assertNotNull(followed(MusicMetadata("Technologic", "Daft Punk")).last())
+        // Spotify's own words are kept, for Recent to take them off songs saved with them (Issue #1415). After one
+        // artist only, they could be a name's second half, from a mark left on from the song before (Issue #1410).
+        assertEquals(setOf("Recommended for you"), heardWords())
+        assertEquals(emptySet<String>(), recommendedWords().known())
+        // After a second artist, they're Spotify's.
+        says(music, "Justice • Recommended for you", "Justice")
+        assertEquals("Justice", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
+        assertEquals(setOf("Recommended for you"), recommendedWords().known())
     }
+
+    @Test
+    fun aMarkLeftOnFromTheSongBeforeTeachesNoName() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
+        (playback.whatPlays() as WhatPlays.Named).song.named
+        says(music, "Justice • Recommended for you", "Justice")
+        (playback.whatPlays() as WhatPlays.Named).song.named
+        // Spotify goes on to a song it wasn't asked to pick by an artist with a "•" in the name, and says the new song
+        // before it takes the mark off (Issue #1410): the name's second half is cut once, but never believed.
+        says(music, "Kira • Lumen", "Kira")
+        assertEquals("Kira", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
+        assertEquals(setOf("Recommended for you"), recommendedWords().known())
+        assertEquals(setOf("Lumen"), heardWords())
+    }
+
+    private fun recommendedWords() = RecommendedWords(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+
+    /** The words Spotify said after one artist only, as kept. */
+    private fun heardWords(): Set<String> = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        .getString(RecommendedWords.KEY, null)?.let { org.json.JSONObject(it).getJSONObject("heard").keys().asSequence().toSet() }.orEmpty()
 
     @Test
     fun aSongSpotifyRecommendsKeepsAllItsArtists() {
@@ -186,7 +216,8 @@ class PlaybackTest {
         // Measured with one artist only (Issue #1341); a song whose first artist is the album artist keeps all of them.
         // One whose first artist isn't keeps the words (Issue #1405).
         spotifyRecommends("Daft Punk, Pharrell Williams • Te recomendamos esto", "Daft Punk")
-        assertEquals("Daft Punk, Pharrell Williams", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+        assertEquals("Daft Punk, Pharrell Williams", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
+        assertEquals(setOf("Te recomendamos esto"), heardWords())
     }
 
     @Test
@@ -195,15 +226,17 @@ class PlaybackTest {
         sounding()
         // Not marked as recommended: what Spotify says is the artist.
         val music = spotifyRecommends("Kira • Lumen", "Kira", recommended = false)
-        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
         // Marked, but nothing follows the album artist: there are no words to cut.
         says(music, "Kira • Lumen", "Kira • Lumen")
-        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
         // Marked, with no album artist to tell who sings it alone, or no extras at all.
         says(music, "Kira • Lumen", null)
-        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
         says(music, "Kira • Lumen", "Kira", recommended = null)
-        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
+        // Nothing was cut, so there are no words of Spotify's to keep.
+        assertEquals(emptySet<String>(), heardWords())
     }
 
     @Test
@@ -211,7 +244,8 @@ class PlaybackTest {
         allow()
         sounding()
         spotifyRecommends("Kira • Lumen • Recommended for you", "Kira")
-        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
+        assertEquals(setOf("Recommended for you"), heardWords())
     }
 
     @Test
@@ -222,7 +256,7 @@ class PlaybackTest {
         val music = player("com.example.player", "Player", "Technologic", "Daft Punk • Recommended for you", album = "Human After All")
         says(music, "Daft Punk • Recommended for you", "Daft Punk")
         shadowOf(sessions).addController(music)
-        assertEquals("Daft Punk • Recommended for you", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+        assertEquals("Daft Punk • Recommended for you", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
     }
 
     @Test
@@ -245,7 +279,7 @@ class PlaybackTest {
             android.os.Bundle(unreadable).getBoolean("com.spotify.music.extra.IS_RECOMMENDATION")
         }
         shadowOf(music).setPlaybackState(PlaybackState.Builder(music.playbackState).setExtras(unreadable).build())
-        assertEquals("Daft Punk • Recommended for you", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+        assertEquals("Daft Punk • Recommended for you", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
     }
 
     /** A thing of Spotify's own in its extras, of a class Crosstune doesn't have. */
@@ -870,7 +904,7 @@ class PlaybackTest {
         val next = MediaMetadata.Builder(music.metadata).putString(MediaMetadata.METADATA_KEY_TITLE, "Next Song").build()
         shadowOf(music).executeOnMetadataChanged(next)
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("Next Song", seen.last()?.metadata?.title)
+        assertEquals("Next Song", seen.last()?.named?.title)
         assertEquals(0L, seen.last()?.offsetMs)
     }
 
@@ -908,7 +942,7 @@ class PlaybackTest {
         shadowOf(Looper.getMainLooper()).idle()
         shadowOf(music).executeOnPlaybackStateChanged(state(26, PlaybackState.STATE_PLAYING))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
-        assertEquals("Next Song", seen.last()?.metadata?.title)
+        assertEquals("Next Song", seen.last()?.named?.title)
         assertEquals(0L, seen.last()?.offsetMs)
     }
 
@@ -926,7 +960,7 @@ class PlaybackTest {
         shadowOf(Looper.getMainLooper()).idle()
         shadowOf(music).executeOnPlaybackStateChanged(state(4, PlaybackState.STATE_PLAYING))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
-        assertEquals("Next Song", seen.last()?.metadata?.title)
+        assertEquals("Next Song", seen.last()?.named?.title)
         assertEquals(0L, seen.last()?.offsetMs)
     }
 
@@ -952,7 +986,7 @@ class PlaybackTest {
         shadowOf(music).setMetadata(next)
         shadowOf(music).executeOnMetadataChanged(next)
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("Next Song", seen.last()?.metadata?.title)
+        assertEquals("Next Song", seen.last()?.named?.title)
         assertEquals(0L, seen.last()?.offsetMs)
     }
 
@@ -971,7 +1005,7 @@ class PlaybackTest {
         val late = recorded(PlaybackState.STATE_PLAYING, NOW, 27, 0)
         shadowOf(music).callbacks.toList().forEach { it.onPlaybackStateChanged(late) }
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("Next Song", seen.last()?.metadata?.title)
+        assertEquals("Next Song", seen.last()?.named?.title)
         assertEquals(42_100L, seen.last()?.offsetMs)
     }
 
@@ -992,7 +1026,7 @@ class PlaybackTest {
         shadowOf(music).setPlaybackState(state(26))
         shadowOf(music).executeOnPlaybackStateChanged(music.playbackState)
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("Next Song", seen.last()?.metadata?.title)
+        assertEquals("Next Song", seen.last()?.named?.title)
         assertEquals(0L, seen.last()?.offsetMs)
     }
 
@@ -1011,7 +1045,7 @@ class PlaybackTest {
         shadowOf(Looper.getMainLooper()).idle()
         shadowOf(music).executeOnPlaybackStateChanged(state(26))
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("Other Artist", seen.last()?.metadata?.artist)
+        assertEquals("Other Artist", seen.last()?.named?.artist)
         assertEquals(0L, seen.last()?.offsetMs)
     }
 
@@ -2926,7 +2960,7 @@ class PlaybackTest {
         val song = MusicMetadata("Fixture Song", "Fixture Artist")
         val playing = player("com.spotify.music", "Spotify", song.title, song.artist, album = "Fixture Album (Instrumentals)", duration = 200_000)
         shadowOf(sessions).addController(playing)
-        val heard = requireNotNull(playback.nowPlaying()).metadata
+        val heard = requireNotNull(playback.nowPlaying()).named
         val fake = FakeSpotify()
         fake.handler = { request ->
             val answer = if (request.url.host == "lrclib.net") """[
@@ -2951,7 +2985,7 @@ class PlaybackTest {
         val spotify = player("com.spotify.music", "Spotify", song.title, song.artist)
         shadowOf(sessions).addController(spotify)
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(song, seen.last()?.metadata)
+        assertEquals(song, seen.last()?.named)
 
         // Repeated position updates and pause/resume sequences keep agreeing with Android.
         val random = kotlin.random.Random(42)
@@ -2959,13 +2993,13 @@ class PlaybackTest {
             val state = listOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_PAUSED, PlaybackState.STATE_STOPPED)[random.nextInt(3)]
             shadowOf(spotify).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(state, it * 1000L, 1f, NOW).build())
             shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(if (state == PlaybackState.STATE_PLAYING) song else null, seen.last()?.metadata)
+            assertEquals(if (state == PlaybackState.STATE_PLAYING) song else null, seen.last()?.named)
         }
         shadowOf(spotify).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f, NOW).build())
         shadowOf(spotify).executeOnMetadataChanged(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "Next Song")
             .putString(MediaMetadata.METADATA_KEY_ARTIST, "Next Artist").build())
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(MusicMetadata("Next Song", "Next Artist"), seen.last()?.metadata)
+        assertEquals(MusicMetadata("Next Song", "Next Artist"), seen.last()?.named)
         shadowOf(spotify).executeOnMetadataChanged(null)
         shadowOf(Looper.getMainLooper()).idle()
         assertNull(seen.last())
@@ -2985,7 +3019,7 @@ class PlaybackTest {
             shadowOf(Looper.getMainLooper()).idle()
         }
         audio(true)
-        assertEquals(song, seen.last()?.metadata)
+        assertEquals(song, seen.last()?.named)
         audio(false)
         assertNull(seen.last())
         audio(true)
@@ -3025,7 +3059,7 @@ class PlaybackTest {
         val spotify = player("com.spotify.music", "Spotify", song.title, song.artist)
         shadowOf(sessions).addController(spotify)
         val seen = offered()
-        assertEquals(song, seen.last()?.metadata)
+        assertEquals(song, seen.last()?.named)
         val oldCallbacks = shadowOf(spotify).callbacks.toList()
         Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", "")
         oldCallbacks.forEach { it.onPlaybackStateChanged(null) }
@@ -3372,7 +3406,7 @@ class PlaybackTest {
         )
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Presto Music", seen.last()?.app)
-        assertEquals(MusicMetadata("So What", "Miles Davis"), playback.nowPlaying()?.metadata?.let { MusicMetadata(it.title, it.artist) })
+        assertEquals(MusicMetadata("So What", "Miles Davis"), playback.nowPlaying()?.named?.let { MusicMetadata(it.title, it.artist) })
     }
 
     @Test
@@ -3383,7 +3417,7 @@ class PlaybackTest {
         shadowOf(sessions).addController(player("com.google.android.youtube", "YouTube", "アーティスト「曲名」 Official Music Video", "アーティスト"))
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("YouTube", seen.last()?.app)
-        assertEquals(MusicMetadata("曲名", "アーティスト"), playback.nowPlaying()?.metadata)
+        assertEquals(MusicMetadata("曲名", "アーティスト"), playback.nowPlaying()?.named)
     }
 
     @Test
@@ -3424,19 +3458,19 @@ class PlaybackTest {
         val controller = player("com.google.android.apps.youtube.music", "YouTube Music", "Demo", "Band",
             art = mapOf(MediaMetadata.METADATA_KEY_MEDIA_ID to "video-one", MediaMetadata.METADATA_KEY_MEDIA_URI to link))
         shadowOf(sessions).addController(controller)
-        assertEquals("com.google.android.apps.youtube.music:video-one", playback.nowPlaying()?.metadata?.recordingId)
-        assertEquals(link, playback.nowPlaying()?.metadata?.url)
+        assertEquals("com.google.android.apps.youtube.music:video-one", playback.nowPlaying()?.named?.recordingId)
+        assertEquals(link, playback.nowPlaying()?.named?.url)
         val other = checkNotNull(playback.nowPlaying()) { "Expected playback.nowPlaying() to be non-null" }.metadata.copy(recordingId = "com.google.android.apps.youtube.music:video-two")
         assertNull(followed(other).last())
         val uriId = player("com.spotify.music", "Spotify", "Demo", "Band", art = mapOf(MediaMetadata.METADATA_KEY_MEDIA_ID to "spotify:track:4Z8W4fKeB5YxbusRsdQVPb"))
         shadowOf(sessions).clearControllers()
         shadowOf(sessions).addController(uriId)
-        assertEquals("spotify:track:4Z8W4fKeB5YxbusRsdQVPb", playback.nowPlaying()?.metadata?.url)
+        assertEquals("spotify:track:4Z8W4fKeB5YxbusRsdQVPb", playback.nowPlaying()?.named?.url)
         // An id that isn't a link, or none, gives no link.
         for (art in listOf(mapOf(MediaMetadata.METADATA_KEY_MEDIA_ID to "video-one"), emptyMap())) {
             shadowOf(sessions).clearControllers()
             shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Demo", "Band", art = art))
-            assertNull(playback.nowPlaying()?.metadata?.url)
+            assertNull(playback.nowPlaying()?.named?.url)
         }
     }
 
@@ -3445,7 +3479,7 @@ class PlaybackTest {
         allow()
         sounding()
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", album = "After Hours", duration = 200_040))
-        assertEquals(200_040L, playback.nowPlaying()?.metadata?.lengthMs)
+        assertEquals(200_040L, playback.nowPlaying()?.named?.lengthMs)
     }
 
     @Test
@@ -3454,8 +3488,8 @@ class PlaybackTest {
         sounding()
         // A video's length is the video's, which may open with more than the song.
         shadowOf(sessions).addController(player("com.google.android.youtube", "YouTube", "The Weeknd - Blinding Lights (Official Video)", "TheWeekndVEVO", duration = 262_000))
-        assertEquals("Blinding Lights", playback.nowPlaying()?.metadata?.title)
-        assertNull(playback.nowPlaying()?.metadata?.lengthMs)
+        assertEquals("Blinding Lights", playback.nowPlaying()?.named?.title)
+        assertNull(playback.nowPlaying()?.named?.lengthMs)
     }
 
     @Test
@@ -3525,7 +3559,7 @@ class PlaybackTest {
 
         // An app that reports playing wins, as it always did.
         shadowOf(other).setPlaybackState(reported)
-        assertEquals(song.title, (playback.whatPlays() as WhatPlays.Named).song.metadata.title)
+        assertEquals(song.title, (playback.whatPlays() as WhatPlays.Named).song.named.title)
     }
 
     @Test
@@ -3714,7 +3748,7 @@ class PlaybackTest {
         assertNull(playback.whatPlays())
 
         shadowOf(sessions).addController(player("com.example.music", "Music", song.title, song.artist, album = "Fixture Album"))
-        assertEquals(song.copy(album = "Fixture Album"), playback.nowPlaying()?.metadata)
+        assertEquals(song.copy(album = "Fixture Album"), playback.nowPlaying()?.named)
     }
 
     @Test
@@ -3743,7 +3777,7 @@ class PlaybackTest {
         // Said just now, it's still named, but with no place to follow.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(player("com.radio", "Radio", "Blinding Lights", "The Weeknd", album = "Live", at = NOW, position = -1))
-        assertEquals(song.copy(album = "Live"), playback.nowPlaying()?.metadata)
+        assertEquals(song.copy(album = "Live"), playback.nowPlaying()?.named)
         assertNull(playback.nowPlaying()?.clock)
         assertNull(followed().last())
     }
@@ -3758,7 +3792,7 @@ class PlaybackTest {
         shadowOf(sessions).addController(computer)
         assertNull(playback.nowPlaying())
         shadowOf(sessions).addController(player("com.music", "Music", "Blinding Lights", "The Weeknd", album = "After Hours", at = NOW - 60_000))
-        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.metadata)
+        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.named)
     }
 
     @Test
@@ -3780,7 +3814,7 @@ class PlaybackTest {
         // A music player on the computer, shown through KDE Connect (#609): the phone itself is quiet.
         val strawberry = computer("Blinding Lights", "The Weeknd", album = "After Hours")
         shadowOf(sessions).addController(strawberry)
-        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.metadata)
+        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.named)
         assertEquals(42_000L, playback.nowPlaying()?.clock?.positionMs)
         assertEquals(song.title, playback.recording(song)?.title)
         // Followed, so its controls reach it.
@@ -3790,17 +3824,17 @@ class PlaybackTest {
         // What the phone itself plays comes first, though the computer said where it is later.
         sounding()
         shadowOf(sessions).addController(player("com.music", "Music", "Save Your Tears", "The Weeknd", album = "After Hours", at = NOW - 60_000))
-        assertEquals("Save Your Tears", playback.nowPlaying()?.metadata?.title)
+        assertEquals("Save Your Tears", playback.nowPlaying()?.named?.title)
 
         // A browser's music video on the computer, saying it's one, is its song, followed as a video.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(computer("The Weeknd - Blinding Lights (Official Video)", "TheWeekndVEVO"))
-        assertEquals(song, playback.nowPlaying()?.metadata)
+        assertEquals(song, playback.nowPlaying()?.named)
         assertNull(playback.nowPlaying()?.clock)
         // Spotify's page in a browser names it by the page's title.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(computer("Blinding Lights - song and lyrics by The Weeknd | Spotify", "Spotify"))
-        assertEquals(song, playback.nowPlaying()?.metadata)
+        assertEquals(song, playback.nowPlaying()?.named)
         // A computer's video that only puts a dash in its name isn't taken for a song.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(computer("Fake Talk Show - Episode 12", "Fake Channel"))
@@ -3816,16 +3850,16 @@ class PlaybackTest {
         // Cast, the phone itself plays nothing, and the computer's video shown through KDE Connect still isn't it.
         shadowOf(sessions).addController(remote(player("org.kde.kdeconnect_tp", "KDE Connect", "Fake Talk Show - Episode 12", "Fake Channel", at = NOW)))
         shadowOf(sessions).addController(remote(player("com.google.android.apps.youtube.music", "YouTube Music", "Blinding Lights", "The Weeknd", album = "After Hours", at = NOW - 60_000)))
-        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.metadata)
+        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.named)
         assertEquals(song.title, playback.recording(song)?.title)
 
         // A song the phone itself plays comes first, though the cast one said where it is later.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(remote(player("com.spotify.music", "Spotify", "Save Your Tears", "The Weeknd", album = "After Hours", at = NOW)))
         shadowOf(sessions).addController(player("com.music", "Music", "Blinding Lights", "The Weeknd", album = "After Hours", at = NOW - 60_000))
-        assertEquals("Save Your Tears", playback.nowPlaying()?.metadata?.title)
+        assertEquals("Save Your Tears", playback.nowPlaying()?.named?.title)
         sounding()
-        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.metadata)
+        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.named)
     }
 
     @Test
@@ -3833,7 +3867,7 @@ class PlaybackTest {
         allow()
         sounding()
         shadowOf(sessions).addController(player("com.google.android.youtube", "YouTube", "The Weeknd - Blinding Lights (Official Video)", "TheWeekndVEVO"))
-        assertEquals(song, playback.nowPlaying()?.metadata)
+        assertEquals(song, playback.nowPlaying()?.named)
         assertNull(playback.nowPlaying()?.clock)
         assertEquals(true, followed().last()?.video)
         // A music app's place is the song's.
@@ -3861,7 +3895,7 @@ class PlaybackTest {
         sounding()
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", album = "After Hours"))
-        assertEquals(Heard.Song(song.copy(album = "After Hours"), appleMusicId = null, offsetMs = 42_000, startedAtMs = PLAYED_AT, app = "com.spotify.music"), playback.nowPlaying())
+        assertEquals(Heard.Song(song.copy(album = "After Hours", playedBy = "com.spotify.music"), appleMusicId = null, offsetMs = 42_000, startedAtMs = PLAYED_AT, app = "com.spotify.music"), playback.nowPlaying())
     }
 
     @Test
@@ -3876,7 +3910,7 @@ class PlaybackTest {
         assertNull(playback.nowPlaying())
 
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", album = "After Hours"))
-        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.metadata)
+        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.named)
     }
 
     @Test
@@ -3896,7 +3930,7 @@ class PlaybackTest {
             val (packageName, title, artist) = input
             ShadowMediaSessionManager.reset()
             shadowOf(sessions).addController(player(packageName, "Player", title, artist))
-            assertEquals(title, expected, playback.nowPlaying()?.metadata)
+            assertEquals(title, expected, playback.nowPlaying()?.named)
             // Followed by what the app has where the artist goes, as the app has it, and shown by its title as a song's is read.
             val shown = mapOf("Unknown Artist - Fake Song.ogg" to "Fake Song", "AUD-20240101-WA0003.opus" to "AUD-20240101-WA0003")[title] ?: title
             assertEquals(title, if (expected == null) Unnamed(packageName, "Player", shown, artist = artist.orEmpty()) else null, playback.playingUnnamed().sessionless())
@@ -3904,7 +3938,7 @@ class PlaybackTest {
         // A title with a real artist is a song, even one shaped like a recording's name.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(player("com.example.player", "Player", "Demo 20230415", "Fake Artist", album = "Fake Album"))
-        assertEquals(MusicMetadata("Demo 20230415", "Fake Artist", album = "Fake Album"), playback.nowPlaying()?.metadata)
+        assertEquals(MusicMetadata("Demo 20230415", "Fake Artist", album = "Fake Album"), playback.nowPlaying()?.named)
         assertNull(playback.playingUnnamed())
     }
 
@@ -3916,7 +3950,7 @@ class PlaybackTest {
         for (dash in listOf("-", "–", "—")) {
             ShadowMediaSessionManager.reset()
             shadowOf(sessions).addController(player("com.example.radio", "Fake Radio", "Fake Song $dash ", "Fake Artist", album = "Fake Radio Stream"))
-            assertEquals(dash, expected, playback.nowPlaying()?.metadata)
+            assertEquals(dash, expected, playback.nowPlaying()?.named)
             assertEquals(dash, "com.example.radio", playback.appFor(expected)?.packageName)
             assertEquals(dash, "com.example.radio", followed(expected).last()?.appPackage)
         }
@@ -3932,7 +3966,7 @@ class PlaybackTest {
         sounding(false)
         assertNull(playback.nowPlaying())
         sounding()
-        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.metadata)
+        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.named)
     }
 
     @Test
@@ -3940,7 +3974,7 @@ class PlaybackTest {
         allow()
         sounding()
         shadowOf(sessions).addController(player("com.brave.browser", "Brave", "The Weeknd - Blinding Lights (Official Video)", "TheWeekndVEVO"))
-        assertEquals(song, playback.nowPlaying()?.metadata)
+        assertEquals(song, playback.nowPlaying()?.named)
         // A title that's only what a video adds names nothing.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(player("com.brave.browser", "Brave", "(Official Video)", "Someone"))
@@ -3954,7 +3988,7 @@ class PlaybackTest {
         for ((title, artist) in listOf("The Weeknd - Blinding Lights" to "The Weeknd", "Blinding Lights (Video Oficial)" to "The Weeknd")) {
             ShadowMediaSessionManager.reset()
             shadowOf(sessions).addController(player("com.google.android.youtube", "YouTube", title, artist))
-            assertEquals(song, playback.nowPlaying()?.metadata)
+            assertEquals(song, playback.nowPlaying()?.named)
         }
     }
 
@@ -3971,7 +4005,7 @@ class PlaybackTest {
         allow()
         sounding()
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Here Comes The Sun - Remastered 2019", "The Beatles", album = "Abbey Road"))
-        assertEquals(MusicMetadata("Here Comes The Sun - Remastered 2019", "The Beatles", album = "Abbey Road"), playback.nowPlaying()?.metadata)
+        assertEquals(MusicMetadata("Here Comes The Sun - Remastered 2019", "The Beatles", album = "Abbey Road"), playback.nowPlaying()?.named)
     }
 
     @Test
@@ -3983,7 +4017,7 @@ class PlaybackTest {
             shadowOf(sessions).addController(player(service.packageName, service.name, "River - Road", "The Walkers", duration = 180_000))
             val song = MusicMetadata("River - Road", "The Walkers", lengthMs = 180_000, recordingId = "${service.packageName}:duration:180000")
             val heard = playback.nowPlaying()
-            assertEquals(service.name, song, heard?.metadata)
+            assertEquals(service.name, song, heard?.named)
             assertEquals(service.name, 42_000L, heard?.offsetMs)
             assertEquals(service.name, false, followed(song).last()?.video)
         }
@@ -4004,7 +4038,7 @@ class PlaybackTest {
             ShadowMediaSessionManager.reset()
             shadowOf(sessions).addController(player(music, "YouTube Music", title, artist, album = album, duration = 354_000))
             val now = playback.nowPlaying()
-            assertEquals(title, heard.copy(recordingId = "$music:duration:354000", album = album), now?.metadata)
+            assertEquals(title, heard.copy(recordingId = "$music:duration:354000", album = album), now?.named)
             // Where a video is isn't where its song is.
             assertEquals(title, if (album == null) null else 42_000L, now?.offsetMs)
             assertEquals(title, album == null, followed(heard).last()?.video)
@@ -4381,7 +4415,7 @@ class PlaybackTest {
         sounding()
         // A browser names a page that says nothing of what it plays by its title, on its site (#590).
         shadowOf(sessions).addController(player("com.android.chrome", "Chrome", "new trick – música, letra e videoclipe de ROSÉ | Spotify", "open.spotify.com"))
-        assertEquals(MusicMetadata("new trick", "ROSÉ"), playback.nowPlaying()?.metadata)
+        assertEquals(MusicMetadata("new trick", "ROSÉ"), playback.nowPlaying()?.named)
     }
 
     @Test
@@ -4396,8 +4430,8 @@ class PlaybackTest {
         for (various in listOf("Various Artists", "Varios Artistas", "VA")) {
             ShadowMediaSessionManager.reset()
             shadowOf(sessions).addController(player("com.other.player", "Other", "Vanishing Point - Provision", various, album = "Metal Compilation"))
-            assertEquals(MusicMetadata("Provision", "Vanishing Point", album = "Metal Compilation"), playback.nowPlaying()?.metadata?.copy(lengthMs = null))
-            assertEquals(MusicMetadata("Provision", "Vanishing Point", album = "Metal Compilation"), playback.recording(MusicMetadata("Provision", "Vanishing Point"))?.copy(lengthMs = null, recordingId = null))
+            assertEquals(MusicMetadata("Provision", "Vanishing Point", album = "Metal Compilation"), playback.nowPlaying()?.named?.copy(lengthMs = null))
+            assertEquals(MusicMetadata("Provision", "Vanishing Point", album = "Metal Compilation", playedBy = "com.other.player"), playback.recording(MusicMetadata("Provision", "Vanishing Point"))?.copy(lengthMs = null, recordingId = null))
         }
         // With no artist in its title either, it plays, but there's nobody to name, so it's listened to.
         ShadowMediaSessionManager.reset()
@@ -4418,7 +4452,7 @@ class PlaybackTest {
         // An artist named as the app that plays them is a song, as "Trust Me" by Pandora in the Pandora app.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(player("com.pandora.android", "Pandora", "Trust Me", "Pandora", album = "Fake Album"))
-        assertEquals(MusicMetadata("Trust Me", "Pandora", album = "Fake Album"), playback.nowPlaying()?.metadata?.copy(lengthMs = null))
+        assertEquals(MusicMetadata("Trust Me", "Pandora", album = "Fake Album"), playback.nowPlaying()?.named?.copy(lengthMs = null))
         assertNull(playback.playingUnnamed())
         // As Radio Garden names one: the station, where it is as the artist, and no length, as a video has.
         ShadowMediaSessionManager.reset()
@@ -4428,7 +4462,7 @@ class PlaybackTest {
         // A station that sends what it plays, as ICY says it, names the song.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(player("com.ilv.vradio", "VRadio", "Fake Artist - Fake Song", "", album = "VRadio"))
-        assertEquals(MusicMetadata("Fake Song", "Fake Artist", album = "VRadio"), playback.nowPlaying()?.metadata?.copy(lengthMs = null))
+        assertEquals(MusicMetadata("Fake Song", "Fake Artist", album = "VRadio"), playback.nowPlaying()?.named?.copy(lengthMs = null))
         assertNull(playback.playingUnnamed())
     }
 
@@ -4596,7 +4630,7 @@ class PlaybackTest {
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(player("com.ilv.vradio", "VRadio", "RTP Antena 2", "", at = PLAYED_AT + 2))
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", at = PLAYED_AT + 3))
-        assertEquals(song, playback.nowPlaying()?.metadata)
+        assertEquals(song, playback.nowPlaying()?.named)
         assertNull(playback.playingUnnamed())
     }
 
@@ -4702,7 +4736,7 @@ class PlaybackTest {
         for (app in listOf("org.kde.kdeconnect_tp", "com.example.desktop")) {
             ShadowMediaSessionManager.reset()
             shadowOf(sessions).addController(elsewhere(player(app, "Desktop player", "Fake Streamer - Twitch", null)))
-            assertEquals("Twitch", playback.nowPlaying()?.metadata?.title)
+            assertEquals("Twitch", playback.nowPlaying()?.named?.title)
             assertFalse(playback.playsHereWithoutSong())
             assertEquals(app, nearby, runBlocking { listener.listen() })
         }
@@ -4713,7 +4747,7 @@ class PlaybackTest {
         allow()
         sounding()
         shadowOf(sessions).addController(player("com.example.browser", "Browser", "Fake Show - Episode 12", "<unknown>"))
-        assertEquals("Episode 12", playback.nowPlaying()?.metadata?.title)
+        assertEquals("Episode 12", playback.nowPlaying()?.named?.title)
         assertTrue(playback.playsHereWithoutSong())
         val nearby = Heard.Song(MusicMetadata("Demo", "Fake Band"), null)
         val listener = PlayingFirst(playback, SongHearing { nearby }, SongHearing { Heard.Failed(AppError.MICROPHONE) })
@@ -4787,13 +4821,13 @@ class PlaybackTest {
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(player("com.ilv.vradio", "VRadio", "Fake FM", ""))
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", at = PLAYED_AT + 5))
-        assertEquals(song, (playback.whatPlays() as WhatPlays.Named).song.metadata)
+        assertEquals(song, (playback.whatPlays() as WhatPlays.Named).song.named)
         // A song on the phone comes before a station cast.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(elsewhere(player("com.ilv.vradio", "VRadio", "Fake FM", "", at = PLAYED_AT + 5)))
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd"))
-        assertEquals(song, (playback.whatPlays() as WhatPlays.Named).song.metadata)
-        assertEquals(song, playback.nowPlaying()?.metadata)
+        assertEquals(song, (playback.whatPlays() as WhatPlays.Named).song.named)
+        assertEquals(song, playback.nowPlaying()?.named)
         assertNull(playback.playingUnnamed())
         // Nothing plays.
         ShadowMediaSessionManager.reset()
@@ -4808,19 +4842,19 @@ class PlaybackTest {
         val vlog = { player("com.google.android.youtube", "YouTube", "Fake Vlog Day 3", "Fake Channel", at = PLAYED_AT + 5) }
         shadowOf(sessions).addController(vlog())
         shadowOf(sessions).addController(elsewhere(player("com.spotify.music", "Spotify", "Fake Song", "Fake Band", album = "Fake Album")))
-        assertEquals(MusicMetadata("Fake Song", "Fake Band", album = "Fake Album"), playback.nowPlaying()?.metadata?.copy(lengthMs = null))
+        assertEquals(MusicMetadata("Fake Song", "Fake Band", album = "Fake Album"), playback.nowPlaying()?.named?.copy(lengthMs = null))
         assertNull(playback.playingUnnamed())
-        assertEquals(MusicMetadata("Fake Song", "Fake Band", album = "Fake Album"), (playback.whatPlays() as WhatPlays.Named).song.metadata.copy(lengthMs = null))
+        assertEquals(MusicMetadata("Fake Song", "Fake Band", album = "Fake Album"), (playback.whatPlays() as WhatPlays.Named).song.named.copy(lengthMs = null))
         // And after a song on a computer.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(vlog())
         shadowOf(sessions).addController(elsewhere(player("org.kde.kdeconnect_tp", "KDE Connect", "Fake Song", "Fake Band", album = "Fake Album")))
-        assertEquals(MusicMetadata("Fake Song", "Fake Band", album = "Fake Album"), playback.nowPlaying()?.metadata?.copy(lengthMs = null))
+        assertEquals(MusicMetadata("Fake Song", "Fake Band", album = "Fake Album"), playback.nowPlaying()?.named?.copy(lengthMs = null))
         // A session with no title comes after a song, though it said where it is since.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Fake Song", "Fake Band", album = "Fake Album"))
         shadowOf(sessions).addController(player("com.example.player", "Player", "", null, at = PLAYED_AT + 5))
-        assertEquals(MusicMetadata("Fake Song", "Fake Band", album = "Fake Album"), playback.nowPlaying()?.metadata?.copy(lengthMs = null))
+        assertEquals(MusicMetadata("Fake Song", "Fake Band", album = "Fake Album"), playback.nowPlaying()?.named?.copy(lengthMs = null))
         // With nothing else playing, it's what plays.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(vlog())
@@ -4835,7 +4869,7 @@ class PlaybackTest {
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Fake Song", "Fake Band", album = "Fake Album"))
         val video = player("com.google.android.youtube", "YouTube", "Fake Show - Live", "", at = PLAYED_AT + 5)
         shadowOf(sessions).addController(video)
-        assertEquals("Fake Song", playback.nowPlaying()?.metadata?.title)
+        assertEquals("Fake Song", playback.nowPlaying()?.named?.title)
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(video)
         assertEquals(Unnamed("com.google.android.youtube", "YouTube", "Fake Show - Live", said = false), playback.playingUnnamed().sessionless())
@@ -4853,7 +4887,7 @@ class PlaybackTest {
         val musicApp = "com.google.android.apps.youtube.music"
         shadowOf(sessions).addController(player(musicApp, "YouTube Music", title, ""))
         val song = MusicMetadata("Live", "Fake Artist")
-        assertEquals(song, playback.nowPlaying()?.metadata)
+        assertEquals(song, playback.nowPlaying()?.named)
         assertNotNull(playback.appFor(song, app = musicApp))
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(video)
@@ -5290,10 +5324,10 @@ class PlaybackTest {
         // A song named with dots, by an artist named with one, is one.
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "will.i.am/remix", "will.i.am band", at = PLAYED_AT - 1))
         shadowOf(sessions).addController(player("com.other.player", "Other", "Mr. Brightside", "The Killers", at = PLAYED_AT - 2))
-        assertEquals("will.i.am/remix", playback.nowPlaying()?.metadata?.title)
+        assertEquals("will.i.am/remix", playback.nowPlaying()?.named?.title)
         // Nor is one whose title starts with an artist that's no site.
         shadowOf(sessions).addController(player("com.deezer.android.app", "Deezer", "Band/Remix", "Band", at = PLAYED_AT + 1))
-        assertEquals("Band/Remix", playback.nowPlaying()?.metadata?.title)
+        assertEquals("Band/Remix", playback.nowPlaying()?.named?.title)
     }
 
     @Test
@@ -5305,7 +5339,7 @@ class PlaybackTest {
         shadowOf(sessions).addController(
             player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", album = "After Hours", art = mapOf(MediaMetadata.METADATA_KEY_ART_URI to "content://com.spotify/cover", MediaMetadata.METADATA_KEY_ALBUM_ART_URI to cover))
         )
-        assertEquals(cover, playback.nowPlaying()?.metadata?.artworkUrl)
+        assertEquals(cover, playback.nowPlaying()?.named?.artworkUrl)
     }
 
     @Test
@@ -5314,7 +5348,7 @@ class PlaybackTest {
     fun aBitmapCoverNeverEncodesOnTheScreenThread() {
         val controller = aBitmapCover()
         shadowOf(sessions).addController(controller)
-        coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl }
+        coverWhenReady { playback.nowPlaying()?.named?.artworkUrl }
         assertEquals(0, CoverBitmap.mainEncodes.get())
     }
 
@@ -5324,7 +5358,7 @@ class PlaybackTest {
     fun repeatedPlaybackReadsEncodeABitmapOnlyOnce() {
         val controller = aBitmapCover()
         shadowOf(sessions).addController(controller)
-        coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl }
+        coverWhenReady { playback.nowPlaying()?.named?.artworkUrl }
         repeat(10) { playback.nowPlaying() }
         assertEquals(1, CoverBitmap.encodes.get())
     }
@@ -5335,13 +5369,13 @@ class PlaybackTest {
     fun parcelledBitmapCopiesReuseTheSessionsSavedCover() {
         val controller = aBitmapCover()
         shadowOf(sessions).addController(controller)
-        val first = coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl }
+        val first = coverWhenReady { playback.nowPlaying()?.named?.artworkUrl }
         repeat(10) {
             val metadata = requireNotNull(controller.metadata)
             val bitmap = requireNotNull(metadata.getBitmap(MediaMetadata.METADATA_KEY_ART))
             val copy = requireNotNull(bitmap.copy(Bitmap.Config.ARGB_8888, false))
             shadowOf(controller).setMetadata(MediaMetadata.Builder(metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, copy).build())
-            assertEquals(first, playback.nowPlaying()?.metadata?.artworkUrl)
+            assertEquals(first, playback.nowPlaying()?.named?.artworkUrl)
         }
         assertEquals(1, CoverBitmap.encodes.get())
     }
@@ -5358,7 +5392,7 @@ class PlaybackTest {
         val failed = java.util.concurrent.CountDownLatch(1)
         CoverBitmap.before = Runnable { failed.countDown() }
         try {
-            assertNull(playback.nowPlaying()?.metadata?.artworkUrl)
+            assertNull(playback.nowPlaying()?.named?.artworkUrl)
             assertTrue(failed.await(5, java.util.concurrent.TimeUnit.SECONDS))
             // Wait for the writer to finish its failed attempt, not only enter compress().
             val writer = PlaybackCovers.shared(app)
@@ -5366,7 +5400,7 @@ class PlaybackTest {
                 .get(writer) as kotlinx.coroutines.sync.Mutex
             runBlocking { lock.lock(); lock.unlock() }
             assertTrue(directory.delete())
-            assertNotNull(coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl })
+            assertNotNull(coverWhenReady { playback.nowPlaying()?.named?.artworkUrl })
         } finally {
             CoverBitmap.before = Runnable { }
             if (directory.isFile) directory.delete()
@@ -5449,17 +5483,17 @@ class PlaybackTest {
         val controller = aBitmapCover()
         val seen = offered()
         shadowOf(sessions).addController(controller)
-        val first = coverWhenReady { shadowOf(Looper.getMainLooper()).idle(); seen.lastOrNull()?.metadata?.artworkUrl }
+        val first = coverWhenReady { shadowOf(Looper.getMainLooper()).idle(); seen.lastOrNull()?.named?.artworkUrl }
         val blue = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
         val metadata = MediaMetadata.Builder(controller.metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, blue).build()
         shadowOf(controller).setMetadata(metadata)
         shadowOf(controller).executeOnMetadataChanged(metadata)
         val second = coverWhenReady {
             shadowOf(Looper.getMainLooper()).idle()
-            seen.lastOrNull()?.metadata?.artworkUrl?.takeIf { it != first }
+            seen.lastOrNull()?.named?.artworkUrl?.takeIf { it != first }
         }
         assertNotEquals(first, second)
-        assertEquals(second, playback.nowPlaying()?.metadata?.artworkUrl)
+        assertEquals(second, playback.nowPlaying()?.named?.artworkUrl)
         collecting.forEach(Job::cancel)
         shadowOf(Looper.getMainLooper()).idle()
         val green = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GREEN) }
@@ -5467,7 +5501,7 @@ class PlaybackTest {
         val reopened = offered()
         assertNotEquals(second, coverWhenReady {
             shadowOf(Looper.getMainLooper()).idle()
-            reopened.lastOrNull()?.metadata?.artworkUrl?.takeIf { it != second }
+            reopened.lastOrNull()?.named?.artworkUrl?.takeIf { it != second }
         })
     }
 
@@ -5586,9 +5620,9 @@ class PlaybackTest {
         shadowOf(sessions).addController(controller)
         val cover = coverWhenReady {
             shadowOf(Looper.getMainLooper()).idle()
-            seen.lastOrNull()?.metadata?.artworkUrl
+            seen.lastOrNull()?.named?.artworkUrl
         }
-        assertEquals(cover, playback.nowPlaying()?.metadata?.artworkUrl)
+        assertEquals(cover, playback.nowPlaying()?.named?.artworkUrl)
         assertEquals(1, CoverBitmap.encodes.get())
         assertEquals(0, CoverBitmap.mainEncodes.get())
     }
@@ -5598,12 +5632,12 @@ class PlaybackTest {
     @Config(shadows = [CoverBitmap::class])
     fun playbackReadersShareTheSameSavedBitmapAndRecreateAnEvictedFile() {
         shadowOf(sessions).addController(aBitmapCover())
-        val cover = coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl }
+        val cover = coverWhenReady { playback.nowPlaying()?.named?.artworkUrl }
         val other = MediaSessionPlayback(app)
-        assertEquals(cover, other.nowPlaying()?.metadata?.artworkUrl)
+        assertEquals(cover, other.nowPlaying()?.named?.artworkUrl)
         assertEquals(1, CoverBitmap.encodes.get())
         assertTrue(File(URI(cover)).delete())
-        assertEquals(cover, coverWhenReady { other.nowPlaying()?.metadata?.artworkUrl })
+        assertEquals(cover, coverWhenReady { other.nowPlaying()?.named?.artworkUrl })
         assertEquals(2, CoverBitmap.encodes.get())
     }
 
@@ -5613,10 +5647,10 @@ class PlaybackTest {
     fun changingABitmapGivesItANewFileWithoutChangingItsOldOne() {
         val controller = aBitmapCover()
         shadowOf(sessions).addController(controller)
-        val first = coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl }
+        val first = coverWhenReady { playback.nowPlaying()?.named?.artworkUrl }
         val bytes = File(URI(first)).readBytes()
         requireNotNull(requireNotNull(controller.metadata).getBitmap(MediaMetadata.METADATA_KEY_ART)).eraseColor(Color.BLUE)
-        val second = coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl }
+        val second = coverWhenReady { playback.nowPlaying()?.named?.artworkUrl }
         assertNotEquals(first, second)
         org.junit.Assert.assertArrayEquals(bytes, File(URI(first)).readBytes())
         assertEquals(2, CoverBitmap.encodes.get())
@@ -5639,16 +5673,16 @@ class PlaybackTest {
             val blue = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
             shadowOf(second).setMetadata(MediaMetadata.Builder(second.metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, blue).build())
             shadowOf(sessions).addController(second)
-            assertEquals("Next Song", playback.nowPlaying()?.metadata?.title)
+            assertEquals("Next Song", playback.nowPlaying()?.named?.title)
             finish.countDown()
             val cover = coverWhenReady {
                 shadowOf(Looper.getMainLooper()).idle()
                 seen.lastOrNull()?.takeIf { it.metadata.title == "Next Song" }?.metadata?.artworkUrl
             }
-            assertEquals(cover, playback.nowPlaying()?.metadata?.artworkUrl)
+            assertEquals(cover, playback.nowPlaying()?.named?.artworkUrl)
             val old = coverWhenReady { PlaybackCovers.shared(app).of(requireNotNull(requireNotNull(first.metadata).getBitmap(MediaMetadata.METADATA_KEY_ART))) }
             assertNotEquals(old, cover)
-            assertTrue(seen.filter { it?.metadata?.title == "Next Song" }.none { it?.metadata?.artworkUrl == old })
+            assertTrue(seen.filter { it?.named?.title == "Next Song" }.none { it?.named?.artworkUrl == old })
         } finally {
             finish.countDown()
             CoverBitmap.before = Runnable { }
@@ -5692,7 +5726,7 @@ class PlaybackTest {
             read()?.let { return it }
             Thread.sleep(5)
         }
-        error("The bitmap cover was not saved: encodes=${CoverBitmap.encodes.get()}, result=${CoverBitmap.result}, named=${playback.nowPlaying()?.metadata}, unnamed=${playback.playingUnnamed()}, artDir=${File(app.cacheDir, ARTWORK_DIR).let { it.toString() + ":file=" + it.isFile + ":dir=" + it.isDirectory }}")
+        error("The bitmap cover was not saved: encodes=${CoverBitmap.encodes.get()}, result=${CoverBitmap.result}, named=${playback.nowPlaying()?.named}, unnamed=${playback.playingUnnamed()}, artDir=${File(app.cacheDir, ARTWORK_DIR).let { it.toString() + ":file=" + it.isFile + ":dir=" + it.isDirectory }}")
     }
 
     private fun aBitmapCover(): MediaController {
@@ -5716,15 +5750,15 @@ class PlaybackTest {
         val shown = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
         shadowOf(controller).setMetadata(MediaMetadata.Builder(controller.metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, shown).build())
         shadowOf(sessions).addController(controller)
-        val cover = coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl }
+        val cover = coverWhenReady { playback.nowPlaying()?.named?.artworkUrl }
         // Kept with the covers, the same each time it's asked for.
         assertEquals(File(app.cacheDir, ARTWORK_DIR).canonicalFile, File(URI(cover)).canonicalFile.parentFile)
-        assertEquals(cover, playback.nowPlaying()?.metadata?.artworkUrl)
+        assertEquals(cover, playback.nowPlaying()?.named?.artworkUrl)
         val loaded = runBlocking { ArtworkLoader(FakeSpotify().client(), Dispatchers.Unconfined, File(app.cacheDir, ARTWORK_DIR)).load(cover) }
         assertEquals(8, loaded?.width)
         // With none at all, there's none.
         shadowOf(sessions).addController(player("com.google.android.apps.youtube.music", "YouTube Music", "Other Song", "Some Singer", album = "Best Of", at = PLAYED_AT + 1))
-        assertNull(playback.nowPlaying()?.metadata?.artworkUrl)
+        assertNull(playback.nowPlaying()?.named?.artworkUrl)
     }
 
     @Test
@@ -5760,11 +5794,11 @@ class PlaybackTest {
         val gone = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { recycle() }
         shadowOf(controller).setMetadata(MediaMetadata.Builder(controller.metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, gone).build())
         shadowOf(sessions).addController(controller)
-        assertNull(playback.nowPlaying()?.metadata?.artworkUrl)
+        assertNull(playback.nowPlaying()?.named?.artworkUrl)
         // Given whole the next time, it's kept whole.
         val shown = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
         shadowOf(controller).setMetadata(MediaMetadata.Builder(controller.metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, shown).build())
-        val cover = coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl }
+        val cover = coverWhenReady { playback.nowPlaying()?.named?.artworkUrl }
         val loaded = runBlocking { ArtworkLoader(FakeSpotify().client(), Dispatchers.Unconfined, File(app.cacheDir, ARTWORK_DIR)).load(cover) }
         assertEquals(8, loaded?.width)
     }
@@ -5779,7 +5813,7 @@ class PlaybackTest {
         shadowOf(controller).setMetadata(MediaMetadata.Builder(controller.metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, cover).build())
         shadowOf(sessions).addController(controller)
         File(app.cacheDir, ARTWORK_DIR).writeText("not a directory")
-        assertNull(playback.nowPlaying()?.metadata?.artworkUrl)
+        assertNull(playback.nowPlaying()?.named?.artworkUrl)
         // Named by nobody, it's shown with no cover too.
         assertEquals("Fake Song", playback.playingUnnamed()?.name)
         assertNull(playback.playingUnnamed()?.artworkUrl)
@@ -5788,8 +5822,8 @@ class PlaybackTest {
         val named = player("com.example.player", "Player", "Fake Song", "Fake Artist", album = "Fake Album")
         shadowOf(named).setMetadata(MediaMetadata.Builder(named.metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, cover).build())
         shadowOf(sessions).addController(named)
-        assertEquals("Fake Song", playback.nowPlaying()?.metadata?.title)
-        assertNull(playback.nowPlaying()?.metadata?.artworkUrl)
+        assertEquals("Fake Song", playback.nowPlaying()?.named?.title)
+        assertNull(playback.nowPlaying()?.named?.artworkUrl)
     }
 
     @Test
@@ -6892,3 +6926,10 @@ class PlaybackTest {
         const val YOUTUBE_VIDEO = YOUTUBE_AD or PlaybackState.ACTION_SEEK_TO
     }
 }
+
+/**
+ * What the app named, once it's checked that the song says which app played it, as [Heard.Song.app] does: Recent knows the
+ * app from the song alone. The rest is compared as the app named it.
+ */
+private val Heard.Song.named: MusicMetadata
+    get() = metadata.also { assertEquals("the app on ${it.title}", app, it.playedBy) }.copy(playedBy = null)

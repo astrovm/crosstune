@@ -410,11 +410,22 @@ internal class MainViewModel(
         if (key in VisualsStore.KEYS) uiState = uiState.copy(visualsSettings = visualsStore.load())
     }.also(preferences::registerOnSharedPreferenceChangeListener)
 
+    /**
+     * Spotify's words for a song it picked, learned as one plays, come off the songs Recent saved with them at once,
+     * there and in the widget and the launcher (Issue #1415).
+     */
+    private val recommendedWordsLearned = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key != RecommendedWords.KEY) return@OnSharedPreferenceChangeListener
+        historyStore.tidy()
+        uiState = uiState.copy(history = historyStore.load())
+    }.also(preferences::registerOnSharedPreferenceChangeListener)
+
     override fun onCleared() {
         cards.release()
         coverSound?.letGo()
         stopWatchingOneTap?.invoke()
         preferences.unregisterOnSharedPreferenceChangeListener(visualsChanged)
+        preferences.unregisterOnSharedPreferenceChangeListener(recommendedWordsLearned)
     }
 
     /**
@@ -888,9 +899,16 @@ internal class MainViewModel(
     private fun parse(text: String): LinkInput? {
         MusicLinks.parse(text)?.let { return it }
         val typed = text.trim()
-        (lastRequest?.input as? LinkInput.RecognizedSong)?.takeIf { it.text == typed }?.let { return it }
+        (lastRequest?.input as? LinkInput.RecognizedSong)?.takeIf { it.text == typed }?.let { asked ->
+            val saved = asked.saved ?: return asked
+            // Opened again from Recent, it's its entry as Recent has it now, all of it, as if opened from there again.
+            // Once gone from there, it's the name typed and nothing more.
+            return uiState.history.firstOrNull { it.link.url == saved.link.url }
+                ?.let { LinkInput.RecognizedSong(it.link.url, it.metadata, saved = it) }
+                ?: LinkInput.RecognizedSong(asked.url, MusicMetadata(asked.metadata.title, asked.metadata.artist))
+        }
         return uiState.history.asSequence().filter { it.link.service == null }
-            .map { LinkInput.RecognizedSong(it.link.url, it.metadata) }
+            .map { LinkInput.RecognizedSong(it.link.url, it.metadata, saved = it) }
             .firstOrNull { it.url == typed || it.text == typed }
     }
 
@@ -1818,7 +1836,8 @@ internal class MainViewModel(
             val lookup = async {
                 val entry = saved?.let { refreshSavedAlbum(it) }
                 val resolution = entry?.let { Resolution.Resolved(it.link, it.metadata) } ?: withCover(resolver.resolve(input))
-                resolution to entry
+                // A song opened again from Recent by its name is that entry still, as it was saved.
+                resolution to (entry ?: (input as? LinkInput.RecognizedSong)?.saved)
             }
             if (!lookupGoesOn(video, copied, lookup, ::showLoading)) return@launchKept
             val (resolution, entry) = lookup.await()
@@ -1901,7 +1920,10 @@ internal class MainViewModel(
             it.destination to preparedLink(it.destination, resolution.metadata, it.lookup)
         }
         val links = if (namedLink == null) prepared else prepared + (namedLink.first.key to namedLink.second)
-        val entry = HistoryEntry(resolution.link, resolution.metadata, links, albumChecked = saved?.albumChecked ?: true)
+        val entry = HistoryEntry(
+            resolution.link, resolution.metadata, links, albumChecked = saved?.albumChecked ?: true,
+            spotifyWordsOff = saved?.spotifyWordsOff == true, playedByUnknown = saved?.playedByUnknown == true
+        )
         val history = historyStore.add(entry)
         // The box shows the clean link Crosstune works with, e.g. without "?si=" or a short link's redirect.
         uiState = uiState.copy(
