@@ -3049,6 +3049,20 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongAnotherAppPlayedOpenedAgainKeepsAnArtistThatEndsLikeSpotifysWords() {
+        // YouTube Music's song, whose name only looks like one with Spotify's words after it.
+        savedBeforeItsAppWasKept(MusicMetadata("Moon", "Kira • Lumen"), playedBy = MusicService.YOUTUBE_MUSIC.packageName)
+        learn("Lumen")
+        val model = model()
+        model.onUrlChange(model.uiState.history.single().link.url)
+        model.resolveTypedInput()
+        until("looked up again") { pass(1_000); model.uiState.result != null && !model.uiState.isLoading }
+        idle()
+        assertEquals("Kira • Lumen", model.uiState.history.single().metadata.artist)
+        assertEquals("Kira • Lumen", model().uiState.history.single().metadata.artist)
+    }
+
+    @Test
     fun aSongShazamNamesAsAnOldEntryIsCalledIsntTakenForSpotifys() {
         // Saved before Crosstune kept which app played it, so it may be Spotify's; Shazam then names a song by that name.
         val heard = MusicMetadata("Moon", "Luna • Recommended for you")
