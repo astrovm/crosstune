@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -151,6 +152,23 @@ class SongTabsScrollTest {
     @Test
     @Config(qualifiers = "ja-w200dp-h800dp", fontScale = 2f)
     fun inJapaneseTheTabsBesideShow() = theTabsBesideShow()
+
+    @Test
+    @Config(qualifiers = "de-w200dp-h800dp-xxhdpi", fontScale = 2f)
+    fun aLineUnderTheTabsThatScrollStartsAtTheMargin() {
+        showModal()
+        val first = tab(SongTab.MEANING).fetchSemanticsNode()
+        val next = tab(SongTab.WORDS).fetchSemanticsNode()
+        val sheet = composeRule.onNode(isDialog()).captureToImage().asAndroidBitmap()
+        // The line is along the bottom of the row; the tab beside the one shown has no mark of its own over it.
+        val line = (next.positionInRoot.y + next.size.height - 1).toInt()
+        val gap = with(composeRule.density) { 4.dp.roundToPx() }
+        val under = (next.positionInRoot.x + gap).toInt()
+        val margin = (first.positionInRoot.x - gap).toInt()
+        assertTrue("the row starts at ${first.positionInRoot.x} px, past the margin", margin >= 0)
+        assertNotEquals("a line runs under the tabs", sheet.getPixel(under, line - gap), sheet.getPixel(under, line))
+        assertEquals("the line starts at the sheet's margin", sheet.getPixel(margin, line - gap), sheet.getPixel(margin, line))
+    }
 
     @Test
     @Config(qualifiers = "ja-w200dp-h800dp", fontScale = 2f)

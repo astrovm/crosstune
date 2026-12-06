@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -95,7 +96,8 @@ class SongTabsTvTest {
     fun fromWhatsUnderTheTabsLeftAndRightGoUpToTheTabsAtEachSide() {
         // Not signed in to ChatGPT, the way to is all that's under the tabs.
         openSheet(state.copy(chatGpt = ChatGptState()))
-        tab(SongTab.MEANING).assertIsFocused()
+        tab(SongTab.MEANING).assertIsFocused().assertIsSelected()
+        tab(SongTab.ARTIST).assertIsNotSelected()
         press(Key.DirectionDown)
         val signIn = composeRule.onNode(hasText(string(R.string.chatgpt_continue)) and hasAnyAncestor(isDialog()))
         signIn.assertIsFocused()
