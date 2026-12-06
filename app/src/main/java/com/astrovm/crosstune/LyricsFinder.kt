@@ -669,8 +669,7 @@ internal class LyricsFinder(
     suspend fun firstLook(metadata: MusicMetadata, timeoutMs: Long = TIMEOUT_MS): FirstLook {
         // Only a song has words, and without an artist there's nothing to check an answer against.
         if (metadata.type != ItemType.TRACK || metadata.artist.isBlank() || metadata.title.isBlank()) return FirstLook(Lyrics.None, final = true)
-        val version = cacheVersion(metadata)
-        val beforeUpgrade = if (version == INITIALS_CACHE_VERSION) keptAt(metadata, CACHE_VERSION) else null
+        val saved = savedLook(metadata)
         // Kept for this very recording, since its length is in the key, so even words timed for another take are the best found for it.
         return saved.current?.let { (words, provisional) -> FirstLook(asKept(words, metadata), final = !provisional) }
             ?: lookForNewWords(metadata, timeoutMs, saved)
