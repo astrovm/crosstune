@@ -926,6 +926,10 @@ class ExactMatcherTest {
         // A page named for more than the credit is still someone else's.
         respond(page("lenalinusfans", "Lena&Linus"))
         assertNull(runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "Lena&Linus")) })
+        // The page must be named for the song's own credit: a "DC"'s song on a page named for all of "AC/DC" is no
+        // "AC/DC" song, as each matches a different name of the link's.
+        respond(page("acdc", "DC"))
+        assertNull(runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "AC/DC")) })
     }
 
     @Test

@@ -1019,8 +1019,8 @@ internal class ExactMatcher(
             .put("full_page", false)
         val results = fetchJson(BANDCAMP_SEARCH_URL, body).optJSONObject("auto")?.optJSONArray("results") ?: return null
         return results.objects().firstOrNull { result ->
-            matches(metadata, result.optString("name"), result.optString("band_name").ifEmpty { result.optString("name") }) &&
-                isOnArtistsOwnPage(metadata, result.optString("item_url_root"))
+            val credit = result.optString("band_name").ifEmpty { result.optString("name") }
+            matches(metadata, result.optString("name"), credit) && isOnArtistsOwnPage(metadata, credit, result.optString("item_url_root"))
         }?.let { it.optString("item_url_path").linkTo(MusicService.BANDCAMP) }
     }
 
@@ -1030,12 +1030,14 @@ internal class ExactMatcher(
      * usual suffix, like catpowermusic. A whole name is required: "sia" must not pass on asia.bandcamp.com.
      * Anything else, e.g. a label's page, is left to the search fallback.
      */
-    private fun isOnArtistsOwnPage(metadata: MusicMetadata, pageUrl: String): Boolean {
+    private fun isOnArtistsOwnPage(metadata: MusicMetadata, credit: String, pageUrl: String): Boolean {
         val host = SongNames.normalize(pageUrl.toHttpUrlOrNull()?.host?.removeSuffix(".bandcamp.com").orEmpty())
         if (host.isEmpty()) return false
         // Without an artist there is nothing to check the page against, so leave it to the search. The whole credit counts
-        // too, as [SongNames.artists] has it: "Lena&Linus" and "AC/DC" are on pages named for all of it.
-        return (SongNames.artistNames(metadata.artist) + metadata.artist).any { name ->
+        // too, as [SongNames.artists] has it: "Lena&Linus" and "AC/DC" are on pages named for all of it. The name must be the
+        // song's own [credit]'s too: a "DC"'s song is on no "AC/DC" page.
+        val theirs = SongNames.artists(credit)
+        return (SongNames.artistNames(metadata.artist) + metadata.artist).filter { SongNames.wholeArtist(it) in theirs }.any { name ->
             // "The" only counts as an article when it is a word of its own: not in "Thelonious".
             listOf(name, SongNames.withoutArticle(name)).map(SongNames::normalize).any { candidate ->
                 candidate.isNotEmpty() && pageSuffixes.any { suffix -> host == candidate + suffix }
