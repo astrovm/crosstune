@@ -1,12 +1,19 @@
+import contextlib
 import datetime
+import fcntl
 import hashlib
 import http.client
 import io
 import json
 import os
 import re
+import shlex
+import signal
+import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 import urllib.error
 import zipfile
@@ -70,11 +77,21 @@ class Table(unittest.TestCase):
             folder = Path(folder)
             jmdict = {"version": "9.9.9", "dictDate": "2000-01-01", "words": [entry([("星空", [])], [("ほしぞら", [], ["*"])])]}
             (folder / "jmdict.json").write_text(json.dumps(jmdict, ensure_ascii=False))
-            with mock.patch.object(readingsaudit, "run") as run, mock.patch("builtins.print"), \
+            listed = []
+
+            def run(where, test, gradle):
+                # In a folder of the run's own, which gradle-box mounts: two tables at once read each their own list.
+                self.assertEqual(folder / "runs", where.parent)
+                self.assertEqual(("com.astrovm.crosstune.songcheck.JmdictReadings", "./gradlew"), (test, gradle))
+                listed.append((where / "listed.txt").read_text())
+            # Another checkout's list, at the path every table once wrote, is not this run's.
+            (folder / "listed.txt").write_text("他\tた\n")
+            with mock.patch.object(readingsaudit, "run", side_effect=run), mock.patch("builtins.print"), \
                     mock.patch.object(readingsaudit, "TABLE", folder / "none.txt"):
                 readingsaudit.table(folder, "./gradlew")
-            run.assert_called_once_with(folder, "com.astrovm.crosstune.songcheck.JmdictReadings", "./gradlew")
-            lines = (folder / "listed.txt").read_text().splitlines()
+            self.assertEqual("他\tた\n", (folder / "listed.txt").read_text())
+            self.assertEqual(["jmdict.json", "listed.txt", "runs"], left(folder))
+            lines = listed[0].splitlines()
             self.assertEqual("星空\tほしぞら", lines[-1])
             header = "\n".join(line for line in lines if line.startswith("#"))
             self.assertTrue(lines[0].startswith("# JMdict 2000-01-01"))
@@ -461,7 +478,16 @@ class Fetch(unittest.TestCase):
             readingsaudit.fetch(self.folder, opener=github)
         self.assertEqual(100, info.file_size)
         self.assertFalse((self.folder / "jmdict.json").exists())
-        self.assertEqual([], list(self.folder.iterdir()))
+        self.assertEqual(["runs"], left(self.folder))
+
+    def test_two_fetches_at_once_write_no_one_file(self):
+        self.folder.mkdir()
+        # Another fetch, still writing where every fetch once wrote.
+        (self.folder / "jmdict.json.part").write_text("another fetch")
+        readingsaudit.fetch(self.folder, opener=FakeGitHub(zipped({"jmdict-eng-9.9.9.json": '{"dictDate": "2000-01-01"}'})))
+        self.assertEqual("another fetch", (self.folder / "jmdict.json.part").read_text())
+        self.assertEqual('{"dictDate": "2000-01-01"}', (self.folder / "jmdict.json").read_text())
+        self.assertEqual(["jmdict.json", "jmdict.json.part", "runs"], left(self.folder))
 
     def test_keeps_the_jmdict_json_it_had_when_unzipping_fails(self):
         self.folder.mkdir()
@@ -472,7 +498,7 @@ class Fetch(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "doesn't unzip: Bad CRC"):
             readingsaudit.fetch(self.folder, opener=FakeGitHub(bytes(data)))
         self.assertEqual('{"dictDate": "1999-01-01"}', (self.folder / "jmdict.json").read_text())
-        self.assertEqual(["jmdict.json"], [p.name for p in self.folder.iterdir()])
+        self.assertEqual(["jmdict.json", "runs"], left(self.folder))
 
     def test_takes_only_a_tag_jmdict_simplified_names_its_releases_with(self):
         for tag in ("9.9.9+20000101000000,x", "9.9.9+20000101000000`x`", "latest", "9.9.9+2000"):
@@ -561,6 +587,22 @@ class TheirReading(unittest.TestCase):
         self.assertEqual("にちようは", readingsaudit.their_reading("日曜は", (0, 3), (0, 2), [], "にちよう"))
 
 
+def left(folder):
+    """Everything in [folder], deep, by its path in it."""
+    return sorted(str(path.relative_to(folder)) for path in folder.rglob("*"))
+
+
+def held_shared(folder):
+    """True when a step holds the audit shared: another reader gets in, and `run` waits."""
+    with open(folder / "audit.lock", "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return True
+        return False
+
+
 class Compare(unittest.TestCase):
     def test_pinned_lyrics_are_compared_without_counting_unmeasured_timing_or_chords(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -576,6 +618,20 @@ class Compare(unittest.TestCase):
                 readingsaudit.compare(folder, words=False)
             self.assertEqual({"no timing": ["Title / Artist"], "no chords": ["Title / Artist"]},
                              json.loads((folder / "missing.json").read_text()))
+
+    def test_reads_the_audit_while_no_run_writes_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            (folder / "audit").mkdir()
+            (folder / "audit" / "a.json").write_text(json.dumps({"kind": "other", "title": "T", "artist": "A", "lyrics": "none"}))
+            loads, held = json.loads, []
+
+            def read(text):
+                held.append(held_shared(folder))
+                return loads(text)
+            with mock.patch("builtins.print"), mock.patch.object(readingsaudit.json, "loads", side_effect=read):
+                readingsaudit.compare(folder, words=False)
+            self.assertEqual([True], held)
 
 
 class Age(unittest.TestCase):
@@ -642,10 +698,286 @@ class NoDowngrade(unittest.TestCase):
         self.assertTrue(self.committed.read_text().startswith("# JMdict 2000-01-01, "))
 
 
+# Runs a command with SIGHUP and SIGINT as a terminal gives them, whatever the test runner ignores (nohup, cmd &): an
+# ignored signal stays ignored across exec, and exit_on_signals() keeps it so. The command keeps this process's PID.
+AS_FROM_A_TERMINAL = [sys.executable, "-c", (
+    "import os, signal, sys\n"
+    "for number in (signal.SIGHUP, signal.SIGINT):\n"
+    "    signal.signal(number, signal.SIG_DFL)\n"
+    "os.execvp(sys.argv[1], sys.argv[1:])\n")]
+
+
+class RunFolders(unittest.TestCase):
+    """Each run folder goes, however its run ends: it holds songs' lines."""
+
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def start(self):
+        """Another process in a run folder of its own, waiting as a run waits in line in gradle-box: it and its folder."""
+        code = ("import sys, time; from pathlib import Path; import readingsaudit as a\n"
+                "with a.job_folder(Path(sys.argv[1]), 'lines') as job:\n"
+                "    (job / 'lines-job.json').write_text('songs')\n"
+                "    print(job, flush=True)\n"
+                "    time.sleep(60)\n")
+        process = subprocess.Popen([sys.executable, "-c", code, str(self.folder)], cwd=Path(__file__).parent,
+                                   stdout=subprocess.PIPE, text=True)
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        return process, Path(process.stdout.readline().strip())
+
+    def old(self, path):
+        past = time.time() - readingsaudit.STALE_SECONDS - 1
+        os.utime(path, (past, past))
+
+    def test_sigterm_and_sighup_end_the_command_as_an_exit_and_stop_gradle_box_first(self):
+        (self.folder / "jmdict.json").write_text(json.dumps({"version": "9.9.9", "dictDate": "2999-01-01", "words": []}))
+        marks = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        # Gradle-box as it runs the build: on TERM it passes the stop on to podman, which takes a while to stop, and waits
+        # for it. SIGKILL would run no trap, and the child would go on. The child names itself before its first beat, in
+        # one rename, so the test never reads a name not there yet.
+        fake = marks / "gradle-box.sh"
+        fake.write_text("""trap 'echo term > "$MARKS/term"; sleep 0.5; kill "$(cat "$MARKS/child")"; wait; echo stopped > "$MARKS/stopped"; exit 143' TERM
+(echo "$BASHPID" > "$MARKS/child.new"; mv "$MARKS/child.new" "$MARKS/child"
+ for i in $(seq 600); do echo beat >> "$MARKS/beat"; sleep 0.05; done) &
+wait
+""")
+        for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            with self.subTest(number):
+                for mark in marks.glob("[bcst]*"):
+                    mark.unlink()
+                process = subprocess.Popen([*AS_FROM_A_TERMINAL, sys.executable, readingsaudit.__file__, "table", "--gradle",
+                                            f"bash {shlex.quote(str(fake))}"],
+                                           env={**os.environ, "READINGSAUDIT_DIR": str(self.folder), "MARKS": str(marks)},
+                                           stdout=subprocess.DEVNULL)
+                self.addCleanup(process.wait)
+                self.addCleanup(process.kill)
+                waited = time.monotonic() + 30
+                while not ((marks / "child").exists() and (marks / "beat").exists()) and time.monotonic() < waited:
+                    time.sleep(0.01)
+                child = int((marks / "child").read_text())
+                self.addCleanup(subprocess.run, ["kill", "-9", str(child)], stderr=subprocess.DEVNULL, check=False)
+                self.assertTrue(list(self.folder.glob("runs/table-*/listed.txt")))
+                process.send_signal(number)
+                self.assertEqual(128 + number, process.wait(timeout=30))
+                # The command ends only once gradle-box has stopped.
+                self.assertTrue((marks / "stopped").exists())
+                beats = (marks / "beat").read_text()
+                time.sleep(0.3)
+                # Nothing of the build goes on after the command ends.
+                self.assertEqual(beats, (marks / "beat").read_text())
+                self.assertEqual(["jmdict.json", "runs"], left(self.folder))
+
+    def test_a_folder_sigkill_left_goes_at_the_next_run_and_a_live_ones_stays(self):
+        killed, gone = self.start()
+        killed.kill()
+        killed.wait(timeout=30)
+        # SIGKILL runs nothing: the folder stays until a later run's sweep.
+        self.assertTrue((gone / "lines-job.json").exists())
+        live, waiting = self.start()
+        # Just made by mkdtemp, held by no run yet.
+        new = self.folder / "runs" / "golden-abcd1234"
+        new.mkdir()
+        # The audit's own folders and files, and a copy a person keeps by a name like a run's, stay whatever their age.
+        (self.folder / "audit").mkdir()
+        (self.folder / "lines-job.json").write_text("{}")
+        (self.folder / "table-20261130").mkdir()
+        for path in (gone, waiting, self.folder / "audit", self.folder / "lines-job.json", self.folder / "table-20261130"):
+            self.old(path)
+        with readingsaudit.job_folder(self.folder, "golden") as job:
+            self.assertEqual(sorted([waiting.name, new.name, job.name]), sorted(path.name for path in (self.folder / "runs").iterdir()))
+            self.assertEqual(["audit", "lines-job.json", "runs", "table-20261130"], sorted(path.name for path in self.folder.iterdir()))
+        self.assertTrue((waiting / "lines-job.json").exists())
+        live.kill()
+
+    def test_sweep_skips_a_symlink_loop_and_a_fifo(self):
+        for kind in ("symlink loop", "fifo"):
+            with self.subTest(kind), tempfile.TemporaryDirectory() as base:
+                runs = Path(base) / readingsaudit.RUNS
+                runs.mkdir()
+                stale = runs / "lines-stale"
+                stale.mkdir()
+                self.old(stale)
+                if kind == "symlink loop":
+                    (runs / "loop-a").symlink_to(runs / "loop-b")
+                    (runs / "loop-b").symlink_to(runs / "loop-a")
+                    kept = ["loop-a", "loop-b"]
+                else:
+                    fifo = runs / "pipe"
+                    os.mkfifo(fifo)
+                    self.old(fifo)
+                    kept = ["pipe"]
+                # Run in a child with a timeout first so a FIFO regression fails instead of hanging the suite.
+                code = "import sys; from pathlib import Path; import readingsaudit as a; a.sweep(Path(sys.argv[1]))"
+                ran = subprocess.run([sys.executable, "-c", code, str(runs)], cwd=Path(__file__).parent,
+                                     capture_output=True, text=True, timeout=5, check=False)
+                self.assertEqual(0, ran.returncode, ran.stderr)
+                self.assertEqual(kept, sorted(path.name for path in runs.iterdir()))
+                # Also run in this process now that we know the FIFO does not block.
+                stale.mkdir()
+                self.old(stale)
+                readingsaudit.sweep(runs)
+                self.assertEqual(kept, sorted(path.name for path in runs.iterdir()))
+
+
+class StopChild(unittest.TestCase):
+
+    def start_ignoring_child(self, marks, stop_seconds):
+        """Runs songcheck under exit_on_signals() on a child that ignores TERM until SIGKILL."""
+        # Traps TERM instead of ignoring it so the child records when stop_child asked it to stop, while going on.
+        fake = marks / "gradle-box.sh"
+        fake.write_text("""trap 'echo term > "$MARKS/term"' TERM
+echo "$$" > "$MARKS/child.new"; mv "$MARKS/child.new" "$MARKS/child"
+for i in $(seq 600); do echo beat >> "$MARKS/beat"; sleep 0.05; done
+""")
+        # Started as from a terminal, so the SIGHUP and Ctrl+C checks still send them when the test runner ignores them
+        # (nohup, cmd &), as exit_on_signals() keeps a signal ignored.
+        driver = ("import sys; from pathlib import Path; import readingsaudit as a\n"
+                  "a.exit_on_signals()\n"
+                  f"a.STOP_SECONDS = {stop_seconds}\n"
+                  "a.songcheck(Path(sys.argv[1]), 'Some.Test', gradle='bash ' + sys.argv[2])\n")
+        process = subprocess.Popen([*AS_FROM_A_TERMINAL, sys.executable, "-c", driver, str(marks), str(fake)],
+                                   cwd=Path(__file__).parent, env={**os.environ, "MARKS": str(marks)},
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        waited = time.monotonic() + 30
+        while not (marks / "child").exists() and time.monotonic() < waited:
+            time.sleep(0.01)
+        child = int((marks / "child").read_text())
+        self.addCleanup(subprocess.run, ["kill", "-9", str(child)], stderr=subprocess.DEVNULL, check=False)
+        return process, child
+
+    def test_two_signals_together_still_stop_and_kill_the_child(self):
+        for pair in ((signal.SIGTERM, signal.SIGHUP), (signal.SIGTERM, signal.SIGINT)):
+            with self.subTest(pair), tempfile.TemporaryDirectory() as marks:
+                process, child = self.start_ignoring_child(Path(marks), stop_seconds=1.0)
+                started = time.monotonic()
+                process.send_signal(pair[0])
+                process.send_signal(pair[1])
+                self.assertIn(process.wait(timeout=30), (128 + pair[0], 128 + pair[1]))
+                self.assertGreaterEqual(time.monotonic() - started, 1.0)
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(child, 0)
+
+    def test_two_more_signals_while_a_child_stops_keep_the_kill_and_the_first_exit(self):
+        for first in (signal.SIGTERM, signal.SIGINT):
+            with self.subTest(first), tempfile.TemporaryDirectory() as marks:
+                marks = Path(marks)
+                process, child = self.start_ignoring_child(marks, stop_seconds=2.0)
+                started = time.monotonic()
+                process.send_signal(first)
+                # Wait until stop_child has sent TERM, so both later signals land early in the 2 s wait.
+                waited = time.monotonic() + 10
+                while not (marks / "term").exists() and time.monotonic() < waited:
+                    time.sleep(0.01)
+                self.assertTrue((marks / "term").exists())
+                for number in (signal.SIGTERM, signal.SIGINT):
+                    time.sleep(0.05)
+                    process.send_signal(number)
+                # The first exit goes on, once the child that ignored the SIGTERM is killed at the deadline.
+                self.assertEqual(128 + first, process.wait(timeout=30))
+                self.assertGreaterEqual(time.monotonic() - started, 2.0)
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(child, 0)
+
+    def test_a_signal_started_ignored_stays_ignored(self):
+        numbers = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+        for number in numbers:
+            # None is a handler set from C, which Python can't put back: the default goes back instead.
+            was = signal.getsignal(number)
+            self.addCleanup(signal.signal, number, signal.SIG_DFL if was is None else was)
+        # nohup's SIGHUP, a background job's SIGINT, or any of them, stays ignored; the others end the command as an exit.
+        for ignored in numbers:
+            with self.subTest(ignored):
+                for number in numbers:
+                    signal.signal(number, signal.SIG_IGN if number == ignored else signal.SIG_DFL)
+                readingsaudit.exit_on_signals()
+                for number in numbers:
+                    if number == ignored:
+                        self.assertEqual(signal.SIG_IGN, signal.getsignal(number))
+                    else:
+                        self.assertTrue(callable(signal.getsignal(number)))
+
+    def test_a_run_under_nohup_goes_on_when_its_terminal_closes(self):
+        driver = ("import time; import readingsaudit as a\n"
+                  "a.exit_on_signals()\n"
+                  "print('ready', flush=True)\n"
+                  "time.sleep(30)\n")
+        process = subprocess.Popen([*AS_FROM_A_TERMINAL, "nohup", sys.executable, "-c", driver], cwd=Path(__file__).parent,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        self.assertEqual("ready\n", process.stdout.readline())
+        process.send_signal(signal.SIGHUP)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            process.wait(timeout=0.5)
+        process.send_signal(signal.SIGTERM)
+        self.assertEqual(128 + signal.SIGTERM, process.wait(timeout=10))
+
+    def test_a_child_that_does_not_stop_when_asked_is_killed(self):
+        child = subprocess.Popen(["bash", "-c", "trap '' TERM; echo ready; sleep 30"], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(child.stdout.close)
+        self.addCleanup(child.kill)
+        self.assertEqual("ready\n", child.stdout.readline())
+        with mock.patch.object(readingsaudit, "STOP_SECONDS", 0.2):
+            readingsaudit.stop_child(child)
+        self.assertEqual(-signal.SIGKILL, child.returncode)
+
+
+class AuditLock(unittest.TestCase):
+    """audit/ holds what one checkout's code read: a run writes it alone, and the steps that read it wait for that run."""
+
+    def test_a_run_holds_the_audit_alone(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder, held = Path(folder), []
+
+            def songcheck(where, test, gradle):
+                with open(where / "audit.lock", "a") as lock:
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        held.append(test)
+                return 0
+            with mock.patch.object(readingsaudit, "songcheck", side_effect=songcheck), self.assertRaises(SystemExit):
+                readingsaudit.run(folder)
+            self.assertEqual([readingsaudit.AUDIT_TEST], held)
+
+    def test_a_step_that_reads_the_audit_waits_for_the_run_that_writes_it_and_a_run_for_the_steps(self):
+        for alone, other, waits in ((False, fcntl.LOCK_EX, "finish writing"), (True, fcntl.LOCK_SH, "finish with")):
+            with self.subTest(alone=alone), tempfile.TemporaryDirectory() as folder:
+                folder, said, done = Path(folder), io.StringIO(), []
+                (folder / "audit").mkdir()
+
+                def step(folder=folder, alone=alone, done=done):
+                    with readingsaudit.audit_held(folder, alone=alone):
+                        done.append(True)
+                with open(folder / "audit.lock", "a") as held, contextlib.redirect_stderr(said):
+                    fcntl.flock(held, other)
+                    waiting = threading.Thread(target=step)
+                    waiting.start()
+                    waited = time.monotonic() + 30
+                    while not said.getvalue() and time.monotonic() < waited:
+                        time.sleep(0.01)
+                    self.assertEqual(f"Waiting for another audit to {waits} {folder / 'audit'}\n", said.getvalue())
+                    self.assertEqual([], done)
+                waiting.join(timeout=30)
+                self.assertEqual([True], done)
+
+    def test_a_step_with_no_audit_says_so(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder) / "none"
+            with self.assertRaises(SystemExit) as stop:
+                readingsaudit.compare(folder, words=False)
+            self.assertEqual(f"no audit in {folder / 'audit'}", stop.exception.code)
+
+
 class Run(unittest.TestCase):
 
     def gradle_command(self, *args, **kwargs):
-        with mock.patch.object(readingsaudit.subprocess, "call", return_value=3) as call, self.assertRaises(SystemExit) as stop:
+        with mock.patch.object(readingsaudit.subprocess, "Popen", **{"return_value.wait.return_value": 3}) as call, self.assertRaises(SystemExit) as stop:
             readingsaudit.run(Path("/fake/folder"), "Some.Test", *args, **kwargs)
         self.assertEqual(3, stop.exception.code)
         self.assertEqual("/fake/folder", call.call_args.kwargs["env"]["SONGCHECK_DIR"])
