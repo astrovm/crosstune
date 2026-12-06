@@ -532,30 +532,48 @@ class HistoryStoreTest {
     }
 
     @Test
-    fun theSameWordsAfterTwoArtistsInRecentAreSpotifys() {
-        // Saved before Crosstune ever cut them, in a language it never heard them in.
-        stored(
-            savedWithSpotifysWords("Daft Punk • Te recomendamos esto"),
-            savedWithSpotifysWords("Justice • Te recomendamos esto", "Genesis"),
-            savedWithSpotifysWords("Kira • Lumen", "One"),
-            savedWithSpotifysWords("KIRA • Lumen", "Two"),
-            savedWithSpotifysWords(" • Nova", "Three"),
-            savedWithSpotifysWords("Ode • Nova", "Four"),
-            savedWithSpotifysWords("Ode • ", "Five"),
-            savedWithSpotifysWords("Ida • ", "Six")
-        )
-        assertEquals(
-            listOf("Daft Punk", "Justice", "Kira • Lumen", "KIRA • Lumen", " • Nova", "Ode • Nova", "Ode • ", "Ida • "),
-            store.load().map { it.metadata.artist }
-        )
+    fun aGuestTwoSavedSongsShareStaysTheirs() {
+        // Saved by name with no service, as a song an app played is, and as Shazam's and typed ones are too: the same
+        // words after two artists there are no proof of Spotify's.
+        stored(savedWithSpotifysWords("Artist A • Guest"), savedWithSpotifysWords("Artist B • Guest", "Genesis"))
+        val text = preferences.getString(HistoryStore.KEY_HISTORY, null)
+        assertEquals(listOf("Artist A • Guest", "Artist B • Guest"), store.load().map { it.metadata.artist })
+        assertEquals(setOf("YOUTUBE_MUSIC"), store.load().first().destinationLinks.keys)
+        believe("Recommended for you")
+        assertEquals(listOf("Artist A • Guest", "Artist B • Guest"), store.tidy().map { it.metadata.artist })
+        assertEquals(text, preferences.getString(HistoryStore.KEY_HISTORY, null))
     }
 
     @Test
-    fun wordsAfterAnArtistOnACatalogsSongAreNoProofOfSpotifys() {
-        val catalog = HistoryEntry(MusicLink(MusicService.DEEZER, ItemType.TRACK, "9", "https://www.deezer.com/track/9"), MusicMetadata("Song", "Nova • Lumen"))
-        store.add(catalog)
-        stored(savedWithSpotifysWords("Kira • Lumen"), org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0).toString())
-        assertEquals(listOf("Kira • Lumen", "Nova • Lumen"), store.load().map { it.metadata.artist })
+    fun spotifysWordsComeOffOnceWhateverIsBelievedLater() {
+        believe("Recommended for you")
+        believe("Guest")
+        stored(
+            savedWithSpotifysWords("A • Guest • Recommended for you"),
+            savedWithSpotifysWords("B • Guest • Recommended for you", "Genesis")
+        )
+        assertEquals(listOf("A • Guest", "B • Guest"), store.load().map { it.metadata.artist })
+        assertEquals(listOf("A • Guest", "B • Guest"), store.tidy().map { it.metadata.artist })
+        assertEquals(listOf("A • Guest", "B • Guest"), storedArtists())
+        assertEquals(listOf("Artist 1", "A • Guest", "B • Guest"), store.add(entry(1)).map { it.metadata.artist })
+        assertEquals(listOf("Artist 1", "A • Guest", "B • Guest"), HistoryStore(preferences).load().map { it.metadata.artist })
+        assertEquals(listOf("Artist 1", "A • Guest", "B • Guest"), storedArtists())
+    }
+
+    @Test
+    fun recentThisVersionCantReadAllOfIsLeftAsItIs() {
+        believe("Recommended for you")
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, "not a list") }
+        assertEquals(emptyList<HistoryEntry>(), store.tidy())
+        assertEquals("not a list", preferences.getString(HistoryStore.KEY_HISTORY, null))
+        // One song kept in a shape this version doesn't know, as a newer one may keep it, and one it does.
+        val unknown = """{"service":"RECOGNIZED_SONG","type":"SOMETHING_NEW","id":"x","title":"New","artist":"Who • Recommended for you"}"""
+        listOf(unknown, "1").forEach { other ->
+            stored(other, savedWithSpotifysWords())
+            val text = preferences.getString(HistoryStore.KEY_HISTORY, null)
+            assertEquals(listOf("Daft Punk"), store.tidy().map { it.metadata.artist })
+            assertEquals(text, preferences.getString(HistoryStore.KEY_HISTORY, null))
+        }
     }
 
     @Test

@@ -63,16 +63,6 @@ internal class RecommendedWords(private val preferences: SharedPreferences) {
 /** What Spotify puts between who sings a song it picked and the words that say so. */
 internal const val SPOTIFY_WORDS_AFTER = " • "
 
-/**
- * Spotify's words on Recent's [songs] saved from what an app played: those [believed], and the same words after two
- * different artists there, as a name follows one artist only.
- */
-internal fun spotifyWords(songs: List<MusicMetadata>, believed: Set<String>): Set<String> {
-    val after = songs.map { it.artist }.filter { SPOTIFY_WORDS_AFTER in it }
-        .groupBy({ it.substringAfterLast(SPOTIFY_WORDS_AFTER) }, { SongNames.normalize(it.substringBeforeLast(SPOTIFY_WORDS_AFTER)) })
-    return believed + after.filter { (words, artists) -> words.isNotBlank() && artists.filter(String::isNotEmpty).toSet().size > 1 }.keys
-}
-
 /** [artist] without any of Spotify's [words] after it, or as it is when it doesn't end with them. */
 internal fun withoutRecommended(artist: String, words: Set<String>): String =
     words.firstNotNullOfOrNull { said -> artist.removeSuffix(SPOTIFY_WORDS_AFTER + said).takeIf { it != artist && it.isNotBlank() } } ?: artist

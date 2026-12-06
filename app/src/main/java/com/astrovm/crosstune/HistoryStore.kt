@@ -20,7 +20,9 @@ internal data class HistoryEntry(
     val metadata: MusicMetadata,
     val destinationLinks: Map<String, PreparedLink> = emptyMap(),
     /** Whether the catalogue has already been asked for this item's or its tracks' albums. */
-    val albumChecked: Boolean = true
+    val albumChecked: Boolean = true,
+    /** Whether Spotify's words were taken off its artist: they're taken off once, whatever words are known later. */
+    val spotifyWordsOff: Boolean = false
 ) {
     fun afterAlbumLookup(latest: MusicMetadata) =
         copy(metadata = metadata.withMissingCatalogueDetails(latest), albumChecked = true)
@@ -43,7 +45,7 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val words = recommended.known()
         known?.takeIf { it.first == stored to words }?.let { return it.second }
         val array = runCatching { JSONArray(stored) }.getOrNull() ?: return emptyList()
-        val entries = withoutRecommended(array.objects().mapNotNull { it.toEntry() }, words)
+        val entries = array.objects().mapNotNull { it.toEntry()?.withoutRecommended(words) }
         // Kept by a version that listed a song once per app it came from: only its latest stays.
         return entries.filterIndexed { index, entry -> entries.take(index).none { it.isSameAs(entry) } }.also { known = (stored to words) to it }
     }
@@ -57,8 +59,16 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
      */
     fun tidy(): List<HistoryEntry> {
         val stored = preferences.getString(KEY_HISTORY, null) ?: return emptyList()
-        val entries = load()
-        return if (textOf(entries) == stored) entries else save(entries)
+        // What this version can't read all of, e.g. kept by a newer one, is left as it is: only words come off.
+        val array = runCatching { JSONArray(stored) }.getOrNull() ?: return load()
+        val objects = (0 until array.length()).map { array.opt(it) as? JSONObject ?: return load() }
+        val read = objects.map { it.toEntry() ?: return load() }
+        val words = recommended.known()
+        val tidied = read.map { it.withoutRecommended(words) }
+        if (tidied == read) return load()
+        val written = JSONArray(objects.indices.map { if (tidied[it] == read[it]) objects[it] else jsonOf(tidied[it]) })
+        preferences.edit { putString(KEY_HISTORY, written.toString()) }
+        return load()
     }
 
     /** Updates cached links without changing recency or resurrecting cleared history. */
@@ -99,50 +109,44 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
     /** Saves [entries], without Spotify's words where they're known, and gives what was saved. */
     private fun save(entries: List<HistoryEntry>): List<HistoryEntry> {
         val words = recommended.known()
-        val saved = withoutRecommended(entries, words)
-        val stored = textOf(saved)
+        val saved = entries.map { it.withoutRecommended(words) }
+        val stored = JSONArray(saved.map(::jsonOf)).toString()
         known = (stored to words) to saved
         preferences.edit { putString(KEY_HISTORY, stored) }
         return saved
     }
 
-    private fun textOf(entries: List<HistoryEntry>): String {
-        val array = JSONArray()
-        entries.forEach { entry ->
-            array.put(
-                JSONObject()
-                    .put("service", entry.link.service.let { if (it == null) "RECOGNIZED_SONG" else it.name })
-                    .put("type", entry.link.type.name)
-                    .put("id", entry.link.id)
-                    .put("url", entry.link.url)
-                    .putOpt("region", entry.link.region)
-                    .put("title", entry.metadata.title)
-                    .put("artist", entry.metadata.artist)
-                    .putOpt("artwork", entry.metadata.artworkUrl)
-                    // An explicit null means the catalogue was checked and gave no album.
-                    .putOpt("album", entry.metadata.album ?: JSONObject.NULL.takeIf { entry.albumChecked && entry.link.hasCatalogAlbum })
-                    // A collection's songs as [title, artist, cover, link, album, length] lists, kept short.
-                    .put("tracks", JSONArray().apply {
-                        entry.metadata.tracks.forEach { track ->
-                            val row = JSONArray().put(track.title).put(track.artist).put(track.artworkUrl.orEmpty()).put(track.url.orEmpty())
-                            if (track.album != null || track.lengthMs != null) row.put(track.album ?: JSONObject.NULL)
-                            track.lengthMs?.let(row::put)
-                            put(row)
-                        }
-                    })
-                    .putOpt("trackCount", entry.metadata.trackCount)
-                    .putOpt("length", entry.metadata.lengthMs)
-                    .put("destinations", JSONObject().apply {
-                        entry.destinationLinks.forEach { (key, prepared) ->
-                            put(key, JSONObject().put("url", prepared.url).put("exact", prepared.exact)
-                                .put("matchingEnabled", prepared.matchingEnabled).put("matcher", destinationMatchVersion(entry.link.type, key))
-                                .putOpt("retry", prepared.retry?.toJson()))
-                        }
-                    })
-            )
-        }
-        return array.toString()
-    }
+    private fun jsonOf(entry: HistoryEntry): JSONObject =
+        JSONObject()
+            .put("service", entry.link.service.let { if (it == null) "RECOGNIZED_SONG" else it.name })
+            .put("type", entry.link.type.name)
+            .put("id", entry.link.id)
+            .put("url", entry.link.url)
+            .putOpt("region", entry.link.region)
+            .put("title", entry.metadata.title)
+            .put("artist", entry.metadata.artist)
+            .putOpt("artwork", entry.metadata.artworkUrl)
+            // An explicit null means the catalogue was checked and gave no album.
+            .putOpt("album", entry.metadata.album ?: JSONObject.NULL.takeIf { entry.albumChecked && entry.link.hasCatalogAlbum })
+            // A collection's songs as [title, artist, cover, link, album, length] lists, kept short.
+            .put("tracks", JSONArray().apply {
+                entry.metadata.tracks.forEach { track ->
+                    val row = JSONArray().put(track.title).put(track.artist).put(track.artworkUrl.orEmpty()).put(track.url.orEmpty())
+                    if (track.album != null || track.lengthMs != null) row.put(track.album ?: JSONObject.NULL)
+                    track.lengthMs?.let(row::put)
+                    put(row)
+                }
+            })
+            .putOpt("trackCount", entry.metadata.trackCount)
+            .putOpt("length", entry.metadata.lengthMs)
+            .put("destinations", JSONObject().apply {
+                entry.destinationLinks.forEach { (key, prepared) ->
+                    put(key, JSONObject().put("url", prepared.url).put("exact", prepared.exact)
+                        .put("matchingEnabled", prepared.matchingEnabled).put("matcher", destinationMatchVersion(entry.link.type, key))
+                        .putOpt("retry", prepared.retry?.toJson()))
+                }
+            })
+            .apply { if (entry.spotifyWordsOff) put("spotifyWordsOff", true) }
 
     private fun JSONObject.toEntry(): HistoryEntry? {
         val type = ItemType.entries.firstOrNull { it.name == optString("type") } ?: return null
@@ -173,7 +177,10 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
             album = album
         )
         val missingAlbum = if (type == ItemType.TRACK) album == null else tracks.any { it.album == null }
-        return HistoryEntry(link, metadata, prepared, albumChecked = !link.hasCatalogAlbum || has("album") || !missingAlbum)
+        return HistoryEntry(
+            link, metadata, prepared, albumChecked = !link.hasCatalogAlbum || has("album") || !missingAlbum,
+            spotifyWordsOff = optBoolean("spotifyWordsOff")
+        )
     }
 
     private fun JSONObject.toDestinations(type: ItemType): Map<String, PreparedLink> = keys().asSequence().mapNotNull { key ->
@@ -213,17 +220,15 @@ private fun HistoryEntry.isSameAs(other: HistoryEntry): Boolean =
             metadata.isNamedAs(other.metadata) && metadata.mayBeOnSameAlbum(other.metadata) && metadata.mayBeAsLongAs(other.metadata))
 
 /**
- * Songs Spotify picked by itself, saved before Crosstune named them by their artist alone, with Spotify's words after
- * the artist (Issue #1415): by their artist alone, as they're saved now. Their links were found by the name with the
- * words, so they're found again. The words are those [believed], or the same words after two artists in [entries].
+ * A song Spotify picked by itself, saved before Crosstune named it by its artist alone, with Spotify's words after the
+ * artist (Issue #1415): by its artist alone, as it's saved now, once. Its links were found by the name with the words,
+ * so they're found again. The words are those believed from Spotify's own mark, [words].
  */
-private fun withoutRecommended(entries: List<HistoryEntry>, believed: Set<String>): List<HistoryEntry> {
-    val words = spotifyWords(entries.filter { it.link.isPlayedSong }.map { it.metadata }, believed)
-    return entries.map { entry ->
-        val alone = withoutRecommended(entry.metadata.artist, words)
-        if (!entry.link.isPlayedSong || alone == entry.metadata.artist) return@map entry
-        entry.copy(metadata = entry.metadata.copy(artist = alone), destinationLinks = emptyMap())
-    }
+private fun HistoryEntry.withoutRecommended(words: Set<String>): HistoryEntry {
+    if (spotifyWordsOff || !link.isPlayedSong) return this
+    val alone = withoutRecommended(metadata.artist, words)
+    if (alone == metadata.artist) return this
+    return copy(metadata = metadata.copy(artist = alone), destinationLinks = emptyMap(), spotifyWordsOff = true)
 }
 
 /** A song saved by its name, as one an app played is: only an app's player says Spotify's words. */
