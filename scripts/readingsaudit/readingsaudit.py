@@ -599,8 +599,10 @@ def drop_gone(folder, now=None):
                 if checkout is None:
                     continue
                 # The marker goes last: a prune stopped before it is done again by the next run, and one stopped
-                # after it leaves only files drop_strays takes.
-                shutil.rmtree(found, ignore_errors=True)
+                # after it leaves only files drop_strays takes. Should the audit not all go, the marker stays, and
+                # the next run tries again.
+                if found.exists():
+                    shutil.rmtree(found)
                 lock_of(found).unlink(missing_ok=True)
                 named.unlink(missing_ok=True)
                 named.with_suffix(MISSING).unlink(missing_ok=True)

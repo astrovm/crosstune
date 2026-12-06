@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -1406,6 +1407,25 @@ class PerCheckout(unittest.TestCase):
         self.said.assert_any_call(f"Could not look at the audit in {found}: not yours", file=sys.stderr)
         self.assertTrue(found.is_dir())
         self.assertEqual(["a", "b"], sorted(songs_in(readingsaudit.audit_of(self.folder))))
+
+    def test_an_audit_that_would_not_all_go_keeps_its_marker_and_goes_next_time(self):
+        _root, found = self.long_missing()
+        rmtree = shutil.rmtree
+
+        def stuck(path, ignore_errors=False, **kwargs):
+            # As a real one that can't remove a file: quiet when told to ignore it, else it says so.
+            if not ignore_errors:
+                raise PermissionError(f"could not remove a file in {path}")
+        with mock.patch.object(readingsaudit.shutil, "rmtree", side_effect=stuck):
+            readingsaudit.drop_gone(self.folder)
+        self.said.assert_any_call(f"Could not look at the audit in {found}: could not remove a file in {found}", file=sys.stderr)
+        self.assertEqual([], self.removed())
+        for kept in (found, readingsaudit.checkout_of(found), self.missing_of(found), readingsaudit.lock_of(found)):
+            self.assertTrue(kept.exists(), kept)
+        self.assertIs(rmtree, shutil.rmtree)
+        readingsaudit.drop_gone(self.folder)
+        self.assertFalse(found.exists())
+        self.assertEqual(1, len(self.removed()))
 
     def test_a_marker_gone_as_it_is_read_is_no_audit_to_remove(self):
         self.assertIsNone(readingsaudit.gone_for_good(self.folder / "none.checkout", time.time()))
