@@ -1,0 +1,19 @@
+[
+  {"destination":"spotify","type":"track","title":"Harder, Better, Faster, Stronger","url":"https://music.apple.com/us/album/harder-better-faster-stronger/697194953?i=697195787"},
+  {"destination":"youtubemusic","type":"track","title":"Never Gonna Give You Up","url":"https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"},
+  {"destination":"youtubemusic","type":"album","title":"Discovery","url":"https://tidal.com/browse/album/1550545"},
+  {"destination":"youtubemusic","type":"artist","title":"Rick Astley","url":"https://open.spotify.com/artist/0gxyHStUsqpMadRV0Di1Qt"},
+  {"destination":"youtube","type":"track","title":"Harder, Better, Faster, Stronger","url":"https://tidal.com/browse/track/1550549"},
+  {"destination":"applemusic","type":"track","title":"Harder, Better, Faster, Stronger","url":"https://music.youtube.com/watch?v=JhulBGMA7G4"},
+  {"destination":"applemusic","type":"album","title":"Discovery","url":"https://tidal.com/browse/album/1550545"},
+  {"destination":"applemusic","type":"artist","title":"Daft Punk","url":"https://soundcloud.com/daftpunkofficialmusic"},
+  {"destination":"deezer","type":"track","title":"Never Gonna Give You Up","url":"https://music.apple.com/us/album/never-gonna-give-you-up/1773292758?i=1773293184"},
+  {"destination":"deezer","type":"album","title":"Discovery","url":"https://music.youtube.com/browse/MPREb_7ltM34kr0mH"},
+  {"destination":"deezer","type":"artist","title":"Daft Punk","url":"https://music.apple.com/us/artist/daft-punk/5468295"},
+  {"destination":"tidal","type":"track","title":"Never Gonna Give You Up","url":"https://soundcloud.com/rick-astley-official/never-gonna-give-you-up"},
+  {"destination":"tidal","type":"album","title":"Discovery","url":"https://open.spotify.com/album/2noRn2Aes5aoNVsU6iWThc"},
+  {"destination":"tidal","type":"artist","title":"Daft Punk","url":"https://music.apple.com/us/artist/daft-punk/5468295"},
+  {"destination":"soundcloud","type":"track","title":"Never Gonna Give You Up","url":"https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"},
+  {"destination":"soundcloud","type":"album","title":"Discovery","url":"https://www.deezer.com/album/302127"},
+  {"destination":"soundcloud","type":"artist","title":"Billie Eilish","url":"https://open.spotify.com/artist/6qqNVTkY8uBg9cP3Jd7DAH"}
+]
