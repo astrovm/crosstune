@@ -23,7 +23,11 @@ internal data class KeptWords(
     /** How much of the song plays per ms of the words past [syncPoints], see [LyricsSync.adjust]. */
     val pace: Double = 1.0,
     /** The player can preview marked words once someone sang them. Null for older saved sheets. */
-    val canPreview: Boolean? = null
+    val canPreview: Boolean? = null,
+    /** Ruby from UtaTen can protect a word even when it agreed with the dictionary. */
+    val humanReadings: List<ReadingFix> = emptyList(),
+    /** A finished Japanese sheet can keep its readings when ChatGPT is switched off. */
+    val withoutChatGpt: String? = null,
 ) {
     /** Whether [lines] are timed by the singing heard: words found with no timing, with lines timed since. */
     val timedByEar: Boolean get() = foundLines.isEmpty() && lines.isNotEmpty()
@@ -47,6 +51,8 @@ internal data class KeptWords(
         .put("chords", chords.sheet?.let(::sheetJson))
         .put("pace", pace)
         .put("canPreview", canPreview)
+        .put("humanReadings", humanReadings.json { JSONArray().put(it.line).put(it.kanji).put(it.reading) })
+        .put("withoutChatGpt", withoutChatGpt)
         .toString()
 
     companion object {
@@ -75,7 +81,11 @@ internal data class KeptWords(
                 ChordsState(tried = kept.getBoolean("chordsTried"), sheet = kept.optJSONObject("chords")?.let(::sheet)),
                 // Kept before the pace was, they go on as timed.
                 kept.optDouble("pace", 1.0),
-                kept.opt("canPreview") as? Boolean
+                kept.opt("canPreview") as? Boolean,
+                kept.optJSONArray("humanReadings")?.list { rows, i ->
+                    rows.getJSONArray(i).let { ReadingFix(it.getInt(0), it.getString(1), it.getString(2), Reader.SUNG) }
+                }.orEmpty(),
+                kept.optString("withoutChatGpt").takeIf(String::isNotEmpty),
             )
         } catch (_: JSONException) {
             null

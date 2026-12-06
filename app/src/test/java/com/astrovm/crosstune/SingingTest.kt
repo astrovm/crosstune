@@ -2658,7 +2658,7 @@ class SingingTest {
         val times = listOf(3, 6, 9, 12)
         lyricsTimedFor(seconds = 40, times = times)
         singing.answer = { sungAt(times, List(times.size) { 700L }) }
-        singing.score = ReadingScorer { texts, silence ->
+        singing.score = readingScorer { texts, silence ->
             texts.map { if (silence || "あすを待つ" !in it) -35f else -10f }.toFloatArray()
         }
         openLyrics()
@@ -2695,11 +2695,49 @@ class SingingTest {
         waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
         assertEquals(asked, fake.requestedUrls.count { "lrclib.net" in it })
         singing.answer = { sungAt(times, List(times.size) { 700L }) }
-        singing.score = ReadingScorer { texts, silence ->
+        singing.score = readingScorer { texts, silence ->
             texts.map { if (silence || "あすを待つ" !in it) -35f else -10f }.toFloatArray()
         }
         plays(positionMs = 2_000, durationMs = 40_000)
         waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == Ruby("明日", "あす", Reader.HEARD) }
+    }
+
+    @Test
+    fun aLaterHearingWithdrawsTheReadingAndReusesSilenceAfterPauseAndSeek() {
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("明日を描こう", "夜空の色", "川からの声", "明日を描こう", "音が消えた", "白い紙")
+        val times = listOf(3, 6, 9, 30, 33, 36)
+        lyricsTimedFor(seconds = null, times = times, noSungReadings = true)
+        singing.answer = { sungAt(times, List(times.size) { 0L }) }
+        var later = false
+        val quiet = mutableListOf<String>()
+        singing.score = readingScorer { texts, silence ->
+            if (silence) quiet += texts
+            texts.map { text ->
+                when {
+                    silence -> -20f
+                    !later && "あすを描こう" in text -> -13f
+                    later && "あしたを描こう" in text -> -17f
+                    else -> -20f
+                }
+            }.toFloatArray()
+        }
+        openLyrics()
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        plays(positionMs = 2_000)
+        waitUntil { model().uiState.learning.lines.first().parts.first() == Ruby("明日", "あす", Reader.HEARD) }
+        plays(positionMs = 10_000, playing = false)
+        later = true
+        plays(positionMs = 28_000)
+        waitUntil { model().uiState.learning.lines.first().parts.first() == Ruby("明日", "あした") }
+        plays(positionMs = 38_000, playing = false)
+        assertEquals(1, quiet.count { it == "あすを描こう" })
+        composeRule.runOnIdle { model().dismissLyrics(); model().showLyrics() }
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        later = false
+        plays(positionMs = 2_000)
+        waitUntil { model().uiState.learning.lines.first().parts.first() == Ruby("明日", "あす", Reader.HEARD) }
+        assertEquals(1, quiet.count { it == "あすを描こう" })
     }
 
     /** Hears what a test gives it. */
@@ -2752,7 +2790,7 @@ class SingingTest {
 
         var score: ReadingScorer? = null
 
-        override suspend fun hear(language: String?, readings: ((Long) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? {
+        override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? {
             languages += language
             if (first != null && early?.invoke()?.let { first(it) } == true) {
                 agains++
@@ -2762,7 +2800,8 @@ class SingingTest {
             return try {
                 val sung = answer()
                 val decoder = score
-                if (sung == null || decoder == null) sung else sung.copy(readings = readings?.invoke(sung.startedAtMs)?.decode(decoder))
+                val window = sung?.let { readings?.invoke(it) }
+                if (sung == null || decoder == null || window == null) sung else sung.copy(readings = window.decode(decoder))
             } catch (stop: kotlinx.coroutines.CancellationException) {
                 stopped++
                 throw stop

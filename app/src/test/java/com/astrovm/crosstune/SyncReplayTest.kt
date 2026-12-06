@@ -336,7 +336,7 @@ class SyncReplayTest(private val name: String, private val index: Int) {
 
         override suspend fun fetchModel() = true
 
-        override suspend fun hear(language: String?, readings: ((Long) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? = coroutineScope {
+        override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? = coroutineScope {
             // What's heard is where the song really is, ahead of the app's clock.
             fun position() = checkNotNull(playback.playing.value) { "Expected playback.playing.value to be non-null" }.clock.positionAt(SystemClock.elapsedRealtime()) + behindMs
             whilesFrom.getOrNull(whiles)?.let { delay(maxOf(0L, ((it - position()) / playerSpeed).toLong())) }
@@ -347,7 +347,7 @@ class SyncReplayTest(private val name: String, private val index: Int) {
                 if (first(heard(SingingListener.FIRST_SECONDS, at, from))) first(heard(SingingListener.FIRST_SECONDS, at + again, from + (again * playerSpeed).toLong()))
             }
             // A while waits for what's still being worked out from before it, so the phone took 3.8 s over one and 27 s over the next.
-            heard(SingingListener.SECONDS, at, from, workedOut.getOrElse(whiles++) { workMs })
+            heard(SingingListener.SECONDS, at, from, workedOut.getOrElse(whiles++) { workMs }).also { readings?.invoke(it) }
         }
 
         /** What was heard in the [seconds] from [from] in the song, at [at], once it's worked out. */

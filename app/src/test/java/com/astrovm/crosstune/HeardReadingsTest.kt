@@ -65,7 +65,7 @@ class HeardReadingsTest {
     }
 
     @Test
-    fun laterOccurrenceAddsItsEvidenceAndDoesNotScoreSilenceAgain() {
+    fun laterOccurrenceAddsItsEvidenceAndDoesNotScoreSilenceAgain() = runBlocking {
         val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
         val first = checkNotNull(plan.inWindow(timed, 0, 20_000))
         assertEquals(listOf("あしたを", "あすを"), first.silence)
@@ -90,7 +90,7 @@ class HeardReadingsTest {
     }
 
     @Test
-    fun aWindowThatDoesNotLineUpStillKeepsItsSilenceReference() {
+    fun aWindowThatDoesNotLineUpStillKeepsItsSilenceReference() = runBlocking {
         val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
         val first = checkNotNull(plan.inWindow(timed, 0, 20_000))
         val rejected = checkNotNull(first.decode { _, silence -> if (silence) floatArrayOf(-20f, -20f) else floatArrayOf(-20f, -4f) })
@@ -105,7 +105,7 @@ class HeardReadingsTest {
     }
 
     @Test
-    fun modelsWithoutACompleteFiniteScoreLeaveTheDictionaryAlone() {
+    fun modelsWithoutACompleteFiniteScoreLeaveTheDictionaryAlone() = runBlocking {
         val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
         val first = checkNotNull(plan.inWindow(timed, 0, 20_000))
         assertNull(first.decode { _, _ -> null })
@@ -118,7 +118,7 @@ class HeardReadingsTest {
     }
 
     @Test
-    fun aReadingIsWithdrawnWhenItsLeadFallsBelowTheMargin() {
+    fun aReadingIsWithdrawnWhenItsLeadFallsBelowTheMargin() = runBlocking {
         val kept = lines.indices.map { HeardReading(it, 0, "明日", "あした", "あす") }
         val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
         val first = checkNotNull(plan.inWindow(timed, 0, 20_000))
@@ -143,18 +143,18 @@ class HeardReadingsTest {
     }
 
     @Test
-    fun theSilencePriorDiscountsTheReadingTheModelAlreadyPrefersWithoutSound() {
+    fun theSilencePriorDiscountsTheReadingTheModelAlreadyPrefersWithoutSound() = runBlocking {
         val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
         val first = checkNotNull(plan.inWindow(timed, 0, 20_000))
         val invalidAudio = checkNotNull(first.decode { _, silence ->
             if (silence) floatArrayOf(-20f, -20f) else floatArrayOf(-20f, Float.POSITIVE_INFINITY)
         })
         assertTrue(plan.heard(invalidAudio).isEmpty())
-        val invalidSilence = checkNotNull(first.decode { _, silence ->
+        val invalidSilence = checkNotNull(first.copy(reference = ReadingSilence()).decode { _, silence ->
             if (silence) floatArrayOf(-20f, Float.NEGATIVE_INFINITY) else floatArrayOf(-20f, -20f)
         })
         assertTrue(plan.heard(invalidSilence).isEmpty())
-        val referenceOnly = checkNotNull(first.decode { _, silence -> if (silence) floatArrayOf(-20f, -40f) else floatArrayOf(-20f, -20f) })
+        val referenceOnly = checkNotNull(first.copy(reference = ReadingSilence()).decode { _, silence -> if (silence) floatArrayOf(-20f, -40f) else floatArrayOf(-20f, -20f) })
         assertEquals(lines.indices.map { HeardReading(it, 0, "明日", "あした", "あす") }, plan.heard(referenceOnly))
     }
 
@@ -207,4 +207,31 @@ class HeardReadingsTest {
         cache.put(key, "[[1]]")
         assertEquals(emptyList<HeardReading>(), store.load(song, lines))
     }
+
+    @Test
+    fun offlinePinsKeepExistingAndLaterReadingsWhenTheCacheFills() = runBlocking {
+        val cache = LookupCache(folder.newFile("readings.json"), Dispatchers.Unconfined, maxEntries = 1)
+        val store = HeardReadingStore(cache)
+        val song = MusicMetadata("Demo", "Band")
+        val later = song.copy(title = "Another")
+        val fix = listOf(HeardReading(0, 0, "明日", "あした", "あす"))
+        store.save(song, lines, fix)
+        store.pin(song, "playlist")
+        store.save(later, lines, fix, listOf("playlist"))
+        store.save(song.copy(title = "Third"), lines, fix)
+        assertEquals(fix, store.load(song, lines))
+        assertEquals(fix, store.load(later, lines))
+        cache.unpin("playlist")
+        assertEquals(emptyList<HeardReading>(), store.load(song, lines))
+        assertEquals(fix, store.load(later, lines))
+    }
 }
+
+
+internal fun readingScorer(batch: (List<String>, Boolean) -> FloatArray?) = ReadingScorer { lines, silence, received ->
+    val scores = batch(lines, silence) ?: return@ReadingScorer false
+    for ((line, score) in lines.zip(scores.toList())) received(line, score)
+    true
+}
+
+private suspend fun ReadingWindow.decode(batch: (List<String>, Boolean) -> FloatArray?) = decode(readingScorer(batch))

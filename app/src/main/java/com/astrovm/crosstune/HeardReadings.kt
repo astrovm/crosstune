@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import org.json.JSONArray
 import org.json.JSONException
+import kotlinx.coroutines.withContext
 
 /** How far a timed line can be from the singing and still give reading evidence. */
 internal const val READING_TIMING_MS = 700L
@@ -113,7 +114,11 @@ internal fun withHeardReadings(read: List<LineReading>, fixes: List<HeardReading
 }
 
 /** Queries for one already encoded window and, on its first use, the song's silence reference. */
-internal data class ReadingWindow(val queries: List<ReadingQuery>, val silence: List<String>) {
+internal data class ReadingWindow(
+    val queries: List<ReadingQuery>,
+    val silence: List<String>,
+    val reference: ReadingSilence = ReadingSilence(),
+) {
     val texts = queries.flatMap(ReadingQuery::text).distinct()
 }
 
@@ -132,13 +137,31 @@ internal data class ReadingScores(
 
 /** Called on the worker that owns the Whisper context, after it hears the same sound. */
 internal fun interface ReadingScorer {
-    fun score(lines: List<String>, silence: Boolean): FloatArray?
+    suspend fun score(lines: List<String>, silence: Boolean, received: (String, Float) -> Unit): Boolean
 }
 
-internal fun ReadingWindow.decode(scorer: ReadingScorer): ReadingScores? {
-    val heard = scorer.score(texts, false) ?: return null
-    val quiet = if (silence.isEmpty()) FloatArray(0) else scorer.score(silence, true) ?: return null
-    return ReadingScores(this, texts.zip(heard.toList()).toMap(), silence.zip(quiet.toList()).toMap())
+/** Each result is kept as soon as it arrives, including when the player moves during a batch. */
+internal class ReadingSilence {
+    private val scores = mutableMapOf<String, Float>()
+
+    @Synchronized
+    fun missing(texts: List<String>) = texts.filterNot(scores::containsKey)
+
+    @Synchronized
+    fun put(text: String, score: Float) { if (score.isFinite()) scores[text] = score }
+
+    @Synchronized
+    fun forQueries(queries: List<ReadingQuery>) = queries.flatMap(ReadingQuery::reference).mapNotNull { text ->
+        scores[text]?.let { text to it }
+    }.toMap()
+}
+
+internal suspend fun ReadingWindow.decode(scorer: ReadingScorer): ReadingScores? {
+    val heard = mutableMapOf<String, Float>()
+    if (!scorer.score(texts, false) { text, score -> heard[text] = score }) return null
+    val missing = reference.missing(silence)
+    if (missing.isNotEmpty() && !scorer.score(missing, true, reference::put)) return null
+    return ReadingScores(this, heard, reference.forQueries(queries))
 }
 
 /** A song's evidence, with repeated lines voting together and each occurrence counted only once. */
@@ -148,13 +171,14 @@ internal class HeardReadingPlan(
     human: List<ReadingFix>,
     private var kept: List<HeardReading>,
     table: AmbiguousReadings,
+    referenceFor: (List<List<AmbiguousReadings.Word>>) -> ReadingSilence = { ReadingSilence() },
 ) {
     private val words = lines.mapIndexed { i, text ->
         val line = read.getOrNull(i)
         if (line == null || line.parts.joinToString("") { it.text } != text) emptyList()
         else table.candidates(line, human.filter { it.line == i }.map(ReadingFix::kanji))
     }
-    private val silence = mutableMapOf<String, Float>()
+    private val silence = referenceFor(words)
     private val heard = mutableMapOf<Pair<Int, AmbiguousReadings.Word>, List<Float>>()
 
     fun inWindow(timed: List<LyricLine>, from: Long, to: Long): ReadingWindow? {
@@ -168,8 +192,8 @@ internal class HeardReadingPlan(
             words[i].filterNot { i to it in heard }.map { word -> query(inside, i, word) }
         }
         if (requests.isEmpty()) return null
-        val reference = if (silence.isEmpty()) words.flatMapIndexed { i, here -> here.flatMap { it.prompts(lines[i]) } }.distinct() else emptyList()
-        return ReadingWindow(requests, reference)
+        val prompts = requests.flatMap(ReadingQuery::reference).distinct()
+        return ReadingWindow(requests, silence.missing(prompts), silence)
     }
 
     private fun query(inside: List<Int>, index: Int, word: AmbiguousReadings.Word): ReadingQuery {
@@ -178,13 +202,11 @@ internal class HeardReadingPlan(
     }
 
     fun heard(scores: ReadingScores, aligned: Boolean = true): List<HeardReading> {
-        // The reference doesn't depend on where the player was. Keep it even when the sound doesn't line up.
-        silence.putAll(scores.silence)
         if (!aligned) return kept
         for (query in scores.window.queries) {
             val values = query.text.zip(query.reference).mapNotNull { (text, prior) ->
                 val audio = scores.audio[text]
-                val quiet = silence[prior]
+                val quiet = scores.silence[prior]
                 if (audio?.isFinite() == true && quiet?.isFinite() == true) audio + 0.5f * (audio - quiet) else null
             }
             if (values.size == query.word.options.size) heard.putIfAbsent(query.line to query.word, values)
@@ -232,9 +254,18 @@ internal class HeardReadingStore(private val cache: LookupCache) {
         }
     }
 
-    suspend fun save(song: MusicMetadata, lines: List<String>, fixes: List<HeardReading>) {
-        cache.put(key(song, lines), JSONArray(fixes.map { JSONArray(listOf(it.line, it.start, it.word, it.before, it.kana)) }).toString())
+    suspend fun save(song: MusicMetadata, lines: List<String>, fixes: List<HeardReading>, pins: List<String> = emptyList()) {
+        val key = key(song, lines)
+        cache.put(key, JSONArray(fixes.map { JSONArray(listOf(it.line, it.start, it.word, it.before, it.kana)) }).toString())
+        for (pin in pins) withContext(Pinning(pin)) { cache.get(key) }
+        cache.save()
     }
 
-    private fun key(song: MusicMetadata, lines: List<String>) = "v1|${RecordingKey.of(song)}|${lines.hashCode()}"
+    suspend fun pin(song: MusicMetadata, pin: String) = withContext(Pinning(pin)) {
+        for ((key, _) in cache.entries()) if (key.startsWith(prefix(song))) cache.get(key)
+        cache.save()
+    }
+
+    private fun prefix(song: MusicMetadata) = "v1|${RecordingKey.of(song)}|"
+    private fun key(song: MusicMetadata, lines: List<String>) = prefix(song) + lines.hashCode()
 }

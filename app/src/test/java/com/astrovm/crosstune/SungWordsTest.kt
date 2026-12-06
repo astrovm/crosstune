@@ -565,12 +565,14 @@ class SungWordsTest {
         val decoder = object : WordHearing, ReadingScorer, Closeable {
             override fun words(samples: FloatArray, language: String?): List<HeardWord> {
                 calls += "${samples.size}:$language"
-                return listOf(HeardWord("明日", 700))
+                return listOf(HeardWord("First", 700), HeardWord("明日", 1100), HeardWord("last", 1600))
             }
 
-            override fun score(lines: List<String>, silence: Boolean): FloatArray {
+            override suspend fun score(lines: List<String>, silence: Boolean, received: (String, Float) -> Unit): Boolean {
                 calls += "${lines.joinToString()}:$silence"
-                return floatArrayOf(-17f, -24f)
+                received(lines[0], -17f)
+                received(lines[1], -24f)
+                return true
             }
 
             override fun close() { calls += "close" }
@@ -578,11 +580,13 @@ class SungWordsTest {
         val alternatives = AmbiguousReadings.Word(0, "明日", "あした", listOf("あした", "あす"))
         val texts = alternatives.prompts("明日を")
         val result = listener(FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }, hearing = decoder)
-            .hear(null, readings = { at ->
-                assertEquals(1_234L, at)
+            .hear("en", readings = { sung ->
+                assertEquals(1_234L, sung.startedAtMs)
+                assertEquals(listOf("First", "明日", "last"), sung.words.map(HeardWord::text))
+                calls += "timed"
                 ReadingWindow(listOf(ReadingQuery(0, alternatives, texts, texts)), texts)
             })
-        assertEquals(listOf("320000:ja", "あしたを, あすを:false", "あしたを, あすを:true", "close"), calls)
+        assertEquals(listOf("320000:en", "timed", "あしたを, あすを:false", "あしたを, あすを:true", "close"), calls)
         assertEquals(mapOf("あしたを" to -17f, "あすを" to -24f), result?.readings?.audio)
     }
 

@@ -4106,6 +4106,44 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aFinishedJapaneseSheetKeepsChatGptsReadingAfterSignOut() {
+        prefs().edit().putBoolean("lyrics_readings", true).commit()
+        val openAi = FakeOpenAi(System::currentTimeMillis).apply {
+            reply = { 200 to FakeOpenAi.stream("""[{"line":1,"kanji":"明日","reading":"あす"}]""") }
+        }
+        val account = account(openAi, accountFile(), signedIn = true)
+        fake.handler = { request ->
+            openAi.answer(request) ?: FakeSpotify.html(request, if (request.url.host == "lrclib.net") {
+                """[{"trackName":"Hush","artistName":"Band","duration":60,"syncedLyrics":"[00:03.00] 明日を描こう"}]"""
+            } else "")
+        }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0)
+        val playback = FakePlayback().apply {
+            access = true
+            onThePhone = Heard.Song(song, null, app = "com.spotify")
+            playing.value = following(playing = false)
+        }
+        val tutor = ChatGptTutor(account, LookupCache(File(app.cacheDir, "kept-chatgpt.json").apply { delete() }, Dispatchers.Unconfined))
+        val model = model(playback = playback, lyricsFinder = finder, chatGpt = account, tutor = tutor, lookAhead = false)
+        model.viewModelScope.launch { model.watchPlayingNow() }
+        idle()
+        until("read the account") { model.uiState.chatGpt.email != null }
+        model.peekPlayingNow()
+        idle()
+        model.playerLyrics()
+        val correction = Ruby("明日", "あす", Reader.CHATGPT)
+        until("show ChatGPT's correction") { model.uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == correction }
+        val asked = lrclibAsked()
+        model.dismissLyrics()
+        model.signOutOfChatGpt()
+        model.playerLyrics()
+        idle()
+        assertEquals(correction, model.uiState.learning.lines.single().parts.first())
+        assertEquals(asked, lrclibAsked())
+        assertEquals(1, openAi.asked.size)
+    }
+
+    @Test
     fun wordsNoServiceHasOfferToReportAndAreReportedOnceTheUserAllows() {
         val sender = ReportSender(fake.client(), "9.9.9", Dispatchers.Unconfined)
         val model = lyricsModel(FakePlayback(), answer = "[]", reports = sender, words = false)

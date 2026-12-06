@@ -6,7 +6,9 @@ import androidx.core.content.edit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
@@ -75,7 +77,7 @@ internal interface SingingHearing {
      */
     suspend fun hear(
         language: String?,
-        readings: ((Long) -> ReadingWindow?)? = null,
+        readings: (suspend (Sung) -> ReadingWindow?)? = null,
         first: (suspend (Sung) -> Boolean)? = null,
     ): Sung?
 
@@ -127,7 +129,7 @@ internal class SingingListener(
 
     override suspend fun fetchModel(): Boolean = fetch() != null
 
-    override suspend fun hear(language: String?, readings: ((Long) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? {
+    override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? {
         // A phone that won't share its sound has nothing to hear, so the model isn't fetched for it.
         val recording = withContext(recordDispatcher) { sound.open() }
         heardNoSound = recording == null
@@ -172,20 +174,23 @@ internal class SingingListener(
     }
 
     /** The words sung in [audio], heard with [model], in [language] when it's known: none when none are sung; null when it can't be loaded or fails on them. */
-    private suspend fun words(model: File, audio: Pair<Long, ShortArray>, language: String?, readings: ((Long) -> ReadingWindow?)? = null): Sung? = withContext(computeDispatcher) {
-        val hears = hearing(model) ?: return@withContext null
-        try {
-            Busy.during {
-                val samples = audio.second
-                val scorer = hears as? ReadingScorer
-                val window = scorer?.let { readings?.invoke(audio.first) }
-                val words = hears.words(FloatArray(samples.size) { samples[it] / 32768f }, if (window == null) language else "ja")
-                    ?: return@during null
-                val scores = window?.decode(checkNotNull(scorer))
-                Sung(audio.first, words, scores)
+    private suspend fun words(model: File, audio: Pair<Long, ShortArray>, language: String?, readings: (suspend (Sung) -> ReadingWindow?)? = null): Sung? {
+        val caller = currentCoroutineContext().minusKey(Job)
+        return withContext(computeDispatcher) {
+            val hears = hearing(model) ?: return@withContext null
+            try {
+                Busy.during {
+                    val samples = audio.second
+                    val words = hears.words(FloatArray(samples.size) { samples[it] / 32768f }, language) ?: return@during null
+                    val sung = Sung(audio.first, words)
+                    // Place the timing on the caller before decoding readings. Keep this context's audio encoding.
+                    val window = readings?.let { withContext(caller) { it(sung) } }
+                    val scorer = hears as? ReadingScorer
+                    if (window == null || scorer == null) sung else sung.copy(readings = window.decode(scorer))
+                }
+            } finally {
+                (hears as? Closeable)?.close()
             }
-        } finally {
-            (hears as? Closeable)?.close()
         }
     }
 

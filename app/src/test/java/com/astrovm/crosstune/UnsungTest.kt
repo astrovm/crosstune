@@ -1312,14 +1312,14 @@ class UnsungTest {
 
         override suspend fun fetchModel() = false
 
-        override suspend fun hear(language: String?, readings: ((Long) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? {
+        override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? {
             val heard = answers.getOrElse(languages.size) { answers.last() }
             languages += language
             if (hang) awaitCancellation()
             before()
             // A while takes time to hear, in which what the music app says gets through.
             yield()
-            return if (missing || noSound) null else heard
+            return if (missing || noSound) null else heard?.also { readings?.invoke(it) }
         }
     }
 
