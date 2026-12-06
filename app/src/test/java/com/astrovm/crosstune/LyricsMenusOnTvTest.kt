@@ -5,12 +5,14 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.AccessibilityAction
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -44,6 +46,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -92,7 +96,7 @@ class LyricsMenusOnTvTest {
 
     private fun show(
         hears: Boolean = true, learning: Learning = Learning(script = Script.JAPANESE, translation = true), words: Boolean = true, offer: ModelOffer? = null,
-        problems: Set<SongProblem> = emptySet(), playing: Boolean = false
+        problems: Set<SongProblem> = emptySet(), playing: Boolean = false, download: CompletableDeferred<Boolean>? = null
     ) {
         val state = UiState(
             reportOfferFor = problems,
@@ -103,11 +107,18 @@ class LyricsMenusOnTvTest {
             chatGpt = ChatGptState(email = "me@example.com"), singingModel = offer,
             savedLines = listOf(SavedLine(text = "A made up line", translation = "Una línea inventada", title = "Night Song", artist = "Band"))
         )
+        val started = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val actions = ScreenActions(
             onNextVisual = { nextVisuals++ }, onDropVisual = { droppedVisuals++ }, onVisualsChange = { shown = it }, onPractiseSong = { practised++ },
+            onFetchSingingModel = {
+                screen.value = screen.value.copy(singingModel = ModelOffer.FETCHING)
+                started.get().lifecycleScope.launch {
+                    val fetched = checkNotNull(download).await()
+                    screen.value = screen.value.copy(singingModel = if (fetched) null else ModelOffer.FAILED)
+                }
+            },
             onCloseSingingModel = { screen.value = screen.value.copy(singingModel = null) }
         )
-        val started = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         controller = started
         screen.value = state
         started.get().setContent { CompositionLocalProvider(LocalVisuals provides { _, _ -> }) { CrosstuneTheme { LyricsScreen(screen.value, actions) } } }
@@ -390,6 +401,64 @@ class LyricsMenusOnTvTest {
         val close = bar(R.string.singing_model_close)
         close.performClick()
         close.assertDoesNotExist()
+        assertOnlyFocused(R.string.lyrics_study)
+    }
+
+    private fun startSpeechDownload(playing: Boolean = false): CompletableDeferred<Boolean> {
+        val result = CompletableDeferred<Boolean>()
+        show(offer = ModelOffer.MISSING, playing = playing, download = result)
+        press(Key.DirectionUp)
+        focused().assert(hasText(string(R.string.singing_model_download)))
+        press(Key.DirectionCenter)
+        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate)).assertExists()
+        return result
+    }
+
+    @Test
+    fun theRemoteStaysOnTheSpeechModelOfferWhileItDownloads() {
+        startSpeechDownload(playing = true)
+        assertOnlyFocused(R.string.singing_model_close)
+        // A slow download outlasts the bar's usual timeout while the song plays.
+        rule.mainClock.advanceTimeBy(6_000)
+        assertOnlyFocused(R.string.singing_model_close)
+        change { it.copy(lyrics = "", lyricLines = emptyList()) }
+        assertOnlyFocused(R.string.singing_model_close)
+    }
+
+    @Test
+    fun aDownloadedSpeechModelGivesTheRemoteBackToTheBar() {
+        val result = startSpeechDownload(playing = true)
+        rule.mainClock.advanceTimeBy(6_000)
+        result.complete(true)
+        bar(R.string.singing_model_close).assertDoesNotExist()
+        assertOnlyFocused(R.string.lyrics_learn)
+    }
+
+    @Test
+    fun aFailedSpeechModelDownloadLeavesTheRemoteOnTheOffer() {
+        val result = startSpeechDownload(playing = true)
+        result.complete(false)
+        rule.onNodeWithText(string(R.string.singing_model_failed)).assertExists()
+        assertOnlyFocused(R.string.singing_model_close)
+        rule.mainClock.advanceTimeBy(6_000)
+        assertOnlyFocused(R.string.singing_model_close)
+    }
+
+    @Test
+    fun aDownloadedModelDoesNotTakeTheRemoteFromAnotherBarTool() {
+        val result = startSpeechDownload()
+        bar(R.string.lyrics_study).requestFocus()
+        result.complete(true)
+        bar(R.string.singing_model_close).assertDoesNotExist()
+        assertOnlyFocused(R.string.lyrics_study)
+    }
+
+    @Test
+    fun startingTheSpeechModelDownloadDoesNotTakeFocusFromAnotherBarTool() {
+        show(offer = ModelOffer.MISSING, download = CompletableDeferred())
+        bar(R.string.lyrics_study).requestFocus()
+        rule.onNodeWithText(string(R.string.singing_model_download)).performClick()
+        rule.onNodeWithText(string(R.string.singing_model_download)).assertDoesNotExist()
         assertOnlyFocused(R.string.lyrics_study)
     }
 

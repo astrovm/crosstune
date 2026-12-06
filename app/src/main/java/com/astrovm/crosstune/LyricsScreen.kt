@@ -305,6 +305,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     val info = remember { FocusRequester() }
     val reportButton = remember { FocusRequester() }
     var barFocused by remember { mutableStateOf(false) }
+    var modelOfferFocused by remember { mutableStateOf(false) }
     // They only go while timed words follow a song that's playing, where the words move on by themselves; paused, or read at
     // one's own pace, the tools stay. They also stay while there's something to do with them: a menu open, the words being put
     // in time, or a screen reader that can't tap to bring them back. The remote resting on them doesn't keep them, as on a TV
@@ -312,7 +313,14 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     val following = state.following
     val gliding = state.lyricLines.isNotEmpty() && following != null && following.timingKnown && following.clock.playing
     val reader = rememberScreenReaderOn()
-    val toolsShown = awake || !gliding || barMenu != null || syncing || reader
+    val toolsShown = awake || !gliding || barMenu != null || syncing || reader || modelOfferFocused
+    if (state.singingModel == null && modelOfferFocused) SideEffect {
+        // Keep the bar awake and put the remote back before it can act on another control.
+        modelOfferFocused = false
+        awake = true
+        touches++
+        bar.requestFocus()
+    }
     // Going, they hand the remote to the words, where any key brings them back.
     val focusManager = LocalFocusManager.current
     LaunchedEffect(toolsShown) {
@@ -323,7 +331,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     // went, so it isn't aimed at a line. A tap is, so it does what a tap on that line does, and brings them back too.
     val toolsAway by rememberUpdatedState(!toolsShown)
     // Again once the words arrive, which put their own tools first on it; not while the bar is away, where it would only pull the remote back.
-    if (tv) LaunchedEffect(state.lyrics.isEmpty()) { if (toolsShown) remote.focusBar = true }
+    if (tv) LaunchedEffect(state.lyrics.isEmpty()) { if (toolsShown && !modelOfferFocused) remote.focusBar = true }
     WithVisuals(state, onlyVisuals, wordsBack, barMenu != null, onShowWords = showWords) { ground ->
     Surface(color = ground, contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxSize()) {
     Box(
@@ -464,6 +472,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
             // Study is on the bar only with the words.
             visuals = visuals, landOn = remote.landOn(practised && state.lyrics.isNotEmpty(), study, visuals, bar),
             focusBar = remote.focusBar, onFocusBar = { remote.focusBar = it }, onBarFocus = { barFocused = it },
+            onModelOfferFocus = { modelOfferFocused = it },
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
         )
     }
@@ -730,6 +739,7 @@ private fun LyricsActions(
     focusBar: Boolean,
     onFocusBar: (Boolean) -> Unit,
     onBarFocus: (Boolean) -> Unit,
+    onModelOfferFocus: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     // A menu put away with the remote in it hands the remote back to the bar button that opened it, rather than to nowhere, where it lands
@@ -758,7 +768,7 @@ private fun LyricsActions(
                         VisualsMenu(menu == BarMenu.VISUALS && state.visuals, state, actions, onOnlyVisuals, close, last = ends.last)
                     }
                     state.singingModel?.let {
-                        SingingModelOffer(it, actions, ends.offer, ends.fromOffer(menu), onCloseWithFocus = { onFocusBar(true) })
+                        SingingModelOffer(it, actions, ends.offer, ends.fromOffer(menu), onFocus = onModelOfferFocus)
                     }
                 }
             }
@@ -947,14 +957,15 @@ private const val OFFER_ARM_MS = 500L
  * which isn't fetched on mobile data by itself: fetched by hand, on any network.
  */
 @Composable
-private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions, focus: FocusRequester, above: FocusRequester, onCloseWithFocus: () -> Unit) {
-    var hasFocus by remember { mutableStateOf(false) }
+private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions, focus: FocusRequester, above: FocusRequester, onFocus: (Boolean) -> Unit) {
+    val close = remember { FocusRequester() }
+    var downloadFocused by remember { mutableStateOf(false) }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
         shape = MaterialTheme.shapes.extraLarge,
         shadowElevation = 6.dp,
         // What's in it goes Up to [above], the card's last row with a menu open.
-        modifier = Modifier.onFocusChanged { hasFocus = it.hasFocus }.focusProperties { up = above }.padding(bottom = 8.dp)
+        modifier = Modifier.onFocusChanged { onFocus(it.hasFocus) }.focusProperties { up = above }.padding(bottom = 8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 20.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
             Text(
@@ -966,7 +977,14 @@ private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions, focus: 
             if (offer == ModelOffer.FETCHING) {
                 CircularProgressIndicator(strokeWidth = 3.dp, modifier = Modifier.padding(12.dp).size(24.dp))
             } else {
-                Button(onClick = actions.onFetchSingingModel, modifier = Modifier.focusRequester(focus)) {
+                Button(
+                    onClick = {
+                        // The spinner replaces Download, but Not now stays in the same place.
+                        if (downloadFocused) close.requestFocus()
+                        actions.onFetchSingingModel()
+                    },
+                    modifier = Modifier.focusRequester(focus).onFocusChanged { downloadFocused = it.isFocused }
+                ) {
                     AppIcon(R.drawable.ic_download, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
                     Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                     Text(stringResource(R.string.singing_model_download))
@@ -974,12 +992,8 @@ private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions, focus: 
             }
             // Fetching, it has no button but this to stop on.
             IconButton(
-                onClick = {
-                    // Ask the bar to take the remote before the offer is removed.
-                    if (hasFocus) onCloseWithFocus()
-                    actions.onCloseSingingModel()
-                },
-                modifier = if (offer == ModelOffer.FETCHING) Modifier.focusRequester(focus) else Modifier
+                onClick = actions.onCloseSingingModel,
+                modifier = Modifier.focusRequester(close).then(if (offer == ModelOffer.FETCHING) Modifier.focusRequester(focus) else Modifier)
             ) { AppIcon(R.drawable.ic_close, contentDescription = stringResource(R.string.singing_model_close)) }
         }
     }
