@@ -619,7 +619,9 @@ internal class LyricsFinder(
             val lines: List<LyricLine> = emptyList(),
             val lengthMs: Long? = null,
             val source: String? = null,
-            val markedInstrumental: Boolean = false
+            val markedInstrumental: Boolean = false,
+            /** Whether some of their lines are timed as another sheet has them, not as the place they came from does. */
+            val timesBorrowed: Boolean = false
         ) : Lyrics {
             /** Whether they're timed for a recording as long as [playingMs], or there's no telling they aren't. */
             fun timedFor(playingMs: Long?): Boolean {
@@ -629,6 +631,9 @@ internal class LyricsFinder(
 
             /** Whether they're the words of the song a cover covers, it having none of its own. */
             val ofTheOriginal get() = source?.endsWith(OF_THE_ORIGINAL) == true
+
+            /** Whether their lines are timed as the place they came from has them, not with times borrowed for other words. */
+            val timesItsOwn get() = !timesBorrowed
         }
 
         /** The service answered, and holds none for this song. */
@@ -879,7 +884,7 @@ internal class LyricsFinder(
     }
 
     /** [found]'s words with [lines], LRCLIB's timing for them. */
-    private fun borrowing(found: Lyrics.Found, lines: List<LyricLine>) = Lyrics.Found(found.words, lines, source = "${found.source}, timed by $LRCLIB")
+    private fun borrowing(found: Lyrics.Found, lines: List<LyricLine>) = Lyrics.Found(found.words, lines, source = "${found.source}$TIMED_BY$LRCLIB", timesBorrowed = true)
 
     /** LRCLIB's copies of [metadata]'s song under [title]; none when it won't answer. */
     private suspend fun copiesNamed(metadata: MusicMetadata, title: String, timeoutMs: Long): List<Answer> {
@@ -951,7 +956,7 @@ internal class LyricsFinder(
             line.copy(timeMs = at, endMs = until, words = line.words.map { it.copy(timeMs = at + (it.timeMs - line.timeMs) * (until - at) / (end - line.timeMs).coerceAtLeast(1)) })
         }
         // Put back past the line before, the sheets aren't telling the same story.
-        return if (TimingEvidence.usable(lines)) word.copy(lines = lines) else word
+        return if (TimingEvidence.usable(lines)) word.copy(lines = lines, timesBorrowed = lines != word.lines) else word
     }
 
     /** Whether [line] goes by faster than anyone sings it, by the words it's timed with. */
@@ -1103,6 +1108,7 @@ internal class LyricsFinder(
             .apply { if (found.markedInstrumental) put("marked", true) }
             .apply { found.lengthMs?.let { put("length", it) } }
             .apply { found.source?.let { put("source", it) } }
+            .apply { if (found.timesBorrowed) put("borrowed", true) }
             .put("lines", JSONArray().apply { found.lines.forEach { put(lineToCache(it)) } })
             .toString()
     }
@@ -1126,7 +1132,8 @@ internal class LyricsFinder(
             val lines = json.getJSONArray("lines").let { list ->
                 (0 until list.length()).map { index -> lineFromCache(list.getJSONArray(index)) }
             }
-            Lyrics.Found(json.getString("words"), lines, json.optLong("length", -1L).takeIf { it > 0 }, json.optString("source").ifEmpty { null }, json.optBoolean("marked")) to
+            val source = json.optString("source").ifEmpty { null }
+            Lyrics.Found(json.getString("words"), lines, json.optLong("length", -1L).takeIf { it > 0 }, source, json.optBoolean("marked"), keptBorrowed(json, source)) to
                 json.optBoolean("provisional")
         } catch (_: JSONException) {
             null
@@ -1837,7 +1844,7 @@ internal class LyricsFinder(
         fun instrumental(): Boolean = json.optBoolean("instrumental")
 
         /** How long the recording it's for lasts, when it says. */
-        fun lengthMs(): Long? = (json.opt("duration") as? Number)?.toDouble()?.takeIf { it > 0 }?.let { (it * 1000).toLong() }
+        fun lengthMs(): Long? = (json.opt("duration") as? Number)?.toDouble()?.let { (it * 1000).toLong() }?.takeIf { it > 0 }
 
         /** The words with when each line is sung, empty when it has none timed. */
         fun synced(): List<LyricLine> = (json.opt("syncedLyrics") as? String)?.let { SyncedLyrics.withPauses(SyncedLyrics.parse(it)) }
@@ -1965,6 +1972,14 @@ internal class LyricsFinder(
 
         /** Said after the source of a cover's words that are the original's. */
         const val OF_THE_ORIGINAL = ", the original's"
+        /** How a source names the place its words borrowed their timing from. */
+        const val TIMED_BY = ", timed by "
+
+        /**
+         * Whether words kept as [json] have borrowed times: said so, or, kept before that was, timed by
+         * LRCLIB as their source says. Lines put back by another sheet's then can't be told apart.
+         */
+        fun keptBorrowed(json: JSONObject, source: String?) = json.optBoolean("borrowed") || source?.contains(TIMED_BY) == true
 
         /** How many of the iTunes Store's songs of a name are asked for, to tell whose it first was. */
         private const val SONGS_OF_A_NAME = 50
