@@ -8,7 +8,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -17,6 +16,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -51,6 +51,8 @@ class FormButtonsFitTest(private val language: String, private val widthDp: Int,
             arrayOf("en", 200, 2f),
             arrayOf("de", 200, 2f),
             arrayOf("ja", 200, 2f),
+            // Room in the stacked Add for 追加 on one line, but not for its icon beside it as well.
+            arrayOf("ja", 180, 2f),
             // Android 8 at a common width showed 追加 blank, with no name for the screen reader either.
             arrayOf("ja", 411, 2f),
             arrayOf("en", 411, 1f),
@@ -86,36 +88,56 @@ class FormButtonsFitTest(private val language: String, private val widthDp: Int,
 
     private fun DpRect.overlaps(other: DpRect) = Rect(left.value, top.value, right.value, bottom.value).overlaps(Rect(other.left.value, other.top.value, other.right.value, other.bottom.value))
 
-    /** Each of the two buttons, and its word, whole in the card; side by side if they fit, else one over the other. */
+    /** Where a node is and how big, whole: not cut to what the window or a scrolled page shows of it. */
+    private fun SemanticsNodeInteraction.unclipped(): DpRect = with(composeRule.density) {
+        val node = fetchSemanticsNode()
+        val at = node.positionInRoot
+        DpRect(at.x.toDp(), at.y.toDp(), (at.x + node.size.width).toDp(), (at.y + node.size.height).toDp())
+    }
+
+    /** Each of the two buttons, and every line of its word, whole in the card; side by side if they fit, else one over the other. */
     private fun checkButtons(main: Int, form: String) {
-        val root = composeRule.onRoot().getBoundsInRoot()
-        // The card: the page's margins, 16 on each side.
-        val card = DpRect(root.left + 16.dp, root.top, root.right - 16.dp, root.bottom)
+        // The size asked for is the one drawn at: Japanese at 411 dp is at font 2.0 too.
+        val root = composeRule.onRoot().unclipped()
+        assertEquals("window width", widthDp.toFloat(), (root.right - root.left).value, 0.5f)
+        assertEquals("font scale", fontScale, composeRule.density.fontScale, 0.001f)
         // The form's first field, as wide as the form.
-        val field = composeRule.onAllNodes(hasSetTextAction())[0].getBoundsInRoot()
-        // Cancel is the lowest, side by side or under: in sight, both are, at the one place scrolled to.
-        button(R.string.cancel_button).performScrollTo()
+        val field = composeRule.onAllNodes(hasSetTextAction())[0].unclipped()
+        // The card: the page's margins, 16 on each side, and down from the form's fields, however far the page scrolls.
+        val card = DpRect(root.left + 16.dp, field.bottom, root.right - 16.dp, Dp.Infinity)
+        // Each button's room for its word: its width less its edges, 16 and 24 for the main one with its icon, 12 and 12 for Cancel.
+        val edges = mapOf(main to 40.dp, R.string.cancel_button to 24.dp)
         val buttons = listOf(main, R.string.cancel_button).map { id ->
             val name = string(id)
             val said = "$form, $language at ${widthDp}dp x$fontScale: \"$name\""
             val tapped = button(id)
-            val bounds = tapped.getBoundsInRoot()
+            val bounds = tapped.unclipped()
             assertTrue("$said button at $bounds, out of the card at $card", bounds.inside(card))
-            // The screen reader says its word: a button with no room is left out of what it reads.
+            // The screen reader says its word, on the button and on the word itself: a button with no room is left out of what it reads.
             val read = tapped.fetchSemanticsNode()
             assertTrue("$said button is ${read.size} px, too small to be read", read.size.width > 0 && read.size.height > 0)
             assertEquals("$said button reads as", listOf(name), read.config.getOrNull(SemanticsProperties.Text)?.map { it.text })
             val words = label(id)
-            val drawn = words.getBoundsInRoot()
+            assertEquals("$said word reads as", listOf(name), words.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text })
+            val drawn = words.unclipped()
             assertTrue("$said label at $drawn, out of its button at $bounds", drawn.right > drawn.left && drawn.inside(bounds))
             val layout = words.layout()
             assertFalse("$said label is cut short", (0 until layout.lineCount).any { layout.isLineEllipsized(it) })
-            assertFalse("$said label is cut off", layout.didOverflowHeight || layout.getLineRight(0) - layout.getLineLeft(0) > layout.size.width + 0.5f)
-            // One word, on one line, unless it's wider than the whole button: then broken with a hyphen,
-            // in a language that has them, as German's "Hinzufügen" is at 200 dp.
+            assertFalse("$said label is cut off at its foot", layout.didOverflowHeight)
+            // Every line as wide as the word's box at most, and over its foot, so none is cut off: the box
+            // itself is inside the button. A centred line's place is told across the paragraph's whole width,
+            // which can be wider than the box, so its width is what's held, not where it starts.
+            for (line in 0 until layout.lineCount) {
+                val (lineWide, foot) = with(composeRule.density) { (layout.getLineRight(line) - layout.getLineLeft(line)).toDp() to layout.getLineBottom(line).toDp() }
+                assertTrue("$said line $line, $lineWide wide, cut by its word's box at $drawn", lineWide <= drawn.right - drawn.left + 0.5.dp)
+                assertTrue("$said line $line, its foot at $foot, cut by its word's box at $drawn", foot <= drawn.bottom - drawn.top + 0.5.dp)
+            }
+            // One word, on one line, unless it's wider than all the room the button has for it: then broken
+            // with a hyphen, in a language that has them, as German's "Hinzufügen" is at 200 dp.
             if (layout.lineCount > 1) {
-                val oneLine = layout.multiParagraph.intrinsics.maxIntrinsicWidth
-                assertTrue("$said label broken, though its ${oneLine.toInt()} px fit in ${layout.size.width} px", oneLine > layout.size.width)
+                val oneLine = with(composeRule.density) { layout.multiParagraph.intrinsics.maxIntrinsicWidth.toDp() }
+                val room = (bounds.right - bounds.left) - edges.getValue(id)
+                assertTrue("$said label broken, though its $oneLine fit in the button's $room", oneLine > room)
                 // Robolectric's Android 8 has none of the hyphenation patterns a phone's has; its Android 16 has them.
                 if (language != "ja" && Build.VERSION.SDK_INT > Build.VERSION_CODES.O) {
                     for (line in 0 until layout.lineCount - 1) {
