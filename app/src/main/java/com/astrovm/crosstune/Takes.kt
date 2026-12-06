@@ -61,7 +61,7 @@ internal object Takes {
      */
     fun saysAnotherVersionBesidesLive(title: String): Boolean =
         if (saysLive(title)) saysAnotherVersionThanLive(title)
-        else SongNames.saysAnotherVersion(liveVersionNote.replace(title, ""), "", "", includeLive = false)
+        else SongNames.saysAnotherVersion(title, "", "", includeLive = false)
 
     /**
      * As [saysAnotherVersionBesidesLive], with live written in Japanese or Korean as live too: "偽の歌 (ライブ)" is no other
@@ -155,7 +155,6 @@ internal object Takes {
     private val LIVE_PAIRS = setOf("envivo", "aovivo", "endirecto")
     private val bareLiveLabels = SongNames.liveWords + LIVE_PAIRS + setOf("livever", "liveversion") +
         SongNames.liveMarks.flatMap { mark -> listOf("", "版", "バージョン", "버전").map { suffix -> mark + SongNames.normalize(suffix) } }
-    private val liveVersionNote = Regex("""\b(?:${SongNames.liveWords.joinToString("|")})\s+ver\b\.?""", RegexOption.IGNORE_CASE)
     private val LIVE_NOTE_WORDS = setOf(
         "at", "from", "in", "on", "version", "ver", "performance", "acoustic", "recording", "remix", "session", "sessions", "concert", "tour"
     )
