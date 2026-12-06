@@ -214,8 +214,11 @@ internal object SongNames {
      * sign or not, where [narrow] alone reads "SongTM" and "°C-ute". A sign [narrow] keeps, as "❤", is left for [normalize] to drop.
      * A letter in a circle or a box, as "ⓘ" or "🄸", is a letter written another way, so it reads as the plain one.
      */
-    fun narrowName(text: String): String =
-        narrow(text.codePoints().toArray().joinToString("") { code -> if (isSign(code)) " " else String(Character.toChars(code)) })
+    fun narrowName(text: String): String = narrowName(text, " ")
+
+    /** [text] read [narrow], with each sign [sign] first. */
+    private fun narrowName(text: String, sign: String): String =
+        narrow(text.codePoints().toArray().joinToString("") { code -> if (isSign(code)) sign else String(Character.toChars(code)) })
 
     private fun isSign(code: Int): Boolean {
         // Most of a name is ASCII (letters, digits, spaces and punctuation), letters or digits of any script, or spaces, and
@@ -1261,11 +1264,13 @@ internal object SongNames {
 
     /**
      * The first name of [credit] without its guests, then the whole of it, as [artists] reads them, wide letters and all.
-     * None when the first name is nothing [artists] reads, as "!!!" or an emoji: the whole credit then reads as its later
-     * names.
+     * None when the first name is nothing [artists] reads, as "!!!", an emoji or "™": the whole credit then reads as its
+     * later names.
      */
     private fun firstNames(credit: String): List<String> {
-        val leads = narrowName(withoutGuests(credit))
+        // A sign reads as a mark here, not a space, so a first name of signs alone is still there to read as nothing,
+        // rather than a blank the split drops, which would make the next name the first.
+        val leads = narrowName(withoutGuests(credit), "!")
         val first = artistNames(leads).take(1).flatMap { it.split(conjunction).take(1) }.map(::artistName)
         return if (first.any(String::isEmpty)) emptyList() else first + artistName(leads)
     }

@@ -391,6 +391,10 @@ class SongNamesEdgesTest {
         assertFalse(SongNames.leadInside("Corvo Lantern", "!!!, Corvo"))
         assertFalse(SongNames.leadInside("!!!, Corvo", "Corvo Lantern"))
         assertTrue(SongNames.leadInside("Corvo", "!!!, Corvo"))
+        // So does a first name of signs that read as letters only when narrowed, as "™", on either side.
+        assertFalse(SongNames.leadInside("Corvo", "™, Corvo Lantern"))
+        assertFalse(SongNames.leadInside("™ & Corvo Lantern", "Corvo"))
+        assertTrue(SongNames.leadInside("Corvo", "Corvo™ Lantern"))
         // A guest counts by its whole name only (Issue #1355).
         assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band feat. Corvo"))
         assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band (feat. Corvo)"))
