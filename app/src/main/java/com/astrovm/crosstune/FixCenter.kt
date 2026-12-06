@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.focusRequester
@@ -264,7 +266,7 @@ internal fun FixBar(count: Int, onClick: () -> Unit, modifier: Modifier) {
  * on the page, still in sight when the screen opens, and scrolls away with it.
  */
 @Stable
-internal class FixBarPlace(playing: Boolean) {
+internal class FixBarPlace(playing: Boolean, private val scroll: ScrollState) {
     var inPage by mutableStateOf(false)
         private set
 
@@ -289,6 +291,9 @@ internal class FixBarPlace(playing: Boolean) {
     /** Set as the bar moves with the remote on it, until its new place has the remote. */
     private var carrying = false
 
+    /** How far the page scrolls as the bar moves, so what's in sight stays still, until the move is composed. */
+    private var shift = 0f
+
     private val focus = FocusRequester()
 
     val bar: Modifier = Modifier.onSizeChanged { height = it.height }.onFocusChanged { focused = it.hasFocus }.focusRequester(focus)
@@ -306,11 +311,21 @@ internal class FixBarPlace(playing: Boolean) {
         roomInPage = inPage
     }
 
-    /** Puts the bar in the page or at the bottom, and the remote with it if it's on it, so it never lands just anywhere. */
+    /**
+     * Puts the bar in the page or at the bottom, and the remote with it if it's on it, so it never lands just anywhere.
+     * Once the page is scrolled, the bar comes or goes above what's in sight, so the page scrolls with it to keep that still.
+     */
     fun move(toPage: Boolean) {
         if (toPage == inPage) return
         carrying = focused
         inPage = toPage
+        if (scroll.value > 0) shift = if (toPage) height.toFloat() else -height.toFloat()
+    }
+
+    /** Scrolls the page as far as the bar moved, as the move is composed, so both are laid out in the same frame. */
+    fun scrollWithMove() {
+        scroll.dispatchRawDelta(shift)
+        shift = 0f
     }
 
     /** Once the bar is in its new place, gives it the remote it had. */
@@ -339,8 +354,8 @@ internal fun fixBarInPage(page: Int, window: Int, bar: Int, under: Int, inPage: 
  * [playing] if there is one. Fixed with the remote on it, it goes, and the remote goes [next] rather than nowhere.
  */
 @Composable
-internal fun rememberFixBarPlace(shown: Boolean, playing: Boolean, next: FocusRequester): FixBarPlace {
-    val place = remember { FixBarPlace(playing) }
+internal fun rememberFixBarPlace(shown: Boolean, playing: Boolean, scroll: ScrollState, next: FocusRequester): FixBarPlace {
+    val place = remember { FixBarPlace(playing, scroll) }
     place.playing.targetState = playing
     val window = LocalWindowInfo.current.containerSize.height
     val under = if (playing) 0 else WindowInsets.navigationBars.getBottom(LocalDensity.current)
@@ -350,6 +365,7 @@ internal fun rememberFixBarPlace(shown: Boolean, playing: Boolean, next: FocusRe
             .filterNotNull()
             .collect(place::move)
     }
+    SideEffect { place.scrollWithMove() }
     // After the move is drawn, so the bar the remote was on is gone and the one it goes to is there.
     LaunchedEffect(place, place.inPage) { place.carryFocus() }
     val leaving = !shown && place.focused

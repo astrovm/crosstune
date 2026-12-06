@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.View
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,6 +48,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -153,6 +155,14 @@ class FixBarRoomTest {
     private fun scrollPage(by: Float) {
         compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
         compose.waitForIdle()
+    }
+
+    /** The page scrolled so song [i] is at its top. */
+    private fun songAtTop(i: Int) {
+        song(i).performScrollTo()
+        compose.waitForIdle()
+        scrollPage(bounds(song(i)).top - page().top)
+        assertEquals(page().top, bounds(song(i)).top, 1f)
     }
 
     /** As a remote does, so the buttons take focus. */
@@ -341,6 +351,47 @@ class FixBarRoomTest {
     }
 
     @Test
+    @Config(qualifiers = "en-w200dp-h800dp", fontScale = 2f)
+    fun aSongAtTheTopOfThePageStaysThereAsTheBarGoesBackToTheBottom() {
+        val tall = mutableStateOf<Dp?>(444.dp)
+        show(mutableStateOf(allBroken.copy(history = recent(20))), tall, insets = false)
+        assertFalse(pinned())
+        songAtTop(6)
+        val top = bounds(song(6)).top
+        val tops = eachFrame(change = { tall.value = null }) { bounds(song(6)).top }
+        assertTrue(pinned())
+        assertTrue("Song 6 moved, frame by frame from $top: $tops", tops.all { abs(it - top) <= 1f })
+    }
+
+    @Test
+    @Config(qualifiers = "en-w200dp-h800dp", fontScale = 2f)
+    fun aSongAtTheTopOfThePageStaysThereAsTheBarComesIntoIt() {
+        val tall = mutableStateOf<Dp?>(null)
+        show(mutableStateOf(allBroken.copy(history = recent(20))), tall, insets = false)
+        assertTrue(pinned())
+        songAtTop(6)
+        val top = bounds(song(6)).top
+        val tops = eachFrame(change = { tall.value = 444.dp }) { bounds(song(6)).top }
+        assertFalse(pinned())
+        assertTrue("Song 6 moved, frame by frame from $top: $tops", tops.all { abs(it - top) <= 1f })
+    }
+
+    @Test
+    @Config(qualifiers = "en-w200dp-h800dp", fontScale = 2f)
+    fun onATvTheSongTheRemoteIsOnStaysInSightAsTheBarGoesBackToTheBottom() {
+        val tall = mutableStateOf<Dp?>(444.dp)
+        show(mutableStateOf(allBroken.copy(phone = Phone.TV, history = recent(20))), tall, insets = false)
+        byRemote()
+        songAtTop(6)
+        song(6).requestFocus()
+        tall.value = null
+        compose.waitForIdle()
+        assertTrue(pinned())
+        assertTrue(focused(song(6)))
+        assertWhole(song(6), "Song 6")
+    }
+
+    @Test
     @Config(qualifiers = "en-w200dp-h648dp", fontScale = 2f)
     fun whenPlayingStopsNearTheEdgeTheBarStaysPinnedEveryFrame() {
         // Pinned over what's playing, the bars take 422 dp of a 648 dp window: the page has 10 dp over a third.
@@ -393,7 +444,7 @@ class FixBarRoomTest {
     @Test
     fun theSamePlaceAgainKeepsTheRemoteOnItsWayToTheBar() {
         // As when the window or a bar's inset changes just as the bar moves: the place is worked out again, the same.
-        val place = FixBarPlace(playing = false)
+        val place = FixBarPlace(playing = false, scroll = ScrollState(0))
         compose.setContent {
             inputModes = LocalInputModeManager.current
             CrosstuneTheme {

@@ -842,8 +842,9 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
     }
     val bar: Any? = playing ?: unnamed
     val toFix = state.toFix.takeIf { !state.firstAsks } ?: 0
+    val scroll = rememberScrollState()
     val linkFocus = remember { FocusRequester() }
-    val fixPlace = rememberFixBarPlace(shown = toFix > 0, playing = bar != null, next = linkFocus)
+    val fixPlace = rememberFixBarPlace(shown = toFix > 0, playing = bar != null, scroll = scroll, next = linkFocus)
     val fixBarInPage = toFix > 0 && fixPlace.inPage
     Page(
         title = stringResource(R.string.app_name),
@@ -883,6 +884,7 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
         },
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = { songList?.let { PlayButton(it, state, actions, visible = !mainButtonShown) } },
+        scrollState = scroll,
         room = fixPlace.page
     ) {
         // The empty hint below says what the app does, so there's no tagline above it.
