@@ -53,6 +53,14 @@ if [ "$1" = "image" ]; then
 fi
 if [ "$1" = "rm" ]; then
     echo "$*" >> "$FAKE_DIR/removed"
+    if [ -n "$FAKE_TRACK_BOXES" ]; then rm -f "$FAKE_DIR/boxes/$6"; fi
+    exit 0
+fi
+if [ "$1" = "ps" ]; then
+    for box in "$FAKE_DIR"/boxes/*; do
+        [ -f "$box" ] && [ "label=$(cat "$box")" = "$4" ] || continue
+        case "${box##*/}" in "${6#name=^}"*) echo "${box##*/}";; esac
+    done
     exit 0
 fi
 if [ "$1" = "build" ]; then
@@ -60,6 +68,17 @@ if [ "$1" = "build" ]; then
     exit "${FAKE_BUILD_EXIT:-0}"
 fi
 echo "$$ $*" >> "$FAKE_DIR/asked"
+if [ -n "$FAKE_TRACK_BOXES" ]; then
+    for arg in "$@"; do
+        case "$previous" in --name) name=$arg;; --label) label=$arg;; esac
+        previous=$arg
+    done
+    mkdir -p "$FAKE_DIR/boxes"
+    box="$FAKE_DIR/boxes/$name"
+    touch "$FAKE_DIR/launching.$FAKE_RUN"
+    while [ -e "$FAKE_DIR/hold.launch.$FAKE_RUN" ]; do sleep 0.05; done
+    printf '%s\\n' "$label" > "$box"
+fi
 if [ -n "$FAKE_DOWNLOADS" ]; then
     for arg in "$@"; do
         case "$arg" in GRADLE_USER_HOME=*)
@@ -71,7 +90,11 @@ if [ -n "$FAKE_DOWNLOADS" ]; then
     done
 fi
 touch "$FAKE_DIR/started.$FAKE_RUN"
-while [ -e "$FAKE_DIR/hold.$FAKE_RUN" ]; do sleep 0.05; done
+while [ -e "$FAKE_DIR/hold.$FAKE_RUN" ]; do
+    if [ -n "$FAKE_TRACK_BOXES" ] && [ ! -e "$box" ]; then break; fi
+    sleep 0.05
+done
+if [ -n "$FAKE_TRACK_BOXES" ]; then rm -f "$box"; fi
 exit "${FAKE_EXIT:-0}"
 """
 
@@ -1512,6 +1535,63 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertEqual(second.returncode, 0, output)
         self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"])
 
+    def test_reaps_a_box_created_after_the_dead_owners_record_was_removed(self):
+        self.hold("launch.killed")
+        self.hold("killed")
+        killed = self.start("killed", "help", FAKE_TRACK_BOXES="1")
+        try:
+            self.wait_for("launching.killed", killed)
+            name, = self.box_names()
+            owner, = (self.dir / "state" / "owners" / self.box_scope()).glob(f"*.{killed.pid}")
+            box = self.dir / "boxes" / name
+            removal = f"rm --force --time 0 --ignore {name}"
+            killed.kill()
+            killed.wait(timeout=20)
+            second = self.start("second", "help", FAKE_TRACK_BOXES="1")
+            self.said(second, "waiting")
+            self.assertEqual(self.removed(), [removal])
+            self.assertFalse(owner.exists())
+            self.assertFalse(box.exists())
+
+            self.release("launch.killed")
+            self.wait_for("started.killed")
+            try:
+                output, _ = second.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.fail(f"only slot still blocked after 5 s, late box exists: {box.exists()}")
+            self.assertEqual(second.returncode, 0, output)
+            self.assertEqual(self.removed(), [removal, removal])
+            self.assertFalse(box.exists())
+        finally:
+            for gate in ("launch.killed", "killed"):
+                (self.dir / f"hold.{gate}").unlink(missing_ok=True)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux procfs PID namespaces")
+    def test_a_mismatched_proc_view_still_builds_without_reaping(self):
+        # In a procfs mounted from a parent namespace, NSpid lists both PID views.
+        # Use equal numbers to exercise the case where comparing just the PID is not enough.
+        proc_status = 'Path("/proc/self/status").read_text()'
+        ancestor_status = 'f"NSpid:\\t{os.getpid()}\\t{os.getpid()}\\n"'
+        shim = (
+            f"import sys; source = sys.argv.pop(1).replace({proc_status!r}, {ancestor_status!r}); "
+            "exec(source)"
+        )
+        self.tool("python3", f'if [ "$1" = -c ]; then\n'
+                  f'    shift\n    exec {shlex.quote(sys.executable)} -c {shlex.quote(shim)} "$@"\n'
+                  f'fi\nexec {shlex.quote(sys.executable)} "$@"\n')
+
+        # A different start time in the mounted procfs does not prove the owner is dead.
+        owners = self.dir / "state" / "owners" / self.box_scope()
+        owners.mkdir(parents=True)
+        owner = owners / f"1.{os.getpid()}"
+        owner.write_text(f"{self.box_prefix()}{os.getpid()}-0-{'a' * 32}\n")
+        build = self.start("a", "help")
+        output, _ = build.communicate(timeout=5)
+        self.assertEqual(build.returncode, 0, output)
+        self.assertEqual(self.removed(), [], "a start time from the wrong procfs cannot prove the owner is dead")
+        self.assertTrue(owner.exists())
+        self.assertEqual(len(self.box_names()), 1)
+
     def killed_then_another(self, slots):
         """Issue #1408 in a real podman: a script killed with SIGKILL runs no trap, so its box goes on building.
 
@@ -1530,6 +1610,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         running = self.dir / "running"
         prefix = self.box_prefix()
         name_filter = f"name=^{prefix}"
+        label_filter = f"label=io.github.astrovm.crosstune.gradle-box.scope={self.box_scope()}"
         (self.dir / "bin" / "podman").write_text(f"""#!{sys.executable}
 import os, subprocess, sys
 args = sys.argv[1:]
@@ -1550,6 +1631,9 @@ if args[0] == "run":
                            stdout=names, check=True)
         work = "exit 0"
     args = [*args[:at], "--rootfs", {str(rootfs)!r}, "sh", "-c", work, "sh", root]
+elif args[0] == "ps":
+    if args != ["ps", "--all", "--filter", {label_filter!r}, "--filter", {name_filter!r}, "--format", "{{{{.Names}}}}"]:
+        sys.exit("not a listing scoped to this test's containers")
 elif args[:5] != ["rm", "--force", "--time", "0", "--ignore"] or len(args) != 6 or not args[5].startswith({prefix!r}):
     sys.exit("not an operation on this test's containers")
 os.execv({podman!r}, [{podman!r}, *args])
@@ -1586,6 +1670,7 @@ os.execv({podman!r}, [{podman!r}, *args])
             self.assertLess(time.monotonic(), deadline, "the box never started")
             time.sleep(0.1)
         [box] = boxes()
+        self.assertEqual([box], boxes("--all", "--filter", label_filter))
         killed.kill()
         killed.wait(timeout=20)
         beats = len(beat.read_text().splitlines())

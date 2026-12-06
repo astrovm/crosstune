@@ -169,16 +169,23 @@ ensure_box_image
 # and process view can tell whether one of its owners is gone. A hostname does not identify that view.
 read -r scope nonce < <(python3 -c 'import hashlib, os, subprocess, sys, uuid
 from pathlib import Path
+view = ""
 if sys.argv[1] == "Linux":
-    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-    namespace = os.readlink("/proc/self/ns/pid")
-    view = f"{boot}:{namespace}"
+    try:
+        # NSpid starts in the namespace that mounted procfs. More than one entry
+        # means /proc/<pid> and kill <pid> use different views, even if the numbers match.
+        status = Path("/proc/self/status").read_text()
+        pids = next((line.split()[1:] for line in status.splitlines() if line.startswith("NSpid:")), [])
+        if pids == [str(os.getpid())]:
+            boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+            namespace = os.readlink("/proc/self/ns/pid")
+            view = f"{boot}:{namespace}"
+    except OSError:
+        pass
 else:
     view = subprocess.check_output(["sysctl", "-n", "kern.bootsessionuuid"], text=True).strip()
 key = f"{view}:{os.getuid()}:{os.path.realpath(sys.argv[2])}"
-print(hashlib.sha256(key.encode()).hexdigest(), uuid.uuid4().hex)' "$host" "$state")
-box_prefix=gradle-box-v2-$scope-
-owners=$state/owners/$scope
+print(hashlib.sha256(key.encode()).hexdigest() if view else "unverified", uuid.uuid4().hex)' "$host" "$state")
 
 process_start() {
     local pid=$1 info
@@ -211,31 +218,43 @@ owner_gone() {
     fi
 }
 
-if ! started_at=$(process_start "$$"); then
-    echo "gradle-box: cannot read its own process start time" >&2
-    exit 1
+if [[ $scope == unverified ]] || ! started_at=$(process_start "$$"); then
+    # Build as before this cleanup. Do not publish an owner that a trusted reaper could misread.
+    scope=unverified
+    started_at=unknown
 fi
+box_prefix=gradle-box-v2-$scope-
+box_label=io.github.astrovm.crosstune.gradle-box.scope=$scope
+owners=$state/owners/$scope
 # Each run gets its own random suffix, even if two clients share a PID and start time. Podman refuses
 # a duplicate name instead of replacing a live box. Reapers use the exact name, never just its PID.
 box_name=$box_prefix$$-$started_at-$nonce
 
+box_owner_gone() {
+    local name=$1
+    [[ $name == "$box_prefix"* && ${name#"$box_prefix"} =~ ^([1-9][0-9]*)-([a-zA-Z0-9_]+)-[0-9a-f]{32}$ ]] || return 1
+    [[ $# == 1 || ${BASH_REMATCH[1]} == "$2" ]] || return 1
+    owner_gone "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+}
+
+remove_orphaned_box() {
+    if ! podman rm --force --time 0 --ignore "$1" >/dev/null; then
+        echo "gradle-box: cannot remove the orphaned box $1" >&2
+        return 1
+    fi
+}
+
 # A SIGKILL skips the exit trap and the box goes on building (Issue #1408). Keep ownership apart
-# from the ticket, which an older waiter may delete. Check this small directory on every wait so
-# that finding a newly orphaned box never needs a ticket or a store-wide Podman scan.
+# from the ticket, which an older waiter may delete. Check this small directory on every wait.
 reap_owned_boxes() {
-    local owned entry name pid started_at current
+    [[ $scope != unverified ]] || return 0
+    local owned entry name pid current
     for owned in "$owners"/*; do
         IFS= read -r name 2>/dev/null < "$owned" || continue
-        [[ $name == "$box_prefix"* && ${name#"$box_prefix"} =~ ^([1-9][0-9]*)-([a-zA-Z0-9_]+)-[0-9a-f]{32}$ ]] || continue
-        pid=${BASH_REMATCH[1]}
-        started_at=${BASH_REMATCH[2]}
         entry=${owned##*/}
-        [[ ${entry##*.} == "$pid" ]] || continue
-        owner_gone "$pid" "$started_at" || continue
-        if ! podman rm --force --time 0 --ignore "$name" >/dev/null; then
-            echo "gradle-box: cannot remove the orphaned box $name" >&2
-            return 1
-        fi
+        pid=${entry##*.}
+        box_owner_gone "$name" "$pid" || continue
+        remove_orphaned_box "$name" || return 1
         # Another reaper may have finished first. Do not remove a new ticket or start marker that
         # has since taken its place, even if the clock moved back and the PID was reused.
         exec 7>"$state/queue.lock"
@@ -246,6 +265,19 @@ reap_owned_boxes() {
         fi
         exec 7>&-
     done
+}
+
+reap_late_boxes() {
+    [[ $scope != unverified ]] || return 0
+    local names name
+    # Podman can create a box after we tried to remove it and cleared its record. The label
+    # travels with the box, so the next attempt to take a slot can find it without that record.
+    # Only ask Podman when this waiter can take a slot, not on every pass by every waiter.
+    names=$(podman ps --all --filter "label=$box_label" --filter "name=^$box_prefix" --format '{{.Names}}')
+    while IFS= read -r name; do
+        box_owner_gone "$name" || continue
+        remove_orphaned_box "$name" || return 1
+    done <<< "$names"
 }
 
 memory=${GRADLE_BOX_MEMORY:-16}
@@ -309,8 +341,10 @@ done
 printf '%s\n' "${checkouts[@]}" > "$state/checkouts.$$"
 mv "$state/checkouts.$$" "$checkout_ticket"
 echo "$memory" > "$state/ticket.$$"
-printf '%s\n' "$box_name" > "$state/owner.$$"
-mv "$state/owner.$$" "$owner_ticket"
+if [[ $scope != unverified ]]; then
+    printf '%s\n' "$box_name" > "$state/owner.$$"
+    mv "$state/owner.$$" "$owner_ticket"
+fi
 mv "$state/ticket.$$" "$ticket"
 exec 7>&-
 sdk_properties=
@@ -393,8 +427,11 @@ while :; do
     lately=$(stalled avg10)
     # The first in line always fits, as nothing is ahead of it.
     fits=$((!overlap && !waiting && ahead < cap && (ahead == 0 || asked_ahead + memory <= budget)))
-    if ((fits && lately <= stall_limit)) && take_a_slot; then
-        break
+    if ((fits && lately <= stall_limit)); then
+        reap_late_boxes
+        if take_a_slot; then
+            break
+        fi
     fi
     if ((overlap)); then
         why="a checkout is already in use, $ahead ahead of you"
@@ -438,6 +475,9 @@ fi
 box=(--rm --name "$box_name" "${platform[@]+"${platform[@]}"}" --cpus "$cpus" --memory "$limit" --memory-swap "$limit"
     -v "$root:$root" -v "$sdk:$sdk:ro" -v "$home:$home"
     -w "$root" -e "ANDROID_HOME=$sdk" -e "GRADLE_USER_HOME=$home")
+if [[ $scope != unverified ]]; then
+    box+=(--label "$box_label")
+fi
 # So the box can tell how the machine runs amd64 (in-box.sh). Under Rosetta each Java process's threads also take
 # malloc arenas of their own, which Gradle on an M1 filled with 1.4 GiB. With two arenas the daemon's peak during R8
 # was 4.5 GiB in one run, where three runs without them had 5.2 to 5.7 GiB, in the same time, and the unit tests ran
