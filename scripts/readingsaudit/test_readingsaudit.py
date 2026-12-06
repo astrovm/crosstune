@@ -267,6 +267,70 @@ class OldKana(unittest.TestCase):
         self.assertEqual(readingsaudit.old_kana_header(date, version), header)
 
 
+def glossed(kanji, kana, senses):
+    """A JMdict entry for reading_meanings: kanji [(text, tags, common)], kana [(text, tags, common, applies to)],
+    senses [(glosses, applies to kanji, applies to kana)]."""
+    return {"kanji": [{"text": text, "tags": tags, "common": common} for text, tags, common in kanji],
+            "kana": [{"text": text, "tags": tags, "common": common, "appliesToKanji": applies} for text, tags, common, applies in kana],
+            "sense": [{"gloss": [{"text": g} for g in glosses], "appliesToKanji": to_kanji, "appliesToKana": to_kana}
+                      for glosses, to_kanji, to_kana in senses]}
+
+
+class ReadingMeanings(unittest.TestCase):
+    """Each reading of a written form whose readings are different words, with what it means (Issue #1452)."""
+
+    def test_a_form_whose_readings_are_different_words_lists_each_with_its_first_glosses(self):
+        words = [glossed([("印", [], True)], [("いん", [], True, ["*"])], [(["stamp", "seal", "chop"], ["*"], ["*"])]),
+                 glossed([("印", [], True), ("標", [], False)], [("しるし", [], True, ["*"])], [(["mark", "sign"], ["*"], ["*"])])]
+        self.assertEqual({"印": {"いん": ["stamp", "seal"], "しるし": ["mark", "sign"]}}, readingsaudit.reading_meanings(words))
+
+    def test_a_form_read_more_ways_in_one_entry_is_one_word_and_left_out(self):
+        words = [glossed([("一昨日", [], True)], [("おととい", [], True, ["*"]), ("いっさくじつ", [], False, ["*"])],
+                         [(["day before yesterday"], ["*"], ["*"])]),
+                 glossed([("目印", [], True)], [("めじるし", [], True, ["*"])], [(["mark"], ["*"], ["*"])])]
+        self.assertEqual({}, readingsaudit.reading_meanings(words))
+
+    def test_a_form_common_nowhere_is_left_out(self):
+        words = [glossed([("標", [], False)], [("しるし", [], False, ["*"])], [(["mark"], ["*"], ["*"])]),
+                 glossed([("標", [], False)], [("ひょう", [], False, ["*"])], [(["label"], ["*"], ["*"])])]
+        self.assertEqual({}, readingsaudit.reading_meanings(words))
+
+    def test_a_reading_takes_the_sense_that_holds_for_it_and_its_form(self):
+        words = [glossed([("生", [], True), ("生る", ["sK"], False)], [("なま", [], True, ["*"]), ("ナマ", ["ik"], False, ["*"])],
+                         [(["only for the other"], ["*"], ["き"]), (["only written so"], ["生る"], ["*"]), ([], ["*"], ["*"]), (["raw"], ["*"], ["*"])]),
+                 glossed([("生", [], True)], [("せい", [], True, ["*"]), ("き", [], False, ["生る"])], [(["life"], ["*"], ["*"])])]
+        # Odd forms and odd kana are no reading; nor a kana written with another form, or a sense with no gloss.
+        self.assertEqual({"生": {"なま": ["raw"], "せい": ["life"]}}, readingsaudit.reading_meanings(words))
+
+    def test_a_reading_two_entries_share_takes_the_common_one_then_the_first(self):
+        words = [glossed([("方", [], False)], [("ほう", [], False, ["*"])], [(["uncommon"], ["*"], ["*"])]),
+                 glossed([("方", [], True)], [("ほう", [], True, ["*"])], [(["direction"], ["*"], ["*"])]),
+                 glossed([("方", [], True)], [("ほう", [], True, ["*"])], [(["later"], ["*"], ["*"])]),
+                 glossed([("方", [], True)], [("カタ", [], True, ["*"])], [(["person"], ["*"], ["*"])]),
+                 glossed([("方", [], True)], [("に", [], True, ["*"])], [])]
+        # A reading in katakana is listed in hiragana, as the app reads it; one with no sense at all is none.
+        self.assertEqual({"方": {"かた": ["person"], "ほう": ["direction"]}}, readingsaudit.reading_meanings(words))
+
+    def test_oldkana_writes_the_meanings_with_where_they_come_from(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            words = [glossed([("印", [], True)], [("いん", [], True, ["*"])], [(["stamp", "seal"], ["*"], ["*"])]),
+                     glossed([("印", [], True)], [("しるし", [], True, ["*"])], [(["mark"], ["*"], ["*"])])]
+            (folder / "jmdict.json").write_text(json.dumps({"version": "9.9.9", "dictDate": "2000-01-01", "words": words}, ensure_ascii=False))
+            with mock.patch.object(readingsaudit, "OLD_KANA", folder / "old-kana.txt"), mock.patch("builtins.print") as said:
+                readingsaudit.oldkana(folder)
+            lines = (folder / "jmdict-meanings.txt").read_text().splitlines()
+            self.assertEqual(readingsaudit.meanings_header("2000-01-01", "9.9.9"), [line for line in lines if line.startswith("#")])
+            self.assertEqual(["印\tいん\tstamp\tseal", "印\tしるし\tmark"], [line for line in lines if not line.startswith("#")])
+            self.assertIn("1 words read with other meanings in jmdict-meanings.txt", said.call_args.args[0])
+
+    def test_the_committed_meanings_have_the_header_a_remake_writes_but_where_they_were_read(self):
+        header = [line for line in readingsaudit.OLD_KANA.with_name(readingsaudit.MEANINGS).read_text().splitlines() if line.startswith("#")]
+        made = readingsaudit.meanings_header(header[0].split()[2].rstrip(","), "X")
+        self.assertEqual(made[:1] + made[2:], header[:1] + header[2:])
+        self.assertIsInstance(readingsaudit.header_date(readingsaudit.OLD_KANA.with_name(readingsaudit.MEANINGS)), datetime.date)
+
+
 TAG = "9.9.9+20000101000000"
 ZIP_NAME = f"jmdict-eng-{TAG}.json.zip"
 DOWNLOAD = f"https://github.com/scriptin/jmdict-simplified/releases/download/9.9.9%2B20000101000000/{ZIP_NAME}"
@@ -1031,7 +1095,7 @@ class Main(unittest.TestCase):
                 readingsaudit.main(["age"])
             self.assertEqual(1, stop.exception.code)
             self.assertEqual([readingsaudit.TABLE, readingsaudit.OLD_KANA, readingsaudit.OLD_KANA.with_name("shifted-words.txt"),
-                              readingsaudit.OLD_KANA.with_name("common-split-words.txt")],
+                              readingsaudit.OLD_KANA.with_name("common-split-words.txt"), readingsaudit.OLD_KANA.with_name(readingsaudit.MEANINGS)],
                                  age.call_args.args[0])
 
 
