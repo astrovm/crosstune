@@ -718,9 +718,17 @@ internal class ExactMatcher(
      */
     private suspend fun findSongOnTidal(metadata: MusicMetadata): String? {
         val lastCall = lookupTime.markNow() + (timeoutMs - timeoutMs / LAST_CALL_PARTS).milliseconds
-        val named = deezerByName(metadata) { asLong(metadata, it, ::durationMs) && it.code("isrc") != null }
-        val codes = asLongFirst(metadata, named, ::durationMs).mapNotNull { it.code("isrc") }.distinct()
-        val answers = copiesUnder(codes.take(TIDAL_CODES), lastCall) { isrc -> copiesOnTidal(metadata, isrc) }
+        val (named, others) = deezerByName(metadata) { asLong(metadata, it, ::durationMs) && it.code("isrc") != null }
+        fun codes(found: List<JSONObject>) = asLongFirst(metadata, found, ::durationMs).mapNotNull { it.code("isrc") }.distinct().take(TIDAL_CODES)
+        val codes = codes(named)
+        // TIDAL may have nothing under the codes of those by all of the credit, and the song under another's, as Deezer
+        // credits a copy to a part of it: those are asked then.
+        return tidalCopy(metadata, codes, lastCall) ?: tidalCopy(metadata, codes(others) - codes.toSet(), lastCall)
+    }
+
+    /** The most played of TIDAL's copies of the song as long as the link, under any of [codes]. */
+    private suspend fun tidalCopy(metadata: MusicMetadata, codes: List<String>, lastCall: TimeMark): String? {
+        val answers = copiesUnder(codes, lastCall) { isrc -> copiesOnTidal(metadata, isrc) }
         // A copy by all of the credit under one code rules out one by a part of it under another.
         val copies = byWholeCredit(metadata, answers.flatMap { it.getOrNull().orEmpty() }, opens = { asLong(metadata, it, ::durationMs) }) {
             ServiceApis.tidalTrack(it)?.artist.orEmpty()
@@ -760,22 +768,29 @@ internal class ExactMatcher(
     private suspend fun copiesOnTidal(metadata: MusicMetadata, isrc: String): List<JSONObject> =
         apis.tidalTracksByIsrc(isrc).filter { item -> ServiceApis.tidalTrack(item)?.let { matches(metadata, it.title, it.artist) } == true }
 
-    /** Deezer's songs or albums by [metadata]'s name and artist, as [byWholeCredit] has them, with those that [opens] the evidence. */
-    private suspend fun deezerByName(metadata: MusicMetadata, opens: (JSONObject) -> Boolean): List<JSONObject> {
+    /**
+     * Deezer's songs or albums by [metadata]'s name and artist, as [byWholeCredit] has them, with those that [opens] the
+     * evidence; then those it ruled out.
+     */
+    private suspend fun deezerByName(metadata: MusicMetadata, opens: (JSONObject) -> Boolean): Pair<List<JSONObject>, List<JSONObject>> {
         fun artist(result: JSONObject) = result.optJSONObject("artist")?.optString("name").orEmpty()
-        return byWholeCredit(metadata, searchDeezer(metadata).filter { matches(metadata, it.optString("title"), artist(it)) }, opens, ::artist)
+        val found = searchDeezer(metadata).filter { matches(metadata, it.optString("title"), artist(it)) }
+        val named = byWholeCredit(metadata, found, opens, ::artist)
+        return named to found.filterNot(named::contains)
     }
 
     private suspend fun findAlbumOnTidal(metadata: MusicMetadata): String? {
         // Any of them opens, whatever its length: its barcode takes a lookup of its own, so it isn't asked for here.
-        val named = deezerByName(metadata) { true }
-        return firstFound(named.take(TIDAL_CODES)) { album ->
+        val (named, others) = deezerByName(metadata) { true }
+        suspend fun onTidal(albums: List<JSONObject>) = firstFound(albums.take(TIDAL_CODES)) { album ->
             deezer("album/${album.optLong("id")}").code("upc")?.let { upc ->
                 fun artists(item: JSONObject) = item.optJSONArray("artists").objects().joinToString(", ") { it.optString("name") }
                 byWholeCredit(metadata, mostPlayed(apis.tidalAlbumsByUpc(upc)).filter { matches(metadata, it.optString("title"), artists(it)) }, { true }, ::artists)
                     .firstOrNull()
             }
-        }?.let { "https://tidal.com/browse/album/${it.optLong("id")}" }
+        }
+        // As for a song: TIDAL may have nothing under the barcode of the album by all of the credit, and it under another's.
+        return (onTidal(named) ?: onTidal(others))?.let { "https://tidal.com/browse/album/${it.optLong("id")}" }
     }
 
     /** How long Deezer or TIDAL says a song or album is: both give it in seconds. */
