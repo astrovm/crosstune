@@ -47,6 +47,9 @@ import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -694,6 +697,9 @@ private fun appLabel(packageName: String): String? {
     return remember(packageName) { runCatching { packageManager.getApplicationInfo(packageName, 0).loadLabel(packageManager).toString() }.getOrNull() }
 }
 
+/** The room under a page's last row, [full] where the page [shown] at once has room for it, less where it hasn't. */
+internal fun endRoom(full: Int, shown: Int): Int = (shown - 2 * full).coerceIn(0, full)
+
 /** The room each side of a [Page], between its column and the window's edges on a phone. */
 internal val PageGutter = 16.dp
 
@@ -713,17 +719,29 @@ internal fun Page(
     room: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
+    var shown by remember { mutableIntStateOf(0) }
     PageFrame(title, titleLeading, navigationIcon, actions, bottomBar, snackbarHost, floatingActionButton, room) {
+        // How much of the page is in sight at once.
+        Spacer(Modifier.fillMaxHeight().onSizeChanged { shown = it.height })
         Column(
             modifier = Modifier
                 .widthIn(max = ContentMaxWidth)
                 .fillMaxWidth()
                 .verticalScroll(scrollState)
-                .padding(start = PageGutter, end = PageGutter, bottom = 32.dp)
+                .padding(start = PageGutter, end = PageGutter)
         ) {
             content()
-            // Clear of the navigation bar, where no bar at the bottom of the screen already is.
-            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+            // Room under the last row, clear of the navigation bar where no bar at the bottom of the screen already is.
+            // A page too short for it shows its rows instead: it gives way until the page keeps twice its full size for them.
+            Spacer(
+                Modifier
+                    .layout { measurable, constraints ->
+                        val full = measurable.measure(constraints).height
+                        layout(0, endRoom(full, shown)) {}
+                    }
+                    .padding(top = 32.dp)
+                    .windowInsetsBottomHeight(WindowInsets.navigationBars)
+            )
         }
     }
 }

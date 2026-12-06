@@ -498,6 +498,26 @@ class FixBarRoomTest {
     }
 
     @Test
+    @Config(qualifiers = "en-w200dp-h280dp", fontScale = 2f)
+    fun inAPageShorterThanASongAndItsEndTheLastSongCanStillBeScrolledIntoSight() {
+        // Only the top bar is left out of 280 dp: the page has 82, a song 78, and the room under it would take 56.
+        show(allBroken.copy(history = recent(8), playingNow = null, intercepted = emptySet(), canFollowApps = true, reminder = Reminder()))
+        scrollPage(100_000f)
+        assertTrue("Song 7 at ${bounds(song(7))}, the page at ${page()}", bounds(song(7)).top >= page().top && bounds(song(7)).bottom <= page().bottom)
+    }
+
+
+    @Test
+    fun theRoomUnderAPagesLastRowGivesWayWhereThePageIsShort() {
+        assertEquals(56, endRoom(full = 56, shown = 400))
+        assertEquals(56, endRoom(full = 56, shown = 168))
+        assertEquals(55, endRoom(full = 56, shown = 167))
+        assertEquals(1, endRoom(full = 56, shown = 113))
+        assertEquals(0, endRoom(full = 56, shown = 112))
+        assertEquals(0, endRoom(full = 56, shown = 82))
+    }
+
+    @Test
     fun theBarGoesInThePageWhenPinnedItLeavesItUnderAThirdOfTheWindow() {
         // Pinned, the page's room is what it has.
         assertEquals(false, fixBarInPage(page = 300, window = 900, bar = 100, under = 24, inPage = false))
