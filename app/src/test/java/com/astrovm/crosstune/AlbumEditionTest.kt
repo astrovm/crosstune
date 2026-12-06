@@ -411,6 +411,40 @@ class AlbumEditionTest {
     }
 
     @Test
+    fun aLinkOfAKnownKindOfReleaseLooksAmongItsKindFirstWithNoSongCount() {
+        // Made up: an EP link that doesn't say how many songs it has; Deezer lists an album of its name, then the EP.
+        eachOnTidal("""{"id":1}""", """{"id":2,"record_type":"ep"}""")
+        val ep = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM, releaseType = "ep")
+        fun onTidal(album: MusicMetadata) = runBlocking { ExactMatcher(fake.client(), "US").lookFor(MusicService.TIDAL, album) }
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/2"), onTidal(ep))
+        // Saying neither its kind nor its songs, Deezer's order stands.
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(ep.copy(releaseType = null)))
+    }
+
+    @Test
+    fun theSongCountIsTheLinksOrItsListedSongsAndTheNearestOpens() {
+        // Made up: links that don't say their kind; Deezer lists a 14-song album of the name, then a 1-song one.
+        eachOnTidal("""{"id":1}""", """{"id":2,"nb_tracks":1}""")
+        val album = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM)
+        fun onTidal(album: MusicMetadata) = runBlocking { ExactMatcher(fake.client(), "US").lookFor(MusicService.TIDAL, album) }
+        val first = ExactMatcher.Match.Found("https://tidal.com/browse/album/1")
+        val second = ExactMatcher.Match.Found("https://tidal.com/browse/album/2")
+        // No songs listed isn't none: Deezer's order stands.
+        assertEquals(first, onTidal(album))
+        // One listed song is one.
+        val song = listOf(MusicMetadata("DNA.", "Kendrick Lamar"))
+        assertEquals(second, onTidal(album.copy(tracks = song)))
+        // What the link says comes before what it lists.
+        assertEquals(first, onTidal(album.copy(trackCount = 14, tracks = song)))
+        // The nearest count wins either way: 14 is 13 from 1, so 7 is nearer 1 and 8 nearer 14.
+        assertEquals(second, onTidal(album.copy(trackCount = 1)))
+        assertEquals(second, onTidal(album.copy(trackCount = 7)))
+        assertEquals(first, onTidal(album.copy(trackCount = 8)))
+        assertEquals(first, onTidal(album.copy(trackCount = 13)))
+        assertEquals(first, onTidal(album.copy(trackCount = 15)))
+    }
+
+    @Test
     fun anAlbumOnTidalIsRememberedApartByItsKindOfReleaseAndSongCount() {
         // Made up: links alike but for their kind of release or how many songs they have, as an Apple album and its single
         // of one name are. Deezer lists a 14-song album, a 1-song single and a 35-song album of the name.

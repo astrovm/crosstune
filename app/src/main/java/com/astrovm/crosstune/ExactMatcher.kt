@@ -780,15 +780,16 @@ internal class ExactMatcher(
     }
 
     /**
-     * Which of Deezer's [albums] by the name are looked up on TIDAL, the likeliest first: Deezer's order, but when how
-     * many songs the link's album has is known, those of its kind of release first, an album's when it doesn't say, then
-     * those with as many songs, or the nearest; and the link's edition first among albums of one shape, when it says
-     * which, see [editionFirst]. A single of the album's title with as many songs isn't the album.
+     * Which of Deezer's [albums] by the name are looked up on TIDAL, the likeliest first: Deezer's order, but when the
+     * link's album says its kind of release or how many songs it has, those of its kind first, an album's when it doesn't
+     * say, then those with as many songs, or the nearest; and the link's edition first among albums of one shape, when it
+     * says which, see [editionFirst]. A single of the album's title with as many songs isn't the album.
      */
     private fun tidalCandidates(albums: List<JSONObject>, metadata: MusicMetadata): List<JSONObject> {
         val songs = songCount(metadata)
+        if (songs == null && metadata.releaseType == null) return editionFirst(albums, metadata.explicit).take(TIDAL_CODES)
         val kind = metadata.releaseType ?: "album"
-        val nearest = if (songs == null) albums else albums.sortedWith(compareBy({ it.optString("record_type") != kind }, { abs(it.optInt("nb_tracks") - songs) }))
+        val nearest = albums.sortedWith(compareBy({ it.optString("record_type") != kind }, { if (songs == null) 0 else abs(it.optInt("nb_tracks") - songs) }))
         return editionFirst(nearest, metadata.explicit).take(TIDAL_CODES)
     }
 
