@@ -1159,6 +1159,45 @@ class LyricsFinderTest {
         assertEquals((listOf("ft. Someone") + sung).joinToString("\n"), cleaned("Hatsukoi", "ft. Someone"))
     }
 
+    @Test
+    fun aHeadingThatWritesTheNamesInCompatibilityFormsIsLeftOut() {
+        val sung = listOf("五月雨は緑色", "悲しくさせたよ")
+        fun cleaned(song: MusicMetadata, heading: String) =
+            LyricsFinder.cleaned(Lyrics.Found((listOf(heading) + sung).joinToString("\n"), source = LyricsFinder.NETEASE), song).words
+        val words = sung.joinToString("\n")
+        // "℃" is dropped in the credit and in the heading alike, and wide letters are narrow ones.
+        assertEquals(words, cleaned(MusicMetadata("Hatsukoi", "℃-ute"), "℃-ute - Hatsukoi lyrics"))
+        assertEquals(words, cleaned(MusicMetadata("Ｈａｔｓｕｋｏｉ", "Ｈｉｒｏｋｏ Ｍｉｔａ"), "Ｈｉｒｏｋｏ Ｍｉｔａ - Ｈａｔｓｕｋｏｉ"))
+        // A tag in wide brackets is a tag, and the title's words are read narrow too, so a wide "Ｌｉｖｅ" is the heading's "Live".
+        assertEquals(words, cleaned(MusicMetadata("Ｈａｔｓｕｋｏｉ（Ｌｉｖｅ）", "Ｈｉｒｏｋｏ Ｍｉｔａ"), "Ｈｉｒｏｋｏ Ｍｉｔａ - Ｈａｔｓｕｋｏｉ"))
+        assertEquals(words, cleaned(MusicMetadata("Ｈａｔｓｕｋｏｉ (Ｌｉｖｅ)", "Ｈｉｒｏｋｏ Ｍｉｔａ"), "Ｈｉｒｏｋｏ Ｍｉｔａ - Ｈａｔｓｕｋｏｉ (Live)"))
+    }
+
+    @Test
+    fun aHeadingIsLeftOutWhetherOrNotOneSideWritesASign() {
+        val sung = listOf("五月雨は緑色", "悲しくさせたよ")
+        fun cleaned(song: MusicMetadata, heading: String) =
+            LyricsFinder.cleaned(Lyrics.Found((listOf(heading) + sung).joinToString("\n"), source = LyricsFinder.NETEASE), song).words
+        val words = sung.joinToString("\n")
+        // "™" and "℃" are signs, not the letters "TM" and "C", wherever they're written.
+        assertEquals(words, cleaned(MusicMetadata("Hatsukoi", "Hiroko Mita"), "Hiroko Mita - Hatsukoi™ lyrics"))
+        assertEquals(words, cleaned(MusicMetadata("Hatsukoi™", "Hiroko Mita"), "Hiroko Mita - Hatsukoi lyrics"))
+        assertEquals(words, cleaned(MusicMetadata("100℃", "Hiroko Mita"), "Hiroko Mita - 100度 lyrics"))
+        assertEquals(words, cleaned(MusicMetadata("Hatsukoi", "Hiroko Mita™"), "Hiroko Mita - Hatsukoi lyrics"))
+    }
+
+    @Test
+    fun aHeadingOnItsOwnLinesWrittenWideIsLeftOutForANarrowCredit() {
+        val sung = listOf("五月雨は緑色", "悲しくさせたよ")
+        fun cleaned(vararg heading: String) =
+            LyricsFinder.cleaned(Lyrics.Found((heading.toList() + sung).joinToString("\n"), source = LyricsFinder.NETEASE), MusicMetadata("Hatsukoi", "Hiroko Mita")).words
+        val words = sung.joinToString("\n")
+        // The name then the artist, the artist alone, and the name with the artist and a year under it.
+        assertEquals(words, cleaned("Ｈａｔｓｕｋｏｉ", "Ｈｉｒｏｋｏ Ｍｉｔａ"))
+        assertEquals(words, cleaned("Ｈｉｒｏｋｏ Ｍｉｔａ"))
+        assertEquals(words, cleaned("Ｈａｔｓｕｋｏｉ", "Ｈｉｒｏｋｏ Ｍｉｔａ 1983"))
+    }
+
     private val loudLines = "WE WALK WITH MIRA THROUGH THE NIGHT\nWE WAIT BY THE RIVER UNTIL DAWN"
     private val namedLines = "We walk\nWith Mira through the night\nWe wait by the river until dawn"
     private val recasedLines = "We walk with Mira through the night\nWe wait by the river until dawn"
