@@ -247,10 +247,12 @@ internal fun lineBreaks(text: String): List<Int> {
 private val LOOSELY = ULocale.ROOT.setKeywordValue("lb", "loose")
 
 /**
- * Whether a row ending at [at] in [text] ends where every line breaker may end one, as Android's does and ICU loosely: after a space, or
- * between two Chinese or Japanese characters. Anywhere else, ICU is asked.
+ * Whether a row ending at [at] in [text] ends where every line breaker may end one, as Android's does and ICU loosely: after a space before a
+ * letter or digit, or between two Chinese or Japanese characters. Anywhere else ICU is asked, as after a space before what glues to the word
+ * before or after it, like a word joiner, a "?" or a "。".
  */
-internal fun surelyBreaks(text: String, at: Int): Boolean = at in 1 until text.length && (text[at - 1] == ' ' || ideographic(text[at - 1]) && ideographic(text[at]))
+internal fun surelyBreaks(text: String, at: Int): Boolean =
+    at in 1 until text.length && (text[at - 1] == ' ' && Character.isLetterOrDigit(text.codePointAt(at)) || ideographic(text[at - 1]) && ideographic(text[at]))
 
 private fun ideographic(letter: Char) = Character.UnicodeScript.of(letter.code) in IDEOGRAPHIC
 

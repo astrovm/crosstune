@@ -220,4 +220,25 @@ class LineFitTest {
         assertFalse(surelyBreaks(" We", 0))
         assertFalse(surelyBreaks("We ", 3))
     }
+
+    @Test
+    fun aSpaceBeforeWhatGluesToTheNextWordIsLeftToTheLineBreaker() {
+        assertFalse(surelyBreaks("foo \u2060bar", 4))
+        assertFalse(surelyBreaks("foo \uFEFFbar", 4))
+        assertTrue(surelyBreaks("foo bar", 4))
+        assertFalse(surelyBreaks("foo\u00A0bar", 4))
+    }
+
+    @Test
+    fun aRowEndTakenAsSureIsOneTheLineBreakerBreaksAtToo() {
+        val before = listOf("foo ", "foo\u00A0", "夜", "か", "カ")
+        val after = listOf("bar", "\u2060bar", "\uFEFFbar", "\u00A0bar", "?", "!", ")", "\"bar\"", "»", "々", "ゝ", "ヽ", "ー", "ッ", "ぁ", "。", "、", "夜", "か", "カ", "1", "\u0301")
+        val wrong = before.flatMap { head -> after.map { tail -> head + tail to head.length } }
+            .filter { (text, at) -> surelyBreaks(text, at) && at !in lineBreaks(text) }
+        assertEquals(emptyList<Pair<String, Int>>(), wrong)
+        // It still spares the line breaker the usual ends.
+        assertTrue(surelyBreaks("foo bar", 4))
+        assertTrue(surelyBreaks("夜空", 1))
+        assertTrue(surelyBreaks("かな", 1))
+    }
 }
