@@ -246,6 +246,8 @@ class ListeningTest {
     val composeRule = createEmptyComposeRule()
 
     private val app: Application = ApplicationProvider.getApplicationContext()
+    /** The widget drawn as the app draws it, which a test that counts redraws puts back, so later ones draw it so too. */
+    private val redrawBefore = MainActivity.redrawRecentWidget
     private val fake = FakeSpotify()
     private var microphone = FakeMicrophone()
     private var controller: ActivityController<MainActivity>? = null
@@ -299,7 +301,7 @@ class ListeningTest {
         MainActivity.playbackFactory = ::MediaSessionPlayback
         MainActivity.lyricsBusyPauseMs = LYRICS_BUSY_PAUSE_MS
         MainActivity.lookAheadLyrics = true
-        MainActivity.redrawRecentWidget = { MainActivity.redrawWidget(it) }
+        MainActivity.redrawRecentWidget = redrawBefore
         MainActivity.milkdropFactory = ::NativeMilkdrop
         MainActivity.soundTapFactory = MainActivity.phoneSound::open
         MainActivity.lyricsLanguageFactory = null
