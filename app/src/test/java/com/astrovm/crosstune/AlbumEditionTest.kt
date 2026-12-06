@@ -5,6 +5,8 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.Response
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -50,7 +52,11 @@ class AlbumEditionTest {
                 else -> """{"error":{"type":"DataException","message":"no data","code":800}}"""
             }
             "itunes.apple.com" -> tidalFixture("itunes-lookup-album-damn-${if (url.queryParameter("id") == APPLE_CLEAN) "clean" else "explicit"}")
-            "open.spotify.com" -> if (url.encodedPath.startsWith("/embed/")) spotifyEmbed else page("spotify-album-damn.html")
+            "open.spotify.com" -> when (url.encodedPath) {
+                "/embed/album/$SPOTIFY_CLEAN_ID" -> page("spotify-embed-album-damn-clean.html")
+                "/album/$SPOTIFY_CLEAN_ID" -> page("spotify-album-damn-clean.html")
+                else -> if (url.encodedPath.startsWith("/embed/")) spotifyEmbed else page("spotify-album-damn.html")
+            }
             "api.tidal.com" -> when (url.queryParameter("upc")) {
                 failing -> throw IOException("offline")
                 missing -> NOTHING_ON_TIDAL
@@ -94,9 +100,8 @@ class AlbumEditionTest {
     fun aSpotifyAlbumOpensTheEditionItsSongsSayItIs() {
         // Spotify calls the album itself not explicit, but 13 of its 14 songs explicit.
         assertEquals(EXPLICIT, onTidal(SPOTIFY))
-        // Made up from it: the same album with every song clean, as a clean edition is.
-        spotifyEmbed = spotifyEmbed.replace("\"isExplicit\": true", "\"isExplicit\": false")
-        assertEquals(CLEAN, onTidal(SPOTIFY))
+        // Its clean edition calls none of its 14 explicit.
+        assertEquals(CLEAN, onTidal("https://open.spotify.com/album/$SPOTIFY_CLEAN_ID"))
         // No songs to go by keeps Deezer's order, as before: its first.
         spotifyEmbed = "<html></html>"
         assertEquals(EXPLICIT, onTidal(SPOTIFY))
@@ -126,12 +131,119 @@ class AlbumEditionTest {
     }
 
     @Test
-    fun aDeezerAlbumWhoseOwnBarcodeLookupFailsIsNoAnswer() {
-        // TIDAL failing for the link's own barcode is TIDAL failing, so nothing else is asked.
+    fun aDeezerAlbumWhoseOwnBarcodeLookupFailsIsFoundByItsNameOnlyWhenThatFindsNoWorse() {
+        // Made up: TIDAL failing for the clean edition's barcode, and a clean reissue of it under another, which opens.
         failing = UPC_CLEAN
+        searched("""{"id":$DEEZER_CLEAN,"explicit_lyrics":false}""", """{"id":$DEEZER_REISSUE,"explicit_lyrics":false}""")
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal("https://www.deezer.com/album/$DEEZER_CLEAN"))
+        // Only the explicit edition found, of the two TIDAL was asked for, isn't the album: the one that failed may have been it.
+        fake.handler = ::answer
+        fake.requestedUrls.clear()
         assertEquals(ExactMatcher.Match.Failed, onTidal("https://www.deezer.com/album/$DEEZER_CLEAN"))
-        assertTrue(asked("/search/album").isEmpty())
+        assertEquals(1, asked("/search/album").size)
+        // Nothing by its name either is no answer too.
+        searched()
+        assertEquals(ExactMatcher.Match.Failed, onTidal("https://www.deezer.com/album/$DEEZER_CLEAN"))
     }
+
+    @Test
+    fun anAlbumsEditionComesOnlyAfterItsShape() {
+        // Made up, as Prince's Purple Rain: Deezer lists the album, which it calls explicit, then a two-song single of its
+        // name it calls clean, and TIDAL agrees. A clean link that TIDAL hasn't by its barcode opens the album, not the single.
+        fake.handler = { request ->
+            val url = request.url
+            FakeSpotify.html(request, when (url.encodedPath) {
+                "/album/100" -> """{"id":100,"title":"Purple Rain","artist":{"name":"Prince"},"explicit_lyrics":false,"upc":"100"}"""
+                "/search/album" -> """{"data":[
+                    {"id":101,"title":"Purple Rain","artist":{"name":"Prince"},"record_type":"album","nb_tracks":9,"explicit_lyrics":true},
+                    {"id":102,"title":"Purple Rain","artist":{"name":"Prince"},"record_type":"single","nb_tracks":2,"explicit_lyrics":false}]}"""
+                "/album/101", "/album/102" -> """{"upc":"${url.encodedPath.removePrefix("/album/")}"}"""
+                else -> when (val upc = url.queryParameter("upc")) {
+                    "101", "102" -> """{"items":[{"id":$upc,"title":"Purple Rain","explicit":${upc == "101"},"artists":[{"name":"Prince"}]}]}"""
+                    else -> NOTHING_ON_TIDAL
+                }
+            })
+        }
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/101"), onTidal("https://www.deezer.com/album/100"))
+    }
+
+    @Test
+    fun byItsNameAnAlbumTidalSaysIsTheLinksEditionOpensOverOneItDoesntSayOfAndThatOverTheOther() {
+        // Made up: Deezer's search with two DAMN.s of one shape that don't say their edition, each under its own barcode.
+        var first = tidalAlbums("""{"id":1,"explicit":true}""")
+        var second = tidalAlbums("""{"id":2,"explicit":false}""")
+        var search = deezerAlbums("""{"id":1}""", """{"id":2}""")
+        fake.handler = { request ->
+            val url = request.url
+            when {
+                url.host == "itunes.apple.com" -> answer(request)
+                url.encodedPath == "/search/album" -> FakeSpotify.html(request, search)
+                url.encodedPath.startsWith("/album/") -> FakeSpotify.html(request, """{"upc":"${url.encodedPath.removePrefix("/album/")}"}""")
+                else -> when (val upc = url.queryParameter("upc")) {
+                    failing -> throw IOException("offline")
+                    else -> FakeSpotify.html(request, if (upc == "1") first else second)
+                }
+            }
+        }
+        fun found(id: Int) = ExactMatcher.Match.Found("https://tidal.com/browse/album/$id")
+        val clean = "https://music.apple.com/us/album/damn/$APPLE_CLEAN"
+        assertEquals(found(2), onTidal(clean))
+        second = tidalAlbums("""{"id":2}""")
+        assertEquals(found(2), onTidal(clean))
+        // Of two that say nothing, the likeliest.
+        first = tidalAlbums("""{"id":1}""")
+        assertEquals(found(1), onTidal(clean))
+        // The other edition opens only when none failed, as the one that did may have been the link's.
+        first = tidalAlbums("""{"id":1,"explicit":true}""")
+        second = NOTHING_ON_TIDAL
+        assertEquals(found(1), onTidal(clean))
+        failing = "2"
+        assertEquals(ExactMatcher.Match.Failed, onTidal(clean))
+        // One that fails is passed over for one that doesn't say, as before.
+        failing = "1"
+        second = tidalAlbums("""{"id":2}""")
+        assertEquals(found(2), onTidal(clean))
+        // Another shape waits for the one before it: the other edition of the likelier shape opens over the clean single after it.
+        failing = ""
+        second = tidalAlbums("""{"id":2,"explicit":false}""")
+        search = deezerAlbums("""{"id":1}""", """{"id":2,"record_type":"single","nb_tracks":2}""")
+        assertEquals(found(1), onTidal(clean))
+        // Under one barcode, TIDAL's of the link's edition opens over its more played other one.
+        search = deezerAlbums("""{"id":1}""")
+        first = tidalAlbums("""{"id":1,"explicit":true,"popularity":90}""", """{"id":3,"explicit":false,"popularity":10}""")
+        assertEquals(found(3), onTidal(clean))
+    }
+
+    @Test
+    fun theLinksEditionFoundFirstIsNotHeldUpByTheRest() {
+        // Deezer busy for the explicit edition's page fails the lookup only when the clean one wasn't found before it.
+        var busy = DEEZER_EXPLICIT
+        fake.handler = { request ->
+            if (request.url.encodedPath == "/album/$busy") FakeSpotify.html(request, """{"error":{"type":"Exception","message":"Quota limit exceeded","code":4}}""") else answer(request)
+        }
+        assertEquals(CLEAN, onTidal("https://music.apple.com/us/album/damn/$APPLE_CLEAN"))
+        busy = DEEZER_CLEAN
+        assertEquals(ExactMatcher.Match.Failed, onTidal("https://music.apple.com/us/album/damn/$APPLE_CLEAN"))
+    }
+
+    /** Deezer's search answering DAMN.s of one shape, each with what [albums] says, and the rest as [answer]. */
+    private fun searched(vararg albums: String) {
+        fake.handler = { request ->
+            if (request.url.encodedPath == "/search/album") FakeSpotify.html(request, deezerAlbums(*albums)) else answer(request)
+        }
+    }
+
+    private fun deezerAlbums(vararg albums: String): String = JSONObject().put("data", JSONArray(albums.map { album ->
+        JSONObject("""{"title":"DAMN.","artist":{"name":"Kendrick Lamar"},"record_type":"album","nb_tracks":14}""").apply {
+            JSONObject(album).let { given -> given.keys().forEach { put(it, given.get(it)) } }
+        }
+    })).toString()
+
+    private fun tidalAlbums(vararg albums: String): String = JSONObject().put("items", JSONArray(albums.map { album ->
+        JSONObject("""{"title":"DAMN.","artists":[{"name":"Kendrick Lamar"}]}""").apply {
+            JSONObject(album).let { given -> given.keys().forEach { put(it, given.get(it)) } }
+        }
+    })).toString()
 
     @Test
     fun eachEditionIsRememberedApart() {
@@ -142,6 +254,27 @@ class AlbumEditionTest {
         assertEquals(EXPLICIT, onTidal("https://www.deezer.com/album/$DEEZER_EXPLICIT", matcher))
         // A clean edition under another barcode is another album.
         assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal("https://www.deezer.com/album/$DEEZER_REISSUE", matcher))
+    }
+
+    @Test
+    fun onlyTidalRemembersAnAlbumsEditionsApart() {
+        val cache = LookupCache(folder.newFile(), Dispatchers.Unconfined)
+        val matcher = ExactMatcher(fake.client(), "US", cache = cache)
+        // What was found for an album before editions counted, as Recent keeps it, is found again once it says its edition.
+        val unsaid = metadata("https://www.deezer.com/album/$DEEZER_CLEAN").copy(explicit = null, upc = null)
+        val onDeezer = runBlocking { matcher.lookFor(MusicService.DEEZER, unsaid) }
+        val asked = fake.requestedUrls.size
+        assertEquals(onDeezer, runBlocking { matcher.lookFor(MusicService.DEEZER, unsaid.copy(explicit = false, upc = UPC_CLEAN)) })
+        assertEquals(asked, fake.requestedUrls.size)
+        // But not on TIDAL, where what was found before editions counted, under the key it had then, may be the other one.
+        val before = "find@$MATCH_VERSION|TIDAL|ALBUM|DAMN.|Kendrick Lamar|${unsaid.url.orEmpty()}"
+        runBlocking { cache.put(before, EXPLICIT.url) }
+        assertEquals(CLEAN, runBlocking { matcher.lookFor(MusicService.TIDAL, unsaid.copy(explicit = false, upc = UPC_CLEAN)) })
+        // A song is remembered as before.
+        runBlocking { cache.put("find@$MATCH_VERSION|TIDAL|TRACK|DNA.|Kendrick Lamar|", "https://tidal.com/browse/track/1") }
+        val songAsked = fake.requestedUrls.size
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/1"), runBlocking { matcher.lookFor(MusicService.TIDAL, MusicMetadata("DNA.", "Kendrick Lamar")) })
+        assertEquals(songAsked, fake.requestedUrls.size)
     }
 
     private companion object {
@@ -155,6 +288,7 @@ class AlbumEditionTest {
         const val UPC_REISSUE = "000000000001"
         const val NOTHING_ON_TIDAL = """{"limit":10,"offset":0,"totalNumberOfItems":0,"items":[]}"""
         const val SPOTIFY = "https://open.spotify.com/album/4eLPsYPBmXABThSJ821sqY"
+        const val SPOTIFY_CLEAN_ID = "0bLXUfNT34mna9aXq8ex68"
         val CLEAN = ExactMatcher.Match.Found("https://tidal.com/browse/album/72694621")
         val EXPLICIT = ExactMatcher.Match.Found("https://tidal.com/browse/album/72694579")
     }
