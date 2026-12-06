@@ -1268,12 +1268,18 @@ internal object SongNames {
      * later names.
      */
     private fun firstNames(credit: String): List<String> {
-        // A sign reads as a mark here, not a space, so a first name of signs alone is still there to read as nothing,
-        // rather than a blank the split drops, which would make the next name the first.
-        val leads = narrowName(withoutGuests(credit), "!")
-        val first = artistNames(leads).take(1).flatMap { it.split(conjunction).take(1) }.map(::artistName)
-        return if (first.any(String::isEmpty)) emptyList() else first + artistName(leads)
+        val guestless = withoutGuests(credit)
+        val leads = narrowName(guestless)
+        val first = firstOf(leads)
+        // [artists] reads a sign as a space, so a first name of signs alone, as "™", is a blank its split drops, and the
+        // next name would be the first. Read with each sign as a mark, that name is still there, to read as nothing.
+        // Only to check that: a mark elsewhere would hold together what a space splits, as in "Corvo™and" or "™The".
+        val marked = firstOf(narrowName(guestless, "!"))
+        return if ((first + marked).any(String::isEmpty)) emptyList() else first + artistName(leads)
     }
+
+    /** The first name in [credit], before any "and", as [artists] reads it: none when [credit] has no name. */
+    private fun firstOf(credit: String) = artistNames(credit).take(1).flatMap { it.split(conjunction).take(1) }.map(::artistName)
 
     /** One name as [artists] reads it. */
     private fun artistName(name: String) = normalize(name.replace(leadingArticle, ""))

@@ -395,6 +395,9 @@ class SongNamesEdgesTest {
         assertFalse(SongNames.leadInside("Corvo", "™, Corvo Lantern"))
         assertFalse(SongNames.leadInside("™ & Corvo Lantern", "Corvo"))
         assertTrue(SongNames.leadInside("Corvo", "Corvo™ Lantern"))
+        // A sign anywhere else reads as a space, as in the credit's names: it still splits off an "and" or an article.
+        assertTrue(SongNames.leadInside("Corvo Star", "Corvo™and Lantern"))
+        assertTrue(SongNames.leadInside("Corvo", "™The Corvo Lantern"))
         // A guest counts by its whole name only (Issue #1355).
         assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band feat. Corvo"))
         assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band (feat. Corvo)"))
