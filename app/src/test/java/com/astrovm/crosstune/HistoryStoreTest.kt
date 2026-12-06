@@ -38,11 +38,13 @@ class HistoryStoreTest {
         val url = entry(1).link.url
         store.remember(url, "YOUTUBE_MUSIC", PreparedLink("https://music.youtube.com/watch?v=upload00000", exact = true, matchingEnabled = true))
         store.remember(url, "DEEZER", PreparedLink("https://www.deezer.com/search/Title", exact = false, matchingEnabled = true))
-        // The old exact link is looked for again. The destination's ordinary search stays.
+        // The old exact link is looked for again, and kept until that's answered. The destination's ordinary search stays.
         val old = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
         old.getJSONObject(0).getJSONObject("destinations").getJSONObject("YOUTUBE_MUSIC").put("matcher", 11)
         preferences.edit().putString(HistoryStore.KEY_HISTORY, old.toString()).commit()
-        assertEquals(setOf("DEEZER"), HistoryStore(preferences).load().first().destinationLinks.keys)
+        val links = HistoryStore(preferences).load().first().destinationLinks
+        assertEquals(mapOf("YOUTUBE_MUSIC" to 11, "DEEZER" to null), links.mapValues { it.value.olderMatcher })
+        assertEquals(listOf(false, true), listOf("YOUTUBE_MUSIC", "DEEZER").map { links.getValue(it).lasting })
     }
 
     @Test
@@ -65,7 +67,32 @@ class HistoryStoreTest {
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         val again = HistoryStore(preferences).load()
         assertEquals(kinds, again.map { it.link.type })
-        assertEquals(listOf(0, 0, services.size, services.size), again.map { it.destinationLinks.size })
+        assertEquals(
+            listOf(MATCH_VERSION, MATCH_VERSION, null, null).map { older -> services.associate { it.name to older } },
+            again.map { entry -> entry.destinationLinks.mapValues { it.value.olderMatcher } }
+        )
+    }
+
+    @Test
+    fun anotherWriteKeepsWhatAnOlderMatcherFound() {
+        // An answer kept by an older matcher is to be looked up again, not lost: writing anything else to Recent, as another
+        // link opened, keeps it, still by the version it was found by.
+        val album = entry(1, type = ItemType.ALBUM).copy(
+            destinationLinks = mapOf(
+                "TIDAL" to PreparedLink("https://tidal.com/browse/album/7", exact = true, matchingEnabled = true),
+                "DEEZER" to PreparedLink("https://www.deezer.com/search/Title%201", exact = false, matchingEnabled = true)
+            )
+        )
+        store.add(album)
+        val old = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        val destinations = old.getJSONObject(0).getJSONObject("destinations")
+        destinations.keys().forEach { destinations.getJSONObject(it).put("matcher", MATCH_VERSION) }
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
+        HistoryStore(preferences).add(entry(2))
+        val kept = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(1).getJSONObject("destinations")
+        assertEquals(setOf("TIDAL", "DEEZER"), kept.keys().asSequence().toSet())
+        assertEquals(listOf(MATCH_VERSION, MATCH_VERSION), listOf("TIDAL", "DEEZER").map { kept.getJSONObject(it).getInt("matcher") })
+        assertEquals("https://tidal.com/browse/album/7", kept.getJSONObject("TIDAL").getString("url"))
     }
 
     @Test
@@ -82,7 +109,7 @@ class HistoryStoreTest {
         assertEquals(maxOf(MATCH_VERSION, HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION), storedAlbum.getInt("matcher"))
         storedAlbum.put("matcher", 11)
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
-        assertEquals(listOf(album.copy(destinationLinks = emptyMap()), song), HistoryStore(preferences).load())
+        assertEquals(listOf(album.copy(destinationLinks = mapOf(service to search.copy(olderMatcher = 11))), song), HistoryStore(preferences).load())
     }
 
     @Test

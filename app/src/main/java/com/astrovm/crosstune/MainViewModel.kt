@@ -5696,7 +5696,7 @@ internal class MainViewModel(
         } else {
             null
         }
-        val prepared = preparedLink(destination, metadata, lookup)
+        val prepared = preparedOrOlder(destination, metadata, lookup, saved)
         rememberDestination(destination, prepared)
         return prepared.url.forSharing()
     }
@@ -5705,6 +5705,13 @@ internal class MainViewModel(
         val provisional = saved?.takeIf { it.exact && !it.lasting }?.url?.let(MusicLinks::linkFor)?.youtubeVideoOn(service)
         return matcher.lookup(service, metadata, saved?.retry, provisional, link)
     }
+
+    /**
+     * What [lookup] prepared, or [saved] when an older matcher found it and this lookup got no answer, e.g. offline: what
+     * was found before opens, and stays to be looked up again, rather than a search.
+     */
+    private fun preparedOrOlder(destination: Destination, metadata: MusicMetadata, lookup: ExactMatcher.Lookup?, saved: PreparedLink?): PreparedLink =
+        saved?.takeIf { it.olderMatcher != null && lookup != null && !matched(lookup.match) } ?: preparedLink(destination, metadata, lookup)
 
     private fun preparedLink(destination: Destination, metadata: MusicMetadata, lookup: ExactMatcher.Lookup?): PreparedLink {
         val found = lookup?.match as? ExactMatcher.Match.Found
@@ -5839,7 +5846,7 @@ internal class MainViewModel(
         val saved = entry.destinationLinks[destination.key]
         saved?.takeIf { it.lasting && it.canUseFor(uiState.exactMatch) }?.let { return it.url.forSharing() }
         val lookup = if (uiState.exactMatch && service != null) lookupDestination(service, entry.metadata, saved, entry.link) else null
-        val prepared = preparedLink(destination, entry.metadata, lookup)
+        val prepared = preparedOrOlder(destination, entry.metadata, lookup, saved)
         val history = historyStore.remember(entry.link.url, destination.key, prepared)
         uiState = uiState.copy(history = history)
         return prepared.url.forSharing()
