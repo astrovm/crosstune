@@ -639,6 +639,16 @@ class LyricsLineBreaksTest {
         assertEquals(fitted, other.fitted(text, style, 300))
     }
 
+    @Test
+    fun aRightToLeftWordTooLongForAnySizeIsMeasuredAsWideAsItIsDrawn() {
+        lateinit var fitter: LineFitter
+        compose.setContent { CrosstuneTheme { fitter = LineFitter(LocalFontFamilyResolver.current, LocalLocaleList.current, LocalDensity.current, LocalLayoutDirection.current) } }
+        compose.waitForIdle()
+        // A Hebrew run wider than the room even at half size, read from right to left: only it breaks, so it may break with a hyphen.
+        val fitted = fitter.fit(AnnotatedString("ירחירחירחירחירחירחירחירחירחירחירחירחירח שלום"), TextStyle(fontSize = 22.sp, lineHeight = 28.sp), 300)
+        assertEquals(Hyphens.Auto, fitted.hyphens)
+    }
+
     /** Scrolls the words down until [text] is all on the screen. */
     private fun scrollTo(text: String) {
         val screen = compose.onAllNodes(isRoot()).fetchSemanticsNodes().first().boundsInRoot
