@@ -484,8 +484,8 @@ class AlbumEditionTest {
 
     @Test
     fun aSpotifyAlbumIsRememberedAlikeWhenItsSongsDontLoad() {
-        // Its page doesn't say how many songs it has, and its embed page lists 14 that don't all say whether they're
-        // explicit, so it says no edition. The next time the embed page lists none and TIDAL and Deezer are offline: the
+        // Its page says it has 14 songs, and its embed page lists 14 that don't all say whether they're explicit, so it
+        // says no edition. The next time the embed page lists none and TIDAL and Deezer are offline: the
         // answer found the first time opens, as it's the same link.
         var embed = page("spotify-embed-album-damn-clean.html").replace(Regex(""""isExplicit": *false"""), "\"isExplicit\": null")
         var offline = false
@@ -526,8 +526,8 @@ class AlbumEditionTest {
 
     @Test
     fun oneKeyIsOneOrderSoASavedAnswerIsWhatALookupWouldFind() {
-        // Made up: a Spotify album whose page doesn't say how many songs it has, its embed page listing 1 of its songs one
-        // time and all 14 the next; none say whether they're explicit. Deezer lists a 14-song album, then a 1-song one.
+        // Made up: DAMN.'s clean edition on Spotify, its embed page listing 1 of its 14 songs one time and all 14 the
+        // next; none say whether they're explicit. Deezer lists a 14-song album, then a 1-song one.
         var listed = 1
         fun embed(songs: Int): String {
             val list = JSONArray(List(songs) { JSONObject().put("title", "Song $it").put("subtitle", "Kendrick Lamar").put("uri", "spotify:track:$it") })
@@ -566,7 +566,7 @@ class AlbumEditionTest {
         fake.handler = { request ->
             val url = request.url
             when {
-                url.encodedPath == "/album/$SPOTIFY_CLEAN_ID" -> FakeSpotify.html(request, page("spotify-album-damn-clean-state.html"))
+                url.encodedPath == "/album/$SPOTIFY_CLEAN_ID" -> FakeSpotify.html(request, page("spotify-album-damn-clean.html"))
                 url.encodedPath.startsWith("/embed/") -> FakeSpotify.html(request, checkNotNull(list).let { embed.replace(it.value, "\"trackList\":[${it.groupValues[1]}]") })
                 url.host == "open.spotify.com" -> answer(request)
                 else -> FakeSpotify.html(request, when {
@@ -590,7 +590,7 @@ class AlbumEditionTest {
         val cut = embed.replace(checkNotNull(Regex(""""trackList": ?\[[^\]]*\]""").find(embed)).value, "\"trackList\": [$love]")
         fake.handler = { request ->
             when (request.url.encodedPath) {
-                "/album/4eLPsYPBmXABThSJ821sqY" -> FakeSpotify.html(request, page("spotify-album-damn-state.html"))
+                "/album/4eLPsYPBmXABThSJ821sqY" -> FakeSpotify.html(request, page("spotify-album-damn.html"))
                 "/embed/album/4eLPsYPBmXABThSJ821sqY" -> FakeSpotify.html(request, cut)
                 else -> answer(request)
             }

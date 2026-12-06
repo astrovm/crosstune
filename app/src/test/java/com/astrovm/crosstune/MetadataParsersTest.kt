@@ -675,7 +675,7 @@ class MetadataParsersTest {
     fun aSpotifyAlbumsPageSaysItsTotalInItsOwnData() {
         // What Spotify's page for DAMN.'s clean edition answered on 2026-12-06, trimmed: its data lists 1 of its songs and
         // says it has 14, as no music:song_count does.
-        val damn = requireNotNull(javaClass.getResource("/tidal/spotify-album-damn-clean-state.html")).readText()
+        val damn = requireNotNull(javaClass.getResource("/tidal/spotify-album-damn-clean.html")).readText()
         assertEquals(14, MetadataParsers.spotify(damn, ItemType.ALBUM)?.statedSongs)
         assertNull(MetadataParsers.spotify(damn, ItemType.PLAYLIST)?.statedSongs)
         // A music:song_count, where a page has one, comes first.
@@ -722,30 +722,35 @@ class MetadataParsersTest {
         assertEquals(true, MetadataParsers.spotifyEmbedExplicit(embed, null))
         val cleanSong = "\"isExplicit\": false"
         val clean = requireNotNull(javaClass.getResource("/tidal/spotify-embed-album-damn-clean.html")).readText()
-        assertEquals(false, MetadataParsers.spotifyEmbedExplicit(clean, null))
+        // That none is explicit says it's clean only when the page lists as many as the album page says it has: 14 of
+        // DAMN.'s 14. Fewer may leave out an explicit one; more, or no count to go by, says nothing of what's left out.
+        assertEquals(false, MetadataParsers.spotifyEmbedExplicit(clean, 14))
+        assertNull(MetadataParsers.spotifyEmbedExplicit(clean, 15))
+        assertNull(MetadataParsers.spotifyEmbedExplicit(clean, 13))
+        assertNull(MetadataParsers.spotifyEmbedExplicit(clean, null))
+        assertEquals(true, MetadataParsers.spotifyEmbedExplicit(embed, 15))
         // One explicit song makes the album explicit, wherever it is; Spotify's word on the album itself, which comes first, counts for nothing.
         val lastSong = clean.lastIndexOf(cleanSong)
         assertEquals(true, MetadataParsers.spotifyEmbedExplicit(clean.replaceRange(lastSong, lastSong + cleanSong.length, "\"isExplicit\": true"), null))
-        assertEquals(false, MetadataParsers.spotifyEmbedExplicit(clean.replaceFirst(cleanSong, "\"isExplicit\": true"), null))
-        assertNull(MetadataParsers.spotifyEmbedExplicit("""<script id="__NEXT_DATA__" type="application/json">{"props":{}}</script>""", null))
-        assertNull(MetadataParsers.spotifyEmbedExplicit("<html></html>", null))
-        // That none is explicit says it's clean only when the page lists all the album page says it has: 14 of DAMN.'s 14.
-        assertEquals(false, MetadataParsers.spotifyEmbedExplicit(clean, 14))
-        assertNull(MetadataParsers.spotifyEmbedExplicit(clean, 15))
-        assertEquals(true, MetadataParsers.spotifyEmbedExplicit(embed, 15))
-        // And only when each song says so. 100 is as many as it lists, so an album of more may have more after them.
+        assertEquals(false, MetadataParsers.spotifyEmbedExplicit(clean.replaceFirst(cleanSong, "\"isExplicit\": true"), 14))
+        assertNull(MetadataParsers.spotifyEmbedExplicit("""<script id="__NEXT_DATA__" type="application/json">{"props":{}}</script>""", 14))
+        assertNull(MetadataParsers.spotifyEmbedExplicit("<html></html>", 14))
+        // And only when each song says so. It lists 100 at most, so with no count, one explicit among 100 still says it.
         val trackList = Regex("\"trackList\": \\[.*\\]", RegexOption.DOT_MATCHES_ALL)
-        fun listing(vararg songs: String) = MetadataParsers.spotifyEmbedExplicit(clean.replace(trackList, "\"trackList\": [${songs.joinToString(",")}]"), null)
+        fun listing(count: Int?, vararg songs: String) =
+            MetadataParsers.spotifyEmbedExplicit(clean.replace(trackList, "\"trackList\": [${songs.joinToString(",")}]"), count)
         val cleanOne = """{"title":"DNA.","isExplicit":false}"""
-        assertNull(listing(cleanOne, """{"title":"DNA."}"""))
-        assertNull(listing("null"))
-        assertNull(listing("""{"title":"DNA.","isExplicit":"true"}"""))
-        assertNull(listing())
-        assertEquals(true, listing(cleanOne, """{"title":"DNA.","isExplicit":"true"}""", """{"title":"DNA.","isExplicit":true}"""))
-        assertEquals(false, listing(cleanOne))
-        assertEquals(false, listing(*Array(99) { cleanOne }))
-        assertNull(listing(*Array(100) { cleanOne }))
-        assertEquals(true, listing(*Array(99) { cleanOne }, """{"title":"DNA.","isExplicit":true}"""))
+        assertNull(listing(2, cleanOne, """{"title":"DNA."}"""))
+        assertNull(listing(1, "null"))
+        assertNull(listing(1, """{"title":"DNA.","isExplicit":"true"}"""))
+        assertNull(listing(null))
+        assertEquals(true, listing(null, cleanOne, """{"title":"DNA.","isExplicit":"true"}""", """{"title":"DNA.","isExplicit":true}"""))
+        assertEquals(false, listing(1, cleanOne))
+        assertNull(listing(null, cleanOne))
+        assertNull(listing(1, cleanOne, cleanOne))
+        assertEquals(false, listing(100, *Array(100) { cleanOne }))
+        assertNull(listing(579, *Array(100) { cleanOne }))
+        assertEquals(true, listing(null, *Array(99) { cleanOne }, """{"title":"DNA.","isExplicit":true}"""))
     }
 
     @Test
