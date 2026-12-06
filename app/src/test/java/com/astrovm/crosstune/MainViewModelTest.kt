@@ -2854,19 +2854,129 @@ class MainViewModelTest {
     }
 
     @Test
-    fun theSongPlayingNowJoinsRecentWithTheAppThatPlaysIt() {
-        // The app gives no media ID or length, so the song's recording can't say which app played it.
+    fun theSongPlayingNowOpenedAgainIsntLookedUpAgain() {
         val playback = FakePlayback()
         playback.playing.value = following()
         val model = playingModel(playback, open = false)
         model.openPlayingNow()
-        // Its cover is looked for a while first.
-        until("saved") { pass(1_000); model.uiState.history.isNotEmpty() }
-        assertEquals(listOf(song to "com.spotify"), model.uiState.history.map { it.metadata to it.playedBy })
-        // Opened again, its card is already there: it isn't looked up again.
-        model.openPlayingNow()
+        // Its cover is looked for a while first; once it's shown, YouTube Music is asked for it ahead of a tap.
+        until("shown and looked for ahead") { pass(1_000); model.uiState.result == song && fake.requestedUrls.any { "music.youtube.com" in it } }
+        val asked = fake.requestedUrls.toList()
+        // Opened again with every answer held, its card is already there: nothing shows loading, and nothing is asked.
+        val held = java.util.concurrent.CountDownLatch(1)
+        val answer = fake.handler
+        fake.handler = { request -> held.await(); answer(request) }
+        try {
+            model.openPlayingNow()
+            idle()
+            assertEquals(false to song, model.uiState.isLoading to model.uiState.result)
+            Thread.sleep(200)
+            assertEquals(asked, fake.requestedUrls.toList())
+        } finally {
+            held.countDown()
+        }
+    }
+
+    private val spotifyApp = MusicService.SPOTIFY.packageName
+
+    /**
+     * A song Spotify picked, as Playback names it when Spotify keeps its words after the artist and gives no media ID or
+     * length (Issue #1405): nothing but the song itself says Spotify played it.
+     */
+    private val pickedBySpotify = MusicMetadata("Moon", "Luna • Recommended for you", playedBy = MusicService.SPOTIFY.packageName)
+
+    /** Spotify playing [song], with its words believed, followed when [followed], else only named so far. */
+    private fun spotifyPlays(playback: FakePlayback, song: MusicMetadata = pickedBySpotify, followed: Boolean = true): MainViewModel {
+        RecommendedWords(prefs()).run {
+            seen("Recommended for you", "Daft Punk")
+            seen("Recommended for you", "Justice")
+        }
+        playback.playing.value = following(app = spotifyApp).takeIf { followed }
+        val model = playingModel(playback, open = false)
+        playback.onThePhone = Heard.Song(song, null, app = spotifyApp)
         idle()
-        assertEquals(false to song, model.uiState.isLoading to model.uiState.result)
+        return model
+    }
+
+    /** Recent has [pickedBySpotify] as Spotify's song, by its artist alone. */
+    private fun savedAsSpotifys(model: MainViewModel) {
+        // Its cover is looked for a while first.
+        until("saved") { pass(1_000); model.uiState.history.any { it.metadata.title == "Moon" } }
+        val saved = model.uiState.history.first { it.metadata.title == "Moon" }
+        assertEquals("Luna" to spotifyApp, saved.metadata.artist to saved.playedBy)
+    }
+
+    @Test
+    fun aSongSpotifyPlaysOpenedFromTheBarIsSavedAsSpotifys() {
+        val model = spotifyPlays(FakePlayback())
+        model.openPlayingNow()
+        savedAsSpotifys(model)
+    }
+
+    @Test
+    fun aSongSpotifyPlaysOpenedFromTheBarBeforeItsFollowedIsSavedAsSpotifys() {
+        val model = spotifyPlays(FakePlayback(), followed = false)
+        assertNull(model.uiState.playingNow?.following)
+        model.openPlayingNow()
+        savedAsSpotifys(model)
+    }
+
+    @Test
+    fun aSongSpotifyPlaysOpenedFromItsPlayersCardIsSavedAsSpotifys() {
+        val model = spotifyPlays(FakePlayback())
+        model.peekPlayingNow()
+        assertTrue(model.uiState.history.isEmpty())
+        model.playerCard()
+        savedAsSpotifys(model)
+    }
+
+    @Test
+    fun aSongSpotifyPlaysOpenedFromItsPlayersMenuIsSavedAsSpotifys() {
+        val model = spotifyPlays(FakePlayback())
+        model.peekPlayingNow()
+        model.playerMenu()
+        savedAsSpotifys(model)
+    }
+
+    @Test
+    fun aSongSpotifyPlaysLookedUpAgainIsSavedAsSpotifys() {
+        val model = spotifyPlays(FakePlayback())
+        model.openPlayingNow()
+        savedAsSpotifys(model)
+        // Taken out of Recent, the lookup is tried again, as after one that failed.
+        model.removeHistoryEntry(model.uiState.history.single())
+        model.retry()
+        savedAsSpotifys(model)
+    }
+
+    @Test
+    fun theSongTheWordsFollowSpotifyToIsSavedAsSpotifys() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = spotifyApp))
+        RecommendedWords(prefs()).run {
+            seen("Recommended for you", "Daft Punk")
+            seen("Recommended for you", "Justice")
+        }
+        goesOnTo(playback, pickedBySpotify, app = spotifyApp)
+        until("the next song's words") { model.uiState.lyricsFor == pickedBySpotify }
+        savedAsSpotifys(model)
+    }
+
+    @Test
+    fun theSongTheWordsFollowSpotifyToTakenBackToItsPlayerIsSavedAsSpotifys() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = spotifyApp))
+        RecommendedWords(prefs()).run {
+            seen("Recommended for you", "Daft Punk")
+            seen("Recommended for you", "Justice")
+        }
+        // The words alone, with no player, go on to Spotify's next song; back to the player, its card shows under it.
+        model.closePlayer()
+        goesOnTo(playback, pickedBySpotify, app = spotifyApp)
+        until("the next song's words") { model.uiState.lyricsFor == pickedBySpotify }
+        model.lyricsToPlayer()
+        assertEquals(pickedBySpotify, model.uiState.player?.song)
+        savedAsSpotifys(model)
     }
 
     @Test
@@ -4401,24 +4511,6 @@ class MainViewModelTest {
         playback.unnamed.value = null
         playback.playing.value = null
         playback.onThePhone = Heard.Song(next, null, app = app)
-    }
-
-    @Test
-    fun theSongTheWordsFollowSpotifyToJoinsRecentAsSpotifysSong() {
-        // Spotify's words are believed, and its next song keeps them after the artist, with no media ID or length to tell
-        // which app played it (Issue #1405).
-        RecommendedWords(prefs()).run {
-            seen("Recommended for you", "Daft Punk")
-            seen("Recommended for you", "Justice")
-        }
-        val spotify = MusicService.SPOTIFY.packageName
-        val playback = FakePlayback()
-        val model = lyricsModel(playback, app = following(app = spotify))
-        val next = MusicMetadata("Moon", "Luna • Recommended for you")
-        goesOnTo(playback, next, app = spotify)
-        until("the next song's words") { model.uiState.lyricsFor == next }
-        val saved = model.uiState.history.first()
-        assertEquals(Triple("Moon", "Luna", spotify), Triple(saved.metadata.title, saved.metadata.artist, saved.playedBy))
     }
 
     @Test
