@@ -35548,7 +35548,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 195,
 "mut": {
-"part": "D01",
+"part": "D06",
 "file": "Readings",
 "cls": "com.astrovm.crosstune.Readings",
 "method": "spelled",
@@ -35557,16 +35557,16 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 195,
 "desc": "negated conditional",
-"status": "SURVIVED",
-"killing": null,
-"tests": "133"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.ReadingsEdgesTest.aWordUniDicSaysWith\u3058KeepsThe\u3062ItIsListedWith(com.astrovm.crosstune.ReadingsEdgesTest)",
+"tests": "121"
 },
 "stage": 0,
 "head_lines": [
 989
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 989"
+"verdict": "killed",
+"why": "aWordUniDicSaysWith\u3058KeepsThe\u3062ItIsListedWith"
 },
 {
 "file": "Readings",
@@ -35581,7 +35581,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 198,
 "mut": {
-"part": "D01",
+"part": "D06",
 "file": "Readings",
 "cls": "com.astrovm.crosstune.Readings",
 "method": "spelled",
@@ -35590,16 +35590,16 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 198,
 "desc": "negated conditional",
-"status": "SURVIVED",
-"killing": null,
-"tests": "18"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.ReadingsEdgesTest.aWordUniDicSaysWith\u3058KeepsThe\u3062ItIsListedWith(com.astrovm.crosstune.ReadingsEdgesTest)",
+"tests": "17"
 },
 "stage": 0,
 "head_lines": [
 989
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 989"
+"verdict": "killed",
+"why": "aWordUniDicSaysWith\u3058KeepsThe\u3062ItIsListedWith"
 },
 {
 "file": "Readings",
@@ -35959,7 +35959,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 37,
 "mut": {
-"part": "D01",
+"part": "D06",
 "file": "Readings",
 "cls": "com.astrovm.crosstune.Readings$Piece",
 "method": "getUnreadKatakana",
@@ -35968,16 +35968,16 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 37,
 "desc": "changed conditional boundary",
-"status": "SURVIVED",
-"killing": null,
-"tests": "10"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.ReadingsEdgesTest.kanaTheDictionaryCantReadInEitherFormStayAsWritten(com.astrovm.crosstune.ReadingsEdgesTest)",
+"tests": "2"
 },
 "stage": 0,
 "head_lines": [
 1230
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 1230"
+"verdict": "killed",
+"why": "kanaTheDictionaryCantReadInEitherFormStayAsWritten"
 },
 {
 "file": "Readings",
@@ -35992,7 +35992,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 40,
 "mut": {
-"part": "D01",
+"part": "D06",
 "file": "Readings",
 "cls": "com.astrovm.crosstune.Readings$Piece",
 "method": "getUnreadKatakana",
@@ -36001,16 +36001,16 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 40,
 "desc": "changed conditional boundary",
-"status": "SURVIVED",
-"killing": null,
-"tests": "10"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.ReadingsEdgesTest.kanaTheDictionaryCantReadInEitherFormStayAsWritten(com.astrovm.crosstune.ReadingsEdgesTest)",
+"tests": "2"
 },
 "stage": 0,
 "head_lines": [
 1230
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 1230"
+"verdict": "killed",
+"why": "kanaTheDictionaryCantReadInEitherFormStayAsWritten"
 },
 {
 "file": "Readings",
@@ -36024,26 +36024,12 @@
 "descr": "(Lcom/astrovm/crosstune/Readings$Piece;Lcom/astrovm/crosstune/Readings$Piece;)Ljava/lang/String;",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 268,
-"mut": {
-"part": "D01",
-"file": "Readings",
-"cls": "com.astrovm.crosstune.Readings",
-"method": "classical",
-"descr": "(Lcom/astrovm/crosstune/Readings$Piece;Lcom/astrovm/crosstune/Readings$Piece;)Ljava/lang/String;",
-"line": 1871,
-"mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
-"index": 268,
-"desc": "changed conditional boundary",
-"status": "SURVIVED",
-"killing": null,
-"tests": "306"
-},
-"stage": 0,
+"dropped": true,
 "head_lines": [
 1871
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 1871"
+"verdict": "excluded",
+"why": "AppMutationExclusions drops line 1871"
 },
 {
 "file": "Readings",
@@ -36057,26 +36043,12 @@
 "descr": "(Lcom/astrovm/crosstune/Readings$Piece;Lcom/astrovm/crosstune/Readings$Piece;)Z",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 12,
-"mut": {
-"part": "D01",
-"file": "Readings",
-"cls": "com.astrovm.crosstune.Readings",
-"method": "stemOfVerb",
-"descr": "(Lcom/astrovm/crosstune/Readings$Piece;Lcom/astrovm/crosstune/Readings$Piece;)Z",
-"line": 1989,
-"mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
-"index": 12,
-"desc": "changed conditional boundary",
-"status": "SURVIVED",
-"killing": null,
-"tests": "39"
-},
-"stage": 0,
+"dropped": true,
 "head_lines": [
 1989
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 1989"
+"verdict": "excluded",
+"why": "AppMutationExclusions drops line 1989"
 },
 {
 "file": "Readings",
@@ -36942,29 +36914,15 @@
 "descr": "(Ljava/util/List;Ljava/lang/String;I)Ljava/util/List;",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 786,
-"mut": {
-"part": "D01",
-"file": "Readings",
-"cls": "com.astrovm.crosstune.Readings",
-"method": "modernPiece",
-"descr": "(Ljava/util/List;Ljava/lang/String;I)Ljava/util/List;",
-"line": 899,
-"mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
-"index": 558,
-"desc": "changed conditional boundary",
-"status": "SURVIVED",
-"killing": null,
-"tests": "21"
-},
-"stage": 0,
+"dropped": true,
 "head_lines": [
 897,
 898,
 899,
 900
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 899"
+"verdict": "excluded",
+"why": "AppMutationExclusions drops line 899"
 },
 {
 "file": "Readings",
@@ -36981,29 +36939,15 @@
 "descr": "(Ljava/util/List;Ljava/lang/String;I)Ljava/util/List;",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 793,
-"mut": {
-"part": "D01",
-"file": "Readings",
-"cls": "com.astrovm.crosstune.Readings",
-"method": "modernPiece",
-"descr": "(Ljava/util/List;Ljava/lang/String;I)Ljava/util/List;",
-"line": 899,
-"mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
-"index": 551,
-"desc": "changed conditional boundary",
-"status": "SURVIVED",
-"killing": null,
-"tests": "21"
-},
-"stage": 0,
+"dropped": true,
 "head_lines": [
 897,
 898,
 899,
 900
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 899"
+"verdict": "excluded",
+"why": "AppMutationExclusions drops line 899"
 },
 {
 "file": "ServiceApis",

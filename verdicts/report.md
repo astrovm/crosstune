@@ -1,6 +1,6 @@
 # Ledger verdicts for PR #1315
 
-Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `30d624e4` of `t3/fix-missed-mutants` (origin/main 56d3a918 merged in).
+Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `107f745a` of `t3/fix-missed-mutants` (origin/main 56d3a918 merged in).
 
 1. The verdicts:
    a. Caught: a test at the ledger commit 2f5b9ae6c catches the mutant at the head, or PIT stops it with a timeout or a memory error.
@@ -9,7 +9,7 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `30d62
    d. Excluded: `AppMutationExclusions` leaves it out, with a one-line reason and a test in `tools/pitest-changed-lines`.
    e. Gone: the method is not there any more.
    f. No verdict: the mutant survives at the head.
-2. CI at the head: `./gradlew :app:ci :pitest-changed-lines:test` passed (BUILD SUCCESSFUL in 15 m 35 s, clean tree).
+2. CI at the head: `./gradlew :app:ci :pitest-changed-lines:test` passed (BUILD SUCCESSFUL in 12m 49s).
 3. Row numbers below are line numbers in the `.tsv` file, counted from 1.
 4. `verdicts.json` has each row with its paired mutant: the PIT part, the line at the head, the status and the killing test.
 
@@ -30,15 +30,18 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `30d62
   - `0430c57c` test(pitest): leave out the lost-letter boundary at DEL, which is no letter
   - `cd787517` test(lyrics): a one-letter capital that lost its accented letter keeps only its first capital
   - `30d624e4` test(pitest): leave out the empty-spelling boundary of a respelled word, as a spelling is never empty
+  - `d1fab0cd` test(readings): a word UniDic says with じ keeps the ぢ it is listed with
+  - `25636a62` test(readings): unread kana with a small katakana stays as written, and a dot takes the hiragana reading
+  - `107f745a` test(pitest): leave out the old-kana token edge, classical れ and one-letter adjective boundaries, which no word reaches
 
 ## Counts per verdict
 
 5. Caught: 372.
-6. Killed: 347.
+6. Killed: 351.
 7. Rewritten: 527.
-8. Excluded: 135.
+8. Excluded: 139.
 9. Gone: 180.
-10. No verdict: 46.
+10. No verdict: 38.
 11. Total: 1607.
 
 ## Counts per ledger file
@@ -67,7 +70,7 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `30d62
 | Practice | 54 | 32 | 9 | 5 | 0 | 8 | 0 |
 | PracticeList | 23 | 5 | 8 | 8 | 2 | 0 | 0 |
 | PracticeScreen | 73 | 21 | 28 | 14 | 5 | 5 | 0 |
-| Readings | 59 | 19 | 15 | 0 | 17 | 0 | 8 |
+| Readings | 59 | 19 | 19 | 0 | 21 | 0 | 0 |
 | ServiceApis | 11 | 4 | 7 | 0 | 0 | 0 | 0 |
 | SettingsScreen | 175 | 2 | 13 | 105 | 3 | 52 | 0 |
 | ShazamSignature | 2 | 0 | 0 | 0 | 2 | 0 | 0 |
@@ -75,20 +78,20 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `30d62
 | SungReadings | 9 | 1 | 4 | 2 | 0 | 2 | 0 |
 | SungTiming | 15 | 6 | 0 | 4 | 5 | 0 | 0 |
 | SungWords | 25 | 4 | 17 | 3 | 1 | 0 | 0 |
-| **Total** | **1607** | **372** | **347** | **527** | **135** | **180** | **46** |
+| **Total** | **1607** | **372** | **351** | **527** | **139** | **180** | **38** |
+
+## The 8 Readings.kt rows of the last round
+
+12. Row 12: line 989, `spelled`, NegateConditionalsMutator, index 195: killed. Killed by ReadingsEdgesTest.aWordUniDicSaysWithじKeepsTheぢItIsListedWith. Found by running the 1,889 UniDic entries said with じ where the lemma has ぢ or another letter, in 6 line contexts (9,120 lines): 1,355 read otherwise with this mutant.
+13. Row 13: line 989, `spelled`, NegateConditionalsMutator, index 198: killed. Killed by the same test. The same 9,120 lines: 4,329 read otherwise with this mutant.
+14. Row 27: line 1230, `getUnreadKatakana`, ConditionalsBoundaryMutator, index 37: killed. Killed by ReadingsEdgesTest.kanaTheDictionaryCantReadInEitherFormStayAsWritten (光ァヽタ). Found in 346,500 generated lines of a kanji and katakana runs with ァ next to an unread piece: 4,368 read otherwise, each with ヽ or ヾ.
+15. Row 28: line 1230, `getUnreadKatakana`, ConditionalsBoundaryMutator, index 40: killed. Killed by the same test (夜ニ・ー). Found in 65,000 generated lines with ・ next to an unread piece: 5,600 read otherwise.
+16. Row 29: line 1871, `classical`, ConditionalsBoundaryMutator, index 268: excluded. Excluded. `over` is the kana over the kanji. It is only れ when a kanji is read as れ alone, and no IPADIC entry (392,126), no UniDic entry (756,463) and no line of the app's reading lists reads a kanji so. Given readings are read after this step.
+17. Row 30: line 1989, `stemOfVerb`, ConditionalsBoundaryMutator, index 12: excluded. Excluded. No adjective piece is one letter: no IPADIC or UniDic adjective has a one-letter form, and the adjective pieces the app makes end in い or え after a stem, or are だりい.
+18. Row 58: line 897, `modernPiece`, ConditionalsBoundaryMutator, index 786: excluded. Excluded. Each token starts and ends at `origins` of a letter, which is where a letter or a pair of the old spelling starts, or at the end. A pair's change is its second letter, so it is never there. A changed ひ, ふ or へ makes one letter, so it is at a token edge only if a token starts on it, and line 891 returns null first. Measured too: 709,731 generated old-kana lines, 0 read otherwise, and an instrumented copy saw the edge 0 times in 384,294 checks.
+19. Row 59: line 897, `modernPiece`, ConditionalsBoundaryMutator, index 793: excluded. Excluded, for the same reason as row 58, at the token's other edge.
 
 ## Rows with no verdict
-
-### Readings.kt
-
-12. Row 12: line 989, `spelled`, NegateConditionalsMutator, index 195. Changes only a word spelled with ぢ for じ. 21 made-up and dictionary words tried with UniDic; none read otherwise.
-13. Row 13: line 989, `spelled`, NegateConditionalsMutator, index 198. The same as row 12, for the other side of the same condition.
-14. Row 27: line 1230, `getUnreadKatakana`, ConditionalsBoundaryMutator, index 37. Drops ァ from the katakana an unread piece can hold. The pieces swap, but the line reads the same for every line tried.
-15. Row 28: line 1230, `getUnreadKatakana`, ConditionalsBoundaryMutator, index 40. Adds ・ to that katakana. The same: the pieces swap and the line reads the same.
-16. Row 29: line 1871, `classical`, ConditionalsBoundaryMutator, index 268. A boundary in reading classical endings. No line found that reaches it with the two sides apart.
-17. Row 30: line 1989, `stemOfVerb`, ConditionalsBoundaryMutator, index 12. A boundary in finding a verb stem. No line found that reaches it with the two sides apart.
-18. Row 58: line 899, `modernPiece`, ConditionalsBoundaryMutator, index 558. A boundary in the old kana a word is read in today. No line found with the two sides apart.
-19. Row 59: line 899, `modernPiece`, ConditionalsBoundaryMutator, index 551. The same as row 58, for its other boundary.
 
 ### ExactMatcher.kt
 

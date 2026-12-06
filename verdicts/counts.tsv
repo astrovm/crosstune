@@ -21,7 +21,7 @@ PlayerScreen	9	3	5	0	1	0	0
 Practice	54	32	9	5	0	8	0
 PracticeList	23	5	8	8	2	0	0
 PracticeScreen	73	21	28	14	5	5	0
-Readings	59	19	15	0	17	0	8
+Readings	59	19	19	0	21	0	0
 ServiceApis	11	4	7	0	0	0	0
 SettingsScreen	175	2	13	105	3	52	0
 ShazamSignature	2	0	0	0	2	0	0
@@ -29,4 +29,4 @@ SongNames	9	4	4	1	0	0	0
 SungReadings	9	1	4	2	0	2	0
 SungTiming	15	6	0	4	5	0	0
 SungWords	25	4	17	3	1	0	0
-TOTAL	1607	372	347	527	135	180	46
+TOTAL	1607	372	351	527	139	180	38
