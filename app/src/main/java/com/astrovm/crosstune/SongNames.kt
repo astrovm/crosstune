@@ -36,16 +36,17 @@ internal object SongNames {
      * video's title has it, "Despacito ft. Daddy Yankee", though not "6 ft. Under", up to the spaces before the next tag
      * or the end. Read in code as the pattern `\s*[(\[]\s*(?:feat|ft|featuring)\b[^()\[\]]*[)\]]|(?<!\d)\s+(?:feat\.?|ft\.?|
      * featuring)\s+[^()\[\]]*?(?=\s*[(\[]|$)` read it, from the left, as that pattern read on to the next bracket from
-     * each place, and took time squared on a long title.
+     * each place, and took time squared on a long title. A guest marked in wide letters, "ｆｅａｔ．" or "（feat. Guest）",
+     * is cut too (Issue #1471), and what's left is as written.
      */
-    fun withoutFeaturing(title: String): String = CutTitle(title).apply { cutEach(CutTitle.ALL) { at, word -> guestEnd(this, at, word) } }.toString()
+    fun withoutFeaturing(title: String): String = withoutGuestsIn(title, credit = false)
 
-    /**
-     * [credit] without its guests, as [withoutFeaturing], but a credit has no feet: "112 feat. Guest" is 112's. A guest
-     * marked in wide letters, "ｆｅａｔ．" or "（ｆｅａｔ． Guest）", is cut too (Issue #1430), and what's left is as written.
-     */
-    fun withoutGuests(credit: String): String =
-        CutTitle(guestBracketsOnly(credit, eachNarrow(credit))).apply { cutEach(CutTitle.ALL) { at, word -> guestEnd(this, at, word, credit = true) } }.keptOf(credit)
+    /** [credit] without its guests, as [withoutFeaturing], but a credit has no feet: "112 feat. Guest" is 112's (Issue #1430). */
+    fun withoutGuests(credit: String): String = withoutGuestsIn(credit, credit = true)
+
+    /** [text] without its guests, read [eachNarrow] and cut as written: a [credit]'s or a title's. */
+    private fun withoutGuestsIn(text: String, credit: Boolean): String =
+        CutTitle(guestBracketsOnly(text, eachNarrow(text))).apply { cutEach(CutTitle.ALL) { at, word -> guestEnd(this, at, word, credit) } }.keptOf(text)
 
     /**
      * [text] with each letter as NFKC reads it alone, where that is one letter: a wide "ｆｅａｔ．" as "feat.", "（" as "(",
@@ -91,7 +92,7 @@ internal object SongNames {
     }
 
     /** Where a guest from [at] in [title] ends, [word] being where the spaces from there end, or null. */
-    private fun guestEnd(title: CutTitle, at: Int, word: Int, credit: Boolean = false): Int? =
+    private fun guestEnd(title: CutTitle, at: Int, word: Int, credit: Boolean): Int? =
         guestInBrackets(title, word) ?: if (word > at) guestWrittenOut(title, at, word, credit) else null
 
     /** "(feat. A)", at [open]: where it ends, or null. */
@@ -288,7 +289,7 @@ internal object SongNames {
         // "Song - 2012 Remaster (Mono)" has two, and a title that's only a tag is left as it is.
         while (true) {
             val pass = cut.cuts
-            cut.cutEach(guestsSince) { at, word -> guestEnd(cut, at, word) }
+            cut.cutEach(guestsSince) { at, word -> guestEnd(cut, at, word, credit = false) }
             guestsSince = pass
             val marks = cut.cuts
             cut.cutEach(marksSince) { at, mark -> markEnd(cut, at, mark) }

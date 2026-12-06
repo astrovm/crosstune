@@ -7,6 +7,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.zip.GZIPInputStream
 
 /** The edges of comparing names: Android versions that can't write kanji as China does, names with no letters, and credits that hold each other. Runs under Robolectric for the Android version. */
 @RunWith(RobolectricTestRunner::class)
@@ -346,6 +347,31 @@ class SongNamesEdgesTest {
         // What follows a cut guest stays.
         assertEquals("Fake Band & Real Duo", SongNames.withoutGuests("Fake Band （feat. Corvo） & Real Duo"))
         assertEquals("Fake Band & Real Duo", SongNames.withoutGuests("Fake Band (feat. Corvo) & Real Duo"))
+    }
+
+    @Test
+    fun aTitlesGuestMarkedInWideLettersIsCutAsInPlainOnes() {
+        // Issue #1471: a title reads wide markers and brackets as a credit does, and keeps what's left as written.
+        assertEquals("Fake Song", SongNames.withoutFeaturing("Fake Song（feat. Corvo）"))
+        assertEquals("Fake Song", SongNames.withoutFeaturing("Fake Song （ｆｅａｔ． Corvo）"))
+        assertEquals("Fake Song", SongNames.withoutFeaturing("Fake Song ｆｔ． Corvo"))
+        assertEquals("Fake Song (Live)", SongNames.withoutFeaturing("Fake Song （ｆｅａｔ． Corvo） (Live)"))
+        assertEquals("Ｆａｋｅ Ｓｏｎｇ（Live）", SongNames.withoutFeaturing("Ｆａｋｅ Ｓｏｎｇ（Live） ｆｅａｔ． Corvo"))
+        // A wide bracket that opens no guest stays, and one after the marker is the guest's.
+        assertEquals("Fake Song（Live）", SongNames.withoutFeaturing("Fake Song（Live）"))
+        assertEquals("Fake Song", SongNames.withoutFeaturing("Fake Song feat. 나비（NAVi）"))
+        // A title still has feet, in wide digits too.
+        assertEquals("Song ２ ｆｔ． Under", SongNames.withoutFeaturing("Song ２ ｆｔ． Under"))
+        assertEquals("Song 2 ft. Under", SongNames.withoutFeaturing("Song 2 ft. Under"))
+    }
+
+    @Test
+    fun theWideGuestYouTubeMusicListedIsCut() {
+        // The one real wide-bracketed guest in the committed matcher data.
+        val page = GZIPInputStream(checkNotNull(javaClass.getResourceAsStream("/matcher/lemon-ja.json.gz"))).bufferedReader().readText()
+        val title = "LEMON（feat. 重音テト）"
+        assertTrue(page.contains("\"text\":\"$title\""))
+        assertEquals("LEMON", SongNames.withoutFeaturing(title))
     }
 
     @Test
