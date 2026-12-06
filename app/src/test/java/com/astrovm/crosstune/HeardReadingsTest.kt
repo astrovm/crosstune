@@ -42,6 +42,29 @@ class HeardReadingsTest {
     }
 
     @Test
+    fun theEdgeKanaOfTheSyllabaryAreNotParticlesAndAConjugationMustFit() {
+        for (suffix in listOf("ぁ", "ゖ")) {
+            assertTrue(table.candidates(tomorrow.copy(parts = listOf(Ruby("明日", "あした"), Ruby(suffix))), emptyList()).isEmpty())
+        }
+        val impossible = tomorrow.copy(parts = listOf(Ruby("開", "ひら"), Ruby("う")))
+        assertTrue(table.candidates(impossible, emptyList()).isEmpty())
+        val emptyPart = tomorrow.copy(parts = listOf(Ruby("", "と")) + tomorrow.parts)
+        assertEquals("あした", table.candidates(emptyPart, emptyList()).single().before)
+    }
+
+    @Test
+    fun onlyANonemptySpanThatStillMatchesTheRenderedPartsCanChange() {
+        val line = Readings.readAs(listOf(Ruby("空", "そら"), Ruby("明日", "あした")))
+        val alternative = table.candidates(line, emptyList()).single()
+        assertEquals(1, alternative.start)
+        assertEquals(listOf("空あした", "空あす"), alternative.prompts("空明日"))
+        val empty = HeardReading(0, 0, "", "", "あす")
+        assertEquals(listOf(line), withHeardReadings(listOf(line), listOf(empty), emptyList()))
+        val inconsistent = HeardReadingPlan(listOf("空明日", "空"), listOf(tomorrow), emptyList(), emptyList(), table)
+        assertNull(inconsistent.inWindow(listOf(LyricLine(0, "空明日", endMs = 1), LyricLine(1, "空", endMs = 2)), 0, 2))
+    }
+
+    @Test
     fun laterOccurrenceAddsItsEvidenceAndDoesNotScoreSilenceAgain() {
         val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
         val first = checkNotNull(plan.inWindow(timed, 0, 20_000))
@@ -92,6 +115,34 @@ class HeardReadingsTest {
     }
 
     @Test
+    fun completeWindowsIncludeTheirFirstStartAndLastEndButNotTheNextStart() {
+        val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
+        val backToBack = listOf(LyricLine(2_000, lines[0]), LyricLine(4_000, lines[1], endMs = 4_000))
+        assertNull(plan.inWindow(backToBack, 2_000, 3_999))
+        assertEquals(0, plan.inWindow(backToBack, 2_000, 4_000)?.queries?.single()?.line)
+        assertNull(plan.inWindow(backToBack, 2_001, 4_000))
+        val last = listOf(LyricLine(0, lines[0], endMs = 1), LyricLine(4_000, lines[1]))
+        assertNull(plan.inWindow(last, 4_000, 13_999))
+        assertEquals(1, plan.inWindow(last, 4_000, 14_000)?.queries?.single()?.line)
+    }
+
+    @Test
+    fun theSilencePriorDiscountsTheReadingTheModelAlreadyPrefersWithoutSound() {
+        val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
+        val first = checkNotNull(plan.inWindow(timed, 0, 20_000))
+        val invalidAudio = checkNotNull(first.decode { _, silence ->
+            if (silence) floatArrayOf(-20f, -20f) else floatArrayOf(-20f, Float.POSITIVE_INFINITY)
+        })
+        assertTrue(plan.heard(invalidAudio).isEmpty())
+        val invalidSilence = checkNotNull(first.decode { _, silence ->
+            if (silence) floatArrayOf(-20f, Float.NEGATIVE_INFINITY) else floatArrayOf(-20f, -20f)
+        })
+        assertTrue(plan.heard(invalidSilence).isEmpty())
+        val referenceOnly = checkNotNull(first.decode { _, silence -> if (silence) floatArrayOf(-20f, -40f) else floatArrayOf(-20f, -20f) })
+        assertEquals(lines.indices.map { HeardReading(it, 0, "明日", "あした", "あす") }, plan.heard(referenceOnly))
+    }
+
+    @Test
     fun humanRubyWinsEvenWhenItAgreesAndKeepsOtherWordsOnTheSameLine() {
         val line = Readings.readAs(tomorrow.parts + listOf(Ruby(" "), Ruby("身体", "しんたい")))
         val reading = HeardReading(0, 0, "明日", "あした", "あす")
@@ -103,6 +154,18 @@ class HeardReadingsTest {
         val fromLyrics = tomorrow.copy(parts = listOf(Ruby("明日", "あした", Reader.LYRICS), Ruby("を")))
         assertEquals(listOf(fromLyrics), withHeardReadings(listOf(fromLyrics), listOf(reading), emptyList()))
         assertEquals(listOf(tomorrow), withHeardReadings(listOf(tomorrow), listOf(reading.copy(before = "みょうにち")), emptyList()))
+    }
+
+    @Test
+    fun humanRubyProtectsRepeatsAndDoesNotCoverTheKanjiNextToThem() {
+        val line = Readings.readAs(listOf(Ruby("明日", "あした"), Ruby("身体", "しんたい"), Ruby("明日", "あした")))
+        val human = listOf(ReadingFix(0, "明日", "あした", Reader.SUNG))
+        val word = table.candidates(line, listOf("明日")).single()
+        assertEquals(2, word.start)
+        assertEquals("身体", word.text)
+        val attempts = listOf(HeardReading(0, 2, "身体", "しんたい", "からだ"), HeardReading(0, 4, "明日", "あした", "あす"))
+        assertEquals(listOf(Ruby("明日", "あした"), Ruby("身体", "からだ", Reader.HEARD), Ruby("明日", "あした")),
+            withHeardReadings(listOf(line), attempts, human).single().parts)
     }
 
     @Test

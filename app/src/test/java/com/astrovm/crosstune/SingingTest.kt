@@ -105,6 +105,7 @@ class SingingTest {
         prefs().edit().clear().putBoolean("setup_complete", true).putString("default_target", "YOUTUBE_MUSIC").putBoolean("links_in_crosstune", false).putBoolean("play_right_away", false).putBoolean("visuals", false).commit()
         File(app.cacheDir, "lookups.json").delete()
         File(app.cacheDir, "lyrics.json").delete()
+        File(app.cacheDir, "heard_readings.json").delete()
         lyricsTimedFor(null)
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
     }
@@ -2651,7 +2652,7 @@ class SingingTest {
         lines = listOf("明日を待つ", "夜空の星を数える", "明るい朝が来た", "静かな川を渡る")
         val times = listOf(3, 6, 9, 12)
         lyricsTimedFor(seconds = 40, times = times)
-        singing.answer = { sungAt(times, List(times.size) { 0L }) }
+        singing.answer = { sungAt(times, List(times.size) { 700L }) }
         singing.score = ReadingScorer { texts, silence ->
             texts.map { if (silence || "あすを待つ" !in it) -35f else -10f }.toFloatArray()
         }
@@ -2663,6 +2664,12 @@ class SingingTest {
             model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == Ruby("明日", "あす", Reader.HEARD)
         }
         composeRule.onNodeWithText("明日を待つ", substring = true).assertExists()
+        singing.score = null
+        composeRule.runOnIdle { model().dismissLyrics() }
+        composeRule.runOnIdle { model().showLyrics() }
+        waitUntil {
+            model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == Ruby("明日", "あす", Reader.HEARD)
+        }
     }
 
     /** Hears what a test gives it. */
