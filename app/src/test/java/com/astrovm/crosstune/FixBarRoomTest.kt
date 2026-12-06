@@ -1,0 +1,210 @@
+package com.astrovm.crosstune
+
+import android.app.Activity
+import android.content.ContextWrapper
+import android.view.View
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * The bar of things to fix, pinned at the bottom of the main screen, never takes the page's room:
+ * in a window too short for it, as a Pixel 8 made 200 dp wide (444 dp tall) at the biggest font,
+ * it goes to the top of the page and scrolls with it, so Recent can still be reached.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "en-w200dp-h444dp", fontScale = 2f)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class FixBarRoomTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val url = "https://open.spotify.com/track/1234"
+    private val link = MusicLink(MusicService.SPOTIFY, ItemType.TRACK, url, url)
+
+    /** Everything broken that can be: apps in the way, links, following and the reminder's minute, with no Shizuku; a song playing, and one in Recent. */
+    private val allBroken = UiState(
+        systemStateKnown = true,
+        intercepted = setOf(MusicService.SPOTIFY, MusicService.YOUTUBE_MUSIC),
+        unapprovedHosts = mapOf(MusicService.SPOTIFY to listOf("open.spotify.com")),
+        blockingApps = setOf(LinkApp("com.spotify.music", "Spotify"), LinkApp("com.google.android.apps.youtube.music", "YouTube Music")),
+        reminder = Reminder(minute = 20 * 60, on = true, exact = false),
+        playingNow = NowPlaying(MusicMetadata("Other Fake Song", "Other Fake Band"), null),
+        history = listOf(HistoryEntry(link, MusicMetadata("Fake Song", "Fake Band")))
+    )
+
+    /** [state] drawn edge to edge, under a 24 dp status bar and a 24 dp gesture bar, as on the emulator. */
+    private lateinit var inputModes: InputModeManager
+
+    private fun show(state: UiState) = show(mutableStateOf(state))
+
+    private fun show(state: State<UiState>) {
+        lateinit var view: View
+        compose.setContent {
+            view = LocalView.current
+            inputModes = LocalInputModeManager.current
+            CrosstuneTheme { CrosstuneScreen(state.value, ScreenActions()) }
+        }
+        compose.runOnIdle {
+            var context = view.context
+            while (context !is Activity) context = (context as ContextWrapper).baseContext
+            WindowCompat.setDecorFitsSystemWindows(context.window, false)
+            val insets = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 24, 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 24))
+                .build()
+            ViewCompat.dispatchApplyWindowInsets(context.window.decorView, insets)
+        }
+        compose.waitForIdle()
+    }
+
+    private fun recentSong() = compose.onNode(hasText("Fake Song") and hasClickAction())
+
+    private fun fixBar() = compose.onNodeWithTag(FIX_BAR_TAG)
+
+    private fun bounds(node: SemanticsNodeInteraction): Rect = node.fetchSemanticsNode().boundsInRoot
+
+    /** Shown whole: what's on screen of it, clipped by the page, is as tall as it is. */
+    private fun assertWhole(node: SemanticsNodeInteraction, what: String) {
+        node.assertIsDisplayed()
+        val shown = node.fetchSemanticsNode()
+        assertEquals("$what shows ${shown.boundsInRoot} of ${shown.size.height} px", shown.size.height.toFloat(), shown.boundsInRoot.height, 0.5f)
+    }
+
+    /** The page's scrolling column, which the bar is inside once it's in the page. */
+    private fun page(): Rect = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).fetchSemanticsNode().boundsInRoot
+
+    @Test
+    fun atTheBiggestFontInANarrowWindowRecentCanBeScrolledTo() {
+        show(allBroken)
+        // What's broken is still the first thing in sight.
+        assertWhole(fixBar(), "Things to fix")
+        recentSong().performScrollTo()
+        compose.waitForIdle()
+        assertWhole(recentSong(), "The first song in Recent")
+    }
+
+    @Test
+    fun inThePageTheBarIsAtTheTopOverTheLinkField() {
+        show(allBroken)
+        val field = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText))
+        assertTrue("${bounds(fixBar())} over ${bounds(field)}", bounds(fixBar()).bottom <= bounds(field).top)
+        assertTrue(bounds(fixBar()).top >= page().top)
+        // It still opens the list of things to fix.
+        fixBar().assert(hasClickAction())
+    }
+
+    @Test
+    fun withNothingPlayingInANarrowWindowRecentCanBeScrolledTo() {
+        show(allBroken.copy(playingNow = null))
+        assertWhole(fixBar(), "Things to fix")
+        recentSong().performScrollTo()
+        compose.waitForIdle()
+        assertWhole(recentSong(), "The first song in Recent")
+    }
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h914dp", fontScale = 1f)
+    fun atANormalSizeTheBarStaysPinnedOverWhatsPlaying() {
+        show(allBroken)
+        val playing = bounds(compose.onNodeWithTag(NOW_PLAYING_TAG))
+        // As on main: just over the bar of what's playing, and not in the page.
+        assertEquals(playing.top - 8f, bounds(fixBar()).bottom, 0.5f)
+        assertTrue(bounds(fixBar()).top >= page().bottom)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w200dp-h800dp", fontScale = 2f)
+    fun inATallNarrowWindowTheBarStaysPinned() {
+        show(allBroken)
+        val playing = bounds(compose.onNodeWithTag(NOW_PLAYING_TAG))
+        assertEquals(playing.top - 8f, bounds(fixBar()).bottom, 0.5f)
+        recentSong().performScrollTo()
+        assertWhole(recentSong(), "The first song in Recent")
+    }
+
+    @Test
+    fun theBarLeavesThePageOnceItsFixed() {
+        val state = mutableStateOf(allBroken)
+        show(state)
+        assertTrue(bounds(fixBar()).bottom <= page().bottom)
+        state.value = allBroken.copy(intercepted = emptySet(), canFollowApps = true, reminder = Reminder())
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithTag(FIX_BAR_TAG).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun onATvTheRemoteGoesDownThroughTheBarToRecent() {
+        show(allBroken.copy(phone = Phone.TV, playingNow = null))
+        // As a remote does, so the buttons take focus.
+        compose.runOnIdle { inputModes.requestInputMode(InputMode.Keyboard) }
+        val settings = compose.onNode(hasContentDescription("Settings"))
+        settings.requestFocus()
+        var passedTheBar = false
+        // Down from the top bar, the bar of things to fix, then the field and its buttons, then Recent.
+        repeat(12) {
+            if (recentSongFocused()) return@repeat
+            compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
+            compose.waitForIdle()
+            if (fixBar().fetchSemanticsNode().config.getOrElse(SemanticsProperties.Focused) { false }) passedTheBar = true
+        }
+        assertTrue("The remote went through Things to fix", passedTheBar)
+        assertTrue("The remote reached Recent", recentSongFocused())
+        assertWhole(recentSong(), "The first song in Recent")
+        assertFalse(settings.fetchSemanticsNode().config.getOrElse(SemanticsProperties.Focused) { false })
+    }
+
+    private fun recentSongFocused() = recentSong().fetchSemanticsNode().config.getOrElse(SemanticsProperties.Focused) { false }
+
+    @Test
+    fun theBarGoesInThePageWhenPinnedItLeavesItUnderAThirdOfTheWindow() {
+        // Pinned, the page's room is what it has.
+        assertEquals(false, fixBarInPage(page = 300, window = 900, bar = 100, under = 24, inPage = false))
+        assertEquals(true, fixBarInPage(page = 299, window = 900, bar = 100, under = 24, inPage = false))
+        // In the page, the room it would take pinned comes off, with the navigation bar under it.
+        assertEquals(false, fixBarInPage(page = 424, window = 900, bar = 100, under = 24, inPage = true))
+        assertEquals(true, fixBarInPage(page = 423, window = 900, bar = 100, under = 24, inPage = true))
+        assertEquals(false, fixBarInPage(page = 400, window = 900, bar = 100, under = 0, inPage = true))
+        assertEquals(true, fixBarInPage(page = 399, window = 900, bar = 100, under = 0, inPage = true))
+        // Before the bar is laid out, nothing moves.
+        assertNull(fixBarInPage(page = 0, window = 900, bar = 0, under = 0, inPage = false))
+        assertEquals(true, fixBarInPage(page = 0, window = 900, bar = 1, under = 0, inPage = false))
+    }
+}
