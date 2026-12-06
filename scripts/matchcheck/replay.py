@@ -169,6 +169,25 @@ def same_version(title, name, album=""):
     return bool(version) and version <= words(name) | words(album)
 
 
+# The scripts ExactMatcher.leadsInOneScript tells names apart by, as Unicode names them. A letter of none of these, as "ー",
+# which Unicode counts as shared by kana, counts as no script, and a name with none is read as Latin.
+SCRIPTS = {"LATIN", "CJK", "HIRAGANA", "KATAKANA", "HANGUL", "CYRILLIC", "GREEK", "ARABIC", "HEBREW", "THAI", "DEVANAGARI"}
+
+
+def scripts(names):
+    """The scripts [names] are written in, as ExactMatcher.leadsInOneScript reads them."""
+    def script(letter):
+        first = unicodedata.name(letter, "").replace("HALFWIDTH ", "").replace("FULLWIDTH ", "").split(" ")[0]
+        return first if first in SCRIPTS else None
+    return {s for name in names for s in ({script(c) for c in name if c.isalpha()} - {None} or {"LATIN"})}
+
+
+def leads_in_one_script(one, other):
+    """ExactMatcher.leadsInOneScript: some name of [one] and of [other] is in the same script, so they can be told apart."""
+    ours, theirs = scripts(one), scripts(other)
+    return not ours or not theirs or bool(ours & theirs)
+
+
 def whole_credit(artist, credits):
     """ExactMatcher.wholeCredit: [artist] before its guests as one name, when one of [credits], of results that are the
     song, is all of it before theirs, as a row credited "AC/DC" says it's one band (Issue #1474). Else None, and for no
@@ -236,7 +255,10 @@ def right_ids(song, results, videos):
     whole = whole_credit(song["artist"], evidence)
 
     def by_whole(row):
-        return whole is None or whole_name(whole) in credited(row["details"][0], whole)
+        # As ExactMatcher.byWholeCredit: a credit whose leads are in another script, "リード feat. Guest" for "Lead", may be
+        # all of it written another way, so it stays.
+        credit = row["details"][0]
+        return whole is None or whole_name(whole) in credited(credit, whole) or not leads_in_one_script(credited(without_guests(credit)), {whole_name(whole)})
 
     # Checked by eye, it's the song, whatever its name says: "(Directors Edit Version)" for "(Director's Edit Version)".
     ids = {r["id"] for r in results if r["id"] and as_long(r, song, SONG_LENGTH_MS) and (

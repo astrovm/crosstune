@@ -5194,6 +5194,17 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aDuetCreditedToTheLeadInAnotherScriptStaysBesideOneByTheLeadAlone() {
+        // "リード" may be "Lead" written another way, so it can't be told to be a part of the credit: the duet stays first,
+        // as on main, though "Lead" alone says the lead is one name.
+        respond(
+            """{"data":[{"title":"Song","link":"https://www.deezer.com/track/1","artist":{"name":"リード feat. Guest"},"duration":180},
+                {"title":"Song","link":"https://www.deezer.com/track/2","artist":{"name":"Lead"},"duration":180}]}"""
+        )
+        assertEquals("https://www.deezer.com/track/1", find(MusicService.DEEZER, MusicMetadata("Song", "Lead Feat. Guest", lengthMs = 180_000)))
+    }
+
+    @Test
     fun aSongByAcDcWithAGuestRulesOutOneByDcOnDeezer() {
         // The credit before its guest is the one name: "AC/DC" with a guest says it's one band, as "AC/DC" alone does.
         respond(

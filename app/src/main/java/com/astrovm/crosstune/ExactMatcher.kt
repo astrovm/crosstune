@@ -2933,10 +2933,14 @@ internal class ExactMatcher(
         whole != null && SongNames.artists(credit).any(SongNames.artists(metadata.artist)::contains) &&
             SongNames.wholeArtist(whole) !in SongNames.artists(credit, whole)
 
-    /** Of [found], those whose [artist] holds all of [whole], when it's one name. Then a "DC"'s song of the same name is no "AC/DC" song. */
+    /**
+     * Of [found], those whose [artist] holds all of [whole], when it's one name. Then a "DC"'s song of the same name is no
+     * "AC/DC" song. One whose leads are in another script, "リード feat. Guest" for "Lead", may be all of it written another
+     * way, so it can't be told to be a part: it stays, as on main.
+     */
     private fun <T> byWholeCredit(found: List<T>, whole: String?, artist: (T) -> String): List<T> {
         val name = SongNames.wholeArtist(whole ?: return found)
-        return found.filter { name in SongNames.artists(artist(it), whole) }
+        return found.filter { name in SongNames.artists(artist(it), whole) || !leadsInOneScript(leadArtists(artist(it)), setOf(name)) }
     }
 
     /**

@@ -328,6 +328,20 @@ class RightIdsTest(unittest.TestCase):
         self.assertEqual(["acdc0000000"], replay.right_ids({"title": "Song", "artist": "AC/DC feat. Guest", "native": []}, [dc, acdc], []))
         self.assertEqual("AC/DC", replay.whole_credit("AC/DC ft. Guest", ["AC/DC featuring Guest"]))
 
+    def test_a_duet_credited_to_the_lead_in_another_script_stays_right(self):
+        # As ExactMatcher.byWholeCredit: "リード" may be "Lead" written another way, so it isn't ruled out as a part of the
+        # credit, though "Lead" alone says the lead is one name; "Other", in the same script, is.
+        def result(row_id, credit):
+            return {"id": row_id, "name": "Song", "details": [credit, "Album", "3:00"]}
+
+        song = {"title": "Song", "artist": "Lead Feat. Guest", "native": []}
+        duet, lead, other = result("duet0000000", "リード feat. Guest"), result("lead0000000", "Lead"), result("other000000", "Other feat. Guest")
+        self.assertEqual(["duet0000000", "lead0000000"], replay.right_ids(song, [duet, lead, other], []))
+        self.assertEqual({"KATAKANA"}, replay.scripts({"リード"}))
+        self.assertEqual({"LATIN"}, replay.scripts({"112", "ｌｅａｄ"}))
+        self.assertEqual({"CJK", "HIRAGANA"}, replay.scripts({"米津", "よねづ"}))
+        self.assertTrue(replay.leads_in_one_script(set(), {"lead"}))
+
     def test_a_whole_name_is_read_as_the_rule_compares_names(self):
         # As SongNames.artists(credit, whole): accents, case and spaces aside, and only on a name's bounds.
         self.assertEqual({"acdc", "guest", "acdcguest"}, replay.credited("AC/DC & Guest", "ÁC/DC"))
