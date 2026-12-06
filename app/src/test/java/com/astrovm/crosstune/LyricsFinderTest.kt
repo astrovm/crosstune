@@ -1790,6 +1790,51 @@ class LyricsFinderTest {
             FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else """{"results":[]}""")
         }
 
+    private fun netEaseSpellingLines(lrc: String, vararg yrc: String) {
+        val stamped = yrc.mapIndexed { index, line ->
+            val start = 10_000 + index * 4_000
+            "[$start,3000]" + line.split(' ').mapIndexed { word, text -> "(${start + word * 300},300,0)$text" }.joinToString(" ")
+        }.joinToString("\n")
+        netEaseLostAccents(stamped, lrc)
+    }
+
+    @Test
+    fun netEaseSpellsTheSameWordPlainOrAccentedWhereItIsSung() {
+        netEaseSpellingLines("[00:10.00]Si llamas voy\n[00:14.00]Hoy digo que sí", "Si llamas voy", "Hoy digo que si")
+        assertEquals("Si llamas voy\nHoy digo que sí", words(song))
+    }
+
+    @Test
+    fun netEaseTakesTheAccentFromItsOwnPlaceInTheLine() {
+        netEaseSpellingLines("[00:10.00]Por acá está la llave, y ésta la llevo", "Por aca esta la llave, y esta la llevo")
+        val found = found(song) as Lyrics.Found
+        assertEquals("Por acá está la llave, y ésta la llevo", found.words)
+        assertEquals(TimedWord(10_600, "está "), found.lines.single().words[2])
+        assertEquals(TimedWord(11_800, "ésta "), found.lines.single().words[6])
+    }
+
+    @Test
+    fun netEasePairsSungWordsAcrossDifferentLineBreaks() {
+        // The two copies split the same words in different places. The accent stays with its word, not its line.
+        netEaseSpellingLines(
+            "[00:10.00]Si cae la\n[00:14.00]noche digo sí al viento",
+            "Si cae la noche digo", "si", "al viento"
+        )
+        val found = found(song) as Lyrics.Found
+        assertEquals("Si cae la noche digo\nsí\nal viento", found.words)
+        assertEquals(listOf(TimedWord(14_000, "sí")), found.lines[1].words)
+    }
+
+    @Test
+    fun netEaseKeepsItsWordWhenLinesWithTheSameNeighborsDisagree() {
+        // One line supplies the only accented spelling in the song, but the other fits just as well.
+        netEaseSpellingLines(
+            "[00:10.00]Je garde le côté ce soir\n[00:14.00]Je garde le code ce soir\n[00:18.00]Je garde le coffre ce soir",
+            "Je garde le cote ce soir"
+        )
+        assertEquals("Je garde le cote ce soir", words(song))
+    }
+
     @Test
     fun wordsNetEaseTimesWordByWordAreSpelledAsItsLinesSpellThem() {
         netEaseLostAccents()
@@ -1799,8 +1844,7 @@ class LyricsFinderTest {
             listOf(TimedWord(10_000, "Aquí "), TimedWord(10_600, "estoy, "), TimedWord(11_200, "niño")),
             found.lines.first().words
         )
-        // "si" stays, as the song sings "Si" too; "esta" stays, as it can be "está" or "ésta".
-        assertEquals("Aquí estoy, niño\nLa canción, MAMÁ\nSi me ves, si\nEsta o esta", found.words)
+        assertEquals("Aquí estoy, niño\nLa canción, MAMÁ\nSi me ves, sí\nEstá o ésta", found.words)
         assertEquals(found.words, found.lines.joinToString("\n") { it.text })
         assertEquals(listOf(10_000L, 14_000L, 18_000L, 22_000L), found.lines.map { it.timeMs })
 
@@ -1893,9 +1937,10 @@ class LyricsFinderTest {
             val cache = LookupCache(file, Dispatchers.Unconfined)
             val finder = LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = cache)
             runBlocking {
-                // NetEase's, kept twice for the recording, as an app updated over two versions keeps them.
+                // NetEase's, kept over several app updates, including the last spelling fix.
                 cache.put("17\u0000${RecordingKey.of(song)}", """{"words":"Older words","lines":[],"source":"netease"}""")
                 cache.put("18\u0000${RecordingKey.of(song)}", """{"words":"Old words","lines":[],"source":"netease"}""")
+                cache.put("20\u0000${RecordingKey.of(song)}", """{"words":"Last words","lines":[],"source":"netease"}""")
                 assertEquals(Lyrics.Instrumental, finder.lyricsOf(song))
                 val online = fake.handler
                 fake.handler = { throw IOException("offline") }
@@ -1939,6 +1984,31 @@ class LyricsFinderTest {
                 assertEquals(Lyrics.Found("Kept words", source = LyricsFinder.LRCLIB), finder.lyricsOf(other))
                 assertEquals(Lyrics.Found("Kept too", source = LyricsFinder.LRCLIB), finder.lyricsOf(instrumental))
                 assertEquals(asked, fake.requestedUrls.size)
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun netEaseWordsKeptBeforeTheyWerePairedAreLookedUpAgain() {
+        netEaseLostAccents()
+        val file = File.createTempFile("old-spellings", ".json").apply { deleteOnExit() }
+        try {
+            val cache = LookupCache(file, Dispatchers.Unconfined)
+            val finder = LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = cache)
+            runBlocking {
+                val online = fake.handler
+                val album = song.copy(album = "Song (Instrumental)")
+                for ((recording, version) in listOf(song to 20, album to 21)) {
+                    val key = "$version\u0000${RecordingKey.of(recording)}"
+                    cache.put(key, """{"words":"Offline words","lines":[],"source":"netease"}""")
+                    fake.handler = { throw IOException("offline") }
+                    assertEquals(Lyrics.Found("Offline words", source = LyricsFinder.NETEASE), finder.lyricsOf(recording))
+                    fake.handler = online
+                    val new = finder.lyricsOf(recording) as Lyrics.Found
+                    assertEquals("Si me ves, sí", new.lines[2].text)
+                }
             }
         } finally {
             file.delete()

@@ -330,32 +330,97 @@ private fun List<LyricLine>.withoutOpeningMoments(): List<LyricLine> =
 private const val MOMENT_MS_A_WORD = 150L
 
 /**
- * NetEase's word-by-word lines with the letters it lost put back from [lrc], its same lines timed a line at a time.
- * On some songs its word-by-word words have no accented letter at all: "aqu" or "aqui" for the "aquí" its lines have
- * (report 190). A word takes [lrc]'s spelling only when it's the one spelling there it can be, and [lrc] never
- * writes the word as it's written here, as a song can sing both "si" and "sí". Words that kept an accented letter
- * lost none, and stay as they are. So does a word timed in pieces, as a syllable at a time, as which piece a letter
- * goes in can't be told.
+ * NetEase's word-by-word lines with the letters it lost put back from [lrc], its lyrics timed a line at a time.
+ * Match by the words beside each spelling, as the line breaks can differ. Without that context, use an accented
+ * spelling only if the song never uses another possible spelling. Lyrics that kept an accent stay as they are.
  */
 private fun List<LyricLine>.withLettersOf(lrc: List<String>): List<LyricLine> {
     if (any { line -> line.text.any { isLostLetter(it) || isMark(it) } }) return this
-    val written = lrc.flatMap { line -> spelled.matchesIn(Normalizer.normalize(line, Normalizer.Form.NFC)).map { it.value.lowercase() }.toList() }.toSet()
-    val spellings = written.filter { word -> word.any(::isLostLetter) }
-        .flatMap { word -> listOf(word.filterNot(::isLostLetter), withoutMarks(word).filterNot(::isLostLetter)).distinct().map { it to word } }
-        .groupBy({ it.first }, { it.second })
-    fun spelling(word: String) = word.lowercase().let { lower -> spellings[lower]?.singleOrNull()?.takeIf { lower !in written } }?.inCaseOf(word)
-    return map { line -> line.respelled(::spelling) }
+    val sung = lrc.flatMap { line -> spelled.matchesIn(Normalizer.normalize(line, Normalizer.Form.NFC)).map { it.value.lowercase() }.toList() }
+    val forms = sung.distinct().associateWith(::netEaseSpellings)
+    val accented = forms.flatMap { (word, variants) -> variants.filter { it != word }.map { it to word } }.groupBy({ it.first }, { it.second })
+    if (accented.isEmpty()) return this
+    val places = NetEaseSpellingPlaces(sung, forms, accented)
+    val matches = map { spelled.matchesIn(it.text).toList() }
+    val words = matches.flatten().map { it.value.lowercase() }
+    var at = 0
+    return mapIndexed { index, line ->
+        val repairs = buildMap {
+            for (match in matches[index]) {
+                val spelling = places.accentAt(words, at++)
+                if (spelling != null) put(match.range, spelling.inCaseOf(match.value))
+            }
+        }
+        line.respelled(repairs)
+    }
 }
 
-/** This line with each whole word spelled as [spelling] says, where it says; a word split over timed pieces, as syllables are, stays as it is. */
-private fun LyricLine.respelled(spelling: (String) -> String?): LyricLine {
-    val joined = words.joinToString("") { it.text }
+/** As [word] was written, with the accented letters left out, or with only their plain forms left. */
+private fun netEaseSpellings(word: String): Set<String> =
+    if (word.any(::isLostLetter)) setOf(word, word.filterNot(::isLostLetter), withoutMarks(word).filterNot(::isLostLetter)) else setOf(word)
+
+private enum class SpellingPlace(private val first: Int, private val second: Int) {
+    BETWEEN(-1, 1), AFTER(-2, -1), BEFORE(1, 2);
+
+    fun neighbors(words: List<String>, at: Int): Pair<String, String>? {
+        val left = words.getOrNull(at + first) ?: return null
+        val right = words.getOrNull(at + second) ?: return null
+        return left to right
+    }
+}
+
+private data class SpellingContext(val place: SpellingPlace, val first: String, val second: String)
+
+/** Pair stretches of three sung words, even across a line break. Two shared words tell where to look for the third. */
+private class NetEaseSpellingPlaces(
+    sung: List<String>,
+    private val forms: Map<String, Set<String>>,
+    private val accented: Map<String, List<String>>
+) {
+    private val spellings = buildMap<SpellingContext, MutableSet<String>> {
+        for (place in SpellingPlace.entries) addPlaces(sung, place)
+    }
+
+    private fun MutableMap<SpellingContext, MutableSet<String>>.addPlaces(sung: List<String>, place: SpellingPlace) {
+        for ((at, word) in sung.withIndex()) {
+            val (first, second) = place.neighbors(sung, at) ?: continue
+            for (one in forms.getValue(first)) for (two in forms.getValue(second)) {
+                getOrPut(SpellingContext(place, one, two), ::mutableSetOf).remember(word)
+            }
+        }
+    }
+
+    /** Two distinct spellings already disagree. Never collect a whole song under one pair. */
+    private fun MutableSet<String>.remember(word: String) {
+        if (size < 2) add(word)
+    }
+
+    fun accentAt(words: List<String>, at: Int): String? {
+        val plain = words[at]
+        val candidates = accented[plain] ?: return null
+        val nearby = spellingsAt(words, at)
+        return if (nearby.isEmpty()) candidates.singleOrNull()?.takeUnless { plain in forms }
+        else nearby.singleOrNull()?.takeIf { it in candidates }
+    }
+
+    private fun spellingsAt(words: List<String>, at: Int): Set<String> {
+        fun beside(place: SpellingPlace): Set<String> {
+            val (first, second) = place.neighbors(words, at) ?: return emptySet()
+            return spellings[SpellingContext(place, first, second)].orEmpty()
+        }
+        // Two sides place the word more precisely. Otherwise either side can place it, if they do not disagree.
+        return beside(SpellingPlace.BETWEEN).ifEmpty { beside(SpellingPlace.AFTER) + beside(SpellingPlace.BEFORE) }
+    }
+}
+
+/** A repair must cover the whole word in a single timed piece. It can't tell which syllable lost a letter. */
+private fun LyricLine.respelled(repairs: Map<IntRange, String>): LyricLine {
+    if (repairs.isEmpty()) return this
     var at = 0
     val respelled = words.map { word ->
         val start = at.also { at += word.text.length }
         word.copy(text = spelled.replaceEach(word.text) { run ->
-            val whole = !inWord(joined, start + run.range.first - 1) && !inWord(joined, start + run.range.last + 1)
-            run.value.takeUnless { whole } ?: spelling(run.value) ?: run.value
+            repairs[(start + run.range.first)..(start + run.range.last)] ?: run.value
         })
     }
     return copy(text = respelled.joinToString("") { it.text }.trim(), words = respelled)
@@ -380,13 +445,6 @@ private val tooManyMarks = phoneRegex("""\p{M}{31}""")
 
 /** A word as it's spelled: letters and their marks, with an apostrophe between letters, as in "it's". Taken whole, as [lrcTag] is. */
 private val spelled = phoneRegex("""[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*+""")
-
-/** Whether the character [at] in [text] is in a word: a letter, a mark, or an apostrophe between letters. */
-private fun inWord(text: String, at: Int): Boolean {
-    val character = text.getOrNull(at) ?: return false
-    return character.isLetter() || isMark(character) ||
-        character in "'’" && text.getOrNull(at - 1)?.isLetter() == true && text.getOrNull(at + 1)?.isLetter() == true
-}
 
 /** A letter NetEase's word-by-word words can lose: a Latin one past plain ASCII, as í, ñ or ß. */
 private fun isLostLetter(letter: Char) =
@@ -2087,25 +2145,32 @@ internal class LyricsFinder(
          * Korean songs found in Latin letters; 12 for Korean words NetEase keeps garbled; 13 for commas it keeps as apostrophes, and the notes it opens with for a moment;
          * 14 for untimed words kept before the other title names were checked for timings; 15 for lines timed late and rushed; 16 for spaces and name capitals in saved words;
          * 17 for a song's words kept for an instrumental recording of it; 18 to check alternate NetEase artist credits again; 20 for the
-         * letters NetEase's word-by-word words lose, such as í (report 190).
+         * letters NetEase's word-by-word words lose, such as í (report 190); 22 for which words had those letters.
          */
-        const val CACHE_VERSION = 20
-        // Look again for albums of instrumentals whose saved words predate the title tag check; 21 as 20 is for other songs.
-        private const val INSTRUMENTAL_ALBUM_CACHE_VERSION = 21
+        const val CACHE_VERSION = 22
+        // These albums have their own cache versions, as their words are also checked against the album's title tag.
+        private const val INSTRUMENTAL_ALBUM_CACHE_VERSION = 23
         fun cacheVersion(song: MusicMetadata) = if (song.instrumentalAlbum == null) CACHE_VERSION else INSTRUMENTAL_ALBUM_CACHE_VERSION
 
         private const val BEFORE_NETEASE_ARTIST_CHECK = 17
         private const val BEFORE_NETEASE_LETTERS = 18
         private const val BEFORE_NETEASE_LETTERS_ON_INSTRUMENTAL_ALBUMS = 19
+        private const val BEFORE_NETEASE_SPELLING_PLACES = 20
+        private const val BEFORE_NETEASE_SPELLING_PLACES_ON_INSTRUMENTAL_ALBUMS = 21
 
         /** Every version words are kept under that's still shown, offline, the newest first. */
         private val keptVersions = listOf(
-            INSTRUMENTAL_ALBUM_CACHE_VERSION, CACHE_VERSION, BEFORE_NETEASE_LETTERS_ON_INSTRUMENTAL_ALBUMS, BEFORE_NETEASE_LETTERS, BEFORE_NETEASE_ARTIST_CHECK, 16, 15
+            INSTRUMENTAL_ALBUM_CACHE_VERSION, CACHE_VERSION,
+            BEFORE_NETEASE_SPELLING_PLACES_ON_INSTRUMENTAL_ALBUMS, BEFORE_NETEASE_SPELLING_PLACES,
+            BEFORE_NETEASE_LETTERS_ON_INSTRUMENTAL_ALBUMS, BEFORE_NETEASE_LETTERS, BEFORE_NETEASE_ARTIST_CHECK, 16, 15
         )
 
         /** The versions [song]'s words may be kept under from before, the newest first: NetEase's are checked again, others still do. */
-        private fun keptBefore(song: MusicMetadata) =
-            listOf(if (song.instrumentalAlbum == null) BEFORE_NETEASE_LETTERS else BEFORE_NETEASE_LETTERS_ON_INSTRUMENTAL_ALBUMS, BEFORE_NETEASE_ARTIST_CHECK)
+        private fun keptBefore(song: MusicMetadata) = if (song.instrumentalAlbum == null) {
+            listOf(BEFORE_NETEASE_SPELLING_PLACES, BEFORE_NETEASE_LETTERS, BEFORE_NETEASE_ARTIST_CHECK)
+        } else {
+            listOf(BEFORE_NETEASE_SPELLING_PLACES_ON_INSTRUMENTAL_ALBUMS, BEFORE_NETEASE_LETTERS_ON_INSTRUMENTAL_ALBUMS, BEFORE_NETEASE_ARTIST_CHECK)
+        }
         /** The lyrics cache when the app first kept sung readings. Older sheets can't have a matching answer. */
         private const val FIRST_SUNG_LYRICS_CACHE = 6
 
