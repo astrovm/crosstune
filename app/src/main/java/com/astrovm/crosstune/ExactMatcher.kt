@@ -2486,12 +2486,7 @@ internal class ExactMatcher(
         val named = byWholeCredit(matched, whole) { it.optString("artistName") }
         // With none named, any found by name were ruled out by all of the credit, and aren't taken back as loosely named:
         // "DC" is no name of an "AC/DC" song's. Nor, with all of it known as one name, is any credited to a part of it.
-        val parts = SongNames.artists(metadata.artist)
-        fun partOfIt(song: JSONObject): Boolean {
-            val credit = song.optString("artistName")
-            return whole != null && SongNames.artists(credit).any(parts::contains) && SongNames.wholeArtist(whole) !in SongNames.artists(credit, whole)
-        }
-        val left = results.filterNot { it in matched || partOfIt(it) }
+        val left = results.filterNot { it in matched || creditedToPartOf(metadata, it.optString("artistName"), whole) }
         val song = named.firstOrNull()
             ?: left.firstOrNull {
                 looselyMatches(metadata, it.optString("trackName"), it.optString("artistName")) &&
@@ -2861,6 +2856,14 @@ internal class ExactMatcher(
      */
     private fun <T> byWholeCredit(metadata: MusicMetadata, found: List<T>, opens: (T) -> Boolean, artist: (T) -> String): List<T> =
         byWholeCredit(found, wholeCredit(metadata, found.filter(opens).map(artist)), artist)
+
+    /**
+     * Whether [credit] is to a part of [metadata]'s credit, with all of it known as one name, [whole]: it shares a name
+     * with it, without holding all of it, as "Bea" for "Ann/Bea". One in another script shares none.
+     */
+    private fun creditedToPartOf(metadata: MusicMetadata, credit: String, whole: String?): Boolean =
+        whole != null && SongNames.artists(credit).any(SongNames.artists(metadata.artist)::contains) &&
+            SongNames.wholeArtist(whole) !in SongNames.artists(credit, whole)
 
     /** Of [found], those whose [artist] holds all of [whole], when it's one name. Then a "DC"'s song of the same name is no "AC/DC" song. */
     private fun <T> byWholeCredit(found: List<T>, whole: String?, artist: (T) -> String): List<T> {
