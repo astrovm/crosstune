@@ -99,8 +99,11 @@ internal class ExactMatcher(
     private val spotifyArtist: suspend (String) -> String? = { null },
     /** Independent names of an artist, or none when they cannot be established. */
     private val artistAliases: suspend (String) -> Set<String>? = { null },
-    /** ISRCs of the artist whose page elsewhere a link is, see [MusicBrainz.linkedArtistIsrcs]; none by default. */
-    private val linkedArtistIsrcs: suspend (MusicLink) -> List<String>? = { emptyList() },
+    /**
+     * ISRCs of the artist whose page elsewhere a link is, when their name is one the given check takes, see
+     * [MusicBrainz.linkedArtistIsrcs]; none by default.
+     */
+    private val linkedArtistIsrcs: suspend (MusicLink, (String) -> Boolean) -> List<String>? = { _, _ -> emptyList() },
     private val wallNow: () -> Long = { System.currentTimeMillis() },
     private val lookupTime: TimeSource = TimeSource.Monotonic,
     private val artistAliasTimeoutMs: Long = ARTIST_ALIAS_WAIT_MS,
@@ -751,22 +754,42 @@ internal class ExactMatcher(
     private fun JSONObject.code(key: String): String? = nonBlankString(key)?.trim()
 
     /**
-     * Some of the artist's songs' ISRCs. A Deezer artist's link gives one by the link's own artist, with no search by the
-     * name. Else Deezer's artist of the name is the one [likeliestArtist] takes, and the code is that artist's first
-     * song among those Deezer finds by the name, or else, as a name like "Can" finds others' songs, their most played.
-     * The first song found of the name may be a far less known artist's, so it alone doesn't say who. With none taken,
-     * the link may still name them, see [linkedIsrcs].
+     * An artist by their songs on TIDAL. Deezer's searches say who first, see [deezerArtistIsrcs], and the first artist of
+     * the name TIDAL credits on its most played copy of their song is them. With none found that way, as for an artist
+     * Deezer doesn't list or one whose songs TIDAL credits to no one of the name, the link may still say who, see
+     * [linkedArtistOnTidal]. Deezer failing is no answer only when the link doesn't settle it either.
      */
-    private suspend fun artistIsrcs(metadata: MusicMetadata): List<String> {
+    private suspend fun findArtistOnTidal(metadata: MusicMetadata): String? {
         val link = metadata.url?.let(MusicLinks::linkFor)
+        val onDeezer = tried { firstFound(deezerArtistIsrcs(metadata, link).take(TIDAL_CODES)) { isrc -> namedOnTidal(metadata, isrc).firstOrNull() } }
+        val found = onDeezer.getOrNull() ?: linkedArtistOnTidal(metadata, link) ?: onDeezer.exceptionOrNull()?.let { throw it }
+        return found?.let { "https://tidal.com/browse/artist/$it" }
+    }
+
+    /**
+     * Some of the artist's songs' ISRCs, by Deezer. A Deezer artist's link gives one by the link's own artist, with no
+     * search by the name. Else Deezer's artist of the name is the one [likeliestArtist] takes, of those its artist search
+     * lists, and the code is that artist's first song among those Deezer finds by the name, or else, as a name like "Can"
+     * finds others' songs, their most played. The first song found of the name may be a far less known artist's, so it
+     * alone doesn't say who. A song by one of the name the artist search doesn't list leaves that one's fans untold, so
+     * neither search says who, and the link may, see [linkedArtistOnTidal]. With the artist search failing, the songs
+     * alone say who, as long as they're all by the same one; else it's no answer.
+     */
+    private suspend fun deezerArtistIsrcs(metadata: MusicMetadata, link: MusicLink?): List<String> {
         val artistId = link?.takeIf(::isDeezerArtist)?.id ?: run {
-            val (songs, artists) = coroutineScope {
-                val songs = async { searchDeezer("search/track", searchQuery(metadata)) }
-                val artists = searchDeezer(metadata).filter { matches(metadata, it.optString("name"), "") }
-                songs.await() to artists
+            val (songs, listed) = coroutineScope {
+                val listed = async { tried { searchDeezer(metadata).filter { matches(metadata, it.optString("name"), "") } } }
+                searchDeezer("search/track", searchQuery(metadata)) to listed.await()
             }
-            val sung = songs.firstNotNullOfOrNull { song -> song.optJSONObject("artist")?.takeIf { matches(metadata, it.optString("name"), "") } }
-            val id = likeliestArtist(artists.ifEmpty { songArtists(metadata, songs) }, sung?.optLong("id"))?.optLong("id") ?: return linkedIsrcs(link)
+            val sungBy = songArtists(metadata, songs)
+            val artists = listed.getOrNull()
+            val candidates = when {
+                artists.isNullOrEmpty() -> sungBy
+                sungBy.all { sung -> artists.any { it.optLong("id") == sung.optLong("id") } } -> artists
+                else -> emptyList()
+            }
+            val id = likeliestArtist(candidates, sungBy.firstOrNull()?.optLong("id"))?.optLong("id")
+                ?: return listed.exceptionOrNull()?.let { throw it } ?: emptyList()
             songs.firstNotNullOfOrNull { song -> song.code("isrc")?.takeIf { song.optJSONObject("artist")?.optLong("id") == id } }?.let { return listOf(it) }
             id.toString()
         }
@@ -775,12 +798,25 @@ internal class ExactMatcher(
     }
 
     /**
-     * ISRCs of the artist whose page elsewhere [link] is, as MusicBrainz knows them, for one Deezer's search doesn't
-     * settle, as Love, Arthur Lee's band, whom Deezer's search never lists; none without a link. MusicBrainz not
-     * answering is no answer, so the artist is looked for again next time.
+     * The TIDAL artist whose page elsewhere [link] is, as MusicBrainz knows them, for one Deezer doesn't settle, as Love,
+     * Arthur Lee's band, whom Deezer's search never lists: the one artist of the name TIDAL credits on each of the first
+     * recordings MusicBrainz credits to them alone that TIDAL has. Two of the name on them all, as on a song by two
+     * Loves, is none, so TIDAL's search opens. None without a link; MusicBrainz or TIDAL not answering is no answer, so
+     * the artist is looked for again next time.
      */
-    private suspend fun linkedIsrcs(link: MusicLink?): List<String> =
-        link?.let { linkedArtistIsrcs(it) ?: throw IOException("MusicBrainz didn't answer") }.orEmpty()
+    private suspend fun linkedArtistOnTidal(metadata: MusicMetadata, link: MusicLink?): Long? {
+        link ?: return null
+        val isrcs = linkedArtistIsrcs(link) { matches(metadata, it, "") } ?: throw IOException("MusicBrainz didn't answer")
+        val answers = coroutineScope { isrcs.take(TIDAL_CODES).map { isrc -> async { tried { namedOnTidal(metadata, isrc) } } }.awaitAll() }
+        val named = answers.mapNotNull { answer -> answer.getOrNull()?.takeIf { it.isNotEmpty() }?.toSet() }
+        if (named.isEmpty()) answers.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
+        return named.reduceOrNull { both, next -> both intersect next }?.singleOrNull()
+    }
+
+    /** The ids of the artists of [metadata]'s name TIDAL credits on its copies of the recording [isrc], the most played copy's first. */
+    private suspend fun namedOnTidal(metadata: MusicMetadata, isrc: String): List<Long> =
+        mostPlayed(apis.tidalTracksByIsrc(isrc)).flatMap { item -> item.optJSONArray("artists").objects() }
+            .filter { matches(metadata, it.optString("name"), "") }.map { it.optLong("id") }.distinct()
 
     /**
      * The first song of the first album Deezer lists for the artist, for one it lists no most played songs of, as the band Low
@@ -792,8 +828,8 @@ internal class ExactMatcher(
     }
 
     /**
-     * The artists of [metadata]'s name credited on Deezer's [songs], each once, for a name Deezer's artist search lists no
-     * one of. Their fans are untold there, so [likeliestArtist] takes one only when they're all the same artist.
+     * The artists of [metadata]'s name credited on Deezer's [songs], each once, in the order found. Their fans are untold
+     * there, so [likeliestArtist] takes one of them only when they're all the same artist.
      */
     private fun songArtists(metadata: MusicMetadata, songs: List<JSONObject>): List<JSONObject> =
         songs.mapNotNull { it.optJSONObject("artist") }.filter { matches(metadata, it.optString("name"), "") }.distinctBy { it.optLong("id") }
@@ -803,9 +839,8 @@ internal class ExactMatcher(
      * of each other, as Deezer doesn't list the likeliest first, as two Lows. A link to the far less known one is far
      * rarer, though it then opens the famous one. Closer, it's the one with the most fans only when the first song of the
      * name Deezer finds is theirs too, by the artist [sung]: two signs agreeing, as for Live, who had 52 times the fans
-     * of Liv.E, whose name reads the same, on 2026-12-06. Else, or with anyone's fans untold, it's none, so TIDAL's
-     * search opens. The fans are read as a Double, as the extension reads them, so a count Deezer might send as 1.5
-     * isn't cut to 1 here.
+     * of Liv.E, whose name reads the same, on 2026-12-06. Else, or with anyone's fans untold, it's none. The fans are
+     * read as a Double, as the extension reads them, so a count Deezer might send as 1.5 isn't cut to 1 here.
      */
     private fun likeliestArtist(artists: List<JSONObject>, sung: Long?): JSONObject? {
         if (artists.size < 2) return artists.firstOrNull()
@@ -814,17 +849,6 @@ internal class ExactMatcher(
         val ahead = most.second >= FANS_AHEAD * next.second || most.first.optLong("id") == sung
         return most.first.takeIf { most.second > next.second && ahead }
     }
-
-    /**
-     * An artist by one of their songs: the first artist of that name credited on TIDAL's copies of it, most played first,
-     * under the first of the likeliest codes that has one.
-     */
-    private suspend fun findArtistOnTidal(metadata: MusicMetadata): String? =
-        firstFound(artistIsrcs(metadata).take(TIDAL_CODES)) { isrc ->
-            mostPlayed(apis.tidalTracksByIsrc(isrc)).firstNotNullOfOrNull { item ->
-                item.optJSONArray("artists").objects().firstOrNull { matches(metadata, it.optString("name"), "") }
-            }
-        }?.let { "https://tidal.com/browse/artist/${it.optLong("id")}" }
 
     /**
      * What [find] finds for the first of [candidates] it finds anything for, the likeliest first. They're all asked

@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -24,6 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.io.IOException
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Runs under Robolectric for the real org.json. */
 @RunWith(RobolectricTestRunner::class)
@@ -64,8 +67,8 @@ class MusicBrainzTest {
         assertEquals(setOf("米津玄師"), service.artistAliases("米津玄師"))
     }
 
-    private fun brainz(file: File = File(folder.root, "musicbrainz.json"), gapMs: Long = 0, turn: MusicBrainz.Turn = MusicBrainz.Turn()) =
-        MusicBrainz(fake.client(), "2.3.3", LookupCache(file, Dispatchers.Unconfined), turn, Dispatchers.Unconfined, gapMs)
+    private fun brainz(file: File = File(folder.root, "musicbrainz.json"), gapMs: Long = 0, turn: MusicBrainz.Turn = MusicBrainz.Turn(), busyWaitMs: Long = 0) =
+        MusicBrainz(fake.client(), "2.3.3", LookupCache(file, Dispatchers.Unconfined), turn, Dispatchers.Unconfined, gapMs, busyWaitMs)
 
     /** An app other than [app], as the next test's is. */
     private fun anotherApp(): Context = object : ContextWrapper(app) {
@@ -328,7 +331,7 @@ class MusicBrainzTest {
         fake.handler = { request -> asked++; answer(request) }
         // The last app has just asked, and its next ask never ended, as a test's left when its main looper is let go.
         val left = MainActivity.musicBrainzTurn(app)
-        left.askedAt = System.currentTimeMillis()
+        left.waitFor(MusicBrainz.ASK_GAP_MS.milliseconds)
         left.asking.lock()
         val next = brainz(gapMs = MusicBrainz.ASK_GAP_MS, turn = MainActivity.musicBrainzTurn(anotherApp()))
         assertNull(next.spotifyArtist("Stella Lefty"))
@@ -347,7 +350,9 @@ class MusicBrainzTest {
 
     private fun answer(body: String, code: Int = 200) = FakeSpotify.html(Request.Builder().url("https://musicbrainz.org/ws/2/").build(), body, code = code)
 
-    private fun linkedIsrcs(url: String, brainz: MusicBrainz = brainz()) = runBlocking { brainz.linkedArtistIsrcs(requireNotNull(MusicLinks.linkFor(url))) }
+    /** The codes for the artist page [url] of an artist called [name]. */
+    private fun linkedIsrcs(url: String, brainz: MusicBrainz = brainz(), name: String = "Love") =
+        runBlocking { brainz.linkedArtistIsrcs(requireNotNull(MusicLinks.linkFor(url))) { SongNames.normalize(it) == SongNames.normalize(name) } }
 
     private val love = "https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"
 
@@ -361,23 +366,25 @@ class MusicBrainzTest {
         assertEquals(listOf(love), lookup.queryParameterValues("resource"))
         assertEquals("artist-rels", lookup.queryParameter("inc"))
         assertEquals("arid:34ec9a8d-c65b-48fd-bcdd-aad2f72fdb47 AND isrc:*", search.queryParameter("query"))
-        assertEquals("5", search.queryParameter("limit"))
+        assertEquals("10", search.queryParameter("limit"))
         assertEquals(
             listOf("Crosstune/2.3.3 (https://github.com/astrovm/crosstune)"),
             fake.requestHeaders.filter { it.first == "User-Agent" }.map { it.second }.distinct()
         )
-        // Kept, also after the app starts again.
+        // Kept, also after the app starts again, and checked against the name looked for each time.
         fake.requestedUrls.clear()
         assertEquals(isrcs, linkedIsrcs(love))
+        assertEquals(emptyList<String>(), linkedIsrcs(love, name = "Lovely"))
         assertEquals(emptyList<String>(), fake.requestedUrls)
     }
 
     @Test
     fun aCodeMusicBrainzGivesTwiceOrBlankIsTakenOnce() {
+        val credit = JSONObject(tidalFixture("musicbrainz-recordings-isrc-love")).getJSONArray("recordings").getJSONObject(0).getJSONArray("artist-credit")
         val recordings = JSONObject().put("recordings", JSONArray()
-            .put(JSONObject().put("isrcs", JSONArray(listOf(" USEE10180966 ", ""))))
-            .put(JSONObject().put("isrcs", JSONArray(listOf("USEE10180966", "USEE10180954"))))
-            .put(JSONObject()))
+            .put(JSONObject().put("artist-credit", credit).put("isrcs", JSONArray(listOf(" USEE10180966 ", ""))))
+            .put(JSONObject().put("artist-credit", credit).put("isrcs", JSONArray(listOf("USEE10180966", "USEE10180954"))))
+            .put(JSONObject().put("artist-credit", credit)))
         linking({ null }, { answer(recordings.toString()) })
         assertEquals(listOf("USEE10180966", "USEE10180954"), linkedIsrcs(love))
     }
@@ -388,7 +395,7 @@ class MusicBrainzTest {
         linking({ answer(tidalFixture("musicbrainz-url-apple-queen")) }, { answer(tidalFixture("musicbrainz-recordings-isrc-queen")) })
         assertEquals(
             listOf("GBCEE8600032", "GBCEG7900005", "GBCEG0100023", "GBCEG7900016", "GBCEG0100034", "GBCEE8900004", "GBUM71106211", "GBUM71805981"),
-            linkedIsrcs("https://music.apple.com/ar/artist/queen/3296287")
+            linkedIsrcs("https://music.apple.com/ar/artist/queen/3296287", name = "Queen")
         )
         assertEquals(
             listOf(
@@ -418,7 +425,7 @@ class MusicBrainzTest {
     }
 
     @Test
-    fun aPageMusicBrainzLinksToNoOneOrToTwoGivesNoCodesAndIsKept() {
+    fun aPageMusicBrainzLinksToNoOneOrToTwoGivesNoCodesAndIsAskedAgainNextTime() {
         val linked = JSONObject(tidalFixture("musicbrainz-url-spotify-love"))
         val relation = linked.getJSONArray("relations").getJSONObject(0)
         val other = JSONObject(relation.toString()).put("artist", JSONObject(relation.getJSONObject("artist").toString()).put("id", "28abfefb-cceb-4605-8330-a53b6d161403"))
@@ -435,9 +442,88 @@ class MusicBrainzTest {
             fake.requestedUrls.clear()
             assertEquals(what, emptyList<String>(), linkedIsrcs(love, brainz))
             assertEquals(what, 1, fake.requestedUrls.size)
+            // Not kept: the matcher keeps its own miss for a while, and MusicBrainz may link the page after that.
             assertEquals(what, emptyList<String>(), linkedIsrcs(love, brainz))
-            assertEquals(what, 1, fake.requestedUrls.size)
+            assertEquals(what, 2, fake.requestedUrls.size)
         }
+    }
+
+    @Test
+    fun onlyALinkThatIsTheArtistsOwnPageNamesThem() {
+        val linked = JSONObject(tidalFixture("musicbrainz-url-spotify-love"))
+        val relation = linked.getJSONArray("relations").getJSONObject(0)
+        fun with(change: (JSONObject) -> Unit) =
+            JSONObject(linked.toString()).put("relations", JSONArray().put(JSONObject(relation.toString()).also(change))).toString()
+        for ((what, answer) in listOf(
+            "a page of another kind" to with { it.put("type", "fanpage") },
+            "a page no longer theirs" to with { it.put("ended", true) },
+            "an artist of another name" to with { it.put("artist", JSONObject(relation.getJSONObject("artist").toString()).put("name", "Lovely")) },
+        )) {
+            linking({ answer(answer) })
+            assertEquals(what, emptyList<String>(), linkedIsrcs(love, brainz(File(folder.root, "$what.json"))))
+        }
+        // The kinds MusicBrainz keeps artists' own pages on Spotify, Apple Music, iTunes, YouTube and YouTube Music under, as on 2026-12-06.
+        for (type in listOf("free streaming", "streaming", "purchase for download", "youtube", "youtube music")) {
+            linking({ answer(with { it.put("type", type) }) })
+            assertEquals(type, "USEE10180966", linkedIsrcs(love, brainz(File(folder.root, "$type.json")))?.first())
+        }
+    }
+
+    @Test
+    fun onlyRecordingsOfTheArtistAloneGiveCodes() {
+        val recordings = JSONObject(tidalFixture("musicbrainz-recordings-isrc-love")).getJSONArray("recordings").objects()
+        val arthur = JSONObject().put("name", "Arthur Lee").put("artist", JSONObject().put("id", "8b33b5a6-d4ab-4a5f-8c2a-e0bd5e0e2fb3").put("name", "Arthur Lee"))
+        // The band with Arthur Lee, then Arthur Lee alone.
+        recordings[0].put("artist-credit", JSONArray(recordings[0].getJSONArray("artist-credit").objects() + arthur))
+        recordings[1].put("artist-credit", JSONArray().put(arthur))
+        linking({ null }, { answer(JSONObject().put("recordings", JSONArray(recordings)).toString()) })
+        assertEquals(listOf("USEE10180962", "USEE10609238", "USRH10802825"), linkedIsrcs(love))
+    }
+
+    @Test
+    fun aBusyMusicBrainzIsLeftAloneForAsLongAsItAsks() {
+        val times = mutableListOf<Long>()
+        knowing(listOf("her" to "Stella Lefty"))
+        val answer = fake.handler
+        fake.handler = { request ->
+            times += System.nanoTime()
+            if (times.size == 1) FakeSpotify.html(request, tidalFixture("musicbrainz-busy"), code = 503).newBuilder().header("Retry-After", "1").build() else answer(request)
+        }
+        val brainz = brainz()
+        assertNull(runBlocking { brainz.spotifyArtist("Stella Lefty") })
+        assertNull(runBlocking { brainz.spotifyArtist("Stella Lefty") })
+        assertTrue("${(times[1] - times[0]) / 1_000_000} ms between them", times[1] - times[0] >= 1_000_000_000)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aBusyMusicBrainzThatDoesntSayForHowLongIsLeftAloneAWhileByAClockThatOnlyGoesOn() = runTest {
+        knowing(listOf("her" to "Stella Lefty"))
+        val times = mutableListOf<Long>()
+        val answer = fake.handler
+        fake.handler = { request ->
+            times += testScheduler.currentTime
+            if (times.size == 1) FakeSpotify.html(request, tidalFixture("musicbrainz-busy"), code = 503) else answer(request)
+        }
+        // Timed by the test's own clock, which only goes on, as the phone's monotonic one does, so the wall clock isn't read.
+        val brainz = brainz(gapMs = MusicBrainz.ASK_GAP_MS, turn = MusicBrainz.Turn(testScheduler.timeSource), busyWaitMs = MusicBrainz.BUSY_WAIT_MS)
+        assertNull(brainz.spotifyArtist("Stella Lefty"))
+        assertNull(brainz.spotifyArtist("Stella Lefty"))
+        assertEquals(listOf(0L, MusicBrainz.BUSY_WAIT_MS, MusicBrainz.BUSY_WAIT_MS + MusicBrainz.ASK_GAP_MS), times)
+    }
+
+    @Test
+    fun twoAsksAtOnceKeepToTheOneASecond() {
+        knowing(listOf("her" to "Stella Lefty"))
+        val times = mutableListOf<Long>()
+        val answer = fake.handler
+        fake.handler = { request -> synchronized(times) { times += System.nanoTime() }; answer(request) }
+        val turn = MusicBrainz.Turn()
+        runBlocking(Dispatchers.Default) {
+            listOf("Stella Lefty", "Stella").map { name -> async { brainz(File(folder.root, "$name.json"), gapMs = 150, turn = turn).spotifyArtist(name) } }.awaitAll()
+        }
+        val sorted = times.sorted()
+        assertTrue(sorted.zipWithNext { a, b -> (b - a) / 1_000_000 }.toString(), sorted.zipWithNext().all { (a, b) -> b - a >= 140_000_000 })
     }
 
     @Test
