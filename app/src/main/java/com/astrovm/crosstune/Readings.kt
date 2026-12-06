@@ -198,7 +198,18 @@ internal object Readings {
         val other = uniDic
         val mixed = other?.let { mixed(known, uniDicPieces(it, line, text)) } ?: known
         val read = saidAsWritten(modernPieces(splitLeadingLongMarks(line, text, mixed)))
-        return nanDa(clauseNan(repeatedKatakanaNanDa(particleBeforeMou(if (other == null) wholeOldKanaWord(line, read) ?: read else read))))
+        return goodAfterDemo(nanDa(clauseNan(repeatedKatakanaNanDa(particleBeforeMou(if (other == null) wholeOldKanaWord(line, read) ?: read else read)))))
+    }
+
+    /**
+     * いい after でも, ending a phrase, is the adjective: 誰でもいい is "anyone is fine". IPADIC takes it there for the verb
+     * 言う, so it would look up いう; with a word after it, 誰でもいいよ, IPADIC already has the adjective.
+     */
+    private fun goodAfterDemo(pieces: List<Piece>): List<Piece> = pieces.mapIndexed { at, piece ->
+        val ends = pieces.getOrNull(at + 1)?.surface?.none(Char::isLetterOrDigit) ?: true
+        if (ends && piece.surface == "いい" && piece.base == "いう" && pieces.getOrNull(at - 1)?.surface == "でも") {
+            Piece(piece.surface, piece.kana, "形容詞", "自立", "いい", piece.spoken, piece.end, reader = Reader.RULES)
+        } else piece
     }
 
     /** The tokenizer can make a single name out of repeated katakana calls. */

@@ -3968,6 +3968,27 @@ class ReadingsTest {
     }
 
     @Test
+    fun iiAfterDemoEndingAPhraseIsTheAdjective() {
+        fun lookup(line: String) = Readings.words(line, Script.JAPANESE).last { it.text == "いい" }.lookup
+        fun check() {
+            // Issue #1409: IPADIC took いい here for 言う.
+            for (line in listOf("誰でもいい", "何でもいい", "どこでもいい", "いつでもいい", "君でもいい", "誰でもいいよ", "誰でもいい、君でも", "誰でもいい 君でも")) {
+                assertEquals(line, "いい", lookup(line))
+                assertTrue(line, reading(line).romanized.contains("demo ii"))
+            }
+            // Not after でも, it's the verb: はっきりいい is "say it clearly". Nor is いう, the verb itself.
+            assertEquals("いう", lookup("はっきりいい"))
+            assertEquals("いう", Readings.words("誰でもいう", Script.JAPANESE).last().lookup)
+        }
+        check()
+        TestUniDic.reading(::check)
+        // With a word after it, いい合える, it's the verb, 言い合える. UniDic reads it as one word.
+        assertEquals("いう", lookup("なんでもいい合える仲"))
+        // Where IPADIC has the adjective already, it's left as IPADIC read it.
+        assertEquals(listOf(Reader.IPADIC), Readings.words("でもいい", Script.JAPANESE).last().by)
+    }
+
+    @Test
     fun romajiSpacesWordsWithASpace() {
         // A wide space and ・ only space words; "!", which the dictionary takes for a word, goes with the one before.
         val line = reading("Shock!　君はアスファルト・レディ")
