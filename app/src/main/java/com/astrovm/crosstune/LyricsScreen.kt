@@ -2483,14 +2483,22 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
     // On a TV, a word link that goes away should leave the remote on the line's first tool. If the link stays,
     // as when the reading over another word changes, the remote stays where it is.
     var onAWord by remember { mutableStateOf(false) }
+    // The remote was on a word when the words changed, and hasn't landed since. It outlasts the change: another one
+    // that comes before the frame that lands it finds the remote already off the word, and still has to land it.
+    var landing by remember { mutableStateOf(false) }
     val tools = remember { FocusRequester() }
     val wasOnAWord = remember(words, parts) { state.phone == Phone.TV && onAWord }
     val hasWords = words.isNotEmpty()
+    DisposableEffect(words, parts) {
+        if (wasOnAWord) landing = true
+        onDispose { }
+    }
     LaunchedEffect(words, parts) {
-        if (!wasOnAWord) return@LaunchedEffect
+        if (!landing) return@LaunchedEffect
         // A rewrite leaves no links until its new words are read. Otherwise let the links lay out before checking focus.
         if (hasWords) withFrameNanos { }
         if (!hasWords || !onAWord) tools.requestFocus()
+        landing = false
     }
     // Open all the way, so one back closes it rather than lowering it halfway first.
     ScreenSheet(onDismiss) {

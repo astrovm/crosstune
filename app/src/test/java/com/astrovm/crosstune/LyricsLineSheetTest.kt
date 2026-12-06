@@ -390,6 +390,76 @@ class LyricsLineSheetTest {
         }
     }
 
+    /** The line's readings, open on a TV with the remote on its last word, "sky", with the clock held for frames by hand. */
+    private fun onSkyWithTheClockHeld() {
+        val first = LineReading(listOf(Ruby("Night", "nait"), Ruby(" "), Ruby("sky", "skai")), "nait skai", "nait skai")
+        open(base(Learning(readings = true, lines = listOf(first))).copy(phone = Phone.TV))
+        compose.waitUntil(5_000) { words().fetchSemanticsNodes().size == 2 }
+        words().onLast().performSemanticsAction(SemanticsActions.RequestFocus)
+        words().onLast().assertIsFocused()
+        compose.mainClock.autoAdvance = false
+    }
+
+    private fun words() = compose.onAllNodes(hasAnyAncestor(study) and SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus), useUnmergedTree = true)
+
+    /** The line's readings rewritten, composed in the next frame. */
+    private fun readAs(vararg parts: Ruby) {
+        val reading = parts.joinToString("") { it.reading ?: it.text }
+        state = state.copy(learning = state.learning.copy(lines = listOf(LineReading(parts.toList(), reading, reading))))
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeByFrame()
+    }
+
+    private val saveLine = hasText("Save line") and hasClickAction()
+
+    @Test
+    fun onATvTheRemoteOnAWordThatGoesReachesTheFirstToolTheFrameAfter() {
+        outOfTouchMode {
+            onSkyWithTheClockHeld()
+            // "sky" goes into one piece with "Night". The frame that shows it takes the remote off the word, and the
+            // next one puts it on the first tool: the window a second change has to land in.
+            readAs(Ruby("Night sky", "naitskai"))
+            compose.onNode(hasText("naitskai") and hasAnyAncestor(study)).assertExists()
+            compose.onNode(saveLine).assertIsNotFocused()
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNode(saveLine).assertIsFocused()
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun onATvTheRemoteOnAWordThatGoesReachesTheFirstToolWhenTheReadingsChangeAgainAtOnce() {
+        outOfTouchMode {
+            onSkyWithTheClockHeld()
+            readAs(Ruby("Night sky", "naitskai"))
+            compose.onNode(hasText("naitskai") and hasAnyAncestor(study)).assertExists()
+            compose.onNode(saveLine).assertIsNotFocused()
+            // Corrected in the very next frame, the one that would have put the remote on the first tool, with the
+            // remote off the word already.
+            readAs(Ruby("Night sky", "naɪtskaɪ"))
+            compose.onNode(hasText("naɪtskaɪ") and hasAnyAncestor(study)).assertExists()
+            compose.onNode(saveLine).assertIsNotFocused()
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNode(saveLine).assertIsFocused()
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun onATvTheRemoteStaysOnAWordWhenItsOwnReadingChanges() {
+        outOfTouchMode {
+            onSkyWithTheClockHeld()
+            readAs(Ruby("Night", "nait"), Ruby(" "), Ruby("sky", "skaɪ"))
+            compose.onNode(hasText("skaɪ") and hasAnyAncestor(study)).assertExists()
+            compose.mainClock.advanceTimeByFrame()
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+            words().assertCountEquals(2)
+            words().onLast().assertIsFocused()
+            compose.onNode(saveLine).assertIsNotFocused()
+        }
+    }
+
     @Test
     fun onATvTheRemoteOnAToolStaysThereWhenTheLinesReadingsCome() {
         outOfTouchMode {
