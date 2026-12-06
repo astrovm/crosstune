@@ -146,6 +146,14 @@ class RightIdsTest(unittest.TestCase):
         acdc = {"id": "acdc0000000", "name": "Song", "details": ["AC/DC", "Album", "3:05"], "lengthMs": 185_000}
         self.assertEqual(["acdc0000000"], replay.right_ids(song, [dc, acdc], []))
 
+    def test_only_a_result_named_as_the_links_own_title_says_the_credit_is_one_name(self):
+        # As the matcher's first pass: a result named as a store names the song, "別", isn't one it reads as the song's
+        # name, so it says nothing of the credit, and the "Ann" result the matcher opens stays right.
+        song = {"title": "Song", "artist": "Ann/Bea", "native": [{"store": "JP", "title": "別", "artist": "Ann/Bea"}]}
+        ann = {"id": "ann00000000", "name": "Song", "details": ["Ann", "Album", "3:00"]}
+        other = {"id": "betsu000000", "name": "別", "details": ["Ann/Bea", "Album", "3:00"]}
+        self.assertEqual(["ann00000000", "betsu000000"], replay.right_ids(song, [ann, other], []))
+
     def test_a_whole_name_is_read_as_the_rule_compares_names(self):
         # As SongNames.artists(credit, whole): accents, case and spaces aside, and only on a name's bounds.
         self.assertEqual({"acdc", "guest", "acdcguest"}, replay.credited("AC/DC & Guest", "ÁC/DC"))

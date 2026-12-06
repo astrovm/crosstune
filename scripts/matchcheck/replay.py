@@ -139,11 +139,15 @@ def right_ids(song, results, videos):
         return (song["artist"], row["name"]) in analyze.RIGHT_BY_EYE or (
             song["artist"] == "Toshiki Kadomatsu" and (song["title"], row["name"]) in analyze.RIGHT_MEDLEYS)
 
+    def parts(row):
+        return analyze.title_names(row["name"]) + [p for p in QUOTED.split(row["name"]) if p.strip()]
+
+    def titled(row):
+        # Named as the link's own title, as the matcher's first pass reads a row's name.
+        return any(analyze.normalize(n) == analyze.normalize(song["title"]) or analyze.bare(n) == analyze.bare(song["title"]) for n in parts(row))
+
     def named(row):
-        parts = analyze.title_names(row["name"]) + [p for p in QUOTED.split(row["name"]) if p.strip()]
-        return any(
-            analyze.bare(n) in native or analyze.normalize(n) in native or analyze.normalize(n) == analyze.normalize(song["title"])
-            or analyze.bare(n) == analyze.bare(song["title"]) for n in parts)
+        return titled(row) or any(analyze.bare(n) in native or analyze.normalize(n) in native for n in parts(row))
 
     def says_another(row):
         # What the song's names say together is no other version: "(シングルver.)" for "(Single Version)", as the matcher has it.
@@ -153,8 +157,9 @@ def right_ids(song, results, videos):
 
     # A result that is the song, credited to all of its artist, says the credit is one name, as the matcher reads it: then a
     # result by a part of it, "DC" for "AC/DC", is another's (Issue #1474). Only one the matcher would open says so: one
-    # with something to play, named as the song and no other version of it, and as long as it.
-    evidence = [r["details"][0] for r in results if r["id"] and named(r) and not says_another(r) and as_long(r, song, SONG_LENGTH_MS)]
+    # with something to play, named as the link's own title and no other version of it, and as long as it. A name a store
+    # gives, "別", isn't one the matcher's first pass reads as the song's.
+    evidence = [r["details"][0] for r in results if r["id"] and titled(r) and not says_another(r) and as_long(r, song, SONG_LENGTH_MS)]
     whole = whole_credit(song["artist"], evidence)
 
     def by_whole(row):
