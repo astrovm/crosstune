@@ -154,6 +154,64 @@ class RightIdsTest(unittest.TestCase):
         other = {"id": "betsu000000", "name": "別", "details": ["Ann/Bea", "Album", "3:00"]}
         self.assertEqual(["ann00000000", "betsu000000"], replay.right_ids(song, [ann, other], []))
 
+    def test_only_a_result_the_app_names_as_the_link_says_the_credit_is_one_name(self):
+        # As SongNames.sameVersion: "Song (Extra)" isn't "Song" to the matcher, so it says nothing of the credit, and the
+        # "Ann" result the matcher opens stays right. A remaster, a guest or the version the link names does say so.
+        def result(row_id, name, credit, album="Album"):
+            return {"id": row_id, "name": name, "details": [credit, album, "3:00"]}
+
+        def song(title):
+            return {"title": title, "artist": "Ann/Bea", "native": []}
+
+        ann = result("ann00000000", "Song", "Ann")
+        extra = result("extra000000", "Song (Extra)", "Ann/Bea")
+        self.assertEqual(["ann00000000", "extra000000"], replay.right_ids(song("Song"), [ann, extra], []))
+        for name in ("Song - 2009 Remaster", "Song (feat. Cy)", "SONG"):
+            whole = result("whole000000", name, "Ann/Bea")
+            self.assertEqual(["whole000000"], replay.right_ids(song("Song"), [ann, whole], []), name)
+        live = result("annlive0000", "Song (Live)", "Ann")
+        for name, album in (("Song (Live)", "Album"), ("Song", "Live at Home")):
+            whole = result("whole000000", name, "Ann/Bea", album)
+            self.assertEqual(["whole000000"], replay.right_ids(song("Song (Live)"), [live, whole], []), name)
+        self.assertEqual(["annlive0000", "extra000000"], replay.right_ids(song("Song (Live)"), [live, extra], []))
+
+    def test_a_name_is_the_links_song_as_songnames_sameversion_reads_it(self):
+        # Each as SongNames.sameVersion answered it, run on these pairs in the app's own Kotlin: edition tags and guests
+        # aside, the same name; a version the link names, in the row's name or its album's.
+        pairs = [
+            ("Song", "Song (Extra)", "", False),
+            ("Song", "Song - 2009 Remaster", "", True),
+            ("Song", "Song (feat. Cy)", "", True),
+            ("Song", "Song feat. Cy", "", True),
+            ("Song", "SONG", "", True),
+            ("Song", "Song (Live; 2013 Remaster)", "", False),
+            ("Song", "Song (Mono)", "", True),
+            ("Song", "Song - Radio Edit", "", True),
+            ("Song", "Song (Theme Song)", "", True),
+            ("Song", "Song (OST)", "", True),
+            ("Song", "Song - Original", "", True),
+            ("Song (Live)", "Song (Live)", "", True),
+            ("Song (Live)", "Song", "Live at Home", True),
+            ("Song (Live)", "Song (Extra)", "", False),
+            ("Song (Live)", "Other (Live)", "", False),
+            ("(Remastered)", "(Remastered)", "", True),
+            ("(Remastered)", "Remastered", "", True),
+            ("♪", "★", "", False),
+            ("♪", "♪", "", True),
+            ("Song - Remastered", "Song", "", True),
+            ("Song (Remastered 2011)", "Song", "", True),
+            ("Song (Live)", "Song (Live) [2011 Remaster]", "", True),
+            ("Canción", "Cancion", "", True),
+            ("Song", "Song (Acoustic)", "", False),
+            ("Song (Acoustic Version)", "Song (Acoustic)", "", False),
+            ("Song", "Song [feat. Cy]", "", True),
+            ("Song", "Song (Stereo Mix)", "", True),
+            ("Song", "Song - Single Version", "", True),
+            ("Song", "Song (Album Version)", "", True),
+        ]
+        for title, name, album, same in pairs:
+            self.assertEqual(same, replay.same_version(title, name, album), (title, name, album))
+
     def test_a_whole_name_is_read_as_the_rule_compares_names(self):
         # As SongNames.artists(credit, whole): accents, case and spaces aside, and only on a name's bounds.
         self.assertEqual({"acdc", "guest", "acdcguest"}, replay.credited("AC/DC & Guest", "ÁC/DC"))

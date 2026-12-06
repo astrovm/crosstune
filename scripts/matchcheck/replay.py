@@ -100,6 +100,57 @@ def credited(credit, whole=None):
     return {whole_name(n) for n in [*names, credit]} - {""}
 
 
+# The tags SongNames.withoutEditionTag cuts from a title's end, as it reads a name the same song's: a guest, "(feat. Cy)"
+# or " feat. Cy"; and its editionTag, a remaster, mono or stereo, an album, single or radio version, edit or mix, or a film's
+# or show's song, "(OST)". Not where the tag names another recording too, "(Live; 2013 Remaster)", or it's all the title.
+TAG_START = r"(?:\s+[-–]\s+|\s*[(\[（【])"
+IN_TAG = r"[^()\[\]（）【】]*"
+TAG_END = r"\s*[)\]）】]?\s*$"
+GUEST_TAG = re.compile(r"(?:\s*[(\[（【]\s*(?:feat|ft|featuring)\b\.?" + IN_TAG + r"[)\]）】]|\s+(?:feat|ft|featuring)\b\.?\s" + IN_TAG + r")\s*$", re.IGNORECASE)
+EDITION_TAG = re.compile(
+    TAG_START + r"(?:original|(?:album|single|short|original|radio)\s+(?:version|edit|mix)|" +
+    IN_TAG + r"\b(?:remaster(?:ed|iz(?:ed|ado|ada))?|mono|stereo)\b" + IN_TAG + "|" +
+    IN_TAG + r"(?:主[題题][曲歌]|挿入歌|插曲|片[頭头尾]曲|\bOST\b|\btheme\s+song\b)" + IN_TAG + ")" + TAG_END, re.IGNORECASE)
+# SongNames' OTHER_RECORDING: words that keep a remaster's tag, as it's another recording.
+OTHER_RECORDING = {"live", "remix", "acoustic", "demo", "instrumental", "unplugged", "karaoke", "cover", "session", "sessions"}
+
+
+def words(text):
+    """SongNames.words: the words of a title, in letters and digits, without accents or case."""
+    folded = "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.category(c).startswith("M")).lower()
+    return {word for word in re.split(r"[^\w]+|_", folded) if word}
+
+
+def without_edition_tag(title):
+    """SongNames.withoutEditionTag, for the tags above: "Song - 2009 Remaster (feat. Cy)" is "Song"."""
+    name = title.strip()
+    while True:
+        tag = GUEST_TAG.search(name) or EDITION_TAG.search(name)
+        if not tag or not name[:tag.start()].strip() or (tag.re is EDITION_TAG and words(tag.group()) & OTHER_RECORDING):
+            return name
+        name = name[:tag.start()].strip()
+
+
+def same_name(one, other):
+    """SongNames.sameName: one name, whatever punctuation, spacing, accents or case; a name of marks only, as its marks."""
+    name = normalized(one)
+    return name == normalized(other) and (bool(name) or "".join(one.split()) == "".join(other.split()))
+
+
+def same_version(title, name, album=""):
+    """SongNames.sameVersion, as the matcher's first pass names a row the link's song: the same name, its edition tags
+    aside, or, for a title that names its version, "Song (Live)", the same bare name with each of that version's words
+    in the row's name or its album's. "Song (Extra)" isn't "Song"."""
+    if same_name(without_edition_tag(title), without_edition_tag(name)):
+        return True
+    named = without_edition_tag(title)
+    bare = analyze.bare_title(named)
+    if bare == named or not same_name(bare, analyze.bare_title(without_edition_tag(name))):
+        return False
+    version = words(named[len(bare):])
+    return bool(version) and version <= words(name) | words(album)
+
+
 def whole_credit(artist, credits):
     """ExactMatcher.wholeCredit: [artist] as one name, when one of [credits], of results that are the song, is all of it,
     as a row credited "AC/DC" says it's one band (Issue #1474). Else None, and for no artist."""
@@ -143,7 +194,7 @@ def right_ids(song, results, videos):
         return analyze.title_names(row["name"]) + [p for p in QUOTED.split(row["name"]) if p.strip()]
 
     def titled(row):
-        # Named as the link's own title, as the matcher's first pass reads a row's name.
+        # Named as the link's own title, in one of the names the row's title holds.
         return any(analyze.normalize(n) == analyze.normalize(song["title"]) or analyze.bare(n) == analyze.bare(song["title"]) for n in parts(row))
 
     def named(row):
@@ -157,9 +208,11 @@ def right_ids(song, results, videos):
 
     # A result that is the song, credited to all of its artist, says the credit is one name, as the matcher reads it: then a
     # result by a part of it, "DC" for "AC/DC", is another's (Issue #1474). Only one the matcher would open says so: one
-    # with something to play, named as the link's own title and no other version of it, and as long as it. A name a store
-    # gives, "別", isn't one the matcher's first pass reads as the song's.
-    evidence = [r["details"][0] for r in results if r["id"] and titled(r) and not says_another(r) and as_long(r, song, SONG_LENGTH_MS)]
+    # with something to play, named as the link's own title as same_version reads it and no other version of it, and as
+    # long as it. A name a store gives, "別", or one with a tag the link's title hasn't, "Song (Extra)", isn't one the
+    # matcher's first pass reads as the song's.
+    evidence = [r["details"][0] for r in results if r["id"] and same_version(song["title"], r["name"], (r["details"][1:2] or [""])[0])
+                and not says_another(r) and as_long(r, song, SONG_LENGTH_MS)]
     whole = whole_credit(song["artist"], evidence)
 
     def by_whole(row):
