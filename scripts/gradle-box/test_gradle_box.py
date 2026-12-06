@@ -1604,6 +1604,28 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertEqual(output.count(refusal), 1, output)
         self.assertTrue((self.dir / "started.a").exists())
 
+    @unittest.skipUnless(sys.platform == "linux", "Linux parent-death signal")
+    def test_a_refused_parent_death_signal_still_starts_no_box_for_a_dead_shell(self):
+        # The shell died before the launch line ran: its parent is no longer the shell.
+        refused = "libc.prctl(PR_SET_PDEATHSIG, ctypes.c_ulong(signal.SIGKILL), 0, 0, 0) != 0"
+        parent = "os.getppid() != int(sys.argv[1])"
+        shim = (
+            f"import sys; source = sys.argv.pop(1); "
+            f"assert 'PR_SET_PDEATHSIG' not in source or ({refused!r} in source and {parent!r} in source); "
+            f"exec(source.replace({refused!r}, 'ctypes.set_errno(1) is not None')"
+            f".replace({parent!r}, 'True'))"
+        )
+        self.tool("python3", f'if [ "$1" = -c ]; then\n'
+                  f'    shift\n    exec {shlex.quote(sys.executable)} -c {shlex.quote(shim)} "$@"\n'
+                  f'fi\nexec {shlex.quote(sys.executable)} "$@"\n')
+        build = self.start("a", "help")
+        output, _ = build.communicate(timeout=20)
+        self.assertNotEqual(build.returncode, 0, output)
+        refusal = "gradle-box: Podman runs without a parent-death signal: Operation not permitted"
+        self.assertEqual(output.count(refusal), 1, output)
+        self.assertFalse((self.dir / "started.a").exists())
+        self.assertEqual(self.box_names(), [])
+
     def test_reaps_a_box_created_after_the_dead_owners_record_was_removed(self):
         # A remote Podman service can still create a box after its local client dies.
         self.hold("killed")
