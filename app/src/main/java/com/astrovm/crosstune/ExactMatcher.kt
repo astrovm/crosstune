@@ -2485,8 +2485,13 @@ internal class ExactMatcher(
         val whole = wholeCredit ?: wholeCredit(metadata, matched.filter { asLong(metadata, it) { song -> song.optLong("trackTimeMillis") } }.map { it.optString("artistName") })
         val named = byWholeCredit(matched, whole) { it.optString("artistName") }
         // With none named, any found by name were ruled out by all of the credit, and aren't taken back as loosely named:
-        // "DC" is no name of an "AC/DC" song's.
-        val left = results.filterNot { it in matched }
+        // "DC" is no name of an "AC/DC" song's. Nor, with all of it known as one name, is any credited to a part of it.
+        val parts = SongNames.artists(metadata.artist)
+        fun partOfIt(song: JSONObject): Boolean {
+            val credit = song.optString("artistName")
+            return whole != null && SongNames.artists(credit).any(parts::contains) && SongNames.wholeArtist(whole) !in SongNames.artists(credit, whole)
+        }
+        val left = results.filterNot { it in matched || partOfIt(it) }
         val song = named.firstOrNull()
             ?: left.firstOrNull {
                 looselyMatches(metadata, it.optString("trackName"), it.optString("artistName")) &&

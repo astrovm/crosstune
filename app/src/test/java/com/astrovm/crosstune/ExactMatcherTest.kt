@@ -4696,6 +4696,18 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aSongByPartOfTheCreditIsntTakenFromAppleOnceAllOfItIsKnown() {
+        // YouTube Music's rows by "Ann/Bea" say it's one name, but disagree on the recording. Apple has only a "Bea" song
+        // whose name holds the song's: its loose search mustn't make "Bea" and that name the link's, and open the "Bea" row.
+        val link = MusicMetadata("Blue Moon Tonight", "Ann/Bea", lengthMs = 180_000)
+        val short = youTubeMusicRow("Blue Moon Tonight", "Ann/Bea • Album One • 2:53", videoId = "both1000000")
+        val long = youTubeMusicRow("Blue Moon Tonight", "Ann/Bea • Album Two • 3:07", videoId = "both2000000")
+        val bea = youTubeMusicRow("Blue Moon Tonight Extra", "Bea • Hits • 3:00", videoId = "bea00000000")
+        namesAndTabs(songs = listOf(bea, short, long), apple = mapOf("US" to appleSong("Blue Moon Tonight Extra", "Bea", 180_000)))
+        assertEquals("https://music.youtube.com/watch?v=both1000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, link) })
+    }
+
+    @Test
     fun aCopyByAcDcUnderOneCodeRulesOutACopyByDcUnderAnother() {
         // Deezer gives two codes for the song; TIDAL has the "AC/DC"'s copy under the first, and a more played "DC"'s under the second.
         fake.handler = { request ->
