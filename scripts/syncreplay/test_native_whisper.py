@@ -1,5 +1,6 @@
 """Test the production JNI bridge with deterministic decoder outcomes, without a model."""
 import os
+import resource
 import shutil
 import subprocess
 import sys
@@ -45,8 +46,12 @@ class NativeWhisperTest(unittest.TestCase):
         cls.java = str(jdk / "bin/java")
 
     def run_outcome(self, outcome):
+        def no_core_dump():
+            resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
         subprocess.run([self.java, "-Xcheck:jni", "--enable-native-access=ALL-UNNAMED", "-cp", str(self.out),
-                        "com.astrovm.crosstune.NativeWhisper", str(self.lib), str(outcome)], check=True)
+                        "com.astrovm.crosstune.NativeWhisper", str(self.lib), str(outcome)],
+                       cwd=self.out, preexec_fn=no_core_dump, check=True)
 
     def test_failure_returns_null(self):
         self.run_outcome(-1)
@@ -62,3 +67,15 @@ class NativeWhisperTest(unittest.TestCase):
 
     def test_forced_scores_use_the_encoded_sound(self):
         self.run_outcome("scores")
+
+    def test_english_transcription_keeps_the_start_of_the_window(self):
+        self.run_outcome("scores-en")
+
+    def test_auto_language_transcription_keeps_the_start_of_the_window(self):
+        self.run_outcome("scores-auto")
+
+    def test_snapshot_allocation_failure_never_scores_the_tail(self):
+        self.run_outcome("scores-snapshot-failure")
+
+    def test_decoder_allocation_failure_returns_no_scores(self):
+        self.run_outcome("allocation-during-score")

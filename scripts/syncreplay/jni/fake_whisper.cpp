@@ -1,6 +1,8 @@
 // A decoder with deterministic outcomes, linked to the production JNI bridge on the host.
 #include <whisper.h>
 #include <cstring>
+#include <limits>
+#include <new>
 
 struct whisper_context {
     int outcome;
@@ -15,9 +17,11 @@ void whisper_free(whisper_context* ctx) { delete ctx; }
 whisper_full_params whisper_full_default_params(whisper_sampling_strategy) { return {}; }
 int whisper_full(whisper_context* ctx, whisper_full_params params, const float* samples, int count) {
     ctx->outcome = count > 0 ? static_cast<int>(samples[0]) : 0;
-    if (params.encoder_begin_callback != nullptr) {
-        params.encoder_begin_callback(ctx, nullptr, params.encoder_begin_callback_user_data);
-        params.encoder_begin_callback(ctx, nullptr, params.encoder_begin_callback_user_data);
+    if (count >= 20 * 16000) {
+        if (params.encoder_begin_callback != nullptr) {
+            if (!params.encoder_begin_callback(ctx, nullptr, params.encoder_begin_callback_user_data) ||
+                !params.encoder_begin_callback(ctx, nullptr, params.encoder_begin_callback_user_data)) return 2;
+        }
         ctx->outcome = 0;
         return 0;
     }
@@ -54,6 +58,7 @@ int whisper_tokenize(whisper_context*, const char* text, whisper_token* tokens, 
     return n;
 }
 int crosstune_whisper_decode_line(whisper_context* ctx, const whisper_token* tokens, int n, int past, int) {
+    if (ctx->outcome == 43) throw std::bad_alloc();
     if (past != 0 || n != 6 || tokens[0] != 4 || tokens[1] != 5 || tokens[2] != 6 || tokens[3] != 7 || tokens[4] != 0) return 1;
     ctx->logits[3 * 8] = 3;
     ctx->logits[4 * 8 + 1] = ctx->outcome == 1 ? 4 : 0;
@@ -62,6 +67,7 @@ int crosstune_whisper_decode_line(whisper_context* ctx, const whisper_token* tok
 }
 float* whisper_get_logits(whisper_context* ctx) { return ctx->logits; }
 size_t crosstune_whisper_cross_cache(whisper_context* ctx, void* bytes, bool restore) {
+    if (!restore && bytes == nullptr && ctx->outcome == 42) return std::numeric_limits<size_t>::max();
     if (restore) std::memcpy(&ctx->outcome, bytes, sizeof(ctx->outcome));
     else if (bytes != nullptr) std::memcpy(bytes, &ctx->outcome, sizeof(ctx->outcome));
     return sizeof(ctx->outcome);
