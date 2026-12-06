@@ -3946,6 +3946,28 @@ class ReadingsTest {
     }
 
     @Test
+    fun aNumberInFullWidthDigitsReadsAsInHalfWidthOnes() {
+        fun word() = Readings.words("２１人", Script.JAPANESE).single()
+        assertEquals("21にん", word().reading)
+        assertEquals("21にん", TestUniDic.reading(::word).reading)
+        for (withUniDic in listOf(false, true)) {
+            val read = { line: String -> if (withUniDic) TestUniDic.reading { reading(line) } else reading(line) }
+            // Issue #1350: ２１人 was に and １人, ひとり.
+            val line = read("２１人")
+            assertEquals("$withUniDic", "21にん", line.reading)
+            assertEquals("$withUniDic", "21nin", line.romanized)
+            assertEquals("$withUniDic", listOf(Ruby("２１"), Ruby("人", "にん")), line.parts)
+            assertEquals("$withUniDic", "10かい", read("１０回").reading)
+            assertEquals("$withUniDic", "1999ねん", read("１９９９年").reading)
+            assertEquals("$withUniDic", "12にん", read("1２人").reading)
+            assertEquals("$withUniDic", "21", read("２１").reading)
+            // A digit alone is still one: ２人 is ふたり, and ２ on its own is に.
+            assertEquals("$withUniDic", "ふたり", read("２人").reading)
+            assertEquals("$withUniDic", "に", read("２").reading)
+        }
+    }
+
+    @Test
     fun romajiSpacesWordsWithASpace() {
         // A wide space and ・ only space words; "!", which the dictionary takes for a word, goes with the one before.
         val line = reading("Shock!　君はアスファルト・レディ")

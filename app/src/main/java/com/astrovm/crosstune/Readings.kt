@@ -193,7 +193,7 @@ internal object Readings {
     // Kanji in their old forms, as 燈 for 灯, read as the new ones the dictionary knows, and a digit
     // counting something, as 2 in 2人, as its kanji, 二人 ふたり, not a number on its own: they stay as written.
     private fun pieces(line: String): List<Piece> {
-        val text = line.mapIndexed { at, c -> NEW_FORMS[c] ?: KANJI_DIGITS[c]?.takeIf { counts(line, at) } ?: c }.joinToString("")
+        val text = line.mapIndexed { at, c -> NEW_FORMS[c] ?: KANJI_DIGITS[c]?.takeIf { counts(line, at) } ?: halfWidthInNumber(line, at) ?: c }.joinToString("")
         val known = okurigana(line, text, ipadicPieces(line, text))
         val other = uniDic
         val mixed = other?.let { mixed(known, uniDicPieces(it, line, text)) } ?: known
@@ -1148,6 +1148,14 @@ internal object Readings {
     /** Whether the digit at [at] is one alone before a counter, a kanji or the つ of 1つ, rather than part of a number, 100人. */
     private fun counts(line: String, at: Int) =
         line.getOrNull(at - 1)?.isDigit() != true && line.getOrNull(at + 1)?.let { isHan(it) || it == 'つ' } == true
+
+    /**
+     * The digit at [at] as written half width, when it's a full-width one in a number of more than one digit: ２１人 reads as
+     * 21人 does. Each full-width digit is a word of its own to the dictionaries, so ２１人 would be に and １人, ひとり.
+     */
+    private fun halfWidthInNumber(line: String, at: Int): Char? = line[at].takeIf { it in '０'..'９' }
+        ?.takeIf { line.getOrNull(at - 1)?.isDigit() == true || line.getOrNull(at + 1)?.isDigit() == true }
+        ?.let { '0' + (it - '０') }
 
     /** Digits, also as written full width, and the kanji counting with them. */
     private val KANJI_DIGITS = ("1一2二3三4四5五6六7七8八9九" + "１一２二３三４四５五６六７七８八９九").chunked(2).associate { it[0] to it[1] }
