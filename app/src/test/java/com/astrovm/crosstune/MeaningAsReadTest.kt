@@ -7,8 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import okhttp3.Request
 import okhttp3.Response
@@ -29,7 +29,6 @@ import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.net.URLDecoder
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /**
  * A tapped Japanese word's meaning without ChatGPT, through the app's translator and a fake Google that writes back
@@ -253,13 +252,15 @@ class MeaningAsReadTest {
     fun aSecondTapWhileTheTableLoadsShowsOnlyTheSecondWord() {
         val (shown, tutoring) = heldLoad()
         runBlocking {
-            tutoring(this).run {
-                lookUpWord(Word("印", reading = "しるし"), 0)
-                // A tap that never reads the table fails here, rather than waiting for ever.
-                assertTrue(withContext(Dispatchers.IO) { loading.await(5, TimeUnit.SECONDS) })
-                // Tapped again while the first tap's table is still loading: the first tap's answer never shows.
-                lookUpWord(Word("印", reading = "いん"), 0)
-                yield()
+            try {
+                tutoring(this).run {
+                    lookUpWord(Word("印", reading = "しるし"), 0)
+                    assertTrue(startedLoading(shown))
+                    // Tapped again while the first tap's table is still loading: the first tap's answer never shows.
+                    lookUpWord(Word("印", reading = "いん"), 0)
+                    yield()
+                }
+            } finally {
                 loaded.countDown()
             }
         }
@@ -271,16 +272,27 @@ class MeaningAsReadTest {
     fun aWordClosedWhileTheTableLoadsStaysClosed() {
         val (shown, tutoring) = heldLoad()
         runBlocking {
-            tutoring(this).run {
-                lookUpWord(Word("印", reading = "しるし"), 0)
-                // A tap that never reads the table fails here, rather than waiting for ever.
-                assertTrue(withContext(Dispatchers.IO) { loading.await(5, TimeUnit.SECONDS) })
-                dismissWord()
+            try {
+                tutoring(this).run {
+                    lookUpWord(Word("印", reading = "しるし"), 0)
+                    assertTrue(startedLoading(shown))
+                    dismissWord()
+                }
+            } finally {
                 loaded.countDown()
             }
         }
         assertNull(shown.last().word)
         assertTrue(shown.none { it.word?.meaning != null })
+    }
+
+    /**
+     * Whether the tap last [shown] started reading the table, waited for on this loop until it has, or has come to an
+     * answer without it, as one that skips the table does at once. A slow machine only makes the wait longer.
+     */
+    private suspend fun startedLoading(shown: List<UiState>): Boolean {
+        while (loading.count > 0 && shown.last().word?.looking == true) delay(1)
+        return loading.count == 0L
     }
 
     /** Started reading the table, held by [heldLoad] until [loaded] lets it go. */
