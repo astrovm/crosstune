@@ -19,6 +19,7 @@ import org.robolectric.annotation.GraphicsMode
  * Issue #1357: a Settings value in Korean, Japanese or Chinese is not broken between two letters of a word. Each case is a value, in a window at a
  * font, with the lines and the size (in sp, of each row that draws it on more than a line) Robolectric's native text layout draws it in: Korean and Japanese by phrase, as Android 13 and later have it, and Chinese a size down.
  * (What a phone with Android's own fonts draws is checked on a phone.)
+ * [SettingsWholeValuesTest] checks the Japanese link count without requiring a particular line end.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -68,12 +69,10 @@ class ValuesInLettersTest(private val language: String, private val window: Int,
             arrayOf("ja", 200, 1f, "システムのデフォルト", listOf("システムの", "デフォルト"), listOf(14f, 14f)),
             arrayOf("ja", 240, 1f, "システムのデフォルト", listOf("システムの", "デフォルト"), listOf(14f)),
             arrayOf("ja", 200, 1f, "YouTube Musicで再生", listOf("YouTube", "Musicで再生"), listOf(14f)),
-            // The counts of the links' services and of the visuals, which end in "켜짐" and "オン": no line ends inside either.
+            // The Korean counts of link services and visuals: no line ends inside "켜짐".
             arrayOf("ko", 240, 2f, "6개 중 0개 켜짐", listOf("6개 중 0개", "켜짐"), listOf(14f)),
             arrayOf("ko", 200, 2f, "6개 중 0개 켜짐", listOf("6개 중 0개", "켜짐"), listOf(14f)),
             arrayOf("ko", 240, 2f, "150개 중 150개 켜짐", listOf("150개 중", "150개 켜짐"), listOf(14f)),
-            // No space between the number and its counter, as Japanese writes it: the line ends before the number, never between it and its "個" (at 240 dp it fits on one line).
-            arrayOf("ja", 200, 2f, "6個中0個オン", listOf("6個中", "0個オン"), listOf(14f)),
             arrayOf("zh-rCN", 240, 2f, "在 YouTube Music 中播放", CHINESE, listOf(12.75f)),
             arrayOf("zh-rTW", 240, 2f, "在 YouTube Music 中播放", CHINESE, listOf(12.75f))
         )

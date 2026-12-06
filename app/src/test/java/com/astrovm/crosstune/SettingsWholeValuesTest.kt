@@ -1,6 +1,5 @@
 package com.astrovm.crosstune
 
-import android.os.Build
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -10,6 +9,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import com.astrovm.crosstune.ui.theme.Palette
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -41,11 +41,19 @@ class SettingsWholeValuesTest {
     }
 
     @Test
-    fun theLinkCountBreaksBetweenWordsAt200dp() {
+    fun theLinkCountKeepsWordsAndCountersWholeAt200dp() {
         settings("ja", 200, 5)
-        // Android 8 wraps at a different word from Android 16, which can break by phrase.
-        val expected = if (Build.VERSION.SDK_INT == 26) listOf("6個中5個", "オン") else listOf("6個中", "5個オン")
-        assertEquals(expected, linesOf("6個中5個オン"))
+        val value = "6個中5個オン"
+        val drawn = layoutOf(value)
+        val lines = linesOf(drawn)
+        // Fonts and phrase breaking can move the line end. Either place is fine if the words stay whole.
+        assertFalse("The value was clipped: $lines", drawn.hasVisualOverflow)
+        assertEquals(value, lines.joinToString(""))
+        for (word in listOf("6個", "5個", "オン")) {
+            assertTrue("$word was split across lines: $lines", lines.any { word in it })
+        }
+        val ends = (0 until drawn.lineCount - 1).map { drawn.getLineEnd(it, visibleEnd = true) }
+        assertTrue("A line ends inside a word: $lines", endsAtWords(drawn.layoutInput.text.text, ends))
     }
 
     @Test
