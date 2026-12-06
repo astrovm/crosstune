@@ -473,7 +473,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
             // Study is on the bar only with the words.
             visuals = visuals, landOn = remote.landOn(practised && state.lyrics.isNotEmpty(), study, visuals, bar),
             focusBar = remote.focusBar, onFocusBar = { remote.focusBar = it }, onBarFocus = { barFocused = it },
-            onModelOfferFocus = { modelOfferFocused = it },
+            onModelOfferFocus = { modelOfferFocused = tv && it },
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
         )
     }
@@ -769,7 +769,7 @@ private fun LyricsActions(
                         VisualsMenu(menu == BarMenu.VISUALS && state.visuals, state, actions, onOnlyVisuals, close, last = ends.last)
                     }
                     state.singingModel?.let {
-                        SingingModelOffer(it, actions, ends.offer, ends.fromOffer(menu), onFocus = onModelOfferFocus)
+                        SingingModelOffer(it, actions, ends.offer, ends.fromOffer(menu), tv = state.phone == Phone.TV, onFocus = onModelOfferFocus)
                     }
                 }
             }
@@ -958,7 +958,7 @@ private const val OFFER_ARM_MS = 500L
  * which isn't fetched on mobile data by itself: fetched by hand, on any network.
  */
 @Composable
-private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions, focus: FocusRequester, above: FocusRequester, onFocus: (Boolean) -> Unit) {
+private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions, focus: FocusRequester, above: FocusRequester, tv: Boolean, onFocus: (Boolean) -> Unit) {
     val close = remember { FocusRequester() }
     var downloadFocused by remember { mutableStateOf(false) }
     Surface(
@@ -981,7 +981,7 @@ private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions, focus: 
                 Button(
                     onClick = {
                         // The spinner replaces Download, but Not now stays in the same place.
-                        if (downloadFocused) close.requestFocus()
+                        if (tv && downloadFocused) close.requestFocus()
                         actions.onFetchSingingModel()
                     },
                     modifier = Modifier.focusRequester(focus).onFocusChanged { downloadFocused = it.isFocused }

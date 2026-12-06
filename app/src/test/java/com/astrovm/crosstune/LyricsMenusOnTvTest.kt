@@ -96,12 +96,12 @@ class LyricsMenusOnTvTest {
 
     private fun show(
         hears: Boolean = true, learning: Learning = Learning(script = Script.JAPANESE, translation = true), words: Boolean = true, offer: ModelOffer? = null,
-        problems: Set<SongProblem> = emptySet(), playing: Boolean = false, download: CompletableDeferred<Boolean>? = null
+        problems: Set<SongProblem> = emptySet(), playing: Boolean = false, download: CompletableDeferred<Boolean>? = null, phone: Phone = Phone.TV
     ) {
         val state = UiState(
             reportOfferFor = problems,
             following = if (playing) Following(PlaybackClock(1_000, SystemClock.elapsedRealtime(), playing = true), "Music", canSeek = true) else null,
-            phone = Phone.TV, lyricsFor = MusicMetadata("Night Song", "Band"),
+            phone = phone, lyricsFor = MusicMetadata("Night Song", "Band"),
             lyrics = if (words) "A made up line" else "", lyricLines = if (words) listOf(LyricLine(1_000, "A made up line")) else emptyList(),
             visuals = true, microphone = if (hears) MicAccess.ALLOWED else MicAccess.ASKABLE, learning = learning,
             chatGpt = ChatGptState(email = "me@example.com"), singingModel = offer,
@@ -462,6 +462,18 @@ class LyricsMenusOnTvTest {
         rule.onNodeWithText(string(R.string.singing_model_download)).performClick()
         rule.onNodeWithText(string(R.string.singing_model_download)).assertDoesNotExist()
         assertOnlyFocused(R.string.lyrics_study)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h900dp")
+    fun startingTheSpeechModelDownloadOnAPhoneDoesNotFocusNotNow() {
+        show(offer = ModelOffer.MISSING, download = CompletableDeferred(), phone = Phone.PIXEL)
+        val download = rule.onNodeWithText(string(R.string.singing_model_download))
+        download.requestFocus()
+        download.assertIsFocused()
+        press(Key.DirectionCenter)
+        download.assertDoesNotExist()
+        bar(R.string.singing_model_close).assertIsNotFocused()
     }
 
     // What a row's focus ring covers: a row's content starts, and ends, FOCUS_RING_ROOM inside it, while the content itself is where the card's padding puts it.
