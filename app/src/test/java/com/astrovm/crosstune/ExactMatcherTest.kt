@@ -179,7 +179,9 @@ class ExactMatcherTest {
         val live = youTubeMusicRow("別名", "アーティスト • Live at Budokan • 1:30", videoId = "live0000000")
         val editions = appleSong("Song", "アーティスト", 90_000, album = "Studio") + "," +
             appleSong("Song", "アーティスト", 240_000, id = 8, album = "Live at Budokan")
-        for (rows in listOf(listOf(studio, live), listOf(live, studio))) {
+        // A best-of album is no surer: with the live row out, it's the only row of its name left, which proves no release alike.
+        val best = youTubeMusicRow("別名", "アーティスト • Best Hits • 1:30", videoId = "studio00000")
+        for (rows in listOf(listOf(studio, live), listOf(live, studio), listOf(best, live), listOf(live, best))) {
             namesAndTabs(songs = rows, apple = mapOf("US" to editions))
             assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
         }
