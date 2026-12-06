@@ -558,6 +558,29 @@ class MusicBrainzTest {
     }
 
     @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aDateToComeBackAtIsTakenAgainstThePhonesTimeOfDay() = runTest {
+        knowing(listOf("her" to "Stella Lefty"))
+        // Ten seconds from now by the phone's clock, to the second, as a date is written.
+        val date = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", java.util.Locale.US)
+            .apply { timeZone = java.util.TimeZone.getTimeZone("GMT") }.format(java.util.Date(System.currentTimeMillis() + 10_000))
+        val times = mutableListOf<Long>()
+        val answer = fake.handler
+        fake.handler = { request ->
+            times += testScheduler.currentTime
+            if (times.size == 1) FakeSpotify.html(request, tidalFixture("musicbrainz-busy"), code = 503).newBuilder().header("Retry-After", date).build() else answer(request)
+        }
+        // The app's own MusicBrainz, with the clock it's given by default.
+        val brainz = MusicBrainz(
+            fake.client(), "2.3.3", LookupCache(File(folder.root, "musicbrainz.json"), Dispatchers.Unconfined), MusicBrainz.Turn(testScheduler.timeSource),
+            Dispatchers.Unconfined, MusicBrainz.ASK_GAP_MS, MusicBrainz.BUSY_WAIT_MS
+        )
+        assertNull(brainz.spotifyArtist("Stella Lefty"))
+        assertNull(brainz.spotifyArtist("Stella Lefty"))
+        assertTrue("$date: ${times.take(2)}", times[1] - times[0] in 8_000L..10_000L)
+    }
+
+    @Test
     fun twoAsksAtOnceKeepToTheOneASecond() {
         knowing(listOf("her" to "Stella Lefty"))
         val times = mutableListOf<Long>()
