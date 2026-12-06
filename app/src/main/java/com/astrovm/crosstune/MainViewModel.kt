@@ -2323,12 +2323,12 @@ internal class MainViewModel(
     private var playerJob: Job? = null
 
     /** Opens the player on [song], asked of [app] at [link], and follows it there as it plays; [unnamed] when it names no song. */
-    private fun openPlayer(song: MusicMetadata, app: String?, link: String? = null, played: Boolean = false, unnamed: Unnamed? = null, session: Int? = unnamed?.session) {
+    private fun openPlayer(song: MusicMetadata, app: String?, link: String? = null, played: Boolean = false, unnamed: Unnamed? = null, session: Int? = unnamed?.session, wordsBackUntilMs: Long? = null) {
         // The app may be on another song as it's asked, which isn't the one it goes on to play.
         val over = playback?.takeIf { !played && it.hasAccess() }?.nowPlaying()?.takeIf { sameApp(app, it.app, interception::isInstalled) }?.metadata
         val stationApp = unnamed?.takeUnless { it.reportsState }?.let { it.label ?: it.app }
         uiState = uiState.copy(
-            player = PlayerState(song, app, link, played = played, over = over, songless = unnamed != null, stationAppLabel = stationApp, session = session),
+            player = PlayerState(song, app, link, played = played, over = over, songless = unnamed != null, stationAppLabel = stationApp, session = session, wordsBackUntilMs = wordsBackUntilMs),
             canFollowApps = playback?.hasAccess() == true
         )
         followPlayer()
@@ -2391,7 +2391,7 @@ internal class MainViewModel(
                 // in another script or with the artist's name written otherwise, which the app's session can't be matched by.
                 val next = playing?.takeIf { (played || startedAsked(it, player.app, player.over, player.link)) && following == null && uiState.practice == null && !sameSong(it.metadata, song) }
                 // In the app that plays it, which may not be the one the song before played in.
-                if (next != null) return@collect openPlayer(next.metadata, next.app ?: player.following?.appPackage ?: player.app, played = true)
+                if (next != null) return@collect openNext(player, next)
                 if (tookUpUnnamed(unnamed, playing, following, played, song)) return@collect
                 uiState = uiState.copy(player = player.withCurrentCover(playing, unnamed, following).copy(following = following, played = played))
             }
@@ -2422,19 +2422,66 @@ internal class MainViewModel(
     }
 
     /**
+     * Opens the player on [next], the song its app went on to. Words that closed to this player as its app went on to
+     * what names no song, e.g. an ad or a station's talk, come back with it. Anything else opened since, a song's card or
+     * another song, opened another player or none, and in practice no player goes on. Words open over this one follow
+     * what plays, so they go on to [next] as well, see [watchNext]. Out of sight with no words floating, the player keeps
+     * them only until [PlayerState.wordsBackUntilMs], see [wordsBackInSight]. The player can look up the words ahead,
+     * but they don't open and Crosstune doesn't listen along meanwhile.
+     */
+    private fun openNext(player: PlayerState, next: Heard.Song) {
+        val wordsBack = next.app == player.app && player.wordsBackUntilMs?.let { SystemClock.elapsedRealtime() <= it } == true
+        val later = wordsBack && nextPaused
+        openPlayer(next.metadata, next.app ?: player.following?.appPackage ?: player.app, played = true, wordsBackUntilMs = player.wordsBackUntilMs.takeIf { later })
+        if (wordsBack && !later) wordsGoOnTo(next)
+    }
+
+    /** The player's song, which its app went on to while Crosstune was out of sight, gets the words it kept for it, once. */
+    private fun wordsBackInSight() {
+        val player = uiState.player?.takeUnless { it.songless } ?: return
+        val untilMs = player.wordsBackUntilMs ?: return
+        uiState = uiState.copy(player = player.copy(wordsBackUntilMs = null))
+        if (SystemClock.elapsedRealtime() <= untilMs) wordsGoOnTo(Heard.Song(player.song, null, app = player.app))
+    }
+
+    /**
      * Opens the player on [unnamed], what an app plays with no song named, e.g. the next station or a file
      * with no tags, when the app went on to it from [song] once it [played]. What reports no state has
      * no transport to follow, even if it has the same title or another session can still be [following].
-     * Only in the player's own app, and only when no named song is [playing].
+     * Only in the player's own app, only when no named song is [playing], and not when YouTube names [song] by its title alone.
      */
     private fun tookUpUnnamed(unnamed: Unnamed?, playing: Heard.Song?, following: Following?, played: Boolean, song: MusicMetadata): Boolean {
-        val app = uiState.player?.let { it.following?.appPackage ?: it.app }
-        val next = unnamed?.takeIf { playing == null && played && uiState.practice == null && it.app == app } ?: return false
-        val sameSong = next.session == uiState.player?.session && next.played.copy(artworkUrl = song.artworkUrl) == song
-        if (next.reportsState && (following != null || sameSong)) return false
-        openPlayer(next.played, next.app, played = true, unnamed = next)
+        val next = unnamedNext(unnamed, playing, played) ?: return false
+        if (stillOnSong(next, following, song) || namesByTitleAlone(next, song)) return false
+        // Two ads in a row still give the words back after them.
+        openPlayer(next.played, next.app, played = true, unnamed = next, wordsBackUntilMs = uiState.player?.wordsBackUntilMs)
         return true
     }
+
+    /** [unnamed], once the player's song [played], in the player's own app, with no named song [playing] and outside practice. */
+    private fun unnamedNext(unnamed: Unnamed?, playing: Heard.Song?, played: Boolean): Unnamed? {
+        val app = uiState.player?.let { it.following?.appPackage ?: it.app }
+        return unnamed?.takeIf { playing == null && played && uiState.practice == null && it.app == app }
+    }
+
+    /**
+     * Whether the app is still on [song] while it plays [next]: another session still [following] it, or the player's own
+     * session under the song's own name. Only what reports its state can be still on it.
+     */
+    private fun stillOnSong(next: Unnamed, following: Following?, song: MusicMetadata): Boolean {
+        val sameSong = next.session == uiState.player?.session && next.played.copy(artworkUrl = song.artworkUrl) == song
+        return next.reportsState && (following != null || sameSong)
+    }
+
+    /**
+     * Whether [next] is [song] named by its title alone, which the song's own app going on to nothing does: YouTube without
+     * Premium, brought back over the ad it plays first, names it so (Issue #1223). Only YouTube, and only what reports its
+     * state: another app's item by the same title, as an untagged file's, is what it plays. So is a song taken by its title
+     * alone.
+     */
+    private fun namesByTitleAlone(next: Unnamed, song: MusicMetadata): Boolean =
+        next.reportsState && MusicService.ofPackage(next.app) == MusicService.YOUTUBE && !song.unnamed && song.artist.isNotBlank() &&
+            next.name?.let { SongNames.wholeTitle(it, song.title) } == true
 
     /**
      * Whether [playing] is what the [app] asked for a song has gone on to play, rather than what it played [over] before; or,
@@ -4217,9 +4264,11 @@ internal class MainViewModel(
 
     /**
      * Once the song shown was playing, the next song a music app plays takes over its words: when the
-     * app goes on to it, or it's skipped to, or another app plays it instead. Until then, e.g. for a
-     * song picked to read while another plays, the words stay. Not while Crosstune is out of sight,
-     * with no words floating; back in sight, it catches up.
+     * app goes on to it, or it's skipped to, or another app plays it instead. When the app goes on to
+     * what names no song, e.g. an ad or a video by its title alone, and stays there [NAMELESS_NEXT_MS],
+     * the words close to the player on it, see [leaveWordsFor]. Until one of these, e.g. for a song
+     * picked to read while another plays, the words stay. Not while Crosstune is out of sight, with no
+     * words floating; back in sight, it catches up.
      */
     private fun watchNext(song: MusicMetadata) {
         nextJob?.cancel()
@@ -4227,24 +4276,58 @@ internal class MainViewModel(
         val source = playback?.takeIf { it.hasAccess() && !nextPaused } ?: return
         val queue = if (followingRadioLyrics) snapshotFlow { uiState.playingUnnamed?.confirmedQueueSong } else flowOf(null)
         viewModelScope.launchKept({ nextJob = it }) {
-            combine(source.follow(song), source.nowPlayingUpdates(), queue, ::Triple).collect { (app, playing, queued) ->
+            // The app the song shown plays in, as seen here: following it for its words may not have started yet, as it
+            // waits for them to be found.
+            var playedIn = playedPackage
+            combine(source.follow(song), source.nowPlayingUpdates(), source.unnamedUpdates(), queue, ::Next).collectLatest { next ->
+                val app = next.app
+                app?.appPackage?.let { playedIn = it }
                 if (app?.clock?.playing == true) shownPlayed = true
                 // Practice moves the music app from song to song, which the words stay out of.
-                if (uiState.practice != null) return@collect
+                if (uiState.practice != null) return@collectLatest
                 val skips = (app?.canSkipNext == true) to (app?.canSkipPrevious == true)
                 if (skips != (uiState.canSkipNext to uiState.canSkipPrevious)) uiState = uiState.copy(canSkipNext = skips.first, canSkipPrevious = skips.second)
                 // An app still on the song shown, by another name, e.g. "Song - Remastered", or paused there, plays no other.
-                if (!shownPlayed || app != null) return@collect
-                showNextLyrics(song, playing, queued)
+                if (!shownPlayed || app != null) return@collectLatest
+                // Gone on to what names no song, e.g. a video by its title alone, the app plays the song shown no more. Both
+                // packages are of sessions seen playing, so the app is installed and is the same one only by its package. A
+                // station whose queue the words follow is no app's song, so there's none to go on from; nor is there while
+                // what names no song plays, as a named one would play first. What says nothing at all is a gap, not a thing played.
+                // Floating over the app, the words are all there is to see of Crosstune: they stay until the next song.
+                val nameless = next.unnamed?.takeIf { !wordsFloat && it.app == playedIn && !it.name.isNullOrBlank() }
+                    ?: return@collectLatest showNextLyrics(song, next.playing, next.queued)
+                waitToLeaveWordsFor(nameless, song)
             }
         }
+    }
+
+    /** An app may say the next song's title alone for a moment. Anything new it says cancels this wait. */
+    private suspend fun waitToLeaveWordsFor(next: Unnamed, song: MusicMetadata) {
+        // Like the player, the words stay when YouTube reports the same video by its title alone.
+        if (namesByTitleAlone(next, song)) return
+        delay(NAMELESS_NEXT_MS)
+        // The user can float the words or start practice during the wait.
+        if (!wordsFloat && uiState.practice == null) leaveWordsFor(next)
+    }
+
+    /** What [watchNext] watches: where the song shown is in its [app], the song [playing] first, or what names none, and a station's [queued] song. */
+    private class Next(val app: Following?, val playing: Heard.Song?, val unnamed: Unnamed?, val queued: MusicMetadata?)
+
+    /**
+     * The app the words followed went on to [next], which names no song: the words are the song before's, so they go,
+     * down to the player on what the app plays now, as it names it, with no words to show. A player under the words
+     * that took it up already, see [tookUpUnnamed], is opened on it again all the same, to know the words left from it.
+     * They come back when that app names a song within [ADS_MS], see [followPlayer].
+     */
+    private fun leaveWordsFor(next: Unnamed) {
+        openPlayer(next.played, next.app, played = true, unnamed = next, wordsBackUntilMs = SystemClock.elapsedRealtime() + ADS_MS)
+        dismissLyrics()
     }
 
     private fun showNextLyrics(song: MusicMetadata, playing: Heard.Song?, queued: MusicMetadata?) {
         if (playing != null) {
             if (sameSong(playing.metadata, song)) return
-            remember(playing)
-            showLyricsFor(playing.metadata, playing = true)
+            wordsGoOnTo(playing)
         } else if (queued != null) {
             if (RadioGarden.sameSong(queued, song)) return
             heardSong = null
@@ -4252,6 +4335,22 @@ internal class MainViewModel(
             remember(Heard.Song(queued, appleMusicId = null))
             showQueueLyrics(queued)
         }
+    }
+
+    /** The words go on to [playing], the song their app went on to, which joins Recent. */
+    private fun wordsGoOnTo(playing: Heard.Song) {
+        remember(playing)
+        showLyricsFor(playing.metadata, playing = true)
+    }
+
+    /** Set while the words float over other apps, where they're all there is of Crosstune to see. */
+    private var wordsFloat = false
+
+    /** The words start or stop [floating] over other apps; stopped, what the app went on to meanwhile catches up. */
+    fun floatWords(floating: Boolean) {
+        val stopped = wordsFloat && !floating
+        wordsFloat = floating
+        if (stopped) uiState.lyricsFor?.let(::watchNext)
     }
 
     /** Crosstune went out of sight with no words floating: the words stay on the song they show until it's back. */
@@ -4268,7 +4367,7 @@ internal class MainViewModel(
     fun resumeFollowingNext() {
         if (!nextPaused) return
         nextPaused = false
-        uiState.lyricsFor?.let(::watchNext)
+        uiState.lyricsFor?.let(::watchNext) ?: wordsBackInSight()
         hearSinging()
     }
 
@@ -4913,10 +5012,6 @@ internal class MainViewModel(
     }
 
     /**
-     * Closes the words. The next song starts without them, rather than showing the last one's, and
-     * what was heard is forgotten, so words opened later don't listen along to what plays by then.
-     */
-    /**
      * From the words down to their song's player: the one under them, or one opened on their song when
      * they were opened on their own, over that song's card, as the words may have gone on to another.
      */
@@ -4929,6 +5024,10 @@ internal class MainViewModel(
         dismissLyrics()
     }
 
+    /**
+     * Closes the words. The next song starts without them, rather than showing the last one's, and
+     * what was heard is forgotten, so words opened later don't listen along to what plays by then.
+     */
     fun dismissLyrics() {
         followingRadioLyrics = false
         heardSong = null
@@ -6118,6 +6217,13 @@ internal class MainViewModel(
         const val HEARD_LATELY_MS = 60_000L
         /** How far Shazam's place in a song may be from where its words are timed. */
         const val MAX_GAP_MS = 60_000L
+        /**
+         * How long the app the words follow has to stay on what names no song before the words go: an app may say the next
+         * song's title alone for a moment between two songs. A guess, not measured: about twice the moment [MediaSessionPlayback] gives
+         * a session to name what it said the clock of, itself a guess. Too short only costs words that come back with the
+         * next song, see [openNext].
+         */
+        const val NAMELESS_NEXT_MS = 3_000L
 
         /** The lines put in time a note of them names: the latest, as a song has many. */
         const val MAX_NOTED_POINTS = 6
