@@ -263,7 +263,7 @@
 },
 "stage": 0,
 "head_lines": [
-101
+102
 ],
 "verdict": "killed",
 "why": "ofWaysAsCloseTheLaterLetterThereLinesUp"
@@ -347,7 +347,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 129,
 "head_lines": [
-104
+98
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -3266,10 +3266,10 @@
 "index": 10,
 "dropped": true,
 "head_lines": [
-240
+242
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 240"
+"why": "AppMutationExclusions drops line 242"
 },
 {
 "file": "CrosstuneScreen",
@@ -3285,10 +3285,10 @@
 "index": 10,
 "dropped": true,
 "head_lines": [
-242
+244
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 242"
+"why": "AppMutationExclusions drops line 244"
 },
 {
 "file": "CrosstuneScreen",
@@ -3369,7 +3369,7 @@
 },
 "stage": 0,
 "head_lines": [
-690
+689
 ],
 "verdict": "caught",
 "why": "twoAppsWithOneNameAreToldApartInChooseApp"
@@ -3387,7 +3387,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanFalseReturnValsMutator",
 "index": 22,
 "head_lines": [
-819
+817
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -3405,7 +3405,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 488,
 "head_lines": [
-884
+882
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -3423,7 +3423,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 335,
 "head_lines": [
-1064
+1062
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -3492,7 +3492,7 @@
 },
 "stage": 0,
 "head_lines": [
-1072
+1070
 ],
 "verdict": "killed",
 "why": "aLinkHandedOnShowsItsSongWhereItGoesAndIsReadOutOnItsWay"
@@ -3510,7 +3510,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 451,
 "head_lines": [
-1084
+1082
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -3528,7 +3528,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 10,
 "head_lines": [
-1101
+1099
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -3564,7 +3564,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 6,
 "head_lines": [
-1157
+1155
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -3597,7 +3597,7 @@
 },
 "stage": 0,
 "head_lines": [
-1158
+1156
 ],
 "verdict": "killed",
 "why": "aLinkLookedUpPutsTheKeyboardAwayAndTakesTheCursorOutOfTheField"
@@ -3801,7 +3801,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 305,
 "head_lines": [
-1319
+1321
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -3870,7 +3870,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 807,
 "head_lines": [
-1323
+1321
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -3889,10 +3889,10 @@
 "index": 57,
 "dropped": true,
 "head_lines": [
-1327
+1325
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1327"
+"why": "AppMutationExclusions drops line 1325"
 },
 {
 "file": "CrosstuneScreen",
@@ -3907,7 +3907,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 1546,
 "head_lines": [
-1345
+1343
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -3940,7 +3940,7 @@
 },
 "stage": 0,
 "head_lines": [
-1349
+1347
 ],
 "verdict": "killed",
 "why": "aNameSearchedListsEachSongWithItsCoverAndSingerAndMarksChatGptsPicks"
@@ -3991,7 +3991,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 10,
 "head_lines": [
-1392
+1390
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -4045,7 +4045,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 813,
 "head_lines": [
-1539
+1537
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -4064,10 +4064,10 @@
 "index": 898,
 "dropped": true,
 "head_lines": [
-1540
+1538
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1540"
+"why": "AppMutationExclusions drops line 1538"
 },
 {
 "file": "CrosstuneScreen",
@@ -4223,7 +4223,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.NullReturnValsMutator",
 "index": 21,
 "head_lines": [
-1879
+1877
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -4289,7 +4289,7 @@
 },
 "stage": 0,
 "head_lines": [
-1880
+1878
 ],
 "verdict": "killed",
 "why": "playAllSaysHowFarItGotAndKeepsItsLastCountWhileItFades"
@@ -4496,7 +4496,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 16,
 "head_lines": [
-1957
+1955
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -4529,7 +4529,7 @@
 },
 "stage": 0,
 "head_lines": [
-1958
+1956
 ],
 "verdict": "killed",
 "why": "closingTheRecentSearchPutsTheKeyboardAwayAndTakesTheCursorWithIt"
@@ -4548,10 +4548,10 @@
 "index": 40,
 "dropped": true,
 "head_lines": [
-1979
+1977
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1979"
+"why": "AppMutationExclusions drops line 1977"
 },
 {
 "file": "CrosstuneScreen",
@@ -4566,7 +4566,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 387,
 "head_lines": [
-1989
+1987
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -4635,7 +4635,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 1148,
 "head_lines": [
-2009
+3261
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -4653,7 +4653,8 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 321,
 "head_lines": [
-2049
+2047,
+2051
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -4719,7 +4720,7 @@
 },
 "stage": 0,
 "head_lines": [
-2051
+2049
 ],
 "verdict": "killed",
 "why": "aRecentRowHeldPartWaySwipedShowsTheErrorColorAndABinOnTheSideItLeaves"
@@ -4755,7 +4756,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 576,
 "head_lines": [
-2074
+2072
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -4842,7 +4843,7 @@
 },
 "stage": 0,
 "head_lines": [
-2127
+2125
 ],
 "verdict": "killed",
 "why": "aPracticeListRowHeldPartWaySwipedShowsTheErrorColorAndABinOnTheSideItLeaves"
@@ -4879,10 +4880,10 @@
 "index": 57,
 "dropped": true,
 "head_lines": [
-2147
+2145
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 2147"
+"why": "AppMutationExclusions drops line 2145"
 },
 {
 "file": "CrosstuneScreen",
@@ -4981,7 +4982,7 @@
 },
 "stage": 0,
 "head_lines": [
-2179
+2177
 ],
 "verdict": "killed",
 "why": "aSongListsFloatingButtonWaitsForItsOwnToScrollAwayAndItsLastSongScrollsClearOfIt"
@@ -5014,7 +5015,7 @@
 },
 "stage": 0,
 "head_lines": [
-2180
+2178
 ],
 "verdict": "killed",
 "why": "anAlbumsSongsAreNumberedFromOneAndAPlaylistsShowTheirCovers"
@@ -5065,7 +5066,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 1171,
 "head_lines": [
-2198
+2196
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -5083,7 +5084,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 105,
 "head_lines": [
-2217
+2215
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -5281,7 +5282,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 84,
 "head_lines": [
-2233
+2231
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -5314,7 +5315,7 @@
 },
 "stage": 0,
 "head_lines": [
-2234
+2232
 ],
 "verdict": "killed",
 "why": "theAppsMenuListsThoseOnThePhoneThenMoreForTheRest"
@@ -5333,10 +5334,10 @@
 "index": 283,
 "dropped": true,
 "head_lines": [
-2235
+2233
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 2235"
+"why": "AppMutationExclusions drops line 2233"
 },
 {
 "file": "CrosstuneScreen",
@@ -5468,7 +5469,7 @@
 },
 "stage": 0,
 "head_lines": [
-2290
+2288
 ],
 "verdict": "killed",
 "why": "theAppPickerSaysWhatItsFor"
@@ -5501,7 +5502,7 @@
 },
 "stage": 0,
 "head_lines": [
-2292
+2291
 ],
 "verdict": "killed",
 "why": "theAppPickerSaysWhatItsFor"
@@ -5552,7 +5553,7 @@
 },
 "stage": 0,
 "head_lines": [
-2293
+2291
 ],
 "verdict": "killed",
 "why": "theAppPickerSaysWhatItsFor"
@@ -5571,10 +5572,10 @@
 "index": 2800,
 "dropped": true,
 "head_lines": [
-2318
+2316
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 2318"
+"why": "AppMutationExclusions drops line 2316"
 },
 {
 "file": "CrosstuneScreen",
@@ -5655,7 +5656,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 37,
 "head_lines": [
-2393
+2405
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -5673,7 +5674,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 131,
 "head_lines": [
-2393
+2405
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -5839,15 +5840,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 119,
 "head_lines": [
-2036,
-2037,
-2038,
-2039,
-2040,
-2041,
-2042,
-2043,
-2044
+2039
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -5873,15 +5866,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 150,
 "head_lines": [
-2036,
-2037,
-2038,
-2039,
-2040,
-2041,
-2042,
-2043,
-2044
+2039
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -5907,15 +5892,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 199,
 "head_lines": [
-2036,
-2037,
-2038,
-2039,
-2040,
-2041,
-2042,
-2043,
-2044
+2039
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -8668,8 +8645,7 @@
 "index": 583,
 "dropped": true,
 "head_lines": [
-2059,
-2060
+2059
 ],
 "verdict": "excluded",
 "why": "AppMutationExclusions drops line 2059"
@@ -8751,16 +8727,7 @@
 },
 "stage": 0,
 "head_lines": [
-1067,
-1068,
-1069,
-1070,
-1071,
-1072,
-1073,
-1074,
-1075,
-1076
+1069
 ],
 "verdict": "caught",
 "why": "aRerecordingLabelDoesNotFilterAlbumOrArtistNames"
@@ -12869,8 +12836,7 @@
 },
 "stage": 0,
 "head_lines": [
-499,
-500
+499
 ],
 "verdict": "caught",
 "why": "floatingWordsAreDraggedUpAndDownAndStayWhereTheyWereLeft"
@@ -12903,7 +12869,7 @@
 },
 "stage": 0,
 "head_lines": [
-92
+87
 ],
 "verdict": "caught",
 "why": "aZeroVerticalDeltaDoesNotOpenTheLayerAbove"
@@ -13135,8 +13101,7 @@
 },
 "stage": 3,
 "head_lines": [
-87,
-88
+87
 ],
 "verdict": "caught",
 "why": "aZeroVerticalDeltaDoesNotOpenTheLayerAbove"
@@ -13171,9 +13136,7 @@
 },
 "stage": 1,
 "head_lines": [
-326,
-327,
-328
+326
 ],
 "verdict": "caught",
 "why": "aDownwardDragBelowTheHeaderOnlyContinuesOneAlreadyStarted"
@@ -13243,7 +13206,7 @@
 },
 "stage": 0,
 "head_lines": [
-90
+89
 ],
 "verdict": "caught",
 "why": "aNoteOnHowASongIsPlayedIsLeftOutOfItsWordsButSungWordsInBracketsStay"
@@ -13261,7 +13224,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 91,
 "head_lines": [
-176
+2398
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -13348,7 +13311,7 @@
 },
 "stage": 0,
 "head_lines": [
-550
+551
 ],
 "verdict": "caught",
 "why": "brokenTextIsMendedWhereItCanBe"
@@ -13381,7 +13344,7 @@
 },
 "stage": 3,
 "head_lines": [
-550
+551
 ],
 "verdict": "caught",
 "why": "brokenTextIsMendedWhereItCanBe"
@@ -13399,7 +13362,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 6,
 "head_lines": [
-570
+2572
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -13588,7 +13551,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.NullReturnValsMutator",
 "index": 62,
 "head_lines": [
-923
+924
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -13621,7 +13584,7 @@
 },
 "stage": 0,
 "head_lines": [
-1012
+1014
 ],
 "verdict": "caught",
 "why": "aVideosTitleThatNamesTheArtistAndSongFindsTheirWords"
@@ -14317,7 +14280,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.NullReturnValsMutator",
 "index": 172,
 "head_lines": [
-1521
+1513
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -14419,7 +14382,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.NullReturnValsMutator",
 "index": 158,
 "head_lines": [
-1582
+1573
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -14455,7 +14418,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.NullReturnValsMutator",
 "index": 132,
 "head_lines": [
-1610
+1606
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -14506,7 +14469,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.NullReturnValsMutator",
 "index": 812,
 "head_lines": [
-1621
+1625
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -15230,7 +15193,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 674,
 "head_lines": [
-236
+238
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -15263,7 +15226,7 @@
 },
 "stage": 0,
 "head_lines": [
-260
+262
 ],
 "verdict": "caught",
 "why": "aSongTimedForAnotherTakeOffersSyncOnceAndTheNextSongCanOfferItAgain"
@@ -15329,7 +15292,7 @@
 },
 "stage": 1,
 "head_lines": [
-263
+265
 ],
 "verdict": "caught",
 "why": "aSongTimedForAnotherTakeOffersSyncOnceAndTheNextSongCanOfferItAgain"
@@ -15347,7 +15310,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 5,
 "head_lines": [
-267
+269
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -15383,7 +15346,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanFalseReturnValsMutator",
 "index": 22,
 "head_lines": [
-297
+299
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -15467,7 +15430,7 @@
 },
 "stage": 0,
 "head_lines": [
-316
+318
 ],
 "verdict": "killed",
 "why": "theNextSongsLineNeverShowsTheChordsOfTheSongBefore"
@@ -15486,10 +15449,10 @@
 "index": 113,
 "dropped": true,
 "head_lines": [
-325
+327
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 325"
+"why": "AppMutationExclusions drops line 327"
 },
 {
 "file": "LyricsScreen",
@@ -15523,10 +15486,10 @@
 "index": 26,
 "dropped": true,
 "head_lines": [
-331
+333
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 331"
+"why": "AppMutationExclusions drops line 333"
 },
 {
 "file": "LyricsScreen",
@@ -15577,7 +15540,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 614,
 "head_lines": [
-348
+350
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -15610,7 +15573,7 @@
 },
 "stage": 0,
 "head_lines": [
-375
+377
 ],
 "verdict": "killed",
 "why": "theFollowOfferGoesOnceDismissed"
@@ -15628,7 +15591,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 5,
 "head_lines": [
-377
+379
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -15647,10 +15610,10 @@
 "index": 36,
 "dropped": true,
 "head_lines": [
-401
+403
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 401"
+"why": "AppMutationExclusions drops line 403"
 },
 {
 "file": "LyricsScreen",
@@ -15680,7 +15643,7 @@
 },
 "stage": 0,
 "head_lines": [
-454
+456
 ],
 "verdict": "killed",
 "why": "onATvTheRemoteLandsOnTheBarsFirstToolAsTheWordsComeAndGo"
@@ -15746,7 +15709,7 @@
 },
 "stage": 2,
 "head_lines": [
-455
+457
 ],
 "verdict": "caught",
 "why": "chordsAlreadyOnAreSwitchedOff"
@@ -15764,7 +15727,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 286,
 "head_lines": [
-491
+493
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -15782,7 +15745,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 282,
 "head_lines": [
-491
+493
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -15800,7 +15763,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.NullReturnValsMutator",
 "index": 36,
 "head_lines": [
-523
+525
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -15819,10 +15782,10 @@
 "index": 21,
 "dropped": true,
 "head_lines": [
-586
+588
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 586"
+"why": "AppMutationExclusions drops line 588"
 },
 {
 "file": "LyricsScreen",
@@ -15838,10 +15801,10 @@
 "index": 21,
 "dropped": true,
 "head_lines": [
-586
+588
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 586"
+"why": "AppMutationExclusions drops line 588"
 },
 {
 "file": "LyricsScreen",
@@ -15871,7 +15834,7 @@
 },
 "stage": 0,
 "head_lines": [
-588
+590
 ],
 "verdict": "killed",
 "why": "theSongGivesALittleTowardASongThePlayerCantReachAndGoesOutAllTheWayTowardOneItCan"
@@ -15890,10 +15853,10 @@
 "index": 44,
 "dropped": true,
 "head_lines": [
-590
+592
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 590"
+"why": "AppMutationExclusions drops line 592"
 },
 {
 "file": "LyricsScreen",
@@ -15923,7 +15886,7 @@
 },
 "stage": 0,
 "head_lines": [
-594
+596
 ],
 "verdict": "killed",
 "why": "theSongGivesALittleTowardASongThePlayerCantReachAndGoesOutAllTheWayTowardOneItCan"
@@ -15941,7 +15904,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 21,
 "head_lines": [
-595
+597
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -15960,10 +15923,10 @@
 "index": 6,
 "dropped": true,
 "head_lines": [
-600
+602
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 600"
+"why": "AppMutationExclusions drops line 602"
 },
 {
 "file": "LyricsScreen",
@@ -15977,12 +15940,26 @@
 "descr": "(Landroidx/compose/runtime/MutableState;Landroidx/compose/animation/AnimatedContentTransitionScope;)Landroidx/compose/animation/ContentTransform;",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 28,
-"dropped": true,
+"mut": {
+"part": "A12",
+"file": "LyricsScreen",
+"cls": "com.astrovm.crosstune.LyricsScreenKt",
+"method": "LyricsHeader$lambda$9$0$0",
+"descr": "(Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ZZLandroidx/compose/ui/semantics/SemanticsPropertyReceiver;)Lkotlin/Unit;",
+"line": 624,
+"mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
+"index": 38,
+"desc": "negated conditional",
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.LyricsKeepScreenTest.theLyricsSwipeAndAccessibleSkipOnlyGoWhereThePlayerCanGoInRightToLeftLayout(com.astrovm.crosstune.LyricsKeepScreenTest)",
+"tests": "68"
+},
+"stage": 2,
 "head_lines": [
 616
 ],
-"verdict": "excluded",
-"why": "AppMutationExclusions drops line 616"
+"verdict": "caught",
+"why": "theLyricsSwipeAndAccessibleSkipOnlyGoWhereThePlayerCanGoInRightToLeftLayout"
 },
 {
 "file": "LyricsScreen",
@@ -16012,7 +15989,7 @@
 },
 "stage": 0,
 "head_lines": [
-622
+624
 ],
 "verdict": "killed",
 "why": "theSongGivesALittleTowardASongThePlayerCantReachAndGoesOutAllTheWayTowardOneItCan"
@@ -16030,7 +16007,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanFalseReturnValsMutator",
 "index": 9,
 "head_lines": [
-623
+625
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -16047,12 +16024,26 @@
 "descr": "(ZF)Z",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 6,
-"dropped": true,
+"mut": {
+"part": "D07",
+"file": "LyricsScreen",
+"cls": "com.astrovm.crosstune.LyricsScreenKt$LyricsHeader$2$2$1",
+"method": "invoke$next",
+"descr": "(ZF)Z",
+"line": 633,
+"mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
+"index": 6,
+"desc": "changed conditional boundary",
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.LyricsKeepScreenTest.aSwipeBackToWhereItStartedOrOfJustAQuarterOfTheWidthSkipsNothing(com.astrovm.crosstune.LyricsKeepScreenTest)",
+"tests": "1"
+},
+"stage": 0,
 "head_lines": [
-631
+633
 ],
-"verdict": "excluded",
-"why": "AppMutationExclusions drops line 631"
+"verdict": "killed",
+"why": "aSwipeBackToWhereItStartedOrOfJustAQuarterOfTheWidthSkipsNothing"
 },
 {
 "file": "LyricsScreen",
@@ -16085,7 +16076,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 16,
 "head_lines": [
-632
+634
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -16102,12 +16093,26 @@
 "descr": "(Ljava/lang/Object;)Ljava/lang/Object;",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 49,
-"dropped": true,
+"mut": {
+"part": "D07",
+"file": "LyricsScreen",
+"cls": "com.astrovm.crosstune.LyricsScreenKt$LyricsHeader$2$2$1$2$1",
+"method": "invokeSuspend",
+"descr": "(Ljava/lang/Object;)Ljava/lang/Object;",
+"line": 642,
+"mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
+"index": 49,
+"desc": "changed conditional boundary",
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.LyricsKeepScreenTest.aSwipeBackToWhereItStartedOrOfJustAQuarterOfTheWidthSkipsNothing(com.astrovm.crosstune.LyricsKeepScreenTest)",
+"tests": "1"
+},
+"stage": 0,
 "head_lines": [
-640
+642
 ],
-"verdict": "excluded",
-"why": "AppMutationExclusions drops line 640"
+"verdict": "killed",
+"why": "aSwipeBackToWhereItStartedOrOfJustAQuarterOfTheWidthSkipsNothing"
 },
 {
 "file": "LyricsScreen",
@@ -16122,7 +16127,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 108,
 "mut": {
-"part": "A12",
+"part": "D07",
 "file": "LyricsScreen",
 "cls": "com.astrovm.crosstune.LyricsScreenKt$LyricsHeader$2$2$1$2$1",
 "method": "invokeSuspend",
@@ -16133,7 +16138,7 @@
 "desc": "Replaced float multiplication with division",
 "status": "KILLED",
 "killing": "com.astrovm.crosstune.LyricsKeepScreenTest.theLyricsSwipeAndAccessibleSkipOnlyGoWhereThePlayerCanGoInRightToLeftLayout(com.astrovm.crosstune.LyricsKeepScreenTest)",
-"tests": "1"
+"tests": "2"
 },
 "stage": 0,
 "head_lines": [
@@ -16222,10 +16227,10 @@
 "index": 19,
 "dropped": true,
 "head_lines": [
-652
+654
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 652"
+"why": "AppMutationExclusions drops line 654"
 },
 {
 "file": "LyricsScreen",
@@ -16255,7 +16260,7 @@
 },
 "stage": 0,
 "head_lines": [
-655
+657
 ],
 "verdict": "killed",
 "why": "theSongGivesALittleTowardASongThePlayerCantReachAndGoesOutAllTheWayTowardOneItCan"
@@ -16306,7 +16311,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 24,
 "head_lines": [
-656
+658
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -16339,7 +16344,7 @@
 },
 "stage": 0,
 "head_lines": [
-661
+663
 ],
 "verdict": "killed",
 "why": "theSongGivesALittleTowardASongThePlayerCantReachAndGoesOutAllTheWayTowardOneItCan"
@@ -16358,10 +16363,10 @@
 "index": 59,
 "dropped": true,
 "head_lines": [
-662
+664
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 662"
+"why": "AppMutationExclusions drops line 664"
 },
 {
 "file": "LyricsScreen",
@@ -16377,10 +16382,10 @@
 "index": 63,
 "dropped": true,
 "head_lines": [
-662
+664
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 662"
+"why": "AppMutationExclusions drops line 664"
 },
 {
 "file": "LyricsScreen",
@@ -16396,10 +16401,10 @@
 "index": 64,
 "dropped": true,
 "head_lines": [
-662
+664
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 662"
+"why": "AppMutationExclusions drops line 664"
 },
 {
 "file": "LyricsScreen",
@@ -16414,7 +16419,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 360,
 "head_lines": [
-666
+668
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -16447,7 +16452,7 @@
 },
 "stage": 0,
 "head_lines": [
-734
+736
 ],
 "verdict": "killed",
 "why": "withoutWordsTheBarHasNoToolsForThemAndTheirMenuCloses"
@@ -16465,7 +16470,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 574,
 "head_lines": [
-735
+736
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -16498,7 +16503,7 @@
 },
 "stage": 0,
 "head_lines": [
-791
+793
 ],
 "verdict": "killed",
 "why": "theNextSongsLineNeverShowsTheChordsOfTheSongBefore"
@@ -16564,7 +16569,8 @@
 },
 "stage": 0,
 "head_lines": [
-795
+793,
+797
 ],
 "verdict": "killed",
 "why": "theNextSongsLineNeverShowsTheChordsOfTheSongBefore"
@@ -16648,7 +16654,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 1146,
 "head_lines": [
-805
+807
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -16684,7 +16690,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.PrimitiveReturnsMutator",
 "index": 21,
 "head_lines": [
-825
+827
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -16702,7 +16708,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 13,
 "head_lines": [
-832
+834
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -16720,7 +16726,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 12,
 "head_lines": [
-832
+834
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -16739,10 +16745,10 @@
 "index": 47,
 "dropped": true,
 "head_lines": [
-846
+848
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 846"
+"why": "AppMutationExclusions drops line 848"
 },
 {
 "file": "LyricsScreen",
@@ -16758,10 +16764,10 @@
 "index": 47,
 "dropped": true,
 "head_lines": [
-882
+884
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 882"
+"why": "AppMutationExclusions drops line 884"
 },
 {
 "file": "LyricsScreen",
@@ -16776,7 +16782,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 169,
 "head_lines": [
-982
+1011
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -16902,7 +16908,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 137,
 "head_lines": [
-1074
+1135
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -16935,7 +16941,7 @@
 },
 "stage": 3,
 "head_lines": [
-1130
+1191
 ],
 "verdict": "caught",
 "why": "linesKeptWithNothingToRecallAreNotPractisedSoTheyAreChosenFirst"
@@ -16954,10 +16960,10 @@
 "index": 585,
 "dropped": true,
 "head_lines": [
-1184
+1245
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1184"
+"why": "AppMutationExclusions drops line 1245"
 },
 {
 "file": "LyricsScreen",
@@ -17039,10 +17045,10 @@
 "index": 10,
 "dropped": true,
 "head_lines": [
-1191
+1252
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1191"
+"why": "AppMutationExclusions drops line 1252"
 },
 {
 "file": "LyricsScreen",
@@ -17072,7 +17078,7 @@
 },
 "stage": 3,
 "head_lines": [
-1204
+1265
 ],
 "verdict": "caught",
 "why": "withNoLinesKeptTheMenuOnlyOffersToPractiseAndThatChoosesThemFirst"
@@ -17091,10 +17097,10 @@
 "index": 12,
 "dropped": true,
 "head_lines": [
-1215
+1276
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1215"
+"why": "AppMutationExclusions drops line 1276"
 },
 {
 "file": "LyricsScreen",
@@ -17124,7 +17130,7 @@
 },
 "stage": 3,
 "head_lines": [
-1220
+1281
 ],
 "verdict": "caught",
 "why": "linesKeptWithNothingToRecallAreNotPractisedSoTheyAreChosenFirst"
@@ -17142,7 +17148,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 508,
 "head_lines": [
-1248
+1309
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -17287,10 +17293,10 @@
 "index": 21,
 "dropped": true,
 "head_lines": [
-1442
+1503
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1442"
+"why": "AppMutationExclusions drops line 1503"
 },
 {
 "file": "LyricsScreen",
@@ -17323,7 +17329,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.PrimitiveReturnsMutator",
 "index": 21,
 "head_lines": [
-1443
+1504
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -17340,12 +17346,11 @@
 "descr": "(ZLandroidx/compose/runtime/State;Landroidx/compose/ui/graphics/GraphicsLayerScope;)Lkotlin/Unit;",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 8,
-"dropped": true,
 "head_lines": [
 1447
 ],
-"verdict": "excluded",
-"why": "AppMutationExclusions drops line 1447"
+"verdict": "rewritten",
+"why": "method kept, mutant gone"
 },
 {
 "file": "LyricsScreen",
@@ -17361,10 +17366,10 @@
 "index": 22,
 "dropped": true,
 "head_lines": [
-1448
+1509
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1448"
+"why": "AppMutationExclusions drops line 1509"
 },
 {
 "file": "LyricsScreen",
@@ -17380,10 +17385,10 @@
 "index": 27,
 "dropped": true,
 "head_lines": [
-1449
+1510
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1449"
+"why": "AppMutationExclusions drops line 1510"
 },
 {
 "file": "LyricsScreen",
@@ -17417,10 +17422,10 @@
 "index": 21,
 "dropped": true,
 "head_lines": [
-1467
+1528
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1467"
+"why": "AppMutationExclusions drops line 1528"
 },
 {
 "file": "LyricsScreen",
@@ -17435,7 +17440,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 9,
 "head_lines": [
-1468
+1529
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -17452,12 +17457,11 @@
 "descr": "(ZIIZLandroidx/compose/runtime/State;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 52,
-"dropped": true,
 "head_lines": [
 1469
 ],
-"verdict": "excluded",
-"why": "AppMutationExclusions drops line 1469"
+"verdict": "rewritten",
+"why": "method kept, mutant gone"
 },
 {
 "file": "LyricsScreen",
@@ -17471,12 +17475,11 @@
 "descr": "(ZLandroidx/compose/runtime/State;Landroidx/compose/ui/graphics/GraphicsLayerScope;)Lkotlin/Unit;",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 9,
-"dropped": true,
 "head_lines": [
 1470
 ],
-"verdict": "excluded",
-"why": "AppMutationExclusions drops line 1470"
+"verdict": "rewritten",
+"why": "method kept, mutant gone"
 },
 {
 "file": "LyricsScreen",
@@ -17490,12 +17493,11 @@
 "descr": "(ZIIZLandroidx/compose/runtime/State;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 319,
-"dropped": true,
 "head_lines": [
 1470
 ],
-"verdict": "excluded",
-"why": "AppMutationExclusions drops line 1470"
+"verdict": "rewritten",
+"why": "method kept, mutant gone"
 },
 {
 "file": "LyricsScreen",
@@ -17511,10 +17513,10 @@
 "index": 18,
 "dropped": true,
 "head_lines": [
-1470
+1531
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1470"
+"why": "AppMutationExclusions drops line 1531"
 },
 {
 "file": "LyricsScreen",
@@ -17601,7 +17603,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 541,
 "head_lines": [
-1484
+1545
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -17618,12 +17620,11 @@
 "descr": "(ZILjava/lang/String;Lkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;I)V",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 122,
-"dropped": true,
 "head_lines": [
 1491
 ],
-"verdict": "excluded",
-"why": "AppMutationExclusions drops line 1491"
+"verdict": "rewritten",
+"why": "method kept, mutant gone"
 },
 {
 "file": "LyricsScreen",
@@ -17639,10 +17640,10 @@
 "index": 21,
 "dropped": true,
 "head_lines": [
-1491
+1552
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1491"
+"why": "AppMutationExclusions drops line 1552"
 },
 {
 "file": "LyricsScreen",
@@ -17656,12 +17657,11 @@
 "descr": "(ZILjava/lang/String;Lkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;I)V",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 161,
-"dropped": true,
 "head_lines": [
 1492
 ],
-"verdict": "excluded",
-"why": "AppMutationExclusions drops line 1492"
+"verdict": "rewritten",
+"why": "method kept, mutant gone"
 },
 {
 "file": "LyricsScreen",
@@ -17677,10 +17677,10 @@
 "index": 21,
 "dropped": true,
 "head_lines": [
-1492
+1553
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1492"
+"why": "AppMutationExclusions drops line 1553"
 },
 {
 "file": "LyricsScreen",
@@ -17695,7 +17695,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 9,
 "head_lines": [
-1493
+1554
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -17730,12 +17730,11 @@
 "descr": "(Ljava/lang/String;ZLandroidx/compose/runtime/Composer;I)Lkotlin/Unit;",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 46,
-"dropped": true,
 "head_lines": [
 1594
 ],
-"verdict": "excluded",
-"why": "AppMutationExclusions drops line 1594"
+"verdict": "rewritten",
+"why": "method kept, mutant gone"
 },
 {
 "file": "LyricsScreen",
@@ -17841,10 +17840,10 @@
 "index": 478,
 "dropped": true,
 "head_lines": [
-1608
+1669
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1608"
+"why": "AppMutationExclusions drops line 1669"
 },
 {
 "file": "LyricsScreen",
@@ -17877,7 +17876,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 60,
 "head_lines": [
-1718
+1789
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -17895,7 +17894,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.InvertNegsMutator",
 "index": 67,
 "head_lines": [
-1718
+1789
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -17946,7 +17945,7 @@
 },
 "stage": 3,
 "head_lines": [
-1809
+1870
 ],
 "verdict": "killed",
 "why": "readingsSwitchedOffArentDrawnOverALineShowingItsLatinLetters"
@@ -18037,10 +18036,10 @@
 "index": 22,
 "dropped": true,
 "head_lines": [
-1931
+1993
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1931"
+"why": "AppMutationExclusions drops line 1993"
 },
 {
 "file": "LyricsScreen",
@@ -18056,10 +18055,10 @@
 "index": 43,
 "dropped": true,
 "head_lines": [
-1934
+1996
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1934"
+"why": "AppMutationExclusions drops line 1996"
 },
 {
 "file": "LyricsScreen",
@@ -18075,10 +18074,10 @@
 "index": 34,
 "dropped": true,
 "head_lines": [
-1960
+2022
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1960"
+"why": "AppMutationExclusions drops line 2022"
 },
 {
 "file": "LyricsScreen",
@@ -18202,10 +18201,10 @@
 "index": 244,
 "dropped": true,
 "head_lines": [
-2174
+2235
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 2174"
+"why": "AppMutationExclusions drops line 2235"
 },
 {
 "file": "LyricsScreen",
@@ -18311,10 +18310,10 @@
 "index": 411,
 "dropped": true,
 "head_lines": [
-2187
+2246
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 2187"
+"why": "AppMutationExclusions drops line 2246"
 },
 {
 "file": "LyricsScreen",
@@ -18398,7 +18397,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 409,
 "head_lines": [
-2289
+2349
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -18417,10 +18416,10 @@
 "index": 140,
 "dropped": true,
 "head_lines": [
-2292
+2351
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 2292"
+"why": "AppMutationExclusions drops line 2351"
 },
 {
 "file": "LyricsScreen",
@@ -18453,7 +18452,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 139,
 "head_lines": [
-2359
+2423
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -18598,10 +18597,10 @@
 "index": 57,
 "dropped": true,
 "head_lines": [
-2686
+2747
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 2686"
+"why": "AppMutationExclusions drops line 2747"
 },
 {
 "file": "LyricsScreen",
@@ -18739,7 +18738,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 643,
 "head_lines": [
-2831
+2891
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -18757,7 +18756,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 1046,
 "head_lines": [
-2914
+2975
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19053,7 +19052,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 197,
 "head_lines": [
-475
+481
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19089,7 +19088,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 21,
 "head_lines": [
-625
+630
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19107,7 +19106,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanFalseReturnValsMutator",
 "index": 5,
 "head_lines": [
-637
+642
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19125,7 +19124,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 5,
 "head_lines": [
-637
+642
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19143,7 +19142,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 5,
 "head_lines": [
-637
+642
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19161,7 +19160,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.NullReturnValsMutator",
 "index": 5,
 "head_lines": [
-637
+642
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19197,7 +19196,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 161,
 "head_lines": [
-683
+688
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19215,7 +19214,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 226,
 "head_lines": [
-684
+689
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19233,7 +19232,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 124,
 "head_lines": [
-735
+740
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19251,7 +19250,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 130,
 "head_lines": [
-735
+740
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19269,7 +19268,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 53,
 "head_lines": [
-757
+762
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19422,7 +19421,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 158,
 "head_lines": [
-823
+828
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19440,7 +19439,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 164,
 "head_lines": [
-823
+828
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19491,7 +19490,7 @@
 },
 "stage": 0,
 "head_lines": [
-886
+891
 ],
 "verdict": "killed",
 "why": "theNameOfASongInRecentByItsLinkIsNotTakenForThatSong"
@@ -19509,7 +19508,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 124,
 "head_lines": [
-892
+897
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19527,7 +19526,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 555,
 "head_lines": [
-935
+915
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19545,7 +19544,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 8,
 "head_lines": [
-948
+953
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19629,7 +19628,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 317,
 "head_lines": [
-979
+981
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19647,7 +19646,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 329,
 "head_lines": [
-979
+981
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19665,7 +19664,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 127,
 "head_lines": [
-1052
+1057
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19683,7 +19682,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 37,
 "head_lines": [
-1155
+1160
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19702,10 +19701,10 @@
 "index": 56,
 "dropped": true,
 "head_lines": [
-1174
+1181
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1174"
+"why": "AppMutationExclusions drops line 1181"
 },
 {
 "file": "MainViewModel",
@@ -19721,10 +19720,10 @@
 "index": 92,
 "dropped": true,
 "head_lines": [
-1176
+1181
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1176"
+"why": "AppMutationExclusions drops line 1181"
 },
 {
 "file": "MainViewModel",
@@ -19811,7 +19810,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 56,
 "head_lines": [
-1592
+1597
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19844,7 +19843,7 @@
 },
 "stage": 0,
 "head_lines": [
-1832
+1837
 ],
 "verdict": "killed",
 "why": "aSongTypedWhileACopiedVideoIsCheckedIsntReplaced"
@@ -19862,7 +19861,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 293,
 "head_lines": [
-1835
+1840
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19880,7 +19879,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 316,
 "head_lines": [
-1838
+1837
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -19898,7 +19897,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 322,
 "head_lines": [
-1838
+1837
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20018,7 +20017,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 173,
 "head_lines": [
-1939
+1944
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20036,7 +20035,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 4,
 "head_lines": [
-1954
+1960
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20072,7 +20071,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 28,
 "head_lines": [
-1956
+1962
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20192,7 +20191,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 102,
 "head_lines": [
-2023
+2028
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20210,7 +20209,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 21,
 "head_lines": [
-2052
+2057
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20228,7 +20227,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 14,
 "head_lines": [
-2089
+2094
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20363,7 +20362,7 @@
 },
 "stage": 0,
 "head_lines": [
-2106
+2107
 ],
 "verdict": "killed",
 "why": "aSongOfAListStillLookedUpNeverOpensOnceAnotherIsTapped"
@@ -20396,7 +20395,7 @@
 },
 "stage": 0,
 "head_lines": [
-2124
+2129
 ],
 "verdict": "killed",
 "why": "aSongOpenedOrPlayedWithNoAppPickedMakesItsAppTheOneLinksGoTo"
@@ -20429,7 +20428,7 @@
 },
 "stage": 0,
 "head_lines": [
-2128
+2133
 ],
 "verdict": "killed",
 "why": "aSongOpenedOrPlayedWithNoAppPickedMakesItsAppTheOneLinksGoTo"
@@ -20447,7 +20446,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 197,
 "head_lines": [
-2128
+2133
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20531,7 +20530,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 196,
 "head_lines": [
-2132
+2137
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20564,7 +20563,7 @@
 },
 "stage": 0,
 "head_lines": [
-2144
+2149
 ],
 "verdict": "killed",
 "why": "aSongOpenedOrPlayedWithNoAppPickedMakesItsAppTheOneLinksGoTo"
@@ -20582,7 +20581,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 5,
 "head_lines": [
-2149
+2154
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20600,7 +20599,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 54,
 "head_lines": [
-2193
+2198
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20618,7 +20617,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanFalseReturnValsMutator",
 "index": 13,
 "head_lines": [
-2283
+2288
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20636,7 +20635,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 10,
 "head_lines": [
-2308
+2313
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20654,7 +20653,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanFalseReturnValsMutator",
 "index": 13,
 "head_lines": [
-2323
+2328
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20672,7 +20671,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 13,
 "head_lines": [
-2323
+2328
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20690,7 +20689,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 10,
 "head_lines": [
-2340
+2345
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20876,7 +20875,7 @@
 },
 "stage": 0,
 "head_lines": [
-2470
+2473
 ],
 "verdict": "caught",
 "why": "closingThePlayerDoesNotBringBackAnAppThatStopsOnceLeft"
@@ -20894,7 +20893,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 30,
 "head_lines": [
-2472
+2473
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20912,7 +20911,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 60,
 "head_lines": [
-2472
+2473
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20948,7 +20947,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 173,
 "head_lines": [
-2531
+2536
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20966,7 +20965,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 183,
 "head_lines": [
-2531
+2536
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20984,7 +20983,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 146,
 "head_lines": [
-2560
+2565
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21038,7 +21037,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 238,
 "head_lines": [
-2569
+2574
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21146,7 +21145,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 97,
 "head_lines": [
-2594
+2599
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21287,7 +21286,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 127,
 "head_lines": [
-2908
+2914
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21305,7 +21304,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 137,
 "head_lines": [
-2909
+2915
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21323,7 +21322,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 150,
 "head_lines": [
-2911
+2917
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21407,7 +21406,7 @@
 },
 "stage": 0,
 "head_lines": [
-3078
+3076
 ],
 "verdict": "killed",
 "why": "keptWordsTimedForAnotherReleaseThanTheOneOpenedAreStillOfferedToPutInTimeByHand"
@@ -21440,7 +21439,7 @@
 },
 "stage": 0,
 "head_lines": [
-3079
+3085
 ],
 "verdict": "killed",
 "why": "aLineKeptFromOtherWordsMovesToItsLineInTheKeptWordsOpenedAgain"
@@ -21473,7 +21472,7 @@
 },
 "stage": 0,
 "head_lines": [
-3080
+3086
 ],
 "verdict": "killed",
 "why": "aLineKeptBeforeItCouldBeTimedIsTimedByKeptWordsOpenedInTheNextSession"
@@ -21491,7 +21490,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 506,
 "head_lines": [
-3082
+3088
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21509,7 +21508,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 510,
 "head_lines": [
-3085
+3091
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21527,7 +21526,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 330,
 "head_lines": [
-3116
+3122
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21593,7 +21592,7 @@
 },
 "stage": 0,
 "head_lines": [
-3152
+3155
 ],
 "verdict": "killed",
 "why": "anotherReleaseLinedUpByEarAgainBackInSightIsNotOfferedToPutInTimeByHandMeanwhile"
@@ -21719,7 +21718,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 68,
 "head_lines": [
-3333
+3339
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21737,7 +21736,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 26,
 "head_lines": [
-3345
+3350
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21755,7 +21754,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 102,
 "head_lines": [
-3362
+3368
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21773,7 +21772,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 46,
 "head_lines": [
-3437
+3443
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21791,7 +21790,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 52,
 "head_lines": [
-3437
+3443
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21809,7 +21808,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 94,
 "head_lines": [
-3439
+3443
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21827,7 +21826,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 159,
 "head_lines": [
-3452
+3458
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21863,7 +21862,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 17,
 "head_lines": [
-3838
+3844
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21881,7 +21880,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 58,
 "head_lines": [
-3839
+3845
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21899,7 +21898,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 15,
 "head_lines": [
-3852
+3858
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21935,7 +21934,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 28,
 "head_lines": [
-4059
+4065
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21953,7 +21952,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 35,
 "head_lines": [
-4059
+4065
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21971,7 +21970,8 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 106,
 "head_lines": [
-4071
+4065,
+4077
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21989,7 +21989,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 66,
 "head_lines": [
-4112
+4118
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22043,7 +22043,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 180,
 "head_lines": [
-4169
+4175
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22061,7 +22061,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 4,
 "head_lines": [
-4188
+4194
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22151,7 +22151,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 213,
 "head_lines": [
-4324
+4330
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22169,7 +22169,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 127,
 "head_lines": [
-4338
+4344
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22205,7 +22205,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 67,
 "head_lines": [
-4420
+4411
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22223,7 +22223,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 128,
 "head_lines": [
-4420
+4411
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22241,7 +22241,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 177,
 "head_lines": [
-4464
+4455
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22259,7 +22259,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 151,
 "head_lines": [
-4848
+4839
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22349,7 +22349,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 23,
 "head_lines": [
-4976
+4969
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22382,7 +22382,7 @@
 },
 "stage": 0,
 "head_lines": [
-4981
+4976
 ],
 "verdict": "killed",
 "why": "aLateLyricsAnswerCannotReopenClosedWords"
@@ -22400,7 +22400,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 186,
 "head_lines": [
-4982
+4973
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22454,7 +22454,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 4,
 "head_lines": [
-5222
+5205
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -23669,7 +23669,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 102,
 "head_lines": [
-5525
+5282
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -23741,7 +23741,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 131,
 "head_lines": [
-5569
+5325
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -23759,7 +23759,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 99,
 "head_lines": [
-5592
+5348
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -23849,7 +23849,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 188,
 "head_lines": [
-5609
+5365
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -23903,7 +23903,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 60,
 "head_lines": [
-5738
+5494
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -23987,7 +23987,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 211,
 "head_lines": [
-5776
+5532
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24005,7 +24005,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 216,
 "head_lines": [
-5808
+5564
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24041,7 +24041,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 10,
 "head_lines": [
-5826
+5582
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24059,7 +24059,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 217,
 "head_lines": [
-5848
+5604
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24077,7 +24077,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 31,
 "head_lines": [
-5898
+5654
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24095,7 +24095,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 160,
 "head_lines": [
-5900
+5656
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24113,7 +24113,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 128,
 "head_lines": [
-5908
+5664
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24167,7 +24167,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 8,
 "head_lines": [
-5975
+5731
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24240,10 +24240,10 @@
 "index": 142,
 "dropped": true,
 "head_lines": [
-6029
+5785
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 6029"
+"why": "AppMutationExclusions drops line 5785"
 },
 {
 "file": "MainViewModel",
@@ -24259,10 +24259,10 @@
 "index": 389,
 "dropped": true,
 "head_lines": [
-6040
+5796
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 6040"
+"why": "AppMutationExclusions drops line 5796"
 },
 {
 "file": "MainViewModel",
@@ -24277,7 +24277,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 22,
 "head_lines": [
-6122
+5878
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24295,7 +24295,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 10,
 "head_lines": [
-6139
+5895
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24313,7 +24313,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 319,
 "head_lines": [
-6169
+5925
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24367,7 +24367,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 155,
 "head_lines": [
-6182
+5938
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24418,7 +24418,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 152,
 "head_lines": [
-6196
+5952
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24436,7 +24436,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 124,
 "head_lines": [
-6214
+5970
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24520,7 +24520,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 124,
 "head_lines": [
-0
+6016
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24617,9 +24617,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 389,
 "head_lines": [
-5110,
-5111,
-5112
+5095
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -25229,46 +25227,7 @@
 },
 "stage": 1,
 "head_lines": [
-3898,
-3899,
-3900,
-3901,
-3902,
-3903,
-3904,
-3905,
-3906,
-3907,
-3908,
-3909,
-3910,
-3911,
-3912,
-3913,
-3914,
-3915,
-3916,
-3917,
-3918,
-3919,
-3920,
-3921,
-3922,
-3923,
-3924,
-3925,
-3926,
-3927,
-3928,
-3929,
-3930,
-3931,
-3932,
-3933,
-3934,
-3935,
-3936,
-3937
+3908
 ],
 "verdict": "caught",
 "why": "pickedUpPartwayTwoWhilesHeardFarOffASecondApartDontAgreeThatNear"
@@ -25664,12 +25623,7 @@
 },
 "stage": 0,
 "head_lines": [
-940,
-941,
-942,
-943,
-944,
-945
+944
 ],
 "verdict": "caught",
 "why": "tidalSoundCloudAndBandcampPagesLackingPartsGiveWhatIsThere"
@@ -25692,12 +25646,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.EmptyObjectReturnValsMutator",
 "index": 24,
 "head_lines": [
-940,
-941,
-942,
-943,
-944,
-945
+944
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -25720,12 +25669,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.EmptyObjectReturnValsMutator",
 "index": 86,
 "head_lines": [
-940,
-941,
-942,
-943,
-944,
-945
+944
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -25765,14 +25709,7 @@
 },
 "stage": 0,
 "head_lines": [
-819,
-820,
-821,
-822,
-823,
-824,
-825,
-826
+822
 ],
 "verdict": "caught",
 "why": "spotifyEmbedPagesWithoutTheirSongListGiveNone"
@@ -25812,14 +25749,7 @@
 },
 "stage": 1,
 "head_lines": [
-819,
-820,
-821,
-822,
-823,
-824,
-825,
-826
+822
 ],
 "verdict": "caught",
 "why": "spotifyEmbedPagesWithoutTheirSongListGiveNone"
@@ -26169,7 +26099,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 58,
 "head_lines": [
-81
+72
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -26319,12 +26249,26 @@
 "descr": "(Landroid/content/res/AssetManager;Ljava/lang/String;)Ljava/lang/String;",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 70,
-"dropped": true,
+"mut": {
+"part": "D08",
+"file": "Milkdrop",
+"cls": "com.astrovm.crosstune.MilkdropKt",
+"method": "milkdropPreset",
+"descr": "(Landroid/content/res/AssetManager;Ljava/lang/String;)Ljava/lang/String;",
+"line": 277,
+"mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
+"index": 70,
+"desc": "removed call to kotlin/io/CloseableKt::closeFinally",
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MilkdropTest.eachAssetReadForTheVisualsIsClosedOnceRead(com.astrovm.crosstune.MilkdropTest)",
+"tests": "1"
+},
+"stage": 0,
 "head_lines": [
 277
 ],
-"verdict": "excluded",
-"why": "AppMutationExclusions drops line 277"
+"verdict": "killed",
+"why": "eachAssetReadForTheVisualsIsClosedOnceRead"
 },
 {
 "file": "Milkdrop",
@@ -26338,12 +26282,26 @@
 "descr": "(Landroid/content/res/AssetManager;Ljava/lang/String;)Landroidx/compose/ui/graphics/ImageBitmap;",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 50,
-"dropped": true,
+"mut": {
+"part": "D08",
+"file": "Milkdrop",
+"cls": "com.astrovm.crosstune.MilkdropKt",
+"method": "milkdropThumb",
+"descr": "(Landroid/content/res/AssetManager;Ljava/lang/String;)Landroidx/compose/ui/graphics/ImageBitmap;",
+"line": 281,
+"mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
+"index": 50,
+"desc": "removed call to kotlin/io/CloseableKt::closeFinally",
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MilkdropTest.eachAssetReadForTheVisualsIsClosedOnceRead(com.astrovm.crosstune.MilkdropTest)",
+"tests": "1"
+},
+"stage": 0,
 "head_lines": [
 281
 ],
-"verdict": "excluded",
-"why": "AppMutationExclusions drops line 281"
+"verdict": "killed",
+"why": "eachAssetReadForTheVisualsIsClosedOnceRead"
 },
 {
 "file": "Milkdrop",
@@ -26357,12 +26315,26 @@
 "descr": "(Landroid/content/Context;)Ljava/io/File;",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 179,
-"dropped": true,
+"mut": {
+"part": "D08",
+"file": "Milkdrop",
+"cls": "com.astrovm.crosstune.MilkdropKt",
+"method": "milkdropTextures",
+"descr": "(Landroid/content/Context;)Ljava/io/File;",
+"line": 310,
+"mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
+"index": 224,
+"desc": "removed call to kotlin/io/CloseableKt::closeFinally",
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MilkdropTest.texturesThatCantBeCopiedOutLeaveNoAssetOpen(com.astrovm.crosstune.MilkdropTest)",
+"tests": "1"
+},
+"stage": 0,
 "head_lines": [
 310
 ],
-"verdict": "excluded",
-"why": "AppMutationExclusions drops line 310"
+"verdict": "killed",
+"why": "texturesThatCantBeCopiedOutLeaveNoAssetOpen"
 },
 {
 "file": "Milkdrop",
@@ -26395,12 +26367,11 @@
 "descr": "(Landroid/content/Context;)Ljava/io/File;",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 209,
-"dropped": true,
 "head_lines": [
 310
 ],
-"verdict": "excluded",
-"why": "AppMutationExclusions drops line 310"
+"verdict": "killed",
+"why": "texturesThatCantBeCopiedOutLeaveNoAssetOpen (PIT ran indexes 224, 209 and 179 as one mutant)"
 },
 {
 "file": "Milkdrop",
@@ -26414,12 +26385,26 @@
 "descr": "(Landroid/content/Context;)Ljava/io/File;",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 224,
-"dropped": true,
+"mut": {
+"part": "D08",
+"file": "Milkdrop",
+"cls": "com.astrovm.crosstune.MilkdropKt",
+"method": "milkdropTextures",
+"descr": "(Landroid/content/Context;)Ljava/io/File;",
+"line": 310,
+"mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
+"index": 224,
+"desc": "removed call to kotlin/io/CloseableKt::closeFinally",
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MilkdropTest.texturesThatCantBeCopiedOutLeaveNoAssetOpen(com.astrovm.crosstune.MilkdropTest)",
+"tests": "1"
+},
+"stage": 3,
 "head_lines": [
 310
 ],
-"verdict": "excluded",
-"why": "AppMutationExclusions drops line 310"
+"verdict": "killed",
+"why": "texturesThatCantBeCopiedOutLeaveNoAssetOpen"
 },
 {
 "file": "Milkdrop",
@@ -28771,7 +28756,7 @@
 },
 "stage": 0,
 "head_lines": [
-1250
+1252
 ],
 "verdict": "caught",
 "why": "anAdIsShorterThanTheLongestAdForASongNoShorterThanIt"
@@ -29227,7 +29212,6 @@
 },
 "stage": 1,
 "head_lines": [
-1023,
 1024
 ],
 "verdict": "caught",
@@ -29555,8 +29539,6 @@
 },
 "stage": 1,
 "head_lines": [
-1031,
-1032,
 1033
 ],
 "verdict": "caught",
@@ -30610,12 +30592,11 @@
 "descr": "(Landroidx/compose/runtime/State;)J",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.PrimitiveReturnsMutator",
 "index": 21,
-"dropped": true,
 "head_lines": [
 212
 ],
-"verdict": "excluded",
-"why": "AppMutationExclusions drops line 212"
+"verdict": "gone",
+"why": "method gone"
 },
 {
 "file": "PlayerScreen",
@@ -32241,10 +32222,6 @@
 },
 "stage": 0,
 "head_lines": [
-708,
-709,
-710,
-711,
 712
 ],
 "verdict": "caught",
@@ -32344,13 +32321,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.NullReturnValsMutator",
 "index": 68,
 "head_lines": [
-648,
-649,
-650,
-651,
-652,
-653,
-654
+645
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -32571,12 +32542,11 @@
 "descr": "(Ljava/util/List;Lcom/astrovm/crosstune/ScreenActions;Landroidx/compose/runtime/MutableState;Landroidx/compose/runtime/MutableState;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 121,
-"dropped": true,
 "head_lines": [
 85
 ],
-"verdict": "excluded",
-"why": "AppMutationExclusions drops line 85"
+"verdict": "rewritten",
+"why": "method kept, mutant gone"
 },
 {
 "file": "PracticeList",
@@ -33063,15 +33033,7 @@
 },
 "stage": 1,
 "head_lines": [
-154,
-155,
-156,
-157,
-158,
-159,
-160,
-161,
-162
+156
 ],
 "verdict": "caught",
 "why": "thePracticeListPractisesEverySongOrOneAndLetsItsLinesGo"
@@ -33122,7 +33084,7 @@
 },
 "stage": 0,
 "head_lines": [
-108
+112
 ],
 "verdict": "killed",
 "why": "aSideBeingSetShowsOnTheCardOnlyWhileTheOptionsAreOpenAndANewCardPutsThemAway"
@@ -34995,11 +34957,7 @@
 },
 "stage": 0,
 "head_lines": [
-501,
-502,
-503,
-504,
-505
+503
 ],
 "verdict": "caught",
 "why": "aTurnedCardOffersEachGradeInTheDarkToo"
@@ -36029,21 +35987,7 @@
 1871
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1871",
-"mut": {
-"part": "D01",
-"file": "Readings",
-"cls": "com.astrovm.crosstune.Readings",
-"method": "classical",
-"descr": "(Lcom/astrovm/crosstune/Readings$Piece;Lcom/astrovm/crosstune/Readings$Piece;)Ljava/lang/String;",
-"line": 1871,
-"mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
-"index": 268,
-"desc": "changed conditional boundary",
-"status": "EXCLUDED at 107f745a (was SURVIVED in D01)",
-"killing": null,
-"tests": "306"
-}
+"why": "AppMutationExclusions drops line 1871"
 },
 {
 "file": "Readings",
@@ -36062,21 +36006,7 @@
 1989
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1989",
-"mut": {
-"part": "D01",
-"file": "Readings",
-"cls": "com.astrovm.crosstune.Readings",
-"method": "stemOfVerb",
-"descr": "(Lcom/astrovm/crosstune/Readings$Piece;Lcom/astrovm/crosstune/Readings$Piece;)Z",
-"line": 1989,
-"mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
-"index": 12,
-"desc": "changed conditional boundary",
-"status": "EXCLUDED at 107f745a (was SURVIVED in D01)",
-"killing": null,
-"tests": "39"
-}
+"why": "AppMutationExclusions drops line 1989"
 },
 {
 "file": "Readings",
@@ -36944,27 +36874,10 @@
 "index": 786,
 "dropped": true,
 "head_lines": [
-897,
-898,
-899,
-900
+899
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 899",
-"mut": {
-"part": "D01",
-"file": "Readings",
-"cls": "com.astrovm.crosstune.Readings",
-"method": "modernPiece",
-"descr": "(Ljava/util/List;Ljava/lang/String;I)Ljava/util/List;",
-"line": 899,
-"mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
-"index": 558,
-"desc": "changed conditional boundary",
-"status": "EXCLUDED at 107f745a (was SURVIVED in D01)",
-"killing": null,
-"tests": "21"
-}
+"why": "AppMutationExclusions drops line 899"
 },
 {
 "file": "Readings",
@@ -36983,27 +36896,10 @@
 "index": 793,
 "dropped": true,
 "head_lines": [
-897,
-898,
-899,
-900
+899
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 899",
-"mut": {
-"part": "D01",
-"file": "Readings",
-"cls": "com.astrovm.crosstune.Readings",
-"method": "modernPiece",
-"descr": "(Ljava/util/List;Ljava/lang/String;I)Ljava/util/List;",
-"line": 899,
-"mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
-"index": 551,
-"desc": "changed conditional boundary",
-"status": "EXCLUDED at 107f745a (was SURVIVED in D01)",
-"killing": null,
-"tests": "21"
-}
+"why": "AppMutationExclusions drops line 899"
 },
 {
 "file": "ServiceApis",
@@ -37132,7 +37028,7 @@
 },
 "stage": 0,
 "head_lines": [
-78
+79
 ],
 "verdict": "caught",
 "why": "aFullTidalPageEndsAtEitherTheReportedTotalOrTheAppsLimit"
@@ -37231,7 +37127,7 @@
 },
 "stage": 1,
 "head_lines": [
-202
+204
 ],
 "verdict": "killed",
 "why": "audiomackRequestsAreSignedAsItsWebsiteSignsThem"
@@ -37567,7 +37463,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.PrimitiveReturnsMutator",
 "index": 27,
 "head_lines": [
-169
+190
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -37909,7 +37805,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 22,
 "head_lines": [
-450
+495
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -37927,7 +37823,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 12,
 "head_lines": [
-454
+499
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -37945,7 +37841,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 68,
 "head_lines": [
-455
+500
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -38017,7 +37913,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 798,
 "head_lines": [
-532
+578
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -38053,7 +37949,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 58,
 "head_lines": [
-571
+617
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -38209,7 +38105,7 @@
 },
 "stage": 3,
 "head_lines": [
-756
+810
 ],
 "verdict": "killed",
 "why": "eachLicenceRowEndsInAChevronThatPointsDownToOpenItAndUpOnceItIs"
@@ -38242,7 +38138,7 @@
 },
 "stage": 3,
 "head_lines": [
-757
+811
 ],
 "verdict": "killed",
 "why": "eachLicenceRowEndsInAChevronThatPointsDownToOpenItAndUpOnceItIs"
@@ -38275,7 +38171,7 @@
 },
 "stage": 3,
 "head_lines": [
-758
+812
 ],
 "verdict": "killed",
 "why": "eachLicenceRowEndsInAChevronThatPointsDownToOpenItAndUpOnceItIs"
@@ -38398,7 +38294,7 @@
 },
 "stage": 3,
 "head_lines": [
-856
+909
 ],
 "verdict": "killed",
 "why": "theLicencesAreOneRoundedBoxWithAHairlineBetweenWorksThatEndsUnderTheLastLicenceOpened"
@@ -38560,7 +38456,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 302,
 "head_lines": [
-886
+939
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -38596,7 +38492,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 333,
 "head_lines": [
-886
+939
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -38722,7 +38618,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 980,
 "head_lines": [
-930
+983
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -38812,7 +38708,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanFalseReturnValsMutator",
 "index": 5,
 "head_lines": [
-968
+1021
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -38830,7 +38726,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanFalseReturnValsMutator",
 "index": 5,
 "head_lines": [
-968
+1021
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -38848,7 +38744,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 5,
 "head_lines": [
-968
+1021
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -38866,7 +38762,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 5,
 "head_lines": [
-968
+1021
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -38920,7 +38816,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 434,
 "head_lines": [
-1140
+1158
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -38956,7 +38852,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 30,
 "head_lines": [
-1160
+1178
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -38974,7 +38870,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanFalseReturnValsMutator",
 "index": 39,
 "head_lines": [
-1160
+1178
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -38993,10 +38889,10 @@
 "index": 57,
 "dropped": true,
 "head_lines": [
-1169
+1187
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1169"
+"why": "AppMutationExclusions drops line 1187"
 },
 {
 "file": "SettingsScreen",
@@ -39029,7 +38925,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 23,
 "head_lines": [
-1191
+1209
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -39065,7 +38961,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 12,
 "head_lines": [
-1192
+1210
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -39083,7 +38979,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 5,
 "head_lines": [
-1193
+1211
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -39101,7 +38997,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 213,
 "head_lines": [
-1227
+1246
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -39137,7 +39033,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 664,
 "head_lines": [
-1306
+1325
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -39155,7 +39051,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 18,
 "head_lines": [
-1306
+1325
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -39173,7 +39069,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 43,
 "head_lines": [
-1319
+1338
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -39227,7 +39123,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 66,
 "head_lines": [
-1381
+1400
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -39245,7 +39141,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.NullReturnValsMutator",
 "index": 24,
 "head_lines": [
-1381
+1400
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -39263,7 +39159,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.NullReturnValsMutator",
 "index": 20,
 "head_lines": [
-1381
+1400
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -39281,7 +39177,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 266,
 "head_lines": [
-1382
+1401
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -39299,7 +39195,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 83,
 "head_lines": [
-1388
+1407
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -39516,10 +39412,10 @@
 "index": 91,
 "dropped": true,
 "head_lines": [
-1510
+1543
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1510"
+"why": "AppMutationExclusions drops line 1543"
 },
 {
 "file": "SettingsScreen",
@@ -39582,7 +39478,7 @@
 },
 "stage": 3,
 "head_lines": [
-1527
+1560
 ],
 "verdict": "killed",
 "why": "fromAndroid12TheWallpapersSwatchIsAndroidsColorForIt"
@@ -39798,7 +39694,7 @@
 },
 "stage": 3,
 "head_lines": [
-1543
+1576
 ],
 "verdict": "killed",
 "why": "eachColorsSwatchIsItInTheLookTheAppHasNowRingedAndTickedWhenPicked"
@@ -39816,7 +39712,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 608,
 "head_lines": [
-1557
+1590
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -39834,7 +39730,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 66,
 "head_lines": [
-1558
+1591
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -39888,7 +39784,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 5,
 "head_lines": [
-1612
+1646
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -39996,7 +39892,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 5,
 "head_lines": [
-1665
+1699
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -40033,10 +39929,10 @@
 "index": 735,
 "dropped": true,
 "head_lines": [
-1756
+1790
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 1756"
+"why": "AppMutationExclusions drops line 1790"
 },
 {
 "file": "SettingsScreen",
@@ -40087,7 +39983,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 168,
 "head_lines": [
-1885
+1919
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -40105,7 +40001,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 5,
 "head_lines": [
-1894
+1928
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -40141,7 +40037,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.NullReturnValsMutator",
 "index": 8,
 "head_lines": [
-1911
+1945
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -40159,7 +40055,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.NullReturnValsMutator",
 "index": 8,
 "head_lines": [
-1912
+1946
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -40177,7 +40073,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.NullReturnValsMutator",
 "index": 9,
 "head_lines": [
-1913
+1947
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -40195,7 +40091,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 12,
 "head_lines": [
-1917
+1951
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -41539,7 +41435,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 546,
 "head_lines": [
-100
+96
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -41557,7 +41453,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 548,
 "head_lines": [
-100
+97
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -41759,7 +41655,6 @@
 },
 "stage": 0,
 "head_lines": [
-238,
 239
 ],
 "verdict": "caught",
@@ -41906,8 +41801,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 74,
 "head_lines": [
-539,
-540
+543
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -41926,7 +41820,6 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.EmptyObjectReturnValsMutator",
 "index": 7,
 "head_lines": [
-539,
 540
 ],
 "verdict": "rewritten",
@@ -41949,10 +41842,7 @@
 "index": 143,
 "dropped": true,
 "head_lines": [
-368,
-369,
-370,
-371
+368
 ],
 "verdict": "excluded",
 "why": "AppMutationExclusions drops line 368"
@@ -41992,14 +41882,7 @@
 },
 "stage": 0,
 "head_lines": [
-460,
-461,
-462,
-463,
-464,
-465,
-466,
-467
+461
 ],
 "verdict": "caught",
 "why": "wordsHalfHeardAreJustEnoughNearWhereTheLineIsLikelySung"
@@ -42039,14 +41922,7 @@
 },
 "stage": 0,
 "head_lines": [
-460,
-461,
-462,
-463,
-464,
-465,
-466,
-467
+461
 ],
 "verdict": "caught",
 "why": "aLineHeardAtTwoTimesHalfAsSureElsewhereIsntTimed"
@@ -42086,14 +41962,7 @@
 },
 "stage": 0,
 "head_lines": [
-460,
-461,
-462,
-463,
-464,
-465,
-466,
-467
+461
 ],
 "verdict": "caught",
 "why": "wordsHalfHeardAreJustEnoughNearWhereTheLineIsLikelySung"
@@ -42133,14 +42002,7 @@
 },
 "stage": 0,
 "head_lines": [
-460,
-461,
-462,
-463,
-464,
-465,
-466,
-467
+461
 ],
 "verdict": "caught",
 "why": "aPhraseHeardUpToTheNextWordSaysHowFastTheLettersBeforeItWent"
@@ -42167,16 +42029,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 58,
 "head_lines": [
-375,
-376,
-377,
-378,
-379,
-380,
-381,
-382,
-383,
-384
+387
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -42218,15 +42071,6 @@
 },
 "stage": 1,
 "head_lines": [
-375,
-376,
-377,
-378,
-379,
-380,
-381,
-382,
-383,
 384
 ],
 "verdict": "caught",
@@ -42744,7 +42588,7 @@
 },
 "stage": 1,
 "head_lines": [
-373
+374
 ],
 "verdict": "killed",
 "why": "linesTimedWordByWordFarOffAreToldByTheirWords"
@@ -42777,7 +42621,7 @@
 },
 "stage": 1,
 "head_lines": [
-373
+374
 ],
 "verdict": "killed",
 "why": "linesTimedWordByWordFarOffAreToldByTheirWords"
@@ -42861,7 +42705,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 199,
 "head_lines": [
-390
+388
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
