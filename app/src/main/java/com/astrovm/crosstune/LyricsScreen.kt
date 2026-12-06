@@ -163,6 +163,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.SideEffect
@@ -2730,8 +2731,16 @@ private fun SongSheet(state: UiState, actions: ScreenActions, tab: SongTab, onTa
             BoxWithConstraints(Modifier.overMargins(margin)) {
                 val density = LocalDensity.current
                 val edge = with(density) { margin.roundToPx() }
+                val scroll = rememberScrollState()
+                // Each tab as wide as it's drawn, to find where the one shown is along the row.
+                val widths = remember { SongTab.entries.map { 0 }.toMutableStateList() }
+                val middle = edge + widths.take(tab.ordinal).sum() + widths[tab.ordinal] / 2
+                // The tab shown in the middle of the row, as Material puts it when it's chosen; and again whenever the
+                // row or the tabs change width under it, as the window does in split screen, which Material doesn't follow.
+                LaunchedEffect(middle, scroll.viewportSize) { scroll.animateScrollTo(middle - scroll.viewportSize / 2) }
                 PrimaryScrollableTabRow(
                     selectedTabIndex = tab.ordinal,
+                    scrollState = scroll,
                     containerColor = Color.Transparent,
                     edgePadding = margin,
                     divider = { HorizontalDivider(Modifier.padding(horizontal = margin)) },
@@ -2739,7 +2748,12 @@ private fun SongSheet(state: UiState, actions: ScreenActions, tab: SongTab, onTa
                     minTabWidth = with(density) { ((constraints.maxWidth - edge * 2) / SongTab.entries.size).toDp() }
                 ) {
                     SongTab.entries.forEach { shown ->
-                        Tab(selected = shown == tab, onClick = { onTab(shown) }, text = { Text(stringResource(shown.label)) })
+                        Tab(
+                            selected = shown == tab,
+                            onClick = { onTab(shown) },
+                            text = { Text(stringResource(shown.label)) },
+                            modifier = Modifier.onSizeChanged { widths[shown.ordinal] = it.width }
+                        )
                     }
                 }
             }
