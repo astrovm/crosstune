@@ -1240,7 +1240,7 @@ internal class ExactMatcher(
         if (karaokeAlbum(album) && names.titles.none { karaokeAlbum(it) }) return true
         val take = pickedVideoTake(row.name, names) ?: Takes.Take.LIVE.takeIf { liveAlbum(album) }
         if (take != null && names.titles.none { namesTake(it, take) }) {
-            val catalogNamesThisTake = names.takeOnAlbum && names.corroboratingAlbum == SongNames.normalize(album)
+            val catalogNamesThisTake = names.takesOnAlbum.isNotEmpty() && names.corroboratingAlbum == SongNames.normalize(album)
             return take != Takes.Take.LIVE || names.linkedEdition?.live != true && !catalogNamesThisTake
         }
         return false
@@ -1505,7 +1505,7 @@ internal class ExactMatcher(
     }
 
     private fun pickKnownStudioBesideLive(rows: List<Row>, names: Names): Row? {
-        if (names.corroboratingAlbum == null || names.takeOnAlbum || names.titles.any(::saysLive)) return null
+        if (names.corroboratingAlbum == null || names.takesOnAlbum.isNotEmpty() || names.titles.any(::saysLive)) return null
         if (rows.none(::rowIsLive)) return null
         return rows.singleOrNull { !rowIsLive(it) && namesTitleInRow(it, names) }
     }
@@ -1653,7 +1653,7 @@ internal class ExactMatcher(
         val sameArtist = rows.filter { knownArtist(it.details.first(), names) }
         val plausible = sameArtist.filter { plausibleInAnotherScript(it, names, recording) }
         val wantsLive = saysLive(metadata.title)
-        val ambiguityRows = if (!wantsLive && !names.takeOnAlbum && names.corroboratingAlbum != null) {
+        val ambiguityRows = if (!wantsLive && names.takesOnAlbum.isEmpty() && names.corroboratingAlbum != null) {
             sameArtist.filterNot { isAnotherTake(it, names) }
         } else sameArtist
         val ambiguous = indistinguishableCandidates(ambiguityRows, sourceLength)
@@ -2184,8 +2184,11 @@ internal class ExactMatcher(
         val appleIds: Set<Long>, val ambiguousSourceEdition: Boolean, val primaryEdition: LinkedEdition?,
         /** Whether Apple's editions as long as the link are all explicit, or all clean; null when not one or the other. */
         val sourceExplicit: Boolean?,
-        /** An album Apple has the song on, or a name it has for it, says it's a live, karaoke or other take. */
-        val takeOnAlbum: Boolean,
+        /**
+         * The takes an album Apple has the song on, or a name it has for it, says it is: live, karaoke or other. A live
+         * album says the song may be its live take, never its karaoke one (Issue #1447).
+         */
+        val takesOnAlbum: Set<Takes.Take>,
         /** A failed Apple search could have supplied a length. */
         val searchFailed: Boolean,
         /**
@@ -2201,7 +2204,7 @@ internal class ExactMatcher(
         fun copyForDeezer() = withTitles(titles)
 
         fun withTitles(titles: Set<String>) = Names(titles, artists, lengthsMs, japaneseTitle, requestedTitle, requestedArtist, linkedEdition, corroboratingAlbum, deezerNames,
-            appleFound, appleIds, ambiguousSourceEdition, primaryEdition, sourceExplicit, takeOnAlbum, searchFailed, complete, failedLookups, editionAlbum)
+            appleFound, appleIds, ambiguousSourceEdition, primaryEdition, sourceExplicit, takesOnAlbum, searchFailed, complete, failedLookups, editionAlbum)
 
         // A failed lookup can leave a name missing even where the names are complete, as for Lemon (Music Box).
         val everyStore get() = complete && failedLookups.isEmpty()
@@ -2267,15 +2270,16 @@ internal class ExactMatcher(
                 metadata.linkLengthMs?.let { length -> sameRecordingLength(it.optLong("trackTimeMillis"), length) } != false
         }?.optString("collectionName")?.let(SongNames::normalize)?.takeIf(String::isNotEmpty)
         // The link's own album says so too: a song on "Live at Budokan (Deluxe Edition)" is the live take.
-        val takeOnAlbum = liveRelease(metadata.album.orEmpty()) || (found?.editions.orEmpty().map { it.optString("collectionName") } + metadata.album.orEmpty())
-            .any { collection -> liveAlbum(collection) || Takes.saysAnotherTake(collection) != null }
+        val takesOnAlbum = (found?.editions.orEmpty().map { it.optString("collectionName") } + metadata.album.orEmpty()).flatMap { collection ->
+            listOfNotNull(Takes.Take.LIVE.takeIf { liveAlbum(collection) }, Takes.saysAnotherTake(collection))
+        }.toSet() + listOfNotNull(Takes.Take.LIVE.takeIf { liveRelease(metadata.album.orEmpty()) })
         val searchFailed = found == null && searching.failed
         val complete = !searchFailed && unanswered.none { it == "US" || it in homes }
         val ids = appleRecordingIds(metadata, found)
         return Names(
             titles, artists, lengthsMs, japaneseTitle, metadata.title, metadata.artist, linkedAppleEdition(metadata, found?.editions.orEmpty()), album,
             emptyList(), found != null, ids, hasAmbiguousSourceEdition(metadata, found), primaryEdition(metadata, found),
-            explicitness(metadata, found?.editions.orEmpty()), takeOnAlbum, searchFailed, complete, unanswered, editionAlbum(metadata, found)
+            explicitness(metadata, found?.editions.orEmpty()), takesOnAlbum, searchFailed, complete, unanswered, editionAlbum(metadata, found)
         )
     }
 
@@ -2570,7 +2574,7 @@ internal class ExactMatcher(
     private fun isAnotherTake(row: Row, names: Names): Boolean {
         val album = row.details.getOrNull(1).orEmpty()
         val take = Takes.saysAnotherTake(row.name, names.artists + row.details.first()) ?: Takes.Take.LIVE.takeIf { liveAlbum(album) } ?: return false
-        if (names.takeOnAlbum || names.titles.any(::saysTake)) return false
+        if (take in names.takesOnAlbum || names.titles.any(::saysTake)) return false
         return take == Takes.Take.OTHER || !names.severalRecordings
     }
 

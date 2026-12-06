@@ -172,6 +172,34 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aLiveAlbumOnAppleExcusesOnlyALiveRowNotAKaraokeOne() = runBlocking {
+        // Issue #1447: Apple has the song on a live album, which says the song may be a live take, never a karaoke one.
+        val plain = MusicMetadata("Song", "Artist", lengthMs = 90_000)
+        val onLiveAlbum = mapOf("US" to appleSong("Song", "Artist", 90_000, album = "Live at Budokan"))
+        fun find(row: String, song: MusicMetadata = plain, apple: Map<String, String> = onLiveAlbum): String? {
+            namesAndTabs(songs = listOf(row), apple = apple)
+            return runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, song) }
+        }
+        assertNull(find(youTubeMusicRow("Song (カラオケ)", "Artist • Song • 1:30", videoId = "karaoke0000")))
+        // A karaoke album Apple has it on does say the karaoke take.
+        val onKaraokeAlbum = mapOf("US" to appleSong("Song", "Artist", 90_000, album = "Song (カラオケ)"))
+        assertEquals(
+            "https://music.youtube.com/watch?v=karaoke0000",
+            find(youTubeMusicRow("Song (カラオケ)", "Artist • Song • 1:30", videoId = "karaoke0000"), apple = onKaraokeAlbum)
+        )
+        // So is a karaoke row in another script, but the live album still excuses a live one there, a live link still opens its live
+        // row, and a plain row is still the song.
+        assertNull(find(youTubeMusicRow("ソング (カラオケ)", "Artist • ソング • 1:30", videoId = "karaoke0000")))
+        assertEquals("https://music.youtube.com/watch?v=live0000000", find(youTubeMusicRow("ソング (ライブ)", "Artist • ソング • 1:30", videoId = "live0000000")))
+        assertEquals(
+            "https://music.youtube.com/watch?v=live0000000",
+            find(youTubeMusicRow("Song (Live)", "Artist • Live at Budokan • 1:30", videoId = "live0000000"), song = MusicMetadata("Song (Live)", "Artist", lengthMs = 90_000),
+                apple = mapOf("US" to appleSong("Song (Live)", "Artist", 90_000, album = "Live at Budokan")))
+        )
+        assertEquals("https://music.youtube.com/watch?v=plain000000", find(youTubeMusicRow("Song", "Artist • Song • 1:30", videoId = "plain000000")))
+    }
+
+    @Test
     fun severalAppleRecordingsKeepSameNamedStudioAndLiveRowsAmbiguous() = runBlocking {
         val song = MusicMetadata("Song", "アーティスト", lengthMs = 90_000)
         val studio = youTubeMusicRow("別名", "アーティスト • Studio • 1:30", videoId = "studio00000")
