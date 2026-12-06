@@ -1165,19 +1165,23 @@ class PerCheckout(unittest.TestCase):
     def test_a_reader_that_comes_during_the_swap_waits_for_the_new_audit(self):
         found = readingsaudit.audit_of(self.folder)
         found.parent.mkdir(parents=True)
-        said, read = io.StringIO(), []
+        read = []
+        waits = mock.call(f"Waiting for another audit to finish writing {found}", file=sys.stderr, flush=True)
 
         def step():
             with readingsaudit.audit_held(found):
                 read.append(sorted(songs_in(found)))
         # The run holds the lock, the old audit moved out and the new one not in yet.
-        with open(readingsaudit.lock_of(found), "a") as held, contextlib.redirect_stderr(said):
+        with open(readingsaudit.lock_of(found), "a") as held:
             fcntl.flock(held, fcntl.LOCK_EX)
             waiting = threading.Thread(target=step)
             waiting.start()
             waited = time.monotonic() + 30
-            while not said.getvalue() and time.monotonic() < waited:
+            while waits not in self.said.call_args_list and time.monotonic() < waited:
                 time.sleep(0.01)
+            # It met the gap: it waits on the lock, and has read nothing.
+            self.assertIn(waits, self.said.call_args_list)
+            self.assertEqual([], read)
             found.mkdir()
             (found / "a.json").write_text("{}")
         waiting.join(timeout=30)
