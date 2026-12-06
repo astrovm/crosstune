@@ -5969,7 +5969,8 @@ internal class MainViewModel(
         // Opening links in the app, Crosstune would only hand it its own links back, unless a rule sends them elsewhere.
         (destination as? Destination.Service)?.service
             ?.takeIf { !uiState.linksInCrosstune && interception.isEnabled(it) && destinationStore.rule(it) == null }
-            ?.let { interception.setEnabled(it, false) }
+            ?.let(::turnOffForTheApp)
+        bringBackLinks()
         refreshSystemState()
     }
 
@@ -5977,10 +5978,39 @@ internal class MainViewModel(
         destinationStore.setRule(source, destination)
         // Without its rule, the app the user listens in would only get its own links back.
         if (destination == null && interception.isEnabled(source) && source == uiState.listeningService()) {
-            interception.setEnabled(source, false)
+            turnOffForTheApp(source)
         }
+        bringBackLinks()
         refreshSystemState()
     }
+
+    /** Stops opening [service]'s links, as they'd only go back to its app, and remembers why, to open them again once not. */
+    private fun turnOffForTheApp(service: MusicService) {
+        interception.setEnabled(service, false)
+        keepTurnedOffForTheApp(turnedOffForTheApp() + service)
+    }
+
+    /**
+     * Opens again the links Crosstune stopped opening only because they'd go back to their own app, once songs play
+     * elsewhere or a rule sends them elsewhere. Ones the user turned off stay off: [setIntercepted] forgets these.
+     */
+    private fun bringBackLinks() {
+        val app = (destinationStore.defaultDestination() as? Destination.Service)?.service
+        val back = turnedOffForTheApp().filter { it != app || destinationStore.rule(it) != null }.toSet()
+        if (back.isEmpty()) return
+        back.forEach { interception.setEnabled(it, true) }
+        keepTurnedOffForTheApp(turnedOffForTheApp() - back)
+        // Android 12 and newer keep the sites allowed while they're off; older ones may ask which app opens them again.
+        uiState = uiState.copy(showLinkSettingsHelper = true)
+    }
+
+    private fun turnedOffForTheApp(): Set<MusicService> {
+        val names = preferences.getStringSet(KEY_OFF_FOR_THE_APP, null).orEmpty()
+        return MusicService.entries.filter { it.name in names }.toSet()
+    }
+
+    private fun keepTurnedOffForTheApp(services: Set<MusicService>) =
+        preferences.edit { putStringSet(KEY_OFF_FOR_THE_APP, services.map { it.name }.toSet()) }
 
     /**
      * Opens the big services' links on a fresh install, but the one the user listens in, whose
@@ -6006,6 +6036,8 @@ internal class MainViewModel(
 
     fun setIntercepted(source: MusicService, enabled: Boolean) {
         interception.setEnabled(source, enabled)
+        // The user's choice now, so leaving the app doesn't undo it.
+        keepTurnedOffForTheApp(turnedOffForTheApp() - source)
         // Android still has to be told to let Crosstune open the newly added domains.
         uiState = uiState.withDestinations().copy(showLinkSettingsHelper = enabled || uiState.showLinkSettingsHelper)
         loadSystemState()
@@ -6340,6 +6372,8 @@ internal class MainViewModel(
         private const val MAX_COVER_LOOKUPS = 100
         private const val KEY_ONLY_MUSIC_VIDEOS = "only_music_videos"
         private const val KEY_SOURCES_PRESELECTED = "sources_preselected"
+        /** The services whose links Crosstune stopped opening only because they'd go back to the app songs play in. */
+        private const val KEY_OFF_FOR_THE_APP = "links_off_for_the_app"
 
         /** The sources whose links open in Crosstune from the start. */
         private val STARTING_SOURCES = listOf(MusicService.SPOTIFY, MusicService.YOUTUBE_MUSIC, MusicService.APPLE_MUSIC, MusicService.DEEZER, MusicService.TIDAL)
