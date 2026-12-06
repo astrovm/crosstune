@@ -526,18 +526,7 @@ internal class MediaSessionPlayback(
     private fun MediaController.adPlaybackHeard(metadata: MediaMetadata?, state: PlaybackState?) {
         val history = adEnds[sessionToken] ?: return
         val clock = state?.adClock()
-        val old = history.heard(adItem(metadata, state), clock, SystemClock.uptimeMillis(), now())
-        if (state?.state == PlaybackState.STATE_STOPPED) history.queueGone()
-        adEnded(old ?: return, clock)
-    }
-
-    /** Its queue was replaced: an item's ID may be used again for another. */
-    private fun MediaController.queueReplaced() {
-        synchronized(queueWatchers) { adEnds[sessionToken]?.queueGone() }
-    }
-
-    /** The song after its ad, once the ad's [old] item has ended, starts again on [clock]. */
-    private fun MediaController.adEnded(old: YouTubeMusicAdEnd.Item, clock: PlaybackClock?) {
+        val old = history.heard(adItem(metadata, state), clock, SystemClock.uptimeMillis(), now()) ?: return
         lengths.forget(old.title.orEmpty(), old.artist.orEmpty(), old.length, packageName)
         // Another screen may have seen the provisional origin before the length, and learnt its lead.
         val learnt = late[sessionToken]
@@ -546,7 +535,7 @@ internal class MediaSessionPlayback(
     }
 
     private fun MediaController.adEnding(metadata: MediaMetadata?, state: PlaybackState): Boolean =
-        synchronized(queueWatchers) { adEnds[sessionToken]?.waitsFor(adItem(metadata, state), state.position) == true }
+        synchronized(queueWatchers) { adEnds[sessionToken]?.waitsFor(adItem(metadata, state)) == true }
 
     private fun MediaController.stateArrived(reported: PlaybackState?) = synchronized(queueWatchers) {
         if (sessionToken !in queueWatchers) return@synchronized
@@ -613,7 +602,7 @@ internal class MediaSessionPlayback(
             if (history?.waitingSince?.let { time - it >= AD_END_MS } == true) {
                 // Even if the callback was lost, the getter can now show a different origin.
                 controller.adPlaybackHeard(controller.metadata, controller.playbackState)
-                history.expire(time)?.let { controller.adEnded(it, controller.playbackState?.adClock()) }
+                history.expire(time)
             }
         }
     }
@@ -794,8 +783,6 @@ internal class MediaSessionPlayback(
                         pick(watched)
                         scheduleQueueRefresh(watched, refreshQueue)
                     }
-                    override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) = controller.queueReplaced()
-                    override fun onQueueTitleChanged(title: CharSequence?) = controller.queueReplaced()
                 }
                 controller.registerCallback(callback, handler)
                 watchQueue(controller)

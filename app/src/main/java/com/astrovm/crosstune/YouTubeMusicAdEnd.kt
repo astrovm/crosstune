@@ -15,15 +15,9 @@ internal class YouTubeMusicAdEnd {
                 (queueId == other.queueId || queueId == null || other.queueId == null)
     }
 
-    /** What was heard, with the queue ID [said] as told: [item] may take the last known one where none was. */
-    private data class Report(val item: Item, val clock: PlaybackClock?, val said: Long?)
+    private data class Report(val item: Item, val clock: PlaybackClock?)
     private data class Reset(val at: Long, val clock: PlaybackClock)
-
-    /** [started] once the song may have started in no item of its queue, where its own item can't say so. */
-    private data class End(
-        val at: Long, val old: Item, val next: Item, val before: PlaybackClock?, val first: PlaybackClock?, val deadlineElapsed: Long,
-        val started: Boolean = false,
-    )
+    private data class End(val at: Long, val old: Item, val next: Item, val before: PlaybackClock?, val first: PlaybackClock?, val deadlineElapsed: Long)
 
     private var last: Report? = null
     private var reset: Reset? = null
@@ -33,35 +27,7 @@ internal class YouTubeMusicAdEnd {
 
     val sawReset: Boolean get() = end?.first != null
 
-    /**
-     * Whether a load at [positionMs] is the song waiting at its start after its ad. In no item of its queue, it is
-     * only until the song may have started there: once it's played on from its start, the load is the song's own.
-     */
-    fun waitsFor(item: Item, positionMs: Long): Boolean {
-        val pending = end?.takeIf { it.first != null } ?: return false
-        val identified = identified(item)
-        return pending.next == identified && (identified == item || !pending.started || positionMs <= SAME_CLOCK_MS)
-    }
-
-    /**
-     * An unknown queue ID does not erase the last known one. Another song's is never kept: heard, it ends the wait, and
-     * the ID with it; asked of a wait, it isn't the song waited for.
-     */
-    private fun identified(item: Item): Item = if (item.queueId == null) item.copy(queueId = last?.item?.queueId) else item
-
-    /**
-     * Ends the wait. An ID taken in place of none told is the wait's alone: it would name an item the queue may
-     * no longer have by the next.
-     */
-    private fun close() {
-        end = null
-        last = last?.let { it.copy(item = it.item.copy(queueId = it.said)) }
-    }
-
-    /** It stopped, or its queue was replaced: no ID told before names what it plays next. */
-    fun queueGone() {
-        last = last?.let { it.copy(item = it.item.copy(queueId = null), said = null) }
-    }
+    fun waitsFor(item: Item): Boolean = sawReset && end?.next == item
 
     /**
      * Records the current getter, including on a late callback. [clock] is null for a pause or
@@ -70,11 +36,12 @@ internal class YouTubeMusicAdEnd {
      */
     fun heard(item: Item, clock: PlaybackClock?, at: Long, elapsed: Long): Item? {
         val previous = last?.takeIf { it.item.sameTrack(item) }
-        val identified = identified(item)
-        last = Report(identified, clock, item.queueId)
+        // An unknown queue ID does not erase the last known ID for the same title and artist.
+        val identified = if (item.queueId == null) item.copy(queueId = previous?.item?.queueId) else item
+        last = Report(identified, clock)
         if (previous == null || clock == null) {
             reset = null
-            close()
+            end = null
             return null
         }
 
@@ -83,19 +50,17 @@ internal class YouTubeMusicAdEnd {
             ?.let { clock.takeIf { it.nearStart(elapsed) } }
         if (previous.item.length != item.length) {
             reset = null
-            val opened = beginEnd(previous, identified, clock, priorReset?.clock ?: nearEndReset, at, elapsed)
-            if (opened == null) close() else end = opened
+            end = beginEnd(previous, item, clock, priorReset?.clock ?: nearEndReset, at, elapsed)
         } else {
             reset = priorReset ?: nearEndReset?.let { Reset(at, it) }
         }
-        // Said in no item of a queue that has one, it's still the same song's wait (Issue #1400).
-        return advanceEnd(identified, clock, elapsed, between = identified != item)
+        return advanceEnd(item, clock, elapsed)
     }
 
-    private fun advanceEnd(item: Item, clock: PlaybackClock, elapsed: Long, between: Boolean): Item? {
+    private fun advanceEnd(item: Item, clock: PlaybackClock, elapsed: Long): Item? {
         val pending = end ?: return null
         if (pending.next != item || clock.start() >= pending.deadlineElapsed) {
-            close()
+            end = null
             return null
         }
         val first = pending.first
@@ -107,23 +72,14 @@ internal class YouTubeMusicAdEnd {
             return null
         }
         if (clock.playing && clock.startsAfter(first)) {
-            // In no item of its queue, this may be a step between the ad's item and the song's. The song's own item says
-            // where it starts; if it never comes back by the window's end, this start is the song's.
-            if (between) {
-                end = pending.copy(started = true)
-                return null
-            }
-            close()
+            end = null
             return pending.old
         }
         return null
     }
 
-    /** Ends a wait over by [at]. If the song started in no item of its queue meanwhile, that was its start: returns the old item. */
-    fun expire(at: Long): Item? {
-        val pending = end?.takeIf { at - it.at >= AD_END_MS } ?: return null
-        close()
-        return pending.old.takeIf { pending.started }
+    fun expire(at: Long) {
+        if (end?.let { at - it.at >= AD_END_MS } == true) end = null
     }
 
     private fun beginEnd(previous: Report, item: Item, clock: PlaybackClock, first: PlaybackClock?, at: Long, elapsed: Long): End? {
