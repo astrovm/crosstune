@@ -1836,6 +1836,27 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun netEaseDoesNotGuessWhichAccentToUseWithoutSharedNeighbors() {
+        // Neither word has matching neighbors. One can also be plain, and the other has two accented spellings.
+        netEaseSpellingLines(
+            "[00:10.00]Là monte la voile\n[00:14.00]Près du côté, écoute\n[00:18.00]Il est coté",
+            "En bas la cote"
+        )
+        assertEquals("En bas la cote", words(song))
+    }
+
+    @Test
+    fun netEasePrefersSharedWordsOnBothSidesWhenPlacingAnAccent() {
+        // Two words on the left fit the first line, and two words on the right fit the last. Only the middle line
+        // has the two words right beside the accent, one on each side.
+        netEaseSpellingLines(
+            "[00:10.00]Dime que si no vas\n[00:14.00]Digo que sí voy hoy\n[00:18.00]Dime si voy hoy",
+            "Dime que si voy hoy"
+        )
+        assertEquals("Dime que sí voy hoy", words(song))
+    }
+
+    @Test
     fun wordsNetEaseTimesWordByWordAreSpelledAsItsLinesSpellThem() {
         netEaseLostAccents()
         val found = found(song) as Lyrics.Found

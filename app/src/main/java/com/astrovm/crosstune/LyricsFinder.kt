@@ -1734,10 +1734,11 @@ internal class LyricsFinder(
 
     /** NetEase's words timed word by word, spelled as [lrc] spells them, without credits; null when it hasn't them so. */
     private fun netEaseWordByWord(yrc: String, lrc: String, song: MusicMetadata): Lyrics.Found? {
-        val sung = netEaseLines(lrc.lines().filterNot { tooManyMarks.containsMatchIn(it) }.joinToString("\n"), song).filterNot { lrcTag.matches(it) }
-        val lines = SyncedLyrics.parseWordByWord(yrc).withoutNetEaseExtras(song) { it.text }.withoutOpeningMoments().withLettersOf(sung)
+        val lines = SyncedLyrics.parseWordByWord(yrc).withoutNetEaseExtras(song) { it.text }.withoutOpeningMoments()
         if (lines.isEmpty()) return null
-        return Lyrics.Found(lines.joinToString("\n") { it.text }, lines, source = NETEASE)
+        val sung = netEaseLines(lrc.lines().filterNot { tooManyMarks.containsMatchIn(it) }.joinToString("\n"), song).filterNot { lrcTag.matches(it) }
+        val repaired = lines.withLettersOf(sung)
+        return Lyrics.Found(repaired.joinToString("\n") { it.text }, repaired, source = NETEASE)
     }
 
     /**
