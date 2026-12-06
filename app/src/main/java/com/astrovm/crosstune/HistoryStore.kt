@@ -189,7 +189,11 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
     private fun destinationMatchVersion(type: ItemType, key: String): Int =
         maxOf(matchVersion(destinationService(key), type), if (foundAsAlbum(type)) FIRST_LINK_ALBUM_MATCH_VERSION else MATCH_VERSION)
 
-    private fun destinationService(key: String): MusicService? = MusicService.fromName(key.substringBefore(Destination.BUILD_SEPARATOR))
+    private fun destinationService(key: String): MusicService? {
+        if (!key.startsWith(Destination.FRONTEND_PREFIX)) return MusicService.fromName(key.substringBefore(Destination.BUILD_SEPARATOR))
+        val frontend = key.removePrefix(Destination.FRONTEND_PREFIX)
+        return Frontend.entries.firstOrNull { it.name == frontend }?.via
+    }
 
     /** An album, or a playlist, which is looked up as an album when its songs aren't known. */
     private fun foundAsAlbum(type: ItemType): Boolean = type == ItemType.ALBUM || type == ItemType.PLAYLIST

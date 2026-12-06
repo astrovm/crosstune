@@ -54,13 +54,18 @@ class HistoryStoreTest {
         // also need another lookup, to replace the old answer that could confuse live and karaoke.
         val kinds = listOf(ItemType.ALBUM, ItemType.PLAYLIST, ItemType.TRACK, ItemType.ARTIST)
         val services = listOf(MusicService.TIDAL, MusicService.DEEZER, MusicService.YOUTUBE_MUSIC, MusicService.APPLE_MUSIC, MusicService.QOBUZ)
+        val targets = services.map { Destination.Service(it) } + listOf(
+            Destination.Service(MusicService.YOUTUBE_MUSIC, "app.morphe.android.apps.youtube.music"),
+            Destination.Alternative(Frontend.METROLIST), Destination.Alternative(Frontend.NEWPIPE)
+        )
         val found = PreparedLink("https://example.com/found", exact = true, matchingEnabled = true)
-        val entries = kinds.mapIndexed { n, type -> entry(n, type, MusicService.SPOTIFY).copy(destinationLinks = services.associate { it.name to found }) }
+        val answers = targets.associate { it.key to found }
+        val entries = kinds.mapIndexed { n, type -> entry(n, type, MusicService.SPOTIFY).copy(destinationLinks = answers) }
         val versions = kinds.map { type ->
-            services.associate { service ->
-                service.name to when (type) {
+            targets.associate { target ->
+                target.key to when (type) {
                     ItemType.ALBUM, ItemType.PLAYLIST -> 20
-                    ItemType.TRACK -> if (service == MusicService.YOUTUBE_MUSIC) 21 else MATCH_VERSION
+                    ItemType.TRACK -> if (target.matchService == MusicService.YOUTUBE_MUSIC) 21 else MATCH_VERSION
                     ItemType.ARTIST -> MATCH_VERSION
                 }
             }
@@ -83,6 +88,23 @@ class HistoryStoreTest {
         assertEquals(
             versions.map { current -> current.mapValues { (_, version) -> if (version != MATCH_VERSION) MATCH_VERSION else null } },
             again.map { entry -> entry.destinationLinks.mapValues { it.value.olderMatcher } }
+        )
+    }
+
+    @Test
+    fun aYouTubeMusicMissOnAFrontendIsLookedUpAgain() {
+        val music = Destination.Alternative(Frontend.METROLIST).key
+        val video = Destination.Alternative(Frontend.NEWPIPE).key
+        val miss = PreparedLink("https://example.com/search", exact = false, matchingEnabled = true)
+        val original = entry(1).copy(destinationLinks = mapOf(music to miss, video to miss))
+        store.add(original)
+        val saved = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        saved.getJSONObject(0).getJSONObject("destinations").getJSONObject(music).put("matcher", MATCH_VERSION)
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, saved.toString()) }
+
+        assertEquals(
+            original.copy(destinationLinks = mapOf(music to miss.copy(olderMatcher = MATCH_VERSION), video to miss)),
+            HistoryStore(preferences).load().single()
         )
     }
 
