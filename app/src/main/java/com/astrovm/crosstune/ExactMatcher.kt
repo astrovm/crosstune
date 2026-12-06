@@ -1091,7 +1091,7 @@ internal class ExactMatcher(
         val matched = items.mapNotNull { item -> found(item, false)?.let { it to row(item) } }
         // A row that could open, credited to all of the link's artist, says it's one name: then a row by a part of it is another's.
         fun wholeIn(rows: List<Pair<String, Row>>) =
-            wholeCredit(metadata, rows.filter { fitsReleaseLength(it.second, metadata.linkLengthMs) }.map { creditOf(it.second) })
+            wholeCredit(metadata, rows.filter { fitsReleaseLength(it.second, metadata.linkLengthMs) && disco.allows(it.second) }.map { creditOf(it.second) })
         val whole = wholeIn(matched)
         fun named(loose: Boolean) =
             (if (loose) items.mapNotNull { item -> found(item, true)?.let { it to row(item) } } else matched).let { rows ->

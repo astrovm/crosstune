@@ -4683,6 +4683,24 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aRowByAllOfTheCreditOnADiscoAlbumSaysNothingOfItOnYouTubeMusic() {
+        // With no length to tell, a row on a disco mix's album isn't opened for a link that doesn't ask for one.
+        val song = MusicMetadata("Song", "Ann/Bea")
+        val ann = youTubeMusicRow("Song", "Ann • Album • 3:00", videoId = "ann00000000")
+        val disco = youTubeMusicRow("Song", "Ann/Bea • Album (Disco Version) • 3:00", videoId = "both0000000")
+        namesAndTabs(songs = listOf(ann, disco))
+        assertEquals("https://music.youtube.com/watch?v=ann00000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, song) })
+    }
+
+    @Test
+    fun aRowByAllOfTheCreditOnALiveAlbumOpensWhereItsTheOnlyOne() {
+        // A plain title on a live album is a row the pick opens, so it's a row that can say the credit is one name.
+        val song = MusicMetadata("Song", "Ann/Bea")
+        namesAndTabs(songs = listOf(youTubeMusicRow("Song", "Ann/Bea • Live at the Hall • 3:00", videoId = "both0000000")))
+        assertEquals("https://music.youtube.com/watch?v=both0000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, song) })
+    }
+
+    @Test
     fun aHalfNameRuledOutByAllOfTheCreditIsntTakenBackFromApple() {
         // YouTube Music's rows by "AC/DC" rule out the "DC"'s, but disagree on the recording. Apple has only the "DC"'s song:
         // its loose search mustn't make "DC" a name of the link's, and open the row the rule ruled out. Then the first row by
