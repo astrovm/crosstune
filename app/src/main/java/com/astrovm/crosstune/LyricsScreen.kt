@@ -664,27 +664,33 @@ private fun LyricsHeader(
                     alpha = 1f - (abs(swiped.value) / size.width).coerceIn(0f, 1f)
                 }
         ) { shown ->
-            // In a window as narrow as a split screen gives, at the largest font, the cover would leave the title only its "…"
-            // (Issue #1404). The title is what says which song it is, so it keeps the room, and the cover's colour still tints the screen.
-            BoxWithConstraints {
-                val em = with(LocalDensity.current) { MaterialTheme.typography.titleMedium.fontSize.toDp() }
-                val cover = coverFits(maxWidth, em)
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-                    if (cover) CoverArt(shown.artworkUrl, actions.loadArtwork, size = 48.dp, modifier = Modifier.padding(start = 4.dp))
-                    Column(modifier = Modifier.padding(start = if (cover) 14.dp else 4.dp)) {
-                        Text(shown.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            shown.artist,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
+            HeaderSong(shown, actions.loadArtwork)
         }
         AboutButton(showAbout, about, onAbout, onAboutFocus, info)
+    }
+}
+
+/** The song in the header: its cover, its title and its artist. */
+@Composable
+private fun HeaderSong(shown: MusicMetadata, loadArtwork: suspend (String) -> ImageBitmap?) {
+    // In a window as narrow as a split screen gives, at the largest font, the cover would leave the title only its "…"
+    // (Issue #1404). The title is what says which song it is, so it keeps the room, and the cover's colour still tints the screen.
+    BoxWithConstraints {
+        val em = with(LocalDensity.current) { MaterialTheme.typography.titleMedium.fontSize.toDp() }
+        val cover = coverFits(maxWidth, em)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+            if (cover) CoverArt(shown.artworkUrl, loadArtwork, size = 48.dp, modifier = Modifier.padding(start = 4.dp))
+            Column(modifier = Modifier.padding(start = if (cover) 14.dp else 4.dp)) {
+                Text(shown.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    shown.artist,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 
