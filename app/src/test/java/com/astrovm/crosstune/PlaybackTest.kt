@@ -6700,13 +6700,15 @@ class PlaybackTest {
 
             val first = modes.watch(spotify, handler) {}
             val second = modes.watch(spotify, handler) {}
+            val third = modes.watch(spotify, handler) {}
             modes.retain(emptySet())
             first()
+            second()
             looper.idle()
             assertFalse(own.released)
 
             modes.retain(setOf(spotify.sessionToken))
-            second()
+            third()
             looper.idle()
             assertFalse(own.released)
             assertEquals(1, modes.sessions())
@@ -6793,6 +6795,103 @@ class PlaybackTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(0, modes.sessions())
         assertEquals(listOf(true), players.map(OwnPlayer::released))
+    }
+
+    @Test
+    @Config(shadows = [CountedReads.Sessions::class])
+    fun anAppsSessionUnlistedAfterTheLastFollowerStopsLetsGoOfItsConnectionWithoutAnotherRead() {
+        allow()
+        val looper = shadowOf(Looper.getMainLooper())
+        val own = OwnPlayer(shuffles = true)
+        val modes = SessionModes(app) { _, give -> give(own) }
+        val playback = MediaSessionPlayback(app, now = { NOW }, modes = modes)
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = 1L shl 21)
+        shadowOf(sessions).addController(spotify)
+        val seen = mutableListOf<Following?>()
+        val follower = CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect { seen += it } }
+        try {
+            looper.idle()
+            assertEquals(true, seen.last()?.shuffle)
+
+            follower.cancel()
+            looper.idle()
+            assertFalse(own.released)
+            assertEquals(1, followers(spotify).size)
+
+            val reads = CountedReads.active.get()
+            shadowOf(sessions).clearControllers()
+            looper.idleFor(Duration.ofSeconds(5))
+            assertEquals(reads, CountedReads.active.get())
+            assertEquals(0, modes.sessions())
+            assertTrue(own.released)
+            assertTrue(followers(spotify).isEmpty())
+            assertTrue(CountedReads.Sessions.listening.isEmpty())
+        } finally {
+            follower.cancel()
+            playback.close()
+            looper.idle()
+        }
+    }
+
+    @Test
+    @Config(shadows = [CountedReads.Sessions::class])
+    fun theModesListWatchStaysUntilItsLastConnectionGoes() {
+        allow()
+        val looper = shadowOf(Looper.getMainLooper())
+        val players = mutableListOf<OwnPlayer>()
+        val modes = SessionModes(app) { _, give -> give(OwnPlayer(shuffles = true).also { players += it }) }
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = 1L shl 21)
+        val youtube = player("com.google.android.apps.youtube.music", "YouTube Music", song.title, song.artist, actions = 1L shl 21)
+        shadowOf(sessions).addController(spotify)
+        shadowOf(sessions).addController(youtube)
+        try {
+            assertEquals(true, modes.shuffles(spotify))
+            val listener = CountedReads.Sessions.listening.single()
+            assertEquals(true, modes.shuffles(youtube))
+            assertEquals(setOf(listener), CountedReads.Sessions.listening)
+            looper.idle()
+
+            listener.onActiveSessionsChanged(listOf(youtube))
+            looper.idle()
+            assertEquals(listOf(true, false), players.map(OwnPlayer::released))
+            assertEquals(setOf(listener), CountedReads.Sessions.listening)
+
+            shadowOf(sessions).clearControllers()
+            looper.idle()
+            assertEquals(listOf(true, true), players.map(OwnPlayer::released))
+            assertTrue(CountedReads.Sessions.listening.isEmpty())
+        } finally {
+            modes.close()
+            looper.idle()
+        }
+    }
+
+    @Test
+    @Config(shadows = [TakenAccess::class])
+    fun aModesConnectionHearsTheListWhenAccessComesBackWithoutAFollower() {
+        allow()
+        val looper = shadowOf(Looper.getMainLooper())
+        val access = Shadow.extract<TakenAccess>(sessions)
+        val own = OwnPlayer(shuffles = true)
+        val modes = SessionModes(app) { _, give -> give(own) }
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = 1L shl 21)
+        shadowOf(sessions).addController(spotify)
+        try {
+            access.take()
+            // A read already holding the controller can open its connection while Android refuses the list watch.
+            assertEquals(true, modes.shuffles(spotify))
+            looper.idle()
+            shadowOf(sessions).clearControllers()
+            assertFalse(own.released)
+
+            access.give()
+            listenerConnected()
+            assertTrue(own.released)
+            assertTrue(followers(spotify).isEmpty())
+        } finally {
+            modes.close()
+            looper.idle()
+        }
     }
 
     @Test

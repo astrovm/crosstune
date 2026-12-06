@@ -1,8 +1,10 @@
 package com.astrovm.crosstune
 
+import android.content.ComponentName
 import android.content.Context
 import android.media.session.MediaController
 import android.media.session.MediaSession
+import android.media.session.MediaSessionManager
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.VisibleForTesting
@@ -49,6 +51,12 @@ internal class SessionModes(
     private val main = Handler(Looper.getMainLooper())
 
     private val shared = SharedSessions.of(context)
+    private val notificationListener = ComponentName(context, NowPlayingListener::class.java)
+
+    // A follower can stop before Android unlists a session. While a connection stays, hear the list even then.
+    private val sessionsChanged = MediaSessionManager.OnActiveSessionsChangedListener { listed ->
+        retain(listed.orEmpty().mapTo(HashSet()) { it.sessionToken })
+    }
 
     /**
      * One for each app's session, as each first connects to the app, which takes a moment. An app that stops and starts
@@ -62,7 +70,12 @@ internal class SessionModes(
     private val watchers = CopyOnWriteArrayList<Pair<MediaSession.Token, () -> Unit>>()
 
     private fun of(app: MediaController) = synchronized(apps) {
-        if (closed) null else apps.getOrPut(app.sessionToken) { Session(app) }
+        if (closed) return@synchronized null
+        val first = apps.isEmpty()
+        val session = apps.getOrPut(app.sessionToken) { Session(app) }
+        // SharedSessions keeps this listener even if access was taken back, and tries again once it's given back.
+        if (first) runCatching { shared.listenForSessions(sessionsChanged, notificationListener) }
+        session
     }
 
     /** How many apps' sessions it's connected to, or connecting to. */
@@ -80,8 +93,10 @@ internal class SessionModes(
         if (!session.listed && watchers.none { it.first == session.token }) forget(session.token)
     }
 
-    private fun forget(token: MediaSession.Token) {
-        synchronized(apps) { apps.remove(token)?.release() }
+    private fun forget(token: MediaSession.Token): Unit = synchronized(apps) {
+        val session = apps.remove(token) ?: return
+        session.release()
+        if (apps.isEmpty()) shared.stopListeningForSessions(sessionsChanged)
     }
 
     override fun close() = synchronized(apps) {
