@@ -90,6 +90,21 @@ class HeardReadingsTest {
     }
 
     @Test
+    fun aWindowThatDoesNotLineUpStillKeepsItsSilenceReference() {
+        val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
+        val first = checkNotNull(plan.inWindow(timed, 0, 20_000))
+        val rejected = checkNotNull(first.decode { _, silence -> if (silence) floatArrayOf(-20f, -20f) else floatArrayOf(-20f, -4f) })
+        assertTrue(plan.heard(rejected, aligned = false).isEmpty())
+        assertEquals(emptyList<String>(), checkNotNull(plan.inWindow(timed, 0, 20_000)).silence)
+        val next = checkNotNull(plan.inWindow(timed, 20_000, 40_000))
+        val accepted = checkNotNull(next.decode { _, silence ->
+            assertEquals(false, silence)
+            floatArrayOf(-20f, -14f)
+        })
+        assertEquals(lines.indices.map { HeardReading(it, 0, "明日", "あした", "あす") }, plan.heard(accepted))
+    }
+
+    @Test
     fun modelsWithoutACompleteFiniteScoreLeaveTheDictionaryAlone() {
         val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
         val first = checkNotNull(plan.inWindow(timed, 0, 20_000))

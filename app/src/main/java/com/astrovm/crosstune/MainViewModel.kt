@@ -3790,7 +3790,7 @@ internal class MainViewModel(
             // Nothing heard sung where the words are timed, as when they're timed into an intro, the next
             // while is heard straight on, wherever the words are timed: the singing may be well after them.
             val shift = SungAlignment.shiftMs(sung, clock::positionAt, shown)
-            if (shift != null && abs(shift) <= READING_TIMING_MS) keepHeardReadings(readings, sung.readings)
+            keepHeardReadings(readings, sung.readings, aligned = shift != null && abs(shift) <= READING_TIMING_MS)
             straightOn = shift == null
             found = foundSinging(found, sung, clock, shown, shift, voiced)
             val first = heardTo == null
@@ -5443,10 +5443,10 @@ internal class MainViewModel(
         heardReadingSheet?.takeIf { uiState.learning.reads && sameSong(it.song, song) && it.lines == lines.map(LyricLine::text) }
 
     /** Publish only for the sheet that asked and still shows. The file holds readings, not model scores or sound. */
-    private suspend fun keepHeardReadings(sheet: HeardReadingSheet?, scores: ReadingScores?) {
+    private suspend fun keepHeardReadings(sheet: HeardReadingSheet?, scores: ReadingScores?, aligned: Boolean) {
         if (sheet == null || scores == null || sheet !== heardReadingSheet) return
         if (!uiState.learning.reads || !shown(sheet.song) || wordLines() != sheet.lines) return
-        val answers = sheet.plan.heard(scores)
+        val answers = sheet.plan.heard(scores, aligned)
         if (answers == sheet.fixes) return
         sheet.fixes = answers
         uiState = uiState.copy(learning = uiState.learning.copy(lines = sheet.shown()))

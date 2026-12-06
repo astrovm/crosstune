@@ -174,8 +174,10 @@ internal class HeardReadingPlan(
         return ReadingQuery(index, word, variants.map { text -> inside.joinToString(" ") { if (it == index) text else lines[it] } }, variants)
     }
 
-    fun heard(scores: ReadingScores): List<HeardReading> {
+    fun heard(scores: ReadingScores, aligned: Boolean = true): List<HeardReading> {
+        // The reference doesn't depend on where the player was. Keep it even when the sound doesn't line up.
         silence.putAll(scores.silence)
+        if (!aligned) return kept
         for (query in scores.window.queries) {
             val values = query.text.zip(query.reference).mapNotNull { (text, prior) ->
                 val audio = scores.audio[text]
