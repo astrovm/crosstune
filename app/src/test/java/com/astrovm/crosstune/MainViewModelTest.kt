@@ -4404,6 +4404,24 @@ class MainViewModelTest {
     }
 
     @Test
+    fun theSongTheWordsFollowSpotifyToJoinsRecentAsSpotifysSong() {
+        // Spotify's words are believed, and its next song keeps them after the artist, with no media ID or length to tell
+        // which app played it (Issue #1405).
+        RecommendedWords(prefs()).run {
+            seen("Recommended for you", "Daft Punk")
+            seen("Recommended for you", "Justice")
+        }
+        val spotify = MusicService.SPOTIFY.packageName
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = spotify))
+        val next = MusicMetadata("Moon", "Luna • Recommended for you")
+        goesOnTo(playback, next, app = spotify)
+        until("the next song's words") { model.uiState.lyricsFor == next }
+        val saved = model.uiState.history.first()
+        assertEquals(Triple("Moon", "Luna", spotify), Triple(saved.metadata.title, saved.metadata.artist, saved.playedBy))
+    }
+
+    @Test
     fun theWordsThatCloseOnAnAdBetweenTwoVideosComeBackWithTheNextOne() {
         val playback = FakePlayback()
         val model = lyricsModel(playback, app = following(app = youTube))
