@@ -19,11 +19,11 @@ internal data class HistoryEntry(
     val link: MusicLink,
     val metadata: MusicMetadata,
     val destinationLinks: Map<String, PreparedLink> = emptyMap(),
-    /** Whether the catalogue has already been asked for this item's or its tracks' albums. */
+    /** Whether the catalogue has already been asked for this item's or its tracks' albums, and an album link its edition. */
     val albumChecked: Boolean = true
 ) {
-    fun afterAlbumLookup(latest: MusicMetadata) =
-        copy(metadata = metadata.withMissingCatalogueDetails(latest), albumChecked = true)
+    /** With what the catalogue answered: an edition its service failed to give is asked again. */
+    fun afterAlbumLookup(latest: MusicMetadata) = metadata.withMissingCatalogueDetails(latest).let { copy(metadata = it, albumChecked = !it.editionUnread) }
 }
 
 /** Keeps the most recent resolved items, newest first, in SharedPreferences. */
@@ -112,6 +112,10 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
                     })
                     .putOpt("trackCount", entry.metadata.trackCount)
                     .putOpt("length", entry.metadata.lengthMs)
+                    // An album's edition, so Recent opens the same one again.
+                    .putOpt("explicit", entry.savedEdition)
+                    .putOpt("upc", entry.metadata.upc)
+                    .putOpt("releaseType", entry.metadata.releaseType)
                     .put("destinations", JSONObject().apply {
                         entry.destinationLinks.forEach { (key, prepared) ->
                             put(key, JSONObject().put("url", prepared.url).put("exact", prepared.exact)
@@ -152,10 +156,13 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val album = (if (isNull("album")) optString("instrumentalAlbum") else optString("album")).ifBlank { null }
         val metadata = MusicMetadata(
             title, optString("artist"), type, optString("artwork").ifEmpty { null }, tracks, trackCount = count, lengthMs = length,
-            album = album
+            album = album, explicit = opt("explicit") as? Boolean, upc = optString("upc").ifEmpty { null },
+            releaseType = optString("releaseType").ifEmpty { null },
+            // Kept before editions counted, or when its service failed to say: asked once more, as a missing album name is.
+            editionUnread = link.tellsEdition && !has("explicit")
         )
         val missingAlbum = if (type == ItemType.TRACK) album == null else tracks.any { it.album == null }
-        return HistoryEntry(link, metadata, prepared, albumChecked = !link.hasCatalogAlbum || has("album") || !missingAlbum)
+        return HistoryEntry(link, metadata, prepared, albumChecked = (!link.hasCatalogAlbum || has("album") || !missingAlbum) && !metadata.editionUnread)
     }
 
     private fun JSONObject.toDestinations(type: ItemType): Map<String, PreparedLink> = keys().asSequence().mapNotNull { key ->
@@ -169,8 +176,9 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         key to PreparedLink(url, exact, value.optBoolean("matchingEnabled"), retry)
     }.toMap()
 
+    /** An album found on a service before a version that found albums there otherwise is looked up again. */
     private fun destinationMatchVersion(type: ItemType, key: String): Int =
-        if (isPrestoAlbumDestination(type, key)) maxOf(MATCH_VERSION, FIRST_PRESTO_ALBUM_MATCH_VERSION) else MATCH_VERSION
+        maxOf(MATCH_VERSION, FIRST_ALBUM_MATCH_VERSION[key.substringBefore(Destination.BUILD_SEPARATOR)].takeIf { type == ItemType.ALBUM } ?: 0)
 
     private fun isPrestoAlbumDestination(type: ItemType, key: String): Boolean =
         type == ItemType.ALBUM && key.substringBefore(Destination.BUILD_SEPARATOR) == MusicService.PRESTO_MUSIC.name
@@ -178,7 +186,11 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
     companion object {
         const val KEY_HISTORY = "history"
         private const val MAX_ENTRIES = 20
-        private const val FIRST_PRESTO_ALBUM_MATCH_VERSION = 12
+        /**
+         * Presto from 12, when it could match albums, and TIDAL from 19, when it opened an album's own edition, explicit or
+         * clean: before, a clean album's link could have kept the explicit one (Issue #1368).
+         */
+        private val FIRST_ALBUM_MATCH_VERSION = mapOf(MusicService.PRESTO_MUSIC.name to 12, MusicService.TIDAL.name to 19)
     }
 }
 
@@ -194,6 +206,14 @@ private fun HistoryEntry.isSameAs(other: HistoryEntry): Boolean =
         (link.type == ItemType.TRACK && other.link.type == ItemType.TRACK && (link.service == null || link.service != other.link.service) &&
             metadata.isNamedAs(other.metadata) && metadata.mayBeOnSameAlbum(other.metadata) && metadata.mayBeAsLongAs(other.metadata))
 
+/** What Recent keeps of an album's edition: null when its service was asked and didn't say, none when that's still unread. */
+private val HistoryEntry.savedEdition: Any?
+    get() = metadata.explicit ?: JSONObject.NULL.takeIf { link.tellsEdition && !metadata.editionUnread }
+
+/** An album whose service says which edition it is, explicit or clean. */
+private val MusicLink.tellsEdition: Boolean
+    get() = type == ItemType.ALBUM && service in setOf(MusicService.DEEZER, MusicService.APPLE_MUSIC, MusicService.SPOTIFY)
+
 private val MusicLink.hasCatalogAlbum: Boolean
     get() = type != ItemType.ARTIST && (service == MusicService.APPLE_MUSIC || service == MusicService.DEEZER)
 
@@ -206,7 +226,11 @@ private fun MusicMetadata.withMissingCatalogueDetails(latest: MusicMetadata): Mu
         url = url ?: latest.url,
         trackCount = trackCount ?: latest.trackCount,
         lengthMs = lengthMs ?: latest.lengthMs,
-        album = album ?: latest.album
+        album = album ?: latest.album,
+        explicit = explicit ?: latest.explicit,
+        upc = upc ?: latest.upc,
+        releaseType = releaseType ?: latest.releaseType,
+        editionUnread = editionUnread && latest.editionUnread
     )
 
 /** Use a name unique in both lists with a compatible length only when the saved track has no ID. */
