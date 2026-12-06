@@ -6719,6 +6719,22 @@ class PlaybackTest {
     }
 
     @Test
+    fun anAskStaysWatchedWhileAnotherFollowOfItsAppIsOn() {
+        // A brief look at what plays ends while the player still follows the app: the error after is still its answer.
+        val shared = music("followed.twice")
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val player = scope.launch { playback.follow(song).collect {} }
+        val brief = scope.launch { playback.follow(song).collect {} }
+        shadowOf(Looper.getMainLooper()).idle()
+        playback.repeat(song, Repeat.ONE, "followed.twice")
+        brief.cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        shared.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("followed.twice", Repeat.ONE, Repeat.OFF), modes.toldRepeat)
+        player.cancel()
+    }
+
+    @Test
     @Config(shadows = [AppAsked::class])
     fun movingOnFromTheSongEndsAnAskToRepeatIt() {
         // Skipped, or a song picked from its queue, before the app says it: its error after is no answer.

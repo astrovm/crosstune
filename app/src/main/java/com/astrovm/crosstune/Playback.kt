@@ -756,6 +756,7 @@ internal class MediaSessionPlayback(
                     followed?.unregisterCallback(callback)
                     modesWatched()
                     followed = playing
+                    joinedSession(playing?.sessionToken)
                     lastSeen = null
                     clocks.switchTo(playing)
                     playing?.registerCallback(callback, handler)
@@ -1093,9 +1094,18 @@ internal class MediaSessionPlayback(
         repeatWatch.get()?.end()
     }
 
-    /** A follow moved on from the session [left], or ended: an ask of it is no longer watched. */
+    /** How many follows are on each session, as an ask of one is watched while any follows it. */
+    private val followers = ConcurrentHashMap<MediaSession.Token, Int>()
+
+    private fun joinedSession(joined: MediaSession.Token?) {
+        joined?.let { followers.merge(it, 1, Int::plus) }
+    }
+
+    /** A follow moved on from the session [left], or ended: once none follows it, an ask of it is no longer watched. */
     private fun leftSession(left: MediaSession.Token?) {
-        repeatWatch.get()?.takeIf { it.token == left }?.end()
+        left ?: return
+        val stillFollowed = followers.computeIfPresent(left) { _, follows -> (follows - 1).takeIf { it > 0 } } != null
+        if (!stillFollowed) repeatWatch.get()?.takeIf { it.token == left }?.end()
     }
 
     /**
