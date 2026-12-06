@@ -65,6 +65,7 @@ import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.systemGestureExclusion
 import android.os.SystemClock
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.lazy.items
@@ -2791,7 +2792,9 @@ private fun ScrollingTabs(tab: SongTab, onTab: (SongTab) -> Unit, labels: List<S
         containerColor = Color.Transparent,
         edgePadding = margin,
         divider = { HorizontalDivider(Modifier.padding(horizontal = margin)) },
-        minTabWidth = 0.dp
+        minTabWidth = 0.dp,
+        // It reaches the screen's edges, where Android's back swipe starts: a swipe along it scrolls it, rather than closing the sheet.
+        modifier = Modifier.systemGestureExclusion()
     ) {
         labels.forEachIndexed { index, label ->
             Tab(

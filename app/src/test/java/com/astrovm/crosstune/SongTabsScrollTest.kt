@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import android.app.Application
+import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
@@ -12,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -149,6 +151,25 @@ class SongTabsScrollTest {
     @Test
     @Config(qualifiers = "ja-w200dp-h800dp", fontScale = 2f)
     fun inJapaneseTheTabsBesideShow() = theTabsBesideShow()
+
+    @Test
+    @Config(qualifiers = "ja-w200dp-h800dp", fontScale = 2f)
+    fun aSwipeAlongTheTabsIsntTakenForGoingBack() {
+        lateinit var view: View
+        composeRule.setContent {
+            view = LocalView.current
+            InScreen(200.dp)
+        }
+        openSheet()
+        val row = composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange) and hasAnyAncestor(isDialog()))
+            .fetchSemanticsNode().boundsInRoot
+        val kept = view.systemGestureExclusionRects
+        // Android's back swipe starts at the screen's edges, where the row reaches.
+        assertTrue(
+            "the row at $row, kept from the back swipe: $kept",
+            kept.any { it.left <= row.left + 1 && it.top <= row.top + 1 && it.right >= row.right - 1 && it.bottom >= row.bottom - 1 }
+        )
+    }
 
     @Test
     @Config(qualifiers = "ja-w240dp-h800dp", fontScale = 2f)
