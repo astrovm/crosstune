@@ -213,13 +213,13 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
             releaseType = optString("releaseType").ifEmpty { null },
             // Kept before editions counted, or when its service failed to say: asked once more, as a missing album name is.
             editionUnread = link.tellsEdition && !has("explicit"),
-            playedBy = optString("playedBy").takeIf { link.isPlayedSong && it.isNotEmpty() && it != PLAYED_BY_UNKNOWN }
+            playedBy = playedByOf(link)
         )
         val missingAlbum = if (type == ItemType.TRACK) album == null else tracks.any { it.album == null }
         return HistoryEntry(
             link, metadata, prepared, albumChecked = (!link.hasCatalogAlbum || has("album") || !missingAlbum) && !metadata.editionUnread,
             spotifyWordsOff = optBoolean("spotifyWordsOff"),
-            playedByUnknown = link.isPlayedSong && optString("playedBy", PLAYED_BY_UNKNOWN) == PLAYED_BY_UNKNOWN
+            playedByUnknown = playedByUnknownOf(link)
         )
     }
 
@@ -298,6 +298,14 @@ private fun JSONObject.withSpotifysWordsOf(entry: HistoryEntry): JSONObject = ap
     if (entry.spotifyWordsOff) put("spotifyWordsOff", true)
     if (entry.link.isPlayedSong) put("playedBy", entry.playedBy.orEmpty())
 }
+
+/** The app that played a song saved by its name, as kept with it: none when no app did, or when it's not known. */
+private fun JSONObject.playedByOf(link: MusicLink): String? =
+    optString("playedBy").takeIf { link.isPlayedSong && it.isNotEmpty() && it != PLAYED_BY_UNKNOWN }
+
+/** Whether a song saved by its name was saved before Crosstune kept what played it. */
+private fun JSONObject.playedByUnknownOf(link: MusicLink): Boolean =
+    link.isPlayedSong && optString("playedBy", PLAYED_BY_UNKNOWN) == PLAYED_BY_UNKNOWN
 
 /** What played a song saved before Crosstune kept it: it may have been Spotify. */
 internal const val PLAYED_BY_UNKNOWN = "?"
