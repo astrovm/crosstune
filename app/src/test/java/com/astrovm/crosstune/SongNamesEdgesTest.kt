@@ -394,10 +394,13 @@ class SongNamesEdgesTest {
         // So does a first name of signs that read as letters only when narrowed, as "™", on either side.
         assertFalse(SongNames.leadInside("Corvo", "™, Corvo Lantern"))
         assertFalse(SongNames.leadInside("™ & Corvo Lantern", "Corvo"))
+        assertFalse(SongNames.leadInside("Corvo", "™ ℃, Corvo Lantern"))
         assertTrue(SongNames.leadInside("Corvo", "Corvo™ Lantern"))
         // A sign anywhere else reads as a space, as in the credit's names: it still splits off an "and" or an article.
         assertTrue(SongNames.leadInside("Corvo Star", "Corvo™and Lantern"))
         assertTrue(SongNames.leadInside("Corvo", "™The Corvo Lantern"))
+        // A sign beside a word is no name of signs alone: "The ™" is a first name, as "The" is.
+        assertTrue(SongNames.leadInside("The ™, Corvo Lantern", "Corvo Lantern Star"))
         // A guest counts by its whole name only (Issue #1355).
         assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band feat. Corvo"))
         assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band (feat. Corvo)"))

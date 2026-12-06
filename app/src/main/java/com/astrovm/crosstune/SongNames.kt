@@ -1270,16 +1270,18 @@ internal object SongNames {
     private fun firstNames(credit: String): List<String> {
         val guestless = withoutGuests(credit)
         val leads = narrowName(guestless)
-        val first = firstOf(leads)
+        val first = firstOf(leads).map(::artistName)
         // [artists] reads a sign as a space, so a first name of signs alone, as "™", is a blank its split drops, and the
-        // next name would be the first. Read with each sign as a mark, that name is still there, to read as nothing.
-        // Only to check that: a mark elsewhere would hold together what a space splits, as in "Corvo™and" or "™The".
-        val marked = firstOf(narrowName(guestless, "!"))
-        return if ((first + marked).any(String::isEmpty)) emptyList() else first + artistName(leads)
+        // next name would be the first. With each sign kept as a mark no name writes, that name is still there to find.
+        val signsAlone = firstOf(narrowName(guestless, SIGN.toString())).any { name -> name.all { it == SIGN || it.isWhitespace() } }
+        return if (signsAlone || first.any(String::isEmpty)) emptyList() else first + artistName(leads)
     }
 
-    /** The first name in [credit], before any "and", as [artists] reads it: none when [credit] has no name. */
-    private fun firstOf(credit: String) = artistNames(credit).take(1).flatMap { it.split(conjunction).take(1) }.map(::artistName)
+    /** The first name in [credit], before any "and", as it's written there: none when [credit] has no name. */
+    private fun firstOf(credit: String) = artistNames(credit).take(1).flatMap { it.split(conjunction).take(1) }
+
+    /** What stands for a sign while [firstNames] looks for a name of signs alone: a private character, in no name. */
+    private const val SIGN = '\uE000'
 
     /** One name as [artists] reads it. */
     private fun artistName(name: String) = normalize(name.replace(leadingArticle, ""))
