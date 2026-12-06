@@ -1790,9 +1790,11 @@ class LyricsFinderTest {
             FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else """{"results":[]}""")
         }
 
-    private fun netEaseSpellingLines(lrc: String, vararg yrc: String) {
-        val stamped = yrc.mapIndexed { index, line ->
-            val start = 10_000 + index * 4_000
+    private fun netEaseSpellingLines(lrc: String, vararg yrc: String) =
+        netEaseSpellingLinesAt(lrc, *yrc.mapIndexed { index, line -> (10_000 + index * 4_000) to line }.toTypedArray())
+
+    private fun netEaseSpellingLinesAt(lrc: String, vararg yrc: Pair<Int, String>) {
+        val stamped = yrc.map { (start, line) ->
             "[$start,3000]" + line.split(' ').mapIndexed { word, text -> "(${start + word * 300},300,0)$text" }.joinToString(" ")
         }.joinToString("\n")
         netEaseLostAccents(stamped, lrc)
@@ -1814,31 +1816,31 @@ class LyricsFinderTest {
     }
 
     @Test
-    fun netEasePairsSungWordsAcrossDifferentLineBreaks() {
-        // The two copies split the same words in different places. The accent stays with its word, not its line.
+    fun netEaseLeavesAnAmbiguousWordPlainWhenLineBreaksDiffer() {
+        // The one-word line can't be paired. The song uses both spellings, so the word stays as timed.
         netEaseSpellingLines(
             "[00:10.00]Si cae la\n[00:14.00]noche digo sí al viento",
             "Si cae la noche digo", "si", "al viento"
         )
         val found = found(song) as Lyrics.Found
-        assertEquals("Si cae la noche digo\nsí\nal viento", found.words)
-        assertEquals(listOf(TimedWord(14_000, "sí")), found.lines[1].words)
+        assertEquals("Si cae la noche digo\nsi\nal viento", found.words)
+        assertEquals(listOf(TimedWord(14_000, "si")), found.lines[1].words)
     }
 
     @Test
-    fun netEaseIgnoresUnrelatedWordsWithTheSameNeighbors() {
-        // The unrelated words come first. Neither belongs in the two-spelling limit for "cote".
+    fun netEaseUsesTheSongWideRuleWhenATimedLineCannotPlaceTheWord() {
+        // No paired word gives a spelling, but "côté" is the only possible spelling in the song.
         netEaseSpellingLines(
             "[00:10.00]Je garde le code ce soir\n[00:14.00]Je garde le coffre ce soir\n[00:18.00]Tu regardes le côté ce matin",
             "Je garde le cote ce soir"
         )
         assertEquals("Je garde le côté ce soir", words(song))
-        // The nearby spelling wins even when the song also sings another possible spelling.
+        // With more than one possible spelling, words from unpaired lines can't decide.
         netEaseSpellingLines(
             "[00:10.00]Mets le code en haut\n[00:14.00]Mets le coffre en bas\n[00:18.00]Mets le côté en biais\n[00:22.00]Il est coté",
             "Mets le cote en place donc"
         )
-        assertEquals("Mets le côté en place donc", words(song))
+        assertEquals("Mets le cote en place donc", words(song))
     }
 
     @Test
@@ -1850,7 +1852,7 @@ class LyricsFinderTest {
     }
 
     @Test
-    fun netEaseKeepsItsWordWhenPossibleSpellingsShareItsNeighbors() {
+    fun netEaseKeepsThePlainSpellingFromItsOwnLine() {
         val lrc = "[00:10.00]Digo que si voy\n[00:14.00]Digo que sí voy"
         netEaseSpellingLines(lrc, "Repito que si voy")
         assertEquals("Repito que si voy", words(song))
@@ -1869,7 +1871,9 @@ class LyricsFinderTest {
         netEaseSpellingLines("[00:10.00]Que sí voy\n[00:14.00]Dime que si no voy", "Que si voy", "Dime que si voy")
         assertEquals("Que sí voy\nDime que si voy", words(song))
         // Keep the spelling at the place it is sung, even after the missing word and with different line times.
-        netEaseSpellingLines("[00:10.00]Te digo ahora sí voy\n[00:14.00]Si vienes", "Te digo si voy")
+        netEaseSpellingLines("[00:10.720]Te digo ahora sí voy\n[00:14.00]Si vienes", "Te digo si voy")
+        assertEquals("Te digo sí voy", words(song))
+        netEaseSpellingLines("[00:10.00]Ahora te digo sí voy\n[00:14.00]Si vienes", "Te digo si voy")
         assertEquals("Te digo sí voy", words(song))
         netEaseSpellingLines("[00:10.00]Dime que sí voy ahora\n[00:14.00]Canta que si voy", "Dime que si voy")
         assertEquals("Dime que sí voy", words(song))
@@ -1889,6 +1893,94 @@ class LyricsFinderTest {
         assertEquals("Dime que si voy ahora\nDime que sí voy ahora", words(song))
         netEaseSpellingLines("[00:10.00]Dime si voy\n[00:14.00]Dime sí voy", "Dime si voy", "Dime si voy")
         assertEquals("Dime si voy\nDime sí voy", words(song))
+        netEaseSpellingLinesAt(
+            "[00:10.00]Dime que sí voy ahora\n[00:14.00]Dime que si no voy ahora",
+            14_500 to "Dime que si voy ahora"
+        )
+        assertEquals("Dime que si voy ahora", words(song))
+    }
+
+    @Test
+    fun netEasePairsRepeatsDespiteATimestampOnlyLine() {
+        netEaseSpellingLines(
+            "[00:10.00]Dime que sí voy ahora\n[00:12.00]\n[00:14.00]Dime que si no voy ahora",
+            "Dime que si voy ahora", "Dime que si voy ahora"
+        )
+        assertEquals("Dime que sí voy ahora\nDime que si voy ahora", words(song))
+    }
+
+    @Test
+    fun netEasePairsRepeatsDespiteAnExtraSungLine() {
+        netEaseSpellingLines(
+            "[00:10.00]Dime que sí voy ahora\n[00:12.00]Ahora todos juntos\n[00:14.00]Dime que si no voy ahora",
+            "Dime que si voy ahora", "Dime que si voy ahora"
+        )
+        assertEquals("Dime que sí voy ahora\nDime que si voy ahora", words(song))
+    }
+
+    @Test
+    fun netEasePairsRepeatsDespiteATimedAdLib() {
+        netEaseSpellingLinesAt(
+            "[00:10.00]Dime que sí voy ahora\n[00:14.00]Dime que si no voy ahora",
+            10_000 to "Dime que si voy ahora", 12_000 to "Oh sigo cantando", 14_000 to "Dime que si voy ahora"
+        )
+        assertEquals("Dime que sí voy ahora\nOh sigo cantando\nDime que si voy ahora", words(song))
+    }
+
+    @Test
+    fun netEasePairsRepeatsAfterAnEarlierLineSplits() {
+        netEaseSpellingLinesAt(
+            "[00:10.00]Yo sigo la luz al viento\n[00:14.00]Dime que sí voy ahora\n[00:18.00]Dime que si no voy ahora",
+            10_000 to "Yo sigo la luz", 12_000 to "al viento", 14_000 to "Dime que si voy ahora", 18_000 to "Dime que si voy ahora"
+        )
+        assertEquals("Yo sigo la luz\nal viento\nDime que sí voy ahora\nDime que si voy ahora", words(song))
+    }
+
+    @Test
+    fun netEaseDoesNotShiftRepeatsWhenOneLineIsMissingAndAnotherIsAdded() {
+        netEaseSpellingLinesAt(
+            "[00:10.00]Dime que sí voy ahora\n[00:14.00]Dime que si voy ahora\n[00:18.00]Seguimos por la calle",
+            14_000 to "Dime que si voy ahora", 18_000 to "Seguimos por la calle", 22_000 to "Hasta que salga el sol"
+        )
+        assertEquals("Dime que si voy ahora\nSeguimos por la calle\nHasta que salga el sol", words(song))
+    }
+
+    @Test
+    fun netEasePairsOnlyWithinOneSecond() {
+        netEaseSpellingLines("[00:09.000]Dime que sí voy\n[00:14.00]Si vienes a casa", "Dime que si voy")
+        assertEquals("Dime que sí voy", words(song))
+        netEaseSpellingLines("[00:08.999]Dime que sí voy\n[00:14.00]Si vienes a casa", "Dime que si voy")
+        assertEquals("Dime que si voy", words(song))
+    }
+
+    @Test
+    fun netEaseDoesNotBreakATieBetweenEquallyNearLines() {
+        netEaseSpellingLines("[00:09.50]Dime que sí voy\n[00:10.50]Dime que si no voy", "Dime que si voy")
+        assertEquals("Dime que si voy", words(song))
+        netEaseSpellingLines("[00:09.50]Dime que si no voy\n[00:10.50]Dime que sí voy", "Dime que si voy")
+        assertEquals("Dime que si voy", words(song))
+        // A tie at one time does not rule out a different line that's closer.
+        netEaseSpellingLines(
+            "[00:09.80]Dime que si voy\n[00:09.80]Dime que sí voy\n[00:10.05]Dime que sí voy ahora",
+            "Dime que si voy"
+        )
+        assertEquals("Dime que sí voy", words(song))
+    }
+
+    @Test
+    fun netEaseUsesTheNearestCompatibleLine() {
+        netEaseSpellingLines(
+            "[00:09.10]Dime que sí voy\n[00:10.00]Todos vamos detrás de la puerta\n" +
+                "[00:10.40]Dime que si no voy\n[00:10.80]Dime que sí voy",
+            "Dime que si voy"
+        )
+        assertEquals("Dime que si voy", words(song))
+    }
+
+    @Test
+    fun netEaseUsesTheSongWideRuleWhenItsLineCopyHasNoTimes() {
+        netEaseSpellingLines("Dime que sí voy\nDime que si voy\nVen aquí", "Dime que si voy", "Dime que si voy", "Ven aqui")
+        assertEquals("Dime que si voy\nDime que si voy\nVen aquí", words(song))
     }
 
     @Test
@@ -1916,24 +2008,23 @@ class LyricsFinderTest {
     }
 
     @Test
-    fun netEasePrefersAWholeLineToOneWithAnExtraWord() {
-        // With different line counts, a line's position isn't enough to place it.
+    fun netEasePrefersTheNearestLineEvenWhenAnotherMatchesExactly() {
         netEaseSpellingLines(
             "[00:10.00]Dime que si no voy ahora\n[00:14.00]Dime que sí voy ahora\n[00:18.00]Dice que si voy ahora",
             "Dime que si voy ahora"
         )
-        assertEquals("Dime que sí voy ahora", words(song))
+        assertEquals("Dime que si voy ahora", words(song))
     }
 
     @Test
-    fun netEaseLooksElsewhereWhenTheLineAtItsPlaceDoesNotMatch() {
+    fun netEaseDoesNotUseAMatchAtADifferentTime() {
         netEaseSpellingLines(
             "[00:10.00]Nada cambia por la noche\n[00:14.00]Dime sí voy\n[00:18.00]Hoy dime si voy otra vez",
             "Dime si voy", "Nada cambia por la noche", "Hoy dime si voy otra vez"
         )
-        assertEquals("Dime sí voy\nNada cambia por la noche\nHoy dime si voy otra vez", words(song))
+        assertEquals("Dime si voy\nNada cambia por la noche\nHoy dime si voy otra vez", words(song))
         netEaseSpellingLines("[00:10.00]Si voy\n[00:14.00]Dime sí voy", "Dime si voy", "Si voy")
-        assertEquals("Dime sí voy\nSi voy", words(song))
+        assertEquals("Dime si voy\nSi voy", words(song))
     }
 
     @Test
@@ -1951,8 +2042,8 @@ class LyricsFinderTest {
     }
 
     @Test
-    fun netEaseDoesNotGuessWhichAccentToUseWithoutSharedNeighbors() {
-        // Neither word has matching neighbors. One can also be plain, and the other has two accented spellings.
+    fun netEaseDoesNotGuessWhichAccentToUseWithoutATimedMatch() {
+        // Neither word has a paired line. One can also be plain, and the other has two accented spellings.
         netEaseSpellingLines(
             "[00:10.00]Là monte la voile\n[00:14.00]Près du côté, écoute\n[00:18.00]Il est coté",
             "En bas la cote"
@@ -1961,14 +2052,13 @@ class LyricsFinderTest {
     }
 
     @Test
-    fun netEasePrefersSharedWordsOnBothSidesWhenPlacingAnAccent() {
-        // Two words on the left fit the first line, and two words on the right fit the last. Only the middle line
-        // has the two words right beside the accent, one on each side.
+    fun netEaseDoesNotUseNeighboringWordsAloneWhenLinesDiffer() {
+        // The words beside "si" match a different line. No compatible line is close in time.
         netEaseSpellingLines(
             "[00:10.00]Dime que si no vas\n[00:14.00]Canto digo que sí voy hoy\n[00:18.00]Quizá si voy hoy",
             "Dime que si voy hoy"
         )
-        assertEquals("Dime que sí voy hoy", words(song))
+        assertEquals("Dime que si voy hoy", words(song))
     }
 
     @Test
