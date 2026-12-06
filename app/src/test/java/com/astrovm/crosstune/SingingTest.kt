@@ -26,6 +26,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.awaitCancellation
@@ -676,6 +677,34 @@ class SingingTest {
         plays(positionMs = 100)
         waitUntil { singing.hears > heard }
         composeRule.waitForIdle()
+        assertFalse(shown(R.string.singing_model_offer))
+    }
+
+    @Test
+    fun closingTheModelOfferWhileDownloadingCancelsTheDownload() {
+        singing.missing = true
+        var cancelled = false
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Boolean>()
+        singing.fetched = {
+            started.complete(Unit)
+            try {
+                gate.await()
+            } catch (e: CancellationException) {
+                cancelled = true
+                throw e
+            }
+        }
+        openLyrics()
+        plays(positionMs = 1_000)
+        waitUntil { shown(R.string.singing_model_offer) }
+        composeRule.onNodeWithText(app.getString(R.string.singing_model_download)).performClick()
+        waitUntil { started.isCompleted }
+        composeRule.onNodeWithContentDescription(app.getString(R.string.singing_model_close)).performClick()
+        gate.complete(false)
+        composeRule.waitForIdle()
+        assertTrue("Expected closing the offer to cancel the in-flight download", cancelled)
+        assertFalse(shown(R.string.singing_model_failed))
         assertFalse(shown(R.string.singing_model_offer))
     }
 

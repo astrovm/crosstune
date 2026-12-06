@@ -24,7 +24,9 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
+import java.nio.file.Files
 import java.util.TreeMap
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 
 /**
@@ -59,33 +61,40 @@ internal class UniDic(
     }
 
     /** Fetches the jar Maven Central has UniDic in, and unpacks its files, when there's room for them. */
-    private fun fetched(): Boolean {
+    private suspend fun fetched(): Boolean {
         if (dir.apply { mkdirs() }.usableSpace < room) return false
-        val jar = File(dir, "unidic.jar")
-        val unpacking = File(dir, "files.part")
-        try {
-            if (!client.fetchChecked(url, sha256, jar)) return false
-            unpacking.mkdirs()
-            ZipFile(jar).use { zip ->
-                // Only the dictionary's own files, by the names known here, so nothing in the jar picks where one lands.
-                for (name in NAMES) {
-                    // A jar without all of them is no use.
-                    val entry = zip.getEntry(FILES_IN_JAR + name) ?: return false
-                    zip.getInputStream(entry).use { input -> File(unpacking, name).outputStream().use { input.copyTo(it) } }
-                }
-            }
-            return unpacking.renameTo(files)
+        val jar = File.createTempFile("unidic.", ".jar", dir)
+        val unpacking = Files.createTempDirectory(dir.toPath(), "files.").toFile()
+        return try {
+            client.fetchChecked(url, sha256, jar, SIZE, keepGoing = mayFetch) &&
+                unpack(jar, unpacking) &&
+                (unpacking.renameTo(files) || files.isDirectory)
         } catch (_: IOException) {
-            return false
+            false
         } finally {
             jar.delete()
             unpacking.deleteRecursively()
         }
     }
 
+    private fun unpack(jar: File, unpacking: File): Boolean = ZipFile(jar).use { zip ->
+        // Only the dictionary's own files, by the names known here, so nothing in the jar picks where one lands.
+        NAMES.all { name ->
+            // A jar without all of them is no use.
+            val entry = zip.getEntry(FILES_IN_JAR + name) ?: return@all false
+            copyEntry(zip, entry, File(unpacking, name))
+            true
+        }
+    }
+
+    private fun copyEntry(zip: ZipFile, entry: ZipEntry, target: File) {
+        zip.getInputStream(entry).use { input -> target.outputStream().use { input.copyTo(it) } }
+    }
+
     companion object {
         const val URL = "https://repo1.maven.org/maven2/com/atilika/kuromoji/kuromoji-unidic/0.9.0/kuromoji-unidic-0.9.0.jar"
         const val SHA256 = "f4ed14657ac41752e658cef40f98cfd1ac46772df7d037d4ed698f066930871b"
+        const val SIZE = 46_293_021L
         private const val FILES_IN_JAR = "com/atilika/kuromoji/unidic/"
         private val NAMES = listOf(
             "characterDefinitions.bin", "connectionCosts.bin", "doubleArrayTrie.bin", "tokenInfoDictionary.bin",

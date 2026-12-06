@@ -62,7 +62,7 @@
   "privacy_link": "Datenschutzerklärung",
   "language_label": "Sprache",
   "privacy_title": "Datenschutzerklärung von Crosstune",
-  "updated": "Zuletzt aktualisiert: 30. November 2026",
+  "updated": "Zuletzt aktualisiert: 6. Dezember 2026",
   "short_h2": "Kurz gesagt",
   "short_items": [
     "Kein Konto, keine Werbung, keine Analysen.",
@@ -112,7 +112,7 @@
     ],
     [
       "p",
-      "Titel und Künstler eines Songs gehen für den Songtext an LRCLIB, YouTube Music, NetEase Cloud Music, Letras und Genius, für die Akkorde an Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total und ChordWiki, an Apple, um das Original eines Covers zu finden, und an UtaTen für die Lesungen eines japanischen Songs. Zeilen, die du übersetzt, gehen an Google Translate oder an MyMemory, und ein Wort, das du nachschlägst, geht an sie oder an Wiktionary. Songtexte, die schon in deiner Sprache sind, werden nicht gesendet. Lesungen werden auf deinem Handy berechnet. ChordWiki öffnet sich in einer versteckten Browserseite, die ihre Skripte ausführt, Cookies im Browserspeicher der App ablegen kann und Cloudflare und Google kontaktieren kann. Ein japanisches Wörterbuch von Maven Central und ein Sprachmodell von Hugging Face werden einmal über WLAN heruntergeladen."
+      "Titel und Künstler eines Songs gehen für den Songtext an LRCLIB, YouTube Music, NetEase Cloud Music, Letras und Genius, für die Akkorde an Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total und ChordWiki, an Apple, um das Original eines Covers zu finden, und an UtaTen für die Lesungen eines japanischen Songs. Zeilen, die du übersetzt, gehen an Google Translate oder an MyMemory, und ein Wort, das du nachschlägst, geht an sie oder an Wiktionary. Songtexte, die schon in deiner Sprache sind, werden nicht gesendet. Lesungen werden auf deinem Handy berechnet. ChordWiki öffnet sich in einer versteckten Browserseite, die ihre Skripte ausführt, Cookies im Browserspeicher der App ablegen kann und Cloudflare und Google kontaktieren kann. Ein japanisches Wörterbuch von Maven Central wird einmal über WLAN heruntergeladen, und ein Sprachmodell von Hugging Face einmal über WLAN oder auf Wunsch über mobile Daten."
     ],
     [
       "h2",

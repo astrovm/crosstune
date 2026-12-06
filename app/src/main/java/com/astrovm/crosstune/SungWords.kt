@@ -245,15 +245,17 @@ internal class WhisperModel(
     suspend fun fetchAnyway(): File? = get(anyway = true)
 
     private suspend fun get(anyway: Boolean): File? = withContext(ioDispatcher) {
-        fetching.withLock { file.takeIf { it.isFile } ?: if (anyway || mayFetch()) fetch() else null }
+        fetching.withLock { file.takeIf { it.isFile } ?: if (anyway || mayFetch()) fetch(anyway) else null }
     }
 
-    private fun fetch(): File? = file.takeIf { client.fetchChecked(url, sha256, it) }
+    private suspend fun fetch(anyway: Boolean): File? =
+        file.takeIf { client.fetchChecked(url, sha256, it, SIZE, keepGoing = if (anyway) { { true } } else mayFetch) }
 
     companion object {
         private const val NAME = "ggml-tiny-q5_1.bin"
         const val URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin"
         const val SHA256 = "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7"
+        const val SIZE = 32_152_673L
     }
 }
 

@@ -862,6 +862,7 @@ class SungWordsTest {
     fun theModelIsWhisperCppsTinyOne() {
         assertEquals("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin", WhisperModel.URL)
         assertEquals("818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7", WhisperModel.SHA256)
+        assertEquals(32_152_673L, WhisperModel.SIZE)
     }
 
     @Test
