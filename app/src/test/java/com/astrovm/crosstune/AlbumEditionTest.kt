@@ -464,13 +464,38 @@ class AlbumEditionTest {
         val matcher = ExactMatcher(fake.client(), "US", cache = LookupCache(folder.newFile(), Dispatchers.Unconfined))
         val album = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM, releaseType = "album")
         fun onTidal(album: MusicMetadata) = runBlocking { matcher.lookFor(MusicService.TIDAL, album) }
-        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(album.copy(trackCount = 14)))
-        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/3"), onTidal(album.copy(trackCount = 35)))
-        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/2"), onTidal(album.copy(trackCount = 1, releaseType = "single")))
-        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(album.copy(trackCount = 1)))
-        // How many songs is counted from its songs too, when the link doesn't say.
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(album.copy(statedSongs = 14)))
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/3"), onTidal(album.copy(statedSongs = 35)))
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/2"), onTidal(album.copy(statedSongs = 1, releaseType = "single")))
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(album.copy(statedSongs = 1)))
+        // How many songs it lists, which can fail to load, isn't remembered: listing 35 or none, it's one link.
         val songs = List(35) { MusicMetadata("Song $it", "Kendrick Lamar") }
         assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/3"), onTidal(album.copy(tracks = songs)))
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/3"), onTidal(album))
+    }
+
+    @Test
+    fun aSpotifyAlbumIsRememberedAlikeWhenItsSongsDontLoad() {
+        // Its page doesn't say how many songs it has, and its embed page lists 14 that don't all say whether they're
+        // explicit, so it says no edition. The next time the embed page lists none and TIDAL and Deezer are offline: the
+        // answer found the first time opens, as it's the same link.
+        var embed = page("spotify-embed-album-damn-clean.html").replace(Regex(""""isExplicit": *false"""), "\"isExplicit\": null")
+        var offline = false
+        fake.handler = { request ->
+            val host = request.url.host
+            when {
+                offline && (host == "api.tidal.com" || host == "api.deezer.com") -> throw IOException("offline")
+                request.url.encodedPath.startsWith("/embed/") -> FakeSpotify.html(request, embed)
+                else -> answer(request)
+            }
+        }
+        val matcher = ExactMatcher(fake.client(), "US", cache = LookupCache(folder.newFile(), Dispatchers.Unconfined))
+        val link = "https://open.spotify.com/album/$SPOTIFY_CLEAN_ID"
+        val first = onTidal(link, matcher)
+        assertTrue(first is ExactMatcher.Match.Found)
+        embed = "<html></html>"
+        offline = true
+        assertEquals(first, onTidal(link, matcher))
     }
 
     @Test

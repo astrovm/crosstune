@@ -48,7 +48,12 @@ internal data class MusicMetadata(
      */
     val editionUnread: Boolean = false,
     /** An album link's kind of release, as Deezer names them: album, single, ep or compile, when its service says. */
-    val releaseType: String? = null
+    val releaseType: String? = null,
+    /**
+     * How many songs an album link's own page or answer says it has, which every open of the link gives alike: unlike
+     * [tracks] and [trackCount], as some services list an album's songs apart, and that can fail or be cut.
+     */
+    val statedSongs: Int? = null
 ) {
     val instrumentalAlbum: String? = album?.takeIf(SongNames::albumOfInstrumentals)
 }
@@ -242,7 +247,10 @@ internal object MetadataParsers {
         val length = songLengthRegex.find(html)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { type == ItemType.TRACK }?.times(1000)
         // An album's page says its kind of release second: "Kendrick Lamar · Album · 2017 · 14 songs".
         val release = releaseType(tags["og:description"]?.split(" · ")?.getOrNull(1)).takeIf { type == ItemType.ALBUM }
-        return MusicMetadata(title, artist, type, tags.image(), trackCount = count, lengthMs = length, releaseType = release)
+        return MusicMetadata(
+            title, artist, type, tags.image(), trackCount = count, lengthMs = length, releaseType = release,
+            statedSongs = count.takeIf { type == ItemType.ALBUM }
+        )
     }
 
     /** A kind of release as Deezer names them, from how a service says it, or none for what isn't one. */
@@ -781,7 +789,8 @@ internal object MetadataParsers {
                     appleAlbumSongs(results, result.nonBlankString("collectionName")),
                     explicit = appleExplicitness[result.optString("collectionExplicitness")],
                     // Apple names a single or an EP so, and calls each an album.
-                    releaseType = appleReleaseTypes.entries.firstOrNull { name.endsWith(it.key) }?.value ?: "album"
+                    releaseType = appleReleaseTypes.entries.firstOrNull { name.endsWith(it.key) }?.value ?: "album",
+                    statedSongs = result.optInt("trackCount").takeIf { it > 0 }
                 )
             }
             else -> MusicMetadata(artist, "", type)
@@ -907,7 +916,7 @@ internal object MetadataParsers {
         return MusicMetadata(
             title, artist, type, artwork, tracks, trackCount = count, lengthMs = lengthMs, album = albumName,
             explicit = edition?.opt("explicit_lyrics") as? Boolean, upc = edition?.nonBlankString("upc")?.trim(),
-            releaseType = releaseType(edition?.optString("record_type"))
+            releaseType = releaseType(edition?.optString("record_type")), statedSongs = edition?.optInt("nb_tracks")?.takeIf { it > 0 }
         ).takeIf { title.isNotBlank() }
     }
 

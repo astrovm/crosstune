@@ -655,6 +655,22 @@ class MetadataParsersTest {
     }
 
     @Test
+    fun anAlbumSaysHowManySongsItHasWhereItsOwnAnswerDoes() {
+        // Deezer's nb_tracks, Apple's trackCount and Spotify's music:song_count, alike whether its songs are listed or not.
+        val deezer = MetadataParsers.deezer(json("""{"title":"DAMN.","nb_tracks":14,"tracks":{"data":[{"title":"DNA.","artist":{"name":"K"}}]}}"""), ItemType.ALBUM)
+        assertEquals(14, deezer?.statedSongs)
+        assertNull(MetadataParsers.deezer(json("""{"title":"DAMN.","nb_tracks":0}"""), ItemType.ALBUM)?.statedSongs)
+        assertNull(MetadataParsers.deezer(json("""{"title":"DNA.","nb_tracks":14}"""), ItemType.TRACK)?.statedSongs)
+        fun apple(count: Int) = MetadataParsers.appleMusic(json("""{"results":[{"collectionName":"A","artistName":"B","trackCount":$count}]}"""), ItemType.ALBUM)
+        assertEquals(15, apple(15)?.statedSongs)
+        assertNull(apple(0)?.statedSongs)
+        val page = """<meta property="og:title" content="DAMN."><meta name="music:song_count" content="14">"""
+        assertEquals(14, MetadataParsers.spotify(page, ItemType.ALBUM)?.statedSongs)
+        assertNull(MetadataParsers.spotify(page, ItemType.PLAYLIST)?.statedSongs)
+        assertNull(MetadataParsers.spotify(page.substringBefore("<meta name"), ItemType.ALBUM)?.statedSongs)
+    }
+
+    @Test
     fun anAlbumSaysWhichEditionItIsWhereItsServiceDoes() {
         // What Deezer, Apple and Spotify answered for DAMN. on 2026-12-06, trimmed (Issue #1368).
         val deezerClean = MetadataParsers.deezer(json(tidalFixture("deezer-album-damn-clean")), ItemType.ALBUM)

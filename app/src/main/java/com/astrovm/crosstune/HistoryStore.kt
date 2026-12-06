@@ -116,6 +116,7 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
                     .putOpt("explicit", entry.savedEdition)
                     .putOpt("upc", entry.metadata.upc)
                     .putOpt("releaseType", entry.metadata.releaseType)
+                    .putOpt("statedSongs", entry.metadata.statedSongs)
                     .put("destinations", JSONObject().apply {
                         entry.destinationLinks.forEach { (key, prepared) ->
                             put(key, JSONObject().put("url", prepared.url).put("exact", prepared.exact)
@@ -157,7 +158,7 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val metadata = MusicMetadata(
             title, optString("artist"), type, optString("artwork").ifEmpty { null }, tracks, trackCount = count, lengthMs = length,
             album = album, explicit = opt("explicit") as? Boolean, upc = optString("upc").ifEmpty { null },
-            releaseType = optString("releaseType").ifEmpty { null },
+            releaseType = optString("releaseType").ifEmpty { null }, statedSongs = optInt("statedSongs").takeIf { it > 0 },
             // Kept before editions counted, or when its service failed to say: asked once more, as a missing album name is.
             editionUnread = link.tellsEdition && !has("explicit")
         )
@@ -230,6 +231,7 @@ private fun MusicMetadata.withMissingCatalogueDetails(latest: MusicMetadata): Mu
         explicit = explicit ?: latest.explicit,
         upc = upc ?: latest.upc,
         releaseType = releaseType ?: latest.releaseType,
+        statedSongs = statedSongs ?: latest.statedSongs,
         editionUnread = editionUnread && latest.editionUnread
     )
 

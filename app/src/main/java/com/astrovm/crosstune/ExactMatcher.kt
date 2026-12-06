@@ -319,13 +319,14 @@ internal class ExactMatcher(
     /**
      * An album's explicit and clean editions go by one name, and TIDAL finds each apart, so each is remembered apart there.
      * Always said for a TIDAL album, even when the link doesn't say, so what was found before editions counted is looked for again.
-     * So are its kind of release and how many songs it has, when it says, as an album and its single of one name are found
-     * apart, see [tidalCandidates]. Elsewhere an album's edition isn't looked at, so it isn't remembered apart.
+     * So are its kind of release and how many songs its page says it has, when it says, as an album and its single of one
+     * name are found apart, see [tidalCandidates]; but not how many it lists, as its list can fail to load or be cut, and
+     * one link is remembered alike each time. Elsewhere an album's edition isn't looked at, so it isn't remembered apart.
      */
     private fun tidalAlbumEdition(target: String, metadata: MusicMetadata): List<String> =
         if (target == MusicService.TIDAL.name && metadata.type == ItemType.ALBUM) {
             listOf("edition", metadata.explicit.toString(), metadata.upc.orEmpty()) +
-                listOfNotNull(metadata.releaseType?.let { "kind=$it" }, songCount(metadata)?.let { "songs=$it" })
+                listOfNotNull(metadata.releaseType?.let { "kind=$it" }, metadata.statedSongs?.let { "songs=$it" })
         } else {
             emptyList()
         }
@@ -793,8 +794,8 @@ internal class ExactMatcher(
         return editionFirst(nearest, metadata.explicit).take(TIDAL_CODES)
     }
 
-    /** How many songs the link's album has, when its service says or lists them. */
-    private fun songCount(metadata: MusicMetadata): Int? = metadata.trackCount ?: metadata.tracks.size.takeIf { it > 0 }
+    /** How many songs the link's album has: what its page or answer says, else what its service says or lists. */
+    private fun songCount(metadata: MusicMetadata): Int? = metadata.statedSongs ?: metadata.trackCount ?: metadata.tracks.size.takeIf { it > 0 }
 
     /**
      * A kind of release as Deezer names them, with a compilation of an album's kind: Apple calls its compilations albums,
