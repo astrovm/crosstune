@@ -363,6 +363,23 @@ class HistoryStoreTest {
     }
 
     @Test
+    fun anAlbumKeepsItsEditionSoRecentOpensTheSameOne() {
+        val damn = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM)
+        val clean = HistoryEntry(checkNotNull(MusicLinks.linkFor("https://www.deezer.com/album/39941941")), damn.copy(explicit = false, upc = "602557608724"))
+        val explicit = HistoryEntry(checkNotNull(MusicLinks.linkFor("https://music.apple.com/us/album/damn/1440881047")), damn.copy(explicit = true))
+        val unsaid = entry(3, ItemType.ALBUM)
+        listOf(clean, explicit, unsaid).forEach(store::add)
+        assertEquals(listOf(unsaid, explicit, clean).map { it.metadata }, HistoryStore(preferences).load().map { it.metadata })
+
+        // A cover found with what was read before the edition was known keeps the edition.
+        val cover = "https://example.com/damn.jpg"
+        store.update(clean.link.url, damn.copy(artworkUrl = cover))
+        assertEquals(clean.metadata.copy(artworkUrl = cover), HistoryStore(preferences).load().last().metadata)
+        // And one read before the edition was saved takes it from the catalogue.
+        assertEquals(explicit.metadata, HistoryEntry(explicit.link, damn, albumChecked = false).afterAlbumLookup(explicit.metadata).metadata)
+    }
+
+    @Test
     fun aCatalogueRefreshKeepsAnIdentifiedTrackWhenItsIdIsMissing() {
         val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/playlist/123"))
         val track = MusicMetadata("Same name", "Band", url = "https://www.deezer.com/track/2", lengthMs = 100_000)

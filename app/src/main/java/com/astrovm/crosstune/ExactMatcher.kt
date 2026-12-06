@@ -309,8 +309,10 @@ internal class ExactMatcher(
     /** By the song's length too, when it's known, as an edit of a song is often named just like it; and by how songs are matched, so what was found before is looked for again. */
     private fun cacheKey(kind: String, target: String, metadata: MusicMetadata): String {
         val edition = if (metadata.requestsDisco()) "/disco" else ""
+        // An album's explicit and clean editions go by one name, and each is found apart.
+        val albumEdition = listOfNotNull(metadata.explicit?.let { if (it) "explicit" else "clean" }, metadata.upc)
         return (listOf("$kind@$MATCH_VERSION$edition", target, metadata.type.name, metadata.title, metadata.artist, metadata.url.orEmpty()) +
-            listOfNotNull(metadata.linkLengthMs)).joinToString("|")
+            listOfNotNull(metadata.linkLengthMs) + albumEdition).joinToString("|")
     }
 
     /**
@@ -733,16 +735,30 @@ internal class ExactMatcher(
     private suspend fun copiesOnTidal(metadata: MusicMetadata, isrc: String): List<JSONObject> =
         apis.tidalTracksByIsrc(isrc).filter { item -> ServiceApis.tidalTrack(item)?.let { matches(metadata, it.title, it.artist) } == true }
 
+    /**
+     * The album by the link's own barcode, as a Deezer album's, which is the edition itself, with no search. Else by the
+     * barcode of the first of Deezer's albums by the name that TIDAL has, the link's edition first: an explicit and a clean
+     * edition go by one name, and Deezer lists DAMN.'s explicit one first, which opened for its clean link.
+     */
     private suspend fun findAlbumOnTidal(metadata: MusicMetadata): String? {
-        val named = searchDeezer(metadata).filter { matches(metadata, it.optString("title"), it.optJSONObject("artist")?.optString("name").orEmpty()) }
-        return firstFound(named.take(TIDAL_CODES)) { album ->
-            deezer("album/${album.optLong("id")}").code("upc")?.let { upc ->
-                mostPlayed(apis.tidalAlbumsByUpc(upc)).firstOrNull { item ->
-                    matches(metadata, item.optString("title"), item.optJSONArray("artists").objects().joinToString(", ") { it.optString("name") })
-                }
+        val found = metadata.upc?.let { upc -> firstFound(listOf(upc)) { albumOnTidal(metadata, it) } } ?: run {
+            val named = searchDeezer(metadata).filter { matches(metadata, it.optString("title"), it.optJSONObject("artist")?.optString("name").orEmpty()) }
+            firstFound(editionFirst(named, metadata.explicit).take(TIDAL_CODES)) { album ->
+                deezer("album/${album.optLong("id")}").code("upc")?.let { upc -> albumOnTidal(metadata, upc) }
             }
-        }?.let { "https://tidal.com/browse/album/${it.optLong("id")}" }
+        }
+        return found?.let { "https://tidal.com/browse/album/${it.optLong("id")}" }
     }
+
+    /** TIDAL's most played album under the barcode [upc] that's the album by its name and artist. */
+    private suspend fun albumOnTidal(metadata: MusicMetadata, upc: String): JSONObject? =
+        mostPlayed(apis.tidalAlbumsByUpc(upc)).firstOrNull { item ->
+            matches(metadata, item.optString("title"), item.optJSONArray("artists").objects().joinToString(", ") { it.optString("name") })
+        }
+
+    /** Deezer's [albums] of the link's edition first, when it says which, explicit or clean; else as Deezer lists them. */
+    private fun editionFirst(albums: List<JSONObject>, explicit: Boolean?): List<JSONObject> =
+        if (explicit == null) albums else albums.sortedBy { (it.opt("explicit_lyrics") as? Boolean) != explicit }
 
     /** The ISRC or barcode Deezer gives at [key], without the spaces around it, as TIDAL finds none with them. */
     private fun JSONObject.code(key: String): String? = nonBlankString(key)?.trim()

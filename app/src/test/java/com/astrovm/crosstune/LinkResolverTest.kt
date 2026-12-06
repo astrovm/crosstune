@@ -277,6 +277,23 @@ class LinkResolverTest {
     }
 
     @Test
+    fun aSpotifyAlbumsEditionIsReadFromItsSongs() {
+        // DAMN. as Spotify answered on 2026-12-06, trimmed: the album page names it, its embed page lists its songs.
+        val page = requireNotNull(javaClass.getResource("/tidal/spotify-album-damn.html")).readText()
+        val embed = requireNotNull(javaClass.getResource("/tidal/spotify-embed-album-damn.html")).readText()
+        var embedCode = 200
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.encodedPath.startsWith("/embed/")) embed else page, code = if (request.url.encodedPath.startsWith("/embed/")) embedCode else 200) }
+        val album = (resolve("https://open.spotify.com/album/4eLPsYPBmXABThSJ821sqY") as Resolution.Resolved).metadata
+        assertEquals(MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM), album.copy(artworkUrl = null, tracks = emptyList(), explicit = null))
+        assertEquals(true to 14, album.explicit to album.tracks.size)
+        // A playlist's songs say nothing of an edition.
+        assertEquals(null, (resolve("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M") as Resolution.Resolved).metadata.explicit)
+        // Without its songs, the album still opens, with no edition to go by.
+        embedCode = 404
+        assertEquals(null, (resolve("https://open.spotify.com/album/4eLPsYPBmXABThSJ821sqY") as Resolution.Resolved).metadata.explicit)
+    }
+
+    @Test
     fun spotifyPlaylistsReadTheirSongsFromTheEmbedPageWhenItCanBeRead() {
         val page = """<meta property="og:title" content="Mix | Spotify">"""
         val embed = """<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{"trackList":[{"title":"One","subtitle":"Band"}]}}}}}}</script>"""

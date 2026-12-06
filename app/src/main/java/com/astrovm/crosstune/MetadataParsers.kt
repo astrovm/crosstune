@@ -34,7 +34,14 @@ internal data class MusicMetadata(
      */
     val unnamed: Boolean = false,
     /** The recording's album name, when the service or playing app gives one. */
-    val album: String? = null
+    val album: String? = null,
+    /**
+     * Whether an album link is the album's explicit edition, when its service says: Deezer and Apple say it of the
+     * album, Spotify of each song. An explicit and a clean edition go by one name, so only this tells them apart.
+     */
+    val explicit: Boolean? = null,
+    /** An album link's barcode, when its service gives it, as Deezer does: the edition itself, which TIDAL looks up. */
+    val upc: String? = null
 ) {
     val instrumentalAlbum: String? = album?.takeIf(SongNames::albumOfInstrumentals)
 }
@@ -756,11 +763,15 @@ internal object MetadataParsers {
             // Albums are looked up with their songs, which follow the album in the results.
             ItemType.ALBUM -> MusicMetadata(
                 result.optString("collectionName").removeSuffix(" - Single").removeSuffix(" - EP"), artist, type, artwork,
-                appleAlbumSongs(results, result.nonBlankString("collectionName"))
+                appleAlbumSongs(results, result.nonBlankString("collectionName")),
+                explicit = appleExplicitness[result.optString("collectionExplicitness")]
             )
             else -> MusicMetadata(artist, "", type)
         }.takeIf { it.title.isNotBlank() }
     }
+
+    /** Apple's collectionExplicitness: the explicit edition, or a clean one, edited or never explicit. */
+    private val appleExplicitness = mapOf("explicit" to true, "cleaned" to false, "notExplicit" to false)
 
     private fun appleAlbumSongs(results: JSONArray, album: String?): List<MusicMetadata> = (1 until results.length()).mapNotNull { index ->
         val song = results.optJSONObject(index)?.takeIf { it.optString("wrapperType") == "track" } ?: return@mapNotNull null
@@ -816,11 +827,23 @@ internal object MetadataParsers {
 
     /** Spotify's embed page lists an album's, playlist's or artist's first songs, each with its title, artists and length. */
     fun spotifyEmbedTracks(html: String): List<MusicMetadata> {
-        val list = spotifyData.firstBetween(html)?.let { JSONObject(it) }?.optJSONObject("props")?.optJSONObject("pageProps")?.optJSONObject("state")
-            ?.optJSONObject("data")?.optJSONObject("entity")?.optJSONArray("trackList")
         // One return: an empty list where none are found is the same as any empty list.
-        return list?.let { songs -> spotifyEmbedTracks(songs) }.orEmpty()
+        return spotifyEmbedList(html)?.let { songs -> spotifyEmbedTracks(songs) }.orEmpty()
     }
+
+    /**
+     * Whether the album on Spotify's embed page is its explicit edition, by its songs: Spotify calls the album itself
+     * not explicit even when it is, as DAMN.'s explicit edition, 13 of whose 14 songs it calls explicit. With no songs
+     * listed, it doesn't say.
+     */
+    fun spotifyEmbedExplicit(html: String): Boolean? {
+        val songs = spotifyEmbedList(html)?.objects().orEmpty()
+        return if (songs.isEmpty()) null else songs.any { it.optBoolean("isExplicit") }
+    }
+
+    private fun spotifyEmbedList(html: String): JSONArray? =
+        spotifyData.firstBetween(html)?.let { JSONObject(it) }?.optJSONObject("props")?.optJSONObject("pageProps")?.optJSONObject("state")
+            ?.optJSONObject("data")?.optJSONObject("entity")?.optJSONArray("trackList")
 
     private fun spotifyEmbedTracks(list: JSONArray): List<MusicMetadata> {
         return list.objects().mapNotNull { track ->
@@ -853,7 +876,12 @@ internal object MetadataParsers {
         val count = json.optInt("nb_tracks").takeIf { it > tracks.size }
         val lengthMs = json.optLong("duration").takeIf { type == ItemType.TRACK && it > 0 }?.times(1000)
         val albumName = album?.takeIf { type == ItemType.TRACK }?.nonBlankString("title")
-        return MusicMetadata(title, artist, type, artwork, tracks, trackCount = count, lengthMs = lengthMs, album = albumName).takeIf { title.isNotBlank() }
+        // An album says which edition it is, and its barcode, which finds that edition on TIDAL.
+        val edition = json.takeIf { type == ItemType.ALBUM }
+        return MusicMetadata(
+            title, artist, type, artwork, tracks, trackCount = count, lengthMs = lengthMs, album = albumName,
+            explicit = edition?.opt("explicit_lyrics") as? Boolean, upc = edition?.nonBlankString("upc")?.trim()
+        ).takeIf { title.isNotBlank() }
     }
 
     private fun deezerTracks(data: JSONArray, albumName: String?): List<MusicMetadata> = data.objects().mapNotNull { track ->

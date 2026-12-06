@@ -112,6 +112,9 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
                     })
                     .putOpt("trackCount", entry.metadata.trackCount)
                     .putOpt("length", entry.metadata.lengthMs)
+                    // An album's edition, so Recent opens the same one again.
+                    .putOpt("explicit", entry.metadata.explicit)
+                    .putOpt("upc", entry.metadata.upc)
                     .put("destinations", JSONObject().apply {
                         entry.destinationLinks.forEach { (key, prepared) ->
                             put(key, JSONObject().put("url", prepared.url).put("exact", prepared.exact)
@@ -152,7 +155,7 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val album = (if (isNull("album")) optString("instrumentalAlbum") else optString("album")).ifBlank { null }
         val metadata = MusicMetadata(
             title, optString("artist"), type, optString("artwork").ifEmpty { null }, tracks, trackCount = count, lengthMs = length,
-            album = album
+            album = album, explicit = opt("explicit") as? Boolean, upc = optString("upc").ifEmpty { null }
         )
         val missingAlbum = if (type == ItemType.TRACK) album == null else tracks.any { it.album == null }
         return HistoryEntry(link, metadata, prepared, albumChecked = !link.hasCatalogAlbum || has("album") || !missingAlbum)
@@ -206,7 +209,9 @@ private fun MusicMetadata.withMissingCatalogueDetails(latest: MusicMetadata): Mu
         url = url ?: latest.url,
         trackCount = trackCount ?: latest.trackCount,
         lengthMs = lengthMs ?: latest.lengthMs,
-        album = album ?: latest.album
+        album = album ?: latest.album,
+        explicit = explicit ?: latest.explicit,
+        upc = upc ?: latest.upc
     )
 
 /** Use a name unique in both lists with a compatible length only when the saved track has no ID. */

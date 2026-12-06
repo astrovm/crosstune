@@ -640,6 +640,42 @@ class MetadataParsersTest {
     }
 
     @Test
+    fun anAlbumSaysWhichEditionItIsWhereItsServiceDoes() {
+        // What Deezer, Apple and Spotify answered for DAMN. on 2026-12-06, trimmed (Issue #1368).
+        val deezerClean = MetadataParsers.deezer(json(tidalFixture("deezer-album-damn-clean")), ItemType.ALBUM)
+        assertEquals(false to "602557608724", deezerClean?.explicit to deezerClean?.upc)
+        val deezerExplicit = MetadataParsers.deezer(json(tidalFixture("deezer-album-damn-explicit")), ItemType.ALBUM)
+        assertEquals(true to "602557608717", deezerExplicit?.explicit to deezerExplicit?.upc)
+        // A barcode is read without the spaces around it, and one that's blank, or an edition not said as true or false, is none.
+        val unsaid = MetadataParsers.deezer(json("""{"title":"DAMN.","upc":" 602557608724\n","explicit_lyrics":"no"}"""), ItemType.ALBUM)
+        assertEquals(null to "602557608724", unsaid?.explicit to unsaid?.upc)
+        assertNull(MetadataParsers.deezer(json("""{"title":"DAMN.","upc":" "}"""), ItemType.ALBUM)?.upc)
+        // Only an album's: a song is found by its own code.
+        val song = MetadataParsers.deezer(json("""{"title":"DNA.","explicit_lyrics":true,"upc":"602557608717"}"""), ItemType.TRACK)
+        assertEquals(null to null, song?.explicit to song?.upc)
+
+        assertEquals(false, MetadataParsers.appleMusic(json(tidalFixture("itunes-lookup-album-damn-clean")), ItemType.ALBUM)?.explicit)
+        assertEquals(true, MetadataParsers.appleMusic(json(tidalFixture("itunes-lookup-album-damn-explicit")), ItemType.ALBUM)?.explicit)
+        fun apple(explicitness: String) =
+            MetadataParsers.appleMusic(json("""{"results":[{"collectionName":"A","artistName":"B","collectionExplicitness":"$explicitness"}]}"""), ItemType.ALBUM)?.explicit
+        assertEquals(false, apple("notExplicit"))
+        assertNull(apple("unknown"))
+        assertNull(MetadataParsers.appleMusic(json(tidalFixture("itunes-lookup-album-damn-explicit")), ItemType.TRACK)?.explicit)
+
+        val embed = requireNotNull(javaClass.getResource("/tidal/spotify-embed-album-damn.html")).readText()
+        assertEquals(true, MetadataParsers.spotifyEmbedExplicit(embed))
+        val cleanSong = "\"isExplicit\": false"
+        val clean = embed.replace("\"isExplicit\": true", cleanSong)
+        assertEquals(false, MetadataParsers.spotifyEmbedExplicit(clean))
+        // One explicit song makes the album explicit, wherever it is; Spotify's word on the album itself, which comes first, counts for nothing.
+        val lastSong = clean.lastIndexOf(cleanSong)
+        assertEquals(true, MetadataParsers.spotifyEmbedExplicit(clean.replaceRange(lastSong, lastSong + cleanSong.length, "\"isExplicit\": true")))
+        assertEquals(false, MetadataParsers.spotifyEmbedExplicit(clean.replaceFirst(cleanSong, "\"isExplicit\": true")))
+        assertNull(MetadataParsers.spotifyEmbedExplicit("""<script id="__NEXT_DATA__" type="application/json">{"props":{}}</script>"""))
+        assertNull(MetadataParsers.spotifyEmbedExplicit("<html></html>"))
+    }
+
+    @Test
     fun deezerErrorCodesMapToAppErrors() {
         fun error(code: Int) = MetadataParsers.deezerError(json("""{"error":{"code":$code}}"""))
         assertEquals(AppError.RATE_LIMITED, error(4))
