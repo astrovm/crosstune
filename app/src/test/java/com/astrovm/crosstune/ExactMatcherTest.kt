@@ -5686,18 +5686,29 @@ class ExactMatcherTest {
     }
 
     @Test
-    fun theSongSearchIsGivenUpOnceMusicBrainzHasSaid() = runBlocking {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun theSongSearchIsGivenUpOnceMusicBrainzHasSaid() = runTest {
         // Only the other Low's song in the song search, an artist search that finds no one, and TIDAL holding that song's
         // answer until the lookup is over; MusicBrainz gives the band's code for the link once the song search has asked.
         val tidalMayAnswer = CountDownLatch(1)
-        val askedForTheSong = CountDownLatch(1)
+        val askedForTheSong = CompletableDeferred<Unit>()
+        val tidalAsked = CountDownLatch(1)
+        val bandRead = AtomicBoolean()
         fake.handler = { request ->
             when {
                 request.url.encodedPath == "/search/artist" -> FakeSpotify.html(request, """{"data":[]}""")
                 request.url.encodedPath == "/search/track" -> FakeSpotify.html(request, lowSongs(413552201))
-                request.url.queryParameter("isrc") == "USI4R0401462" -> FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-christmas"))
+                request.url.queryParameter("isrc") == "USI4R0401462" -> {
+                    val response = FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-christmas"))
+                    // Read and closed by the lookup, on the test's clock: the link's TIDAL answer is in.
+                    val read = object : ForwardingSource(response.body.source()) {
+                        override fun close() = super.close().also { bandRead.set(true) }
+                    }
+                    response.newBuilder().body(read.buffer().asResponseBody(response.body.contentType())).build()
+                }
                 else -> {
-                    askedForTheSong.countDown()
+                    askedForTheSong.complete(Unit)
+                    tidalAsked.countDown()
                     tidalMayAnswer.await(30, SECONDS)
                     FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-namesake-song"))
                 }
@@ -5714,20 +5725,33 @@ class ExactMatcherTest {
                 }
             })
         }.build()
+        // The lookup's clock is the test's, so a lookup that waits on TIDAL's held answer runs out of its 5 s at once
+        // when the test moves the clock on, and fails, instead of hanging until TIDAL lets go.
+        val matcher = ExactMatcher(
+            client, "AR", StandardTestDispatcher(testScheduler), timeoutMs = 5_000,
+            linkedArtistIsrcs = { _, _ -> askedForTheSong.await(); listOf("USI4R0401462") }, lookupTime = testScheduler.timeSource
+        )
+        val lookup = async { matcher.lookup(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST), link = lowLink).match }
         try {
-            // A lookup long enough that only what it waits for decides, not how fast the machine is.
-            val matcher = ExactMatcher(client, "AR", Dispatchers.Unconfined, timeoutMs = 60_000, linkedArtistIsrcs = { _, _ ->
-                while (askedForTheSong.count > 0) delay(10)
-                listOf("USI4R0401462")
-            })
-            val found = matcher.lookup(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST), link = lowLink).match
+            testScheduler.runCurrent()
+            val deadline = System.nanoTime() + 30_000_000_000L
+            while (tidalAsked.count > 0L || !bandRead.get()) {
+                assertTrue("TIDAL was asked for both songs", System.nanoTime() < deadline)
+                testScheduler.runCurrent()
+                Thread.sleep(1)
+            }
+            // Nothing else is on its way now but TIDAL's held answer for the song: what the link found is taken at once,
+            // or the lookup's own time runs out as the clock moves on.
+            testScheduler.runCurrent()
+            testScheduler.advanceTimeBy(5_000)
+            testScheduler.runCurrent()
             // The band opens as MusicBrainz says, without waiting on TIDAL's answer for the song.
-            assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), found)
+            assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), lookup.await())
         } finally {
             tidalMayAnswer.countDown()
         }
         // And the song's request is called off, not left to read TIDAL's answer for nothing.
-        assertTrue(withTimeout(30_000) { songCalledOff.await() })
+        assertTrue(songCalledOff.await())
     }
 
     @Test
