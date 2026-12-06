@@ -3,6 +3,7 @@ package com.astrovm.crosstune
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -860,7 +861,11 @@ class TvTest {
             val search = composeRule.onNode(hasText(string(R.string.search_button)) and hasClickAction() and !hasAnyAncestor(hasTestTag(RESULT_TAG)))
             search.assertExists()
             release.countDown()
-            composeRule.waitUntil(5_000) { !model().lookingUp }
+            composeRule.waitUntil(5_000) {
+                // The fake answers on an HTTP thread. Run its callback on Robolectric's paused main looper.
+                shadowOf(Looper.getMainLooper()).idle()
+                !model().lookingUp
+            }
             assertEquals("The Album", model().uiState.result?.album)
             cardText.assert(hasText("The Band")).assertIsFocused()
             search.assertExists()
