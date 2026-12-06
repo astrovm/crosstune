@@ -46,6 +46,29 @@ class HistoryStoreTest {
     }
 
     @Test
+    fun albumsFoundBeforeLinksCountedAreFoundAgainOnEveryService() {
+        // An album's answer was once kept by its name alone, so a deluxe album Apple names like its standard one may have
+        // kept the standard one's; so may a playlist looked up as an album, as a SoundCloud set. A song's answer was kept by
+        // its exact length too, and an artist's lookup goes by the name alone, so theirs stay.
+        val kinds = listOf(ItemType.ALBUM, ItemType.PLAYLIST, ItemType.TRACK, ItemType.ARTIST)
+        val services = listOf(MusicService.TIDAL, MusicService.DEEZER, MusicService.YOUTUBE_MUSIC, MusicService.APPLE_MUSIC, MusicService.QOBUZ)
+        val found = PreparedLink("https://example.com/found", exact = true, matchingEnabled = true)
+        val entries = kinds.mapIndexed { n, type -> entry(n, type, MusicService.SPOTIFY).copy(destinationLinks = services.associate { it.name to found }) }
+        store.replace(entries)
+        // Kept now, each stays.
+        assertEquals(entries, HistoryStore(preferences).load())
+        val old = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        for (index in 0 until old.length()) {
+            val destinations = old.getJSONObject(index).getJSONObject("destinations")
+            destinations.keys().forEach { destinations.getJSONObject(it).put("matcher", MATCH_VERSION) }
+        }
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
+        val again = HistoryStore(preferences).load()
+        assertEquals(kinds, again.map { it.link.type })
+        assertEquals(listOf(0, 0, services.size, services.size), again.map { it.destinationLinks.size })
+    }
+
+    @Test
     fun oldPrestoSearchesForAlbumsAreReplacedButSongSearchesStay() {
         val service = MusicService.PRESTO_MUSIC.name
         val search = PreparedLink("https://streaming.prestomusic.com/explore/results/albums?search=Title", false, true)
@@ -56,7 +79,7 @@ class HistoryStoreTest {
 
         val old = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
         val storedAlbum = old.getJSONObject(0).getJSONObject("destinations").getJSONObject(service)
-        assertEquals(maxOf(MATCH_VERSION, 12), storedAlbum.getInt("matcher"))
+        assertEquals(maxOf(MATCH_VERSION, HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION), storedAlbum.getInt("matcher"))
         storedAlbum.put("matcher", 11)
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         assertEquals(listOf(album.copy(destinationLinks = emptyMap()), song), HistoryStore(preferences).load())

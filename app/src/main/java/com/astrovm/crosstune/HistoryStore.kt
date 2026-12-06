@@ -115,7 +115,7 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
                     .put("destinations", JSONObject().apply {
                         entry.destinationLinks.forEach { (key, prepared) ->
                             put(key, JSONObject().put("url", prepared.url).put("exact", prepared.exact)
-                                .put("matchingEnabled", prepared.matchingEnabled).put("matcher", destinationMatchVersion(entry.link.type, key))
+                                .put("matchingEnabled", prepared.matchingEnabled).put("matcher", destinationMatchVersion(entry.link.type))
                                 .putOpt("retry", prepared.retry?.toJson()))
                         }
                     })
@@ -164,13 +164,17 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val exact = value.optBoolean("exact")
         // Look up old exact links again. Presto album searches from before it could match albums also need a lookup.
         val checkVersion = exact || isPrestoAlbumDestination(type, key)
-        if (checkVersion && value.optInt("matcher", 1) != destinationMatchVersion(type, key)) return@mapNotNull null
+        if (checkVersion && value.optInt("matcher", 1) != destinationMatchVersion(type)) return@mapNotNull null
         val retry = value.optJSONObject("retry")?.let { ExactMatcher.Retry.fromJson(it) }
         key to PreparedLink(url, exact, value.optBoolean("matchingEnabled"), retry)
     }.toMap()
 
-    private fun destinationMatchVersion(type: ItemType, key: String): Int =
-        if (isPrestoAlbumDestination(type, key)) maxOf(MATCH_VERSION, FIRST_PRESTO_ALBUM_MATCH_VERSION) else MATCH_VERSION
+    /**
+     * The matcher's version what's found for an item of [type] is kept at, so what was found before a fix for it is found
+     * again. An album's, and a playlist's looked up as an album, on every service, from [FIRST_LINK_ALBUM_MATCH_VERSION].
+     */
+    private fun destinationMatchVersion(type: ItemType): Int =
+        if (type == ItemType.ALBUM || type == ItemType.PLAYLIST) maxOf(MATCH_VERSION, FIRST_LINK_ALBUM_MATCH_VERSION) else MATCH_VERSION
 
     private fun isPrestoAlbumDestination(type: ItemType, key: String): Boolean =
         type == ItemType.ALBUM && key.substringBefore(Destination.BUILD_SEPARATOR) == MusicService.PRESTO_MUSIC.name
@@ -178,7 +182,12 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
     companion object {
         const val KEY_HISTORY = "history"
         private const val MAX_ENTRIES = 20
-        private const val FIRST_PRESTO_ALBUM_MATCH_VERSION = 12
+        /**
+         * Albums from 20, when answers were kept by the link they came from: before, one was kept by the album's name and
+         * artist alone, so a deluxe album Apple names like its standard one could have kept the standard one's (Issue #1457).
+         * It's past Presto's 12, when it could match albums.
+         */
+        internal const val FIRST_LINK_ALBUM_MATCH_VERSION = 20
     }
 }
 

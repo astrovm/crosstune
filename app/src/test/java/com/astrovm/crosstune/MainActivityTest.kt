@@ -2152,6 +2152,45 @@ class MainActivityTest {
     }
 
     @Test
+    fun aRecentAlbumFoundBeforeLinksCountedIsLookedUpAgain() =
+        assertRecentAlbumOpens(storedAt = MATCH_VERSION, opened = "https://tidal.com/browse/album/8", searches = 1)
+
+    @Test
+    fun aRecentAlbumFoundSinceLinksCountedOpensWhatItKept() =
+        assertRecentAlbumOpens(storedAt = null, opened = "https://tidal.com/browse/album/7", searches = 0)
+
+    /**
+     * A deluxe album Recent kept with the answer of the standard one Apple names alike, from before answers were kept by
+     * their link, is looked up again: the matcher's version it was kept at, [storedAt], is older than an album's now. Null
+     * keeps it at the version Recent writes now, which opens what it kept, with nothing asked.
+     */
+    private fun assertRecentAlbumOpens(storedAt: Int?, opened: String, searches: Int) {
+        prefs().edit().putString("default_target", "TIDAL").putBoolean("play_right_away", true).commit()
+        val link = checkNotNull(MusicLinks.linkFor("https://music.apple.com/us/album/record/1500000002"))
+        val standards = PreparedLink("https://tidal.com/browse/album/7", exact = true, matchingEnabled = true)
+        HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Record", "Band", ItemType.ALBUM), mapOf("TIDAL" to standards)))
+        storedAt?.let { version ->
+            val stored = org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null))
+            stored.getJSONObject(0).getJSONObject("destinations").getJSONObject("TIDAL").put("matcher", version)
+            prefs().edit().putString(HistoryStore.KEY_HISTORY, stored.toString()).commit()
+        }
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/album" -> """{"data":[{"id":1,"title":"Record","artist":{"name":"Band"}}]}"""
+                "/album/1" -> """{"id":1,"upc":"123"}"""
+                "/v1/albums" -> """{"items":[{"id":8,"title":"Record","artists":[{"name":"Band"}]}]}"""
+                else -> "{}"
+            }
+            FakeSpotify.html(request, body)
+        }
+        launch()
+        click(string(R.string.history_open, "Record"))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals(opened, checkNotNull(nextStartedActivity()).dataString)
+        assertEquals("Deezer's albums searched", searches, fake.requestedUrls.count { it.toHttpUrl().encodedPath == "/search/album" })
+    }
+
+    @Test
     fun anIncomingLinkRefreshesItsSavedAlbumAndKeepsItsNameHold() {
         prefs().edit().putString("default_target", "YOUTUBE_MUSIC").putBoolean("play_right_away", true).commit()
         val source = "https://www.deezer.com/track/123"
