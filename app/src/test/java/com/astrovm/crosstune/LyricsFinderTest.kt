@@ -1851,10 +1851,17 @@ class LyricsFinderTest {
 
     @Test
     fun netEaseKeepsItsWordWhenPossibleSpellingsShareItsNeighbors() {
-        netEaseSpellingLines("[00:10.00]Digo que sí voy\n[00:14.00]Digo que si voy", "Repito que si voy")
+        val lrc = "[00:10.00]Digo que si voy\n[00:14.00]Digo que sí voy"
+        netEaseSpellingLines(lrc, "Repito que si voy")
         assertEquals("Repito que si voy", words(song))
-        netEaseSpellingLines("[00:10.00]Digo que sí voy\n[00:14.00]Digo que si voy", "Digo que si voy")
+        netEaseSpellingLines(lrc, "Digo que si voy")
         assertEquals("Digo que si voy", words(song))
+    }
+
+    @Test
+    fun netEaseCanPairThreeWordsEvenWhenTheSameNeighborsFitBothSpellings() {
+        netEaseSpellingLines("[00:10.00]Dime sí voy\n[00:14.00]Siempre dime si voy ahora", "Dime si voy")
+        assertEquals("Dime sí voy", words(song))
     }
 
     @Test
@@ -1887,6 +1894,9 @@ class LyricsFinderTest {
     fun netEasePairsTheLineWhenAWordNextToTheAccentDiffers() {
         netEaseSpellingLines("[00:10.00]Seguro canta que sí voy hoy\n[00:14.00]Dime que si salgo", "Dime que si voy")
         assertEquals("Dime que si voy", words(song))
+        // The word at the mismatch cannot supply a spelling. The song-wide rule still can.
+        netEaseSpellingLines("[00:10.00]Dime que salgo hoy\n[00:14.00]Mañana voy aquí", "Dime que aqui hoy")
+        assertEquals("Dime que aquí hoy", words(song))
     }
 
     @Test
