@@ -58,8 +58,9 @@ class FormButtonsFitTest(private val language: String, private val widthDp: Int,
             arrayOf("ja", 411, 2f),
             arrayOf("en", 411, 1f),
             arrayOf("de", 411, 1f),
-            // Right to left, mirrored: Cancel on the right, read first.
-            arrayOf("ar", 411, 1f)
+            // Right to left, mirrored: Cancel on the right, read first; and in a narrow window at the biggest font.
+            arrayOf("ar", 411, 1f),
+            arrayOf("ar", 200, 2f)
         )
     }
 

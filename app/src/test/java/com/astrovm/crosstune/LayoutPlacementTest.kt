@@ -141,6 +141,18 @@ class LayoutPlacementTest {
         assertAt(0f, 0f, 120f, 92f, at("row"))
     }
 
+    @Test
+    fun rightToLeftAnIconOverItsWordsSitsAtTheRight() {
+        // Over its words, the icon starts the row as it does beside them: at the right, and the words under it end there.
+        show(LayoutDirection.Rtl) { LeadAndWords(lead = block("lead", 30, 30), modifier = Modifier.width(120.dp)) { block("words", 100, 60)() } }
+        assertAt(90f, 0f, 120f, 30f, at("lead"))
+        assertAt(20f, 32f, 120f, 92f, at("words"))
+        // Kept whole, as a button's one word, both are in the middle, either way round.
+        show(LayoutDirection.Rtl) { LeadAndWords(lead = block("lead", 30, 30), modifier = Modifier.width(130.dp), whole = true) { sentence() } }
+        assertAt(50f, 0f, 80f, 30f, at("lead"))
+        assertAt(15f, 32f, 115f, 92f, at("words"))
+    }
+
     /** Words 100 wide on one line, 40 at their narrowest, as a sentence whose longest word is 40: 60 tall, however wide. */
     private val sentence: @Composable () -> Unit = {
         Layout(content = {}, modifier = Modifier.testTag("words"), measurePolicy = object : MeasurePolicy {

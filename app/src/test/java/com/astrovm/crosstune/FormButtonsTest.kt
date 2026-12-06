@@ -116,8 +116,8 @@ class FormButtonsTest {
             }
         }
         val wide = with(composeRule.density) { measurer.measure("追加", style).size.width.toDp() }
-        // Room for the word and the button's edges, 20 on each side, but not for the icon and its gap, 18 and 8, beside it.
-        width = wide + 16.dp + 24.dp + 8.dp
+        // Room for the word, 8 to spare, and the button's edges, 20 on each side, but not for the icon and its gap, 18 and 8, beside it.
+        width = wide + 20.dp + 20.dp + 8.dp
         composeRule.waitForIdle()
         val layouts = mutableListOf<TextLayoutResult>()
         composeRule.onNode(hasText("追加"), useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
