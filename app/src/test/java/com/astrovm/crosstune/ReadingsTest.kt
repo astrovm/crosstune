@@ -3979,12 +3979,22 @@ class ReadingsTest {
     @Test
     fun aNumberAndItsCounterAreLookedUpTogether() {
         fun check() {
+            fun words(text: String) = Readings.words(text, Script.JAPANESE)
             for (written in listOf("21人", "２１人", "2１人")) {
-                val word = Readings.words("約${written}、参加する", Script.JAPANESE).single { it.text == written }
+                val word = words("約${written}、参加する").single { it.text == written }
                 assertEquals(written, "21にん", word.reading)
                 assertEquals(written, "21nin", word.romanized)
                 assertEquals(written, "21人", word.lookup)
             }
+            val counts = listOf("0人" to "0人", "０人" to "0人", "９人" to "9人", "10人" to "10人", "19人" to "19人",
+                "１０人" to "10人", "１９人" to "19人", "21つ" to "21つ")
+            for ((written, lookup) in counts) {
+                assertEquals(written, lookup, words(written).single().lookup)
+            }
+            assertTrue(words("２１").isEmpty())
+            assertTrue(words("２１、").isEmpty())
+            // An apostrophe can join an English word to the number, but it isn't a counter.
+            assertEquals("21", words("21'st").single().lookup)
         }
         check()
         TestUniDic.reading(::check)

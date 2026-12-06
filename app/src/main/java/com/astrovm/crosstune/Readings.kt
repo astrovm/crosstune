@@ -2490,9 +2490,9 @@ internal object Readings {
         // Letters the dictionary takes for marks, as Hangul in a Japanese line, are a word of marks: it looks itself up.
         val first = word.firstOrNull { it.kind != "記号" } ?: word.first()
         // Keep what the number counts in the lookup: ２１人 and 21人 both ask for 21人, not 21.
-        val count = first.surface.length > 1 && first.base.all { it in '0'..'9' } &&
-            text.getOrNull(first.surface.length)?.let { isHan(it) || isKana(it) } == true
-        val base = if (count) first.base + text.drop(first.surface.length) else first.base
+        val after = text.getOrNull(first.surface.length)
+        val count = after != null && (isHan(after) || isKana(after)) && first.surface.all(Char::isDigit)
+        val base = if (count) first.surface.map { '0' + it.digitToInt() }.joinToString("") + text.drop(first.surface.length) else first.base
         // IPADIC says a few words in old kana alone as they're said today, きのふ as きのー: it names them so. Not an old
         // verb that ends in ひ, as that's a verb and 日 as well: ふるひ is 降る日 more than 振るひ.
         val ipadicSaid = word.singleOrNull()?.takeIf { it.reader == Reader.IPADIC && !(it.kind == "動詞" && it.surface.endsWith('ひ')) }?.said
