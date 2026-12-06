@@ -27,7 +27,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -188,19 +187,22 @@ internal class MainViewModel(
                 qobuzNumbers?.off()
                 leftJob?.cancel()
                 if (!play) return source.playPause(song, false, app, session)
-                viewModelScope.launch {
-                    if (source.resume(song, app, session)) return@launch
-                    if (uiState.canFloatOverApps) {
-                        hearUnderCover()
-                        uiState = uiState.copy(coveringApp = true)
-                    }
-                    if (!source.bringToFront(song, app, session)) uncover()
-                }
+                viewModelScope.launch { playOn(source, song, app, session) }
             }
 
             // Already in front of it, the words of the song just played show there.
             override fun comesBack() = if (!uiState.coveringApp) source.comesBack() else if (uiState.lyricsFor == null) playerLyrics() else Unit
         }
+    }
+
+    private suspend fun playOn(source: PlaybackSource, song: MusicMetadata, app: String?, session: Int?, needsUnlockedPhone: Boolean = false) {
+        fun unlocked() = !needsUnlockedPhone || source.unlocked()
+        if (!unlocked() || source.resume(song, app, session) || !unlocked()) return
+        if (uiState.canFloatOverApps) {
+            hearUnderCover()
+            uiState = uiState.copy(coveringApp = true)
+        }
+        if (!source.bringToFront(song, app, session)) uncover()
     }
 
 
@@ -2228,7 +2230,7 @@ internal class MainViewModel(
         // Locked meanwhile, nobody's looking any more, as for a list's later song.
         if (!back.unlocked()) return
         back.comesBack()
-        watchLeft(song)
+        seen.following?.let { watchLeft(song, it.appPackage, it.session) }
     }
 
     /**
@@ -2320,26 +2322,33 @@ internal class MainViewModel(
     private var leftJob: Job? = null
 
     /**
-     * An app that stops, or lets go of the song, as soon as Crosstune comes back over it only plays in front, as YouTube and YouTube Music without Premium,
-     * which Crosstune can't learn by asking it from behind when it isn't running: asked to play on, it's brought back
-     * there, covered. Paused from Crosstune meanwhile, it's left paused.
+     * An app that stops as Crosstune comes back over it may only play in front. Play it on once, covered if
+     * needed, but only in the same app and session that had the song. A pause from Crosstune ends the watch.
      *
-     * Not playing yet as Crosstune comes back, as still loading, it's watched from when it plays: for as long as an app is
-     * given to start a song it's asked for, [LOAD_SONG_MS], as one may take that long to load, and for [START_MS] from then.
-     * A song the user paused looks the same, and is left so unless it plays meanwhile.
+     * A song still loading has [LOAD_SONG_MS] to play, then [START_MS] to stop. If it goes away before it plays,
+     * leave it alone: it may be the user's Stop. After it plays, a stopped app must still have the song to play on.
      */
-    private fun watchLeft(song: MusicMetadata) {
+    private fun watchLeft(song: MusicMetadata, app: String?, session: Int) {
         leftJob?.cancel()
         val source = playback ?: return
         if (uiState.coveringApp) return
         viewModelScope.launchKept({ leftJob = it }) {
-            // Let go of, as YouTube does, once seen with the song at all, it stopped. Not playing, it stopped only once it played,
-            // and not under an ad, which YouTube Music plays on as if it were the song.
-            val states = source.follow(song).dropWhile { it == null }.produceIn(this)
-            val plays = withTimeoutOrNull(LOAD_SONG_MS) { states.receiveAsFlow().first { it == null || it.clock.playing } != null }
-            val stopped = plays == false || plays == true && withTimeoutOrNull(START_MS) { states.receiveAsFlow().first { it == null || !it.clock.playing && !it.ad }; true } == true
+            // The player can follow the song elsewhere after a session goes away. This watch cannot.
+            val states = source.follow(song, app, session)
+                .map { it?.takeIf { it.appPackage == app && it.session == session } }.produceIn(this)
+            val updates = states.receiveAsFlow()
+            val playing = withTimeoutOrNull(LOAD_SONG_MS) { updates.first { it == null || it.clock.playing } }
+            val stopped = playing != null && withTimeoutOrNull(START_MS) {
+                // YouTube can report STOPPED with the song still in its session. A session that actually
+                // lost the song can't play it on. An ad under the song's name isn't a stop.
+                updates.first { it == null || !it.clock.playing && !it.ad } != null ||
+                    source.matching(song).any { it.app == app && it.session == session }
+            } == true
             states.cancel()
-            if (stopped) source.playPause(song, true)
+            if (stopped) {
+                qobuzNumbers?.off()
+                playOn(source, song, app, session, needsUnlockedPhone = true)
+            }
         }
     }
 

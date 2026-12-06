@@ -39,6 +39,7 @@ import androidx.compose.ui.test.requestFocus
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.awaitCancellation
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -1035,7 +1036,7 @@ class TvPlayTest {
     }
 
     /** YouTube Music, opened on the song, plays it, then loads a moment, not playing, as Crosstune comes back over it. */
-    private fun cameBackOverItLoading() {
+    private fun cameBackOverItLoading(session: Int = 0) {
         phone = Phone.OTHER
         shadowOf(app.packageManager).installPackage(installedApp(morpheMusic, "YouTube Music"))
         playback.running = emptySet()
@@ -1043,10 +1044,10 @@ class TvPlayTest {
         launch()
         click(play)
         waitUntil { playback.opened.size == 1 }
-        playback.playing.value = ytMusicAt(0, playing = true)
+        playback.playing.value = ytMusicAt(0, playing = true).copy(session = session)
         idleFor(800)
         // Loading looks as a pause looks: not playing. No pause of the user's, so it's still watched.
-        playback.playing.value = ytMusicAt(800, playing = false)
+        playback.playing.value = ytMusicAt(800, playing = false).copy(session = session)
         idleFor(SONG_HELD_MS - 800)
         waitUntil { playback.cameBack == 1 }
     }
@@ -1065,14 +1066,67 @@ class TvPlayTest {
         // Left, it stops, as it only plays in front: it's brought back there, covered, to play on.
         playback.playing.value = ytMusicAt(1_500, playing = false)
         waitUntil { playback.broughtToFront.size == 1 }
+        assertEquals(listOf(morpheMusic), playback.playedApps)
+        assertEquals(listOf(0), playback.playedSessions)
     }
 
     @Test
-    fun onAPhoneAnAppStillLoadingAsCrosstuneComesBackThatLetsGoOfTheSongIsBroughtBack() {
+    fun onAPhoneAnAppThatLosesTheSongWhileLoadingIsLeftAlone() {
         cameBackOverItLoading()
-        // Left, YouTube without Premium may let go of the song before it ever plays on.
+        // Left, the music app may let go of the song before it plays on.
         playback.playing.value = null
-        waitUntil { playback.broughtToFront.size == 1 }
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(0, playback.resumeAttempts)
+        assertTrue(playback.broughtToFront.isEmpty())
+    }
+
+    @Test
+    fun onAPhoneAnAppThatStopsAfterThePhoneLocksIsLeftAlone() {
+        cameBackOverItLoading()
+        playback.unlocked = false
+        idleFor(2_800)
+        playback.playing.value = ytMusicAt(800, playing = true)
+        composeRule.waitForIdle()
+        idleFor(400)
+        playback.playing.value = ytMusicAt(1_200, playing = false)
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(0, playback.resumeAttempts)
+        assertTrue(playback.broughtToFront.isEmpty())
+    }
+
+    @Test
+    fun onAPhoneAnAppIsNotBroughtForwardIfThePhoneLocksDuringResume() {
+        cameBackOverItLoading()
+        playback.onPlay = { _, playing -> if (playing) playback.unlocked = false }
+        playback.playing.value = ytMusicAt(800, playing = true)
+        composeRule.waitForIdle()
+        playback.playing.value = ytMusicAt(1_200, playing = false)
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(1, playback.resumeAttempts)
+        assertTrue(playback.broughtToFront.isEmpty())
+    }
+
+    @Test
+    fun onAPhoneAnAppThatSkipsDoesNotResumeAnotherAppWithTheSameSong() {
+        val music = MutableStateFlow<Following?>(null)
+        playback.appPlaying[morpheMusic] = music
+        cameBackOverItLoading()
+        music.value = playback.playing.value
+        idleFor(4_000)
+        music.value = ytMusicAt(800, playing = true)
+        playback.playing.value = music.value
+        composeRule.waitForIdle()
+        // YouTube Music skips. An unqualified follow falls back to Spotify's paused copy of the song.
+        music.value = null
+        playback.playing.value = Following(PlaybackClock(15_000, SystemClock.elapsedRealtime(), playing = false),
+            "Spotify", canSeek = true, appPackage = MusicService.SPOTIFY.packageName, session = 2)
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(emptyList<Boolean>(), playback.plays)
+        assertTrue(playback.broughtToFront.isEmpty())
     }
 
     @Test
@@ -1103,22 +1157,28 @@ class TvPlayTest {
     }
 
     @Test
-    fun onAPhoneAnAppThatLetsGoOfTheSongOnceLeftIsBroughtBackCoveredToo() {
-        phone = Phone.OTHER
-        shadowOf(app.packageManager).installPackage(installedApp(morpheMusic, "YouTube Music"))
-        playback.running = emptySet()
-        playback.startsInBackground = false
-        launch()
-        click(play)
-        waitUntil { playback.opened.size == 1 }
-        playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
-        playsOn()
-        waitUntil { playback.cameBack == 1 }
-        // Left, YouTube without Premium stops altogether, with nothing paused to follow.
+    fun onAPhoneAnAppThatLosesTheSongWhilePlayingIsNotBroughtBack() {
+        cameBackOverItLoading()
+        playback.playing.value = ytMusicAt(800, playing = true)
+        composeRule.waitForIdle()
         playback.playing.value = null
-        waitUntil { playback.broughtToFront.size == 1 }
-        waitUntil { shadowOf(app).peekNextStartedService() != null }
-        assertTrue(shadowOf(app).nextStartedService.getBooleanExtra(FloatingLyricsService.EXTRA_COVER, false))
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(0, playback.resumeAttempts)
+        assertTrue(playback.broughtToFront.isEmpty())
+        assertNull(shadowOf(app).peekNextStartedService())
+    }
+
+    @Test
+    fun onAPhoneAnAppThatReplacesItsSessionDoesNotResumeTheNewSession() {
+        cameBackOverItLoading(session = 9)
+        playback.playing.value = ytMusicAt(800, playing = true).copy(session = 9)
+        composeRule.waitForIdle()
+        playback.playing.value = ytMusicAt(1_200, playing = false)
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(0, playback.resumeAttempts)
+        assertTrue(playback.broughtToFront.isEmpty())
     }
 
     @Test

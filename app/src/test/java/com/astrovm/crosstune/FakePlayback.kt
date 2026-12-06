@@ -306,8 +306,25 @@ internal class FakePlayback : PlaybackSource {
         moved(app, { clock, at -> clock.positionAt(at) }, { false })
     }
 
+    /** Each attempt to resume, including when the session no longer has the song. */
+    var resumeAttempts = 0
+
+    /** Require a session that still has the song, as the real source does. */
+    var requireSongToResume = true
+
+    private fun hasSongToResume(song: MusicMetadata, app: String?, session: Int?): Boolean =
+        !requireSongToResume || (listOf(playing) + appPlaying.values + extraSessions).distinct().any { flow ->
+            val state = flow.value ?: return@any false
+            val name = state.appPackage
+            if (app != null && name != app || session != null && state.session != session && number(flow) != session) return@any false
+            val own = sessionSongs[number(flow)] ?: onThePhone?.takeIf { it.app == name }?.metadata
+            has(unnamed.value?.takeIf { it.app == name }?.played ?: own, own, song, app)
+        }
+
     // Asked to play on, as the phone's, it does unless it only plays in front.
     override suspend fun resume(song: MusicMetadata, app: String?, session: Int?): Boolean {
+        resumeAttempts++
+        if (!hasSongToResume(song, app, session)) return false
         plays += true
         playedApps += app
         playedSessions += session
@@ -319,7 +336,7 @@ internal class FakePlayback : PlaybackSource {
     val broughtToFront: MutableList<MusicMetadata> = CopyOnWriteArrayList()
 
     override suspend fun bringToFront(song: MusicMetadata, app: String?, session: Int?): Boolean {
-        if (!opens) return false
+        if (!opens || !hasSongToResume(song, app, session)) return false
         broughtToFront += song
         return true
     }

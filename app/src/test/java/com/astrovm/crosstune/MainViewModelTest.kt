@@ -5693,32 +5693,65 @@ class MainViewModelTest {
     }
 
     @Test
-    fun aQueueChangeDoesNotMakeWatchLeftResumeAPlayingSong() {
+    fun aQueueChangeDoesNotMakeWatchLeftResumeAPlayingSong() = watchARealSession { controller, state, resumes ->
+        shadowOf(controller).executeOnPlaybackStateChanged(state(PlaybackState.STATE_PLAYING, 4))
+        idle()
+        assertTrue(resumes.isEmpty())
+    }
+
+    @Test
+    fun watchLeftResumesAStoppedSessionThatStillHasTheSongAfterPlaying() = watchARealSession { controller, state, resumes ->
+        shadowOf(controller).executeOnPlaybackStateChanged(state(PlaybackState.STATE_STOPPED, 5))
+        idle()
+        assertEquals(1, resumes.size)
+    }
+
+    @Test
+    fun watchLeftLeavesStopAloneWhileTheSessionIsStillLoading() = watchARealSession(PlaybackState.STATE_BUFFERING) { controller, state, resumes ->
+        shadowOf(controller).executeOnPlaybackStateChanged(state(PlaybackState.STATE_STOPPED, 5))
+        idle()
+        assertTrue(resumes.isEmpty())
+    }
+
+    private fun watchARealSession(
+        firstState: Int = PlaybackState.STATE_PLAYING,
+        check: (MediaController, (Int, Long) -> PlaybackState, List<Int?>) -> Unit
+    ) {
         val requested = MusicMetadata("Track", "Band")
-        val receiver = MediaSession(app, "queue-test")
+        val receiver = MediaSession(app, "watch-left")
         val controller = MediaController(app, receiver.sessionToken)
-        shadowOf(controller).setPackageName(MusicService.SPOTIFY.packageName)
+        val packageName = MusicService.SPOTIFY.packageName
+        shadowOf(controller).setPackageName(packageName)
         shadowOf(controller).setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, requested.title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, requested.artist).build())
-        fun state(id: Long) = PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 42_000, 1f)
+        fun state(playbackState: Int, id: Long) = PlaybackState.Builder().setState(playbackState, 42_000, 1f)
             .setActiveQueueItemId(id).build()
-        shadowOf(controller).setPlaybackState(state(5))
+        shadowOf(controller).setPlaybackState(state(firstState, 5))
         val sessions = shadowOf(app.getSystemService(MediaSessionManager::class.java))
         sessions.addController(controller)
         val media = MediaSessionPlayback(app)
+        val resumes = mutableListOf<Int?>()
         val fakePlayback = FakePlayback().apply { access = true }
         val playback = object : PlaybackSource by fakePlayback {
             override fun follow(song: MusicMetadata, app: String?, session: Int?) = media.follow(song, app, session)
+            override fun matching(song: MusicMetadata) = media.matching(song)
+            override suspend fun resume(song: MusicMetadata, app: String?, session: Int?): Boolean {
+                assertEquals(packageName, app)
+                assertEquals(media.matching(song).single().session, session)
+                resumes += session
+                return true
+            }
         }
         val model = model(playback)
         try {
-            MainViewModel::class.java.getDeclaredMethod("watchLeft", MusicMetadata::class.java).apply { isAccessible = true }.invoke(model, requested)
+            val session = media.matching(requested).single().session
+            MainViewModel::class.java.getDeclaredMethod("watchLeft", MusicMetadata::class.java, String::class.java, Int::class.java)
+                .apply { isAccessible = true }.invoke(model, requested, packageName, session)
             idle()
             assertTrue(shadowOf(controller).getCallbacks().isNotEmpty())
-            shadowOf(controller).executeOnPlaybackStateChanged(state(4))
-            idle()
-            assertTrue(fakePlayback.plays.isEmpty())
+            check(controller, ::state, resumes)
         } finally {
+            model.onClearedForTest()
             sessions.clearControllers()
             receiver.release()
         }
