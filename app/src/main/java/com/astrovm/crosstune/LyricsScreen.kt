@@ -1,7 +1,6 @@
 package com.astrovm.crosstune
 
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
-import android.icu.text.BreakIterator
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.ScrollState
@@ -708,15 +707,11 @@ private fun HeaderSong(shown: MusicMetadata, loadArtwork: suspend (String) -> Im
 private val COVER_ROOM = 4.dp + 48.dp + 14.dp
 
 /**
- * Whether a one-line text shows at least its first letter, as the reader sees one: whole, or cut after it with "…". Android
- * says a line cut before its first letter is cut nowhere, and then counts the whole line as shown.
+ * Whether a one-line text shows at least its first letter, as the reader sees one: whole, or cut after it with "…". A cut line
+ * shows up to where its "…" starts, which Android puts between letters, never inside one, and at the line's start when only "…"
+ * shows.
  */
-internal fun TextLayoutResult.showsStart(): Boolean {
-    if (!isLineEllipsized(0)) return true
-    val text = layoutInput.text.text
-    val letters = BreakIterator.getCharacterInstance().apply { setText(text) }
-    return getLineEnd(0, visibleEnd = true) in letters.next() until text.length
-}
+internal fun TextLayoutResult.showsStart(): Boolean = !isLineEllipsized(0) || getLineEnd(0, visibleEnd = true) > 0
 
 /** The song's info button. It fades out of its place rather than leave it, so the song doesn't move. */
 @Composable

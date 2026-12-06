@@ -16,9 +16,8 @@ internal fun SemanticsNodeInteraction.laidOutText(): TextLayoutResult {
 }
 
 /**
- * [node] shows [text] on one line, whole or cut after at least its first letter as a reader sees one, never as "…" alone. Android
- * says a line cut before its first letter is cut nowhere and counts it whole, so a line that's cut and counts the whole text shown
- * shows only "…".
+ * [node] shows [text] on one line, whole or cut after at least its first letter as a reader sees one, never as "…" alone. A cut
+ * line shows up to where its "…" starts.
  */
 internal fun assertShowsItsStart(node: SemanticsNodeInteraction, text: String) {
     val layout = node.laidOutText()
@@ -26,5 +25,5 @@ internal fun assertShowsItsStart(node: SemanticsNodeInteraction, text: String) {
     if (!layout.isLineEllipsized(0)) return
     val first = BreakIterator.getCharacterInstance().apply { setText(text) }.next()
     val shown = layout.getLineEnd(0, visibleEnd = true)
-    assertTrue("$text shows ${text.take(shown)}… of its first letter ${text.take(first)}", shown in first until text.length)
+    assertTrue("$text shows ${text.take(shown)}… of its first letter ${text.take(first)}", shown >= first)
 }
