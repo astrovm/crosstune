@@ -324,11 +324,35 @@ class ReadingMeanings(unittest.TestCase):
             self.assertEqual(["印\tいん\tstamp\tseal", "印\tしるし\tmark"], [line for line in lines if not line.startswith("#")])
             self.assertIn("1 words read with other meanings in jmdict-meanings.txt", said.call_args.args[0])
 
-    def test_the_committed_meanings_have_the_header_a_remake_writes_but_where_they_were_read(self):
-        header = [line for line in readingsaudit.OLD_KANA.with_name(readingsaudit.MEANINGS).read_text().splitlines() if line.startswith("#")]
-        made = readingsaudit.meanings_header(header[0].split()[2].rstrip(","), "X")
-        self.assertEqual(made[:1] + made[2:], header[:1] + header[2:])
-        self.assertIsInstance(readingsaudit.header_date(readingsaudit.OLD_KANA.with_name(readingsaudit.MEANINGS)), datetime.date)
+    def test_the_committed_meanings_have_the_header_a_remake_writes(self):
+        # Word for word, so the file names the jmdict-simplified release and JMdict date it was made from.
+        path = readingsaudit.OLD_KANA.with_name(readingsaudit.MEANINGS)
+        header = [line for line in path.read_text().splitlines() if line.startswith("#")]
+        date, version = header[0].split()[2].rstrip(","), header[1].split()[3].rstrip(".")
+        self.assertEqual(readingsaudit.meanings_header(date, version), header)
+
+    def test_every_table_a_remake_writes_is_dated_by_the_jmdict_it_read_never_today(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            words = [glossed([("印", [], True)], [("いん", [], True, ["*"])], [(["seal"], ["*"], ["*"])]),
+                     glossed([("印", [], True)], [("しるし", [], True, ["*"])], [(["mark"], ["*"], ["*"])])]
+            (folder / "jmdict.json").write_text(json.dumps({"version": "9.9.9", "dictDate": "2000-01-01", "words": words}, ensure_ascii=False))
+            today = mock.Mock(wraps=datetime.date)
+            today.today.side_effect = AssertionError("a table's date is the JMdict's, not today's")
+            with mock.patch.object(readingsaudit, "OLD_KANA", folder / "old-kana.txt"), mock.patch("builtins.print"), \
+                    mock.patch.object(readingsaudit.datetime, "date", today):
+                readingsaudit.oldkana(folder)
+            for name in ("old-kana.txt", "shifted-words.txt", "common-split-words.txt", readingsaudit.MEANINGS):
+                lines = (folder / name).read_text().splitlines()
+                self.assertTrue(lines[0].startswith("# JMdict 2000-01-01, "), name)
+                self.assertEqual("# through jmdict-simplified 9.9.9.", lines[1].split(" Licensed")[0], name)
+            # The next remake from an older JMdict is refused for the meanings too.
+            (folder / "jmdict.json").write_text(json.dumps({"version": "9.9.8", "dictDate": "1999-12-31", "words": words}, ensure_ascii=False))
+            for name in ("old-kana.txt", "shifted-words.txt", "common-split-words.txt"):
+                (folder / name).unlink()
+            with mock.patch.object(readingsaudit, "OLD_KANA", folder / "old-kana.txt"), \
+                    self.assertRaisesRegex(SystemExit, "older than the 2000-01-01 of jmdict-meanings.txt"):
+                readingsaudit.oldkana(folder)
 
 
 TAG = "9.9.9+20000101000000"
