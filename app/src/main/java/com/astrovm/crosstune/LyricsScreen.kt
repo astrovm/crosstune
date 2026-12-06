@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.border
 import androidx.compose.material3.LocalContentColor
@@ -1222,7 +1223,7 @@ private val STACKED_GAP = 12.dp
 private val CHIP_ICON = 22.dp
 
 /** A layer that can go over the words: what its chip says, what a screen reader calls it, whether it's on, and how wide its glyph is, in pixels. */
-private class ChipLayer(val label: String, @StringRes val name: Int, val on: Boolean, val onChange: (Boolean) -> Unit, val glyphWidth: Int, val glyph: @Composable (TextStyle) -> Unit)
+internal class ChipLayer(val label: String, @StringRes val name: Int, val on: Boolean, val onChange: (Boolean) -> Unit, val glyphWidth: Int, val glyph: @Composable (TextStyle) -> Unit)
 
 /** How big each layer is and where the words sit, then [more]; [folded], behind one row until it's tapped, so the menu stays short. */
 @Composable
@@ -1280,7 +1281,8 @@ private fun AlignPicker(centered: Boolean, onChange: (Boolean) -> Unit) {
  * chip across the whole row, beside it, where the row has no room for the label under it.
  */
 @Composable
-private fun LayerChip(layer: ChipLayer, stackedSize: TextUnit?, modifier: Modifier) {
+@VisibleForTesting
+internal fun LayerChip(layer: ChipLayer, stackedSize: TextUnit?, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
     val description = stringResource(layer.name)
@@ -1572,7 +1574,8 @@ private val MARK_GAP = 4.dp
 
 /** ChatGPT's mark, behind the written choice when its words were found in Latin letters. */
 @Composable
-private fun ChatGptMark(@StringRes from: Int) {
+@VisibleForTesting
+internal fun ChatGptMark(@StringRes from: Int) {
     AppIcon(R.drawable.ic_translator_chatgpt, contentDescription = stringResource(from), modifier = Modifier.padding(start = MARK_GAP).size(MARK_SIZE))
 }
 

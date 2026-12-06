@@ -739,7 +739,8 @@ private const val SOURCES_PAGE = "sources"
 
 /** How many sources' links Crosstune opens, opening the list of them; marked when one's links can't reach it yet. */
 @Composable
-private fun SourcesRow(sources: List<SourceSettings>, modifier: Modifier, onOpen: () -> Unit) {
+@VisibleForTesting
+internal fun SourcesRow(sources: List<SourceSettings>, modifier: Modifier, onOpen: () -> Unit) {
     val trouble = sources.firstNotNullOfOrNull { it.trouble() }
     LabelAndValue(
         label = { LabelText(stringResource(R.string.settings_links_title), style = MaterialTheme.typography.bodyLarge) },
@@ -1706,7 +1707,7 @@ internal fun appVersion(): String {
 }
 
 /** Everything Settings offers for one source of links: a service, or a web frontend's sites. */
-private class SourceSettings(
+internal class SourceSettings(
     val key: String,
     /** Whose icon it shows. */
     val icon: Destination,
