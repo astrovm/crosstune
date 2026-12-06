@@ -246,9 +246,14 @@ internal class MusicBrainz(
                         // Retry-After is seconds, only digits, or a date: one gone by is no wait. Seconds are taken as said,
                         // up to an hour, however many digits; a date is held to a minute, as a phone clock that's behind
                         // would turn a date half a minute off into hours with no MusicBrainz.
-                        val asked = response.header("Retry-After")?.trim()?.takeIf { it.isNotEmpty() && it.all { digit -> digit in '0'..'9' } }
+                        // A date is one of HTTP's three forms only, see httpDateMillis, as in the extension.
+                        val said = response.header("Retry-After")?.trim()
+                        val asked = said?.takeIf { it.isNotEmpty() && it.all { digit -> digit in '0'..'9' } }
                             ?.let { minOf(it.toLongOrNull()?.seconds ?: Duration.INFINITE, MAX_SECONDS_WAIT_MS.milliseconds) }
-                            ?: response.headers.getDate("Retry-After")?.let { minOf(maxOf(0L, it.time - wallClock()), MAX_DATE_WAIT_MS).milliseconds }
+                            ?: said?.let { value ->
+                                val now = wallClock()
+                                httpDateMillis(value, now)?.let { minOf(maxOf(0L, it - now), MAX_DATE_WAIT_MS).milliseconds }
+                            }
                         turn.waitFor(asked ?: busyWaitMs.milliseconds)
                         throw IOException("MusicBrainz is busy")
                     }

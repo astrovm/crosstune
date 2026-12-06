@@ -1288,6 +1288,38 @@ test("a Retry-After that's neither seconds nor a date is read as not said", asyn
   assert.equal(await askedAgainAfter("Wed, 21 Oct 2030 07:28:03 GMT"), 3_000);
 });
 
+test("a date to come back at is read only in HTTP's three forms, strictly, as in the app", async () => {
+  // At Wed, 21 Oct 2030 07:28:00 GMT: 3 s ahead is waited out, one gone by is only the usual gap, and anything that isn't
+  // one of HTTP's dates gets the 2 s for none named.
+  const waits = [
+    // HTTP's three forms: IMF-fixdate, RFC 850 and asctime, whose day of the month can be one digit after a space.
+    ["Mon, 21 Oct 2030 07:28:03 GMT", 3_000],
+    ["Monday, 21-Oct-30 07:28:03 GMT", 3_000],
+    ["Mon Oct 21 07:28:03 2030", 3_000],
+    ["Mon Oct  1 07:28:03 2030", 1_100],
+    // RFC 850's two-digit year more than 50 years ahead is the century before: 2080 is ahead, 2081 is 1981.
+    ["Monday, 21-Oct-80 07:28:03 GMT", 60_000],
+    ["Monday, 21-Oct-81 07:28:03 GMT", 1_100],
+    // No weekday, no time, another time zone, lowercase, more after it, a two-digit year where four go, or a day,
+    // hour or second that isn't one.
+    ["21 Oct 2030 07:28:03 GMT", 2_000],
+    ["Jan 1 2030", 2_000],
+    ["Mon, 21 Oct 2030 07:28:03 PST", 2_000],
+    ["Mon, 21 Oct 2030 07:28:03 +0100", 2_000],
+    ["mon, 21 oct 2030 07:28:03 gmt", 2_000],
+    ["Mon, 21 Oct 2030 07:28:03 GMT and on", 2_000],
+    ["Mon, 21 Oct 30 07:28:03 GMT", 2_000],
+    ["Mon, 32 Oct 2030 07:28:03 GMT", 2_000],
+    ["Fri, 29 Feb 2030 07:28:03 GMT", 2_000],
+    ["Mon, 21 Oct 2030 24:00:00 GMT", 2_000],
+    ["Mon, 21 Oct 2030 07:60:00 GMT", 2_000],
+    ["Mon, 21 Oct 2030 07:28:60 GMT", 2_000],
+  ] as const;
+  const got: [string, number][] = [];
+  for (const [retryAfter] of waits) got.push([retryAfter, await askedAgainAfter(retryAfter)]);
+  assert.deepEqual(got, waits);
+});
+
 test("two lookups at once keep to MusicBrainz's one request a second, by a clock that only goes on", async () => {
   const pages = ["https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"];
   const metadata: Metadata = { title: "Love", artist: "", type: "artist", artistPages: pages };

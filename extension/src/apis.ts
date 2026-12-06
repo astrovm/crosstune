@@ -158,16 +158,49 @@ function untilGivenUp<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
 
 /**
  * How long, in ms, a Retry-After of [value] asks for: seconds, only digits, up to MUSICBRAINZ_MAX_SECONDS_WAIT_MS, or
- * a date taken against [now], the time of day, up to MUSICBRAINZ_MAX_DATE_WAIT_MS, where one gone by is no wait. None
- * for anything else, read as not said, as in the app. An HTTP date names its day and month, so a value with no letters
- * isn't one, though Date.parse makes "-1" a day in 2001.
+ * an HTTP date, see httpDateMs, taken against [now], the time of day, up to MUSICBRAINZ_MAX_DATE_WAIT_MS, where one gone
+ * by is no wait. None for anything else, read as not said, as in the app.
  */
 function retryAfterMs(value: string | undefined, now: number): number | undefined {
   if (value === undefined) return undefined;
   if (/^\s*\d+\s*$/.test(value)) return Math.min(Number(value) * 1_000, MUSICBRAINZ_MAX_SECONDS_WAIT_MS);
-  if (!/[A-Za-z]/.test(value)) return undefined;
-  const at = Date.parse(value);
-  return Number.isNaN(at) ? undefined : Math.min(Math.max(0, at - now), MUSICBRAINZ_MAX_DATE_WAIT_MS);
+  const at = httpDateMs(value, now);
+  return at === undefined ? undefined : Math.min(Math.max(0, at - now), MUSICBRAINZ_MAX_DATE_WAIT_MS);
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTH = `(?<month>${MONTHS.join("|")})`;
+const TIME = String.raw`(?<hour>[0-9]{2}):(?<minute>[0-9]{2}):(?<second>[0-9]{2})`;
+/** HTTP's three forms of a date, as in the app: IMF-fixdate, RFC 850 and asctime, each with its weekday. */
+const HTTP_DATES = [
+  new RegExp(String.raw`^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), (?<day>[0-9]{2}) ${MONTH} (?<year>[0-9]{4}) ${TIME} GMT$`),
+  new RegExp(String.raw`^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (?<day>[0-9]{2})-${MONTH}-(?<year>[0-9]{2}) ${TIME} GMT$`),
+  new RegExp(String.raw`^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) ${MONTH} (?<day>[ 0-9][0-9]) ${TIME} (?<year>[0-9]{4})$`),
+];
+
+/**
+ * The time [value] names, in ms since 1970, when it's an HTTP date in one of HTTP_DATES' forms, and none for anything
+ * else, as in the app: Date.parse takes most any date, as "Jan 1 2030" or one in another time zone. RFC 850's two-digit
+ * year more than 50 years after [now]'s is the century before, as HTTP asks. The weekday isn't checked against the
+ * date, as it says nothing the date doesn't.
+ */
+function httpDateMs(value: string, now: number): number | undefined {
+  const fields = HTTP_DATES.map((form) => form.exec(value)).find((match) => match !== null)?.groups;
+  if (fields === undefined) return undefined;
+  const day = Number(fields["day"]);
+  const hour = Number(fields["hour"]);
+  const minute = Number(fields["minute"]);
+  const second = Number(fields["second"]);
+  const written = fields["year"] ?? "";
+  const thisYear = new Date(now).getUTCFullYear();
+  const inCentury = thisYear - (thisYear % 100) + Number(written);
+  const year = written.length > 2 ? Number(written) : inCentury > thisYear + 50 ? inCentury - 100 : inCentury;
+  const at = new Date(0);
+  at.setUTCFullYear(year, MONTHS.indexOf(fields["month"] ?? ""), day);
+  at.setUTCHours(hour, minute, second);
+  // A field that isn't one rolls on, and then isn't what was written, or rolls on the one above it: 32 October to
+  // November, 24:00 to the next day, 07:60 to 08:00, 07:28:60 to 07:29. So the day and the minute tell of each.
+  return at.getUTCDate() === day && at.getUTCMinutes() === minute ? at.getTime() : undefined;
 }
 
 /**

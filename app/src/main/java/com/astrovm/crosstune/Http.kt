@@ -9,6 +9,10 @@ import okhttp3.ResponseBody
 import okhttp3.coroutines.executeAsync
 import org.json.JSONException
 import java.io.IOException
+import java.time.DateTimeException
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
 
 /** No lookup should keep the user waiting longer than this, however slowly a server answers. */
@@ -49,4 +53,47 @@ internal inline fun <T> answeredOr(fallback: T, block: () -> T): T = try {
     fallback
 } catch (_: JSONException) {
     fallback
+}
+
+private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+private val MONTH = MONTHS.joinToString("|")
+private const val TIME = """([0-9]{2}):([0-9]{2}):([0-9]{2})"""
+
+/** One of HTTP's forms of a date, read by [pattern], with the groups its [day], [month] and [year] are in; the time's hours, minutes and seconds are in [time] and the two after it. */
+private class HttpDateForm(pattern: String, val day: Int, val month: Int, val year: Int, val time: Int) {
+    val regex = phoneRegex(pattern)
+}
+
+/** HTTP's three forms of a date, as in the extension: IMF-fixdate, RFC 850 and asctime, each with its weekday. */
+private val HTTP_DATES = listOf(
+    HttpDateForm("""(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), ([0-9]{2}) ($MONTH) ([0-9]{4}) $TIME GMT""", day = 1, month = 2, year = 3, time = 4),
+    HttpDateForm("""(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), ([0-9]{2})-($MONTH)-([0-9]{2}) $TIME GMT""", day = 1, month = 2, year = 3, time = 4),
+    HttpDateForm("""(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) ($MONTH) ([ 0-9][0-9]) $TIME ([0-9]{4})""", day = 2, month = 1, year = 6, time = 3),
+)
+
+/**
+ * The time [value] names, in ms since 1970, when it's an HTTP date in one of [HTTP_DATES]' forms, and none for anything
+ * else, as in the extension: OkHttp's own reading takes most any date, as one in another time zone or on 32 October.
+ * RFC 850's two-digit year more than 50 years after [now]'s is the century before, as HTTP asks. The weekday isn't
+ * checked against the date, as it says nothing the date doesn't.
+ */
+internal fun httpDateMillis(value: String, now: Long): Long? =
+    HTTP_DATES.firstNotNullOfOrNull { form -> form.regex.matchEntire(value)?.let { form.millis(it.groupValues, now) } }
+
+private fun HttpDateForm.millis(fields: List<String>, now: Long): Long? {
+    val written = fields[year]
+    val thisYear = Instant.ofEpochMilli(now).atZone(ZoneOffset.UTC).year
+    val inCentury = thisYear - thisYear % 100 + written.toInt()
+    val fullYear = when {
+        written.length > 2 -> written.toInt()
+        inCentury > thisYear + 50 -> inCentury - 100
+        else -> inCentury
+    }
+    return try {
+        LocalDateTime.of(fullYear, MONTHS.indexOf(fields[month]) + 1, fields[day].trim().toInt(), fields[time].toInt(), fields[time + 1].toInt(), fields[time + 2].toInt())
+            .toInstant(ZoneOffset.UTC).toEpochMilli()
+    } catch (_: DateTimeException) {
+        // A day the month hasn't, as 32 October, or an hour, minute or second that isn't one.
+        null
+    }
 }

@@ -566,6 +566,39 @@ class MusicBrainzTest {
         assertEquals(3_000L, askedAgainAfter("Wed, 21 Oct 2030 07:28:03 GMT"))
     }
 
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aDateToComeBackAtIsReadOnlyInHttpsThreeFormsStrictlyAsInTheExtension() = runTest {
+        knowing(listOf("her" to "Stella Lefty"))
+        // At Wed, 21 Oct 2030 07:28:00 GMT: 3 s ahead is waited out, one gone by is only the usual gap, and anything that
+        // isn't one of HTTP's dates gets the 2 s for none named, where OkHttp's own reading takes any time zone and more.
+        val waits = listOf(
+            // HTTP's three forms: IMF-fixdate, RFC 850 and asctime, whose day of the month can be one digit after a space.
+            "Mon, 21 Oct 2030 07:28:03 GMT" to 3_000L,
+            "Monday, 21-Oct-30 07:28:03 GMT" to 3_000L,
+            "Mon Oct 21 07:28:03 2030" to 3_000L,
+            "Mon Oct  1 07:28:03 2030" to MusicBrainz.ASK_GAP_MS,
+            // RFC 850's two-digit year more than 50 years ahead is the century before: 2080 is ahead, 2081 is 1981.
+            "Monday, 21-Oct-80 07:28:03 GMT" to MusicBrainz.MAX_DATE_WAIT_MS,
+            "Monday, 21-Oct-81 07:28:03 GMT" to MusicBrainz.ASK_GAP_MS,
+            // No weekday, no time, another time zone, lowercase, more after it, a two-digit year where four go, or a day,
+            // hour or second that isn't one.
+            "21 Oct 2030 07:28:03 GMT" to MusicBrainz.BUSY_WAIT_MS,
+            "Jan 1 2030" to MusicBrainz.BUSY_WAIT_MS,
+            "Mon, 21 Oct 2030 07:28:03 PST" to MusicBrainz.BUSY_WAIT_MS,
+            "Mon, 21 Oct 2030 07:28:03 +0100" to MusicBrainz.BUSY_WAIT_MS,
+            "mon, 21 oct 2030 07:28:03 gmt" to MusicBrainz.BUSY_WAIT_MS,
+            "Mon, 21 Oct 2030 07:28:03 GMT and on" to MusicBrainz.BUSY_WAIT_MS,
+            "Mon, 21 Oct 30 07:28:03 GMT" to MusicBrainz.BUSY_WAIT_MS,
+            "Mon, 32 Oct 2030 07:28:03 GMT" to MusicBrainz.BUSY_WAIT_MS,
+            "Fri, 29 Feb 2030 07:28:03 GMT" to MusicBrainz.BUSY_WAIT_MS,
+            "Mon, 21 Oct 2030 24:00:00 GMT" to MusicBrainz.BUSY_WAIT_MS,
+            "Mon, 21 Oct 2030 07:60:00 GMT" to MusicBrainz.BUSY_WAIT_MS,
+            "Mon, 21 Oct 2030 07:28:60 GMT" to MusicBrainz.BUSY_WAIT_MS,
+        )
+        assertEquals(waits, waits.map { (retryAfter) -> retryAfter to askedAgainAfter(retryAfter) })
+    }
+
     /**
      * How long after a busy answer saying [retryAfter] MusicBrainz is asked again, on the test's clock, with the phone's
      * time of day at Wed, 21 Oct 2030 07:28:00 GMT when it's asked first.
