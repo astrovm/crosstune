@@ -1,5 +1,7 @@
 package com.astrovm.crosstune
 
+import android.icu.lang.UCharacter
+import android.icu.lang.UProperty
 import android.icu.text.BreakIterator
 import android.icu.util.ULocale
 import android.util.LruCache
@@ -248,21 +250,20 @@ private val LOOSELY = ULocale.ROOT.setKeywordValue("lb", "loose")
 
 /**
  * Whether a row ending at [at] in [text] ends where every line breaker may end one, as Android's does and ICU loosely: after spaces between a
- * letter or digit and anything but an opening mark, or between two Chinese or Japanese characters. Anywhere else ICU is asked, as after a
- * space before what glues to the word before or after it, like a word joiner, a "?" or a "。", or after "( " or "¿ ".
+ * letter or digit and anything but an opening mark or a quote, or between two Chinese or Japanese characters. Anywhere else ICU is asked, as
+ * after a space before what glues to the word before or after it, like a word joiner, a "?" or a "。", or after "( ", "¿ " or "« ".
  */
 internal fun surelyBreaks(text: String, at: Int): Boolean =
     at in 1 until text.length && (text[at - 1] == ' ' && Character.isLetterOrDigit(text.codePointAt(at)) && !opensAcrossSpaces(text, at) || ideographic(text[at - 1]) && ideographic(text[at]))
 
-/** Whether the spaces before [at] in [text] follow an opening mark, which no line breaks after. */
+/** Whether the spaces before [at] in [text] follow what no row ends after, even past spaces: an opening bracket or mark, or a quote. */
 private fun opensAcrossSpaces(text: String, at: Int): Boolean {
     val end = text.substring(0, at).trimEnd(' ').length
-    return end > 0 && isOpeningMark(Character.codePointBefore(text, end))
+    return end > 0 && UCharacter.getIntPropertyValue(Character.codePointBefore(text, end), UProperty.LINE_BREAK) in OPENING
 }
 
-/** Punctuation that opens what comes after it, as ( « 「 “ ¿ ¡: no row ends after it. */
-internal fun isOpeningMark(code: Int): Boolean =
-    Character.getType(code).toByte().let { it == Character.START_PUNCTUATION || it == Character.INITIAL_QUOTE_PUNCTUATION } || code == '¿'.code || code == '¡'.code
+/** The line breaker's classes of an opening bracket or mark, as ( 「 ¿ ⸘, and of a quote, which it reads either way. */
+private val OPENING = setOf(UCharacter.LineBreak.OPEN_PUNCTUATION, UCharacter.LineBreak.QUOTATION)
 
 private fun ideographic(letter: Char) = Character.UnicodeScript.of(letter.code) in IDEOGRAPHIC
 

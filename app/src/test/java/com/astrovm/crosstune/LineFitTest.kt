@@ -231,7 +231,7 @@ class LineFitTest {
 
     @Test
     fun aRowEndTakenAsSureIsOneTheLineBreakerBreaksAtToo() {
-        val before = listOf("foo ", "  ", "foo\u00A0", "夜", "か", "カ", "foo ( ", "¿ ", "¡ ", "foo « ", "「 ", "“ ", "[ ", "foo ) ", "foo » ")
+        val before = listOf("foo ", "  ", "foo\u00A0", "夜", "か", "カ", "foo ( ", "¿ ", "¡ ", "foo « ", "「 ", "“ ", "[ ", "foo ) ", "foo » ", "foo ⸘ ", "\uD83A\uDD5E ", "\uD83A\uDD5F ")
         val after = listOf("bar", "\u2060bar", "\uFEFFbar", "\u00A0bar", "?", "!", ")", "\"bar\"", "»", "々", "ゝ", "ヽ", "ー", "ッ", "ぁ", "。", "、", "夜", "か", "カ", "1", "\u0301")
         val wrong = before.flatMap { head -> after.map { tail -> head + tail to head.length } }
             .filter { (text, at) -> surelyBreaks(text, at) && at !in lineBreaks(text) }
