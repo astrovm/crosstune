@@ -241,24 +241,61 @@ internal object Readings {
     private enum class CornerChoice { CORNER, QUESTION, DICTIONARY }
 
     /**
-     * The word [at] before か and the words [after] いつも or いつか decide what to keep. After a noun's の,
-     * the first verb or adjective can point to a turn. An asking verb anywhere before the end of the line,
-     * sentence or quote can point to a question. Keep the dictionary's parts when neither clue wins. Don't
-     * turn いつか into どいつ + か after an owner just because the line asks something.
+     * The word [at] before か and the words [after] いつも or いつか decide what to keep. A person or question word
+     * can stand on its own before か, so どいつ is more plausible there. With an ordinary noun, it looks more like
+     * the corner unless the first predicate asks something. A turn followed by a question か belongs to the corner.
+     * Leave an unclear いつか intact rather than taking its いつ to make どいつ.
      */
     private fun List<Piece>.cornerChoice(at: Int, rest: String, after: List<Piece>): CornerChoice {
         val before = get(at)
         if (before.kind == "連体詞" || before.surface == "あの") return CornerChoice.CORNER
-        if (before.surface != "の" || getOrNull(at - 1)?.isNoun != true) return CornerChoice.QUESTION
-        val predicates = after.asSequence()
-            .takeWhile { piece -> piece.subkind != "括弧閉" && piece.surface.none { it in "。．.！？!?" || isLineBreak(it) } }
-            .filter { it.kind in INFLECTED }.map { it.base }.toList()
-        val asks = predicates.any { it in QUESTION_PREDICATES }
+        val owner = getOrNull(at - 1)
+        if (before.surface != "の" || owner?.isNoun != true) return CornerChoice.QUESTION
+        // A comma or space is a pause. Other marks end the scan, even quotes IPADIC calls nouns.
+        val clause = after.asSequence().filterNot { piece -> piece.surface.all { it in " 　\t、,，" } }
+            .takeWhile { it.surface.any(Char::isLetterOrDigit) }.toList()
+        val first = clause.indexOfFirst { it.kind in INFLECTED }
+        val turns = clause.getOrNull(first)?.base in CORNER_TURNS
+        val personOrQuestion = owner.canAskWhose()
+        val asks = clause.hasCornerAskingClue(first, personOrQuestion)
         return when {
-            !asks && predicates.firstOrNull() in CORNER_TURNS -> CornerChoice.CORNER
-            rest == "も" && asks && predicates.none { it in CORNER_TURNS } -> CornerChoice.QUESTION
-            else -> CornerChoice.DICTIONARY
+            turns && (!asks || clause.hasQuestionAfterTurn(first)) -> CornerChoice.CORNER
+            rest == "か" -> CornerChoice.DICTIONARY
+            asks || personOrQuestion -> CornerChoice.QUESTION
+            else -> CornerChoice.CORNER
         }
+    }
+
+    private fun Piece.canAskWhose(): Boolean {
+        if (subkind == "代名詞" || surface in QUESTION_WORDS || surface in PERSON_WORDS) return true
+        return subkind == "固有名詞" && tokenizer.knownWord(surface)?.partOfSpeechLevel3 == "人名"
+    }
+
+    private val PERSON_WORDS = setOf(
+        "人", "子", "親", "父", "母", "兄", "姉", "弟", "妹", "祖父", "祖母", "息子", "娘", "友", "友達", "友人",
+        "先生", "先輩", "後輩", "彼氏", "彼女", "恋人", "さん", "ちゃん", "くん", "様"
+    )
+
+    /** A later asking verb can take up a question about someone's things. For an ordinary noun, it must come
+     * first and must not already have its own object, as 聞く does in 人に道を聞く. */
+    private fun List<Piece>.hasCornerAskingClue(first: Int, personOrQuestion: Boolean): Boolean =
+        if (personOrQuestion) indices.any { cornerAsksAt(it) }
+        else cornerAsksAt(first) && take(first).none { it.surface == "を" }
+
+    private fun List<Piece>.cornerAsksAt(at: Int): Boolean {
+        val piece = getOrNull(at) ?: return false
+        if (piece.kind !in INFLECTED || piece.base !in QUESTION_PREDICATES) return false
+        if (piece.base != "知れる") return true
+        // かも知れない means "might". In 計り知れない, 知れる is the end of another verb.
+        val before = getOrNull(at - 1)
+        val may = before?.surface == "かも" || (before?.surface == "も" && getOrNull(at - 2)?.surface == "か")
+        return !may && before?.kind != "動詞"
+    }
+
+    /** The asking verb belongs to the question about the turn, not to the か before どいつ. */
+    private fun List<Piece>.hasQuestionAfterTurn(turn: Int): Boolean {
+        val after = asSequence().drop(turn + 1).dropWhile { it.kind == "助動詞" }.take(2).toList()
+        return after.firstOrNull()?.surface == "か" && after.getOrNull(1)?.surface != "も"
     }
 
     private val CORNER_TURNS = setOf("曲がる", "まがる", "曲る", "回る", "まわる")

@@ -485,11 +485,13 @@ class ReadingsTest {
     }
 
     private fun assertReadsInBothModes(cases: List<Pair<String, Pair<String, String>>>) {
-        fun read(line: String) = Readings.of(listOf(line), Script.JAPANESE).single().romanized to
+        for ((line, expected) in cases) assertReadsInModes(line, expected, expected)
+    }
+
+    private fun assertReadsInModes(line: String, ipadic: Pair<String, String>, unidic: Pair<String, String>) {
+        fun read() = Readings.of(listOf(line), Script.JAPANESE).single().romanized to
             Readings.words(line, Script.JAPANESE).joinToString("|") { "${it.text}=${it.lookup}" }
-        for ((line, expected) in cases) {
-            assertEquals(line, listOf(expected, expected), listOf(read(line), TestUniDic.reading { read(line) }))
-        }
+        assertEquals(line, listOf(ipadic, unidic), listOf(read(), TestUniDic.reading(::read)))
     }
 
     @Test
@@ -758,21 +760,73 @@ class ReadingsTest {
     fun cornerCluesCrossACommaButNotASentenceEnd() = assertReadsInBothModes(listOf(
         "君のかどいつも、曲がる" to ("kimi no kado itsumo、 magaru" to "君=君|の=の|かど=かど|いつも=いつも|曲がる=曲がる"),
         "兄のかどいつも、聞く" to ("ani no ka doitsu mo、 kiku" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|聞く=聞く"),
-        "君のかどいつも。曲がる" to ("kimi no ka do itsumo。 magaru" to "君=君|の=の|か=か|ど=ど|いつも=いつも|曲がる=曲がる"),
-        "君のかどいつも\n曲がる" to ("kimi no ka do itsumo magaru" to "君=君|の=の|か=か|ど=ど|いつも=いつも|曲がる=曲がる"),
-        "兄のかどいつも。聞く" to ("ani no ka do itsumo。 kiku" to "兄=兄|の=の|か=か|ど=ど|いつも=いつも|聞く=聞く")
+        "君のかどいつも。曲がる" to ("kimi no ka doitsu mo。 magaru" to "君=君|の=の|か=か|どいつ=どいつ|も=も|曲がる=曲がる"),
+        "君のかどいつも\n曲がる" to ("kimi no ka doitsu mo magaru" to "君=君|の=の|か=か|どいつ=どいつ|も=も|曲がる=曲がる"),
+        "駅のかどいつも。聞く" to ("eki no kado itsumo。 kiku" to "駅=駅|の=の|かど=かど|いつも=いつも|聞く=聞く")
     ))
 
     @Test
     fun aClosingQuoteOrParenthesisStopsCornerClues() = assertReadsInBothModes(listOf(
-        "「これ君のかどいつも」曲がる道で聞く" to ("「kore kimi no ka do itsumo」 magaru michi de kiku" to
-            "これ=これ|君=君|の=の|か=か|ど=ど|いつも=いつも|曲がる=曲がる|道=道|で=で|聞く=聞く"),
-        "『これ君のかどいつも』曲がる道で聞く" to ("『kore kimi no ka do itsumo』 magaru michi de kiku" to
-            "これ=これ|君=君|の=の|か=か|ど=ど|いつも=いつも|曲がる=曲がる|道=道|で=で|聞く=聞く"),
-        "（これ君のかどいつも）曲がる道で聞く" to ("（kore kimi no ka do itsumo） magaru michi de kiku" to
-            "これ=これ|君=君|の=の|か=か|ど=ど|いつも=いつも|曲がる=曲がる|道=道|で=で|聞く=聞く"),
-        "「兄のかどいつも」聞く" to ("「ani no ka do itsumo」 kiku" to "兄=兄|の=の|か=か|ど=ど|いつも=いつも|聞く=聞く")
+        "「これ君のかどいつも」曲がる" to ("「kore kimi no ka doitsu mo」 magaru" to
+            "これ=これ|君=君|の=の|か=か|どいつ=どいつ|も=も|曲がる=曲がる"),
+        "『これ君のかどいつも』曲がる" to ("『kore kimi no ka doitsu mo』 magaru" to
+            "これ=これ|君=君|の=の|か=か|どいつ=どいつ|も=も|曲がる=曲がる"),
+        "（これ君のかどいつも）曲がる" to ("（kore kimi no ka doitsu mo） magaru" to
+            "これ=これ|君=君|の=の|か=か|どいつ=どいつ|も=も|曲がる=曲がる"),
+        "「駅のかどいつも」聞く" to ("「eki no kado itsumo」 kiku" to "駅=駅|の=の|かど=かど|いつも=いつも|聞く=聞く")
     ))
+
+    @Test
+    fun aQuoteStopsCornerCluesEvenWhenTaggedAsANoun() = assertReadsInBothModes(listOf(
+        "\"これ君のかどいつも\"曲がる" to ("\" kore kimi no ka doitsu mo\" magaru" to
+            "これ=これ|君=君|の=の|か=か|どいつ=どいつ|も=も|曲がる=曲がる"),
+        "'これ君のかどいつも'曲がる" to ("' kore kimi no ka doitsu mo' magaru" to
+            "これ=これ|君=君|の=の|か=か|どいつ=どいつ|も=も|曲がる=曲がる"),
+        "＂これ君のかどいつも＂曲がる" to ("＂ kore kimi no ka doitsu mo＂ magaru" to
+            "これ=これ|君=君|の=の|か=か|どいつ=どいつ|も=も|曲がる=曲がる")
+    ))
+
+    @Test
+    fun aPlainNounNeedsAnEarlyAskingVerbWithoutItsOwnObject() = assertReadsInBothModes(listOf(
+        "駅のかどいつも立って道を聞く" to ("eki no kado itsumo tatte michi o kiku" to
+            "駅=駅|の=の|かど=かど|いつも=いつも|立って=立つ|道=道|を=を|聞く=聞く"),
+        "机のかどいつもぶつけて痛いと聞く" to ("tsukue no kado itsumo butsukete itai to kiku" to
+            "机=机|の=の|かど=かど|いつも=いつも|ぶつけて=ぶつける|痛い=痛い|と=と|聞く=聞く"),
+        "駅のかどいつも待って知る" to ("eki no kado itsumo matte shiru" to
+            "駅=駅|の=の|かど=かど|いつも=いつも|待って=待つ|知る=知る"),
+        "駅のかどいつも人に道を聞く" to ("eki no kado itsumo hito ni michi o kiku" to
+            "駅=駅|の=の|かど=かど|いつも=いつも|人=人|に=に|道=道|を=を|聞く=聞く"),
+        "今のかどいつも聞く" to ("ima no ka doitsu mo kiku" to "今=今|の=の|か=か|どいつ=どいつ|も=も|聞く=聞く")
+    ))
+
+    @Test
+    fun shireNaiIsNotAnAskingClueAfterKamo() = assertReadsInBothModes(listOf(
+        "駅のかどいつも混むかも知れない" to ("eki no kado itsumo komu kamo shirenai" to
+            "駅=駅|の=の|かど=かど|いつも=いつも|混む=混む|かも=かも|知れない=知れる"),
+        "机のかどいつも痛いかも知れない" to ("tsukue no kado itsumo itai kamo shirenai" to
+            "机=机|の=の|かど=かど|いつも=いつも|痛い=痛い|かも=かも|知れない=知れる"),
+        "駅のかどいつもか も知れない" to ("eki no kado itsumo ka mo shirenai" to
+            "駅=駅|の=の|かど=かど|いつも=いつも|か=か|も=も|知れない=知れる"),
+        // A human owner can use a later asking clue, so かも must rule 知れる out.
+        "君のかどいつも曲がるかも知れない" to ("kimi no kado itsumo magaru kamo shirenai" to
+            "君=君|の=の|かど=かど|いつも=いつも|曲がる=曲がる|かも=かも|知れない=知れる")
+    ))
+
+    @Test
+    fun shireNaiIsNotAnAskingClueInsideACompoundVerb() {
+        assertReadsInModes(
+            "駅のかどいつも計り知れない",
+            "eki no kado itsumo hakari shirenai" to "駅=駅|の=の|かど=かど|いつも=いつも|計り=計る|知れない=知れる",
+            "eki no kado itsumo hakarishirenai" to "駅=駅|の=の|かど=かど|いつも=いつも|計り知れない=計り知れる"
+        )
+        assertReadsInModes(
+            "君のかどいつも曲がると奥が計り知れない",
+            "kimi no kado itsumo magaruto oku ga hakari shirenai" to
+                "君=君|の=の|かど=かど|いつも=いつも|曲がると=曲がる|奥=奥|が=が|計り=計る|知れない=知れる",
+            "kimi no kado itsumo magaruto oku ga hakarishirenai" to
+                "君=君|の=の|かど=かど|いつも=いつも|曲がると=曲がる|奥=奥|が=が|計り知れない=計り知れる"
+        )
+    }
 
     @Test
     fun potentialAskingVerbsKeepTheQuestionParticle() = assertReadsInBothModes(listOf(
@@ -786,17 +840,35 @@ class ReadingsTest {
     ))
 
     @Test
-    fun weakOrConflictingCornerCluesKeepTheDictionaryPieces() = assertReadsInBothModes(listOf(
-        "これは兄のかどいつも、曲がる前に聞く" to ("kore wa ani no ka do itsumo、 magaru mae ni kiku" to
-            "これ=これ|は=は|兄=兄|の=の|か=か|ど=ど|いつも=いつも|曲がる=曲がる|前=前|に=に|聞く=聞く"),
-        "君のかどいつも狭くて曲がりにくい" to ("kimi no ka do itsumo semakute magari nikui" to
-            "君=君|の=の|か=か|ど=ど|いつも=いつも|狭くて=狭い|曲がり=曲がる|にくい=にくい"),
-        "お前のかどいつも痛くて曲がる" to ("omae no ka do itsumo itakute magaru" to
-            "お前=お前|の=の|か=か|ど=ど|いつも=いつも|痛くて=痛い|曲がる=曲がる"),
-        "机のかどいつも痛い" to ("tsukue no ka do itsumo itai" to "机=机|の=の|か=か|ど=ど|いつも=いつも|痛い=痛い"),
-        "これは君のかどいつも笑う" to ("kore wa kimi no ka do itsumo warau" to "これ=これ|は=は|君=君|の=の|か=か|ど=ど|いつも=いつも|笑う=笑う"),
-        "君のかどいつも" to ("kimi no ka do itsumo" to "君=君|の=の|か=か|ど=ど|いつも=いつも"),
-        "お前のかどいつも痛い" to ("omae no ka do itsumo itai" to "お前=お前|の=の|か=か|ど=ど|いつも=いつも|痛い=痛い")
+    fun weakOrConflictingCornerCluesFallBackToTheOwner() = assertReadsInBothModes(listOf(
+        "これは兄のかどいつも、曲がる前に聞く" to ("kore wa ani no ka doitsu mo、 magaru mae ni kiku" to
+            "これ=これ|は=は|兄=兄|の=の|か=か|どいつ=どいつ|も=も|曲がる=曲がる|前=前|に=に|聞く=聞く"),
+        "君のかどいつも狭くて曲がりにくい" to ("kimi no ka doitsu mo semakute magari nikui" to
+            "君=君|の=の|か=か|どいつ=どいつ|も=も|狭くて=狭い|曲がり=曲がる|にくい=にくい"),
+        "お前のかどいつも痛くて曲がる" to ("omae no ka doitsu mo itakute magaru" to
+            "お前=お前|の=の|か=か|どいつ=どいつ|も=も|痛くて=痛い|曲がる=曲がる"),
+        "机のかどいつも痛い" to ("tsukue no kado itsumo itai" to "机=机|の=の|かど=かど|いつも=いつも|痛い=痛い"),
+        "駅のかどいつも暗い" to ("eki no kado itsumo kurai" to "駅=駅|の=の|かど=かど|いつも=いつも|暗い=暗い"),
+        "駅のかどいつも" to ("eki no kado itsumo" to "駅=駅|の=の|かど=かど|いつも=いつも"),
+        "これは君のかどいつも笑う" to ("kore wa kimi no ka doitsu mo warau" to
+            "これ=これ|は=は|君=君|の=の|か=か|どいつ=どいつ|も=も|笑う=笑う"),
+        "君のかどいつも" to ("kimi no ka doitsu mo" to "君=君|の=の|か=か|どいつ=どいつ|も=も"),
+        "幾らのかどいつも" to ("ikura no ka doitsu mo" to "幾ら=幾ら|の=の|か=か|どいつ=どいつ|も=も"),
+        "太郎のかどいつも" to ("taroo no ka doitsu mo" to "太郎=太郎|の=の|か=か|どいつ=どいつ|も=も"),
+        "東京のかどいつも" to ("tookyoo no kado itsumo" to "東京=東京|の=の|かど=かど|いつも=いつも"),
+        "お前のかどいつも痛い" to ("omae no ka doitsu mo itai" to "お前=お前|の=の|か=か|どいつ=どいつ|も=も|痛い=痛い")
+    ))
+
+    @Test
+    fun askingWhetherSomeoneTurnsStillPointsToTheCorner() = assertReadsInBothModes(listOf(
+        "駅のかどいつも曲がるか聞く" to ("eki no kado itsumo magaru ka kiku" to "駅=駅|の=の|かど=かど|いつも=いつも|曲がる=曲がる|か=か|聞く=聞く"),
+        "誰のかどいつも曲がるか知らない" to ("dare no kado itsumo magaru ka shiranai" to
+            "誰=誰|の=の|かど=かど|いつも=いつも|曲がる=曲がる|か=か|知らない=知る"),
+        "誰のかどいつも曲がったか知らない" to ("dare no kado itsumo magatta ka shiranai" to
+            "誰=誰|の=の|かど=かど|いつも=いつも|曲がった=曲がる|か=か|知らない=知る"),
+        // A space can split かも, but it still does not turn the verb before it into a question.
+        "君のかどいつも曲がるか も知れないけど聞く" to ("kimi no ka doitsu mo magaru ka mo shirenaikedo kiku" to
+            "君=君|の=の|か=か|どいつ=どいつ|も=も|曲がる=曲がる|か=か|も=も|知れないけど=知れる|聞く=聞く")
     ))
 
     @Test
