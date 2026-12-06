@@ -646,6 +646,31 @@ class SungWordsTest {
     }
 
     @Test
+    fun scoringTimeIsReportedOnlyForACompletedBatchWhenEnabled() = runBlocking {
+        val prompts = listOf("one", "two")
+        for (completed in listOf(false, true)) {
+            for (enabled in listOf(false, true)) {
+                val received = mutableListOf<String>()
+                val times = mutableListOf<Triple<Int, Boolean, Long>>()
+                var elapsed = 100L
+                var checks = 0
+                val scorer = TimedReadingScorer(
+                    clock = { elapsed },
+                    logging = { checks++; enabled },
+                    report = { count, silence, ms -> times += Triple(count, silence, ms) },
+                ) { bytes, _ ->
+                    elapsed += 20
+                    if (completed || bytes.decodeToString() == "one") floatArrayOf(-5f) else null
+                }
+                assertEquals(completed, scorer.score(prompts, true) { text, _ -> received += text })
+                assertEquals(if (completed) prompts else prompts.take(1), received)
+                assertEquals(if (completed) 1 else 0, checks)
+                assertEquals(if (completed && enabled) listOf(Triple(2, true, 40L)) else emptyList(), times)
+            }
+        }
+    }
+
+    @Test
     fun aFailedPromptKeepsOnlyTheScoresAlreadyReceived() = runBlocking {
         for (failed in listOf(null, floatArrayOf(), floatArrayOf(-5f, -10f))) {
             val received = mutableListOf<String>()

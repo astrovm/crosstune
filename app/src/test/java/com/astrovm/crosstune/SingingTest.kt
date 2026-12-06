@@ -2910,7 +2910,12 @@ class SingingTest {
     }
 
     @Test
-    fun aWindowWithAnUnusableCandidateCanRetryAfterTimingIsKept() {
+    fun aWindowWithAnUnusableCandidateCanRetryAfterTimingIsKept() = unusableScoresCanRetry(allUnusable = false)
+
+    @Test
+    fun aWindowWithOnlyUnusableScoresLeavesTheDictionaryAndRetries() = unusableScoresCanRetry(allUnusable = true)
+
+    private fun unusableScoresCanRetry(allUnusable: Boolean) {
         MainActivity.uniDicFactory = { _, _ -> null }
         lines = listOf("明日の予定", "身体を休める", "机の上の時計", "乾いた紙を折る")
         val times = listOf(3, 6, 9, 12)
@@ -2920,7 +2925,7 @@ class SingingTest {
         singing.score = readingScorer { texts, silence ->
             texts.map { text ->
                 when {
-                    !silence && first && ("あすの予定" in text || "あしたの予定" in text) -> Float.NaN
+                    !silence && first && (allUnusable || "あすの予定" in text || "あしたの予定" in text) -> Float.NaN
                     !silence && !first && "あすの予定" in text -> -5f
                     else -> -30f
                 }

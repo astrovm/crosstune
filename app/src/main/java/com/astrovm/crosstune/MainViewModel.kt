@@ -3881,7 +3881,10 @@ internal class MainViewModel(
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 val scores = decode() ?: return@launch
                 if (!stillPlays(song, lines, playing) || !mayCalibrate() || sheet !== hearingReadings(song, lines)) return@launch
-                if (keepHeardReadings(sheet, scores)) {
+                if (wordLines() != sheet.lines) return@launch
+                val heard = sheet.plan.heardCount
+                keepHeardReadings(sheet, scores)
+                if (sheet.plan.heardCount != heard) {
                     scored++
                     lastScored = sheet
                 }
@@ -5666,20 +5669,16 @@ internal class MainViewModel(
     private fun hearingReadings(song: MusicMetadata?, lines: List<LyricLine>): HeardReadingSheet? =
         heardReadingSheet?.takeIf { song != null && uiState.learning.reads && sameSong(it.song, song) && it.lines == lines.map(LyricLine::text) }
 
-    /** Publish only for the sheet that asked and still shows. The file holds readings, not model scores or sound. */
-    private suspend fun keepHeardReadings(sheet: HeardReadingSheet, scores: ReadingScores): Boolean {
-        if (sheet !== heardReadingSheet) return false
-        if (!uiState.learning.reads || !shown(sheet.song) || wordLines() != sheet.lines) return false
-        val heard = sheet.plan.heardCount
+    /** The caller checks that this sheet still shows. The file holds readings, not model scores or sound. */
+    private suspend fun keepHeardReadings(sheet: HeardReadingSheet, scores: ReadingScores) {
         val answers = sheet.plan.heard(scores)
-        if (sheet.plan.heardCount == heard) return false
-        if (answers == sheet.fixes) return true
-        sheet.fixes = answers
-        uiState = uiState.copy(learning = uiState.learning.copy(lines = sheet.shown()))
-        val pins = offline?.all().orEmpty().filter { kept -> kept.songs.any { sameSong(it, sheet.song) } }.map(KeptOffline::id)
-        heardReadings?.save(sheet.song, sheet.lines, answers, pins)
-        rereadSavedLines(sheet.song)
-        return true
+        if (answers != sheet.fixes) {
+            sheet.fixes = answers
+            uiState = uiState.copy(learning = uiState.learning.copy(lines = sheet.shown()))
+            val pins = offline?.all().orEmpty().filter { kept -> kept.songs.any { sameSong(it, sheet.song) } }.map(KeptOffline::id)
+            heardReadings?.save(sheet.song, sheet.lines, answers, pins)
+            rereadSavedLines(sheet.song)
+        }
     }
 
     private fun replaceReadingSheet(sheet: HeardReadingSheet?) {
@@ -5688,23 +5687,23 @@ internal class MainViewModel(
         readingScoreJob?.cancel()
     }
 
+    private fun showingReadingWords(song: MusicMetadata, lines: List<String>) = shown(song) && wordLines() == lines
+
     /** Only the displayed copy takes the heard readings. UtaTen and ChatGPT still get the dictionary's. */
-    private suspend fun showReadingSource(song: MusicMetadata, lines: List<String>, base: List<LineReading>, human: List<ReadingFix>): Boolean {
-        if (!shown(song) || wordLines() != lines) return false
-        val displayed = heardReadings?.let { store ->
+    private suspend fun showReadingSource(song: MusicMetadata, lines: List<String>, base: List<LineReading>, human: List<ReadingFix>) {
+        if (showingReadingWords(song, lines)) {
             val existing = heardReadingSheet?.takeIf { sameSong(it.song, song) && it.lines == lines }
-            val fixes = if (existing != null) existing.fixes else {
-                val saved = store.load(song, lines)
-                if (!shown(song) || wordLines() != lines) return false
-                saved
+            val fixes = existing?.fixes ?: heardReadings?.load(song, lines)
+            if (showingReadingWords(song, lines)) {
+                val displayed = fixes?.let {
+                    val sheet = existing?.takeIf { it.base == base && it.human == human } ?: HeardReadingSheet(song, lines, human, base, fixes)
+                    replaceReadingSheet(sheet)
+                    sheet.shown()
+                } ?: base
+                uiState = uiState.copy(learning = uiState.learning.copy(lines = displayed))
+                hearSinging()
             }
-            val sheet = existing?.takeIf { it.base == base && it.human == human } ?: HeardReadingSheet(song, lines, human, base, fixes)
-            replaceReadingSheet(sheet)
-            sheet.shown()
-        } ?: base
-        uiState = uiState.copy(learning = uiState.learning.copy(lines = displayed))
-        hearSinging()
-        return true
+        }
     }
 
     /**
@@ -5714,7 +5713,8 @@ internal class MainViewModel(
      * show again; a song UtaTen has no page for is kept as having none, and isn't.
      */
     private suspend fun putRight(song: MusicMetadata, lines: List<String>, dictionary: List<LineReading>, kept: List<LineReading>, coming: Set<Reader>, base: List<LineReading>, priorHuman: List<ReadingFix>) {
-        if (heardReadings != null && !showReadingSource(song, lines, base, priorHuman)) return
+        if (heardReadings != null) showReadingSource(song, lines, base, priorHuman)
+        if (!showingReadingWords(song, lines)) return
         var read = dictionary
         val waiting = coming.toMutableSet()
         val notAskedAgain = setOf(Reader.CHATGPT) - coming
@@ -5726,16 +5726,16 @@ internal class MainViewModel(
         if (sung != null) {
             waiting -= Reader.SUNG
             read = Readings.corrected(read, human)
-            if (!showReadingSource(song, lines, keeping(kept, read, waiting + notAskedAgain), human)) return
+            showReadingSource(song, lines, keeping(kept, read, waiting + notAskedAgain), human)
+            if (!showingReadingWords(song, lines)) return
             // With none from UtaTen, and no ChatGPT to put them right, the dictionary's are all there are.
             if (sung.isNotEmpty() || Reader.CHATGPT !in waiting) rereadSavedLines(song)
         }
         // Signed in, ChatGPT puts right the readings the dictionary gets wrong in this song.
         if (Reader.CHATGPT !in waiting) return
         val checked = tutor?.checkReadings(song, lines, read) ?: return unfinished()
-        if (showReadingSource(song, lines, keeping(kept, Readings.corrected(checked, human), waiting - Reader.CHATGPT), human)) {
-            rereadSavedLines(song)
-        }
+        showReadingSource(song, lines, keeping(kept, Readings.corrected(checked, human), waiting - Reader.CHATGPT), human)
+        if (showingReadingWords(song, lines)) rereadSavedLines(song)
     }
 
     private var chordsJob: Job? = null

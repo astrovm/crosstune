@@ -50,6 +50,21 @@ internal suspend fun scoreReadings(
     return true
 }
 
+/** Reports the time for a completed batch, and only when the caller wants it. */
+internal class TimedReadingScorer(
+    private val clock: () -> Long,
+    private val logging: () -> Boolean,
+    private val report: (count: Int, silence: Boolean, elapsedMs: Long) -> Unit,
+    private val decode: (ByteArray, Boolean) -> FloatArray?,
+) : ReadingScorer {
+    override suspend fun score(lines: List<String>, silence: Boolean, received: (String, Float) -> Unit): Boolean {
+        val start = clock()
+        val completed = scoreReadings(lines, silence, received, decode)
+        if (completed && logging()) report(lines.size, silence, clock() - start)
+        return completed
+    }
+}
+
 /** What was heard sung, from [startedAtMs] on the clock that counts since the phone started. */
 internal data class Sung(val startedAtMs: Long, val words: List<HeardWord>, val readings: ReadingScores? = null) {
     /** When, into what was heard, the first word's sung, not just the sound the model tells of, as "[MUSIC]", "(upbeat music)" or "♪"; null when none is. */
