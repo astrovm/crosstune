@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -570,6 +571,42 @@ class LyricsLineBreaksTest {
         // The rest of the line in the same size, and its reading in step with it.
         assertEquals(size, layoutOf(studied("夜")).layoutInput.style.fontSize)
         assertEquals(size.value * READING_SCALE, layoutOf(studied("よる")).layoutInput.style.fontSize.value, 0.01f)
+    }
+
+    /** The line of [parts] opened to study, with readings over it: the words under its readings, each as the sheet draws it, in order. */
+    private fun studyPieces(parts: List<Ruby>): List<SemanticsNode> {
+        val line = parts.joinToString("") { it.text }
+        val reading = LineReading(parts, parts.joinToString("") { it.reading ?: it.text }, line)
+        show(listOf(line), learning = Learning(script = Script.JAPANESE, readings = true, lines = listOf(reading)))
+        compose.onAllNodesWithText(line, useUnmergedTree = true).onFirst().performTouchInput { longClick() }
+        compose.waitForIdle()
+        val readings = parts.mapNotNull { it.reading }.toSet()
+        return compose.onAllNodes(hasAnyAncestor(hasTestTag(STUDY_LINE_TAG)) and hasText("", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
+            .filter { node -> node.config[SemanticsProperties.Text].joinToString("") !in readings }
+    }
+
+    private val SemanticsNode.shown get() = config[SemanticsProperties.Text].joinToString("")
+
+    /** That [word] of a line opened to study is one piece, on one row, as wide as the sheet allows. */
+    private fun keptWholeInStudy(word: String) {
+        val pieces = studyPieces(listOf(Ruby("夜", "よる"), Ruby(" $word ok")))
+        assertEquals(listOf("夜", " ", "$word ", "ok"), pieces.map { it.shown })
+        val layout = layoutOf(pieces[2])
+        assertEquals(1, layout.lineCount)
+        assertNull(problem(layout))
+    }
+
+    @Test
+    fun anArabicWordInALineOpenToStudyIsOnePieceNeverWrappedInside() = keptWholeInStudy("المسافرونتحتضوءالقمر")
+
+    @Test
+    fun aCyrillicWordInALineOpenToStudyIsOnePieceNeverWrappedInside() = keptWholeInStudy("Лунныестранникисегодня")
+
+    @Test
+    fun kanaAndKanjiInALineOpenToStudyStillWrapACharacterAtATime() {
+        val pieces = studyPieces(listOf(Ruby("夜空", "よぞら"), Ruby("のちょっと光る、ラーメン")))
+        // A mark that can't start a row stays with the character before it.
+        assertEquals(listOf("夜空", "の", "ちょっ", "と", "光", "る、", "ラー", "メ", "ン"), pieces.map { it.shown })
     }
 
     @Test

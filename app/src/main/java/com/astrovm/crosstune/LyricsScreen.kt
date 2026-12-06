@@ -2660,11 +2660,13 @@ private val TRANSLATION_LINE = 20.sp
 private const val READING_GAP = 0.05f
 
 /**
- * What a line can wrap between: a word in Latin letters with the space after it, or, since
- * Japanese and Chinese wrap anywhere, a single character (Korean, spaced, wraps by word), keeping the marks that can't start a
- * line, like 。 or ー or small kana, with the one before.
+ * What a line can wrap between: a word with the space after it, in letters of any script but Chinese and Japanese, with their marks, so an
+ * Arabic word stays joined and a Cyrillic one whole; or, since Japanese and Chinese wrap anywhere, a single character, keeping its marks
+ * and those that can't start a line, like 。 or ー or small kana, with it.
  */
-private val WORDS = phoneRegex("""[\p{sc=Latin}\p{sc=Hangul}\p{N}'’.,!?:;&()\-]+\s*|\S[ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ・、。，．！？」』）〕】]*\s*|\s+""")
+private val WORDS = phoneRegex(
+    """[\p{L}\p{M}\p{N}'’.,!?:;&()\-&&[^\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]]+\s*|\S[\p{M}ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ・、。，．！？」』）〕】]*\s*|\s+"""
+)
 
 /**
  * One line, open to study: what helps read it, its words to tap for their meaning and, signed in, examples, and what can be
