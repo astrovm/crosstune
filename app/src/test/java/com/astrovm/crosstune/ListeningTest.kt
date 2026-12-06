@@ -4017,6 +4017,30 @@ class ListeningTest {
     }
 
     @Test
+    fun aSongWhoseLiningUpAnAdCutShortIsOfferedTheTimingWhenOpenedAgainAndHeardByHand() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, appLengthMs = 62_000)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        hearIntro(phone, hearing, 0..0)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.following?.timingKnown == true }
+        // An ad cuts lining it up short, and the words are closed.
+        composeRule.runOnIdle { phone.playing.value = null }
+        waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+        composeRule.runOnIdle { controllerModel().dismissLyrics() }
+        // Opened again with its app playing nothing, it's heard by hand where it plays nearby: the words are timed for a
+        // recording of another length, so the timing is offered.
+        click(string(R.string.lyrics_button))
+        composeRule.waitForIdle()
+        val listened = hearing.listens
+        composeRule.runOnIdle { controllerModel().listenAlong() }
+        waitUntil(TIMEOUT_MS) { hearing.listens > listened }
+        composeRule.runOnIdle { hearing.song("Demo", 20.0) }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.following?.timingKnown == true }
+        assertTrue("The words aren't taken as off", controllerModel().uiState.lyricsOffTake)
+        waitForText(string(R.string.lyrics_sync_hint))
+    }
+
+    @Test
     fun aVideoShazamPlacedInTheWordsRecordingIsntDoubtedByMusicAloneHeardWhereTheyreTimed() = musicAloneHeardWithALeadFrom(52_000, doubted = false)
 
     @Test

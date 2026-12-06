@@ -2813,8 +2813,8 @@ internal class MainViewModel(
     private var autoCalibrating = false
     private var calibrationAttempted = false
     /**
-     * The song whose lining up by itself was stopped as the app played it no more, as for an ad. That isn't giving up: its words
-     * aren't taken as off, and it starts again once the song plays.
+     * The song whose lining up by itself was stopped as the app played it no more, as for an ad. That isn't giving up: while the
+     * song stays open, its words aren't taken as off, and it starts again once the song plays.
      */
     private var liningCutShort: MusicMetadata? = null
 
@@ -4300,6 +4300,7 @@ internal class MainViewModel(
         gapTiming = LeadTiming()
         gapMatch = null
         calibrationAttempted = false
+        liningCutShort = null
         leadSpeeds.clear()
         placeHeard()
         uiState = uiState.copy(following = heardFollowing(song))
