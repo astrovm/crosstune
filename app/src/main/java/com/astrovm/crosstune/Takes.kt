@@ -152,15 +152,17 @@ internal object Takes {
     }
 
     private val LIVE_VERSION_ENDINGS = setOf("ver", "ver.", "version")
-    private val bareLiveLabels = SongNames.liveWords + setOf("livever", "liveversion", "envivo", "aovivo", "endirecto") +
+    private val LIVE_PAIRS = setOf("envivo", "aovivo", "endirecto")
+    private val bareLiveLabels = SongNames.liveWords + LIVE_PAIRS + setOf("livever", "liveversion") +
         SongNames.liveMarks.flatMap { mark -> listOf("", "版", "バージョン", "버전").map { suffix -> mark + SongNames.normalize(suffix) } }
     private val liveVersionNote = Regex("""\b(?:${SongNames.liveWords.joinToString("|")})\s+ver\b\.?""", RegexOption.IGNORE_CASE)
-    private val LIVE_NOTE_WORDS = setOf("at", "from", "in", "on", "version", "ver", "performance", "acoustic", "recording", "remix", "session")
+    private val LIVE_NOTE_WORDS = setOf(
+        "at", "from", "in", "on", "version", "ver", "performance", "acoustic", "recording", "remix", "session", "sessions", "concert", "tour"
+    )
     private val VIDEO_RECORDINGS = listOf(
         "English Version", "Japanese Version", "Korean Version", "Spanish Version", "Versión Español", "Reprise",
         "THE FIRST TAKE", "Christmas Version", "クリスマスバージョン", "Ballad Version", "バラードバージョン"
     ).map(SongNames::normalize).toSet()
-    private val LIVE_PAIRS = setOf("envivo", "aovivo")
     /** How or where the live take was played is not another arrangement. */
     private const val LIVE_PRESENTATION_WORDS = "ver unplugged mtv session sessions concert tour"
     private val OTHER_FIRST_WORDS = setOf(
