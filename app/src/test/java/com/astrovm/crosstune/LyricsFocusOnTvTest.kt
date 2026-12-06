@@ -391,6 +391,8 @@ class LyricsFocusOnTvTest {
         press(Key.DirectionCenter)
         assertTrue("The song's info didn't open", described(R.string.report_problem))
         passes(6_000)
+        // Open longer than the tools stay, it keeps them, with the button that opened it.
+        assertTrue("The tools went while the song's info was open", described(R.string.lyrics_learn))
         // Frame by frame, as the sheet goes: the remote is never handed to a line on the way.
         rule.mainClock.autoAdvance = false
         rule.runOnUiThread { checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed() }
@@ -426,6 +428,7 @@ class LyricsFocusOnTvTest {
         focus(tool(R.string.report_problem))
         press(Key.DirectionCenter)
         passes(6_000)
+        assertTrue("The tools went while the report was open", described(R.string.lyrics_learn))
         back()
         assertOnlyFocused(tool(R.string.report_problem))
         back()
@@ -441,6 +444,7 @@ class LyricsFocusOnTvTest {
         focus(rule.onAllNodes(hasText(string(R.string.practice_song)) and hasClickAction())[0])
         press(Key.DirectionCenter)
         passes(6_000)
+        assertTrue("The tools went while the lines to practise were open", described(R.string.lyrics_learn))
         back()
         assertOnlyFocused(tool(R.string.lyrics_study))
     }
@@ -566,7 +570,8 @@ class LyricsFocusOnTvTest {
 
     @Test
     fun theTimingCardDoesntOpenAsAHearingLinesUpAVideo() {
-        // A video's clock is in the video, not in the song, till a hearing lines it up, which puts the words in time itself.
+        // A video's clock is in the video, not in the song, till a hearing lines it up. The screen goes by whether the words are
+        // taken as off, which the view model says once the lining up is done (ListeningTest), not by the clock.
         show(following = playing(false).copy(video = true, timingKnown = false), offTake = true)
         assertFalse("The timing card opened with no clock to tap the lines against", timingCard())
         change { it.copy(following = it.following?.copy(timingKnown = true)) }
