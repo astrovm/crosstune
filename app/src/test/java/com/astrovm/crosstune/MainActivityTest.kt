@@ -7339,7 +7339,8 @@ class MainActivityTest {
 
     @Test
     fun theAppYouListenInOnlyOpensItsLinksOnceTheyGoSomewhereElse() {
-        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        // On a version that keeps which links Crosstune turned off, so YouTube Music's being off is the user's doing.
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").putStringSet("links_off_for_the_app", emptySet()).commit()
         launch()
         openSources()
         sourceSwitch(string(R.string.target_youtube_music)).assertIsNotEnabled()
