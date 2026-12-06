@@ -14,9 +14,11 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.core.view.children
 import androidx.test.core.app.ApplicationProvider
+import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -24,6 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowLog
+import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.ShadowSystemProperties
 
 /** What a screen asks of the visuals reaches what draws them, each time it asks. */
@@ -206,11 +209,25 @@ class MilkdropVisualsTest {
     @Test
     fun framesAreDrawnNoFasterThan30ASecond() {
         val renderer = drawing()
-        // Right after the last frame, the next waits out the rest of its time on this thread. Interrupted, a wait ends at once
-        // and says so: only a real wait does. How long it waits is MilkdropTest's, on a clock of its own.
+        // Android's clock here moves only when a test moves it, so each frame's wait is known: the rest of its time
+        // since the last. Interrupted, a wait on this thread ends at once and says so. How long it waits is MilkdropTest's,
+        // on a clock of its own; this is that the renderer on screen reads Android's clock and waits on this thread.
+        ShadowSystemClock.advanceBy(Duration.ofMillis(MilkdropRenderer.FRAME_MS - 1))
+        val waited = interrupted { assertThrows(InterruptedException::class.java) { renderer.frame() } }
+        val from = waited.stackTrace.dropWhile { it.className == Thread::class.java.name }
+        val renderers = MilkdropRenderer::class.java.name
+        assertEquals("frame", from.first { it.className == renderers }.methodName)
+        assertEquals(listOf<String>(), from.takeWhile { it.className != renderers }.map { it.className }.filterNot { it.startsWith("$renderers$") })
+        // A frame's time later, there's none left to wait.
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1))
+        assertTrue("still interrupted", interrupted { renderer.frame(); Thread.currentThread().isInterrupted })
+    }
+
+    /** [block] run on this thread interrupted, which is no longer once it's done. */
+    private fun <T> interrupted(block: () -> T): T {
         Thread.currentThread().interrupt()
         try {
-            assertThrows(InterruptedException::class.java) { renderer.frame() }
+            return block()
         } finally {
             Thread.interrupted()
         }
