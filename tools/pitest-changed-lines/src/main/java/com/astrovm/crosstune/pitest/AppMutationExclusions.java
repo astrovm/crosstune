@@ -238,9 +238,10 @@ final class AppMutationExclusions {
             // These change only a word said starting with a long mark, or with a ず or じ spelled づ or ぢ, and no word is.
             case "spelled" -> change.equals(boundary) && (line == 985 && index == 57 || line == 988 && index == 110);
             // What is left after a reading's cut joins the brackets before it, written with no reading.
-            // Each given reading ends a part, as the pieces are cut there, so the cut is the whole part either way.
+            // Each given reading ends a part, as the pieces are cut there, so the cut is the whole part either way: only the
+            // first and last subtractions of the cut. The middle one, what is cut already, makes the cut too short.
             case "withGiven" -> change.equals(boundary) && line == 1142
-                || change.equals("Replaced integer subtraction with addition") && line == 1137;
+                || change.equals("Replaced integer subtraction with addition") && line == 1137 && (index == 136 || index == 144);
             // A kanji found again is found past the one before, never at the start.
             case "findKanji$lambda$1" -> change.equals(boundary) && line == 2128;
             // A syllable has no syllable after the last one.

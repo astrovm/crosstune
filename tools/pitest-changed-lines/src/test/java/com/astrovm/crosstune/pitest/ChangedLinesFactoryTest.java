@@ -577,6 +577,8 @@ public class ChangedLinesFactoryTest {
         String subtracted = "Replaced integer subtraction with addition";
         assertTrue(AppMutationExclusions.ignore(reading(readings, "withGiven", subtracted, 1137, 136)));
         assertTrue(AppMutationExclusions.ignore(reading(readings, "withGiven", subtracted, 1137, 144)));
+        // The middle subtraction, what is cut already, is caught: ReadingsTest's readings in brackets throw with it.
+        assertFalse(AppMutationExclusions.ignore(reading(readings, "withGiven", subtracted, 1137, 143)));
         assertFalse(AppMutationExclusions.ignore(reading(readings, "withGiven", subtracted, 1138, 136)));
         assertFalse(AppMutationExclusions.ignore(reading(readings, "withGiven", added, 1137, 136)));
         String[][] edges = {{"modernPiece", "899"}, {"classical", "1871"}, {"stemOfVerb", "1989"}};
