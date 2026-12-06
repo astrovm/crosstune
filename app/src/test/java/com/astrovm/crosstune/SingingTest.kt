@@ -2696,6 +2696,27 @@ class SingingTest {
     }
 
     @Test
+    fun atHalfSpeedASecondWindowHearsTheLinesThatDidNotFitInTheFirst() {
+        val times = listOf(2, 5, 8, 14, 17, 20)
+        lyricsTimedFor(seconds = null, times = times)
+        singing.answer = {
+            val started = SystemClock.elapsedRealtime()
+            val from = checkNotNull(playback.playing.value).clock.positionAt(started)
+            Sung(started, times.indices.filter { times[it] * 1_000L in from until from + 10_000L }.flatMap { line ->
+                lines[line].split(' ').mapIndexed { word, text ->
+                    HeardWord(text, 2 * (times[line] * 1_000L + SungAlignment.HEARD_LATE_MS - from) + word * 600L)
+                }
+            })
+        }
+        openLyrics()
+        plays(speed = 0.5f)
+        passes(2_000)
+        waitUntil { "clock sure true" in TimingLog.lastMinute() && singing.hears == 1 }
+        passes(30_000)
+        assertTrue("The ending was not heard at half speed", singing.hears > 1)
+    }
+
+    @Test
     fun lyricsKeptBeforePlaybackCanHearAnotherReadingWhenReopened() {
         MainActivity.uniDicFactory = { _, _ -> null }
         lines = listOf("明日を待つ", "夜空の星を数える", "明るい朝が来た", "静かな川を渡る")
