@@ -472,7 +472,7 @@ internal class RowButtonFocus {
     }
 }
 
-internal const val FOCUS_FRAMES = 5
+private const val FOCUS_FRAMES = 5
 
 @Composable
 internal fun rememberRowButtonFocus(): RowButtonFocus = remember { RowButtonFocus() }

@@ -5,8 +5,11 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.view.View
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -30,6 +33,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -121,16 +125,21 @@ class FixBarRoomTest {
     private fun pinned() = bounds(fixBar()).top >= page().bottom
 
     /** How many bars of things to fix show, frame by frame, for [frames] frames after [change]. */
-    private fun barsEachFrame(frames: Int = 60, change: () -> Unit): List<Int> {
+    private fun barsEachFrame(frames: Int = 60, change: () -> Unit): List<Int> = eachFrame(frames, change) {
+        compose.onAllNodes(hasText(string(R.string.fix_title))).fetchSemanticsNodes().size
+    }
+
+    /** What [look] says, frame by frame, for [frames] frames after [change]. */
+    private fun <T> eachFrame(frames: Int = 60, change: () -> Unit, look: () -> T): List<T> {
         compose.mainClock.autoAdvance = false
         change()
-        val counts = List(frames) {
+        val seen = List(frames) {
             compose.mainClock.advanceTimeByFrame()
-            compose.onAllNodes(hasText(string(R.string.fix_title))).fetchSemanticsNodes().size
+            look()
         }
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
-        return counts
+        return seen
     }
 
     /** [n] songs in Recent, so the page is longer than the window. */
@@ -191,7 +200,7 @@ class FixBarRoomTest {
     fun movingIntoThePageItIsNeverInTwoPlacesAtOnce() {
         // As it opens pinned, finds it leaves the page too little room, and moves.
         val counts = barsEachFrame { compose.setContent { CrosstuneTheme { CrosstuneScreen(allBroken, ScreenActions()) } } }
-        assertTrue("Bars shown, frame by frame: $counts", counts.all { it <= 1 })
+        assertTrue("Bars shown, frame by frame: $counts", counts.all { it == 1 })
         assertEquals(1, counts.last())
         assertFalse(pinned())
     }
@@ -204,7 +213,7 @@ class FixBarRoomTest {
         show(mutableStateOf(allBroken), tall, insets = false)
         assertFalse(pinned())
         val counts = barsEachFrame { tall.value = null }
-        assertTrue("Bars shown, frame by frame: $counts", counts.all { it <= 1 })
+        assertTrue("Bars shown, frame by frame: $counts", counts.all { it == 1 })
         assertEquals(1, counts.last())
         assertTrue(pinned())
     }
@@ -317,12 +326,109 @@ class FixBarRoomTest {
     private fun focusedNode() = compose.onAllNodes(isFocused()).fetchSemanticsNodes().map { it.config.getOrElseNullable(SemanticsProperties.Text) { null } }
 
     @Test
+    @Config(qualifiers = "en-w200dp-h280dp", fontScale = 2f)
+    fun whereThePageHasNoRoomAtAllTheBarStaysWhereItCanBeTapped() {
+        // The top bar and what's playing take the whole window: a page with no room can't show the bar.
+        var opened = 0
+        show(
+            mutableStateOf(allBroken.copy(blockingApps = emptySet(), canFollowApps = true, reminder = Reminder())),
+            actions = ScreenActions(onOpenFixes = { opened++ })
+        )
+        assertTrue(pinned())
+        assertWhole(fixBar(), "Things to fix")
+        fixBar().performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w200dp-h648dp", fontScale = 2f)
+    fun whenPlayingStopsNearTheEdgeTheBarStaysPinnedEveryFrame() {
+        // Pinned over what's playing, the bars take 422 dp of a 648 dp window: the page has 10 dp over a third.
+        // With nothing playing it has more, so it stays pinned throughout, even as what's playing fades out.
+        val allBroken = allBroken.copy(history = recent(12))
+        val state = mutableStateOf(allBroken)
+        show(state)
+        assertTrue("Pinned to start with", pinned())
+        assertEquals(216f + 10f, page().height, 1f)
+        val pinnedEachFrame = eachFrame(change = { state.value = allBroken.copy(playingNow = null) }) { pinned() }
+        assertTrue("Pinned, frame by frame: $pinnedEachFrame", pinnedEachFrame.all { it })
+    }
+
+    @Test
     fun withNothingPlayingTheLastSongClearsAThreeButtonBar() {
         show(mutableStateOf(allBroken.copy(playingNow = null, history = recent(8))), navigation = 48)
         assertFalse(pinned())
         scrollPage(100_000f)
         val bottom = compose.onRoot().fetchSemanticsNode().boundsInRoot.bottom - 48
         assertTrue("Song 7 ends at ${bounds(song(7)).bottom}, under the navigation bar from $bottom", bounds(song(7)).bottom <= bottom)
+    }
+
+    @Test
+    fun onATvTheRemoteOnTheBarGoesToTheLinkFieldOnceAllsFixed() {
+        val state = mutableStateOf(allBroken.copy(phone = Phone.TV))
+        show(state)
+        assertFalse(pinned())
+        byRemote()
+        fixBar().requestFocus()
+        state.value = allBroken.copy(phone = Phone.TV, intercepted = emptySet(), canFollowApps = true, reminder = Reminder())
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithTag(FIX_BAR_TAG).fetchSemanticsNodes().isEmpty())
+        assertTrue("The remote is on ${focusedNode()}", focused(compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText))))
+    }
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h914dp", fontScale = 1f)
+    fun onATvTheRemoteOnThePinnedBarGoesToTheLinkFieldOnceAllsFixed() {
+        val state = mutableStateOf(allBroken.copy(phone = Phone.TV))
+        show(state)
+        assertTrue(pinned())
+        byRemote()
+        fixBar().requestFocus()
+        state.value = allBroken.copy(phone = Phone.TV, intercepted = emptySet(), canFollowApps = true, reminder = Reminder())
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithTag(FIX_BAR_TAG).fetchSemanticsNodes().isEmpty())
+        assertTrue("The remote is on ${focusedNode()}", focused(compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText))))
+    }
+
+    @Test
+    fun theSamePlaceAgainKeepsTheRemoteOnItsWayToTheBar() {
+        // As when the window or a bar's inset changes just as the bar moves: the place is worked out again, the same.
+        val place = FixBarPlace(playing = false)
+        compose.setContent {
+            inputModes = LocalInputModeManager.current
+            CrosstuneTheme {
+                Column {
+                    if (place.inPage) FixBar(1, {}, modifier = place.bar)
+                    Button(onClick = {}) { Text("Elsewhere") }
+                    if (!place.inPage) FixBar(1, {}, modifier = place.bar)
+                }
+            }
+        }
+        byRemote()
+        fixBar().requestFocus()
+        compose.runOnIdle { place.move(toPage = true) }
+        // The bar it was on is gone, and the remote with it, before the new one is given the remote.
+        compose.waitForIdle()
+        compose.runOnIdle { place.move(toPage = true) }
+        compose.runOnIdle { place.carryFocus() }
+        compose.waitForIdle()
+        assertTrue("The remote is on ${focusedNode()}", focused(fixBar()))
+    }
+
+    @Test
+    @Config(qualifiers = "en-w200dp-h522dp", fontScale = 2f)
+    fun withNothingPlayingTheBarCountsTheNavigationBarUnderItAndStaysInThePage() {
+        // With nothing playing, the top bar and the bar take 320 dp, and pinned it sits on a 48 dp navigation bar:
+        // the page would have 154 dp, 20 under a third of the window, so it's in the page. Without the navigation bar
+        // the page would have 28 over a third, and it would go back to the bottom, and from there come back.
+        compose.mainClock.autoAdvance = false
+        show(mutableStateOf(allBroken.copy(playingNow = null, history = recent(12))), navigation = 48)
+        val pinnedEachFrame = List(60) {
+            compose.mainClock.advanceTimeByFrame()
+            pinned()
+        }
+        assertTrue("Pinned, frame by frame: $pinnedEachFrame", pinnedEachFrame.drop(10).none { it })
+        compose.mainClock.autoAdvance = true
     }
 
     @Test
@@ -337,6 +443,11 @@ class FixBarRoomTest {
         assertEquals(true, fixBarInPage(page = 399, window = 900, bar = 100, under = 0, inPage = true))
         // Before the bar is laid out, nothing moves.
         assertNull(fixBarInPage(page = 0, window = 900, bar = 0, under = 0, inPage = false))
-        assertEquals(true, fixBarInPage(page = 0, window = 900, bar = 1, under = 0, inPage = false))
+        assertEquals(true, fixBarInPage(page = 1, window = 900, bar = 1, under = 0, inPage = false))
+        // Pinned with no room at all, the page may have less than none: it can't say, so the bar stays where it can be tapped.
+        assertEquals(false, fixBarInPage(page = 0, window = 900, bar = 1, under = 0, inPage = false))
+        // In the page, the page has to have room for all of it.
+        assertEquals(true, fixBarInPage(page = 100, window = 900, bar = 100, under = 24, inPage = true))
+        assertEquals(false, fixBarInPage(page = 99, window = 900, bar = 100, under = 24, inPage = true))
     }
 }

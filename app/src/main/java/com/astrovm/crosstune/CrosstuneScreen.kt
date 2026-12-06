@@ -694,6 +694,9 @@ private fun appLabel(packageName: String): String? {
     return remember(packageName) { runCatching { packageManager.getApplicationInfo(packageName, 0).loadLabel(packageManager).toString() }.getOrNull() }
 }
 
+/** The room each side of a [Page], between its column and the window's edges on a phone. */
+internal val PageGutter = 16.dp
+
 /** Page scaffold shared by every screen: a flat top bar (none when [title] is null) and a centered, scrollable column. */
 @Composable
 internal fun Page(
@@ -716,7 +719,7 @@ internal fun Page(
                 .widthIn(max = ContentMaxWidth)
                 .fillMaxWidth()
                 .verticalScroll(scrollState)
-                .padding(start = 16.dp, end = 16.dp, bottom = 32.dp)
+                .padding(start = PageGutter, end = PageGutter, bottom = 32.dp)
         ) {
             content()
             // Clear of the navigation bar, where no bar at the bottom of the screen already is.
@@ -839,7 +842,8 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
     }
     val bar: Any? = playing ?: unnamed
     val toFix = state.toFix.takeIf { !state.firstAsks } ?: 0
-    val fixPlace = rememberFixBarPlace(underFixBar = bar == null)
+    val linkFocus = remember { FocusRequester() }
+    val fixPlace = rememberFixBarPlace(shown = toFix > 0, playing = bar != null, next = linkFocus)
     val fixBarInPage = toFix > 0 && fixPlace.inPage
     Page(
         title = stringResource(R.string.app_name),
@@ -866,7 +870,7 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
                         FixBar(toFix, actions.onOpenFixes, modifier = (if (bar == null) Modifier.navigationBarsPadding() else Modifier).then(fixPlace.bar))
                     }
                 }
-                AnimatedVisibility(visible = bar != null, enter = Motion.appear, exit = Motion.disappear) {
+                AnimatedVisibility(visibleState = fixPlace.playing, enter = Motion.appear, exit = Motion.disappear) {
                     // Kept while it fades out, as the song goes when it's tapped.
                     val shown = remember { mutableStateOf(bar) }
                     if (bar != null) shown.value = bar
@@ -884,9 +888,9 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
         // The empty hint below says what the app does, so there's no tagline above it.
         Spacer(Modifier.height(8.dp))
         // Where pinned it would leave the page too little room, it's the first thing on the page instead.
-        if (fixBarInPage) FixBar(toFix, actions.onOpenFixes, margin = 0.dp, modifier = fixPlace.bar)
+        if (fixBarInPage) FixBar(toFix, actions.onOpenFixes, modifier = fixPlace.inPageBar)
         UpdateNotice(state, actions)
-        LinkField(state, actions)
+        LinkField(state, actions, linkFocus)
         StatusSection(state, actions)
         // A new result grows in where the last one was; the space for it opens and closes smoothly.
         // Covers found for a playlist's songs fill in where they are rather than bring a new result.
@@ -1163,7 +1167,7 @@ private fun NoticeStrip(text: String, action: String, onAction: () -> Unit, onDi
 
 /** One rounded field: paste when empty, clear once filled; the keyboard's Go button looks it up. */
 @Composable
-private fun LinkField(state: UiState, actions: ScreenActions) {
+private fun LinkField(state: UiState, actions: ScreenActions, fieldFocus: FocusRequester) {
     val busy = state.isLoading || state.isMatching
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
@@ -1180,7 +1184,6 @@ private fun LinkField(state: UiState, actions: ScreenActions) {
     LaunchedEffect(typing) { if (tv && typing) keyboard?.show() }
     val field = remember { MutableInteractionSource() }
     // Its buttons are inside it, where looking right of it for the next thing never finds them, so the remote is sent there and back.
-    val fieldFocus = remember { FocusRequester() }
     // A song picked from the ones a name turned up, or none, the remote's back on the field, as after a link,
     // rather than wherever's next once the picker's gone.
     val picking = state.isSearchingSongs || state.songSearch.isNotEmpty() || state.songSearchQuery.isNotBlank()

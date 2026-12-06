@@ -3,6 +3,7 @@ package com.astrovm.crosstune
 import android.os.Build
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,7 +43,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
@@ -225,12 +225,9 @@ internal fun UiState.testService(need: Need): MusicService? =
 private fun UiState.tests(need: Need): Boolean =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.S && (need is Need.StopApp || need == Need.Links) && testService(need) != null
 
-/**
- * At the bottom of the main screen while something is known to be broken: how many, and a tap to fix them. It can't be closed.
- * In the page, where the page's own [margin] is around it, it adds none.
- */
+/** At the bottom of the main screen while something is known to be broken: how many, and a tap to fix them. It can't be closed. */
 @Composable
-internal fun FixBar(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier, margin: Dp = 12.dp) {
+internal fun FixBar(count: Int, onClick: () -> Unit, modifier: Modifier) {
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Surface(
             onClick = onClick,
@@ -238,7 +235,7 @@ internal fun FixBar(count: Int, onClick: () -> Unit, modifier: Modifier = Modifi
             color = MaterialTheme.colorScheme.errorContainer,
             contentColor = MaterialTheme.colorScheme.onErrorContainer,
             modifier = Modifier
-                .padding(horizontal = margin, vertical = 8.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
                 .widthIn(max = ContentMaxWidth)
                 .fillMaxWidth()
                 .returnsFocus(Screen.FIXES)
@@ -267,7 +264,7 @@ internal fun FixBar(count: Int, onClick: () -> Unit, modifier: Modifier = Modifi
  * on the page, still in sight when the screen opens, and scrolls away with it.
  */
 @Stable
-internal class FixBarPlace {
+internal class FixBarPlace(playing: Boolean) {
     var inPage by mutableStateOf(false)
         private set
 
@@ -276,9 +273,18 @@ internal class FixBarPlace {
 
     /** How tall the page is between the bars, as [page] says. */
     var room by mutableIntStateOf(0)
+        private set
+
+    /** Whether the bar was in the page when its [room] was measured, which is a frame after it moves. */
+    var roomInPage by mutableStateOf(false)
+        private set
+
+    /** Whether the bar of what's playing is in sight, which the bar waits on to settle before it moves. */
+    val playing = MutableTransitionState(playing)
 
     /** Whether the remote is on the bar, wherever it is. */
-    private var focused = false
+    var focused = false
+        private set
 
     /** Set as the bar moves with the remote on it, until its new place has the remote. */
     private var carrying = false
@@ -287,7 +293,18 @@ internal class FixBarPlace {
 
     val bar: Modifier = Modifier.onSizeChanged { height = it.height }.onFocusChanged { focused = it.hasFocus }.focusRequester(focus)
 
-    val page: Modifier = Modifier.onSizeChanged { room = it.height }
+    /** In the page, out over its gutters, so it's as wide as pinned, and so as tall. */
+    val inPageBar: Modifier = Modifier.layout { measurable, constraints ->
+        val gutter = PageGutter.roundToPx()
+        val wide = constraints.maxWidth + 2 * gutter
+        val placeable = measurable.measure(constraints.copy(minWidth = wide, maxWidth = wide))
+        layout(constraints.maxWidth, placeable.height) { placeable.place(-gutter, 0) }
+    }.then(bar)
+
+    val page: Modifier = Modifier.onSizeChanged {
+        room = it.height
+        roomInPage = inPage
+    }
 
     /** Puts the bar in the page or at the bottom, and the remote with it if it's on it, so it never lands just anywhere. */
     fun move(toPage: Boolean) {
@@ -296,37 +313,47 @@ internal class FixBarPlace {
         inPage = toPage
     }
 
-    /** Once the bar is in its new place, gives it the remote it had; it's laid out a frame or two later. */
-    suspend fun carryFocus() {
+    /** Once the bar is in its new place, gives it the remote it had. */
+    fun carryFocus() {
         if (!carrying) return
         carrying = false
-        var frames = 0
-        while (!focus.requestFocus() && frames++ < FOCUS_FRAMES) withFrameNanos {}
+        focus.requestFocus()
     }
 }
 
 /**
- * Whether the bar goes in the page: pinned at the bottom, it would leave the [page] under a third of the [window].
- * While it's [inPage], the page has the room it would take: its [bar] height, and the navigation bar [under] it
- * when nothing's playing. In the page it's a little narrower, so no shorter, and it never goes back and forth.
- * Null until the bar is laid out, and the page with it, which can be after the first frame: it waits, rather than move.
+ * Whether the bar goes in the page: pinned at the bottom, it would leave the [page] under a third of the [window],
+ * and the page has room for all of it. While it's [inPage], the page has the room it would take: its [bar] height,
+ * and the navigation bar [under] it when nothing's playing. It's as tall in both places, so the two agree and it
+ * never goes back and forth. Pinned, a page with no room at all may have less than none, so it stays where it can
+ * be tapped. Null until the bar is laid out, which can be after the first frame: it waits, rather than move.
  */
-internal fun fixBarInPage(page: Int, window: Int, bar: Int, under: Int, inPage: Boolean): Boolean? =
-    if (bar == 0) null else (if (inPage) page - bar - under else page) * 3 < window
+internal fun fixBarInPage(page: Int, window: Int, bar: Int, under: Int, inPage: Boolean): Boolean? = when {
+    bar == 0 -> null
+    inPage -> page >= bar && (page - bar - under) * 3 < window
+    else -> page > 0 && page * 3 < window
+}
 
-/** The place of the bar of things to fix; [underFixBar] when it sits on the navigation bar. */
+/**
+ * The place of the bar of things to fix, which is [shown] while there's something to fix, over the bar of what's
+ * [playing] if there is one. Fixed with the remote on it, it goes, and the remote goes [next] rather than nowhere.
+ */
 @Composable
-internal fun rememberFixBarPlace(underFixBar: Boolean): FixBarPlace {
-    val place = remember { FixBarPlace() }
+internal fun rememberFixBarPlace(shown: Boolean, playing: Boolean, next: FocusRequester): FixBarPlace {
+    val place = remember { FixBarPlace(playing) }
+    place.playing.targetState = playing
     val window = LocalWindowInfo.current.containerSize.height
-    val under = if (underFixBar) WindowInsets.navigationBars.getBottom(LocalDensity.current) else 0
+    val under = if (playing) 0 else WindowInsets.navigationBars.getBottom(LocalDensity.current)
     LaunchedEffect(place, window, under) {
-        snapshotFlow { fixBarInPage(place.room, window, place.height, under, place.inPage) }
+        // While what's playing comes or goes, the page's room is neither one nor the other, so it waits for it to settle.
+        snapshotFlow { if (place.playing.isIdle) fixBarInPage(place.room, window, place.height, under, place.roomInPage) else null }
             .filterNotNull()
             .collect(place::move)
     }
     // After the move is drawn, so the bar the remote was on is gone and the one it goes to is there.
     LaunchedEffect(place, place.inPage) { place.carryFocus() }
+    val leaving = !shown && place.focused
+    LaunchedEffect(leaving) { if (leaving) next.requestFocus() }
     return place
 }
 
