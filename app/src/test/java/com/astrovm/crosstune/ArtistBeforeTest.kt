@@ -108,6 +108,15 @@ class ArtistBeforeTest {
         assertFalse(SongNames.saysInstrumental("Band & B - Instrumental", "BandVEVO"))
         assertTrue(SongNames.saysInstrumental("Band - Instrumental - Instrumental", "Band"))
         assertTrue(SongNames.saysInstrumental("Song - Instrumental", "Band"))
+        // The title is read as the artist's name is: a sign NFKC writes in letters is a space on both sides.
+        assertFalse(SongNames.saysInstrumental("℃-ute - Instrumental", "℃-ute"))
+        assertFalse(SongNames.saysInstrumental("AB™ - Instrumental", "AB™"))
+        assertTrue(SongNames.saysInstrumental("Song™ - Instrumental", "AB™"))
+        assertTrue(SongNames.saysInstrumental("Song™ （Ｉｎｓｔ）", "AB"))
+        // A letter in a circle or a box is no sign: it says the tag as the plain letter does.
+        assertTrue(SongNames.saysInstrumental("Song (ⓘⓝⓢⓣⓡⓤⓜⓔⓝⓣⓐⓛ)", "AB"))
+        assertTrue(SongNames.saysInstrumental("Song (🄸🄽🅂🅃)", "AB"))
+        assertTrue(SongNames.saysInstrumental("Song (Ⓘnst.)", "AB"))
         // A singer named where a tag starts, though a name before it ended there: "feat [" is one, "[x Instrumental" another.
         assertFalse(SongNames.saysInstrumental("Song feat [x Instrumental]", ""))
         assertTrue(SongNames.saysInstrumental("Song feat. A [Instrumental]", ""))

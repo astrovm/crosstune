@@ -13,6 +13,30 @@ import java.util.zip.GZIPInputStream
 @RunWith(RobolectricTestRunner::class)
 class SongNamesEdgesTest {
 
+    /** A sign that normalize drops and NFKC would read as letters is a space, and nothing else is: wide letters are narrow ones. */
+    @Test
+    fun aNameReadsASignNormalizeDropsAsASpace() {
+        assertEquals("Song Title", SongNames.narrowName("Song™Title"))
+        assertEquals(" -ute 5 ", SongNames.narrowName("℃-ute 5㎏"))
+        // A currency sign NFKC writes in letters is one too, though it isn't a symbol as "™" is.
+        assertEquals("Band ", SongNames.narrowName("Band₨"))
+        // A sign that has no letters in it is left as it is, and so is a mark, a space or a sign between names.
+        assertEquals("A❤B & C", SongNames.narrowName("A❤B & C"))
+        assertEquals("Café", SongNames.narrowName("Café"))
+        // Letters and digits written another way are read as the plain ones, even past the first 65,536.
+        assertEquals("112 fi A", SongNames.narrowName("１１２ ﬁ 𝐀"))
+        // So is a letter in a circle or a box, though normalize drops it as it does a sign.
+        assertEquals("Song (inst) A", SongNames.narrowName("Song (ⓘⓝⓢⓣ) 🄰"))
+    }
+
+    /** A title's "6 ft. Under" is a height, but a credit has none: its guest is cut after a number too. */
+    @Test
+    fun aCreditsGuestIsCutAfterANumber() {
+        assertEquals("112", SongNames.withoutGuests("112 feat. Guest"))
+        assertEquals("Blink-182", SongNames.withoutGuests("Blink-182 ft. Guest"))
+        assertEquals("Band", SongNames.withoutGuests("Band (feat. Guest)"))
+    }
+
     @Test
     fun recordingNotesUseEveryTitleDelimiterWithoutLosingTheName() {
         val tags = listOf("(Live)", "[Live]", "【Live】", "「Live」", "〔Live〕", "（Live）", "［Live］", " - Live", " – Live", " — Live")
@@ -293,6 +317,19 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    fun aNameOfMarksOnlyIsTheSameOnlyAsTheSameMarks() {
+        assertTrue(SongNames.same("♪♪♪", "♪♪♪ "))
+        assertTrue(SongNames.same("♪♪♪", "♪♪♪ - Remastered"))
+        assertFalse(SongNames.same("♪♪♪", "♪"))
+        assertFalse(SongNames.same("♪♪♪", "♪ - Remastered"))
+        assertFalse(SongNames.same("♪", "★"))
+        assertFalse(SongNames.same("♪♪♪", ""))
+        // Its version too: a remix of ♪ is not one of ★.
+        assertTrue(SongNames.sameVersion("♪ (Remix)", "♪ (2022 Remix)"))
+        assertFalse(SongNames.sameVersion("♪ (Remix)", "★ (2022 Remix)"))
+    }
+
+    @Test
     fun aCreditHoldingAnotherIsTheSameArtistFromEitherSide() {
         assertTrue(SongNames.sameArtist("Randy Nota Loca", "Randy"))
         assertTrue(SongNames.sameArtist("Randy", "Randy Nota Loca"))
@@ -561,6 +598,16 @@ class SongNamesEdgesTest {
         assertFalse(SongNames.leadInside("Corvo Lantern", "!!!, Corvo"))
         assertFalse(SongNames.leadInside("!!!, Corvo", "Corvo Lantern"))
         assertTrue(SongNames.leadInside("Corvo", "!!!, Corvo"))
+        // So does a first name of signs that read as letters only when narrowed, as "™", on either side.
+        assertFalse(SongNames.leadInside("Corvo", "™, Corvo Lantern"))
+        assertFalse(SongNames.leadInside("™ & Corvo Lantern", "Corvo"))
+        assertFalse(SongNames.leadInside("Corvo", "™ ℃, Corvo Lantern"))
+        assertTrue(SongNames.leadInside("Corvo", "Corvo™ Lantern"))
+        // A sign anywhere else reads as a space, as in the credit's names: it still splits off an "and" or an article.
+        assertTrue(SongNames.leadInside("Corvo Star", "Corvo™and Lantern"))
+        assertTrue(SongNames.leadInside("Corvo", "™The Corvo Lantern"))
+        // A sign beside a word is no name of signs alone: "The ™" is a first name, as "The" is.
+        assertTrue(SongNames.leadInside("The ™, Corvo Lantern", "Corvo Lantern Star"))
         // A guest counts by its whole name only (Issue #1355).
         assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band feat. Corvo"))
         assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band (feat. Corvo)"))
