@@ -781,27 +781,34 @@ internal class ExactMatcher(
     }
 
     /**
-     * Which of Deezer's [albums] by the name are looked up on TIDAL, the likeliest first: Deezer's order, but when the
-     * link's album says its kind of release or how many songs it has, those of its kind first, an album's when it doesn't
-     * say, then those with as many songs, or the nearest; and the link's edition first among albums of one shape, when it
-     * says which, see [editionFirst]. A single of the album's title with as many songs isn't the album.
+     * Which of Deezer's [albums] by the name are looked up on TIDAL, the likeliest first: Deezer's order, but those of the
+     * link's kind first when it says it's a single or an EP; and those of an album's kind by how near their song count is
+     * to the link's, when it's known, see [nearestAlbums]; then the link's edition first among albums of one shape, when it
+     * says which, see [editionFirst]. Services name kinds apart, as Apple calls an EP without " - EP" in its name an album,
+     * so a link that says album doesn't move an album ahead of a single or an EP listed before it.
      */
     private fun tidalCandidates(albums: List<JSONObject>, metadata: MusicMetadata): List<JSONObject> {
+        val kind = metadata.releaseType?.takeUnless(::albumLike)
+        val ofKind = if (kind == null) albums else albums.sortedBy { it.optString("record_type") != kind }
         val songs = songCount(metadata)
-        if (songs == null && metadata.releaseType == null) return editionFirst(albums, metadata.explicit).take(TIDAL_CODES)
-        val kind = releaseKind(metadata.releaseType ?: "album")
-        val nearest = albums.sortedWith(compareBy({ releaseKind(it.optString("record_type")) != kind }, { if (songs == null) 0 else abs(it.optInt("nb_tracks") - songs) }))
+        val nearest = if (songs == null) ofKind else nearestAlbums(ofKind, songs)
         return editionFirst(nearest, metadata.explicit).take(TIDAL_CODES)
+    }
+
+    /** [albums] with those of an album's kind put by how near their song count is to [songs], each in one's place, so none moves past a single or an EP. */
+    private fun nearestAlbums(albums: List<JSONObject>, songs: Int): List<JSONObject> {
+        val nearest = albums.filter { albumLike(it.optString("record_type")) }.sortedBy { abs(it.optInt("nb_tracks") - songs) }.iterator()
+        return albums.map { if (albumLike(it.optString("record_type"))) nearest.next() else it }
     }
 
     /** How many songs the link's album has: what its page or answer says, else what its service says or lists. */
     private fun songCount(metadata: MusicMetadata): Int? = metadata.statedSongs ?: metadata.trackCount ?: metadata.tracks.size.takeIf { it > 0 }
 
     /**
-     * A kind of release as Deezer names them, with a compilation of an album's kind: Apple calls its compilations albums,
-     * so only a single and an EP stand apart from an album.
+     * Whether a kind of release, as Deezer names them, is an album's: an album, a compilation, or one it doesn't name. Apple
+     * calls its compilations albums, so only a single and an EP stand apart.
      */
-    private fun releaseKind(type: String): String = type.takeIf { it == "single" || it == "ep" } ?: "album"
+    private fun albumLike(type: String): Boolean = type != "single" && type != "ep"
 
     /** TIDAL's album under the barcode [upc] that's the album by its name and artist: of the link's edition first, then the most played. */
     private suspend fun albumOnTidal(metadata: MusicMetadata, upc: String): JSONObject? =

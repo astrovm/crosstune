@@ -475,6 +475,37 @@ class AlbumEditionTest {
     }
 
     @Test
+    fun eachKindOfReleaseAgainstEachOther() {
+        // Made up: Deezer lists a 12-song release of one kind, then a 5-song one of another, and the link has 5 songs. Only a
+        // single or an EP link moves its own kind ahead; between two of an album's kind, the song count decides.
+        val kinds = listOf("album", "compile", "single", "ep")
+        val albumLike = setOf("album", "compile")
+        for (first in kinds) for (second in kinds - first) for (link in kinds + listOf(null)) {
+            eachOnTidal("""{"id":1,"record_type":"$first","nb_tracks":12}""", """{"id":2,"record_type":"$second","nb_tracks":5}""")
+            val album = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM, statedSongs = 5, releaseType = link)
+            val expected = when {
+                link == second && link !in albumLike -> 2
+                first in albumLike && second in albumLike -> 2
+                else -> 1
+            }
+            assertEquals("$first then $second for a link of kind $link", ExactMatcher.Match.Found("https://tidal.com/browse/album/$expected"),
+                runBlocking { ExactMatcher(fake.client(), "US").lookFor(MusicService.TIDAL, album) })
+        }
+    }
+
+    @Test
+    fun anAlbumLinkKeepsDeezersOrderAcrossKindsAsServicesNameKindsApart() {
+        // Made up: an Apple link to a 5-song EP whose name doesn't end in " - EP", so it reads as an album; Deezer lists the
+        // 5-song EP, then a 12-song album of the name. Only a link that says it's a single or an EP moves one kind ahead.
+        eachOnTidal("""{"id":1,"record_type":"ep","nb_tracks":5}""", """{"id":2,"nb_tracks":12}""")
+        val ep = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM, trackCount = 5, releaseType = "album")
+        fun onTidal(album: MusicMetadata) = runBlocking { ExactMatcher(fake.client(), "US").lookFor(MusicService.TIDAL, album) }
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(ep))
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(ep.copy(releaseType = null)))
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(ep.copy(releaseType = "compile")))
+    }
+
+    @Test
     fun aSpotifyAlbumIsRememberedAlikeWhenItsSongsDontLoad() {
         // Its page doesn't say how many songs it has, and its embed page lists 14 that don't all say whether they're
         // explicit, so it says no edition. The next time the embed page lists none and TIDAL and Deezer are offline: the
