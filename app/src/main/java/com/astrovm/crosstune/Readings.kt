@@ -244,7 +244,8 @@ internal object Readings {
      * The word [at] before か and the words [after] いつも or いつか decide what to keep. A person or question word
      * can stand on its own before か, so どいつ is more plausible there. With an ordinary noun, it looks more like
      * the corner unless the first predicate asks something. A turn followed by a question か belongs to the corner.
-     * Leave an unclear いつか intact rather than taking its いつ to make どいつ.
+     * Keep the corner before いつか with an ordinary owner and no asking clue. Otherwise leave the dictionary's
+     * split rather than taking いつ from いつか to make どいつ.
      */
     private fun List<Piece>.cornerChoice(at: Int, rest: String, after: List<Piece>): CornerChoice {
         val before = get(at)
@@ -260,7 +261,7 @@ internal object Readings {
         val asks = clause.hasCornerAskingClue(first, personOrQuestion)
         return when {
             turns && (!asks || clause.hasQuestionAfterTurn(first)) -> CornerChoice.CORNER
-            rest == "か" -> CornerChoice.DICTIONARY
+            rest == "か" -> if (personOrQuestion || asks) CornerChoice.DICTIONARY else CornerChoice.CORNER
             asks || personOrQuestion -> CornerChoice.QUESTION
             else -> CornerChoice.CORNER
         }
@@ -268,40 +269,36 @@ internal object Readings {
 
     private fun Piece.canAskWhose(): Boolean {
         if (subkind == "代名詞" || surface in QUESTION_WORDS || surface in PERSON_WORDS) return true
+        // The dictionary sometimes keeps the suffix with the person, as in 母さん. A quantity like たくさん is not a person.
+        if (subkind != "副詞可能" && PERSON_ENDINGS.any(surface::endsWith)) return true
         return subkind == "固有名詞" && tokenizer.knownWord(surface)?.partOfSpeechLevel3 == "人名"
     }
 
     private val PERSON_WORDS = setOf(
         "人", "子", "親", "父", "母", "兄", "姉", "弟", "妹", "祖父", "祖母", "息子", "娘", "友", "友達", "友人",
-        "先生", "先輩", "後輩", "彼氏", "彼女", "恋人", "さん", "ちゃん", "くん", "様"
+        "先生", "先輩", "後輩", "彼氏", "彼女", "恋人", "様", "兄貴", "姉貴", "友だち", "ともだち", "少年", "少女",
+        "男", "女", "仲間", "家族"
     )
+    private val PERSON_ENDINGS = listOf("さん", "ちゃん", "くん")
 
     /** A later asking verb can take up a question about someone's things. For an ordinary noun, it must come
      * first and must not already have its own object, as 聞く does in 人に道を聞く. */
     private fun List<Piece>.hasCornerAskingClue(first: Int, personOrQuestion: Boolean): Boolean =
-        if (personOrQuestion) indices.any { cornerAsksAt(it) }
-        else cornerAsksAt(first) && take(first).none { it.surface == "を" }
+        if (personOrQuestion) any { it.isCornerAskingPredicate }
+        else getOrNull(first)?.isCornerAskingPredicate == true && take(first).none { it.surface == "を" }
 
-    private fun List<Piece>.cornerAsksAt(at: Int): Boolean {
-        val piece = getOrNull(at) ?: return false
-        if (piece.kind !in INFLECTED || piece.base !in QUESTION_PREDICATES) return false
-        if (piece.base != "知れる") return true
-        // かも知れない means "might". In 計り知れない, 知れる is the end of another verb.
-        val before = getOrNull(at - 1)
-        val may = before?.surface == "かも" || (before?.surface == "も" && getOrNull(at - 2)?.surface == "か")
-        return !may && before?.kind != "動詞"
-    }
+    private val Piece.isCornerAskingPredicate get() = kind in INFLECTED && base in QUESTION_PREDICATES
 
     /** The asking verb belongs to the question about the turn, not to the か before どいつ. */
     private fun List<Piece>.hasQuestionAfterTurn(turn: Int): Boolean {
-        val after = asSequence().drop(turn + 1).dropWhile { it.kind == "助動詞" }.take(2).toList()
+        val after = asSequence().drop(turn + 1).dropWhile { it.kind == "助動詞" || it.surface in setOf("の", "ん") }.take(2).toList()
         return after.firstOrNull()?.surface == "か" && after.getOrNull(1)?.surface != "も"
     }
 
     private val CORNER_TURNS = setOf("曲がる", "まがる", "曲る", "回る", "まわる")
     private val QUESTION_PREDICATES = setOf(
         "聞く", "訊く", "きく", "尋ねる", "訊ねる", "たずねる", "問う", "知る", "しる", "分かる", "わかる", "解る", "判る",
-        "確かめる", "疑う", "迷う", "調べる", "聞ける", "問える", "知れる"
+        "確かめる", "疑う", "迷う", "調べる", "聞ける", "問える"
     )
 
     /** What [surface] adds to どいつ after [last], どい or ど, when its start finishes the word: つら gives ら. Null when it doesn't. */

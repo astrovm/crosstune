@@ -739,7 +739,15 @@ class ReadingsTest {
         "君のかどいつか" to ("kimi no ka do itsuka" to "君=君|の=の|か=か|ど=ど|いつか=いつか"),
         "君のかどいつか見た" to ("kimi no ka do itsuka mita" to "君=君|の=の|か=か|ど=ど|いつか=いつか|見た=見る"),
         "誰のかどいつか分かる" to ("dare no ka do itsuka wakaru" to "誰=誰|の=の|か=か|ど=ど|いつか=いつか|分かる=分かる"),
-        "これは君のかどいつか聞く" to ("kore wa kimi no ka do itsuka kiku" to "これ=これ|は=は|君=君|の=の|か=か|ど=ど|いつか=いつか|聞く=聞く")
+        "これは君のかどいつか聞く" to ("kore wa kimi no ka do itsuka kiku" to "これ=これ|は=は|君=君|の=の|か=か|ど=ど|いつか=いつか|聞く=聞く"),
+        "駅のかどいつか聞く" to ("eki no ka do itsuka kiku" to "駅=駅|の=の|か=か|ど=ど|いつか=いつか|聞く=聞く")
+    ))
+
+    @Test
+    fun aPlainNounKeepsTheCornerBeforeItsukaEvenWithoutATurn() = assertReadsInBothModes(listOf(
+        "駅のかどいつか" to ("eki no kado itsuka" to "駅=駅|の=の|かど=かど|いつか=いつか"),
+        "駅のかどいつか暗い" to ("eki no kado itsuka kurai" to "駅=駅|の=の|かど=かど|いつか=いつか|暗い=暗い"),
+        "机のかどいつか痛い" to ("tsukue no kado itsuka itai" to "机=机|の=の|かど=かど|いつか=いつか|痛い=痛い")
     ))
 
     @Test
@@ -807,7 +815,7 @@ class ReadingsTest {
             "机=机|の=の|かど=かど|いつも=いつも|痛い=痛い|かも=かも|知れない=知れる"),
         "駅のかどいつもか も知れない" to ("eki no kado itsumo ka mo shirenai" to
             "駅=駅|の=の|かど=かど|いつも=いつも|か=か|も=も|知れない=知れる"),
-        // A human owner can use a later asking clue, so かも must rule 知れる out.
+        // A human owner can use a later asking clue, but 知れる is not one.
         "君のかどいつも曲がるかも知れない" to ("kimi no kado itsumo magaru kamo shirenai" to
             "君=君|の=の|かど=かど|いつも=いつも|曲がる=曲がる|かも=かも|知れない=知れる")
     ))
@@ -829,6 +837,20 @@ class ReadingsTest {
     }
 
     @Test
+    fun shireNaiDoesNotMakeAnAskingClueOnItsOwn() = assertReadsInBothModes(listOf(
+        "駅のかどいつも得体の知れない" to ("eki no kado itsumo etai no shirenai" to
+            "駅=駅|の=の|かど=かど|いつも=いつも|得体=得体|の=の|知れない=知れる"),
+        "駅のかどいつも数知れない人" to ("eki no kado itsumo suu shirenai hito" to
+            "駅=駅|の=の|かど=かど|いつも=いつも|数=数|知れない=知れる|人=人"),
+        "駅のかどいつも名も知れない" to ("eki no kado itsumo na mo shirenai" to
+            "駅=駅|の=の|かど=かど|いつも=いつも|名=名|も=も|知れない=知れる"),
+        "駅のかどいつも気が知れない" to ("eki no kado itsumo ki ga shirenai" to
+            "駅=駅|の=の|かど=かど|いつも=いつも|気=気|が=が|知れない=知れる"),
+        "駅のかどいつも知れない" to ("eki no kado itsumo shirenai" to
+            "駅=駅|の=の|かど=かど|いつも=いつも|知れない=知れる")
+    ))
+
+    @Test
     fun potentialAskingVerbsKeepTheQuestionParticle() = assertReadsInBothModes(listOf(
         "兄のかどいつも聞けない" to ("ani no ka doitsu mo kikenai" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|聞けない=聞ける"),
         "兄のかどいつも怖くて聞けない" to ("ani no ka doitsu mo kowakute kikenai" to
@@ -836,6 +858,7 @@ class ReadingsTest {
         // IPADIC gives 訊け the base 訊く, unlike 聞ける.
         "兄のかどいつも訊けない" to ("ani no ka doitsu mo kike nai" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|訊け=訊く|ない=ない"),
         "兄のかどいつも問えない" to ("ani no ka doitsu mo toenai" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|問えない=問える"),
+        // 兄 keeps the question without 知れる supplying an asking clue.
         "兄のかどいつも知れない" to ("ani no ka doitsu mo shirenai" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|知れない=知れる")
     ))
 
@@ -860,6 +883,23 @@ class ReadingsTest {
     ))
 
     @Test
+    fun commonWordsForPeopleCanOwnWhatTheQuestionAsksAbout() = assertReadsInBothModes(listOf(
+        "父さん" to "toosan", "母さん" to "kaasan", "お父さん" to "otoosan", "お母さん" to "okaasan",
+        "兄貴" to "aniki", "姉貴" to "aneki", "友だち" to "tomodachi", "ともだち" to "tomodachi",
+        "少年" to "shoonen", "少女" to "shoojo", "男" to "otoko", "女" to "onna", "仲間" to "nakama", "家族" to "kazoku"
+    ).map { (owner, romaji) ->
+        "${owner}のかどいつも" to ("$romaji no ka doitsu mo" to "$owner=$owner|の=の|か=か|どいつ=どいつ|も=も")
+    })
+
+    @Test
+    fun aPersonEndingCountsEvenWhenTheDictionaryJoinsItToTheWord() = assertReadsInBothModes(listOf(
+        "おじさんのかどいつも" to ("ojisan no ka doitsu mo" to "おじさん=おじさん|の=の|か=か|どいつ=どいつ|も=も"),
+        "赤ちゃんのかどいつも" to ("akachan no ka doitsu mo" to "赤ちゃん=赤ちゃん|の=の|か=か|どいつ=どいつ|も=も"),
+        "太郎くんのかどいつも" to ("tarookun no ka doitsu mo" to "太郎くん=太郎|の=の|か=か|どいつ=どいつ|も=も"),
+        "たくさんのかどいつも" to ("takusan no kado itsumo" to "たくさん=たくさん|の=の|かど=かど|いつも=いつも")
+    ))
+
+    @Test
     fun askingWhetherSomeoneTurnsStillPointsToTheCorner() = assertReadsInBothModes(listOf(
         "駅のかどいつも曲がるか聞く" to ("eki no kado itsumo magaru ka kiku" to "駅=駅|の=の|かど=かど|いつも=いつも|曲がる=曲がる|か=か|聞く=聞く"),
         "誰のかどいつも曲がるか知らない" to ("dare no kado itsumo magaru ka shiranai" to
@@ -869,6 +909,16 @@ class ReadingsTest {
         // A space can split かも, but it still does not turn the verb before it into a question.
         "君のかどいつも曲がるか も知れないけど聞く" to ("kimi no ka doitsu mo magaru ka mo shirenaikedo kiku" to
             "君=君|の=の|か=か|どいつ=どいつ|も=も|曲がる=曲がる|か=か|も=も|知れないけど=知れる|聞く=聞く")
+    ))
+
+    @Test
+    fun anExplanatoryEndingAfterATurnCanStillLeadIntoItsQuestion() = assertReadsInBothModes(listOf(
+        "誰のかどいつも曲がるのか知らない" to ("dare no kado itsumo magaru no ka shiranai" to
+            "誰=誰|の=の|かど=かど|いつも=いつも|曲がる=曲がる|の=の|か=か|知らない=知る"),
+        "誰のかどいつも曲がるんだか知らない" to ("dare no kado itsumo magaru nda ka shiranai" to
+            "誰=誰|の=の|かど=かど|いつも=いつも|曲がる=曲がる|んだ=ん|か=か|知らない=知る"),
+        "誰のかどいつも曲がったのか知らない" to ("dare no kado itsumo magatta no ka shiranai" to
+            "誰=誰|の=の|かど=かど|いつも=いつも|曲がった=曲がる|の=の|か=か|知らない=知る")
     ))
 
     @Test
