@@ -27,7 +27,11 @@ internal class YouTubeMusicAdEnd {
 
     val sawReset: Boolean get() = end?.first != null
 
-    fun waitsFor(item: Item): Boolean = sawReset && end?.next == item
+    fun waitsFor(item: Item): Boolean = sawReset && end?.next == identified(item)
+
+    /** An unknown queue ID does not erase the last known ID for the same title and artist. */
+    private fun identified(item: Item): Item =
+        if (item.queueId == null) item.copy(queueId = last?.item?.takeIf { it.sameTrack(item) }?.queueId) else item
 
     /**
      * Records the current getter, including on a late callback. [clock] is null for a pause or
@@ -36,8 +40,7 @@ internal class YouTubeMusicAdEnd {
      */
     fun heard(item: Item, clock: PlaybackClock?, at: Long, elapsed: Long): Item? {
         val previous = last?.takeIf { it.item.sameTrack(item) }
-        // An unknown queue ID does not erase the last known ID for the same title and artist.
-        val identified = if (item.queueId == null) item.copy(queueId = previous?.item?.queueId) else item
+        val identified = identified(item)
         last = Report(identified, clock)
         if (previous == null || clock == null) {
             reset = null

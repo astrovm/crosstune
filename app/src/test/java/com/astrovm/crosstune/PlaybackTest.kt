@@ -2201,6 +2201,21 @@ class PlaybackTest {
     }
 
     @Test
+    fun aSongLoadingInNoQueueItemAsItsAdEndsWaitsAtItsStart() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW - 20_000, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 26)
+        music.says("Faded", "Alan Walker", 212_532)
+        music.isAt(PlaybackState.STATE_BUFFERING, NOW + 160, MediaSession.QueueItem.UNKNOWN_ID.toLong(), position = 40, afterMs = 160)
+        assertTrue(seen.now().ad)
+        assertEquals(PlaybackClock(0, NOW + 160, playing = false), seen.now().clock)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW + 500, 26)
+        assertFalse(seen.now().ad)
+        assertEquals(NOW + 500, seen.now().clock.startedAt())
+    }
+
+    @Test
     fun threeAdEndsRetimingAFollowerThatMissesEachLength() {
         allow()
         val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW, item = 26)

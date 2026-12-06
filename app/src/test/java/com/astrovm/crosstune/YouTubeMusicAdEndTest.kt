@@ -154,6 +154,9 @@ class YouTubeMusicAdEndTest {
         val history = pendingRestart()
         assertNull(history.heard(item(40_000).copy(queueId = null), PlaybackClock(0, 30_250), 30_250, 30_250))
         assertTrue(history.waitsFor(item(40_000)))
+        // Asked of that state as it loads, it's the same wait; another song in no item isn't.
+        assertTrue(history.waitsFor(item(40_000).copy(queueId = null)))
+        assertFalse(history.waitsFor(item(40_000).copy(title = "Other title", queueId = null)))
         assertEquals(item(20_000), history.heard(item(40_000), PlaybackClock(0, 30_500), 30_500, 30_500))
         assertFalse(history.waitsFor(item(40_000)))
     }
