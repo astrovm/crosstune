@@ -881,24 +881,24 @@ internal class ExactMatcher(
      * over one that answered sooner. One that fails, as TIDAL failing for one code, is passed over for the next;
      * but then none found is no answer, as the one that failed may have been it. Deezer without the thing asked,
      * as an album taken down, is none for that one; Deezer busy fails the rest, as it would fail them too.
-     * One that [rank] puts above 0 is passed over for a later one of the same [shape] next to it that it puts lower; of
-     * those it puts alike, the likeliest wins. One at [RANK_IF_NONE_FAILED] is taken only when none before it failed, nor
+     * The first one found sets the [shape] looked at: a later one of that shape, wherever it's listed, wins over it when
+     * [rank] puts it lower, as the link's edition over the other one; of those it puts alike, the likeliest. One of another
+     * shape after it isn't waited for. One at [RANK_IF_NONE_FAILED] is taken only when none waited for failed, nor
      * [failed] before them all, as that may have been the better one.
      */
     private suspend fun <T, R : Any> firstFound(
         candidates: List<T>, shape: (T) -> Any, rank: (R) -> Int, failed: Throwable?, find: suspend (T) -> R?
     ): R? = coroutineScope {
         val tries = candidates.map { candidate -> async { tried { find(candidate) } } }
-        // Each candidate's place: how often the shape changed before it.
-        val places = candidates.zipWithNext { a, b -> shape(a) != shape(b) }.runningFold(0) { place, changed -> if (changed) place + 1 else place }
-        val finds = Finds(places, rank).apply { failure = failed }
+        val finds = Finds(candidates.map(shape), rank).apply { failure = failed }
         try {
             for ((index, tried) in tries.withIndex()) {
+                if (finds.passesOver(index)) continue
                 val answer = tried.await()
                 val error = answer.exceptionOrNull()
                 if (error is DeezerError && error.busy) throw error
                 finds.add(index, answer)
-                finds.settled(index)?.let { return@coroutineScope it }
+                finds.settled(index + 1)?.let { return@coroutineScope it }
             }
             finds.failure?.let { throw it }
             null
@@ -908,27 +908,24 @@ internal class ExactMatcher(
         }
     }
 
-    /**
-     * What [firstFound] has so far: the first failure, and the best found, which stands by its candidate's place in
-     * [places], then by its [rank].
-     */
-    private class Finds<R : Any>(private val places: List<Int>, private val rank: (R) -> Int) {
+    /** What [firstFound] has so far: the first failure, and the best found, of the [shapes] of the first found, by its [rank]. */
+    private class Finds<R : Any>(private val shapes: List<Any>, private val rank: (R) -> Int) {
         var failure: Throwable? = null
         private var best: IndexedValue<R>? = null
 
-        private fun standing(found: IndexedValue<R>) = places[found.index] * RANKS + rank(found.value)
+        /** Whether the one at [index] is of another shape than the one found, so it isn't waited for. */
+        fun passesOver(index: Int): Boolean = best?.let { shapes[it.index] != shapes[index] } == true
 
         fun add(index: Int, answer: Result<R?>) {
             failure = failure ?: answer.exceptionOrNull()
             val found = answer.getOrNull()?.let { IndexedValue(index, it) } ?: return
-            if (best?.let { standing(found) < standing(it) } != false) best = found
+            if (best?.let { rank(found.value) < rank(it.value) } != false) best = found
         }
 
-        /** The best, once none asked after the one at [index] can stand lower; else none yet. It fails when one that failed may have been better. */
-        fun settled(index: Int): R? {
+        /** The best, once it's what [rank] puts first or none of its shape is left from [next] on; else none yet. It fails when one that failed may have been better. */
+        fun settled(next: Int): R? {
             val chosen = best ?: return null
-            val next = places.getOrNull(index + 1)
-            if (next != null && next * RANKS < standing(chosen)) return null
+            if (rank(chosen.value) > 0 && shapes[chosen.index] in shapes.drop(next)) return null
             failure?.takeIf { rank(chosen.value) >= RANK_IF_NONE_FAILED }?.let { throw it }
             return chosen.value
         }
@@ -2931,9 +2928,6 @@ internal class ExactMatcher(
 
         /** What [firstFound] takes only when none failed: TIDAL's album of the other edition, see [editionRank]. */
         private const val RANK_IF_NONE_FAILED = 2
-
-        /** How many ranks there are, see [editionRank]. */
-        private const val RANKS = RANK_IF_NONE_FAILED + 1
 
         /** A lookup of TIDAL's codes makes its last call one of this many parts of the lookup's time before its limit. */
         const val LAST_CALL_PARTS = 10

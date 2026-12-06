@@ -355,6 +355,28 @@ class AlbumEditionTest {
     }
 
     @Test
+    fun theLinksEditionOfTheFirstFoundShapeIsLookedForPastAnotherShape() {
+        // Made up: Deezer lists an explicit 14-song DAMN., a 35-song deluxe, then a clean 14-song one, and TIDAL has each as
+        // that edition. A clean link, whose own barcode TIDAL has only the explicit edition under, opens the clean one.
+        val tidal = mapOf("own" to tidalAlbums("""{"id":9,"explicit":true}"""), "1" to tidalAlbums("""{"id":1,"explicit":true}"""),
+            "2" to tidalAlbums("""{"id":2,"explicit":false}"""), "3" to tidalAlbums("""{"id":3,"explicit":false}"""))
+        fake.handler = { request ->
+            val url = request.url
+            FakeSpotify.html(request, when {
+                url.encodedPath == "/search/album" -> deezerAlbums(
+                    """{"id":1,"explicit_lyrics":true}""", """{"id":2,"nb_tracks":35,"explicit_lyrics":false}""", """{"id":3,"explicit_lyrics":false}"""
+                )
+                url.encodedPath.startsWith("/album/") -> """{"upc":"${url.encodedPath.removePrefix("/album/")}"}"""
+                else -> tidal.getValue(checkNotNull(url.queryParameter("upc")))
+            })
+        }
+        val clean = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM, explicit = false)
+        fun onTidal(album: MusicMetadata) = runBlocking { ExactMatcher(fake.client(), "US").lookFor(MusicService.TIDAL, album) }
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/3"), onTidal(clean.copy(upc = "own")))
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/3"), onTidal(clean))
+    }
+
+    @Test
     fun onlyTidalRemembersAnAlbumsEditionsApart() {
         val cache = LookupCache(folder.newFile(), Dispatchers.Unconfined)
         val matcher = ExactMatcher(fake.client(), "US", cache = cache)
