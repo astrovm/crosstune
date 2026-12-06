@@ -3945,6 +3945,30 @@ class ListeningTest {
     }
 
     @Test
+    fun aVideoLinedUpOnlyByAGuessIsOfferedTheTimingOnceListeningGivesUp() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        // The first hearing gives a guess of how far the video is ahead; the next ones don't agree with it or each other.
+        for ((index, lead) in listOf(10_000L, 3_000L, 7_000L, 1_000L, 9_000L).withIndex()) {
+            composeRule.runOnIdle {
+                val position = 2_000L + index * 10_000
+                phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(position + lead, SystemClock.elapsedRealtime()))
+                hearing.song("Demo", position / 1000.0)
+            }
+            waitUntil(TIMEOUT_MS) { hearing.listens == index + 2 || !controllerModel().uiState.listeningAlong }
+            // Not while it's lined up by ear.
+            if (controllerModel().uiState.listeningAlong) assertFalse("The timing was offered while the video was being lined up", shown(string(R.string.lyrics_sync_hint)))
+        }
+        waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+        val ui = controllerModel().uiState
+        assertTrue("The clock isn't the guess: ${ui.following}", ui.following?.timingKnown == true)
+        assertTrue("The words aren't taken as off", ui.lyricsOffTake)
+        // Given up with no lead it trusts, the words are offered to put in time by hand.
+        waitForText(string(R.string.lyrics_sync_hint))
+    }
+
+    @Test
     fun aVideoWhoseExtraIsAfterTheSongIsLinedUpWhereItStarts() {
         val hearing = FakeHearing()
         val phone = videoWithWords(hearing)

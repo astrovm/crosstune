@@ -4127,10 +4127,14 @@ internal class MainViewModel(
      */
     private fun needsLead(app: Following) = app.video || found?.timedFor(app.durationMs) == false
 
-    /** Whether [song]'s lines are timed for a recording not as long as the one playing (the app's own, for a video), so likely off, and not put right yet. */
+    /**
+     * Whether [song]'s lines are timed for a recording not as long as the one playing (the app's own, for a video), so likely off, and
+     * not put right yet. Not while Shazam lines them up, a music app's release or a video by itself: once it's done without a lead
+     * it trusts, as a video lined up by a guess from one hearing is, they are, and putting them in time by hand is offered then.
+     */
     private fun timedForAnother(song: MusicMetadata) =
         foundLines.isNotEmpty() && syncPoints.isEmpty() && handGap == null && appLeadMs == null && found?.timedFor(song.lengthMs ?: appFollowing?.durationMs) == false &&
-            !(lining && alongJob?.isActive == true)
+            !((lining || autoCalibrating) && alongJob?.isActive == true)
 
     /** Whether how far [app]'s video is ahead may still be guessed: not lined up yet, by hearings or the singing, and well into its song. */
     private fun mayGuessLead(app: Following) = app.video && appLeadMs == null && shownPoints.isEmpty() && !songMayNotHaveStarted()
