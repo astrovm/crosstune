@@ -5582,6 +5582,9 @@ class ExactMatcherTest {
         linked = codes
         assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/13735"), matcher.lookup(MusicService.TIDAL, love, link = apple).match)
         assertEquals(listOf(link, other, apple, apple), asked)
+        // A matcher given no MusicBrainz knows no codes for the link, so TIDAL's search opens.
+        val alone = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined)
+        assertEquals(ExactMatcher.Match.Missing, alone.lookup(MusicService.TIDAL, love, link = link).match)
     }
 
     @Test
