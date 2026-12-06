@@ -14,6 +14,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -50,7 +51,14 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "w411dp-h891dp-xxhdpi", shadows = [HeldSystemClock::class])
 class FollowsTheSongTest {
 
-    @get:Rule
+    /**
+     * Outside the Compose rule, and before its 15 s idle limit, so a wait that stalls says on what: the
+     * screen's frames, or a machine short of CPU or memory (Issue #1454).
+     */
+    @get:Rule(order = 0)
+    val hangDump = HangDump(afterMs = 10_000)
+
+    @get:Rule(order = 1)
     val compose = createComposeRule()
 
     /** Where the song is, as the music app says. */
@@ -686,6 +694,17 @@ class FollowsTheSongTest {
         settles()
         assertEquals(0, chordLit())
         assertEquals("Walking ".length, litLetters(lines[0].text))
+    }
+
+    @Test
+    fun theWordsOpenOnTheLineBeingSungRatherThanGlideThereFromTheTop() {
+        lyricLines = linesOf("Song", 60)
+        following = pausedAt(158_000)
+        // The screen's clock held from the start: a glide from the top would still be on its first lines.
+        compose.mainClock.autoAdvance = false
+        words()
+        compose.onNode(hasText("Song line 52"), useUnmergedTree = true).assertIsDisplayed()
+        assertFalse(exists("Song line 0"))
     }
 
     @Test
