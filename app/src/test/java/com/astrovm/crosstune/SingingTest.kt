@@ -3010,6 +3010,34 @@ class SingingTest {
     }
 
     @Test
+    fun aCardFromTheFirstRepeatKeepsItsZeroBasedPosition() {
+        lines = listOf("The first morning", "Set a new clock", "Walk by the river", "The first morning")
+        lyricsTimedFor(seconds = null, times = listOf(3, 6, 9, 30))
+        openLyrics()
+        composeRule.runOnIdle { model().toggleSavedLine(0) }
+        val card = SavedLinesStore(prefs()).load().single()
+        assertEquals(0, card.repeat?.index)
+        assertEquals(2, card.repeat?.count)
+        assertEquals(3_000L, card.startMs)
+    }
+
+    @Test
+    fun aLegacyCardUsesDistanceFromItsOriginalTimeWhenRetimed() {
+        lines = listOf("The first morning", "Set a new clock", "Walk by the river", "The first morning")
+        lyricsTimedFor(seconds = null, times = listOf(3, 5, 7, 9))
+        openLyrics()
+        val legacy = SavedLine(lines.first(), title = "Demo", artist = "Band", startMs = 4_000, endMs = 5_000)
+        composeRule.runOnIdle {
+            model().keepAgain(listOf(legacy))
+            assertNull(model().uiState.savedLines.single().repeat)
+            model().nudgeSync(500)
+        }
+        val card = SavedLinesStore(prefs()).load().single()
+        assertEquals(3_500L, card.startMs)
+        assertEquals(0, card.repeat?.index)
+    }
+
+    @Test
     fun pausingDuringTheLastBatchLetsTheReadingRetryOnReplay() {
         MainActivity.uniDicFactory = { _, _ -> null }
         lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る")
@@ -3154,13 +3182,21 @@ class SingingTest {
             waitUntil { model().uiState.learning.lines.first().parts.first().reading == "みょうにち" }
             offerOldWindow.complete(Unit)
             passes(22_100)
+            waitUntil { singing.scoreOffers.size == 2 }
             assertEquals(listOf(!beforeDecoding, true), singing.scoreOffers)
+            val offers = singing.readingOffers
+            assertEquals(if (beforeDecoding) ReadingOffer.DROPPED else ReadingOffer.STARTED, offers[0].outcome)
+            assertEquals(if (slowCancel) ReadingOffer.QUEUED else ReadingOffer.STARTED, offers[1].outcome)
             if (slowCancel) {
                 assertFalse(nextDecoding.isCompleted)
+                assertEquals(1, offers[1].closes)
                 oldDecoder.complete(Unit)
             }
             waitUntil { model().uiState.learning.lines[3].parts.first() == Ruby("明日", "あす", Reader.HEARD) }
             assertEquals(if (beforeDecoding) 0 else 1, singing.stopped)
+            assertEquals(if (slowCancel) 0 else 1, offers[1].originalCalls)
+            assertEquals(if (slowCancel) 1 else 0, offers[1].queuedCalls)
+            waitUntil { offers.all { it.closes == 1 } }
         } finally {
             release.countDown()
             offerOldWindow.complete(Unit)
@@ -3307,6 +3343,8 @@ class SingingTest {
         lyricsTimedFor(seconds = null, times = times, noSungReadings = true)
         val held = CompletableDeferred<Unit>()
         val decoding = CompletableDeferred<Unit>()
+        val nextDecoding = CompletableDeferred<Unit>()
+        val finishNext = CompletableDeferred<Unit>()
         var next: Sung? = null
         singing.answer = { sungAt(times, List(times.size) { 0L }).also { if (singing.hears > 1) next = it } }
         openLyrics()
@@ -3318,6 +3356,10 @@ class SingingTest {
                 decoding.complete(Unit)
                 held.await()
             }
+            if (!silence && texts.any { "を休める" in it }) {
+                nextDecoding.complete(Unit)
+                finishNext.await()
+            }
             for (text in texts) received(text, if (!silence && ("あすの予定" in text || "${other}を休める" in text)) -5f else -30f)
             true
         }
@@ -3325,14 +3367,24 @@ class SingingTest {
             plays(positionMs = 2_000)
             waitUntil { decoding.isCompleted }
             passes(22_100)
+            waitUntil { singing.readingOffers.size == 2 }
             val heard = checkNotNull(next) { "The next capture must not wait for the reading scores" }
             assertTrue(heard.words.any { it.text == lines[3] })
             assertEquals(body, model().uiState.learning.lines[3].parts.first())
+            val offers = singing.readingOffers
+            assertEquals(listOf(ReadingOffer.STARTED, ReadingOffer.QUEUED), offers.map { it.outcome })
+            assertEquals(listOf(0, 1), offers.map { it.closes })
             held.complete(Unit)
+            waitUntil { nextDecoding.isCompleted }
+            assertEquals(listOf(1, 1), offers.map { it.closes })
+            assertEquals(listOf(1, 0), offers.map { it.originalCalls })
+            assertEquals(listOf(0, 1), offers.map { it.queuedCalls })
+            finishNext.complete(Unit)
             waitUntil { model().uiState.learning.lines[3].parts.first() == Ruby("身体", other, Reader.HEARD) }
             assertEquals(Ruby("明日", "あす", Reader.HEARD), model().uiState.learning.lines[0].parts.first())
         } finally {
             held.complete(Unit)
+            finishNext.complete(Unit)
         }
     }
 
@@ -3644,6 +3696,14 @@ class SingingTest {
         var score: ReadingScorer? = null
         var beforeScore: (suspend () -> Unit)? = null
         val scoreOffers: MutableList<Boolean> = CopyOnWriteArrayList()
+        val readingOffers: MutableList<ReadingUse> = CopyOnWriteArrayList()
+
+        class ReadingUse {
+            var outcome: ReadingOffer? = null
+            var closes = 0
+            var originalCalls = 0
+            var queuedCalls = 0
+        }
 
         private var hearingAt = Long.MIN_VALUE
         private var hearingsThen = 0
@@ -3677,7 +3737,18 @@ class SingingTest {
                         throw stop
                     }
                 }
-                scoreOffers += delivery.start(decode, {}, decode) != ReadingOffer.DROPPED
+                val use = ReadingUse()
+                try {
+                    use.outcome = delivery.start(
+                        { wanted -> use.originalCalls++; decode(wanted) },
+                        { use.closes++ },
+                        { wanted -> use.queuedCalls++; decode(wanted) },
+                    )
+                } finally {
+                    if (use.outcome != ReadingOffer.STARTED) use.closes++
+                }
+                readingOffers += use
+                scoreOffers += use.outcome != ReadingOffer.DROPPED
                 sung
             } catch (stop: kotlinx.coroutines.CancellationException) {
                 stopped++

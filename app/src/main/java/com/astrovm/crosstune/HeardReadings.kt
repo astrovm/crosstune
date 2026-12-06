@@ -1,9 +1,11 @@
 package com.astrovm.crosstune
 
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicReference
 
 /** How far a timed line can be from the singing and still give reading evidence. */
 internal const val READING_TIMING_MS = 700L
@@ -142,6 +144,19 @@ internal fun interface ReadingDelivery {
 
 internal enum class ReadingOffer { STARTED, QUEUED, DROPPED }
 
+/** Release transferred audio after its first score, even if its job was canceled before it ran. */
+internal class ReadingLease(release: () -> Unit) {
+    private val owned = AtomicReference<(() -> Unit)?>(release)
+
+    fun close() {
+        owned.getAndSet(null)?.invoke()
+    }
+
+    fun releaseWhenDone(job: Job) {
+        job.invokeOnCompletion { close() }
+    }
+}
+
 internal data class ReadingWork(val window: ReadingWindow, val score: suspend (ReadingWindow) -> Unit)
 
 /** Keep the newest sound offered for each word, with room for at most three 640 KB recordings. */
@@ -229,7 +244,8 @@ internal class HeardReadingPlan(
 
     fun hasUnheard(): Boolean = words.withIndex().any { (line, candidates) -> candidates.any { (line to it) !in heard } }
 
-    fun unheard(query: ReadingQuery): Boolean = query.target !in heard
+    /** A queued window can wait while another one hears some of its words. */
+    fun stillNeeded(window: ReadingWindow): ReadingWindow? = window.only { it.target !in heard }
 
     fun inWindow(timed: List<LyricLine>, from: Long, to: Long): ReadingWindow? {
         if (timed.size != lines.size) return null

@@ -3,6 +3,7 @@ package com.astrovm.crosstune
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -89,6 +90,31 @@ class HeardReadingsTest {
             plan.heard(checkNotNull(window.decode { _, _ -> floatArrayOf(-30f, -30f) }))
         }
         assertFalse(plan.hasUnheard())
+    }
+
+    @Test
+    fun aWaitingWindowDoesNotCompareAReadingThePreviousWindowAlreadyHeard() = runBlocking {
+        val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
+        val first = checkNotNull(plan.inWindow(timed, 0, 20_000))
+        val waiting = checkNotNull(plan.inWindow(timed, 0, 40_000))
+        assertEquals(listOf(0, 1), waiting.queries.map(ReadingQuery::line))
+        plan.heard(checkNotNull(first.decode { _, _ -> floatArrayOf(-30f, -30f) }))
+        assertEquals(listOf(1), plan.stillNeeded(waiting)?.queries?.map(ReadingQuery::line))
+        assertNull(plan.stillNeeded(first))
+    }
+
+    @Test
+    fun transferredAudioClosesOnceEvenWhenItsScoreNeverStarts() = runTest {
+        var closed = 0
+        val lease = ReadingLease { closed++ }
+        val scoring = launch(start = CoroutineStart.LAZY) { error("The score must not start") }
+        lease.releaseWhenDone(scoring)
+        assertEquals(0, closed)
+        scoring.cancel()
+        scoring.join()
+        assertEquals(1, closed)
+        lease.close()
+        assertEquals(1, closed)
     }
 
     @Test

@@ -3927,29 +3927,24 @@ internal class MainViewModel(
             val reuse = readingScoreJob?.isCompleted != false
             val backlog = ReadingBacklog()
             val first = if (reuse) decode else later
-            var close = release.takeIf { reuse }
-            fun closeFirst() {
-                val owned = close
-                close = null
-                owned?.invoke()
-            }
+            val lease = if (reuse) ReadingLease(release) else null
             val job = scope.launch(start = CoroutineStart.LAZY) {
-                drain(ReadingWork(window) { score(sheet, playing, it, first) }, backlog, ::closeFirst)
+                drain(ReadingWork(window) { score(sheet, playing, it, first) }, backlog, lease)
             }
             pending = backlog
             scoring = job
             readingScoreJob = job
-            job.invokeOnCompletion { closeFirst() }
+            lease?.releaseWhenDone(job)
             job.start()
             return if (reuse) ReadingOffer.STARTED else ReadingOffer.QUEUED
         }
 
-        private suspend fun drain(first: ReadingWork, backlog: ReadingBacklog, closeFirst: () -> Unit) {
+        private suspend fun drain(first: ReadingWork, backlog: ReadingBacklog, lease: ReadingLease?) {
             readingDecoder.withLock {
                 try {
                     first.score(first.window)
                 } finally {
-                    closeFirst()
+                    lease?.close()
                 }
                 while (true) {
                     val work = backlog.next() ?: break
@@ -3965,7 +3960,7 @@ internal class MainViewModel(
             decode: suspend (ReadingWindow) -> ReadingScores?,
         ) {
             if (sheet !== heardReadingSheet || !stillPlays(song, lines, playing)) return
-            val wanted = window.only(sheet.plan::unheard) ?: return
+            val wanted = sheet.plan.stillNeeded(window) ?: return
             val scores = decode(wanted) ?: return
             if (!stillPlays(song, lines, playing) || !mayCalibrate() || sheet !== hearingReadings(song, lines)) return
             if (wordLines() != sheet.lines) return

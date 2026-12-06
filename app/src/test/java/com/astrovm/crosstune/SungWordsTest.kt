@@ -651,7 +651,7 @@ class SungWordsTest {
         val alternatives = AmbiguousReadings.Word(0, "明日", "あした", listOf("あした", "あす"))
         val texts = alternatives.prompts("明日を")
         val window = ReadingWindow(listOf(ReadingQuery(0, alternatives, texts)), texts)
-        for (mode in listOf("encodes", "bad audio", "no model", "no encoder")) {
+        for (mode in listOf("encodes", "bad audio", "no model", "no encoder", "score fails")) {
             val calls = mutableListOf<String>()
             var recorded = floatArrayOf()
             val original = object : WordHearing, ReadingScorer, Closeable {
@@ -674,11 +674,12 @@ class SungWordsTest {
                 override fun encode(samples: FloatArray): Boolean {
                     assertTrue(samples.contentEquals(recorded))
                     calls += "encode"
-                    return mode == "encodes"
+                    return mode != "bad audio"
                 }
 
                 override suspend fun score(lines: List<String>, silence: Boolean, received: (String, Float) -> Unit): Boolean {
                     calls += if (silence) "silence" else "score"
+                    check(mode != "score fails") { "The next decoder failed" }
                     lines.forEach { received(it, if (silence) -30f else -10f) }
                     return true
                 }
@@ -687,7 +688,10 @@ class SungWordsTest {
             }
             val next = when (mode) {
                 "no model" -> null
-                "no encoder" -> FakeWords(emptyList())
+                "no encoder" -> object : WordHearing, Closeable {
+                    override fun words(samples: FloatArray, language: String?): List<HeardWord> = error("Do not transcribe queued audio")
+                    override fun close() { calls += "close fresh" }
+                }
                 else -> fresh
             }
             var queued: (suspend (ReadingWindow) -> ReadingScores?)? = null
@@ -700,18 +704,26 @@ class SungWordsTest {
                 { File("model") }, { hearing.next() }, Dispatchers.Unconfined, Dispatchers.Unconfined, clock = { 1_234L })
             assertEquals(Sung(1_234, listOf(HeardWord("明日", 700))), recorder.hear("en", readings = { window.copy(delivery = delivery) }))
             assertEquals(listOf("words", "close original"), calls)
-            val scores = checkNotNull(queued).invoke(window.copy(reference = ReadingSilence()))
+            val result = runCatching { checkNotNull(queued).invoke(window.copy(reference = ReadingSilence())) }
             when (mode) {
                 "encodes" -> {
-                    assertEquals(-10f, scores?.audio?.get("あすを"))
+                    assertEquals(-10f, result.getOrThrow()?.audio?.get("あすを"))
                     assertEquals(listOf("words", "close original", "encode", "score", "silence", "close fresh"), calls)
                 }
                 "bad audio" -> {
-                    assertNull(scores)
+                    assertNull(result.getOrThrow())
                     assertEquals(listOf("words", "close original", "encode", "close fresh"), calls)
                 }
+                "score fails" -> {
+                    assertEquals("The next decoder failed", result.exceptionOrNull()?.message)
+                    assertEquals(listOf("words", "close original", "encode", "score", "close fresh"), calls)
+                }
+                "no encoder" -> {
+                    assertNull(result.getOrThrow())
+                    assertEquals(listOf("words", "close original", "close fresh"), calls)
+                }
                 else -> {
-                    assertNull(scores)
+                    assertNull(result.getOrThrow())
                     assertEquals(listOf("words", "close original"), calls)
                 }
             }
