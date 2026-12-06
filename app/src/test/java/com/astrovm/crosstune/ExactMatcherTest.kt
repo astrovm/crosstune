@@ -4863,6 +4863,17 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aRowByAllOfTheCreditWithAGuestIsTheSongAppleNames() {
+        // YouTube Music's rows by "AC/DC" disagree on the recording, and neither is as long as Apple's song, which a row by
+        // "AC/DC & Someone" is: that row's credit holds all of "AC/DC", read whole, so it's the song's.
+        val short = youTubeMusicRow("Song", "AC/DC • Album One • 2:54", videoId = "acdc1000000")
+        val long = youTubeMusicRow("Song", "AC/DC • Album Two • 3:06", videoId = "acdc2000000")
+        val guest = youTubeMusicRow("Song", "AC/DC & Someone • Hits • 3:15", videoId = "guest000000")
+        namesAndTabs(songs = listOf(short, long, guest), apple = mapOf("US" to appleSong("Song", "AC/DC", 195_000)))
+        assertEquals("https://music.youtube.com/watch?v=guest000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Song", "AC/DC")) })
+    }
+
+    @Test
     fun appleSaysWhichEditionByAllOfTheCreditIsExplicit() {
         // Two "AC/DC" rows told apart only by the explicit badge: Apple's editions as long as the link are asked, and its
         // "DC" song, explicit, is no edition of the "AC/DC" one, which is clean.
