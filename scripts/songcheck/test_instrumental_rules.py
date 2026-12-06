@@ -32,6 +32,12 @@ class InstrumentalRulesTest(unittest.TestCase):
             says, title, *artist = line.split("\t")
             self.assertEqual(says == "yes", instrumental_rules.says_instrumental(title, (artist or [""])[0]), line)
 
+    def test_a_sign_with_letters_right_on_both_sides_is_part_of_one_name(self):
+        # Issue #1474, as SongNames.artists: "AC/DC" is one band, "A & B" two artists.
+        self.assertEqual({"acdc"}, instrumental_rules.artists("AC/DC"))
+        self.assertEqual({"a", "b", "ab"}, instrumental_rules.artists("A & B"))
+        self.assertEqual({"a", "b", "ab"}, instrumental_rules.artists("A/ B"))
+
     def test_each_rule_counts_instrumentals_fixed_and_sung_songs_that_lose_words(self):
         songs = [
             song("i1", "instrumental:strings", "Cello Song", "found", [copy(True), copy(True), copy(False)]),

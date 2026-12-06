@@ -96,6 +96,16 @@ class RightIdsTest(unittest.TestCase):
         for channel, own in (("Band A & Band B", True), ("Band B - Topic", True), ("Band A & Someone", False), ("Someone x Band A", False)):
             self.assertEqual(own, replay.own_channel(channel, ["Band A & Band B"]), channel)
 
+    def test_a_sign_with_letters_right_on_both_sides_is_part_of_one_name(self):
+        # Issue #1474, as SongNames.artistNames: "AC/DC" is one band, so a "DC" is none of its artists.
+        self.assertEqual({"acdc"}, replay.credited("AC/DC"))
+        self.assertEqual({"ab"}, replay.credited("A&B"))
+        # With a space or an end on a side, the sign is between two names.
+        for credit in ("A & B", "A / B", "A &B", "A/ B"):
+            self.assertEqual({"a", "b", "ab"}, replay.credited(credit), credit)
+        self.assertEqual({"b"}, replay.credited("&B"))
+        self.assertEqual({"a"}, replay.credited("A/"))
+
     def test_a_channel_is_named_as_the_app_normalizes_names(self):
         # SongNames.normalize drops accents but keeps fullwidth letters apart, as NFD does.
         for channel, own in (("YOASOBI", True), ("Yoasobi - Topic", True), ("ＹＯＡＳＯＢＩ", False)):
