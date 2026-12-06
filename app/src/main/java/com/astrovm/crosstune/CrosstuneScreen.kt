@@ -703,9 +703,11 @@ internal fun Page(
     floatingActionButton: @Composable () -> Unit = {},
     /** Pass the step's scroll state so each setup step starts at the top. */
     scrollState: ScrollState = rememberScrollState(),
+    /** Told the room the page has between its bars, keyboard or not. */
+    room: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    PageFrame(title, titleLeading, navigationIcon, actions, bottomBar, snackbarHost, floatingActionButton) {
+    PageFrame(title, titleLeading, navigationIcon, actions, bottomBar, snackbarHost, floatingActionButton, room) {
         Column(
             modifier = Modifier
                 .widthIn(max = ContentMaxWidth)
@@ -726,7 +728,7 @@ internal fun LazyPage(
     listState: LazyListState,
     content: LazyListScope.() -> Unit
 ) {
-    PageFrame(title, null, navigationIcon, {}, {}, {}, {}) {
+    PageFrame(title, null, navigationIcon, {}, {}, {}, {}, Modifier) {
         LazyColumn(
             modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth(),
             state = listState,
@@ -746,6 +748,7 @@ private fun PageFrame(
     bottomBar: @Composable () -> Unit,
     snackbarHost: @Composable () -> Unit,
     floatingActionButton: @Composable () -> Unit,
+    room: Modifier,
     body: @Composable () -> Unit
 ) {
     Scaffold(
@@ -784,6 +787,7 @@ private fun PageFrame(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .then(room)
                 .consumeWindowInsets(innerPadding)
                 .imePadding(),
             contentAlignment = Alignment.TopCenter
@@ -829,6 +833,9 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
         onDispose { actions.onPlayingBarInSight(false) }
     }
     val bar: Any? = playing ?: unnamed
+    val toFix = state.toFix.takeIf { !state.firstAsks } ?: 0
+    val fixPlace = rememberFixBarPlace(underFixBar = bar == null)
+    val fixBarInPage = toFix > 0 && fixPlace.inPage
     Page(
         title = stringResource(R.string.app_name),
         titleLeading = { AppLogo() },
@@ -848,9 +855,8 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
         bottomBar = {
             Column {
                 // What's broken stays in sight until it's fixed, over what's playing, once it isn't asked below the field.
-                val toFix = state.toFix.takeIf { !state.firstAsks } ?: 0
-                AnimatedVisibility(visible = toFix > 0, enter = Motion.appear, exit = Motion.disappear) {
-                    FixBar(toFix, actions.onOpenFixes, modifier = if (bar == null) Modifier.navigationBarsPadding() else Modifier)
+                AnimatedVisibility(visible = toFix > 0 && !fixBarInPage, enter = Motion.appear, exit = Motion.disappear) {
+                    FixBar(toFix, actions.onOpenFixes, modifier = (if (bar == null) Modifier.navigationBarsPadding() else Modifier).then(fixPlace.bar))
                 }
                 AnimatedVisibility(visible = bar != null, enter = Motion.appear, exit = Motion.disappear) {
                     // Kept while it fades out, as the song goes when it's tapped.
@@ -864,10 +870,13 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
-        floatingActionButton = { songList?.let { PlayButton(it, state, actions, visible = !mainButtonShown) } }
+        floatingActionButton = { songList?.let { PlayButton(it, state, actions, visible = !mainButtonShown) } },
+        room = fixPlace.page
     ) {
         // The empty hint below says what the app does, so there's no tagline above it.
         Spacer(Modifier.height(8.dp))
+        // Where pinned it would leave the page too little room, it's the first thing on the page instead.
+        if (fixBarInPage) FixBar(toFix, actions.onOpenFixes, margin = 0.dp, modifier = fixPlace.bar)
         UpdateNotice(state, actions)
         LinkField(state, actions)
         StatusSection(state, actions)

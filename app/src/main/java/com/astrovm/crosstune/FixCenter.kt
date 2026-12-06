@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
@@ -34,11 +36,19 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.Stable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -54,6 +64,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.filterNotNull
 
 internal const val FIX_BAR_TAG = "fix_bar"
 
@@ -210,9 +221,12 @@ internal fun UiState.testService(need: Need): MusicService? =
 private fun UiState.tests(need: Need): Boolean =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.S && (need is Need.StopApp || need == Need.Links) && testService(need) != null
 
-/** At the bottom of the main screen while something is known to be broken: how many, and a tap to fix them. It can't be closed. */
+/**
+ * At the bottom of the main screen while something is known to be broken: how many, and a tap to fix them. It can't be closed.
+ * In the page, where the page's own [margin] is around it, it adds none.
+ */
 @Composable
-internal fun FixBar(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun FixBar(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier, margin: Dp = 12.dp) {
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Surface(
             onClick = onClick,
@@ -220,7 +234,7 @@ internal fun FixBar(count: Int, onClick: () -> Unit, modifier: Modifier = Modifi
             color = MaterialTheme.colorScheme.errorContainer,
             contentColor = MaterialTheme.colorScheme.onErrorContainer,
             modifier = Modifier
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(horizontal = margin, vertical = 8.dp)
                 .widthIn(max = ContentMaxWidth)
                 .fillMaxWidth()
                 .returnsFocus(Screen.FIXES)
@@ -241,6 +255,49 @@ internal fun FixBar(count: Int, onClick: () -> Unit, modifier: Modifier = Modifi
             }
         }
     }
+}
+
+/**
+ * Where [FixBar] goes on the main screen: pinned at the bottom, unless there it would leave the page under a third of
+ * the window, as at the biggest font in a narrow window, where Recent couldn't be reached. Then it's the first thing
+ * on the page, still in sight when the screen opens, and scrolls away with it.
+ */
+@Stable
+internal class FixBarPlace {
+    var inPage by mutableStateOf(false)
+
+    /** How tall the bar is, wherever it is, as [bar] says. */
+    var height by mutableIntStateOf(0)
+
+    /** How tall the page is between the bars, as [page] says. */
+    var room by mutableIntStateOf(0)
+
+    val bar: Modifier = Modifier.onSizeChanged { height = it.height }
+
+    val page: Modifier = Modifier.onSizeChanged { room = it.height }
+}
+
+/**
+ * Whether the bar goes in the page: pinned at the bottom, it would leave the [page] under a third of the [window].
+ * While it's [inPage], the page has the room it would take: its [bar] height, and the navigation bar [under] it
+ * when nothing's playing. In the page it's a little narrower, so no shorter, and it never goes back and forth.
+ * Null until the bar is laid out, and the page with it, which can be after the first frame: it waits, rather than move.
+ */
+internal fun fixBarInPage(page: Int, window: Int, bar: Int, under: Int, inPage: Boolean): Boolean? =
+    if (bar == 0) null else (if (inPage) page - bar - under else page) * 3 < window
+
+/** The place of the bar of things to fix; [underFixBar] when it sits on the navigation bar. */
+@Composable
+internal fun rememberFixBarPlace(underFixBar: Boolean): FixBarPlace {
+    val place = remember { FixBarPlace() }
+    val window = LocalWindowInfo.current.containerSize.height
+    val under = if (underFixBar) WindowInsets.navigationBars.getBottom(LocalDensity.current) else 0
+    LaunchedEffect(place, window, under) {
+        snapshotFlow { fixBarInPage(place.room, window, place.height, under, place.inPage) }
+            .filterNotNull()
+            .collect { place.inPage = it }
+    }
+    return place
 }
 
 /** Everything Android has to allow, each marked, with one way to do it all: in one tap with Shizuku or root, or one by one. */
