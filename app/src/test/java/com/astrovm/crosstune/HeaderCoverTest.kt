@@ -1,9 +1,21 @@
 package com.astrovm.crosstune
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -89,4 +101,29 @@ class HeaderCoverTest {
         assertEquals(66f, start, 0.5f)
         assertEquals("\u0301", title.take(shown))
     }
+
+    /**
+     * The font growing under the header, with nothing above it composed again, lays the title out anew: "W…" fits beside the cover
+     * in 100 dp at font 1.0, and at font 2.0 only "…" would, so the cover goes.
+     */
+    @Test
+    fun aBiggerFontUnderTheHeaderLaysTheTitleOutAgain() {
+        var scale by mutableFloatStateOf(1f)
+        val title = "WWWWWWWW"
+        val header: @Composable () -> Unit = { Box(Modifier.width(100.dp).testTag("song")) { HeaderSong(MusicMetadata(title, "A singer")) { null } } }
+        composeRule.setContent { CrosstuneTheme { Scaled(scale, header) } }
+        assertEquals(66f, startIn("song", title), 0.5f)
+        scale = 2f
+        composeRule.waitForIdle()
+        assertEquals(4f, startIn("song", title), 0.5f)
+    }
+
+    private fun startIn(tag: String, title: String): Float =
+        (composeRule.onNode(hasText(title), useUnmergedTree = true).getUnclippedBoundsInRoot().left - composeRule.onNodeWithTag(tag).getUnclippedBoundsInRoot().left).value
+}
+
+/** [content] at [scale] times the font, in a provider of its own, so only what reads the density inside it is composed again. */
+@Composable
+private fun Scaled(scale: Float, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale), content = content)
 }

@@ -679,7 +679,7 @@ private fun LyricsHeader(
 
 /** The song in the header: its cover, its title and its artist. */
 @Composable
-private fun HeaderSong(shown: MusicMetadata, loadArtwork: suspend (String) -> ImageBitmap?) {
+internal fun HeaderSong(shown: MusicMetadata, loadArtwork: suspend (String) -> ImageBitmap?) {
     val style = MaterialTheme.typography.titleMedium
     val measurer = rememberTextMeasurer()
     BoxWithConstraints {
