@@ -987,6 +987,39 @@ class AuditLock(unittest.TestCase):
                 waiting.join(timeout=30)
                 self.assertEqual([True], done)
 
+    def test_a_lock_waited_for_on_a_file_since_removed_is_taken_again_on_the_one_there_now(self):
+        """drop_gone removes a lock file while it holds it: one who waited on that file must not hold it alone while a
+        later one holds the new file at the same path."""
+        with tempfile.TemporaryDirectory() as folder:
+            path, said, got = Path(folder) / "a.lock", [], []
+            let_go = threading.Event()
+
+            def waiter():
+                with readingsaudit.lock_held(path, fcntl.LOCK_EX, lambda: said.append(True)) as held:
+                    got.append((held, os.stat(path).st_ino))
+                    let_go.wait(30)
+            with open(path, "a") as old:
+                fcntl.flock(old, fcntl.LOCK_EX)
+                waiting = threading.Thread(target=waiter)
+                waiting.start()
+                waited = time.monotonic() + 30
+                while not said and time.monotonic() < waited:
+                    time.sleep(0.01)
+                self.assertEqual([True], said)
+                path.unlink()
+            # The old file is let go: the waiter takes it, sees it is no longer at the path, and takes the new one.
+            waited = time.monotonic() + 30
+            while not got and time.monotonic() < waited:
+                time.sleep(0.01)
+            with readingsaudit.lock_held(path, fcntl.LOCK_EX) as held:
+                self.assertFalse(held)
+            let_go.set()
+            waiting.join(timeout=30)
+            self.assertEqual([(True, path.stat().st_ino)], got)
+            self.assertEqual([True], said)
+            with readingsaudit.lock_held(path, fcntl.LOCK_EX) as held:
+                self.assertTrue(held)
+
     def test_a_step_with_no_audit_says_so_and_how_to_make_it(self):
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder) / "none"
@@ -1202,7 +1235,7 @@ class PerCheckout(unittest.TestCase):
         os.utime(readingsaudit.checkout_of(found), (then, then))
         return found
 
-    def test_a_run_removes_the_audit_of_a_checkout_long_gone_and_keeps_its_lock_file(self):
+    def test_a_run_removes_the_audit_of_a_checkout_long_gone_and_its_lock_file(self):
         fake, _calls = fake_audit()
         work = Path(self.enterContext(tempfile.TemporaryDirectory()))
         live, gone, lately = work / "live", work / "gone", work / "lately"
@@ -1218,13 +1251,10 @@ class PerCheckout(unittest.TestCase):
         # An audit with no checkout named next to it is left: nothing says whose it is.
         unnamed = self.folder / readingsaudit.AUDITS / "unnamed"
         unnamed.mkdir()
-        lock = readingsaudit.lock_of(audits[gone])
-        inode = lock.stat().st_ino
         readingsaudit.drop_gone(self.folder)
         self.assertFalse(audits[gone].exists())
         self.assertFalse(readingsaudit.checkout_of(audits[gone]).exists())
-        # The lock file stays, the same file: a process that has it open locks what a later one does.
-        self.assertEqual(inode, lock.stat().st_ino)
+        self.assertFalse(readingsaudit.lock_of(audits[gone]).exists())
         for kept in (audits[live], audits[lately], unnamed):
             self.assertTrue(kept.is_dir(), kept)
         self.said.assert_any_call(f"Removed the audit of {gone}, a checkout gone for 14 days")
@@ -1279,7 +1309,7 @@ class PerCheckout(unittest.TestCase):
                 found = self.aged(root, readingsaudit.GONE_SECONDS + 60)
                 flock = fcntl.flock
 
-                def meanwhile(lock, kind, change=change, found=found):
+                def meanwhile(lock, kind, change=change, found=found, flock=flock):
                     if kind == fcntl.LOCK_EX | fcntl.LOCK_NB:
                         if change == "back":
                             root.mkdir()

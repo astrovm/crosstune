@@ -475,6 +475,37 @@ def lock_of(found):
     return found.with_name(f"{found.name}.lock")
 
 
+def same_file(lock, path):
+    try:
+        held, named = os.fstat(lock.fileno()), os.stat(path)
+    except FileNotFoundError:
+        return False
+    return (held.st_dev, held.st_ino) == (named.st_dev, named.st_ino)
+
+
+@contextlib.contextmanager
+def lock_held(path, kind, waiting=None):
+    """Holds the lock file at [path] with [kind]: True once held. With no [waiting], False when another holds it;
+    else [waiting] is called once, and this waits. drop_gone removes a lock file while it holds it, so a lock taken on
+    a file no longer at [path] is let go and taken again on the one there now: two holders never hold two files."""
+    said = False
+    while True:
+        with open(path, "a") as lock:
+            try:
+                fcntl.flock(lock, kind | fcntl.LOCK_NB)
+            except BlockingIOError:
+                if waiting is None:
+                    yield False
+                    return
+                if not said:
+                    said = True
+                    waiting()
+                fcntl.flock(lock, kind)
+            if same_file(lock, path):
+                yield True
+                return
+
+
 @contextlib.contextmanager
 def audit_held(found, alone=False):
     """Holds the audit folder [found]: [alone] while `run` puts a new one in its place, else shared while a step reads
@@ -483,14 +514,11 @@ def audit_held(found, alone=False):
     if not alone and not found.parent.is_dir():
         raise no_audit(found)
     found.parent.mkdir(parents=True, exist_ok=True)
-    with open(lock_of(found), "a") as lock:
-        kind = fcntl.LOCK_EX if alone else fcntl.LOCK_SH
-        try:
-            fcntl.flock(lock, kind | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print(f"Waiting for another audit to {'finish with' if alone else 'finish writing'} {found}",
-                  file=sys.stderr, flush=True)
-            fcntl.flock(lock, kind)
+
+    def waiting():
+        print(f"Waiting for another audit to {'finish with' if alone else 'finish writing'} {found}",
+              file=sys.stderr, flush=True)
+    with lock_held(lock_of(found), fcntl.LOCK_EX if alone else fcntl.LOCK_SH, waiting):
         # Looked for once held: while a run swaps a new audit in, there is none for a moment.
         if not alone and not found.is_dir():
             raise no_audit(found)
@@ -525,8 +553,8 @@ def gone_for_good(named, now):
 
 def drop_gone(folder, now=None):
     """Removes the audits of checkouts long gone, a worktree moved or removed: nothing else would, as the data folder
-    is kept for good. One a step holds stays, so no step loses the audit it reads. The lock files stay, as another
-    process may have one open: removed, a later one would lock a new file at the same path."""
+    is kept for good. One a step holds stays, so no step loses the audit it reads. Its lock file goes too, while held:
+    lock_held lets go of a lock on a file no longer at its path, so no two hold two files."""
     audits = folder / AUDITS
     if not audits.is_dir():
         return
@@ -534,10 +562,8 @@ def drop_gone(folder, now=None):
         if gone_for_good(named, now or time.time()) is None:
             continue
         found = named.with_suffix("")
-        with open(lock_of(found), "a") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
+        with lock_held(lock_of(found), fcntl.LOCK_EX) as held:
+            if not held:
                 continue
             # Again once held: the folder may be back, or a step may have read the audit before it let go.
             checkout = gone_for_good(named, now or time.time())
@@ -545,6 +571,7 @@ def drop_gone(folder, now=None):
                 continue
             shutil.rmtree(found, ignore_errors=True)
             named.unlink(missing_ok=True)
+            lock_of(found).unlink(missing_ok=True)
         print(f"Removed the audit of {checkout}, a checkout gone for {GONE_SECONDS // 86400} days")
 
 
