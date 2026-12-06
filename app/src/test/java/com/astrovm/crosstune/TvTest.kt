@@ -1374,6 +1374,31 @@ class TvTest {
         nameField().assertIsFocused()
     }
 
+    /** What the node with the remote says: its words or its name for the screen reader; it fails if none has the remote. */
+    private fun remoteOn(): String {
+        val node = composeRule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)).fetchSemanticsNodes().single()
+        return (node.config.getOrElseNullable(SemanticsProperties.Text) { null }?.map { it.text }
+            ?: node.config.getOrElseNullable(SemanticsProperties.ContentDescription) { null }).orEmpty().joinToString()
+    }
+
+    @Test
+    fun onATvTheRemoteAtTheFormsEdgesStaysOnThePage() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        nameField().assertIsFocused()
+        // Over the form there's only the page's Back.
+        pressOnFocused(Key.DirectionUp)
+        assertEquals(string(R.string.back_button), remoteOn())
+        // Under the buttons the page ends, so the remote stays where it is.
+        formButton(R.string.add_button).performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionDown)
+        assertEquals(string(R.string.add_button), remoteOn())
+        formButton(R.string.cancel_button).performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionDown)
+        assertEquals(string(R.string.cancel_button), remoteOn())
+    }
+
     @Test
     fun onATvTheRemoteGoesFromCancelAcrossToAddBesideIt() {
         settingsByRemote(R.string.settings_custom_title)
