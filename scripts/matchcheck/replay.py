@@ -5,6 +5,8 @@
     python3 scripts/matchcheck/replay.py prepare OUT --apple-down --source-length
     python3 scripts/matchcheck/replay.py prepare OUT --require-answers  # fail if a search wasn't captured
     python3 scripts/matchcheck/replay.py run OUT LABEL [--apple-down | --both]  # --both writes LABEL-up and LABEL-down
+    python3 scripts/matchcheck/replay.py run OUT probe --both --probe
+    python3 scripts/matchcheck/replay.py capture-queries OUT  # capture searches that differ from the app's
     python3 scripts/matchcheck/replay.py capture-proofs OUT  # capture candidate searches recorded by a probe run
     python3 scripts/matchcheck/replay.py table OUT LABEL [--against OTHER] [-v]
 
@@ -15,7 +17,12 @@ Music with the songs and videos it gave. Four ways:
 1. "names": the JP, KR and TW names served; "latin": not, as when a store has no other name.
 2. "alone": no ChatGPT; "asked": ChatGPT picks a right result when it's shown one, and none otherwise.
 
-A collected length is passed to the matcher. With --apple-down every Apple request fails.
+When a collected query differs from the app's, a probe writes the app's exact query by song index
+and stops before serving the wrong answers. Run capture-queries, then prepare and probe again. The
+second probe can run the matcher and list the missing candidate searches and artist aliases. A run
+without --probe refuses a mismatched query.
+
+With --source-length a collected length is passed to the matcher. With --apple-down every Apple request fails.
 A song result is right when one of its names is a name a store gives the song, by its artist. A video
 is right when it's named so, says no other version, and is the artist's; or names the artist, where
 no song result and no video of the artist's is right, as someone else's lyrics video is no match where
@@ -46,6 +53,11 @@ import collect
 
 # A name quoted or split off another way than title_names splits it: "Mr.Children 「しるし」 MUSIC VIDEO", "風のLONELY WAY/ Kiyotaka Sugiyama".
 QUOTED = re.compile(r"[「」『』《》【】]|\s*/\s*")
+YTM_VARIANTS = {
+    "songs": (collect.YTM_SONGS, "en"),
+    "videos": (collect.YTM_VIDEOS, "en"),
+    **{f"songs-{language}": (collect.YTM_SONGS, language) for language in ("ja", "ko", "zh-TW")},
+}
 
 
 def raw_path(out, url, body):
@@ -56,7 +68,7 @@ def raw_path(out, url, body):
 
 
 def ytm_path(out, query, params, language="en"):
-    return raw_path(out, collect.YTM_SEARCH, {"context": {"client": collect.YTM_CLIENT | {"hl": language}}, "query": query, "params": params})
+    return raw_path(out, collect.YTM_SEARCH, collect.ytm_body(query, params, language))
 
 
 # What YouTube adds to an artist's own channel's name, as ExactMatcher's CHANNEL_SUFFIXES: "Band - Topic", "BandVEVO".
@@ -182,31 +194,46 @@ def prepare(out, require_answers=False, also_latin=False, *, apple_down=False, s
         songs = json.load(kept)
     if also_latin:
         songs += latin_queries(out, songs)
+    query_path = os.path.join(out, "app-queries.json")
+    app_queries = read_json(query_path) if os.path.isfile(query_path) else {}
     replay = []
-    for song in songs:
-        query = song["query"]
-        songs_path, videos_path = ytm_path(out, query, collect.YTM_SONGS), ytm_path(out, query, collect.YTM_VIDEOS)
-        if require_answers and (not songs_path or not videos_path or not song.get("ytmSongs") or not song.get("ytmVideos") or not song.get("deezerAnswered") or not song.get("deezerArtistsAnswered")):
-            raise ValueError(f"Missing YouTube Music or Deezer answer for {query}")
-        results = analyze.rows(read_json(songs_path)) if songs_path else []
-        videos = analyze.rows(read_json(videos_path)) if videos_path else []
+    for index, song in enumerate(songs):
+        captured = song["query"]
+        replacement = app_queries.get(str(index))
+        if replacement is not None and replacement["captured"] != captured:
+            raise ValueError(f"App query does not match index {index} in this corpus")
+        query = replacement["app"] if replacement is not None else captured
+        paths = {kind: ytm_path(out, query, *variant) for kind, variant in YTM_VARIANTS.items()}
+        answers = {kind: read_json(paths[kind]) if paths[kind] else None for kind in ("songs", "videos")}
+        if replacement is not None:
+            tracks = cached_deezer(out, "search/track", query)
+            local_answers = (read_json(path) for kind, path in paths.items() if kind not in answers and path)
+            if (not all(paths.values()) or not all(ytm_answer(answer) for answer in (*answers.values(), *local_answers))
+                    or not isinstance(tracks, list)):
+                raise ValueError(f"Missing answers for the app search at index {index}: run replay.py capture-queries")
+            answered = True
+        else:
+            tracks = song.get("deezer", [])
+            answered = bool(paths["songs"] and paths["videos"] and song.get("ytmSongs") and song.get("ytmVideos") and song.get("deezerAnswered"))
+        if require_answers and (not answered or not song.get("deezerArtistsAnswered")):
+            raise ValueError(f"Missing YouTube Music or Deezer answer at index {index}")
+        results = analyze.rows(answers["songs"]) if paths["songs"] else []
+        videos = analyze.rows(answers["videos"]) if paths["videos"] else []
         names = {r["id"]: f"{r['name']} | {' • '.join(r['details'])}" for r in results + videos if r["id"]}
         native = {}
         for n in song["native"]:
             native.setdefault(n["store"], {"trackId": song["id"], "trackName": n["title"], "artistName": n["artist"], "collectionName": n["album"], "trackTimeMillis": song["lengthMs"]})
-        localized = {f"songs-{language}": os.path.relpath(path, out) for language in ("ja", "ko", "zh-TW")
-                     if (path := ytm_path(out, query, collect.YTM_SONGS, language))}
         replay.append({
             "title": song["title"], "artist": song.get("askedArtist", song["artist"]), "lengthMs": song["lengthMs"], "query": query,
+            "capturedQuery": captured,
             "appleDown": apple_down, "sourceLengthMs": song["lengthMs"] if source_length else None,
             "us": [{"trackId": song["id"], "trackName": song["title"], "artistName": song["artist"], "collectionName": song["album"], "trackTimeMillis": ms}
                    for ms in (song["editionsMs"] or [song["lengthMs"]])],
             "native": native,
-            "deezer": [deezer_row(row) for row in song.get("deezer", [])], "deezerArtists": song.get("deezerArtists", []),
+            "deezer": [deezer_row(row) for row in tracks], "deezerArtists": song.get("deezerArtists", []),
             # Where in out, so a copy of the folder, as another task's or the build box's, still finds them.
-            "songs": songs_path and os.path.relpath(songs_path, out), "videos": videos_path and os.path.relpath(videos_path, out),
+            **{kind: path and os.path.relpath(path, out) for kind, path in paths.items()},
             "right": right_ids(song, results, videos), "names": names,
-            **localized,
         })
     with open(os.path.join(out, "replay.json"), "w", encoding="utf-8") as kept:
         json.dump(replay, kept, ensure_ascii=False)
@@ -222,6 +249,23 @@ def run(out, label, apple_down=False, both=False, require_proofs=False, probe=Fa
                     ":app:testDebugUnitTest", "--tests", "*MatchReplayTest", "--rerun"], cwd=root, env=env, check=True)
 
 
+def ytm_answer(answer):
+    return isinstance(answer, dict) and isinstance(answer.get("contents"), (dict, list))
+
+
+def capture_queries(out):
+    """Keep answers to the app's own searches, discovered by MatchReplayTest rather than guessed in Python."""
+    queries = read_json(os.path.join(out, "app-queries.json"))
+    for index, replacement in queries.items():
+        query = replacement["app"]
+        for params, language in YTM_VARIANTS.values():
+            if not ytm_answer(collect.ytm(out, query, params, language)):
+                raise ValueError(f"YouTube Music did not answer app search at index {index} ({language}, {params})")
+        if not isinstance(collect.deezer(out, query), list):
+            raise ValueError(f"Deezer did not answer app search at index {index}")
+    print(f"{len(queries)} app searches captured", file=sys.stderr)
+
+
 def capture_proofs(out):
     """Capture the exact additional Apple searches the probe replay needed."""
     missing = read_json(os.path.join(out, "missing-proofs.json"))
@@ -231,7 +275,8 @@ def capture_proofs(out):
         store, term = key.split("|", 1)
         if isinstance(proofs.get(key), list):
             continue
-        query = urllib.parse.urlencode({"term": term, "entity": "song", "limit": 10, "country": store})
+        # OkHttp uses %20 for spaces. Apple can reject the same search when it uses +.
+        query = urllib.parse.urlencode({"term": term, "entity": "song", "limit": 10, "country": store}, quote_via=urllib.parse.quote)
         answer = collect.fetch(out, "https://itunes.apple.com/search?" + query, pause=0.3)
         if answer is None or not isinstance(answer.get("results"), list):
             raise ValueError(f"Apple did not answer candidate search {key}")
@@ -329,7 +374,7 @@ def table(out, label, against=None, verbose=False):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("prepare", "run", "capture-proofs", "table"))
+    parser.add_argument("action", choices=("prepare", "run", "capture-queries", "capture-proofs", "table"))
     parser.add_argument("out")
     parser.add_argument("label", nargs="?", default="head")
     parser.add_argument("--against")
@@ -338,7 +383,7 @@ def main():
     parser.add_argument("--both", action="store_true", help="write LABEL-up and LABEL-down in one run")
     parser.add_argument("--require-answers", action="store_true", help="fail preparation if a YouTube Music answer is missing")
     parser.add_argument("--require-proofs", action="store_true", help="fail the replay if a candidate Apple search is missing")
-    parser.add_argument("--probe", action="store_true", help="record all candidate searches without using saved proofs")
+    parser.add_argument("--probe", action="store_true", help="record app query differences, or candidate searches without using saved proofs")
     parser.add_argument("--also-latin", action="store_true", help="add captured Latin-artist queries for the same songs")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
@@ -346,6 +391,8 @@ def main():
         prepare(args.out, args.require_answers, args.also_latin, apple_down=args.apple_down, source_length=args.source_length)
     elif args.action == "run":
         run(args.out, args.label, args.apple_down, args.both, args.require_proofs, args.probe)
+    elif args.action == "capture-queries":
+        capture_queries(args.out)
     elif args.action == "capture-proofs":
         capture_proofs(args.out)
     else:

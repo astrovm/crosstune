@@ -6,7 +6,7 @@ import os
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import collect
@@ -104,6 +104,65 @@ class RightIdsTest(unittest.TestCase):
 
 
 class PrepareTest(unittest.TestCase):
+    @patch("replay.collect.fetch", return_value={"contents": []})
+    def test_captures_the_probes_exact_search_in_every_replay_variant(self, fetch):
+        with tempfile.TemporaryDirectory() as out:
+            queries = {"0": {"captured": "Song (2024 Remaster) Artist", "app": "Song Artist"}}
+            with open(os.path.join(out, "app-queries.json"), "w", encoding="utf-8") as kept:
+                json.dump(queries, kept)
+            with patch("replay.collect.deezer", return_value=[]) as tracks, contextlib.redirect_stderr(io.StringIO()):
+                replay.capture_queries(out)
+            self.assertEqual([
+                call(out, collect.YTM_SEARCH,
+                     {"context": {"client": collect.YTM_CLIENT | {"hl": language}}, "query": "Song Artist", "params": params}, pause=0.5)
+                for language, params in (("en", collect.YTM_SONGS), ("en", collect.YTM_VIDEOS),
+                                         ("ja", collect.YTM_SONGS), ("ko", collect.YTM_SONGS), ("zh-TW", collect.YTM_SONGS))
+            ], fetch.call_args_list)
+            tracks.assert_called_once_with(out, "Song Artist")
+
+    @patch("replay.collect.fetch", return_value={"error": {}})
+    def test_a_failed_app_search_is_not_an_empty_answer(self, fetch):
+        with tempfile.TemporaryDirectory() as out:
+            with open(os.path.join(out, "app-queries.json"), "w", encoding="utf-8") as kept:
+                json.dump({"3": {"captured": "Old", "app": "New"}}, kept)
+            with self.assertRaisesRegex(ValueError, "YouTube Music did not answer app search at index 3"):
+                replay.capture_queries(out)
+
+    def test_prepares_corrected_answers_only_for_the_matching_index_and_original_query(self):
+        with tempfile.TemporaryDirectory() as out:
+            captured = "Lemon (Remastered) Kenshi Yonezu"
+            app = "Lemon Kenshi Yonezu"
+            song = dict(LEMON, id=1, album="Lemon", lengthMs=255_000, editionsMs=[], query=captured,
+                        deezer=[{"title": "Old"}], deezerArtistsAnswered=True)
+            with open(os.path.join(out, "songs.json"), "w", encoding="utf-8") as kept:
+                json.dump([song, song], kept)
+            with open(os.path.join(out, "app-queries.json"), "w", encoding="utf-8") as kept:
+                json.dump({"1": {"captured": captured, "app": app}}, kept)
+            with self.assertRaisesRegex(ValueError, "capture-queries"):
+                replay.prepare(out)
+            os.mkdir(os.path.join(out, "raw"))
+            for language, params in (("en", collect.YTM_SONGS), ("en", collect.YTM_VIDEOS),
+                                     ("ja", collect.YTM_SONGS), ("ko", collect.YTM_SONGS), ("zh-TW", collect.YTM_SONGS)):
+                body = {"context": {"client": collect.YTM_CLIENT | {"hl": language}}, "query": app, "params": params}
+                key = hashlib.sha256((collect.YTM_SEARCH + json.dumps(body, sort_keys=True)).encode()).hexdigest()[:24]
+                with open(os.path.join(out, "raw", key + ".json"), "w", encoding="utf-8") as kept:
+                    json.dump({"contents": []}, kept)
+            tracks = [{"title": "New"}]
+            with patch("replay.cached_deezer", return_value=tracks), contextlib.redirect_stderr(io.StringIO()):
+                replay.prepare(out)
+            original, corrected = replay.read_json(os.path.join(out, "replay.json"))
+            self.assertEqual(captured, original["query"])
+            self.assertIsNone(original["songs"])
+            self.assertEqual(app, corrected["query"])
+            self.assertEqual(captured, corrected["capturedQuery"])
+            self.assertEqual([replay.deezer_row(tracks[0])], corrected["deezer"])
+            for kind in ("songs", "videos", "songs-ja", "songs-ko", "songs-zh-TW"):
+                self.assertTrue(os.path.isfile(os.path.join(out, corrected[kind])))
+            with open(os.path.join(out, "songs.json"), "w", encoding="utf-8") as kept:
+                json.dump([song, dict(song, query="Unrelated")], kept)
+            with self.assertRaisesRegex(ValueError, "does not match index 1"):
+                replay.prepare(out)
+
     def test_deezer_keeps_artist_names_from_raw_and_compact_captures(self):
         with tempfile.TemporaryDirectory() as out:
             raw = {"title": "Peace Sign", "title_short": "Peace Sign", "artist": {"id": 5289039, "name": "Kenshi Yonezu"}, "duration": 237}
@@ -204,6 +263,8 @@ class RunTest(unittest.TestCase):
             with open(os.path.join(out, "candidate-proofs.json"), encoding="utf-8") as kept:
                 self.assertEqual({"JP|ジェラス 八神純子": [{"trackId": 17}]}, json.load(kept))
             self.assertIn("country=JP", fetch.call_args.args[1])
+            self.assertIn("%20", fetch.call_args.args[1])
+            self.assertNotIn("+", fetch.call_args.args[1])
             with contextlib.redirect_stderr(io.StringIO()):
                 replay.capture_proofs(out)
             self.assertEqual(1, fetch.call_count)
