@@ -2803,6 +2803,11 @@ internal class MainViewModel(
     private var gapMatch: String? = null
     private var autoCalibrating = false
     private var calibrationAttempted = false
+    /**
+     * The song whose lining up by itself was stopped as the app played it no more, as for an ad. That isn't giving up: its words
+     * aren't taken as off, and it starts again once the song plays.
+     */
+    private var liningCutShort: MusicMetadata? = null
 
     private var nextJob: Job? = null
 
@@ -4134,7 +4139,7 @@ internal class MainViewModel(
      */
     private fun timedForAnother(song: MusicMetadata) =
         foundLines.isNotEmpty() && syncPoints.isEmpty() && handGap == null && appLeadMs == null && found?.timedFor(song.lengthMs ?: appFollowing?.durationMs) == false &&
-            !((lining || autoCalibrating) && alongJob?.isActive == true)
+            !((lining || autoCalibrating) && alongJob?.isActive == true) && liningCutShort != song.identity
 
     /** Whether how far [app]'s video is ahead may still be guessed: not lined up yet, by hearings or the singing, and well into its song. */
     private fun mayGuessLead(app: Following) = app.video && appLeadMs == null && shownPoints.isEmpty() && !songMayNotHaveStarted()
@@ -4241,7 +4246,11 @@ internal class MainViewModel(
                 playing?.clock?.let(::noteClock)
                 // Listening by itself only lines up what the app plays: once it plays this no more, there's
                 // nothing for it, and the microphone would hear the room, as between two songs.
-                if (playing == null && autoCalibrating) stopListeningAlong()
+                if (playing == null && autoCalibrating) {
+                    liningCutShort = song.identity
+                    calibrationAttempted = false
+                    stopListeningAlong()
+                }
                 if (playing?.let(::needsLead) == true && appLeadMs == null) {
                     // Kept for words timed otherwise, or kept wrongly, as a false answer once was, it can't be how far this one's ahead.
                     leadStore.load(song)?.takeIf { it in LeadTiming.possible(extraIn(playing)) }?.let { lead ->
@@ -4256,6 +4265,7 @@ internal class MainViewModel(
                 val lines = playing?.let(::needsLead) == true && appLeadMs == null && syncPoints.isEmpty()
                 if (playing != null && playing.clock.playing && (lines || learnsGap(playing)) && !calibrationAttempted && mayCalibrate()) {
                     calibrationAttempted = true
+                    liningCutShort = null
                     if (!uiState.listeningAlong) autoCalibrating = true
                     listenAlong()
                 }

@@ -3892,14 +3892,14 @@ class ListeningTest {
         assertFalse(shown(string(R.string.lyrics_sync_hint)))
     }
 
-    private fun videoWithWords(hearing: FakeHearing, permission: Boolean = true, video: Boolean = true, durationMs: Long? = 62_000): FakePlayback {
+    private fun videoWithWords(hearing: FakeHearing, permission: Boolean = true, video: Boolean = true, durationMs: Long? = 62_000, lengthMs: Long? = null): FakePlayback {
         listeningAlong(hearing)
         fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band","duration":52,"syncedLyrics":"[00:00.00] Demo one\n[00:10.00] Demo two\n[00:40.00] Demo three"}]""" else "{}") }
         val song = MusicMetadata("Demo", "Band", recordingId = "video:demo")
         val phone = FakePlayback().apply {
             access = true
             // A music app says where it is; a video's app can't.
-            onThePhone = if (video) Heard.Song(song.copy(title = "デモ - Demo"), null) else Heard.Song(song, null, 12_000, SystemClock.elapsedRealtime())
+            onThePhone = if (video) Heard.Song(song.copy(title = "デモ - Demo", lengthMs = lengthMs), null) else Heard.Song(song, null, 12_000, SystemClock.elapsedRealtime())
             playing.value = Following(PlaybackClock(12_000, SystemClock.elapsedRealtime()), "YouTube", canSeek = true, video = video, durationMs = durationMs)
         }
         MainActivity.playbackFactory = { phone }
@@ -3965,6 +3965,41 @@ class ListeningTest {
         assertTrue("The clock isn't the guess: ${ui.following}", ui.following?.timingKnown == true)
         assertTrue("The words aren't taken as off", ui.lyricsOffTake)
         // Given up with no lead it trusts, the words are offered to put in time by hand.
+        waitForText(string(R.string.lyrics_sync_hint))
+    }
+
+    @Test
+    fun anAdWhileAVideoIsLinedUpByAGuessNeitherOffersTheTimingNorUsesTheOfferUp() {
+        val hearing = FakeHearing()
+        // Its app says how long the video is, as YouTube does, so the song keeps that length once the app plays it no more.
+        val phone = videoWithWords(hearing, lengthMs = 62_000)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        // The first hearing gives a guess of how far the video is ahead, and the clock goes by it.
+        hearIntro(phone, hearing, 0..0)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.following?.timingKnown == true }
+        // An ad: the app plays the song no more, which stops lining it up.
+        composeRule.runOnIdle { phone.playing.value = null }
+        waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+        composeRule.waitForIdle()
+        assertFalse("The words were taken as off as the ad played", controllerModel().uiState.lyricsOffTake)
+        assertFalse("The timing was offered as the ad played", shown(string(R.string.lyrics_sync_hint)))
+        // The song back, it's lined up again; the hearings don't agree, so it gives up, and only then is the timing offered.
+        val listened = hearing.listens
+        composeRule.runOnIdle {
+            phone.playing.value = Following(PlaybackClock(32_000, SystemClock.elapsedRealtime()), "YouTube", canSeek = true, video = true, durationMs = 62_000)
+        }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.listeningAlong && hearing.listens > listened }
+        assertFalse("The timing was offered as the video was lined up again", shown(string(R.string.lyrics_sync_hint)))
+        for ((index, lead) in listOf(3_000L, 7_000L, 1_000L, 9_000L, 5_000L, 2_000L).withIndex()) {
+            composeRule.runOnIdle {
+                val position = 22_000L + index * 10_000
+                phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(position + lead, SystemClock.elapsedRealtime()))
+                hearing.song("Demo", position / 1000.0)
+            }
+            waitUntil(TIMEOUT_MS) { hearing.listens > listened + index + 1 || !controllerModel().uiState.listeningAlong }
+            if (!controllerModel().uiState.listeningAlong) break
+        }
+        waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
         waitForText(string(R.string.lyrics_sync_hint))
     }
 
