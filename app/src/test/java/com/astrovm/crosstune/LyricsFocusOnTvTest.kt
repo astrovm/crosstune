@@ -1,0 +1,515 @@
+package com.astrovm.crosstune
+
+import android.app.Application
+import android.os.SystemClock
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.test.core.app.ApplicationProvider
+import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+
+/**
+ * Where a TV's remote is on the lyrics screen as what's on it changes by itself: the tools going and coming back (Issue #1483),
+ * the words going back to loading and coming again (Issue #1484), the visuals turned off or on (Issue #1459), and the timing
+ * card, which opens by itself once for words timed for another take (Issue #1485). The screen is the TV's, 960 x 540 dp.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w960dp-h540dp")
+class LyricsFocusOnTvTest {
+    @get:Rule val rule = createRemoteComposeRule()
+    private var controller: ActivityController<ComponentActivity>? = null
+
+    @After
+    fun tearDown() {
+        controller?.pause()?.stop()?.destroy()
+    }
+
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+
+    private fun string(id: Int, vararg args: Any): String = app.getString(id, *args)
+
+    // What the screen shows, so a test can change it as the app does.
+    private val screen = mutableStateOf(UiState())
+
+    private fun change(to: (UiState) -> UiState) {
+        rule.runOnIdle { screen.value = to(screen.value) }
+        rule.waitForIdle()
+    }
+
+    private val song = MusicMetadata("Night Song", "Band")
+
+    private val lines = listOf(
+        LyricLine(0, "The first made up line"), LyricLine(4_000, "The second made up line"),
+        LyricLine(8_000, "The third made up line"), LyricLine(12_000, "The fourth made up line"),
+        LyricLine(16_000, "The fifth made up line"), LyricLine(20_000, "The sixth made up line")
+    )
+
+    private fun playing(playing: Boolean = true) = Following(PlaybackClock(5_000, SystemClock.elapsedRealtime(), playing = playing), "Music", canSeek = true)
+
+    /** The words as they are once found, or [loading] as they are while they're looked for again. */
+    private fun words(state: UiState, loading: Boolean = false) =
+        if (loading) state.copy(lyrics = "", lyricLines = emptyList(), isLoadingLyrics = true)
+        else state.copy(lyrics = lines.joinToString("\n") { it.text }, lyricLines = lines, isLoadingLyrics = false)
+
+    private fun show(
+        loading: Boolean = false, following: Following? = playing(), offer: ModelOffer? = null, visuals: Boolean = true, offTake: Boolean = false,
+        more: (UiState) -> UiState = { it }
+    ) {
+        val state = more(
+            words(
+                UiState(
+                    phone = Phone.TV, lyricsFor = song, following = following, visuals = visuals, microphone = MicAccess.ALLOWED,
+                    singingModel = offer, lyricsOffTake = offTake
+                ),
+                loading
+            )
+        )
+        val actions = ScreenActions(
+            onVisualsChange = { on -> screen.value = screen.value.copy(visuals = on) },
+            onFetchSingingModel = { screen.value = screen.value.copy(singingModel = ModelOffer.FETCHING) }
+        )
+        val started = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        controller = started
+        screen.value = state
+        // On a TV, sheets and dialogs are drawn over the screen, where the remote reaches them, as the app draws them there.
+        started.get().setContent {
+            CompositionLocalProvider(LocalVisuals provides { _, _ -> }) {
+                CrosstuneTheme { WithOverlays(inside = true, rememberOverlays { false }) { LyricsScreen(screen.value, actions) } }
+            }
+        }
+        rule.waitForIdle()
+    }
+
+    private fun passes(ms: Long) {
+        rule.mainClock.advanceTimeBy(ms)
+        rule.waitForIdle()
+    }
+
+    /** The tools gone, five seconds after the last key, and faded out. */
+    private fun toolsGo() {
+        passes(5_000 + 400 + 100)
+        assertFalse("The bar is still there", described(R.string.lyrics_learn))
+    }
+
+    private fun described(description: Int) = rule.onAllNodes(hasContentDescription(string(description))).fetchSemanticsNodes().isNotEmpty()
+
+    private fun tool(description: Int) = rule.onNode(hasContentDescription(string(description)) and hasClickAction())
+
+    private fun focused(): SemanticsNodeInteraction = rule.onNode(isFocused())
+
+    private fun press(key: Key) {
+        focused().performKeyInput { pressKey(key) }
+        rule.waitForIdle()
+    }
+
+    private fun focus(node: SemanticsNodeInteraction) {
+        node.requestFocus()
+        rule.waitForIdle()
+    }
+
+    private fun back() {
+        rule.runOnIdle { checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+    }
+
+    /** What the remote is on, by what it says. */
+    private fun remoteOn() = rule.onAllNodes(isFocused()).fetchSemanticsNodes().map {
+        it.config.getOrNull(SemanticsProperties.ContentDescription) ?: it.config.getOrNull(SemanticsProperties.Text)
+    }
+
+    /** One node has the remote, and it's this one. */
+    private fun assertOnlyFocused(node: SemanticsNodeInteraction) {
+        assertEquals("The remote is on ${remoteOn()}", 1, rule.onAllNodes(isFocused()).fetchSemanticsNodes().size)
+        assertTrue("The remote is on ${remoteOn()}", node.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused) == true)
+    }
+
+    private fun assertOnALine() {
+        assertEquals("The remote is on ${remoteOn()}, not a line of the words", 1, rule.onAllNodes(isFocused() and hasTestTag(LYRIC_LINE_TAG)).fetchSemanticsNodes().size)
+    }
+
+    private val download get() = rule.onNode(hasText(string(R.string.singing_model_download)) and hasClickAction())
+
+    // Issue #1483: the tools go while timed words follow a song that plays, and the remote they had is handed to the words by name.
+
+    @Test
+    fun asTheToolsGoTheRemoteOnTheBarIsHandedToALineNotToDismiss() {
+        show(offer = ModelOffer.MISSING)
+        tool(R.string.lyrics_learn).assertIsFocused()
+        toolsGo()
+        assertOnALine()
+    }
+
+    @Test
+    fun theNextKeyBringsTheToolsBackWithTheRemoteOnTheToolItLeft() {
+        show(offer = ModelOffer.MISSING)
+        focus(tool(R.string.floating_float))
+        toolsGo()
+        press(Key.DirectionUp)
+        assertOnlyFocused(tool(R.string.floating_float))
+    }
+
+    @Test
+    fun aSelectKeyBringsTheToolsBackOnTheToolItLeftAndSelectsNothing() {
+        show()
+        focus(tool(R.string.lyrics_sync))
+        toolsGo()
+        press(Key.DirectionCenter)
+        assertOnlyFocused(tool(R.string.lyrics_sync))
+        assertFalse("The timing card opened", rule.onAllNodes(hasText(string(R.string.lyrics_sync_hint))).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun theRemoteOnTheSpeechModelOfferGoesToALineAndComesBackToIt() {
+        show(offer = ModelOffer.MISSING)
+        focus(download)
+        toolsGo()
+        assertOnALine()
+        press(Key.DirectionLeft)
+        assertOnlyFocused(download)
+    }
+
+    @Test
+    fun theRemoteOnTheSpeechModelOffersDismissComesBackToIt() {
+        show(offer = ModelOffer.MISSING)
+        val dismiss = tool(R.string.singing_model_close)
+        focus(dismiss)
+        toolsGo()
+        assertOnALine()
+        press(Key.DirectionLeft)
+        assertOnlyFocused(dismiss)
+    }
+
+    @Test
+    fun theToolsComingBackAsTheSongIsPausedGiveTheRemoteBackToTheToolItLeft() {
+        show()
+        focus(tool(R.string.lyrics_sync))
+        toolsGo()
+        // Paused from the music app, with no key to Crosstune: the tools stay from now on, and so does the remote on its tool.
+        change { it.copy(following = playing(false)) }
+        assertOnlyFocused(tool(R.string.lyrics_sync))
+    }
+
+    @Test
+    fun theRemoteOnTheSongsInfoComesBackToIt() {
+        show()
+        focus(tool(R.string.lyrics_about_song))
+        toolsGo()
+        assertOnALine()
+        press(Key.DirectionRight)
+        assertOnlyFocused(tool(R.string.lyrics_about_song))
+    }
+
+    @Test
+    fun aGapWithNothingToJumpToHandsTheRemoteToALineAroundIt() {
+        // Sung now is a gap, with no words to study, in a song the app can't move in: nothing to press, so the remote goes to a line near it.
+        val gapped = lines.mapIndexed { index, line -> if (index == 1) line.copy(text = "") else line }
+        show(following = Following(PlaybackClock(5_000, SystemClock.elapsedRealtime(), playing = true), "Music", canSeek = false)) {
+            it.copy(lyrics = gapped.joinToString("\n") { line -> line.text }, lyricLines = gapped)
+        }
+        toolsGo()
+        assertOnALine()
+        press(Key.DirectionCenter)
+        assertOnlyFocused(tool(R.string.lyrics_learn))
+    }
+
+    @Test
+    fun theRemoteOnPlayInTheSongsAppComesBackToIt() {
+        // Heard, so no app plays it yet, and the song's app can start it from the bar.
+        show(following = Following(PlaybackClock(5_000, SystemClock.elapsedRealtime(), playing = true), app = null, canSeek = false)) {
+            it.copy(result = song, installed = setOf(MusicService.YOUTUBE_MUSIC))
+        }
+        val play = rule.onNode(hasContentDescription(string(R.string.play_in_background, "YouTube Music")) and hasClickAction())
+        focus(play)
+        toolsGo()
+        assertOnALine()
+        press(Key.DirectionUp)
+        assertOnlyFocused(play)
+    }
+
+    @Test
+    fun aLineTheRemoteMovesToAfterTheToolsCameBackKeepsTheLinesKeys() {
+        show()
+        toolsGo()
+        press(Key.DirectionDown)
+        assertOnlyFocused(tool(R.string.lyrics_learn))
+        // Up from the bar to the words, which then go again with the tools: a key there is the line's again.
+        val line = rule.onAllNodes(hasTestTag(LYRIC_LINE_TAG) and hasText(lines[3].text))[0]
+        focus(line)
+        toolsGo()
+        line.assertIsFocused()
+        press(Key.DirectionDown)
+        focused().assert(hasTestTag(LYRIC_LINE_TAG))
+    }
+
+    @Test
+    fun aLineTheRemoteWasOnKeepsItAsTheToolsGoAndComeBack() {
+        show()
+        val line = rule.onAllNodes(hasTestTag(LYRIC_LINE_TAG) and hasText(lines[3].text))[0]
+        focus(line)
+        toolsGo()
+        line.assertIsFocused()
+        // A key on a line the remote was put on brings the tools back and goes on to the line below, as it did.
+        press(Key.DirectionDown)
+        assertTrue(described(R.string.lyrics_learn))
+        focused().assert(hasTestTag(LYRIC_LINE_TAG))
+    }
+
+    // Issue #1484: words that go back to loading and come again leave the remote where it is, while that is still there.
+
+    @Test
+    fun wordsThatReloadLeaveTheRemoteOnTheSpeechModelOffer() {
+        show(following = playing(false), offer = ModelOffer.MISSING)
+        // Up from the bar is the offer over it.
+        press(Key.DirectionUp)
+        download.assertIsFocused()
+        change { words(it, loading = true) }
+        assertOnlyFocused(download)
+        change { words(it) }
+        assertOnlyFocused(download)
+    }
+
+    @Test
+    fun wordsThatReloadLeaveTheRemoteOnTheBarToolItWasMovedTo() {
+        show(following = playing(false))
+        tool(R.string.lyrics_learn).assertIsFocused()
+        press(Key.DirectionRight)
+        press(Key.DirectionRight)
+        tool(R.string.visuals_options).assertIsFocused()
+        change { words(it, loading = true) }
+        change { words(it) }
+        assertOnlyFocused(tool(R.string.visuals_options))
+    }
+
+    @Test
+    fun theWordsArrivingMoveARemoteNoKeyHasMovedToTheBarsFirstTool() {
+        show(loading = true, following = playing(false))
+        tool(R.string.visuals_options).assertIsFocused()
+        change { words(it) }
+        assertOnlyFocused(tool(R.string.lyrics_learn))
+    }
+
+    @Test
+    fun aToolThatGoesWithTheWordsLeavesTheRemoteOnTheBar() {
+        show(following = playing(false))
+        repeat(3) { press(Key.DirectionRight) }
+        tool(R.string.floating_float).assertIsFocused()
+        change { words(it, loading = true) }
+        // Floating needs timed words, so it's gone, and the remote is on the bar's first tool rather than on nothing.
+        assertOnlyFocused(tool(R.string.visuals_options))
+        // It isn't moved back to Floating, which the remote left long ago, once the words are back.
+        change { words(it) }
+        assertOnlyFocused(tool(R.string.visuals_options))
+    }
+
+    @Test
+    fun fixTheTimingGoingWithWhatSaysWhereTheSongIsLeavesTheRemoteOnTheBar() {
+        show(following = playing(false))
+        repeat(4) { press(Key.DirectionRight) }
+        tool(R.string.lyrics_sync).assertIsFocused()
+        // The music app stops saying where the song is: the words can't be put in time.
+        change { it.copy(following = null) }
+        assertOnlyFocused(tool(R.string.lyrics_learn))
+    }
+
+    @Test
+    fun fixTheTimingGoingAsTheWordsAreTimedByEarLeavesTheRemoteOnTheBar() {
+        show(following = playing(false))
+        repeat(4) { press(Key.DirectionRight) }
+        tool(R.string.lyrics_sync).assertIsFocused()
+        change { it.copy(lyricsTimedByEar = true) }
+        assertOnlyFocused(tool(R.string.lyrics_learn))
+    }
+
+    @Test
+    fun backFromTheStudyMenuLandsOnStudy() {
+        show(following = playing(false))
+        press(Key.DirectionRight)
+        press(Key.DirectionCenter)
+        focus(rule.onAllNodes(hasText(string(R.string.lyrics_chords)))[0])
+        back()
+        assertTrue(rule.onAllNodes(hasText(string(R.string.lyrics_chords))).fetchSemanticsNodes().isEmpty())
+        assertOnlyFocused(tool(R.string.lyrics_study))
+    }
+
+    @Test
+    fun backWithTheRemoteOnTheMenusButtonClosesItAndLeavesItThere() {
+        show(following = playing(false))
+        press(Key.DirectionCenter)
+        assertTrue(rule.onAllNodes(hasTestTag("lyrics-display-options")).fetchSemanticsNodes().isNotEmpty())
+        back()
+        assertTrue(rule.onAllNodes(hasTestTag("lyrics-display-options")).fetchSemanticsNodes().isEmpty())
+        assertOnlyFocused(tool(R.string.lyrics_learn))
+    }
+
+    @Test
+    fun backFromAMenuOpenedOnTheShortBarLandsOnItsButtonOnceTheBarHasGrown() {
+        show(loading = true, following = playing(false))
+        tool(R.string.visuals_options).assertIsFocused()
+        press(Key.DirectionCenter)
+        focus(rule.onAllNodes(hasText(string(R.string.visuals_drop)))[0])
+        // The words come while the menu is open, and the bar grows from two tools to six around the button that opened it.
+        change { words(it) }
+        focused().assert(hasText(string(R.string.visuals_drop)))
+        back()
+        assertTrue(rule.onAllNodes(hasText(string(R.string.visuals_drop))).fetchSemanticsNodes().isEmpty())
+        assertOnlyFocused(tool(R.string.visuals_options))
+    }
+
+    // A sheet opened from the tools keeps them, so Back gives the remote back to the tool that opened it, still there.
+
+    @Test
+    fun backFromTheSongsInfoOpenLongerThanTheToolsStayLandsOnItsButton() {
+        show()
+        focus(tool(R.string.lyrics_about_song))
+        press(Key.DirectionCenter)
+        assertTrue("The song's info didn't open", described(R.string.report_problem))
+        passes(6_000)
+        back()
+        assertFalse("The song's info is still open", described(R.string.report_problem))
+        assertOnlyFocused(tool(R.string.lyrics_about_song))
+    }
+
+    @Test
+    fun backFromAReportOfTheSongOpenLongerThanTheToolsStayLandsOnTheButtonsThatOpenedIt() {
+        show()
+        focus(tool(R.string.lyrics_about_song))
+        press(Key.DirectionCenter)
+        focus(tool(R.string.report_problem))
+        press(Key.DirectionCenter)
+        passes(6_000)
+        back()
+        assertOnlyFocused(tool(R.string.report_problem))
+        back()
+        assertOnlyFocused(tool(R.string.lyrics_about_song))
+    }
+
+    @Test
+    fun backFromTheLinesToPractiseOpenLongerThanTheToolsStayLandsOnStudy() {
+        show()
+        focus(tool(R.string.lyrics_study))
+        press(Key.DirectionCenter)
+        // With no line kept yet, practising the song opens its lines to choose from first.
+        focus(rule.onAllNodes(hasText(string(R.string.practice_song)) and hasClickAction())[0])
+        press(Key.DirectionCenter)
+        passes(6_000)
+        back()
+        assertOnlyFocused(tool(R.string.lyrics_study))
+    }
+
+    // Issue #1459: the visuals turned off or on from the bar draw the screen afresh, and the remote stays on their button.
+
+    @Test
+    fun hidingTheVisualsLeavesTheRemoteOnTheVisualsButton() {
+        show(following = playing(false))
+        focus(tool(R.string.visuals_options))
+        press(Key.DirectionCenter)
+        focus(rule.onAllNodes(hasText(string(R.string.visuals_hide)))[0])
+        press(Key.DirectionCenter)
+        assertFalse(screen.value.visuals)
+        assertOnlyFocused(tool(R.string.visuals_show))
+    }
+
+    @Test
+    fun showingTheVisualsLeavesTheRemoteOnTheVisualsButton() {
+        show(following = playing(false), visuals = false)
+        focus(tool(R.string.visuals_show))
+        press(Key.DirectionCenter)
+        assertTrue(screen.value.visuals)
+        assertOnlyFocused(tool(R.string.visuals_options))
+    }
+
+    // Issue #1485: words timed for another take open the timing card by themselves, once for the song.
+
+    private fun timingCard() = rule.onAllNodes(hasText(string(R.string.lyrics_sync_hint))).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun theTimingCardOpensByItselfOnceForWordsTimedForAnotherTake() {
+        show(following = playing(false), offTake = true)
+        assertTrue("The timing card didn't open", timingCard())
+        focus(tool(R.string.lyrics_sync_done))
+        press(Key.DirectionCenter)
+        assertFalse(timingCard())
+        // Still timed for another take as the singing is heard and stops being heard: not offered again.
+        change { it.copy(lyricsOffTake = false) }
+        change { it.copy(lyricsOffTake = true) }
+        assertFalse("The timing card opened again", timingCard())
+    }
+
+    @Test
+    fun theSongsCoverArrivingDoesntOpenTheTimingCardAgain() {
+        show(following = playing(false), offTake = true)
+        assertTrue("The timing card didn't open", timingCard())
+        focus(tool(R.string.lyrics_sync_done))
+        press(Key.DirectionCenter)
+        assertFalse(timingCard())
+        // A song heard comes with no cover, which is found by its name after: it's the same song, which was offered it.
+        change { it.copy(lyricsFor = song.copy(artworkUrl = "https://example.com/cover.jpg")) }
+        change { it.copy(lyricsOffTake = false) }
+        change { it.copy(lyricsOffTake = true) }
+        assertFalse("The timing card opened again with no key pressed", timingCard())
+    }
+
+    @Test
+    fun anotherSongTimedForAnotherTakeIsOfferedTheTimingCardToo() {
+        show(following = playing(false), offTake = true)
+        focus(tool(R.string.lyrics_sync_done))
+        press(Key.DirectionCenter)
+        change { it.copy(lyricsFor = MusicMetadata("Day Song", "Band"), lyricsOffTake = false) }
+        change { it.copy(lyricsOffTake = true) }
+        assertTrue("The next song's timing card didn't open", timingCard())
+    }
+
+    @Test
+    fun theNextSongTimedForAnotherTakeStraightAfterOneIsOfferedTheTimingCardToo() {
+        show(following = playing(false), offTake = true)
+        focus(tool(R.string.lyrics_sync_done))
+        press(Key.DirectionCenter)
+        // Its words are timed for another take too, so nothing says they're in time between the two songs.
+        change { it.copy(lyricsFor = MusicMetadata("Day Song", "Band")) }
+        assertTrue("The next song's timing card didn't open", timingCard())
+    }
+
+    @Test
+    fun theTimingCardOpensByItselfOnceTheClockSaysWhereTheSongIs() {
+        show(following = playing(false).copy(timingKnown = false), offTake = true)
+        assertFalse("The timing card opened with no clock to tap the lines against", timingCard())
+        change { it.copy(following = it.following?.copy(timingKnown = true)) }
+        assertTrue("The timing card didn't open once the clock was known", timingCard())
+    }
+
+    @Test
+    fun theSongsCoverArrivingLeavesAMenuOpenWithTheRemoteInIt() {
+        show(following = playing(false))
+        focus(tool(R.string.visuals_options))
+        press(Key.DirectionCenter)
+        focus(rule.onAllNodes(hasText(string(R.string.visuals_drop)))[0])
+        change { it.copy(lyricsFor = song.copy(artworkUrl = "https://example.com/cover.jpg")) }
+        assertOnlyFocused(rule.onAllNodes(hasText(string(R.string.visuals_drop)))[0])
+    }
+}
