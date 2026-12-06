@@ -89,6 +89,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.Switch
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import java.text.NumberFormat
 import androidx.compose.material3.Checkbox
@@ -131,6 +132,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -662,23 +664,38 @@ private fun LyricsHeader(
                     alpha = 1f - (abs(swiped.value) / size.width).coerceIn(0f, 1f)
                 }
         ) { shown ->
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-                CoverArt(shown.artworkUrl, actions.loadArtwork, size = 48.dp, modifier = Modifier.padding(start = 4.dp))
-                Column(modifier = Modifier.padding(start = 14.dp)) {
-                    Text(shown.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        shown.artist,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+            // In a window as narrow as a split screen gives, at the largest font, the cover would leave the title only its "…"
+            // (Issue #1404). The title is what says which song it is, so it keeps the room, and the cover's colour still tints the screen.
+            BoxWithConstraints {
+                val em = with(LocalDensity.current) { MaterialTheme.typography.titleMedium.fontSize.toDp() }
+                val cover = coverFits(maxWidth, em)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+                    if (cover) CoverArt(shown.artworkUrl, actions.loadArtwork, size = 48.dp, modifier = Modifier.padding(start = 4.dp))
+                    Column(modifier = Modifier.padding(start = if (cover) 14.dp else 4.dp)) {
+                        Text(shown.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            shown.artist,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
         AboutButton(showAbout, about, onAbout, onAboutFocus, info)
     }
 }
+
+/** What the header's cover takes of the song's room: its margin, itself and the gap to the title. */
+private val COVER_ROOM = 4.dp + 48.dp + 14.dp
+
+/** How many of the title's letters, at its font, have to fit beside the cover: one letter and its "…", in any script. */
+private const val TITLE_EMS = 2
+
+/** Whether the header's cover fits in [width] with room left for the start of a title whose letters are [em] wide. */
+internal fun coverFits(width: Dp, em: Dp): Boolean = width >= COVER_ROOM + em * TITLE_EMS
 
 /** The song's info button. It fades out of its place rather than leave it, so the song doesn't move. */
 @Composable
@@ -785,7 +802,8 @@ private fun BarTools(
     focus: FocusRequester,
     study: FocusRequester
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.focusRequester(focus).focusGroup().padding(horizontal = 6.dp, vertical = 2.dp)) {
+    // In a window too narrow for every tool, the bar scrolls rather than squeeze its last ones below a finger's width (Issue #1404).
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.focusRequester(focus).focusGroup().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 2.dp)) {
         // Offline, what needs the internet waits for it: said once, here, rather than by each part failing.
         if (state.offline) Offline(Modifier.size(48.dp))
         if (state.lyrics.isNotEmpty()) {
