@@ -50,6 +50,7 @@ internal class SessionModes(
 ) : AppModes, AutoCloseable {
     private val main = Handler(Looper.getMainLooper())
 
+    private val sessions = context.getSystemService(MediaSessionManager::class.java)
     private val shared = SharedSessions.of(context)
     private val notificationListener = ComponentName(context, NowPlayingListener::class.java)
 
@@ -69,13 +70,25 @@ internal class SessionModes(
     // One follower's list can be older than another follower's watch on the same token.
     private val watchers = CopyOnWriteArrayList<Pair<MediaSession.Token, () -> Unit>>()
 
-    private fun of(app: MediaController) = synchronized(apps) {
+    private fun of(app: MediaController, watcher: Pair<MediaSession.Token, () -> Unit>? = null) = synchronized(apps) {
         if (closed) return@synchronized null
+        val token = app.sessionToken
         val first = apps.isEmpty()
-        val session = apps.getOrPut(app.sessionToken) { Session(app) }
-        // SharedSessions keeps this listener even if access was taken back, and tries again once it's given back.
-        if (first) runCatching { shared.listenForSessions(sessionsChanged, notificationListener) }
-        session
+        val already = apps[token]
+        val session = already ?: Session(app).also { apps[token] = it }
+        if (watcher != null) watchers += watcher
+        if (already == null) {
+            runCatching {
+                if (first) shared.listenForSessions(sessionsChanged, notificationListener)
+                // Android can unlist the session between the caller's read and our watch. Ask again, not from that read's cache.
+                sessions.getActiveSessions(notificationListener)
+            }.onSuccess { listed ->
+                session.listed = listed.any { it.sessionToken == token }
+                forgetIfUnwatched(session)
+            }
+            // If access was taken back, SharedSessions tries again once it's given back and tells us the list then.
+        }
+        apps[token]
     }
 
     /** How many apps' sessions it's connected to, or connecting to. */
@@ -127,15 +140,12 @@ internal class SessionModes(
     }
 
     override fun watch(app: MediaController, handler: Handler, changed: () -> Unit): () -> Unit {
-        synchronized(apps) {
-            of(app) ?: return {}
-            val watcher = app.sessionToken to { handler.post(changed); Unit }
-            watchers += watcher
-            return {
-                synchronized(apps) {
-                    watchers -= watcher
-                    apps[watcher.first]?.let(::forgetIfUnwatched)
-                }
+        val watcher = app.sessionToken to { handler.post(changed); Unit }
+        of(app, watcher) ?: return {}
+        return {
+            synchronized(apps) {
+                watchers -= watcher
+                apps[watcher.first]?.let(::forgetIfUnwatched)
             }
         }
     }
@@ -146,7 +156,7 @@ internal class SessionModes(
      */
     private inner class Session(private val app: MediaController) : Player.Listener {
         val token = app.sessionToken
-        // Only read and written with the apps lock. A newly connected session has not been dropped from a list.
+        // Only read and written with the apps lock. If Android won't give us the list yet, keep it until it does.
         var listed = true
         private var controller: Player? = null
 
