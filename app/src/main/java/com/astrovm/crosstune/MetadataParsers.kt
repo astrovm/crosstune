@@ -833,13 +833,19 @@ internal object MetadataParsers {
 
     /**
      * Whether the album on Spotify's embed page is its explicit edition, by its songs: Spotify calls the album itself
-     * not explicit even when it is, as DAMN.'s explicit edition, 13 of whose 14 songs it calls explicit. With no songs
-     * listed, it doesn't say.
+     * not explicit even when it is, as DAMN.'s explicit edition, 13 of whose 14 songs it calls explicit. One explicit
+     * song says it is. That none is says it isn't only when the page lists them all and says of each: it lists 100 at
+     * most (The Complete Stevie Wonder's 579, 2026-12-06), and fewer than [count] when the album page says how many.
      */
-    fun spotifyEmbedExplicit(html: String): Boolean? {
-        val songs = spotifyEmbedList(html)?.objects().orEmpty()
-        return if (songs.isEmpty()) null else songs.any { it.optBoolean("isExplicit") }
+    fun spotifyEmbedExplicit(html: String, count: Int?): Boolean? {
+        val list = spotifyEmbedList(html) ?: return null
+        val said = (0 until list.length()).map { (list.opt(it) as? JSONObject)?.opt("isExplicit") as? Boolean }
+        val whole = said.size in 1 until SPOTIFY_EMBED_SONGS && (count == null || count <= said.size) && null !in said
+        return if (true in said) true else false.takeIf { whole }
     }
+
+    /** How many songs Spotify's embed page lists at most. */
+    private const val SPOTIFY_EMBED_SONGS = 100
 
     private fun spotifyEmbedList(html: String): JSONArray? =
         spotifyData.firstBetween(html)?.let { JSONObject(it) }?.optJSONObject("props")?.optJSONObject("pageProps")?.optJSONObject("state")

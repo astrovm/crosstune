@@ -294,6 +294,24 @@ class LinkResolverTest {
     }
 
     @Test
+    fun aSpotifyAlbumIsCleanOnlyWhenItsEmbedPageListsAllItsSongs() {
+        // DAMN.'s clean edition as Spotify answered on 2026-12-06, trimmed: none of its 14 songs is explicit.
+        val embed = requireNotNull(javaClass.getResource("/tidal/spotify-embed-album-damn-clean.html")).readText()
+        var count = 14
+        fake.handler = { request ->
+            val page = requireNotNull(javaClass.getResource("/tidal/spotify-album-damn-clean.html")).readText()
+                .replace("</head>", """<meta name="music:song_count" content="$count"></head>""")
+            FakeSpotify.html(request, if (request.url.encodedPath.startsWith("/embed/")) embed else page)
+        }
+        fun album() = (resolve("https://open.spotify.com/album/0bLXUfNT34mna9aXq8ex68") as Resolution.Resolved).metadata
+        // All 14 listed: it's clean, and there are no more songs to say.
+        assertEquals(Triple(false, 14, null), album().let { Triple(it.explicit, it.tracks.size, it.trackCount) })
+        // One more than listed may be the explicit one, and the album page's count is kept.
+        count = 15
+        assertEquals(Triple(null, 14, 15), album().let { Triple(it.explicit, it.tracks.size, it.trackCount) })
+    }
+
+    @Test
     fun spotifyPlaylistsReadTheirSongsFromTheEmbedPageWhenItCanBeRead() {
         val page = """<meta property="og:title" content="Mix | Spotify">"""
         val embed = """<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{"trackList":[{"title":"One","subtitle":"Band"}]}}}}}}</script>"""

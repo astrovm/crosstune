@@ -650,6 +650,8 @@ class MetadataParsersTest {
         val unsaid = MetadataParsers.deezer(json("""{"title":"DAMN.","upc":" 602557608724\n","explicit_lyrics":"no"}"""), ItemType.ALBUM)
         assertEquals(null to "602557608724", unsaid?.explicit to unsaid?.upc)
         assertNull(MetadataParsers.deezer(json("""{"title":"DAMN.","upc":" "}"""), ItemType.ALBUM)?.upc)
+        // A barcode given as a number isn't read, as the extension doesn't: it would have lost its leading zeros.
+        assertNull(MetadataParsers.deezer(json("""{"title":"DAMN.","upc":602557608724}"""), ItemType.ALBUM)?.upc)
         // Only an album's: a song is found by its own code.
         val song = MetadataParsers.deezer(json("""{"title":"DNA.","explicit_lyrics":true,"upc":"602557608717"}"""), ItemType.TRACK)
         assertEquals(null to null, song?.explicit to song?.upc)
@@ -663,16 +665,32 @@ class MetadataParsersTest {
         assertNull(MetadataParsers.appleMusic(json(tidalFixture("itunes-lookup-album-damn-explicit")), ItemType.TRACK)?.explicit)
 
         val embed = requireNotNull(javaClass.getResource("/tidal/spotify-embed-album-damn.html")).readText()
-        assertEquals(true, MetadataParsers.spotifyEmbedExplicit(embed))
+        assertEquals(true, MetadataParsers.spotifyEmbedExplicit(embed, null))
         val cleanSong = "\"isExplicit\": false"
-        val clean = embed.replace("\"isExplicit\": true", cleanSong)
-        assertEquals(false, MetadataParsers.spotifyEmbedExplicit(clean))
+        val clean = requireNotNull(javaClass.getResource("/tidal/spotify-embed-album-damn-clean.html")).readText()
+        assertEquals(false, MetadataParsers.spotifyEmbedExplicit(clean, null))
         // One explicit song makes the album explicit, wherever it is; Spotify's word on the album itself, which comes first, counts for nothing.
         val lastSong = clean.lastIndexOf(cleanSong)
-        assertEquals(true, MetadataParsers.spotifyEmbedExplicit(clean.replaceRange(lastSong, lastSong + cleanSong.length, "\"isExplicit\": true")))
-        assertEquals(false, MetadataParsers.spotifyEmbedExplicit(clean.replaceFirst(cleanSong, "\"isExplicit\": true")))
-        assertNull(MetadataParsers.spotifyEmbedExplicit("""<script id="__NEXT_DATA__" type="application/json">{"props":{}}</script>"""))
-        assertNull(MetadataParsers.spotifyEmbedExplicit("<html></html>"))
+        assertEquals(true, MetadataParsers.spotifyEmbedExplicit(clean.replaceRange(lastSong, lastSong + cleanSong.length, "\"isExplicit\": true"), null))
+        assertEquals(false, MetadataParsers.spotifyEmbedExplicit(clean.replaceFirst(cleanSong, "\"isExplicit\": true"), null))
+        assertNull(MetadataParsers.spotifyEmbedExplicit("""<script id="__NEXT_DATA__" type="application/json">{"props":{}}</script>""", null))
+        assertNull(MetadataParsers.spotifyEmbedExplicit("<html></html>", null))
+        // That none is explicit says it's clean only when the page lists all the album page says it has: 14 of DAMN.'s 14.
+        assertEquals(false, MetadataParsers.spotifyEmbedExplicit(clean, 14))
+        assertNull(MetadataParsers.spotifyEmbedExplicit(clean, 15))
+        assertEquals(true, MetadataParsers.spotifyEmbedExplicit(embed, 15))
+        // And only when each song says so. 100 is as many as it lists, so an album of more may have more after them.
+        val trackList = Regex("\"trackList\": \\[.*\\]", RegexOption.DOT_MATCHES_ALL)
+        fun listing(vararg songs: String) = MetadataParsers.spotifyEmbedExplicit(clean.replace(trackList, "\"trackList\": [${songs.joinToString(",")}]"), null)
+        val cleanOne = """{"title":"DNA.","isExplicit":false}"""
+        assertNull(listing(cleanOne, """{"title":"DNA."}"""))
+        assertNull(listing("null"))
+        assertNull(listing("""{"title":"DNA.","isExplicit":"true"}"""))
+        assertNull(listing())
+        assertEquals(true, listing(cleanOne, """{"title":"DNA.","isExplicit":"true"}""", """{"title":"DNA.","isExplicit":true}"""))
+        assertEquals(false, listing(*Array(99) { cleanOne }))
+        assertNull(listing(*Array(100) { cleanOne }))
+        assertEquals(true, listing(*Array(99) { cleanOne }, """{"title":"DNA.","isExplicit":true}"""))
     }
 
     @Test
