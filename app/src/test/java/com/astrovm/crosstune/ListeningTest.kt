@@ -8543,6 +8543,30 @@ class ListeningTest {
         assertTrue(shown("思ひ出"))
     }
 
+    @Test
+    fun aTappedWordMeansWhatItsReadingSaysInTheLineSheet() = tapsTheMark(uniDic = false)
+
+    @Test
+    fun aTappedWordMeansWhatItsReadingSaysInTheLineSheetWithUniDic() = tapsTheMark(uniDic = true)
+
+    /** 印 sung しるし, tapped in the line's sheet, is a mark, not a seal, whichever dictionary reads the line. */
+    private fun tapsTheMark(uniDic: Boolean) {
+        prefs().edit().putBoolean("lyrics_readings", true).putBoolean("lyrics_translation", true).commit()
+        if (uniDic) {
+            TestUniDic.files.copyRecursively(File(app.noBackupFilesDir, "unidic/files"))
+            MainActivity.uniDicFactory = { _, client -> UniDic(client, File(app.noBackupFilesDir, "unidic"), mayFetch = { true }) }
+        }
+        wordsOf(null, "それが愛の印")
+        waitUntil(TIMEOUT_MS) { readingShown("しるし") }
+        composeRule.onAllNodesWithTag(LYRIC_LINE_TAG)[0].performClick()
+        composeRule.waitForIdle()
+        val word = hasText("印") and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag(STUDY_LINE_TAG))
+        waitUntil(TIMEOUT_MS) { runCatching { composeRule.onAllNodes(word).onFirst().performFirstLinkClick() }.isSuccess }
+        // Translations are into English, so the reading's own glosses show, and the word isn't sent.
+        waitForText("mark; symbol; badge")
+        assertFalse(shown("[印]"))
+    }
+
     private companion object {
         const val TIMEOUT_MS = 5_000L
 
