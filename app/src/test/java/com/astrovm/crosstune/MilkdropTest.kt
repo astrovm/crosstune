@@ -311,12 +311,60 @@ class MilkdropTest {
         assertEquals("preset", before, open())
         assertNotNull(milkdropThumb(app.assets, name))
         assertEquals("still", before, open())
-        val files = (java.lang.management.ManagementFactory.getOperatingSystemMXBean() as com.sun.management.UnixOperatingSystemMXBean)
-        val filesOpen = files.openFileDescriptorCount
-        assertNotNull(milkdropTextures(app))
+        // Copied again, as on a first start: with this install's copies there already, none is read.
+        val textures = File(app.noBackupFilesDir, "milkdrop-textures")
+        textures.deleteRecursively()
+        val copies = Copies()
+        assertEquals(textures, milkdropTextures(app, write = copies::write))
         assertEquals("textures", before, open())
+        val names = app.assets.list("milkdrop-textures").orEmpty().toList()
+        assertEquals(names.toSet(), textures.list().orEmpty().toSet() - ".installed")
         // And each file they're copied to, which holds a file of the process's own till it's closed.
-        assertEquals("copies", filesOpen, files.openFileDescriptorCount)
+        assertEquals("copies", names.sorted(), copies.closed.sorted())
+    }
+
+    @Test
+    fun aTextureCopyCutShortLeavesNoFileOpen() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        File(app.noBackupFilesDir, "milkdrop-textures").deleteRecursively()
+        val read = mutableListOf<String>()
+        // An asset that breaks after its first bytes, as a damaged install's does: its copy stops partway, with the file it went to open.
+        fun breaking(path: String) = object : java.io.FilterInputStream(app.assets.open(path)) {
+            var got = 0
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (got > 0) throw java.io.IOException("cut short")
+                return super.read(b, off, len).also { got += it }
+            }
+
+            override fun close() {
+                read += path.substringAfter('/')
+                super.close()
+            }
+        }
+        val copies = Copies()
+        assertNull(milkdropTextures(app, ::breaking, copies::write))
+        assertEquals("the copy", copies.opened, copies.closed)
+        assertEquals("the asset", copies.opened, read)
+        assertEquals(1, copies.opened.size)
+    }
+
+    /** The texture files copied to, by name, as each is opened and closed. */
+    private class Copies {
+        val opened = mutableListOf<String>()
+        val closed = mutableListOf<String>()
+
+        fun write(file: File): java.io.OutputStream {
+            opened += file.name
+            return object : java.io.FilterOutputStream(file.outputStream()) {
+                override fun write(b: ByteArray, off: Int, len: Int) = out.write(b, off, len)
+
+                override fun close() {
+                    closed += file.name
+                    super.close()
+                }
+            }
+        }
     }
 
     @Test

@@ -296,10 +296,10 @@ internal fun milkdropKinds(assets: AssetManager): List<Pair<String, List<String>
 
 /**
  * The images presets draw with, from assets/milkdrop-textures, copied out where projectM can read
- * them, again each time the app is installed or updated; null when they can't be.
+ * them, again each time the app is installed or updated; null when they can't be. Each is read with [open] and copied with [write].
  */
 @Synchronized
-internal fun milkdropTextures(context: Context): File? = runCatching {
+internal fun milkdropTextures(context: Context, open: (String) -> java.io.InputStream = context.assets::open, write: (File) -> java.io.OutputStream = File::outputStream): File? = runCatching {
     val dir = File(context.noBackupFilesDir, TEXTURES)
     val stamp = File(dir, ".installed")
     val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
@@ -307,7 +307,7 @@ internal fun milkdropTextures(context: Context): File? = runCatching {
         dir.deleteRecursively()
         dir.mkdirs()
         context.assets.list(TEXTURES).orEmpty().forEach { name ->
-            context.assets.open("$TEXTURES/$name").use { input -> File(dir, name).outputStream().use { input.copyTo(it) } }
+            open("$TEXTURES/$name").use { input -> write(File(dir, name)).use { input.copyTo(it) } }
         }
         // Last, so a copy cut short is made again.
         stamp.writeText(installed)
