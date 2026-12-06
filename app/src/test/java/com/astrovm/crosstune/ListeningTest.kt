@@ -6275,6 +6275,68 @@ class ListeningTest {
         assertEquals(listOf(false, true), phone.plays)
     }
 
+    /** Whether the floating words show [text], in any line or the song's name. */
+    private fun floats(text: String) = composeRule.onAllNodes(
+        hasText(text, substring = true) and androidx.compose.ui.test.hasAnyAncestor(hasTestTag(FLOATING_LYRICS_TAG)), useUnmergedTree = true
+    ).fetchSemanticsNodes().isNotEmpty()
+
+    private val youTube = "com.google.android.youtube"
+
+    /** YouTube playing Demo, whose words float over it. */
+    private fun demoFloatingOverYouTube(): FakePlayback {
+        timedWordsOfAnySong()
+        inRecent("Demo")
+        val phone = FakePlayback().apply {
+            access = true
+            onThePhone = Heard.Song(MusicMetadata("Demo", "Band"), null, 2_000, SystemClock.elapsedRealtime(), app = youTube)
+            playing.value = Following(PlaybackClock(2_000, SystemClock.elapsedRealtime()), "YouTube", true, youTube)
+        }
+        MainActivity.playbackFactory = { phone }
+        launch()
+        openWordsFromRecent("Demo")
+        floatNow()
+        assertTrue(floats("Demo"))
+        return phone
+    }
+
+    /** YouTube goes on to an ad it names by its title alone, and plays it for 10 s, with Crosstune out of sight. */
+    private fun FakePlayback.playsAnAd() {
+        val activity = checkNotNull(controller).get()
+        composeRule.settle(activity)
+        onThePhone = null
+        unnamed.value = Unnamed(youTube, "YouTube", "Shop now at Example", said = false)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
+        composeRule.settle(activity)
+    }
+
+    /** Back in Crosstune on the ad, the words are gone to its player, which shows it by its title. */
+    private fun backInCrosstuneOnThePlayerOfTheAd() {
+        checkNotNull(controller).start().resume()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(5))
+        composeRule.waitForIdle()
+        assertEquals(null, FloatingLyricsService.host)
+        waitForText("Shop now at Example")
+        assertFalse("the words stayed on the ad back in Crosstune", shown("Demo one") || shown("Demo two"))
+    }
+
+    @Test
+    fun floatingWordsClosedOverAnAdGoToThePlayerOnItBackInCrosstune() {
+        val phone = demoFloatingOverYouTube()
+        tapWords()
+        click(string(R.string.floating_close))
+        phone.playsAnAd()
+        backInCrosstuneOnThePlayerOfTheAd()
+    }
+
+    @Test
+    fun floatingWordsStayOverAnAdAndGoToThePlayerOnItBackInCrosstune() {
+        // Floating, the words are all of Crosstune there is, so an ad leaves them as they are.
+        demoFloatingOverYouTube().playsAnAd()
+        assertTrue("the floating words closed on the ad", floats("Demo"))
+        // Back in Crosstune, they stop floating, and on the ad they go to its player.
+        backInCrosstuneOnThePlayerOfTheAd()
+    }
+
     @Test
     fun floatingWordsAreChangedOnThemselves() {
         val hearing = FakeHearing()
