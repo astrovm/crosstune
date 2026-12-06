@@ -2579,8 +2579,13 @@ internal class ExactMatcher(
         return take == Takes.Take.OTHER || !names.severalRecordings
     }
 
-    /** The takes [title] says the song is: live by a tag or a note, as "Song: Live" is, and another by a tag. */
-    private fun takesNamed(title: String): Set<Takes.Take> = setOfNotNull(Takes.Take.LIVE.takeIf { saysLive(title) }, Takes.saysAnotherTake(title))
+    /**
+     * The takes [title] says the song is: live by a tag or a note, as "Song: Live" is; another by a tag, or by a version
+     * besides live, as "Song (Acústico)" is.
+     */
+    private fun takesNamed(title: String): Set<Takes.Take> = setOfNotNull(
+        Takes.Take.LIVE.takeIf { saysLive(title) }, Takes.saysAnotherTake(title), Takes.Take.OTHER.takeIf { Takes.saysAnotherVersionBesidesLive(title) }
+    )
 
     /** A title with a tag, or a word, that says it's a take of the song and not the song itself, in any script. */
     private fun saysTake(title: String): Boolean =

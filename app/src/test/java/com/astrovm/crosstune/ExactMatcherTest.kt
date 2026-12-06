@@ -214,6 +214,9 @@ class ExactMatcherTest {
         assertEquals(url("karaoke0000"), find(karaoke, "Song (カラオケ)", song = MusicMetadata("Song (カラオケ)", "Artist", lengthMs = 90_000)))
         assertEquals(url("live0000000"), find(live, "Song (Live)"))
         assertEquals(url("live0000000"), find(live, "Song: Live", song = MusicMetadata("Song: Live", "Artist", lengthMs = 90_000)))
+        // A version Takes has no tag for, "Acústico", still says another take.
+        val acoustic = youTubeMusicRow("ソング (Acoustic)", "Artist • ソング • 1:30", videoId = "acoustic000")
+        assertEquals(url("acoustic000"), find(acoustic, "Song (Acústico)", song = MusicMetadata("Song (Acústico)", "Artist", lengthMs = 90_000)))
     }
 
     @Test
