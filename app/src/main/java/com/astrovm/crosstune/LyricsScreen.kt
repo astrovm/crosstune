@@ -761,9 +761,7 @@ private fun LyricsActions(
     var barHeight by remember { mutableIntStateOf(0) }
     var offerFocused by remember { mutableStateOf(false) }
     // Where the bar is scrolled to, kept while it fades away and back, so the tool scrolled to is still there; a new song starts at the bar's start.
-    // The song is the same one by its name and link, whatever comes for it later, such as its cover.
-    val song = state.lyricsFor
-    val barScroll = remember(song?.title, song?.artist, song?.url) { ScrollState(0) }
+    val barScroll = remember(state.lyricsFor?.identity) { ScrollState(0) }
     Box(modifier = modifier.widthIn(max = 392.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             val close = { onMenuChange(null) }

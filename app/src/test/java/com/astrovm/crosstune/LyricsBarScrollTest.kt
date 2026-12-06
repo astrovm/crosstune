@@ -282,6 +282,23 @@ class LyricsBarScrollTest {
         }
     }
 
+    /**
+     * Two recordings a player names by its own ids, with the same title and artist and no link, as a live take and the studio one,
+     * are two songs: the second's bar starts at its start.
+     */
+    @Test
+    fun anotherRecordingOfTheSameSongStartsTheBarOver() {
+        val studio = song.copy(recordingId = "com.spotify.music:studio")
+        var shown by mutableStateOf(following().copy(lyricsFor = studio))
+        composeRule.setContent { CrosstuneTheme { LyricsScreen(shown, actions) } }
+        tool(followingTools.last()).performScrollTo()
+        composeRule.waitForIdle()
+        assertEquals(BarEnds(start = true, end = false), ends())
+        shown = shown.copy(lyricsFor = studio.copy(recordingId = "com.spotify.music:live"))
+        composeRule.waitForIdle()
+        assertEquals(BarEnds(start = false, end = true), ends())
+    }
+
     /** A finger swipes the bar along to its last tool, which a tap then plays or pauses. */
     private fun swipeToTheLastAndTapIt() {
         show(following())
