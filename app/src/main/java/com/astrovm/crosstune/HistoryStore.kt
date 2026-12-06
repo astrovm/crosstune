@@ -69,7 +69,7 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
     fun tidy(): List<HistoryEntry> {
         val stored = preferences.getString(KEY_HISTORY, null) ?: return emptyList()
         // What this version can't read all of, e.g. kept by a newer one, is left as it is: only words come off.
-        val array = runCatching { JSONArray(stored) }.getOrNull() ?: return load()
+        val array = runCatching { JSONArray(stored) }.getOrNull() ?: return emptyList()
         val objects = (0 until array.length()).map { array.opt(it) as? JSONObject ?: return load() }
         val read = objects.map { it.toEntry() ?: return load() }
         val words = recommended.known()

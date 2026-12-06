@@ -675,13 +675,9 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // The widget shows all of Recent, drawn again even once Crosstune closes, e.g. right after opening a
-                // link shared from another app, or once a song far down is named again (Issue #1415).
-                snapshotFlow {
-                    val state = viewModel.uiState
-                    if (!state.systemStateKnown) return@snapshotFlow null
-                    state.history.map { it.copy(destinationLinks = emptyMap()) }
-                }
-                    .filterNotNull()
+                // link shared from another app, or once a song far down is named again (Issue #1415). It reads Recent
+                // itself and nothing Android says about apps, so it waits for nothing.
+                snapshotFlow { viewModel.uiState.history.map { it.copy(destinationLinks = emptyMap()) } }
                     .distinctUntilChanged()
                     .collectLatest { redrawRecentWidget(applicationContext) }
             }
