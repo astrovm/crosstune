@@ -1049,6 +1049,8 @@ internal class MediaSessionPlayback(
         runCatching {
             val app = appFor(song, app = named, session = session) ?: return
             val paused = (app.playbackState ?: return).state != PlaybackState.STATE_PLAYING
+            // Moved on from the song, an ask to repeat it is no longer the latest.
+            endRepeatWatch()
             app.transportControls.run {
                 move()
                 // Paused, the song moved on to would wait unheard, with the words still on the last one.
@@ -1098,7 +1100,7 @@ internal class MediaSessionPlayback(
 
     /**
      * Spotify's free plan answers being told to repeat the song with an error, its player stopped (Issue #1453). The
-     * [app] that goes into an error after it's told, still on the same song and with no newer ask, play or pause from
+     * [app] that goes into an error after it's told, still on the same song and with no newer ask, play, pause or skip from
      * Crosstune between, is remembered as refusing it, and told not to repeat. Once that reached it, it's played again,
      * as pressing play in Spotify brings it back: only if it was playing when asked, and nobody paused it since.
      */

@@ -6719,6 +6719,31 @@ class PlaybackTest {
     }
 
     @Test
+    @Config(shadows = [AppAsked::class])
+    fun movingOnFromTheSongEndsAnAskToRepeatIt() {
+        // Skipped, or a song picked from its queue, before the app says it: its error after is no answer.
+        val skipped = music("skipped.on")
+        playback.repeat(song, Repeat.ONE, "skipped.on")
+        playback.skip(song, next = true, app = "skipped.on")
+        skipped.says(PlaybackState.STATE_ERROR)
+        val picked = music("picked.on")
+        playback.repeat(song, Repeat.ONE, "picked.on")
+        playback.playQueued(song, 3, "picked.on")
+        picked.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("skipped.on", Repeat.ONE) + told("picked.on", Repeat.ONE), modes.toldRepeat)
+        assertEquals(listOf("skipToNext", "skipToQueueItem 3"), asked())
+        // Refused, then moved on before off is said: off said is no cue to play.
+        refusing("refused.then.skipped")
+        playback.skip(song, next = true, app = "refused.then.skipped")
+        reportsRepeat(Repeat.OFF)
+        assertEquals(listOf("skipToNext", "play"), asked())
+        refusing("refused.then.picked")
+        playback.playQueued(song, 3, "refused.then.picked")
+        reportsRepeat(Repeat.OFF)
+        assertEquals(listOf("skipToQueueItem 3", "play"), asked())
+    }
+
+    @Test
     fun anAskEndsWithItsSongThoughTheAppComesBackToIt() {
         // Moved on to another song, then back, an error on the song asked of is no answer: the ask ended with it.
         val away = music("away.and.back")
