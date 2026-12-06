@@ -123,6 +123,13 @@ class TitlesAgainstMainTest {
         assertEquals(null, TitleFuzz.plainGuests("Song ｆｅａｔｈｅｒ （Live）"))
     }
 
+    @Test
+    fun plainGuestVariantsReadMarkersAsAndroidDoes() {
+        assertEquals(null, TitleFuzz.plainGuests("Song （featurıng X）"))
+        assertEquals(null, TitleFuzz.plainGuests("Song （featurİng X）"))
+        assertEquals("Song (\u00A0FEAT. X)", TitleFuzz.plainGuests("Song （\u00A0FEAT. X）"))
+    }
+
     /** A reading of [title]'s featuring field: [here], [main]'s, and main's of the title with its wide guest written [plain]. */
     private fun reading(title: String, here: String, main: String, plain: String? = null): Reading {
         fun readings(featuring: String) = Readings(TitleFuzz.FIELDS.map { if (it == "featuring") featuring else null }, emptyList())
