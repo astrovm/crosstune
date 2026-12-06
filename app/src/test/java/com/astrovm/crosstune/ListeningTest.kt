@@ -6334,7 +6334,7 @@ class ListeningTest {
 
     /**
      * An answer the fake holds until the test lets it go, on the fake's own thread. A wait that runs out lets the answer go
-     * early, and a throw there might never reach the test, so it's noted and [release] fails the test instead: what the
+     * early, and a throw there might never reach the test, so it's noted and [holding] fails the test instead: what the
      * test checked meanwhile wasn't checked while held.
      */
     private class Held {
@@ -8115,6 +8115,9 @@ class ListeningTest {
         quietNetwork()
         val german = fake.requestedUrls.drop(beforeGerman)
         assertTrue(german.toString(), german.none { "ultimate-guitar" in it || "lrclib" in it })
+        // The German answer, once in, leaves the words and their chords as they were.
+        assertTrue(shown("Walking down the river road"))
+        assertEquals(listOf("G", "C"), chordsOver("Walking down the river road"))
     }
 
     @Test
