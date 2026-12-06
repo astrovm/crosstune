@@ -251,6 +251,7 @@ class MainActivityTest {
     private fun assertOnlyCoverSearches() =
         assertTrue(fake.requestedUrls.toString(), fake.requestedUrls.all { it.startsWith("https://api.deezer.com/search/track?") })
 
+    /** The song's card, now: for one that needs no answer from the network, or one already waited for. */
     private fun assertResultShown() {
         composeRule.onNodeWithTag(RESULT_TAG).assertExists()
     }
@@ -259,6 +260,10 @@ class MainActivityTest {
         composeRule.onNodeWithTag(RESULT_TAG).assertDoesNotExist()
     }
 
+    /**
+     * Waits for the song's card, after a tap that asks the network: [FakeSpotify.client] answers on threads of its own, which
+     * the tap's idle doesn't wait for. Even a song from Recent may ask, for a cover it has none of.
+     */
     private fun waitForResult() {
         waitUntil(TIMEOUT_MS) { composeRule.onAllNodesWithTag(RESULT_TAG).fetchSemanticsNodes().isNotEmpty() }
     }
@@ -658,7 +663,7 @@ class MainActivityTest {
         val activity = launch(
             Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/track/$TRACK_ID")).putExtra(MainActivity.EXTRA_SHOW_SONG, true)
         )
-        assertResultShown()
+        waitForResult()
         activity.onBackPressedDispatcher.onBackPressed()
         assertTrue(activity.isFinishing)
     }
@@ -672,7 +677,7 @@ class MainActivityTest {
         waitForText(string(R.string.error_network))
         respondWithTrack("Shared Song", "Artist · Song")
         click(string(R.string.retry_button))
-        assertResultShown()
+        waitForResult()
         activity.onBackPressedDispatcher.onBackPressed()
         assertTrue(activity.isFinishing)
     }
@@ -1872,7 +1877,7 @@ class MainActivityTest {
             Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/track/$TRACK_ID"))
                 .putExtra(MainActivity.EXTRA_SHOW_SONG, true)
         )
-        assertResultShown()
+        waitForResult()
         assertFalse(activity.isFinishing)
     }
 
@@ -2977,7 +2982,7 @@ class MainActivityTest {
         typeUrl(TRACK_ID)
         click(string(R.string.resolve_button))
         // The song is named on another thread: on a loaded machine it shows after the tap's idle wait.
-        waitUntil(TIMEOUT_MS) { composeRule.onAllNodesWithTag(RESULT_TAG).fetchSemanticsNodes().isNotEmpty() }
+        waitForResult()
         click(string(R.string.copy_link_button))
         val clipboard = app.getSystemService(ClipboardManager::class.java)
         assertNotNull(MusicLinks.parse(checkNotNull(clipboard.primaryClip) { "Expected clipboard.primaryClip to be non-null" }.getItemAt(0).text.toString()))
@@ -3366,7 +3371,7 @@ class MainActivityTest {
         launch()
         typeUrl("A Song by Example Band")
         click(string(R.string.search_button))
-        assertResultShown()
+        waitForResult()
         // Read back as the saved song: searched for by name while offline, nothing would show.
         assertTextShown("A Song")
     }
