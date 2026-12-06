@@ -29,28 +29,38 @@ internal object BorrowedTimings {
     fun sound(text: String): String =
         SongNames.unaccented(text, marks).replace(notSound, "")
 
-    /**
-     * Whether nearly all the words in two sheets are in the same order, even when the sheets break lines differently.
-     * Count the common words in order, using only one row of the alignment at a time.
-     */
-    fun wordsAgree(one: String, other: String): Boolean {
-        val ours = SongNames.writtenWords(one)
-        val theirs = SongNames.writtenWords(other)
-        if (minOf(ours.size, theirs.size) < MIN_PROOF_WORDS || ours.size.toLong() * theirs.size > MAX_CELLS) return false
-        val lengths = IntArray(theirs.size + 1)
-        for (word in ours) {
-            var before = 0
-            theirs.forEachIndexed { i, candidate ->
-                val above = lengths[i + 1]
-                lengths[i + 1] = if (word == candidate) before + 1 else maxOf(lengths[i], above)
-                before = above
-            }
-        }
-        return lengths.last() * 100 >= maxOf(ours.size, theirs.size) * PROOF_PERCENT
-    }
-
     private const val MIN_PROOF_WORDS = 12
     private const val PROOF_PERCENT = 90
+
+    /** Lend times to whole lines that agree, never taking words from the other sheet. */
+    fun matchingLines(lines: List<String>, timed: List<LyricLine>): List<LyricLine>? {
+        val original = lines.map(SongNames::writtenWords)
+        val alternate = timed.map { SongNames.writtenWords(it.text) }
+        val ours = original.flatten()
+        val theirs = alternate.flatten()
+        if (minOf(ours.size, theirs.size) < MIN_PROOF_WORDS) return null
+        // A changed word costs as much as two gaps, so the alignment favors the most words in common.
+        val matches = lineUp(theirs.size, ours.size, mismatch = -2) { a, b -> theirs[a] == ours[b] } ?: return null
+        if (matches.count { it >= 0 } * 100 < maxOf(ours.size, theirs.size) * PROOF_PERCENT) return null
+        val cueAt = alternate.flatMapIndexed { cue, tokens -> List(tokens.size) { cue } }
+        val starts = original.runningFold(0) { at, words -> at + words.size }
+        return lines.mapIndexed { line, text -> matchingLine(text, starts[line], starts[line + 1], matches, cueAt, timed) }
+            .takeIf { sheet -> sheet.count { it.heard } >= 2 }
+    }
+
+    /** Without word timings, only the beginning of a cue can time a line. The rest may span several cues. */
+    private fun matchingLine(text: String, from: Int, to: Int, matches: IntArray, cueAt: List<Int>, timed: List<LyricLine>): LyricLine {
+        val unknown = LyricLine(LyricLine.NOT_HEARD, text)
+        if (from == to) return unknown
+        val first = matches[from]
+        if (first < 0 || (from until to).any { matches[it] != first + it - from }) return unknown
+        val cue = cueAt[first]
+        if (cueAt.getOrNull(first - 1) == cue) return unknown
+        val start = timed[cue].timeMs
+        val last = cueAt[matches[to - 1]]
+        val end = timed.getOrNull(last + 1)?.timeMs?.minus(1)?.takeIf { it >= start }
+        return LyricLine(start, text, endMs = end)
+    }
 
     /**
      * [lines], said as [sounds], timed as [other], said as [otherSounds], times them; null when the
@@ -113,10 +123,11 @@ internal object BorrowedTimings {
      * For each letter of [b], the letter of [a] it lines up with when both are lined up as closely as
      * they go, or -1 where it doesn't; null for words too long to line up.
      */
-    fun lineUp(a: String, b: String): IntArray? {
-        if (a.length.toLong() * b.length > MAX_CELLS) return null
-        val n = a.length
-        val m = b.length
+    fun lineUp(a: String, b: String): IntArray? =
+        lineUp(a.length, b.length, mismatch = -1) { i, j -> a[i] == b[j] }
+
+    private inline fun lineUp(n: Int, m: Int, mismatch: Int, same: (Int, Int) -> Boolean): IntArray? {
+        if (n.toLong() * m > MAX_CELLS) return null
         // How each cell was reached: 0 both letters, 1 a letter of [a] alone, 2 one of [b] alone.
         val from = ByteArray((n + 1) * (m + 1))
         var previous = IntArray(m + 1) { -it }
@@ -126,7 +137,7 @@ internal object BorrowedTimings {
             current[0] = -i
             from[i * (m + 1)] = 1
             for (j in 1..m) {
-                val both = previous[j - 1] + if (a[i - 1] == b[j - 1]) 1 else -1
+                val both = previous[j - 1] + if (same(i - 1, j - 1)) 1 else mismatch
                 val skipA = previous[j] - 1
                 val skipB = current[j - 1] - 1
                 if (both >= skipA && both >= skipB) {
@@ -141,13 +152,17 @@ internal object BorrowedTimings {
             }
             previous = current.also { current = previous }
         }
+        return trace(from, n, m, same)
+    }
+
+    private inline fun trace(from: ByteArray, n: Int, m: Int, same: (Int, Int) -> Boolean): IntArray {
         val matchedAt = IntArray(m) { -1 }
         var i = n
         var j = m
         while (i > 0 && j > 0) {
             when (from[i * (m + 1) + j].toInt()) {
                 0 -> {
-                    if (a[i - 1] == b[j - 1]) matchedAt[j - 1] = i - 1
+                    if (same(i - 1, j - 1)) matchedAt[j - 1] = i - 1
                     i--
                     j--
                 }

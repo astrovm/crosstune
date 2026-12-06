@@ -6,7 +6,7 @@ package com.astrovm.crosstune
  * together, are the line.
  */
 internal data class LyricLine(val timeMs: Long, val text: String, val words: List<TimedWord> = emptyList(), val endMs: Long? = null) {
-    /** Whether it's known when it's sung: words found with no timing are timed by the singing heard, a line at a time, and not all are heard. */
+    /** Whether it's known when it's sung. A line not matched to a timing sheet or heard yet stays untimed. */
     val heard: Boolean get() = timeMs != NOT_HEARD
 
     companion object {
@@ -148,11 +148,11 @@ internal object SyncedLyrics {
         lines.indices.flatMap { index -> listOfNotNull(lines[index].timeMs.takeIf { lines[index].heard }, litTill(lines, index, byEar)?.plus(1)) }
 
     /**
-     * Where line [at] goes dark once it's sung through, as what's sung after it isn't known; null while
-     * it's lit till the next. Timed by ear, a line has an end only then, so it holds with the lines
-     * between left out, as blank ones are under the player.
+     * Where line [at] goes dark before an untimed line, or as it finishes when timed by ear.
+     * A normal timed sheet stays lit until the next line.
      */
-    private fun litTill(lines: List<LyricLine>, at: Int, byEar: Boolean): Long? = lines.getOrNull(at)?.endMs?.takeIf { byEar }
+    private fun litTill(lines: List<LyricLine>, at: Int, byEar: Boolean): Long? =
+        lines.getOrNull(at)?.endMs?.takeIf { byEar || lines.getOrNull(at + 1)?.heard == false }
 
     /** Where the next of [times] after [positionMs] is, when the line or word lit changes; null after the last. */
     fun nextAfter(times: List<Long>, positionMs: Long): Long? = times.filter { it > positionMs }.minOrNull()

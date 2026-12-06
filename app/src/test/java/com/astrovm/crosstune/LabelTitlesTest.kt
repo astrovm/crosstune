@@ -19,6 +19,11 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class LabelTitlesTest {
     @Test
+    fun localReviewAVersionTagDoesNotBecomePartOfTheArtistName() {
+        assertNull(LabelTitles.initials("Live Harbor - Winter X Tide (Live)", "Live Harbor"))
+    }
+
+    @Test
     fun aLabelsTitleIsReadInParts() {
         assertEquals(listOf("Fake Song", "Fake Film", "Fake Singer"), LabelTitles.parts("Fake Song | Fake Film |  | Fake Singer "))
         assertEquals(listOf("Fake Song|Fake Film"), LabelTitles.parts("Fake Song|Fake Film"))

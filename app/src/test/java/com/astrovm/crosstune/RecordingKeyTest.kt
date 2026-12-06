@@ -22,6 +22,16 @@ class RecordingKeyTest {
         assertNull(RecordingKey.asPlayed(opened, song.copy(recordingId = "player:other")).instrumentalAlbum)
     }
 
+    @Test fun filesAndKnownLocalLibrariesNotStreamingLinksGetTheFileFallback() {
+        assertTrue(RecordingKey.localFile(song.copy(url = "/storage/music/fake.flac")))
+        assertTrue(RecordingKey.localFile(song.copy(url = "content://media/external/audio/media/1")))
+        assertTrue(RecordingKey.localFile(song.copy(recordingId = "unknown:file:///music/fake.flac")))
+        assertTrue(RecordingKey.localFile(song.copy(recordingId = "com.rhmsoft.pulsar:42")))
+        assertFalse(RecordingKey.localFile(song))
+        assertFalse(RecordingKey.localFile(song.copy(recordingId = "com.spotify.music:42")))
+        assertFalse(RecordingKey.localFile(song.copy(recordingId = "in.krosbits.musicolet:42", url = "https://youtu.be/abcdefghijk")))
+    }
+
     @Test fun anAppThatGivesNoLinkLeavesTheOneTheSongWasOpenedBy() {
         val opened = song.copy(url = "https://music.youtube.com/watch?v=abcdefghijk")
         val played = RecordingKey.asPlayed(opened, song.copy(lengthMs = 200_000, recordingId = "music:duration:200000"))

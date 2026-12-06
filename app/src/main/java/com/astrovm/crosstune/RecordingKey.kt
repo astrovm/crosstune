@@ -28,6 +28,17 @@ internal object RecordingKey {
         !it.substringAfter(':').startsWith("duration:")
     } ?: (track(song.url) != null)
 
+    /** A file URL, or the media session of a local-library player that may supply only an opaque ID. */
+    fun localFile(song: MusicMetadata): Boolean {
+        fun file(value: String) = (value.startsWith('/') && !value.startsWith("//")) ||
+            value.startsWith("file://", ignoreCase = true) || value.startsWith("content://", ignoreCase = true)
+        song.url?.takeIf(String::isNotBlank)?.let { return file(it) }
+        val id = song.recordingId ?: return false
+        return id.substringBefore(':') in LOCAL_PLAYERS || file(id.substringAfter(':', ""))
+    }
+
+    private val LOCAL_PLAYERS = setOf("in.krosbits.musicolet", "com.rhmsoft.pulsar", "com.rhmsoft.pulsar.pro")
+
     /** Words from another take can only be borrowed offline within the same instrumental album, or with none known for either. */
     fun sameInstrumentalAlbum(key: String, song: MusicMetadata): Boolean =
         key.substringAfterLast('\u0000').takeIf { it.startsWith(INSTRUMENTAL_ALBUM_PREFIX) } == instrumentalAlbumKey(song)

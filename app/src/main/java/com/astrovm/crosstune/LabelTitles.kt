@@ -33,6 +33,15 @@ internal object LabelTitles {
         return if (videoNote.matches(end.substring(at))) end.substring(0, at).trimEnd() else title
     }
 
+    /** The separate artist and song from a file named "Artist - Song (Lyric Video)". */
+    fun videoFileNames(title: String): Pair<String, String>? {
+        val name = withoutVideoNote(title)
+        if (name == title) return null
+        val parts = name.split(" - ", limit = 3).map(String::trim)
+        if (parts.size != 2 || parts.any { part -> part.none(Char::isLetterOrDigit) }) return null
+        return parts.first() to parts.last()
+    }
+
     private val joinedNames = phoneRegex("""^(\p{L}+)\s+[x×]\s+(\p{L}+)$""", RegexOption.IGNORE_CASE)
 
     /**
@@ -44,10 +53,11 @@ internal object LabelTitles {
         if (divider < 1) return null
         val credit = SongNames.normalize(title.substring(0, divider))
         if (credit.isEmpty() || credit != SongNames.normalize(artist)) return null
-        val name = title.substring(divider + " - ".length)
+        val name = title.substring(divider + " - ".length).trim()
         val bare = SongNames.bareTitle(name)
         val joined = joinedNames.matchEntire(bare) ?: return null
-        if (SongNames.saysAnotherVersion(name, bare, artist)) return null
+        // The suffix alone says which take it is. A band called "Live Harbor" doesn't make "(Live)" a studio label.
+        if (Takes.saysAnotherTake(name) != null || SongNames.saysAnotherVersion(name.removePrefix(bare), "", "")) return null
         val (_, first, last) = joined.groupValues
         return "${first.first().uppercaseChar()} X ${last.first().uppercaseChar()}"
     }

@@ -2757,13 +2757,7 @@ internal class ExactMatcher(
 
     private fun JSONObject.text(): String = optJSONObject("text").runsText()
 
-    /** The result rows, which sit at varying depths in the response depending on how it is sectioned. */
-    private fun Any?.listItems(): List<JSONObject> = when (this) {
-        is JSONObject -> listOfNotNull(optJSONObject("musicResponsiveListItemRenderer")) +
-            keys().asSequence().flatMap { optJSONObject(it).listItems() + optJSONArray(it).listItems() }.toList()
-        is JSONArray -> (0 until length()).flatMap { optJSONObject(it).listItems() + optJSONArray(it).listItems() }
-        else -> emptyList()
-    }
+    private fun Any?.listItems(): List<JSONObject> = YouTubeMusicApi.rows(this)
 
     private suspend fun fetchJson(url: String, body: JSONObject? = null): JSONObject {
         val request = Request.Builder().url(url)
@@ -2871,7 +2865,7 @@ internal class ExactMatcher(
         const val YOUTUBE_CLIENT_VERSION = "2.20240101.00.00"
 
         // Search filters as YouTube Music itself encodes them: the song, album and artist tabs.
-        const val YOUTUBE_MUSIC_SONGS = "EgWKAQIIAWoKEAoQAxAEEAkQBQ=="
+        const val YOUTUBE_MUSIC_SONGS = YouTubeMusicApi.SONGS
         const val YOUTUBE_MUSIC_ALBUMS = "EgWKAQIYAWoKEAoQAxAEEAkQBQ=="
         const val YOUTUBE_MUSIC_ARTISTS = "EgWKAQIgAWoKEAoQAxAEEAkQBQ=="
         const val YOUTUBE_MUSIC_VIDEOS = "EgWKAQIQAWoKEAoQAxAEEAkQBQ=="

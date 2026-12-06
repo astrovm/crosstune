@@ -1795,7 +1795,7 @@ private fun TimedLyrics(
             waiting = active < 0,
             // Tapping a line puts the words in time with it while syncing; otherwise it moves the music app there, when it can.
             onSeek = when {
-                syncing -> ({ actions.onSyncLine(index) })
+                syncing && line.heard -> ({ actions.onSyncLine(index) })
                 following?.canSeek == true && following.timingKnown && line.heard -> ({ actions.onSeekLyrics(line.timeMs) })
                 else -> null
             },

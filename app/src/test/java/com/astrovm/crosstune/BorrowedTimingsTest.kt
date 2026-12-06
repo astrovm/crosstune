@@ -13,13 +13,17 @@ class BorrowedTimingsTest {
 
     @Test
     fun theSameWordsCanProveASongEvenWithDifferentLineBreaks() {
-        val sheet = words.joinToString("\n")
-        assertTrue(BorrowedTimings.wordsAgree(sheet, "One two three four. Fivé six seven eight nine ten eleven twelve"))
-        assertTrue(BorrowedTimings.wordsAgree(sheet, sheet.replace("eleven", "elevent")))
-        assertFalse(BorrowedTimings.wordsAgree(sheet, words.reversed().joinToString(" ")))
-        assertFalse(BorrowedTimings.wordsAgree("one two three", "one two three"))
+        val timed = listOf(LyricLine(1_000, "One two three four. Fivé six"), LyricLine(3_000, words[2]), LyricLine(4_000, words[3]))
+        val matched = BorrowedTimings.matchingLines(words, timed)
+        assertEquals(words, matched?.map { it.text })
+        assertEquals(listOf(1_000L, LyricLine.NOT_HEARD, 3_000L, 4_000L), matched?.map { it.timeMs })
+        val changed = timed.dropLast(1) + timed.last().copy(text = "ten elevent twelve")
+        assertEquals(LyricLine.NOT_HEARD, BorrowedTimings.matchingLines(words, changed)?.last()?.timeMs)
+        assertNull(BorrowedTimings.matchingLines(words.reversed(), timed))
+        assertNull(BorrowedTimings.matchingLines(listOf("one two three"), timed))
         val longSheet = "word ".repeat(4_000)
-        assertFalse(BorrowedTimings.wordsAgree(longSheet, longSheet))
+        assertNull(BorrowedTimings.matchingLines(listOf(longSheet), listOf(LyricLine(1_000, longSheet))))
+        assertNull(BorrowedTimings.matchingLines(listOf(words.joinToString(" ")), timed))
     }
 
     @Test

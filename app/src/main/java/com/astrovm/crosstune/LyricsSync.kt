@@ -37,6 +37,7 @@ internal object LyricsSync {
         if (points.isEmpty()) return lines
         val end = durationMs?.takeIf { takeMs != null && timeOf(takeMs, points, pace) > it + LyricsFinder.SAME_LENGTH_MS }
         return lines.map { line ->
+            if (!line.heard) return@map line
             val moved = line.timed { timeOf(it, points, pace) }
             val paced = line.timed { (it * pace).toLong() }
             val outside = end != null && paced.timeMs >= end && line.timeMs > points.last().lineMs

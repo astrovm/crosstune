@@ -82,7 +82,7 @@ Turn the service on in **Settings** → **Open links from**. Then in Android, go
 Crosstune found no confident match. Choose what happens then in **Settings** → **When a song isn't found**.
 
 **Lyrics are missing for a local music file.**
-Crosstune can look up the artist and song named in the file's title, even if the player shows a different credit. It can use timing from a release listed under initials when its words match and its length does not rule it out.
+Crosstune can look up the full artist credit and song named in the file's title, even if the player shows a different credit. It keeps the words it found and can time matching lines from a YouTube Music release listed under initials. It checks the length when the player gives one, and leaves other lines untimed.
 
 **An older Japanese line still shows its old reading.**
 Open the song to refresh its readings. Lines you edited by hand are left alone.

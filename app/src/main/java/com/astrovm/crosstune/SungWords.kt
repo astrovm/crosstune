@@ -272,7 +272,8 @@ internal object SungAlignment {
         if (pieces.isEmpty()) return null
         val heard = pieces.map { it.text to it.ms }
         val starts = pieces.map { it.wordMs }
-        return near(heard, lines, starts)?.first ?: far(heard, lines, starts)
+        val timed = lines.filter { it.heard }
+        return near(heard, timed, starts)?.first ?: far(heard, timed, starts)
     }
 
     /**
@@ -288,7 +289,7 @@ internal object SungAlignment {
         if (heard.isEmpty()) return emptyMap()
         val from = heard.first().second - LINE_OFF_MS
         val to = latestMs(heard) + LINE_OFF_MS
-        val near = lines.indices.filter { lines[it].timeMs + shiftMs in from..to }
+        val near = lines.indices.filter { lines[it].heard && lines[it].timeMs + shiftMs in from..to }
         val timed = near.flatMapIndexed { at, line -> wordsOf(lines[line], near.getOrNull(at + 1)?.let { lines[it].timeMs }, line) }
         val pairs = matched(heard.map { it.first }, timed.map { it.text })
         val matchedHeard = pairs.map { it.first }.toSet()
