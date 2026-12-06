@@ -15,6 +15,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
@@ -3339,6 +3341,27 @@ class LyricsFinderTest {
         assertEquals(listOf(14_200L, 14_640L, 15_080L, 15_520L, 15_960L), lines[1].words.map { it.timeMs })
         assertEquals(16_400L, lines[1].endMs)
         assertEquals(listOf(18_200L, 18_600L, 19_000L, 19_400L, 19_800L), lines[2].words.map { it.timeMs })
+    }
+
+    @Test
+    fun timingSetByHandOnLinesPutBackWhereAnotherSheetHasThemHoldsForTheirWordsOnly() {
+        val prefs = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("rushed-sync-test", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val points = listOf(SyncPoint(10_200, 11_000))
+        // Unhurried, NetEase's own times: other words at them take what was set by hand.
+        rushedSheets(evenSheet(), netEaseSheet())
+        val own = found(rushedSong) as Lyrics.Found
+        assertTrue(own.timesItsOwn)
+        LyricsSyncStore(prefs).save(rushedSong, own.lines, points, byHand = true, ownTimes = own.timesItsOwn)
+        assertEquals(points, LyricsSyncStore(prefs).load(rushedSong, own.lines.map { it.copy(text = it.text.uppercase()) }, ownTimes = true))
+        // Rushed lines put back where LRCLIB's sheet has them: those times are LRCLIB's, still said to be NetEase's words.
+        rushedSheets(evenSheet(), netEaseSheet(rushed = arrayOf(Triple(0, 15_000L, 160L), Triple(1, 15_900L, 100L))))
+        val rushed = found(rushedSong) as Lyrics.Found
+        assertEquals(LyricsFinder.NETEASE, rushed.source)
+        assertFalse(rushed.timesItsOwn)
+        LyricsSyncStore(prefs).save(rushedSong, rushed.lines, points, byHand = true, ownTimes = rushed.timesItsOwn)
+        assertEquals(points, LyricsSyncStore(prefs).load(rushedSong, rushed.lines, ownTimes = rushed.timesItsOwn))
+        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs).load(rushedSong, rushed.lines.map { it.copy(text = it.text.uppercase()) }, ownTimes = true))
     }
 
     @Test

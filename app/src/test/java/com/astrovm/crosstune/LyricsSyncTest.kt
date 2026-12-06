@@ -438,9 +438,12 @@ class LyricsSyncTest {
     @Test
     fun wordsWithTimesBorrowedFromAnotherPlaceSayWhose() {
         assertTrue(LyricsFinder.Lyrics.Found("One", source = LyricsFinder.NETEASE).timesItsOwn)
-        assertTrue(LyricsFinder.Lyrics.Found("One").timesItsOwn)
-        assertFalse(LyricsFinder.Lyrics.Found("One", source = "letras, timed by lrclib").timesItsOwn)
-        assertFalse(LyricsFinder.Lyrics.Found("One", source = "letras, timed by lrclib, the original's").timesItsOwn)
+        assertFalse(LyricsFinder.Lyrics.Found("One", source = LyricsFinder.NETEASE, timesBorrowed = true).timesItsOwn)
+        // Kept before borrowed times were said so: only a source timed by LRCLIB tells.
+        assertFalse(LyricsFinder.keptBorrowed(JSONObject(), LyricsFinder.NETEASE))
+        assertFalse(LyricsFinder.keptBorrowed(JSONObject(), null))
+        assertTrue(LyricsFinder.keptBorrowed(JSONObject(), "letras, timed by lrclib, the original's"))
+        assertTrue(LyricsFinder.keptBorrowed(JSONObject().put("borrowed", true), LyricsFinder.NETEASE))
     }
 
     @Test
