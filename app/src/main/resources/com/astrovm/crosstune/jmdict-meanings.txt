@@ -1,3189 +1,510 @@
-# JMdict 2026-11-30, by the Electronic Dictionary Research and Development Group, https://www.edrdg.org/dokuwiki/doku.php?id=wiki_index.php_jmdict-edict_dictionary_project
+# JMdict 2026-11-23, by the Electronic Dictionary Research and Development Group, https://www.edrdg.org/dokuwiki/doku.php?id=wiki_index.php_jmdict-edict_dictionary_project
 # through jmdict-simplified 3.6.2. Licensed under CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
 # as the Group's licence asks, https://www.edrdg.org/edrdg/licence.html
-# Changed: only common written forms whose readings are different words, each reading with the first
-# 2 glosses of its first sense, tab-separated. For a word's meaning by the reading shown.
+# Changed: only written forms with two or more common readings that are different words, each reading with
+# the first gloss of each of its first 3 senses, tab-separated. For a word's meaning by the reading shown.
 # Made by scripts/readingsaudit/readingsaudit.py oldkana.
-〇	ぜろ	zero	0
-〇	まる	circle
-〇	れい	zero	nought
-お守り	おまもり	charm	amulet
-お守り	おもり	babysitting	babysitter
-お家	おいえ	noble family	lord's family
-お家	おうち	your home	your family
-お店	おたな	merchant's home (esp. used by apprentices, etc.)
-お店	おみせ	store	shop
-この頃	このころ	at the time	in those days
-この頃	このごろ	these days	nowadays
-その上	そのうえ	in addition	furthermore
-その上	そのかみ	a long time ago	in those days
-一	いち	one	1
-一	いっち	most	best
-一	いつ	one
+〇	ぜろ	zero	nothing
+〇	まる	circle	"correct"	*
+〇	れい	zero
+一	いち	one	best	first
+一	いっち	most
+一	いつ	one	same (mind, path, etc.)
 一	いー	one
 一	ひ	one
 一	ひい	one
 一	ひと	one
-一	ひとつ	one
-一一	いちいち	one-by-one	separately
-一一	じゅういち	eleven	11
-一世	いっせ	one generation (past, present, or future)
-一世	いっせい	generation	lifetime
-一二	いちに	one or two	a couple
-一二	じゅうに	twelve	12
-一分	いちぶ	one tenth	one hundredth
-一分	いちぶん	duty	honor
-一分	いっぷん	one minute
-一向	いっこう	completely	absolutely
-一向	ひたすら	intently	single-mindedly
-一向	ひたぶる	determined	single-minded
-一定	いちじょう	veritably	verily
-一定	いってい	to fix	to settle
-一手	いって	one move (in go, shogi, etc.)
-一手	ひとて	one's own effort	doing single-handedly
-一文	いちぶん	a sentence	one sentence
-一文	いちもん	tiny amount of money	a penny
-一方	いっぽう	one (esp. of two)	the other
-一方	ひとかた	one person
-一日	いちじつ	one day
-一日	いちにち	one day
+一	ひとつ	one	for one thing	only
+一日	いちじつ	one day	first day of the month
+一日	いちにち	one day	all day (long)	first day of the month
 一日	いっぴ	first day of the month
-一日	ついたち	first day of the month	the first of the month
-一日	つきたち	first day of the month
-一日	ひとひ	one day
-一時	いちじ	one o'clock
-一時	いっとき	a (short) time	a while
-一時	ひととき	a (short) time	a while
-一月	いちがつ	January
+一日	ついたち	first day of the month
+一日	つきたち	first day of the month	first ten days of the lunar month
+一日	ひとひ	one day	all day (long)	1st day of the month
+一時	いちじ	one o'clock	once	for a time
+一時	いっとき	a (short) time	one time (in the past)	two-hour period
+一時	ひととき	a (short) time	one time (in the past)	two-hour period
+一月	いちがつ	January	first month of the lunar calendar
 一月	いちげつ	one month
 一月	ひとつき	one month
-一期	いちご	one's whole life	one's lifetime
-一期	いっき	one term	one period
-一条	いちじょう	one line	one streak
-一条	ひとすじ	one line	one stretch (e.g. of road)
-一枚	いちまい	one (thin, flat object)	one sheet
-一枚	ひとひら	(one) leaf	(one) petal
-一段	いちだん	even more	still more
-一段	いったん	one-tenth hectare
-一番	いちばん	number one	first
-一番	ひとつがい	pair	couple
-一目	いちもく	look	glance
-一目	ひとめ	glance	look
-一石	いっこく	one koku (measure)
-一石	いっせき	one game (of go)
-一端	いったん	one end	an end
-一端	いっぱし	fully fledged	full-fledged
-一節	いっせつ	one passage	one paragraph
-一節	ひとふし	one joint	one section
-一色	いっしき	one color
-一色	いっしょく	one color
-一色	ひといろ	one color
-一行	いちぎょう	(one) line	(one) row
-一行	いっこう	party	group
-一見	いちげん	first visit to inn, restaurant, etc. without an introduction
-一見	いっけん	look	glimpse
-一角	いっかく	corner	section
-一角	いっかど	considerable	decent
-一角	ひとかど	considerable	decent
+一行	いちぎょう	(one) line
+一行	いっこう	party	one act
 一足	いっそく	a pair (of shoes or socks)
-一足	ひとあし	a step
-一途	いちず	single-minded	intent
-一途	いっと	way	course
-七	しち	seven
-七	ちー	seven
-七	なな	seven
-七五三	しちごさん	shichi-go-san	7-5-3 day
-七五三	しめ	rope used to cordon off consecrated areas or as a talisman against evil
-万	ばん	completely	absolutely
-万	まん	10,000	ten thousand
-万	よろず	10,000	ten thousand
-万歳	ばんざい	banzai	hurray
-万歳	まんざい	door-to-door manzai	form of comedy originally performed at people's homes by entertainers during the New Year festivities; precursor to modern day manzai
-丈	じょう	3.03 meters (ten shaku)
-丈	たけ	height	stature
-丈	だけ	only	just
-丈夫	じょうふ	hero	manly person
-丈夫	じょうぶ	healthy	robust
-丈夫	ますらお	hero	manly person
-三十日	さんじゅうにち	30th day of the month
+一足	ひとあし	a step	short distance
+丈	じょう	3.03 meters (ten shaku)	length	Mr.
+丈	たけ	height	length (esp. of clothing)	all (one has)
+丈	だけ	only	as much as
+三十日	さんじゅうにち	30th day of the month	30 days
 三十日	みそか	last day of the month
-三度	さんど	three times	thrice
-三度	みたび	three times	thrice
-三方	さんかた	three people
-三方	さんぼう	three sides
-三方	さんぽう	three sides
-三月	さんがつ	March
-三月	みつき	three months
-三流	さんりゅう	third-rate	third-class
-三流	さんる	three banishment punishments (of different severity; under ritsuryō system)
-三省	さんしょう	three ministries (under the ritsuryō system: Ministries of Civil Services, Health and War)
-三省	さんせい	frequent reflection	frequent meditation
-上	うえ	above	over
-上	うわ	upper	upward
-上	かみ	upper reaches (of a river)	upper stream
-上	じょう	from the standpoint of	from the viewpoint of
-上る	あがる	to rise	to go up
-上る	のぼる	to ascend	to go up
-上下	うえした	top and bottom	up and down
-上下	かみしも	samurai costume	old ceremonial costume
-上下	しょうか	top and bottom	up and down
-上下	じょうか	top and bottom	up and down
-上下	じょうげ	top and bottom	high and low
-上品	じょうひん	elegant	refined
-上品	じょうぼん	Buddhism's highest paradise
-上手	うわて	upper part
-上手	かみて	upper part
-上手	じょうず	skillful	skilled
-上方	かみがた	Kyoto and vicinity (esp. during Edo period)	Kyoto-Osaka region
-上方	じょうほう	upper part	upper region
-下	か	under (influence, control, conditions, etc. of)	during (war, occupation, etc.)
-下	げ	lowness (of degree, value, etc.)	inferiority
-下	さがる	below	south of
-下	した	below	down
-下	しも	lower reaches (of a river)
-下	もと	under (guidance, supervision, rules, the law, etc.)
-下す	おろす	to take down	to bring down
-下す	くだす	to make a decision	to draw a conclusion
-下り	くだり	down-train	train heading toward the ending point of its route
-下り	くんだり	all the way ... (to this remote place)	as far as ...
-下る	くだる	to descend	to go down
-下る	さがる	to come down	to go down
-下手	したて	humble position	inferior
-下手	したで	humble position	inferior
-下手	しもて	lower part	foot
-下手	へた	unskillful	poor
-下水	げすい	drainage	ditch
-下水	したみず	water flowing underneath	one's true feelings
-下界	かかい	lower bound
-下界	げかい	the earth below	the ground below
-下等	かとう	inferior	base
-下等	げら	I	me
-下部	かぶ	lower part	substructure
-下部	しもべ	servant	manservant
-下野	げや	resigning from (public) office
-下野	しもつけ	Japanese spirea (Spiraea Japonica)	meadowsweet
-不	ふ	un-	non-
-不	ぶ	un-	non-
-不便	ふびん	poor	pitiful
-不便	ふべん	inconvenience	inexpediency
-不器用	ぶきっちょ	clumsy	awkward
-不器用	ぶきっちょう	clumsy	awkward
-不器用	ぶきよう	clumsy	awkward
-不定	ふじょう	uncertainty	mutability
-不定	ふてい	unsettled	uncertain
-世	せい	counter for generations
-世	よ	world	society
-世帯	しょたい	household	home
-世帯	せたい	household	family
-丘	おか	hill	height
-丘	つかさ	mound	hill
-両	てーる	tael (Chinese unit of weight and currency)
-両	もろ	both
-両	りゃん	two
-両	りょう	both (hands, parents, sides, etc.)
-両手	もろて	both hands
-両手	もろで	both hands
-両手	りょうて	both hands	both arms
-両面	りゃんめん	double-sided wait (for one's last tile)	wait for either of two different tiles to complete a chow which will finish one's hand
-両面	りょうめん	both sides	two sides
-中	うち	inside	within
-中	じゅう	(all) through (e.g. the night)	throughout (e.g. the year)
-中	ちゅう	medium (size)	average (grade, level, etc.)
-中	ちゅん	red dragon tile
-中	ぢゅう	(all) through (e.g. the night)	throughout (e.g. the year)
-中	なか	inside	interior
-中心	ちゅうしん	center	centre
-中心	なかご	core
-中日	ちゅうにち	China and Japan	Chinese-Japanese
-中日	なかび	middle day (of a sumo tournament, theatrical run, etc.)
-中流	ちゅうりゅう	mid-stream	middle course
-中流	ちゅうる	banishment (to a somewhat distant province)	middle-degree punishment of the three banishment punishments under the ritsuryō system
-中立	ちゅうりつ	neutrality
-中立	なかだち	break between the light meal and the actual serving of tea (during a formal tea ceremony)
-中継	ちゅうけい	relay	hook-up
-中継	なかつぎ	joining	joint
-中身	あてみ	blow to a vital point of a person's body	striking techniques (judo)
-中身	なかみ	contents	interior
-中道	ちゅうどう	middle of the road	centrism
-中道	なかみち	road through the middle	middle road
-中間	ちゅうかん	middle	midway
-中間	ちゅうげん	samurai's attendant	footman
-中高	ちゅうこう	middle and high school
-中高	なかだか	convex
-丸	がん	fishball	meatball
-丸	まる	circle
-主	あるじ	head (of a household)	proprietor (of a store)
-主	おも	chief	main
-主	しゅ	(one's) master	(one's) employer
-主	しゅう	(one's) master	(one's) employer
+上	うえ	above	top	surface
+上	うわ	upper
+上	かみ	upper reaches (of a river)	top	long ago
+上	じょう	from the standpoint of	on	the best
+上下	うえした	top and bottom	upside-down
+上下	かみしも	samurai costume	top and bottom
+上下	しょうか	top and bottom	upper and lower classes
+上下	じょうか	top and bottom
+上下	じょうげ	top and bottom	going up and down	going and coming back
+下	か	under (influence, control, conditions, etc. of)
+下	げ	lowness (of degree, value, etc.)	second volume (of two)
+下	さがる	below
+下	した	below	bottom	beneath
+下	しも	lower reaches (of a river)	bottom	lower half (of the body, esp. the privates)
+下	もと	under (guidance, supervision, rules, the law, etc.)	under (a flag, the sun, etc.)	with (e.g. one blow)
+下手	したて	humble position	underarm grip on opponent's belt
+下手	したで	humble position	underarm grip on opponent's belt
+下手	しもて	lower part	left part of the stage (audience's or camera's POV)
+下手	へた	unskillful	imprudent
+中	うち	inside	while (e.g. one is young)	among
+中	じゅう	(all) through (e.g. the night)	within (e.g. the week)	all over
+中	ちゅう	medium (size)	in	during
+中	ちゅん	red dragon tile	winning hand with a pung (or kong) of red dragon tiles
+中	ぢゅう	(all) through (e.g. the night)	within (e.g. the week)	all over
+中	なか	inside	among	middle
+主	あるじ	head (of a household)	entertaining someone as one's guest
+主	おも	chief	main secondary or supporting role (in kyogen)
+主	しゅ	(one's) master	leader (of a country, group, etc.)	Lord
+主	しゅう	(one's) master
 主	す	honorific (or familiar) suffix used after a name
 主	にし	you
-主	ぬし	head (of a household, etc.)	leader
+主	ぬし	head (of a household, etc.)	owner	subject (of a rumour, etc.)
 主	のし	you
-主人	あるじ	head (of a household)	proprietor (of a store)
-主人	しゅじん	head (of a household)	proprietor (of a store)
-主体	しゅたい	main constituent	core
-主体	ちゅちぇ	Juche (North Korean political ideology)	self-reliance
-乙	おつ	(the) second (party, rank, etc.)	B (grade)
-乙	おと	younger brother (of an older brother)	younger sister (of an older sister)
-乙	きのと	second in rank	second sign of the Chinese calendar
-九	きゅう	nine	9
-九	く	nine	9
-九	ここ	nine	9
-九	ここの	nine	9
-九	この	nine	9
-九	ちゅー	nine
-乞食	こじき	beggar
-乞食	ほいと	begging	beggar
-乾物	かんぶつ	dry provisions	dried food
-乾物	ひもの	dried fish (or shellfish, etc.)
-乾物	ほしもの	things dried in the sun (esp. clothes, dyed cloth, etc.)
-予言	かねごと	promise	prediction
-予言	よげん	prediction	prophecy
-事	こと	thing	matter
-事	ごと	nominalizing suffix
-事	じ	individual concrete phenomenon (as opposed to a general principle)
-二	ある	two
-二	に	two	2
-二	ふ	two	2
-二	ふう	two	2
-二	ふた	two	2
-二	りゃん	two
-二七日	にじゅうしちにち	27th day of the month
-二七日	にじゅうななにち	27th day of the month
-二七日	ふたなぬか	second week's memorial services
-二七日	ふたなのか	second week's memorial services
-二世	にせ	two existences	the present and the future
-二世	にせい	nisei	second-generation Japanese (or Korean, etc.)
-二分	にふん	two minutes
-二分	にぶん	halving	dividing (into two parts)
-二十	にじゅう	twenty	20
-二十	はたち	20 years old
-二十歳	にじっさい	20 years old
-二十歳	にじゅっさい	20 years old
-二十歳	はたち	20 years old
-二十歳	はたとせ	twenty years
-二宮	にぐう	the Two Ise Shrines
-二宮	にのみや	second most important provincial shrine
-二度	にど	two times	twice
-二度	ふたたび	again	once more
-二月	にがつ	February
-二月	ふたつき	two months
-五	い	five	5
-五	いつ	five	5
-五	うー	five
-五	ご	five	5
-五分	ごふん	five minutes
-五分	ごぶ	half	50%
-五分	ごぶん	dividing into five parts
-五十	いそじ	age fifty	one's fifties
-五十	ごじゅう	fifty	50
-五月	ごがつ	May
-五月	さつき	fifth month of the lunar calendar
-京	きょう	imperial capital (esp. Kyoto)
-京	けい	10^16	10,000,000,000,000,000
-京	みやこ	capital (esp. Kyoto, Japan's former capital)	seat of government
-人	じん	-ian (e.g. Italian)	-ite (e.g. Tokyoite)
+人	じん	-ian (e.g. Italian)	-er (e.g. performer, etc.)	man
 人	と	person
 人	にん	counter for people
-人	ひと	person	someone
-人々	にんにん	each person	everybody
-人々	ひとびと	people	men and women
-人中	じんちゅう	in company	among people
-人中	にんちゅう	philtrum
-人中	ひとなか	society	company
-人事	じんじ	human affairs	mundane matters
-人事	ひとごと	other people's affairs	someone else's problem
-人体	じんたい	human body
-人体	じんてい	personal appearance	looks
-人体	にんてい	personal appearance	looks
+人	ひと	person	human beings	human (Homo sapiens)
+人事	じんじ	human affairs	personnel affairs	human power
+人事	ひとごと	other people's affairs
 人前	にんまえ	portion of food
-人前	ひとまえ	presence of other people	(in) public
-人形	にんぎょう	doll	puppet
-人形	ひとがた	human figure	human form
-人数	にんず	the number of people
-人数	にんずう	the number of people
-人数	ひとかず	the number of people
-人民	おおみたから	imperial subjects	the people
-人民	じんみん	the people	citizens
-人気	じんき	prevailing mood of a locality	emotional climate of a district
-人気	にんき	popularity	public favor
-人気	ひとけ	sign of life	human presence
-人気	ひとげ	sign of life	human presence
-人間	じんかん	the world
-人間	にんげん	human being	human
-今	いま	now	the present time
-今	こん	the current ...	this
-今時	いまどき	these days	nowadays
-今時	こんじ	now	currently
+人前	ひとまえ	presence of other people
 仏	ふつ	France
-仏	ぶつ	Buddha
-仏	ほとけ	Buddha	Shakyamuni
-仏語	ふつご	French (language)
-仏語	ぶつご	Buddhist term
-仕業	しぎょう	operating machinery	operating a vehicle
-仕業	しわざ	deed (esp. negative)	act
-仕込み	しこみ	training	education
-仕込み	じこみ	learned at ...	acquired at ...
+仏	ぶつ	Buddha	Buddhism
+仏	ほとけ	Buddha	Buddhist image	the dead
 他	た	other (esp. people and abstract matters)
-他	ほか	another place	some other place
-付く	つく	to be attached	to be connected with
-付く	づく	to become (a state, condition, etc.)
-付け	つけ	bill	bill of sale
-付け	づけ	dated	date
-付ける	つける	to attach	to join
-付ける	づける	to give ... to	to endow with ...
-代々	だいだい	for generations	from generation to generation
-代々	よよ	for generations	from generation to generation
-代わり	かわり	substitute	replacement
-代わり	がわり	substitute for ...
-代代	だいだい	for generations	from generation to generation
-代代	よよ	for generations	from generation to generation
-代替	だいがえ	substitution
-代替	だいがわり	taking over (e.g. store or family's headship)
-代替	だいたい	substitution
-令	りょう	administrative and civil code
-令	れい	command	order
-仮	かり	temporary	provisional
-仮	け	lacking substance and existing in name only	something without substance
-仮名	かな	kana	Japanese syllabaries (i.e. hiragana and katakana)
-仮名	かめい	alias	pseudonym
-仮名	かりな	alias	pseudonym
-仲	すあい	broker	brokerage
-仲	なか	relation	relationship
-仲人	ちゅうにん	matchmaker
-仲人	なかうど	go-between	matchmaker
-仲人	なかひと	go-between	matchmaker
-仲人	なかびと	go-between	matchmaker
-仲人	なこうど	matchmaker
-仲間	ちゅうげん	samurai's attendant	footman
-仲間	なかま	companion	fellow
-件	くだり	passage	paragraph
-件	くだん	the aforementioned	the said
-件	けん	matter	affair
-会	え	gathering (esp. Buddhist, festive, etc.)
-会	かい	meeting	assembly
-伝言	つてこと	(verbal) message	word (from someone)
-伝言	でんごん	(verbal) message	word (from someone)
-伯父	えおじ	uncle (one's father's older brother)
-伯父	おじ	uncle
-伯父	はくふ	uncle
-位	い	rank	place (e.g. first place)
-位	くらい	throne	crown
-住居	じゅうきょ	dwelling	house
-住居	すまい	dwelling	house
-体	からだ	body
-体	たい	body	physique
-体	てい	appearance	air
-何	なに	what
-何	なん	what
-何にも	なににも	everything	all
-何にも	なんにも	(not) anything	(nothing) at all
+他	ほか	another place	another (person or thing)	beyond (one's expectations, imagination, etc.)
+仮名	かな	kana
+仮名	かめい	alias
+仮名	かりな	alias
+位	い	rank	decimal place	counter for ghosts
+位	くらい	throne	government position	social standing
+何	なに	what	you-know-what	whatsit
+何	なん	what	how many	many
 何人	なにじん	what nationality
-何人	なにびと	anyone	any person
-何人	なんにん	how many people	a number of people
-何人	なんびと	anyone	any person
-何人	なんぴと	anyone	any person
-何分	なにぶん	some	any
-何分	なんぷん	what minute	how many minutes
-何故	なぜ	why	how
-何故	なにゆえ	why
-何方	いずかた	which way	which direction
-何方	いずち	which way	which direction
-何方	どちら	which way	which direction
-何方	どっち	which way	which direction
-何方	どなた	who
-何時	いつ	when	at what time
-何時	なんじ	what time	which hour
-何時	なんどき	when	at what moment
-作り	つくり	making	producing
-作り	づくり	making	forming
-作文	さくぶん	writing (an essay, prose, etc.)	composition
-作文	さくもん	writing (poetry)	composing
-作物	さくぶつ	artistic work	literary work
-作物	さくもつ	crop	crops
-例	ためし	precedent	example
-例	れい	example	instance
-侍	さぶらい	man in attendance (on a person of high standing)	retainer
-侍	さむらい	warrior (esp. of military retainers of daimyos in the Edo period)	samurai
-便	びん	flight (e.g. airline flight)	trip (e.g. train trip)
-便	べん	convenience	service
-便	よすが	something to rely on	aid
-便所	びんしょ	hairdresser's room in the residence of the shogun or a noble
-便所	べんじょ	toilet	lavatory
-係	かかり	charge	duty
-係	がかり	charge	duty
-保安	ほあん	peace preservation	security
-保安	ほうあん	Hōan era (1120.4.10-1124.4.3)
-俺	うら	I	me
-俺	おら	I	me
-俺	おれ	I	me
-個	か	counter used with Sino-Japanese words
-個	こ	counter for (small) things or pieces
-個	つ	general-purpose counter
-倒す	こかす	to knock down	to knock over
-倒す	たおす	to throw down	to bring down
-倒れ	たおれ	collapse	collapsing
-倒れ	だおれ	doing ... until one goes bankrupt	doing ... until one goes broke
-借家	かりいえ	rented house
-借家	かりや	rented house
-借家	しゃくや	rented house	house for rent
-借家	しゃっか	rented house	house for rent
-値	あたい	price	cost
-値	ち	level	value
-値	ね	price	cost
-側	かたわら	side	edge
-側	かわ	side (of something, or taking someone's side)	part
-側	がわ	side (of something, or taking someone's side)	part
-側	そく	first principle of the Eight Principles of Yong	tiny dash or speck
-側	そば	(place) near by	(place) close by
-偽	ぎ	falseness
-偽	にせ	imitation	fake
-偽物	いかもの	fake	forgery
-偽物	ぎぶつ	spurious article	forgery
-偽物	にせもの	spurious article	forgery
-偽物	にせもん	spurious article	forgery
-傘	かさ	umbrella	parasol
-傘	からかさ	paper umbrella	bamboo-and-oiled-paper umbrella
-傾く	かたむく	to incline toward	to slant
-傾く	かぶく	to lean (esp. of a ripe ear of rice)	to incline
-僕	しもべ	servant	manservant
-僕	ぼく	I	me
-僕	やつがれ	I	me
-僕	やつこらま	retainer	servant
-元	げん	unknown (e.g. in an equation)
-元	もと	origin	source
-元	ゆあん	yuan (monetary unit of China)
-兄	あに	older brother	elder brother
-兄	けい	you
-兄	このかみ	eldest son
-兄	にい	older brother	elder brother
-兄弟	きょうだい	brothers and sisters	siblings
-兄弟	けいてい	older and younger brothers	brothers
-先	さき	point	tip
-先	さっき	a short while ago	a moment ago
-先	せん	former	previous
-先に	さきに	previously	before
-先に	せんに	formerly
-先取	さきどり	receiving in advance (e.g. wages, interest)	taking before others
-先取	せんしゅ	earning the first (runs)	preoccupation
-先手	さきて	front lines	vanguard
-先手	せんて	moving first	person with the first move
-先方	さきかた	other party	other side
-先方	さきがた	a short while ago
-先方	せんぽう	other party	other side
-先生	しーさん	man	boy
-先生	せんしょう	teacher	instructor
-先生	せんじょう	teacher	instructor
-先生	せんせい	teacher	instructor
-先生	ぜんじょう	teacher	instructor
-入る	いる	to enter	to go in
-入る	はいる	to enter	to come in
-入会	いりあい	commonage	use of common land
-入会	にゅうかい	admission (to a society, club, etc.)	joining
-八	はち	eight	8
-八	ぱー	eight
-八	や	eight	8
-公	おおやけ	official	governmental
-公	きみ	you	buddy
-公	こう	public affair	government matter
-公平	きんぴら	chopped burdock root (and sometimes carrot) cooked in sugar and soy sauce
-公平	こうへい	fair	impartial
-公文	くもん	kumon	official documents submitted to the central government (ritsuryō system)
-公文	こうぶん	official document	archives
-公民	おおみたから	imperial subjects	the people
-公民	こうみん	citizen
-六	む	six	6
-六	むう	six	6
-六	りぃう	six
-六	りう	six
-六	りゅー	six
-六	ろく	six	6
-共	ごと	including ...	with ...
-共	とも	together with
-共	ども	first-person plural (or singular)
+何人	なにびと	anyone
+何人	なんにん	how many people
+何人	なんびと	anyone
+何人	なんぴと	anyone
+何分	なにぶん	some	please	anyway
+何分	なんぷん	what minute
+側	かたわら	side	while (doing)
+側	かわ	side (of something, or taking someone's side)	(watch) case
+側	がわ	side (of something, or taking someone's side)	(watch) case
+側	そく	first principle of the Eight Principles of Yong
+側	そば	(place) near by	as soon as
+入る	いる	to enter	to set (of the sun or moon)	to attain (nirvana, enlightenment, etc.)
+入る	はいる	to enter	to join (a club, company, etc.)	to be contained (in)
+共	ごと	including ...
+共	とも	together with	same	both
+共	ども	first-person plural (or singular)	second or third person plural (implies speaker is of higher status than those referred to)
 共	みた	together with ...
 共	むた	together with ...
-兵	いくさ	war	battle
-兵	つわもの	soldier	warrior
-兵	ひょう	pawn
-兵	へい	(common) soldier	rank and file
-具	ぐ	tool	means
-具	つま	garnish (esp. one served with sashimi)	trimmings
-内	うち	inside	within
-内	ない	within ...	inside ...
-内蔵	うちくら	storeroom (attached to a house)
-内蔵	うちぐら	storeroom (attached to a house)
-内蔵	ないぞう	internal (e.g. mechanism, feature)	built-in
-内輪	うちわ	family circle	one's circle (of friends, co-workers, etc.)
-内輪	ないりん	inner ring (e.g. washer)
-内面	うちづら	the face one presents at home
-内面	ないめん	inside	interior
-円	えん	yen (currency of Japan)
-円	まる	circle
-冊	さく	imperial edict to confer nobility titles (in ancient China)
-冊	さつ	counter for books
-冊子	さっし	book	booklet
-冊子	そうし	written work (esp. a bound text, as opposed to a scroll)
-再建	さいけん	rebuilding	reconstruction
-再建	さいこん	(temple or shrine) rebuilding
-再来	さいらい	return	coming back
-再来	さらい	the ... after the next (week, month, etc.)
-冠	かうぶり	order	rank
-冠	かがふり	order	rank
-冠	かぶり	order	rank
-冠	かむり	traditional cap worn by Shinto clergy and courtiers
-冠	かん	traditional cap worn by Shinto clergy and courtiers
-冠	かんぶり	traditional cap worn by Shinto clergy and courtiers
-冠	かんむり	traditional cap worn by Shinto clergy and courtiers
-冠	こうぶり	order	rank
-凝る	こごる	to congeal	to gelatinize
-凝る	こる	to become stiff (of muscles)
-凝る	しこる	to stiffen	to harden
-凡	おおよそ	about	roughly
-凡	ぼん	ordinary	common
-凡そ	おおよそ	about	roughly
-凡そ	およそ	about	roughly
-凧	いか	kite
-凧	いかのぼり	kite
-凧	たこ	kite
-凧	はた	kite
-凹む	くぼむ	to cave in	to become depressed
-凹む	へこむ	to be dented	to be indented
-出	しゅつ	coming out	emerging
-出	で	coming out	going out
-出場	しゅつじょう	participation (in a tournament, match, race, etc.)	entry
-出場	でば	one's time (e.g. to go on stage)	one's turn
-出店	しゅってん	opening a new store	opening a new branch
-出店	でみせ	branch (store)
-出所	しゅっしょ	source	origin
-出所	でどこ	source	origin
-出所	でどころ	source	origin
-出来	しゅったい	occurrence	happening
-出来	しゅつらい	occurrence	happening
-出来	でき	workmanship	craftsmanship
-刃	は	edge (of a knife or sword)	blade
-刃	やいば	blade	sword
-分	ふん	minute (unit of time)
-分	ぶ	one-tenth	one percent (one-tenth of a wari)
-分	ぶん	part	portion
-分別	ふんべつ	discretion	prudence
-分別	ぶんべつ	separation (e.g. of rubbish when recycling)	classification
-分割	ぶわり	rate	ratio
-分割	ぶんかつ	partition	division
-切れ	きれ	piece	slice
-切れ	ぎれ	completely using up ...	running out of ...
-切手	きって	stamp (postage)
-切手	きれて	man of ability
-刑事	けいじ	(police) detective
-刑事	でか	(police) detective
-初	うい	first	new
-初	うぶ	inexperienced (in life experience)	unsophisticated
-初	ぞめ	first doing of ... (ever, in one's life, in the new year, etc.)
-初	はつ	first	new
-初め	ぞめ	first doing of ... (ever, in one's life, in the new year, etc.)
-初め	はじめ	beginning	start
-初心	うぶ	inexperienced (in life experience)	unsophisticated
-初心	しょしん	one's original intention	one's initial enthusiasm
-初日	しょじつ	first day	opening day
-初日	しょにち	first day	opening day
-初日	はつひ	New Year's Day sunrise
-別	べつ	distinction	difference
-別	わけ	lord (hereditary title for imperial descendants in outlying regions)
-刺	し	calling card
-刺	とげ	thorn	spine
-刻	きざ	scratch
-刻	こく	period of time (usu. a period of approx. two hours corresponding to one of the signs of the Chinese zodiac)
-刻	とき	time	hour
-刻々	ぎざぎざ	notches	serration
-刻々	こくこく	moment by moment	hour by hour
-刻々	こっこく	moment by moment	hour by hour
-削る	けずる	to shave (wood, leather, etc.)	to sharpen (e.g. pencil)
-削る	はつる	to shave off (esp. concrete)
-前	さき	point	tip
-前	ぜん	last (i.e. immediately preceding)	previous
-前	まえ	in front (of)	before (e.g. a building)
-前々	ぜんぜん	(one) before last	two before
-前々	まえまえ	a long time ago	long before now
-前後	ぜんご	front and rear	front and back
-前後	まえしりえ	front and rear	front and back
-前方	ぜんぽう	ahead	forward
-前方	まえかた	before	previously
-前頭	ぜんとう	front of the head
-前頭	まえがしら	rank-and-file wrestlers in the highest division
-剥げる	はげる	to peel off	to come off
-剥げる	へげる	to peel off	to come off
-力	ちから	force	strength
-力	りき	strength	power
-力	りょく	strength	power
-助手	じょしゅ	assistant	helper
-助手	すけて	helper	assistant
-助手	たすけて	helper	assistant
-勝ち	かち	win	victory
-勝ち	がち	apt to (do)	liable to
-勢	いきおい	force	vigor
-勢	せい	strength	power
-勢	ぜい	group (of people, competitors, companies, etc.)	contingent
-包み	ぐるみ	including (all of)	-wide (e.g. company-wide)
-包み	つつみ	bundle	package
-包む	くるむ	to wrap up (in)	to roll up (in)
-包む	つつむ	to wrap up	to pack
-化ける	ばける	to take the form of (esp. in ref. to a spirit, fox, raccoon dog, etc.)	to assume the shape of
-化ける	ふける	to age	to grow old (esp. in appearance)
-北	きた	north
-北	ぺー	north wind tile
-北京	ぺきん	Beijing (China)	Peking
-北京	ほっきょう	Kyoto
-匠	しょう	craftsman	artisan
-匠	たくみ	craftsman	artisan
-医	い	medicine	the healing art
-医	くすし	doctor
-十	しー	ten
-十	じゅう	ten	10
-十	と	ten	10
-十	とお	ten	10
-十一	じゅういち	eleven	11
-十一	といち	type of illegal loan charging 10% interest every 10 days
-十一	とおいち	type of illegal loan charging 10% interest every 10 days
-十五	じゅうご	fifteen	15
-十五	とご	black-market loan charging 50% interest every ten days
-十六日	じゅうるくにちい	Jūrukunichī	New Year's Day of the Dead
-十六日	じゅうろくにち	16th day of the month
-十分	じっぷん	ten minutes
-十分	じゅうぶん	enough	sufficient
-十分	じゅっぷん	ten minutes
-升	しょう	shō	traditional unit of volume, approx. 1.8 litres
-升	ます	measuring container	measuring box
-午	うま	the Horse (seventh sign of the Chinese zodiac)
-午	ひる	noon	midday
-半分	はんぶん	half
-半分	はんぷん	half minute
-半生	はんしょう	being between life and death	being on the verge of death
-半生	はんせい	half a lifetime	half one's life
-半生	はんなま	half-cooked	rare
-半身	はんしん	half the body	half length
-半身	はんみ	stance with legs in an L-shape, with one leg bent in front and other extended behind (martial arts, traditional theater)
-南	なん	south wind tile
-南	みなみ	south
-南	みんなみ	south
-単	たん	single	simple
-単	ひとえ	one layer	single layer
-単一	たんいち	D battery	D cell
-単一	たんいつ	single	simple
-博士	はかせ	expert	learned person
-博士	はくし	doctor	PhD
-印	いん	stamp	seal
-印	しるし	mark	sign
-卵	かい	egg	eggshell
-卵	かいご	egg	eggshell
-卵	たまご	eggs	egg
-卵	らん	ovum	ovule
-卿	きょう	Lord	Sir
-卿	けい	you
-原	げん	original	primitive
-原	はら	field	plain
-原	ばら	suffixed to words indicating a class of people to create a plural (esp. in impolite contexts)
-厳しい	いかめしい	stern	grave
-厳しい	きびしい	severe	strict
-友	とも	friend	companion
-友	ゆう	friend
-双	そう	pair
-双	もろ	both
-反	たん	variable measure of fabric (28.8 cm in width)	for kimonos: at least 10 m in length
-反	はん	anti-
-反る	かえる	to return	to come back
-反る	そる	to warp	to curve
-叔父	おじ	uncle
-叔父	おとおじ	uncle (one's father's younger brother)
-叔父	しゅくふ	uncle
-取得	しゅとく	obtaining (a qualification, right, object, etc.)	acquisition (of land, property, etc.)
-取得	とりえ	worth	merit
-受領	じゅりょう	receipt (of a letter, money, etc.)	acceptance
-受領	ずりょう	provincial governor (from the middle of the Heian period)
-受領	ずろう	provincial governor (from the middle of the Heian period)
-口	く	mouth	speech
-口	くち	mouth
-口	こう	counter for people or implements
-口数	くちかず	number of words a person speaks
-口数	こうすう	population
-古	いにしえ	antiquity	ancient times
-古	ふる	used item	secondhand item
-古文	こぶん	ancient writing (Edo-period or older)	classical literature
-古文	こもん	kanji
-叩き	たたき	finely chopped fish or meat (sometimes seared first)	mince
-叩き	はたき	(feather) duster
-叩く	たたく	to strike	to hit
-叩く	はたく	to dust	to remove dust
-只今	しこん	just now
-只今	ただいま	I'm home!	I'm back!
-可愛い	かわいい	cute	adorable
-可愛い	かわゆい	cute	adorable
-台	うてな	tower
-台	たい	Taiwan
-台	だい	stand	rest
-史	し	history
-史	ふひと	court historian
-史	ふびと	court historian
-史	ふみひと	court historian
-右手	みぎて	right hand
-右手	めて	right hand	sword hand
-各	おのおの	each
-各	かく	each	every
-合	あい	between-season wear	spring and autumn clothing
-合	ごう	gō	traditional unit of volume, approx. 180 ml
-合点	がってん	consent	assent
-合点	がてん	consent	assent
-合点	ごうてん	chalaza
-同行	どうぎょう	fellow pilgrim	fellow practicer of austerities
-同行	どうこう	accompanying (someone)	going with
-名	な	name	given name
-名	めい	counter for people (usu. seating, reservations and such)
-名所	などころ	name of a part (of a tool, weapon, musical instrument, etc.)
-名所	めいしょ	famous place	noted place
-名簿	みょうぶ	proof of identity (for nobles, doctors, etc.; Heian period)
-名簿	めいぼ	register of names	list of names
-吐く	つく	to breathe out	to breathe
-吐く	はく	to vomit	to throw up
-君	きみ	you	buddy
+内	うち	inside	while (e.g. one is young)	among
+内	ない	within ...
+出来	しゅったい	occurrence	completion
+出来	しゅつらい	occurrence	completion
+出来	でき	workmanship	grades	quality (e.g. of a crop)
+分	ふん	minute (unit of time)	fun (one tenth of a monme, 5.787 grains)
+分	ぶ	one-tenth	one-quarter of a ryō (obsolete unit of currency)	thickness
+分	ぶん	part	amount	one's means
+分別	ふんべつ	discretion
+分別	ぶんべつ	separation (e.g. of rubbish when recycling)
+前	さき	point	head (of a line)	first
+前	ぜん	last (i.e. immediately preceding)	pre- (e.g. premodern)	before
+前	まえ	in front (of)	before	(the) front
+力	ちから	force	capability	efficacy
+力	りき	strength	the strength of ... people
+力	りょく	strength
+博士	はかせ	expert	doctor	instructor at the imperial court (ritsuryō period)
+博士	はくし	doctor
+印	いん	stamp	seal impression	mudra (symbolic hand gesture)
+印	しるし	mark	symbol	badge
+反る	かえる	to return	to turn over	to become extremely
+反る	そる	to warp	to bend backward (body or body part, e.g. fingers)
+叩き	たたき	finely chopped fish or meat (sometimes seared first)	hitting (e.g. a drum)	bashing
+叩き	はたき	(feather) duster	dusting
+吐く	つく	to breathe out	to tell (a lie)	to vomit
+吐く	はく	to vomit	to emit	to give (an opinion)
+君	きみ	you	monarch	he
 君	きんじ	you
 君	ぎみ	suffix appended to someone else's family members
-君	くん	Mr	master
-否	いな	no	nay
-否	いや	no
-否	ひ	disapproval	disagreement
-呆ける	ほうける	to be mentally slow	to be befuddled
-呆ける	ぼける	to grow senile	to be childish with age
-呪い	のろい	curse	spell
-呪い	まじない	charm	incantation
-呪う	のろう	to curse	to put a curse on
-呪う	まじなう	to pray that one avoids disaster or illness
-味	あじ	flavor	flavour
-味	み	(sense of) taste
-命	いのち	life	life force
-命	みこと	Lord	Highness
-命	めい	order	command
-和	なぎ	calm (at sea)	lull
-和	のど	tranquil	calm
-和	やわ	soft	weak
-和	わ	sum
-和やか	なごやか	mild	calm
-和やか	にこやか	smiling	beaming
-和解	わかい	reconciliation	amicable settlement
-和解	わげ	reconciliation	amicable settlement
-品	しな	article	item
-品	ひん	elegance	grace
-品	ほん	court rank
-唐	から	China (sometimes also used in ref. to Korea or other foreign countries)
-唐	とう	Tang dynasty (of China; 618-907)	T'ang dynasty
-唐	もろこし	China
-問	とい	question	query
-問	もん	counter for questions
-喉	こう	fish
-喉	こん	fish
-喉	のど	throat
-喚く	おめく	to shout	to cry (out)
-喚く	わめく	to shout	to cry (out)
-喧しい	かまびすしい	noisy	boisterous
-喧しい	やかましい	noisy	loud
-嘔吐	おうと	vomiting	emesis
-嘔吐	へど	vomit	vomiting
-噛む	かむ	to bite
-噛む	しがむ	to chew (strongly)
-器	うつわ	bowl	vessel
-器	き	device	instrument
-四	し	four	4
-四	すー	four
-四	よ	four	4
-四	よん	four	4
-四時	しいじ	the four seasons
-四時	しじ	the four seasons
-四時	よじ	four o'clock
-四月	しがつ	April
-四月	よつき	four months
-回る	まわる	to turn	to rotate
-回る	みる	to go around
-回る	めぐる	to go around	to make a circle around
-回る	もとおる	to wander around
-因	いん	cause	factor
-因	よし	reason	significance
-因	よすが	something to rely on	aid
-国人	くにうど	indigenous person	inhabitant of a country
-国人	くにたみ	people of a country
-国人	くにびと	indigenous person	inhabitant of a country
-国人	くにゅうど	indigenous person	inhabitant of a country
-国人	こくじん	indigenous person	inhabitant of a country
-国人	こくにん	indigenous person	inhabitant of a country
-国名	くにな	country or region name used for people (in the Heian-period court)
-国名	こくめい	country name
-国民	くにたみ	people of a country
-国民	こくみん	people (of a country)	nation
-園	えん	garden	orchard
-園	その	garden	orchard
-土	つち	earth	soil
-土	と	Turkey
-土	ど	Saturday
-土	に	soil (esp. reddish soil)
-土産	とさん	product of the land
-土産	どさん	product of the land
-土産	みやげ	local specialty or souvenir bought as a gift while travelling
-在米	ありまい	rice stocks
-在米	ざいべい	staying in the United States	residing in the United States
-在米	ざいまい	rice stocks
-地	じ	ground	land
-地	ち	earth	ground
-地	つし	earth	soil
-地	つち	earth	soil
-地下	じげ	low-ranking courtier not permitted into the imperial audience hall	commoner-rank official
-地下	ちか	underground	below the ground
-地力	じりき	one's own potential	real ability
-地力	ちりょく	soil fertility	soil productivity
-地味	じみ	plain	simple
-地味	ちみ	soil fertility	soil quality
-地方	じかた	person in charge of music (in a Japanese dance performance)
-地方	ちほう	district	region
-地質	じしつ	quality of a fabric or cloth	texture of a fabric
-地質	ちしつ	geological features
-地震	じしん	earthquake
-地震	ない	earthquake
-垂れる	しだれる	to droop	to hang down
-垂れる	たれる	to hang	to droop
-垢	あか	dirt	filth
-垢	く	klesha (polluting thoughts such as greed, hatred and delusion, which result in suffering)
-埃	あい	one ten-billionth
-埃	ほこり	dust
-埋める	うずめる	to cover	to bury (e.g. one's face in hands)
-埋める	うめる	to bury (e.g. in the ground)
-城	き	fortress (surrounded by a wall, moat, etc.)
-城	しろ	castle
-城	じょう	castle (in place names)
-堪える	こたえる	to bear	to stand
-堪える	こらえる	to bear	to stand
-堪える	たえる	to bear	to stand
-堪能	かんのう	proficient	skilled
-堪能	たんのう	proficient	skilled
-場	じょう	place	spot
-場	ば	place	spot
-場合	ばあい	case	occasion
-場合	ばやい	case	occasion
-場合	ばわい	case	occasion
-塁	とりで	fort	fortress
-塁	るい	base	bag
-塗る	ぬる	to paint	to spread
-塗る	まぶる	to cover (with)	to smear
-塩	えん	salt (e.g. sodium chloride, calcium sulfate, etc.)
-塩	しお	salt	common salt
-塩梅	あんばい	seasoning	flavour
-塩梅	えんばい	seasoning	flavour
-塵	ごみ	rubbish	trash
-塵	じん	defilement	impurity
-塵	ちり	dust	small debris (e.g. dirt, crumbs)
-境界	きょうかい	boundary	border
-境界	きょうがい	(one's) circumstances in life (determined by the karma of a previous life)	situation in life
-境界	けいかい	land boundary	border (between properties)
-墨	すみ	sumi	India ink
-墨	ぼく	Mexico
-壕	ごう	moat	fosse
-壕	ほり	moat	fosse
-士	さむらい	warrior (esp. of military retainers of daimyos in the Edo period)	samurai
-士	し	practitioner	specialist
-声	こえ	voice
-声	しょう	voice	sound
-声明	しょうみょう	sabdavidya (ancient Indian linguistic and grammatical studies)
-声明	せいめい	declaration	statement
-声色	こわいろ	tone of voice
-声色	せいしょく	voice and countenance
-売買	ばいかい	crossing (shares)
-売買	ばいばい	trade	buying and selling
-壷	こ	hu (ancient Chinese vessel shaped like a vase, usually used to store alcohol)
-壷	つぼ	pot	jar
-壺	こ	hu (ancient Chinese vessel shaped like a vase, usually used to store alcohol)
-壺	つぼ	pot	jar
-変化	へんか	change	variation
-変化	へんげ	shapeshifting (of an animal or spirit)	goblin
-夏	か	Xia dynasty (of China; ca. 2070-1600 BCE; possibly mythological)	Hsia dynasty
-夏	げ	summer (on the lunisolar calendar: 16th day of the 4th month to the 15th day of the 7th month)
-夏	なつ	summer
-夕	ゆう	evening
-夕	ゆうべ	evening
-夕食	ゆうげ	evening meal	supper
-夕食	ゆうしょく	evening meal	dinner
-外	がい	outside ...	beyond ...
-外	そと	outside	exterior
-外	ほか	another place	some other place
-外	よそ	another place	somewhere else
-夜	や	counter for nights
-夜	よ	night	evening
-夜	よる	night	evening
-夜中	やちゅう	during the night	at night
-夜中	よじゅう	all night	the whole night
-夜中	よなか	middle of the night	dead of night
-夜行	やぎょう	the "ya" column of the Japanese syllabary table (ya, yu, yo)
-夜行	やこう	night travel	walking around at night
-大	おお	large	big
-大	おおい	greater (of equal court ranks)	upper
-大	おおき	great	grand
+君	くん	Mr	Ms	sir
+品	しな	article	quality	flirtatiousness
+品	ひん	elegance	article	counter for items (of food, etc.)
+品	ほん	court rank	level	chapter
+園	えん	garden	kindergarten
+園	その	garden	place
+埋める	うずめる	to cover	to fill (completely)
+埋める	うめる	to bury (e.g. in the ground)	to fill up (e.g. audience fills a hall)	to plug (a gap)
+外	がい	outside ...
+外	そと	outside	the open (air)	other place
+外	ほか	another place	another (person or thing)	beyond (one's expectations, imagination, etc.)
+外	よそ	another place	outside (one's family or group)	not caring for
+大	おお	large	older	final
+大	おおい	greater (of equal court ranks)
+大	おおき	great	greater (of equal court ranks)	a great deal
 大	たい	nth year in the Taishō era (1912.7.30-1926.12.25)
-大	だい	large	big
-大丈夫	だいじょうふ	great man	fine figure of a man
-大丈夫	だいじょうぶ	safe	secure
-大丈夫	だいじょぶ	safe	secure
-大事	おおごと	serious matter	major incident
-大事	だいじ	important	serious
-大人	うし	exalted person	person of high education
-大人	おおびと	giant
-大人	おとな	adult	grown-up
-大人	たいじん	person of virtue	great person
-大人	だいにん	adult
-大刀	たち	long sword (as opposed to the shorter katana)
-大刀	だいとう	(Japanese) long sword	large sword
-大分	おおいた	Ōita (city, prefecture)
-大分	だいぶ	considerably	greatly
-大分	だいぶん	considerably	greatly
-大切	おおぎり	largely cut (e.g. of cabbage)	cut into large pieces
-大切	たいせつ	important	significant
-大勢	おおぜい	crowd of people	great number of people
-大勢	たいせい	general situation	general trend
-大勢	たいぜい	crowd of people	great number of people
-大家	おおや	landlord	landlady
-大家	たいか	master	expert
-大家	たいけ	rich family	distinguished family
-大山	おおやま	big gamble	big plunge
-大山	たいざん	great mountain	large mountain
-大師	たいし	Senior Grand Tutor (senior-most of the top three civil positions of the Zhou dynasty)
-大師	だいし	great teacher (i.e. a buddha, bodhisattva or high monk, esp. Kobo Daishi)
-大手	おおて	major company	big company
-大手	おおで	full length of one's arm (from shoulder to fingertip)
-大根	おおね	root	source
-大根	だいこ	daikon (variety of large white Oriental radish, Raphanus sativus var. longipinnatus)
-大根	だいこん	daikon (variety of large white Oriental radish, Raphanus sativus var. longipinnatus)
-大綱	おおづな	thick rope
-大綱	たいこう	fundamental principles	main lines
-大臣	おとど	minister (of government)	noble
-大臣	だいじん	cabinet minister
-天	あま	sky
-天	あめ	sky
-天	てん	sky
-天文	てんぶん	Tenbun era (1532.7.29-1555.10.23)
-天文	てんもん	astronomy
-天皇	すべらぎ	Emperor of Japan
-天皇	すべらみこと	Emperor of Japan
-天皇	すめらき	Emperor of Japan
-天皇	すめらぎ	Emperor of Japan
-天皇	すめらみこと	Emperor of Japan
-天皇	すめろぎ	Emperor of Japan
-天皇	てんのう	Emperor of Japan
-天辺	てっぺん	top	summit
-天辺	てんぺん	high in the sky	highest heaven
-夫	お	male
-夫	おっと	husband
-夫	そ	that
-夫	つま	my dear	dear
-夫	ふ	(working) man	laborer
-夫婦	ふうふ	married couple	husband and wife
-夫婦	みょうと	married couple	husband and wife
-夫婦	めおと	married couple	husband and wife
-女	おみな	woman
-女	おんな	woman	female
-女	じょ	woman	girl
-女	め	female
-女の子	おんなのこ	girl	daughter
-女の子	めのこ	woman	girl
-女子	おなご	woman	girl
-女子	じょし	woman	girl
-女子	めこ	girl
-女神	おみながみ	paper doll to which children pray for good weather
-女神	じょしん	goddess	female deity
-女神	めがみ	goddess
-奴	つぶね	retainer	servant
-奴	め	damn	bastard
-奴	やっこ	servant (esp. a samurai's attendant)
-奴	やつ	fellow	guy
-奴	やつこ	slave
-奴	やつこらま	retainer	servant
-好き	すき	liking	being fond of
-好き	ずき	love of	affection for
-好み	このみ	liking	taste
-好み	ごのみ	liking for	taste for
-好み	よしみ	friendship	friendly relations
-如何	いかが	how	in what way
-如何	いかん	(depending on) how	(depending on) what
-如何	どう	how	in what way
-如何にも	いかにも	indeed	really
-如何にも	どうにも	(not) in any way	in no way
-妃	きさき	empress (consort)	queen (consort)
-妃	ひ	princess	consort
-妬む	そねむ	to be jealous of	to envy
-妬む	ねたむ	to be jealous of	to envy
-妹	いも	darling (woman)	dear
-妹	いもうと	younger sister
-妻	さい	one's wife
-妻	そばめ	mistress	kept woman
-妻	つま	wife
-妻	め	female
-姉	あね	older sister	elder sister
-姉	し	honorific suffix used after the name of a woman of equal or higher status
-姉	ねえ	older sister
-姓	かばね	hereditary title (used in ancient Japan to denote rank and political standing)	kabane
-姓	せい	surname	family name
-娘	こ	daughter
-娘	じょう	unmarried woman
-娘	むすめ	daughter
-嫌い	きらい	disliking	hating
-嫌い	ぎらい	dislike	hatred
-子	こ	child	kid
-子	こう	child
-子	し	child (esp. a boy)
+大	だい	large	great	-sized
+大勢	おおぜい	crowd of people	in great numbers
+大勢	たいせい	general situation	large majority (of a group, faction, etc.)
+大勢	たいぜい	crowd of people	in great numbers
+大家	おおや	landlord
+大家	たいか	master	mansion	rich family
+大家	たいけ	rich family
+子	こ	child	(one's) child	young woman
+子	こう	child	interest
+子	し	child (esp. a boy)	viscount	founder of a school of thought (esp. Confucius)
 子	す	honorific (or familiar) suffix used after a name
-子	ね	the Rat (first sign of the Chinese zodiac)
-子	み	fruit	nut
+子	ね	the Rat (first sign of the Chinese zodiac)	hour of the Rat (around midnight, 11pm to 1am, or 12 midnight to 2am)	north
+子	み	fruit	seed	(in broth) pieces of meat, vegetable, etc.
 字	あざ	section of village
-字	あざな	Chinese courtesy name (name formerly given to adult Chinese men, used in place of their given name in formal situations)
-字	じ	character (esp. kanji)	letter
-存知	ぞんじ	knowing	being aware (of)
-存知	ぞんち	knowing
-学生	がくしょう	Heian-period student of government administration
-学生	がくせい	student (esp. a university student)
-学生	がくそう	Heian-period student of government administration
-孫	そん	descendant (usu. of a certain generation)
-孫	まご	grandchild
-守り	まもり	protection	defense
-守り	もり	babysitting	babysitter
-安心	あんしん	peace of mind	relief
-安心	あんじん	obtaining peace of mind through faith or ascetic practice
-完了	かんりょう	completion	conclusion
-完了	わんら	end	completion
-宗	しゅう	sect	denomination
-宗	そう	origin	source
-宗	むね	principle	aim
-定番	じょうばん	standing guard	watchman
-定番	ていばん	standard item	usual thing
-宛	あて	aim	object
-宛	ずつ	apiece	each
-宛	づつ	apiece	each
-実	さね	seed (of a fruit)	pit
-実	じち	truth	reality
-実	じつ	truth	reality
-実	そうじみ	the real person	said person
-実	ただみ	the real person	said person
-実	まこと	truth	reality
-実	み	fruit	nut
-実	むざね	the real person	said person
-実に	げに	indeed	truly
-実に	じつに	really	truly
-実に	まことに	really	truly
-実体	じったい	substance	essence
-実体	じってい	honest	trustworthy
-実物	じつぶつ	real thing	original
-実物	みもの	ornamental plant used primarily for the visual effect of its fruit
-客	かく	guest	visitor
-客	きゃく	guest	visitor
-客	まれびと	visitor from afar
-客	まろうど	visitor from afar	guest
-室	しつ	room
-室	むろ	greenhouse	icehouse
-宴	うたげ	party	banquet
-宴	えん	banquet	party
-家	いえ	house	residence
-家	うち	one's house	one's home
-家	か	-ist	-er
-家	け	house	family
-家	ち	's house	's home
-家	や	shop	store
-家	んち	's house	's home
-家人	かじん	occupant of a house	family member
-家人	けにん	retainer	vassal
-家業	かぎょう	family business	family trade
-家業	なりわい	occupation	calling
-家系	いえけい	ramen variety with pork bone and soy sauce broth
-家系	かけい	family lineage
-家電	いえでん	home telephone	home phone number
-家電	かでん	household (electrical) appliances	home appliances
-宿	しゅく	outcasts common around the Kyoto region from the Kamakura period to the Edo period
-宿	やど	lodging	inn
-宿す	しゅくす	to stay (at)	to stop (at)
-宿す	やどす	to house	to contain
-寂	さび	patina	antique look
-寂	じゃく	(entering into) nirvana
-寂	せき	(entering into) nirvana
-寒気	かんき	cold	coldness
-寒気	さむけ	chill	the shivers
-寝	しん	sleep
-寝	ぬ	to lie down	to go to bed
-寝	ね	sleep
-寮	つかさ	office	official
-寮	りょう	hostel	dormitory
-寺	じ	counter for temples
-寺	てら	temple (Buddhist)
-対	たい	versus	against
-対	つい	pair	couple
-対面	たいめん	meeting face-to-face	seeing in person
-対面	といめん	opposite player
-寿	ことぶき	congratulations	felicitations
-寿	じゅ	age	years
-封じる	ふうじる	to seal (e.g. a letter)
-封じる	ほうじる	to invest someone with a fief	to enfeoff
-将	しょう	commander	general
-将	はた	or	otherwise
-小	お	small	narrow
-小	ぐゎー	small	little
-小	こ	small	little
-小	さ	narrow	thin
-小	ささ	small	little
-小	さざ	small	little
-小	しょう	smallness	small item
-小人	こびと	little person (in folklore and fantasy, e.g. fairy, elf, gnome)	little people
-小人	しょうじん	person of little importance	insignificant person
+字	あざな	Chinese courtesy name (name formerly given to adult Chinese men, used in place of their given name in formal situations)	nickname	section of a village
+字	じ	character (esp. kanji)	handwriting	the ... word (e.g. "the L word" = "love")
+守り	まもり	protection	providence	amulet
+守り	もり	babysitting	protecting
+実	さね	seed (of a fruit)	tongue (projecting strip on a board that fits into a groove on another board)	clitoris
+実	じち	truth
+実	じつ	truth	sincerity	content
+実	そうじみ	the real person
+実	ただみ	the real person
+実	まこと	truth	sincerity	indeed
+実	み	fruit	seed	(in broth) pieces of meat, vegetable, etc.
+実	むざね	the real person	real thing
+家	いえ	house	family	lineage
+家	うち	one's house	house
+家	か	-ist
+家	け	house
+家	ち	's house
+家	や	shop	someone who sells (something) or works as (something)	someone with a (certain) personality trait
+家	んち	's house
+寒気	かんき	cold
+寒気	さむけ	chill
+対	たい	versus	to (e.g. score of 4 to 2, ratio of 3 to 1, vote of 320 to 180)	toward ...
+対	つい	pair	antithesis	counter for items that come in pairs
+小	お	small	familiar prefix	slightly
+小	ぐゎー	small
+小	こ	small	slightly less than	somewhat
+小	さ	narrow
+小	ささ	small
+小	さざ	small
+小	しょう	smallness	short month (i.e. having fewer than 31 days)	urine
+小人	こびと	little person (in folklore and fantasy, e.g. fairy, elf, gnome)	little person (i.e. a person with dwarfism)
+小人	しょうじん	person of little importance	narrow-minded person	child
 小人	しょうにん	child (esp. one of elementary school age or younger)
-小柄	こがら	small build	small stature
-小柄	こづか	knife attached to the sheath of a sword
-小柄	しょうへい	sterigma
-小火	しょうか	small fire
-小火	ぼや	small fire
-少女	おとめ	(young) girl	maiden
-少女	しょうじょ	girl (usu. between 7 and 17)	young lady
-尺	あた	distance between outstretched thumb and middle finger (approx. 18 cm)
-尺	さし	ruler	measure
-尺	しゃく	shaku (unit of distance approximately equal to 30.3 cm)
-尻	けつ	ass	arse
-尻	しり	buttocks	behind
-尼	あま	Buddhist nun
-尼	に	bhikkhuni (fully ordained nun)
-尾	お	tail (of an animal)	cauda
-尾	び	Chinese "Tail" constellation (one of the 28 mansions)
-尿	いばり	urine
-尿	しい	urine
-尿	しし	urine
-尿	にょう	urine
-尿	ばり	urine
-尿	ゆばり	urine
-局	きょく	bureau	department
-局	つぼね	court lady (Heian period)	lady-in-waiting
-居る	いる	to be (of animate objects)	to exist
-居る	おる	to be (animate)	to be
-屋外	おくがい	outdoors	outside
-屋外	やど	outside near the door to one's home
-属する	しょくする	to entrust (someone) with	to pin one's hopes on (someone's future)
-属する	ぞくする	to belong to	to come under
-山	さん	Mt.	Mount
-山	ざん	Mt.	Mount
-山	むれ	mountain	hill
-山	やま	mountain	hill
-山川	さんせん	mountains and rivers
-山川	やまかわ	mountains and rivers
-山川	やまがわ	mountain river	mountain stream
-山形	やまがた	Yamagata (city, prefecture)
-山形	やまなり	curved	forming the shape of an arch
-山手	やまて	place near the mountains
-山手	やまのて	hilly section of a city (usu. upscale residential)
-山脈	さんみゃく	mountain range	mountain belt
-山脈	やまなみ	mountain range	mountain belt
 山間	さんかん	among the mountains
-山間	やまあい	(in) the mountains	(among) the mountains
-岐路	えだみち	branch road	byroad
-岐路	きろ	forked road	crossroads
-岬	さき	small peninsula	cape
-岬	みさき	cape (on coast)
-島	しま	island
-島	とう	Island
-崎	さき	small peninsula	cape
-崎	みさき	cape (on coast)
-川柳	かわやぎ	riverside willow
-川柳	かわやなぎ	riverside willow (esp. rosegold pussy willow, Salix gracilistyla)
-川柳	せんりゅう	senryū	comic haiku
-州	しゅう	state (of the US, Australia, India, Germany, etc.)	province (e.g. of Canada)
-州	す	sandbank	sandbar
-工夫	くふう	devising (a way)	contriving
-工夫	こうふ	labourer	laborer
-左	さ	left (esp. in vertical Japanese writing)	the following
-左	ひだり	left	left-hand side
-左右	さゆう	left and right	right and left
-左右	とかく	(doing) various things	(doing) this and that
-左右	とにかく	anyway	anyhow
-左手	ひだりて	left hand
-左手	ゆんで	bow hand	left hand
-巫女	のろ	noro	member of a hereditary caste of female mediums in Okinawa
-巫女	ふじょ	miko	shrine maiden
-巫女	みこ	miko	shrine maiden
-差	さ	difference	variation
-差	さし	between (e.g. two people)	face to face
-己	うぬ	blockhead!	you
-己	うら	I	me
-己	おどれ	you
-己	おぬ	oneself	myself
-己	おの	oneself	myself
-己	おのれ	oneself (itself, etc.)
-己	おら	I	me
-己	おれ	I	me
-己	おんどれ	you
-己	き	6th in rank	sixth sign of the Chinese calendar
-己	つちのと	6th in rank	sixth sign of the Chinese calendar
-己	な	I
-巴	ともえ	tomoe	heraldic design composed of two or more interlocked comma-shaped figures
-巴	ぱ	Pali language
-巻	かん	volume (of book)	reel (of film)
-巻	まき	roll (e.g. of cloth)
-市	いち	market	fair
+山間	やまあい	(in) the mountains
+市	いち	market
 市	し	city
-市場	いちば	(town) market	(street) market
-市場	しじょう	market (financial, stock, domestic, etc.)	marketplace
-布	ぬの	cloth	fabric
-布	の	unit of measurement for cloth breadth (30-38 cm)
-布	ふ	cloth	fabric
-布地	きれじ	fabric	cloth
-布地	ぬのじ	fabric	cloth
-帯	おび	obi (kimono sash)
-帯	たい	band (e.g. conduction, valence)	belt (e.g. Van-Allen, asteroid, etc.)
-帰す	かえす	to send (someone) back	to send (someone) home
-帰す	きす	to come to (in the end)	to end in
-常	つね	usual state of things
-常	とこ	constant	unchanging
-常	とわ	eternity	perpetuity
-幅	の	unit of measurement for cloth breadth (30-38 cm)
-幅	はば	width	breadth
-幅	ふく	scroll
-幕下	ばくか	military camp	encampment
-幕下	ばっか	military camp	encampment
-幕下	まくした	third highest division	wrestlers of the third highest division
-平ら	たいら	flat	level
-平ら	だいら	plain	plateau
-平和	ぴんふ	concealed winning hand consisting of chows, a pair that isn't a value pair, and an open wait
-平和	ぴんほー	concealed winning hand consisting of chows, a pair that isn't a value pair, and an open wait
-平和	へいわ	peace	harmony
-年	とし	year
+市場	いちば	(town) market
+市場	しじょう	market (financial, stock, domestic, etc.)	(street) market
+帯	おび	obi (kimono sash)	obi (strip of paper looped around a book, CD, etc. containing information about the product)	band
+帯	たい	band (e.g. conduction, valence)
+年	とし	year	age	past one's prime
 年	とせ	counter for years
-年	ねん	year
-年中	としなか	middle of a year
-年中	ねんじゅう	whole year	all year round
-年中	ねんちゅう	whole year	all year round
-年中	ねんぢゅう	whole year	all year round
-年明け	としあけ	beginning of the year	early in the New Year
-年明け	ねんあけ	expiration of a term of service
-幹	から	trunk	stem
-幹	みき	tree trunk	bole
-幼い	いとけない	young	innocent
-幼い	おさない	very young	little
-幼児	おさなご	infant	baby
-幼児	ようじ	young child	toddler
-幾	いく	some	several
-幾	ほとほと	quite	utterly
-幾何	いくばく	how much	how many
-幾何	きか	geometry
-広々	こうこう	extensive	spacious
-広々	ひろびろ	extensive	spacious
-広州	こあんちょう	Guangzhou (China)
-広州	こうしゅう	Guangzhou (China)	Canton
-広州	こわんちょう	Guangzhou (China)
+年	ねん	year	counter for years (e.g. of an era), grades (e.g. school)	period of an apprentice's contract (usu. ten years)
 床	しょう	counter for beds
-床	とこ	bed	bedding
-床	ゆか	floor
-序	じょ	order	ordering
-序	ついで	opportunity	occasion
-底	そこ	bottom	sole
-底	てい	base (logarithmic, exponential, number system)	radix
-店	たな	merchant's home
-店	てん	store	shop
-店	みせ	store	shop
-度	たび	time (three times, each time, etc.)	times
-度	ど	degree (angle, temperature, scale, etc.)
-度々	たびたび	often	again and again
-度々	どど	often	again and again
-廻る	まわる	to turn	to rotate
-廻る	みる	to go around
-廻る	めぐる	to go around	to make a circle around
-廻る	もとおる	to wander around
-弄る	いじくる	to finger	to play with
-弄る	いじる	to finger	to touch
-弄る	まさぐる	to grope	to feel around (in one's pocket, bag, etc.)
-弓	きゅう	bow (and arrow)
-弓	たらし	bow (and arrow; esp. of a noble)
-弓	ゆ	bow (weapon)
-弓	ゆみ	bow (weapon)
-引き	ひき	pull	patronage
-引き	びき	-off (price reduction)	discount
-弛む	たゆむ	to slacken	to loosen
-弛む	たるむ	to slacken	to loosen
-弛む	ゆるむ	to become loose	to slacken (e.g. rope)
-弟	おと	younger brother (of an older brother)	younger sister (of an older sister)
-弟	おとうと	younger brother	little brother
-弟	おとと	younger sibling
-弟	てい	younger brother	little brother
-弦	げん	bowstring
-弦	つる	bowstring
-弱音	じゃくおん	soft sound
-弱音	よわね	feeble complaint	whine
-張り	はり	tension
-張り	ばり	in the style of (esp. literary, artistic, etc. works)	reminiscent of
-張る	はる	to stick	to paste
-張る	ばる	to be prominently ...	to be persistently ...
-強い	こわい	tough	stiff
-強い	つよい	strong	potent
-強力	きょうりょく	powerful	strong
-強力	ごうりき	herculean strength
-強気	ごうき	great	grand
-強気	ごうぎ	great	grand
-強気	つよき	confident	assured
-強者	きょうしゃ	strong person	the strong
-強者	つわもの	soldier	warrior
-強請る	ねだる	to beg	to pester
-強請る	ゆする	to solicit	to demand
-弾く	はじく	to flip	to snap
+床	とこ	bed	sickbed	alcove
+床	ゆか	floor	stage (for the narrator and the shamisen player)	dining platform built across a river
+店	たな	merchant's home	rented home	store
+店	てん	store
+店	みせ	store
+度	たび	time (three times, each time, etc.)
+度	ど	degree (angle, temperature, scale, etc.)	counter for occurrences	strength (of glasses)
+弾く	はじく	to flip	to repel	to use (an abacus)
 弾く	ひく	to play (a stringed or keyboard instrument)
-形	かた	shape	form
-形	かたち	(physical) form	shape
-形	がた	shape	form
-形	けい	form
-形	なり	style	way
-役	えき	war	campaign
-役	えだち	war	campaign
-役	やく	role	assignment
-役所	やくしょ	government office	public office
-役所	やくどころ	assigned role	duty
-彼	あれ	that	that thing
-彼	かの	that well-known ...	the one and only ...
-彼	かれ	he	him
-彼ら	あれら	those	they
-彼ら	かれら	they	them
-彼方	あちら	that way	that direction
-彼方	あっち	that way	that direction
-彼方	あなた	beyond	across
-彼方	おちかた	distant place	faraway land
-彼方	かなた	beyond	across
-後	あと	behind	rear
-後	うしろ	back	behind
+後	あと	behind	after	remainder
+後	うしろ	back
 後	ご	after
-後	しり	buttocks	behind
-後	しりえ	rear	back
-後	のち	later	afterwards
-後々	あとあと	future	distant future
-後々	のちのち	future	distant future
-後世	こうせい	posterity	future generations
-後世	ごせ	the next world	afterlife
-後妻	うわなり	second wife	later wife
-後妻	ごさい	second wife
-後方	こうほう	rear	back
-後方	しりえ	rear	back
-後継	あとつぎ	heir	inheritor
-後継	こうけい	succession
-徒歩	かち	foot soldier (Edo period)	samurai on foot
-徒歩	とほ	walking	going on foot
-得	う	to get	to acquire
-得	とく	profit	advantage
-得る	うる	to be able to ...	can ...
-得る	える	to get	to earn
+後	しり	buttocks	undersurface	last place
+後	しりえ	rear
+後	のち	later	future	after one's death
+得る	うる	to be able to ...	to get
+得る	える	to get	to understand	to receive something undesirable (e.g. a punishment)
 御	お	honorific/polite/humble prefix
-御	おおむ	august (in ref. to the emperor or the gods)	imperial
-御	おおん	august (in ref. to the emperor or the gods)	imperial
+御	おおむ	august (in ref. to the emperor or the gods)
+御	おおん	august (in ref. to the emperor or the gods)
 御	おん	honorific/polite/humble prefix
-御	ぎょ	honorific affix
-御	ご	honorific/polite/humble prefix
-御	み	august
-御飯	おまんま	cooked rice
-御飯	おんいい	steamed rice as an offering to a god
-御飯	ごはん	cooked rice
-微妙	びみょう	subtle	delicate
-微妙	みみょう	unspeakably wonderful	sublime
-心	こころ	mind	heart
-心	しん	heart	mind
-心中	しんじゅう	double suicide	lovers' suicide
-心中	しんちゅう	one's heart	the mind
-心中	しんぢゅう	double suicide	lovers' suicide
-心地	ここち	feeling	sensation
-心地	しんじ	padding	lining
-忙しい	いそがしい	busy	occupied
-忙しい	せわしい	busy	hectic
-忠実	ちゅうじつ	faithful	devoted
-忠実	まめ	diligent	hardworking
-怒る	いかる	to get angry	to get mad
-怒る	おこる	to get angry	to get mad
-思惑	おもわく	expectation	anticipation
-思惑	しわく	perceptive mental disturbances
-性	さが	one's nature	one's destiny
-性	しょう	nature	disposition
-性	せい	nature (of a person)
-性	なりくせ	disposition	nature
-息	いき	breath	breathing
-息	そく	son
-息	むすこ	son
-悪	あく	evil	wickedness
-悪	わる	wicked person	evil person
-悪い	にくい	hateful	detestable
-悪い	わるい	bad	poor
-悪口	あっこう	(verbal) abuse	name-calling
-悪口	わるくち	(verbal) abuse	speaking ill of people
-悪口	わるぐち	(verbal) abuse	speaking ill of people
-悪性	あくしょう	evil nature	licentiousness
-悪性	あくせい	malignant (cancer)	virulent
-悪戯	あくぎ	offensive joke
-悪戯	いたずら	mischief	prank
-悪戯	わるざれ	offensive joke
-悪戯	わるじゃれ	offensive joke
-悪気	あっき	foul-smelling air	noxious gas
-悪気	わるぎ	ill will	malice
-悪気	わるげ	seeming bad
-惚け	とぼけ	feigned ignorance	assumed innocence
-惚け	ぼけ	fool	idiot
-惚ける	とぼける	to play dumb	to feign ignorance
-惚ける	ほうける	to be mentally slow	to be befuddled
-惚ける	ぼける	to grow senile	to be childish with age
-愛	あい	love	affection
-愛	まな	beloved	dear
-愛しい	いとしい	lovely	dear
-愛しい	うつくしい	beautiful	pretty
-愛しい	かなしい	sad	miserable
-愛着	あいじゃく	attachment	love
-愛着	あいちゃく	attachment (esp. to things)	love
-憂い	うい	unhappy	sad
-憂い	うれい	sorrow	grief
-我	が	obstinacy
-我	わが	my	our
-我	われ	I	me
-戦	いくさ	war	battle
-戦	せん	war	battle
-戯れる	ざれる	to be playful	to gambol
-戯れる	じゃれる	to play around (of a cat, dog, etc.)	to frisk
-戯れる	たわむれる	to be playful	to gambol
-戯言	ぎげん	joke	jest
-戯言	たわごと	nonsense	silly talk
-戸	こ	counter for houses, households, apartments, etc.
-戸	と	door (esp. Japanese-style)
-戸口	ここう	houses and inhabitants	population
-戸口	とぐち	door	doorway
-戻る	もとる	to go against	to act contrary to
-戻る	もどる	to turn back (e.g. half-way)
-房	ふさ	tuft (of hair, threads, etc.)	fringe
-房	ぼう	chamber	room
-所	しょ	counter for places (offices, facilities, stations)
-所	じょ	counter for places (offices, facilities, stations)
-所	とこ	place	spot
-所	ところ	place	spot
-手前	てまえ	before oneself	in front of one
-手前	てめえ	you
-手取り	てとり	talented wrestler
-手取り	てどり	after tax income	net income
-手摺り	てすり	handrail	railing
-手摺り	てずり	printing by hand	hand-printing
-手書き	てかき	skilled penman
-手書き	てがき	handwriting
-打ち上げる	うちあげる	to launch	to shoot up
-打ち上げる	ぶちあげる	to talk big (about)	to talk boastfully (about)
-打ち明ける	うちあける	to confide	to reveal
-打ち明ける	ぶちあける	to forcefully open up (a hole; in a wall, etc.)
-打ち込む	うちこむ	to drive in (a nail, stake, etc.)	to hammer in
-打ち込む	ぶちこむ	to throw into	to toss into
-打つ	うつ	to hit	to strike
-打つ	ぶつ	to hit (someone)	to strike
-把	たば	bundle	bunch
-把	ば	counter for bundles
-把	ぱ	counter for bundles
-把	わ	counter for bundles
-抱く	いだく	to hold in one's arms (e.g. a baby)	to embrace
-抱く	うだく	to hold in one's arms (e.g. a baby)	to embrace
-抱く	だく	to hold in one's arms (e.g. a baby)	to embrace
-拍手	かしわで	clapping one's hands in prayer (at a shrine)
-拍手	はくしゅ	clapping hands	applause
-拳	けん	hand game (e.g. rock-paper-scissors)
-拳	こぶし	fist
-拵える	こさえる	to make	to manufacture
-拵える	こしらえる	to make	to manufacture
-指	さし	between (e.g. two people)	face to face
-指	ゆび	finger	toe
-挟む	さしはさむ	to insert
-挟む	はさむ	to hold between (e.g. one's fingers, chopsticks)	to grip (from both sides)
-振り	ふり	swing	shake
-振り	ぶり	way	manner
-振る	ふる	to wave	to shake
-振る	ぶる	to assume an air of ...	to act ...
-捕手	とりて	policeman	official in charge of imprisoning offenders
-捕手	ほしゅ	catcher
-捲る	まくる	to turn up	to roll up (e.g. sleeves)
-捲る	めくる	to turn over	to turn (pages)
-捻る	ねじる	to twist	to screw
-捻る	ひねる	to twist	to wrench
-掛け	かけ	credit
-掛け	がけ	-clad
-掛け金	かけがね	latch	lock
-掛け金	かけきん	installment	instalment
-提げる	さげる	to take along	to hold in the hand
-提げる	ひっさげる	to carry in one's hand	to have in one's hand
-摘む	つまむ	to pinch	to hold (between one's fingers)
-摘む	つむ	to pick	to pluck
-摩る	さする	to rub	to pat
-摩る	する	to rub	to chafe
-撃つ	うつ	to shoot (a gun, person, etc.)	to fire
-撃つ	ぶつ	to hit (someone)	to strike
-擁護	おうご	the Buddha's help (aid, succour)
-擁護	ようご	protection	defence
-擦り傷	かすりきず	scratch	graze
-擦り傷	すりきず	scratch	graze
-擦る	かする	to graze (e.g. bullet)	to scratch
-擦る	こする	to rub	to scrub
-擦る	さする	to rub	to pat
-擦る	する	to rub	to chafe
-擦る	なする	to rub in	to smear on
-支える	ささえる	to support	to prop
-支える	つかえる	to stick	to get stuck
-支える	つっかえる	to stick	to get stuck
-放る	はなる	to get free	to be freed
-放る	ひる	to expel (from the body)	to excrete
-放る	ほうる	to throw	to fling
-放る	ほる	to throw	to fling
-放る	まる	to excrete (faeces, urine)
-故	こ	the late	the deceased
-故	ふる	used item	secondhand item
-故	もと	former	ex-
-故	ゆえ	reason	circumstances
-故郷	こきょう	hometown	birthplace
-故郷	ふるさと	hometown	birthplace
-救済	きゅうさい	relief	aid
-救済	くさい	salvation (from suffering based on Buddha's teachings)
-救済	ぐさい	salvation (from suffering based on Buddha's teachings)
-数	かず	number	amount
-数	しばしば	often	again and again
-数	すう	several	a few
-数々	かずかず	many	numerous
-数々	しばしば	often	again and again
-敵	かたき	rival	opponent
-敵	てき	opponent	rival
-文	あや	figure	design
-文	ふみ	letter	note
-文	ぶん	sentence
-文	もん	(family) crest	coat of arms
-斑	はん	spots	speckles
-斑	ふ	spots	speckles
-斑	ぶち	spots	speckles
-斑	まだら	spots	speckles
-斑	むら	unevenness (of colour, paint, etc.)	irregularity
-斗	と	to	traditional unit of volume, approx. 18 litres
-斗	とます	kanji radical 68 at right
-斗	ます	measuring container	measuring box
-料	はやし	ornament	adornment
-料	りょう	fee	charge
-断行	だんぎょう	asceticism	practices that eliminate afflictions
-断行	だんこう	decisive action	carrying out
-新	あら	new
-新	さら	new	unused
-新	しん	new	neo-
-新	にい	new
-方	かた	direction	way
-方	がた	Sirs	Mesdames
-方	さま	Mr	Mrs
-方	へ	surrounding area	vicinity
-方	ほう	direction	way
-方々	かたがた	people	(all) persons
-方々	ほうぼう	here and there	this way and that way
-施行	しぎょう	carrying out (a plan, policy, etc.)	execution
-施行	しこう	putting in force (a law)	putting into operation
-施行	せぎょう	giving alms (to monks or the poor)	almsgiving
-施行	せこう	putting in force (a law)	putting into operation
-旁	かたがた	incidentally	at the same time
-旁	かたわら	side	edge
-旁	つくり	right-hand radical of a character
-旅	たび	travel	trip
-旅	りょ	500-man battalion (Zhou dynasty Chinese army)
-旅人	たびにん	itinerant (esp. itinerant gambler)	drifter
-旅人	たびびと	traveller	traveler
-旅人	りょじん	traveller	traveler
-族	うから	blood relative
-族	ぞく	tribe	race
-族	やから	clan	family
-既に	すでに	already
-既に	すんでに	almost	nearly
-日	か	day of month
-日	ち	nth day (of the month)
-日	にち	Sunday
-日	ひ	day	days
-日	んち	nth day (of the month)
-日中	にっちゅう	daytime	during the day
-日中	ひなか	daytime	broad daylight
-日傘	ひからかさ	parasol	sunshade
-日傘	ひがさ	parasol (esp. one carried in the hand)	sunshade
-日傘	ひがらかさ	parasol	sunshade
-日向	ひなた	sunny place	in the sun
-日向	ひゅうが	Hyūga (former province located in present-day Miyazaki Prefecture)
-日和	ひより	weather	climatic conditions
-日和	びより	ideal weather (for some action, event, etc.)	perfect day
-旧	きゅう	old	former
-旧	ふる	used item	secondhand item
-旧	もと	former	ex-
-早	はや	already	now
-早	はよ	early	quickly
-早々	そうそう	as soon as ...	just after ...
+御	ぎょ	honorific affix	honorific prefix
+御	ご	honorific/polite/humble prefix	honorific suffix
+御	み	august	beautiful
+心	こころ	mind	the meaning of a phrase (riddle, etc.)
+心	しん	heart	bottom of one's heart	centre
+心中	しんじゅう	double suicide	group suicide	dedication to the point of self-sacrifice
+心中	しんちゅう	one's heart
+心中	しんぢゅう	double suicide	group suicide	dedication to the point of self-sacrifice
+忠実	ちゅうじつ	faithful
+忠実	まめ	diligent	healthy	faithful
+悪口	あっこう	(verbal) abuse
+悪口	わるくち	(verbal) abuse
+悪口	わるぐち	(verbal) abuse
+惚ける	とぼける	to play dumb	to play the fool	to be in one's dotage
+惚ける	ほうける	to be mentally slow	to become engrossed in	to become frayed and dishevelled (of hair, grass, etc.)
+惚ける	ぼける	to grow senile	to be mentally slow	to play stupid
+抱く	いだく	to hold in one's arms (e.g. a baby)	to have (a thought or feeling)
+抱く	うだく	to hold in one's arms (e.g. a baby)
+抱く	だく	to hold in one's arms (e.g. a baby)	to have sex with	to sit on (eggs)
+振り	ふり	swing	appearance	pretence
+振り	ぶり	way	(for) the first time in (e.g. ten years)	...-sized
+捲る	まくる	to turn up	to do over and over again	to stage a comeback (against) (in mahjong, horse racing, etc.)
+捲る	めくる	to turn over	to tear off
+摘む	つまむ	to pinch	to pick up and eat	to pick out (the main point)
+摘む	つむ	to pick	to snip
+擦る	かする	to graze (e.g. bullet)	to take a percentage
+擦る	こする	to rub	to repeatedly reuse (a joke, a topic of conversation, etc.)	to mash (a button)
+擦る	さする	to rub
+擦る	する	to rub	to squander (one's money)
+擦る	なする	to rub in	to lay the blame on
+故郷	こきょう	hometown
+故郷	ふるさと	hometown	ruins
+数	かず	number
+数	しばしば	often
+数	すう	several	number	counting
+文	あや	figure	style (of writing)	design
+文	ふみ	letter	book	literary arts
+文	ぶん	sentence	composition	the literary arts (as opposed to the military arts)
+文	もん	(family) crest	pattern	playing card suit (in karuta)
+方	かた	direction	person	method of
+方	がた	Sirs	around (the time that, etc.)
+方	さま	Mr	makes a word more polite (usu. in fixed expressions)	state
+方	へ	surrounding area	seashore	suffix used as a rough indicator of location, direction, time, etc.
+方	ほう	direction	side (of an argument, etc.)	type
+方々	かたがた	people	you (usu. plural)
+方々	ほうぼう	here and there
+日	か	day of month	counter for days
+日	ち	nth day (of the month)	counter for days
+日	にち	Sunday	nth day (of the month)	counter for days
+日	ひ	day	sun	(the) day
+日	んち	nth day (of the month)	counter for days
+早々	そうそう	as soon as ...	hurriedly
 早々	はやはや	quickly
-早々	はやばや	early	quickly
-旬	しゅん	season (for fruit, seafood, etc.)	best time of the year (for)
-旬	じゅん	ten-day period (in a month)
-明朝	みょうあさ	tomorrow morning
-明朝	みょうちょう	tomorrow morning
-明朝	みんちょう	Ming dynasty (of China; 1368-1644)
-明白	あからさま	plain	frank
-明白	めいはく	obvious	clear
-星	せい	Chinese "star" constellation (one of the 28 mansions)
-星	ほし	star (usu. excluding the Sun)	planet (usu. excluding Earth)
-映える	はえる	to shine	to glow
-映える	ばえる	to be Instagrammable	to be Insta-worthy
-昨夜	さくや	last night	yesterday evening
-昨夜	ゆうべ	last night	yesterday evening
-昼食	ちゅうしょく	lunch	midday meal
-昼食	ちゅうじき	lunch	midday meal
-昼食	ひるげ	lunch	midday meal
-時	じ	hour	o'clock
-時	とき	time	hour
-時	どき	time for ...	time to ...
-時半	じはん	half past (the hour)
-時半	ときなか	one hour
-暇	いとま	(spare) time	free time
-暇	ひま	spare time	free time
-曝す	さぼす	to expose to the wind	to dry (something) in the wind
-曝す	さらす	to expose (to the sun, public, danger, etc.)
-曰く	いわく	pretext	history
-曰く	のたまわく	according to ...	... says
-曲	きょく	composition	piece of music
-曲	くせ	long segment of a noh play forming its musical highlight
-曲	くま	corner	nook
-曲	まが	wickedness	evil
-替わり	かわり	substitute	replacement
-替わり	がわり	substitute for ...
-最中	さいちゅう	(in) the middle of	(in) the midst of
-最中	さなか	(in) the middle of	(in) the midst of
-最中	もなか	wafer cake filled with bean jam
+早々	はやばや	early
+旬	しゅん	season (for fruit, seafood, etc.)	in vogue
+旬	じゅん	ten-day period (in a month)	ten-year period (in one's age)
+昨夜	さくや	last night
+昨夜	ゆうべ	last night
+時	じ	hour	(specified) time
+時	とき	time	occasion	chance
+時	どき	time for ...	good time to ...	season
 月	がつ	month (of the year)
 月	げつ	Monday
-月	つき	Moon
-月日	がっぴ	month and day (of the year)	(the) date
-月日	つきひ	time	years
-有	あり	existing (at the present moment)
-有	う	bhava (becoming, existence)
-有	ゆう	existence
-服	ふく	clothes (esp. Western clothes)	clothing
-服	ぶく	mourning clothes
-朝	あさ	morning
-朝	あした	morning
-朝	ちょう	dynasty
-朝食	あさげ	breakfast
-朝食	ちょうしょく	breakfast
-木	き	tree	shrub
-木	もく	Thursday
-木彫	きぼり	wood carving	woodcraft
-木彫	もくちょう	wood carving	wooden sculpture
-木片	こっぱ	wood chip	splinter
-木片	もくへん	block (of wood)	chip
-木綿	きわた	cotton (material)
-木綿	もめん	cotton (material)
-木綿	ゆう	string made of cut steamed, soaked mulberry bark fibers
-木造	きづくり	wood construction	woodworking
-木造	もくぞう	wooden	made of wood
-未	ひつじ	the Sheep (eighth sign of the Chinese zodiac)	the Ram
-未	み	not yet	un-
-末	うら	top end	tip
-末	うれ	new shoots	new growth (of a tree)
-末	すえ	end	tip
-末	まつ	the end (of)
-末期	まっき	last years	closing years
-末期	まつご	hour of death	one's last moments
-本	ほん	book	volume
-本	もと	origin	source
-本屋	ほんおく	principal residence
-本屋	ほんや	bookstore	bookshop
-札	さつ	banknote	bill
+月	つき	Moon	month	moonlight
+月日	がっぴ	month and day (of the year)
+月日	つきひ	time	the Moon and the Sun
+未	ひつじ	the Sheep (eighth sign of the Chinese zodiac)	hour of the Sheep (around 2pm, 1-3pm, or 2-4pm)	south-southwest
+未	み	not yet
+末	うら	top end
+末	うれ	new shoots
+末	すえ	end	end (of the year, month, etc.)	youngest child
+末	まつ	the end (of)	powder
+本	ほん	book	this	main
+本	もと	origin	basis	cause
+札	さつ	banknote
 札	さね	armor platelet
-札	ふだ	ticket	token
-朱	あか	red	crimson
-朱	あけ	red	vermilion
-朱	しゅ	vermillion (colour)	cinnabar
-杖	じょう	public caning (60-100 strokes; second least severe of the five ritsuryō punishments)
-杖	つえ	cane	walking stick
-束	そく	lattice
-束	たば	bundle	bunch
-束	つか	strut	short vertical post
-来る	きたる	next (e.g. "next April")	forthcoming
-来る	くる	to come (spatially or temporally)	to approach
-来日	らいじつ	future day	later date
-来日	らいにち	coming to Japan	visit to Japan
-杭	くい	stake	post
-杭	くいぜ	stump
-杯	さかずき	sake cup	cup for alcoholic beverages
-杯	つき	shallow bowl
-杯	はい	sake cup	cup for alcoholic beverages
-杯	はた	counter for cupfuls, bowlfuls, spoonfuls, etc.
-東	あずま	eastern Japan (esp. Kamakura or Edo, from perspective of Kyoto or Nara)	eastern provinces
-東	とう	eastern	east
-東	とん	east wind tile
-東	ひがし	east
-東海	とうかい	Tōkai region (of Honshu; incl. Aichi, Shizuoka, Mie and southern Gifu prefectures)
-東海	とんへ	East Sea (Korean name for the Sea of Japan)
-林檎	りゅうごう	apple
-林檎	りんき	apple
-林檎	りんきん	apple
-林檎	りんご	apple (fruit)
-枚	ひら	counter for thin, flat things (petals, leaves, etc.)
-枚	びら	bill	handbill
-枚	まい	counter for thin, flat objects (e.g. sheets of paper, plates, coins)
-枝	えだ	branch	bough
-枝	し	counter for long, thin things (i.e. swords)
-柄	え	handle	grip
-柄	から	trunk	stem
-柄	がら	pattern	design
-柄	つか	hilt (of a sword)	haft (of a dagger)
-某	それがし	someone	unknown person
-某	なにがし	certain amount	some
-某	ぼう	certain	one
-染みる	しみる	to soak (into)	to permeate
-染みる	じみる	to become ...-ish	to appear like ...
-柱	じ	bridge (of a koto, etc.)
-柱	じゅう	fret (of a biwa)
-柱	ちゅう	bridge (of a koto, etc.)
-柱	はしら	pillar	post
-柳	やなぎ	willow (any tree of genus Salix)
-柳	りゅう	Chinese "Willow" constellation (one of the 28 mansions)
-柵	き	fortress (surrounded by a wall, moat, etc.)
-柵	さく	fence	paling
-柵	しがらみ	weir
-栄え	さかえ	prosperity	flourishing
-栄え	はえ	glory	splendour
-栄え	ばえ	looking good	standing out (in a particular context or setting)
-栄える	さかえる	to prosper	to flourish
-栄える	はえる	to shine	to glow
-株	かぶ	stock	share
-株	かぶた	stump
-株	くい	stake	post
-株	くいぜ	stump
-株	しゅ	stump
-核	かく	stone (of a fruit)	pit
-核	さね	seed (of a fruit)	pit
-根	こん	stick-to-itiveness	perseverance
-根	ね	root (of a plant)
-根本	こんぽん	root	source
-根本	ねほん	kabuki script
-根本	ねもと	base (of a plant, tree, pillar, etc.)	(part near the) root
-格	かく	status	position
-格	きゃく	amendment (to ritsuryō)
-桂	かつら	katsura (Cercidiphyllum japonicum)	Japanese Judas tree
-桂	けい	knight
-梁	うつばり	(roof) beam
-梁	はり	beam	joist
-梁	やな	(fish) weir	fish trap
-梁	りょう	Liang dynasty (of China; 502-557)
-梯子	ていし	ladder
-梯子	はしご	ladder
-棘	いばら	thorny shrub
-棘	おどろ	briars	thicket
-棘	とげ	thorn	spine
-棟	とう	large building	building with a long roof
-棟	むね	ridge (of roof)
-業	ぎょう	work	business
-業	ごう	karma
-業	わざ	deed	act
-極	きょく	pole
-極	ごく	quite	very
-極	はたて	end	limit
-極める	きめる	to decide	to choose
-極める	きわめる	to carry to extremes	to go to the end of something
-楽	がく	music
-楽	らく	comfort	ease
-槍	ほこ	long-handled Chinese spear	lance
-槍	やり	spear	lance
-様	さま	Mr	Mrs
-様	ざま	mess	sorry state
-様	ためし	precedent	example
-様	よう	appearing ...	looking ...
-様々	さまさま	all thanks to ...	... is a lifesaver
-様々	さまざま	various	varied
-様になる	さまになる	to become good-looking	to start looking appropriate (for something)
-様になる	ようになる	to reach the point where ...	to come to ...
-横道	おうどう	wickedness	evil
-横道	よこみち	byway	side street
-橋	きょう	pons	pons Varolii
-橋	はし	bridge
-機	き	chance	opportunity
-機	はた	loom
-機関	からくり	mechanism	machinery
-機関	きかん	engine
-欄	おばしま	handrail	railing
-欄	らん	section (e.g. in a newspaper)	column
-欠伸	あくび	yawn	yawning
-欠伸	けんしん	yawning and stretching oneself
-次	じ	next
-次	つぎ	next	following
-次官	じかん	vice-minister	undersecretary
-次官	すけ	assistant director (second highest of the four administrative positions of the ritsuryō system)
-歌人	うたびと	(skilled) tanka poet
-歌人	かじん	poet (of tanka poems)
-歌詞	うたことば	word mainly used in tanka	poetical word
-歌詞	かし	song lyrics	words of a song
-止す	さす	to stop in the midst of	to leave undone
-止す	よす	to stop (doing)	to cease
-止まる	とどまる	to remain	to abide
-止まる	とまる	to stop (moving)	to come to a stop
-止まる	やまる	to cease	to stop
-止める	とどめる	to stop	to halt
-止める	とめる	to stop	to turn off
-止める	やめる	to stop (an activity)	to cease
-正	しょう	exactly	precisely
-正	せい	(logical) true	regular
-正	まさ	exact	precise
-正座	しょうざ	seat of honor	seat of honour
-正座	せいざ	seiza	kneeling with the tops of the feet flat on the floor, and sitting on the soles
-正面	しょうめん	front	frontage
-正面	まとも	the front
-武士	ぶし	samurai	warrior
-武士	もののふ	warrior	soldier
-歩	あゆみ	walking
-歩	かち	foot soldier (Edo period)	samurai on foot
-歩	ふ	pawn
-歩	ぶ	bu	traditional unit of area, approx. 3.31 square metres
-歩	ほ	step	stride
-歩兵	かちいくさ	infantry	infantryman
-歩兵	ふひょう	pawn
-歩兵	ほへい	infantry	infantryman
-歩行	かち	foot soldier (Edo period)	samurai on foot
-歩行	ほこう	walking	walk
-歪む	いがむ	to warp	to bend
-歪む	ひずむ	to warp	to become strained
-歪む	ゆがむ	to warp	to bend
-歯	し	tooth
-歯	は	tooth	teeth
-歯	よわい	(one's) age
-歳	さい	... years old	age (of) ...
-歳	とし	year
-歳	とせ	counter for years
-歴	ふ	to pass	to elapse
-歴	れき	experience	history
-段	たん	variable measure of fabric (28.8 cm in width)	for kimonos: at least 10 m in length
-段	だん	step	stair
-段々	ぎざぎざ	notches	serration
-段々	だんだん	gradually	by degrees
-段階	きざはし	stairs
-段階	だんかい	stage	step
-殺し	ころし	murder	killing
-殺し	ごろし	-cide	killing
-殻	かい	egg	eggshell
-殻	かく	shell (e.g. electron shell)
-殻	から	shell	husk
-殻	がら	chicken bones (e.g. for soup)	chicken carcass
-殿	しんがり	rear	rear unit guard
-殿	でん	hall
-殿	との	feudal lord
-殿	どの	Mr.	Mrs.
-母	いろは	(one's) biological mother	birth mother
-母	かか	mommy	mummy
-母	はは	mother
-毎	ごと	each	every
-毎	まい	every (usu. with events, e.g. every weekend)	each
-比	ころ	(approximate) time	around
-比	ころおい	time	period
-比	ごろ	(approximate) time	around
-比	たぐい	kind	sort
-比	ひ	ratio	proportion
-毛	け	hair
-毛	もう	one-thousandth	0.03 mm (one-thousandth of a sun)
-氏	うじ	family name	lineage
-氏	し	Mr	Mrs
-民	たみ	people	citizens
-民	みん	citizen	resident
-気	き	spirit	mind
-気	ぎ	-like nature	-like disposition
-気	け	sign	indication
-気	げ	seeming	giving the appearance of
-気取る	きどる	to be affected	to put on airs
-気取る	けどる	to suspect	to sense
-気味	きあじ	market sentiment (stock market)	market tone
-気味	きび	sensation	feeling
-気味	きみ	sensation	feeling
-気味	ぎみ	-like	-looking
-水	すい	Wednesday
-水	みず	water (esp. cool or cold)
-水上	すいじょう	on the water	aquatic
-水上	みなかみ	headwaters	source
-水口	みずぐち	spout
-水口	みなくち	paddy sluice
-水色	すいしょく	colour of water (esp. in rivers, lakes, sea)
-水色	みずいろ	light blue	pale blue
-水際	すいさい	water's edge	waterside
-水際	みぎわ	water's edge	shore
-水際	みずぎわ	water's edge	waterside
-氷	こおり	ice
-氷	つらら	icicle
-氷	ひ	ice
-永久	えいきゅう	eternity	permanence
-永久	とこしえ	eternity
-永久	とわ	eternity	perpetuity
-永遠	えいえん	eternity	perpetuity
-永遠	とわ	eternity	perpetuity
-汗	あせ	sweat	perspiration
-汗	かん	khan (medieval ruler of a Tatary tribe)
-汚れ	けがれ	uncleanness	impurity
-汚れ	よごれ	dirt	filth
-汚れる	けがれる	to be violated	to be corrupted
-汚れる	よごれる	to get dirty	to become dirty
-江	え	inlet	bay
-江	こう	large river (esp. the Yangtze)
-決め	きめ	agreement	rule
-決め	ぎめ	contracted regular payment, e.g. monthly, weekly, etc.	by the (month, week, etc.)
-沈黙	しじま	silence	stillness
-沈黙	ちんもく	silence	being silent
-沢	さわ	mountain stream	valley
-沢	たく	blessing	grace
-沢山	たくさん	a lot	lots
-沢山	だくさん	enough	too many
-河	かわ	river	stream
-河	がわ	River	the ... river
-河	ほー	discarded tiles	discards
-河岸	かがん	riverbank	riverside
-河岸	かし	riverbank	riverside
-河岸	かわぎし	riverbank	riverside
-治安	じあん	Jian era (1021.2.2-1024.7.13)
-治安	ちあん	public order	public peace
-法	のり	rule	law
-法	ほう	law	act
-法相	ほうしょう	Minister of Justice
-法相	ほっそう	dharmalaksana (dharma characteristics, the specific characteristics of all manifest phenomena)
-波	なみ	wave	billow
-波	は	counter for waves (of a repeated occurrence)
-波	ぽ	Poland
-注ぎ込む	そそぎこむ	to pour in (liquids)
-注ぎ込む	つぎこむ	to invest in	to sink money into
-注ぐ	そそぐ	to pour (into)
-注ぐ	つぐ	to pour (into a vessel)	to fill (a cup, bowl, etc.) with
-注文	ちゅうぶん	annotation	explanatory note
-注文	ちゅうもん	order (for an item)
-洒落	しゃら	impertinent
-洒落	しゃらく	free and easy	open-hearted
-洒落	しゃれ	joke	pun
-洗髪	あらいがみ	freshly washed hair
-洗髪	せんぱつ	washing one's hair	having a shampoo
-洞	うつろ	cavity	hollow
-洞	うろ	hollow	cavity
-洞	どう	sinus	cavity
-洞	ほら	hollow	cavity
-流	りゅう	way	manner
-流	る	exile (second most severe of the five ritsuryō punishments)
-流行	はやり	fashion	fad
-流行	りゅうこう	fashion	trend
-流行歌	はやりうた	popular song
-流行歌	りゅうこうか	popular song	hit song
-海	うみ	sea	ocean
-海	わた	sea	ocean
-海	わだ	sea	ocean
-液	えき	liquid	fluid
-液	つゆ	juice	sap
-淡々	あわあわ	lightly	faintly
-淡々	たんたん	uninterested	unconcerned
-深山	しんざん	mountain recesses	heart of the mountains
-深山	みやま	mountain recesses	heart of the mountains
-混じる	こんじる	to be mixed in with	to blend with
-混じる	まじる	to be mixed	to be blended with
-渚	なぎさ	water's edge	beach
-渚	みぎわ	water's edge	shore
-温い	ぬくい	warm	mild
-温い	ぬるい	lukewarm	tepid
-温める	あたためる	to warm (up)	to heat (up)
-温める	あっためる	to warm (up)	to heat (up)
-温める	ぬくめる	to warm (up)	to heat (up)
-温める	ぬるめる	to cool (water) down	to make less hot (e.g. by adding cold water)
-港	こう	harbour
-港	みなと	harbour	harbor
-湖	こ	lake (in place names)
-湖	みずうみ	lake
-湯	たん	soup
-湯	ゆ	hot water
-湿地	しっち	damp ground	wetland
-湿地	しめじ	Lyophyllum shimeji (species of edible mushroom)
-源	げん	source	origin
-源	みなもと	source (of a river)	fountainhead
-溝	こう	10^32	hundred nonillion
-溝	どぶ	ditch	drain
-溝	みぞ	ditch	drain
-溢れる	あふれる	to overflow	to brim over
-溢れる	あぶれる	to fail (in getting a job)	to miss out (at fishing, hunting, etc.)
-溢れる	こぼれる	to spill	to fall out of
-滑らか	すべらか	smooth (of hair, skin, etc.)	glassy
-滑らか	なめらか	smooth (of a surface)	glassy
-滑り	すべり	sliding	slipping
-滑り	ぬめり	slime	sliminess
-滑る	すべる	to slide	to glide
-滑る	ぬめる	to be slippery	to be slimy
-滴	しずく	drop (e.g. of water)	drip
-滴	たらし	dripping	drop
-滴	てき	counter for drops of liquid
-漁る	あさる	to look for	to search for
-漁る	いさる	to fish
-漁る	すなどる	to fish
-漆	うるし	East Asian lacquer	japan
-漆	しち	seven
-漆	なな	seven
-漢詩	からうた	Chinese poem
-漢詩	かんし	Chinese poem	Chinese poetry
-潜る	くぐる	to go under	to pass under
-潜る	もぐる	to dive (into or under water)
-潮	うしお	tide	current
-潮	しお	tide	current
-火	か	Tuesday
-火	ひ	fire	flame
-火傷	かしょう	burn	scald
-火傷	やけど	burn	scald
-火口	かこう	(volcanic) crater	caldera
-火口	ひぐち	burner	nozzle
-火口	ほくち	tinder	touchwood
-灯	あかし	light (esp. as a religious offering)	lamp
-灯	とう	light	lamp
-灯	とぼし	light	lamp
-灯	ともし	light	lamp
-灯	ともしび	light	lamp
-灯	ひ	light	lamp
-灯火	とうか	light	lamplight
-灯火	ともしび	light	lamp
-炎	えん	-itis (indicating an inflammatory disease)
-炎	ほのお	flame	blaze
-炎	ほむら	flame	blaze
-点	ちょぼ	dot	point
-点	てん	dot	spot
-点火	てんか	ignition	lighting
-点火	とぼし	light	lamp
-為	い	second string of a koto (counting from the player's near side)
-為	す	to do
-為	ため	good	advantage
-無	ぶ	un-	non-
-無	む	nothing	naught
-無口	むくち	taciturn	reticent
-無口	むこう	astomatous
-無礼	なめ	rude	impolite
-無礼	ぶれい	rudeness	impoliteness
-無言	しじま	silence	stillness
-無言	むごん	silence (not speaking)	muteness
-煙草	えんそう	tobacco
-煙草	たばこ	tobacco	cigarette
-照射	しょうしゃ	irradiation	radiation
-照射	ともし	baiting deer with a lighted torch
-煩い	うるさい	noisy	loud
-煩い	わずらい	worry	trouble
-熟す	こなす	to digest
-熟す	じゅくす	to ripen	to mature
-熱	ねち	fever
-熱	ねつ	heat
-熱気	ねっき	heat	hot air
-熱気	ねつけ	feverishness
-熱湯	あつゆ	hot bath	bath that is warmer than usual
-熱湯	ねっとう	boiling water
-父	かぞ	father
-父	ちち	father
-父	ちゃん	dad	father
-父	てて	father
-片目	かため	one eye	one of one's eyes
-片目	めっかち	blindness in one eye	having one eye much bigger than the other
-物	ぶつ	stock	products
-物	もの	thing	object
-物	もん	thing	object
-物体	ぶったい	object	body
-物体	もったい	superior airs	air of importance
-物心	ぶっしん	matter and mind
-物心	ものごころ	awareness of things around one	ability to understand what is going on around oneself
-犠牲	いけにえ	(living) sacrifice
-犠牲	ぎせい	sacrifice
-状	さま	Mr	Mrs
-状	じょう	form	shape
-狭間	さま	loophole (in a castle wall)	arrow slit
-狭間	はざま	gap	narrow space between things
-猟	かり	hunting	hunt
-猟	りょう	hunting	shooting
-猪	い	hog (esp. a wild boar, but also including the domesticated pig)
-猪	いのしし	wild boar	wild pig
-猪	しし	beast (esp. one used for its meat, such as a boar or a deer)
-猫	ねこ	cat (esp. the domestic cat, Felis catus)	feline
-猫	ねこま	cat
-猿	さる	monkey (esp. the Japanese macaque, Macaca fuscata)	ape
-猿	ましら	monkey
-獣	けだもの	beast	brute
-獣	けもの	beast	brute
-獣	しし	beast (esp. one used for its meat, such as a boar or a deer)
-獣	じゅう	beast	brute
-玄米	くろごめ	unpolished rice	unmilled rice
-玄米	げんまい	unpolished rice	unmilled rice
-玉	ぎょく	precious stone (esp. jade)
-玉	たま	ball	sphere
-王	おう	king	ruler
-王	おおきみ	emperor
-王	おおぎみ	emperor
-玩具	おもちゃ	toy
-玩具	がんぐ	toy
-現代	げんだい	present age	present day
-現代	ひゅんだい	(uk) Hyundai (car company)
-球	きゅう	sphere	globe
-球	たま	ball	sphere
-理	ことわり	reason	logic
-理	り	reason	principle
-琴	きん	qin (7-stringed Chinese zither)	guqin
-琴	こと	koto (13-stringed Japanese zither)
-瓦	かわら	tile (e.g. roof)
-瓦	ぐらむ	gram	gramme
-瓶	かめ	earthenware pot
-瓶	びん	bottle	jar
-瓶	へい	jar or vase with a long narrow neck
-甘い	あまい	sweet-tasting	sweet
-甘い	うまい	skillful	skilful
-甘味	あまみ	sweetness	sugary taste
-甘味	かんみ	sweetness	sugary taste
-生	いく	vital	virile
-生	うぶ	inexperienced (in life experience)	unsophisticated
-生	き	pure	undiluted
-生	しょう	life	living
-生	せい	life	living
-生	なま	raw	uncooked
-生	なまり	boiled and half-dried bonito
-生	ふ	area of thick growth (of trees, grass, etc.)
-生地	きじ	cloth	fabric
-生地	しょうち	birthplace
-生地	せいち	birthplace
-生姜	しょうが	ginger (Zingiber officinale)
-生姜	しょうきょう	dried ginger root (trad. medicine)
-生死	いきしに	life and death	life or death
-生死	しょうし	life and death	life or death
-生死	しょうじ	life and death	life or death
-生死	せいし	life and death	life or death
-生物	せいぶつ	living thing	organism
-生物	なまもの	raw food	perishables
-生産	せいさん	production	manufacture
-生産	せいざん	live birth
-田舎	いなか	rural area	countryside
-田舎	でんしゃ	country	country home
-甲	かぶと	helmet (of a warrior)	headpiece
-甲	かん	treble range (in Japanese music)	high note
-甲	きのえ	first sign of the Chinese calendar
-甲	こう	carapace	shell
-甲	よろい	armor	armour
-甲斐	かい	result (that makes an act worthwhile)	worth (in doing something)
-甲斐	がい	result (that makes an act worthwhile)	worth (in doing something)
-甲板	かんぱん	deck (of a ship)
-甲板	こういた	top board (of a table, counter, etc.)	surface
-甲板	こうはん	deck (of a ship)
-男	お	male
-男	おとこ	man	male
-男	おのこ	man	boy
-男	だん	masculine noun
-男	なん	son
-男の子	おとこのこ	boy	son
-男の子	おのこ	man	boy
-男女	おとこおんな	masculine woman	mannish woman
-男女	だんじょ	men and women	man and woman
-男女	なんにょ	men and women	man and woman
-町	ちょう	town	block
-町	まち	town	block
-町中	まちじゅう	the whole town	all over the town
-町中	まちなか	downtown
-画	え	picture	drawing
-画	かく	stroke (of a kanji)
-画	が	picture	drawing
-留まる	とどまる	to remain	to abide
-留まる	とまる	to stop (moving)	to come to a stop
-留める	とどめる	to stop	to halt
-留める	とめる	to stop	to turn off
-畝	うね	ridge (in field)	row of raised earth when planting crops
-畝	せ	se (Japanese unit of area equal to 30 tsubo, approx. 99.174 m.sq.)
-畝	ほ	mu (Chinese measure of land area, formerly approx. 600 m.sq., currently approx. 667 m.sq.)
-略	ほぼ	almost	nearly
-略	りゃく	abbreviation	omission
-番	つがい	pair (esp. of mated animals)	brace
-番	ばん	number (in a series)
-番目	つがいめ	joint	hinge
-番目	ばんめ	the nth ...
+札	ふだ	ticket	label	sign
+柄	え	handle	stalk (of a mushroom, leaf, etc.)
+柄	から	trunk	shaft (of an arrow)	handle
+柄	がら	pattern	body build	essential qualities
+柄	つか	hilt (of a sword)
+様	さま	Mr	makes a word more polite (usu. in fixed expressions)	state
+様	ざま	mess	-ways	in the act of ...
+様	ためし	precedent
+様	よう	appearing ...	way to ...	form
+止まる	とどまる	to remain	to be limited to
+止まる	とまる	to stop (moving)	to stop (doing, working, being supplied)	to alight
+止まる	やまる	to cease
+止める	とどめる	to stop	to have (someone) stay	to fasten
+止める	とめる	to stop	to park	to prevent
+止める	やめる	to stop (an activity)	to cancel
+毎	ごと	each
+毎	まい	every (usu. with events, e.g. every weekend)
+気味	きあじ	market sentiment (stock market)
+気味	きび	sensation
+気味	きみ	sensation	tendency
+気味	ぎみ	-like
+注ぎ込む	そそぎこむ	to pour in (liquids)	to pour in (money)
+注ぎ込む	つぎこむ	to invest in
+注ぐ	そそぐ	to pour (into)	to sprinkle on (from above)	to shed (tears)
+注ぐ	つぐ	to pour (into a vessel)
 畳	じょう	tatami mat (esp. as a measure of room size, either 1.82 sqm or 1.54 sqm)
-畳	たたみ	tatami mat	Japanese straw floor coverings
-畳	たとう	folding paper-case	kimono wrapping paper
-疎か	おろか	not to mention ...	needless to say ...
-疎か	おろそか	negligent	neglectful
-疲れ	つかれ	tiredness	fatigue
-疲れ	づかれ	weariness (from)	fatigue
-病	いたずき	pain	trouble
-病	いたつき	pain	trouble
-病	いたづき	pain	trouble
-病	びょう	disease
-病	やまい	illness	disease
-病気	びょうき	illness (usu. excluding minor ailments, e.g. common cold)	disease
-病気	やまいけ	feeling ill	sensation of illness
-痛める	いためる	to hurt	to injure
-痛める	やめる	to hurt	to ache
-白	しら	white
-白	しろ	white
-白	はく	white
-白地	あからさま	plain	frank
-白地	しらじ	white background
-白地	しろじ	white background
-白地	はくち	white cloth
-白菜	はくさい	napa cabbage (Brassica rapa subsp. pekinensis)	nappa cabbage
-白菜	ぱくちょい	bok choy (esp. cultivars with white stalks)	pak choi
-白馬	あおうま	dark-colored horse with a lustrous coat (coloured)
-白馬	しろうま	white horse
-白馬	はくば	white horse
-白鳥	しらとり	white bird
-白鳥	しろとり	white bird
-白鳥	はくちょう	swan (Cygnus spp.)
-百	ひゃく	hundred	100
-百	もも	hundred	100
-百合	びゃくごう	lily (as an ingredient in traditional Chinese medicine)
-百合	ゆり	lily (Lilium spp.)
-百姓	おおみたから	imperial subjects	the people
-百姓	ひゃくしょう	farmer	peasant
-百姓	ひゃくせい	the common people
-的	てき	-ical	-ive
-的	まと	mark	target
-皇女	おうじょ	imperial princess
-皇女	こうじょ	imperial princess
-皇女	みこ	child of an emperor
-皺	さび	bumpy texture of a material (esp. woven fabric)
-皺	しぼ	bumpy texture of a material (esp. woven fabric)
-皺	しわ	wrinkle	crease
-益	えき	benefit	use
-益	ますます	increasingly	more and more
-益	やく	benefit	use
-益	よう	benefit	use
-盛り	さかり	height (e.g. of summer)	peak (e.g. of cherry blossom season)
-盛り	もり	serving (of food)	helping
-盛る	さかる	to become vigorous	to gain force
-盛る	もる	to serve (in a bowl, on a plate, etc.)	to dish out
-盤	さら	plate	dish
-盤	ばん	board (in shogi, go, chess, etc.)
-目	め	eye	eyeball
-目	もく	order
-目下	めした	subordinate	subordinates
-目下	もっか	at present	now
-目前	めさき	before one's eyes	under one's nose
-目前	もくぜん	before one's very eyes	under one's nose
-目標	めじるし	mark (for quick identification or recognition)	sign
-目標	もくひょう	goal	target
-盲	めくら	blindness	blind person
-盲	めしい	blindness	blind person
-盲	もう	blindness
+畳	たたみ	tatami mat
+畳	たとう	folding paper-case
+疎か	おろか	not to mention ...	negligent
+疎か	おろそか	negligent
+目下	めした	subordinate
+目下	もっか	at present
 直	あたい	Atai (post-Taika reform hereditary title often given to regional administrators)
 直	あたえ	Atai (post-Taika reform hereditary title often given to regional administrators)
 直	じか	direct
-直	じき	soon	in a moment
-直	ただ	straight	direct
-直	ちょく	direct
-直	なお	straight
-直	ひた	earnestly	immediately
-直に	じかに	directly	in person
-直に	じきに	immediately	right away
-直面	ちょくめん	confrontation
-直面	ひためん	performing without a mask
-相	あい	together	mutually
-相	こもごも	alternately	in succession
-相	さが	one's nature	one's destiny
-相	しょう	minister (of a government department)
-相	そう	aspect	appearance
-相対	あいたい	involving only the parties concerned	tete-a-tete
-相対	そうたい	relativity
-相性	あいしょう	affinity	compatibility
-相性	そうしょう	generating cycle (of the five elements in Chinese philosophy; wood generates fire, fire generates earth, earth generates metal, metal generates water, water generates wood)	mutual generation
-相性	そうじょう	generating cycle (of the five elements in Chinese philosophy; wood generates fire, fire generates earth, earth generates metal, metal generates water, water generates wood)	mutual generation
-県	あがた	territory (pre-Taika: under the Yamato court; Heian: under a provincial governor, etc.)
-県	けん	prefecture (of Japan)	county (of China, Taiwan, Norway, etc.)
-真	しん	truth	reality
-真	ま	just	right
-真	まこと	truth	reality
-真	まな	beloved	dear
-真正面	ましょうめん	directly opposite	right in front
-真正面	まっしょうめん	directly opposite	right in front
-真正面	まとも	the front
-真面目	しんめんぼく	one's true character	one's true self
-真面目	しんめんもく	one's true character	one's true self
-真面目	まじめ	serious	earnest
-眩暈	げんうん	dizziness	giddiness
-眩暈	めまい	dizziness	giddiness
-眼	がん	eye
-眼	まなこ	eye	eyeball
-眼	め	eye	eyeball
-眼鏡	がんきょう	glasses	eyeglasses
-眼鏡	めがね	glasses	eyeglasses
-着	ぎ	clothes	outfit
-着	ちゃく	arrival	arriving at ...
-着く	つく	to arrive at	to reach
-着く	はく	to put on (lower-body clothing, e.g. pants, skirt, footwear)	to wear
-着替え	きがえ	changing clothes	change of clothes
-着替え	きせかえ	changing clothes (on another person, e.g. a child or doll)	changing the exterior parts (e.g. of a product)
-着物	きもの	kimono	Japanese traditional clothing (esp. full-length)
-着物	きるもの	something to wear	clothes
-瞬く	しばたく	to blink (one's eyes) repeatedly
-瞬く	しばたたく	to blink (one's eyes) repeatedly
-瞬く	しばだたく	to blink (one's eyes) repeatedly
-瞬く	またたく	to twinkle (e.g. stars)	to flicker
-瞬く	まだたく	to twinkle (e.g. stars)	to flicker
-瞬く	まばたく	to twinkle (e.g. stars)	to flicker
-瞬く	めたたく	to blink (one's eyes)	to wink
-瞬く	めばたく	to blink (one's eyes)	to wink
-瞼	まなぶた	eyelid
-瞼	まぶた	eyelid
-石	いし	stone	rock
-石	こく	koku	traditional unit of volume, approx. 180.4 litres
-石	せき	counter for jewels in a watch
-砲	つつ	gun	firearm
-砲	ほう	gun	cannon
-破れる	やぶれる	to get torn	to tear
-破れる	われる	to break	to be smashed
-礼拝	らいはい	worship
-礼拝	れいはい	worship (esp. Christian)	(church) service
-礼服	らいふく	ceremonial clothes formerly worn by nobility
-礼服	れいふく	formal dress	ceremonial dress
-祖	おや	founder	inventor
-祖	そ	ancestor	forefather
-神	かみ	god	deity
-神	かむ	divine	godly
-神	かん	divine	godly
-神	しん	spirit	psyche
-神	じん	spirit	psyche
-神	み	soul	spirit
-禿	かぶろ	children's hairstyle of short untied hair	child with short untied hair
-禿	かむろ	children's hairstyle of short untied hair	child with short untied hair
-禿	はげ	baldness	bald head
-私	あたい	I	me
-私	あたくし	I	me
-私	あたし	I	me
-私	あっし	I	me
-私	あて	I	me
-私	し	private affairs	personal matter
-私	わい	I	me
-私	わし	I	me
-私	わたい	I	me
-私	わたくし	I	me
-私	わたし	I	me
-私	わちき	I	me
-私	わっし	I	me
-私	わっち	I	me
-私	わて	I	me
-私	わらわ	I	me
-私的	してき	private	personal
-私的	わたしてき	my personal (e.g. opinion)
-私語	ささめき	whispering	whisper
-私語	ささめごと	whispering	whisper
-私語	ささやき	whispering	whisper
-私語	ささやきごと	whispering	whisper
-私語	さざめごと	whispering	whisper
-私語	しご	whispering	private talk
-秋	あき	autumn	fall
-秋	とき	time	hour
-科	か	department (of a university or hospital)
-科	しな	article	item
-科	とが	error	mistake
-稀	き	dilute
-稀	まれ	rare	seldom
-種	くさ	cause	seed
-種	しゅ	kind	sort
-種	たね	seed (e.g. of a plant)	pip
-種々	くさぐさ	various	a variety of
-種々	しゅじゅ	various	a variety of
-種子	しゅうじ	seed	bija
-種子	しゅし	seed	pit
-種子	しゅじ	seed	bija
-穴	あな	hole	opening
-穴	けつ	ass	arse
-穴	めど	eye of a needle
-空	うろ	hollow	cavity
-空	から	emptiness	being empty
-空	くう	empty air	sky
-空	そら	sky	the air
-空く	あく	to open (e.g. doors)
-空く	すく	to become less crowded	to thin out
-空ける	あける	to empty	to remove
-空ける	うつける	to become empty (hollow)
-空地	あきち	vacant land	unoccupied ground
-空地	くうち	vacant land	unoccupied ground
-空間	あきま	vacancy	room for rent or lease
-空間	くうかん	space	room
-突き	つき	thrust	stab
-突き	つつき	pecking	poking
-突く	つく	to prick	to stab
-突く	つつく	to poke (repeatedly, lightly)	to nudge
-立場	たちば	position	situation
-立場	たてば	stopping place for horse-drawn carriages and rickshaws (Edo period)	highway resting place
-端	たん	origin	beginning
-端	つま	edge	tip
-端	はし	end (e.g. of street)	tip
-端	はした	fraction	odd sum
-端	はじ	end (e.g. of street)	tip
-端	はた	outsiders	others
-端	はな	end (e.g. of street)	tip
-競馬	くらべうま	traditional horse-racing	originally two horses head-to-head or ten at a time, esp. May 5 event at Kamigamo shrine
-競馬	けいば	horse racing
-竿	かん	counter for poles, rods, etc.
-竿	さお	rod	pole
-等	とう	class	order
-等	など	et cetera	etc.
-等	ら	pluralizing suffix
-等閑	とうかん	neglect	negligence
-等閑	なおざり	neglect	negligence
-筋	きん	muscle
-筋	すじ	muscle	tendon
-筋肉	きんにく	muscle
-筋肉	すじにく	sinewy meat
-筋違い	すじかい	diagonal	oblique
-筋違い	すじちがい	cramp	sprain
-筍	たかむな	bamboo shoot
-筍	たかんな	bamboo shoot
-筍	たけのこ	bamboo shoot
-筍	たこうな	bamboo shoot
-筒	つつ	pipe	tube
-筒	とう	pipe	tube
-筒	ぴん	counter for dot tiles
-答え	いらえ	reply	response
-答え	こたえ	answer	reply
-策	さく	plan	policy
-策	むち	whip	lash
-管	かん	pipe	tube
-管	くだ	pipe	tube
-節	せち	season	time of the year
-節	せつ	occasion	time
+直	じき	soon	nearby	direct
+直	ただ	straight
+直	ちょく	direct	honest	easygoing
+直	なお	straight	ordinary	doing nothing
+直	ひた	earnestly
+直に	じかに	directly
+直に	じきに	immediately	easily
+相対	あいたい	involving only the parties concerned
+相対	そうたい	relativity	relative	facing (e.g. a problem)
+眼	がん	eye	insight	gist
+眼	まなこ	eye	pupil and (dark) iris of the eye	insight
+眼	め	eye	eyesight	look
+石	いし	stone	jewel	flint (in a lighter)
+石	こく	koku	measure of a Japanese-style boat's loading capacity (approx. 278.26 liters)
+石	せき	counter for jewels in a watch	counter for transistors, diodes, etc. in an electronic product
+私	あたい	I
+私	あたくし	I
+私	あたし	I
+私	あっし	I
+私	あて	I
+私	し	private affairs
+私	わい	I	you
+私	わし	I
+私	わたい	I
+私	わたくし	I	personal (affairs, etc.)	selfishness
+私	わたし	I
+私	わちき	I
+私	わっし	I
+私	わっち	I
+私	わて	I
+私	わらわ	I
+空	うろ	hollow
+空	から	emptiness	not carrying anything	dishonoured (bill, promise, etc.)
+空	くう	empty air	shunyata (the lack of an immutable intrinsic nature within any phenomenon)	air force
+空	そら	sky	weather	far-off place
+空く	あく	to open (e.g. doors)	to open (e.g. business, etc.)	to be empty
+空く	すく	to become less crowded	to be hungry
+突く	つく	to prick	to poke	to use (a cane)
+突く	つつく	to poke (repeatedly, lightly)	to peck at (one's food)	to peck at (someone's faults, etc.)
+等	とう	class	et cetera	equal
+等	など	et cetera	or something	the likes of
+等	ら	pluralizing suffix	or so	nominalizing suffix
+管	かん	pipe	wind instrument	vessel
+管	くだ	pipe	bobbin (in a shuttle or spinning wheel)
+節	せち	season	seasonal festival	seasonal banquet
+節	せつ	occasion	section (of a literary work or piece of music)	clause
 節	のっと	knot (nautical mile per hour)
-節	ふし	joint	knuckle
+節	ふし	joint	tune	node (of a plant stem)
 節	ぶし	characteristic way of speaking
 節	よ	space between two nodes (on bamboo, etc.)
-範	のり	rule	law
-範	はん	example	model
-築地	ついじ	mud wall with a roof	roofed mud wall
-築地	つきじ	reclaimed land
-篭	かご	basket (shopping, etc.)	hamper
-篭	ろう	prison	jail
-籠	かご	basket (shopping, etc.)	hamper
-籠	ろう	prison	jail
-米	こめ	(husked grains of) rice
-米	べい	(United States of) America	USA
+米	こめ	(husked grains of) rice	staple (product, etc.)	(online) comment
+米	べい	(United States of) America
 米	めーとる	metre (unit of length)	meter
-米	よね	88 years old
-粉	こ	flour	meal
-粉	こな	flour	meal
-粉	でしめーとる	decimetre	decimeter
-粋	いき	chic	smart
-粋	すい	essence	the best
-糞	くそ	damn	damn it
-糞	ばば	shit	crap
-糞	ふん	feces (esp. animal)	excrement
-糸	いと	thread	yarn
-糸	し	thread
-紅	あか	red	crimson
-紅	くれない	deep red	crimson
-紅	こう	deep red	crimson
-紅	べに	deep red	crimson
-紅	もみ	red silk lining
-紅葉	こうよう	leaves turning red (in autumn)	red leaves
-紅葉	もみじ	maple (tree)
-紙	かみ	paper
-紙	し	newspaper
-紛れ	まぎれ	confusion	complications
-紛れ	まぐれ	fluke	chance
-素	す	one's nature	one's feelings
-素	そ	white silk
-素	もと	origin	source
-素描	すがき	uncolored sketch	line sketch
-素描	そびょう	drawing	sketch
-細々	こまごま	minutely	in detail
-細々	ほそぼそ	poor (living)
-細い	こまい	small	fine
-細い	ほそい	thin	slender
-細やか	こまやか	tender	warm
-細やか	ささやか	small	little
-細目	さいもく	particulars	details
-細目	ほそめ	narrow eyes	half-open eyes
-終日	しゅうじつ	all day	for a whole day
-終日	ひねもす	for the whole day	all day
-終日	ひもすがら	all day
-経	きょう	sutra	Buddhist scriptures
-経	けい	warp (weaving)
-経	たて	the vertical	height
-経	たていと	(weaving) warp
-経	ふ	to pass	to elapse
-経緯	いきさつ	circumstances	sequence of events
-経緯	けいい	details	particulars
-経緯	たてぬき	warp and weft	warp and woof
-経緯	たてよこ	length and breadth	length and width
-絡み	からみ	linkage	entanglement
-絡み	がらみ	about	concerning
-綱	こう	class
-綱	つな	rope	cord
-網	あみ	net	netting
-網	もう	network
+米	よね	88 years old	rice
+紅葉	こうよう	leaves turning red (in autumn)
+紅葉	もみじ	maple (tree)	red leaves (of autumn)	layered colors in garments, resembling autumn colors
+細々	こまごま	minutely
+細々	ほそぼそ	poor (living)	barely continuing	very narrow
 綿	めん	cotton
-綿	わた	cotton plant (Gossypium spp.)
-総	そう	whole	total
-総	ふさ	tuft (of hair, threads, etc.)	fringe
-緒	いとぐち	beginning	start
-緒	お	cord	strap
-緒	しょ	beginning	inception
-緒	ちょ	beginning	inception
-縁	え	fate	destiny (esp. as a mysterious force that binds two people together)
-縁	えに	fate	destiny (esp. as a mysterious force that binds two people together)
-縁	えにし	fate	destiny (esp. as a mysterious force that binds two people together)
-縁	えん	fate	destiny (esp. as a mysterious force that binds two people together)
-縁	ふち	rim	brim
-縁	へり	edge (of a river, woods, etc.)	shoulder (of a road)
-縁	ゆかり	connection (to a person, place, etc.)	relation
-縁	よし	reason	significance
-縁	よすが	something to rely on	aid
-縦	たて	the vertical	height
-縦	ほしいまま	selfish	self-indulgent
-縦	よし	even if
-縦横	じゅうおう	length and width	length and breadth
-縦横	たてよこ	length and breadth	length and width
-缶	かま	boiler
-缶	かん	can	tin
-缶	ほとぎ	fat-bodied, small-mouthed earthenware jar for carrying water
-罪	ざい	crime
-罪	つみ	crime	sin
-罪人	ざいにん	criminal	lawbreaker
-罪人	つみびと	sinner	evildoer
-罰	ばち	(divine) punishment	curse
-罰	ばつ	punishment	penalty
-美	び	beauty
-美	み	august
-美女	びじょ	beautiful woman
-美女	びんじょ	beautiful woman
-群	ぐん	group	bunch
-群	むら	gathering
+綿	わた	cotton plant (Gossypium spp.)	batting
+縦横	じゅうおう	length and width	every direction	as one wishes
+縦横	たてよこ	length and breadth	warp and weft
+罰	ばち	(divine) punishment
+罰	ばつ	punishment
 羽	う	fifth degree (of the Japanese and Chinese pentatonic scale)
-羽	は	feather	plume
-羽	はね	feather	plume
+羽	は	feather	wing
+羽	はね	feather	wing	shuttlecock (in badminton)
 羽	ば	counter for birds or rabbits
 羽	ぱ	counter for birds or rabbits
 羽	わ	counter for birds or rabbits
-翻す	こぼす	to spill	to drop
-翻す	ひるがえす	to turn over
-老舗	しにせ	long-established shop	shop of long standing
-老舗	ろうほ	long-established shop	shop of long standing
-者	しゃ	person	-er
-者	もの	person
-者	もん	person
-聖人	しょうにん	person on the path to enlightenment
-聖人	せいじん	saint
-職	しき	agency (government department between a ministry and a bureau under the ritsuryō system)
-職	しょく	job	work
-肉	しし	flesh (esp. of an animal)	meat
-肉	にく	flesh
-肉薄	にくうす	thin (of meat)
-肉薄	にくはく	closing in on (the enemy, first place, etc.)	coming close to
-股	また	groin	thigh
-股	もも	thigh
-胆	い	gallbladder	liver
-胆	きも	liver	innards
-胆	たん	liver	innards
-背	せ	back
-背	せい	height	stature
+背	せ	back	reverse	height
+背	せい	height
 背	せな	back (of the body)
 背	そびら	back (of the body)
-背筋	せすじ	spine	line of the backbone
-背筋	はいきん	muscles of the back	back muscles
-胡坐	あぐら	sitting cross-legged
-胡坐	こざ	sitting cross-legged
-能力	のうりき	low-ranking priest who does manual labour at a temple	male temple employee
-能力	のうりょく	ability	faculty
-脂	あぶら	fat	tallow
-脂	やに	resin (from trees)
-脅かす	おどかす	to threaten	to menace
-脅かす	おびやかす	to intimidate	to frighten
-脇	かたわら	side	edge
-脇	わき	armpit	under one's arm
-脚	あし	foot	paw
-脚	きゃく	counter for chairs or seats
-脳	なずき	brain	skull
-脳	のう	brain
-腕	うで	arm
-腕	かいな	arm
-腰	こし	lower back	waist
-腰	ごし	posture	position
-腰	よう	counter for swords, hakama, obi, etc. worn around the waist
-腸	ちょう	intestine	bowel
-腸	はらわた	intestines	bowels
-腸	わた	entrails	guts
-自ら	おのずから	naturally	in due course
-自ら	みずから	oneself
-自棄	じき	desperation	self-abandonment
-自棄	やけ	desperation	despair
-自然	しぜん	nature
-自然	じねん	occurring naturally (without human influence)
-臭い	くさい	stinking	smelly
-臭い	におい	smell	scent
-興	おこし	millet or rice cake, roasted and hardened with starch syrup and sugar (sometimes including peanuts, soybeans, etc.)
-興	きょう	interest	entertainment
-船	せん	ship	boat
-船	ふね	ship	boat
-色	いろ	colour	color
-色	しき	rupa (form)
-色	しょく	counter for colours
-色紙	いろがみ	coloured paper	colored paper
-色紙	しきし	square fancy cardboard, used for autographs, poetry, etc.
-艶	えん	charming	fascinating
-艶	つや	gloss	luster
-花弁	かべん	petal
-花弁	はなびら	petal
-花柳	かりゅう	red-light district
-花柳	はなやぎ	Hanayagi school of Japanese dancing
-花瓶	かびん	(flower) vase
-花瓶	かへい	(flower) vase
-花瓶	けびょう	vase used to hold flower offerings (often made of gilded copper)
-花瓶	はながめ	(flower) vase
-花道	かどう	flower arrangement	floral art
-花道	はなみち	elevated walkway through the audience to the stage
-芳しい	かぐわしい	sweet-smelling	scentful
-芳しい	かんばしい	sweet-smelling	fragrant
-苗	なえ	seedling	young plant
-苗	びょう	Miao (people)	Hmong
-苗	みゃお	Miao (people)	Hmong
-若干	じゃっかん	some	few
-若干	そくばく	some	few
-若干	そこばく	some	few
-苦味	くみ	bitterness	bitter taste
-苦味	にがみ	bitterness	bitter taste
-英	えい	United Kingdom	Britain
-英	はなぶさ	calyx	corolla
-茎	くき	stalk	stem
-茎	なかご	core
-草	くさ	grass	weed
-草	そう	draft	rough copy
-荘厳	しょうげん	decorating (a Buddhist statue or temple)	adorning
-荘厳	しょうごん	decorating (a Buddhist statue or temple)	adorning
-荘厳	そうごん	solemn	sublime
-荷	か	counter for loads (that can be carried on one's shoulders)
-荷	に	load	baggage
-菌	きのこ	mushroom
-菌	きん	fungus
-菌	たけ	mushroom
-菜	さい	side dish
-菜	な	greens	vegetables
-落札	おちふだ	prize-winning ticket	winning lottery ticket
-落札	らくさつ	successful bid	winning a tender
-葉	は	leaf	blade (of grass)
-葉	よう	counter for leaves, pieces of paper, etc.
-葛	かずら	creeping plant	creeper
-葛	くず	kudzu (Pueraria montana)	Japanese arrowroot
-葛	つづら	kudzu (Pueraria montana)	Japanese arrowroot
-葛藤	かっとう	conflict	complication
-葛藤	つづらふじ	Chinese moonseed (Sinomenium acutum)
-蒸す	ふかす	to steam (food)
-蒸す	むす	to steam (food, towel, etc.)
-蔵	くら	warehouse	storehouse
-蔵	ぞう	possession	ownership
-薬	くすり	medicine	pharmaceuticals
-薬	やく	dope	narcotic
-藁	わら	straw
-藁	わらい	LOL	haha
-蘭	あららぎ	Japanese yew (Taxus cuspidata)
-蘭	らに	thoroughwort (species of boneset, Eupatorium fortunei)
-蘭	らん	orchid
-蛙	かえる	frog
-蛙	かわず	frog
-蜻蛉	かげろう	mayfly
-蜻蛉	とんぼ	dragonfly
-蜻蛉	とんぼう	dragonfly
-螺旋	ねじ	screw
-螺旋	らせん	spiral	helix
-行	ぎょう	line (of text)	row
-行	くだり	passage	paragraph
-行	こう	going	travelling
-行方	いきかた	way (of going)	route
-行方	ゆきかた	way (of going)	route
-行方	ゆくえ	(one's) whereabouts
-術	じゅつ	art	technique
-術	すべ	way	method
-街	がい	street	quarter
-街	まち	town	block
-衣	い	clothing	garment
-衣	きぬ	clothing	garment
-衣	ころも	clothes	garment
-表	おもて	surface
-表	ひょう	table	chart
-表す	あらわす	to represent	to signify
-表す	ひょうす	to express	to show
-表面	おもてめん	front side (of a piece of paper, coin, medal, etc.)	obverse
-表面	ひょうめん	surface	face
-袋	たい	counter for things inside a bag
-袋	ふくろ	bag	sack
-被せる	かぶせる	to cover (with something)
-被せる	きせる	to put clothes on (someone)	to dress
-被る	かぶる	to put on (one's head)	to wear
-被る	かむる	to put on (one's head)	to wear
-被る	こうむる	to suffer	to receive (kindness, rebuke, support)
-袴	はかま	hakama	pleated skirt or loose-legged trousers worn over a kimono mainly on ceremonial occasions
-袴	ばち	traditional Korean pants
-袴	ぱじ	traditional Korean pants
-装う	よそう	to serve	to dish up
-装う	よそおう	to dress (oneself in)	to attire oneself in
-裏	うら	opposite side	bottom
-裏	り	in (e.g. secret)	with (e.g. success)
-裏面	うらめん	back (side)	reverse
-裏面	りめん	back (side)	reverse
-褐色	かちいろ	dark indigo (almost black)
-褐色	かちんいろ	dark indigo (almost black)
-褐色	かっしょく	dark brown	colour of tanned skin
-褐色	かついろ	dark indigo (almost black)
-襖	あお	everyday garment worn by men in ancient Japan
-襖	ふすま	fusuma	Japanese sliding screen
-西	しゃー	west wind tile
-西	せい	Spain
-西	にし	west
-要	かなめ	pivot
-要	よう	main point	essential point
-見える	まみえる	to have an audience	to meet
-見える	みえる	to be seen	to be visible
-見所	けんしょ	audience seating (noh theater)
-見所	けんじょ	audience seating (noh theater)
-見所	みどころ	point worthy of note	good point
-見物	けんぶつ	sightseeing	watching
-見物	みもの	sight	attraction
-親	おや	parent	parents
-親	しん	intimacy	closeness
-親しい	したしい	close (e.g. friend)	familiar
-親しい	ちかしい	intimate	close
-親族	うから	blood relative
-親族	しんぞく	relative	relation
-親父	おやじ	one's father	one's old man
-親父	しんぷ	father
-角	かく	angle
-角	かど	corner	edge
-角	すみ	corner	nook
-角	つの	horn	antler
-解く	とく	to untie	to unfasten
-解く	ほどく	to undo	to untie
-解ける	とける	to be solved	to be worked out
-解ける	ほどける	to come loose	to come untied
-計	けい	plan
-計	はか	progress
-許し	ばかし	approximately	about
-許し	ばっかし	approximately	about
-許し	ゆるし	pardon	forgiveness
-訳	やく	translation	version (e.g. "English version")
-訳	わけ	reason	cause
-証	あかし	proof	evidence
-証	しょう	proof	evidence
-証	しるし	mark	sign
-詩	うた	modern poetry
-詩	し	poem	poetry
-話	はなし	talk	speech
-話	わ	counter for stories, episodes of TV series, etc.
-認める	したためる	to write (e.g. a letter)	to draw up (a document)
-認める	みとめる	to recognize	to recognise
-語	かたり	talk	recital
-語	ご	word	term
-読本	とくほん	reading-book	reader
-読本	どくほん	reading-book	reader
-読本	よみほん	yomihon (type of popular literature from the late Edo period)
-諸	しょ	various	many
-諸	もろ	both
-諸	もろもろ	all kinds of things	various things
-豚	とん	pig	pork
-豚	ぶた	pig (Sus scrofa domesticus)
+脅かす	おどかす	to threaten	to startle
+脅かす	おびやかす	to intimidate	to threaten (e.g. peace)
+表	おもて	surface	face (i.e. the visible side of an object)	front (of a building, etc.)
+表	ひょう	table	memorial to an emperor
+裏面	うらめん	back (side)	B side (of a record)	secret levels
+裏面	りめん	back (side)	the inside
+角	かく	angle	square	bishop
+角	かど	corner	(street) corner	rough edges (of one's character, words, etc.)
+角	すみ	corner	downstage right (on a noh stage)
+角	つの	horn	antenna	horn-like projection (e.g. peaks of whipped cream)
+解く	とく	to untie	to unsew	to solve
+解く	ほどく	to undo
+解ける	とける	to be solved	to come loose	to be removed (of restrictions)
+解ける	ほどける	to come loose	to loosen up (e.g. tension)
 象	きさ	elephant
-象	しょう	form	shape
+象	しょう	form
 象	ぞう	elephant (Elephantidae spp.)
-豪	えら	tremendous	big
-豪	ごう	Australia
-貝	かい	shellfish
-貝	ばい	Japanese Babylon (Babylonia japonica)	Japanese ivory shell
-負	おい	wooden box carried on one's back to store items for a pilgrimage
-負	ふ	negative	minus
-財	ざい	fortune	riches
-財	たから	treasure
-貪欲	とんよく	raga (desire)
-貪欲	どんよく	greedy	avaricious
-貫	かん	kan (obs. unit of weight, approx. 3.75 kg, 8.3 lb)
-貫	ぬき	crosspiece (between pillars, etc.)	penetrating tie beam
-貴方	あなた	you
+貴方	あなた	you	dear
 貴方	あんた	you
-貴方	きほう	your home	your residence
-費	あたい	Atai (post-Taika reform hereditary title often given to regional administrators)
-費	あたえ	Atai (post-Taika reform hereditary title often given to regional administrators)
-費	ひ	cost	expense
-質	しち	pawn	pawned article
-質	しつ	quality	value
-質	たち	nature (of a person)	disposition
-贔屓	ひいき	favour	favor
-贔屓	ひき	bixi	dragon with the shell of a turtle (Chinese mythology)
-贔屓	びいき	liking something	being partial to something
-贔屓	びし	bixi	dragon with the shell of a turtle (Chinese mythology)
-赤道	あかどう	non-legal public road (denoted by a red line on cadastral maps; sometimes no longer physically existing)
-赤道	あかみち	non-legal public road (denoted by a red line on cadastral maps; sometimes no longer physically existing)
-赤道	せきどう	equator
-赤面	あかつら	red face
-赤面	あかづら	red face
-赤面	せきめん	blushing	getting red in the face
-足	あし	foot	paw
-足	そく	counter for pairs of socks, shoes, etc.
-足下	あしもと	at one's feet	underfoot
-足下	そっか	at one's feet	underfoot
-足取り	あしとり	downing an opponent by grabbing his leg
-足取り	あしどり	gait	walk
-跡	あと	trace	tracks
-跡	せき	trace
-身	み	one's body	one's person
-身	むくろ	(dead) body	corpse
-身上	しんしょう	fortune	property
-身上	しんじょう	one's background	one's history
-身体	からだ	body
-身体	しんたい	body	physical system
-車	くるま	car	automobile
-車	しゃ	car	vehicle
-軍	いくさ	war	battle
-軍	ぐん	army	armed forces
-軒	けん	counter for buildings (esp. houses)
-軒	のき	eaves
-転倒	てんとう	fall	falling down
-転倒	てんどう	cognitive distortion
-軽々	かるがる	lightly	easily
-軽々	けいけい	indiscreetly	thoughtlessly
-輪	りん	counter for wheels and flowers
-輪	わ	ring	circle
-辛い	からい	spicy	hot
-辛い	つらい	painful	bitter
-辛い	づらい	difficult to ... (physically or emotionally)	hard to ...
-辞典	ことばてん	dictionary	lexicon
-辞典	じてん	dictionary	lexicon
-辺	へ	surrounding area	vicinity
-辺	へん	area	vicinity
-辺	ほとり	side (esp. of a waterbody)	edge
-辺	わたり	neighbourhood	vicinity
-辺り	あたり	(in the) neighbourhood	neighborhood
-辺り	ほとり	side (esp. of a waterbody)	edge
-辺り	わたり	neighbourhood	vicinity
-迎合	あど	deuteragonist	secondary actor
-迎合	げいごう	ingratiation	pandering
-退く	しりぞく	to step back	to move back
-退く	どく	to step aside	to move (out of the way)
-退く	のく	to step aside	to move (out of the way)
-退く	ひく	to move back	to draw back
-退ける	しりぞける	to refuse	to reject
-退ける	どける	to put something out of the way	to move (something, someone) aside
-退ける	のける	to put something out of the way	to move (something, someone) aside
-逆	ぎゃく	reverse	opposite
-逆	さか	inverse	reverse
-逆風	ぎゃくふう	headwind	adverse wind
-逆風	さかかぜ	ascending vertical sword attack (kendo, etc.)
-途	と	way	route
-途	みち	road	path
-通い	かよい	coming and going	going back and forth (between)
-通い	がよい	regularly going to ...	frequenting ...
-通し	とおし	continuing from beginning to end	continuous run
-通し	どおし	keep on (doing)	(doing) the whole time
-通り	とおり	street	road
-通り	どおり	in accordance with	following
-造り	つくり	making	producing
-造り	づくり	making	forming
-連れ	つれ	companion	company
-連れ	づれ	in the company of	accompanied by ...
-進む	すさむ	to grow wild	to run to waste
-進む	すすむ	to advance (spatially)	to go forward
-逸れる	それる	to turn away	to bear off
-逸れる	はぐれる	to lose sight of (one's companions)	to stray from
-遊び	あそび	play	playing
-遊び	すさび	amusement	diversion (to pass time)
-遊ぶ	あそぶ	to play (games, sports)	to enjoy oneself
-遊ぶ	すさぶ	to grow wild	to run to waste
-過ぎる	すぎる	to pass through	to pass by
-過ぎる	よぎる	to go by	to cross
-道	たお	Tao	Dao
-道	ち	way	road
-道	どう	road	path
-道	みち	road	path
-違う	たがう	to differ	to be different
-違う	ちがう	to differ (from)	to be different
-違反	いはん	violation	offense
-違反	いへん	breaking (a contract, promise, etc.)
-遠方	えんぽう	distant place	faraway location
-遠方	おちかた	distant place	faraway land
-遺言	いげん	will	testament
-遺言	いごん	will
-遺言	ゆいごん	will	testament
-邪	じゃ	wickedness	evil
-邪	よこしま	wicked	evil
-邸	てい	residence	mansion
-邸	やしき	residence	estate
-部	ぶ	department (in an organization, company, etc.)	division
-部	べ	hereditary occupational group (Yamato period)
-都	と	Metropolis (of Tokyo)	(Tokyo) Metropolitan District
-都	みやこ	capital (esp. Kyoto, Japan's former capital)	seat of government
-酒	さか	alcohol	sake
-酒	さけ	alcohol	sake
-酒	ささ	alcohol	sake
-酒	しゅ	alcohol	(alcoholic) drink
-酷い	ひどい	cruel	heartless
-酷い	むごい	cruel	merciless
-酸	さん	acid
-酸	す	vinegar
-里	さと	village	hamlet
-里	り	Japanese league	ri
-重なる	おもなる	main	principal
-重なる	かさなる	to be piled up	to lie on top of one another
-重傷	おもで	serious wound	serious injury
-重傷	じゅうしょう	serious wound	serious injury
-野	の	field	plain
-野	や	plain	field
-野犬	のいぬ	feral dog
-野犬	やけん	stray dog	ownerless dog
-量	はか	progress
-量	りょう	quantity	amount
-金	かね	money
-金	きん	gold (metal)
-金	こがね	gold
+貴方	きほう	your home	you (referring to one's equal; epistolary style)
+辛い	からい	spicy	salty	harsh (criticism)
+辛い	つらい	painful	tough	cruel
+辛い	づらい	difficult to ... (physically or emotionally)
+退く	しりぞく	to step back	to withdraw (from the presence of a superior)	to resign
+退く	どく	to step aside
+退く	のく	to step aside	to resign
+退く	ひく	to move back	to lessen	to resign
+退ける	しりぞける	to refuse	to repel	to make (someone) leave
+退ける	どける	to put something out of the way
+退ける	のける	to put something out of the way	to set aside	to remove (someone) from the group
+通り	とおり	street	traffic	flow (of water, air, etc.)
+通り	どおり	in accordance with	roughly	Street
+連れ	つれ	companion	tritagonist
+連れ	づれ	in the company of	likes of ...
+逸れる	それる	to turn away	to deviate (e.g. of a conversation)
+逸れる	はぐれる	to lose sight of (one's companions)	to miss (one's chance to ...)
+金	かね	money	metal
+金	きん	gold (metal)	gold (color)	gold (medal)
+金	こがね	gold	gold coin	gold colour (color)
 金星	きんせい	Venus (planet)
-金星	きんぼし	dazzling victory
-鈍い	にぶい	dull (e.g. a knife)	blunt
-鈍い	のろい	thickheaded	obtuse
-鉄	くろがね	iron
-鉄	てつ	iron (Fe)
-鉄棒	かなぼう	metal rod	metal bar
-鉄棒	てつぼう	iron rod	iron bar
-銀	ぎん	silver (Ag)
-銀	しろがね	silver
-銃	じゅう	gun	firearm
-銃	つつ	gun	firearm
-銭	せん	sen (hundredth of a yen)
-銭	ぜぜ	money
-銭	ぜに	round coin with a (square) hole in the center
-鋸	のこ	saw
-鋸	のこぎり	saw
-錫	しゃく	bishop's staff	khakkhara
-錫	すず	tin (Sn)
-鍵	かぎ	key
-鍵	けん	key (on a piano, organ, etc.)
-鎖	くさり	chain	chains
-鎖	じょう	lock	padlock
-長	おさ	head	chief
-長	ちょう	head	chief
-長	つかさ	office	official
-長	なが	long
-長大	ちょうだい	long and large	tall and large
-長大	ながだい	Nagadai
-長官	かみ	director (highest of the four administrative positions of the ritsuryō system)	chief
-長官	かん	director (highest of the four administrative positions of the ritsuryō system)	chief
-長官	こう	director (highest of the four administrative positions of the ritsuryō system)	chief
-長官	ちょうかん	secretary (government)	director
-門	かど	gate	door
-門	と	shutter	window shutter
-門	もん	gate
-門前	めんぜん	one's hand being completely concealed	not having called any tiles
-門前	もんぜん	before the gate	in front of the gate
-開く	あく	to open (e.g. doors)
-開く	ひらく	to open	to undo
-開ける	あける	to open (a door, etc.)	to unwrap (e.g. parcel, package)
-開ける	はだける	to open (e.g. one's robe)	to bare (e.g. one's chest)
-開ける	ひらける	to open out (of a view, scenery, etc.)	to spread out
-開城	かいじょう	surrender of a castle	surrender of a fortress
-開城	けそん	Kaesong (North Korea)
-間	あいだ	space (between)	gap
-間	かん	interval	period of time
-間	けん	ken (6 shaku, approx. 1.818 m)
-間	はざま	gap	narrow space between things
-間	ま	time	pause
-間中	あいだじゅう	during
-間中	まなか	half a ken (approx. 0.9 m)
-関	かん	barrier	gate
-関	せき	barrier	gate
-関	ぜき	honorific added to names of makuuchi and juryo division wrestlers
-降る	くだる	to descend	to go down
-降る	ふる	to fall (of rain, snow, ash, etc.)	to come down
-限り	かぎり	limit	limits
-限り	きり	end	finish
-陰	いん	(the) negative (e.g. pole)
-陰	かげ	shade	shadow
-陰	ほと	female private parts	female genitals
-陶器	すえき	Sue ware (type of unglazed pottery made from the middle of the Kofun era through the Heian era)
-陶器	とうき	pottery	earthenware
-陸	おか	land	shore
-陸	む	six	6
-陸	むう	six	6
-陸	りく	land	shore
-陸	ろく	satisfactory	decent
-陽	ひ	sun	sunshine
-陽	よう	(the) positive
-階	かい	storey	story
-階	きざはし	stairs
-隙	げき	gap	opening
-隙	すき	gap	opening
-隙	ひま	gap	opening
-際	きわ	edge	brink
-際	ぎわ	edge	brink
-際	さい	occasion	time
-雁	かり	wild goose
-雁	かりがね	call of a wild goose
+金星	きんぼし	dazzling victory	win of a rank-and-file wrestler over the grand champion
+鈍い	にぶい	dull (e.g. a knife)	thickheaded	dull (sound, color, etc.)
+鈍い	のろい	thickheaded	slow	indulgent (esp. to the opposite sex)
+開く	あく	to open (e.g. doors)	to open (e.g. business, etc.)	to be empty
+開く	ひらく	to open	to bloom	to open (for business, e.g. in the morning)
+開ける	あける	to open (a door, etc.)	to open (for business, etc.)	to empty
+開ける	はだける	to open (e.g. one's robe)	to open up (of clothing)	to open wide (one's legs, eyes, mouth, etc.)
+開ける	ひらける	to open out (of a view, scenery, etc.)	to improve (of luck, prospects, etc.)	to develop (of a town, civilization, etc.)
+間	あいだ	space (between)	period of time (during, while)	between (two parties or things)
+間	かん	interval	among	good opportunity
+間	けん	ken (6 shaku, approx. 1.818 m)	counter used to number the gaps between pillars
+間	はざま	gap	valley	loophole (in a castle wall)
+間	ま	time	space	room
+雁	かり	wild goose	glans
+雁	かりがね	call of a wild goose	wild goose (esp. a lesser white-fronted goose, Anser erythropus)	tea made from twigs of high-quality tea plants (esp. gyokuro)
 雁	がん	wild goose
-雄	お	male
-雄	おす	male (animal, plant)
-雄	おん	male (animal, plant)
-雄	ゆう	male	man
-集る	あつまる	to gather	to collect
-集る	たかる	to gather	to crowd round
-雌	め	female
-雌	めす	female (animal, plant)
-雌	めん	female (animal, plant)
-雑	ざつ	rough	crude
-雑	ぞう	miscellany (classification of Japanese poetry unrelated to the seasons or to love)
-雛	ひな	young bird	chick
-雛	ひよこ	young bird	chick
-雛	ひよっこ	young bird	chick
-難い	かたい	difficult	hard
-難い	がたい	very difficult to ...	nearly impossible to ...
-難い	にくい	difficult to ...	hard to ...
-零	ぜろ	zero	0
-零	れい	zero	nought
-雷	いかずち	lightning	thunder
-雷	かみなり	lightning	thunder
-雷	なるかみ	thunder
-雷	らい	thunder	lightning
-霊	すだま	mountain demon
-霊	たま	soul	spirit
-霊	たましい	soul	spirit
-霊	み	soul	spirit
-霊	りょう	vengeful spirit	revengeful ghost
-霊	れい	soul	spirit
-霊	ろう	vengeful spirit	revengeful ghost
-露	あらわ	exposed	scanty
-露	つゆ	dew
-露	ろ	Russia
-静寂	しじま	silence	stillness
-静寂	せいじゃく	silence	stillness
-面	おも	face
-面	おもて	face
-面	つら	face	mug
-面	づら	looking like a ...	acting as if a ...
-面	めん	face
-面子	めんこ	menko	children's game in which thick circular or rectangular cards are slapped down on the ground to overturn other cards
-面子	めんつ	face	honour
-革	かわ	leather
-革	つくりかわ	leather	tanned animal hide
-革	つくりがわ	kanji "leather" radical (radical 177)
-韓国	からくに	China	Korea
-韓国	かんこく	South Korea	Republic of Korea
-音	おと	sound	noise
-音	おん	sound	noise
-音	ね	sound	tone
-音声	おんじょう	(sound of a) voice
-音声	おんせい	voice	speech
-響き	どよめき	commotion	stir
-響き	ひびき	echo	reverberation
-響く	どよめく	to resound	to reverberate
-響く	ひびく	to resound	to be heard far away
-頁	おおがい	kanji "big shell" radical
-頁	ぺーじ	page
-頃	けい	qing (Chinese unit of land area equal to 100 mu)
-頃	ころ	(approximate) time	around
-頃	ころおい	time	period
-頃	ごろ	(approximate) time	around
-頬	つら	face	mug
-頬	ほお	cheek (of the face)
-頬	ほほ	cheek (of the face)
-頭	あたま	head
-頭	かしら	head
+雛	ひな	young bird	hina doll
+雛	ひよこ	young bird	greenhorn
+雛	ひよっこ	young bird	greenhorn
+面	おも	face	surface
+面	おもて	face	surface	mask (esp. a noh or kyogen mask)
+面	つら	face	surface	cheek meat
+面	づら	looking like a ...
+面	めん	face	mask	striking the head (in kendo)
+音	おと	sound	(musical) note	fame
+音	おん	sound	(speech) sound	Chinese-derived reading of a kanji
+音	ね	sound
+頭	あたま	head	hair (on one's head)	mind
+頭	かしら	head	hair (on one's head)	leader
 頭	かぶし	shape of one's head
 頭	かぶり	head
-頭	がしら	top of ...	head of ...
+頭	がしら	top of ...	the moment that ...
 頭	こうべ	head
 頭	ず	head
 頭	つむ	head
 頭	つむり	head
-頭	とう	counter for large animals (e.g. head of cattle)	counter for insects in a collection
-頭	どたま	head	dome
-頼み	たのみ	request	favor
-頼み	だのみ	depending on	dependent upon
-額	がく	(picture) frame	framed picture
-額	ひたい	forehead	brow
-顎	あぎと	chin	jaw
-顎	あご	jaw	chin
-顎	がく	jaw
-顔	かお	face	visage
-顔	かんばせ	countenance	visage
-顔	がお	resembling ...	having the traits or characteristics of ...
-願	がん	prayer	wish
-願	ねがい	desire	wish
-類	たぐい	kind	sort
-類	るい	kind	sort
-風	かぜ	wind	breeze
-風	ふう	manner	way
-風	ふり	swing	shake
-風穴	かざあな	air hole	windhole
-風穴	ふうけつ	cave from which cold wind blows
-風雲	かざぐも	clouds appearing before the wind starts to blow
-風雲	かぜくも	clouds appearing before the wind starts to blow
-風雲	ふううん	winds and clouds	nature
-飛行	ひぎょう	flying without hindrance
-飛行	ひこう	flight	flying
-食堂	しょくどう	dining room	dining hall
-食堂	じきどう	dining hall (at a temple)
-食物	くいもの	food	foodstuff
-食物	しょくもつ	food	foodstuff
-飯	いい	cooked rice
-飯	まま	food
-飯	まんま	food
-飯	めし	cooked rice
-飲料	いんりょう	beverage	drink
-飲料	のみりょう	one's (portion of a) drink
-飲酒	いんしゅ	drinking alcohol
-飲酒	おんしゅ	consumption of alcohol (as prohibited by one of the Buddhist precepts)
-飲酒	おんじゅ	consumption of alcohol (as prohibited by one of the Buddhist precepts)
-飴	あめ	(hard) candy	toffee
-飴	たがね	confection (e.g. candy, mochi)	sweet
-餅	あんも	mochi rice cake
-餅	もち	mochi	small rice cake made from glutinous rice
-首	おうと	Obito (hereditary title, often given to powerful regional families)
-首	おびと	Obito (hereditary title, often given to powerful regional families)
-首	かしら	head (of a doll)
-首	くび	neck
-首	こうべ	head
-首	このかみ	eldest son
-首	しゅ	counter for songs and poems
-首	しるし	decapitated head of an enemy
-首	つかさ	office	official
-香水	こうすい	perfume	scent
-香水	こうずい	scented water used for purification	water offering to Buddha
-馬車	ばしゃ	coach (horse-drawn)	carriage
-馬車	まーちょ	coach (horse-drawn)	carriage
-骨	こつ	knack	skill
-骨	ほね	bone
-骨子	こっし	main point	gist
-骨子	さいころ	dice	die
-高	こう	high
-高	たか	quantity	amount
-高	だか	quantity	amount
-高見	こうけん	your views	your opinion
-高見	たかみ	height	elevated place
-高麗	こうらい	Goryeo (dynasty of Korea; 918-1392 CE)	Koryŏ
-高麗	こま	Goguryeo (ancient Korean kingdom; 37 BCE-668 CE)
-髪	かみ	hair (on the head)
-髪	はつ	(a) hair
-髪形	かみかたち	hairstyle	way one's hair is done up
-髪形	かみがた	hair style	coiffure
-鬼	おに	ogre	demon
-鬼	き	ogre	demon
-鬼	しこ	ugly	repulsive
-魂	こん	Yang energy	spirit
-魂	たま	soul	spirit
-魂	たましい	soul	spirit
-鮪	しび	tuna
-鮪	まぐろ	tuna (Thunnus spp.; esp. the Pacific bluefin)
-鯨	いさ	whale
-鯨	いさな	whale
-鯨	くじら	whale (Cetacea spp.)
-鰻	う	eel (esp. the Japanese eel, Anguilla japonica)
-鰻	うな	eel (esp. the Japanese eel, Anguilla japonica)
-鰻	うなぎ	eel (esp. the Japanese eel, Anguilla japonica)
-鶴	たず	crane (bird)
-鶴	たづ	crane (bird)
-鶴	つる	crane (any bird of the family Gruidae, esp. the red-crowned crane, Grus japonensis)
-鹿	か	deer
-鹿	かせぎ	deer
-鹿	かのしし	venison
-鹿	しか	deer (esp. the sika deer, Cervus nippon)	cervid
-鹿	しし	beast (esp. one used for its meat, such as a boar or a deer)
-黄金	おうごん	gold (Au)
-黄金	こがね	gold
-黒人	くろうと	expert	professional
-黒人	くろと	expert	professional
-黒人	こくじん	black person
-黒衣	くろぎぬ	black clothes
-黒衣	くろこ	stage assistant dressed in black	stagehand
-黒衣	くろご	stage assistant dressed in black	stagehand
-黒衣	こくい	black clothes
-黒衣	こくえ	black clothes
-鼠	ねず	mouse	rat
-鼠	ねずみ	mouse	rat
-齢	よわい	(one's) age
-齢	れい	instar (developmental stage of arthropods)
-０	ぜろ	zero	0
-０	れい	zero	nought
-１日	いちじつ	one day
-１日	いちにち	one day
-１日	ついたち	first day of the month	the first of the month
-４月	しがつ	April
-４月	よつき	four months
+頭	とう	counter for large animals (e.g. head of cattle)
+頭	どたま	head
+額	がく	(picture) frame	amount (esp. of money)
+額	ひたい	forehead
+風	かぜ	wind	manner	cold
+風	ふう	manner	appearance	custom
+風	ふり	swing	appearance	pretence
+黄金	おうごん	gold (Au)	golden	money (esp. ōban coin)
+黄金	こがね	gold	gold coin	gold colour (color)
+０	ぜろ	zero	nothing
+０	れい	zero
+１日	いちじつ	one day	first day of the month
+１日	いちにち	one day	all day (long)	first day of the month
+１日	ついたち	first day of the month

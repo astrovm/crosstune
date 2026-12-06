@@ -287,20 +287,19 @@ def old_kana(words):
     return {kana: next(iter(lookups)) if len(lookups) == 1 else kana for kana, lookups in sorted(looked_up.items())}, sorted(modern)
 
 
-MEANING_GLOSSES = 2
+MEANING_SENSES = 3
 
 
 def reading_meanings(words):
-    """{written: {reading: glosses}} for written forms that are common somewhere and whose readings are different
-    JMdict entries, 印 いん a seal and 印 しるし a mark: each reading's first sense that holds for both, its first
-    [MEANING_GLOSSES] glosses. A pair two entries share takes a common one first, then the first listed."""
+    """{written: {reading: glosses}} for written forms with two or more common readings that are different JMdict
+    entries, different words, 印 いん a seal and 印 しるし a mark: each of its readings with the first gloss of each of
+    its first [MEANING_SENSES] senses that hold for both, 日 にち "Sunday; day". A form read one word's ways, or with one
+    common reading, is left out, as 重なる is: a translator gets it right from the form. A pair two entries share takes a
+    common one first, then the first listed."""
     best = {}
-    common_forms = set()
     for order, entry in enumerate(words):
         for kanji in entry["kanji"]:
             written = kanji["text"]
-            if kanji.get("common"):
-                common_forms.add(written)
             if set(kanji["tags"]) & ODD_FORMS:
                 continue
             for kana in entry["kana"]:
@@ -310,16 +309,17 @@ def reading_meanings(words):
                           and ("*" in s.get("appliesToKana", ["*"]) or kana["text"] in s["appliesToKana"]) and s.get("gloss")]
                 if not senses:
                     continue
+                glosses = list(dict.fromkeys(s["gloss"][0]["text"] for s in senses[:MEANING_SENSES]))
                 key = (written, hiragana(kana["text"]))
-                rank = (not (kanji.get("common") and kana.get("common")), order)
-                if key not in best or rank < best[key][0]:
-                    best[key] = (rank, [g["text"] for g in senses[0]["gloss"][:MEANING_GLOSSES]])
+                common = bool(kanji.get("common") and kana.get("common"))
+                if key not in best or (not common, order) < (not best[key][0], best[key][1]):
+                    best[key] = (common, order, glosses)
     found = defaultdict(dict)
-    for (written, reading), (rank, glosses) in best.items():
-        found[written][reading] = (rank[1], glosses)
-    return {written: {reading: glosses for reading, (_, glosses) in sorted(readings.items())}
+    for (written, reading), picked in best.items():
+        found[written][reading] = picked
+    return {written: {reading: glosses for reading, (_, _, glosses) in sorted(readings.items())}
             for written, readings in sorted(found.items())
-            if written in common_forms and len({entry for entry, _ in readings.values()}) > 1}
+            if len({order for common, order, _ in readings.values() if common}) > 1}
 
 
 def meanings_header(date, version):
@@ -327,8 +327,8 @@ def meanings_header(date, version):
     return [f"# JMdict {date}, by the Electronic Dictionary Research and Development Group, {JMDICT_URL}",
             f"# through jmdict-simplified {version}. Licensed under CC BY-SA 4.0, {CC_BY_SA_URL}",
             f"# as the Group's licence asks, {EDRDG_LICENCE_URL}",
-            "# Changed: only common written forms whose readings are different words, each reading with the first",
-            f"# {MEANING_GLOSSES} glosses of its first sense, tab-separated. For a word's meaning by the reading shown.",
+            "# Changed: only written forms with two or more common readings that are different words, each reading with",
+            f"# the first gloss of each of its first {MEANING_SENSES} senses, tab-separated. For a word's meaning by the reading shown.",
             "# Made by scripts/readingsaudit/readingsaudit.py oldkana."]
 
 
