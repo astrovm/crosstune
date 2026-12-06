@@ -1919,15 +1919,20 @@ private fun NotAllowedRow(fixing: Boolean, actions: ScreenActions) {
     }
 }
 
+/** The arrow on the menu of where a source's links open. */
+internal const val RULE_MENU_ARROW_TAG = "rule-menu-arrow"
+
 @Composable
 private fun RuleMenu(rule: Destination?, fallback: Destination, destinations: List<Destination>, installed: Set<MusicService>, onChange: (Destination?) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val defaultLabel = stringResource(R.string.rule_default, fallback.label())
     Box(modifier = Modifier.padding(start = 8.dp)) {
         TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+            // The words give way to the arrow, onto more lines, so a long name can't squeeze it out.
             Text(
                 stringResource(R.string.rule_opens_in, rule?.label() ?: defaultLabel),
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f, fill = false)
             )
             AppIcon(
                 R.drawable.ic_expand_more,
@@ -1936,6 +1941,7 @@ private fun RuleMenu(rule: Destination?, fallback: Destination, destinations: Li
                     .padding(start = 2.dp)
                     .size(16.dp)
                     .flipWhen(expanded)
+                    .testTag(RULE_MENU_ARROW_TAG)
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
