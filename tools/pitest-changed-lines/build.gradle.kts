@@ -22,9 +22,14 @@ tasks.withType<JavaCompile>().configureEach {
     options.release.set(17)
 }
 
-// The exclusions that name a line are checked against the app's code on that line, so a line that moved fails here.
+// The exclusions that name a line are checked against the app's code on that line, so a line that moved fails here; and
+// against every mutant PIT makes of the app as built, so a rule that matches code outside its lines fails too.
 tasks.test {
     val app = rootProject.layout.projectDirectory.dir("app/src/main/java/com/astrovm/crosstune")
     inputs.dir(app).withPropertyName("appSources").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("appSources", app.asFile.path)
+    dependsOn(":app:compileDebugKotlin")
+    val classes = rootProject.layout.projectDirectory.dir("app/build/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes")
+    inputs.dir(classes).withPropertyName("appClasses").withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("appClasses", classes.asFile.path)
 }

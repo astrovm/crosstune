@@ -1,17 +1,32 @@
 package com.astrovm.crosstune.pitest;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.Test;
+import org.pitest.classinfo.ClassName;
+import org.pitest.classpath.ClassPath;
+import org.pitest.classpath.ClassPathByteArraySource;
+import org.pitest.classpath.DirectoryClassPathRoot;
+import org.pitest.mutationtest.EngineArguments;
+import org.pitest.mutationtest.engine.Location;
+import org.pitest.mutationtest.engine.MutationDetails;
+import org.pitest.mutationtest.engine.MutationIdentifier;
+import org.pitest.mutationtest.engine.Mutater;
+import org.pitest.mutationtest.engine.gregor.config.GregorEngineFactory;
 
 /**
  * The exclusions that name a line, held to the app's code on it. A merge or an edit above moves a line, and the
@@ -94,5 +109,79 @@ public class ExcludedLinesTest {
         }
         assertEquals(List.of(), unheld);
         assertEquals(LINES.length + otherMatcher.size(), found);
+    }
+
+    @Test
+    public void eachPlaceAnExclusionIsForHoldsTheCodeItWasMadeFor() throws IOException {
+        Path app = Path.of(System.getProperty("appSources"));
+        List<String> moved = new ArrayList<>();
+        for (AppMutationExclusions.Place place : AppMutationExclusions.PLACES) {
+            List<String> code = Files.readAllLines(app.resolve(place.file()));
+            if (place.to() > code.size() || !code.get(place.from() - 1).contains(place.first()) || !code.get(place.to() - 1).contains(place.last())) {
+                moved.add(place.file() + ":" + place.from() + "-" + place.to() + " " + place.method());
+            }
+        }
+        assertEquals(List.of(), moved);
+    }
+
+    /**
+     * Every mutant PIT makes of the app as built, with the mutators it runs. A rule that matches one outside its places
+     * matches other code than it was written for, as a lambda's or a singleton's name went to other code; and a place
+     * that leaves nothing out is for code that's gone. Mutants at no line of the file, at 0 or past its end where Kotlin
+     * puts inlined code, are never on a line a branch changed, so PIT never runs them.
+     */
+    @Test
+    public void everyExclusionLeavesOutOnlyWhatsInItsPlacesAndEachPlaceSomething() throws IOException {
+        Path app = Path.of(System.getProperty("appSources"));
+        Path classes = Path.of(System.getProperty("appClasses"));
+        Mutater mutater = new GregorEngineFactory().createEngine(EngineArguments.arguments().withMutators(List.of("DEFAULTS")))
+            .createMutator(new ClassPathByteArraySource(new ClassPath(new DirectoryClassPathRoot(classes.toFile()))));
+        Map<String, Integer> lengths = new HashMap<>();
+        List<String> astray = new ArrayList<>();
+        Set<AppMutationExclusions.Place> used = new HashSet<>();
+        int mutants = 0;
+        try (Stream<Path> files = Files.walk(classes)) {
+            for (Path file : (Iterable<Path>) files.filter(it -> it.toString().endsWith(".class"))::iterator) {
+                String name = classes.relativize(file).toString().replace(".class", "").replace('\\', '/');
+                for (MutationDetails mutation : mutater.findMutations(ClassName.fromString(name))) {
+                    mutants++;
+                    if (!AppMutationExclusions.matches(mutation)) continue;
+                    int length = lengths.computeIfAbsent(mutation.getFilename(), source -> lines(app.resolve(source)));
+                    if (mutation.getLineNumber() < 1 || mutation.getLineNumber() > length) continue;
+                    List<AppMutationExclusions.Place> at = AppMutationExclusions.PLACES.stream().filter(place -> place.holds(mutation)).toList();
+                    if (at.isEmpty()) astray.add(mutation.getFilename() + ":" + mutation.getLineNumber() + " " + mutation.getClassName().asInternalName() +
+                        "::" + mutation.getMethod() + " " + mutation.getDescription());
+                    used.addAll(at);
+                }
+            }
+        }
+        assertTrue("PIT made no mutants of " + classes, mutants > 0);
+        assertEquals(List.of(), astray);
+        assertEquals(List.of(), AppMutationExclusions.PLACES.stream().filter(place -> !used.contains(place))
+            .map(place -> place.file() + ":" + place.from() + " " + place.method()).toList());
+    }
+
+    @Test
+    public void aMutantAnExclusionMatchesIsLeftOutOnlyInItsPlace() {
+        AppMutationExclusions.Place place = AppMutationExclusions.PLACES.stream().filter(it -> it.method().equals("getColor")).findFirst().orElseThrow();
+        Location location = Location.location(ClassName.fromString("com/astrovm/crosstune/" + place.owner()), "getColor", "(Lcom/astrovm/crosstune/Frontend;)J");
+        String change = "replaced Long return value with 0L for com/astrovm/crosstune/Frontend::getColor";
+        for (int line : new int[] {place.from() - 1, place.from(), place.to() + 1}) {
+            MutationDetails mutation = new MutationDetails(new MutationIdentifier(location, 1, "PRIMITIVE_RETURNS"), place.file(), change, line, 0);
+            assertTrue(AppMutationExclusions.matches(mutation));
+            assertEquals(line == place.from(), AppMutationExclusions.ignore(mutation));
+        }
+        // The same method of another class is no exclusion's.
+        Location other = Location.location(ClassName.fromString("com/astrovm/crosstune/Other"), "getColor", "()J");
+        MutationDetails elsewhere = new MutationDetails(new MutationIdentifier(other, 1, "PRIMITIVE_RETURNS"), place.file(), change, place.from(), 0);
+        assertFalse(AppMutationExclusions.ignore(elsewhere));
+    }
+
+    private static int lines(Path source) {
+        try {
+            return Files.readAllLines(source).size();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }
