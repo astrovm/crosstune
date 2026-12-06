@@ -110,7 +110,9 @@ internal data class SavedLine(
     fun rereadAs(now: SavedLine, script: Script): SavedLine {
         val parts = now.ruby ?: listOf(Ruby(text))
         val kept = ruby ?: return copy(reading = now.reading, romanized = now.romanized, ruby = now.ruby, typed = now.typed, readWith = now.readWith)
-        val marked = { user: Boolean -> { index: Int -> kept[index].reading != null && kept[index].by?.let { it == Reader.USER } == user } }
+        val marked = { user: Boolean -> { index: Int ->
+            kept[index].reading != null && kept[index].by?.takeUnless { it == Reader.HEARD }?.let { it == Reader.USER } == user
+        } }
         // UtaTen's and ChatGPT's stay where [now] puts nothing right; the user's, over what [now] puts right too.
         val theirs = keptOver(kept, parts, over = false, marked(false)) ?: return this
         val read = keptOver(kept, theirs, over = true, marked(true)) ?: return this
@@ -594,7 +596,9 @@ internal fun keptOver(kept: List<Ruby>, now: List<Ruby>, over: Boolean, carried:
         if (last != null && from < last.second) stretches[stretches.lastIndex] = last.first to maxOf(last.second, to) else stretches += from to to
     }
     val stretchOf = { from: Int, to: Int -> stretches.firstOrNull { from >= it.first && to <= it.second } }
-    val taken = stretches.filter { stretch -> over || now.indices.none { stretchOf(nowAt[it], nowAt[it + 1]) == stretch && now[it].by != null } }
+    val taken = stretches.filter { stretch ->
+        over || now.indices.none { stretchOf(nowAt[it], nowAt[it + 1]) == stretch && now[it].by != null && now[it].by != Reader.HEARD }
+    }
     val ours = now.indices.filter { stretchOf(nowAt[it], nowAt[it + 1]) !in taken }.map { nowAt[it] to now[it] }
     val theirs = kept.indices.filter { stretchOf(keptAt[it], keptAt[it + 1]) in taken }.map { keptAt[it] to kept[it] }
     return (ours + theirs).sortedBy { it.first }.map { it.second }
