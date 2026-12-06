@@ -203,6 +203,9 @@ final class AppMutationExclusions {
             // Both returns inside the recording's use already return null.
             case "SungWords.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/SingingListener") &&
                 method.equals("hear") && change.startsWith("replaced return value with null") && mutation.getLineNumber() == 131;
+            // Code 0x7F is DEL, which is no letter, so a letter past plain ASCII is found the same from it or past it.
+            case "LyricsFinder.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/LyricsFinderKt") &&
+                method.equals("isLostLetter") && change.equals("changed conditional boundary") && mutation.getLineNumber() == 390;
             case "Readings.kt" -> equivalentReadingsMutant(mutation.getClassName().asInternalName(), method, change,
                 mutation.getLineNumber(), mutation.getId().getFirstIndex());
             // Equivalent mutants of the YouTube Music matcher. Each pair of lines is the line on main, then the line with

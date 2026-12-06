@@ -581,6 +581,20 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.ignore(reading(readings, "withGiven", added, 1137, 136)));
     }
 
+    @Test
+    public void onlyTheLostLetterBoundaryAtDelIsLeftOutOfTheLyricsFinder() {
+        assertTrue(AppMutationExclusions.ignore(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "isLostLetter", "changed conditional boundary", 390)));
+        assertFalse(AppMutationExclusions.ignore(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "isLostLetter", "negated conditional", 390)));
+        assertFalse(AppMutationExclusions.ignore(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "isLostLetter", "changed conditional boundary", 391)));
+        assertFalse(AppMutationExclusions.ignore(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 390)));
+        assertFalse(AppMutationExclusions.ignore(lyricsFinder("com/astrovm/crosstune/LyricsFinder", "isLostLetter", "changed conditional boundary", 390)));
+    }
+
+    private static MutationDetails lyricsFinder(String owner, String method, String change, int line) {
+        Location location = Location.location(ClassName.fromString(owner), method, "(C)Z");
+        return new MutationDetails(new MutationIdentifier(location, 7, "CONDITIONALS_BOUNDARY"), "LyricsFinder.kt", change, line, 0);
+    }
+
     private static MutationDetails at(MutationDetails mutation, int line) {
         return new MutationDetails(mutation.getId(), mutation.getFilename(), mutation.getDescription(), line, 0);
     }
