@@ -5439,9 +5439,11 @@ internal class MainViewModel(
         if (Readings.uniDic != null) return
         viewModelScope.launchKept({ uniDicJob = it }) {
             Readings.uniDic = dictionary.tokenizer(fetch = true) ?: return@launchKept
-            if (uiState.learning.script == Script.JAPANESE && uiState.learning.lines.isNotEmpty()) {
+            val learning = uiState.learning
+            if (learning.script == Script.JAPANESE && learning.lines.isNotEmpty()) {
                 readingsJob?.cancel()
-                readWords(wordLines())
+                uiState = uiState.copy(learning = learning.copy(lines = emptyList()))
+                readWords(wordLines(), kept = learning.lines)
             }
         }
     }
@@ -5501,10 +5503,9 @@ internal class MainViewModel(
      * Works out how [lines], the words shown, read, while readings are on and they aren't being worked out already. Read
      * again, what UtaTen or ChatGPT put right in the readings shown stays until it answers again.
      */
-    private fun readWords(lines: List<String>) {
+    private fun readWords(lines: List<String>, kept: List<LineReading> = uiState.learning.lines) {
         val script = uiState.learning.script
         if (!uiState.learning.reads || script == null || readingsJob?.isActive == true) return
-        val kept = uiState.learning.lines
         viewModelScope.launchKept({ readingsJob = it }) {
             if (script == Script.JAPANESE) readWithUniDic()
             // Japanese loads its dictionary the first time, a moment better spent away from the screen.
