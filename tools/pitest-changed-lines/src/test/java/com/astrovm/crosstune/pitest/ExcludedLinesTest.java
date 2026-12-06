@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -171,6 +172,8 @@ public class ExcludedLinesTest {
     public void everyExclusionLeavesOutOnlyWhatsInItsPlacesAndEachPlaceSomething() throws IOException {
         Path app = Path.of(System.getProperty("appSources"));
         Path classes = Path.of(System.getProperty("appClasses"));
+        assertEquals("The app's classes were built from other code than its sources: build them again with :app:compileDebugKotlin, then "
+            + ":pitest-changed-lines:appClassesSources", Files.readString(Path.of(System.getProperty("appClassesSources"))).trim(), sourcesHash(app));
         Mutater mutater = new GregorEngineFactory().createEngine(EngineArguments.arguments().withMutators(List.of("DEFAULTS")))
             .createMutator(new ClassPathByteArraySource(new ClassPath(new DirectoryClassPathRoot(classes.toFile()))));
         Map<String, Integer> lengths = new HashMap<>();
@@ -212,8 +215,37 @@ public class ExcludedLinesTest {
         assertEquals("In " + LISTED + ", and no longer left out: copy " + now + " over it", List.of(), gone);
     }
 
+    @Test
+    public void classesBuiltFromOtherSourcesAreSeen() throws IOException {
+        Path app = Files.createTempDirectory("app");
+        Files.writeString(app.resolve("Song.kt"), "fun a() = 1\n");
+        String built = sourcesHash(app);
+        assertEquals(built, sourcesHash(app));
+        Files.writeString(app.resolve("Song.kt"), "fun a() = 2\n");
+        assertFalse(built.equals(sourcesHash(app)));
+        Files.writeString(app.resolve("Song.kt"), "fun a() = 1\n");
+        Files.writeString(app.resolve("Other.kt"), "");
+        assertFalse(built.equals(sourcesHash(app)));
+    }
+
     /** Each place, the line, what the change is, and how many mutants of it are left out there, in the app as built. */
     private static final String LISTED = "src/test/resources/excluded-mutants.tsv";
+
+    /** The SHA-256 of the app's Kotlin sources, each named by its path in [app], as appClassesSources writes it. */
+    static String sourcesHash(Path app) throws IOException {
+        try (Stream<Path> files = Files.walk(app)) {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            for (Path file : files.filter(it -> it.toString().endsWith(".kt")).sorted(Comparator.comparing(it -> app.relativize(it).toString().replace('\\', '/'))).toList()) {
+                digest.update(app.relativize(file).toString().replace('\\', '/').getBytes(StandardCharsets.UTF_8));
+                digest.update((byte) 0);
+                digest.update(Files.readAllBytes(file));
+                digest.update((byte) 0);
+            }
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     @Test
     public void aMutantAnExclusionMatchesIsLeftOutOnlyInItsPlace() {
