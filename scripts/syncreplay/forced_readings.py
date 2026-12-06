@@ -155,6 +155,22 @@ def reading_parts(parts, fixes):
     return [(text, kana) for _, text, kana in sorted(by_start.values())]
 
 
+def audited_readings(text, units, parts, fixes):
+    rendered = reading_parts(parts, fixes)
+    compared = {span: (word, audit.norm(kana), right)
+                for word, kana, _, right, span in audit.compare_line(text, rendered, units)}
+    bounds = audit.spans(rendered)
+    out = {}
+    spans_seen = set()
+    for start, end, _ in units:
+        got = audit.reading_over(bounds, text, start, end)
+        if got is None or got[:2] in spans_seen or got[:2] not in compared:
+            continue
+        spans_seen.add(got[:2])
+        out[start, end] = compared[got[:2]]
+    return out
+
+
 def decisions(lines, parts, ruby, spans, wide, shown, length):
     tally = Counter()
     seen = set()
@@ -164,24 +180,9 @@ def decisions(lines, parts, ruby, spans, wide, shown, length):
             continue
         seen.add(text)
         units = audit.truth_units(text, ruby[index])
-
-        def readings(fixes):
-            rendered = reading_parts(parts[index], fixes)
-            compared = {span: (word, audit.norm(kana), right)
-                        for word, kana, _, right, span in audit.compare_line(text, rendered, units)}
-            bounds = audit.spans(rendered)
-            out = {}
-            spans_seen = set()
-            for start, end, _ in units:
-                got = audit.reading_over(bounds, text, start, end)
-                if got is None or got[:2] in spans_seen or got[:2] not in compared:
-                    continue
-                spans_seen.add(got[:2])
-                out[start, end] = compared[got[:2]]
-            return out
-
-        baseline = readings(())
-        scans = [(at, readings(fixes[index]) if fixes[index] else baseline) for at, fixes in shown]
+        baseline = audited_readings(text, units, parts[index], ())
+        scans = [(at, audited_readings(text, units, parts[index], fixes[index]) if fixes[index] else baseline)
+                 for at, fixes in shown]
         for key, (word, before, was_right) in baseline.items():
             if len({audit.norm(kana) for kana in wide.get(word, ())} | {before}) < 2:
                 continue
