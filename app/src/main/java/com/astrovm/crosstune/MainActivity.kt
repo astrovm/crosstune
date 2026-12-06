@@ -649,13 +649,7 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // Android limits how often a background app may change shortcuts, so only while shown.
                 // Converted links saved on an entry don't change its shortcut, so they don't restart it.
-                snapshotFlow {
-                    val state = viewModel.uiState
-                    // They wait for what Android says about apps, rather than drop out for a moment and come back.
-                    if (!state.systemStateKnown) return@snapshotFlow null
-                    val recent = state.history.take(AppShortcuts.MAX_RECENT).map { it.copy(destinationLinks = emptyMap()) }
-                    Triple(recent, state.shareSheetEntries, state.shareSheetApp)
-                }
+                snapshotFlow { shortcutsOf(viewModel.uiState) }
                     .filterNotNull()
                     .distinctUntilChanged()
                     .collectLatest { (recent, entries, app) ->
@@ -886,8 +880,12 @@ class MainActivity : ComponentActivity() {
         onOnlyMusicVideosChange = viewModel::setOnlyMusicVideos,
         onLanguageChange = { tag ->
             AppLanguage.set(this, tag)
-            // The widgets speak it too. Not this screen's scope: the screen's made again in the new language.
-            viewModel.viewModelScope.launch { CrosstuneWidget.updateAllWidgets(applicationContext) }
+            // The shortcuts and widgets speak it too. Not this screen's scope: the screen's made again in the new language.
+            val shortcuts = shortcutsOf(viewModel.uiState)
+            viewModel.viewModelScope.launch {
+                shortcuts?.let { (recent, entries, app) -> AppShortcuts(applicationContext, viewModel.artwork::load).update(recent, entries, app) }
+                CrosstuneWidget.updateAllWidgets(applicationContext)
+            }
         },
         onCopySearch = ::copySearch,
         onCopyLink = ::copyLink,
@@ -921,6 +919,17 @@ class MainActivity : ComponentActivity() {
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLanguage.wrap(newBase))
+    }
+
+    /**
+     * What the launcher's and share sheet's shortcuts show for [state]: the latest songs, whether the share
+     * sheet's are on, and its app. Null till Android has said what apps there are, so they don't drop out for
+     * a moment and come back. Converted links saved on an entry don't change its shortcut, so they're left out.
+     */
+    private fun shortcutsOf(state: UiState): Triple<List<HistoryEntry>, Boolean, MusicService?>? {
+        if (!state.systemStateKnown) return null
+        val recent = state.history.take(AppShortcuts.MAX_RECENT).map { it.copy(destinationLinks = emptyMap()) }
+        return Triple(recent, state.shareSheetEntries, state.shareSheetApp)
     }
 
     override fun onResume() {

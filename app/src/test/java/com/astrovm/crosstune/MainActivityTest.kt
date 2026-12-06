@@ -2539,6 +2539,23 @@ class MainActivityTest {
     }
 
     @Test
+    fun theShareSheetsShortcutsChangeLanguageWithTheApp() {
+        prefs().edit().putString("default_target", "DEEZER").commit()
+        respondWithTrack("No Cover", "Artist · Song")
+        launch()
+        resolveTyped()
+        waitUntil(TIMEOUT_MS) { dynamicShortcuts().size == 4 }
+        fun labels() = dynamicShortcuts().sortedBy { it.rank }.map { it.shortLabel.toString() }
+        assertEquals(listOf("No Cover", "Deezer", string(R.string.share_link_button), string(R.string.show_song_short)), labels())
+
+        openSettings()
+        composeRule.onNodeWithText(string(R.string.setting_language)).performScrollTo().performClick()
+        composeRule.onNodeWithText("Deutsch").performClick()
+        waitUntil(TIMEOUT_MS) { labels() == listOf("No Cover", "Deezer", "Link teilen", "Song zeigen") }
+        AppLanguage.set(checkNotNull(controller) { "Expected controller to be non-null" }.get(), null)
+    }
+
+    @Test
     fun onAPhoneWithNothingToUnlockTheScreenWakesForSpotifysNextSongOnceSet() {
         launch()
         openSettings()

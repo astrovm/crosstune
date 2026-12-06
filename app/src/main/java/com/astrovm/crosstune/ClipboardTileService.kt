@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import android.annotation.SuppressLint
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.TileService
@@ -9,10 +10,29 @@ import android.service.quicksettings.TileService
 /** Quick Settings tile that opens whatever music link is on the clipboard. */
 class ClipboardTileService : TileService() {
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguage.words(newBase))
+    }
+
+    override fun onStartListening() {
+        super.onStartListening()
+        name(R.string.tile_label)
+    }
+
     override fun onClick() {
         super.onClick()
         openAndCollapse(Intent().setClassName(this, MainActivity.PASTE_ALIAS).setAction(MainActivity.ACTION_PASTE_FROM_CLIPBOARD))
     }
+}
+
+/**
+ * Names the tile in Crosstune's language. Android draws it with the label in the manifest, in the
+ * phone's language, which below Android 13 isn't the one picked in Crosstune.
+ */
+internal fun TileService.name(label: Int) {
+    val tile = qsTile ?: return
+    tile.label = getString(label)
+    tile.updateTile()
 }
 
 /** Opens [intent] from a tile, closing Quick Settings, as each Android version lets it. */

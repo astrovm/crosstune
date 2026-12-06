@@ -3,6 +3,7 @@ package com.astrovm.crosstune
 import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.ShortcutManager
 import android.content.res.Configuration
 import android.view.View
 import android.view.ViewGroup
@@ -80,6 +81,21 @@ class PickedLanguageEverywhereTest {
         RuntimeEnvironment.setQualifiers("+land")
         assertEquals(Configuration.ORIENTATION_LANDSCAPE, words.resources.configuration.orientation)
         assertEquals("de", words.language)
+    }
+
+    @Test
+    fun theQuickSettingsTilesAreInThePickedLanguage() {
+        val clipboard = Robolectric.buildService(ClipboardTileService::class.java).create().get().apply { onStartListening() }
+        assertEquals("Kopierten Musik-Link öffnen", clipboard.qsTile.label)
+        val lyrics = Robolectric.buildService(LyricsTileService::class.java).create().get().apply { onStartListening() }
+        assertEquals("Text zum laufenden Song", lyrics.qsTile.label)
+    }
+
+    @Test
+    fun theShareSheetsShortcutsAreInThePickedLanguage() = runBlocking {
+        AppShortcuts(app) { null }.update(emptyList(), shareSheet = true, app = MusicService.DEEZER)
+        val labels = app.getSystemService(ShortcutManager::class.java).dynamicShortcuts.sortedBy { it.rank }.map { it.shortLabel.toString() }
+        assertEquals(listOf("Deezer", "Link teilen", "Song zeigen"), labels)
     }
 
     /** Every word a drawn widget shows or says. */
