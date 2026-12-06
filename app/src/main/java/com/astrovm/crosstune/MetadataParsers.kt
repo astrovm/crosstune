@@ -38,15 +38,12 @@ internal data class MusicMetadata(
 ) {
     val instrumentalAlbum: String? = album?.takeIf(SongNames::albumOfInstrumentals)
 
-    /** Which song this is on a screen, to keep what was done for it until another comes; see [SongIdentity]. */
-    val identity: SongIdentity get() = SongIdentity(title, artist, url, recordingId)
+    /**
+     * Which song this is on a screen, to keep what was done for it until another comes: all of it but its cover, which can come
+     * later for the same song. Two recordings of one song, told apart by their player's ids, are two songs.
+     */
+    val identity: MusicMetadata get() = copy(artworkUrl = null)
 }
-
-/**
- * What tells one song shown from the next: its names, its link and the recording its player names, as two takes of one song are
- * two songs. Never what comes for it later, such as its cover, so a screen keeps its place while the song's details arrive.
- */
-internal data class SongIdentity(val title: String, val artist: String, val url: String?, val recordingId: String?)
 
 /** Turns each service's page, oEmbed or API response into [MusicMetadata]. Returns null when unusable. */
 internal object MetadataParsers {
