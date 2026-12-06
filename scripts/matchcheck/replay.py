@@ -76,17 +76,31 @@ def normalized(text):
     return "".join(c for c in folded.lower() if unicodedata.category(c)[0] in "LN")
 
 
-def credited(credit):
-    """SongNames.artists: each artist in a credit, and the whole credit, without the article, normalized."""
-    names = [part for name in CREDIT_SEPARATOR.split(credit) if name.strip() for part in CONJUNCTION.split(name.strip())]
-    return {normalized(LEADING_ARTICLE.sub("", name)) for name in [*names, credit]} - {""}
+def credited(credit, whole=None):
+    """SongNames.artists: each artist in a credit, and the whole credit, without the article, normalized. With [whole], as
+    SongNames.artists(credit, whole): where the credit holds it, whatever its case, it's one name, separators and all."""
+    name = (whole or "").strip()
+    spans = [(m.start(), m.end()) for m in re.finditer(re.escape(name), credit, re.IGNORECASE)] if name else []
+    cuts = [m.span() for m in CREDIT_SEPARATOR.finditer(credit) if not any(s <= m.start() and m.end() <= e for s, e in spans)]
+    starts = [0] + [end for _, end in cuts]
+    pieces = [credit[start:cuts[i][0] if i < len(cuts) else len(credit)].strip() for i, start in enumerate(starts)]
+    names = [part for piece in pieces if piece for part in ([piece] if spans and piece.lower() == name.lower() else CONJUNCTION.split(piece))]
+    return {normalized(LEADING_ARTICLE.sub("", n)) for n in [*names, credit]} - {""}
 
 
-def own_channel(uploader, credits):
+def whole_credit(artist, credits):
+    """ExactMatcher.wholeCredit: [artist] as one name, when one of [credits], of results named as the song, is all of it,
+    as a row credited "AC/DC" says it's one band (Issue #1474). Else None, and for no artist."""
+    whole = normalized(LEADING_ARTICLE.sub("", artist))
+    one = any(normalized(LEADING_ARTICLE.sub("", credit)) == whole for credit in credits)
+    return artist if whole and one else None
+
+
+def own_channel(uploader, credits, whole=None):
     """Whether a video's channel is the artist's own, as ExactMatcher.isOwnVideo tells: the whole channel name, without its
-    article, is one of the artists in [credits], maybe with what YouTube adds to it."""
+    article, is one of the artists in [credits], maybe with what YouTube adds to it, each read with [whole] as one name."""
     channel = normalized(LEADING_ARTICLE.sub("", uploader))
-    names = {name for credit in credits for name in credited(credit)}
+    names = {name for credit in credits for name in credited(credit, whole)}
     return any(channel == a or (channel.startswith(a) and channel[len(a):] in CHANNEL_SUFFIXES) for a in names)
 
 
@@ -125,14 +139,21 @@ def right_ids(song, results, videos):
         titles = [song["title"]] + list({n["store"]: n["title"] for n in reversed(song["native"])}.values())
         return analyze.says_another_version_of(row["name"], titles, song["artist"])
 
+    # A result named as the song and credited to all of its artist says the credit is one name, as the matcher reads it:
+    # then a result by a part of it, "DC" for "AC/DC", is another's (Issue #1474).
+    whole = whole_credit(song["artist"], [r["details"][0] for r in results if named(r)])
+
+    def by_whole(row):
+        return whole is None or normalized(LEADING_ARTICLE.sub("", whole)) in credited(row["details"][0], whole)
+
     # Checked by eye, it's the song, whatever its name says: "(Directors Edit Version)" for "(Director's Edit Version)".
     ids = {r["id"] for r in results if r["id"] and as_long(r, song, SONG_LENGTH_MS) and (
-        by_eye(r) or (named(r) and analyze.artists(r["details"][0]) & wanted and not says_another(r)))}
+        by_eye(r) or (named(r) and analyze.artists(r["details"][0]) & wanted and by_whole(r) and not says_another(r)))}
     named_only = set()
     for v in videos:
         if not v["id"] or not named(v) or says_another(v) or not as_long(v, song, VIDEO_LENGTH_MS):
             continue
-        if own_channel(v["details"][0], [song["artist"]] + [n["artist"] for n in song["native"]] + list(wanted)):
+        if own_channel(v["details"][0], [song["artist"]] + [n["artist"] for n in song["native"]] + ([] if whole else list(wanted)), whole):
             ids.add(v["id"])
         elif any(a in analyze.normalize(v["name"]) for a in wanted):
             named_only.add(v["id"])

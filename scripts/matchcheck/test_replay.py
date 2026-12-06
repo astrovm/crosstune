@@ -102,6 +102,35 @@ class RightIdsTest(unittest.TestCase):
         self.assertEqual({"lena", "linus", "lenalinus"}, replay.credited("Lena&Linus"))
         self.assertEqual({"a", "b", "ab"}, replay.credited("A / B"))
 
+    def test_a_result_credited_to_all_of_the_artist_makes_it_one_name(self):
+        # Issue #1474, as ExactMatcher.byWholeCredit: with a result by "AC/DC", one by "DC" is another's.
+        def song(artist):
+            return {"title": "Song", "artist": artist, "native": []}
+
+        def result(row_id, credit):
+            return {"id": row_id, "name": "Song", "details": [credit, "Album", "3:00"]}
+
+        dc, acdc = result("dc000000000", "DC"), result("acdc0000000", "AC/DC")
+        self.assertEqual(["acdc0000000"], replay.right_ids(song("AC/DC"), [dc, acdc], []))
+        self.assertEqual(["simgar00000"], replay.right_ids(song("Simon & Garfunkel"), [result("simon000000", "Simon"), result("simgar00000", "Simon & Garfunkel")], []))
+        # A result by all of it and a guest is still theirs; alone, it says nothing of the credit.
+        guest = result("guest000000", "AC/DC & Guest")
+        self.assertEqual(["acdc0000000", "guest000000"], replay.right_ids(song("AC/DC"), [dc, acdc, guest], []))
+        self.assertEqual(["dc000000000", "guest000000"], replay.right_ids(song("AC/DC"), [dc, guest], []))
+        # With none by all of it, each name counts, as two artists credited "X/Y" are: the known limit for "DC".
+        self.assertEqual(["dc000000000"], replay.right_ids(song("AC/DC"), [dc], []))
+        self.assertEqual(["mina0000000"], replay.right_ids(song("川村ミナ/青空バンド"), [result("mina0000000", "川村ミナ")], []))
+        self.assertEqual(["sora0000000"], replay.right_ids(song("川村ミナ/青空バンド"), [result("sora0000000", "青空バンド")], []))
+        self.assertEqual(["linus000000"], replay.right_ids(song("Lena&Linus"), [result("linus000000", "Linus")], []))
+        # A channel by a part of it isn't theirs then, as the matcher's names read it.
+        video = {"id": "video000000", "name": "Song", "details": ["DC", "1M views", "3:00"]}
+        self.assertEqual(["acdc0000000"], replay.right_ids(song("AC/DC"), [dc, acdc], [video]))
+        self.assertEqual({"acdc", "guest", "acdcguest"}, replay.credited("AC/DC & Guest", "AC/DC"))
+        self.assertEqual({"simon", "garfunkel", "simongarfunkel"}, replay.credited("Simon & Garfunkel", "Other"))
+        # No artist, as an artist's own link has, says nothing of a credit.
+        self.assertIsNone(replay.whole_credit("", [""]))
+        self.assertEqual("AC/DC", replay.whole_credit("AC/DC", ["DC", "The AC/DC"]))
+
     def test_a_channel_is_named_as_the_app_normalizes_names(self):
         # SongNames.normalize drops accents but keeps fullwidth letters apart, as NFD does.
         for channel, own in (("YOASOBI", True), ("Yoasobi - Topic", True), ("ＹＯＡＳＯＢＩ", False)):
