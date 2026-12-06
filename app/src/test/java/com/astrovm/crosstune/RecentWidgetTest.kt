@@ -55,10 +55,18 @@ class RecentWidgetTest {
         app.sendBroadcast(Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).setComponent(provider).putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(WIDGET_ID)))
         val until = System.currentTimeMillis() + TIMEOUT_MS
         while (sessions().isEmpty() && System.currentTimeMillis() < until) {
-            Thread.sleep(50)
-            shadowOf(Looper.getMainLooper()).idle()
+            passes(STEP_MS)
         }
         assertTrue("Glance knows the widget once placed", sessions().isNotEmpty())
+    }
+
+    /**
+     * Lets [ms] go by on the main thread's clock too, with the real time that Glance's own threads take: the main
+     * thread runs only what's due by its clock, which stands still unless a test moves it.
+     */
+    private fun passes(ms: Long) {
+        Thread.sleep(ms)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms))
     }
 
     private fun sessions() = WorkManager.getInstance(app).getWorkInfosByTag("androidx.glance.session.SessionWorker").get()
@@ -86,8 +94,7 @@ class RecentWidgetTest {
         var last = drawing()
         var since = System.currentTimeMillis()
         while (System.currentTimeMillis() < until) {
-            Thread.sleep(50)
-            shadowOf(Looper.getMainLooper()).idle()
+            passes(STEP_MS)
             val now = drawing()
             if (now !== last) since = System.currentTimeMillis()
             last = now
@@ -116,5 +123,6 @@ class RecentWidgetTest {
         const val WIDGET_ID = 7
         const val TIMEOUT_MS = 10_000L
         const val STILL_MS = 1_000L
+        const val STEP_MS = 50L
     }
 }
