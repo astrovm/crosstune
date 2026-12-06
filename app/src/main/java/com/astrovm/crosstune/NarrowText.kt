@@ -1,6 +1,8 @@
 package com.astrovm.crosstune
 
+import java.text.BreakIterator
 import java.text.Normalizer
+import java.util.Locale
 
 /**
  * [text] read as NFKC reads each of its characters alone, where that is one letter: a wide "ｆｅａｔ．" as "feat.", "（" as
@@ -42,6 +44,19 @@ internal class NarrowText(val text: String) {
 
     /** Where in [text] the letter at [place] in [read] starts: [text]'s length for [read]'s. */
     fun start(place: Int) = starts?.get(place) ?: place
+
+    /** Where [text]'s characters as a person sees them start: a letter with its marks, "é", or emoji joined as one. Made once asked. */
+    private val clusters by lazy { BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(this@NarrowText.text) } }
+
+    /**
+     * Whether the place [place] in [read] is between two of [text]'s characters as a person sees them, so a cut or a
+     * split there leaves no mark apart from its letter: an "&" with an accent on it is no "&", and a guest's ")" with one
+     * closes no guest. A line break is no mark: between "\r" and "\n", which go as one, a title is cut as main cut it.
+     */
+    fun breaksAt(place: Int): Boolean {
+        val at = start(place)
+        return clusters.isBoundary(at) || text[at - 1] == '\r'
+    }
 
     /** What [text] has where [read] has the letters from [from] up to [to]. */
     fun written(from: Int, to: Int): String = text.substring(start(from), start(to))

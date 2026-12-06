@@ -47,7 +47,11 @@ internal object SongNames {
     /** [text] without its guests, found in its [NarrowText] reading and cut as written: a [credit]'s or a title's. */
     private fun withoutGuestsIn(text: String, credit: Boolean): String {
         val narrow = NarrowText(text)
-        return narrow.kept(CutTitle(guestBracketsOnly(narrow)).apply { cutEach(CutTitle.ALL) { at, word -> guestEnd(this, at, word, credit) } })
+        // A guest is cut only between characters as a person sees them: never a mark from its letter.
+        val cut = CutTitle(guestBracketsOnly(narrow)).apply {
+            cutEach(CutTitle.ALL) { at, word -> guestEnd(this, at, word, credit)?.takeIf { end -> narrow.breaksAt(at) && narrow.breaksAt(end) } }
+        }
+        return narrow.kept(cut)
     }
 
     /**
@@ -376,7 +380,8 @@ internal object SongNames {
     fun artistNames(credit: String): List<String> {
         // Found in the credit's NarrowText reading, and split from the credit as written.
         val narrow = NarrowText(credit)
-        val ends = artistSeparator.matchesIn(narrow.read).map { it.range }.toList()
+        // A separator only between characters as a person sees them: "&\u0301" is no "&".
+        val ends = artistSeparator.matchesIn(narrow.read).map { it.range }.filter { narrow.breaksAt(it.first) && narrow.breaksAt(it.last + 1) }.toList()
         val starts = listOf(0) + ends.map { it.last + 1 }
         return starts.mapIndexed { index, start -> narrow.written(start, ends.getOrNull(index)?.first ?: narrow.read.length).trim() }.filter { it.isNotEmpty() }
     }

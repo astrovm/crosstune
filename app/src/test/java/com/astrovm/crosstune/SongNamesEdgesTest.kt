@@ -411,6 +411,40 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    fun noCutOrSplitLeavesACombiningMarkAlone() {
+        // A sign or a marker with a mark on it, "&\u0301" or "feat.\u0301", is another letter: no separator, and no guest.
+        for (credit in listOf("Band &\u0301 Guest", "Band ＆\u0301 Guest", "Band ,\u0301 Guest", "Band ，\u0301 Guest", "Band feat.\u0301 Guest", "Band ｆｅａｔ．\u0301 Guest", "Band ft\u0301 Guest")) {
+            assertEquals(credit, listOf(credit), SongNames.artistNames(credit))
+            assertEquals(credit, credit, SongNames.withoutGuests(credit))
+            assertEquals(credit, credit, SongNames.withoutFeaturing(credit))
+        }
+        // A guest's bracket with a mark on it closes no guest: the mark would land on the letter before the cut.
+        for (title in listOf("Band (feat. Guest)\u0301 Live", "Band （feat. Guest）\u0301 Live", "Band (\u0301feat. Guest) Live")) {
+            assertEquals(title, title, SongNames.withoutGuests(title))
+            assertEquals(title, title, SongNames.withoutFeaturing(title))
+        }
+        // A mark on a letter of a name, wide or plain, stays with its letter.
+        assertEquals(listOf("Ｂａ\u0301ｎｄ", "Gue\u0301st"), SongNames.artistNames("Ｂａ\u0301ｎｄ ＆ Gue\u0301st"))
+        assertEquals("Ｂａ\u0301ｎｄ", SongNames.withoutGuests("Ｂａ\u0301ｎｄ ｆｅａｔ． Gue\u0301st"))
+        assertEquals("Ba\u0301nd", SongNames.withoutFeaturing("Ba\u0301nd （feat. Gue\u0301st）"))
+        // An emoji of several, joined, stays whole by a separator.
+        assertEquals(listOf("\uD83E\uDDD1\u200D\uD83C\uDFA4", "Guest"), SongNames.artistNames("\uD83E\uDDD1\u200D\uD83C\uDFA4 ＆ Guest"))
+        // No name or cut starts or ends inside a cluster.
+        val written = SongNames.artistNames("Ｂａ\u0301ｎｄ ＆\u0301 Q, Y\u0301 ｆｔ． Z") + SongNames.withoutGuests("Band ｆｅａｔ．\u0301 Z （feat. Y）")
+        assertEquals(listOf("Ｂａ\u0301ｎｄ ＆\u0301 Q", "Y\u0301", "Z", "Band ｆｅａｔ．\u0301 Z"), written)
+        // "\r\n" go as one character, but a line break is no mark: a title is cut between them, as main cut it.
+        assertEquals("Song 2\r", SongNames.withoutFeaturing("Song 2\r\nFeat X"))
+        assertEquals("Song 2\r", SongNames.withoutFeaturing("Song 2\r\nｆｅａｔ． X"))
+        assertEquals(listOf("Band", "Guest"), SongNames.artistNames("Band\r\n＆ Guest"))
+        assertEquals(listOf("Band\r\n＆\u0301 Guest"), SongNames.artistNames("Band\r\n＆\u0301 Guest"))
+        for (text in written) assertTrue(text, Character.getType(text.first()) != Character.NON_SPACING_MARK.toInt())
+        // A sign that goes with the letter after it, as U+0600 does, keeps a separator or a guest's space from being one.
+        assertEquals(listOf("Band؀ & Guest"), SongNames.artistNames("Band؀ & Guest"))
+        assertEquals("Band؀ (feat. Guest)", SongNames.withoutGuests("Band؀ (feat. Guest)"))
+        assertEquals("Band؀ ｆｅａｔ． Guest", SongNames.withoutGuests("Band؀ ｆｅａｔ． Guest"))
+    }
+
+    @Test
     fun aGuestMarkerSetOffByANoBreakSpaceIsCutAsByASpace() {
         // U+00A0, a no-break space, reads as a space whether it's read as itself or as NFKC reads it.
         assertEquals("Fake Band", SongNames.withoutGuests("Fake Band\u00A0feat.\u00A0Corvo"))
