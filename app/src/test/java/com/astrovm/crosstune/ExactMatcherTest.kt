@@ -5432,9 +5432,9 @@ class ExactMatcherTest {
     }
 
     @Test
-    fun aDeezerLinkToASongOrOpenedInAnotherAppSharesTheNamesAnswer() = runBlocking {
-        // Only a Deezer artist on its way to TIDAL is looked up by the link. A Deezer song's link opened in TIDAL, and a
-        // Deezer artist's opened in SoundCloud, are found by the name, so their answers are the name's answers.
+    fun aLinksAnswerIsTheLinksAlone() = runBlocking {
+        // A Deezer song's link opened in TIDAL, and a Deezer artist's opened in SoundCloud, are found by the name, but what
+        // a link names isn't always told apart by its name, so each answer is the link's, not the name's.
         val directory = kotlin.io.path.createTempDirectory("lookups").toFile()
         try {
             fun launched() = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, LookupCache(directory.resolve("lookups.json"), Dispatchers.Unconfined))
@@ -5454,16 +5454,89 @@ class ExactMatcherTest {
             val bandFound = ExactMatcher.Match.Found("https://soundcloud.com/band")
             val artistLink = requireNotNull(MusicLinks.linkFor("https://www.deezer.com/artist/4377"))
             assertEquals(bandFound, launched().lookup(MusicService.SOUNDCLOUD, band, link = artistLink).match)
-            // Launched again, offline: the name alone gets both answers, with nothing asked.
+            // Launched again, offline: each link gets its answer, with nothing asked.
             fake.handler = { throw IOException("offline") }
             fake.requestedUrls.clear()
             val again = launched()
-            assertEquals(songFound, again.lookup(MusicService.TIDAL, song).match)
-            assertEquals(bandFound, again.lookup(MusicService.SOUNDCLOUD, band).match)
+            assertEquals(songFound, again.lookup(MusicService.TIDAL, song, link = songLink).match)
+            assertEquals(bandFound, again.lookup(MusicService.SOUNDCLOUD, band, link = artistLink).match)
             assertEquals(emptyList<String>(), fake.requestedUrls)
+            // The name alone isn't given either: it's looked for, and offline, not found.
+            assertEquals(ExactMatcher.Match.Failed, again.lookup(MusicService.TIDAL, song).match)
+            assertEquals(ExactMatcher.Match.Failed, again.lookup(MusicService.SOUNDCLOUD, band).match)
+            assertTrue(fake.requestedUrls.isNotEmpty())
         } finally {
             directory.deleteRecursively()
         }
+    }
+
+    /** Made up: Deezer and TIDAL with one album, Record by Band, which TIDAL has as album 8. */
+    private fun recordOnTidal() {
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/album" -> """{"data":[{"id":1,"title":"Record","artist":{"name":"Band"}}]}"""
+                "/album/1" -> """{"id":1,"upc":"123"}"""
+                else -> """{"items":[{"id":8,"title":"Record","artists":[{"name":"Band"}]}]}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+    }
+
+    private fun albumSearches() = fake.requestedUrls.count { it.toHttpUrl().encodedPath == "/search/album" }
+
+    /** [test] with matchers that keep their answers in one place, as each launch of the app does. */
+    private fun withKeptLookups(test: suspend (launched: () -> ExactMatcher) -> Unit) = runBlocking {
+        val directory = kotlin.io.path.createTempDirectory("lookups").toFile()
+        try {
+            test { ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, LookupCache(directory.resolve("lookups.json"), Dispatchers.Unconfined)) }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun twoAppleAlbumLinksOfOneNameAreEachLookedUpOnce() = withKeptLookups { launched ->
+        // Apple's lookup gives no address for an album, so a standard and a deluxe one it names alike read the same: only
+        // the link tells them apart.
+        recordOnTidal()
+        val record = MusicMetadata("Record", "Band", ItemType.ALBUM)
+        val found = ExactMatcher.Match.Found("https://tidal.com/browse/album/8")
+        val matcher = launched()
+        val standard = requireNotNull(MusicLinks.linkFor("https://music.apple.com/us/album/record/1500000001"))
+        val deluxe = requireNotNull(MusicLinks.linkFor("https://music.apple.com/us/album/record/1500000002"))
+        assertEquals(found, matcher.lookup(MusicService.TIDAL, record, link = standard).match)
+        assertEquals(1, albumSearches())
+        assertEquals(found, matcher.lookup(MusicService.TIDAL, record, link = deluxe).match)
+        assertEquals(2, albumSearches())
+        // Each again is its own answer, with nothing asked.
+        assertEquals(found, matcher.lookup(MusicService.TIDAL, record, link = standard).match)
+        assertEquals(found, matcher.lookup(MusicService.TIDAL, record, link = deluxe).match)
+        assertEquals(2, albumSearches())
+    }
+
+    @Test
+    fun aSongKnownByNameIsRememberedByTheName() = withKeptLookups { launched ->
+        // A song Pixel Now Playing names comes as a Google search, of no service, so the name is all there is to keep it by.
+        recordOnTidal()
+        val record = MusicMetadata("Record", "Band", ItemType.ALBUM)
+        val named = MusicLink(null, ItemType.ALBUM, "Record Band", "https://www.google.com/search?q=Record+Band")
+        val matcher = launched()
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/8"), matcher.lookup(MusicService.TIDAL, record, link = named).match)
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/8"), matcher.lookup(MusicService.TIDAL, record).match)
+        assertEquals(1, albumSearches())
+    }
+
+    @Test
+    fun anAnswerKeptByTheNameBeforeLinksCountedIsNoLinksAnswer() = withKeptLookups { launched ->
+        // What a phone kept before is under the name alone, which may be another album of the name: a link is looked up again.
+        recordOnTidal()
+        val record = MusicMetadata("Record", "Band", ItemType.ALBUM)
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/8"), launched().lookup(MusicService.TIDAL, record).match)
+        fake.handler = { throw IOException("offline") }
+        fake.requestedUrls.clear()
+        val deluxe = requireNotNull(MusicLinks.linkFor("https://music.apple.com/us/album/record/1500000002"))
+        assertEquals(ExactMatcher.Match.Failed, launched().lookup(MusicService.TIDAL, record, link = deluxe).match)
+        assertEquals(1, albumSearches())
     }
 
     @Test
