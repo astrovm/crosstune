@@ -216,7 +216,7 @@ function mostPlayed(items: Obj[]): Obj[] {
 /**
  * What TIDAL has under each of [codes], all asked at once. Until one finds a copy, all are waited for, so only the lookup's own
  * time limit, [timeoutMs], cuts a slow one off, as on a slow network. Once one has found a copy, the rest have half the lookup's
- * time to find a more played one, but never past the lookup's [lastCall] (a Date.now() time), so what was found opens before
+ * time to find a more played one, but never past the lookup's [lastCall] (a performance.now() time), so what was found opens before
  * the lookup gives up. Then they're cut off and count as failed.
  */
 async function copiesUnder(
@@ -233,7 +233,7 @@ async function copiesUnder(
   const asks = codes.map(async (code) => {
     const copies = await Promise.race([find(code), late]);
     if (copies === "late") throw new Unreachable(`TIDAL was late for ${code}`);
-    if (copies.length > 0) timer ??= setTimeout(cutOff, Math.min(timeoutMs / 2, lastCall - Date.now()));
+    if (copies.length > 0) timer ??= setTimeout(cutOff, Math.min(timeoutMs / 2, lastCall - performance.now()));
     return copies;
   });
   try {
@@ -251,7 +251,8 @@ async function copiesUnder(
  * TIDAL song, so its start is the lookup's, and its last call is a tenth of [timeoutMs] before the lookup's own limit.
  */
 async function findSongOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number): Promise<string | undefined> {
-  const lastCall = Date.now() + timeoutMs - timeoutMs / LAST_CALL_PARTS;
+  // On a steady clock: the computer's time of day can be set back or on while the lookup runs.
+  const lastCall = performance.now() + timeoutMs - timeoutMs / LAST_CALL_PARTS;
   const named = (await apis.deezerSearch("track", searchQuery(metadata))).filter((result) =>
     matches(metadata, str(result["title"]), str(obj(result["artist"])?.["name"])),
   );

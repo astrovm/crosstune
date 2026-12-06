@@ -480,6 +480,28 @@ test("a copy first found after the lookup's last call opens at once, though anot
   assert.ok(ms < 4_800, `decided at ${ms} ms`);
 });
 
+test("a song lookup's last call is kept on a steady clock when the computer's clock is set back", async (t) => {
+  // Set back 10 s at 1 s: a copy found at 3 s, with another code hanging, still opens by the last call at 4.5 s, not
+  // past the lookup's limit.
+  const back = await clocked(
+    t,
+    () => run(TRACK, "tidal", paperLanterns([["QZ0000000001", tidalCopy(1, 50), 3_000], ["QZ0000000002", NO_TIDAL_COPY, "hangs"]])),
+    (clocks) => setTimeout(() => clocks.moveWall(-10_000), 1_000),
+  );
+  assert.deepEqual(back.answer, track(1));
+  assert.ok(back.ms >= 4_500 && back.ms < 5_000, `decided at ${back.ms} ms`);
+});
+
+test("a song lookup's last call is kept on a steady clock when the computer's clock is set ahead", async (t) => {
+  // Set on 10 s at 50 ms: a more played copy found 0.2 s after the first is still waited for.
+  const ahead = await clocked(
+    t,
+    () => run(TRACK, "tidal", paperLanterns([["QZ0000000001", tidalCopy(1, 20), 100], ["QZ0000000002", tidalCopy(2, 80), 300]])),
+    (clocks) => setTimeout(() => clocks.moveWall(10_000), 50),
+  );
+  assert.deepEqual(ahead.answer, track(2));
+});
+
 test("a lookup given its own time gives TIDAL's codes half of that time, not half the usual time", async (t) => {
   // A 2 s lookup: a more played copy found 1.5 s in is past its half, though within half of the usual 5 s.
   const net = paperLanterns([
