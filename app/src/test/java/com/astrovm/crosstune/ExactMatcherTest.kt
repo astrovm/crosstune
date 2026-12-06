@@ -5055,6 +5055,123 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aCopyByPartOfTheCreditIsntTakenFromTidalUnderAnotherCode() {
+        // Deezer's "Ann/Bea" says the credit is one name: TIDAL's copy credited to "Bea" alone, under the code of Deezer's
+        // "Bea", is hers, not the link's, though TIDAL has nothing under the "Ann/Bea" code.
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                when (request.url.queryParameter("isrc")) {
+                    null -> """{"data":[{"title":"Song","artist":{"name":"Ann/Bea"},"isrc":"AU0000000001","duration":180},
+                        {"title":"Song","artist":{"name":"Bea"},"isrc":"AU0000000002","duration":180}]}"""
+                    "AU0000000002" -> """{"items":[{"id":9,"title":"Song","artists":[{"name":"Bea"}],"duration":180}]}"""
+                    else -> """{"items":[]}"""
+                }
+            )
+        }
+        assertEquals(null, find(MusicService.TIDAL, annAndBea))
+    }
+
+    @Test
+    fun anAlbumByPartOfTheCreditIsntTakenFromTidalUnderAnotherBarcode() {
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/album" -> """{"data":[{"id":1,"title":"Record","artist":{"name":"Ann/Bea"}},{"id":2,"title":"Record","artist":{"name":"Bea"}}]}"""
+                "/album/1" -> """{"id":1,"upc":"100"}"""
+                "/album/2" -> """{"id":2,"upc":"200"}"""
+                else -> if (request.url.queryParameter("upc") == "200") """{"items":[{"id":7,"title":"Record","artists":[{"name":"Bea"}]}]}"""
+                else """{"items":[]}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        assertEquals(null, find(MusicService.TIDAL, MusicMetadata("Record", "Ann/Bea", ItemType.ALBUM)))
+    }
+
+    @Test
+    fun aCopyAsLongAsTheLinkUnderAnotherCodeIsTakenOverOneOfAnotherLength() {
+        // TIDAL has nothing under the first "Ann/Bea" code, and only the extended mix under the second: the code Deezer
+        // credits to "Ann" is asked too, as main asked all three, and its copy is as long as the link.
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                when (request.url.queryParameter("isrc")) {
+                    null -> """{"data":[{"title":"Song","artist":{"name":"Ann/Bea"},"isrc":"AU0000000001","duration":180},
+                        {"title":"Song","artist":{"name":"Ann/Bea"},"isrc":"AU0000000002","duration":270},
+                        {"title":"Song","artist":{"name":"Ann"},"isrc":"AU0000000003","duration":180}]}"""
+                    "AU0000000002" -> """{"items":[{"id":5,"title":"Song","artists":[{"name":"Ann"},{"name":"Bea"}],"duration":270,"popularity":90}]}"""
+                    "AU0000000003" -> """{"items":[{"id":6,"title":"Song","artists":[{"name":"Ann"},{"name":"Bea"}],"duration":180,"popularity":10}]}"""
+                    else -> """{"items":[]}"""
+                }
+            )
+        }
+        assertEquals("https://tidal.com/browse/track/6", find(MusicService.TIDAL, annAndBea))
+    }
+
+    @Test
+    fun anAlbumsBarcodeIsAskedOfTidalOnce() {
+        // Deezer's "Ann/Bea" album and its "Ann" one have one barcode, which TIDAL has nothing under: it's asked once.
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/album" -> """{"data":[{"id":1,"title":"Record","artist":{"name":"Ann/Bea"}},{"id":2,"title":"Record","artist":{"name":"Ann"}}]}"""
+                "/album/1", "/album/2" -> """{"upc":"100"}"""
+                else -> """{"items":[]}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        assertEquals(null, find(MusicService.TIDAL, MusicMetadata("Record", "Ann/Bea", ItemType.ALBUM)))
+        assertEquals(listOf("100"), fake.requestedUrls.mapNotNull { it.toHttpUrl().queryParameter("upc") })
+    }
+
+    /** TIDAL with [copies] under the codes they're keyed by, and nothing under others; Deezer with [songs]. */
+    private fun tidalCopies(songs: String, copies: Map<String, String>) {
+        fake.handler = { request ->
+            FakeSpotify.html(request, request.url.queryParameter("isrc")?.let { """{"items":[${copies[it].orEmpty()}]}""" } ?: """{"data":[$songs]}""")
+        }
+    }
+
+    @Test
+    fun aCopyByAllOfTheCreditRulesOutOneByAPartOnTidalWhereDeezerSaysNothing() {
+        // Deezer's "Ann/Bea" song is another length, so it says nothing of the credit; TIDAL's copies as long say it's one name.
+        tidalCopies(
+            """{"title":"Song","artist":{"name":"Ann"},"isrc":"AU0000000001","duration":180},
+                {"title":"Song","artist":{"name":"Ann/Bea"},"isrc":"AU0000000002","duration":270}""",
+            mapOf(
+                "AU0000000001" to """{"id":1,"title":"Song","artists":[{"name":"Ann"}],"duration":180,"popularity":90}""",
+                "AU0000000002" to """{"id":2,"title":"Song","artists":[{"name":"Ann"},{"name":"Bea"}],"duration":180,"popularity":10}"""
+            )
+        )
+        assertEquals("https://tidal.com/browse/track/2", find(MusicService.TIDAL, annAndBea))
+    }
+
+    @Test
+    fun aCopyByPartOfTheCreditUnderTheWholeCreditsCodeDoesntStopTheFallback() {
+        // TIDAL credits the "Ann/Bea" code's copy to "Bea" alone, which Deezer's evidence rules out: the "Ann" code is asked.
+        tidalCopies(
+            """{"title":"Song","artist":{"name":"Ann/Bea"},"isrc":"AU0000000001","duration":180},
+                {"title":"Song","artist":{"name":"Ann"},"isrc":"AU0000000002","duration":180}""",
+            mapOf(
+                "AU0000000001" to """{"id":1,"title":"Song","artists":[{"name":"Bea"}],"duration":180}""",
+                "AU0000000002" to """{"id":6,"title":"Song","artists":[{"name":"Ann"},{"name":"Bea"}],"duration":180}"""
+            )
+        )
+        assertEquals("https://tidal.com/browse/track/6", find(MusicService.TIDAL, annAndBea))
+    }
+
+    @Test
+    fun anAlbumByAllOfTheCreditRulesOutOneByAPartOnTidalWhereDeezerSaysNothing() {
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/album" -> """{"data":[{"id":1,"title":"Record","artist":{"name":"Ann"}}]}"""
+                "/album/1" -> """{"id":1,"upc":"100"}"""
+                else -> """{"items":[{"id":7,"title":"Record","artists":[{"name":"Ann"}],"popularity":90},""" +
+                    """{"id":8,"title":"Record","artists":[{"name":"Ann"},{"name":"Bea"}],"popularity":10}]}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        assertEquals("https://tidal.com/browse/album/8", find(MusicService.TIDAL, MusicMetadata("Record", "Ann/Bea", ItemType.ALBUM)))
+    }
+
+    @Test
     fun aSongByAcDcWithAGuestRulesOutOneByDcOnDeezer() {
         // The credit before its guest is the one name: "AC/DC" with a guest says it's one band, as "AC/DC" alone does.
         respond(
