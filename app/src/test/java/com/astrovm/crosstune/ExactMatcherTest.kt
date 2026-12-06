@@ -5687,10 +5687,10 @@ class ExactMatcherTest {
 
     @Test
     fun theSongSearchIsGivenUpOnceMusicBrainzHasSaid() = runBlocking {
-        // Only the other Low's song in the song search, an artist search that finds no one, and TIDAL slow for that song's
-        // code; MusicBrainz gives the band's code for the link at once.
-        val tidalAnswered = java.util.concurrent.CountDownLatch(1)
-        val askedForTheSong = java.util.concurrent.CountDownLatch(1)
+        // Only the other Low's song in the song search, an artist search that finds no one, and TIDAL holding that song's
+        // answer until the lookup is over; MusicBrainz gives the band's code for the link once the song search has asked.
+        val tidalMayAnswer = CountDownLatch(1)
+        val askedForTheSong = CountDownLatch(1)
         fake.handler = { request ->
             when {
                 request.url.encodedPath == "/search/artist" -> FakeSpotify.html(request, """{"data":[]}""")
@@ -5698,26 +5698,36 @@ class ExactMatcherTest {
                 request.url.queryParameter("isrc") == "USI4R0401462" -> FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-christmas"))
                 else -> {
                     askedForTheSong.countDown()
-                    tidalAnswered.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    tidalMayAnswer.await(30, SECONDS)
                     FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-namesake-song"))
                 }
             }
         }
+        // Whether the song's TIDAL request was called off, looked at once TIDAL lets it go, ahead of the fake.
+        val songCalledOff = CompletableDeferred<Boolean>()
+        val client = fake.client().newBuilder().apply {
+            interceptors().add(0, Interceptor { chain ->
+                try {
+                    chain.proceed(chain.request())
+                } finally {
+                    if (chain.request().url.queryParameter("isrc") == "USANG2638828") songCalledOff.complete(chain.call().isCanceled())
+                }
+            })
+        }.build()
         try {
-            val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, timeoutMs = 3_000, linkedArtistIsrcs = { _, _ ->
-                // MusicBrainz says once the song search has asked TIDAL.
-                withTimeout(1_000) { while (askedForTheSong.count > 0) delay(10) }
+            // A lookup long enough that only what it waits for decides, not how fast the machine is.
+            val matcher = ExactMatcher(client, "AR", Dispatchers.Unconfined, timeoutMs = 60_000, linkedArtistIsrcs = { _, _ ->
+                while (askedForTheSong.count > 0) delay(10)
                 listOf("USI4R0401462")
             })
-            val start = System.nanoTime()
             val found = matcher.lookup(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST), link = lowLink).match
-            val tookMs = (System.nanoTime() - start) / 1_000_000
-            // The band opens as MusicBrainz says, without waiting on TIDAL's answer for the song, whose request is given up.
+            // The band opens as MusicBrainz says, without waiting on TIDAL's answer for the song.
             assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), found)
-            assertTrue("$tookMs ms", tookMs < 1_500)
         } finally {
-            tidalAnswered.countDown()
+            tidalMayAnswer.countDown()
         }
+        // And the song's request is called off, not left to read TIDAL's answer for nothing.
+        assertTrue(withTimeout(30_000) { songCalledOff.await() })
     }
 
     @Test
