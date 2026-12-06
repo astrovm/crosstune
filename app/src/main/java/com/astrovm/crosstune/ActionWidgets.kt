@@ -33,8 +33,11 @@ abstract class ActionWidget : GlanceAppWidget() {
 
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val palette = CrosstuneWidget.widgetPalette(context)
-        provideContent { CrosstuneWidget.WidgetTheme(palette) { ActionContent(icon, label, intent(context)) } }
+        val first = CrosstuneWidget.widgetPalette(context)
+        provideContent {
+            val palette = CrosstuneWidget.followed(context, setOf(MainViewModel.KEY_PALETTE), first) { CrosstuneWidget.widgetPalette(context) }
+            CrosstuneWidget.WidgetTheme(palette) { ActionContent(icon, label, intent(context)) }
+        }
     }
 }
 

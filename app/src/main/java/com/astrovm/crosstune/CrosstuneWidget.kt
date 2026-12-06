@@ -10,6 +10,15 @@ import com.astrovm.crosstune.ui.theme.wallpaperColors
 import com.astrovm.crosstune.ui.theme.Palette
 import androidx.glance.appwidget.updateAll
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.map
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
@@ -81,15 +90,41 @@ class CrosstuneWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(PILL, NARROW_LIST, LIST))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val songs = widgetSongs(context)
-        val palette = widgetPalette(context)
-        provideContent { WidgetTheme(palette) { WidgetContent(songs) } }
+        val drawn = Drawn(widgetSongs(context), widgetPalette(context))
+        provideContent {
+            val now = followed(context, FOLLOWED, drawn) { Drawn(widgetSongs(context), widgetPalette(context)) }
+            WidgetTheme(now.palette) { WidgetContent(now.songs) }
+        }
     }
+
+    /** What the widget shows: Recent's songs, in the app's color. */
+    private data class Drawn(val songs: List<WidgetSong>, val palette: Palette)
 
     internal companion object {
         val PILL = DpSize(110.dp, 40.dp)
         val NARROW_LIST = DpSize(110.dp, 110.dp)
         val LIST = DpSize(260.dp, 110.dp)
+
+        /** What the widget shows comes from these: Recent, Spotify's words that come off it, and the color. */
+        private val FOLLOWED = setOf(HistoryStore.KEY_HISTORY, RecommendedWords.KEY, MainViewModel.KEY_PALETTE)
+
+        /**
+         * [first], then [read] again each time one of [keys] changes in the app's preferences. While a widget's session
+         * runs, the app's redraw only composes it again, so the widget follows what it shows itself.
+         */
+        @Composable
+        fun <T> followed(context: Context, keys: Set<String>, first: T, read: suspend () -> T): T {
+            val now by remember { changes(context, keys).map { read() } }.collectAsState(first)
+            return now
+        }
+
+        /** Each time one of [keys] changes in the app's preferences, one at a time however many change meanwhile. */
+        private fun changes(context: Context, keys: Set<String>): Flow<Unit> = callbackFlow {
+            val preferences = context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+            val changed = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key in keys) trySend(Unit) }
+            preferences.registerOnSharedPreferenceChangeListener(changed)
+            awaitClose { preferences.unregisterOnSharedPreferenceChangeListener(changed) }
+        }.conflate()
 
         /** Below this height there's only room for the button. */
         val LIST_MIN_HEIGHT = 100.dp

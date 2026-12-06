@@ -13,10 +13,9 @@ import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import org.junit.After
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import kotlinx.coroutines.runBlocking
+import androidx.glance.appwidget.updateAll
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,6 +24,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.shadows.ShadowAppWidgetManager
+import androidx.compose.ui.graphics.toArgb
+import com.astrovm.crosstune.ui.theme.Palette
 
 /**
  * The Recent widget on a home screen, drawn as Glance draws one, through WorkManager. Its own class, as Compose's test
@@ -47,17 +48,28 @@ class RecentWidgetTest {
         WorkManagerTestInitHelper.initializeTestWorkManager(app, Configuration.Builder().setExecutor(SynchronousExecutor()).build())
         // Glance learns once which widgets there are and keeps it for the tests after, as an earlier one may have, with
         // none placed: here as it would be then, whichever runs first.
-        runBlocking { CrosstuneWidget.updateAllWidgets(app) }
-        val provider = ComponentName(app, CrosstuneWidgetReceiver::class.java)
+        runBlocking { CrosstuneWidget().updateAll(app) }
+        // Placed with Recent still empty: no drawing from then can show the song the test then saves.
+        placed(CrosstuneWidgetReceiver(), WIDGET_ID)
+        shows("placed with Recent empty") { app.getString(R.string.empty_hint) in it }
+    }
+
+    /**
+     * Places [receiver]'s widget as a launcher does, with the update it sends that receiver, which tells Glance whose
+     * widget it is and draws it. Robolectric would hand a broadcast to every widget's receiver, and each would draw its
+     * own widget here, so it goes to [receiver] alone, as Android sends it, with the pending result it finishes once done.
+     */
+    private fun placed(receiver: android.content.BroadcastReceiver, id: Int) {
+        val provider = ComponentName(app, receiver.javaClass)
         shadowOf(widgets).addInstalledProvider(AppWidgetProviderInfo().apply { this.provider = provider })
-        shadowOf(widgets).bindAppWidgetId(WIDGET_ID, provider)
-        // Placed as a launcher places one, with the broadcast that tells Glance whose widget it is, which it draws.
-        app.sendBroadcast(Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).setComponent(provider).putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(WIDGET_ID)))
-        val until = System.currentTimeMillis() + TIMEOUT_MS
-        while (sessions().isEmpty() && System.currentTimeMillis() < until) {
-            passes(STEP_MS)
-        }
-        assertTrue("Glance knows the widget once placed", sessions().isNotEmpty())
+        shadowOf(widgets).bindAppWidgetId(id, provider)
+        val update = Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).setComponent(provider).putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(id))
+        val pending = org.robolectric.shadows.ShadowBroadcastPendingResult::class.java
+            .getDeclaredMethod("create", Int::class.java, String::class.java, android.os.Bundle::class.java, Boolean::class.java)
+            .apply { isAccessible = true }.invoke(null, 0, null, null, false)
+        android.content.BroadcastReceiver::class.java.getMethod("setPendingResult", android.content.BroadcastReceiver.PendingResult::class.java)
+            .invoke(receiver, pending)
+        receiver.onReceive(app, update)
     }
 
     /**
@@ -69,8 +81,6 @@ class RecentWidgetTest {
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms))
     }
 
-    private fun sessions() = WorkManager.getInstance(app).getWorkInfosByTag("androidx.glance.session.SessionWorker").get()
-
     @After
     fun tearDown() {
         controller?.destroyAndSettle()
@@ -78,51 +88,118 @@ class RecentWidgetTest {
         MainActivity.httpClientFactory = ::httpClient
     }
 
-    /**
-     * What the widget was last drawn with. Robolectric keeps it but doesn't say, and Glance's list of songs is drawn by
-     * an adapter a test can't read, so each drawing is told by the views it hands the launcher.
-     */
-    private fun drawing(): RemoteViews? {
+    /** What widget [id] was last drawn with: Robolectric keeps it but doesn't say. */
+    private fun drawing(id: Int = WIDGET_ID): RemoteViews? {
         val infos = ShadowAppWidgetManager::class.java.getDeclaredField("widgetInfos").apply { isAccessible = true }.get(shadowOf(widgets))
-        val info = (infos as Map<*, *>)[WIDGET_ID] ?: return null
+        val info = (infos as Map<*, *>)[id] ?: return null
         return info.javaClass.getDeclaredField("lastRemoteViews").apply { isAccessible = true }.get(info) as RemoteViews?
     }
 
-    /** What the widget is drawn with once it's been the same for a while: Glance draws on threads of its own. */
-    private fun drawnUntil(done: (RemoteViews?) -> Boolean): RemoteViews? {
-        val until = System.currentTimeMillis() + TIMEOUT_MS
-        var last = drawing()
-        var since = System.currentTimeMillis()
-        while (System.currentTimeMillis() < until) {
-            passes(STEP_MS)
-            val now = drawing()
-            if (now !== last) since = System.currentTimeMillis()
-            last = now
-            if (done(now) && System.currentTimeMillis() - since >= STILL_MS) break
+    /**
+     * What [views] puts on the launcher's screen, at each size Glance drew and in each song of its list: its words, and
+     * its colors as numbers. A list is drawn by an adapter a test can't lay out, so they're read from what the views set,
+     * as the launcher would apply it.
+     */
+    private fun shown(views: RemoteViews?): List<String> {
+        val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Any, Boolean>())
+        val words = mutableListOf<String>()
+        fun read(value: Any?) {
+            if (value == null || !seen.add(value)) return
+            when (value) {
+                is CharSequence -> words += value.toString()
+                // A color is a number, as a day and a night one.
+                is Int -> words += "$value"
+                is Iterable<*> -> value.forEach(::read)
+                is Map<*, *> -> value.values.forEach(::read)
+                is Array<*> -> value.forEach(::read)
+                else -> if (value.javaClass.name.startsWith("android.widget.")) {
+                    generateSequence<Class<*>>(value.javaClass) { it.superclass }.flatMap { it.declaredFields.asSequence() }
+                        .filter { !java.lang.reflect.Modifier.isStatic(it.modifiers) && !it.type.isPrimitive }
+                        .forEach { read(it.apply { isAccessible = true }.get(value)) }
+                }
+            }
         }
-        return last
+        read(views)
+        return words
+    }
+
+    /** Waits until widget [id] shows what [wanted] looks for: Glance draws on threads of its own. */
+    private fun shows(what: String, id: Int = WIDGET_ID, wanted: (List<String>) -> Boolean) {
+        val until = System.currentTimeMillis() + TIMEOUT_MS
+        while (!wanted(shown(drawing(id))) && System.currentTimeMillis() < until) passes(STEP_MS)
+        assertTrue("$what: ${shown(drawing(id))}", wanted(shown(drawing(id))))
+    }
+
+    /** Learns Spotify's words, as Crosstune does once two artists' songs end with them, even with the app closed. */
+    private fun learnedSpotifysWords() = RecommendedWords(prefs()).run {
+        seen("Recommended for you", "Justice")
+        seen("Recommended for you", "Kavinsky")
+    }
+
+    /** Picks [palette] in the app, as Settings saves it. */
+    private fun picked(palette: Palette) = prefs().edit().putString(MainViewModel.KEY_PALETTE, palette.name).commit()
+
+    /** Whether [shown] wears [palette]'s own colors, the main one or its container's, by day or by night. */
+    private fun wears(shown: List<String>, palette: Palette) =
+        listOf(palette.light, palette.dark).flatMap { listOf(it.primary, it.container) }.any { "${it.toArgb()}" in shown }
+
+    /** Saves to Recent a song Spotify picked, as it was saved before Crosstune knew its words. */
+    private fun savedWithSpotifysWords() {
+        val name = MusicMetadata("Technologic", "Daft Punk • Recommended for you")
+        val song = MusicLinks.recognizedSong(name).url
+        HistoryStore(prefs()).add(HistoryEntry(MusicLink(null, ItemType.TRACK, song, song), name.copy(playedBy = MusicService.SPOTIFY.packageName)))
+    }
+
+    @Test
+    fun whileItsDrawnItFollowsRecent() {
+        // Glance keeps a widget's session a while once it's drawn, and the app's redraw then only composes it again.
+        savedWithSpotifysWords()
+        shows("Recent changed while drawn") { "Daft Punk • Recommended for you" in it }
+    }
+
+    @Test
+    fun whileItsDrawnItFollowsSpotifysWords() {
+        // Crosstune learns them as songs play, with the app closed, and only the widget's own session draws it then.
+        savedWithSpotifysWords()
+        shows("Recent changed while drawn") { "Daft Punk • Recommended for you" in it }
+        learnedSpotifysWords()
+        shows("drawn again once the words come off") { "Daft Punk" in it && it.none { word -> "Recommended for you" in word } }
+    }
+
+    @Test
+    fun whileItsDrawnItFollowsTheColor() {
+        shows("drawn in another color first") { !wears(it, Palette.OCEAN) }
+        picked(Palette.OCEAN)
+        shows("drawn again in the color picked") { wears(it, Palette.OCEAN) }
+    }
+
+    @Test
+    fun whileTheyreDrawnTheButtonsFollowTheColor() {
+        listOf(RecognizeWidgetReceiver(), LyricsWidgetReceiver()).forEachIndexed { index, receiver ->
+            placed(receiver, BUTTON_ID + index)
+            shows("drawn in another color first", BUTTON_ID + index) { !wears(it, Palette.FOREST) && it.isNotEmpty() }
+        }
+        picked(Palette.FOREST)
+        for (id in BUTTON_ID..BUTTON_ID + 1) shows("drawn again in the color picked", id) { wears(it, Palette.FOREST) }
     }
 
     @Test
     fun itsDrawnAgainOnceSpotifysWordsComeOff() {
-        val name = MusicMetadata("Technologic", "Daft Punk • Recommended for you")
-        val song = MusicLinks.recognizedSong(name).url
-        HistoryStore(prefs()).add(HistoryEntry(MusicLink(null, ItemType.TRACK, song, song), name.copy(playedBy = MusicService.SPOTIFY.packageName)))
+        // Long after it was drawn, as when the app opens hours later: only the app draws it.
+        WorkManager.getInstance(app).cancelAllWork().result.get()
+        passes(STEP_MS)
+        savedWithSpotifysWords()
         controller = Robolectric.buildActivity(MainActivity::class.java, Intent(app, MainActivity::class.java)).setup()
-        // Drawn once placed, and as the app opens, then left as it is.
-        val first = drawnUntil { it != null }
-        assertNotNull("drawn", first)
-        RecommendedWords(prefs()).run {
-            seen("Recommended for you", "Justice")
-            seen("Recommended for you", "Kavinsky")
-        }
-        assertNotSame("drawn again once the words come off", first, drawnUntil { it !== first })
+        shows("drawn as the app opens") { "Daft Punk • Recommended for you" in it }
+        learnedSpotifysWords()
+        shows("drawn again once the words come off") { "Daft Punk" in it && it.none { word -> "Recommended for you" in word } }
     }
 
     private companion object {
         const val WIDGET_ID = 7
+        /** The buttons' widgets, one after the other. */
+        const val BUTTON_ID = 8
         const val TIMEOUT_MS = 10_000L
-        const val STILL_MS = 1_000L
         const val STEP_MS = 50L
     }
 }
