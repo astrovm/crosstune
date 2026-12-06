@@ -54,6 +54,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
@@ -62,6 +63,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.assertIsDisplayed
 import org.robolectric.RuntimeEnvironment
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
@@ -1349,6 +1351,29 @@ class TvTest {
         address.assertIsFocused()
         pressOnFocused(Key.DirectionUp)
         nameField().assertIsFocused()
+    }
+
+    /** Where the cursor is in a field. */
+    private fun SemanticsNodeInteraction.cursor(): TextRange = fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+
+    @Test
+    fun onATvUpOrDownTakesTheRemoteOneStepAndLeavesTheFieldItLeftAsItWas() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        val address = composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label)))
+        nameField().performTextInput("Words")
+        nameField().performTextInputSelection(TextRange(0))
+        nameField().assertIsFocused()
+        // Under Name are Address and then the buttons: one press is one step, to Address, and Name's cursor stays put.
+        pressOnFocused(Key.DirectionDown)
+        address.assertIsFocused()
+        assertEquals(TextRange(0), nameField().cursor())
+        // Over Address are Name and then Back: one press is one step, back to Name, and Address's cursor stays put.
+        val end = address.cursor()
+        pressOnFocused(Key.DirectionUp)
+        nameField().assertIsFocused()
+        assertEquals(end, address.cursor())
     }
 
     /** A press of [keyCode] from a remote's D-pad, as Android sends it, rather than from a keyboard. */
