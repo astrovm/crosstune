@@ -112,7 +112,7 @@
     ],
     [
       "p",
-      "歌曲的标题和艺人会发送到 LRCLIB、YouTube Music、网易云音乐、Letras 和 Genius 来查找歌词，发送到 Ultimate Guitar、Cifra Club、LaCuerda、U-FRET、J-Total 和 ChordWiki 来查找和弦，发送到 Apple 来查找翻唱歌曲的原曲，发送到 UtaTen 来获取日语歌曲的读音。你翻译的行会发送到 Google Translate 或 MyMemory，你查词的词语会发送到它们或 Wiktionary。已经是你的语言的歌词不会被发送。读音在你的手机上生成。ChordWiki 会在隐藏的浏览器页面中打开，该页面会运行脚本，可以在应用的浏览器存储中保存 Cookie，也可能连接 Cloudflare 和 Google。来自 Maven Central 的日语词典只在不按流量计费的网络下下载一次，来自 Hugging Face 的语音模型会在不按流量计费的网络下，或在你主动请求时通过按流量计费的网络下载一次。"
+      "歌曲的标题和艺人会发送到 LRCLIB、YouTube Music、网易云音乐、Letras 和 Genius 来查找歌词，发送到 Ultimate Guitar、Cifra Club、LaCuerda、U-FRET、J-Total 和 ChordWiki 来查找和弦，发送到 Apple 来查找翻唱歌曲的原曲，发送到 UtaTen 来获取日语歌曲的读音。你翻译的行会发送到 Google Translate 或 MyMemory，你查词的词语会发送到它们或 Wiktionary。登录 ChatGPT 后，你查的词会和它所在的行一起发送到 OpenAI。未使用 ChatGPT，或其回答为空或失败时，应用词典里有、且读音与显示的读音相同的日语词，会改为把该读音的英文词义发送给翻译服务，其他词照旧发送。这取决于你翻译成的语言，而不是应用的语言：翻译成英语时这个词不会发送给翻译服务，翻译成日语时照旧发送。已经是你的语言的歌词不会被发送。读音在你的手机上生成。ChordWiki 会在隐藏的浏览器页面中打开，该页面会运行脚本，可以在应用的浏览器存储中保存 Cookie，也可能连接 Cloudflare 和 Google。来自 Maven Central 的日语词典只在不按流量计费的网络下下载一次，来自 Hugging Face 的语音模型会在不按流量计费的网络下，或在你主动请求时通过按流量计费的网络下载一次。"
     ],
     [
       "h2",

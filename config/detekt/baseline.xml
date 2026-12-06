@@ -16,7 +16,6 @@
     <ID>ComplexCondition:MainViewModel.kt$MainViewModel$pendingOpen &amp;&amp; uiState.selectedDestination == null &amp;&amp; !opensWhole &amp;&amp; uiState.result?.type == ItemType.PLAYLIST &amp;&amp; uiState.result?.tracks.orEmpty().isNotEmpty()</ID>
     <ID>ComplexCondition:MainViewModel.kt$MainViewModel$playing != null &amp;&amp; playing.clock.playing &amp;&amp; (lines || learnsGap(playing)) &amp;&amp; !calibrationAttempted &amp;&amp; mayCalibrate()</ID>
     <ID>ComplexCondition:MainViewModel.kt$MainViewModel$playing?.video == true &amp;&amp; appLeadMs == null &amp;&amp; !calibrationAttempted &amp;&amp; syncPoints.isEmpty()</ID>
-    <ID>ComplexCondition:MainViewModel.kt$MainViewModel$prepared != null &amp;&amp; prepared.url.forSharing() == url &amp;&amp; !prepared.exact &amp;&amp; prepared.matchingEnabled &amp;&amp; service != null &amp;&amp; canBeMissing(service, entry.metadata)</ID>
     <ID>ComplexCondition:MainViewModel.kt$MainViewModel$syncPoints.isEmpty() &amp;&amp; (hand == null || hand.lineMs == line.timeMs) &amp;&amp; moveGap(song, point.songMs - point.lineMs, line.timeMs)</ID>
     <ID>ComplexCondition:MainViewModel.kt$MainViewModel$timedByHand &amp;&amp; (syncPoints.isNotEmpty() || handGap != null) &amp;&amp; autoReports.allowed == true</ID>
     <ID>ComplexCondition:MainViewModel.kt$MainViewModel$worked &amp;&amp; follow &amp;&amp; playback?.hasAccess() != true &amp;&amp; waits++ &lt; FOLLOW_WAITS</ID>
@@ -36,7 +35,6 @@
     <ID>CyclomaticComplexMethod:CrosstuneScreen.kt$@Composable private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenActions, onMainButtonShown: (Boolean) -&gt; Unit = {})</ID>
     <ID>CyclomaticComplexMethod:ExactMatcher.kt$ExactMatcher$private suspend fun findOnAudiomack(metadata: MusicMetadata): String?</ID>
     <ID>CyclomaticComplexMethod:ExactMatcher.kt$ExactMatcher$private suspend fun findOnYouTubeMusic(metadata: MusicMetadata, watchUrl: String, loosely: Boolean): Answer</ID>
-    <ID>CyclomaticComplexMethod:ExactMatcher.kt$ExactMatcher$private suspend fun lookUp(target: MusicService, metadata: MusicMetadata, loosely: Boolean = false, retrying: Boolean = false): Match</ID>
     <ID>CyclomaticComplexMethod:FixCenter.kt$@Composable internal fun fixSteps(need: Need, state: UiState, actions: ScreenActions): List&lt;FixStep&gt;</ID>
     <ID>CyclomaticComplexMethod:FloatingLyrics.kt$@Composable internal fun FloatingLyrics(state: UiState, modifier: Modifier)</ID>
     <ID>CyclomaticComplexMethod:LinkResolver.kt$LinkResolver$private suspend fun resolveLink(link: MusicLink): Resolution</ID>
