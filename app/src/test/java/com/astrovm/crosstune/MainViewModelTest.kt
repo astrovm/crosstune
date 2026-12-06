@@ -4926,6 +4926,23 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aLockAndUnlockDuringTheAdsBeforeASpotifySongBringsNothingBack() {
+        val playback = FakePlayback().apply { access = true }
+        val model = playTappedInSpotify(playback)
+        playback.playsAd = MusicService.SPOTIFY.packageName
+        pass(START_SONG_MS + 1_000)
+        until("waiting out the ad") { !model.uiState.playingResult }
+        playback.unlocked = false
+        playback.unlocked = true
+        playback.playsAd = null
+        playback.playing.value = spotifyFollowed()
+        playsOn()
+        idle()
+        assertEquals(0, playback.cameBack)
+        assertNotNull(model.uiState.player)
+    }
+
+    @Test
     fun aSongPausedJustAfterItStartsAfterAPlayTapIsStillComeBackTo() {
         val playback = FakePlayback().apply { access = true }
         val model = playTappedInSpotify(playback)

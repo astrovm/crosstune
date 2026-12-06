@@ -831,6 +831,20 @@ class PlayQueueTest {
 
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
+    fun aLockAndUnlockDuringTheAdsBeforeALaterSongBringsNothingBack() {
+        spotifyOnSecond()
+        phone.playsAd = spotify
+        time.advanceTimeBy(MainViewModel.LOAD_SONG_MS + 1_000)
+        phone.unlocked = false
+        phone.unlocked = true
+        phone.playsAd = null
+        spotifyPlays("Song 2", 5)
+        playsOn()
+        assertEquals(0, phone.cameBack)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun aSongThatNeverComesEndsTheWaitForItWithOrWithoutAds() {
         spotifyOnSecond()
         // Nothing played meanwhile: given up on 13 s after the open, so a song that starts just after 12 s can't play on in

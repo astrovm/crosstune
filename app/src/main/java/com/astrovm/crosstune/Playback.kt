@@ -312,6 +312,9 @@ internal interface PlaybackSource {
     /** Whether the phone is in use, its screen on and unlocked, so an app [openSong] opens comes to the front now. */
     fun unlocked(): Boolean
 
+    /** A number that changes when the phone locks, even if it is already unlocked again when asked. */
+    fun lockCount(): Long
+
     /** Whether the phone has no PIN, pattern or password, so its screen turned on is all it takes to use it. */
     fun lockless(): Boolean
 
@@ -1128,6 +1131,10 @@ internal class MediaSessionPlayback(
 
     override fun unlocked(): Boolean = context.getSystemService(PowerManager::class.java).isInteractive &&
         !context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    private val phoneLocks by lazy { PhoneLocks.shared(context) }
+
+    override fun lockCount(): Long = phoneLocks.count()
 
     override fun lockless(): Boolean = !context.getSystemService(KeyguardManager::class.java).isDeviceSecure
 

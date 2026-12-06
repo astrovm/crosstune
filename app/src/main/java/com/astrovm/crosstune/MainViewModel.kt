@@ -195,14 +195,13 @@ internal class MainViewModel(
         }
     }
 
-    private suspend fun playOn(source: PlaybackSource, song: MusicMetadata, app: String?, session: Int?, needsUnlockedPhone: Boolean = false) {
-        fun unlocked() = !needsUnlockedPhone || source.unlocked()
-        if (!unlocked() || source.resume(song, app, session) || !unlocked()) return
+    private suspend fun playOn(source: PlaybackSource, song: MusicMetadata, app: String?, session: Int?, mayPlay: () -> Boolean = { true }) {
+        if (!mayPlay() || source.resume(song, app, session) || !mayPlay()) return
         if (uiState.canFloatOverApps) {
             hearUnderCover()
             uiState = uiState.copy(coveringApp = true)
         }
-        if (!source.bringToFront(song, app, session, ::unlocked)) uncover()
+        if (!source.bringToFront(song, app, session, mayPlay)) uncover()
     }
 
 
@@ -2202,13 +2201,15 @@ internal class MainViewModel(
         adJob?.cancel()
         val source = playback?.takeIf { it.hasAccess() }
         if (asked && (source == null || playsAsAsked(source, song, app, link, exact))) return true
-        val back = source?.takeIf { exact && app != null && openWatched(it, song, app, link) } ?: return false.also { closePlayer() }
+        if (source == null || !exact || app == null) return false.also { closePlayer() }
+        val mayComeBack = source.unlockGuard()
+        if (!openWatched(source, song, app, link)) return false.also { closePlayer() }
         // Kept as the wait after the ads is, so closing the player meanwhile, with Back or another link, ends this one too.
-        val (seen, busy) = coroutineScope { asyncKept({ adJob = it }) { seenPlayingOrBusy(back, song, app, link) }.await() }
-        if (!busy) return true.also { leftOrNot(back, seen, song, list) }
+        val (seen, busy) = coroutineScope { asyncKept({ adJob = it }) { seenPlayingOrBusy(source, song, app, link) }.await() }
+        if (!busy) return true.also { leftOrNot(source, seen, song, list, mayComeBack) }
         // Still on something else, as the ads YouTube without Premium plays first, it's left there, or covered, until the
         // song's on: left during an ad, it might stop, and that's no song to see stop and bring it back for.
-        viewModelScope.launchKept({ adJob = it }) { leftOrNot(back, seenPlaying(back, song, app, link, mustPlay = true, withinMs = ADS_MS), song, list) }
+        viewModelScope.launchKept({ adJob = it }) { leftOrNot(source, seenPlaying(source, song, app, link, mustPlay = true, withinMs = ADS_MS), song, list, mayComeBack) }
         return true
     }
 
@@ -2219,7 +2220,7 @@ internal class MainViewModel(
      * Left once it plays [song], not once it shows it: YouTube Music, left before it starts, never does. Never [seen]
      * playing, as Apple Music signed out, it stays in front, where it says why, and the player and a [list] to play on go.
      */
-    private fun leftOrNot(back: PlaybackSource, seen: Seen?, song: MusicMetadata, list: Boolean) {
+    private fun leftOrNot(back: PlaybackSource, seen: Seen?, song: MusicMetadata, list: Boolean, mayComeBack: () -> Boolean) {
         if (seen == null) {
             // Out from under the cover, which would hide why.
             uncover()
@@ -2228,7 +2229,7 @@ internal class MainViewModel(
             return
         }
         // Locked meanwhile, nobody's looking any more, as for a list's later song.
-        if (!back.unlocked()) return
+        if (!mayComeBack()) return
         back.comesBack()
         seen.following?.let { watchLeft(song, it.appPackage, it.session) }
     }
@@ -2332,6 +2333,7 @@ internal class MainViewModel(
         leftJob?.cancel()
         val source = playback ?: return
         if (uiState.coveringApp) return
+        val mayPlay = source.unlockGuard()
         viewModelScope.launchKept({ leftJob = it }) {
             // The player can follow the song elsewhere after a session goes away. This watch cannot.
             val states = source.follow(song, app, session)
@@ -2347,7 +2349,7 @@ internal class MainViewModel(
             states.cancel()
             if (stopped) {
                 qobuzNumbers?.off()
-                playOn(source, song, app, session, needsUnlockedPhone = true)
+                playOn(source, song, app, session, mayPlay)
             }
         }
     }

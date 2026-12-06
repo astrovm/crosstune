@@ -1114,11 +1114,22 @@ class TvPlayTest {
         assertEquals(PlaybackState.ACTION_PLAY, foregroundPlayAfterLock(automatic = false))
     }
 
-    private fun foregroundPlayAfterLock(automatic: Boolean): Long {
+    @Test
+    fun onAPhoneAutomaticPlayIsNotSentIfThePhoneLocksAndUnlocksWhileTheAppComesForward() {
+        assertEquals(0L, foregroundPlayAfterLock(automatic = true, unlockAgain = true))
+    }
+
+    @Test
+    fun onAPhoneTheUsersPlayStillWorksAfterALockAndUnlockWhileTheAppComesForward() {
+        assertEquals(PlaybackState.ACTION_PLAY, foregroundPlayAfterLock(automatic = false, unlockAgain = true))
+    }
+
+    private fun foregroundPlayAfterLock(automatic: Boolean, unlockAgain: Boolean = false): Long {
         val media = MediaSessionPlayback(app)
         MainActivity.playbackFactory = {
             object : PlaybackSource by playback {
                 override fun unlocked() = media.unlocked()
+                override fun lockCount() = media.lockCount()
 
                 override suspend fun bringToFront(song: MusicMetadata, app: String?, session: Int?, mayPlay: () -> Boolean) =
                     media.bringToFront(song, app, session, mayPlay)
@@ -1153,6 +1164,13 @@ class TvPlayTest {
             val controls = shadowOf(music.transportControls)
             assertEquals(0L, controls.lastPerformedAction)
             lock.setKeyguardLocked(true)
+            if (unlockAgain) {
+                app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+                idleFor(0)
+                lock.setKeyguardLocked(false)
+                app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+                idleFor(0)
+            }
             // The app reports its paused song once it comes to the front.
             shadowOf(music).executeOnPlaybackStateChanged(paused)
             waitUntil { shadowOf(music).getCallbacks().isEmpty() }
@@ -1175,6 +1193,19 @@ class TvPlayTest {
         idleFor(0)
         assertEquals(1, playback.resumeAttempts)
         assertTrue(playback.broughtToFront.isEmpty())
+    }
+
+    @Test
+    fun onAPhoneTheWatchForAnAppsStopDoesNotPlayAfterALockAndUnlock() {
+        cameBackOverItLoading()
+        playback.unlocked = false
+        playback.unlocked = true
+        playback.playing.value = ytMusicAt(800, playing = true)
+        composeRule.waitForIdle()
+        playback.playing.value = ytMusicAt(1_200, playing = false)
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(0, playback.resumeAttempts)
     }
 
     @Test

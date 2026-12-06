@@ -15,6 +15,7 @@ import android.content.pm.ApplicationInfo
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.media.AudioManager
@@ -1324,6 +1325,47 @@ class PlaybackTest {
         shadowOf(app.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(false)
         shadowOf(app.getSystemService(PowerManager::class.java)).turnScreenOn(false)
         assertFalse(playback.unlocked())
+    }
+
+    @Test
+    @Config(sdk = [26, 36])
+    fun aScreenOffEventInvalidatesAWaitAcrossPlaybackSourcesButNotTheNextWait() {
+        val mayPlay = playback.unlockGuard()
+        val other = MediaSessionPlayback(app)
+        assertTrue(mayPlay())
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1L, other.lockCount())
+        assertFalse(mayPlay())
+        assertTrue(other.unlockGuard()())
+    }
+
+    @Test
+    fun dismissingTheLockScreenInvalidatesAnEarlierWaitEvenWithoutAScreenOffEvent() {
+        val mayPlay = playback.unlockGuard()
+        val lock = shadowOf(app.getSystemService(KeyguardManager::class.java))
+        lock.setKeyguardLocked(true)
+        val startedLocked = playback.unlockGuard()
+        assertFalse(mayPlay())
+        lock.setKeyguardLocked(false)
+        assertFalse(startedLocked())
+        app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1L, playback.lockCount())
+        assertFalse(mayPlay())
+        assertTrue(playback.unlockGuard()())
+    }
+
+    @Test
+    fun aTvStillChecksWhetherItIsInteractiveButDoesNotRecordLockEvents() {
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
+        val mayPlay = playback.unlockGuard()
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(mayPlay())
+        shadowOf(app.getSystemService(PowerManager::class.java)).turnScreenOn(false)
+        assertFalse(mayPlay())
     }
 
     @Test

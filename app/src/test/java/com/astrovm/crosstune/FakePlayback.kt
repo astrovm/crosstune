@@ -364,8 +364,16 @@ internal class FakePlayback : PlaybackSource {
 
     /** Whether the phone's screen is on and unlocked. */
     var unlocked = true
+        set(value) {
+            if (field && !value) locks++
+            field = value
+        }
+
+    private var locks = 0L
 
     override fun unlocked() = unlocked
+
+    override fun lockCount() = locks
 
     /** Whether the phone has no PIN, pattern or password. */
     var lockless = false

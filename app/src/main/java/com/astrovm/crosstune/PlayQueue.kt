@@ -266,7 +266,8 @@ internal class PlayQueue(
      * paused, so the list waits.
      */
     private suspend fun openSong(queue: Playing, song: MusicMetadata, link: String) {
-        val inUse = playback.unlocked()
+        val mayComeBack = playback.unlockGuard()
+        val inUse = mayComeBack()
         val woken = !inUse && wakes() && playback.lockless()
         if (woken) playback.wakeScreen()
         if (!inUse && !woken) playback.plays(queue.app).first()?.let { playback.playPause(it.song, play = false) }
@@ -284,7 +285,7 @@ internal class PlayQueue(
                 }
             }
             // Locked meanwhile, nobody's looking any more.
-            if (plays != null && playback.unlocked()) playback.comesBack()
+            if (plays != null && mayComeBack()) playback.comesBack()
         }
     }
 
