@@ -331,28 +331,30 @@ internal object SongNames {
             .map { name -> normalize(name.replace(leadingArticle, "")) }.filter { it.isNotEmpty() }.toSet()
 
     /**
-     * As [artists], but [whole], where [credit] holds it, is one name, separators and all: "AC/DC & Guest" is an "AC/DC"
-     * and a "Guest", not an "AC" and a "DC", once a service is known to credit "AC/DC" whole (Issue #1474). Where it
-     * holds none of it, or there's none, it's as [artists].
+     * As [artists], but [whole], where [credit] holds it, is one name, separators and all: "AC / DC & Guest" is an
+     * "AC/DC" and a "Guest", not an "AC" and a "DC", once a service is known to credit "AC/DC" whole (Issue #1474). It's
+     * found as [wholeArtist] compares names, as the matcher found it whole, and only from one name's start to another's
+     * end: "MAC/DC" holds no "AC/DC". Where it holds none of it, or there's none, it's as [artists].
      */
     fun artists(credit: String, whole: String?): Set<String> {
-        val name = whole?.trim().orEmpty()
-        val spans = if (name.isEmpty()) emptyList() else spansOf(credit, name)
-        if (spans.isEmpty()) return artists(credit)
-        val cuts = artistSeparator.matchesIn(credit).map { it.range }.filterNot { cut -> spans.any { cut.first >= it.first && cut.last <= it.last } }.toList()
+        val name = wholeArtist(whole.orEmpty())
+        if (name.isEmpty()) return artists(credit)
+        val cuts = artistSeparator.matchesIn(credit).map { it.range }.toList()
+        // Where each name between the separators starts, and where it ends.
         val starts = listOf(0) + cuts.map { it.last + 1 }
-        val names = starts.mapIndexed { index, start -> credit.substring(start, cuts.getOrNull(index)?.first ?: credit.length).trim() }
-        return (names.flatMap { if (it.equals(name, ignoreCase = true)) listOf(it) else it.split(conjunction) } + credit)
-            .map(::artistName).filter { it.isNotEmpty() }.toSet()
+        val ends = cuts.map { it.first } + credit.length
+        val names = mutableListOf<String>()
+        var at = 0
+        while (at < starts.size) {
+            // The fewest names from here that together are all of it.
+            val last = (at until starts.size).firstOrNull { wholeArtist(credit.substring(starts[at], ends[it])) == name }
+            names += if (last == null) credit.substring(starts[at], ends[at]).trim().split(conjunction) else listOf(credit.substring(starts[at], ends[last]))
+            at = (last ?: at) + 1
+        }
+        return (names + credit).map(::artistName).filter { it.isNotEmpty() }.toSet()
     }
 
-    /** Each place [credit] holds [name], whatever its case. */
-    private fun spansOf(credit: String, name: String): List<IntRange> =
-        generateSequence(credit.indexOf(name, ignoreCase = true).takeIf { it >= 0 }) { at ->
-            credit.indexOf(name, at + name.length, ignoreCase = true).takeIf { it >= 0 }
-        }.map { it until it + name.length }.toList()
-
-    /** All of [credit] as one name, as [artists] reads the whole credit. */
+    /** All of [credit] as one name, as [artists] reads the whole credit, whatever accents, case or spaces write it. */
     fun wholeArtist(credit: String): String = artistName(credit)
 
     /** Each name in a credit, split on the separators services use between them. */

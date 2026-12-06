@@ -4521,6 +4521,23 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aCreditHoldingTheWholeNameIsReadAsTheRuleIsSwitchedOn() {
+        // A row by "AC/DC" switches the rule on for a link credited "ÁC/DC", as the matcher folds accents, case and spaces:
+        // so a row by "AC/DC & Guest", or by "AC / DC & Guest" for "AC/DC", holds all of it, and the first opens, as on main.
+        fun apple(guest: String) =
+            respond(
+                """{"results":[
+                    {"trackName":"Song","artistName":"$guest","trackTimeMillis":180000,"trackViewUrl":"https://music.apple.com/guest"},
+                    {"trackName":"Song","artistName":"AC/DC","trackTimeMillis":180000,"trackViewUrl":"https://music.apple.com/band"}
+                ]}"""
+            )
+        apple("AC/DC & Guest")
+        assertEquals("https://music.apple.com/guest", find(MusicService.APPLE_MUSIC, MusicMetadata("Song", "ÁC/DC", lengthMs = 180_000)))
+        apple("AC / DC & Guest")
+        assertEquals("https://music.apple.com/guest", find(MusicService.APPLE_MUSIC, MusicMetadata("Song", "AC/DC", lengthMs = 180_000)))
+    }
+
+    @Test
     fun titleTagsAreIgnoredInEveryFormAndCase() {
         assertEquals(video, findsVideo("Song - REMASTERED 2012", "Band", "Song", "Band"))
         assertEquals(video, findsVideo("Song (Remastered)", "Band", "Song", "Band"))

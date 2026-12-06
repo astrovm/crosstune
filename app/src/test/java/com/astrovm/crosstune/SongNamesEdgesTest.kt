@@ -347,6 +347,19 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    fun aNameKnownWholeIsFoundAsTheRuleComparesNames() {
+        // As [SongNames.wholeArtist] compares them, whatever the accents, case and spaces: the rule's switch and its reading
+        // agree on what all of the credit is.
+        assertEquals(setOf("acdc", "guest", "acdcguest"), SongNames.artists("AC/DC & Guest", "ÁC/DC"))
+        assertEquals(setOf("acdc", "guest", "acdcguest"), SongNames.artists("AC / DC & Guest", "AC/DC"))
+        assertEquals(setOf("acdc", "guest", "acdcguest"), SongNames.artists("The AC/DC & Guest", "AC/DC"))
+        assertEquals(setOf("guest", "acdc", "guesttheacdc"), SongNames.artists("Guest, The AC/DC", "AC/DC"))
+        // Only on a name's bounds: "MAC/DC" holds "AC/DC" in its letters, but is another name.
+        assertEquals(SongNames.artists("MAC/DC & Guest"), SongNames.artists("MAC/DC & Guest", "AC/DC"))
+        assertEquals(SongNames.artists("AC/DCX & Guest"), SongNames.artists("AC/DCX & Guest", "AC/DC"))
+    }
+
+    @Test
     fun aCreditsGuestIsCutAfterANumberToo() {
         assertEquals("Fake Band 9", SongNames.withoutGuests("Fake Band 9 feat. Corvo"))
         assertEquals("Fake Band 9", SongNames.withoutGuests("Fake Band 9 ft. Corvo"))
