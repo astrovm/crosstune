@@ -24,6 +24,7 @@ import com.astrovm.crosstune.ui.theme.LightColorScheme
 import com.astrovm.crosstune.ui.theme.Palette
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -230,6 +231,26 @@ class CrosstuneWidgetTest {
         assertNotNull(first.single().cover)
         assertEquals(first, again)
         assertEquals(first.hashCode(), again.hashCode())
+    }
+
+    @Test
+    fun aNewPictureAtTheSameAddressIsANewCover() = runBlocking {
+        // A YouTube video's thumbnail keeps its address when it changes.
+        val cover = "https://i.ytimg.com/vi/video/mqdefault.jpg"
+        fun pictured(color: Int) = File(app.cacheDir, "artwork").apply { mkdirs() }.resolve(sha256(cover)).outputStream().use {
+            Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        HistoryStore(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+            .add(HistoryEntry(MusicLink(MusicService.YOUTUBE_MUSIC, ItemType.TRACK, "video", "https://music.youtube.com/watch?v=video"), MusicMetadata("Track", "Band", artworkUrl = cover)))
+        pictured(android.graphics.Color.RED)
+        val first = CrosstuneWidget.widgetSongs(app)
+        pictured(android.graphics.Color.BLUE)
+        val changed = CrosstuneWidget.widgetSongs(app)
+
+        assertNotEquals(first, changed)
+        // Covers are known by address first, as their hash is, so the same picture elsewhere is another.
+        val picture = checkNotNull(changed.single().cover).bitmap
+        assertNotEquals(WidgetCover(cover, picture), WidgetCover("https://i.ytimg.com/vi/other/mqdefault.jpg", picture))
     }
 
     @Test
