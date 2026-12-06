@@ -511,6 +511,10 @@ class MainActivity : ComponentActivity() {
                 .also { qobuzNumbers = app to it }
         }
 
+        /** Draws the Recent widget again; a test counts it, as Robolectric has no launcher to draw it in. */
+        @VisibleForTesting
+        internal var redrawRecentWidget: suspend (Context) -> Unit = { CrosstuneWidget().updateAll(it) }
+
         /** Whether a song's lyrics are looked up as its card shows; off where a test counts what's asked. */
         @VisibleForTesting
         internal var lookAheadLyrics: Boolean = true
@@ -657,12 +661,21 @@ class MainActivity : ComponentActivity() {
                 }
                     .filterNotNull()
                     .distinctUntilChanged()
-                    .collectLatest { (recent, entries, app) ->
-                        shortcuts.update(recent, entries, app)
-                        // The widget shows Recent too, drawn again even once Crosstune closes, e.g.
-                        // right after opening a link shared from another app.
-                        widgetUpdates.launch { CrosstuneWidget().updateAll(applicationContext) }
-                    }
+                    .collectLatest { (recent, entries, app) -> shortcuts.update(recent, entries, app) }
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // The widget shows all of Recent, drawn again even once Crosstune closes, e.g. right after opening a
+                // link shared from another app, or once a song far down is named again (Issue #1415).
+                snapshotFlow {
+                    val state = viewModel.uiState
+                    if (!state.systemStateKnown) return@snapshotFlow null
+                    state.history.map { it.copy(destinationLinks = emptyMap()) }
+                }
+                    .filterNotNull()
+                    .distinctUntilChanged()
+                    .collectLatest { widgetUpdates.launch { redrawRecentWidget(applicationContext) } }
             }
         }
         lifecycleScope.launch {

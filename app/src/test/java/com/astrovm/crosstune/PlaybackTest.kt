@@ -170,18 +170,44 @@ class PlaybackTest {
     fun aSongSpotifyRecommendsIsByItsArtistAlone() {
         allow()
         sounding()
-        spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
+        val music = spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
         val heard = (playback.whatPlays() as WhatPlays.Named).song.metadata
         assertEquals("Technologic" to "Daft Punk", heard.title to heard.artist)
         assertEquals("Daft Punk", playback.nowPlaying()?.metadata?.artist)
         assertEquals("Daft Punk", runBlocking { playback.plays("com.spotify.music").first() }?.song?.artist)
         // What's saved and looked up is the song Crosstune follows, by its artist alone.
         assertNotNull(followed(MusicMetadata("Technologic", "Daft Punk")).last())
-        // Spotify's own words are kept, for Recent to take them off songs saved with them (Issue #1415).
-        assertEquals("Recommended for you", recommendedWords())
+        // Spotify's own words are kept, for Recent to take them off songs saved with them (Issue #1415). After one
+        // artist only, they could be a name's second half, from a mark left on from the song before (Issue #1410).
+        assertEquals(setOf("Recommended for you"), heardWords())
+        assertEquals(emptySet<String>(), recommendedWords().known())
+        // After a second artist, they're Spotify's.
+        says(music, "Justice • Recommended for you", "Justice")
+        assertEquals("Justice", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+        assertEquals(setOf("Recommended for you"), recommendedWords().known())
     }
 
-    private fun recommendedWords() = RecommendedWords(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)).last()
+    @Test
+    fun aMarkLeftOnFromTheSongBeforeTeachesNoName() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
+        (playback.whatPlays() as WhatPlays.Named).song.metadata
+        says(music, "Justice • Recommended for you", "Justice")
+        (playback.whatPlays() as WhatPlays.Named).song.metadata
+        // Spotify goes on to a song it wasn't asked to pick by an artist with a "•" in the name, and says the new song
+        // before it takes the mark off (Issue #1410): the name's second half is cut once, but never believed.
+        says(music, "Kira • Lumen", "Kira")
+        assertEquals("Kira", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
+        assertEquals(setOf("Recommended for you"), recommendedWords().known())
+        assertEquals(setOf("Lumen"), heardWords())
+    }
+
+    private fun recommendedWords() = RecommendedWords(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+
+    /** The words Spotify said after one artist only, as kept. */
+    private fun heardWords(): Set<String> = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        .getString(RecommendedWords.KEY, null)?.let { org.json.JSONObject(it).getJSONObject("heard").keys().asSequence().toSet() }.orEmpty()
 
     @Test
     fun aSongSpotifyRecommendsKeepsAllItsArtists() {
@@ -191,7 +217,7 @@ class PlaybackTest {
         // One whose first artist isn't keeps the words (Issue #1405).
         spotifyRecommends("Daft Punk, Pharrell Williams • Te recomendamos esto", "Daft Punk")
         assertEquals("Daft Punk, Pharrell Williams", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
-        assertEquals("Te recomendamos esto", recommendedWords())
+        assertEquals(setOf("Te recomendamos esto"), heardWords())
     }
 
     @Test
@@ -210,7 +236,7 @@ class PlaybackTest {
         says(music, "Kira • Lumen", "Kira", recommended = null)
         assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
         // Nothing was cut, so there are no words of Spotify's to keep.
-        assertNull(recommendedWords())
+        assertEquals(emptySet<String>(), heardWords())
     }
 
     @Test
@@ -219,7 +245,7 @@ class PlaybackTest {
         sounding()
         spotifyRecommends("Kira • Lumen • Recommended for you", "Kira")
         assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.metadata.artist)
-        assertEquals("Recommended for you", recommendedWords())
+        assertEquals(setOf("Recommended for you"), heardWords())
     }
 
     @Test

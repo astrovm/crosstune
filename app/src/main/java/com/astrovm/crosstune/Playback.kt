@@ -433,7 +433,7 @@ internal class MediaSessionPlayback(
         if (!recommended || alone == null) return artist
         val cut = artist.substringBeforeLast(RECOMMENDED_AFTER, "").takeIf { it.startsWith(alone) } ?: return artist
         // The words are Spotify's own, in the phone's language: Recent takes the same off songs saved before (Issue #1415).
-        recommendedWords.seen(artist.substringAfterLast(RECOMMENDED_AFTER))
+        recommendedWords.seen(artist.substringAfterLast(RECOMMENDED_AFTER), alone)
         return cut
     }
 
@@ -1657,7 +1657,7 @@ private const val SAME_CLOCK_NOTE_MS = 20L
 private const val RECOMMENDATION = "com.spotify.music.extra.IS_RECOMMENDATION"
 
 /** What Spotify puts between who sings a song it picked and the words that say so. */
-internal const val RECOMMENDED_AFTER = " • "
+private const val RECOMMENDED_AFTER = " • "
 
 /** Longer than any free YouTube Music ad: the longest seen was 2:14. */
 internal const val LONGEST_AD_MS = 150_000L

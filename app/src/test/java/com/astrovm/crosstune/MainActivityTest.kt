@@ -84,6 +84,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
@@ -159,6 +160,7 @@ class MainActivityTest {
         MainActivity.lyricsBusyPauseMs = LYRICS_BUSY_PAUSE_MS
         MainActivity.musicBrainzGapMs = MusicBrainz.ASK_GAP_MS
         MainActivity.lookAheadLyrics = true
+        MainActivity.redrawRecentWidget = { CrosstuneWidget().updateAll(it) }
         MainActivity.shellFactory = { listOf(ShizukuShell(), RootShell()) }
         MainActivity.checksForUpdates = ::looksForUpdates
         MainActivity.connectionFactory = ::AndroidConnection
@@ -4129,32 +4131,50 @@ class MainActivityTest {
     }
 
     @Test
-    fun aSongSpotifyPickedSavedWithItsWordsIsLookedUpByItsArtistAlone() {
+    fun aSongSpotifyPickedSavedWithItsWordsIsLookedUpByItsArtistAloneOnceTheWordsAreLearned() {
         // As a build before PR #1406 saved a song Spotify picked by itself (Issue #1415): Spotify's words after the
-        // artist, and a YouTube Music link found by that name.
+        // artist, and a YouTube Music link found by that name. Songs saved since sit above it.
         val url = "https://www.google.com/search?q=Technologic%20by%20Daft%20Punk%20%E2%80%A2%20Recommended%20for%20you#length=284000"
+        val newer = (1..3).joinToString(",") { n ->
+            val song = "https://www.google.com/search?q=Song%20$n%20by%20Band%20$n"
+            """{"service":"RECOGNIZED_SONG","type":"TRACK","id":"$song","url":"$song","title":"Song $n","artist":"Band $n"}"""
+        }
         prefs().edit().putString(
             HistoryStore.KEY_HISTORY,
-            """[{"service":"RECOGNIZED_SONG","type":"TRACK","id":"$url","url":"$url","title":"Technologic",
+            """[$newer,{"service":"RECOGNIZED_SONG","type":"TRACK","id":"$url","url":"$url","title":"Technologic",
               "artist":"Daft Punk • Recommended for you","tracks":[],"length":284000,"destinations":{"YOUTUBE_MUSIC":
               {"url":"https://music.youtube.com/watch?v=wrongsong00","exact":true,"matchingEnabled":true,"matcher":$MATCH_VERSION}}}]"""
         ).commit()
-        // Spotify said its words again on a song it picked, as PR #1406's build heard it.
-        RecommendedWords(prefs()).seen("Recommended for you")
         fake.handler = { request ->
             if (request.url.host == "lrclib.net") FakeSpotify.html(request, """[{"trackName":"Technologic","artistName":"Daft Punk","plainLyrics":"Buy it, use it"}]""")
             else FakeSpotify.html(request, "{}")
         }
+        val redraws = java.util.concurrent.atomic.AtomicInteger()
+        MainActivity.redrawRecentWidget = { redraws.incrementAndGet() }
         MainActivity.lookAheadLyrics = true
         val model = ViewModelProvider(launch())[MainViewModel::class.java]
+        waitUntil(TIMEOUT_MS) { redraws.get() > 0 }
+        // Nothing saved tells the words from the artist yet.
+        assertEquals("Daft Punk • Recommended for you", model.uiState.history[3].metadata.artist)
+        val drawn = redraws.get()
+        // The player learns Spotify's words as the screen shows, from two songs Spotify picked, by two artists.
+        RecommendedWords(prefs()).seen("Recommended for you", "Justice")
+        RecommendedWords(prefs()).seen("Recommended for you", "Kavinsky")
+        waitUntil(TIMEOUT_MS) { model.uiState.history[3].metadata.artist == "Daft Punk" }
+        // Saved so, and drawn again in the widget, though it's below the songs the launcher shows.
+        assertEquals("Daft Punk", HistoryStore(prefs()).load()[3].metadata.artist)
+        waitUntil(TIMEOUT_MS) { redraws.get() > drawn }
         assertTrue(composeRule.onAllNodes(hasText("Recommended for you", substring = true)).fetchSemanticsNodes().isEmpty())
         click("Technologic")
         waitUntil(TIMEOUT_MS) { fake.requestedUrls.any { it.startsWith(LyricsFinder.SEARCH_URL) } }
         val words = fake.requestedUrls.filter { it.startsWith(LyricsFinder.SEARCH_URL) }.map { it.toHttpUrl().queryParameter("artist_name") }
         assertEquals(listOf("Daft Punk"), words.distinct())
         assertEquals(MusicMetadata("Technologic", "Daft Punk", lengthMs = 284_000), model.uiState.result)
-        // Nothing is asked for by the name with the words, and the link found by it isn't opened.
-        assertTrue(fake.requestedUrls.toString(), fake.requestedUrls.none { "Recommended" in it || "%E2%80%A2" in it })
+        // Nothing is asked for by the name with the words, by link or YouTube Music's search, and the link found by it
+        // isn't opened.
+        val asked = fake.requestedUrls + fake.requestBodies
+        assertTrue(asked.toString(), asked.none { "Recommended" in it || "%E2%80%A2" in it || "•" in it })
+        assertTrue(fake.requestBodies.toString(), fake.requestBodies.any { "Technologic" in it })
         assertTrue(model.uiState.destinationUrls.values.none { "wrongsong00" in it.url })
     }
 

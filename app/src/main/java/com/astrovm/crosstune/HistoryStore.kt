@@ -36,22 +36,29 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
      * The entries last read or saved, with the text they're kept as and Spotify's words they were read with, so the
      * same text isn't read again.
      */
-    private var known: Pair<Pair<String, String?>, List<HistoryEntry>>? = null
+    private var known: Pair<Pair<String, Set<String>>, List<HistoryEntry>>? = null
 
     fun load(): List<HistoryEntry> {
         val stored = preferences.getString(KEY_HISTORY, null) ?: return emptyList()
-        val words = recommended.last()
+        val words = recommended.known()
         known?.takeIf { it.first == stored to words }?.let { return it.second }
         val array = runCatching { JSONArray(stored) }.getOrNull() ?: return emptyList()
-        val entries = array.objects().mapNotNull { it.toEntry()?.withoutRecommended(words) }
+        val entries = withoutRecommended(array.objects().mapNotNull { it.toEntry() }, words)
         // Kept by a version that listed a song once per app it came from: only its latest stays.
         return entries.filterIndexed { index, entry -> entries.take(index).none { it.isSameAs(entry) } }.also { known = (stored to words) to it }
     }
 
-    fun add(entry: HistoryEntry): List<HistoryEntry> {
-        val updated = (listOf(entry) + load().filterNot { it.isSameAs(entry) }).take(MAX_ENTRIES)
-        save(updated)
-        return updated
+    fun add(entry: HistoryEntry): List<HistoryEntry> =
+        save((listOf(entry) + load().filterNot { it.isSameAs(entry) }).take(MAX_ENTRIES))
+
+    /**
+     * Saves Recent as it reads now, once Spotify's words for a song it picked are known: saved so, it reads so with
+     * any words later, and the widget and the launcher show it so too.
+     */
+    fun tidy(): List<HistoryEntry> {
+        val stored = preferences.getString(KEY_HISTORY, null) ?: return emptyList()
+        val entries = load()
+        return if (textOf(entries) == stored) entries else save(entries)
     }
 
     /** Updates cached links without changing recency or resurrecting cleared history. */
@@ -60,8 +67,7 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
             if (entry.link.url != sourceUrl) return@map entry
             entry.copy(destinationLinks = entry.destinationLinks + (destinationKey to prepared))
         }
-        save(updated)
-        return updated
+        return save(updated)
     }
 
     /** Updates what's known about an item, e.g. covers found for its songs, without changing recency. */
@@ -74,15 +80,13 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
                 entry
             }
         }
-        save(updated)
-        return updated
+        return save(updated)
     }
 
     /** Drops the links saved for [destinationKey], e.g. once they point at a site that's no longer used. */
     fun forget(destinationKey: String): List<HistoryEntry> {
         val updated = load().map { entry -> entry.copy(destinationLinks = entry.destinationLinks - destinationKey) }
-        save(updated)
-        return updated
+        return save(updated)
     }
 
     fun clear() {
@@ -90,10 +94,19 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
     }
 
     /** Saves [entries] in place of whatever is stored, e.g. to undo clearing. */
-    fun replace(entries: List<HistoryEntry>): List<HistoryEntry> =
-        entries.take(MAX_ENTRIES).also(::save)
+    fun replace(entries: List<HistoryEntry>): List<HistoryEntry> = save(entries.take(MAX_ENTRIES))
 
-    private fun save(entries: List<HistoryEntry>) {
+    /** Saves [entries], without Spotify's words where they're known, and gives what was saved. */
+    private fun save(entries: List<HistoryEntry>): List<HistoryEntry> {
+        val words = recommended.known()
+        val saved = withoutRecommended(entries, words)
+        val stored = textOf(saved)
+        known = (stored to words) to saved
+        preferences.edit { putString(KEY_HISTORY, stored) }
+        return saved
+    }
+
+    private fun textOf(entries: List<HistoryEntry>): String {
         val array = JSONArray()
         entries.forEach { entry ->
             array.put(
@@ -128,9 +141,7 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
                     })
             )
         }
-        val stored = array.toString()
-        known = (stored to recommended.last()) to entries
-        preferences.edit { putString(KEY_HISTORY, stored) }
+        return array.toString()
     }
 
     private fun JSONObject.toEntry(): HistoryEntry? {
@@ -202,15 +213,22 @@ private fun HistoryEntry.isSameAs(other: HistoryEntry): Boolean =
             metadata.isNamedAs(other.metadata) && metadata.mayBeOnSameAlbum(other.metadata) && metadata.mayBeAsLongAs(other.metadata))
 
 /**
- * A song Spotify picked by itself, saved before Crosstune named it by its artist alone, with Spotify's [words] after
- * the artist (Issue #1415): by its artist alone, as it's saved now. Its links were found by the name with the words, so
- * they're found again.
+ * Songs Spotify picked by itself, saved before Crosstune named them by their artist alone, with Spotify's words after
+ * the artist (Issue #1415): by their artist alone, as they're saved now. Their links were found by the name with the
+ * words, so they're found again. The words are those [believed], or the same words after two artists in [entries].
  */
-private fun HistoryEntry.withoutRecommended(words: String?): HistoryEntry {
-    val alone = withoutRecommended(metadata.artist, words)
-    if (alone == metadata.artist) return this
-    return copy(metadata = metadata.copy(artist = alone), destinationLinks = emptyMap())
+private fun withoutRecommended(entries: List<HistoryEntry>, believed: Set<String>): List<HistoryEntry> {
+    val words = spotifyWords(entries.filter { it.link.isPlayedSong }.map { it.metadata }, believed)
+    return entries.map { entry ->
+        val alone = withoutRecommended(entry.metadata.artist, words)
+        if (!entry.link.isPlayedSong || alone == entry.metadata.artist) return@map entry
+        entry.copy(metadata = entry.metadata.copy(artist = alone), destinationLinks = emptyMap())
+    }
 }
+
+/** A song saved by its name, as one an app played is: only an app's player says Spotify's words. */
+private val MusicLink.isPlayedSong: Boolean
+    get() = service == null && type == ItemType.TRACK
 
 private val MusicLink.hasCatalogAlbum: Boolean
     get() = type != ItemType.ARTIST && (service == MusicService.APPLE_MUSIC || service == MusicService.DEEZER)

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -417,68 +418,183 @@ class HistoryStoreTest {
      * What a build before PR #1406 saved of a song Spotify picked by itself, as Spotify 9.2.4 named it on the Samsung
      * (Issue #1415): the words after the artist, a link to the song by that name, and a link found with them.
      */
-    private fun savedWithSpotifysWords(artist: String = "Daft Punk • Recommended for you") {
-        val url = "https://www.google.com/search?q=Technologic%20by%20${artist.replace(" ", "%20").replace("•", "%E2%80%A2")}#length=284000"
-        preferences.edit {
-            putString(
-                HistoryStore.KEY_HISTORY,
-                """[{"service":"RECOGNIZED_SONG","type":"TRACK","id":"$url","url":"$url","title":"Technologic","artist":"$artist",
-                  "tracks":[],"length":284000,"destinations":{"YOUTUBE_MUSIC":{"url":"https://music.youtube.com/watch?v=wrongsong00",
-                  "exact":true,"matchingEnabled":true,"matcher":$MATCH_VERSION}}}]"""
-            )
-        }
+    private fun savedWithSpotifysWords(artist: String = "Daft Punk • Recommended for you", title: String = "Technologic") =
+        """{"service":"RECOGNIZED_SONG","type":"TRACK","id":"${searchFor(title, artist)}","url":"${searchFor(title, artist)}",
+          "title":"$title","artist":"$artist","tracks":[],"length":284000,"destinations":{"YOUTUBE_MUSIC":
+          {"url":"https://music.youtube.com/watch?v=wrongsong00","exact":true,"matchingEnabled":true,"matcher":$MATCH_VERSION}}}"""
+
+    private fun searchFor(title: String, artist: String) =
+        "https://www.google.com/search?q=$title%20by%20${artist.replace(" ", "%20").replace("•", "%E2%80%A2")}#length=284000"
+
+    private fun stored(vararg entries: String) = preferences.edit { putString(HistoryStore.KEY_HISTORY, entries.joinToString(",", "[", "]")) }
+
+    private fun storedArtists() = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null)).objects().map { it.getString("artist") }
+
+    private val words = RecommendedWords(preferences)
+
+    /** Spotify said [said] after two artists' songs it picked, so they're believed to be its words. */
+    private fun believe(said: String) {
+        words.seen(said, "Daft Punk")
+        words.seen(said, "Justice")
     }
 
     @Test
-    fun aSongSpotifyPickedSavedWithItsWordsReadsAsItsArtistAloneOnceTheWordsAreSeen() {
-        savedWithSpotifysWords()
-        // Nothing saved tells the words from the artist until Spotify says them again on a song it marks.
+    fun aSongSpotifyPickedSavedWithItsWordsReadsAsItsArtistAloneOnceTheWordsAreBelieved() {
+        stored(savedWithSpotifysWords())
+        // Nothing saved tells the words from the artist until Spotify says them again on songs it marks.
         assertEquals("Daft Punk • Recommended for you", store.load().single().metadata.artist)
-        RecommendedWords(preferences).seen("Recommended for you")
+        // After one artist, they could be a name's second half.
+        words.seen("Recommended for you", "Daft Punk")
+        words.seen("Recommended for you", "daft punk")
+        assertEquals("Daft Punk • Recommended for you", store.load().single().metadata.artist)
+        words.seen("Recommended for you", "Justice")
         val song = store.load().single()
         assertEquals(MusicMetadata("Technologic", "Daft Punk", lengthMs = 284_000), song.metadata)
         // The link found by the name with the words is found again; the song's own link stays, as Recent knows it by it.
         assertEquals(emptyMap<String, PreparedLink>(), song.destinationLinks)
-        assertTrue(song.link.url.startsWith("https://www.google.com/search?q=Technologic%20by%20Daft%20Punk%20%E2%80%A2"))
+        assertEquals(searchFor("Technologic", "Daft Punk • Recommended for you"), song.link.url)
         // Saved again as it reads now, the next song added keeps it so.
         store.add(entry(1))
-        val stored = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
-        assertEquals("Daft Punk", stored.getJSONObject(1).getString("artist"))
+        assertEquals(listOf("Artist 1", "Daft Punk"), storedArtists())
+    }
+
+    @Test
+    fun recentIsSavedAsItReadsOnceTheWordsAreKnown() {
+        // Cleared, Recent stays so.
+        believe("Recommended for you")
+        assertEquals(emptyList<HistoryEntry>(), store.tidy())
+        assertFalse(preferences.contains(HistoryStore.KEY_HISTORY))
+        stored(savedWithSpotifysWords(), savedWithSpotifysWords("Daft Punk • Te recomendamos esto", "Robot Rock"))
+        assertEquals(listOf("Daft Punk", "Daft Punk • Te recomendamos esto"), store.tidy().map { it.metadata.artist })
+        assertEquals(listOf("Daft Punk", "Daft Punk • Te recomendamos esto"), storedArtists())
+        // The phone's language changed: the words before it are still known, and those saved are still saved so.
+        believe("Te recomendamos esto")
+        assertEquals(listOf("Daft Punk", "Daft Punk"), store.tidy().map { it.metadata.artist })
+        // Nothing more to take off, nothing is written.
+        val writes = mutableListOf<String?>()
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key -> writes += key }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        assertEquals(listOf("Daft Punk", "Daft Punk"), HistoryStore(preferences).tidy().map { it.metadata.artist })
+        assertEquals(emptyList<String?>(), writes)
+        preferences.unregisterOnSharedPreferenceChangeListener(listener)
+    }
+
+    @Test
+    fun recentSavedFromAListReadBeforeTheWordsWereKnownIsSavedWithoutThem() {
+        // Read before the words were believed, a list swiped down to one song and saved again.
+        stored(savedWithSpotifysWords(), savedWithSpotifysWords("Daft Punk", "Robot Rock"))
+        val before = store.load()
+        believe("Recommended for you")
+        assertEquals("Daft Punk", store.replace(before.take(1)).single().metadata.artist)
+        assertEquals(listOf("Daft Punk"), storedArtists())
+        assertEquals("Daft Punk", store.load().single().metadata.artist)
+        assertEquals(listOf("Artist 2", "Daft Punk"), store.add(entry(2)).map { it.metadata.artist })
     }
 
     @Test
     fun onlyTheWordsSpotifySaidAreTakenOff() {
         // Spotify says them in the phone's language: other words after a "•" are part of the name.
-        savedWithSpotifysWords()
-        RecommendedWords(preferences).seen("Te recomendamos esto")
+        stored(savedWithSpotifysWords())
+        believe("Te recomendamos esto")
         assertEquals("Daft Punk • Recommended for you", store.load().single().metadata.artist)
     }
 
     @Test
     fun anArtistWithADotInTheNameStaysWhole() {
-        RecommendedWords(preferences).seen("Recommended for you")
-        savedWithSpotifysWords("Kira • Lumen")
+        believe("Recommended for you")
+        stored(savedWithSpotifysWords("Kira • Lumen"))
         assertEquals("Kira • Lumen", store.load().single().metadata.artist)
         assertEquals(setOf("YOUTUBE_MUSIC"), store.load().single().destinationLinks.keys)
         // Words with no artist before them are all there is to name it by.
-        savedWithSpotifysWords(" • Recommended for you")
+        stored(savedWithSpotifysWords(" • Recommended for you"))
         assertEquals(" • Recommended for you", store.load().single().metadata.artist)
     }
 
     @Test
-    fun spotifysWordsAreKeptOnlyWhenThereAreNewOnes() {
-        val words = RecommendedWords(preferences)
+    fun aMarkLeftOnFromTheSongBeforeTeachesNoName() {
+        // Spotify's mark left on from the song before cut a name's second half once (Issue #1410).
+        believe("Recommended for you")
+        words.seen("Lumen", "Kira")
+        stored(savedWithSpotifysWords("Kira • Lumen"), savedWithSpotifysWords(title = "Robot Rock"))
+        assertEquals(listOf("Kira • Lumen", "Daft Punk"), store.load().map { it.metadata.artist })
+        assertEquals(setOf("Recommended for you"), words.known())
+    }
+
+    @Test
+    fun onlySongsSavedFromWhatAnAppPlayedLoseTheWords() {
+        believe("Recommended for you")
+        val artist = "Daft Punk • Recommended for you"
+        val spotify = HistoryEntry(MusicLink(MusicService.SPOTIFY, ItemType.TRACK, "1", "https://open.spotify.com/track/1"), MusicMetadata("Technologic", artist))
+        val search = "https://www.google.com/search?q=Human%20After%20All"
+        val album = HistoryEntry(MusicLink(null, ItemType.ALBUM, search, search), MusicMetadata("Human After All", artist, ItemType.ALBUM))
+        assertEquals(listOf(artist, artist), store.replace(listOf(spotify, album)).map { it.metadata.artist })
+        assertEquals(listOf(artist, artist), store.load().map { it.metadata.artist })
+    }
+
+    @Test
+    fun theSameWordsAfterTwoArtistsInRecentAreSpotifys() {
+        // Saved before Crosstune ever cut them, in a language it never heard them in.
+        stored(
+            savedWithSpotifysWords("Daft Punk • Te recomendamos esto"),
+            savedWithSpotifysWords("Justice • Te recomendamos esto", "Genesis"),
+            savedWithSpotifysWords("Kira • Lumen", "One"),
+            savedWithSpotifysWords("KIRA • Lumen", "Two"),
+            savedWithSpotifysWords(" • Nova", "Three"),
+            savedWithSpotifysWords("Ode • Nova", "Four"),
+            savedWithSpotifysWords("Ode • ", "Five"),
+            savedWithSpotifysWords("Ida • ", "Six")
+        )
+        assertEquals(
+            listOf("Daft Punk", "Justice", "Kira • Lumen", "KIRA • Lumen", " • Nova", "Ode • Nova", "Ode • ", "Ida • "),
+            store.load().map { it.metadata.artist }
+        )
+    }
+
+    @Test
+    fun wordsAfterAnArtistOnACatalogsSongAreNoProofOfSpotifys() {
+        val catalog = HistoryEntry(MusicLink(MusicService.DEEZER, ItemType.TRACK, "9", "https://www.deezer.com/track/9"), MusicMetadata("Song", "Nova • Lumen"))
+        store.add(catalog)
+        stored(savedWithSpotifysWords("Kira • Lumen"), org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0).toString())
+        assertEquals(listOf("Kira • Lumen", "Nova • Lumen"), store.load().map { it.metadata.artist })
+    }
+
+    @Test
+    fun spotifysWordsAreKeptOnlyWhenSomethingIsLearned() {
         val changes = mutableListOf<String?>()
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key -> changes += key }
         preferences.registerOnSharedPreferenceChangeListener(listener)
-        words.seen(" ")
-        assertEquals(null, words.last())
-        words.seen("Recommended for you")
-        words.seen("Recommended for you")
+        words.seen(" ", "Daft Punk")
+        assertEquals(emptyList<String?>(), changes)
+        words.seen("Recommended for you", "Daft Punk")
+        words.seen("Recommended for you", "Daft Punk")
         assertEquals(1, changes.size)
-        words.seen("Te recomendamos esto")
-        assertEquals("Te recomendamos esto", words.last())
+        words.seen("Recommended for you", "Justice")
+        words.seen("Recommended for you", "Kavinsky")
         assertEquals(2, changes.size)
+        assertEquals(setOf("Recommended for you"), RecommendedWords(preferences).known())
         preferences.unregisterOnSharedPreferenceChangeListener(listener)
+    }
+
+    @Test
+    fun aFewSetsOfWordsAreKept() {
+        // Each believed, and one more heard once, for each of more languages than are kept.
+        (1..9).forEach { n ->
+            believe("Words $n")
+            words.seen("Name $n", "Kira")
+        }
+        assertEquals((2..9).map { "Words $it" }.toSet(), RecommendedWords(preferences).known())
+        // The oldest heard once is gone: heard again after another artist, it's only heard once again.
+        words.seen("Name 1", "Nova")
+        assertFalse("Name 1" in words.known())
+        words.seen("Name 9", "Nova")
+        assertTrue("Name 9" in words.known())
+    }
+
+    @Test
+    fun wordsKeptInAnotherShapeAreNoneKnown() {
+        preferences.edit { putString(RecommendedWords.KEY, "Recommended for you") }
+        assertEquals(emptySet<String>(), words.known())
+        preferences.edit { putString(RecommendedWords.KEY, """{"believed":["", "Recommended for you"]}""") }
+        assertEquals(setOf("Recommended for you"), words.known())
     }
 }

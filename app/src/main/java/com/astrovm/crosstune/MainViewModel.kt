@@ -410,11 +410,20 @@ internal class MainViewModel(
         if (key in VisualsStore.KEYS) uiState = uiState.copy(visualsSettings = visualsStore.load())
     }.also(preferences::registerOnSharedPreferenceChangeListener)
 
+    /**
+     * Spotify's words for a song it picked, learned as one plays, come off the songs Recent saved with them at once,
+     * there and in the widget and the launcher (Issue #1415).
+     */
+    private val recommendedWordsLearned = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == RecommendedWords.KEY) uiState = uiState.copy(history = historyStore.tidy())
+    }.also(preferences::registerOnSharedPreferenceChangeListener)
+
     override fun onCleared() {
         cards.release()
         coverSound?.letGo()
         stopWatchingOneTap?.invoke()
         preferences.unregisterOnSharedPreferenceChangeListener(visualsChanged)
+        preferences.unregisterOnSharedPreferenceChangeListener(recommendedWordsLearned)
     }
 
     /**
