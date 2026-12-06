@@ -2,10 +2,18 @@ package com.astrovm.crosstune
 
 import android.app.AppOpsManager
 import android.app.Application
+import android.app.KeyguardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSession
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.Settings
@@ -1094,6 +1102,66 @@ class TvPlayTest {
         idleFor(0)
         assertEquals(0, playback.resumeAttempts)
         assertTrue(playback.broughtToFront.isEmpty())
+    }
+
+    @Test
+    fun onAPhoneAutomaticPlayIsNotSentIfThePhoneLocksWhileTheAppComesForward() {
+        assertEquals(0L, foregroundPlayAfterLock(automatic = true))
+    }
+
+    @Test
+    fun onAPhoneTheUsersPlayIsStillSentIfThePhoneLocksWhileTheAppComesForward() {
+        assertEquals(PlaybackState.ACTION_PLAY, foregroundPlayAfterLock(automatic = false))
+    }
+
+    private fun foregroundPlayAfterLock(automatic: Boolean): Long {
+        val media = MediaSessionPlayback(app)
+        MainActivity.playbackFactory = {
+            object : PlaybackSource by playback {
+                override fun unlocked() = media.unlocked()
+
+                override suspend fun bringToFront(song: MusicMetadata, app: String?, session: Int?, mayPlay: () -> Boolean) =
+                    media.bringToFront(song, app, session, mayPlay)
+            }
+        }
+        cameBackOverItLoading()
+        val icon = ComponentName(morpheMusic, "$morpheMusic.MusicActivity")
+        shadowOf(app.packageManager).addActivityIfNotPresent(icon)
+        shadowOf(app.packageManager).addIntentFilterForActivity(icon, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+        val receiver = MediaSession(app, "foreground-play")
+        val music = MediaController(app, receiver.sessionToken)
+        val paused = PlaybackState.Builder().setState(PlaybackState.STATE_PAUSED, 1_200, 0f).build()
+        shadowOf(music).setPackageName(morpheMusic)
+        shadowOf(music).setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "Demo")
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, "Band").build())
+        shadowOf(music).setPlaybackState(paused)
+        val sessions = shadowOf(app.getSystemService(MediaSessionManager::class.java))
+        sessions.addController(music)
+        val lock = shadowOf(app.getSystemService(KeyguardManager::class.java))
+        try {
+            assertEquals(0, media.matching(MusicMetadata("Demo", "Band")).single().session)
+            if (automatic) {
+                playback.playing.value = ytMusicAt(800, playing = true)
+                composeRule.waitForIdle()
+                playback.playing.value = ytMusicAt(1_200, playing = false)
+            } else {
+                click(string(R.string.lyrics_play))
+            }
+            waitUntil { shadowOf(music).getCallbacks().isNotEmpty() }
+            assertEquals(icon, shadowOf(app).nextStartedActivity.component)
+            assertEquals(1, playback.resumeAttempts)
+            val controls = shadowOf(music.transportControls)
+            assertEquals(0L, controls.lastPerformedAction)
+            lock.setKeyguardLocked(true)
+            // The app reports its paused song once it comes to the front.
+            shadowOf(music).executeOnPlaybackStateChanged(paused)
+            waitUntil { shadowOf(music).getCallbacks().isEmpty() }
+            return controls.lastPerformedAction
+        } finally {
+            lock.setKeyguardLocked(false)
+            sessions.clearControllers()
+            receiver.release()
+        }
     }
 
     @Test

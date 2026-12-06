@@ -262,8 +262,11 @@ internal interface PlaybackSource {
      */
     suspend fun resume(song: MusicMetadata, app: String? = null, session: Int? = null): Boolean
 
-    /** Brings the app [song] is paused in to the front and has it play on there, from where it is; false when it can't be. */
-    suspend fun bringToFront(song: MusicMetadata, app: String? = null, session: Int? = null): Boolean
+    /**
+     * Brings the app [song] is paused in to the front and plays on from where it was.
+     * Returns false if it can't, or if [mayPlay] disallows opening the app or sending Play.
+     */
+    suspend fun bringToFront(song: MusicMetadata, app: String? = null, session: Int? = null, mayPlay: () -> Boolean = { true }): Boolean
 
     /** Has the app playing [song], [app] when named, go on to its [next] song, or back to the one before, and play it. */
     fun skip(song: MusicMetadata, next: Boolean, app: String? = null, session: Int? = null)
@@ -971,7 +974,7 @@ internal class MediaSessionPlayback(
     }
 
     // Opened as from its icon, which brings back the screen it was on, song and all; a link would start it over.
-    override suspend fun bringToFront(song: MusicMetadata, app: String?, session: Int?): Boolean {
+    override suspend fun bringToFront(song: MusicMetadata, app: String?, session: Int?, mayPlay: () -> Boolean): Boolean {
         val playing = runCatching { appFor(song, app = app, session = session) }.getOrNull() ?: return false
         val opens = context.packageManager.getLaunchIntentForPackage(playing.packageName) ?: return false
         val back = CompletableDeferred<Unit>()
@@ -982,13 +985,14 @@ internal class MediaSessionPlayback(
         }
         playing.registerCallback(callback, handler)
         try {
-            if (runCatching { context.startActivity(opens.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isFailure) return false
+            if (!mayPlay() || runCatching { context.startActivity(opens.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isFailure) return false
             opened = playing.packageName
             // Back in front, YouTube Music puts the song where it was, paused; asked to play before that, it starts it over.
             withTimeoutOrNull(startMs) { back.await() }
             // While waiting, the app can lose its playback state or replace this session.
             return runCatching {
                 val current = appFor(song, app = playing.packageName, token = playing.sessionToken, session = session) ?: return false
+                if (!mayPlay()) return false
                 current.clockCommand("play") { play() }
             }.isSuccess
         } finally {

@@ -202,7 +202,7 @@ internal class MainViewModel(
             hearUnderCover()
             uiState = uiState.copy(coveringApp = true)
         }
-        if (!source.bringToFront(song, app, session)) uncover()
+        if (!source.bringToFront(song, app, session, ::unlocked)) uncover()
     }
 
 

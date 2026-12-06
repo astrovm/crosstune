@@ -6287,6 +6287,8 @@ class PlaybackTest {
         val icon = ComponentName(music, "$music.MusicActivity")
         shadowOf(app.packageManager).addActivityIfNotPresent(icon)
         shadowOf(app.packageManager).addIntentFilterForActivity(icon, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+        assertFalse(playback.bringToFront(song, mayPlay = { false }))
+        assertNull(shadowOf(app).nextStartedActivity)
         // Asked to play once it says it's back, paused where it was.
         val brought = CoroutineScope(Dispatchers.Unconfined).async { playback.bringToFront(song) }
         val opened = shadowOf(app).nextStartedActivity

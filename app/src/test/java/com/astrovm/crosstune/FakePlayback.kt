@@ -335,8 +335,8 @@ internal class FakePlayback : PlaybackSource {
     /** Each song an app was brought to the front to play on. */
     val broughtToFront: MutableList<MusicMetadata> = CopyOnWriteArrayList()
 
-    override suspend fun bringToFront(song: MusicMetadata, app: String?, session: Int?): Boolean {
-        if (!opens || !hasSongToResume(song, app, session)) return false
+    override suspend fun bringToFront(song: MusicMetadata, app: String?, session: Int?, mayPlay: () -> Boolean): Boolean {
+        if (!opens || !hasSongToResume(song, app, session) || !mayPlay()) return false
         broughtToFront += song
         return true
     }

@@ -5796,7 +5796,8 @@ class MainViewModelTest {
                 return media.resume(song, app, session)
             }
 
-            override suspend fun bringToFront(song: MusicMetadata, app: String?, session: Int?) = media.bringToFront(song, app, session)
+            override suspend fun bringToFront(song: MusicMetadata, app: String?, session: Int?, mayPlay: () -> Boolean) =
+                media.bringToFront(song, app, session, mayPlay)
         }
         val model = ytMusicModel(playback)
         val watching = model.viewModelScope.launch { model.watchPlayingNow() }
