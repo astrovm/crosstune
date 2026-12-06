@@ -95,6 +95,20 @@ class LyricsBarScrollTest {
 
     private fun ends(): BarEnds = bar.fetchSemanticsNode().config[BarEndsFaded]
 
+    /** Where a finger takes [node]: an icon button draws 40 dp and takes touches 48 dp across. */
+    private fun touch(node: SemanticsNodeInteraction) = with(composeRule.density) {
+        node.fetchSemanticsNode().touchBoundsInRoot.let { DpRect(it.left.toDp(), it.top.toDp(), it.right.toDp(), it.bottom.toDp()) }
+    }
+
+    /** [name] is drawn whole in the bar, where it can be seen and tapped, and takes a finger's width of touches. */
+    private fun assertInSight(name: String) {
+        val wide = touch(tool(name))
+        val shown = tool(name).getUnclippedBoundsInRoot()
+        val pill = bar.getUnclippedBoundsInRoot()
+        assertTrue("$name takes touches ${wide.right - wide.left} wide", wide.right - wide.left >= 48.dp)
+        assertTrue("$name is at ${shown.left}..${shown.right}, the bar ${pill.left}..${pill.right}", shown.left >= pill.left - 0.5.dp && shown.right <= pill.right + 0.5.dp)
+    }
+
     @Test
     @Config(qualifiers = "en-w240dp-h800dp", fontScale = 2f)
     fun at240DpTheEndWithToolsPastItFadesAndScrolledToTheEndTheStartDoes() {
@@ -133,6 +147,32 @@ class LyricsBarScrollTest {
         assertEquals(BarEnds(start = false, end = false), ends())
     }
 
+    /** While the song plays, the bar fades away and comes back where it was scrolled to; the next song's starts at its start. */
+    @Test
+    fun theBarKeepsWhereItWasScrolledToUntilTheSongChanges() {
+        var shown by mutableStateOf(following())
+        composeRule.setContent { CrosstuneTheme { LyricsScreen(shown, actions) } }
+        tool(followingTools.last()).performScrollTo()
+        assertInSight(followingTools.last())
+        // The song plays.
+        shown = following(playing = true)
+        passes(100)
+        // Untouched, the bar goes.
+        passes(TOOLS_AWAY_MS)
+        assertTrue(composeRule.onAllNodes(hasContentDescription(followingTools.first())).fetchSemanticsNodes().isEmpty())
+        // A touch on the song's side of the screen brings it back, where it was.
+        composeRule.onRoot().performTouchInput { click(Offset(2f, 2f)) }
+        passes(TOOLS_BACK_MS)
+        assertInSight(followingTools.last())
+        assertEquals(BarEnds(start = true, end = false), ends())
+        // The next song starts at the bar's start.
+        shown = shown.copy(lyricsFor = MusicMetadata("Morning Light", "The Walkers"))
+        passes(TOOLS_BACK_MS)
+        assertInSight(followingTools.first())
+        assertEquals(BarEnds(start = false, end = true), ends())
+        assertFalse(calls.isNotEmpty())
+    }
+
     /**
      * A finger across the middle of the bar, clear of the screen's edge, where a swipe is Back, toward its end or its start as the
      * language reads, as many times as it takes to get there.
@@ -143,6 +183,11 @@ class LyricsBarScrollTest {
             bar.performTouchInput { if (leftward) swipeLeft(startX = width * 0.8f, endX = width * 0.2f) else swipeRight(startX = width * 0.2f, endX = width * 0.8f) }
             composeRule.waitForIdle()
         }
+    }
+
+    private fun passes(ms: Long) {
+        composeRule.mainClock.advanceTimeBy(ms)
+        composeRule.waitForIdle()
     }
 
     private companion object {

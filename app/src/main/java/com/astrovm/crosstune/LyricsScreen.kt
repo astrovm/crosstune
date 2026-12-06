@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import android.icu.text.BreakIterator
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.border
 import androidx.compose.material3.LocalContentColor
@@ -761,6 +762,8 @@ private fun LyricsActions(
     // The bar's place stays when it goes, so the offer over it doesn't move for it.
     var barHeight by remember { mutableIntStateOf(0) }
     var offerFocused by remember { mutableStateOf(false) }
+    // Where the bar is scrolled to, kept while it fades away and back, so the tool scrolled to is still there; a new song starts at the bar's start.
+    val barScroll = remember(state.lyricsFor) { ScrollState(0) }
     Box(modifier = modifier.widthIn(max = 392.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             val close = { onMenuChange(null) }
@@ -800,7 +803,7 @@ private fun LyricsActions(
                         shadowElevation = 6.dp,
                         modifier = Modifier.onSizeChanged { barHeight = maxOf(barHeight, it.height) }
                     ) {
-                        BarTools(state, actions, syncing, menu, onMenuChange, onSync, focus, study)
+                        BarTools(state, actions, syncing, menu, onMenuChange, onSync, focus, study, barScroll)
                     }
                 }
             }
@@ -844,9 +847,9 @@ private fun BarTools(
     onMenuChange: (BarMenu?) -> Unit,
     onSync: () -> Unit,
     focus: FocusRequester,
-    study: FocusRequester
+    study: FocusRequester,
+    scroll: ScrollState
 ) {
-    val scroll = rememberScrollState()
     // In a window too narrow for every tool, the bar scrolls rather than squeeze its last ones below a finger's width (Issue #1404),
     // and fades out at an end with more tools past it, so they're seen to be there.
     val ends = BarEnds(start = scroll.canScrollBackward, end = scroll.canScrollForward)
