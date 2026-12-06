@@ -6692,6 +6692,25 @@ class PlaybackTest {
     }
 
     @Test
+    fun anAskEndsWithItsSongThoughTheAppComesBackToIt() {
+        // Moved on to another song, then back, an error on the song asked of is no answer: the ask ended with it.
+        val away = music("away.and.back")
+        playback.repeat(song, Repeat.ONE, "away.and.back")
+        away.says("Another Song", song.artist, 0)
+        away.says(song.title, song.artist, 0)
+        away.says(PlaybackState.STATE_ERROR)
+        // On another song when its error came, then back on the one asked of, a new error is no answer either.
+        val back = music("back.before.its.error")
+        playback.repeat(song, Repeat.ONE, "back.before.its.error")
+        back.nowSays(title = "Another Song")
+        back.says(PlaybackState.STATE_ERROR)
+        back.nowSays(title = song.title)
+        back.says(PlaybackState.STATE_PLAYING)
+        back.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("away.and.back", Repeat.ONE) + told("back.before.its.error", Repeat.ONE), modes.toldRepeat)
+    }
+
+    @Test
     fun anAskIsNoLongerWatchedOnceTheSongIsFollowedElsewhere() {
         val left = music("left.behind")
         followed()
