@@ -14,11 +14,31 @@ import java.util.concurrent.TimeUnit
 /** No lookup should keep the user waiting longer than this, however slowly a server answers. */
 private const val CALL_TIMEOUT_SECONDS = 20L
 
+/** Reaching the server for a big file should not hang longer than a lookup. */
+internal const val DOWNLOAD_CONNECT_TIMEOUT_MS = 20_000L
+
+/** A big file can take minutes on a slow link, so only silence between chunks fails it. */
+internal const val DOWNLOAD_READ_TIMEOUT_MS = 30_000L
+
 /** Pages and API responses are far smaller; anything bigger isn't what Crosstune asked for. */
 internal const val MAX_RESPONSE_BYTES = 8L * 1024 * 1024
 
 internal fun httpClient(): OkHttpClient =
     OkHttpClient.Builder().callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
+
+/**
+ * Derives a client for big files, like UniDic (46 MB) and the speech model (32 MB): no total call
+ * timeout so a slow link can finish, while connect and read timeouts still fail a stalled one.
+ */
+internal fun OkHttpClient.downloadClient(connectTimeoutMs: Long, readTimeoutMs: Long): OkHttpClient =
+    newBuilder()
+        .callTimeout(0, TimeUnit.MILLISECONDS)
+        .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
+        .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
+        .build()
+
+internal fun OkHttpClient.downloadClient(): OkHttpClient =
+    downloadClient(DOWNLOAD_CONNECT_TIMEOUT_MS, DOWNLOAD_READ_TIMEOUT_MS)
 
 /**
  * Asks [this], hands the answer to [read], and closes it, all on [io]. Android stops the app for any
