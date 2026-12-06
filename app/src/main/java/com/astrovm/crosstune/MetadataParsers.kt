@@ -46,7 +46,9 @@ internal data class MusicMetadata(
      * Whether the link says its album's edition but it couldn't be read, as when Spotify's embed page failed, or Recent
      * has it from before editions counted: no answer yet, unlike an album whose service doesn't say. See [explicit].
      */
-    val editionUnread: Boolean = false
+    val editionUnread: Boolean = false,
+    /** An album link's kind of release, as Deezer names them: album, single, ep or compile, when its service says. */
+    val releaseType: String? = null
 ) {
     val instrumentalAlbum: String? = album?.takeIf(SongNames::albumOfInstrumentals)
 }
@@ -238,8 +240,15 @@ internal object MetadataParsers {
         val count = songCountRegex.find(html)?.groupValues?.get(1)?.toIntOrNull()
         // A song's page says how long it is, in seconds, which tells its versions apart.
         val length = songLengthRegex.find(html)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { type == ItemType.TRACK }?.times(1000)
-        return MusicMetadata(title, artist, type, tags.image(), trackCount = count, lengthMs = length)
+        // An album's page says its kind of release second: "Kendrick Lamar · Album · 2017 · 14 songs".
+        val release = releaseType(tags["og:description"]?.split(" · ")?.getOrNull(1)).takeIf { type == ItemType.ALBUM }
+        return MusicMetadata(title, artist, type, tags.image(), trackCount = count, lengthMs = length, releaseType = release)
     }
+
+    /** A kind of release as Deezer names them, from how a service says it, or none for what isn't one. */
+    private fun releaseType(said: String?): String? = releaseTypes[said?.trim()?.lowercase()]
+
+    private val releaseTypes = mapOf("album" to "album", "single" to "single", "ep" to "ep", "compile" to "compile", "compilation" to "compile")
 
     private const val SPOTIFY_LISTEN_TO = "Listen to "
 
@@ -766,14 +775,20 @@ internal object MetadataParsers {
                 album = result.nonBlankString("collectionName")
             )
             // Albums are looked up with their songs, which follow the album in the results.
-            ItemType.ALBUM -> MusicMetadata(
-                result.optString("collectionName").removeSuffix(" - Single").removeSuffix(" - EP"), artist, type, artwork,
-                appleAlbumSongs(results, result.nonBlankString("collectionName")),
-                explicit = appleExplicitness[result.optString("collectionExplicitness")]
-            )
+            ItemType.ALBUM -> result.optString("collectionName").let { name ->
+                MusicMetadata(
+                    name.removeSuffix(" - Single").removeSuffix(" - EP"), artist, type, artwork,
+                    appleAlbumSongs(results, result.nonBlankString("collectionName")),
+                    explicit = appleExplicitness[result.optString("collectionExplicitness")],
+                    // Apple names a single or an EP so, and calls each an album.
+                    releaseType = appleReleaseTypes.entries.firstOrNull { name.endsWith(it.key) }?.value ?: "album"
+                )
+            }
             else -> MusicMetadata(artist, "", type)
         }.takeIf { it.title.isNotBlank() }
     }
+
+    private val appleReleaseTypes = mapOf(" - Single" to "single", " - EP" to "ep")
 
     /** Apple's collectionExplicitness: the explicit edition, or a clean one, edited or never explicit. */
     private val appleExplicitness = mapOf("explicit" to true, "cleaned" to false, "notExplicit" to false)
@@ -891,7 +906,8 @@ internal object MetadataParsers {
         val edition = json.takeIf { type == ItemType.ALBUM }
         return MusicMetadata(
             title, artist, type, artwork, tracks, trackCount = count, lengthMs = lengthMs, album = albumName,
-            explicit = edition?.opt("explicit_lyrics") as? Boolean, upc = edition?.nonBlankString("upc")?.trim()
+            explicit = edition?.opt("explicit_lyrics") as? Boolean, upc = edition?.nonBlankString("upc")?.trim(),
+            releaseType = releaseType(edition?.optString("record_type"))
         ).takeIf { title.isNotBlank() }
     }
 

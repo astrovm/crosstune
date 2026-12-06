@@ -392,7 +392,7 @@ class HistoryStoreTest {
     @Test
     fun anAlbumKeepsItsEditionSoRecentOpensTheSameOne() {
         val damn = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM)
-        val clean = HistoryEntry(checkNotNull(MusicLinks.linkFor("https://www.deezer.com/album/39941941")), damn.copy(explicit = false, upc = "602557608724"))
+        val clean = HistoryEntry(checkNotNull(MusicLinks.linkFor("https://www.deezer.com/album/39941941")), damn.copy(explicit = false, upc = "602557608724", releaseType = "album"))
         val explicit = HistoryEntry(checkNotNull(MusicLinks.linkFor("https://music.apple.com/us/album/damn/1440881047")), damn.copy(explicit = true))
         val unsaid = entry(3, ItemType.ALBUM)
         listOf(clean, explicit, unsaid).forEach(store::add)

@@ -377,6 +377,28 @@ class AlbumEditionTest {
     }
 
     @Test
+    fun anAlbumOfTheLinksKindOfReleaseComesBeforeOneOfItsSongCount() {
+        // Made up: a 9-song album link; Deezer lists a 10-song album of its name, then a 9-song single or EP of it. Both on TIDAL.
+        var second = "single"
+        fake.handler = { request ->
+            val url = request.url
+            FakeSpotify.html(request, when {
+                url.encodedPath == "/search/album" -> deezerAlbums("""{"id":1,"nb_tracks":10}""", """{"id":2,"nb_tracks":9,"record_type":"$second"}""")
+                url.encodedPath.startsWith("/album/") -> """{"upc":"${url.encodedPath.removePrefix("/album/")}"}"""
+                else -> tidalAlbums("""{"id":${url.queryParameter("upc")}}""")
+            })
+        }
+        val album = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM, trackCount = 9)
+        fun onTidal(album: MusicMetadata) = runBlocking { ExactMatcher(fake.client(), "US").lookFor(MusicService.TIDAL, album) }
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(album))
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(album.copy(releaseType = "album")))
+        second = "ep"
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(album))
+        // A link that's an EP itself looks among EPs first.
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/2"), onTidal(album.copy(releaseType = "ep")))
+    }
+
+    @Test
     fun onlyTidalRemembersAnAlbumsEditionsApart() {
         val cache = LookupCache(folder.newFile(), Dispatchers.Unconfined)
         val matcher = ExactMatcher(fake.client(), "US", cache = cache)

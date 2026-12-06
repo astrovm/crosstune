@@ -284,7 +284,7 @@ class LinkResolverTest {
         var embedCode = 200
         fake.handler = { request -> FakeSpotify.html(request, if (request.url.encodedPath.startsWith("/embed/")) embed else page, code = if (request.url.encodedPath.startsWith("/embed/")) embedCode else 200) }
         val album = (resolve("https://open.spotify.com/album/4eLPsYPBmXABThSJ821sqY") as Resolution.Resolved).metadata
-        assertEquals(MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM), album.copy(artworkUrl = null, tracks = emptyList(), explicit = null))
+        assertEquals(MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM, releaseType = "album"), album.copy(artworkUrl = null, tracks = emptyList(), explicit = null))
         assertEquals(Triple(true, 14, false), Triple(album.explicit, album.tracks.size, album.editionUnread))
         // A playlist's songs say nothing of an edition.
         val playlist = (resolve("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M") as Resolution.Resolved).metadata
@@ -343,7 +343,7 @@ class LinkResolverTest {
         assertResolved(
             "https://music.apple.com/us/album/after-hours/1499378108",
             "https://itunes.apple.com/lookup?id=1499378108&country=us&entity=song",
-            MusicMetadata("After Hours", "The Weeknd", ItemType.ALBUM)
+            MusicMetadata("After Hours", "The Weeknd", ItemType.ALBUM, releaseType = "album")
         )
         respond("""<meta property="og:title" content="Road Trip">""")
         assertResolved(

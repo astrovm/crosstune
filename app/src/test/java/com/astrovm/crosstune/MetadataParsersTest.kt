@@ -86,7 +86,7 @@ class MetadataParsersTest {
             <meta property="og:description" content="The Weeknd · album · 2020 · 14 songs">
         """
         assertEquals(
-            MusicMetadata("After Hours - Deluxe", "The Weeknd", ItemType.ALBUM),
+            MusicMetadata("After Hours - Deluxe", "The Weeknd", ItemType.ALBUM, releaseType = "album"),
             MetadataParsers.spotify(html, ItemType.ALBUM)
         )
         // Tracks keep their full title even when it looks like the album pattern.
@@ -99,7 +99,7 @@ class MetadataParsersTest {
             <meta property="og:title" content="Listen to Discovery - Album by Daft Punk | Spotify">
             <meta property="og:description" content="Daft Punk · album · 2001 · 14 songs">
         """
-        assertEquals(MusicMetadata("Discovery", "Daft Punk", ItemType.ALBUM, trackCount = null), MetadataParsers.spotify(listen, ItemType.ALBUM))
+        assertEquals(MusicMetadata("Discovery", "Daft Punk", ItemType.ALBUM, trackCount = null, releaseType = "album"), MetadataParsers.spotify(listen, ItemType.ALBUM))
         // One called that is still called that.
         val called = """<meta property="og:title" content="Listen to Listen to the Music - Single by The Doobie Brothers | Spotify"><meta property="og:description" content="The Doobie Brothers · single">"""
         assertEquals("Listen to the Music", MetadataParsers.spotify(called, ItemType.ALBUM)?.title)
@@ -432,7 +432,7 @@ class MetadataParsersTest {
         val timed = json("""{"results":[{"trackName":"Cut To The Feeling","artistName":"Carly Rae Jepsen","trackTimeMillis":207959}]}""")
         assertEquals(207_959L, MetadataParsers.appleMusic(timed, ItemType.TRACK)?.lengthMs)
         assertEquals(
-            MusicMetadata("Cut To The Feeling", "Carly Rae Jepsen", ItemType.ALBUM),
+            MusicMetadata("Cut To The Feeling", "Carly Rae Jepsen", ItemType.ALBUM, releaseType = "single"),
             MetadataParsers.appleMusic(lookup, ItemType.ALBUM)
         )
         assertEquals(
@@ -637,6 +637,21 @@ class MetadataParsersTest {
             MusicMetadata("Chill by Someone", "", ItemType.PLAYLIST),
             MetadataParsers.tidal("<title>Chill by Someone on TIDAL</title>", ItemType.PLAYLIST)
         )
+    }
+
+    @Test
+    fun anAlbumSaysWhichKindOfReleaseItIsWhereItsServiceDoes() {
+        // Deezer names it, Apple puts it after a single's or an EP's name, and Spotify's page says it second.
+        fun deezer(recordType: String) = MetadataParsers.deezer(json("""{"title":"DAMN.","record_type":"$recordType"}"""), ItemType.ALBUM)?.releaseType
+        assertEquals(listOf("album", "single", "ep", "compile", null), listOf("album", "single", "ep", "compile", "mixtape").map(::deezer))
+        assertNull(MetadataParsers.deezer(json("""{"title":"DNA.","record_type":"single"}"""), ItemType.TRACK)?.releaseType)
+        fun apple(name: String) = MetadataParsers.appleMusic(json("""{"results":[{"collectionName":"$name","artistName":"B"}]}"""), ItemType.ALBUM)
+        assertEquals(listOf("A" to "album", "A" to "single", "A" to "ep"), listOf("A", "A - Single", "A - EP").map { name -> apple(name).let { it?.title to it?.releaseType } })
+        val page = requireNotNull(javaClass.getResource("/tidal/spotify-album-damn.html")).readText()
+        assertEquals("album", MetadataParsers.spotify(page, ItemType.ALBUM)?.releaseType)
+        assertEquals("compile", MetadataParsers.spotify(page.replace(" · Album · ", " · Compilation · "), ItemType.ALBUM)?.releaseType)
+        assertNull(MetadataParsers.spotify(page.replace(" · Album · ", " · Álbum · "), ItemType.ALBUM)?.releaseType)
+        assertNull(MetadataParsers.spotify(page, ItemType.PLAYLIST)?.releaseType)
     }
 
     @Test
