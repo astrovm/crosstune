@@ -1,26 +1,44 @@
 package com.astrovm.crosstune
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.MultiContentMeasurePolicy
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
@@ -90,6 +108,47 @@ private class SideBySideOrStackedPolicy(private val gap: Dp) : MultiContentMeasu
 
 /** Between a form's buttons, side by side or one over the other. */
 private val FORM_BUTTONS_GAP = 4.dp
+
+/**
+ * A form in settings: its fields, and its [FormButtons] under them. While one of its fields is typed in,
+ * the page shows that field and all under it over the keyboard, rather than the field alone, with its
+ * buttons under the keyboard.
+ */
+@Composable
+internal fun Form(content: @Composable FormInView.() -> Unit) {
+    val inView = remember { FormInView() }
+    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+    LaunchedEffect(inView.typedIn, keyboard) { inView.show() }
+    Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp).then(inView.frame)) {
+        inView.content()
+    }
+}
+
+/** Where a [Form] is, and which of its fields is typed in and where. */
+@Stable
+internal class FormInView {
+    private val requester = BringIntoViewRequester()
+    private var form: LayoutCoordinates? = null
+    private val fields = mutableMapOf<Int, LayoutCoordinates>()
+
+    /** The field typed in, by its place in the form. */
+    var typedIn by mutableStateOf<Int?>(null)
+        private set
+
+    internal val frame = Modifier.bringIntoViewRequester(requester).onGloballyPositioned { form = it }
+
+    /** On the form's field at [place]. */
+    fun Modifier.field(place: Int): Modifier = onGloballyPositioned { fields[place] = it }
+        .onFocusChanged { if (it.isFocused) typedIn = place else if (typedIn == place) typedIn = null }
+
+    /** From the top of the field typed in to the foot of the form, so a form taller than what shows keeps that field. */
+    internal suspend fun show() {
+        val whole = form ?: return
+        val field = typedIn?.let(fields::get) ?: return
+        val top = whole.localPositionOf(field, Offset.Zero).y
+        requester.bringIntoView(Rect(0f, top, whole.size.width.toFloat(), whole.size.height.toFloat()))
+    }
+}
 
 /**
  * On a TV, up and down take the remote out of a one-line field to what's over or under it, whatever sends

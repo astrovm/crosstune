@@ -495,7 +495,7 @@ private fun FrontendSiteRow(web: Destination.Alternative, onChange: (String) -> 
     }
     var address by rememberSaveable { mutableStateOf(web.instance.orEmpty()) }
     var invalid by rememberSaveable { mutableStateOf(false) }
-    Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)) {
+    Form {
         OutlinedTextField(
             value = address,
             onValueChange = { address = it; invalid = false },
@@ -505,7 +505,7 @@ private fun FrontendSiteRow(web: Destination.Alternative, onChange: (String) -> 
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             shape = MaterialTheme.shapes.small,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().field(0)
         )
         FormButtons(
             icon = R.drawable.ic_check,
@@ -1967,14 +1967,14 @@ private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCance
     var template by rememberSaveable { mutableStateOf("https://") }
     var invalid by rememberSaveable { mutableStateOf(false) }
     val remote = LocalFocusManager.current.takeIf { tv }
-    Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)) {
+    Form {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it; invalid = false },
             label = { Text(stringResource(R.string.custom_name_label)) },
             singleLine = true,
             shape = MaterialTheme.shapes.small,
-            modifier = Modifier.fillMaxWidth().focusRequester(first).upAndDownLeave(remote)
+            modifier = Modifier.fillMaxWidth().focusRequester(first).upAndDownLeave(remote).field(0)
         )
         OutlinedTextField(
             value = template,
@@ -1991,6 +1991,7 @@ private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCance
                 .fillMaxWidth()
                 .padding(top = 12.dp)
                 .upAndDownLeave(remote)
+                .field(1)
         )
         FormButtons(
             icon = R.drawable.ic_add,

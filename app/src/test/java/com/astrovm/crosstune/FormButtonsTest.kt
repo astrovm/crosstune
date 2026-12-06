@@ -3,6 +3,8 @@ package com.astrovm.crosstune
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +73,18 @@ class FormButtonsTest {
         step = 4
         composeRule.onNodeWithTag("buttons again").assertExists()
         assertEquals(listOf("added", "cancelled", "added", "saved", "left"), done)
+    }
+
+    @Test
+    fun aFormGivenOtherFieldsWhileShownShowsThem() {
+        var step by mutableIntStateOf(0)
+        val one: @Composable FormInView.() -> Unit = { Text("one") }
+        val two: @Composable FormInView.() -> Unit = { Text("two") }
+        composeRule.setContent { CrosstuneTheme { Form(if (step < 1) one else two) } }
+        composeRule.onNode(hasText("one")).assertExists()
+        step = 1
+        composeRule.onNode(hasText("one")).assertDoesNotExist()
+        composeRule.onNode(hasText("two")).assertExists()
     }
 
     @Test
