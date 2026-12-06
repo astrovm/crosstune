@@ -7108,6 +7108,20 @@ class ListeningTest {
     }
 
     @Test
+    fun aKeptLineReadWithVersion32ReadsItsFullWidthNumberAgainOnStartup() {
+        prefs().edit().putString(
+            "saved_lines",
+            """[{"text":"２１人","reading":"にひとり","romanized":"ni hitori","title":"Demo","artist":"Band","ruby":[["２","に"],["１人","ひとり"]],"readWith":32}]"""
+        ).commit()
+        launch()
+        waitUntil(TIMEOUT_MS) { SavedLinesStore(prefs()).load().single().romanized == "21nin" }
+        val kept = SavedLinesStore(prefs()).load().single()
+        assertEquals("21にん", kept.reading)
+        assertEquals(listOf(Ruby("２１"), Ruby("人", "にん")), kept.ruby.orEmpty().map { it.copy(by = null) })
+        assertEquals(Readings.VERSION, readWith("２１人", "Demo"))
+    }
+
+    @Test
     fun linesKeptPractisedWhileTheyreReadAgainAsTheAppStartsArePractisedAndReadAgain() {
         prefs().edit().putString(
             "saved_lines",
