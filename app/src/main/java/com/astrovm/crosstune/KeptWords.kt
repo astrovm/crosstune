@@ -60,7 +60,7 @@ internal data class KeptWords(
                 kept.optJSONObject("found")?.let {
                     val source = it.optString("source").ifEmpty { null }
                     LyricsFinder.Lyrics.Found(
-                        it.getString("words"), it.getJSONArray("lines").list(::line), if (it.has("lengthMs")) it.getLong("lengthMs") else null, source,
+                        it.getString("words"), it.getJSONArray("lines").list(::line), it.optLong("lengthMs", -1L).takeIf { ms -> ms > 0 }, source,
                         timesBorrowed = LyricsFinder.keptBorrowed(it, source)
                     )
                 },

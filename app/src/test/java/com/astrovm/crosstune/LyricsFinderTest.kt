@@ -3402,6 +3402,21 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun aCopyLastingLessThanAMillisecondHasNoLength() {
+        val song = MusicMetadata("Blink", "Band")
+        fun lengthOf(seconds: Double): Long? {
+            fake.handler = { request ->
+                if (request.url.host == "lrclib.net") FakeSpotify.html(request, "[${lasting(answer("Blink", "Band", "", synced = "[00:01.00]One\n[00:02.00]Two"), seconds)}]")
+                else FakeSpotify.html(request, """{"results":[]}""")
+            }
+            return (found(song) as Lyrics.Found).lengthMs
+        }
+        // Under a millisecond is no length at all, not one its lines go past.
+        assertNull(lengthOf(0.0004))
+        assertEquals(200_000L, lengthOf(200.0))
+    }
+
+    @Test
     fun anotherTakesSheetPutsRushedLinesBackBySoMuchLess() {
         // All six seconds later: the take is another, and the rushed line still comes back, as far from the rest as that sheet has it.
         rushedSheets(evenSheet(), netEaseSheet(shiftMs = 6_000, rushed = arrayOf(Triple(0, 20_000L, 160L))))

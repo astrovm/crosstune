@@ -37,6 +37,14 @@ class KeptWordsTest {
     )
 
     @Test
+    fun wordsKeptOnDiskWithALengthOfNothingHaveNoLength() {
+        fun keptLasting(ms: Long) = KeptWords.from(JSONObject(all.json()).apply { getJSONObject("found").put("lengthMs", ms) }.toString())?.found
+        assertNull(keptLasting(0)?.lengthMs)
+        assertEquals(true, keptLasting(0)?.timedFor(200_000))
+        assertEquals(1L, keptLasting(1)?.lengthMs)
+    }
+
+    @Test
     fun wordsKeptOnDiskSayWhetherTheirTimesWereBorrowed() {
         // Put back by another sheet's lines, with nothing in the source to say so.
         val rushed = all.copy(found = all.found?.copy(source = LyricsFinder.NETEASE, timesBorrowed = true))

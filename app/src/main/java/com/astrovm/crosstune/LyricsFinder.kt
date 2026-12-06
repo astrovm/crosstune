@@ -1844,7 +1844,7 @@ internal class LyricsFinder(
         fun instrumental(): Boolean = json.optBoolean("instrumental")
 
         /** How long the recording it's for lasts, when it says. */
-        fun lengthMs(): Long? = (json.opt("duration") as? Number)?.toDouble()?.takeIf { it > 0 }?.let { (it * 1000).toLong() }
+        fun lengthMs(): Long? = (json.opt("duration") as? Number)?.toDouble()?.let { (it * 1000).toLong() }?.takeIf { it > 0 }
 
         /** The words with when each line is sung, empty when it has none timed. */
         fun synced(): List<LyricLine> = (json.opt("syncedLyrics") as? String)?.let { SyncedLyrics.withPauses(SyncedLyrics.parse(it)) }
