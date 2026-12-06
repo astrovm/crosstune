@@ -45,7 +45,7 @@ internal object SongNames {
      * marked in wide letters, "ｆｅａｔ．" or "（ｆｅａｔ． Guest）", is cut too (Issue #1430), and what's left is as written.
      */
     fun withoutGuests(credit: String): String =
-        CutTitle(eachNarrow(credit)).apply { cutEach(CutTitle.ALL) { at, word -> guestEnd(this, at, word, credit = true) } }.keptOf(credit)
+        CutTitle(guestBracketsOnly(credit, eachNarrow(credit))).apply { cutEach(CutTitle.ALL) { at, word -> guestEnd(this, at, word, credit = true) } }.keptOf(credit)
 
     /**
      * [text] with each letter as NFKC reads it alone, where that is one letter: a wide "ｆｅａｔ．" as "feat.", "（" as "(",
@@ -55,6 +55,35 @@ internal object SongNames {
     private fun eachNarrow(text: String): String =
         if (Normalizer.isNormalized(text, Normalizer.Form.NFKC)) text
         else String(CharArray(text.length) { Normalizer.normalize(text[it].toString(), Normalizer.Form.NFKC).singleOrNull() ?: text[it] })
+
+    /**
+     * [read], [credit] read [eachNarrow], with each bracket it made of a wide one written as in [credit] again, but one
+     * that opens a guest, "（ｆｅａｔ． Guest）", and the one that closes it. A wide bracket after the marker is part of
+     * the guest's name, "feat. 나비（NAVi）", which is cut with it, as before wide letters were read.
+     */
+    private fun guestBracketsOnly(credit: String, read: String): String {
+        if (read === credit) return credit
+        val letters = read.toCharArray()
+        val opened = ArrayDeque<Boolean>()
+        for (at in letters.indices) {
+            val bracket = letters[at]
+            if (bracket == credit[at]) continue
+            val wraps = when (bracket) {
+                in TAG_OPENS -> opensGuest(read, at + 1).also(opened::addLast)
+                in TAG_CLOSES -> opened.removeLastOrNull() == true
+                else -> true
+            }
+            if (!wraps) letters[at] = credit[at]
+        }
+        return String(letters)
+    }
+
+    /** Whether a guest marker starts at [from] in [read], or after the spaces there. */
+    private fun opensGuest(read: String, from: Int): Boolean {
+        var at = from
+        while (at < read.length && isPatternSpace(read[at])) at++
+        return featuringWord.matchAt(read.substring(at, minOf(read.length, at + LONGEST_WORD)), 0) != null
+    }
 
     /** Where a guest from [at] in [title] ends, [word] being where the spaces from there end, or null. */
     private fun guestEnd(title: CutTitle, at: Int, word: Int, credit: Boolean = false): Int? =

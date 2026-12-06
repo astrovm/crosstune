@@ -349,6 +349,23 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    fun aWideBracketInAGuestsNameIsPartOfTheGuest() {
+        // A wide bracket wraps a guest only when the marker opens it; after the marker it's the guest's own.
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band feat. 나비（NAVi）"))
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band (feat. 나비（NAVi）)"))
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band （feat. 나비（NAVi））"))
+        assertEquals("Other Band", SongNames.withoutGuests("Other Band feat. Corvo［Alias／Guest］"))
+        assertEquals("Other Band", SongNames.withoutGuests("Other Band ｆｅａｔ． Corvo［Alias／Guest］"))
+        // A wide bracket that closes none, or wraps no guest, stays as it was.
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band feat. Corvo）"))
+        assertEquals("Fake Band（Live） & Duo", SongNames.withoutGuests("Fake Band（Live） & Duo"))
+        assertEquals("Fake Band（Live）", SongNames.withoutGuests("Fake Band（Live） （feat. Corvo）"))
+        assertEquals("Fake Band （ Real）", SongNames.withoutGuests("Fake Band （ Real） （　feat. Corvo）"))
+        // A wide bracket that opens a word that only starts as the marker does is the guest's: "（feather）" is no guest.
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band feat. Corvo （feather）"))
+    }
+
+    @Test
     fun aGuestMarkerIsAWholeWordInEveryWidth() {
         // "feat", "ft" and "featuring" are markers only before a dot, a space, a bracket or the end.
         for (credit in listOf("FTISLAND", "ＦＴＩＳＬＡＮＤ", "FT아일랜드", "ＦＴ아일랜드", "ＦＴIsland", "Feather Band", "ｆｅａｔｈｅｒ Band")) {
