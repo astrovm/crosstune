@@ -221,6 +221,15 @@ class LyricsMenusOnTvTest {
     }
 
     @Test
+    fun theVisualsBarButtonClosesTheMenuItOpened() {
+        show()
+        open(R.string.visuals_options)
+        rule.onNodeWithTag("lyrics-visuals-options").assertExists()
+        open(R.string.visuals_options)
+        rule.onNodeWithTag("lyrics-visuals-options").assertDoesNotExist()
+    }
+
+    @Test
     fun fixingTheMicrophoneClosesTheVisualsMenuAndLeavesTheRemoteOnItsBarButton() {
         show(hears = false)
         open(R.string.visuals_options)
