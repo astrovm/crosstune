@@ -19,8 +19,9 @@
 JMdict workflow does on a runner. EDRDG's licence asks for a way to update JMdict's data regularly from
 its newest version: the JMdict workflow runs fetch, table and oldkana each month.
 
-Songs' words are people's, so everything goes in the agent cache, never in the repo:
-$READINGSAUDIT_DIR, or /mnt/data/agent-cache/crosstune-anime-readings, or ~/.cache/agent-cache/crosstune-anime-readings.
+Songs' words are people's, so everything goes in a cache, never in the repo: $READINGSAUDIT_DIR, or
+/mnt/data/cache/crosstune-anime-readings, or ~/.cache/crosstune-anime-readings. Not the agent cache: its cleanup
+deletes a folder left 3 days, and the golden file names the audit by its lines, so one made again is a new audit.
 `run` looks each song's words up once (found/), and works the readings out again each time, so a
 change to them is measured on the same words; UtaTen's pages are kept (http/) and asked a second apart.
 audit/ holds what one checkout's code read, so `run` writes it alone, and `lines`, `golden`, `hole` and `compare` wait
@@ -65,11 +66,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def data_dir():
+def data_dir(mr=Path("/mnt/data/cache"), home=None):
     if os.environ.get("READINGSAUDIT_DIR"):
         return Path(os.environ["READINGSAUDIT_DIR"])
-    mr = Path("/mnt/data/agent-cache")
-    return (mr if mr.is_dir() else Path.home() / ".cache/agent-cache") / "crosstune-anime-readings"
+    return (mr if mr.is_dir() else (home or Path.home()) / ".cache") / "crosstune-anime-readings"
+
+
+def agent_cache(mr=Path("/mnt/data/agent-cache"), home=None):
+    """Where a folder that's thrown away after goes, such as main's checkout for `lines`: not next to the audit, so
+    one a killed run leaves is deleted by the agent cache's cleanup, not kept for good."""
+    folder = mr if mr.is_dir() else (home or Path.home()) / ".cache" / "agent-cache"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 # Well-known songs, kanji-heavy, across decades: anime openings and endings, city pop, and the rest.

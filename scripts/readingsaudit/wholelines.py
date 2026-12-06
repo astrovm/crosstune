@@ -262,7 +262,7 @@ def lines(folder, accepted, base="origin/main", repo=audit.ROOT, read=read_whole
         print(audit_drop(recorded, len(entries), digest))
     if problem:
         print(f"The pull request needs a line in its body: {check_golden.NEW_AUDIT}")
-    with checkout(repo, base_commit, folder.parent) as tree:
+    with checkout(repo, base_commit, audit.agent_cache()) as tree:
         before, after = read(folder, [tree, repo], entries, songs)
     found, right, used, romaji_used = changes(entries, songs, before, after, {tuple(pair) for pair in accepted}, accept_romaji)
     # main's golden file names what main's code reads right on the same audit: another number is another build.
