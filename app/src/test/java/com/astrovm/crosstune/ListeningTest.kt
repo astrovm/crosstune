@@ -8327,15 +8327,18 @@ class ListeningTest {
 
     @Test
     fun wordsAlreadyInTheAppsLanguageSayNothingAndTheirWordsMeanWhatTheDictionarySays() {
-        wordsOf("[00:00.00] Night sky\\n[00:30.00] Stars", "Night sky\\nStars")
-        fake.handler = { request ->
+        // Answered from the start: the words are looked up on the fake's own threads, so a handler swapped in after
+        // wordsOf could answer that lookup too, late, and leave the song with no words.
+        wordsOf("[00:00.00] Night sky\\n[00:30.00] Stars", "Night sky\\nStars", sites = { request ->
             when {
                 // Already in English, each line, or word, comes back as it was.
                 request.url.host == GOOGLE_TRANSLATE_HOST -> FakeSpotify.html(request, googleRows(request) { it })
+                // The words, and all but the dictionary, as wordsOf answers them.
+                !request.url.toString().startsWith(Translator.WIKTIONARY_URL) -> null
                 request.url.encodedPath.endsWith("/night") -> FakeSpotify.html(request, """{"en":[{"definitions":[{"definition":"The time between sunset and sunrise."}]}]}""")
                 else -> FakeSpotify.html(request, "{}", code = 404)
             }
-        }
+        })
         waitForText("Stars")
         learnMenu()
         click(string(R.string.lyrics_translation))
