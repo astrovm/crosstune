@@ -69,14 +69,23 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
 internal const val MATCH_VERSION = 18
 
 /**
- * TIDAL's artists from 19, when the fans rule ran on Deezer's song search too: before, a less known artist's song first
- * there could open them for a famous one of the name, as another Low for the band (Issue #1381).
+ * TIDAL's artists from 22, when the fans rule ran on Deezer's song search too: before, a less known artist's song first
+ * there could open them for a famous one of the name, as another Low for the band (Issue #1381). Only TIDAL's artists
+ * changed, so the rest keep their answers. Past every version already given, [MATCH_VERSION] and the albums' in
+ * [HistoryStore], as versions go up in one line: a later [MATCH_VERSION] goes past them all, or what's kept at this
+ * one would be taken as found by that later matcher.
  */
-private const val FIRST_TIDAL_ARTIST_MATCH_VERSION = 19
+internal const val FIRST_TIDAL_ARTIST_MATCH_VERSION = 22
 
 /** The matcher's version an item of [type] found on [service], by its name, is kept under, so one found before a fix for it is found again. */
 internal fun matchVersion(service: String, type: ItemType): Int =
     if (service == MusicService.TIDAL.name && type == ItemType.ARTIST) maxOf(MATCH_VERSION, FIRST_TIDAL_ARTIST_MATCH_VERSION) else MATCH_VERSION
+
+/**
+ * TIDAL finds an album's edition, so with the link's unread, as when its service failed, it isn't looked for yet. Nor is
+ * an older matcher's answer opened then: it was found before editions counted, so it may be the other edition (Issue #1368).
+ */
+internal fun waitsForEdition(target: MusicService?, metadata: MusicMetadata): Boolean = target == MusicService.TIDAL && metadata.editionUnread
 
 /**
  * Finds a direct link to the same item using services' key-less search APIs: Apple's iTunes
@@ -229,6 +238,7 @@ internal class ExactMatcher(
         val item = if (maybeAlbum) metadata.copy(type = ItemType.ALBUM) else metadata
         // Other apps need an account to search, so there's nothing to look up or remember.
         if (!canMatchExactly(target, item.type)) return Lookup(Match.Missing)
+        if (waitsForEdition(target, item)) return Lookup(Match.Failed)
         return remembered("find", target.name, item, previous, link) { lookUp(target, item) }
     }
 
@@ -345,7 +355,7 @@ internal class ExactMatcher(
     private fun cacheKey(kind: String, target: String, metadata: MusicMetadata, link: MusicLink? = null): String {
         val edition = if (metadata.requestsDisco()) "/disco" else ""
         return (listOf("$kind@${matchVersion(target, metadata.type)}$edition", target, metadata.type.name, metadata.title, metadata.artist, metadata.url.orEmpty()) +
-            listOfNotNull(metadata.linkLengthMs, link?.let(::linkKey))).joinToString("|")
+            listOfNotNull(metadata.linkLengthMs, link?.let(::linkKey)) + tidalAlbumEdition(target, metadata)).joinToString("|")
     }
 
     /**
@@ -355,6 +365,19 @@ internal class ExactMatcher(
      * song known by name rather than by a service's link: it's remembered by the name.
      */
     private fun linkKey(link: MusicLink): String? = link.service?.let { "from=${it.name}/${link.type.name}/${link.id}" }
+
+    /**
+     * An album's explicit and clean editions go by one name, and TIDAL finds each apart, so each is remembered apart there.
+     * Always said for a TIDAL album, even when the link doesn't say, so what was found before editions counted is looked for again.
+     * So is its kind of release, when it says, as an album and its single of one name are found apart, see [tidalCandidates].
+     * Elsewhere an album's edition isn't looked at, so it isn't remembered apart.
+     */
+    private fun tidalAlbumEdition(target: String, metadata: MusicMetadata): List<String> =
+        if (target == MusicService.TIDAL.name && metadata.type == ItemType.ALBUM) {
+            listOfNotNull("edition", metadata.explicit.toString(), metadata.upc.orEmpty(), metadata.releaseType?.let { "kind=$it" })
+        } else {
+            emptyList()
+        }
 
     /**
      * What was found for [metadata] before, or [lookUp]'s answer, which is kept when it found
@@ -777,16 +800,90 @@ internal class ExactMatcher(
     private suspend fun copiesOnTidal(metadata: MusicMetadata, isrc: String): List<JSONObject> =
         apis.tidalTracksByIsrc(isrc).filter { item -> ServiceApis.tidalTrack(item)?.let { matches(metadata, it.title, it.artist) } == true }
 
+    /**
+     * The album by the link's own barcode, as a Deezer album's, which is the edition itself, with no search. Else, or when
+     * TIDAL has nothing, fails or has only the other edition under it, by the name, see [tidalAlbumByName]: a reissue
+     * may still be there. The other edition under the link's own barcode opens over the name's; the link's barcode
+     * failing counts as one more lookup that failed, so the name's other edition doesn't open after it.
+     */
     private suspend fun findAlbumOnTidal(metadata: MusicMetadata): String? {
-        val named = searchDeezer(metadata).filter { matches(metadata, it.optString("title"), it.optJSONObject("artist")?.optString("name").orEmpty()) }
-        return firstFound(named.take(TIDAL_CODES)) { album ->
-            deezer("album/${album.optLong("id")}").code("upc")?.let { upc ->
-                mostPlayed(apis.tidalAlbumsByUpc(upc)).firstOrNull { item ->
-                    matches(metadata, item.optString("title"), item.optJSONArray("artists").objects().joinToString(", ") { it.optString("name") })
-                }
-            }
-        }?.let { "https://tidal.com/browse/album/${it.optLong("id")}" }
+        val own = metadata.upc?.let { upc -> tried { albumOnTidal(metadata, upc) } }
+        val ownFound = own?.getOrNull()
+        val found = ownFound?.takeIf { editionRank(metadata, it) < RANK_IF_NONE_FAILED }
+            ?: tidalAlbumByName(metadata, own?.exceptionOrNull())?.takeIf { ownFound == null || editionRank(metadata, it) < RANK_IF_NONE_FAILED }
+            ?: ownFound
+        return found?.let { "https://tidal.com/browse/album/${it.optLong("id")}" }
     }
+
+    /**
+     * The album by the barcode of the first of Deezer's albums by the name that TIDAL has, see [tidalCandidates]: an
+     * explicit and a clean edition go by one name, and Deezer lists DAMN.'s explicit one first, which opened for its
+     * clean link. TIDAL says which edition it has too, see [editionRank], but only among albums of one shape next to each
+     * other: a single of the album's name, or its deluxe edition, is another release, even of the link's edition.
+     * [failed] is a lookup that failed before, as of the link's own barcode.
+     */
+    private suspend fun tidalAlbumByName(metadata: MusicMetadata, failed: Throwable?): JSONObject? {
+        val named = searchDeezer(metadata).filter { matches(metadata, it.optString("title"), it.optJSONObject("artist")?.optString("name").orEmpty()) }
+        return firstFound(tidalCandidates(named, metadata), ::albumShape, { editionRank(metadata, it) }, failed) { album ->
+            deezer("album/${album.optLong("id")}").code("upc")?.let { upc -> albumOnTidal(metadata, upc) }
+        }
+    }
+
+    /**
+     * Which of Deezer's [albums] by the name are looked up on TIDAL, the likeliest first: Deezer's order, but those of the
+     * link's kind first when it says it's a single or an EP; then the link's edition first among albums of one shape, when
+     * it says which, see [editionFirst]. Services count and name one release apart, as Apple says DAMN. has 15 songs where
+     * Deezer's has 14, and calls an EP without " - EP" in its name an album, so neither moves an album ahead.
+     */
+    private fun tidalCandidates(albums: List<JSONObject>, metadata: MusicMetadata): List<JSONObject> {
+        val kind = metadata.releaseType?.takeUnless(::albumLike)
+        val ofKind = if (kind == null) albums else albums.sortedBy { it.optString("record_type") != kind }
+        return editionFirst(ofKind, metadata.explicit).take(TIDAL_CODES)
+    }
+
+    /**
+     * Whether a kind of release, as Deezer names them, is an album's: an album, a compilation, or one it doesn't name. Apple
+     * calls its compilations albums, so only a single and an EP stand apart.
+     */
+    private fun albumLike(type: String): Boolean = type != "single" && type != "ep"
+
+    /** TIDAL's album under the barcode [upc] that's the album by its name and artist: of the link's edition first, then the most played. */
+    private suspend fun albumOnTidal(metadata: MusicMetadata, upc: String): JSONObject? =
+        mostPlayed(apis.tidalAlbumsByUpc(upc)).filter { item ->
+            matches(metadata, item.optString("title"), item.optJSONArray("artists").objects().joinToString(", ") { it.optString("name") })
+        }.minByOrNull { editionRank(metadata, it) }
+
+    /**
+     * How sure TIDAL's [album] is the link's edition: 0 when TIDAL says it is, or the link doesn't say; 1 when TIDAL doesn't
+     * say; 2 when TIDAL says it's the other one, which opens only when nothing better is found.
+     */
+    private fun editionRank(metadata: MusicMetadata, album: JSONObject): Int {
+        val explicit = album.opt("explicit") as? Boolean
+        return when {
+            metadata.explicit == null || explicit == metadata.explicit -> 0
+            explicit == null -> 1
+            else -> RANK_IF_NONE_FAILED
+        }
+    }
+
+    /**
+     * Deezer's [albums] of the link's edition first, when it says which, explicit or clean, else as they are. Only among
+     * albums of one shape, see [albumShape], listed next to each other, as an album's two editions are, so no other
+     * release moves: a two-song single of the name that says it's the link's edition isn't the album, nor is a deluxe
+     * edition listed after the album.
+     */
+    private fun editionFirst(albums: List<JSONObject>, explicit: Boolean?): List<JSONObject> {
+        if (explicit == null) return albums
+        val runs = mutableListOf<MutableList<JSONObject>>()
+        for (album in albums) {
+            val run = runs.lastOrNull()
+            if (run != null && albumShape(run.last()) == albumShape(album)) run += album else runs += mutableListOf(album)
+        }
+        return runs.flatMap { run -> run.sortedBy { (it.opt("explicit_lyrics") as? Boolean) != explicit } }
+    }
+
+    /** A Deezer album's shape: the kind of release, as album or single, and how many songs, which two editions of one album share. */
+    private fun albumShape(album: JSONObject): Pair<String, Int> = album.optString("record_type") to album.optInt("nb_tracks")
 
     /** The ISRC or barcode Deezer gives at [key], without the spaces around it, as TIDAL finds none with them. */
     private fun JSONObject.code(key: String): String? = nonBlankString(key)?.trim()
@@ -807,8 +904,11 @@ internal class ExactMatcher(
         val link = metadata.url?.let(MusicLinks::linkFor)
         val deezer = tried { deezerArtistIsrcs(metadata, link) }
         val linked = async(start = CoroutineStart.LAZY) { tried { linkedArtistOnTidal(metadata, link) } }
+        // One artist's songs: all of one shape and ranked alike, so the likeliest named on TIDAL wins.
         val sung = async(start = CoroutineStart.LAZY) {
-            tried { firstFound(deezer.getOrThrow()?.isrcs.orEmpty().take(TIDAL_CODES)) { isrc -> namedOnTidal(metadata, isrc).firstOrNull() } }
+            tried {
+                firstFound(deezer.getOrThrow()?.isrcs.orEmpty().take(TIDAL_CODES), { Unit }, { 0 }, null) { isrc -> namedOnTidal(metadata, isrc).firstOrNull() }
+            }
         }
         if (deezer.getOrNull()?.backed == false) {
             sung.start()
@@ -923,23 +1023,53 @@ internal class ExactMatcher(
      * over one that answered sooner. One that fails, as TIDAL failing for one code, is passed over for the next;
      * but then none found is no answer, as the one that failed may have been it. Deezer without the thing asked,
      * as an album taken down, is none for that one; Deezer busy fails the rest, as it would fail them too.
+     * The first one found sets the [shape] looked at: a later one of that shape, wherever it's listed, wins over it when
+     * [rank] puts it lower, as the link's edition over the other one; of those it puts alike, the likeliest. One of another
+     * shape after it isn't waited for. One at [RANK_IF_NONE_FAILED] is taken only when none waited for failed, nor
+     * [failed] before them all, as that may have been the better one.
      */
-    private suspend fun <T, R : Any> firstFound(candidates: List<T>, find: suspend (T) -> R?): R? = coroutineScope {
+    private suspend fun <T, R : Any> firstFound(
+        candidates: List<T>, shape: (T) -> Any, rank: (R) -> Int, failed: Throwable?, find: suspend (T) -> R?
+    ): R? = coroutineScope {
         val tries = candidates.map { candidate -> async { tried { find(candidate) } } }
+        val finds = Finds(candidates.map(shape), rank).apply { failure = failed }
         try {
-            var failure: Throwable? = null
-            for (tried in tries) {
+            for ((index, tried) in tries.withIndex()) {
+                if (finds.passesOver(index)) continue
                 val answer = tried.await()
                 val error = answer.exceptionOrNull()
                 if (error is DeezerError && error.busy) throw error
-                answer.getOrNull()?.let { return@coroutineScope it }
-                failure = failure ?: error
+                finds.add(index, answer)
+                finds.settled(index + 1)?.let { return@coroutineScope it }
             }
-            failure?.let { throw it }
+            finds.failure?.let { throw it }
             null
         } finally {
             // What's still asked is no longer needed.
             tries.forEach { it.cancel() }
+        }
+    }
+
+    /** What [firstFound] has so far: the first failure, and the best found, of the [shapes] of the first found, by its [rank]. */
+    private class Finds<R : Any>(private val shapes: List<Any>, private val rank: (R) -> Int) {
+        var failure: Throwable? = null
+        private var best: IndexedValue<R>? = null
+
+        /** Whether the one at [index] is of another shape than the one found, so it isn't waited for. */
+        fun passesOver(index: Int): Boolean = best?.let { shapes[it.index] != shapes[index] } == true
+
+        fun add(index: Int, answer: Result<R?>) {
+            failure = failure ?: answer.exceptionOrNull()
+            val found = answer.getOrNull()?.let { IndexedValue(index, it) } ?: return
+            if (best?.let { rank(found.value) < rank(it.value) } != false) best = found
+        }
+
+        /** The best, once it's what [rank] puts first or none of its shape is left from [next] on; else none yet. It fails when one that failed may have been better. */
+        fun settled(next: Int): R? {
+            val chosen = best ?: return null
+            if (rank(chosen.value) > 0 && shapes[chosen.index] in shapes.drop(next)) return null
+            failure?.takeIf { rank(chosen.value) >= RANK_IF_NONE_FAILED }?.let { throw it }
+            return chosen.value
         }
     }
 
@@ -2960,6 +3090,9 @@ internal class ExactMatcher(
 
         /** How many of the recordings or albums Deezer finds by a name are looked up on TIDAL by their code, the likeliest first. */
         const val TIDAL_CODES = 3
+
+        /** What [firstFound] takes only when none failed: TIDAL's album of the other edition, see [editionRank]. */
+        private const val RANK_IF_NONE_FAILED = 2
 
         /** A lookup of TIDAL's codes makes its last call one of this many parts of the lookup's time before its limit. */
         const val LAST_CALL_PARTS = 10

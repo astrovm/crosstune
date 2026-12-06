@@ -6326,7 +6326,7 @@ class ExactMatcherTest {
             val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, cache)
             val band = "https://tidal.com/browse/artist/19151"
             assertEquals(band, matcher.find(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST)))
-            assertEquals(band, cache.get("find@${maxOf(MATCH_VERSION, 19)}|TIDAL|ARTIST|Low||"))
+            assertEquals(band, cache.get("find@$FIRST_TIDAL_ARTIST_MATCH_VERSION|TIDAL|ARTIST|Low||"))
         } finally {
             directory.deleteRecursively()
         }

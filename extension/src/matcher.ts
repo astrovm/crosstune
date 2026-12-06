@@ -28,6 +28,8 @@ const SAME_LENGTH_MS = 8_000;
 const SPOTIFY_PAGES = 6;
 /** How many of the recordings or albums Deezer finds by a name are looked up on TIDAL by their code, the likeliest first. */
 const TIDAL_CODES = 3;
+/** What firstFound takes only when none failed: TIDAL's album of the other edition, see editionRank. */
+const RANK_IF_NONE_FAILED = 2;
 /** A lookup of TIDAL's codes makes its last call one of this many parts of the lookup's time before its limit, as in the app. */
 const LAST_CALL_PARTS = 10;
 /**
@@ -208,20 +210,42 @@ async function findOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number, do
  * over one that answered sooner. One that fails, as TIDAL failing for one code, is passed over for the next;
  * but then none found is no answer, as the one that failed may have been it. Deezer without the thing asked,
  * as an album taken down, is none for that one; Deezer busy fails the rest, as it would fail them too.
+ * The first one found sets the [shape] looked at: a later one of that shape, wherever it's listed, wins over it when
+ * [rank] puts it lower, as the link's edition over the other one; of those it puts alike, the likeliest. One of another
+ * shape after it isn't waited for. One at RANK_IF_NONE_FAILED is taken only when none waited for failed, nor [failed]
+ * before them all, as that may have been the better one.
  */
-async function firstFound<T, R>(candidates: T[], find: (candidate: T) => Promise<R | undefined>): Promise<R | undefined> {
+async function firstFound<T, R>(
+  candidates: T[],
+  shape: (candidate: T) => string,
+  rank: (found: R) => number,
+  failed: unknown,
+  find: (candidate: T) => Promise<R | undefined>,
+): Promise<R | undefined> {
   // Each settles, so one that fails after the answer is known is no unhandled rejection.
-  const tries = candidates.map((candidate) => find(candidate).then((found) => ({ found }), (error: unknown) => ({ error })));
-  let failure: unknown;
-  for (const tried of tries) {
-    const answer = await tried;
-    if (!("error" in answer)) {
-      if (answer.found !== undefined) return answer.found;
-      continue;
+  const tries = candidates.map((candidate) => ({
+    shape: shape(candidate),
+    answer: find(candidate).then((found) => ({ found }), (error: unknown) => ({ error })),
+  }));
+  let failure: unknown = failed;
+  let best: { found: R; shape: string } | undefined;
+  for (const [index, tried] of tries.entries()) {
+    // One of another shape than the one found isn't waited for.
+    if (best !== undefined && tried.shape !== best.shape) continue;
+    const answer = await tried.answer;
+    if ("error" in answer) {
+      const { error } = answer;
+      if (!(error instanceof Unreachable) || (error instanceof DeezerError && error.busy)) throw error;
+      if (!(error instanceof DeezerError && error.noData)) failure ??= error;
+    } else if (answer.found !== undefined && (best === undefined || rank(answer.found) < rank(best.found))) {
+      best = { found: answer.found, shape: tried.shape };
     }
-    const { error } = answer;
-    if (!(error instanceof Unreachable) || (error instanceof DeezerError && error.busy)) throw error;
-    if (!(error instanceof DeezerError && error.noData)) failure ??= error;
+    if (best === undefined) continue;
+    // Settled once it's what rank puts first, or none of its shape is left.
+    const chosen = best;
+    if (rank(chosen.found) > 0 && tries.slice(index + 1).some((later) => later.shape === chosen.shape)) continue;
+    if (failure !== undefined && rank(chosen.found) >= RANK_IF_NONE_FAILED) throw failure;
+    return chosen.found;
   }
   if (failure !== undefined) throw failure;
   return undefined;
@@ -293,18 +317,95 @@ async function findSongOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number
   return found === undefined ? undefined : `https://tidal.com/browse/track/${num(found["id"])}`;
 }
 
+/**
+ * The album by the link's own barcode, as a Deezer album's, which is the edition itself, with no search. Else, or when
+ * TIDAL has nothing, fails or has only the other edition under it, by the name, see tidalAlbumByName: a reissue may
+ * still be there. The other edition under the link's own barcode opens over the name's; the link's barcode failing
+ * counts as one more lookup that failed, so the name's other edition doesn't open after it.
+ */
 async function findAlbumOnTidal(metadata: Metadata, apis: Apis): Promise<string | undefined> {
+  let own: Obj | undefined;
+  let ownFailure: Unreachable | undefined;
+  if (metadata.upc !== undefined) {
+    try {
+      own = await albumOnTidal(metadata, metadata.upc, apis);
+    } catch (error) {
+      if (!(error instanceof Unreachable)) throw error;
+      ownFailure = error;
+    }
+  }
+  const verified = (album: Obj | undefined) => (album !== undefined && editionRank(metadata, album) < RANK_IF_NONE_FAILED ? album : undefined);
+  let found = verified(own);
+  if (found === undefined) {
+    const named = await tidalAlbumByName(metadata, apis, ownFailure);
+    found = own === undefined ? named : (verified(named) ?? own);
+  }
+  return found === undefined ? undefined : `https://tidal.com/browse/album/${num(found["id"])}`;
+}
+
+/**
+ * The album by the barcode of the first of Deezer's albums by the name that TIDAL has, the link's edition first, see
+ * editionFirst: an explicit and a clean edition go by one name, and Deezer lists DAMN.'s explicit one first, which
+ * opened for its clean link. TIDAL says which edition it has too, see editionRank, but only among albums of one shape
+ * next to each other: a single of the album's name, or its deluxe edition, is another release, even of the link's
+ * edition. [failed] is a lookup that failed before, as of the link's own barcode. Unlike the app, the extension doesn't
+ * know how many songs the link's album has, so Deezer's order across shapes stays.
+ */
+async function tidalAlbumByName(metadata: Metadata, apis: Apis, failed: Unreachable | undefined): Promise<Obj | undefined> {
   const named = (await apis.deezerSearch("album", searchQuery(metadata))).filter((result) =>
     matches(metadata, str(result["title"]), str(obj(result["artist"])?.["name"])),
   );
-  const found = await firstFound(named.slice(0, TIDAL_CODES), async (album) => {
-    const upc = str((await apis.deezer(`album/${num(album["id"])}`))?.["upc"]).trim();
-    if (upc === "") return undefined;
-    return mostPlayed(await apis.tidalAlbumsByUpc(upc)).find((item) =>
-      matches(metadata, str(item["title"]), objects(item["artists"]).map((artist) => str(artist["name"])).join(", ")),
-    );
+  return firstFound(editionFirst(named, metadata.explicit).slice(0, TIDAL_CODES), albumShape, (album) => editionRank(metadata, album), failed, async (album) => {
+    const upc = code((await apis.deezer(`album/${num(album["id"])}`))?.["upc"]);
+    return upc === "" ? undefined : albumOnTidal(metadata, upc, apis);
   });
-  return found === undefined ? undefined : `https://tidal.com/browse/album/${num(found["id"])}`;
+}
+
+/** A barcode Deezer gives, without the spaces around it, as TIDAL finds none with them; only as text, which keeps its leading zeros. */
+function code(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/** TIDAL's album under the barcode [upc] that's the album by its name and artist: of the link's edition first, then the most played. */
+async function albumOnTidal(metadata: Metadata, upc: string, apis: Apis): Promise<Obj | undefined> {
+  const named = mostPlayed(await apis.tidalAlbumsByUpc(upc)).filter((item) =>
+    matches(metadata, str(item["title"]), objects(item["artists"]).map((artist) => str(artist["name"])).join(", ")),
+  );
+  // A stable sort, so each rank keeps the most played first.
+  return named.sort((a, b) => editionRank(metadata, a) - editionRank(metadata, b))[0];
+}
+
+/**
+ * How sure TIDAL's [album] is the link's edition: 0 when TIDAL says it is, or the link doesn't say; 1 when TIDAL doesn't
+ * say; 2 when TIDAL says it's the other one, which opens only when nothing better is found.
+ */
+function editionRank(metadata: Metadata, album: Obj): number {
+  const explicit = album["explicit"];
+  if (metadata.explicit === undefined || explicit === metadata.explicit) return 0;
+  return typeof explicit === "boolean" ? RANK_IF_NONE_FAILED : 1;
+}
+
+/**
+ * Deezer's [albums] of the link's edition first, when it says which, explicit or clean, else as they are. Only among
+ * albums of one shape, see albumShape, listed next to each other, as an album's two editions are, so no other release
+ * moves: a two-song single of the name that says it's the link's edition isn't the album, nor is a deluxe edition
+ * listed after the album.
+ */
+function editionFirst(albums: Obj[], explicit: boolean | undefined): Obj[] {
+  if (explicit === undefined) return albums;
+  const runs: Obj[][] = [];
+  for (const album of albums) {
+    const run = runs.at(-1);
+    if (run !== undefined && albumShape(run.at(-1) ?? album) === albumShape(album)) run.push(album);
+    else runs.push([album]);
+  }
+  // A stable sort, so each edition keeps Deezer's order.
+  return runs.flatMap((run) => run.sort((a, b) => Number(a["explicit_lyrics"] !== explicit) - Number(b["explicit_lyrics"] !== explicit)));
+}
+
+/** A Deezer album's shape: the kind of release, as album or single, and how many songs, which two editions of one album share. */
+function albumShape(album: Obj): string {
+  return `${str(album["record_type"])}\u0000${num(album["nb_tracks"])}`;
 }
 
 /**
@@ -465,7 +566,8 @@ async function findArtistOnTidal(metadata: Metadata, apis: Apis, done: AbortSign
   const link = (): Promise<number | undefined> => (linked ??= kept(linkedArtistOnTidal(metadata, apis, musicBrainz, done)));
   const unbacked = codes?.backed === false;
   if (unbacked) void link().catch(() => undefined);
-  const sung = kept(firstFound((codes?.isrcs ?? []).slice(0, TIDAL_CODES), async (isrc) => (await namedOnTidal(metadata, isrc, apis, done))[0]));
+  // One artist's songs: all of one shape and ranked alike, so the likeliest named on TIDAL wins.
+  const sung = kept(firstFound((codes?.isrcs ?? []).slice(0, TIDAL_CODES), () => "", () => 0, undefined, async (isrc) => (await namedOnTidal(metadata, isrc, apis, done))[0]));
   void sung.catch(() => undefined);
   const first = unbacked ? await within(link(), linkFirstUntil - performance.now()) : undefined;
   const found = first ?? (await sung) ?? (await link());

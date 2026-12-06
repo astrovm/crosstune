@@ -20,6 +20,13 @@ export interface Metadata {
   deezerId?: string;
   /** Where MusicBrainz may know another service's artist link by, as TIDAL finds an artist Deezer doesn't name by it. */
   artistPages?: string[];
+  /**
+   * Whether an album link is the album's explicit edition, when its service says: Deezer and Apple say it of the
+   * album, Spotify of each song. An explicit and a clean edition go by one name, so only this tells them apart.
+   */
+  explicit?: boolean;
+  /** An album link's barcode, when its service gives it, as Deezer does: the edition itself, which TIDAL looks up. */
+  upc?: string;
 }
 
 export function isService(value: unknown): value is Service {
