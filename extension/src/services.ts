@@ -18,6 +18,13 @@ export interface Metadata {
   lengthMs?: number;
   /** A Deezer link's own item, as TIDAL finds a Deezer artist by it. */
   deezerId?: string;
+  /**
+   * Whether an album link is the album's explicit edition, when its service says: Deezer and Apple say it of the
+   * album, Spotify of each song. An explicit and a clean edition go by one name, so only this tells them apart.
+   */
+  explicit?: boolean;
+  /** An album link's barcode, when its service gives it, as Deezer does: the edition itself, which TIDAL looks up. */
+  upc?: string;
 }
 
 export function isService(value: unknown): value is Service {

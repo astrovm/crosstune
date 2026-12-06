@@ -2127,6 +2127,82 @@ class MainActivityTest {
     }
 
     @Test
+    fun aRecentAlbumKeptBeforeEditionsCountedOpensItsOwnEditionOnTidal() {
+        val recent = keepDamnAsBeforeEditionsCounted()
+        fake.handler = { request -> FakeSpotify.html(request, damnAnswer(request)) }
+        val model = ViewModelProvider(launch())[MainViewModel::class.java]
+        click(string(R.string.history_open, "DAMN."))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://tidal.com/browse/album/72694621", checkNotNull(nextStartedActivity()).dataString)
+        // Asked once: Recent now has its edition, as kept and as shown.
+        val saved = recent.load().single()
+        assertEquals(Triple(true, false, "602557608724"), Triple(saved.albumChecked, saved.metadata.explicit, saved.metadata.upc))
+        composeRule.runOnIdle { assertEquals(saved, model.uiState.history.single()) }
+    }
+
+    @Test
+    fun aRecentAlbumWhoseEditionDeezerDidntGiveOpensNoEditionOnTidalUntilItDoes() {
+        val recent = keepDamnAsBeforeEditionsCounted()
+        // Deezer failing for the album itself, while its search and TIDAL answer.
+        var albumDown = true
+        fake.handler = { request ->
+            if (albumDown && request.url.encodedPath == "/album/39941941") FakeSpotify.html(request, "{}", code = 503) else FakeSpotify.html(request, damnAnswer(request))
+        }
+        launch()
+        click(string(R.string.history_open, "DAMN."))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertFalse(checkNotNull(nextStartedActivity()).dataString.orEmpty().startsWith("https://tidal.com/browse/album/"))
+        val unread = recent.load().single()
+        assertEquals(false to null, unread.albumChecked to unread.destinationLinks["TIDAL"]?.takeIf { it.exact })
+        // Once Deezer answers, its own edition opens.
+        albumDown = false
+        click(string(R.string.history_open, "DAMN."))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://tidal.com/browse/album/72694621", checkNotNull(nextStartedActivity()).dataString)
+        assertTrue(recent.load().single().albumChecked)
+    }
+
+    @Test
+    fun aRecentAlbumOpenedInItsOwnAppIsAskedItsEditionOnce() {
+        // Opened on Deezer itself, nothing found is kept after, so only the check itself tells Recent it's done.
+        keepDamnAsBeforeEditionsCounted()
+        prefs().edit().putString("default_target", "DEEZER").commit()
+        fake.handler = { request -> FakeSpotify.html(request, damnAnswer(request)) }
+        launch()
+        repeat(2) {
+            click(string(R.string.history_open, "DAMN."))
+            waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+            assertNotNull(nextStartedActivity())
+        }
+        assertEquals(1, fake.requestedUrls.count { it.toHttpUrl().encodedPath == "/album/39941941" })
+    }
+
+    /** What Deezer and TIDAL answered for DAMN. on 2026-12-06, trimmed. */
+    private fun damnAnswer(request: Request): String {
+        val url = request.url
+        return when {
+            url.host == "api.tidal.com" -> tidalFixture(if (url.queryParameter("upc") == "602557608724") "tidal-albums-upc-damn-clean" else "tidal-albums-upc-damn-explicit")
+            url.encodedPath == "/album/39941941" -> tidalFixture("deezer-album-damn-clean")
+            url.encodedPath == "/album/39949511" -> tidalFixture("deezer-album-damn-explicit")
+            url.encodedPath == "/search/album" -> tidalFixture("deezer-search-album-damn")
+            else -> """{"error":{"type":"DataException","message":"no data","code":800}}"""
+        }
+    }
+
+    /** DAMN.'s clean edition on Deezer, kept by the version before with TIDAL's explicit one, as Issue #1368 opened it. */
+    private fun keepDamnAsBeforeEditionsCounted(): HistoryStore {
+        prefs().edit().putString("default_target", "TIDAL").putBoolean("play_right_away", true).commit()
+        val source = "https://www.deezer.com/album/39941941"
+        val wrong = PreparedLink("https://tidal.com/browse/album/72694579", exact = true, matchingEnabled = true)
+        val recent = HistoryStore(prefs())
+        recent.add(HistoryEntry(checkNotNull(MusicLinks.linkFor(source)), MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM), mapOf("TIDAL" to wrong)))
+        val old = org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null))
+        old.getJSONObject(0).apply { remove("explicit") }.getJSONObject("destinations").getJSONObject("TIDAL").put("matcher", 18)
+        prefs().edit().putString(HistoryStore.KEY_HISTORY, old.toString()).commit()
+        return recent
+    }
+
+    @Test
     fun twoAppleAlbumsOfOneNameAreEachLookedUpOnTidal() = assertTwoAppleAlbumsOfOneNameAreLookedUpApart("TIDAL", "https://tidal.com/browse/album/8")
 
     @Test
@@ -2185,9 +2261,9 @@ class MainActivityTest {
 
     @Test
     fun aRecentAcDcAlbumKeptAsADcOneIsLookedUpAgain() {
-        // Kept at 20, when albums were last looked up again, the matcher then read "AC/DC" as an "AC" and a "DC", and gave
-        // the more played "DC" album of the same name, 9 (Issue #1474).
-        keepRecentRecord(PreparedLink("https://tidal.com/browse/album/9", exact = true, matchingEnabled = true), storedAt = HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION, artist = "AC/DC")
+        // Kept at 21, when TIDAL's albums were last looked up again, the matcher then read "AC/DC" as an "AC" and a "DC", and
+        // gave the more played "DC" album of the same name, 9 (Issue #1474).
+        keepRecentRecord(PreparedLink("https://tidal.com/browse/album/9", exact = true, matchingEnabled = true), storedAt = HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION, artist = "AC/DC")
         fake.handler = { request ->
             val body = when (request.url.encodedPath) {
                 "/search/album" -> """{"data":[{"id":1,"title":"Record","artist":{"name":"DC"}},{"id":2,"title":"Record","artist":{"name":"AC/DC"}}]}"""
@@ -2217,7 +2293,8 @@ class MainActivityTest {
         fake.handler = ::recordOnTidal
         assertEquals("https://tidal.com/browse/album/8", openRecentRecord())
         assertEquals(1, recordSearches())
-        assertEquals(maxOf(MATCH_VERSION, HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION), recentRecordsVersion())
+        // A TIDAL album's version is past every album's, as TIDAL looks for its edition too.
+        assertEquals(maxOf(MATCH_VERSION, HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION), recentRecordsVersion())
         assertEquals("https://tidal.com/browse/album/8", openRecentRecord())
         assertEquals(1, recordSearches())
     }
@@ -2287,6 +2364,26 @@ class MainActivityTest {
     private val standardRecord = PreparedLink("https://tidal.com/browse/album/7", exact = true, matchingEnabled = true)
 
     private val recordsSearch = PreparedLink("https://listen.tidal.com/search?q=Record%20Band", exact = false, matchingEnabled = true)
+
+    @Test
+    fun aRecentTidalPlaylistKeptAtAnAlbumsVersionOpensWhatItKept() {
+        // A SoundCloud set with no songs listed is looked up as an album, but TIDAL looks for no edition of a playlist, so
+        // what it found at an album's version is current: it opens, and nothing is asked.
+        prefs().edit().putString("default_target", "TIDAL").putBoolean("play_right_away", true).commit()
+        val link = checkNotNull(MusicLinks.linkFor("https://soundcloud.com/band/sets/record"))
+        val kept = PreparedLink("https://tidal.com/browse/album/7", exact = true, matchingEnabled = true)
+        // An album's version now, on any service but TIDAL.
+        val albumsVersion = maxOf(MATCH_VERSION, HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION)
+        HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Record", "Band", ItemType.PLAYLIST), mapOf("TIDAL" to kept)))
+        val stored = org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null))
+        stored.getJSONObject(0).getJSONObject("destinations").getJSONObject("TIDAL").put("matcher", albumsVersion)
+        prefs().edit().putString(HistoryStore.KEY_HISTORY, stored.toString()).commit()
+        fake.handler = ::recordOnTidal
+        launch()
+        assertEquals(kept.url, openRecentRecord())
+        assertEquals(0, recordSearches())
+        assertEquals(albumsVersion, recentRecordsVersion())
+    }
 
     /**
      * Recent with Apple's deluxe Record, by [artist], and [kept] for [target], written by the matcher's version [storedAt],
