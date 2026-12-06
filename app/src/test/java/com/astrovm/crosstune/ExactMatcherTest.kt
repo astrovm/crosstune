@@ -220,6 +220,20 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aNameWithALiveTagOnAStudioAlbumOpensTheRowOffTheLiveAlbum() = runBlocking {
+        // Apple names the song with a live tag on a studio album: the same name on a live album is the live take, so the
+        // row on another album is the song, whichever comes first.
+        val title = "Song (Live from Budokan)"
+        val song = MusicMetadata(title, "Artist", lengthMs = 90_000)
+        val studio = youTubeMusicRow(title, "Artist • Hits • 1:30", videoId = "studio00000")
+        val live = youTubeMusicRow(title, "Artist • Live at Budokan • 1:30", videoId = "budokan0000")
+        for (rows in listOf(listOf(live, studio), listOf(studio, live))) {
+            namesAndTabs(songs = rows, apple = mapOf("US" to appleSong(title, "Artist", 90_000, album = "Album")))
+            assertEquals("https://music.youtube.com/watch?v=studio00000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+        }
+    }
+
+    @Test
     fun severalAppleRecordingsKeepSameNamedStudioAndLiveRowsAmbiguous() = runBlocking {
         val song = MusicMetadata("Song", "アーティスト", lengthMs = 90_000)
         val studio = youTubeMusicRow("別名", "アーティスト • Studio • 1:30", videoId = "studio00000")
