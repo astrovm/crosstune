@@ -673,8 +673,27 @@ class LyricsFocusOnTvTest {
         assertOnlyFocused(line("A third line written again"))
     }
 
+    /** The words written again as their first [kept] lines, so the rest are gone. */
+    private fun shorter(state: UiState, kept: Int = 3): UiState {
+        val now = lines.take(kept)
+        return state.copy(lyrics = now.joinToString("\n") { it.text }, lyricLines = if (state.lyricLines.isEmpty()) emptyList() else now)
+    }
+
     /** Words with no timing, read line by line, each with its translation under it. */
     private fun untimed(state: UiState) = state.copy(lyricLines = emptyList(), learning = state.learning.copy(translation = true))
+
+    @Test
+    fun aLineOpenToStudyThatsNoLongerInTheWordsClosesAndTheRemoteGoesToTheLineBeingSung() {
+        // At 16.5 seconds the fifth line is sung, a third of the way down the words, below the first line in sight.
+        show(following = playing().copy(clock = PlaybackClock(16_500, SystemClock.elapsedRealtime())))
+        studyAWordOf("The sixth made up line")
+        change { shorter(it, kept = 5) }
+        assertFalse("The card stayed", cardOpen())
+        assertOnlyFocused(line("The fifth made up line"))
+        // Gone, it's closed for good: the words coming back long again don't open it again.
+        change { words(it) }
+        assertFalse("The card opened again as the line came back", cardOpen())
+    }
 
     @Test
     fun backFromAnotherLineOpenedAfterLandsOnThatOneToo() {
@@ -692,5 +711,24 @@ class LyricsFocusOnTvTest {
         studyAWordOf("The third made up line")
         back()
         assertOnlyFocused(line("The third made up line"))
+    }
+
+    @Test
+    fun aLineOfUntimedWordsNoLongerInThemSendsTheRemoteToTheWords() {
+        show(following = null, more = ::untimed)
+        studyAWordOf("The sixth made up line")
+        change(::shorter)
+        assertFalse("The card stayed", cardOpen())
+        // No line is sung in words with no timing, so the remote goes to the first one in sight.
+        assertOnlyFocused(line("The first made up line"))
+    }
+
+    @Test
+    fun aLineGoneAsTheWordsGoBackToLoadingSendsTheRemoteToTheBar() {
+        show(following = null)
+        studyAWordOf("The third made up line")
+        change { words(it, loading = true) }
+        assertFalse("The card stayed", cardOpen())
+        assertOnlyFocused(tool(R.string.visuals_options))
     }
 }

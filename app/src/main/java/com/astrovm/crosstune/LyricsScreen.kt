@@ -338,6 +338,9 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
         if (!studiedLine.requestFocus() && !sungLine.requestFocus() && !wordsList.requestFocus()) bar.requestFocus()
         backFromLine = false
     }
+    // A line open to study that the words no longer have, as when they're written again shorter, closes for good.
+    val lineGone = studying.let { it != null && studiedText(state, it) == null }
+    LaunchedEffect(lineGone) { if (lineGone) closeLine() }
     // They only go while timed words follow a song that's playing, where the words move on by themselves; paused, or read at
     // one's own pace, the tools stay. They also stay while there's something to do with them: a menu open, the words being put
     // in time, a sheet opened from them, which gives the remote back to the tool that opened it as it goes, or a screen reader
@@ -2170,6 +2173,9 @@ private fun LyricLines(state: UiState, onStudy: (Int) -> Unit, studied: Int?, st
 /** The line last open to study, asked for by [studiedLine] as its card goes. */
 private fun Modifier.studied(studied: Boolean, studiedLine: FocusRequester): Modifier = if (studied) focusRequester(studiedLine) else this
 
+/** The line at [index] of the words shown, as its card shows it; null once they have no such line. */
+private fun studiedText(state: UiState, index: Int): String? = state.lyricLines.getOrNull(index)?.text ?: state.lyrics.lines().getOrNull(index)
+
 /** A song's [lines] down the screen, each no wider than reads well and fading out at the list's edges. */
 @Composable
 private fun <T> WordsList(lines: List<T>, list: LazyListState, look: WordsLook, top: Dp, bottom: Dp, modifier: Modifier = Modifier, line: @Composable (Int, T) -> Unit) {
@@ -2812,7 +2818,7 @@ private val WORDS = phoneRegex("""[\p{sc=Latin}\p{sc=Hangul}\p{N}'’.,!?:;&()\-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDismiss: () -> Unit) {
-    val text = state.lyricLines.getOrNull(index)?.text ?: state.lyrics.lines().getOrNull(index) ?: return
+    val text = studiedText(state, index) ?: return
     val learning = state.learning
     val reading = learning.lines.getOrNull(index)
     // Japanese loads its dictionary the first time, a moment better spent away from the screen. Until then, and
