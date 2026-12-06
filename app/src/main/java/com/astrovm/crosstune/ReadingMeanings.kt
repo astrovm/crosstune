@@ -49,11 +49,17 @@ internal object ReadingMeanings {
         }
     }
 
-    /** The glosses of the one of [readings] that's [reading], or reads as it does with its first sound unvoiced, or drawn out. */
+    /**
+     * The glosses of the one of [readings] that's [reading], or reads as it does with its first sound unvoiced. A long
+     * mark in [reading] is the vowel it draws out, where only one of [readings] reads so; with none, a vowel is itself.
+     */
     private fun matching(readings: Map<String, List<String>>, reading: String): List<String>? =
         listOf(reading, unvoiced(reading)).firstNotNullOfOrNull { said ->
-            readings[said] ?: readings.filterKeys { drawnOut(it) == drawnOut(said) }.values.singleOrNull()
+            readings[said] ?: readings.filterKeys { LONG_MARK in said && drawnOut(it) == drawnOut(said) }.values.singleOrNull()
         }
+
+    /** The long mark, ー, which hiragana writes as katakana does. */
+    private const val LONG_MARK = 'ー'
 
     /**
      * A translation of glosses asked together, "skillful, skilled", with a gloss said twice once: Google gives

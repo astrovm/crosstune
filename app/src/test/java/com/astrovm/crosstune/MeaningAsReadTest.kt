@@ -151,6 +151,10 @@ class MeaningAsReadTest {
         ReadingMeanings.goBy(mapOf("王" to mapOf("おう" to listOf("king"), "おお" to listOf("big"), "わん" to listOf("one"))))
         assertNull(ReadingMeanings.of(Word("王", reading = "おー")))
         assertEquals(listOf("king"), ReadingMeanings.of(Word("王", reading = "おう")))
+        // With no long mark, a vowel is only itself: おお isn't おう, even where おう is the only row that draws out so.
+        ReadingMeanings.goBy(mapOf("王" to mapOf("おう" to listOf("king"), "わん" to listOf("one"))))
+        assertNull(ReadingMeanings.of(Word("王", reading = "おお")))
+        assertEquals(listOf("king"), ReadingMeanings.of(Word("王", reading = "おー")))
         assertEquals("じょーず", ReadingMeanings.drawnOut("じょうず"))
         assertEquals("ねーけーこー", ReadingMeanings.drawnOut("ねえけいこお"))
         assertEquals("ありがとー", ReadingMeanings.drawnOut("ありがとう"))
