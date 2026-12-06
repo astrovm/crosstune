@@ -4808,6 +4808,9 @@ class ExactMatcherTest {
         // A guest both credits share makes no later name of a list a lead either, while a lead inside a lead still opens.
         assertEquals(null, queueFinds("Paper Lanterns (From Fake Movie)", "Fake Duo, Corvo feat. Guest", "Paper Lanterns", "Corvo Lantern feat. Guest"))
         assertEquals(played, queueFinds("Paper Lanterns (From Fake Movie)", "Corvo feat. Guest", "Paper Lanterns", "Corvo Lantern feat. Guest"))
+        // A lead inside a lead written in wide letters, on one side or both, still opens, as it does in plain ones.
+        assertEquals(played, queueFinds("Paper Lanterns", "Ｃｏｒｖｏ", "Paper Lanterns", "Ｃｏｒｖｏ ＬａｎＴｅｒｎ"))
+        assertEquals(played, queueFinds("Paper Lanterns", "Corvo", "Paper Lanterns", "Ｃｏｒｖｏ Ｌａｎｔｅｒｎ"))
         // So a row that names a later lead by a shorter name loses its song: "Randy Nota Loca" comes second here. Main
         // opened it, but the list doesn't say that the later name is no guest.
         assertEquals(null, queueFinds("Soy una Gargola", "Alex Gargolas, Randy Nota Loca", "Soy Una Gargola", "Randy"))

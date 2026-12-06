@@ -1260,11 +1260,12 @@ internal object SongNames {
         short in shortNames && long == longNames.firstOrNull() && short.length >= MIN_PARTIAL_ARTIST && short in long
 
     /**
-     * The first name of [credit] without its guests, then the whole of it, as [artists] reads them. None when the first
-     * name is nothing [artists] reads, as "!!!" or an emoji: the whole credit then reads as its later names.
+     * The first name of [credit] without its guests, then the whole of it, as [artists] reads them, wide letters and all.
+     * None when the first name is nothing [artists] reads, as "!!!" or an emoji: the whole credit then reads as its later
+     * names.
      */
     private fun firstNames(credit: String): List<String> {
-        val leads = withoutGuests(credit)
+        val leads = narrowName(withoutGuests(credit))
         val first = artistNames(leads).take(1).flatMap { it.split(conjunction).take(1) }.map(::artistName)
         return if (first.any(String::isEmpty)) emptyList() else first + artistName(leads)
     }
