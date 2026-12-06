@@ -17,7 +17,12 @@ internal class YouTubeMusicAdEnd {
 
     private data class Report(val item: Item, val clock: PlaybackClock?)
     private data class Reset(val at: Long, val clock: PlaybackClock)
-    private data class End(val at: Long, val old: Item, val next: Item, val before: PlaybackClock?, val first: PlaybackClock?, val deadlineElapsed: Long)
+
+    /** [started] once the song may have started in no item of its queue, where its own item can't say so. */
+    private data class End(
+        val at: Long, val old: Item, val next: Item, val before: PlaybackClock?, val first: PlaybackClock?, val deadlineElapsed: Long,
+        val started: Boolean = false,
+    )
 
     private var last: Report? = null
     private var reset: Reset? = null
@@ -76,16 +81,23 @@ internal class YouTubeMusicAdEnd {
             return null
         }
         if (clock.playing && clock.startsAfter(first)) {
-            // Between the ad's item and the song's, it has started neither: the song starts in its own item.
-            if (between) return null
+            // In no item of its queue, this may be a step between the ad's item and the song's. The song's own item says
+            // where it starts; if it never comes back by the window's end, this start is the song's.
+            if (between) {
+                end = pending.copy(started = true)
+                return null
+            }
             end = null
             return pending.old
         }
         return null
     }
 
-    fun expire(at: Long) {
-        if (end?.let { at - it.at >= AD_END_MS } == true) end = null
+    /** Ends a wait over by [at]. If the song started in no item of its queue meanwhile, that was its start: returns the old item. */
+    fun expire(at: Long): Item? {
+        val pending = end?.takeIf { at - it.at >= AD_END_MS } ?: return null
+        end = null
+        return pending.old.takeIf { pending.started }
     }
 
     private fun beginEnd(previous: Report, item: Item, clock: PlaybackClock, first: PlaybackClock?, at: Long, elapsed: Long): End? {

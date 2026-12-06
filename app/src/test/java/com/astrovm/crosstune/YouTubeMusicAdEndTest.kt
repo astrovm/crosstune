@@ -115,9 +115,9 @@ class YouTubeMusicAdEndTest {
         assertNull(history.heard(old, PlaybackClock(0, end), end, end))
         assertNull(history.heard(next, PlaybackClock(0, end), end, end))
         assertTrue(history.waitsFor(next))
-        history.expire(end + AD_END_MS - 1)
+        assertNull(history.expire(end + AD_END_MS - 1))
         assertTrue(history.waitsFor(next))
-        history.expire(end + AD_END_MS)
+        assertNull(history.expire(end + AD_END_MS))
         assertFalse(history.waitsFor(next))
         assertNull(history.heard(next, PlaybackClock(0, end + AD_END_MS), end + AD_END_MS, end + AD_END_MS))
     }
@@ -169,6 +169,23 @@ class YouTubeMusicAdEndTest {
         assertNull(history.heard(item(40_000).copy(queueId = null), PlaybackClock(0, 30_250), 30_250, 30_250))
         assertTrue(history.waitsFor(item(40_000)))
         assertEquals(item(20_000), history.heard(item(40_000), PlaybackClock(0, 30_500), 30_500, 30_500))
+    }
+
+    @Test
+    fun aSongStartedInNoQueueItemIsTakenOnceTheWindowEndsWithoutItsItem() {
+        // The review of PR #1470: the length and the song's start both come in no item of its queue, and it never comes back.
+        val history = YouTubeMusicAdEnd()
+        assertNull(history.heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000))
+        assertNull(history.heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000))
+        assertNull(history.heard(item(40_000).copy(queueId = null), PlaybackClock(0, 30_000), 30_000, 30_000))
+        assertNull(history.heard(item(40_000).copy(queueId = null), PlaybackClock(0, 30_500), 30_500, 30_500))
+        assertNull(history.heard(item(40_000).copy(queueId = null), PlaybackClock(250, 30_750), 30_750, 30_750))
+        assertNull(history.expire(30_000 + AD_END_MS - 1))
+        assertTrue(history.waitsFor(item(40_000)))
+        assertEquals(item(20_000), history.expire(30_000 + AD_END_MS))
+        // Taken once.
+        assertNull(history.expire(30_000 + AD_END_MS))
+        assertFalse(history.waitsFor(item(40_000)))
     }
 
     @Test

@@ -526,7 +526,12 @@ internal class MediaSessionPlayback(
     private fun MediaController.adPlaybackHeard(metadata: MediaMetadata?, state: PlaybackState?) {
         val history = adEnds[sessionToken] ?: return
         val clock = state?.adClock()
-        val old = history.heard(adItem(metadata, state), clock, SystemClock.uptimeMillis(), now()) ?: return
+        val old = history.heard(adItem(metadata, state), clock, SystemClock.uptimeMillis(), now())
+        adEnded(old ?: return, clock)
+    }
+
+    /** The song after its ad, once the ad's [old] item has ended, starts again on [clock]. */
+    private fun MediaController.adEnded(old: YouTubeMusicAdEnd.Item, clock: PlaybackClock?) {
         lengths.forget(old.title.orEmpty(), old.artist.orEmpty(), old.length, packageName)
         // Another screen may have seen the provisional origin before the length, and learnt its lead.
         val learnt = late[sessionToken]
@@ -602,7 +607,7 @@ internal class MediaSessionPlayback(
             if (history?.waitingSince?.let { time - it >= AD_END_MS } == true) {
                 // Even if the callback was lost, the getter can now show a different origin.
                 controller.adPlaybackHeard(controller.metadata, controller.playbackState)
-                history.expire(time)
+                history.expire(time)?.let { controller.adEnded(it, controller.playbackState?.adClock()) }
             }
         }
     }
