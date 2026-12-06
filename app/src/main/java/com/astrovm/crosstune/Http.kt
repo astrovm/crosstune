@@ -56,19 +56,23 @@ internal inline fun <T> answeredOr(fallback: T, block: () -> T): T = try {
 }
 
 private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-private val MONTH = MONTHS.joinToString("|")
+
+/** [MONTHS] as a pattern; written out, so the pattern tests read the patterns it's in. */
+private const val MONTH = "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec"
 private const val TIME = """([0-9]{2}):([0-9]{2}):([0-9]{2})"""
 
-/** One of HTTP's forms of a date, read by [pattern], with the groups its [day], [month] and [year] are in; the time's hours, minutes and seconds are in [time] and the two after it. */
-private class HttpDateForm(pattern: String, val day: Int, val month: Int, val year: Int, val time: Int) {
-    val regex = phoneRegex(pattern)
-}
+/** One of HTTP's forms of a date, read by [regex], with the groups its [day], [month] and [year] are in; the time's hours, minutes and seconds are in [time] and the two after it. */
+private class HttpDateForm(val regex: Regex, val day: Int, val month: Int, val year: Int, val time: Int)
+
+private val IMF_FIXDATE = phoneRegex("""(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), ([0-9]{2}) ($MONTH) ([0-9]{4}) $TIME GMT""")
+private val RFC_850 = phoneRegex("""(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), ([0-9]{2})-($MONTH)-([0-9]{2}) $TIME GMT""")
+private val ASCTIME = phoneRegex("""(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) ($MONTH) ([ 0-9][0-9]) $TIME ([0-9]{4})""")
 
 /** HTTP's three forms of a date, as in the extension: IMF-fixdate, RFC 850 and asctime, each with its weekday. */
 private val HTTP_DATES = listOf(
-    HttpDateForm("""(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), ([0-9]{2}) ($MONTH) ([0-9]{4}) $TIME GMT""", day = 1, month = 2, year = 3, time = 4),
-    HttpDateForm("""(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), ([0-9]{2})-($MONTH)-([0-9]{2}) $TIME GMT""", day = 1, month = 2, year = 3, time = 4),
-    HttpDateForm("""(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) ($MONTH) ([ 0-9][0-9]) $TIME ([0-9]{4})""", day = 2, month = 1, year = 6, time = 3),
+    HttpDateForm(IMF_FIXDATE, day = 1, month = 2, year = 3, time = 4),
+    HttpDateForm(RFC_850, day = 1, month = 2, year = 3, time = 4),
+    HttpDateForm(ASCTIME, day = 2, month = 1, year = 6, time = 3),
 )
 
 /**
