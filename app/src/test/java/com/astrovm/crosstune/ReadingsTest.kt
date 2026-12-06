@@ -3961,6 +3961,8 @@ class ReadingsTest {
             assertEquals("$withUniDic", "1999ねん", read("１９９９年").reading)
             assertEquals("$withUniDic", "12にん", read("1２人").reading)
             assertEquals("$withUniDic", "21", read("２１").reading)
+            // Only digits: the colon of a time, after ９ in Unicode, stays as written.
+            assertEquals("$withUniDic", "12：30", read("１２：３０").reading)
             // A digit alone is still one: ２人 is ふたり, and ２ on its own is に.
             assertEquals("$withUniDic", "ふたり", read("２人").reading)
             assertEquals("$withUniDic", "に", read("２").reading)
