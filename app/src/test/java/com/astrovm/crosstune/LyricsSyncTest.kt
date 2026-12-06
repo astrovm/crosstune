@@ -436,6 +436,18 @@ class LyricsSyncTest {
     }
 
     @Test
+    fun linesAtOtherTimesWhoseTimesHashAlikeDontTakeTimingSetByHand() {
+        // Both lists of times have the same String.hashCode, 616efd30, joined line by line.
+        val set = listOf(LyricLine(21_810, "One"), LyricLine(59_860, "Two"), LyricLine(112_400, "Three"))
+        val other = listOf(LyricLine(86_630, "One"), LyricLine(174_880, "Two"), LyricLine(179_660, "Three"))
+        assertEquals(set.joinToString("\n") { "${it.timeMs}" }.hashCode(), other.joinToString("\n") { "${it.timeMs}" }.hashCode())
+        val points = listOf(SyncPoint(21_810, 23_000))
+        LyricsSyncStore(prefs).save(song, set, points, byHand = true, ownTimes = true)
+        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs).load(song, other, ownTimes = true))
+        assertEquals(points, LyricsSyncStore(prefs).load(song, set.map { it.copy(text = it.text.uppercase()) }, ownTimes = true))
+    }
+
+    @Test
     fun wordsWithTimesBorrowedFromAnotherPlaceSayWhose() {
         assertTrue(LyricsFinder.Lyrics.Found("One", source = LyricsFinder.NETEASE).timesItsOwn)
         assertFalse(LyricsFinder.Lyrics.Found("One", source = LyricsFinder.NETEASE, timesBorrowed = true).timesItsOwn)

@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.security.MessageDigest
 import kotlin.math.abs
 
 /** A line put in time by hand: the words had it at [lineMs], and the user heard it at [songMs]. */
@@ -220,10 +221,12 @@ internal class LyricsSyncStore(private val preferences: SharedPreferences) {
     private fun fingerprint(lines: List<LyricLine>) = lines.joinToString("\n") { "${it.timeMs} ${it.text}" }.hashCode().toString(16)
 
     /**
-     * The same, kept to when each line is sung: what a fix to the words' spelling leaves alone, however
-     * it spells them ("aqu" or "aqui" for "aquí", "ß" for "ss"), and all the points depend on.
+     * When each line is sung: what a fix to the words' spelling leaves alone, however it spells them ("aqu" or
+     * "aqui" for "aquí", "ß" for "ss"), and all the points depend on. A SHA-256, as two lists of times can
+     * share a 32-bit hash, and a sheet at other times mustn't take what was set by hand.
      */
-    private fun timesFingerprint(lines: List<LyricLine>) = lines.joinToString("\n") { "${it.timeMs}" }.hashCode().toString(16)
+    private fun timesFingerprint(lines: List<LyricLine>) = MessageDigest.getInstance("SHA-256")
+        .digest(lines.joinToString("\n") { "${it.timeMs}" }.toByteArray()).joinToString("") { it.toUByte().toString(16).padStart(2, '0') }
 
     private companion object {
         const val KEY = "lyrics_sync"
