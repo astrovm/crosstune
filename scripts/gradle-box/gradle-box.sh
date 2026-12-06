@@ -165,6 +165,23 @@ ensure_box_image() {
 }
 ensure_box_image
 
+# Each box is named for the machine and the script that runs it. A script killed with SIGKILL runs no trap, so its
+# box goes on building, and the next build stops counting its memory once its ticket goes (Issue #1408). So the box
+# of a script that is gone goes too, before this one waits in line and whenever ahead_of_me finds a gone script.
+# The machine's name keeps a box that another computer runs on the same podman out of it.
+machine_name=$(uname -n)
+box_prefix=gradle-box-${machine_name//[^A-Za-z0-9_.-]/-}-
+remove_box() {
+    podman rm --force --time 0 --ignore "$box_prefix$1" >/dev/null
+}
+names=$(podman ps --all --filter "name=^gradle-box-" --format '{{.Names}}')
+for name in $names; do
+    # A box from another machine still starts with gradle-box-, so what is left of its name is not a number.
+    pid=${name#"$box_prefix"}
+    [[ $pid =~ ^[0-9]+$ ]] || continue
+    kill -0 "$pid" 2>/dev/null || remove_box "$pid"
+done
+
 memory=${GRADLE_BOX_MEMORY:-16}
 limit=${memory}g
 if [[ -z $machine ]]; then
@@ -260,6 +277,7 @@ ahead_of_me() {
                 done
             done < <(cat "$recorded" 2>/dev/null)
         else
+            remove_box "${other##*.}"
             rm -f "$other" "$state/checkouts/${other##*/}" "$state/started/${other##*.}"
         fi
     done
@@ -339,7 +357,8 @@ bytes() {
 if [[ -d $seed/wrapper && ! -d $home/wrapper ]]; then
     copy "$seed/wrapper" "$home/wrapper"
 fi
-box=(--rm "${platform[@]+"${platform[@]}"}" --cpus "$cpus" --memory "$limit" --memory-swap "$limit"
+# --replace, as a box left by a gone script that had this one's number is this one's to remove.
+box=(--rm --name "$box_prefix$$" --replace "${platform[@]+"${platform[@]}"}" --cpus "$cpus" --memory "$limit" --memory-swap "$limit"
     -v "$root:$root" -v "$sdk:$sdk:ro" -v "$home:$home"
     -w "$root" -e "ANDROID_HOME=$sdk" -e "GRADLE_USER_HOME=$home")
 # So the box can tell how the machine runs amd64 (in-box.sh). Under Rosetta each Java process's threads also take

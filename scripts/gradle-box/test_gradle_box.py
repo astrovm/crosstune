@@ -3,6 +3,7 @@ import contextlib
 import gzip
 import hashlib
 import os
+import re
 import select
 import shlex
 import shutil
@@ -49,6 +50,15 @@ if [ "$1" = "image" ]; then
     if [ -n "$FAKE_NO_IMAGE" ]; then
         exit 1
     fi
+    exit 0
+fi
+if [ "$1" = "ps" ]; then
+    echo "$*" >> "$FAKE_DIR/listed"
+    cat "$FAKE_DIR/boxes" 2>/dev/null
+    exit 0
+fi
+if [ "$1" = "rm" ]; then
+    echo "$*" >> "$FAKE_DIR/removed"
     exit 0
 fi
 if [ "$1" = "build" ]; then
@@ -1411,6 +1421,142 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         with self.assertRaises(ProcessLookupError):
             os.kill(pid, 0)
 
+
+    def box_prefix(self, machine=None):
+        """What gradle-box.sh names a box for this machine, before the script's number."""
+        return "gradle-box-" + re.sub(r"[^A-Za-z0-9_.-]", "-", machine or os.uname().nodename) + "-"
+
+    def boxes_left(self, *names):
+        """Boxes podman holds, as the stand-in says them when asked."""
+        (self.dir / "boxes").write_text("".join(name + "\n" for name in names))
+
+    def removed(self):
+        path = self.dir / "removed"
+        return path.read_text().splitlines() if path.exists() else []
+
+    def test_each_box_is_named_for_its_machine_and_its_script(self):
+        box = self.start("a", "help")
+        output, _ = box.communicate(timeout=20)
+        self.assertEqual(box.returncode, 0, output)
+        self.assertIn(f" run --rm --name {self.box_prefix()}{box.pid} --replace ", self.asked()[0])
+
+    def test_a_machine_name_podman_would_refuse_is_made_one_it_takes(self):
+        real = shutil.which("uname")
+        self.tool("uname", f'[ "$1" = -n ] && {{ echo "my box:1"; exit 0; }}\nexec {real} "$@"\n')
+        box = self.start("a", "help")
+        output, _ = box.communicate(timeout=20)
+        self.assertEqual(box.returncode, 0, output)
+        self.assertIn(f" --name gradle-box-my-box-1-{box.pid} ", self.asked()[0])
+
+    def test_a_build_removes_the_boxes_of_this_machines_gone_scripts_only(self):
+        dead = subprocess.Popen(["true"])
+        dead.wait()
+        ours = self.box_prefix()
+        self.boxes_left(
+            f"{ours}{dead.pid}",
+            # A script still running keeps its box.
+            f"{ours}{os.getpid()}",
+            # Another computer's, on the same podman, and one whose machine's name starts with this one's.
+            f"{self.box_prefix('elsewhere')}{dead.pid}",
+            f"{ours}b-{dead.pid}",
+            f"{ours}",
+        )
+        box = self.start("a", "help")
+        output, _ = box.communicate(timeout=20)
+        self.assertEqual(box.returncode, 0, output)
+        self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {ours}{dead.pid}"])
+        self.assertIn("ps --all --filter name=^gradle-box- --format {{.Names}}", (self.dir / "listed").read_text())
+
+    def test_a_waiting_build_removes_the_box_of_a_build_ahead_that_was_killed(self):
+        self.hold("killed")
+        killed = self.start("killed", "help")
+        self.wait_for("started.killed", killed)
+        second = self.start("second", "help")
+        self.said(second, "1 ahead of you")
+        self.assertEqual(self.removed(), [])
+        killed.kill()
+        killed.wait(timeout=20)
+        self.release("killed")
+        killed.communicate(timeout=20)
+        output, _ = second.communicate(timeout=20)
+        self.assertEqual(second.returncode, 0, output)
+        self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {self.box_prefix()}{killed.pid}"])
+
+    def killed_then_another(self, slots):
+        """Issue #1408 in a real podman: a script killed with SIGKILL runs no trap, so its box goes on building.
+
+        Returns the box's ID, what ran when the next build started, and podman's boxes once that build is done.
+        """
+        podman = shutil.which("podman")
+        if podman is None or sys.platform != "linux":
+            self.skipTest("needs podman on Linux")
+        # A box with only a shell and sleep in it, for the build's image, which is big and not needed here.
+        rootfs = self.dir / "rootfs"
+        for tool in (shutil.which("sh"), shutil.which("sleep")):
+            libraries = subprocess.run(["ldd", tool], capture_output=True, text=True, check=True).stdout
+            for path in [tool, *(word for word in libraries.split() if word.startswith("/"))]:
+                (rootfs / path.lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(path, rootfs / path.lstrip("/"))
+        running = self.dir / "running"
+        (self.dir / "bin" / "podman").write_text(f"""#!{sys.executable}
+import os, subprocess, sys
+args = sys.argv[1:]
+os.environ["HOME"] = os.environ["PODMAN_HOME"]
+if args[:2] == ["image", "exists"]:
+    sys.exit(0)
+if args[:1] == ["run"]:
+    at = next(i for i, arg in enumerate(args) if arg.startswith("localhost/crosstune-gradle-box:"))
+    root = args[args.index("-w") + 1]
+    # The build that comes first ignores a stop, as a build that takes long to stop, and beats while it runs.
+    if os.environ["FAKE_RUN"] == "killed":
+        work = 'trap "" TERM; while :; do echo beat >> "$1/beat"; sleep 0.1; done'
+    else:
+        with open({str(running)!r}, "w") as ids:
+            subprocess.run([{podman!r}, "ps", "--no-trunc", "--format", "{{{{.ID}}}}"], stdout=ids, check=True)
+        work = "exit 0"
+    args = [*args[:at], "--rootfs", {str(rootfs)!r}, "sh", "-c", work, "sh", root]
+os.execv({podman!r}, [{podman!r}, *args])
+""")
+
+        def boxes(*options):
+            return subprocess.run([podman, "ps", "--no-trunc", "--format", "{{.ID}}", *options], capture_output=True,
+                                  text=True, check=True).stdout.split()
+
+        env = {"PODMAN_HOME": os.environ.get("HOME"), "XDG_RUNTIME_DIR": os.environ.get("XDG_RUNTIME_DIR")}
+        before = set(boxes())
+        killed = self.start("killed", "help", slots=slots, **env)
+        beat = self.checkout("killed") / "beat"
+        deadline = time.monotonic() + 60
+        while not beat.exists():
+            self.assertIsNone(killed.poll(), "the box never started")
+            self.assertLess(time.monotonic(), deadline, "the box never started")
+            time.sleep(0.1)
+        [box] = set(boxes()) - before
+        self.addCleanup(subprocess.run, [podman, "rm", "--force", "--time", "0", "--ignore", box],
+                        capture_output=True, check=False)
+        killed.kill()
+        killed.wait(timeout=20)
+        beats = len(beat.read_text().splitlines())
+        time.sleep(1)
+        self.assertGreater(len(beat.read_text().splitlines()), beats, "the box stopped with its script")
+        second = self.start("second", "help", slots=slots, **env)
+        output, _ = second.communicate(timeout=60)
+        self.assertEqual(second.returncode, 0, output)
+        beats = len(beat.read_text().splitlines())
+        time.sleep(0.5)
+        self.assertEqual(len(beat.read_text().splitlines()), beats, "the box still beats")
+        return box, running.read_text().split(), boxes("--all")
+
+    def test_the_next_build_removes_the_box_of_one_killed_with_sigkill(self):
+        box, running, left = self.killed_then_another(slots="2")
+        # Gone before the next build started, so the line never ran it beside a box it no longer counted.
+        self.assertNotIn(box, running)
+        self.assertNotIn(box, left)
+
+    def test_the_next_build_takes_the_slot_a_build_killed_with_sigkill_held(self):
+        # The orphaned podman holds the slot's lock, so with one slot the next build waited for good.
+        box, _, left = self.killed_then_another(slots="1")
+        self.assertNotIn(box, left)
 
 if __name__ == "__main__":
     unittest.main()
