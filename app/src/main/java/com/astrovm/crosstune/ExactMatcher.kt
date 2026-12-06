@@ -2887,10 +2887,14 @@ internal class ExactMatcher(
     /**
      * Of [found], candidates found to be the song, those whose [artist] holds all of its credit, when [wholeCredit] reads
      * it as one name from those the service's pick [opens]: as long as the song, with what opens it. A song of another
-     * length isn't the link's, and one with no link can't open: neither can rule out the one that can.
+     * length isn't the link's, and one with no link can't open: neither can rule out the one that can. Those that open come
+     * first then, so the pick is one that does.
      */
-    private fun <T> byWholeCredit(metadata: MusicMetadata, found: List<T>, opens: (T) -> Boolean, artist: (T) -> String): List<T> =
-        byWholeCredit(found, wholeCredit(metadata, found.filter(opens).map(artist)), artist)
+    private fun <T> byWholeCredit(metadata: MusicMetadata, found: List<T>, opens: (T) -> Boolean, artist: (T) -> String): List<T> {
+        val whole = wholeCredit(metadata, found.filter(opens).map(artist)) ?: return found
+        // Those that open first: one by all of it with no link may come before the one that said so, which opens.
+        return byWholeCredit(found, whole, artist).sortedBy { !opens(it) }
+    }
 
     /**
      * Whether [credit] is to a part of [metadata]'s credit, with all of it known as one name, [whole]: it shares a name

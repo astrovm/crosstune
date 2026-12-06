@@ -4976,6 +4976,50 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun theFirstSongByAllOfTheCreditThatOpensIsTakenOnApple() {
+        // The last says the credit is one name, which rules out "Ann"'s; the first by all of it has no link to open.
+        respond(
+            """{"results":[
+                {"trackName":"Song","artistName":"Ann","trackTimeMillis":180000,"trackViewUrl":"https://music.apple.com/ann"},
+                {"trackName":"Song","artistName":"Ann/Bea","trackTimeMillis":180000},
+                {"trackName":"Song","artistName":"Ann/Bea","trackTimeMillis":180000,"trackViewUrl":"https://music.apple.com/annbea"}
+            ]}"""
+        )
+        assertEquals("https://music.apple.com/annbea", find(MusicService.APPLE_MUSIC, annAndBea))
+    }
+
+    @Test
+    fun theFirstSongByAllOfTheCreditThatOpensIsTakenOnDeezer() {
+        respond(
+            """{"data":[{"title":"Song","link":"https://www.deezer.com/track/1","artist":{"name":"Ann"},"duration":180},
+                {"title":"Song","artist":{"name":"Ann/Bea"},"duration":180},
+                {"title":"Song","link":"https://www.deezer.com/track/3","artist":{"name":"Ann/Bea"},"duration":180}]}"""
+        )
+        assertEquals("https://www.deezer.com/track/3", find(MusicService.DEEZER, annAndBea))
+    }
+
+    @Test
+    fun theFirstSongByAllOfTheCreditThatOpensIsTakenOnSpotify() {
+        // Among the most played songs of the credit's first artist, which ListenBrainz doesn't know yet.
+        val ann = "1annAAAAAAAAAAAAAAAAAA"
+        val both = "3bothCCCCCCCCCCCCCCCCC"
+        fake.handler = { request ->
+            when (request.url.host) {
+                "labs.api.listenbrainz.org" -> FakeSpotify.html(request, """[{"spotify_track_ids":[]}]""")
+                else -> FakeSpotify.html(
+                    request,
+                    """<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{"trackList":[""" +
+                        """{"title":"Song","subtitle":"Ann","uri":"spotify:track:$ann","duration":180000},""" +
+                        """{"title":"Song","subtitle":"Ann/Bea","uri":"","duration":180000},""" +
+                        """{"title":"Song","subtitle":"Ann/Bea","uri":"spotify:track:$both","duration":180000}]}}}}}}</script>"""
+                )
+            }
+        }
+        val matcher = ExactMatcher(fake.client(), "AR", spotifyArtist = { name -> "6hp2uD84OrQ3u3ukmTjLz2".takeIf { name == "Ann" } })
+        assertEquals("https://open.spotify.com/track/$both", runBlocking { matcher.find(MusicService.SPOTIFY, annAndBea) })
+    }
+
+    @Test
     fun anAlbumByAcDcIsTakenOverAnEarlierOneByDcOnYouTubeMusic() {
         respond(
             youTubeMusicPage(
