@@ -1,0 +1,67 @@
+package com.astrovm.crosstune
+
+import android.app.Application
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * The tabs of the sheet about the song where their words have room: on a common phone at the usual font they share
+ * the row in thirds, starting with the sheet's words, as they did before a word too wide for its third could widen its tab.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class SongTabsRowTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val app: Application get() = ApplicationProvider.getApplicationContext()
+
+    private val song = MusicMetadata("River Road", "The Walkers")
+
+    private val state = UiState(lyricsFor = song, lyrics = "Walking down the river road", lyricLines = listOf(LyricLine(1_000, "Walking down the river road")))
+
+    private fun string(id: Int) = app.getString(id)
+
+    private fun tab(tab: SongTab) = composeRule.onNode(hasText(string(tab.label)) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+
+    private fun thirds(widthDp: Int) {
+        composeRule.setContent { CrosstuneTheme { LyricsScreen(state, ScreenActions()) } }
+        composeRule.onNode(hasContentDescription(string(R.string.lyrics_about_song))).performClick()
+        composeRule.waitForIdle()
+        val tabs = SongTab.entries.map { tab(it).fetchSemanticsNode() }
+        val room = with(composeRule.density) { (widthDp.dp - 48.dp).toPx() }
+        val start = with(composeRule.density) { 24.dp.toPx() }
+        for ((index, tab) in tabs.withIndex()) {
+            assertEquals("tab $index's width", room / tabs.size, tab.size.width.toFloat(), 1f)
+            assertEquals("where tab $index starts", start + index * room / tabs.size, tab.positionInRoot.x, 1.5f)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp")
+    fun inEnglishTheTabsShareTheRowInThirds() = thirds(411)
+
+    @Test
+    @Config(qualifiers = "de-w411dp-h891dp")
+    fun inGermanTheTabsShareTheRowInThirds() = thirds(411)
+
+    @Test
+    @Config(qualifiers = "ja-w411dp-h891dp")
+    fun inJapaneseTheTabsShareTheRowInThirds() = thirds(411)
+}

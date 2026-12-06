@@ -61,7 +61,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Tab
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import android.os.SystemClock
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.lazy.items
@@ -131,6 +131,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -2712,19 +2713,31 @@ private fun Examples(asking: Asking<List<Example>>) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SongSheet(state: UiState, actions: ScreenActions, tab: SongTab, onTab: (SongTab) -> Unit, onReport: () -> Unit, onDismiss: () -> Unit, opener: FocusRequester, reportButton: FocusRequester) {
+    val margin = 24.dp
     ScreenSheet(onDismiss, opener) {
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(start = margin, end = margin, bottom = margin)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SongNames(state, Modifier.weight(1f))
                 // Wrong words, or out of time, said where they can be put right.
                 IconButton(onClick = onReport, modifier = Modifier.focusRequester(reportButton)) { AppIcon(R.drawable.ic_feedback, contentDescription = stringResource(R.string.report_problem)) }
             }
-            PrimaryTabRow(selectedTabIndex = tab.ordinal, containerColor = Color.Transparent) {
-                SongTab.entries.forEach { shown ->
-                    Tab(selected = shown == tab, onClick = { onTab(shown) }, text = { Text(stringResource(shown.label)) })
+            // Each tab takes a third of the row between the margins, as fixed tabs do. A word too wide for its third, at a
+            // big font in a narrow window, widens its tab and the row scrolls, out to the sheet's edges, rather than
+            // breaking the word a letter a line.
+            BoxWithConstraints(Modifier.overMargins(margin)) {
+                PrimaryScrollableTabRow(
+                    selectedTabIndex = tab.ordinal,
+                    containerColor = Color.Transparent,
+                    edgePadding = margin,
+                    divider = { HorizontalDivider(Modifier.padding(horizontal = margin)) },
+                    minTabWidth = (maxWidth - margin * 2) / SongTab.entries.size
+                ) {
+                    SongTab.entries.forEach { shown ->
+                        Tab(selected = shown == tab, onClick = { onTab(shown) }, text = { Text(stringResource(shown.label)) })
+                    }
                 }
             }
             if (state.chatGpt.email == null) {
@@ -2740,6 +2753,13 @@ private fun SongSheet(state: UiState, actions: ScreenActions, tab: SongTab, onTa
             }
         }
     }
+}
+
+/** Out over the [margin] on each side of what holds it, to its edges, as a row that scrolls goes. */
+private fun Modifier.overMargins(margin: Dp): Modifier = layout { measurable, constraints ->
+    val both = margin.roundToPx() * 2
+    val placeable = measurable.measure(constraints.copy(minWidth = constraints.minWidth + both, maxWidth = constraints.maxWidth + both))
+    layout(placeable.width - both, placeable.height) { placeable.placeRelative(-both / 2, 0) }
 }
 
 /**
