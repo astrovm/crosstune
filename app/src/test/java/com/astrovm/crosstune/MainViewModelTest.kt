@@ -2977,7 +2977,7 @@ class MainViewModelTest {
     /** Recent with "Technologic" saved by Spotify's words, with [playedBy] as it was stored, if at all. */
     private fun savedWithSpotifysWords(playedBy: String?) {
         val url = "https://www.google.com/search?q=Technologic%20by%20Daft%20Punk%20%E2%80%A2%20Recommended%20for%20you"
-        val source = playedBy?.let { ""","playedBy":"$it"""" }.orEmpty()
+        val source = playedBy?.let { ",\"playedBy\":\"$it\"" }.orEmpty()
         prefs().edit().putString(HistoryStore.KEY_HISTORY,
             """[{"service":"RECOGNIZED_SONG","type":"TRACK","id":"$url","url":"$url","title":"Technologic","artist":"Daft Punk • Recommended for you"$source}]"""
         ).commit()
