@@ -460,7 +460,7 @@ class HistoryStoreTest {
         assertEquals("Daft Punk • Recommended for you", store.load().single().metadata.artist)
         words.seen("Recommended for you", "Justice")
         val song = store.load().single()
-        assertEquals(MusicMetadata("Technologic", "Daft Punk", lengthMs = 284_000), song.metadata)
+        assertEquals(MusicMetadata("Technologic", "Daft Punk", lengthMs = 284_000, playedBy = PLAYED_BY_UNKNOWN), song.metadata)
         // The link found by the name with the words is found again; the song's own link stays, as Recent knows it by it.
         assertEquals(emptyMap<String, PreparedLink>(), song.destinationLinks)
         assertEquals(searchFor("Technologic", "Daft Punk • Recommended for you"), song.link.url)
@@ -540,6 +540,27 @@ class HistoryStoreTest {
         val album = HistoryEntry(MusicLink(null, ItemType.ALBUM, search, search), MusicMetadata("Human After All", artist, ItemType.ALBUM))
         assertEquals(listOf(artist, artist), store.replace(listOf(spotify, album)).map { it.metadata.artist })
         assertEquals(listOf(artist, artist), store.load().map { it.metadata.artist })
+    }
+
+    @Test
+    fun aCatalogueLinkToASongSpotifyPlayedKeepsItsArtistAsTheCatalogueNamesIt() {
+        // Its link names it, so the app that played it says nothing of its artist.
+        believe("Recommended for you")
+        val artist = "Daft Punk • Recommended for you"
+        val link = MusicLink(MusicService.SPOTIFY, ItemType.TRACK, "1", "https://open.spotify.com/track/1")
+        val added = store.add(HistoryEntry(link, MusicMetadata("Technologic", artist, playedBy = MusicService.SPOTIFY.packageName))).single()
+        assertEquals(artist to null, added.metadata.artist to added.playedBy)
+    }
+
+    @Test
+    fun aCatalogueAnswerForASongSpotifyPlayedKeepsWhoPlayedIt() {
+        val song = played("Technologic", "Daft Punk • Recommended for you", MusicService.SPOTIFY.packageName)
+        store.add(song)
+        // The album's found later; the catalogue doesn't say who played the song.
+        store.update(song.link.url, MusicMetadata("Technologic", "Daft Punk • Recommended for you", album = "Human After All"), albumChecked = true)
+        assertEquals(MusicService.SPOTIFY.packageName, HistoryStore(preferences).load().single().playedBy)
+        believe("Recommended for you")
+        assertEquals("Daft Punk", HistoryStore(preferences).tidy().single().metadata.artist)
     }
 
     @Test

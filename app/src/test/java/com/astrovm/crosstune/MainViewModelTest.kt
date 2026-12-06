@@ -2979,6 +2979,45 @@ class MainViewModelTest {
         savedAsSpotifys(model)
     }
 
+    /** Recent with "Technologic" saved by Spotify's words, with [playedBy] as it was stored, if at all. */
+    private fun savedWithSpotifysWords(playedBy: String?) {
+        val url = "https://www.google.com/search?q=Technologic%20by%20Daft%20Punk%20%E2%80%A2%20Recommended%20for%20you"
+        val source = playedBy?.let { ""","playedBy":"$it"""" }.orEmpty()
+        prefs().edit().putString(HistoryStore.KEY_HISTORY,
+            """[{"service":"RECOGNIZED_SONG","type":"TRACK","id":"$url","url":"$url","title":"Technologic","artist":"Daft Punk • Recommended for you"$source}]"""
+        ).commit()
+    }
+
+    /** [model] opens Recent's only song again by its link, as Recent and the widget reopen it, and Spotify's words are learned after. */
+    private fun openedAgainThenWordsLearned(model: MainViewModel): String {
+        model.onUrlChange(model.uiState.history.single().link.url)
+        model.resolveTypedInput()
+        // Its cover is looked for a while first.
+        until("looked up again") { pass(1_000); model.uiState.result != null && !model.uiState.isLoading }
+        RecommendedWords(prefs()).run {
+            seen("Recommended for you", "Justice")
+            seen("Recommended for you", "Kavinsky")
+        }
+        idle()
+        return model.uiState.history.single().metadata.artist
+    }
+
+    @Test
+    fun aSongSavedBeforeItsAppWasKeptOpenedAgainStillLosesSpotifysWords() {
+        savedWithSpotifysWords(playedBy = null)
+        assertEquals("Daft Punk", openedAgainThenWordsLearned(model()))
+        assertEquals("Daft Punk", HistoryStore(prefs()).load().single().metadata.artist)
+    }
+
+    @Test
+    fun aSongSpotifyPlayedReadAfterARestartAndOpenedAgainStillLosesSpotifysWords() {
+        savedWithSpotifysWords(playedBy = spotifyApp)
+        val model = model()
+        // Read back, it's the song that was kept.
+        assertEquals(spotifyApp, model.uiState.history.single().metadata.playedBy)
+        assertEquals("Daft Punk", openedAgainThenWordsLearned(model))
+    }
+
     @Test
     fun aPlayerWithAnAppSendsItsButtonsThere() {
         val playback = FakePlayback()

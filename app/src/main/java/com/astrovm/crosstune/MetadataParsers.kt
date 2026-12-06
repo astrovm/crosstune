@@ -37,7 +37,7 @@ internal data class MusicMetadata(
     val album: String? = null,
     /**
      * The app that plays it, by package, when it was named by what that app says, so Recent knows which app's words its
-     * artist may carry. Never kept with the song or sent anywhere; Shazam's names have none.
+     * artist may carry. Kept with the song in Recent, never sent anywhere; Shazam's names have none.
      */
     val playedBy: String? = null
 ) {
