@@ -225,6 +225,13 @@ class MusicBrainzTest {
     }
 
     @Test
+    fun anOtherNameWrittenWideIsReadAsTheCreditIs() {
+        answering(listOf(recording("a", "1979", credit = "松原みき", aliases = listOf("Ｍｉｋｉ Ｍａｔｓｕｂａｒａ"))), mapOf("a" to listOf(group("Pocket Park", "1980"))))
+        assertEquals(ReleaseFacts(1979, "Pocket Park"), facts(MusicMetadata("De música ligera", "Ｍｉｋｉ Ｍａｔｓｕｂａｒａ")))
+        assertEquals(ReleaseFacts(1979, "Pocket Park"), facts(MusicMetadata("De música ligera", "Miki Matsubara")))
+    }
+
+    @Test
     fun aCreditWithoutItsArtistsEntryCountsByTheNameItsCreditedAs() {
         val bare = recording("bare", "1990").put("artist-credit", JSONArray().put(JSONObject().put("name", "Soda Stereo").put("joinphrase", "")))
         answering(listOf(bare), mapOf("bare" to listOf(group("Canción animal", "1990"))))
