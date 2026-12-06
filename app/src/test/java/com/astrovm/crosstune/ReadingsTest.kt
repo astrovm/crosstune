@@ -4465,6 +4465,82 @@ class ReadingsTest {
     }
 
     @Test
+    fun aNumberInFullWidthDigitsReadsAsInHalfWidthOnes() {
+        fun word() = Readings.words("２１人", Script.JAPANESE).single()
+        assertEquals("21にん", word().reading)
+        assertEquals("21にん", TestUniDic.reading(::word).reading)
+        for (withUniDic in listOf(false, true)) {
+            val read = { line: String -> if (withUniDic) TestUniDic.reading { reading(line) } else reading(line) }
+            // Issue #1350: ２１人 was に and １人, ひとり.
+            val line = read("２１人")
+            assertEquals("$withUniDic", "21にん", line.reading)
+            assertEquals("$withUniDic", "21nin", line.romanized)
+            assertEquals("$withUniDic", listOf(Ruby("２１"), Ruby("人", "にん")), line.parts)
+            assertEquals("$withUniDic", "10かい", read("１０回").reading)
+            assertEquals("$withUniDic", "1999ねん", read("１９９９年").reading)
+            assertEquals("$withUniDic", "12にん", read("1２人").reading)
+            assertEquals("$withUniDic", "21", read("２１").reading)
+            // ０ and ９, the first and the last full-width digit, in a number too.
+            for ((wide, half) in listOf("１９人" to "19人", "９０人" to "90人")) {
+                val asHalf = read(half)
+                val asWide = read(wide)
+                assertEquals("$withUniDic $wide", asHalf.reading, asWide.reading)
+                assertEquals("$withUniDic $wide", asHalf.romanized, asWide.romanized)
+            }
+            // Only digits: the colon of a time, after ９ in Unicode, stays as written.
+            assertEquals("$withUniDic", "12：30", read("１２：３０").reading)
+            // A digit alone is still one: ２人 is ふたり, and ２ on its own is に.
+            assertEquals("$withUniDic", "ふたり", read("２人").reading)
+            assertEquals("$withUniDic", "に", read("２").reading)
+        }
+    }
+
+    @Test
+    fun aNumberAndItsCounterAreLookedUpTogether() {
+        fun check() {
+            fun words(text: String) = Readings.words(text, Script.JAPANESE)
+            for (written in listOf("21人", "２１人", "2１人")) {
+                val word = words("約${written}、参加する").single { it.text == written }
+                assertEquals(written, "21にん", word.reading)
+                assertEquals(written, "21nin", word.romanized)
+                assertEquals(written, "21人", word.lookup)
+            }
+            val counts = listOf("0人" to "0人", "０人" to "0人", "９人" to "9人", "10人" to "10人", "19人" to "19人",
+                "１０人" to "10人", "１９人" to "19人", "21つ" to "21つ")
+            for ((written, lookup) in counts) {
+                assertEquals(written, lookup, words(written).single().lookup)
+            }
+            assertTrue(words("２１").isEmpty())
+            assertTrue(words("２１、").isEmpty())
+            // An apostrophe can join an English word to the number, but it isn't a counter.
+            assertEquals("21", words("21'st").single().lookup)
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
+    fun iiAfterDemoEndingAPhraseIsTheAdjective() {
+        fun lookup(line: String) = Readings.words(line, Script.JAPANESE).last { it.text == "いい" }.lookup
+        fun check() {
+            // Issue #1409: IPADIC took いい here for 言う.
+            for (line in listOf("誰でもいい", "何でもいい", "どこでもいい", "いつでもいい", "君でもいい", "誰でもいいよ", "誰でもいい、君でも", "誰でもいい 君でも")) {
+                assertEquals(line, "いい", lookup(line))
+                assertTrue(line, reading(line).romanized.contains("demo ii"))
+            }
+            // Not after でも, it's the verb: はっきりいい is "say it clearly". Nor is いう, the verb itself.
+            assertEquals("いう", lookup("はっきりいい"))
+            assertEquals("いう", Readings.words("誰でもいう", Script.JAPANESE).last().lookup)
+        }
+        check()
+        TestUniDic.reading(::check)
+        // With a word after it, いい合える, it's the verb, 言い合える. UniDic reads it as one word.
+        assertEquals("いう", lookup("なんでもいい合える仲"))
+        // Where IPADIC has the adjective already, it's left as IPADIC read it.
+        assertEquals(listOf(Reader.IPADIC), Readings.words("でもいい", Script.JAPANESE).last().by)
+    }
+
+    @Test
     fun romajiSpacesWordsWithASpace() {
         // A wide space and ・ only space words; "!", which the dictionary takes for a word, goes with the one before.
         val line = reading("Shock!　君はアスファルト・レディ")
