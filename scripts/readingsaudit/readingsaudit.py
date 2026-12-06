@@ -31,7 +31,7 @@ audit/ instead, as the golden file names it by its hash and every checkout's `li
 `run --shared` makes it. A run writes a new folder in runs/ and puts it in place only once every song is in it, so a
 run stopped part way leaves the audit it had. Putting it in place holds its lock alone, and a step that reads an
 audit holds it shared, so no step reads part of one run and part of another. `run` also removes the audits of
-checkouts whose folder has been gone, and audit unused, for 14 days, a worktree moved or removed.
+checkouts whose folder runs have found missing for 14 days, and audit unused as long, a worktree moved or removed.
 Each lines, golden, table and fetch run keeps its job in a folder of its own in runs/, removed after; a run
 removes what a stopped one left there. Only the script writes in runs/: keep copies, like `before`, out of it.
 The truth is UtaTen's ruby, the kana it writes over each kanji as it's sung, on the page the app
@@ -532,8 +532,12 @@ def audit_held(found, alone=False):
 # Next to each checkout's audit, the path of its checkout, so `run` can tell which checkouts are gone. Its time is
 # when the audit was last made or read.
 CHECKOUT = ".checkout"
-# How long a checkout's folder must be gone, and its audit unused, before `run` removes the audit. A folder can be
-# missing for a moment, as a worktree is renamed or a disk is not mounted yet: only one long gone is gone for good.
+# Next to it too, once a run finds the checkout's folder missing: its time is when one first did. A run that finds
+# the folder there again removes it.
+MISSING = ".missing"
+# How long a checkout's folder must be missing, by MISSING, and its audit unused, before `run` removes the audit. A
+# folder can be missing for a moment, as a worktree is renamed or a disk is not mounted yet: only one long gone is
+# gone for good.
 GONE_SECONDS = 14 * 24 * 60 * 60
 
 
@@ -542,13 +546,24 @@ def checkout_of(found):
 
 
 def gone_for_good(named, now):
-    """The checkout path in the marker [named] when that folder is missing and the audit unused for GONE_SECONDS, else
-    None. None too when another run removed the marker just now."""
+    """The checkout path in the marker [named] when that folder has been missing for GONE_SECONDS and the audit unused
+    as long, else None. A folder missing now and not before is noted as missing from [now]; one there again is noted
+    as not. None too when another run removed the marker just now."""
+    missing = named.with_suffix(MISSING)
     try:
         checkout, used = named.read_text(), named.stat().st_mtime
     except FileNotFoundError:
         return None
-    return checkout if now - used >= GONE_SECONDS and not Path(checkout).exists() else None
+    if Path(checkout).exists():
+        missing.unlink(missing_ok=True)
+        return None
+    try:
+        since = missing.stat().st_mtime
+    except FileNotFoundError:
+        missing.touch()
+        os.utime(missing, (now, now))
+        return None
+    return checkout if now - since >= GONE_SECONDS and now - used >= GONE_SECONDS else None
 
 
 def drop_gone(folder, now=None):
@@ -570,9 +585,10 @@ def drop_gone(folder, now=None):
             if checkout is None:
                 continue
             shutil.rmtree(found, ignore_errors=True)
+            named.with_suffix(MISSING).unlink(missing_ok=True)
             named.unlink(missing_ok=True)
             lock_of(found).unlink(missing_ok=True)
-        print(f"Removed the audit of {checkout}, a checkout gone for {GONE_SECONDS // 86400} days")
+        print(f"Removed the audit of {checkout}, a checkout missing for {GONE_SECONDS // 86400} days")
 
 
 # What exit_on_signals turns into an exit: held back while an audit is swapped, so the swap is never cut in half.
