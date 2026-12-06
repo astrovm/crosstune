@@ -140,6 +140,7 @@ internal object PlayScenes {
         override fun repeats(app: MediaController): Repeat? = null
         override fun repeat(app: MediaController, how: Repeat) = Unit
         override fun watch(app: MediaController, handler: Handler, changed: () -> Unit): () -> Unit = {}
+        override fun retain(active: Set<MediaSession.Token>) = Unit
     }
 
     /** What following [song], in [app] or any, finds first, with a source new to it: the app that has it, and whether it plays. */

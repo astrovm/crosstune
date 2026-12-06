@@ -57,6 +57,8 @@ internal data class UiState(
     val pickerHides: MusicService? = null,
     /** What a song's lyrics are being fetched for, or null when they aren't shown. */
     val lyricsFor: MusicMetadata? = null,
+    /** The music app's cover, if it arrived after the words opened. */
+    val lyricsPlaybackCover: String? = null,
     /** The words fetched, empty while they're on the way or when the service has none. */
     val lyrics: String = "",
     /** Set while the words are being fetched. */

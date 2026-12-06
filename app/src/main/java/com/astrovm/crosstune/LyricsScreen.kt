@@ -217,7 +217,7 @@ internal const val STUDY_LINE_TAG = "study-line"
 internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     val song = state.lyricsFor ?: return
     // Named by the app playing it, a song often comes without a cover, which is then found for the result.
-    val cover = song.artworkUrl ?: state.result?.takeIf { SongNames.same(it.title, song.title) && SongNames.sameArtist(it.artist, song.artist) }?.artworkUrl
+    val cover = song.artworkUrl ?: state.lyricsPlaybackCover ?: state.result?.takeIf { SongNames.same(it.title, song.title) && SongNames.sameArtist(it.artist, song.artist) }?.artworkUrl
     // The line open to study, over the words.
     var studying by rememberSaveable(song) { mutableStateOf<Int?>(null) }
     // The sheet about the whole song, open at what it means, its words to know, or its artist.
