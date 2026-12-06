@@ -898,8 +898,12 @@ internal class MainViewModel(
         MusicLinks.parse(text)?.let { return it }
         val typed = text.trim()
         (lastRequest?.input as? LinkInput.RecognizedSong)?.takeIf { it.text == typed }?.let { asked ->
-            // Opened again from Recent, its marks are its entry's as Recent has it now: none once it's gone from there.
-            return asked.copy(saved = asked.saved?.let { saved -> uiState.history.firstOrNull { it.link.url == saved.link.url } })
+            val saved = asked.saved ?: return asked
+            // Opened again from Recent, it's its entry as Recent has it now, all of it, as if opened from there again.
+            // Once gone from there, it's the name typed and nothing more.
+            return uiState.history.firstOrNull { it.link.url == saved.link.url }
+                ?.let { LinkInput.RecognizedSong(it.link.url, it.metadata, saved = it) }
+                ?: LinkInput.RecognizedSong(asked.url, MusicMetadata(asked.metadata.title, asked.metadata.artist))
         }
         return uiState.history.asSequence().filter { it.link.service == null }
             .map { LinkInput.RecognizedSong(it.link.url, it.metadata, saved = it) }

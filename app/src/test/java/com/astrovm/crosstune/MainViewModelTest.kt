@@ -3092,6 +3092,62 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongSpotifyPlayedTypedOnceItsEntryIsRemovedIsntTakenForSpotifys() {
+        savedBeforeItsAppWasKept(MusicMetadata("Moon", "Luna • Recommended for you"), playedBy = MusicService.SPOTIFY.packageName)
+        val model = model()
+        open(model, model.uiState.history.single().link.url)
+        model.removeHistoryEntry(model.uiState.history.single())
+        // Typed as a new song: what played the removed entry went with it.
+        open(model, "Moon by Luna • Recommended for you")
+        learn("Recommended for you")
+        idle()
+        assertEquals("Luna • Recommended for you", model.uiState.history.single().metadata.artist)
+        assertEquals(null, model.uiState.history.single().playedBy)
+    }
+
+    /**
+     * The artist Recent keeps for "Moon", saved as [first] played it, opened again, then saved again meanwhile as [then]
+     * played it, then typed again by its name, once Spotify's words are believed.
+     */
+    private fun openedAgainOnceReplaced(first: String, then: String): String {
+        val song = MusicMetadata("Moon", "Luna • Recommended for you")
+        savedBeforeItsAppWasKept(song, playedBy = first)
+        val model = model()
+        open(model, model.uiState.history.single().link.url)
+        savedBeforeItsAppWasKept(song, playedBy = then)
+        model.refreshSystemState()
+        until("Recent read again") { idle(); model.uiState.history.single().playedBy == then }
+        open(model, "Moon by Luna • Recommended for you")
+        assertEquals(then, model.uiState.history.single().playedBy)
+        learn("Recommended for you")
+        idle()
+        return model.uiState.history.single().metadata.artist
+    }
+
+    @Test
+    fun aSpotifySongSavedAgainAsYouTubeMusicsKeepsItsArtistWhole() {
+        assertEquals("Luna • Recommended for you", openedAgainOnceReplaced(first = MusicService.SPOTIFY.packageName, then = ytMusic))
+    }
+
+    @Test
+    fun aYouTubeMusicSongSavedAgainAsSpotifysLosesSpotifysWords() {
+        assertEquals("Luna", openedAgainOnceReplaced(first = ytMusic, then = MusicService.SPOTIFY.packageName))
+    }
+
+    @Test
+    fun aSongTypedByTheNameItHadBeforeSpotifysWordsCameOffKeepsThemOff() {
+        savedBeforeItsAppWasKept(MusicMetadata("Moon", "Luna • Recommended for you"))
+        val model = model()
+        open(model, model.uiState.history.single().link.url)
+        // Learned while it's on screen, so Recent calls it "Luna" as the field still reads back its old name.
+        learn("Recommended for you")
+        until("words came off") { idle(); model.uiState.history.single().metadata.artist == "Luna" }
+        open(model, "Moon by Luna • Recommended for you")
+        assertEquals("Luna", model.uiState.history.single().metadata.artist)
+        assertEquals("Luna", model().uiState.history.single().metadata.artist)
+    }
+
+    @Test
     fun aSongShazamNamedOpenedAgainIsntTakenForAnEntrySavedMeanwhile() {
         val heard = MusicMetadata("Moon", "Luna • Recommended for you")
         val model = model(listener = SongHearing { Heard.Song(heard, appleMusicId = null) })
