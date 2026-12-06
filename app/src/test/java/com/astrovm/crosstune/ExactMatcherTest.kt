@@ -5731,6 +5731,34 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun tidalFailingOnSomeOfTheLinksCodesLetsTheRestSayAndOnAllOfThemIsNoAnswer() = runBlocking {
+        val codes = listOf("USEE10180966", "USEE10180954", "USEE10180962")
+        var tidal = mapOf<String, String?>()
+        fake.handler = { request ->
+            when (request.url.encodedPath) {
+                "/search/track" -> FakeSpotify.html(request, tidalFixture("deezer-search-track-love"))
+                "/search/artist" -> FakeSpotify.html(request, tidalFixture("deezer-search-artist-love"))
+                // null is TIDAL busy for that code.
+                else -> tidal.getValue(request.url.queryParameter("isrc").orEmpty())
+                    ?.let { FakeSpotify.html(request, it) } ?: FakeSpotify.html(request, "{}", code = 503)
+            }
+        }
+        val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, linkedArtistIsrcs = { _, _ -> codes })
+        val love = MusicMetadata("Love", "", ItemType.ARTIST)
+        val link = requireNotNull(MusicLinks.linkFor("https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"))
+        val band = tidalFixture("tidal-tracks-isrc-love-USEE10180966")
+        // A code TIDAL doesn't answer for says nothing against the band the others name.
+        tidal = mapOf(codes[0] to band, codes[1] to null, codes[2] to NO_TIDAL_COPY)
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/13735"), matcher.lookup(MusicService.TIDAL, love, link = link).match)
+        // With TIDAL naming no one, its not answering is no answer, so the artist is looked for again next time.
+        tidal = mapOf(codes[0] to null, codes[1] to NO_TIDAL_COPY, codes[2] to NO_TIDAL_COPY)
+        assertEquals(ExactMatcher.Match.Failed, matcher.lookup(MusicService.TIDAL, love, link = link).match)
+        // TIDAL answering for each code and having none of them is TIDAL's search.
+        tidal = codes.associateWith { NO_TIDAL_COPY }
+        assertEquals(ExactMatcher.Match.Missing, matcher.lookup(MusicService.TIDAL, love, link = link).match)
+    }
+
+    @Test
     fun aTidalArtistFoundBeforeTheFansRuleRanOnTheSongSearchIsLookedUpAgain() = runBlocking {
         val directory = kotlin.io.path.createTempDirectory("lookups").toFile()
         try {
