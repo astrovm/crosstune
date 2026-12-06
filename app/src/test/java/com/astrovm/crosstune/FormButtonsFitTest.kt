@@ -56,7 +56,9 @@ class FormButtonsFitTest(private val language: String, private val widthDp: Int,
             // Android 8 at a common width showed 追加 blank, with no name for the screen reader either.
             arrayOf("ja", 411, 2f),
             arrayOf("en", 411, 1f),
-            arrayOf("de", 411, 1f)
+            arrayOf("de", 411, 1f),
+            // Right to left, mirrored: Cancel on the right, read first.
+            arrayOf("ar", 411, 1f)
         )
     }
 
@@ -66,6 +68,9 @@ class FormButtonsFitTest(private val language: String, private val widthDp: Int,
     private val app: Application get() = ApplicationProvider.getApplicationContext()
 
     private fun string(id: Int, vararg args: Any) = app.getString(id, *args)
+
+    /** Arabic, read right to left; Crosstune has no Arabic words, so its English ones show, laid out right to left. */
+    private val rtl get() = language == "ar"
 
     private fun show(state: UiState, page: String) {
         RuntimeEnvironment.setQualifiers("$language-w${widthDp}dp-h900dp")
@@ -151,16 +156,21 @@ class FormButtonsFitTest(private val language: String, private val widthDp: Int,
         assertFalse("$form: \"${string(main)}\" at $shown over Cancel at $cancel", shown.overlaps(cancel))
         // A screen reader reads them in the order they're seen: from the start side by side, from the top one over the other.
         val beside = shown.top < cancel.bottom && cancel.top < shown.bottom
-        val cancelFirst = if (beside) cancel.left < shown.left else cancel.top < shown.top
+        val cancelFirst = if (!beside) cancel.top < shown.top else if (rtl) cancel.right > shown.right else cancel.left < shown.left
         val seen = listOf(string(main), string(R.string.cancel_button)).let { if (cancelFirst) it.reversed() else it }
         val read = composeRule.onAllNodes(hasClickAction() and (hasText(string(main)) or hasText(string(R.string.cancel_button)))).fetchSemanticsNodes()
             .map { node -> node.config[SemanticsProperties.Text].single().text }
         assertEquals("$form, $language at ${widthDp}dp x$fontScale: read in the order seen", seen, read)
         if (fontScale == 1f) {
-            // Side by side at the card's end, Cancel first, as they always were.
+            // Side by side at the card's end, Cancel first, as they always were: on the right, right to left.
             assertEquals(shown.top, cancel.top)
-            assertTrue(cancel.right <= shown.left)
-            assertEquals(field.right.value, shown.right.value, 1f)
+            if (rtl) {
+                assertTrue(shown.right <= cancel.left)
+                assertEquals(field.left.value, shown.left.value, 1f)
+            } else {
+                assertTrue(cancel.right <= shown.left)
+                assertEquals(field.right.value, shown.right.value, 1f)
+            }
         }
     }
 
