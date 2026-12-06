@@ -1324,6 +1324,7 @@ class MatcherCasesTest {
         val takes = listOf(
             Triple("Fake Song (2012 Remaster)(Live)", live, "song1"),
             Triple("Fake Song (2012 Remaster)(Live)", studio, "song0"),
+            Triple("Fake Song (Live)", studio, null),
             Triple("Fake Song - Live- 2012 Remaster - Mono", live, "song0"),
             Triple("Fake Song - Live -2012 Remaster - Mono", live, "song0"),
             Triple("Fake Song - Live - 2012 Remaster - Mono", live, "song1"),

@@ -1259,8 +1259,11 @@ internal class ExactMatcher(
     /** The song's name with a live note and nothing else: no remix, no re-recording, as "Song - Live" is. */
     private fun onlyLiveTakeOf(row: Row, title: String): Boolean {
         val album = row.details.getOrNull(1).orEmpty()
+        val bare = SongNames.bareTitle(row.name)
         val notes = SongNames.normalize(row.name + album)
-        return SongNames.same(SongNames.bareTitle(row.name), title) && !Takes.saysAnotherVersionBesidesLive(row.name) &&
+        // A live remaster on an unmarked album does not rule out the named fallback. Its length also belongs to another edition.
+        val remasteredLiveEdition = rowIsLive(row) && !liveAlbum(album) && SongNames.words(row.name.removePrefix(bare)).any { it in remasterLabels }
+        return SongNames.same(bare, title) && !remasteredLiveEdition && !Takes.saysAnotherVersionBesidesLive(row.name) &&
             rerecordingLabels.none { it in notes }
     }
 
