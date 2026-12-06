@@ -978,6 +978,8 @@ test("only a page MusicBrainz keeps as the artist's own, and only recordings by 
     ["a page of another kind", withRelation({ type: "fanpage" })],
     ["a page no longer theirs", withRelation({ ended: true })],
     ["an artist of another name", withRelation({ artist: { ...relation.artist, name: "Lovely" } })],
+    // As Deezer's and TIDAL's names are taken: every word.
+    ["an artist with a word more", withRelation({ artist: { ...relation.artist, name: "The Love" } })],
   ]) {
     const net = love({ url });
     assert.deepEqual(await run(LOVE, "tidal", net), search, what);
@@ -986,6 +988,11 @@ test("only a page MusicBrainz keeps as the artist's own, and only recordings by 
   // The kinds MusicBrainz keeps artists' own pages on Spotify, Apple Music, iTunes, YouTube and YouTube Music under, as on 2026-12-06.
   for (const type of ["free streaming", "streaming", "purchase for download", "youtube", "youtube music"]) {
     assert.deepEqual(await run(LOVE, "tidal", love({ url: withRelation({ type }) })), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/13735" }, type);
+  }
+  // Case and accents aside, as Deezer's and TIDAL's names are taken.
+  for (const name of ["LOVE", "Lóve"]) {
+    const named = withRelation({ artist: { ...relation.artist, name } });
+    assert.deepEqual(await run(LOVE, "tidal", love({ url: named })), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/13735" }, name);
   }
   // The band with Arthur Lee, then Arthur Lee alone: their codes aren't asked of TIDAL.
   const { recordings } = JSON.parse(fixture("musicbrainz-recordings-isrc-love.json")) as { recordings: Record<string, unknown>[] };

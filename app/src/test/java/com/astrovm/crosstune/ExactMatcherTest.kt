@@ -5565,7 +5565,11 @@ class ExactMatcherTest {
         val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, linkedArtistIsrcs = { link, named ->
             // MusicBrainz's artist for the page has to go by the name looked for.
             assertTrue(named("Love"))
+            // As Deezer's and TIDAL's names are taken: case and accents aside, but every word.
+            assertTrue(named("LOVE"))
+            assertTrue(named("Lóve"))
             assertFalse(named("Lovely"))
+            assertFalse(named("The Love"))
             asked += link
             linked
         })
