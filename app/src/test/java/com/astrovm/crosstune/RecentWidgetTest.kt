@@ -15,6 +15,8 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import org.junit.After
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertTrue
+import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,7 +24,6 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
-import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAppWidgetManager
 
 /**
@@ -30,9 +31,6 @@ import org.robolectric.shadows.ShadowAppWidgetManager
  * rule holds back what Glance draws.
  */
 @RunWith(RobolectricTestRunner::class)
-// Glance learns once which widgets there are, then keeps it for every test the same Android runs: one with none placed
-// before this one left it knowing none, in some full runs. No other test runs on Android 12.1, so here Glance starts anew.
-@Config(sdk = [32])
 class RecentWidgetTest {
 
     private val app: Context = ApplicationProvider.getApplicationContext()
@@ -47,10 +45,23 @@ class RecentWidgetTest {
         MainActivity.httpClientFactory = { fake.client() }
         prefs().edit().clear().putBoolean("setup_complete", true).commit()
         WorkManagerTestInitHelper.initializeTestWorkManager(app, Configuration.Builder().setExecutor(SynchronousExecutor()).build())
+        // Glance learns once which widgets there are and keeps it for the tests after, as an earlier one may have, with
+        // none placed: here as it would be then, whichever runs first.
+        runBlocking { CrosstuneWidget.updateAllWidgets(app) }
         val provider = ComponentName(app, CrosstuneWidgetReceiver::class.java)
         shadowOf(widgets).addInstalledProvider(AppWidgetProviderInfo().apply { this.provider = provider })
         shadowOf(widgets).bindAppWidgetId(WIDGET_ID, provider)
+        // Placed as a launcher places one, with the broadcast that tells Glance whose widget it is, which it draws.
+        app.sendBroadcast(Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).setComponent(provider).putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(WIDGET_ID)))
+        val until = System.currentTimeMillis() + TIMEOUT_MS
+        while (sessions().isEmpty() && System.currentTimeMillis() < until) {
+            Thread.sleep(50)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        assertTrue("Glance knows the widget once placed", sessions().isNotEmpty())
     }
+
+    private fun sessions() = WorkManager.getInstance(app).getWorkInfosByTag("androidx.glance.session.SessionWorker").get()
 
     @After
     fun tearDown() {
@@ -91,9 +102,9 @@ class RecentWidgetTest {
         val song = MusicLinks.recognizedSong(name).url
         HistoryStore(prefs()).add(HistoryEntry(MusicLink(null, ItemType.TRACK, song, song), name.copy(playedBy = MusicService.SPOTIFY.packageName)))
         controller = Robolectric.buildActivity(MainActivity::class.java, Intent(app, MainActivity::class.java)).setup()
-        // Drawn as the app opens, then left as it is.
+        // Drawn once placed, and as the app opens, then left as it is.
         val first = drawnUntil { it != null }
-        assertNotNull("drawn as the app opens", first)
+        assertNotNull("drawn", first)
         RecommendedWords(prefs()).run {
             seen("Recommended for you", "Justice")
             seen("Recommended for you", "Kavinsky")
