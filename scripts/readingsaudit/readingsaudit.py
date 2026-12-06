@@ -428,7 +428,7 @@ def stop_child(child):
     """Asks [child] to stop with SIGTERM and waits for it, then kills it if it has not stopped in STOP_SECONDS.
     subprocess.call kills at once with SIGKILL, which no trap sees: gradle-box would then leave its container building
     and its ticket in the line. A build that does not stop within STOP_SECONDS of the SIGTERM gets that SIGKILL too, and
-    can leave its container running: Issue #1408."""
+    leaves its container running until the next gradle-box build removes it (Issue #1408)."""
     child.terminate()
     try:
         child.wait(timeout=STOP_SECONDS)
