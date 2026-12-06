@@ -286,7 +286,8 @@ class HttpTest {
     @Test
     fun cancellingADownloadStopsTheTransferAndCleansUpItsPartFile() = runBlocking {
         val body = "cancel-me-after-first-chunk".toByteArray()
-        val dir = File(folder.root, "cancel")
+        val dir = File(folder.root, "cancel").apply { mkdirs() }
+        val file = File(dir, "ggml-tiny-q5_1.bin")
         val releaseServer = CountDownLatch(1)
         val cancelledWithException = AtomicBoolean(false)
         withSlowServer(
@@ -300,7 +301,7 @@ class HttpTest {
         ) { url ->
             val job = launch(Dispatchers.IO) {
                 try {
-                    WhisperModel(httpClient(), dir, { true }, Dispatchers.IO, url, sha256(body)).file()
+                    httpClient().fetchChecked(url, sha256(body), file, body.size.toLong(), { true })
                 } catch (e: CancellationException) {
                     cancelledWithException.set(true)
                     throw e

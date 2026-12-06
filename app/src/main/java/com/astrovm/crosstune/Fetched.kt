@@ -49,8 +49,7 @@ internal suspend fun OkHttpClient.fetchChecked(
         call.executeCancellable { response ->
             val length = response.body.contentLength()
             if (!response.isSuccessful || length > maxBytes) return@executeCancellable false
-            val hash = copyHashed(response.body.byteStream(), part, maxBytes, keepGoing, clockMs)
-            hash == sha256 && part.renameTo(file)
+            copyHashed(response.body.byteStream(), part, sha256, maxBytes, keepGoing, clockMs) && part.renameTo(file)
         }
     } catch (_: IOException) {
         currentCoroutineContext().ensureActive()
@@ -77,16 +76,17 @@ private suspend fun <T> Call.executeCancellable(block: (Response) -> T): T = cor
 }
 
 /**
- * Copies [input] into [part], returning its SHA-256 hex digest or null when it exceeds [maxBytes],
- * [keepGoing] turns false, or sustained progress falls below [DOWNLOAD_MIN_BYTES_PER_SECOND].
+ * Copies [input] into [part], returning true only when the whole stream matches [sha256] without
+ * exceeding [maxBytes], losing [keepGoing], or dropping below [DOWNLOAD_MIN_BYTES_PER_SECOND].
  */
 private fun copyHashed(
     input: InputStream,
     part: File,
+    sha256: String,
     maxBytes: Long,
     keepGoing: () -> Boolean,
     clockMs: () -> Long,
-): String? {
+): Boolean {
     val digest = MessageDigest.getInstance("SHA-256")
     var written = 0L
     var windowStartMs = clockMs()
@@ -102,7 +102,7 @@ private fun copyHashed(
             val elapsedMs = nowMs - windowStartMs
             val tooSlow = elapsedMs >= DOWNLOAD_PROGRESS_WINDOW_MS &&
                 windowBytes * 1_000L < DOWNLOAD_MIN_BYTES_PER_SECOND * elapsedMs
-            if (written > maxBytes || !keepGoing() || tooSlow) return null
+            if (written > maxBytes || !keepGoing() || tooSlow) return false
             if (elapsedMs >= DOWNLOAD_PROGRESS_WINDOW_MS) {
                 windowStartMs = nowMs
                 windowBytes = 0L
@@ -111,7 +111,7 @@ private fun copyHashed(
             out.write(buffer, 0, read)
         }
     }
-    return digest.digest().joinToString("") { "%02x".format(it) }
+    return digest.digest().joinToString("") { "%02x".format(it) } == sha256
 }
 
 private const val BUFFER = 64 * 1024
