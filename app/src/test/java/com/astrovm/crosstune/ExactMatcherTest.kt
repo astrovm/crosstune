@@ -5514,6 +5514,39 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun theArtistWithTheMostFansIsTakenWhenDeezersFirstSongOfTheNameIsTheirsToo() {
+        // What Deezer and TIDAL answered for Live on 2026-12-06, trimmed: the artist search has the band with 87,740 fans,
+        // Liv.E, whose name reads the same, with 1,684, and another Live with 534, so the band has 52 times the next one's
+        // fans, under the fans rule's 100. The first song of the name in the song search is the band's "Lightning Crashes".
+        val own = tidalFixture("deezer-search-track-live")
+        var songs = own
+        var artists = tidalFixture("deezer-search-artist-live")
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/track" -> songs
+                "/search/artist" -> artists
+                else -> tidalFixture("tidal-tracks-isrc-live")
+            }
+            FakeSpotify.html(request, body)
+        }
+        val live = MusicMetadata("Live", "", ItemType.ARTIST)
+        assertEquals("https://tidal.com/browse/artist/3425", find(MusicService.TIDAL, live))
+        assertEquals(listOf("USRR29442180"), fake.requestedUrls.mapNotNull { it.toHttpUrl().queryParameter("isrc") })
+        // Another Live's song first is no sign: TIDAL's search, with TIDAL not asked.
+        val data = JSONObject(own).getJSONArray("data")
+        songs = """{"data":${JSONArray(listOf(JSONObject().put("title", "Night").put("isrc", "QZ0000000001")
+            .put("artist", JSONObject().put("id", 13556541).put("name", "Live"))) + data.objects())}}"""
+        fake.requestedUrls.clear()
+        assertNull(find(MusicService.TIDAL, live))
+        assertTrue(fake.requestedUrls.none { "api.tidal.com" in it })
+        // Nor is the band's song first when another of the name has as many fans.
+        songs = own
+        artists = """{"data":[{"id":168,"name":"Live","nb_fan":87740},{"id":12948063,"name":"Liv.E","nb_fan":87740}]}"""
+        assertNull(find(MusicService.TIDAL, live))
+        assertTrue(fake.requestedUrls.none { "api.tidal.com" in it })
+    }
+
+    @Test
     fun anArtistDeezerDoesntListIsFoundOnTidalByTheCodesMusicBrainzGivesForTheLink() = runBlocking {
         // What Deezer and TIDAL answered for Love, Arthur Lee's band, on 2026-12-06, trimmed: Deezer's searches for the
         // name list no Love, and TIDAL credits the band's "Signed D.C." to them. MusicBrainz's codes for the band's

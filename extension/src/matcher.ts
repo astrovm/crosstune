@@ -288,7 +288,8 @@ async function artistIsrcs(metadata: Metadata, apis: Apis): Promise<string[]> {
       apis.deezerSearch("artist", searchQuery(metadata)),
     ]);
     const artists = found.filter((result) => matches(metadata, str(result["name"]), ""));
-    const artist = likeliestArtist(artists.length > 0 ? artists : songArtists(metadata, songs));
+    const sung = songs.map((song) => obj(song["artist"])).find((by) => by !== undefined && matches(metadata, str(by["name"]), ""));
+    const artist = likeliestArtist(artists.length > 0 ? artists : songArtists(metadata, songs), sung === undefined ? undefined : num(sung["id"]));
     if (artist === undefined) return linkedIsrcs(metadata, apis);
     const id = num(artist["id"]);
     const song = songs.find((result) => {
@@ -344,9 +345,11 @@ function songArtists(metadata: Metadata, songs: Obj[]): Obj[] {
 /**
  * The one of Deezer's [artists] of a name to take: the only one, or the one with at least FANS_AHEAD times the fans of
  * each other, as Deezer doesn't list the likeliest first, as two Lows. A link to the far less known one is far rarer,
- * though it then opens the famous one. Closer, or with anyone's fans untold, it's none, so TIDAL's search opens.
+ * though it then opens the famous one. Closer, it's the one with the most fans only when the first song of the name
+ * Deezer finds is theirs too, by the artist [sung]: two signs agreeing, as for Live, who had 52 times the fans of Liv.E,
+ * whose name reads the same, on 2026-12-06. Else, or with anyone's fans untold, it's none, so TIDAL's search opens.
  */
-function likeliestArtist(artists: Obj[]): Obj | undefined {
+function likeliestArtist(artists: Obj[], sung: number | undefined): Obj | undefined {
   if (artists.length < 2) return artists[0];
   const ranked: [Obj, number][] = [];
   for (const artist of artists) {
@@ -356,7 +359,8 @@ function likeliestArtist(artists: Obj[]): Obj | undefined {
   }
   ranked.sort((a, b) => b[1] - a[1]);
   const [first, second] = ranked;
-  return first !== undefined && second !== undefined && first[1] > second[1] && first[1] >= FANS_AHEAD * second[1] ? first[0] : undefined;
+  if (first === undefined || second === undefined || first[1] <= second[1]) return undefined;
+  return first[1] >= FANS_AHEAD * second[1] || num(first[0]["id"]) === sung ? first[0] : undefined;
 }
 
 /**

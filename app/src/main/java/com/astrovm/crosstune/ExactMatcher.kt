@@ -765,7 +765,8 @@ internal class ExactMatcher(
                 val artists = searchDeezer(metadata).filter { matches(metadata, it.optString("name"), "") }
                 songs.await() to artists
             }
-            val id = likeliestArtist(artists.ifEmpty { songArtists(metadata, songs) })?.optLong("id") ?: return linkedIsrcs(link)
+            val sung = songs.firstNotNullOfOrNull { song -> song.optJSONObject("artist")?.takeIf { matches(metadata, it.optString("name"), "") } }
+            val id = likeliestArtist(artists.ifEmpty { songArtists(metadata, songs) }, sung?.optLong("id"))?.optLong("id") ?: return linkedIsrcs(link)
             songs.firstNotNullOfOrNull { song -> song.code("isrc")?.takeIf { song.optJSONObject("artist")?.optLong("id") == id } }?.let { return listOf(it) }
             id.toString()
         }
@@ -800,14 +801,18 @@ internal class ExactMatcher(
     /**
      * The one of Deezer's [artists] of a name to take: the only one, or the one with at least [FANS_AHEAD] times the fans
      * of each other, as Deezer doesn't list the likeliest first, as two Lows. A link to the far less known one is far
-     * rarer, though it then opens the famous one. Closer, or with anyone's fans untold, it's none, so TIDAL's search opens.
-     * The fans are read as a Double, as the extension reads them, so a count Deezer might send as 1.5 isn't cut to 1 here.
+     * rarer, though it then opens the famous one. Closer, it's the one with the most fans only when the first song of the
+     * name Deezer finds is theirs too, by the artist [sung]: two signs agreeing, as for Live, who had 52 times the fans
+     * of Liv.E, whose name reads the same, on 2026-12-06. Else, or with anyone's fans untold, it's none, so TIDAL's
+     * search opens. The fans are read as a Double, as the extension reads them, so a count Deezer might send as 1.5
+     * isn't cut to 1 here.
      */
-    private fun likeliestArtist(artists: List<JSONObject>): JSONObject? {
+    private fun likeliestArtist(artists: List<JSONObject>, sung: Long?): JSONObject? {
         if (artists.size < 2) return artists.firstOrNull()
         val ranked = artists.map { artist -> artist to ((artist.opt("nb_fan") as? Number)?.toDouble() ?: return null) }.sortedByDescending { it.second }
         val (most, next) = ranked
-        return most.first.takeIf { most.second > next.second && most.second >= FANS_AHEAD * next.second }
+        val ahead = most.second >= FANS_AHEAD * next.second || most.first.optLong("id") == sung
+        return most.first.takeIf { most.second > next.second && ahead }
     }
 
     /**

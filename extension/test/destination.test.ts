@@ -830,6 +830,36 @@ test("an artist link's MusicBrainz pages go only into an artist's lookup", async
   assert.ok(!net.asked.some((url) => new URL(url).host === "musicbrainz.org"));
 });
 
+test("the artist with the most fans is taken when Deezer's first song of the name is theirs too", async () => {
+  // What Deezer and TIDAL answered for Live on 2026-12-06, trimmed: the artist search has the band with 87,740 fans,
+  // Liv.E, whose name reads the same, with 1,684, and another Live with 534, so the band has 52 times the next one's
+  // fans, under the fans rule's 100. The first song of the name in the song search is the band's "Lightning Crashes".
+  const own = fixture("deezer-search-track-live.json");
+  const net = (songs: string, artists = fixture("deezer-search-artist-live.json")) =>
+    internet([
+      [ARTIST_EMBED, fixture("spotify-embed-artist.html").replaceAll("Rick Astley", "Live")],
+      ["https://api.deezer.com/search/track?q=Live", songs],
+      ["https://api.deezer.com/search/artist?q=Live", artists],
+      ["https://api.tidal.com/v1/tracks?isrc=USRR29442180&", fixture("tidal-tracks-isrc-live.json")],
+      MUSICBRAINZ_NOBODY,
+    ]);
+  const band = net(own);
+  assert.deepEqual(await run(ARTIST, "tidal", band), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/3425" });
+  assert.ok(!band.asked.some((url) => new URL(url).host === "musicbrainz.org"));
+  // Another Live's song first is no sign: TIDAL's search, with TIDAL not asked.
+  const search = { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Live" };
+  const { data } = JSON.parse(own) as { data: unknown[] };
+  const night = { title: "Night", isrc: "QZ0000000001", artist: { id: 13556541, name: "Live" } };
+  const other = net(JSON.stringify({ data: [night, ...data] }));
+  assert.deepEqual(await run(ARTIST, "tidal", other), search);
+  assert.ok(!other.asked.some(toTidal));
+  // Nor is the band's song first when another of the name has as many fans.
+  const tie = JSON.stringify({ data: [{ id: 168, name: "Live", nb_fan: 87740 }, { id: 12948063, name: "Liv.E", nb_fan: 87740 }] });
+  const tied = net(own, tie);
+  assert.deepEqual(await run(ARTIST, "tidal", tied), search);
+  assert.ok(!tied.asked.some(toTidal));
+});
+
 test("the only artist of the name on Deezer is found on TIDAL", async () => {
   const all = JSON.parse(fixture("deezer-search-artist-low.json")) as { data: { id: number; name: string }[] };
   const net = low(JSON.stringify({ data: all.data.filter((artist) => artist.name !== "Low" || artist.id === 4377) }));
