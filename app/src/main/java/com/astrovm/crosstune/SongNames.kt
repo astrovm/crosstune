@@ -344,7 +344,7 @@ internal object SongNames {
 
     /** Each name in a credit, split on the separators services use between them, wide ones too, as "＆" or "ｆｅａｔ．". */
     fun artistNames(credit: String): List<String> {
-        val ends = artistSeparator.findAll(eachNarrow(credit)).map { it.range }.toList()
+        val ends = artistSeparator.matchesIn(eachNarrow(credit)).map { it.range }.toList()
         val starts = listOf(0) + ends.map { it.last + 1 }
         return starts.mapIndexed { index, start -> credit.substring(start, ends.getOrNull(index)?.first ?: credit.length).trim() }.filter { it.isNotEmpty() }
     }
