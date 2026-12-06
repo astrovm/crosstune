@@ -459,8 +459,8 @@ class AlbumEditionTest {
     @Test
     fun anAlbumOnTidalIsRememberedApartByItsKindOfReleaseAndSongCount() {
         // Made up: links alike but for their kind of release or how many songs they have, as an Apple album and its single
-        // of one name are. Deezer lists a 14-song album, a 1-song single and a 35-song album of the name.
-        eachOnTidal("""{"id":1}""", """{"id":2,"record_type":"single","nb_tracks":1}""", """{"id":3,"nb_tracks":35}""")
+        // of one name are. Deezer lists a 14-song album, a 35-song album and a 1-song single of the name.
+        eachOnTidal("""{"id":1}""", """{"id":3,"nb_tracks":35}""", """{"id":2,"record_type":"single","nb_tracks":1}""")
         val matcher = ExactMatcher(fake.client(), "US", cache = LookupCache(folder.newFile(), Dispatchers.Unconfined))
         val album = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM, releaseType = "album")
         fun onTidal(album: MusicMetadata) = runBlocking { matcher.lookFor(MusicService.TIDAL, album) }
@@ -527,6 +527,24 @@ class AlbumEditionTest {
         embed = "<html></html>"
         offline = true
         assertEquals(first, onTidal(link, matcher))
+    }
+
+    @Test
+    fun anAlbumOfANearerSongCountDoesntPassAnEpListedBeforeIt() {
+        // Made up: an Apple link to a 5-song EP whose name doesn't end in " - EP", so it reads as an album. Deezer lists a
+        // 35-song album TIDAL doesn't have, the 5-song EP, then a 5-song album: the EP opens, as it's listed before.
+        fake.handler = { request ->
+            val url = request.url
+            FakeSpotify.html(request, when {
+                url.encodedPath == "/search/album" ->
+                    deezerAlbums("""{"id":1,"nb_tracks":35}""", """{"id":2,"record_type":"ep","nb_tracks":5}""", """{"id":3,"nb_tracks":5}""")
+                url.encodedPath.startsWith("/album/") -> """{"upc":"${url.encodedPath.removePrefix("/album/")}"}"""
+                url.queryParameter("upc") == "1" -> NOTHING_ON_TIDAL
+                else -> tidalAlbums("""{"id":${url.queryParameter("upc")}}""")
+            })
+        }
+        val ep = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM, statedSongs = 5, releaseType = "album")
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/2"), runBlocking { ExactMatcher(fake.client(), "US").lookFor(MusicService.TIDAL, ep) })
     }
 
     @Test

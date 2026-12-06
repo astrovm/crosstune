@@ -795,10 +795,16 @@ internal class ExactMatcher(
         return editionFirst(nearest, metadata.explicit).take(TIDAL_CODES)
     }
 
-    /** [albums] with those of an album's kind put by how near their song count is to [songs], each in one's place, so none moves past a single or an EP. */
+    /**
+     * [albums] with each run of an album's kind between singles and EPs put by how near their song count is to [songs], so
+     * none moves past a single or an EP listed before it.
+     */
     private fun nearestAlbums(albums: List<JSONObject>, songs: Int): List<JSONObject> {
-        val nearest = albums.filter { albumLike(it.optString("record_type")) }.sortedBy { abs(it.optInt("nb_tracks") - songs) }.iterator()
-        return albums.map { if (albumLike(it.optString("record_type"))) nearest.next() else it }
+        // How many singles and EPs are listed before each: its run.
+        val run = albums.runningFold(0) { before, album -> if (albumLike(album.optString("record_type"))) before else before + 1 }
+        return albums.indices.sortedWith(
+            compareBy({ run[it] }, { if (albumLike(albums[it].optString("record_type"))) abs(albums[it].optInt("nb_tracks") - songs) else Int.MAX_VALUE })
+        ).map(albums::get)
     }
 
     /** How many songs the link's album has: what its page or answer says, else what its service says or lists. */
