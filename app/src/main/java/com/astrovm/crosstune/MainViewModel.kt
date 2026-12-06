@@ -3549,12 +3549,13 @@ internal class MainViewModel(
                 val heard = hearStretch(hearing, song, words) ?: return@launchKept
                 heardStretches = heardStretches + heard
                 store?.save(song, words, heardStretches)
+                val before = uiState.lyricLines
                 timeByEar(song)
                 // Where the lines in this while were put, by their number, so the phone check and a report can tell; never the words.
                 val timed = uiState.lyricLines.withIndex().filter { it.value.heard }
                 val here = timed.filter { it.value.timeMs in heard.fromMs..heard.toMs }.joinToString(" ") { "${it.index}>${it.value.timeMs}" }
                 TimingLog.note("by ear ${heard.fromMs} heard ${heard.words.size} words, ${timed.size} lines timed, here $here")
-                timeSavedLines(song, again = true)
+                timeSavedLines(song, again = true, before = before)
             }
         }
     }
@@ -3868,19 +3869,22 @@ internal class MainViewModel(
             val clock = playing.clock
             val points = if (putInTime) shownPoints else heardAt(sung, clock, shown, readingShift, shownPoints).second
             val window = sheet.plan.inWindow(adjustedLines(points), clock.positionAt(sung.startedAtMs), clock.positionAt(end)) ?: return null
-            if (!bindReadingPlayback(playing)) return null
+            if (!bindReadingPlayback(sheet.song, playing)) return null
             expected++
             return window.copy(delivery = ReadingDelivery { decode, release -> deliver(sheet, playing, decode, release) })
         }
 
         private fun deliver(sheet: HeardReadingSheet, playing: Following, decode: suspend () -> ReadingScores?, release: () -> Unit): Boolean {
+            // The recognizer hands the window back later. A new sheet can arrive before it offers the context.
+            if (sheet !== heardReadingSheet) return false
             if (readingScoreJob?.isCompleted == false || !stillPlays(song, lines, playing) || !uiState.learning.reads) return false
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 val scores = decode() ?: return@launch
                 if (!stillPlays(song, lines, playing) || !mayCalibrate() || sheet !== hearingReadings(song, lines)) return@launch
-                keepHeardReadings(sheet, scores)
-                scored++
-                lastScored = sheet
+                if (keepHeardReadings(sheet, scores)) {
+                    scored++
+                    lastScored = sheet
+                }
             }
             scoring = job
             readingScoreJob = job
@@ -3894,7 +3898,10 @@ internal class MainViewModel(
             scoring?.join()
             val atEnd = clockSure && singingTries == 0
             val sheet = lastScored ?: return
-            if (atEnd && scored == expected && sheet === hearingReadings(song, lines)) sungStore.saveScores(song, lines)
+            val complete = scored == expected && !sheet.plan.hasUnheard()
+            if (atEnd && complete && sheet === hearingReadings(song, lines)) {
+                sungStore.saveScores(song, lines)
+            }
         }
     }
 
@@ -3973,7 +3980,9 @@ internal class MainViewModel(
     }
 
     /** A sheet can follow another app's clock, but doesn't take readings from a new session until reopened. */
-    private fun bindReadingPlayback(playing: Following): Boolean {
+    private fun bindReadingPlayback(song: MusicMetadata, playing: Following): Boolean {
+        // A title match can still follow another take for timing. Its sound does not belong to this sheet.
+        if (song.recordingId != null && song.recordingId != playing.recordingId) return false
         val source = playing.appPackage to playing.session
         val previous = readingPlayback
         if (previous != null) return previous == source
@@ -4374,7 +4383,7 @@ internal class MainViewModel(
     private fun samePlayback(before: Following, current: Following?): Boolean {
         if (current == null) return false
         val at = now()
-        return before.session == current.session && before.appPackage == current.appPackage &&
+        return before.session == current.session && before.appPackage == current.appPackage && before.recordingId == current.recordingId &&
             current.clock.playing && current.clock.speed == before.clock.speed &&
             abs(current.clock.positionAt(at) - before.clock.positionAt(at)) <= STEADY_CLOCK_MS
     }
@@ -5061,10 +5070,11 @@ internal class MainViewModel(
         // Kept for the words as found, which is how they're found next time. Put in time by the singing, they no longer are by hand.
         keptByHand = timedByHand
         syncStore.save(song, foundLines, withGuess(points), wordsPace, keptByHand)
+        val before = uiState.lyricLines
         uiState = uiState.copy(lyricLines = linesFrom(points), lyricsSynced = points.isNotEmpty(), lyricsOffTake = false)
         keepInTime()
         // Lines kept to practise play from where they're heard now.
-        timeSavedLines(song, again = true)
+        timeSavedLines(song, again = true, before = before)
         keepOwed()
     }
 
@@ -5188,7 +5198,7 @@ internal class MainViewModel(
 
     /** What was being worked out is for words no longer shown. */
     private fun stopLearning() {
-        heardReadingSheet = null
+        replaceReadingSheet(null)
         readingPlayback = null
         chordsJob?.cancel()
         readingsJob?.cancel()
@@ -5283,11 +5293,27 @@ internal class MainViewModel(
      */
     private suspend fun rereadSavedLines(song: MusicMetadata, unread: Boolean = false) {
         val lines = wordLines()
-        val again = uiState.savedLines.filter { it.isOf(song) && it.line == null && it.rereadable && (!unread || it.ruby == null) }
-            .mapNotNull { saved -> lines.indexOf(saved.text).takeIf { it >= 0 }?.let(::savedLineAt) }
-        val script = uiState.learning.script
-        if (again.isEmpty() || script == null) return
-        savedLinesStore.change(systemDispatcher) { kept -> rereadAs(kept, again, script) }?.let { uiState = uiState.copy(savedLines = it) }
+        val timed = uiState.lyricLines
+        val learning = uiState.learning
+        val script = learning.script ?: return
+        fun qualifies(saved: SavedLine) = saved.isOf(song) && saved.line == null && saved.rereadable && (!unread || saved.ruby == null)
+        if (uiState.savedLines.none(::qualifies)) return
+        savedLinesStore.change(systemDispatcher) { kept ->
+            val again = kept.filter(::qualifies).mapNotNull { saved ->
+                saved.occurrenceIn(lines, timed)?.let { saved.readBy(learning.lines.getOrNull(it)) }
+            }
+            again.takeIf { it.isNotEmpty() }?.let { rereadAs(kept, it, script) }
+        }?.let { uiState = uiState.copy(savedLines = it) }
+    }
+
+    /** Finds the same occurrence by its time when a line's words are sung again. */
+    private fun SavedLine.occurrenceIn(lines: List<String>, timed: List<LyricLine>): Int? {
+        val words = line ?: text
+        val matches = lines.indices.filter { lines[it] == words }
+        val start = startMs ?: return matches.firstOrNull()
+        return matches.mapNotNull { index ->
+            timed.getOrNull(index)?.takeIf { it.heard && it.text == words }?.let { index to abs(it.timeMs - start) }
+        }.minByOrNull { it.second }?.first ?: matches.firstOrNull()
     }
 
     /**
@@ -5357,12 +5383,13 @@ internal class MainViewModel(
     /** Lines of [song] kept are translated as its lines are now, e.g. into another language. */
     private fun retranslateSavedLines(song: MusicMetadata) {
         val lines = wordLines()
+        val timed = uiState.lyricLines
         val translations = uiState.learning.translations
         // Keep this result even if the user closes the words while a move finishes.
         viewModelScope.launch {
             savedLineUpdates.withLock {
                 val changes = savedLinesStore.load().filter { it.isOf(song) && it.line == null }.mapNotNull { saved ->
-                    val now = translations.getOrNull(lines.indexOf(saved.text))?.takeIf { it != saved.translation } ?: return@mapNotNull null
+                    val now = saved.occurrenceIn(lines, timed)?.let(translations::getOrNull)?.takeIf { it != saved.translation } ?: return@mapNotNull null
                     saved to saved.copy(translation = now)
                 }
                 if (changes.isNotEmpty()) uiState = uiState.copy(savedLines = savedLinesStore.replaceAll(changes))
@@ -5383,11 +5410,12 @@ internal class MainViewModel(
      * Lines of [song] kept before they could be timed are timed now, by the timed words found for it;
      * [again], all its lines are, as when the words were put in time by hand.
      */
-    private fun timeSavedLines(song: MusicMetadata, again: Boolean = false) {
+    private fun timeSavedLines(song: MusicMetadata, again: Boolean = false, before: List<LyricLine> = uiState.lyricLines) {
         val lines = uiState.lyricLines.takeIf { it.isNotEmpty() } ?: return
+        val texts = lines.map(LyricLine::text)
         val untimed = uiState.savedLines.filter { it.isOf(song) && (again || !it.timed) }
         untimed.forEach { saved ->
-            val index = lines.indexOfFirst { it.text == (saved.line ?: saved.text) }.takeIf { it >= 0 && lines[it].heard } ?: return@forEach
+            val index = saved.occurrenceIn(texts, before)?.takeIf { lines[it].heard } ?: return@forEach
             uiState = uiState.copy(savedLines = savedLinesStore.timed(saved.timedAt(index), again))
         }
     }
@@ -5639,16 +5667,25 @@ internal class MainViewModel(
         heardReadingSheet?.takeIf { song != null && uiState.learning.reads && sameSong(it.song, song) && it.lines == lines.map(LyricLine::text) }
 
     /** Publish only for the sheet that asked and still shows. The file holds readings, not model scores or sound. */
-    private suspend fun keepHeardReadings(sheet: HeardReadingSheet?, scores: ReadingScores?) {
-        if (sheet == null || scores == null || sheet !== heardReadingSheet) return
-        if (!uiState.learning.reads || !shown(sheet.song) || wordLines() != sheet.lines) return
+    private suspend fun keepHeardReadings(sheet: HeardReadingSheet, scores: ReadingScores): Boolean {
+        if (sheet !== heardReadingSheet) return false
+        if (!uiState.learning.reads || !shown(sheet.song) || wordLines() != sheet.lines) return false
+        val heard = sheet.plan.heardCount
         val answers = sheet.plan.heard(scores)
-        if (answers == sheet.fixes) return
+        if (sheet.plan.heardCount == heard) return false
+        if (answers == sheet.fixes) return true
         sheet.fixes = answers
         uiState = uiState.copy(learning = uiState.learning.copy(lines = sheet.shown()))
         val pins = offline?.all().orEmpty().filter { kept -> kept.songs.any { sameSong(it, sheet.song) } }.map(KeptOffline::id)
         heardReadings?.save(sheet.song, sheet.lines, answers, pins)
         rereadSavedLines(sheet.song)
+        return true
+    }
+
+    private fun replaceReadingSheet(sheet: HeardReadingSheet?) {
+        if (heardReadingSheet === sheet) return
+        heardReadingSheet = sheet
+        readingScoreJob?.cancel()
     }
 
     /** Only the displayed copy takes the heard readings. UtaTen and ChatGPT still get the dictionary's. */
@@ -5662,7 +5699,7 @@ internal class MainViewModel(
                 saved
             }
             val sheet = existing?.takeIf { it.base == base && it.human == human } ?: HeardReadingSheet(song, lines, human, base, fixes)
-            heardReadingSheet = sheet
+            replaceReadingSheet(sheet)
             sheet.shown()
         } ?: base
         uiState = uiState.copy(learning = uiState.learning.copy(lines = displayed))

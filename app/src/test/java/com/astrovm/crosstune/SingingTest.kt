@@ -170,13 +170,13 @@ class SingingTest {
     /** The music app plays the song from [positionMs], or pauses there; each call is news to Crosstune. */
     private fun plays(
         positionMs: Long = 0, playing: Boolean = true, durationMs: Long? = null, speed: Float = 1f, video: Boolean = false,
-        appPackage: String? = null, session: Int = 0,
+        appPackage: String? = null, session: Int = 0, recordingId: String? = null,
     ) {
         startedAt = SystemClock.elapsedRealtime()
         startedFromMs = positionMs
         playback.playing.value = Following(
             PlaybackClock(positionMs, startedAt, speed, playing), "YouTube Music", canSeek = true,
-            video = video, durationMs = durationMs, appPackage = appPackage, session = session,
+            video = video, durationMs = durationMs, appPackage = appPackage, session = session, recordingId = recordingId,
         )
         composeRule.waitForIdle()
     }
@@ -2810,6 +2810,83 @@ class SingingTest {
     }
 
     @Test
+    fun aDifferentTakeCannotGiveTheSheetItsFirstReading() {
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る")
+        val times = listOf(3, 6, 9, 12)
+        lyricsTimedFor(seconds = null, times = times, noSungReadings = true)
+        val firstApp = "com.google.android.apps.youtube.music"
+        val nextApp = "com.spotify.music"
+        val first = MusicMetadata("Demo", "Band", lengthMs = 40_000, recordingId = "$firstApp:take-a")
+        val next = first.copy(recordingId = "$nextApp:take-b")
+        playback.onThePhone = Heard.Song(first, appleMusicId = null, app = firstApp)
+        playback.playing.value = Following(
+            PlaybackClock(2_000, SystemClock.elapsedRealtime()), firstApp, canSeek = true,
+            appPackage = firstApp, session = 10, recordingId = first.recordingId,
+        )
+        val firstWindow = CompletableDeferred<Unit>()
+        var beforeHandoff = true
+        singing.answer = {
+            if (beforeHandoff) {
+                firstWindow.complete(Unit)
+                kotlinx.coroutines.awaitCancellation()
+            }
+            sungAt(times, List(times.size) { 0L })
+        }
+        singing.score = readingScorer { texts, silence ->
+            texts.map { if (!silence && "あすの予定" in it) -5f else -30f }.toFloatArray()
+        }
+        openLyrics()
+        waitUntil { firstWindow.isCompleted && model().uiState.learning.lines.isNotEmpty() }
+        assertEquals(first.recordingId, model().uiState.lyricsFor?.recordingId)
+        beforeHandoff = false
+        playback.onThePhone = Heard.Song(next, appleMusicId = null, app = nextApp)
+        plays(positionMs = 2_000, appPackage = nextApp, session = 11, recordingId = next.recordingId)
+        waitUntil { singing.hears >= 2 }
+        composeRule.waitForIdle()
+        assertEquals(first.recordingId, model().uiState.lyricsFor?.recordingId)
+        assertEquals(emptyList<Boolean>(), singing.scoreOffers)
+        assertEquals(Ruby("明日", "あした"), model().uiState.learning.lines.first().parts.first())
+        playback.onThePhone = Heard.Song(first, appleMusicId = null, app = firstApp)
+        plays(positionMs = 2_000, appPackage = firstApp, session = 10, recordingId = first.recordingId)
+        waitUntil { model().uiState.learning.lines.first().parts.first().by == Reader.HEARD }
+        assertEquals(listOf(true), singing.scoreOffers)
+    }
+
+    @Test
+    fun aSavedRepeatTakesItsOwnReadingAndTiming() {
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "明日の予定", "乾いた紙を折る", "白い窓を閉める")
+        val times = listOf(3, 6, 9, 30, 33, 36)
+        lyricsTimedFor(seconds = null, times = times, noSungReadings = true)
+        singing.answer = { sungAt(times, List(times.size) { 0L }) }
+        singing.score = readingScorer { texts, silence ->
+            texts.map { if (!silence && "あすの予定" in it) -5f else -30f }.toFloatArray()
+        }
+        openLyrics()
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        composeRule.runOnIdle { model().toggleSavedLine(3) }
+        assertEquals(30_000L, model().uiState.savedLines.single().startMs)
+        plays(positionMs = 28_800)
+        waitUntil { model().uiState.learning.lines[3].parts.first().by == Reader.HEARD }
+        composeRule.waitForIdle()
+        assertEquals(Ruby("明日", "あした"), model().uiState.learning.lines[0].parts.first())
+        assertEquals(Ruby("明日", "あす", Reader.HEARD), model().uiState.savedLines.single().ruby?.first())
+        composeRule.runOnIdle { model().nudgeSync(500) }
+        assertEquals(30_500L, model().uiState.savedLines.single().startMs)
+    }
+
+    @Test
+    fun retimingKeepsTheSavedOccurrenceOfARepeatedLine() {
+        lines = listOf("The first morning", "Set a new clock", "Walk by the river", "The first morning")
+        lyricsTimedFor(seconds = null, times = listOf(3, 6, 9, 30))
+        openLyrics()
+        composeRule.runOnIdle { model().toggleSavedLine(3); model().nudgeSync(20_000) }
+        // The saved start is now closer to the first shifted repeat. The card still belongs to the second.
+        assertEquals(50_000L, model().uiState.savedLines.single().startMs)
+    }
+
+    @Test
     fun pausingDuringTheLastBatchLetsTheReadingRetryOnReplay() {
         MainActivity.uniDicFactory = { _, _ -> null }
         lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る")
@@ -2830,6 +2907,98 @@ class SingingTest {
         plays(positionMs = 500)
         passes(2_000)
         waitUntil { model().uiState.learning.lines.first().parts.first() == Ruby("明日", "あす", Reader.HEARD) }
+    }
+
+    @Test
+    fun aWindowWithAnUnusableCandidateCanRetryAfterTimingIsKept() {
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("明日の予定", "身体を休める", "机の上の時計", "乾いた紙を折る")
+        val times = listOf(3, 6, 9, 12)
+        lyricsTimedFor(seconds = null, times = times, noSungReadings = true)
+        singing.answer = { sungAt(times, List(times.size) { 0L }) }
+        var first = true
+        singing.score = readingScorer { texts, silence ->
+            texts.map { text ->
+                when {
+                    !silence && first && ("あすの予定" in text || "あしたの予定" in text) -> Float.NaN
+                    !silence && !first && "あすの予定" in text -> -5f
+                    else -> -30f
+                }
+            }.toFloatArray()
+        }
+        openLyrics()
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        plays(positionMs = 500)
+        passes(2_000)
+        waitUntil { singing.scoreOffers == listOf(true) && prefs().contains("sung_heard") }
+        assertEquals(Ruby("明日", "あした"), model().uiState.learning.lines.first().parts.first())
+        plays(positionMs = 10_000, playing = false)
+        first = false
+        plays(positionMs = 500)
+        passes(2_000)
+        assertEquals(2, singing.scoreOffers.size)
+        assertEquals(Ruby("明日", "あす", Reader.HEARD), model().uiState.learning.lines.first().parts.first())
+    }
+
+    @Test
+    fun newHumanRubyLetsTheNextWindowUseTheDecoder() = humanRubyLetsTheNextWindowUseTheDecoder(beforeDecoding = false)
+
+    @Test
+    fun newHumanRubyDiscardsAWindowWaitingToDecode() = humanRubyLetsTheNextWindowUseTheDecoder(beforeDecoding = true)
+
+    private fun humanRubyLetsTheNextWindowUseTheDecoder(beforeDecoding: Boolean) {
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("明日を描こう", "夜空の色", "川からの声", "明日の予定", "乾いた紙を折る", "新しい鍵を作る")
+        val times = listOf(3, 6, 9, 25, 28, 31)
+        lyricsTimedFor(seconds = null, times = times)
+        val original = fake.handler
+        val requested = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        fake.handler = { request ->
+            when {
+                request.url.host != "utaten.com" -> original(request)
+                request.url.encodedPath == "/search" -> FakeSpotify.html(request,
+                    """<p class="searchResult__title"><a href="/lyric/ab0001/">Demo</a></p></td><td class="searchResult__artist"><p><a href="/artist/1/">Band</a>""")
+                else -> {
+                    requested.countDown()
+                    release.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                    val day = """<span class="ruby"><span class="rb">明日</span><span class="rt">みょうにち</span></span>"""
+                    val sky = """<span class="ruby"><span class="rb">夜空</span><span class="rt">よぞら</span></span>"""
+                    FakeSpotify.html(request, """<div class="hiragana">${day}を描こう<br />${sky}の色<br /></div>""")
+                }
+            }
+        }
+        singing.answer = { sungAt(times, List(times.size) { 0L }) }
+        val decoding = CompletableDeferred<Unit>()
+        val oldDecoder = CompletableDeferred<Unit>()
+        val offerOldWindow = CompletableDeferred<Unit>()
+        if (beforeDecoding) {
+            singing.beforeScore = {
+                if (decoding.complete(Unit)) offerOldWindow.await()
+            }
+        }
+        singing.score = ReadingScorer { texts, silence, received ->
+            if (texts.any { "を描こう" in it }) { decoding.complete(Unit); oldDecoder.await() }
+            for (text in texts) received(text, if (!silence && "あすの予定" in text) -5f else -30f)
+            true
+        }
+        try {
+            openLyrics()
+            waitUntil { requested.count == 0L && model().uiState.learning.lines.isNotEmpty() }
+            plays(positionMs = 2_000)
+            waitUntil { decoding.isCompleted }
+            release.countDown()
+            waitUntil { model().uiState.learning.lines.first().parts.first().reading == "みょうにち" }
+            offerOldWindow.complete(Unit)
+            passes(22_100)
+            assertEquals(listOf(!beforeDecoding, true), singing.scoreOffers)
+            assertEquals(if (beforeDecoding) 0 else 1, singing.stopped)
+            assertEquals(Ruby("明日", "あす", Reader.HEARD), model().uiState.learning.lines[3].parts.first())
+        } finally {
+            release.countDown()
+            offerOldWindow.complete(Unit)
+            oldDecoder.complete(Unit)
+        }
     }
 
     @Test
@@ -3279,6 +3448,7 @@ class SingingTest {
         var agains = 0
 
         var score: ReadingScorer? = null
+        var beforeScore: (suspend () -> Unit)? = null
         val scoreOffers: MutableList<Boolean> = CopyOnWriteArrayList()
 
         private var hearingAt = Long.MIN_VALUE
@@ -3304,6 +3474,7 @@ class SingingTest {
                 val window = sung?.let { readings?.invoke(it) }
                 if (sung == null || decoder == null || window == null) return sung
                 val delivery = window.delivery ?: return sung.copy(readings = window.decode(decoder))
+                beforeScore?.invoke()
                 scoreOffers += delivery.start({
                     try {
                         window.decode(decoder)

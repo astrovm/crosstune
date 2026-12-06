@@ -195,7 +195,9 @@ internal data class Following(
      * Which session plays it, by a number each session keeps, in every follow, even one started over: an app may start a
      * new one for what it plays next, and say nothing else of it, as a player of files with no title may.
      */
-    val session: Int = 0
+    val session: Int = 0,
+    /** The recording in this exact session, even when timing follows it by name alone. */
+    val recordingId: String? = null
 )
 
 /**
@@ -1428,17 +1430,19 @@ internal class MediaSessionPlayback(
         val metadata = controller.metadata
         val loading = state.state == PlaybackState.STATE_BUFFERING && controller.adEnding(metadata, state)
         val ad = loading || metadata?.let { controller.songUnderAd(it, asked) } != null
+        val duration = metadata?.let { controller.lengthOf(it, asked) }
         val reported = if (ad) PlaybackClock(0, at, speed, playing = false) else PlaybackClock(state.position, at, speed, state.state == PlaybackState.STATE_PLAYING)
         val clock = queueClock(controller, state, reported, matches, at)
         return Following(
             clock, app, state.actions and PlaybackState.ACTION_SEEK_TO != 0L, controller.packageName, controller.isVideo(),
             canSkipNext = state.actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L,
             canSkipPrevious = state.actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
-            durationMs = metadata?.let { controller.lengthOf(it, asked) },
+            durationMs = duration,
             shuffle = modes.shuffles(controller),
             repeat = modes.repeats(controller),
             like = state.customActions.firstOrNull { it.action in LIKES }?.let { AppAction(it.action, it.name.toString(), it.icon, liked(controller.packageName, it)) },
-            ad = ad
+            ad = ad,
+            recordingId = metadata?.let { RecordingKey.playing(controller.packageName, it.getString(MediaMetadata.METADATA_KEY_MEDIA_ID), duration) }
         )
     }
 

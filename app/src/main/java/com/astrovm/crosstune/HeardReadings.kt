@@ -188,6 +188,8 @@ internal class HeardReadingPlan(
     private val silence = referenceFor(words)
     private val heard = mutableSetOf<Pair<Int, AmbiguousReadings.Word>>()
 
+    val heardCount: Int get() = heard.size
+
     fun hasUnheard(): Boolean = words.withIndex().any { (line, candidates) -> candidates.any { (line to it) !in heard } }
 
     fun inWindow(timed: List<LyricLine>, from: Long, to: Long): ReadingWindow? {
