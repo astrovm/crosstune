@@ -1790,8 +1790,8 @@ class MainViewModelTest {
 
     @Test
     fun aPlaceHeardPastTheEndOfWhatThePhonePlaysIsFollowedWhereTimedWordsWithNoLengthGo() {
-        // Words that don't say how long the recording they're timed for is go as far as their last line: a place before
-        // it, past the end of a 200 s radio edit, is where they are. One past it, with no line left to light, isn't.
+        // Words with no recording length can still follow a place before their last line, past the end of a 200 s
+        // radio edit. A place far past the last line of a shorter sheet isn't followed.
         // One at the very end of the edit is still in it.
         val now = SystemClock.elapsedRealtime()
         for ((lastLine, at, followed) in listOf(Triple("05:20.00", 260_000L, 260_000L), Triple("00:20.00", 260_000L, null), Triple("00:20.00", 200_000L, 200_000L))) {
@@ -1810,6 +1810,64 @@ class MainViewModelTest {
             assertEquals("$lastLine $at", listOf("One", "Two", "Three"), model.uiState.lyricLines.map { it.text })
             assertEquals("$lastLine $at", followed, model.uiState.following?.clock?.positionMs)
         }
+    }
+
+    private fun followRadioEditWithWords(words: String, heard: Heard.Song, ears: EarsOnThePhone): MainViewModel {
+        val answer = """[{"trackName":"Fake Song","artistName":"Fake Artist","syncedLyrics":"$words"}]"""
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") answer else "") }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val playback = FakePlayback().apply {
+            playing.value = following(app = station.app).copy(clock = PlaybackClock(190_000, SystemClock.elapsedRealtime()), durationMs = 200_000)
+        }
+        ears.heardNearby = heard
+        val model = radioModel(ears, playback, lyricsFinder = finder)
+        model.playingBarInSight(true)
+        idle()
+        model.listen(lyrics = true)
+        idle()
+        assertEquals("Fake Song", model.uiState.lyricsFor?.title)
+        return model
+    }
+
+    private fun litRadioLine(model: MainViewModel): String? = model.uiState.run {
+        val at = following?.takeIf { it.timingKnown }?.clock?.positionAt(SystemClock.elapsedRealtime()) ?: return null
+        lyricLines.getOrNull(SyncedLyrics.indexAt(lyricLines, at, byEar = false))?.text
+    }
+
+    @Test
+    fun theLastTimedLineOfWordsWithNoLengthIsLitWhileItsSungPastTheEndOfAnEdit() {
+        val heard = heardSong(lengthMs = null, offsetMs = 255_000)
+        val model = followRadioEditWithWords("""[00:10] One\n[04:10] Last""", heard, EarsOnThePhone(heard))
+        assertEquals("Last", litRadioLine(model))
+    }
+
+    @Test
+    fun theOnlyTimedLineOfWordsWithNoLengthStaysLitPastTheEndOfAnEdit() {
+        val heard = heardSong(lengthMs = null, offsetMs = 205_000)
+        val model = followRadioEditWithWords("[03:15] Only", heard, EarsOnThePhone(heard))
+        assertEquals("Only", litRadioLine(model))
+    }
+
+    @Test
+    fun theLastTimedLineOfWordsWithNoLengthStaysLitThroughAnOutroButNotFarPastIt() {
+        val words = """[00:10] One\n[04:10] Last"""
+        val outro = heardSong(lengthMs = null, offsetMs = 280_000)
+        assertEquals("Last", litRadioLine(followRadioEditWithWords(words, outro, EarsOnThePhone(outro))))
+        val past = heardSong(lengthMs = null, offsetMs = 280_001)
+        assertNull(litRadioLine(followRadioEditWithWords(words, past, EarsOnThePhone(past))))
+    }
+
+    @Test
+    fun aClockThatPlayedIntoTheLastTimedLineStillWaitsForTwoFarHearings() {
+        val heard = heardSong(lengthMs = null, offsetMs = 249_000)
+        val ears = EarsOnThePhone(heard)
+        val model = followRadioEditWithWords("""[00:10] One\n[04:10] Last""", heard, ears)
+        assertEquals("One", litRadioLine(model))
+        ears.answers = listOf(heardSong(lengthMs = null, offsetMs = 79_000))
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("One far hearing", "Last", litRadioLine(model))
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("Two agreeing hearings", "One", litRadioLine(model))
     }
 
     @Test
