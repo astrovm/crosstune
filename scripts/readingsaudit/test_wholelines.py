@@ -65,9 +65,9 @@ class AuditLines(unittest.TestCase):
             # The same line in another song is read once, unless UtaTen reads it otherwise there.
             song(folder, "b", [(LINE, TRUTH), ("ruby-less", None)])
             song(folder, "c", [(LINE, other)])
-            self.assertEqual([(LINE, TRUTH), ("空", [["空", "そら"]]), (LINE, other)], wholelines.audit_lines(folder))
+            self.assertEqual([(LINE, TRUTH), ("空", [["空", "そら"]]), (LINE, other)], wholelines.audit_lines(folder / "audit"))
             # Each song's lines, all of them, for the script the app takes it for.
-            self.assertEqual([[LINE, LINE, "空"], [LINE, "ruby-less"], [LINE]], wholelines.audit_songs(folder))
+            self.assertEqual([[LINE, LINE, "空"], [LINE, "ruby-less"], [LINE]], wholelines.audit_songs(folder / "audit"))
 
     def test_the_hash_names_the_lines_and_the_songs(self):
         entries, songs = [(LINE, TRUTH)], [[LINE]]
@@ -285,7 +285,7 @@ class Command(unittest.TestCase):
     def record(self, repo, right=4, at="pr", lines=1):
         """The golden file on [at] names the audit, as lines --new-audit leaves it."""
         folder = self.audit(repo)
-        digest = wholelines.audit_hash(wholelines.audit_lines(folder), wholelines.audit_songs(folder))
+        digest = wholelines.audit_hash(wholelines.audit_lines(folder / "audit"), wholelines.audit_songs(folder / "audit"))
         git(repo, "checkout", "-q", at)
         write(repo, golden.GOLDEN_REL, f"# Locked.\n# audit: {lines} lines, {right} right readings, sha256 {digest}\n# rows: 1\nrow\n")
         commit(repo, "test: name the audit")
@@ -332,7 +332,18 @@ class Command(unittest.TestCase):
             repo = self.repo(folder)
             with self.assertRaises(SystemExit) as stop:
                 wholelines.lines(repo.parent / "none", [], base="main", repo=repo, read=None)
-            self.assertEqual(f"no audit in {repo.parent / 'none' / 'audit'}", stop.exception.code)
+            self.assertEqual(f"no audit in {repo.parent / 'none' / 'audit'}: make it with readingsaudit.py run --shared", stop.exception.code)
+
+    def test_reads_the_shared_audit_the_golden_file_names_not_the_checkouts_own(self):
+        with tempfile.TemporaryDirectory() as folder:
+            repo = self.repo(folder)
+            self.record(repo)
+            # This checkout's run read other lines: lines still reads the audit every checkout shares.
+            mine = readingsaudit.audit_of(self.audit(repo), repo)
+            mine.mkdir(parents=True)
+            (mine / "a.json").write_text(json.dumps({"lines": [
+                {"text": "空", "truth": [["空", "そら"]], "builtIn": [["空", "から"]], "uniDic": [["空", "から"]]}]}, ensure_ascii=False))
+            self.assertEqual(0, self.run_lines(repo)[0])
 
     def test_reads_the_audit_while_no_run_writes_it(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -439,7 +450,7 @@ class Command(unittest.TestCase):
             code, text = self.run_lines(repo, new_audit=True)
             self.assertEqual(1, code, text)
             # What goes, said before anything is read, and that the pull request needs the mark.
-            digest = wholelines.audit_hash(wholelines.audit_lines(self.audit(repo)), wholelines.audit_songs(self.audit(repo)))
+            digest = wholelines.audit_hash(wholelines.audit_lines(self.audit(repo) / "audit"), wholelines.audit_songs(self.audit(repo) / "audit"))
             self.assertTrue(text.startswith(f"readings-golden.tsv names an audit of 2 lines, sha256 {digest}. This one has 1 lines, "
                                             f"sha256 {digest}: 1 fewer.\nThe pull request needs a line in its body: golden: new audit\n"), text)
             self.assertIn("Commit it, then run lines again", text)

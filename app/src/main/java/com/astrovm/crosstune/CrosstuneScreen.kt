@@ -2290,12 +2290,12 @@ internal fun DestinationIcon(destination: Destination, installed: Set<MusicServi
         return
     }
     val (letter, background) = when (destination) {
-        is Destination.Alternative -> destination.frontend.label.take(1) to (destination.frontend.color?.let(::Color) ?: MaterialTheme.colorScheme.primary)
-        else -> destination.label().take(1) to MaterialTheme.colorScheme.tertiary
+        is Destination.Alternative -> iconLetter(destination.frontend.label) to (destination.frontend.color?.let(::Color) ?: MaterialTheme.colorScheme.primary)
+        else -> iconLetter(destination.label()) to MaterialTheme.colorScheme.tertiary
     }
     Surface(modifier = tag.size(size), shape = MaterialTheme.shapes.small, color = background, contentColor = Color.White) {
         Box(contentAlignment = Alignment.Center) {
-            Text(letter.uppercase(), style = MaterialTheme.typography.titleMedium, fontSize = (size * 0.5f).asIconText(), lineHeight = (size * 0.5f).asIconText())
+            Text(letter, style = MaterialTheme.typography.titleMedium, fontSize = (size * 0.5f).asIconText(), lineHeight = (size * 0.5f).asIconText())
         }
     }
 }

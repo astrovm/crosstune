@@ -24,7 +24,8 @@ check_golden.py asks for the command again when either side changes. It is the d
 CI runs main's: a file this branch adds to the reading files counts once it is on main. The line is the author's word that they ran
 this: CI can't run it, as the lines are songs' words.
 
-So the lines it reads are the ones the golden file was made from, the golden file's header names the audit: how
+It reads the shared audit, audit/ that `run --shared` makes, not the checkout's own: every checkout's `lines` must read
+the same lines. So the lines it reads are the ones the golden file was made from, the golden file's header names the audit: how
 many lines, a hash of them, and how many readings the code reads right on them. An audit folder that is empty, cut
 short or another one fails, and so does main's code reading another number right than main's file says, as that is
 another build. The command writes the line for this checkout's code, to commit; --new-audit names a new audit, and
@@ -58,10 +59,10 @@ ROMAJI = (("romaji", "parts", "romaji"), ("shown romaji", "shown", "shownRomaji"
 WORDS = (("words", "parts", "words"), ("shown words", "shown", "shownWords"))
 
 
-def audit_lines(folder):
-    """Each line the audit has UtaTen's ruby for, once for each ruby: [(text, truth)]."""
+def audit_lines(found):
+    """Each line the audit in [found] has UtaTen's ruby for, once for each ruby: [(text, truth)]."""
     seen, out = set(), []
-    for line in golden.iter_audit_lines(folder):
+    for line in golden.iter_audit_lines(found):
         key = (line["text"], json.dumps(line["truth"], ensure_ascii=False))
         if key not in seen:
             seen.add(key)
@@ -69,10 +70,10 @@ def audit_lines(folder):
     return out
 
 
-def audit_songs(folder):
-    """Each song's lyric lines, in order, for the script the app takes it for."""
+def audit_songs(found):
+    """Each song's lyric lines in the audit in [found], in order, for the script the app takes it for."""
     return [[line["text"] for line in json.loads(path.read_text()).get("lines") or [] if line.get("text")]
-            for path in sorted((folder / "audit").glob("*.json"))]
+            for path in sorted(found.glob("*.json"))]
 
 
 def audit_hash(entries, songs):
@@ -249,10 +250,12 @@ def lines(folder, accepted, base="origin/main", repo=audit.ROOT, read=read_whole
     base_commit, head = git(repo, "rev-parse", "--verify", f"{base}^{{commit}}"), git(repo, "rev-parse", "HEAD")
     if subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", base_commit, head], check=False).returncode != 0:
         raise SystemExit(f"HEAD does not have {base} ({base_commit[:8]}) in it: merge main first, then run lines again.")
-    with audit.audit_held(folder):
-        entries, songs = audit_lines(folder), audit_songs(folder)
+    # The shared audit, not this checkout's: the golden file names it, so every checkout reads the same lines.
+    found = folder / audit.SHARED
+    with audit.audit_held(found):
+        entries, songs = audit_lines(found), audit_songs(found)
     if not entries:
-        raise SystemExit(f"The audit folder {folder} has no lines with UtaTen's ruby.")
+        raise SystemExit(f"The audit folder {found} has no lines with UtaTen's ruby.")
     digest = audit_hash(entries, songs)
     recorded = golden.audit_line(golden_at(repo, head))
     problem = audit_problem(recorded, len(entries), digest)
