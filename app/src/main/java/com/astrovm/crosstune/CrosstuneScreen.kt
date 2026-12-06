@@ -855,8 +855,11 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
         bottomBar = {
             Column {
                 // What's broken stays in sight until it's fixed, over what's playing, once it isn't asked below the field.
-                AnimatedVisibility(visible = toFix > 0 && !fixBarInPage, enter = Motion.appear, exit = Motion.disappear) {
-                    FixBar(toFix, actions.onOpenFixes, modifier = (if (bar == null) Modifier.navigationBarsPadding() else Modifier).then(fixPlace.bar))
+                // Moved into the page, it goes from here at once rather than fade out, so it's never in both places.
+                if (!fixBarInPage) {
+                    AnimatedVisibility(visible = toFix > 0, enter = Motion.appear, exit = Motion.disappear) {
+                        FixBar(toFix, actions.onOpenFixes, modifier = (if (bar == null) Modifier.navigationBarsPadding() else Modifier).then(fixPlace.bar))
+                    }
                 }
                 AnimatedVisibility(visible = bar != null, enter = Motion.appear, exit = Motion.disappear) {
                     // Kept while it fades out, as the song goes when it's tapped.

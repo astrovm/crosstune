@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import android.app.Activity
+import android.content.Context
 import android.content.ContextWrapper
 import android.view.View
 import androidx.compose.runtime.State
@@ -31,6 +32,7 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -95,6 +97,8 @@ class FixBarRoomTest {
         compose.waitForIdle()
     }
 
+    private fun string(id: Int) = ApplicationProvider.getApplicationContext<Context>().getString(id)
+
     private fun recentSong() = compose.onNode(hasText("Fake Song") and hasClickAction())
 
     private fun fixBar() = compose.onNodeWithTag(FIX_BAR_TAG)
@@ -129,6 +133,21 @@ class FixBarRoomTest {
         assertTrue(bounds(fixBar()).top >= page().top)
         // It still opens the list of things to fix.
         fixBar().assert(hasClickAction())
+    }
+
+    @Test
+    fun movingIntoThePageItIsNeverInTwoPlacesAtOnce() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent { CrosstuneTheme { CrosstuneScreen(allBroken, ScreenActions()) } }
+        // Frame by frame, as it opens pinned, finds it leaves the page too little room, and moves.
+        val counts = List(60) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodes(hasText(string(R.string.fix_title))).fetchSemanticsNodes().size
+        }
+        assertTrue("Bars shown, frame by frame: $counts", counts.all { it <= 1 })
+        assertEquals(1, counts.last())
+        compose.mainClock.autoAdvance = true
+        assertTrue(bounds(fixBar()).bottom <= page().bottom)
     }
 
     @Test
@@ -177,21 +196,25 @@ class FixBarRoomTest {
         compose.runOnIdle { inputModes.requestInputMode(InputMode.Keyboard) }
         val settings = compose.onNode(hasContentDescription("Settings"))
         settings.requestFocus()
-        var passedTheBar = false
-        // Down from the top bar, the bar of things to fix, then the field and its buttons, then Recent.
-        repeat(12) {
-            if (recentSongFocused()) return@repeat
+        // Down from the top bar: the bar of things to fix first, then the field and its buttons, then Recent.
+        val went = mutableListOf<String>()
+        while (went.size < 12 && went.lastOrNull() != "Recent") {
             compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
             compose.waitForIdle()
-            if (fixBar().fetchSemanticsNode().config.getOrElse(SemanticsProperties.Focused) { false }) passedTheBar = true
+            went += when {
+                focused(fixBar()) -> "Things to fix"
+                focused(recentSong()) -> "Recent"
+                else -> "other"
+            }
         }
-        assertTrue("The remote went through Things to fix", passedTheBar)
-        assertTrue("The remote reached Recent", recentSongFocused())
+        assertEquals("The remote went $went", "Things to fix", went.first())
+        assertEquals("The remote went $went", 1, went.count { it == "Things to fix" })
+        assertEquals("The remote went $went", "Recent", went.last())
         assertWhole(recentSong(), "The first song in Recent")
-        assertFalse(settings.fetchSemanticsNode().config.getOrElse(SemanticsProperties.Focused) { false })
+        assertFalse(focused(settings))
     }
 
-    private fun recentSongFocused() = recentSong().fetchSemanticsNode().config.getOrElse(SemanticsProperties.Focused) { false }
+    private fun focused(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().config.getOrElse(SemanticsProperties.Focused) { false }
 
     @Test
     fun theBarGoesInThePageWhenPinnedItLeavesItUnderAThirdOfTheWindow() {
