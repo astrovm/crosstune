@@ -243,11 +243,11 @@ internal class MusicBrainz(
                 when {
                     notFound != null && response.code == HTTP_NOT_FOUND -> notFound
                     response.code == HTTP_BUSY -> {
-                        // Retry-After is seconds, or a date: one gone by is no wait. Seconds are taken as said, up to an
-                        // hour; a date is held to a minute, as a phone clock that's behind would turn a date half a minute
-                        // off into hours with no MusicBrainz.
-                        val asked = response.header("Retry-After")?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
-                            ?.let { minOf(it.seconds, MAX_SECONDS_WAIT_MS.milliseconds) }
+                        // Retry-After is seconds, only digits, or a date: one gone by is no wait. Seconds are taken as said,
+                        // up to an hour, however many digits; a date is held to a minute, as a phone clock that's behind
+                        // would turn a date half a minute off into hours with no MusicBrainz.
+                        val asked = response.header("Retry-After")?.trim()?.takeIf { it.isNotEmpty() && it.all { digit -> digit in '0'..'9' } }
+                            ?.let { minOf(it.toLongOrNull()?.seconds ?: Duration.INFINITE, MAX_SECONDS_WAIT_MS.milliseconds) }
                             ?: response.headers.getDate("Retry-After")?.let { minOf(maxOf(0L, it.time - wallClock()), MAX_DATE_WAIT_MS).milliseconds }
                         turn.waitFor(asked ?: busyWaitMs.milliseconds)
                         throw IOException("MusicBrainz is busy")

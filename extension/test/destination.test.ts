@@ -1239,32 +1239,42 @@ test("a busy MusicBrainz is left alone as long as it asks, or a while when it do
   assert.ok((musicBrainzWaits[1] ?? 0) > 1_900, `waited ${musicBrainzWaits.join(", ")} ms`);
 });
 
-test("a busy MusicBrainz that names when to come back is left alone until then, up to a minute for a date or an hour for seconds, and one gone by is no wait", async () => {
-  const pages = ["https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"];
-  const metadata: Metadata = { title: "Love", artist: "", type: "artist", artistPages: pages };
-  const busy = (retryAfter: string): Answer => ({ status: 503, text: fixture("musicbrainz-busy.json"), retryAfter });
+/**
+ * How long after a busy answer saying [retryAfter] MusicBrainz is asked again, on a clock that goes on only as the waits
+ * are waited out, with the time of day at Wed, 21 Oct 2030 07:28:00 GMT when it's asked first.
+ */
+async function askedAgainAfter(retryAfter: string): Promise<number> {
+  const metadata: Metadata = { title: "Love", artist: "", type: "artist", artistPages: ["https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"] };
   const day = Date.parse("Wed, 21 Oct 2030 07:28:00 GMT");
-  for (const [date, wait] of [
+  let clock = 0;
+  const times: number[] = [];
+  const turn = new MusicBrainzTurn(() => clock);
+  const asked = (answer: Answer): Answered => () => (times.push(clock), answer);
+  const apis = (url: Answered): Apis => new Apis(love({ url }).fetch, "US", async (ms) => void (clock += ms), turn, () => day + clock);
+  const busy: Answer = { status: 503, text: fixture("musicbrainz-busy.json"), retryAfter };
+  assert.deepEqual(await lookFor("tidal", metadata, apis(asked(busy))), { kind: "missing" });
+  assert.deepEqual(await lookFor("tidal", metadata, apis(asked(fixture("musicbrainz-url-spotify-love.json")))), {
+    kind: "found",
+    url: "https://tidal.com/browse/artist/13735",
+  });
+  assert.equal(times[0], 0, retryAfter);
+  return times[1] ?? Number.NaN;
+}
+
+test("a busy MusicBrainz that names when to come back is left alone until then, up to a minute for a date or an hour for seconds, and one gone by is no wait", async () => {
+  for (const [retryAfter, wait] of [
     ["Wed, 21 Oct 2030 07:28:03 GMT", 3_000],
     ["Wed, 21 Oct 2030 07:27:00 GMT", 1_100],
     // Half a minute after a computer clock two hours behind: a minute at most, as the date hangs on that clock.
     ["Wed, 21 Oct 2030 09:28:30 GMT", 60_000],
-    // Seconds hang on no clock: an hour is waited out, and more is held to an hour.
+    // Seconds hang on no clock: an hour is waited out, and more is held to an hour, however many digits it takes.
     ["3600", 3_600_000],
     ["7200", 3_600_000],
+    ["9223372036854775807", 3_600_000],
+    ["9223372036854775808", 3_600_000],
+    ["999999999999999999999999", 3_600_000],
   ] as const) {
-    // A clock that goes on only as the waits are waited out, and the time of day on it.
-    let clock = 0;
-    const times: number[] = [];
-    const turn = new MusicBrainzTurn(() => clock);
-    const asked = (answer: Answer): Answered => () => (times.push(clock), answer);
-    const apis = (url: Answered): Apis => new Apis(love({ url }).fetch, "US", async (ms) => void (clock += ms), turn, () => day + clock);
-    assert.deepEqual(await lookFor("tidal", metadata, apis(asked(busy(date)))), { kind: "missing" });
-    assert.deepEqual(await lookFor("tidal", metadata, apis(asked(fixture("musicbrainz-url-spotify-love.json")))), {
-      kind: "found",
-      url: "https://tidal.com/browse/artist/13735",
-    });
-    assert.deepEqual(times, [0, wait], date);
+    assert.equal(await askedAgainAfter(retryAfter), wait, retryAfter);
   }
 });
 

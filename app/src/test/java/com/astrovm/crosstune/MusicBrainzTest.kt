@@ -8,6 +8,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
@@ -535,9 +536,7 @@ class MusicBrainzTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     fun aBusyMusicBrainzThatNamesWhenToComeBackIsLeftAloneUntilThen() = runTest {
         knowing(listOf("her" to "Stella Lefty"))
-        // The phone's time of day at the test's start: Wed, 21 Oct 2030 07:28:00 GMT.
-        val day = 1_918_798_080_000L
-        for ((date, wait) in listOf(
+        for ((retryAfter, wait) in listOf(
             "Wed, 21 Oct 2030 07:28:03 GMT" to 3_000L,
             "Wed, 21 Oct 2030 07:27:00 GMT" to MusicBrainz.ASK_GAP_MS,
             // Half a minute after a phone clock two hours behind: a minute at most, as a date hangs on the phone's clock.
@@ -545,22 +544,40 @@ class MusicBrainzTest {
             // Seconds don't: an hour is an hour, and two are held to one.
             "3600" to 3_600_000L,
             "7200" to MusicBrainz.MAX_SECONDS_WAIT_MS,
+            // As are more seconds than a number on the phone can hold, on either side of the most it can.
+            "9223372036854775807" to MusicBrainz.MAX_SECONDS_WAIT_MS,
+            "9223372036854775808" to MusicBrainz.MAX_SECONDS_WAIT_MS,
+            "999999999999999999999999" to MusicBrainz.MAX_SECONDS_WAIT_MS,
         )) {
-            val times = mutableListOf<Long>()
-            val answer = fake.handler
-            fake.handler = { request ->
-                times += testScheduler.currentTime
-                if (times.size == 1) FakeSpotify.html(request, tidalFixture("musicbrainz-busy"), code = 503).newBuilder().header("Retry-After", date).build() else answer(request)
-            }
+            // A time to come back at is waited for, up to a minute for a date or an hour for seconds; one gone by is no wait, only the usual gap, not the 2 s for none named.
+            assertEquals(retryAfter, wait, askedAgainAfter(retryAfter))
+        }
+    }
+
+    /**
+     * How long after a busy answer saying [retryAfter] MusicBrainz is asked again, on the test's clock, with the phone's
+     * time of day at Wed, 21 Oct 2030 07:28:00 GMT when it's asked first.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun TestScope.askedAgainAfter(retryAfter: String): Long {
+        val day = 1_918_798_080_000L
+        val times = mutableListOf<Long>()
+        val answer = fake.handler
+        fake.handler = { request ->
+            times += testScheduler.currentTime
+            if (times.size == 1) FakeSpotify.html(request, tidalFixture("musicbrainz-busy"), code = 503).newBuilder().header("Retry-After", retryAfter).build() else answer(request)
+        }
+        try {
             val start = testScheduler.currentTime
             val brainz = brainz(
-                File(folder.root, "${date.filter(Char::isLetterOrDigit)}.json"), gapMs = MusicBrainz.ASK_GAP_MS, turn = MusicBrainz.Turn(testScheduler.timeSource), busyWaitMs = MusicBrainz.BUSY_WAIT_MS,
-                wallClock = { day + testScheduler.currentTime - start }
+                File(folder.root, "${retryAfter.hashCode()}.json"), gapMs = MusicBrainz.ASK_GAP_MS, turn = MusicBrainz.Turn(testScheduler.timeSource),
+                busyWaitMs = MusicBrainz.BUSY_WAIT_MS, wallClock = { day + testScheduler.currentTime - start }
             )
             assertNull(brainz.spotifyArtist("Stella Lefty"))
             assertNull(brainz.spotifyArtist("Stella Lefty"))
-            // A time to come back at is waited for, up to a minute for a date or an hour for seconds; one gone by is no wait, only the usual gap, not the 2 s for none named.
-            assertEquals(date, listOf(start, start + wait), times.take(2))
+            assertEquals(retryAfter, start, times.first())
+            return times[1] - start
+        } finally {
             fake.handler = answer
         }
     }
