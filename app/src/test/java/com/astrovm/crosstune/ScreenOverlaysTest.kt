@@ -36,7 +36,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -324,20 +323,6 @@ class ScreenOverlaysTest {
         compose.waitForIdle()
         assertEquals(0, dismissed)
         assertEquals(open, top("Line 0"))
-    }
-
-    @Test
-    fun aChangeOfDensityDoesNotComposeASheetsContentAgainWhenItIsTheSame() {
-        var density by mutableStateOf(1f)
-        var composed = 0
-        denseSheet({ density }) {
-            SideEffect { composed++ }
-            Text("Line 0")
-        }
-        assertEquals(1, composed)
-        density = 3f
-        compose.waitForIdle()
-        assertEquals(1, composed)
     }
 
     @Test

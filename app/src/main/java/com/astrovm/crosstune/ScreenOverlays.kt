@@ -56,7 +56,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.util.fastAny
-import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.dialog
 import androidx.compose.ui.semantics.semantics
@@ -327,20 +326,18 @@ private fun InlineSheet(onDismiss: () -> Unit, drags: Boolean, content: @Composa
 
 /**
  * What a finger is doing on the sheet, seen before anything under it sees it: down, up, or taken back by Android. It
- * is how a scroll that isn't a finger's, like Page Up or a screen reader's, is told from one that is.
+ * is how a scroll that isn't a finger's, like Page Up or a screen reader's, is told from one that is, and a touch Android
+ * takes back from one that is let go: Compose gives the first as the pointer's end already marked consumed.
  */
 private suspend fun PointerInputScope.followsTheTouch(pull: SheetPull) = awaitEachGesture {
     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
     pull.touchStarted()
-    try {
-        do {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-        } while (event.changes.fastAny { it.pressed })
-        pull.touchEnded()
-    } catch (taken: CancellationException) {
-        pull.touchTaken()
-        throw taken
-    }
+    var taken = false
+    do {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        if (event.changes.fastAny { it.previousPressed && !it.pressed && it.isConsumed }) taken = true
+    } while (event.changes.fastAny { it.pressed })
+    if (taken) pull.touchTaken() else pull.touchEnded()
 }
 
 /**
