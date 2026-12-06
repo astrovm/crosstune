@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -14,10 +15,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
@@ -45,6 +49,7 @@ import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.GZIPInputStream
+import java.io.File
 import java.io.IOException
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.milliseconds
@@ -4848,6 +4853,7 @@ class ExactMatcherTest {
             val url = request.url
             when {
                 url.host == "api.deezer.com" && url.encodedPath == "/search/track" -> FakeSpotify.html(request, tidalFixture("deezer-search-track-isrc"))
+                url.host == "api.deezer.com" && url.encodedPath == "/search/artist" -> FakeSpotify.html(request, tidalFixture("deezer-search-artist-rick-astley"))
                 url.host == "api.deezer.com" && url.encodedPath == "/search/album" -> FakeSpotify.html(request, tidalFixture("deezer-search-album"))
                 url.host == "api.deezer.com" && url.encodedPath == "/album/302127" -> FakeSpotify.html(request, tidalFixture("deezer-album"))
                 url.encodedPath.startsWith("/v1/search") ->
@@ -4895,8 +4901,8 @@ class ExactMatcherTest {
         // Deezer rows with no artist, no ISRC or no barcode, codes with spaces around them, and TIDAL copies credited to someone else.
         fake.handler = { request ->
             val body = when (request.url.encodedPath) {
-                "/search/track" -> """{"data":[{"title":"Song","isrc":"X0"},{"title":"Song","artist":{"name":"Band"},"isrc":""},
-                    {"title":"Song","artist":{"name":"Band"},"isrc":" X1 "},{"title":"Tune","artist":{"name":"Solo"},"isrc":"X2"}]}"""
+                "/search/track" -> """{"data":[{"title":"Song","isrc":"X0"},{"title":"Song","artist":{"id":1,"name":"Band"},"isrc":""},
+                    {"title":"Song","artist":{"id":1,"name":"Band"},"isrc":" X1 "},{"title":"Tune","artist":{"id":2,"name":"Solo"},"isrc":"X2"}]}"""
                 "/search/album" -> """{"data":[{"id":0,"title":"Record"},{"id":1,"title":"Record","artist":{"name":"Band"}},{"id":2,"title":"Record","artist":{"name":"Band"}}]}"""
                 "/album/1" -> """{"id":1,"upc":""}"""
                 "/album/2" -> """{"id":2,"upc":" 123\n"}"""
@@ -5467,6 +5473,148 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aLessKnownArtistsSongFirstInDeezersSongSearchDoesNotDecideTheArtist() {
+        // What Deezer and TIDAL answered for Low on 2026-12-06, trimmed: the song search had the band's "Just Like Christmas"
+        // and, after it, a song by another Low with 2 fans, here moved ahead of it. TIDAL credits that song to another Low.
+        val namesakeFirst = tidalFixture("deezer-search-track-low-namesake-first")
+        var songs = namesakeFirst
+        var artists = tidalFixture("deezer-search-artist-low")
+        fake.handler = { request ->
+            val body = when (request.url.queryParameter("isrc")) {
+                "USANG2638828" -> tidalFixture("tidal-tracks-isrc-low-namesake-song")
+                "USI4R0401462" -> tidalFixture("tidal-tracks-isrc-low-christmas")
+                else -> if (request.url.encodedPath == "/search/track") songs else lowOnDeezer(request, artists)
+            }
+            FakeSpotify.html(request, body)
+        }
+        fun isrcsAsked() = fake.requestedUrls.mapNotNull { it.toHttpUrl().queryParameter("isrc") }
+        fun withoutSongsOf(id: Long) = JSONObject(namesakeFirst).getJSONArray("data").objects()
+            .filter { it.getJSONObject("artist").getLong("id") != id }.let { """{"data":${JSONArray(it)}}""" }
+        val low = MusicMetadata("Low", "", ItemType.ARTIST)
+        val band = "https://tidal.com/browse/artist/19151"
+        // The band has far the most fans, so their own song in the search gives the code, with nothing more asked of Deezer.
+        assertEquals(band, find(MusicService.TIDAL, low))
+        assertEquals(listOf("USI4R0401462"), isrcsAsked())
+        assertTrue(fake.requestedUrls.none { "/top" in it })
+        // Without the band's song there, their most played, not the other Low's song.
+        songs = withoutSongsOf(4377)
+        fake.requestedUrls.clear()
+        assertEquals(band, find(MusicService.TIDAL, low))
+        assertEquals(listOf("QM24S2204917"), isrcsAsked())
+        // Fans too close to tell: TIDAL's search, though Deezer found a song of the name.
+        artists = """{"data":[{"id":4377,"name":"Low","nb_fan":22813},{"id":413552201,"name":"Low","nb_fan":2000}]}"""
+        songs = namesakeFirst
+        fake.requestedUrls.clear()
+        assertNull(find(MusicService.TIDAL, low))
+        assertTrue(fake.requestedUrls.none { "api.tidal.com" in it })
+        // The artist search with none of the name: the song search's artists of it, whose fans it doesn't tell, so one
+        // only when there's no other. Two Lows there is TIDAL's search.
+        artists = """{"data":[{"id":189,"name":"Lenny Kravitz","nb_fan":1887371}]}"""
+        assertNull(find(MusicService.TIDAL, low))
+        assertTrue(fake.requestedUrls.none { "api.tidal.com" in it })
+        songs = withoutSongsOf(413552201)
+        fake.requestedUrls.clear()
+        assertEquals(band, find(MusicService.TIDAL, low))
+        assertEquals(listOf("USI4R0401462"), isrcsAsked())
+    }
+
+    @Test
+    fun theArtistWithTheMostFansIsTakenWhenDeezersFirstSongOfTheNameIsTheirsToo() {
+        // What Deezer and TIDAL answered for Live on 2026-12-06, trimmed: the artist search has the band with 87,740 fans,
+        // Liv.E, whose name reads the same, with 1,684, and another Live with 534, so the band has 52 times the next one's
+        // fans, under the fans rule's 100. The first song of the name in the song search is the band's "Lightning Crashes".
+        val own = tidalFixture("deezer-search-track-live")
+        var songs = own
+        var artists = tidalFixture("deezer-search-artist-live")
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/track" -> songs
+                "/search/artist" -> artists
+                else -> tidalFixture("tidal-tracks-isrc-live")
+            }
+            FakeSpotify.html(request, body)
+        }
+        val live = MusicMetadata("Live", "", ItemType.ARTIST)
+        assertEquals("https://tidal.com/browse/artist/3425", find(MusicService.TIDAL, live))
+        assertEquals(listOf("USRR29442180"), fake.requestedUrls.mapNotNull { it.toHttpUrl().queryParameter("isrc") })
+        // Another Live's song first is no sign: TIDAL's search, with TIDAL not asked.
+        val data = JSONObject(own).getJSONArray("data")
+        songs = """{"data":${JSONArray(listOf(JSONObject().put("title", "Night").put("isrc", "QZ0000000001")
+            .put("artist", JSONObject().put("id", 13556541).put("name", "Live"))) + data.objects())}}"""
+        fake.requestedUrls.clear()
+        assertNull(find(MusicService.TIDAL, live))
+        assertTrue(fake.requestedUrls.none { "api.tidal.com" in it })
+        // Nor is the band's song first when another of the name has as many fans.
+        songs = own
+        artists = """{"data":[{"id":168,"name":"Live","nb_fan":87740},{"id":12948063,"name":"Liv.E","nb_fan":87740}]}"""
+        assertNull(find(MusicService.TIDAL, live))
+        assertTrue(fake.requestedUrls.none { "api.tidal.com" in it })
+    }
+
+    @Test
+    fun anArtistDeezerDoesntListIsFoundOnTidalByTheCodesMusicBrainzGivesForTheLink() = runBlocking {
+        // What Deezer and TIDAL answered for Love, Arthur Lee's band, on 2026-12-06, trimmed: Deezer's searches for the
+        // name list no Love, and TIDAL credits the band's "Signed D.C." to them. MusicBrainz's codes for the band's
+        // Spotify page are the first five it gave, see MusicBrainzTest.
+        val codes = listOf("USEE10180954", "USEE10180966", "USEE10180962", "USEE10609238", "USRH10802825")
+        var linked: List<String>? = codes
+        val asked = mutableListOf<MusicLink>()
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/track" -> tidalFixture("deezer-search-track-love")
+                "/search/artist" -> tidalFixture("deezer-search-artist-love")
+                else -> if (request.url.queryParameter("isrc") == "USEE10180966") tidalFixture("tidal-tracks-isrc-love-USEE10180966") else NO_TIDAL_COPY
+            }
+            FakeSpotify.html(request, body)
+        }
+        val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, linkedArtistIsrcs = { link, named ->
+            // MusicBrainz's artist for the page has to go by the name looked for.
+            assertTrue(named("Love"))
+            // As Deezer's and TIDAL's names are taken: case and accents aside, but every word.
+            assertTrue(named("LOVE"))
+            assertTrue(named("Lóve"))
+            assertFalse(named("Lovely"))
+            assertFalse(named("The Love"))
+            asked += link
+            linked
+        })
+        val love = MusicMetadata("Love", "", ItemType.ARTIST)
+        val link = requireNotNull(MusicLinks.linkFor("https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"))
+        // TIDAL is asked by the first three codes at once, and the first with the band opens, though the first code has none.
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/13735"), matcher.lookup(MusicService.TIDAL, love, link = link).match)
+        assertEquals(listOf(link), asked)
+        assertEquals(codes.take(3).toSet(), fake.requestedUrls.mapNotNull { it.toHttpUrl().queryParameter("isrc") }.toSet())
+        // No link, only the name: MusicBrainz isn't asked, and TIDAL's search opens.
+        assertEquals(ExactMatcher.Match.Missing, matcher.lookup(MusicService.TIDAL, love).match)
+        assertEquals(1, asked.size)
+        // MusicBrainz knowing no one for the link is none; MusicBrainz not answering is no answer, asked again next time.
+        linked = emptyList()
+        val other = requireNotNull(MusicLinks.linkFor("https://music.youtube.com/channel/UCs1lMnTZ5QWnvlSGSaeod2g"))
+        assertEquals(ExactMatcher.Match.Missing, matcher.lookup(MusicService.TIDAL, love, link = other).match)
+        linked = null
+        val apple = requireNotNull(MusicLinks.linkFor("https://music.apple.com/us/artist/love/4049"))
+        assertEquals(ExactMatcher.Match.Failed, matcher.lookup(MusicService.TIDAL, love, link = apple).match)
+        linked = codes
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/13735"), matcher.lookup(MusicService.TIDAL, love, link = apple).match)
+        assertEquals(listOf(link, other, apple, apple), asked)
+        // A matcher given no MusicBrainz knows no codes for the link, so TIDAL's search opens.
+        val alone = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined)
+        assertEquals(ExactMatcher.Match.Missing, alone.lookup(MusicService.TIDAL, love, link = link).match)
+    }
+
+    @Test
+    fun anArtistDeezerSettlesIsntAskedOfMusicBrainz() {
+        // The band Low has far the most fans of the Lows on Deezer, so their Spotify page isn't looked up.
+        lowOnDeezer()
+        val asked = mutableListOf<MusicLink>()
+        val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, linkedArtistIsrcs = { link, _ -> asked += link; null })
+        val link = requireNotNull(MusicLinks.linkFor("https://open.spotify.com/artist/0wz0jO9anccPzH04N7FLBH"))
+        val lookup = runBlocking { matcher.lookup(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST), link = link) }
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), lookup.match)
+        assertEquals(emptyList<MusicLink>(), asked)
+    }
+
+    @Test
     fun theOnlyArtistOfTheNameOnDeezerIsFoundOnTidal() {
         lowOnDeezer {
             val artists = JSONObject(tidalFixture("deezer-search-artist-low")).getJSONArray("data").objects()
@@ -5476,6 +5624,440 @@ class ExactMatcherTest {
         assertTrue(fake.requestedUrls.any { it.endsWith("/artist/4377/top?limit=1") })
     }
 
+    /** Real rows of Deezer's song search for Low on 2026-12-06, those by the Deezer [artists], in that order. */
+    private fun lowSongs(vararg artists: Long): String = JSONObject(tidalFixture("deezer-search-track-low-namesake-first")).getJSONArray("data").objects()
+        .filter { it.getJSONObject("artist").getLong("id") in artists }.sortedBy { artists.indexOf(it.getJSONObject("artist").getLong("id")) }
+        .let { """{"data":${JSONArray(it)}}""" }
+
+    private val lowLink = requireNotNull(MusicLinks.linkFor("https://open.spotify.com/artist/0wz0jO9anccPzH04N7FLBH"))
+
+    @Test
+    fun deezersTwoSearchesDisagreeingOnWhoTheArtistIsLeaveItToTheLink() = runBlocking {
+        // The band's "Just Like Christmas" first in the song search and another Low's song after it, but an artist search
+        // listing only that other Low, as one cut short could: neither search knows all the Lows, so neither decides.
+        val onlyNamesake = JSONObject(tidalFixture("deezer-search-artist-low")).getJSONArray("data").objects()
+            .filter { it.getLong("id") == 413552201L }.let { """{"data":${JSONArray(it)}}""" }
+        fake.handler = { request ->
+            val body = when {
+                request.url.encodedPath == "/search/track" -> lowSongs(4377, 413552201)
+                request.url.encodedPath == "/search/artist" -> onlyNamesake
+                request.url.queryParameter("isrc") == "USI4R0401462" -> tidalFixture("tidal-tracks-isrc-low-christmas")
+                else -> tidalFixture("tidal-tracks-isrc-low-namesake-song")
+            }
+            FakeSpotify.html(request, body)
+        }
+        val low = MusicMetadata("Low", "", ItemType.ARTIST)
+        var linked: List<String>? = emptyList()
+        val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, linkedArtistIsrcs = { _, _ -> linked })
+        // MusicBrainz knowing no one for the link: TIDAL's search, with TIDAL not asked.
+        assertEquals(ExactMatcher.Match.Missing, matcher.lookup(MusicService.TIDAL, low, link = lowLink).match)
+        assertTrue(fake.requestedUrls.none { "api.tidal.com" in it })
+        // MusicBrainz giving the band's code for the link: the band.
+        linked = listOf("USI4R0401462")
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), matcher.lookup(MusicService.TIDAL, low, link = lowLink).match)
+    }
+
+    @Test
+    fun anArtistSearchThatCantBackTheSongSearchLetsTheLinkSayFirst() = runBlocking {
+        // Only the other Low's song in the song search, and an artist search that finds no one or fails: the song alone
+        // would open that Low for a link to the band.
+        for ((what, artists) in listOf<Pair<String, (Request) -> Response>>(
+            "no one" to { request -> FakeSpotify.html(request, """{"data":[]}""") },
+            "failing" to { request -> FakeSpotify.html(request, "", code = 503) },
+        )) {
+            fake.handler = { request ->
+                when {
+                    request.url.encodedPath == "/search/artist" -> artists(request)
+                    request.url.encodedPath == "/search/track" -> FakeSpotify.html(request, lowSongs(413552201))
+                    request.url.queryParameter("isrc") == "USI4R0401462" -> FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-christmas"))
+                    else -> FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-namesake-song"))
+                }
+            }
+            val low = MusicMetadata("Low", "", ItemType.ARTIST)
+            var linked: List<String>? = listOf("USI4R0401462")
+            val asked = mutableListOf<MusicLink>()
+            val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, linkedArtistIsrcs = { link, _ -> asked += link; linked })
+            // MusicBrainz giving the band's code for the link: the band.
+            assertEquals(what, ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), matcher.lookup(MusicService.TIDAL, low, link = lowLink).match)
+            assertEquals(what, listOf(lowLink), asked)
+            // MusicBrainz naming no one, or not answering: the song search says alone, as with no link, and MusicBrainz is asked once.
+            for (none in listOf(emptyList<String>(), null)) {
+                linked = none
+                asked.clear()
+                assertEquals(what, ExactMatcher.Match.Found("https://tidal.com/browse/artist/40977172"), matcher.lookup(MusicService.TIDAL, low, link = lowLink).match)
+                assertEquals(what, listOf(lowLink), asked)
+            }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun theSongSearchIsGivenUpOnceMusicBrainzHasSaid() = runTest {
+        // Only the other Low's song in the song search, an artist search that finds no one, and TIDAL holding that song's
+        // answer until the lookup is over; MusicBrainz gives the band's code for the link once the song search has asked.
+        val tidalMayAnswer = CountDownLatch(1)
+        val askedForTheSong = CompletableDeferred<Unit>()
+        val tidalAsked = CountDownLatch(1)
+        val bandRead = AtomicBoolean()
+        fake.handler = { request ->
+            when {
+                request.url.encodedPath == "/search/artist" -> FakeSpotify.html(request, """{"data":[]}""")
+                request.url.encodedPath == "/search/track" -> FakeSpotify.html(request, lowSongs(413552201))
+                request.url.queryParameter("isrc") == "USI4R0401462" -> {
+                    val response = FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-christmas"))
+                    // Read and closed by the lookup, on the test's clock: the link's TIDAL answer is in.
+                    val read = object : ForwardingSource(response.body.source()) {
+                        override fun close() = super.close().also { bandRead.set(true) }
+                    }
+                    response.newBuilder().body(read.buffer().asResponseBody(response.body.contentType())).build()
+                }
+                else -> {
+                    askedForTheSong.complete(Unit)
+                    tidalAsked.countDown()
+                    tidalMayAnswer.await(30, SECONDS)
+                    FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-namesake-song"))
+                }
+            }
+        }
+        // Whether the song's TIDAL request was called off, looked at once TIDAL lets it go, ahead of the fake.
+        val songCalledOff = CompletableDeferred<Boolean>()
+        val client = fake.client().newBuilder().apply {
+            interceptors().add(0, Interceptor { chain ->
+                try {
+                    chain.proceed(chain.request())
+                } finally {
+                    if (chain.request().url.queryParameter("isrc") == "USANG2638828") songCalledOff.complete(chain.call().isCanceled())
+                }
+            })
+        }.build()
+        // The lookup's clock is the test's, so a lookup that waits on TIDAL's held answer runs out of its 5 s at once
+        // when the test moves the clock on, and fails, instead of hanging until TIDAL lets go.
+        val matcher = ExactMatcher(
+            client, "AR", StandardTestDispatcher(testScheduler), timeoutMs = 5_000,
+            linkedArtistIsrcs = { _, _ -> askedForTheSong.await(); listOf("USI4R0401462") }, lookupTime = testScheduler.timeSource
+        )
+        val lookup = async { matcher.lookup(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST), link = lowLink).match }
+        try {
+            testScheduler.runCurrent()
+            val deadline = System.nanoTime() + 30_000_000_000L
+            while (tidalAsked.count > 0L || !bandRead.get()) {
+                assertTrue("TIDAL was asked for both songs", System.nanoTime() < deadline)
+                testScheduler.runCurrent()
+                Thread.sleep(1)
+            }
+            // Nothing else is on its way now but TIDAL's held answer for the song: what the link found is taken at once,
+            // or the lookup's own time runs out as the clock moves on.
+            testScheduler.runCurrent()
+            testScheduler.advanceTimeBy(5_000)
+            testScheduler.runCurrent()
+            // The band opens as MusicBrainz says, without waiting on TIDAL's answer for the song.
+            assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), lookup.await())
+        } finally {
+            tidalMayAnswer.countDown()
+        }
+        // And the song's request is called off, not left to read TIDAL's answer for nothing.
+        assertTrue(songCalledOff.await())
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aSlowMusicBrainzLeavesTheSongSearchsArtistTimeToOpenHoweverLongDeezerTook() = runTest {
+        // A 5 s lookup: Deezer answers at 2.5 s, with only the band's song in the song search and an artist search that
+        // finds no one; TIDAL answers for the song 0.3 s later, and MusicBrainz never does.
+        val deezerAsked = CountDownLatch(1)
+        val deezerMayAnswer = CountDownLatch(1)
+        val tidalAsked = CountDownLatch(1)
+        val tidalMayAnswer = CountDownLatch(1)
+        val tidalRead = AtomicBoolean()
+        fake.handler = { request ->
+            when (request.url.encodedPath) {
+                "/search/artist", "/search/track" -> {
+                    deezerAsked.countDown()
+                    deezerMayAnswer.await(30, SECONDS)
+                    FakeSpotify.html(request, if (request.url.encodedPath == "/search/track") lowSongs(4377) else """{"data":[]}""")
+                }
+                else -> {
+                    tidalAsked.countDown()
+                    tidalMayAnswer.await(30, SECONDS)
+                    val response = FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-christmas"))
+                    // Read and closed by the lookup, on the test's clock: TIDAL's answer is in.
+                    val read = object : ForwardingSource(response.body.source()) {
+                        override fun close() = super.close().also { tidalRead.set(true) }
+                    }
+                    response.newBuilder().body(read.buffer().asResponseBody(response.body.contentType())).build()
+                }
+            }
+        }
+        // The lookup's clock is the test's, so only the held answers move it.
+        val matcher = ExactMatcher(
+            fake.client(), "AR", StandardTestDispatcher(testScheduler), timeoutMs = 5_000,
+            linkedArtistIsrcs = { _, _ -> awaitCancellation() }, lookupTime = testScheduler.timeSource
+        )
+        fun runUntil(what: String, done: () -> Boolean) {
+            val deadline = System.nanoTime() + 30_000_000_000L
+            while (!done()) {
+                assertTrue(what, System.nanoTime() < deadline)
+                testScheduler.runCurrent()
+                Thread.sleep(1)
+            }
+        }
+        val lookup = async { matcher.lookup(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST), link = lowLink).match }
+        try {
+            testScheduler.runCurrent()
+            assertTrue("Deezer was asked", deezerAsked.await(30, SECONDS))
+            testScheduler.advanceTimeBy(2_500)
+            testScheduler.runCurrent()
+            deezerMayAnswer.countDown()
+            runUntil("TIDAL was asked for the song") { tidalAsked.count == 0L }
+            testScheduler.advanceTimeBy(300)
+            testScheduler.runCurrent()
+            tidalMayAnswer.countDown()
+            runUntil("TIDAL's answer was read") { tidalRead.get() }
+            // MusicBrainz had three fifths of the lookup's time from its start, to 3 s; then the song's artist opens,
+            // with the 2 s left, not a window counted from Deezer's answer that outlasts the lookup.
+            assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), lookup.await())
+            assertEquals(3_000L, testScheduler.currentTime)
+        } finally {
+            deezerMayAnswer.countDown()
+            tidalMayAnswer.countDown()
+        }
+    }
+
+    /** The requests a client has out, and how many of those a test holds on purpose, counted as OkHttp starts and ends each. */
+    private class Requests : EventListener() {
+        val out = AtomicInteger()
+        val held = AtomicInteger()
+        override fun callStart(call: Call) {
+            out.incrementAndGet()
+        }
+        override fun callEnd(call: Call) {
+            out.decrementAndGet()
+        }
+        override fun callFailed(call: Call, ioe: IOException) {
+            out.decrementAndGet()
+        }
+    }
+
+    /**
+     * What [lookup] comes to on the test's clock, which moves on 10 ms at a time, and only while no request of [requests]
+     * is out but those held on purpose: an answer comes back on OkHttp's own thread, and is in before the clock moves on.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun <T> TestScope.onTheTestsClock(requests: Requests, lookup: Deferred<T>): T {
+        val deadline = System.nanoTime() + 60_000_000_000L
+        while (!lookup.isCompleted) {
+            assertTrue("the lookup ended", System.nanoTime() < deadline)
+            testScheduler.runCurrent()
+            if (requests.out.get() > requests.held.get()) Thread.sleep(1)
+            else {
+                testScheduler.advanceTimeBy(10)
+                testScheduler.runCurrent()
+            }
+        }
+        return lookup.await()
+    }
+
+    /** Love's Deezer, MusicBrainz and TIDAL, as on 2026-12-06, with MusicBrainz busy for the page's first [busy] asks, each asking for a second. */
+    private fun loveOnBusyMusicBrainz(busy: Int, urlAsks: AtomicInteger) {
+        fake.handler = { request ->
+            when (request.url.encodedPath) {
+                "/ws/2/url" -> if (urlAsks.incrementAndGet() <= busy) {
+                    FakeSpotify.html(request, tidalFixture("musicbrainz-busy"), code = 503).newBuilder().header("Retry-After", "1").build()
+                } else FakeSpotify.html(request, tidalFixture("musicbrainz-url-spotify-love"))
+                "/ws/2/recording" -> FakeSpotify.html(request, tidalFixture("musicbrainz-recordings-isrc-love"))
+                "/search/track" -> FakeSpotify.html(request, tidalFixture("deezer-search-track-love"))
+                "/search/artist" -> FakeSpotify.html(request, tidalFixture("deezer-search-artist-love"))
+                else -> FakeSpotify.html(request, if (request.url.queryParameter("isrc") == "USEE10180966") tidalFixture("tidal-tracks-isrc-love-USEE10180966") else NO_TIDAL_COPY)
+            }
+        }
+    }
+
+    private val loveLink = requireNotNull(MusicLinks.linkFor("https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"))
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aMusicBrainzBusyUntilItsFourthAskStillOpensTheTidalArtistWithinTheTimeALinkHas() = runTest {
+        val urlAsks = AtomicInteger()
+        loveOnBusyMusicBrainz(busy = 3, urlAsks)
+        val requests = Requests()
+        val client = fake.client().newBuilder().eventListener(requests).build()
+        // The app's own MusicBrainz at its own pace, on the test's clock, as on the Samsung try, where it was busy for one link in three.
+        val cache = LookupCache(File.createTempFile("musicbrainz", ".json").apply { delete(); deleteOnExit() }, Dispatchers.Unconfined)
+        val brainz = MusicBrainz(client, "1", cache, MusicBrainz.Turn(testScheduler.timeSource), Dispatchers.Unconfined)
+        val matcher = ExactMatcher(
+            client, "AR", StandardTestDispatcher(testScheduler), linkedArtistIsrcs = brainz::linkedArtistIsrcs, lookupTime = testScheduler.timeSource
+        )
+        val lookup = async { matcher.lookup(MusicService.TIDAL, MusicMetadata("Love", "", ItemType.ARTIST), link = loveLink).match }
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/13735"), onTheTestsClock(requests, lookup))
+        assertEquals(4, urlAsks.get())
+        // Asked at 0, 1.1, 3.3 and 7.7 s, the recordings at 8.8 s: past a plain lookup's 5 s, inside the 12 s an artist's link has.
+        assertTrue("${testScheduler.currentTime} ms", testScheduler.currentTime in 8_800L until 12_000L)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun onlyATidalArtistWithALinkHasLongerThanTheLookupsTime() = runTest {
+        // A link kept with each, even where the app keeps none, so only what's looked for and where says how long it has.
+        val artist = MusicMetadata("Love", "", ItemType.ARTIST, url = loveLink.url)
+        val song = MusicMetadata("Alone Again Or", "Love", url = "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8")
+        for ((what, lookup, ms) in listOf(
+            Triple("a TIDAL artist's link", Triple(MusicService.TIDAL, artist, loveLink), 12_000L),
+            Triple("a TIDAL artist's name", Triple(MusicService.TIDAL, artist.copy(url = null), null), 5_000L),
+            // Deezer's own artist page, which TIDAL's lookup reads on Deezer, not on MusicBrainz.
+            Triple("a TIDAL artist's Deezer link", Triple(MusicService.TIDAL, artist.copy(url = null), requireNotNull(MusicLinks.linkFor("https://www.deezer.com/artist/27"))), 5_000L),
+            Triple("a Deezer artist's link", Triple(MusicService.DEEZER, artist, loveLink), 5_000L),
+            Triple("a TIDAL song", Triple(MusicService.TIDAL, song, null), 5_000L),
+        )) {
+            // Deezer never answers, so each lookup runs out of its own time.
+            val deezerMayAnswer = CountDownLatch(1)
+            val requests = Requests()
+            fake.handler = { request ->
+                requests.held.incrementAndGet()
+                deezerMayAnswer.await(60, SECONDS)
+                FakeSpotify.html(request, "", code = 503)
+            }
+            val client = fake.client().newBuilder().eventListener(requests).build()
+            val matcher = ExactMatcher(
+                client, "AR", StandardTestDispatcher(testScheduler), linkedArtistIsrcs = { _, _ -> awaitCancellation() },
+                lookupTime = testScheduler.timeSource
+            )
+            val start = testScheduler.currentTime
+            val (target, metadata, link) = lookup
+            try {
+                assertEquals(what, ExactMatcher.Match.Failed, onTheTestsClock(requests, async { matcher.lookup(target, metadata, link = link).match }))
+                assertEquals(what, ms, testScheduler.currentTime - start)
+            } finally {
+                deezerMayAnswer.countDown()
+            }
+        }
+    }
+
+    @Test
+    fun aDeezerArtistSearchThatFailsLeavesTheSongSearchToSay() {
+        var songs = lowSongs(4377)
+        fake.handler = { request ->
+            when {
+                request.url.encodedPath == "/search/artist" -> FakeSpotify.html(request, "", code = 503)
+                request.url.encodedPath == "/search/track" -> FakeSpotify.html(request, songs)
+                request.url.queryParameter("isrc") == "USI4R0401462" -> FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-christmas"))
+                else -> FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-namesake-song"))
+            }
+        }
+        val low = MusicMetadata("Low", "", ItemType.ARTIST)
+        // Only the band's song of the name: the band, as before the artist search was asked.
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), runBlocking { matcher().lookup(MusicService.TIDAL, low) }.match)
+        // Two Lows' songs and no fans to tell them apart: no answer, so it's looked up again, not TIDAL's search for good.
+        songs = lowSongs(4377, 413552201)
+        fake.requestedUrls.clear()
+        assertEquals(ExactMatcher.Match.Failed, runBlocking { matcher().lookup(MusicService.TIDAL, low) }.match)
+        assertTrue(fake.requestedUrls.none { "api.tidal.com" in it })
+    }
+
+    @Test
+    fun deezersArtistOfTheNameWithNothingOnTidalStillLetsTheLinkSay() = runBlocking {
+        // Love's real searches, with a made-up Love in the artist search: Deezer has no song of theirs, then one TIDAL credits to no Love.
+        val withLove = JSONObject(tidalFixture("deezer-search-artist-love")).apply {
+            getJSONArray("data").put(JSONObject().put("id", 999).put("name", "Love").put("nb_fan", 3))
+        }.toString()
+        var top = """{"data":[]}"""
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/track" -> tidalFixture("deezer-search-track-love")
+                "/search/artist" -> withLove
+                "/artist/999/top" -> top
+                "/artist/999/albums" -> """{"data":[]}"""
+                "/track/5" -> """{"id":5,"isrc":"QZ0000000005"}"""
+                else -> if (request.url.queryParameter("isrc") == "USEE10180966") tidalFixture("tidal-tracks-isrc-love-USEE10180966") else NO_TIDAL_COPY
+            }
+            FakeSpotify.html(request, body)
+        }
+        val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, linkedArtistIsrcs = { _, _ -> listOf("USEE10180966") })
+        val love = MusicMetadata("Love", "", ItemType.ARTIST)
+        val link = requireNotNull(MusicLinks.linkFor("https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"))
+        val band = ExactMatcher.Match.Found("https://tidal.com/browse/artist/13735")
+        assertEquals(band, matcher.lookup(MusicService.TIDAL, love, link = link).match)
+        top = """{"data":[{"id":5}]}"""
+        fake.requestedUrls.clear()
+        assertEquals(band, matcher.lookup(MusicService.TIDAL, love, link = link).match)
+        assertTrue(fake.requestedUrls.any { it.toHttpUrl().queryParameter("isrc") == "QZ0000000005" })
+    }
+
+    @Test
+    fun codesFromTheLinkOpenTheArtistOnlyWhenTidalAgreesOnWhoTheyAre() = runBlocking {
+        // TIDAL's real answer for the band's "Signed D.C.", with a made-up second Love credited first on it.
+        val band = tidalFixture("tidal-tracks-isrc-love-USEE10180966")
+        val twoLoves = JSONObject(band).apply {
+            getJSONArray("items").objects().forEach { item ->
+                item.put("artists", JSONArray(listOf(JSONObject().put("id", 9999).put("name", "Love")) + item.getJSONArray("artists").objects()))
+            }
+        }.toString()
+        var second = NO_TIDAL_COPY
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/track" -> tidalFixture("deezer-search-track-love")
+                "/search/artist" -> tidalFixture("deezer-search-artist-love")
+                else -> when (request.url.queryParameter("isrc")) {
+                    "USEE10180966" -> twoLoves
+                    "USEE10180954" -> second
+                    else -> NO_TIDAL_COPY
+                }
+            }
+            FakeSpotify.html(request, body)
+        }
+        val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, linkedArtistIsrcs = { _, _ -> listOf("USEE10180966", "USEE10180954", "USEE10180962") })
+        val love = MusicMetadata("Love", "", ItemType.ARTIST)
+        val link = requireNotNull(MusicLinks.linkFor("https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"))
+        // Two Loves on the only copy found: TIDAL's search.
+        assertEquals(ExactMatcher.Match.Missing, matcher.lookup(MusicService.TIDAL, love, link = link).match)
+        // Another of the artist's recordings credited to the band alone says which of the two it is.
+        second = band
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/13735"), matcher.lookup(MusicService.TIDAL, love, link = link).match)
+    }
+
+    @Test
+    fun tidalFailingOnSomeOfTheLinksCodesLetsTheRestSayAndOnAllOfThemIsNoAnswer() = runBlocking {
+        val codes = listOf("USEE10180966", "USEE10180954", "USEE10180962")
+        var tidal = mapOf<String, String?>()
+        fake.handler = { request ->
+            when (request.url.encodedPath) {
+                "/search/track" -> FakeSpotify.html(request, tidalFixture("deezer-search-track-love"))
+                "/search/artist" -> FakeSpotify.html(request, tidalFixture("deezer-search-artist-love"))
+                // null is TIDAL busy for that code.
+                else -> tidal.getValue(request.url.queryParameter("isrc").orEmpty())
+                    ?.let { FakeSpotify.html(request, it) } ?: FakeSpotify.html(request, "{}", code = 503)
+            }
+        }
+        val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, linkedArtistIsrcs = { _, _ -> codes })
+        val love = MusicMetadata("Love", "", ItemType.ARTIST)
+        val link = requireNotNull(MusicLinks.linkFor("https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"))
+        val band = tidalFixture("tidal-tracks-isrc-love-USEE10180966")
+        // A code TIDAL doesn't answer for says nothing against the band the others name.
+        tidal = mapOf(codes[0] to band, codes[1] to null, codes[2] to NO_TIDAL_COPY)
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/13735"), matcher.lookup(MusicService.TIDAL, love, link = link).match)
+        // With TIDAL naming no one, its not answering is no answer, so the artist is looked for again next time.
+        tidal = mapOf(codes[0] to null, codes[1] to NO_TIDAL_COPY, codes[2] to NO_TIDAL_COPY)
+        assertEquals(ExactMatcher.Match.Failed, matcher.lookup(MusicService.TIDAL, love, link = link).match)
+        // TIDAL answering for each code and having none of them is TIDAL's search.
+        tidal = codes.associateWith { NO_TIDAL_COPY }
+        assertEquals(ExactMatcher.Match.Missing, matcher.lookup(MusicService.TIDAL, love, link = link).match)
+    }
+
+    @Test
+    fun aTidalArtistFoundBeforeTheFansRuleRanOnTheSongSearchIsLookedUpAgain() = runBlocking {
+        val directory = kotlin.io.path.createTempDirectory("lookups").toFile()
+        try {
+            lowOnDeezer()
+            val cache = LookupCache(directory.resolve("lookups.json"), Dispatchers.Unconfined)
+            // Another Low, as an earlier matcher could open for the band (Issue #1381).
+            cache.keep("find@18|TIDAL|ARTIST|Low||", "https://tidal.com/browse/artist/40977172")
+            val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, cache)
+            val band = "https://tidal.com/browse/artist/19151"
+            assertEquals(band, matcher.find(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST)))
+            assertEquals(band, cache.get("find@${maxOf(MATCH_VERSION, 19)}|TIDAL|ARTIST|Low||"))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
 
     /** SoundCloud with its key already read, answering searches with [results]. */
     private fun soundCloud(results: (String) -> String) {

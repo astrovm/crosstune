@@ -39,7 +39,7 @@
 <main>
 <p><a href="/zh-cn/">← Crosstune</a></p>
 <h1>Crosstune 隐私政策</h1>
-<p>最后更新：2026年11月30日</p>
+<p>最后更新：2026年12月6日</p>
 <div class="short">
 <h2>简要说明</h2>
 <ul>
@@ -58,7 +58,7 @@
 <h2>你的手机上</h2>
 <p>你的设置、最近的歌曲、保存的行和练习卡留在你的手机上，不纳入 Android 的备份。你保存以便离线使用的歌曲，会把歌词、翻译、和弦和封面留在手机上，只在 Wi-Fi 下下载。Crosstune 只在你打开、分享或粘贴链接时读取链接，只在你使用粘贴快捷方式时读取剪贴板。它会检查安装了哪些音乐应用，以便提供给你选择。</p>
 <h2>打开链接</h2>
-<p>为了识别链接里的歌曲，Crosstune 会读取该链接所属服务的公开页面或 API：Spotify、YouTube、YouTube Music、Apple Music、Deezer、TIDAL、SoundCloud、Bandcamp、Audiomack、Presto Music、Shazam 或 Google，并加载它的封面。为了在其他应用中打开，标题和艺人会发送到该应用的搜索。当这个搜索拿不准时，它们还会发送到 Apple 和 Deezer 的搜索。为了识别艺人，Deezer 也可能单独收到艺人名。对于 TIDAL，它们会改为发送到 Deezer 的搜索，TIDAL 则收到歌曲的 ISRC 或专辑的条形码。对于 Spotify，它们会发送到 ListenBrainz，艺人的名字发送到 MusicBrainz，并读取 Spotify 的公开页面。“全部播放”和“随机播放”会对每首歌这样做，YouTube 用找到的视频生成播放列表。你输入的歌名会发送到 Deezer 和 Apple 的搜索。自定义目标会在你设置的网址中收到搜索词。 为了在 Presto Music 中查找专辑，Android 应用会将专辑名称和艺人发送到 Presto Music 的搜索 API。 为了确认是否为同一录音，也可能向 Apple 发送搜索结果的歌曲名和艺人名。 为了核对艺人的其他名称，MusicBrainz 可能收到艺人名。</p>
+<p>为了识别链接里的歌曲，Crosstune 会读取该链接所属服务的公开页面或 API：Spotify、YouTube、YouTube Music、Apple Music、Deezer、TIDAL、SoundCloud、Bandcamp、Audiomack、Presto Music、Shazam 或 Google，并加载它的封面。为了在其他应用中打开，标题和艺人会发送到该应用的搜索。当这个搜索拿不准时，它们还会发送到 Apple 和 Deezer 的搜索。为了识别艺人，Deezer 也可能单独收到艺人名。对于 TIDAL，它们会改为发送到 Deezer 的搜索，TIDAL 则收到歌曲的 ISRC 或专辑的条形码。对于 Deezer 无法确定的 TIDAL 艺人，MusicBrainz 会收到艺人链接的地址，然后收到该艺人的 MusicBrainz ID 以查找其录音，TIDAL 会收到这些录音中最多三个 ISRC。对于 Spotify，它们会发送到 ListenBrainz，艺人的名字发送到 MusicBrainz，并读取 Spotify 的公开页面。“全部播放”和“随机播放”会对每首歌这样做，YouTube 用找到的视频生成播放列表。你输入的歌名会发送到 Deezer 和 Apple 的搜索。自定义目标会在你设置的网址中收到搜索词。 为了在 Presto Music 中查找专辑，Android 应用会将专辑名称和艺人发送到 Presto Music 的搜索 API。 为了确认是否为同一录音，也可能向 Apple 发送搜索结果的歌曲名和艺人名。 为了核对艺人的其他名称，MusicBrainz 可能收到艺人名。</p>
 <p>如果在 Apple 的地区商店搜索失败或找不到匹配的歌曲，Crosstune 可能会将歌名和艺人姓名发送给 Apple 的美国商店。</p>
 <h2>歌词、和弦和翻译</h2>
 <p>歌曲的标题和艺人会发送到 LRCLIB、YouTube Music、网易云音乐、Letras 和 Genius 来查找歌词，发送到 Ultimate Guitar、Cifra Club、LaCuerda、U-FRET、J-Total 和 ChordWiki 来查找和弦，发送到 Apple 来查找翻唱歌曲的原曲，发送到 UtaTen 来获取日语歌曲的读音。你翻译的行会发送到 Google Translate 或 MyMemory，你查词的词语会发送到它们或 Wiktionary。已经是你的语言的歌词不会被发送。读音在你的手机上生成。ChordWiki 会在隐藏的浏览器页面中打开，该页面会运行脚本，可以在应用的浏览器存储中保存 Cookie，也可能连接 Cloudflare 和 Google。来自 Maven Central 的日语词典和来自 Hugging Face 的语音模型只在 Wi-Fi 下下载一次。</p>
@@ -75,7 +75,7 @@
 <h2>权限</h2>
 <p>Crosstune 使用网络，以及网络状态来判断你何时离线。第一次识别歌曲或打开歌词时，它会请求麦克风权限。通知使用权让歌词跟随你的音乐。悬浮歌词会请求显示在其他应用上层的权限和显示通知的权限。练习提醒会请求显示通知的权限，并在重启后重新设置每日闹钟。Crosstune 不会请求位置、相机、通讯录或广告 ID 权限。使用 Shizuku 或 root 时，它只为 Crosstune 更改这些设置，并让歌词能听到音乐应用播放的声音。内置的请求均使用 HTTPS，所以自定义目标请选择 HTTPS 地址。</p>
 <h2>浏览器扩展</h2>
-<p>适用于 Chrome、Edge、Brave 和 Firefox 的扩展只在它支持的音乐网站上工作。它会把链接的标题和艺人发送到应用发送的地方，并且只在歌词侧边栏打开时，也发送到 LRCLIB、YouTube Music、网易云音乐、Letras 和 Genius。在歌词侧边栏中打开翻译后，歌词行会发送到 Google Translate 或 MyMemory。浏览器确定是你的语言的行不会被发送。它无法判断的行会被发送，即使是你的语言。拉丁字母在你的浏览器中生成。它的设置保存在你的浏览器里，也不向开发者发送任何内容。</p>
+<p>适用于 Chrome、Edge、Brave 和 Firefox 的扩展只在它支持的音乐网站上工作。它会把链接的标题和艺人发送到应用发送的地方，并且只在歌词侧边栏打开时，也发送到 LRCLIB、YouTube Music、网易云音乐、Letras 和 Genius。与应用相同，对于 Deezer 无法确定的 TIDAL 艺人，它会把艺人链接的地址和该艺人的 MusicBrainz ID 发送到 MusicBrainz，并把最多三个录音的 ISRC 发送到 TIDAL。在歌词侧边栏中打开翻译后，歌词行会发送到 Google Translate 或 MyMemory。浏览器确定是你的语言的行不会被发送。它无法判断的行会被发送，即使是你的语言。拉丁字母在你的浏览器中生成。它的设置保存在你的浏览器里，也不向开发者发送任何内容。</p>
 <h2>删除你的数据</h2>
 <p>在应用中清除历史记录，或在 Android 设置中清除 Crosstune 的存储空间，即可删除它保存在你手机上的所有内容。开发者没有关于你的账号或历史记录。报告里没有任何能看出是谁发送的信息，所以无法按请求找到某份报告来删除。Crosstune 连接的服务会按各自的政策保存它们收到的请求。</p>
 <h2>儿童</h2>

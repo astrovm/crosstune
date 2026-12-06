@@ -63,6 +63,42 @@ class HistoryStoreTest {
     }
 
     @Test
+    fun tidalArtistsFoundBeforeTheFansRuleRanOnTheSongSearchAreFoundAgain() {
+        // An earlier matcher could open another Low for the band (Issue #1381), so its TIDAL artists are looked up again.
+        val service = MusicService.TIDAL.name
+        val artist = entry(1, type = ItemType.ARTIST).copy(destinationLinks = mapOf(service to PreparedLink("https://tidal.com/browse/artist/40977172", true, true)))
+        val song = entry(2).copy(destinationLinks = mapOf(service to PreparedLink("https://tidal.com/browse/track/1", true, true)))
+        store.replace(listOf(artist, song))
+        assertEquals(listOf(artist, song), HistoryStore(preferences).load())
+
+        val old = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        val storedArtist = old.getJSONObject(0).getJSONObject("destinations").getJSONObject(service)
+        assertEquals(maxOf(MATCH_VERSION, 19), storedArtist.getInt("matcher"))
+        assertEquals(MATCH_VERSION, old.getJSONObject(1).getJSONObject("destinations").getJSONObject(service).getInt("matcher"))
+        storedArtist.put("matcher", 18)
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
+        assertEquals(listOf(artist.copy(destinationLinks = emptyMap()), song), HistoryStore(preferences).load())
+    }
+
+    @Test
+    fun tidalArtistSearchesFromBeforeMusicBrainzCouldFindTheArtistAreLookedUpAgain() {
+        // Love, saved when TIDAL's search was all a matcher could open for them (Issue #1369).
+        val service = MusicService.TIDAL.name
+        val search = PreparedLink("https://listen.tidal.com/search?q=Love", false, true)
+        val artist = entry(1, type = ItemType.ARTIST).copy(destinationLinks = mapOf(service to search))
+        val song = entry(2).copy(destinationLinks = mapOf(service to PreparedLink("https://listen.tidal.com/search?q=Song", false, true)))
+        store.replace(listOf(artist, song))
+        assertEquals(listOf(artist, song), HistoryStore(preferences).load())
+
+        val old = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        old.getJSONObject(0).getJSONObject("destinations").getJSONObject(service).put("matcher", 18)
+        old.getJSONObject(1).getJSONObject("destinations").getJSONObject(service).put("matcher", 18)
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
+        // A song's search stays: searches from older matchers are kept, as only the artist's could be found since.
+        assertEquals(listOf(artist.copy(destinationLinks = emptyMap()), song), HistoryStore(preferences).load())
+    }
+
+    @Test
     fun whatsReadIsKeptUntilAnotherWritesInstead() {
         store.add(entry(1))
         val first = store.load()
