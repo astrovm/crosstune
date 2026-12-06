@@ -22,7 +22,12 @@ internal data class HistoryEntry(
     /** Whether the catalogue has already been asked for this item's or its tracks' albums. */
     val albumChecked: Boolean = true,
     /** Whether Spotify's words were taken off its artist: they're taken off once, whatever words are known later. */
-    val spotifyWordsOff: Boolean = false
+    val spotifyWordsOff: Boolean = false,
+    /**
+     * The app that played a song saved by its name, by package, as its recording says; null when none did, as for one
+     * Shazam heard or one typed. A song saved before Crosstune kept it is [PLAYED_BY_UNKNOWN].
+     */
+    val playedBy: String? = null
 ) {
     fun afterAlbumLookup(latest: MusicMetadata) =
         copy(metadata = metadata.withMissingCatalogueDetails(latest), albumChecked = true)
@@ -50,8 +55,12 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         return entries.filterIndexed { index, entry -> entries.take(index).none { it.isSameAs(entry) } }.also { known = (stored to words) to it }
     }
 
-    fun add(entry: HistoryEntry): List<HistoryEntry> =
-        save((listOf(entry) + load().filterNot { it.isSameAs(entry) }).take(MAX_ENTRIES))
+    fun add(entry: HistoryEntry): List<HistoryEntry> {
+        // Only songs Spotify played may have its words taken off, as only its player says them.
+        val played = entry.metadata.recordingId?.substringBefore(':', "")?.ifEmpty { null }
+        val added = if (entry.link.isPlayedSong && entry.playedBy == null) entry.copy(playedBy = played) else entry
+        return save((listOf(added) + load().filterNot { it.isSameAs(added) }).take(MAX_ENTRIES))
+    }
 
     /**
      * Saves Recent as it reads now, once Spotify's words for a song it picked are known: saved so, it reads so with
@@ -66,8 +75,13 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val words = recommended.known()
         val tidied = read.map { it.withoutRecommended(words) }
         if (tidied == read) return load()
-        val written = JSONArray(objects.indices.map { if (tidied[it] == read[it]) objects[it] else jsonOf(tidied[it]) })
-        preferences.edit { putString(KEY_HISTORY, written.toString()) }
+        // Only the artist and the mark change, and the links found by the name with the words go: whatever else a
+        // newer version keeps with a song stays as it kept it.
+        objects.forEachIndexed { index, json ->
+            if (tidied[index] == read[index]) return@forEachIndexed
+            json.put("artist", tidied[index].metadata.artist).put("spotifyWordsOff", true).remove("destinations")
+        }
+        preferences.edit { putString(KEY_HISTORY, array.toString()) }
         return load()
     }
 
@@ -84,8 +98,13 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
     fun update(sourceUrl: String, metadata: MusicMetadata, albumChecked: Boolean = false): List<HistoryEntry> {
         val updated = load().map { entry ->
             if (entry.link.url == sourceUrl) {
-                // A cover lookup may finish with a snapshot taken before the album lookup.
-                entry.copy(metadata = metadata.withMissingCatalogueDetails(entry.metadata), albumChecked = entry.albumChecked || albumChecked)
+                // A cover lookup may finish with a snapshot taken before the album lookup, or before Spotify's words came
+                // off the artist: then they come off again.
+                val latest = metadata.withMissingCatalogueDetails(entry.metadata)
+                entry.copy(
+                    metadata = latest, albumChecked = entry.albumChecked || albumChecked,
+                    spotifyWordsOff = entry.spotifyWordsOff && latest.artist == entry.metadata.artist
+                )
             } else {
                 entry
             }
@@ -147,6 +166,7 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
                 }
             })
             .apply { if (entry.spotifyWordsOff) put("spotifyWordsOff", true) }
+            .apply { if (entry.link.isPlayedSong) put("playedBy", entry.playedBy.orEmpty()) }
 
     private fun JSONObject.toEntry(): HistoryEntry? {
         val type = ItemType.entries.firstOrNull { it.name == optString("type") } ?: return null
@@ -179,7 +199,12 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val missingAlbum = if (type == ItemType.TRACK) album == null else tracks.any { it.album == null }
         return HistoryEntry(
             link, metadata, prepared, albumChecked = !link.hasCatalogAlbum || has("album") || !missingAlbum,
-            spotifyWordsOff = optBoolean("spotifyWordsOff")
+            spotifyWordsOff = optBoolean("spotifyWordsOff"),
+            playedBy = when {
+                !link.isPlayedSong -> null
+                !has("playedBy") -> PLAYED_BY_UNKNOWN
+                else -> optString("playedBy").ifEmpty { null }
+            }
         )
     }
 
@@ -222,14 +247,19 @@ private fun HistoryEntry.isSameAs(other: HistoryEntry): Boolean =
 /**
  * A song Spotify picked by itself, saved before Crosstune named it by its artist alone, with Spotify's words after the
  * artist (Issue #1415): by its artist alone, as it's saved now, once. Its links were found by the name with the words,
- * so they're found again. The words are those believed from Spotify's own mark, [words].
+ * so they're found again. The words are those believed from Spotify's own mark, [words], so only a song Spotify played
+ * loses them, or one saved before Crosstune kept what played it: never one Shazam heard, one typed, or another app's.
  */
 private fun HistoryEntry.withoutRecommended(words: Set<String>): HistoryEntry {
-    if (spotifyWordsOff || !link.isPlayedSong) return this
+    // Spotify's builds too, as its mark is read from any of them.
+    if (spotifyWordsOff || playedBy != PLAYED_BY_UNKNOWN && MusicService.ofPackage(playedBy) != MusicService.SPOTIFY) return this
     val alone = withoutRecommended(metadata.artist, words)
     if (alone == metadata.artist) return this
     return copy(metadata = metadata.copy(artist = alone), destinationLinks = emptyMap(), spotifyWordsOff = true)
 }
+
+/** What played a song saved before Crosstune kept it: it may have been Spotify. */
+internal const val PLAYED_BY_UNKNOWN = "?"
 
 /** A song saved by its name, as one an app played is: only an app's player says Spotify's words. */
 private val MusicLink.isPlayedSong: Boolean

@@ -560,6 +560,68 @@ class HistoryStoreTest {
         assertEquals(listOf("Artist 1", "A • Guest", "B • Guest"), storedArtists())
     }
 
+    /** A song saved by its name, as Crosstune saves one [app] played, or one Shazam heard or one typed when null. */
+    private fun played(title: String, artist: String, app: String?): HistoryEntry {
+        val url = searchFor(title.replace(" ", "%20"), artist)
+        return HistoryEntry(MusicLink(null, ItemType.TRACK, url, url), MusicMetadata(title, artist, recordingId = app?.let { "$it:$title" }))
+    }
+
+    @Test
+    fun onlySongsSpotifyPlayedLoseItsWords() {
+        // Two marks Spotify left on from the song before taught a name's second half (Issue #1449).
+        words.seen("Guest", "Artist A")
+        words.seen("Guest", "Artist B")
+        store.add(played("Heard", "Artist C • Guest", null))
+        store.add(played("Played", "Artist D • Guest", MusicService.YOUTUBE_MUSIC.packageName))
+        store.add(played("Picked", "Artist E • Guest", MusicService.SPOTIFY.packageName))
+        val expected = listOf("Artist E", "Artist D • Guest", "Artist C • Guest")
+        assertEquals(expected, store.load().map { it.metadata.artist })
+        assertEquals(expected, HistoryStore(preferences).tidy().map { it.metadata.artist })
+        assertEquals(expected, storedArtists())
+        assertEquals(listOf(MusicService.SPOTIFY.packageName, MusicService.YOUTUBE_MUSIC.packageName, null), store.load().map { it.playedBy })
+    }
+
+    @Test
+    fun aCoverFoundLateKeepsSpotifysWordsOff() {
+        // Saved as Spotify played it, before its words were believed; its cover is still being looked for.
+        val song = played("Technologic", "Daft Punk • Recommended for you", MusicService.SPOTIFY.packageName)
+        store.add(song)
+        believe("Recommended for you")
+        assertEquals("Daft Punk", store.tidy().single().metadata.artist)
+        val cover = "https://example.com/human-after-all.jpg"
+        val updated = store.update(song.link.url, song.metadata.copy(artworkUrl = cover)).single()
+        assertEquals("Daft Punk" to cover, updated.metadata.artist to updated.metadata.artworkUrl)
+        assertEquals(listOf("Daft Punk"), storedArtists())
+        assertEquals("Daft Punk", HistoryStore(preferences).load().single().metadata.artist)
+    }
+
+    @Test
+    fun aCoverFoundForASongWithItsWordsOffTakesNoMoreOff() {
+        believe("Recommended for you")
+        believe("Guest")
+        val song = played("Technologic", "A • Guest • Recommended for you", MusicService.SPOTIFY.packageName)
+        assertEquals("A • Guest", store.add(song).single().metadata.artist)
+        val cover = "https://example.com/cover.jpg"
+        assertEquals("A • Guest", store.update(song.link.url, MusicMetadata("Technologic", "A • Guest", artworkUrl = cover)).single().metadata.artist)
+        assertEquals(listOf("A • Guest"), storedArtists())
+    }
+
+    @Test
+    fun tidyingChangesOnlyTheArtistAndTheMark() {
+        // What a newer version keeps with a song, which this one doesn't read, stays as it kept it.
+        val song = org.json.JSONObject(savedWithSpotifysWords())
+            .put("futureField", org.json.JSONObject().put("kept", org.json.JSONArray().put(1).put("two")))
+            .put("tracks", org.json.JSONArray().put(org.json.JSONArray().put("")).put(5))
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, org.json.JSONArray().put(song).toString()) }
+        believe("Recommended for you")
+        assertEquals("Daft Punk", store.tidy().single().metadata.artist)
+        val written = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0)
+        // The links found by the name with the words go too: they were found for another artist.
+        val expected = org.json.JSONObject(song.toString()).put("artist", "Daft Punk").put("spotifyWordsOff", true)
+        expected.remove("destinations")
+        assertEquals(expected.toString(), written.toString())
+    }
+
     @Test
     fun recentThisVersionCantReadAllOfIsLeftAsItIs() {
         believe("Recommended for you")
