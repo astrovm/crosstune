@@ -124,8 +124,9 @@ internal object Readings {
      * 30 to keep object commands across pauses and before spaces.
      * 31 to look up かわええ as かわいい, and read 頭がいてえ as 頭 が いてえ with UniDic.
      * 32 to read colloquial adjectives before a noun, after an adverb and before んだ, Kansai ええ as いい, まじうざい, 頭蓋 and 一口.
+     * 33 to read full-width numbers as half-width ones and look up phrase-final いい after でも as the adjective.
      */
-    const val VERSION = 32
+    const val VERSION = 33
 
     /** The script [lines] are in: any kana is Japanese, as Japanese mixes kana with kanji, which Chinese never does. */
     fun scriptOf(lines: List<String>): Script? {
@@ -199,12 +200,24 @@ internal object Readings {
     // Kanji in their old forms, as 燈 for 灯, read as the new ones the dictionary knows, and a digit
     // counting something, as 2 in 2人, as its kanji, 二人 ふたり, not a number on its own: they stay as written.
     private fun pieces(line: String): List<Piece> {
-        val text = line.mapIndexed { at, c -> NEW_FORMS[c] ?: KANJI_DIGITS[c]?.takeIf { counts(line, at) } ?: c }.joinToString("")
+        val text = line.mapIndexed { at, c -> NEW_FORMS[c] ?: KANJI_DIGITS[c]?.takeIf { counts(line, at) } ?: halfWidthInNumber(line, at) ?: c }.joinToString("")
         val known = okurigana(line, text, whichOne(ipadicPieces(line, text)))
         val other = uniDic
         val mixed = other?.let { mixed(known, uniDicPieces(it, line, text)) } ?: known
         val read = saidAsWritten(modernPieces(splitLeadingLongMarks(line, text, mixed)))
-        return nanDa(clauseNan(repeatedKatakanaNanDa(particleBeforeMou(if (other == null) wholeOldKanaWord(line, read) ?: read else read))))
+        return goodAfterDemo(nanDa(clauseNan(repeatedKatakanaNanDa(particleBeforeMou(if (other == null) wholeOldKanaWord(line, read) ?: read else read)))))
+    }
+
+    /**
+     * いい after でも, ending a phrase, is the adjective: 誰でもいい is "anyone is fine". IPADIC takes it there for the verb
+     * 言う, so it would look up いう; with a word after it, 誰でもいいよ, IPADIC already has the adjective.
+     */
+    private fun goodAfterDemo(pieces: List<Piece>): List<Piece> = pieces.mapIndexed { at, piece ->
+        val ends = pieces.getOrNull(at + 1)?.surface?.none(Char::isLetterOrDigit) ?: true
+        val saidIi = piece.surface == "いい" && piece.base == "いう"
+        if (ends && saidIi && pieces.getOrNull(at - 1)?.surface == "でも") {
+            Piece(piece.surface, piece.kana, "形容詞", "自立", "いい", piece.spoken, piece.end, reader = Reader.RULES)
+        } else piece
     }
 
     /**
@@ -1274,6 +1287,14 @@ internal object Readings {
     /** Whether the digit at [at] is one alone before a counter, a kanji or the つ of 1つ, rather than part of a number, 100人. */
     private fun counts(line: String, at: Int) =
         line.getOrNull(at - 1)?.isDigit() != true && line.getOrNull(at + 1)?.let { isHan(it) || it == 'つ' } == true
+
+    /**
+     * The digit at [at] as written half width, when it's a full-width one in a number of more than one digit: ２１人 reads as
+     * 21人 does. Each full-width digit is a word of its own to the dictionaries, so ２１人 would be に and １人, ひとり.
+     */
+    private fun halfWidthInNumber(line: String, at: Int): Char? = line[at].takeIf { it in '０'..'９' }
+        ?.takeIf { line.getOrNull(at - 1)?.isDigit() == true || line.getOrNull(at + 1)?.isDigit() == true }
+        ?.let { '0' + (it - '０') }
 
     /** Digits, also as written full width, and the kanji counting with them. */
     private val KANJI_DIGITS = ("1一2二3三4四5五6六7七8八9九" + "１一２二３三４四５五６六７七８八９九").chunked(2).associate { it[0] to it[1] }
@@ -2799,7 +2820,10 @@ internal object Readings {
         val by = (word.filter { piece -> piece.surface.any(::isHan) }.ifEmpty { word }).map { it.reader }.distinct()
         // Letters the dictionary takes for marks, as Hangul in a Japanese line, are a word of marks: it looks itself up.
         val head = word.firstOrNull { it.kind != "記号" } ?: word.first()
-        val base = head.base
+        // Keep what the number counts in the lookup: ２１人 and 21人 both ask for 21人, not 21.
+        val after = text.getOrNull(head.surface.length)
+        val count = after != null && (isHan(after) || isKana(after)) && head.surface.all(Char::isDigit)
+        val base = if (count) head.surface.map { '0' + it.digitToInt() }.joinToString("") + text.drop(head.surface.length) else head.base
         // IPADIC says a few words in old kana alone as they're said today, きのふ as きのー: it names them so. Not an old
         // verb that ends in ひ, as that's a verb and 日 as well: ふるひ is 降る日 more than 振るひ.
         val ipadicSaid = word.singleOrNull()?.takeIf { it.reader == Reader.IPADIC && !(it.kind == "動詞" && it.surface.endsWith('ひ')) }?.said
