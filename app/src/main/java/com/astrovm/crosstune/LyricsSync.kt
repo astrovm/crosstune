@@ -177,13 +177,17 @@ internal class LyricsSyncStore(private val preferences: SharedPreferences) {
         val all = all() ?: JSONObject()
         val key = keyOf(song)
         all.remove(key)
-        if (points.isNotEmpty() || pace != 1.0 || byHand) {
-            val array = JSONArray().apply { points.forEach { put(JSONArray().put(it.lineMs).put(it.songMs)) } }
-            all.put(key, JSONObject().put("words", fingerprint(lines)).put("points", array).apply { if (pace != 1.0) put("pace", pace) }.apply { if (byHand) put("hand", true) }.apply { if (byHand && ownTimes) put("times", timesFingerprint(lines)) })
-        }
+        if (points.isNotEmpty() || pace != 1.0 || byHand) all.put(key, entry(lines, points, pace, byHand, ownTimes))
         // The oldest go first once there are many; JSONObject keeps the order they were put in.
         while (all.length() > MAX_SONGS) all.remove(all.keys().next())
         preferences.edit { putString(KEY, all.toString()) }
+    }
+
+    /** What's kept of [points] for [lines]; the line times on their own only when set by hand on their place's own times. */
+    private fun entry(lines: List<LyricLine>, points: List<SyncPoint>, pace: Double, byHand: Boolean, ownTimes: Boolean): JSONObject {
+        val array = JSONArray().apply { points.forEach { put(JSONArray().put(it.lineMs).put(it.songMs)) } }
+        return JSONObject().put("words", fingerprint(lines)).put("points", array).apply { if (pace != 1.0) put("pace", pace) }
+            .apply { if (byHand) put("hand", true) }.apply { if (byHand && ownTimes) put("times", timesFingerprint(lines)) }
     }
 
     private fun saved(song: MusicMetadata, lines: List<LyricLine>, ownTimes: Boolean): JSONObject? {
