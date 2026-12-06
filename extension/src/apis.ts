@@ -40,6 +40,11 @@ export const MUSICBRAINZ_GAP_MS = 1_100;
  */
 export const MUSICBRAINZ_BUSY_MS = 2_000;
 /**
+ * The longest a busy MusicBrainz is left alone, whatever it asks, as in the app: a computer clock that's behind would turn
+ * a date half a minute off into hours with no MusicBrainz.
+ */
+export const MUSICBRAINZ_MAX_BUSY_MS = 60_000;
+/**
  * MusicBrainz asks each caller to say who it is and where to reach whoever makes it, by the User-Agent. Firefox sends
  * this one; Chrome sends its own instead (Chromium 158, 2026-12-06), so each request's address names the extension and
  * its version too, as MUSICBRAINZ_CLIENT, the way MusicBrainz asks a client to name itself in the address.
@@ -318,7 +323,7 @@ export class Apis {
       this.turn.waitFor(MUSICBRAINZ_GAP_MS);
     }
     if (reply.status === 404) return undefined;
-    if (reply.status === 503) this.turn.waitFor(retryAfterMs(reply.retryAfter, this.wallClock()) ?? MUSICBRAINZ_BUSY_MS);
+    if (reply.status === 503) this.turn.waitFor(Math.min(retryAfterMs(reply.retryAfter, this.wallClock()) ?? MUSICBRAINZ_BUSY_MS, MUSICBRAINZ_MAX_BUSY_MS));
     if (!reply.ok) throw new ServiceRefused(reply.status, new URL(reply.url).hostname);
     return obj(parseJson(reply));
   }
