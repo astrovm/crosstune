@@ -119,7 +119,7 @@ class CrosstuneWidget : GlanceAppWidget() {
          */
         suspend fun <T> GlanceAppWidget.provideFollowing(context: Context, keys: Set<String>, read: suspend () -> T, content: @Composable (T) -> Unit): Nothing =
             coroutineScope {
-                val preferences = context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+                val preferences = followedPreferences(context)
                 val changed = Channel<Unit>(Channel.CONFLATED)
                 // Android holds a listener weakly: this one stays as long as the session does, here.
                 val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key in keys) changed.trySend(Unit) }
@@ -135,6 +135,10 @@ class CrosstuneWidget : GlanceAppWidget() {
                     preferences.unregisterOnSharedPreferenceChangeListener(listener)
                 }
             }
+
+        /** Where a widget listens for what it shows: the app's preferences; a test hands its own, to count who listens. */
+        @VisibleForTesting
+        internal var followedPreferences: (Context) -> SharedPreferences = { it.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE) }
 
         /** Below this height there's only room for the button. */
         val LIST_MIN_HEIGHT = 100.dp

@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Looper
 import android.widget.RemoteViews
 import androidx.test.core.app.ApplicationProvider
@@ -42,6 +43,23 @@ class RecentWidgetTest {
     private val fake = FakeSpotify()
     private val widgets = AppWidgetManager.getInstance(app)
     private val coverClientBefore = CrosstuneWidget.coverClient
+    private val followedPreferencesBefore = CrosstuneWidget.followedPreferences
+    private val listened = Listened(prefs())
+
+    /** The app's preferences, keeping who listens to them, as Android keeps them only weakly. */
+    private class Listened(private val preferences: SharedPreferences) : SharedPreferences by preferences {
+        val listening: MutableSet<SharedPreferences.OnSharedPreferenceChangeListener> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+            listening += listener
+            preferences.registerOnSharedPreferenceChangeListener(listener)
+        }
+
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+            listening -= listener
+            preferences.unregisterOnSharedPreferenceChangeListener(listener)
+        }
+    }
     private var controller: ActivityController<MainActivity>? = null
 
     private fun prefs() = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
@@ -50,6 +68,7 @@ class RecentWidgetTest {
     fun setUp() {
         MainActivity.httpClientFactory = { fake.client() }
         CrosstuneWidget.coverClient = lazyOf(fake.client())
+        CrosstuneWidget.followedPreferences = { listened }
         prefs().edit().clear().putBoolean("setup_complete", true).commit()
         WorkManagerTestInitHelper.initializeTestWorkManager(app, Configuration.Builder().setExecutor(SynchronousExecutor()).build())
         // Glance learns once which widgets there are and keeps it for the tests after, as an earlier one may have, with
@@ -93,6 +112,7 @@ class RecentWidgetTest {
         WorkManager.getInstance(app).cancelAllWork()
         MainActivity.httpClientFactory = ::httpClient
         CrosstuneWidget.coverClient = coverClientBefore
+        CrosstuneWidget.followedPreferences = followedPreferencesBefore
         File(app.cacheDir, "artwork").delete()
     }
 
@@ -224,6 +244,16 @@ class RecentWidgetTest {
         saved("Robot Rock", "Daft Punk")
         shows("drawn with the next song") { "Robot Rock" in it }
         assertEquals("covers read once, for the next song", before + 1, coversAsked())
+    }
+
+    @Test
+    fun aWidgetLetsGoOfWhatItListensToOnceItsSessionEnds() {
+        listOf(RecognizeWidgetReceiver(), LyricsWidgetReceiver()).forEachIndexed { index, receiver -> placed(receiver, BUTTON_ID + index) }
+        until { listened.listening.size == 3 }
+        assertEquals("Recent and both buttons listen while drawn", 3, listened.listening.size)
+        WorkManager.getInstance(app).cancelAllWork().result.get()
+        until { listened.listening.isEmpty() }
+        assertEquals("none listens once their sessions end", 0, listened.listening.size)
     }
 
     @Test
