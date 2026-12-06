@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -117,6 +119,36 @@ class SongTabsScrollTest {
             assertEquals("the line under \"$text\" at $x px", marked.toArgb(), drawn.getPixel(x.toInt(), bottom))
         }
     }
+
+    /** Whichever tab is shown, part of the word of each tab beside it is in sight: the row shows it goes on. */
+    private fun theTabsBesideShow() {
+        showModal()
+        val range = composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange) and hasAnyAncestor(isDialog()))
+            .fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
+        assertTrue("the row scrolls by ${range.maxValue()} px", range.maxValue() > 0f)
+        val peek = with(composeRule.density) { 16.dp.toPx() }
+        for (shown in SongTab.entries) {
+            tab(shown).performSemanticsAction(SemanticsActions.OnClick)
+            composeRule.waitForIdle()
+            for (beside in listOfNotNull(SongTab.entries.getOrNull(shown.ordinal - 1), SongTab.entries.getOrNull(shown.ordinal + 1))) {
+                val node = label(beside).fetchSemanticsNode()
+                val seen = node.boundsInRoot.width
+                assertTrue("with \"${string(shown.label)}\" shown, $seen px of \"${string(beside.label)}\" are in sight", seen >= minOf(peek, node.size.width.toFloat()))
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h800dp", fontScale = 2f)
+    fun inEnglishTheTabsBesideShow() = theTabsBesideShow()
+
+    @Test
+    @Config(qualifiers = "de-w200dp-h800dp", fontScale = 2f)
+    fun inGermanTheTabsBesideShow() = theTabsBesideShow()
+
+    @Test
+    @Config(qualifiers = "ja-w200dp-h800dp", fontScale = 2f)
+    fun inJapaneseTheTabsBesideShow() = theTabsBesideShow()
 
     @Test
     @Config(qualifiers = "ja-w240dp-h800dp", fontScale = 2f)

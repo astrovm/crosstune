@@ -63,6 +63,8 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.foundation.text.TextAutoSize
 import android.os.SystemClock
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.lazy.items
@@ -164,7 +166,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.toMutableStateList
 import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.SideEffect
@@ -2764,21 +2765,22 @@ private fun SongTabs(tab: SongTab, onTab: (SongTab) -> Unit, margin: Dp) {
                 labels.forEachIndexed { index, label -> Tab(selected = index == tab.ordinal, onClick = { onTab(SongTab.entries[index]) }, text = { Text(label) }) }
             }
         } else {
-            ScrollingTabs(tab, onTab, labels, margin, third)
+            ScrollingTabs(tab, onTab, labels, words, around, margin, row = constraints.maxWidth)
         }
     }
 }
 
 /**
- * Tabs in a row that scrolls, out to the sheet's edges, each at least a [third] of the row between the [margin]s, and wider where its word
- * needs it. The tab shown is in the middle of the row.
+ * Tabs in a [row] that scrolls, out to the sheet's edges, each as wide as its word and the room [around] it, so the next word starts right
+ * after; but none wider than leaves [TAB_PEEK] of the row at each side, for part of the words beside the tab shown to be in sight, so it
+ * shows the row goes on. A word wider than that is made smaller to fit. The tab shown is in the middle of the row.
  */
 @Composable
-private fun ScrollingTabs(tab: SongTab, onTab: (SongTab) -> Unit, labels: List<String>, margin: Dp, third: Int) {
+private fun ScrollingTabs(tab: SongTab, onTab: (SongTab) -> Unit, labels: List<String>, words: List<Int>, around: Int, margin: Dp, row: Int) {
     val density = LocalDensity.current
     val scroll = rememberScrollState()
-    // Each tab as wide as it's drawn, to find where the one shown is along the row.
-    val widths = remember { labels.map { 0 }.toMutableStateList() }
+    val widest = (row - with(density) { TAB_PEEK.roundToPx() } * 2).coerceAtLeast(0)
+    val widths = words.map { minOf(it + around, widest) }
     val middle = with(density) { margin.roundToPx() } + widths.take(tab.ordinal).sum() + widths[tab.ordinal] / 2
     // In the middle as Material puts it when it's chosen; and again whenever the row or the tabs change width under it, as the window does
     // in split screen, which Material doesn't follow.
@@ -2789,14 +2791,14 @@ private fun ScrollingTabs(tab: SongTab, onTab: (SongTab) -> Unit, labels: List<S
         containerColor = Color.Transparent,
         edgePadding = margin,
         divider = { HorizontalDivider(Modifier.padding(horizontal = margin)) },
-        minTabWidth = with(density) { third.toDp() }
+        minTabWidth = 0.dp
     ) {
         labels.forEachIndexed { index, label ->
             Tab(
                 selected = index == tab.ordinal,
                 onClick = { onTab(SongTab.entries[index]) },
-                text = { Text(label) },
-                modifier = Modifier.onSizeChanged { widths[index] = it.width }
+                text = { Text(label, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = SMALLEST_TAB_WORD, maxFontSize = LocalTextStyle.current.fontSize)) },
+                modifier = Modifier.width(with(density) { widths[index].toDp() })
             )
         }
     }
@@ -2804,6 +2806,12 @@ private fun ScrollingTabs(tab: SongTab, onTab: (SongTab) -> Unit, labels: List<S
 
 /** The room Material leaves at each side of a tab's word. */
 private val TAB_WORD_PADDING = 16.dp
+
+/** How much of the row is left at each side of the widest tab, for the words of the tabs beside it, which start [TAB_WORD_PADDING] in. */
+private val TAB_PEEK = 40.dp
+
+/** The smallest a tab's word is made, to fit, as the card's main button's. */
+private val SMALLEST_TAB_WORD = 8.sp
 
 /** Out over the [margin] on each side of what holds it, to its edges, as a row that scrolls goes. */
 private fun Modifier.overMargins(margin: Dp): Modifier = layout { measurable, constraints ->
