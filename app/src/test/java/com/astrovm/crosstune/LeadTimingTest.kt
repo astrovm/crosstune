@@ -40,6 +40,29 @@ class LeadTimingTest {
         assertNull(store.load(song))
     }
 
+    @Test fun aLeadKeepsHowLongTheRecordingShazamPlacedTheSongInWas() {
+        val store = LeadStore(prefs)
+        store.save(song, 10_000, 52_000)
+        assertEquals(10_000L, LeadStore(prefs).load(song))
+        assertEquals(52_000L, LeadStore(prefs).placedInMs(song))
+        assertNull(store.placedInMs(song.copy(recordingId = "app:other")))
+        // With no length said, or kept before lengths were, a lead is a number alone, which says none.
+        store.save(song, 9_000)
+        assertEquals(9_000L, store.load(song))
+        assertNull(store.placedInMs(song))
+        store.save(song, 8_000, 0)
+        assertEquals(8_000L, store.load(song))
+        assertNull(store.placedInMs(song))
+        // A lead past five minutes isn't trusted, nor the length kept with it; a length that's no number is none.
+        val key = RecordingKey.of(song)
+        prefs.edit().putString("video_timing", JSONObject().put(key, JSONObject().put("lead", 300_001L).put("length", 52_000L)).toString()).commit()
+        assertNull(store.load(song))
+        assertNull(store.placedInMs(song))
+        prefs.edit().putString("video_timing", JSONObject().put(key, JSONObject().put("lead", 1_000L).put("length", "wrong")).toString()).commit()
+        assertEquals(1_000L, store.load(song))
+        assertNull(store.placedInMs(song))
+    }
+
     @Test fun theOldestOfManyRecordingsIsForgotten() {
         val store = LeadStore(prefs)
         repeat(200) { store.save(song.copy(recordingId = "app:$it"), it.toLong()) }

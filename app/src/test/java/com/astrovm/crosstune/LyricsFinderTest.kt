@@ -11,10 +11,14 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
@@ -1195,6 +1199,45 @@ class LyricsFinderTest {
         assertEquals((listOf("ft. Someone") + sung).joinToString("\n"), cleaned("Hatsukoi", "ft. Someone"))
     }
 
+    @Test
+    fun aHeadingThatWritesTheNamesInCompatibilityFormsIsLeftOut() {
+        val sung = listOf("五月雨は緑色", "悲しくさせたよ")
+        fun cleaned(song: MusicMetadata, heading: String) =
+            LyricsFinder.cleaned(Lyrics.Found((listOf(heading) + sung).joinToString("\n"), source = LyricsFinder.NETEASE), song).words
+        val words = sung.joinToString("\n")
+        // "℃" is dropped in the credit and in the heading alike, and wide letters are narrow ones.
+        assertEquals(words, cleaned(MusicMetadata("Hatsukoi", "℃-ute"), "℃-ute - Hatsukoi lyrics"))
+        assertEquals(words, cleaned(MusicMetadata("Ｈａｔｓｕｋｏｉ", "Ｈｉｒｏｋｏ Ｍｉｔａ"), "Ｈｉｒｏｋｏ Ｍｉｔａ - Ｈａｔｓｕｋｏｉ"))
+        // A tag in wide brackets is a tag, and the title's words are read narrow too, so a wide "Ｌｉｖｅ" is the heading's "Live".
+        assertEquals(words, cleaned(MusicMetadata("Ｈａｔｓｕｋｏｉ（Ｌｉｖｅ）", "Ｈｉｒｏｋｏ Ｍｉｔａ"), "Ｈｉｒｏｋｏ Ｍｉｔａ - Ｈａｔｓｕｋｏｉ"))
+        assertEquals(words, cleaned(MusicMetadata("Ｈａｔｓｕｋｏｉ (Ｌｉｖｅ)", "Ｈｉｒｏｋｏ Ｍｉｔａ"), "Ｈｉｒｏｋｏ Ｍｉｔａ - Ｈａｔｓｕｋｏｉ (Live)"))
+    }
+
+    @Test
+    fun aHeadingIsLeftOutWhetherOrNotOneSideWritesASign() {
+        val sung = listOf("五月雨は緑色", "悲しくさせたよ")
+        fun cleaned(song: MusicMetadata, heading: String) =
+            LyricsFinder.cleaned(Lyrics.Found((listOf(heading) + sung).joinToString("\n"), source = LyricsFinder.NETEASE), song).words
+        val words = sung.joinToString("\n")
+        // "™" and "℃" are signs, not the letters "TM" and "C", wherever they're written.
+        assertEquals(words, cleaned(MusicMetadata("Hatsukoi", "Hiroko Mita"), "Hiroko Mita - Hatsukoi™ lyrics"))
+        assertEquals(words, cleaned(MusicMetadata("Hatsukoi™", "Hiroko Mita"), "Hiroko Mita - Hatsukoi lyrics"))
+        assertEquals(words, cleaned(MusicMetadata("100℃", "Hiroko Mita"), "Hiroko Mita - 100度 lyrics"))
+        assertEquals(words, cleaned(MusicMetadata("Hatsukoi", "Hiroko Mita™"), "Hiroko Mita - Hatsukoi lyrics"))
+    }
+
+    @Test
+    fun aHeadingOnItsOwnLinesWrittenWideIsLeftOutForANarrowCredit() {
+        val sung = listOf("五月雨は緑色", "悲しくさせたよ")
+        fun cleaned(vararg heading: String) =
+            LyricsFinder.cleaned(Lyrics.Found((heading.toList() + sung).joinToString("\n"), source = LyricsFinder.NETEASE), MusicMetadata("Hatsukoi", "Hiroko Mita")).words
+        val words = sung.joinToString("\n")
+        // The name then the artist, the artist alone, and the name with the artist and a year under it.
+        assertEquals(words, cleaned("Ｈａｔｓｕｋｏｉ", "Ｈｉｒｏｋｏ Ｍｉｔａ"))
+        assertEquals(words, cleaned("Ｈｉｒｏｋｏ Ｍｉｔａ"))
+        assertEquals(words, cleaned("Ｈａｔｓｕｋｏｉ", "Ｈｉｒｏｋｏ Ｍｉｔａ 1983"))
+    }
+
     private val loudLines = "WE WALK WITH MIRA THROUGH THE NIGHT\nWE WAIT BY THE RIVER UNTIL DAWN"
     private val namedLines = "We walk\nWith Mira through the night\nWe wait by the river until dawn"
     private val recasedLines = "We walk with Mira through the night\nWe wait by the river until dawn"
@@ -1829,6 +1872,368 @@ class LyricsFinderTest {
             FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else """{"results":[]}""")
         }
 
+    private fun netEaseSpellingLines(lrc: String, vararg yrc: String) =
+        netEaseSpellingLinesAt(lrc, *yrc.mapIndexed { index, line -> (10_000 + index * 4_000) to line }.toTypedArray())
+
+    private fun netEaseSpellingLinesAt(lrc: String, vararg yrc: Pair<Int, String>) {
+        val stamped = yrc.map { (start, line) ->
+            "[$start,3000]" + line.split(' ').mapIndexed { word, text -> "(${start + word * 300},300,0)$text" }.joinToString(" ")
+        }.joinToString("\n")
+        netEaseLostAccents(stamped, lrc)
+    }
+
+    @Test
+    fun netEaseSpellsTheSameWordPlainOrAccentedWhereItIsSung() {
+        netEaseSpellingLines("[00:10.00]Si llamas voy\n[00:14.00]Hoy digo que sí", "Si llamas voy", "Hoy digo que si")
+        assertEquals("Si llamas voy\nHoy digo que sí", words(song))
+    }
+
+    @Test
+    fun netEaseTakesTheAccentFromItsOwnPlaceInTheLine() {
+        netEaseSpellingLines("[00:10.00]Por acá está la llave, y ésta la llevo", "Por aca esta la llave, y esta la llevo")
+        val found = found(song) as Lyrics.Found
+        assertEquals("Por acá está la llave, y ésta la llevo", found.words)
+        assertEquals(TimedWord(10_600, "está "), found.lines.single().words[2])
+        assertEquals(TimedWord(11_800, "ésta "), found.lines.single().words[6])
+    }
+
+    @Test
+    fun netEaseLeavesAnAmbiguousWordPlainWhenLineBreaksDiffer() {
+        // The one-word line can't be paired. The song uses both spellings, so the word stays as timed.
+        netEaseSpellingLines(
+            "[00:10.00]Si cae la\n[00:14.00]noche digo sí al viento",
+            "Si cae la noche digo", "si", "al viento"
+        )
+        val found = found(song) as Lyrics.Found
+        assertEquals("Si cae la noche digo\nsi\nal viento", found.words)
+        assertEquals(listOf(TimedWord(14_000, "si")), found.lines[1].words)
+    }
+
+    @Test
+    fun netEaseUsesTheSongWideRuleWhenATimedLineCannotPlaceTheWord() {
+        // No paired word gives a spelling, but "côté" is the only possible spelling in the song.
+        netEaseSpellingLines(
+            "[00:10.00]Je garde le code ce soir\n[00:14.00]Je garde le coffre ce soir\n[00:18.00]Tu regardes le côté ce matin",
+            "Je garde le cote ce soir"
+        )
+        assertEquals("Je garde le côté ce soir", words(song))
+        // With more than one possible spelling, words from unpaired lines can't decide.
+        netEaseSpellingLines(
+            "[00:10.00]Mets le code en haut\n[00:14.00]Mets le coffre en bas\n[00:18.00]Mets le côté en biais\n[00:22.00]Il est coté",
+            "Mets le cote en place donc"
+        )
+        assertEquals("Mets le cote en place donc", words(song))
+    }
+
+    @Test
+    fun netEaseRepairsAnAccentEvenWhenOtherLinesShareItsNeighbors() {
+        netEaseSpellingLines("[00:10.00]Ven aquí conmigo\n[00:14.00]Ven ya conmigo", "Ven aqui conmigo", "Ven ya conmigo")
+        assertEquals("Ven aquí conmigo\nVen ya conmigo", words(song))
+        netEaseSpellingLines("[00:10.00]Sí señor yo voy\n[00:14.00]Si vienes yo voy", "Si senor yo voy", "Si vienes yo voy")
+        assertEquals("Sí señor yo voy\nSi vienes yo voy", words(song))
+    }
+
+    @Test
+    fun netEaseKeepsThePlainSpellingFromItsOwnLine() {
+        val lrc = "[00:10.00]Digo que si voy\n[00:14.00]Digo que sí voy"
+        netEaseSpellingLines(lrc, "Repito que si voy")
+        assertEquals("Repito que si voy", words(song))
+        netEaseSpellingLines(lrc, "Digo que si voy")
+        assertEquals("Digo que si voy", words(song))
+    }
+
+    @Test
+    fun netEaseCanPairThreeWordsEvenWhenTheSameNeighborsFitBothSpellings() {
+        netEaseSpellingLines("[00:10.00]Dime sí voy\n[00:14.00]Siempre dime si voy ahora", "Dime si voy")
+        assertEquals("Dime sí voy", words(song))
+    }
+
+    @Test
+    fun netEaseUsesThePairedLineEvenWhenOneWordIsMissing() {
+        netEaseSpellingLines("[00:10.00]Que sí voy\n[00:14.00]Dime que si no voy", "Que si voy", "Dime que si voy")
+        assertEquals("Que sí voy\nDime que si voy", words(song))
+        // Keep the spelling at the place it is sung, even after the missing word and with different line times.
+        netEaseSpellingLines("[00:10.720]Te digo ahora sí voy\n[00:14.00]Si vienes", "Te digo si voy")
+        assertEquals("Te digo sí voy", words(song))
+        netEaseSpellingLines("[00:10.00]Ahora te digo sí voy\n[00:14.00]Si vienes", "Te digo si voy")
+        assertEquals("Te digo sí voy", words(song))
+        netEaseSpellingLines("[00:10.00]Dime que sí voy ahora\n[00:14.00]Canta que si voy", "Dime que si voy")
+        assertEquals("Dime que sí voy", words(song))
+    }
+
+    @Test
+    fun netEaseKeepsEachRepeatedLineSpelledAsItIsSungEvenWithAMissingWord() {
+        netEaseSpellingLines(
+            "[00:10.00]Dime que sí voy ahora\n[00:14.00]Dime que si no voy ahora",
+            "Dime que si voy ahora", "Dime que si voy ahora"
+        )
+        assertEquals("Dime que sí voy ahora\nDime que si voy ahora", words(song))
+        netEaseSpellingLines(
+            "[00:10.00]Dime que si no voy ahora\n[00:14.00]Dime que sí voy ahora",
+            "Dime que si voy ahora", "Dime que si voy ahora"
+        )
+        assertEquals("Dime que si voy ahora\nDime que sí voy ahora", words(song))
+        netEaseSpellingLines("[00:10.00]Dime si voy\n[00:14.00]Dime sí voy", "Dime si voy", "Dime si voy")
+        assertEquals("Dime si voy\nDime sí voy", words(song))
+        netEaseSpellingLinesAt(
+            "[00:10.00]Dime que sí voy ahora\n[00:14.00]Dime que si no voy ahora",
+            14_500 to "Dime que si voy ahora"
+        )
+        assertEquals("Dime que si voy ahora", words(song))
+    }
+
+    @Test
+    fun netEasePairsCloseRepeatsInOrderDespiteASteadyOffset() {
+        netEaseSpellingLinesAt("[00:09.80]Dime sí voy\n[00:10.60]Dime si voy", 9_200 to "Dime si voy", 10_000 to "Dime si voy")
+        assertEquals("Dime sí voy\nDime si voy", words(song))
+        netEaseSpellingLinesAt("[00:09.80]Dime si voy\n[00:10.60]Dime sí voy", 9_200 to "Dime si voy", 10_000 to "Dime si voy")
+        assertEquals("Dime si voy\nDime sí voy", words(song))
+    }
+
+    @Test
+    fun netEasePairsCloseRepeatsAtTheOneSecondBoundary() {
+        netEaseSpellingLinesAt("[00:10.20]Dime sí voy\n[00:11.00]Dime si voy", 9_200 to "Dime si voy", 10_000 to "Dime si voy")
+        assertEquals("Dime sí voy\nDime si voy", words(song))
+    }
+
+    @Test
+    fun netEaseDoesNotReuseALineAcrossThreeRepeats() {
+        netEaseSpellingLinesAt(
+            "[00:09.80]Dime sí voy\n[00:10.60]Dime si voy\n[00:11.40]Dime sí voy",
+            9_200 to "Dime si voy", 10_000 to "Dime si voy", 10_800 to "Dime si voy"
+        )
+        assertEquals("Dime sí voy\nDime si voy\nDime sí voy", words(song))
+    }
+
+    @Test
+    fun netEasePairsCloseRepeatsInOrderDespiteAnExtraTimedLine() {
+        netEaseSpellingLinesAt(
+            "[00:09.80]Dime sí voy\n[00:10.60]Dime si voy",
+            9_200 to "Dime si voy", 9_600 to "Todos quieren bailar", 10_000 to "Dime si voy"
+        )
+        assertEquals("Dime sí voy\nTodos quieren bailar\nDime si voy", words(song))
+    }
+
+    @Test
+    fun netEaseDoesNotPairAcrossAnEarlierMatchWhenALineIsMissing() {
+        netEaseSpellingLinesAt(
+            "[00:09.80]Dime sí voy\n[00:10.25]Canta la luna\n[00:10.60]Dime si voy",
+            9_800 to "Canta la luna", 10_000 to "Dime si voy"
+        )
+        assertEquals("Canta la luna\nDime si voy", words(song))
+    }
+
+    @Test
+    fun netEaseLeavesBothRepeatsPlainWhenEitherCouldUseTheOnlyPair() {
+        netEaseSpellingLinesAt(
+            "[00:10.00]Dime sí voy\n[00:14.00]Si vienes hoy",
+            9_600 to "Dime si voy", 10_400 to "Dime si voy"
+        )
+        assertEquals("Dime si voy\nDime si voy", words(song))
+    }
+
+    @Test
+    fun netEaseLeavesATiePlainWithOnlyOneEligibleLine() {
+        // "Si vienes" supplies the plain spelling but is too short to be a partner.
+        netEaseSpellingLinesAt(
+            "[00:10.00]Dime sí voy\n[00:14.00]Si vienes",
+            9_600 to "Dime si voy", 10_400 to "Dime si voy"
+        )
+        assertEquals("Dime si voy\nDime si voy", words(song))
+    }
+
+    @Test
+    fun netEasePairsRepeatsDespiteATimestampOnlyLine() {
+        netEaseSpellingLines(
+            "[00:10.00]Dime que sí voy ahora\n[00:12.00]\n[00:14.00]Dime que si no voy ahora",
+            "Dime que si voy ahora", "Dime que si voy ahora"
+        )
+        assertEquals("Dime que sí voy ahora\nDime que si voy ahora", words(song))
+    }
+
+    @Test
+    fun netEasePairsRepeatsDespiteAnExtraSungLine() {
+        netEaseSpellingLines(
+            "[00:10.00]Dime que sí voy ahora\n[00:12.00]Ahora todos juntos\n[00:14.00]Dime que si no voy ahora",
+            "Dime que si voy ahora", "Dime que si voy ahora"
+        )
+        assertEquals("Dime que sí voy ahora\nDime que si voy ahora", words(song))
+    }
+
+    @Test
+    fun netEasePairsRepeatsDespiteATimedAdLib() {
+        netEaseSpellingLinesAt(
+            "[00:10.00]Dime que sí voy ahora\n[00:14.00]Dime que si no voy ahora",
+            10_000 to "Dime que si voy ahora", 12_000 to "Oh sigo cantando", 14_000 to "Dime que si voy ahora"
+        )
+        assertEquals("Dime que sí voy ahora\nOh sigo cantando\nDime que si voy ahora", words(song))
+    }
+
+    @Test
+    fun netEasePairsRepeatsAfterAnEarlierLineSplits() {
+        netEaseSpellingLinesAt(
+            "[00:10.00]Yo sigo la luz al viento\n[00:14.00]Dime que sí voy ahora\n[00:18.00]Dime que si no voy ahora",
+            10_000 to "Yo sigo la luz", 12_000 to "al viento", 14_000 to "Dime que si voy ahora", 18_000 to "Dime que si voy ahora"
+        )
+        assertEquals("Yo sigo la luz\nal viento\nDime que sí voy ahora\nDime que si voy ahora", words(song))
+    }
+
+    @Test
+    fun netEaseDoesNotShiftRepeatsWhenOneLineIsMissingAndAnotherIsAdded() {
+        netEaseSpellingLinesAt(
+            "[00:10.00]Dime que sí voy ahora\n[00:14.00]Dime que si voy ahora\n[00:18.00]Seguimos por la calle",
+            14_000 to "Dime que si voy ahora", 18_000 to "Seguimos por la calle", 22_000 to "Hasta que salga el sol"
+        )
+        assertEquals("Dime que si voy ahora\nSeguimos por la calle\nHasta que salga el sol", words(song))
+    }
+
+    @Test
+    fun netEasePairsOnlyWithinOneSecond() {
+        netEaseSpellingLines("[00:09.000]Dime que sí voy\n[00:14.00]Si vienes a casa", "Dime que si voy")
+        assertEquals("Dime que sí voy", words(song))
+        netEaseSpellingLines("[00:08.999]Dime que sí voy\n[00:14.00]Si vienes a casa", "Dime que si voy")
+        assertEquals("Dime que si voy", words(song))
+    }
+
+    @Test
+    fun netEaseDoesNotBreakATieBetweenEquallyNearLines() {
+        netEaseSpellingLines("[00:09.50]Dime que sí voy\n[00:10.50]Dime que si no voy", "Dime que si voy")
+        assertEquals("Dime que si voy", words(song))
+        netEaseSpellingLines("[00:09.50]Dime que si no voy\n[00:10.50]Dime que sí voy", "Dime que si voy")
+        assertEquals("Dime que si voy", words(song))
+        // A tie at one time does not rule out a different line that's closer.
+        netEaseSpellingLines(
+            "[00:09.80]Dime que si voy\n[00:09.80]Dime que sí voy\n[00:10.05]Dime que sí voy ahora",
+            "Dime que si voy"
+        )
+        assertEquals("Dime que sí voy", words(song))
+    }
+
+    @Test
+    fun netEaseUsesTheNearestCompatibleLine() {
+        netEaseSpellingLines(
+            "[00:09.10]Dime que sí voy\n[00:10.00]Todos vamos detrás de la puerta\n" +
+                "[00:10.40]Dime que si no voy\n[00:10.80]Dime que sí voy",
+            "Dime que si voy"
+        )
+        assertEquals("Dime que si voy", words(song))
+    }
+
+    @Test
+    fun netEaseUsesTheSongWideRuleWhenItsLineCopyHasNoTimes() {
+        netEaseSpellingLines("Dime que sí voy\nDime que si voy\nVen aquí", "Dime que si voy", "Dime que si voy", "Ven aqui")
+        assertEquals("Dime que si voy\nDime que si voy\nVen aquí", words(song))
+    }
+
+    @Test
+    fun netEaseUsesThePairedLineWhenOnlyTheTimedCopyHasAnExtraWord() {
+        netEaseSpellingLines(
+            "[00:10.00]Seguro canta que sí voy hoy\n[00:14.00]Dime si voy",
+            "Seguro canta que si voy hoy", "Dime que si voy"
+        )
+        assertEquals("Seguro canta que sí voy hoy\nDime que si voy", words(song))
+    }
+
+    @Test
+    fun netEaseDoesNotPairALineWhenSkippingOneWordStillLeavesADifference() {
+        netEaseSpellingLines(
+            "[00:10.00]Ahora dime sí voy mañana\n[00:14.00]Si vienes te espero",
+            "Dime si voy ahora"
+        )
+        assertEquals("Dime si voy ahora", words(song))
+    }
+
+    @Test
+    fun netEaseRestoresAnAccentAfterAnExtraWordInTheTimedLine() {
+        val lrc = "[00:10.00]Dime sí voy\n[00:14.00]Si vienes ahora"
+        netEaseSpellingLines(lrc, "Dime ahora si voy")
+        assertEquals("Dime ahora sí voy", words(song))
+        netEaseSpellingLines(lrc, "Dime ahora si salgo")
+        assertEquals("Dime ahora si salgo", words(song))
+    }
+
+    @Test
+    fun netEasePairsEqualLengthLinesOnlyWhenEnoughOtherWordsMatch() {
+        val lrc = "[00:10.00]Dime que sí voy ahora\n[00:14.00]Si vienes te espero"
+        // The first word differs, but the rest of the line agrees.
+        netEaseSpellingLines(lrc, "Cuenta que si voy ahora")
+        assertEquals("Cuenta que sí voy ahora", words(song))
+        netEaseSpellingLines(lrc, "Cuenta que si vuelvo ahora")
+        assertEquals("Cuenta que si vuelvo ahora", words(song))
+        // With a different word in a three-word line, only two words agree.
+        netEaseSpellingLines("[00:10.00]Dime sí voy\n[00:14.00]Si vienes ahora", "Cuenta si voy")
+        assertEquals("Cuenta si voy", words(song))
+    }
+
+    @Test
+    fun netEaseDoesNotPairALineWhenItCannotPlaceTheMissingWord() {
+        netEaseSpellingLines("[00:10.00]Digo que sí si voy ahora", "Digo que si voy ahora")
+        assertEquals("Digo que si voy ahora", words(song))
+    }
+
+    @Test
+    fun netEasePairsTheLineWhenAWordNextToTheAccentDiffers() {
+        netEaseSpellingLines("[00:10.00]Seguro canta que sí voy hoy\n[00:14.00]Dime que si salgo", "Dime que si voy")
+        assertEquals("Dime que si voy", words(song))
+        // The word at the mismatch cannot supply a spelling. The song-wide rule still can.
+        netEaseSpellingLines("[00:10.00]Dime que salgo hoy\n[00:14.00]Mañana voy aquí", "Dime que aqui hoy")
+        assertEquals("Dime que aquí hoy", words(song))
+    }
+
+    @Test
+    fun netEasePrefersTheNearestLineEvenWhenAnotherMatchesExactly() {
+        netEaseSpellingLines(
+            "[00:10.00]Dime que si no voy ahora\n[00:14.00]Dime que sí voy ahora\n[00:18.00]Dice que si voy ahora",
+            "Dime que si voy ahora"
+        )
+        assertEquals("Dime que si voy ahora", words(song))
+    }
+
+    @Test
+    fun netEaseDoesNotUseAMatchAtADifferentTime() {
+        netEaseSpellingLines(
+            "[00:10.00]Nada cambia por la noche\n[00:14.00]Dime sí voy\n[00:18.00]Hoy dime si voy otra vez",
+            "Dime si voy", "Nada cambia por la noche", "Hoy dime si voy otra vez"
+        )
+        assertEquals("Dime si voy\nNada cambia por la noche\nHoy dime si voy otra vez", words(song))
+        netEaseSpellingLines("[00:10.00]Si voy\n[00:14.00]Dime sí voy", "Dime si voy", "Si voy")
+        assertEquals("Dime si voy\nSi voy", words(song))
+    }
+
+    @Test
+    fun netEaseLeavesTheTimedWordsAloneIfEitherCopyHasTooManyWords() {
+        val fill = "la ".repeat(2_046)
+        val timed = "[10000,3000](10000,600,0)Ven (10600,600,0)aqui"
+        netEaseLostAccents(timed, "[00:10.00] ${fill}Ven aquí")
+        assertEquals("Ven aquí", words(song))
+        netEaseLostAccents(timed, "[00:10.00] ${fill}Ven aquí hoy")
+        assertEquals("Ven aqui", words(song))
+
+        // These words are in one stamped piece, so the limit counts words, not stamps.
+        netEaseLostAccents("[10000,3000](10000,600,0)${fill}Ven aqui hoy", "[00:10.00]Ven aquí")
+        assertEquals("${fill}Ven aqui hoy", words(song))
+    }
+
+    @Test
+    fun netEaseDoesNotGuessWhichAccentToUseWithoutATimedMatch() {
+        // Neither word has a paired line. One can also be plain, and the other has two accented spellings.
+        netEaseSpellingLines(
+            "[00:10.00]Là monte la voile\n[00:14.00]Près du côté, écoute\n[00:18.00]Il est coté",
+            "En bas la cote"
+        )
+        assertEquals("En bas la cote", words(song))
+    }
+
+    @Test
+    fun netEaseDoesNotUseNeighboringWordsAloneWhenLinesDiffer() {
+        // The words beside "si" match a different line. No compatible line is close in time.
+        netEaseSpellingLines(
+            "[00:10.00]Dime que si no vas\n[00:14.00]Canto digo que sí voy hoy\n[00:18.00]Quizá si voy hoy",
+            "Dime que si voy hoy"
+        )
+        assertEquals("Dime que si voy hoy", words(song))
+    }
+
     @Test
     fun wordsNetEaseTimesWordByWordAreSpelledAsItsLinesSpellThem() {
         netEaseLostAccents()
@@ -1838,8 +2243,7 @@ class LyricsFinderTest {
             listOf(TimedWord(10_000, "Aquí "), TimedWord(10_600, "estoy, "), TimedWord(11_200, "niño")),
             found.lines.first().words
         )
-        // "si" stays, as the song sings "Si" too; "esta" stays, as it can be "está" or "ésta".
-        assertEquals("Aquí estoy, niño\nLa canción, MAMÁ\nSi me ves, si\nEsta o esta", found.words)
+        assertEquals("Aquí estoy, niño\nLa canción, MAMÁ\nSi me ves, sí\nEstá o ésta", found.words)
         assertEquals(found.words, found.lines.joinToString("\n") { it.text })
         assertEquals(listOf(10_000L, 14_000L, 18_000L, 22_000L), found.lines.map { it.timeMs })
 
@@ -3206,6 +3610,25 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun wordsKeptWithALengthOfNothingHaveNoLengthAndFitAnyTake() {
+        val song = MusicMetadata("Kept", "Band", lengthMs = 200_000)
+        fun kept(length: Long): Lyrics.Found {
+            val cache = LookupCache(File.createTempFile("lyrics", ".json").apply { delete() }, Dispatchers.Unconfined)
+            val json = JSONObject().put("words", "One").put("length", length).put("source", LyricsFinder.LRCLIB).put("lines", JSONArray().put(JSONArray().put(10_000).put("One")))
+            runBlocking { cache.put("${LyricsFinder.cacheVersion(song)}\u0000${RecordingKey.of(song)}", json.toString()) }
+            return runBlocking { LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache).firstLook(song) }.lyrics as Lyrics.Found
+        }
+        // A length of 0 says nothing: the words aren't said to be timed for another take of the song.
+        val none = kept(0)
+        assertNull(none.lengthMs)
+        assertTrue(none.timedFor(song.lengthMs))
+        // Any real length is kept, and tells.
+        val short = kept(1)
+        assertEquals(1L, short.lengthMs)
+        assertFalse(short.timedFor(song.lengthMs))
+    }
+
+    @Test
     fun theWordsComeFirstAndTheirBetterTimesAfterAndAreKeptSo() {
         val copies = arrayOf(
             lasting(answer("Asphalt Lady", "Sugiyama Kiyotaka & Omega Tribe", "", synced = romaji), 309.0),
@@ -3473,6 +3896,58 @@ class LyricsFinderTest {
         assertEquals(listOf(14_200L, 14_640L, 15_080L, 15_520L, 15_960L), lines[1].words.map { it.timeMs })
         assertEquals(16_400L, lines[1].endMs)
         assertEquals(listOf(18_200L, 18_600L, 19_000L, 19_400L, 19_800L), lines[2].words.map { it.timeMs })
+    }
+
+    @Test
+    fun timingSetByHandOnLinesPutBackWhereAnotherSheetHasThemHoldsForTheirWordsOnly() {
+        val prefs = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("rushed-sync-test", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val points = listOf(SyncPoint(10_200, 11_000))
+        // Unhurried, NetEase's own times: other words at them take what was set by hand.
+        rushedSheets(evenSheet(), netEaseSheet())
+        val own = found(rushedSong) as Lyrics.Found
+        assertTrue(own.timesItsOwn)
+        LyricsSyncStore(prefs).save(rushedSong, own.lines, points, byHand = true, ownTimes = own.timesItsOwn)
+        assertEquals(points, LyricsSyncStore(prefs).load(rushedSong, own.lines.map { it.copy(text = it.text.uppercase()) }, ownTimes = true))
+        // Rushed lines put back where LRCLIB's sheet has them: those times are LRCLIB's, still said to be NetEase's words.
+        rushedSheets(evenSheet(), netEaseSheet(rushed = arrayOf(Triple(0, 15_000L, 160L), Triple(1, 15_900L, 100L))))
+        val rushed = found(rushedSong) as Lyrics.Found
+        assertEquals(LyricsFinder.NETEASE, rushed.source)
+        assertFalse(rushed.timesItsOwn)
+        LyricsSyncStore(prefs).save(rushedSong, rushed.lines, points, byHand = true, ownTimes = rushed.timesItsOwn)
+        assertEquals(points, LyricsSyncStore(prefs).load(rushedSong, rushed.lines, ownTimes = rushed.timesItsOwn))
+        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs).load(rushedSong, rushed.lines.map { it.copy(text = it.text.uppercase()) }, ownTimes = true))
+    }
+
+    @Test
+    fun linesPutBackWhereAnotherSheetHasThemAreStillBorrowedWhenReadBackFromTheCache() {
+        rushedSheets(evenSheet(), netEaseSheet(rushed = arrayOf(Triple(0, 15_000L, 160L), Triple(1, 15_900L, 100L))))
+        val file = File.createTempFile("lyrics", ".json").apply { delete() }
+        val found = runBlocking { LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = LookupCache(file, Dispatchers.Unconfined)).lyricsOf(rushedSong) } as Lyrics.Found
+        assertTrue(found.timesBorrowed)
+        // After a restart, read back from the cache with nothing asked: NetEase's words, with times its own source doesn't say were borrowed.
+        val asked = fake.requestedUrls.size
+        val kept = runBlocking { LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = LookupCache(file, Dispatchers.Unconfined)).firstLook(rushedSong) }
+        assertEquals(asked, fake.requestedUrls.size)
+        assertEquals(LyricsFinder.FirstLook(found, final = true), kept)
+        val read = kept.lyrics as Lyrics.Found
+        assertEquals(LyricsFinder.NETEASE, read.source)
+        assertFalse(read.timesItsOwn)
+    }
+
+    @Test
+    fun aCopyLastingLessThanAMillisecondHasNoLength() {
+        val song = MusicMetadata("Blink", "Band")
+        fun lengthOf(seconds: Double): Long? {
+            fake.handler = { request ->
+                if (request.url.host == "lrclib.net") FakeSpotify.html(request, "[${lasting(answer("Blink", "Band", "", synced = "[00:01.00]One\n[00:02.00]Two"), seconds)}]")
+                else FakeSpotify.html(request, """{"results":[]}""")
+            }
+            return (found(song) as Lyrics.Found).lengthMs
+        }
+        // Under a millisecond is no length at all, not one its lines go past.
+        assertNull(lengthOf(0.0004))
+        assertEquals(200_000L, lengthOf(200.0))
     }
 
     @Test
