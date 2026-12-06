@@ -200,6 +200,23 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun anAppleNameExcusesOnlyTheTakeItSays() {
+        // Like the live album above: Apple naming the song "Song (Live)" says it may be a live take, never a karaoke one.
+        fun find(row: String, apple: String, song: MusicMetadata = MusicMetadata("Song (Live)", "Artist", lengthMs = 90_000)): String? {
+            namesAndTabs(songs = listOf(row), apple = mapOf("US" to appleSong(apple, "Artist", 90_000, album = "Album")))
+            return runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, song) }
+        }
+        fun url(id: String) = "https://music.youtube.com/watch?v=$id"
+        val karaoke = youTubeMusicRow("ソング (カラオケ)", "Artist • ソング • 1:30", videoId = "karaoke0000")
+        val live = youTubeMusicRow("ソング (ライブ)", "Artist • ソング • 1:30", videoId = "live0000000")
+        assertNull(find(karaoke, "Song (Live)"))
+        // A name that says karaoke excuses the karaoke row, and one that says live, in a tag or after a colon, the live row.
+        assertEquals(url("karaoke0000"), find(karaoke, "Song (カラオケ)", song = MusicMetadata("Song (カラオケ)", "Artist", lengthMs = 90_000)))
+        assertEquals(url("live0000000"), find(live, "Song (Live)"))
+        assertEquals(url("live0000000"), find(live, "Song: Live", song = MusicMetadata("Song: Live", "Artist", lengthMs = 90_000)))
+    }
+
+    @Test
     fun severalAppleRecordingsKeepSameNamedStudioAndLiveRowsAmbiguous() = runBlocking {
         val song = MusicMetadata("Song", "アーティスト", lengthMs = 90_000)
         val studio = youTubeMusicRow("別名", "アーティスト • Studio • 1:30", videoId = "studio00000")

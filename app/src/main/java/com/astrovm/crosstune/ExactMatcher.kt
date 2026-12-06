@@ -2568,15 +2568,19 @@ internal class ExactMatcher(
 
     /**
      * [row] says it's a live, karaoke or other take, by a tag or by the live album it's on, and nothing says the song is that
-     * take: not its names, nor the albums Apple has it on. A live take may be as long as the studio's, a karaoke one always is,
+     * take: not its names, nor the albums Apple has it on. A name or an album that says live excuses a live row, never a
+     * karaoke one (Issue #1447). A live take may be as long as the studio's, a karaoke one always is,
      * so its length shows nothing; but where Apple knows recordings of different lengths, a live row may be one of them.
      */
     private fun isAnotherTake(row: Row, names: Names): Boolean {
         val album = row.details.getOrNull(1).orEmpty()
         val take = Takes.saysAnotherTake(row.name, names.artists + row.details.first()) ?: Takes.Take.LIVE.takeIf { liveAlbum(album) } ?: return false
-        if (take in names.takesOnAlbum || names.titles.any(::saysTake)) return false
+        if (take in names.takesOnAlbum || names.titles.any { take in takesNamed(it) }) return false
         return take == Takes.Take.OTHER || !names.severalRecordings
     }
+
+    /** The takes [title] says the song is: live by a tag or a note, as "Song: Live" is, and another by a tag. */
+    private fun takesNamed(title: String): Set<Takes.Take> = setOfNotNull(Takes.Take.LIVE.takeIf { saysLive(title) }, Takes.saysAnotherTake(title))
 
     /** A title with a tag, or a word, that says it's a take of the song and not the song itself, in any script. */
     private fun saysTake(title: String): Boolean =
