@@ -1017,8 +1017,9 @@ internal class ExactMatcher(
     private fun isOnArtistsOwnPage(metadata: MusicMetadata, pageUrl: String): Boolean {
         val host = SongNames.normalize(pageUrl.toHttpUrlOrNull()?.host?.removeSuffix(".bandcamp.com").orEmpty())
         if (host.isEmpty()) return false
-        // Without an artist there is nothing to check the page against, so leave it to the search.
-        return SongNames.artistNames(metadata.artist).any { name ->
+        // Without an artist there is nothing to check the page against, so leave it to the search. The whole credit counts
+        // too, as [SongNames.artists] has it: "Lena&Linus" and "AC/DC" are on pages named for all of it.
+        return (SongNames.artistNames(metadata.artist) + metadata.artist).any { name ->
             // "The" only counts as an article when it is a word of its own: not in "Thelonious".
             listOf(name, SongNames.withoutArticle(name)).map(SongNames::normalize).any { candidate ->
                 candidate.isNotEmpty() && pageSuffixes.any { suffix -> host == candidate + suffix }

@@ -913,6 +913,22 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun bandcampPageNamedForTheWholeCreditIsTheArtistsOwn() {
+        // Issue #1474: a name written with "&" or "/" is on a page named for all of it, as each of its names may be.
+        fun page(host: String, band: String) =
+            """{"auto":{"results":[{"type":"t","name":"Song","band_name":"$band","item_url_root":"https://$host.bandcamp.com","item_url_path":"https://$host.bandcamp.com/track/song"}]}}"""
+        respond(page("lenalinus", "Lena&Linus"))
+        assertEquals("https://lenalinus.bandcamp.com/track/song", runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "Lena&Linus")) })
+        respond(page("acdc", "AC/DC"))
+        assertEquals("https://acdc.bandcamp.com/track/song", runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "AC/DC")) })
+        respond(page("linus", "Linus"))
+        assertEquals("https://linus.bandcamp.com/track/song", runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "Lena&Linus")) })
+        // A page named for more than the credit is still someone else's.
+        respond(page("lenalinusfans", "Lena&Linus"))
+        assertNull(runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "Lena&Linus")) })
+    }
+
+    @Test
     fun bandcampIgnoresUploadsCreditedToTheArtistFromSomeoneElsesPage() {
         respond(
             """{"auto":{"results":[
