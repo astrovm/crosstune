@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,8 +34,8 @@ class BarEndFadeTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    /** How red the left and the right edges of a red strip come out with [ends] faded, laid out as [direction] reads. */
-    private fun edges(ends: BarEnds, direction: LayoutDirection): Pair<Int, Int> {
+    /** How red a red strip comes out, pixel by pixel across its middle, with [ends] faded, laid out as [direction] reads. */
+    private fun across(ends: BarEnds, direction: LayoutDirection): List<Int> {
         composeRule.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
                 Box(Modifier.background(Color.White).testTag("strip")) {
@@ -45,14 +46,22 @@ class BarEndFadeTest {
         val image = composeRule.onNodeWithTag("strip").captureToImage().asAndroidBitmap()
         val y = image.height / 2
         // Red is how far from white it is in green: none at white, all of it at red.
-        fun red(x: Int) = 255 - AndroidColor.green(image.getPixel(x, y))
-        return red(0) to red(image.width - 1)
+        return (0 until image.width).map { 255 - AndroidColor.green(image.getPixel(it, y)) }
     }
 
     private fun assertEdges(ends: BarEnds, direction: LayoutDirection, leftFaded: Boolean, rightFaded: Boolean) {
-        val (left, right) = edges(ends, direction)
-        assertEquals("the left edge of $ends in $direction is faded: red $left", leftFaded, left < FADED)
-        assertEquals("the right edge of $ends in $direction is faded: red $right", rightFaded, right < FADED)
+        val red = across(ends, direction)
+        val fade = (20 * composeRule.density.density).toInt()
+        // From the left edge in, and from the right edge in: at the edge, halfway across the fade, and just past it.
+        val sides = mapOf("left" to (leftFaded to { inward: Int -> red[inward] }), "right" to (rightFaded to { inward: Int -> red[red.size - 1 - inward] }))
+        for ((side, faded) in sides) {
+            val (fades, at) = faded
+            assertEquals("the $side edge of $ends in $direction is faded: red ${at(0)}", fades, at(0) < FADED)
+            if (fades) {
+                assertTrue("halfway across the $side fade of $ends in $direction, red is ${at(fade / 2)}", at(fade / 2) in HALF)
+                assertTrue("just past the $side fade of $ends in $direction, red is ${at(fade + 1)}", at(fade + 1) > WHOLE)
+            }
+        }
     }
 
     @Test
@@ -76,5 +85,11 @@ class BarEndFadeTest {
     private companion object {
         /** Under a tenth of red is faded out. */
         const val FADED = 26
+
+        /** About half of red, halfway across a fade. */
+        val HALF = 64..192
+
+        /** Nearly all of red, past one. */
+        const val WHOLE = 229
     }
 }
