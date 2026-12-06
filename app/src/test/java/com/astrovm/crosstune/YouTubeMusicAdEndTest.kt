@@ -189,6 +189,64 @@ class YouTubeMusicAdEndTest {
     }
 
     @Test
+    fun anIdTakenForAWaitIsntTakenForTheNext() {
+        val history = YouTubeMusicAdEnd()
+        history.heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)
+        history.heard(item(40_000).copy(queueId = null), PlaybackClock(0, 30_000), 30_000, 30_000)
+        history.heard(item(40_000).copy(queueId = null), PlaybackClock(0, 30_500), 30_500, 30_500)
+        assertEquals(item(20_000), history.expire(30_000 + AD_END_MS))
+        assertEquals(item(20_000).copy(queueId = null), history.idlessAdEnd(100_000))
+    }
+
+    @Test
+    fun aPauseInNoQueueItemKeepsNoIdForALaterAdEnd() {
+        val history = YouTubeMusicAdEnd()
+        history.heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(item(20_000).copy(queueId = null), PlaybackClock(1_000, 11_000), 11_000, 11_000)
+        history.heard(item(20_000).copy(queueId = null), null, 12_000, 12_000)
+        assertEquals(item(20_000).copy(queueId = null), history.idlessAdEnd(50_000))
+    }
+
+    @Test
+    fun aLengthCorrectedInNoQueueItemKeepsNoIdForALaterAdEnd() {
+        val history = YouTubeMusicAdEnd()
+        history.heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(item(20_000).copy(queueId = null), PlaybackClock(1_000, 11_000), 11_000, 11_000)
+        assertNull(history.heard(item(30_000).copy(queueId = null), PlaybackClock(1_100, 11_100), 11_100, 11_100))
+        assertEquals(item(20_000).copy(queueId = null), history.idlessAdEnd(50_000))
+    }
+
+    @Test
+    fun aStopOrANewQueueKeepsNoIdForALaterAdEnd() {
+        // The review of PR #1470: stopped in no item, its next ad and song say no item at all, as main took them.
+        val history = YouTubeMusicAdEnd()
+        history.heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
+        history.heard(item(20_000).copy(queueId = null), null, 11_000, 11_000)
+        history.queueGone()
+        assertEquals(item(20_000).copy(queueId = null), history.idlessAdEnd(50_000))
+    }
+
+    @Test
+    fun aNewQueueThatUsesTheSongsIdAgainDoesNotEndItsAd() {
+        // The review of PR #1470: another recording with the same name, in a new queue that uses item 451 again.
+        val history = pendingRestart()
+        history.queueGone()
+        assertNull(history.heard(item(40_000).copy(queueId = null), PlaybackClock(0, 30_250), 30_250, 30_250))
+        assertFalse(history.waitsFor(item(40_000)))
+        assertNull(history.heard(item(40_000), PlaybackClock(0, 30_500), 30_500, 30_500))
+        assertNull(history.expire(30_000 + AD_END_MS))
+    }
+
+    @Test
+    fun anotherSongInNoQueueItemTakesNoIdFromTheSongBefore() {
+        // The review of PR #1470: song A was on item 451; song B, in no item throughout, ends its own ad.
+        val history = YouTubeMusicAdEnd()
+        history.heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
+        assertEquals(YouTubeMusicAdEnd.Item("Other title", "Same artist", 20_000, null), history.idlessAdEnd(20_000, "Other title"))
+    }
+
+    @Test
     fun aQueueThatNeverSaysAnItemStillStartsTheSongAfterItsAd() {
         val history = YouTubeMusicAdEnd()
         val old = item(20_000).copy(queueId = null)
@@ -255,6 +313,15 @@ class YouTubeMusicAdEndTest {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)
         heard(item(40_000), PlaybackClock(0, 30_000), 30_000, 30_000)
+    }
+
+    /** An ad and then the song, said in no item of a queue from [at] on: what the song's start returns. */
+    private fun YouTubeMusicAdEnd.idlessAdEnd(at: Long, title: String = "Same title"): YouTubeMusicAdEnd.Item? {
+        val ad = YouTubeMusicAdEnd.Item(title, "Same artist", 20_000, null)
+        heard(ad, PlaybackClock(0, at), at, at)
+        heard(ad, PlaybackClock(0, at + 20_000), at + 20_000, at + 20_000)
+        assertNull(heard(ad.copy(length = 40_000), PlaybackClock(0, at + 20_000), at + 20_000, at + 20_000))
+        return heard(ad.copy(length = 40_000), PlaybackClock(0, at + 20_500), at + 20_500, at + 20_500)
     }
 
     private fun item(length: Long, id: Long = 451) = YouTubeMusicAdEnd.Item("Same title", "Same artist", length, id)

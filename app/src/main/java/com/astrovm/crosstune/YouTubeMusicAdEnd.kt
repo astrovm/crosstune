@@ -15,7 +15,8 @@ internal class YouTubeMusicAdEnd {
                 (queueId == other.queueId || queueId == null || other.queueId == null)
     }
 
-    private data class Report(val item: Item, val clock: PlaybackClock?)
+    /** What was heard, with the queue ID [said] as told: [item] may take the last known one where none was. */
+    private data class Report(val item: Item, val clock: PlaybackClock?, val said: Long?)
     private data class Reset(val at: Long, val clock: PlaybackClock)
 
     /** [started] once the song may have started in no item of its queue, where its own item can't say so. */
@@ -34,9 +35,25 @@ internal class YouTubeMusicAdEnd {
 
     fun waitsFor(item: Item): Boolean = sawReset && end?.next == identified(item)
 
-    /** An unknown queue ID does not erase the last known ID for the same title and artist. */
-    private fun identified(item: Item): Item =
-        if (item.queueId == null) item.copy(queueId = last?.item?.takeIf { it.sameTrack(item) }?.queueId) else item
+    /**
+     * An unknown queue ID does not erase the last known one. Another song's is never kept: heard, it ends the wait, and
+     * the ID with it; asked of a wait, it isn't the song waited for.
+     */
+    private fun identified(item: Item): Item = if (item.queueId == null) item.copy(queueId = last?.item?.queueId) else item
+
+    /**
+     * Ends the wait. An ID taken in place of none told is the wait's alone: it would name an item the queue may
+     * no longer have by the next.
+     */
+    private fun close() {
+        end = null
+        last = last?.let { it.copy(item = it.item.copy(queueId = it.said)) }
+    }
+
+    /** It stopped, or its queue was replaced: no ID told before names what it plays next. */
+    fun queueGone() {
+        last = last?.let { it.copy(item = it.item.copy(queueId = null), said = null) }
+    }
 
     /**
      * Records the current getter, including on a late callback. [clock] is null for a pause or
@@ -46,10 +63,10 @@ internal class YouTubeMusicAdEnd {
     fun heard(item: Item, clock: PlaybackClock?, at: Long, elapsed: Long): Item? {
         val previous = last?.takeIf { it.item.sameTrack(item) }
         val identified = identified(item)
-        last = Report(identified, clock)
+        last = Report(identified, clock, item.queueId)
         if (previous == null || clock == null) {
             reset = null
-            end = null
+            close()
             return null
         }
 
@@ -58,7 +75,8 @@ internal class YouTubeMusicAdEnd {
             ?.let { clock.takeIf { it.nearStart(elapsed) } }
         if (previous.item.length != item.length) {
             reset = null
-            end = beginEnd(previous, identified, clock, priorReset?.clock ?: nearEndReset, at, elapsed)
+            val opened = beginEnd(previous, identified, clock, priorReset?.clock ?: nearEndReset, at, elapsed)
+            if (opened == null) close() else end = opened
         } else {
             reset = priorReset ?: nearEndReset?.let { Reset(at, it) }
         }
@@ -69,7 +87,7 @@ internal class YouTubeMusicAdEnd {
     private fun advanceEnd(item: Item, clock: PlaybackClock, elapsed: Long, between: Boolean): Item? {
         val pending = end ?: return null
         if (pending.next != item || clock.start() >= pending.deadlineElapsed) {
-            end = null
+            close()
             return null
         }
         val first = pending.first
@@ -87,7 +105,7 @@ internal class YouTubeMusicAdEnd {
                 end = pending.copy(started = true)
                 return null
             }
-            end = null
+            close()
             return pending.old
         }
         return null
@@ -96,7 +114,7 @@ internal class YouTubeMusicAdEnd {
     /** Ends a wait over by [at]. If the song started in no item of its queue meanwhile, that was its start: returns the old item. */
     fun expire(at: Long): Item? {
         val pending = end?.takeIf { at - it.at >= AD_END_MS } ?: return null
-        end = null
+        close()
         return pending.old.takeIf { pending.started }
     }
 

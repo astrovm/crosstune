@@ -2231,6 +2231,50 @@ class PlaybackTest {
     }
 
     @Test
+    fun aStopInNoQueueItemLeavesTheNextAdEndWithNoItemToWaitFor() = stoppingLeavesTheNextAdEndWithNoItemToWaitFor(MediaSession.QueueItem.UNKNOWN_ID.toLong())
+
+    @Test
+    fun aStopOnItsItemLeavesTheNextAdEndWithNoItemToWaitFor() = stoppingLeavesTheNextAdEndWithNoItemToWaitFor(26)
+
+    /** Stopped on [item], then played again in no item of a queue, its ad and then the song are taken as main took them. */
+    private fun stoppingLeavesTheNextAdEndWithNoItemToWaitFor(item: Long) {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW - 20_000, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 26)
+        music.isAt(PlaybackState.STATE_STOPPED, NOW + 1_000, item, position = 1_000)
+        val at = NOW + 10_000
+        music.isAt(PlaybackState.STATE_PLAYING, at, MediaSession.QueueItem.UNKNOWN_ID.toLong())
+        music.isAt(PlaybackState.STATE_PLAYING, at + 20_000, MediaSession.QueueItem.UNKNOWN_ID.toLong())
+        music.says("Faded", "Alan Walker", 40_000)
+        music.isAt(PlaybackState.STATE_PLAYING, at + 20_500, MediaSession.QueueItem.UNKNOWN_ID.toLong())
+        assertEquals(at + 20_500, seen.now().clock.startedAt())
+    }
+
+    @Test
+    fun aReplacedQueueThatUsesTheSameItemAgainDoesNotEndTheAd() =
+        replacingTheQueueDoesNotEndTheAd { it.onQueueChanged(mutableListOf(MediaSession.QueueItem(MediaDescription.Builder().setTitle("Faded").build(), 26))) }
+
+    @Test
+    fun aRenamedQueueThatUsesTheSameItemAgainDoesNotEndTheAd() = replacingTheQueueDoesNotEndTheAd { it.onQueueTitleChanged("Faded (Official Video)") }
+
+    private fun replacingTheQueueDoesNotEndTheAd(change: (MediaController.Callback) -> Unit) {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW - 20_000, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 26)
+        music.says("Faded", "Alan Walker", 40_000)
+        // Another recording of the song in a new queue, which uses its item's ID again.
+        shadowOf(music).callbacks.toList().forEach(change)
+        shadowOf(Looper.getMainLooper()).idle()
+        music.isAt(PlaybackState.STATE_PLAYING, NOW + 250, MediaSession.QueueItem.UNKNOWN_ID.toLong())
+        music.isAt(PlaybackState.STATE_PLAYING, NOW + 500, 26)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS))
+        // Never taken for the song's start after its ad: the follower's clock isn't begun again.
+        assertEquals(NOW, seen.now().clock.startedAt())
+    }
+
+    @Test
     fun threeAdEndsRetimingAFollowerThatMissesEachLength() {
         allow()
         val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW, item = 26)

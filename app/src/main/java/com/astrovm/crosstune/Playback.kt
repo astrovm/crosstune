@@ -527,7 +527,13 @@ internal class MediaSessionPlayback(
         val history = adEnds[sessionToken] ?: return
         val clock = state?.adClock()
         val old = history.heard(adItem(metadata, state), clock, SystemClock.uptimeMillis(), now())
+        if (state?.state == PlaybackState.STATE_STOPPED) history.queueGone()
         adEnded(old ?: return, clock)
+    }
+
+    /** Its queue was replaced: an item's ID may be used again for another. */
+    private fun MediaController.queueReplaced() {
+        synchronized(queueWatchers) { adEnds[sessionToken]?.queueGone() }
     }
 
     /** The song after its ad, once the ad's [old] item has ended, starts again on [clock]. */
@@ -788,6 +794,8 @@ internal class MediaSessionPlayback(
                         pick(watched)
                         scheduleQueueRefresh(watched, refreshQueue)
                     }
+                    override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) = controller.queueReplaced()
+                    override fun onQueueTitleChanged(title: CharSequence?) = controller.queueReplaced()
                 }
                 controller.registerCallback(callback, handler)
                 watchQueue(controller)
