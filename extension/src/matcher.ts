@@ -345,7 +345,7 @@ interface ArtistCodes {
  * two Loves, is none. MusicBrainz busy, as it often is, or slower than [signal] allows, is none too, so TIDAL's search
  * opens, as it did before MusicBrainz was asked; TIDAL not answering is no answer.
  */
-async function linkedArtistOnTidal(metadata: Metadata, apis: Apis, signal: AbortSignal): Promise<number | undefined> {
+async function linkedArtistOnTidal(metadata: Metadata, apis: Apis, signal: AbortSignal, tidal: AbortSignal): Promise<number | undefined> {
   if (metadata.artistPages === undefined) return undefined;
   let isrcs: string[];
   try {
@@ -354,7 +354,7 @@ async function linkedArtistOnTidal(metadata: Metadata, apis: Apis, signal: Abort
     if (error instanceof Unreachable) return undefined;
     throw error;
   }
-  const answers = await Promise.allSettled(isrcs.slice(0, TIDAL_CODES).map((isrc) => namedOnTidal(metadata, isrc, apis)));
+  const answers = await Promise.allSettled(isrcs.slice(0, TIDAL_CODES).map((isrc) => namedOnTidal(metadata, isrc, apis, tidal)));
   const failures = answers.flatMap((answer) => (answer.status === "rejected" ? [answer.reason as unknown] : []));
   // A failure that isn't the network's or a service's is a bug, not an answer to pass over.
   const bug = failures.find((error) => !(error instanceof Unreachable));
@@ -367,8 +367,8 @@ async function linkedArtistOnTidal(metadata: Metadata, apis: Apis, signal: Abort
 }
 
 /** The ids of the artists of [metadata]'s name TIDAL credits on its copies of the recording [isrc], the most played copy's first. */
-async function namedOnTidal(metadata: Metadata, isrc: string, apis: Apis): Promise<number[]> {
-  const credited = mostPlayed(await apis.tidalTracksByIsrc(isrc)).flatMap((item) => objects(item["artists"]));
+async function namedOnTidal(metadata: Metadata, isrc: string, apis: Apis, signal: AbortSignal): Promise<number[]> {
+  const credited = mostPlayed(await apis.tidalTracksByIsrc(isrc, signal)).flatMap((item) => objects(item["artists"]));
   return [...new Set(credited.filter((artist) => matches(metadata, str(artist["name"]), "")).map((artist) => num(artist["id"])))];
 }
 
@@ -423,8 +423,9 @@ function likeliestArtist(artists: Obj[], sung: number | undefined): Obj | undefi
  * linkedArtistOnTidal, with MusicBrainz given up on past its share of [timeoutMs]. When Deezer's artist search can't back
  * its song search, failing or finding no one, the link and the songs are asked at once, and the link says first when it
  * names someone within LINK_FIRST_SHARE of the lookup's time, from its start, so the songs still have the rest to say
- * in; else the songs say, with TIDAL already asked, and the link only when they name no one. MusicBrainz is given up
- * on too once the lookup is [done]. Deezer failing is no answer only when the link doesn't settle it either.
+ * in; else the songs say, with TIDAL already asked, and the link only when they name no one. Each side's requests are
+ * given up once the lookup is [done], which is as soon as one side says, so the side not taken stops asking. Deezer
+ * failing is no answer only when the link doesn't settle it either.
  */
 async function findArtistOnTidal(metadata: Metadata, apis: Apis, done: AbortSignal, timeoutMs: number): Promise<string | undefined> {
   const linkFirstUntil = Date.now() + timeoutMs * LINK_FIRST_SHARE;
@@ -439,10 +440,10 @@ async function findArtistOnTidal(metadata: Metadata, apis: Apis, done: AbortSign
     });
   const codes = await kept(deezerArtistIsrcs(metadata, apis));
   let linked: Promise<number | undefined> | undefined;
-  const link = (): Promise<number | undefined> => (linked ??= kept(linkedArtistOnTidal(metadata, apis, musicBrainz)));
+  const link = (): Promise<number | undefined> => (linked ??= kept(linkedArtistOnTidal(metadata, apis, musicBrainz, done)));
   const unbacked = codes?.backed === false;
   if (unbacked) void link().catch(() => undefined);
-  const sung = kept(firstFound((codes?.isrcs ?? []).slice(0, TIDAL_CODES), async (isrc) => (await namedOnTidal(metadata, isrc, apis))[0]));
+  const sung = kept(firstFound((codes?.isrcs ?? []).slice(0, TIDAL_CODES), async (isrc) => (await namedOnTidal(metadata, isrc, apis, done))[0]));
   void sung.catch(() => undefined);
   const first = unbacked ? await within(link(), linkFirstUntil - Date.now()) : undefined;
   const found = first ?? (await sung) ?? (await link());

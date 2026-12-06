@@ -1053,6 +1053,15 @@ async function settled(): Promise<void> {
 /** Low's artist link, as the extension reads it. */
 const LOW: Metadata = { title: "Low", artist: "", type: "artist", artistPages: ["https://open.spotify.com/artist/0wz0jO9anccPzH04N7FLBH"] };
 
+/** Made up: MusicBrainz linking Low's Spotify page to the band, with the band's "Just Like Christmas" among their recordings. */
+const LOW_ON_MUSICBRAINZ: [string, Answered][] = (() => {
+  const band = { id: "f3f5b2a4-0000-4000-8000-000000000001", name: "Low" };
+  return [
+    ["https://musicbrainz.org/ws/2/url?", JSON.stringify({ relations: [{ type: "free streaming", ended: false, "target-type": "artist", artist: band }] })],
+    ["https://musicbrainz.org/ws/2/recording?", JSON.stringify({ recordings: [{ "artist-credit": [{ name: "Low", artist: band }], isrcs: ["USI4R0401462"] }] })],
+  ];
+})();
+
 test("a slow MusicBrainz leaves the song search's artist time to open, however long Deezer took", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   // A 5 s lookup: Deezer answers at 2.5 s, with only the band's song and an artist search finding no one, TIDAL 0.3 s
@@ -1083,6 +1092,55 @@ test("a slow MusicBrainz leaves the song search's artist time to open, however l
   }
   assert.deepEqual(found, { kind: "found", url: "https://tidal.com/browse/artist/19151" });
   assert.equal(Date.now(), 3_000);
+});
+
+test("the side not taken stops asking: TIDAL for the song once MusicBrainz says, and MusicBrainz or TIDAL for the link once the song says", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  // The other Low's song and an artist search finding no one; MusicBrainz names the band at once, TIDAL never answers for the song.
+  const theirs = held();
+  const linkWins = lowSearches(lowSongs(413552201), JSON.stringify({ data: [] }), [
+    ...LOW_ON_MUSICBRAINZ,
+    ["https://api.tidal.com/v1/tracks?isrc=USI4R0401462&", fixture("tidal-tracks-isrc-low-christmas.json")],
+    ["https://api.tidal.com/v1/tracks?isrc=", theirs.route],
+  ]);
+  const band = { kind: "found", url: "https://tidal.com/browse/artist/19151" };
+  assert.deepEqual(await lookFor("tidal", LOW, new Apis(linkWins.fetch, "US", async () => {}, new MusicBrainzTurn()), 5_000), band);
+  assert.ok(theirs.asked());
+  assert.equal(theirs.signal()?.aborted, true);
+  // The band's song, and MusicBrainz's recordings never coming: past MusicBrainz's three fifths the song says, and the
+  // recordings aren't waited on.
+  const recordings = held();
+  const songWins = lowSearches(lowSongs(4377), JSON.stringify({ data: [] }), [
+    ["https://musicbrainz.org/ws/2/recording?", recordings.route],
+    ...LOW_ON_MUSICBRAINZ,
+  ]);
+  let found: unknown;
+  void lookFor("tidal", LOW, new Apis(songWins.fetch, "US", async () => {}, new MusicBrainzTurn()), 5_000).then((match) => (found = match));
+  while (found === undefined && Date.now() < 5_000) {
+    await settled();
+    if (found === undefined) t.mock.timers.tick(100);
+  }
+  assert.deepEqual(found, band);
+  assert.ok(recordings.asked());
+  assert.equal(recordings.signal()?.aborted, true);
+  // The other Low's song, and MusicBrainz naming the band but TIDAL never answering for the band's song: past
+  // MusicBrainz's three fifths the song says, and the link's TIDAL request isn't waited on.
+  const bands = held();
+  const songWinsOverTidal = lowSearches(lowSongs(413552201), JSON.stringify({ data: [] }), [
+    ...LOW_ON_MUSICBRAINZ,
+    ["https://api.tidal.com/v1/tracks?isrc=USI4R0401462&", bands.route],
+    ["https://api.tidal.com/v1/tracks?isrc=", fixture("tidal-tracks-isrc-low-namesake-song.json")],
+  ]);
+  const start = Date.now();
+  found = undefined;
+  void lookFor("tidal", LOW, new Apis(songWinsOverTidal.fetch, "US", async () => {}, new MusicBrainzTurn()), 5_000).then((match) => (found = match));
+  while (found === undefined && Date.now() < start + 5_000) {
+    await settled();
+    if (found === undefined) t.mock.timers.tick(100);
+  }
+  assert.deepEqual(found, { kind: "found", url: "https://tidal.com/browse/artist/40977172" });
+  assert.ok(bands.asked());
+  assert.equal(bands.signal()?.aborted, true);
 });
 
 test("a busy MusicBrainz is left alone as long as it asks, or a while when it doesn't say", async () => {

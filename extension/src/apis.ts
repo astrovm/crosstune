@@ -209,8 +209,8 @@ export class Apis {
   }
 
   /** Busy, or down, it's no answer, and says nothing about whether it has the song. */
-  async getJson(url: string, headers?: Record<string, string>): Promise<unknown> {
-    const reply = await this.fetcher(url, headers === undefined ? undefined : { headers });
+  async getJson(url: string, headers?: Record<string, string>, signal?: AbortSignal): Promise<unknown> {
+    const reply = await this.fetcher(url, { ...(headers === undefined ? {} : { headers }), ...(signal === undefined ? {} : { signal }) });
     if (!reply.ok) throw new ServiceRefused(reply.status, new URL(reply.url).hostname);
     return parseJson(reply);
   }
@@ -290,14 +290,17 @@ export class Apis {
 
   // TIDAL, whose search answers only a signed-in user, but whose lookups by ISRC and barcode answer anyone
 
-  private async tidal(path: string, params: Record<string, string>): Promise<Obj[]> {
+  private async tidal(path: string, params: Record<string, string>, signal?: AbortSignal): Promise<Obj[]> {
     const asked = query({ ...params, countryCode: this.country.length === 2 ? this.country : "US" });
-    return objects(obj(await this.getJson(`${TIDAL_API}/${path}?${asked}`, { "x-tidal-token": TIDAL_TOKEN }))?.["items"]);
+    return objects(obj(await this.getJson(`${TIDAL_API}/${path}?${asked}`, { "x-tidal-token": TIDAL_TOKEN }, signal))?.["items"]);
   }
 
-  /** TIDAL's copies of the recording [isrc], one on each release it's on, the first 100 of them: TIDAL gives 10 unless asked. */
-  async tidalTracksByIsrc(isrc: string): Promise<Obj[]> {
-    return this.tidal("tracks", { isrc, limit: "100" });
+  /**
+   * TIDAL's copies of the recording [isrc], one on each release it's on, the first 100 of them: TIDAL gives 10 unless asked.
+   * The request is given up once [signal] says no one waits for it.
+   */
+  async tidalTracksByIsrc(isrc: string, signal?: AbortSignal): Promise<Obj[]> {
+    return this.tidal("tracks", { isrc, limit: "100" }, signal);
   }
 
   /** TIDAL's albums with the barcode [upc]. */
