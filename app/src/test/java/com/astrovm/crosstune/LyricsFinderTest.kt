@@ -3386,6 +3386,22 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun linesPutBackWhereAnotherSheetHasThemAreStillBorrowedWhenReadBackFromTheCache() {
+        rushedSheets(evenSheet(), netEaseSheet(rushed = arrayOf(Triple(0, 15_000L, 160L), Triple(1, 15_900L, 100L))))
+        val file = File.createTempFile("lyrics", ".json").apply { delete() }
+        val found = runBlocking { LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = LookupCache(file, Dispatchers.Unconfined)).lyricsOf(rushedSong) } as Lyrics.Found
+        assertTrue(found.timesBorrowed)
+        // After a restart, read back from the cache with nothing asked: NetEase's words, with times its own source doesn't say were borrowed.
+        val asked = fake.requestedUrls.size
+        val kept = runBlocking { LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = LookupCache(file, Dispatchers.Unconfined)).firstLook(rushedSong) }
+        assertEquals(asked, fake.requestedUrls.size)
+        assertEquals(LyricsFinder.FirstLook(found, final = true), kept)
+        val read = kept.lyrics as Lyrics.Found
+        assertEquals(LyricsFinder.NETEASE, read.source)
+        assertFalse(read.timesItsOwn)
+    }
+
+    @Test
     fun anotherTakesSheetPutsRushedLinesBackBySoMuchLess() {
         // All six seconds later: the take is another, and the rushed line still comes back, as far from the rest as that sheet has it.
         rushedSheets(evenSheet(), netEaseSheet(shiftMs = 6_000, rushed = arrayOf(Triple(0, 20_000L, 160L))))
