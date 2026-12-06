@@ -233,6 +233,39 @@ class ExactMatcherTest {
         }
     }
 
+    private fun studioBesideLive() = listOf(
+        youTubeMusicRow("歌", "Artist • Live at Budokan • 1:30", videoId = "budokan0000"), youTubeMusicRow("歌", "Artist • Hits • 1:30", videoId = "studio00000")
+    )
+
+    @Test
+    fun noAlbumOfApplesPicksTheStudioRowBesideALiveOne() = runBlocking {
+        // Apple has the song on two albums, so neither is its album, and Taiwan's store, which could name it, didn't answer:
+        // nothing proves the row off the live album is the song.
+        val title = "Song (Live from Budokan)"
+        val editions = appleSong(title, "Artist", 0, album = "Album") + "," + appleSong(title, "Artist", 0, id = 8, album = "Album 2")
+        namesAndTabs(songs = studioBesideLive(), apple = mapOf("US" to editions), elsewhere = mapOf("JP" to appleSong("歌", "Artist", 0, album = "Album")),
+            failing = setOf("TW"))
+        assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata(title, "Artist")))
+    }
+
+    @Test
+    fun aLiveAlbumOfApplesKeepsTheLiveRowOverTheStudioOne() = runBlocking {
+        // Apple's album for the song is a live one no row is on: the live row as long as it opens, not the studio row beside it.
+        val rows = listOf(
+            youTubeMusicRow("Song", "Artist • Live at Budokan • 1:30", videoId = "budokan0000"), youTubeMusicRow("Song", "Artist • Hits • 1:30", videoId = "studio00000")
+        )
+        namesAndTabs(songs = rows, apple = mapOf("US" to appleSong("Song", "Artist", 90_000, album = "Live in Tokyo")))
+        assertEquals("https://music.youtube.com/watch?v=budokan0000", matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Song", "Artist", lengthMs = 90_000)))
+    }
+
+    @Test
+    fun aStoreNamingTheLiveTakeKeepsTheStudioRowUnproved() = runBlocking {
+        // Taiwan's store names the song "歌 (ライブ)", a live take, and Hong Kong's didn't answer: the studio row isn't proved.
+        val stores = mapOf("JP" to appleSong("歌", "Artist", 0, album = "Album"), "TW" to appleSong("歌 (ライブ)", "Artist", 0, album = "Album"))
+        namesAndTabs(songs = studioBesideLive(), apple = mapOf("US" to appleSong("Song", "Artist", 0, album = "Album")), elsewhere = stores, failing = setOf("HK"))
+        assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Song", "Artist")))
+    }
+
     @Test
     fun severalAppleRecordingsKeepSameNamedStudioAndLiveRowsAmbiguous() = runBlocking {
         val song = MusicMetadata("Song", "アーティスト", lengthMs = 90_000)
