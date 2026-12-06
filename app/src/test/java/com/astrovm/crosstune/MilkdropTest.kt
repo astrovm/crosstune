@@ -311,8 +311,26 @@ class MilkdropTest {
         assertEquals("preset", before, open())
         assertNotNull(milkdropThumb(app.assets, name))
         assertEquals("still", before, open())
+        val files = (java.lang.management.ManagementFactory.getOperatingSystemMXBean() as com.sun.management.UnixOperatingSystemMXBean)
+        val filesOpen = files.openFileDescriptorCount
         assertNotNull(milkdropTextures(app))
         assertEquals("textures", before, open())
+        // And each file they're copied to, which holds a file of the process's own till it's closed.
+        assertEquals("copies", filesOpen, files.openFileDescriptorCount)
+    }
+
+    @Test
+    fun texturesThatCantBeCopiedOutLeaveNoAssetOpen() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        // A file where their folder goes: the first copy can't be made, even for a user who may write anywhere.
+        val folder = app.noBackupFilesDir
+        folder.deleteRecursively()
+        folder.writeText("in the way")
+        val count = android.content.res.AssetManager::class.java.getDeclaredField("mNumRefs").apply { isAccessible = true }
+        fun open() = (count.get(app.assets) as java.util.concurrent.atomic.AtomicInteger).get()
+        val before = open()
+        assertNull(milkdropTextures(app))
+        assertEquals(before, open())
     }
 
     @Test
