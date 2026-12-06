@@ -6667,6 +6667,31 @@ class PlaybackTest {
     }
 
     @Test
+    @Config(shadows = [CountedReads.Sessions::class])
+    fun aFollowerThatStoppedDoesntLetGoOfTheConnectionANewOneFollowsShuffleThrough() {
+        allow()
+        val looper = shadowOf(Looper.getMainLooper())
+        val players = mutableListOf<OwnPlayer>()
+        val modes = SessionModes(app) { _, give -> give(OwnPlayer(shuffles = true).also { players += it }) }
+        val playback = MediaSessionPlayback(app, now = { NOW }, modes = modes)
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = 1L shl 21)
+        shadowOf(sessions).addController(spotify)
+        val first = CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(MusicMetadata("Another song", song.artist)).collect {} }
+        looper.idle()
+        // An older list is told, and the follower it was told to stops before acting on it.
+        CountedReads.Sessions.listening.single().onActiveSessionsChanged(emptyList())
+        first.cancel()
+        val seen = mutableListOf<Following?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect { seen += it } }
+        looper.idle()
+        // The stopped follower's list lets go of nothing: the new follower still hears shuffle through its connection.
+        assertFalse(players.last().released)
+        players.last().shuffles = false
+        looper.idle()
+        assertEquals(false, seen.last()?.shuffle)
+    }
+
+    @Test
     fun anAppThatStopsAndStartsAgainKeepsOneConnectionForItsShuffleAndLetsGoOfTheOld() {
         allow()
         val players = mutableListOf<OwnPlayer>()
