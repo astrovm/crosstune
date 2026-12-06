@@ -2193,7 +2193,7 @@ class PlaybackTest {
     fun aStateHeardLongAfterItWasSaidStartsWhereItSays() {
         allow()
         // Asked where it is, this phone answers with what the app said, its time and all, as Robolectric's does. Its
-        // clock reads 359879: said at 359407, 1 s in, the state is heard 473 ms later.
+        // clock reads 359879: said at 359407, 1 s in, the state is heard 472 ms later.
         val music = youTubeMusic("Faded", "Alan Walker", 212_532, updated = 300_000, item = 26)
         val seen = followed(MusicMetadata("Faded", "Alan Walker"), playbackOn { 359_879 })
         music.isAt(PlaybackState.STATE_PLAYING, 359_407, 26, position = 1_000)
