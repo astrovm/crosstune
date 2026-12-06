@@ -4626,6 +4626,63 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aSongByAllOfTheCreditWithNoLinkSaysNothingOfItOnApple() {
+        // A song there's no link to can't open, so it can't rule out the one that can.
+        respond(
+            """{"results":[
+                {"trackName":"Song","artistName":"Ann","trackTimeMillis":180000,"trackViewUrl":"https://music.apple.com/ann"},
+                {"trackName":"Song","artistName":"Ann/Bea","trackTimeMillis":180000}
+            ]}"""
+        )
+        assertEquals("https://music.apple.com/ann", find(MusicService.APPLE_MUSIC, annAndBea))
+    }
+
+    @Test
+    fun aSongByAllOfTheCreditWithNoLinkSaysNothingOfItOnDeezer() {
+        respond(
+            """{"data":[{"title":"Song","link":"https://www.deezer.com/track/1","artist":{"name":"Ann"},"duration":180},
+                {"title":"Song","artist":{"name":"Ann/Bea"},"duration":180}]}"""
+        )
+        assertEquals("https://www.deezer.com/track/1", find(MusicService.DEEZER, annAndBea))
+    }
+
+    @Test
+    fun aSongByAllOfTheCreditWithNoLinkSaysNothingOfItOnSpotify() {
+        // Among the most played songs of the credit's first artist, which ListenBrainz doesn't know yet.
+        val ann = "1annAAAAAAAAAAAAAAAAAA"
+        fake.handler = { request ->
+            when (request.url.host) {
+                "labs.api.listenbrainz.org" -> FakeSpotify.html(request, """[{"spotify_track_ids":[]}]""")
+                else -> FakeSpotify.html(
+                    request,
+                    """<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{"trackList":[""" +
+                        """{"title":"Song","subtitle":"Ann","uri":"spotify:track:$ann","duration":180000},""" +
+                        """{"title":"Song","subtitle":"Ann/Bea","uri":"","duration":180000}]}}}}}}</script>"""
+                )
+            }
+        }
+        val matcher = ExactMatcher(fake.client(), "AR", spotifyArtist = { name -> "6hp2uD84OrQ3u3ukmTjLz2".takeIf { name == "Ann" } })
+        assertEquals("https://open.spotify.com/track/$ann", runBlocking { matcher.find(MusicService.SPOTIFY, annAndBea) })
+    }
+
+    @Test
+    fun aSongByAllOfTheCreditWithNoCodeSaysNothingOfItOnTidal() {
+        // TIDAL is asked by the code of Deezer's song: one with none finds nothing there, so it can't rule out one that does.
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                if (request.url.queryParameter("isrc") == null) {
+                    """{"data":[{"title":"Song","artist":{"name":"Ann"},"isrc":"XX0000000001","duration":180},
+                        {"title":"Song","artist":{"name":"Ann/Bea"},"duration":180}]}"""
+                } else {
+                    """{"items":[{"id":1,"title":"Song","artists":[{"name":"Ann"}],"duration":180,"popularity":10}]}"""
+                }
+            )
+        }
+        assertEquals("https://tidal.com/browse/track/1", find(MusicService.TIDAL, annAndBea))
+    }
+
+    @Test
     fun aHalfNameRuledOutByAllOfTheCreditIsntTakenBackFromApple() {
         // YouTube Music's rows by "AC/DC" rule out the "DC"'s, but disagree on the recording. Apple has only the "DC"'s song:
         // its loose search mustn't make "DC" a name of the link's, and open the row the rule ruled out. Then the first row by
