@@ -4271,6 +4271,7 @@ internal class MainViewModel(
                     playedPackage = it.appPackage
                     playedSpeed = it.clock.speed
                 }
+                stopInterruptedReadings(playing?.clock)
                 playing?.clock?.let(::noteClock)
                 // Listening by itself only lines up what the app plays: once it plays this no more, there's
                 // nothing for it, and the microphone would hear the room, as between two songs.
@@ -4297,6 +4298,16 @@ internal class MainViewModel(
                 hearSinging()
             }
         }
+    }
+
+    /** Stop a window waiting to hear or score an old position. Its silence scores belong to the sheet, not the clock. */
+    private fun stopInterruptedReadings(clock: PlaybackClock?) {
+        if (heardReadingSheet == null || foundLines.isEmpty()) return
+        val before = lastAppClock?.takeIf(PlaybackClock::playing) ?: return
+        val at = now()
+        if (clock != null && clock.playing && abs(clock.positionAt(at) - before.positionAt(at)) <= STEADY_CLOCK_MS) return
+        singingJob?.cancel()
+        singingJob = null
     }
 
     /**

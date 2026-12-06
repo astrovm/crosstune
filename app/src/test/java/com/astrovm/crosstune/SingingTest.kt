@@ -2728,7 +2728,7 @@ class SingingTest {
         waitUntil { model().uiState.learning.lines.first().parts.first() == Ruby("明日", "あす", Reader.HEARD) }
         plays(positionMs = 10_000, playing = false)
         later = true
-        plays(positionMs = 28_000)
+        plays(positionMs = 28_800)
         waitUntil { model().uiState.learning.lines.first().parts.first() == Ruby("明日", "あした") }
         plays(positionMs = 38_000, playing = false)
         assertEquals(1, quiet.count { it == "あすを描こう" })
