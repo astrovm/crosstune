@@ -3017,14 +3017,19 @@ class MainViewModelTest {
     }
 
     /**
-     * Recent with only [song], saved by its name, as it stores it: played by [playedBy], or before Crosstune kept which
-     * app played it when that's null.
+     * Recent with only [songs], saved by their names, as it stores them: played by [playedBy], or before Crosstune kept
+     * which app played them when that's null.
      */
-    private fun savedBeforeItsAppWasKept(song: MusicMetadata, playedBy: String? = null) {
-        val url = MusicLinks.recognizedSong(song).url
-        val entry = org.json.JSONObject().put("service", "RECOGNIZED_SONG").put("type", "TRACK").put("id", url).put("url", url)
-            .put("title", song.title).put("artist", song.artist).putOpt("playedBy", playedBy)
-        prefs().edit().putString(HistoryStore.KEY_HISTORY, org.json.JSONArray().put(entry).toString()).commit()
+    private fun savedBeforeItsAppWasKept(vararg songs: MusicMetadata, playedBy: String? = null) {
+        val entries = org.json.JSONArray()
+        songs.forEach { song ->
+            val url = MusicLinks.recognizedSong(song).url
+            entries.put(
+                org.json.JSONObject().put("service", "RECOGNIZED_SONG").put("type", "TRACK").put("id", url).put("url", url)
+                    .put("title", song.title).put("artist", song.artist).putOpt("playedBy", playedBy)
+            )
+        }
+        prefs().edit().putString(HistoryStore.KEY_HISTORY, entries.toString()).commit()
     }
 
     private fun learn(words: String) = RecommendedWords(prefs()).run {
@@ -3060,6 +3065,78 @@ class MainViewModelTest {
         idle()
         assertEquals("Kira • Lumen", model.uiState.history.single().metadata.artist)
         assertEquals("Kira • Lumen", model().uiState.history.single().metadata.artist)
+    }
+
+    /** Opens [text] from the link field and waits for it to be looked up and saved. */
+    private fun open(model: MainViewModel, text: String) {
+        model.onUrlChange(text)
+        model.resolveTypedInput()
+        until("looked up") { pass(1_000); model.uiState.result != null && !model.uiState.isLoading }
+        idle()
+    }
+
+    @Test
+    fun aSongTypedOnceItsOldEntryIsRemovedIsntTakenForSpotifys() {
+        // Another song saved before its app was kept stays in Recent: it's not the one typed.
+        savedBeforeItsAppWasKept(MusicMetadata("Moon", "Luna • Recommended for you"), MusicMetadata("Sun", "Sol • Recommended for you"))
+        val model = model()
+        val moon = { history: List<HistoryEntry> -> history.single { it.metadata.title == "Moon" } }
+        open(model, moon(model.uiState.history).link.url)
+        model.removeHistoryEntry(moon(model.uiState.history))
+        // Typed as a new song: it's no longer the entry Recent had, so nobody says Spotify played it.
+        open(model, "Moon by Luna • Recommended for you")
+        learn("Recommended for you")
+        idle()
+        assertEquals("Luna • Recommended for you", moon(model.uiState.history).metadata.artist)
+        assertEquals("Luna • Recommended for you", moon(model().uiState.history).metadata.artist)
+    }
+
+    @Test
+    fun aSongShazamNamedOpenedAgainIsntTakenForAnEntrySavedMeanwhile() {
+        val heard = MusicMetadata("Moon", "Luna • Recommended for you")
+        val model = model(listener = SongHearing { Heard.Song(heard, appleMusicId = null) })
+        model.listen()
+        until("heard") { pass(1_000); model.uiState.result == heard && !model.uiState.isLoading }
+        // Meanwhile another Crosstune read it from an old Recent, from before it kept which app played a song.
+        savedBeforeItsAppWasKept(heard)
+        model.refreshSystemState()
+        until("Recent read again") { idle(); model.uiState.history.single().playedByUnknown }
+        // Opened again by the name Shazam gave it: still Shazam's song, whose words stay.
+        open(model, "Moon by Luna • Recommended for you")
+        learn("Recommended for you")
+        idle()
+        assertEquals("Luna • Recommended for you", model.uiState.history.single().metadata.artist)
+    }
+
+    @Test
+    fun aSongOpenedAgainOnceItsEntryIsReplacedTakesTheNewEntrysMarks() {
+        val song = MusicMetadata("Moon", "Luna • Recommended for you")
+        savedBeforeItsAppWasKept(song)
+        val model = model()
+        open(model, model.uiState.history.single().link.url)
+        // Meanwhile another Crosstune saved it again, as YouTube Music played it.
+        savedBeforeItsAppWasKept(song, playedBy = MusicService.YOUTUBE_MUSIC.packageName)
+        model.refreshSystemState()
+        until("Recent read again") { idle(); model.uiState.history.single().playedBy == MusicService.YOUTUBE_MUSIC.packageName }
+        open(model, "Moon by Luna • Recommended for you")
+        learn("Recommended for you")
+        idle()
+        assertEquals("Luna • Recommended for you", model.uiState.history.single().metadata.artist)
+        assertEquals("Luna • Recommended for you", model().uiState.history.single().metadata.artist)
+    }
+
+    @Test
+    fun aSongOpenedAgainTwiceAfterARestartStillLosesSpotifysWords() {
+        savedBeforeItsAppWasKept(MusicMetadata("Moon", "Luna • Recommended for you"))
+        open(model(), "Moon by Luna • Recommended for you")
+        // Started again, then opened twice: the second time by the name the first one left in the field.
+        val model = model()
+        open(model, "Moon by Luna • Recommended for you")
+        open(model, "Moon by Luna • Recommended for you")
+        learn("Recommended for you")
+        idle()
+        assertEquals("Luna", model.uiState.history.single().metadata.artist)
+        assertEquals("Luna", model().uiState.history.single().metadata.artist)
     }
 
     @Test
