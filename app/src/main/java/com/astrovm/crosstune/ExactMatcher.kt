@@ -511,7 +511,7 @@ internal class ExactMatcher(
             // Apple marks some albums in their name, e.g. "Name - Single", which the source doesn't.
             val name = result.optString(nameKey).removeSuffix(" - Single").removeSuffix(" - EP")
             matches(metadata, name, result.optString("artistName"), radio = radio)
-        }) { it.optString("artistName") }
+        }, lengthMs = { it.optLong("trackTimeMillis") }) { it.optString("artistName") }
         val result = asLongAs(metadata, named) { it.optLong("trackTimeMillis") } ?: return null
         val link = result.optString(urlKey).linkTo(MusicService.APPLE_MUSIC) ?: return null
         val length = result.optLong("trackTimeMillis").takeIf { it in 1L..Int.MAX_VALUE.toLong() }
@@ -522,8 +522,8 @@ internal class ExactMatcher(
         fun artist(result: JSONObject) = result.optJSONObject("artist")?.optString("name") ?: result.optString("title").ifEmpty { result.optString("name") }
         val named = byWholeCredit(metadata, searchDeezer(metadata).filter { result ->
             matches(metadata, result.optString("title").ifEmpty { result.optString("name") }, artist(result))
-        }, artist = ::artist)
-        return asLongAs(metadata, named) { it.optLong("duration") * 1000 }?.let { it.optString("link").linkTo(MusicService.DEEZER) }
+        }, lengthMs = ::durationMs, artist = ::artist)
+        return asLongAs(metadata, named, ::durationMs)?.let { it.optString("link").linkTo(MusicService.DEEZER) }
     }
 
     /** An album link must name the same edition and lead artist, and one release must fit those credits. */
@@ -554,9 +554,14 @@ internal class ExactMatcher(
 
     /** [named] with those as long as the song first, when its length is known, each in the order found. */
     private fun <T> asLongFirst(metadata: MusicMetadata, named: List<T>, lengthMs: (T) -> Long?): List<T> {
-        val wanted = metadata.linkLengthMs ?: return named
-        val (asLong, others) = named.partition { found -> lengthMs(found)?.let { kotlin.math.abs(it - wanted) <= SAME_LENGTH_MS } == true }
+        val (asLong, others) = named.partition { asLong(metadata, it, lengthMs) }
         return asLong + others
+    }
+
+    /** Whether [found] is as long as the song, when its length is known; any is, when it isn't. */
+    private fun <T> asLong(metadata: MusicMetadata, found: T, lengthMs: (T) -> Long?): Boolean {
+        val wanted = metadata.linkLengthMs ?: return true
+        return lengthMs(found)?.let { kotlin.math.abs(it - wanted) <= SAME_LENGTH_MS } == true
     }
 
     private suspend fun searchDeezer(metadata: MusicMetadata): List<JSONObject> {
@@ -694,12 +699,12 @@ internal class ExactMatcher(
     private suspend fun findSongOnTidal(metadata: MusicMetadata): String? {
         val lastCall = lookupTime.markNow() + (timeoutMs - timeoutMs / LAST_CALL_PARTS).milliseconds
         val named = deezerByName(metadata)
-        val codes = asLongFirst(metadata, named) { it.optLong("duration") * 1000 }.mapNotNull { it.code("isrc") }.distinct()
+        val codes = asLongFirst(metadata, named, ::durationMs).mapNotNull { it.code("isrc") }.distinct()
         val answers = copiesUnder(codes.take(TIDAL_CODES), lastCall) { isrc -> copiesOnTidal(metadata, isrc) }
         val copies = answers.flatMap { it.getOrNull().orEmpty() }
         // None found after one failed is no answer, not "not there", as the one that failed may have been it.
         if (copies.isEmpty()) answers.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
-        return asLongAs(metadata, mostPlayed(copies)) { it.optLong("duration") * 1000 }?.let { "https://tidal.com/browse/track/${it.optLong("id")}" }
+        return asLongAs(metadata, mostPlayed(copies), ::durationMs)?.let { "https://tidal.com/browse/track/${it.optLong("id")}" }
     }
 
     /**
@@ -730,14 +735,13 @@ internal class ExactMatcher(
 
     /** TIDAL's copies of the recording [isrc] that are the song by its name and artist. */
     private suspend fun copiesOnTidal(metadata: MusicMetadata, isrc: String): List<JSONObject> =
-        byWholeCredit(metadata, apis.tidalTracksByIsrc(isrc).filter { item -> ServiceApis.tidalTrack(item)?.let { matches(metadata, it.title, it.artist) } == true }) {
-            ServiceApis.tidalTrack(it)?.artist.orEmpty()
-        }
+        byWholeCredit(metadata, apis.tidalTracksByIsrc(isrc).filter { item -> ServiceApis.tidalTrack(item)?.let { matches(metadata, it.title, it.artist) } == true },
+            lengthMs = ::durationMs) { ServiceApis.tidalTrack(it)?.artist.orEmpty() }
 
     /** Deezer's songs or albums by [metadata]'s name and artist, as [byWholeCredit] has them. */
     private suspend fun deezerByName(metadata: MusicMetadata): List<JSONObject> {
         fun artist(result: JSONObject) = result.optJSONObject("artist")?.optString("name").orEmpty()
-        return byWholeCredit(metadata, searchDeezer(metadata).filter { matches(metadata, it.optString("title"), artist(it)) }, artist = ::artist)
+        return byWholeCredit(metadata, searchDeezer(metadata).filter { matches(metadata, it.optString("title"), artist(it)) }, lengthMs = ::durationMs, artist = ::artist)
     }
 
     private suspend fun findAlbumOnTidal(metadata: MusicMetadata): String? {
@@ -745,11 +749,14 @@ internal class ExactMatcher(
         return firstFound(named.take(TIDAL_CODES)) { album ->
             deezer("album/${album.optLong("id")}").code("upc")?.let { upc ->
                 fun artists(item: JSONObject) = item.optJSONArray("artists").objects().joinToString(", ") { it.optString("name") }
-                byWholeCredit(metadata, mostPlayed(apis.tidalAlbumsByUpc(upc)).filter { matches(metadata, it.optString("title"), artists(it)) }, artist = ::artists)
+                byWholeCredit(metadata, mostPlayed(apis.tidalAlbumsByUpc(upc)).filter { matches(metadata, it.optString("title"), artists(it)) }, ::durationMs, ::artists)
                     .firstOrNull()
             }
         }?.let { "https://tidal.com/browse/album/${it.optLong("id")}" }
     }
+
+    /** How long Deezer or TIDAL says a song or album is: both give it in seconds. */
+    private fun durationMs(item: JSONObject): Long = item.optLong("duration") * 1000
 
     /** The ISRC or barcode Deezer gives at [key], without the spaces around it, as TIDAL finds none with them. */
     private fun JSONObject.code(key: String): String? = nonBlankString(key)?.trim()
@@ -846,7 +853,7 @@ internal class ExactMatcher(
     private suspend fun findOnSpotify(metadata: MusicMetadata): String? {
         val ids = apis.spotifyIds(metadata.title, metadata.artist).take(SPOTIFY_PAGES)
         val songs = coroutineScope { ids.map { id -> async { apis.spotifySong(id) } }.awaitAll() }.filterNotNull()
-        fun named(found: List<MusicMetadata>) = byWholeCredit(metadata, found.filter { matches(metadata, it.title, it.artist) }) { it.artist }
+        fun named(found: List<MusicMetadata>) = byWholeCredit(metadata, found.filter { matches(metadata, it.title, it.artist) }, lengthMs = { it.lengthMs }) { it.artist }
         // ListenBrainz learns of a song a while after it's out; a new one is among its artist's most played.
         val found = named(songs).ifEmpty { named(artistsSongs(metadata)) }
         return asLongAs(metadata, found) { it.lengthMs }?.url
@@ -1074,10 +1081,13 @@ internal class ExactMatcher(
         // An exact match anywhere in the results beats a close one at the top.
         fun creditOf(row: Row) = if (isSong) row.details.first() else row.details.getOrNull(1).orEmpty()
         val matched = items.mapNotNull { item -> found(item, false)?.let { it to row(item) } }
-        // A row credited to all of the link's artist says it's one name: then a row by a part of it is another's.
-        val whole = wholeCredit(metadata, matched.map { creditOf(it.second) })
+        // A row that could open, credited to all of the link's artist, says it's one name: then a row by a part of it is another's.
+        fun wholeIn(rows: List<Pair<String, Row>>) = wholeCredit(metadata, rows.filter { fitsReleaseLength(it.second, metadata.linkLengthMs) }.map { creditOf(it.second) })
+        val whole = wholeIn(matched)
         fun named(loose: Boolean) =
-            byWholeCredit(metadata, if (loose) items.mapNotNull { item -> found(item, true)?.let { it to row(item) } } else matched, whole) { creditOf(it.second) }
+            (if (loose) items.mapNotNull { item -> found(item, true)?.let { it to row(item) } } else matched).let { rows ->
+                byWholeCredit(rows, whole ?: wholeIn(rows)) { creditOf(it.second) }
+            }
         val exact = named(false)
         if (!isSong) return Answer(asLongAs(metadata, if (loosely && exact.isEmpty()) named(true) else exact) { it.second.lengthMs }?.first)
         val direct = chooseDirectSong(exact, metadata, disco)
@@ -2408,7 +2418,7 @@ internal class ExactMatcher(
         val credit = result.optJSONObject("artist")
         val artist = credit?.optString("name").orEmpty()
         val album = result.optJSONObject("album")?.optString("title").orEmpty()
-        val length = result.optLong("duration") * 1000
+        val length = durationMs(result)
         if (credit?.optLong("id") != artistId || variousArtists(artist)) return null
         if (length <= 0) return null
         if (SongNames.saysAnotherVersion(title, metadata.title, metadata.artist) || SongNames.saysAnotherVersion(album, metadata.title, metadata.artist)) return null
@@ -2462,9 +2472,9 @@ internal class ExactMatcher(
             .build()
         val results = appleJson(url.toString()).optJSONArray("results")?.objects().orEmpty()
         searched[store ?: "US"] = results
-        val named = byWholeCredit(metadata, results.filter { matches(metadata, it.optString("trackName"), it.optString("artistName")) }, wholeCredit) {
-            it.optString("artistName")
-        }
+        val matched = results.filter { matches(metadata, it.optString("trackName"), it.optString("artistName")) }
+        val whole = wholeCredit ?: wholeCredit(metadata, matched.filter { asLong(metadata, it) { song -> song.optLong("trackTimeMillis") } }.map { it.optString("artistName") })
+        val named = byWholeCredit(matched, whole) { it.optString("artistName") }
         val song = named.firstOrNull()
             ?: results.firstOrNull {
                 looselyMatches(metadata, it.optString("trackName"), it.optString("artistName")) &&
@@ -2828,13 +2838,17 @@ internal class ExactMatcher(
     }
 
     /**
-     * Of [found], candidates found to be the song, those whose [artist] holds all of its credit, when that is one name:
-     * [whole], or else as [wholeCredit] reads [found]. Then a "DC"'s song of the same name is no "AC/DC" song.
+     * Of [found], candidates found to be the song, those whose [artist] holds all of its credit, when [wholeCredit] reads
+     * it as one name from those as long as the song by [lengthMs]: a song of another length isn't the link's, and can't
+     * rule out the one that is.
      */
-    private fun <T> byWholeCredit(metadata: MusicMetadata, found: List<T>, whole: String? = null, artist: (T) -> String): List<T> {
-        val credit = whole ?: wholeCredit(metadata, found.map(artist)) ?: return found
-        val name = SongNames.wholeArtist(credit)
-        return found.filter { name in SongNames.artists(artist(it), credit) }
+    private fun <T> byWholeCredit(metadata: MusicMetadata, found: List<T>, lengthMs: (T) -> Long?, artist: (T) -> String): List<T> =
+        byWholeCredit(found, wholeCredit(metadata, found.filter { asLong(metadata, it, lengthMs) }.map(artist)), artist)
+
+    /** Of [found], those whose [artist] holds all of [whole], when it's one name. Then a "DC"'s song of the same name is no "AC/DC" song. */
+    private fun <T> byWholeCredit(found: List<T>, whole: String?, artist: (T) -> String): List<T> {
+        val name = SongNames.wholeArtist(whole ?: return found)
+        return found.filter { name in SongNames.artists(artist(it), whole) }
     }
 
     /** The same words, and an artist of the song's, or a lead's name written inside a lead's: "Randy" for "Randy Nota Loca". */

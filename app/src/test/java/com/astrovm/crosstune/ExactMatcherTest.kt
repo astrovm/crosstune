@@ -4520,6 +4520,107 @@ class ExactMatcherTest {
         assertEquals("https://tidal.com/browse/track/3", find(MusicService.TIDAL, two))
     }
 
+    /** A 3:00 link to "Song" by "Ann/Bea", where each service has it by "Ann" at 3:00, and by "Ann/Bea" too, but at 4:00. */
+    private val annAndBea = MusicMetadata("Song", "Ann/Bea", lengthMs = 180_000)
+
+    @Test
+    fun aSongByAllOfTheCreditAtAnotherLengthSaysNothingOfItOnApple() {
+        // A 4:00 song isn't the 3:00 link's, so its credit can't rule out the song that is.
+        respond(
+            """{"results":[
+                {"trackName":"Song","artistName":"Ann","trackTimeMillis":180000,"trackViewUrl":"https://music.apple.com/ann"},
+                {"trackName":"Song","artistName":"Ann/Bea","trackTimeMillis":240000,"trackViewUrl":"https://music.apple.com/both"}
+            ]}"""
+        )
+        assertEquals("https://music.apple.com/ann", find(MusicService.APPLE_MUSIC, annAndBea))
+    }
+
+    @Test
+    fun aSongByAllOfTheCreditAtAnotherLengthSaysNothingOfItOnDeezer() {
+        respond(
+            """{"data":[{"title":"Song","link":"https://www.deezer.com/track/1","artist":{"name":"Ann"},"duration":180},
+                {"title":"Song","link":"https://www.deezer.com/track/2","artist":{"name":"Ann/Bea"},"duration":240}]}"""
+        )
+        assertEquals("https://www.deezer.com/track/1", find(MusicService.DEEZER, annAndBea))
+    }
+
+    @Test
+    fun aSongByAllOfTheCreditAtAnotherLengthSaysNothingOfItOnSpotify() {
+        val ann = "1annAAAAAAAAAAAAAAAAAA"
+        val both = "2bothBBBBBBBBBBBBBBBBB"
+        spotifyKnows(listOf(ann, both), mapOf(ann to spotifyPage("Song", "Ann · Album · Song · 1990", 180), both to spotifyPage("Song", "Ann/Bea · Album · Song · 1990", 240)))
+        assertEquals("https://open.spotify.com/track/$ann", find(MusicService.SPOTIFY, annAndBea))
+    }
+
+    @Test
+    fun aSongByAllOfTheCreditAtAnotherLengthSaysNothingOfItOnTidal() {
+        // Deezer's songs give the codes TIDAL is asked for: the 4:00 one can't rule out the 3:00 one's.
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                when (request.url.queryParameter("isrc")) {
+                    null -> """{"data":[{"title":"Song","artist":{"name":"Ann"},"isrc":"XX0000000001","duration":180},
+                        {"title":"Song","artist":{"name":"Ann/Bea"},"isrc":"XX0000000002","duration":240}]}"""
+                    "XX0000000001" -> """{"items":[{"id":1,"title":"Song","artists":[{"name":"Ann"}],"duration":180,"popularity":10}]}"""
+                    else -> """{"items":[{"id":2,"title":"Song","artists":[{"name":"Ann/Bea"}],"duration":240,"popularity":90}]}"""
+                }
+            )
+        }
+        assertEquals("https://tidal.com/browse/track/1", find(MusicService.TIDAL, annAndBea))
+    }
+
+    @Test
+    fun aCopyByAllOfTheCreditAtAnotherLengthSaysNothingOfItOnTidal() {
+        // Deezer credits the song to "Ann" only; TIDAL has a 4:00 copy by "Ann/Bea" under the same code.
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                if (request.url.queryParameter("isrc") == null) {
+                    """{"data":[{"title":"Song","artist":{"name":"Ann"},"isrc":"XX0000000001","duration":180}]}"""
+                } else {
+                    """{"items":[{"id":1,"title":"Song","artists":[{"name":"Ann"}],"duration":180,"popularity":10},
+                        {"id":2,"title":"Song","artists":[{"name":"Ann/Bea"}],"duration":240,"popularity":90}]}"""
+                }
+            )
+        }
+        assertEquals("https://tidal.com/browse/track/1", find(MusicService.TIDAL, annAndBea))
+    }
+
+    @Test
+    fun aRowByAllOfTheCreditAtAnotherLengthSaysNothingOfItOnYouTubeMusic() {
+        val ann = youTubeMusicRow("Song", "Ann • Album • 3:00", videoId = "ann00000000")
+        val both = youTubeMusicRow("Song", "Ann/Bea • Album • 4:00", videoId = "both0000000")
+        namesAndTabs(songs = listOf(ann, both))
+        assertEquals("https://music.youtube.com/watch?v=ann00000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, annAndBea) })
+    }
+
+    @Test
+    fun aRowByAllOfTheCreditThatIsAnotherVersionOrCantPlaySaysNothingOfItOnYouTubeMusic() {
+        // Its live take, its disco mix, or a row with nothing to play is no row that opens.
+        val ann = youTubeMusicRow("Song", "Ann • Album • 3:00", videoId = "ann00000000")
+        for (both in listOf(
+            youTubeMusicRow("Song (Live)", "Ann/Bea • Album • 3:00", videoId = "both0000000"),
+            youTubeMusicRow("Song (Disco Version)", "Ann/Bea • Album • 3:30", videoId = "both0000000"),
+            youTubeMusicRow("Song", "Ann/Bea • Album • 3:00", browseId = "MPREb_both")
+        )) {
+            namesAndTabs(songs = listOf(ann, both))
+            assertEquals(both, "https://music.youtube.com/watch?v=ann00000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, annAndBea) })
+        }
+    }
+
+    @Test
+    fun anAppleSongByAllOfTheCreditAtAnotherLengthSaysNothingOfTheNamesFound() {
+        // YouTube Music has the song only by its Japanese name, which Japan's store gives; Apple's US store has it by "Ann",
+        // and by "Ann/Bea" at 4:00, which isn't the link's take.
+        val row = youTubeMusicRow("ソング", "Ann • Album • 3:00", videoId = "ann00000000")
+        namesAndTabs(
+            songs = listOf(row),
+            apple = mapOf("US" to appleSong("Song", "Ann", 180_000) + "," + appleSong("Song", "Ann/Bea", 240_000, id = 8)),
+            elsewhere = mapOf("JP" to appleSong("ソング", "Ann", 180_000))
+        )
+        assertEquals("https://music.youtube.com/watch?v=ann00000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, annAndBea) })
+    }
+
     @Test
     fun aCreditHoldingTheWholeNameIsReadAsTheRuleIsSwitchedOn() {
         // A row by "AC/DC" switches the rule on for a link credited "ÁC/DC", as the matcher folds accents, case and spaces:
