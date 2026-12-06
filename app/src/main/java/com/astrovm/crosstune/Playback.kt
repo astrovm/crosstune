@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Where in a song it is: [positionMs] at [atMs] on the clock that counts since the phone started,
@@ -274,6 +275,9 @@ internal interface PlaybackSource {
     /** Has the app playing [song], [app] when named, repeat [how], or, one with a repeat button of its own, the next way it goes on to there. */
     fun repeat(song: MusicMetadata, how: Repeat, app: String? = null, session: Int? = null)
 
+    /** The player closed: what it asked an app is no longer watched for the app's answer. */
+    fun playerClosed()
+
     /** Presses the own like of the app playing [song], [app] when named, which likes it there, or no longer, as the app has it. */
     fun like(song: MusicMetadata, app: String? = null, session: Int? = null)
 
@@ -382,7 +386,8 @@ internal class MediaSessionPlayback(
     /** An app's queue; Robolectric shows a test none. */
     private val queueOf: (MediaController) -> List<MediaSession.QueueItem>? = MediaController::getQueue,
     private val lengths: SteadyLengths = SteadyLengths(context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)),
-    private val repeatOneRefusals: RepeatOneRefusals = RepeatOneRefusals(context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)),
+    /** The apps that refused repeating the song, shared by every playback source; see [RepeatOneWatch]. */
+    private val repeatOneRefusals: RepeatOneRefusals = RepeatOneRefusals(),
     /** How a title and artist read in a media session. */
     readSong: (String, String, Boolean) -> MusicMetadata? = { title, artist, musicVideo ->
         if (musicVideo) MetadataParsers.playerSong(title, artist) else MetadataParsers.sessionSong(title, artist)
@@ -961,6 +966,8 @@ internal class MediaSessionPlayback(
     }
 
     private fun MediaController.clockCommand(command: String, position: Long? = null, act: MediaController.TransportControls.() -> Unit) {
+        // Played or paused from Crosstune, a watched ask to repeat the song is no longer the latest.
+        if (command != "seek") endRepeatWatch()
         clockLog.note("media_command", now) {
             put("app", packageName)
             put("session", sessionNumbers.peek(sessionToken) ?: org.json.JSONObject.NULL)
@@ -1032,6 +1039,8 @@ internal class MediaSessionPlayback(
     }
 
     override fun repeat(song: MusicMetadata, how: Repeat, app: String?, session: Int?) {
+        // A newer ask is the one that counts.
+        endRepeatWatch()
         // Taken back meanwhile, it plays on as it did.
         runCatching {
             val playing = appFor(song, app = app, session = session) ?: return
@@ -1044,30 +1053,87 @@ internal class MediaSessionPlayback(
             }
             // One that refused the song goes from all of its list to not repeating, as a tap goes round.
             val asked = if (how == Repeat.ONE && repeatOneRefusals.refuses(playing.packageName)) Repeat.OFF else how
-            if (asked == Repeat.ONE) watchRepeatOne(playing)
+            if (asked == Repeat.ONE) RepeatOneWatch(playing).also(repeatWatch::set).start()
             modes.repeat(playing, asked)
         }
     }
 
-    /**
-     * Spotify's free plan answers being told to repeat the song with an error, its player stopped and its controls gone
-     * (Issue #1453). An app that does so, soon after, is remembered as refusing it, told not to repeat, and played again
-     * if it was playing, as pressing play in Spotify brings it back.
-     */
-    private fun watchRepeatOne(app: MediaController) {
-        val before = app.playbackState?.state
-        val callback = object : MediaController.Callback() {
-            override fun onPlaybackStateChanged(state: PlaybackState?) {
-                if (state?.state != PlaybackState.STATE_ERROR) return
-                app.unregisterCallback(this)
-                repeatOneRefusals.refused(app.packageName)
-                modes.repeat(app, Repeat.OFF)
-                if (before == PlaybackState.STATE_PLAYING) app.clockCommand("play") { play() }
-            }
-        }
-        app.registerCallback(callback, handler)
-        handler.postDelayed({ app.unregisterCallback(callback) }, REPEAT_ONE_ANSWER_MS)
+    override fun playerClosed() = endRepeatWatch()
+
+    /** The last ask to repeat the song, watched for a refusal; see [RepeatOneWatch]. */
+    private val repeatWatch = AtomicReference<RepeatOneWatch?>(null)
+
+    private fun endRepeatWatch() {
+        repeatWatch.get()?.end()
     }
+
+    /**
+     * Spotify's free plan answers being told to repeat the song with an error, its player stopped (Issue #1453). The
+     * [app] that goes into an error after it's told, still on the same song and with no newer ask, play or pause from
+     * Crosstune between, is remembered as refusing it, and told not to repeat. Once that reached it, it's played again,
+     * as pressing play in Spotify brings it back: only if it was playing when asked, and nobody paused it since.
+     */
+    private inner class RepeatOneWatch(private val app: MediaController) : MediaController.Callback() {
+        private val item = itemOf(app.metadata)
+        private val played = app.playbackState?.state == PlaybackState.STATE_PLAYING
+        /** Whether it's in an error now: one it was in already when asked isn't its answer. */
+        private var erring = app.playbackState?.state == PlaybackState.STATE_ERROR
+        private var paused = false
+        private var refused = false
+        private var modesWatched: () -> Unit = {}
+        private val timeUp = Runnable { end() }
+
+        fun start() {
+            app.registerCallback(this, handler)
+            handler.postDelayed(timeUp, REPEAT_ONE_ANSWER_MS)
+        }
+
+        fun end() {
+            repeatWatch.compareAndSet(this, null)
+            app.unregisterCallback(this)
+            handler.removeCallbacks(timeUp)
+            modesWatched()
+        }
+
+        /** Whether it's still the ask that counts: what the app's modes posted before it ended may still come. */
+        private val current get() = repeatWatch.get() === this
+
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            if (itemOf(metadata) != item) end()
+        }
+
+        override fun onSessionDestroyed() = end()
+
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            val now = state?.state
+            if (now == PlaybackState.STATE_PAUSED) paused = true
+            val erred = now == PlaybackState.STATE_ERROR && !erring
+            erring = now == PlaybackState.STATE_ERROR
+            if (!refused && erred) refuse() else if (refused && !erring) offReached()
+        }
+
+        private fun refuse() {
+            refused = true
+            repeatOneRefusals.refused(app.packageName)
+            modes.repeat(app, Repeat.OFF)
+            if (!played) return end()
+            // Played before off reached it, it could err again; once it's not repeating, the app says so.
+            handler.removeCallbacks(timeUp)
+            handler.postDelayed(timeUp, REPEAT_OFF_REACHES_MS)
+            modesWatched = modes.watch(app, handler) { if (current && modes.repeats(app) == Repeat.OFF) offReached() }
+        }
+
+        private fun offReached() {
+            val again = !paused && app.playbackState?.state != PlaybackState.STATE_PLAYING &&
+                runCatching { activeSessions().any { it.sessionToken == app.sessionToken } }.getOrDefault(false)
+            end()
+            if (again) app.clockCommand("play") { play() }
+        }
+    }
+
+    /** Which item a session plays, by what it says of it. */
+    private fun itemOf(metadata: MediaMetadata?) =
+        metadata?.let { listOf(MediaMetadata.METADATA_KEY_MEDIA_ID, MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_ARTIST).map(it::getString) }
 
     override fun like(song: MusicMetadata, app: String?, session: Int?) {
         // Taken back meanwhile, nothing's liked.
@@ -1479,7 +1545,7 @@ internal class MediaSessionPlayback(
             canSkipPrevious = state.actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
             durationMs = metadata?.let { controller.lengthOf(it, asked) },
             shuffle = modes.shuffles(controller),
-            repeat = modes.repeats(controller)?.also { if (it == Repeat.ONE) repeatOneRefusals.accepted(controller.packageName) },
+            repeat = modes.repeats(controller),
             like = state.customActions.firstOrNull { it.action in LIKES }?.let { AppAction(it.action, it.name.toString(), it.icon, liked(controller.packageName, it)) },
             ad = ad
         )
@@ -1737,6 +1803,9 @@ private val REPEATS = setOf("loop_mode_action") // YouTube Music
 
 /** How long an app told to repeat the song has to refuse it with an error, as Spotify's free plan does at once. */
 private const val REPEAT_ONE_ANSWER_MS = 3_000L
+
+/** How long an app that refused repeating the song has to say it no longer repeats, before it's played again. */
+private const val REPEAT_OFF_REACHES_MS = 3_000L
 
 /** States in which an app plays nothing to follow. */
 private val NOT_PLAYING = setOf(PlaybackState.STATE_NONE, PlaybackState.STATE_STOPPED, PlaybackState.STATE_ERROR)

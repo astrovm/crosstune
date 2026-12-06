@@ -1,12 +1,10 @@
 package com.astrovm.crosstune
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.media.session.MediaController
 import android.media.session.MediaSession
 import android.os.Handler
 import android.os.Looper
-import androidx.core.content.edit
 import androidx.media3.common.Player
 import androidx.media3.session.SessionToken
 import java.util.concurrent.ConcurrentHashMap
@@ -18,33 +16,19 @@ import androidx.media3.session.MediaController as Media3Controller
 internal enum class Repeat { OFF, ALL, ONE }
 
 /**
- * The apps that answered being told to repeat the one song with an error, as Spotify's free plan does (Issue #1453),
- * kept by package so none is told to again, even after Crosstune starts over. One seen repeating the song after all,
- * set so in the app itself, as a paid plan may be, is told to again.
+ * The apps that answered being told to repeat the one song with an error, as Spotify's free plan does (Issue #1453), by
+ * package, so none is told to again while Crosstune runs. One for every playback source, so what one learns all know.
+ * Kept in memory only: an app that erred for another reason, or whose plan changed, is asked again after a restart.
  */
-internal class RepeatOneRefusals(private val preferences: SharedPreferences) {
-    private val refusing: MutableSet<String> by lazy { preferences.getStringSet(KEY, null).orEmpty().toMutableSet() }
+internal class RepeatOneRefusals {
+    private val refusing: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** Whether [app] refused it. */
-    @Synchronized
     fun refuses(app: String) = app in refusing
 
     /** [app] refused it. */
-    @Synchronized
     fun refused(app: String) {
-        if (refusing.add(app)) save()
-    }
-
-    /** [app] repeats the song now, so it can. */
-    @Synchronized
-    fun accepted(app: String) {
-        if (refusing.remove(app)) save()
-    }
-
-    private fun save() = preferences.edit { putStringSet(KEY, refusing.toSet()) }
-
-    private companion object {
-        const val KEY = "repeat_one_refused"
+        refusing += app
     }
 }
 

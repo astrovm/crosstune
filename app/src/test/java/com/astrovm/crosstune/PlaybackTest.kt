@@ -6421,71 +6421,282 @@ class PlaybackTest {
         assertNull(seen.last())
     }
 
-    @Test
-    @Config(shadows = [AppAsked::class])
-    fun anAppThatRefusesRepeatingTheSongWithAnErrorStopsRepeatingAndIsNeverToldToAgain() {
+    /** A music app [app] with the song, as Spotify's free plan, which refuses repeating it (Issue #1453). */
+    private fun music(app: String, state: Int = PlaybackState.STATE_PLAYING): MediaController {
         allow()
-        val spotify = player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd")
-        shadowOf(sessions).addController(spotify)
-        followed()
-        modes.repeats = Repeat.ALL
-        // Spotify's free plan answers being told to repeat the song with an error (Issue #1453): it's told not to
-        // repeat, and to play again, as pressing play in Spotify brings it back.
-        playback.repeat(song, Repeat.ONE)
-        assertEquals(listOf("com.spotify.music" to Repeat.ONE), modes.toldRepeat)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2_999))
-        spotify.says(PlaybackState.STATE_ERROR)
-        assertEquals(listOf("com.spotify.music" to Repeat.ONE, "com.spotify.music" to Repeat.OFF), modes.toldRepeat)
-        assertEquals(listOf("play"), asked())
-        // Once is enough: another error isn't answered again.
-        spotify.says(PlaybackState.STATE_ERROR)
-        assertEquals(2, modes.toldRepeat.size)
-        assertEquals(emptyList<String>(), asked())
+        return player(app, app, song.title, song.artist, state = state).also { shadowOf(sessions).addController(it) }
+    }
 
-        // Asked again, from all of its list, it stops repeating rather than err, even once Crosstune starts over.
-        spotify.says(PlaybackState.STATE_PLAYING)
-        playback.repeat(song, Repeat.ONE)
-        MediaSessionPlayback(app, now = { NOW }, modes = modes, clockLog = PracticeClockLog(true)).repeat(song, Repeat.ONE)
-        spotify.says(PlaybackState.STATE_ERROR)
-        assertEquals(List(3) { "com.spotify.music" to Repeat.OFF }, modes.toldRepeat.drop(1))
-        assertEquals(emptyList<String>(), asked())
-        spotify.says(PlaybackState.STATE_PLAYING)
-        // The other ways are told as asked.
-        playback.repeat(song, Repeat.ALL)
-        assertEquals("com.spotify.music" to Repeat.ALL, modes.toldRepeat.last())
-        // An error after another way isn't taken for a refusal.
-        spotify.says(PlaybackState.STATE_ERROR)
-        spotify.says(PlaybackState.STATE_PLAYING)
-        assertEquals("com.spotify.music" to Repeat.ALL, modes.toldRepeat.last())
+    /** What each app was told of repeating, in turn. */
+    private fun told(app: String, vararg how: Repeat) = how.map { app to it }
 
-        // Seen repeating the song after all, set so in the app itself, it's told to again.
-        modes.repeats = Repeat.ONE
-        modes.watching.single()()
-        playback.repeat(song, Repeat.ONE)
-        assertEquals("com.spotify.music" to Repeat.ONE, modes.toldRepeat.last())
-        MediaSessionPlayback(app, now = { NOW }, modes = modes, clockLog = PracticeClockLog(true)).repeat(song, Repeat.ONE)
-        assertEquals(List(2) { "com.spotify.music" to Repeat.ONE }, modes.toldRepeat.takeLast(2))
+    /** The app's way of repeating, as it says it, to each that watches it. */
+    private fun reportsRepeat(how: Repeat?) {
+        modes.repeats = how
+        modes.watching.toList().forEach { it() }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** [app], told to repeat the song, refuses it with an error, and is told not to repeat. */
+    private fun refusing(app: String, state: Int = PlaybackState.STATE_PLAYING): MediaController = music(app, state).also {
+        playback.repeat(song, Repeat.ONE, app)
+        it.says(PlaybackState.STATE_ERROR)
+        assertEquals(told(app, Repeat.ONE, Repeat.OFF), modes.toldRepeat.filter { (told, _) -> told == app })
     }
 
     @Test
     @Config(shadows = [AppAsked::class])
-    fun anAppThatRepeatsTheSongKeepsBeingToldTo() {
-        allow()
-        val spotify = player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", state = PlaybackState.STATE_PAUSED)
-        shadowOf(sessions).addController(spotify)
-        followed()
-        // Playing on, it took it; an error long after is something else.
+    fun anAppThatRefusesRepeatingTheSongIsToldOffThenPlayedOnceOffReachedItAndNeverToldToAgain() {
+        val spotify = music("com.spotify.music")
+        val seen = followed()
+        reportsRepeat(Repeat.ALL)
         playback.repeat(song, Repeat.ONE)
-        spotify.says(PlaybackState.STATE_PAUSED)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(3_000))
-        spotify.says(PlaybackState.STATE_ERROR)
-        spotify.says(PlaybackState.STATE_PAUSED)
-        playback.repeat(song, Repeat.ONE)
-        assertEquals(List(2) { "com.spotify.music" to Repeat.ONE }, modes.toldRepeat)
-        // Paused when it errs, it's not played: told not to repeat, it waits as it was.
-        spotify.says(PlaybackState.STATE_ERROR)
-        assertEquals("com.spotify.music" to Repeat.OFF, modes.toldRepeat.last())
+        assertEquals(told("com.spotify.music", Repeat.ONE), modes.toldRepeat)
+        // Spotify's free plan answers with an error at once: it's told not to repeat, but not played before that reached it.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2_999))
+        spotify.says(PlaybackState.STATE_ERROR, actions = 0)
+        assertEquals(told("com.spotify.music", Repeat.ONE, Repeat.OFF), modes.toldRepeat)
         assertEquals(emptyList<String>(), asked())
+        // The player keeps the song where it was, stopped, with its repeat.
+        val stalled = checkNotNull(seen.last()) { "Expected the player kept in the error" }
+        assertFalse(stalled.clock.playing)
+        assertEquals(Repeat.ALL, stalled.repeat)
+        // Erring again, or another way said, is not off reaching it.
+        spotify.says(PlaybackState.STATE_ERROR, actions = 0)
+        reportsRepeat(Repeat.ALL)
+        assertEquals(emptyList<String>(), asked())
+        // Off reached it, so it's played again, once, as pressing play in Spotify brings it back.
+        reportsRepeat(Repeat.OFF)
+        assertEquals(listOf("play"), asked())
+        assertEquals(Repeat.OFF, seen.last()?.repeat)
+        reportsRepeat(Repeat.OFF)
+        spotify.says(PlaybackState.STATE_BUFFERING)
+        assertEquals(emptyList<String>(), asked())
+
+        // Asked again, from all of its list, it's told not to repeat, and nothing's watched.
+        spotify.says(PlaybackState.STATE_PLAYING)
+        playback.repeat(song, Repeat.ONE)
+        assertEquals(Repeat.OFF, modes.toldRepeat.last().second)
+        spotify.says(PlaybackState.STATE_ERROR)
+        reportsRepeat(Repeat.OFF)
+        assertEquals(3, modes.toldRepeat.size)
+        assertEquals(emptyList<String>(), asked())
+        // The other ways are told as asked.
+        playback.repeat(song, Repeat.ALL)
+        assertEquals("com.spotify.music" to Repeat.ALL, modes.toldRepeat.last())
+        // Seen repeating the song, which may only be Media3 saying what it was asked, it's still not asked to.
+        spotify.says(PlaybackState.STATE_PLAYING)
+        reportsRepeat(Repeat.ONE)
+        playback.repeat(song, Repeat.ONE)
+        assertEquals("com.spotify.music" to Repeat.OFF, modes.toldRepeat.last())
+        // Started over, Crosstune asks it again: it may have erred for another reason, or have another plan now.
+        MediaSessionPlayback(app, now = { NOW }, modes = modes, clockLog = PracticeClockLog(true)).repeat(song, Repeat.ONE)
+        assertEquals("com.spotify.music" to Repeat.ONE, modes.toldRepeat.last())
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun everyPlaybackSourceCrosstuneMakesKnowsWhatAnotherLearnedAppsRefuse() {
+        val screen = MainActivity.sessionPlayback(app)
+        val queue = MainActivity.sessionPlayback(app)
+        val spotify = music("refused.everywhere")
+        screen.repeat(song, Repeat.ONE, "refused.everywhere")
+        spotify.says(PlaybackState.STATE_ERROR)
+        spotify.says(PlaybackState.STATE_PLAYING)
+        assertEquals(emptyList<String>(), asked())
+        // Told not to repeat rather than to repeat the song, the queue's watches nothing: no error of it is played again.
+        queue.repeat(song, Repeat.ONE, "refused.everywhere")
+        spotify.says(PlaybackState.STATE_ERROR)
+        spotify.says(PlaybackState.STATE_BUFFERING)
+        assertEquals(emptyList<String>(), asked())
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun anAppThatRefusedIsPlayedAgainOnlyWhenItLeavesTheErrorSoonNeitherPlayingNorPaused() {
+        // Leaving the error, it's played again; already playing, or paused, it's left so.
+        refusing("left.error").says(PlaybackState.STATE_BUFFERING)
+        assertEquals(listOf("play"), asked())
+        refusing("plays.again").says(PlaybackState.STATE_PLAYING)
+        refusing("paused.after").says(PlaybackState.STATE_PAUSED)
+        assertEquals(emptyList<String>(), asked())
+        // Only soon after: off that never reaches it leaves Play to the user.
+        val late = refusing("just.in.time")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2_999))
+        late.says(PlaybackState.STATE_BUFFERING)
+        assertEquals(listOf("play"), asked())
+        // Refused late in the time to answer, it has the whole time again for off to reach it.
+        val lateAnswer = music("late.answer")
+        playback.repeat(song, Repeat.ONE, "late.answer")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2_999))
+        lateAnswer.says(PlaybackState.STATE_ERROR)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2_999))
+        lateAnswer.says(PlaybackState.STATE_BUFFERING)
+        assertEquals(listOf("play"), asked())
+        val never = refusing("too.late")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(3_000))
+        never.says(PlaybackState.STATE_BUFFERING)
+        reportsRepeat(Repeat.OFF)
+        assertEquals(emptyList<String>(), asked())
+        // Paused when asked, it's not played.
+        refusing("was.paused", PlaybackState.STATE_PAUSED).says(PlaybackState.STATE_BUFFERING)
+        // Paused in the app after it's asked, it's not played either.
+        val pausedThere = music("paused.there")
+        playback.repeat(song, Repeat.ONE, "paused.there")
+        pausedThere.says(PlaybackState.STATE_PAUSED)
+        pausedThere.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("paused.there", Repeat.ONE, Repeat.OFF), modes.toldRepeat.filter { it.first == "paused.there" })
+        pausedThere.says(PlaybackState.STATE_BUFFERING)
+        // Nor one played or paused from Crosstune meanwhile, or no longer among the sessions Android shows.
+        refusing("played.here")
+        playback.playPause(song, true, "played.here")
+        assertEquals(listOf("play"), asked())
+        reportsRepeat(Repeat.OFF)
+        val gone = refusing("gone")
+        shadowOf(sessions).clearControllers()
+        gone.says(PlaybackState.STATE_BUFFERING)
+        assertEquals(emptyList<String>(), asked())
+    }
+
+    @Test
+    fun anErrorCountsAsARefusalOnlySoonAfterTheLatestAskOnTheSameSongAndSession() {
+        // Too late, it's something else.
+        val slow = music("slow")
+        playback.repeat(song, Repeat.ONE, "slow")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(3_000))
+        slow.says(PlaybackState.STATE_ERROR)
+        // Asked twice before it answers, it's told off once.
+        val twice = music("twice")
+        playback.repeat(song, Repeat.ONE, "twice")
+        playback.repeat(song, Repeat.ONE, "twice")
+        twice.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("twice", Repeat.ONE, Repeat.ONE, Repeat.OFF), modes.toldRepeat.filter { it.first == "twice" })
+        // Tapped again meanwhile, its error answers the newer ask, which wasn't to repeat the song.
+        val tapped = music("tapped")
+        playback.repeat(song, Repeat.ONE, "tapped")
+        playback.repeat(song, Repeat.OFF, "tapped")
+        tapped.says(PlaybackState.STATE_ERROR)
+        // On to another song, or another session, or with the player closed, or paused from Crosstune, it's no answer.
+        val movedOn = music("moved.on")
+        playback.repeat(song, Repeat.ONE, "moved.on")
+        movedOn.says("Another Song", song.artist, 200_000)
+        movedOn.says(PlaybackState.STATE_ERROR)
+        val ended = music("ended")
+        playback.repeat(song, Repeat.ONE, "ended")
+        shadowOf(ended).executeOnSessionDestroyed()
+        shadowOf(Looper.getMainLooper()).idle()
+        ended.says(PlaybackState.STATE_ERROR)
+        val closed = music("closed")
+        playback.repeat(song, Repeat.ONE, "closed")
+        playback.playerClosed()
+        closed.says(PlaybackState.STATE_ERROR)
+        val pausedHere = music("paused.here")
+        playback.repeat(song, Repeat.ONE, "paused.here")
+        playback.playPause(song, false, "paused.here")
+        pausedHere.says(PlaybackState.STATE_ERROR)
+        // Already in an error when asked, the same error again is no answer.
+        val stale = music("stale", PlaybackState.STATE_ERROR)
+        playback.repeat(song, Repeat.ONE, "stale")
+        stale.says(PlaybackState.STATE_ERROR)
+        assertEquals(
+            told("slow", Repeat.ONE) + told("twice", Repeat.ONE, Repeat.ONE, Repeat.OFF) + told("tapped", Repeat.ONE, Repeat.OFF) +
+                told("moved.on", Repeat.ONE) + told("ended", Repeat.ONE) + told("closed", Repeat.ONE) + told("paused.here", Repeat.ONE) + told("stale", Repeat.ONE),
+            modes.toldRepeat
+        )
+        // None of them refused: asked again, each is told to repeat the song.
+        val apps = listOf("slow", "tapped", "ended", "closed", "paused.here")
+        apps.forEach { playback.repeat(song, Repeat.ONE, it) }
+        playback.playerClosed()
+        assertEquals(apps.map { it to Repeat.ONE }, modes.toldRepeat.takeLast(5))
+        // Out of that error and into another after the ask, it's an answer.
+        stale.says(PlaybackState.STATE_BUFFERING)
+        playback.repeat(song, Repeat.ONE, "stale")
+        stale.says(PlaybackState.STATE_ERROR)
+        assertEquals("stale" to Repeat.OFF, modes.toldRepeat.last())
+    }
+
+    @Test
+    fun anErrorFromAnotherSessionOfTheSameAppIsNoAnswerAndAnErrorSentBeforeTheAskEndedIsIgnored() {
+        val asked = music("two.sessions")
+        val other = music("two.sessions", PlaybackState.STATE_PAUSED)
+        playback.repeat(song, Repeat.ONE, "two.sessions")
+        other.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("two.sessions", Repeat.ONE), modes.toldRepeat)
+        // Sent as the ask ended, it arrives after: no answer either.
+        shadowOf(asked).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(PlaybackState.STATE_ERROR, 0, 1f, PLAYED_AT).build())
+        playback.playerClosed()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(told("two.sessions", Repeat.ONE), modes.toldRepeat)
+        // So is a new song sent then.
+        asked.says(PlaybackState.STATE_PLAYING)
+        playback.repeat(song, Repeat.ONE, "two.sessions")
+        shadowOf(asked).executeOnMetadataChanged(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "Another Song").build())
+        playback.playerClosed()
+        shadowOf(Looper.getMainLooper()).idle()
+        // The same song said again is still the song asked of.
+        asked.says(song.title, song.artist, 200_000)
+        playback.repeat(song, Repeat.ONE, "two.sessions")
+        asked.says(song.title, song.artist, 200_000)
+        asked.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("two.sessions", Repeat.ONE, Repeat.ONE, Repeat.ONE, Repeat.OFF), modes.toldRepeat)
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun aSeekKeepsTheAskWatchedAndAModeSaidAfterItEndedIsNoAnswer() {
+        val seeking = music("seeking")
+        playback.repeat(song, Repeat.ONE, "seeking")
+        playback.seekTo(song, 1_000, "seeking")
+        assertEquals(listOf("seekTo 1000"), asked())
+        seeking.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("seeking", Repeat.ONE, Repeat.OFF), modes.toldRepeat)
+        // Off, as the app posts it, arriving once the player closed, plays nothing.
+        val late = modes.watching.toList()
+        playback.playerClosed()
+        modes.repeats = Repeat.OFF
+        late.forEach { it() }
+        assertEquals(emptyList<String>(), asked())
+        // Another item under the same name, by its id, is another song.
+        val other = music("other.item")
+        shadowOf(other).setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, song.title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, song.artist).putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "one").build())
+        playback.repeat(song, Repeat.ONE, "other.item")
+        shadowOf(other).executeOnMetadataChanged(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, song.title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, song.artist).putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "two").build())
+        shadowOf(Looper.getMainLooper()).idle()
+        other.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("other.item", Repeat.ONE), modes.toldRepeat.filter { it.first == "other.item" })
+    }
+
+    @Test
+    fun whatOneAppRefusedIsKnownToEveryPlaybackSourceAndNoOtherApp() {
+        val shared = RepeatOneRefusals()
+        val screen = MediaSessionPlayback(app, now = { NOW }, modes = modes, clockLog = PracticeClockLog(true), repeatOneRefusals = shared)
+        val queue = MediaSessionPlayback(app, now = { NOW }, modes = modes, clockLog = PracticeClockLog(true), repeatOneRefusals = shared)
+        val spotify = music("com.spotify.music")
+        music("other.app")
+        screen.repeat(song, Repeat.ONE, "com.spotify.music")
+        spotify.says(PlaybackState.STATE_ERROR)
+        queue.repeat(song, Repeat.ONE, "com.spotify.music")
+        queue.repeat(song, Repeat.ONE, "other.app")
+        // One with its own memory, as a test's, knows nothing of it.
+        playback.repeat(song, Repeat.ONE, "com.spotify.music")
+        assertEquals(
+            told("com.spotify.music", Repeat.ONE, Repeat.OFF, Repeat.OFF) + told("other.app", Repeat.ONE) + told("com.spotify.music", Repeat.ONE),
+            modes.toldRepeat
+        )
+    }
+
+    @Test
+    fun anAppsOwnRepeatButtonIsPressedForTheSongWithNothingWatched() {
+        val music = music(MusicService.YOUTUBE_MUSIC.packageName)
+        shadowOf(music).setPlaybackState(
+            PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 1_000, 1f, PLAYED_AT)
+                .addCustomAction(PlaybackState.CustomAction.Builder("loop_mode_action", "Repeat all", 1).build()).build()
+        )
+        playback.repeat(song, Repeat.ONE)
+        music.says(PlaybackState.STATE_ERROR)
+        assertTrue(modes.toldRepeat.isEmpty())
     }
 
     @Test
