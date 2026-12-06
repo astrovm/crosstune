@@ -1393,6 +1393,20 @@ class PerCheckout(unittest.TestCase):
         self.said.assert_any_call(f"Could not look at {readingsaudit.lock_of(stray)}: not yours", file=sys.stderr)
         self.assertTrue(readingsaudit.lock_of(stray).exists())
 
+    def test_an_unreadable_marker_is_said_and_the_run_goes_on(self):
+        _root, found = self.long_missing()
+        read_text = Path.read_text
+
+        def unreadable(path, *args, **kwargs):
+            if path.suffix == readingsaudit.CHECKOUT:
+                raise PermissionError("not yours")
+            return read_text(path, *args, **kwargs)
+        with mock.patch.object(Path, "read_text", unreadable):
+            self.run_audit(fake_audit()[0])
+        self.said.assert_any_call(f"Could not look at the audit in {found}: not yours", file=sys.stderr)
+        self.assertTrue(found.is_dir())
+        self.assertEqual(["a", "b"], sorted(songs_in(readingsaudit.audit_of(self.folder))))
+
     def test_a_marker_gone_as_it_is_read_is_no_audit_to_remove(self):
         self.assertIsNone(readingsaudit.gone_for_good(self.folder / "none.checkout", time.time()))
 

@@ -588,10 +588,10 @@ def drop_gone(folder, now=None):
     if not audits.is_dir():
         return
     for named in sorted(audits.glob(f"*{CHECKOUT}")):
-        if not worth_a_look(named):
-            continue
         found = named.with_suffix("")
         try:
+            if not worth_a_look(named):
+                continue
             with lock_held(lock_of(found), fcntl.LOCK_EX) as held:
                 if not held:
                     continue
