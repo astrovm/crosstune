@@ -767,14 +767,23 @@ internal class ExactMatcher(
      * An artist by their songs on TIDAL. Deezer's searches say who first, see [deezerArtistIsrcs], and the first artist of
      * the name TIDAL credits on its most played copy of their song is them. With none found that way, as for an artist
      * Deezer doesn't list or one whose songs TIDAL credits to no one of the name, the link may still say who, see
-     * [linkedArtistOnTidal]. Deezer failing is no answer only when the link doesn't settle it either.
+     * [linkedArtistOnTidal]. When Deezer's artist search can't back its song search, failing or finding no one, the link
+     * says first, and the songs say alone only when it names no one. Deezer failing is no answer only when the link doesn't
+     * settle it either.
      */
     private suspend fun findArtistOnTidal(metadata: MusicMetadata): String? {
         val link = metadata.url?.let(MusicLinks::linkFor)
-        val onDeezer = tried { firstFound(deezerArtistIsrcs(metadata, link).take(TIDAL_CODES)) { isrc -> namedOnTidal(metadata, isrc).firstOrNull() } }
-        val found = onDeezer.getOrNull() ?: linkedArtistOnTidal(metadata, link) ?: onDeezer.exceptionOrNull()?.let { throw it }
+        val deezer = tried { deezerArtistIsrcs(metadata, link) }
+        val linkedFirst = if (deezer.getOrNull()?.backed == false) tried { linkedArtistOnTidal(metadata, link) } else null
+        linkedFirst?.getOrNull()?.let { return "https://tidal.com/browse/artist/$it" }
+        val onDeezer = tried { firstFound(deezer.getOrThrow()?.isrcs.orEmpty().take(TIDAL_CODES)) { isrc -> namedOnTidal(metadata, isrc).firstOrNull() } }
+        val found = onDeezer.getOrNull() ?: (linkedFirst ?: tried { linkedArtistOnTidal(metadata, link) }).getOrThrow()
+            ?: onDeezer.exceptionOrNull()?.let { throw it }
         return found?.let { "https://tidal.com/browse/artist/$it" }
     }
+
+    /** Codes of an artist's songs, [backed] when more than Deezer's song search alone says whose they are. */
+    private class ArtistCodes(val isrcs: List<String>, val backed: Boolean)
 
     /**
      * Some of the artist's songs' ISRCs, by Deezer. A Deezer artist's link gives one by the link's own artist, with no
@@ -782,10 +791,12 @@ internal class ExactMatcher(
      * lists, and the code is that artist's first song among those Deezer finds by the name, or else, as a name like "Can"
      * finds others' songs, their most played. The first song found of the name may be a far less known artist's, so it
      * alone doesn't say who. A song by one of the name the artist search doesn't list leaves that one's fans untold, so
-     * neither search says who, and the link may, see [linkedArtistOnTidal]. With the artist search failing, the songs
-     * alone say who, as long as they're all by the same one; else it's no answer.
+     * neither search says who, and the link may, see [linkedArtistOnTidal]. With the artist search failing or finding no
+     * one, the songs say who, as long as they're all by the same one, but not [ArtistCodes.backed]; with it failing and
+     * them not all by one, it's no answer.
      */
-    private suspend fun deezerArtistIsrcs(metadata: MusicMetadata, link: MusicLink?): List<String> {
+    private suspend fun deezerArtistIsrcs(metadata: MusicMetadata, link: MusicLink?): ArtistCodes {
+        var backed = true
         val artistId = link?.takeIf(::isDeezerArtist)?.id ?: run {
             val (songs, listed) = coroutineScope {
                 val listed = async { tried { searchDeezer(metadata).filter { matches(metadata, it.optString("name"), "") } } }
@@ -793,18 +804,20 @@ internal class ExactMatcher(
             }
             val sungBy = songArtists(metadata, songs)
             val artists = listed.getOrNull()
+            backed = !artists.isNullOrEmpty()
             val candidates = when {
                 artists.isNullOrEmpty() -> sungBy
                 sungBy.all { sung -> artists.any { it.optLong("id") == sung.optLong("id") } } -> artists
                 else -> emptyList()
             }
             val id = likeliestArtist(candidates, sungBy.firstOrNull()?.optLong("id"))?.optLong("id")
-                ?: return listed.exceptionOrNull()?.let { throw it } ?: emptyList()
-            songs.firstNotNullOfOrNull { song -> song.code("isrc")?.takeIf { song.optJSONObject("artist")?.optLong("id") == id } }?.let { return listOf(it) }
+                ?: return listed.exceptionOrNull()?.let { throw it } ?: ArtistCodes(emptyList(), backed)
+            songs.firstNotNullOfOrNull { song -> song.code("isrc")?.takeIf { song.optJSONObject("artist")?.optLong("id") == id } }
+                ?.let { return ArtistCodes(listOf(it), backed) }
             id.toString()
         }
         val top = deezer("artist/$artistId/top", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0)
-        return listOfNotNull(if (top == null) albumSongIsrc(artistId) else deezer("track/${top.optLong("id")}").code("isrc"))
+        return ArtistCodes(listOfNotNull(if (top == null) albumSongIsrc(artistId) else deezer("track/${top.optLong("id")}").code("isrc")), backed)
     }
 
     /**

@@ -878,15 +878,15 @@ function lowSongs(...artists: number[]): string {
   return JSON.stringify({ data: artists.flatMap((id) => data.filter((song) => song.artist.id === id)) });
 }
 
-/** Spotify's link to Low, with Deezer's searches answering [songs] and [artists], and MusicBrainz knowing no one for it. */
-function lowSearches(songs: string, artists: Answer): Internet {
+/** Spotify's link to Low, with Deezer's searches answering [songs] and [artists], and MusicBrainz answering [musicBrainz], by default knowing no one for it. */
+function lowSearches(songs: string, artists: Answer, musicBrainz: [string, Answered][] = [MUSICBRAINZ_NOBODY]): Internet {
   return internet([
+    ...musicBrainz,
     [ARTIST_EMBED, fixture("spotify-embed-artist.html").replaceAll("Rick Astley", "Low")],
     ["https://api.deezer.com/search/track?q=Low", songs],
     ["https://api.deezer.com/search/artist?q=Low", artists],
     ["https://api.tidal.com/v1/tracks?isrc=USI4R0401462&", fixture("tidal-tracks-isrc-low-christmas.json")],
     ["https://api.tidal.com/v1/tracks?isrc=", fixture("tidal-tracks-isrc-low-namesake-song.json")],
-    MUSICBRAINZ_NOBODY,
   ]);
 }
 
@@ -900,6 +900,32 @@ test("Deezer's two searches disagreeing on who the artist is leave it to the lin
   assert.deepEqual(await run(ARTIST, "tidal", net), LOW_SEARCH);
   assert.ok(!net.asked.some(toTidal));
   assert.ok(net.asked.some((url) => new URL(url).host === "musicbrainz.org"));
+});
+
+test("an artist search that can't back the song search lets the link say first", async () => {
+  // Made up: MusicBrainz linking the Spotify page to the band, with [isrcs] for their recordings.
+  const band = { id: "f3f5b2a4-0000-4000-8000-000000000001", name: "Low" };
+  const linked = (isrcs: string[]): [string, Answered][] => [
+    ["https://musicbrainz.org/ws/2/url?", JSON.stringify({ relations: [{ type: "free streaming", ended: false, "target-type": "artist", artist: band }] })],
+    ["https://musicbrainz.org/ws/2/recording?", JSON.stringify({ recordings: isrcs.map((isrc) => ({ "artist-credit": [{ name: "Low", artist: band }], isrcs: [isrc] })) })],
+  ];
+  const none: [string, [string, Answered][]][] = [
+    ["naming no one", linked([])],
+    ["knowing no one", [MUSICBRAINZ_NOBODY]],
+    ["busy", [["https://musicbrainz.org/ws/2/url?", { status: 503, text: "" }]]],
+  ];
+  // Only the other Low's song in the song search, and an artist search that finds no one or fails: the song alone would
+  // open that Low for a link to the band.
+  for (const [what, artists] of [["finding no one", JSON.stringify({ data: [] })], ["failing", { status: 503, text: "" }]] as const) {
+    const net = lowSearches(lowSongs(413552201), artists, linked(["USI4R0401462"]));
+    assert.deepEqual(await run(ARTIST, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/19151" }, what);
+    // MusicBrainz naming no one, or not answering: the song search says alone, as with no link.
+    for (const [why, musicBrainz] of none) {
+      const alone = lowSearches(lowSongs(413552201), artists, musicBrainz);
+      assert.deepEqual(await run(ARTIST, "tidal", alone), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/40977172" }, `${what}, ${why}`);
+      assert.equal(alone.asked.filter((url) => url.startsWith("https://musicbrainz.org/ws/2/url?")).length, 1, `${what}, ${why}`);
+    }
+  }
 });
 
 test("a Deezer artist search that fails leaves the song search to say", async () => {

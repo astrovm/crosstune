@@ -5649,6 +5649,39 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun anArtistSearchThatCantBackTheSongSearchLetsTheLinkSayFirst() = runBlocking {
+        // Only the other Low's song in the song search, and an artist search that finds no one or fails: the song alone
+        // would open that Low for a link to the band.
+        for ((what, artists) in listOf<Pair<String, (Request) -> Response>>(
+            "no one" to { request -> FakeSpotify.html(request, """{"data":[]}""") },
+            "failing" to { request -> FakeSpotify.html(request, "", code = 503) },
+        )) {
+            fake.handler = { request ->
+                when {
+                    request.url.encodedPath == "/search/artist" -> artists(request)
+                    request.url.encodedPath == "/search/track" -> FakeSpotify.html(request, lowSongs(413552201))
+                    request.url.queryParameter("isrc") == "USI4R0401462" -> FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-christmas"))
+                    else -> FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-namesake-song"))
+                }
+            }
+            val low = MusicMetadata("Low", "", ItemType.ARTIST)
+            var linked: List<String>? = listOf("USI4R0401462")
+            val asked = mutableListOf<MusicLink>()
+            val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, linkedArtistIsrcs = { link, _ -> asked += link; linked })
+            // MusicBrainz giving the band's code for the link: the band.
+            assertEquals(what, ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), matcher.lookup(MusicService.TIDAL, low, link = lowLink).match)
+            assertEquals(what, listOf(lowLink), asked)
+            // MusicBrainz naming no one, or not answering: the song search says alone, as with no link, and MusicBrainz is asked once.
+            for (none in listOf(emptyList<String>(), null)) {
+                linked = none
+                asked.clear()
+                assertEquals(what, ExactMatcher.Match.Found("https://tidal.com/browse/artist/40977172"), matcher.lookup(MusicService.TIDAL, low, link = lowLink).match)
+                assertEquals(what, listOf(lowLink), asked)
+            }
+        }
+    }
+
+    @Test
     fun aDeezerArtistSearchThatFailsLeavesTheSongSearchToSay() {
         var songs = lowSongs(4377)
         fake.handler = { request ->

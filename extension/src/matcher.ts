@@ -288,11 +288,12 @@ async function findAlbumOnTidal(metadata: Metadata, apis: Apis): Promise<string 
  * lists, and the code is that artist's first song among those Deezer finds by the name, or else, as a name like "Can"
  * finds others' songs, their most played. The first song found of the name may be a far less known artist's, so it alone
  * doesn't say who. A song by one of the name the artist search doesn't list leaves that one's fans untold, so neither
- * search says who, and the link may, see linkedArtistOnTidal. With the artist search failing, the songs alone say who,
- * as long as they're all by the same one; else it's no answer.
+ * search says who, and the link may, see linkedArtistOnTidal. With the artist search failing or finding no one, the songs
+ * say who, as long as they're all by the same one, but not backed; with it failing and them not all by one, it's no answer.
  */
-async function deezerArtistIsrcs(metadata: Metadata, apis: Apis): Promise<string[]> {
+async function deezerArtistIsrcs(metadata: Metadata, apis: Apis): Promise<ArtistCodes> {
   let artistId = metadata.deezerId;
+  let backed = true;
   if (artistId === undefined) {
     const [songs, listed] = await Promise.all([
       apis.deezerSearch("track", searchQuery(metadata)),
@@ -305,24 +306,31 @@ async function deezerArtistIsrcs(metadata: Metadata, apis: Apis): Promise<string
     const sungBy = songArtists(metadata, songs);
     const artists = "found" in listed ? listed.found.filter((result) => matches(metadata, str(result["name"]), "")) : [];
     const listsThem = sungBy.every((sung) => artists.some((artist) => num(artist["id"]) === num(sung["id"])));
-    const candidates = artists.length === 0 ? sungBy : listsThem ? artists : [];
+    backed = artists.length > 0;
+    const candidates = backed ? (listsThem ? artists : []) : sungBy;
     const sung = sungBy[0];
     const artist = likeliestArtist(candidates, sung === undefined ? undefined : num(sung["id"]));
     if (artist === undefined) {
       if ("error" in listed) throw listed.error;
-      return [];
+      return { isrcs: [], backed };
     }
     const id = num(artist["id"]);
     const song = songs.find((result) => {
       const by = obj(result["artist"]);
       return by !== undefined && num(by["id"]) === id && str(result["isrc"]).trim() !== "";
     });
-    if (song !== undefined) return [str(song["isrc"]).trim()];
+    if (song !== undefined) return { isrcs: [str(song["isrc"]).trim()], backed };
     artistId = String(id);
   }
   const top = objects((await apis.deezer(`artist/${artistId}/top`, { limit: "1" }))?.["data"])[0];
   const isrc = top === undefined ? await albumSongIsrc(artistId, apis) : str((await apis.deezer(`track/${num(top["id"])}`))?.["isrc"]).trim();
-  return isrc === "" ? [] : [isrc];
+  return { isrcs: isrc === "" ? [] : [isrc], backed };
+}
+
+/** Codes of an artist's songs, backed when more than Deezer's song search alone says whose they are. */
+interface ArtistCodes {
+  isrcs: string[];
+  backed: boolean;
 }
 
 /**
@@ -407,19 +415,31 @@ function likeliestArtist(artists: Obj[], sung: number | undefined): Obj | undefi
  * An artist by their songs on TIDAL, as in the app. Deezer's searches say who first, see deezerArtistIsrcs, and the first
  * artist of the name TIDAL credits on its most played copy of their song is them. With none found that way, as for an
  * artist Deezer doesn't list or one whose songs TIDAL credits to no one of the name, the link may still say who, see
- * linkedArtistOnTidal, with MusicBrainz given up on by [musicBrainz]. Deezer failing is no answer only when the link
- * doesn't settle it either.
+ * linkedArtistOnTidal, with MusicBrainz given up on by [musicBrainz]. When Deezer's artist search can't back its song
+ * search, failing or finding no one, the link says first, and the songs say alone only when it names no one. Deezer
+ * failing is no answer only when the link doesn't settle it either.
  */
 async function findArtistOnTidal(metadata: Metadata, apis: Apis, musicBrainz: AbortSignal): Promise<string | undefined> {
+  const linked = (): Promise<number | undefined> => linkedArtistOnTidal(metadata, apis, musicBrainz);
   let found: number | undefined;
   let failure: unknown;
+  let linkAsked = false;
   try {
-    found = await firstFound((await deezerArtistIsrcs(metadata, apis)).slice(0, TIDAL_CODES), async (isrc) => (await namedOnTidal(metadata, isrc, apis))[0]);
+    const codes = await deezerArtistIsrcs(metadata, apis);
+    if (!codes.backed) {
+      linkAsked = true;
+      found = await linked().catch((error: unknown) => {
+        if (!(error instanceof Unreachable)) throw error;
+        failure = error;
+        return undefined;
+      });
+    }
+    found ??= await firstFound(codes.isrcs.slice(0, TIDAL_CODES), async (isrc) => (await namedOnTidal(metadata, isrc, apis))[0]);
   } catch (error) {
     if (!(error instanceof Unreachable)) throw error;
     failure = error;
   }
-  found ??= await linkedArtistOnTidal(metadata, apis, musicBrainz);
+  if (!linkAsked) found ??= await linked();
   if (found === undefined && failure !== undefined) throw failure;
   return found === undefined ? undefined : `https://tidal.com/browse/artist/${found}`;
 }
