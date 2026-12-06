@@ -296,6 +296,26 @@ class MilkdropTest {
     }
 
     @Test
+    fun eachAssetReadForTheVisualsIsClosedOnceRead() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val name = milkdropPresets(app.assets).first()
+        // Android counts the assets open on the app's AssetManager: each one left open holds a file of the app's open.
+        val count = android.content.res.AssetManager::class.java.getDeclaredField("mNumRefs").apply { isAccessible = true }
+        fun open() = (count.get(app.assets) as java.util.concurrent.atomic.AtomicInteger).get()
+        val before = open()
+        val read = app.assets.open("milkdrop-kinds.txt")
+        assertEquals(before + 1, open())
+        read.close()
+        assertEquals(before, open())
+        milkdropPreset(app.assets, name)
+        assertEquals("preset", before, open())
+        assertNotNull(milkdropThumb(app.assets, name))
+        assertEquals("still", before, open())
+        assertNotNull(milkdropTextures(app))
+        assertEquals("textures", before, open())
+    }
+
+    @Test
     fun thePresetsThatComeWithTheAppAreAllMilkdropOnes() {
         val assets = ApplicationProvider.getApplicationContext<Application>().assets
         val presets = milkdropPresets(assets)
