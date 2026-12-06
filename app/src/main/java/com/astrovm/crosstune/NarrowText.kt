@@ -58,9 +58,6 @@ internal class NarrowText(val text: String) {
         return clusters.isBoundary(at) || text[at - 1] == '\r'
     }
 
-    /** What [text] has where [read] has the letters from [from] up to [to]. */
-    fun written(from: Int, to: Int): String = text.substring(start(from), start(to))
-
     /** What [cut], made on [read] or a copy as long, kept, as [text] writes it. */
     fun kept(cut: CutTitle): String = buildString { for (place in 0 until cut.end) if (cut.isKept(place)) append(text, start(place), start(place + 1)) }
 }

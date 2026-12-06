@@ -52,6 +52,23 @@ class ArtistBeforeTest {
     }
 
     @Test
+    fun aSeparatorIsWhereArtistNamesSplitsACredit() {
+        // A mark on a separator makes it no separator, and a wide one is one (Issue #1430): read along the title as split whole.
+        val names = listOf(
+            "İ ft.́B - x" to "A & B", "A &́ B - x" to "B", "A ＆ B - x" to "B", "C ｆｅａｔ． B - x" to "B",
+            "𝐀 & B - x" to "B", "A ＆́ B - x" to "B", "C, B - x" to "B",
+        )
+        val seen = names.map { (name, by) ->
+            val before = SongNames.ArtistBefore(name, by)
+            val dash = DASH.matchesIn(name).first().range.first
+            val theirs = SongNames.sameArtist(name.substring(0, dash), by)
+            assertEquals("${name.escaped()} by $by", theirs, before.isTheirs(dash))
+            theirs
+        }
+        assertEquals(listOf(false, false, true, true, true, false, true), seen)
+    }
+
+    @Test
     fun aNameAConjunctionJoinsIsTheirsAtThatDashAndEachAfterIt() {
         assertEquals(listOf(true, true), dashes("A and B - x - y", "A"))
         assertEquals(listOf(true, true), dashes("C, A and B - x - y", "A"))

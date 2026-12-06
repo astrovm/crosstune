@@ -378,12 +378,19 @@ internal object SongNames {
 
     /** Each name in a credit, split on the separators services use between them, wide ones too, as "＆" or "ｆｅａｔ．". */
     fun artistNames(credit: String): List<String> {
-        // Found in the credit's NarrowText reading, and split from the credit as written.
-        val narrow = NarrowText(credit)
-        // A separator only between characters as a person sees them: "&\u0301" is no "&".
-        val ends = artistSeparator.matchesIn(narrow.read).map { it.range }.filter { narrow.breaksAt(it.first) && narrow.breaksAt(it.last + 1) }.toList()
+        val ends = separatorsIn(credit)
         val starts = listOf(0) + ends.map { it.last + 1 }
-        return starts.mapIndexed { index, start -> narrow.written(start, ends.getOrNull(index)?.first ?: narrow.read.length).trim() }.filter { it.isNotEmpty() }
+        return starts.mapIndexed { index, start -> credit.substring(start, ends.getOrNull(index)?.first ?: credit.length).trim() }.filter { it.isNotEmpty() }
+    }
+
+    /**
+     * Where in [credit] as written each separator between its names is, found in its [NarrowText] reading, so a wide "＆" is
+     * one, and only between characters as a person sees them: "&\u0301" is no "&". [artistNames] and [ArtistBefore] split on them.
+     */
+    private fun separatorsIn(credit: String): List<IntRange> {
+        val narrow = NarrowText(credit)
+        return artistSeparator.matchesIn(narrow.read).map { it.range }.filter { narrow.breaksAt(it.first) && narrow.breaksAt(it.last + 1) }
+            .map { narrow.start(it.first) until narrow.start(it.last + 1) }.toList()
     }
 
     /** The same name, whatever punctuation, spacing, accents or case write it. */
@@ -510,7 +517,7 @@ internal object SongNames {
         /** Once a name ended by a separator or a conjunction is theirs, it's before each later dash too. */
         private var settled = theirs.isEmpty()
         private val whole = Letters(leadingArticle.find(name)?.value?.length ?: 0)
-        private val separators = artistSeparator.matchesIn(name).iterator()
+        private val separators = separatorsIn(name).iterator()
         private var separator = separators.nextOrNull()
         private var piece = Piece(0)
 
@@ -518,10 +525,10 @@ internal object SongNames {
         fun isTheirs(dash: Int): Boolean {
             var ended = separator
             // A separator that ends where the dash starts ends a name before it too: "A, B x - Song".
-            while (!settled && ended != null && ended.range.last + 1 <= dash) {
+            while (!settled && ended != null && ended.last + 1 <= dash) {
                 settled = partsAreTheirs(piece.text.trim())
                 separator = separators.nextOrNull()
-                piece = Piece(ended.range.last + 1)
+                piece = Piece(ended.last + 1)
                 ended = separator
             }
             if (settled) return true
@@ -537,7 +544,7 @@ internal object SongNames {
 
         /** The name from the last separator on, as [artistNames] trims it, and the names a conjunction joins in it. */
         private inner class Piece(start: Int) {
-            private val end = separator?.range?.first ?: name.length
+            private val end = separator?.first ?: name.length
 
             /** The name up to the next separator, read whole once that's before a dash. */
             val text = name.substring(start, end)
