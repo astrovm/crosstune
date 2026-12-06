@@ -70,6 +70,23 @@ class ShowsStartTest {
     fun atTheEdgeAFirstLetterOfMoreThanOneCharacterShowsWholeAndAPixelLessNothing() =
         assertTheEdge("👍🏽WWWWWW", "👍🏽")
 
+    /** A combining mark with no letter of its own is nothing to read: alone before the "…" it isn't a start, and with "W" it is. */
+    @Test
+    fun aLoneCombiningMarkBeforeTheEllipsisIsNoStart() {
+        val title = "\u0301WWWWWWWW"
+        val widths = 1..measurer.measure(title, style).size.width
+        val mark = laidOut(title, widths.first { shown(laidOut(title, it)) == 1 })
+        assertTrue(mark.isLineEllipsized(0))
+        assertFalse(mark.showsStart())
+        val letter = laidOut(title, widths.first { shown(laidOut(title, it)) == 2 })
+        assertTrue(letter.isLineEllipsized(0))
+        assertTrue(letter.showsStart())
+    }
+
+    /** "e" and a combining accent are one letter to a reader: at the edge both show, and a pixel less, nothing. */
+    @Test
+    fun atTheEdgeALetterWithItsCombiningMarkShowsWhole() = assertTheEdge("e\u0301WWWWWW", "e\u0301")
+
     @Test
     fun aTitleThatFitsWholeShowsItsStart() {
         val title = "WWWWWWWW"

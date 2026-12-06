@@ -1,12 +1,12 @@
 package com.astrovm.crosstune
 
+import android.icu.text.BreakIterator
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import java.text.BreakIterator
 
 /** How [node]'s text is laid out on the screen. */
 internal fun SemanticsNodeInteraction.laidOutText(): TextLayoutResult {
