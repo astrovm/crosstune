@@ -1779,7 +1779,7 @@ private fun TimedLyrics(
     val look = WordsLook.on(state.phone)
     LaunchedEffect(active) {
         SystemClock.elapsedRealtime().let { now -> TimingLog.note("lit $active at $now pos ${state.following?.clock?.positionAt(now)}") }
-        if (active >= 0) list.animateScrollToItem(active, scrollOffset = -third)
+        if (active >= 0) list.bringToThird(active, third)
     }
     WordsList(lines, list, look, top = 24.dp, bottom = 160.dp) { index, line ->
         LyricLineText(
@@ -1807,6 +1807,16 @@ private fun TimedLyrics(
             look = look
         )
     }
+}
+
+/**
+ * Puts line [index] [third] down from the top: a glide from a line on screen, as each line comes in
+ * turn, and a jump to one that isn't, as when the words open partway through a song or it's moved far
+ * on. A glide there lays out every line on the way, frame by frame, only for them to flash past.
+ */
+private suspend fun LazyListState.bringToThird(index: Int, third: Int) {
+    if (layoutInfo.visibleItemsInfo.any { it.index == index }) animateScrollToItem(index, scrollOffset = -third)
+    else scrollToItem(index, scrollOffset = -third)
 }
 
 /** Words with no timings, line by line, when each has something under it to help read it. */
