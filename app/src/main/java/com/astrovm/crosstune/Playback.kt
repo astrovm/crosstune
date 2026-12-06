@@ -738,10 +738,7 @@ internal class MediaSessionPlayback(
                     }
                 }
             }
-            val item = itemOf(controller.metadata)
-            lastSeen = if (controller.playbackState?.state == PlaybackState.STATE_ERROR) {
-                lastSeen?.takeIf { (was, _) -> was == item }?.let { (_, last) -> item to stalled(controller, last) }
-            } else seen?.let { item to it }
+            lastSeen = keptThroughError(controller, seen, lastSeen)
             return lastSeen?.second
         }
         val callback = object : MediaController.Callback() {
@@ -829,6 +826,17 @@ internal class MediaSessionPlayback(
             }
         }
     }.distinctUntilChanged()
+
+    /**
+     * What [controller] shows, by the item it's of: [seen], or, while it errs, what it said last of that same item ([last]),
+     * [stalled]. Another item, even while it errs, keeps nothing of the one before.
+     */
+    private fun keptThroughError(controller: MediaController, seen: Following?, last: Pair<List<String?>?, Following>?): Pair<List<String?>?, Following>? {
+        val item = itemOf(controller.metadata)
+        return if (controller.playbackState?.state == PlaybackState.STATE_ERROR) {
+            last?.takeIf { (was, _) -> was == item }?.let { (_, kept) -> item to stalled(controller, kept) }
+        } else seen?.let { item to it }
+    }
 
     /**
      * What [controller] shows while it errs: [last], what it last said. An app that errs, as Spotify's free plan when told
