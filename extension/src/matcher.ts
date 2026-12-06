@@ -280,7 +280,7 @@ async function findAlbumOnTidal(metadata: Metadata, apis: Apis): Promise<string 
  * song among those Deezer finds by the name, or else, as a name like "Can" finds others' songs, their most played.
  * The first song found of the name may be a far less known artist's, so it alone doesn't say who.
  */
-async function artistIsrc(metadata: Metadata, apis: Apis): Promise<string> {
+async function artistIsrcs(metadata: Metadata, apis: Apis): Promise<string[]> {
   let artistId = metadata.deezerId;
   if (artistId === undefined) {
     const [songs, found] = await Promise.all([
@@ -289,18 +289,33 @@ async function artistIsrc(metadata: Metadata, apis: Apis): Promise<string> {
     ]);
     const artists = found.filter((result) => matches(metadata, str(result["name"]), ""));
     const artist = likeliestArtist(artists.length > 0 ? artists : songArtists(metadata, songs));
-    if (artist === undefined) return "";
+    if (artist === undefined) return linkedIsrcs(metadata, apis);
     const id = num(artist["id"]);
     const song = songs.find((result) => {
       const by = obj(result["artist"]);
       return by !== undefined && num(by["id"]) === id && str(result["isrc"]).trim() !== "";
     });
-    if (song !== undefined) return str(song["isrc"]).trim();
+    if (song !== undefined) return [str(song["isrc"]).trim()];
     artistId = String(id);
   }
   const top = objects((await apis.deezer(`artist/${artistId}/top`, { limit: "1" }))?.["data"])[0];
-  if (top === undefined) return albumSongIsrc(artistId, apis);
-  return str((await apis.deezer(`track/${num(top["id"])}`))?.["isrc"]).trim();
+  const isrc = top === undefined ? await albumSongIsrc(artistId, apis) : str((await apis.deezer(`track/${num(top["id"])}`))?.["isrc"]).trim();
+  return isrc === "" ? [] : [isrc];
+}
+
+/**
+ * ISRCs of the artist whose pages elsewhere the link names, as MusicBrainz knows them, for one Deezer's search doesn't
+ * settle, as Love, Arthur Lee's band, whom Deezer's search never lists. MusicBrainz busy, as it often is, finds none,
+ * so TIDAL's search opens, as it did before MusicBrainz was asked.
+ */
+async function linkedIsrcs(metadata: Metadata, apis: Apis): Promise<string[]> {
+  if (metadata.artistPages === undefined) return [];
+  try {
+    return await apis.musicBrainzArtistIsrcs(metadata.artistPages);
+  } catch (error) {
+    if (error instanceof Unreachable) return [];
+    throw error;
+  }
 }
 
 /**
@@ -344,15 +359,19 @@ function likeliestArtist(artists: Obj[]): Obj | undefined {
   return first !== undefined && second !== undefined && first[1] > second[1] && first[1] >= FANS_AHEAD * second[1] ? first[0] : undefined;
 }
 
-/** An artist by one of their songs: the first artist of that name credited on TIDAL's copies of it, most played first. */
+/**
+ * An artist by one of their songs: the first artist of that name credited on TIDAL's copies of it, most played first,
+ * under the first of the likeliest codes that has one.
+ */
 async function findArtistOnTidal(metadata: Metadata, apis: Apis): Promise<string | undefined> {
-  const isrc = await artistIsrc(metadata, apis);
-  if (isrc === "") return undefined;
-  for (const item of mostPlayed(await apis.tidalTracksByIsrc(isrc))) {
-    const artist = objects(item["artists"]).find((credited) => matches(metadata, str(credited["name"]), ""));
-    if (artist !== undefined) return `https://tidal.com/browse/artist/${num(artist["id"])}`;
-  }
-  return undefined;
+  const artist = await firstFound((await artistIsrcs(metadata, apis)).slice(0, TIDAL_CODES), async (isrc) => {
+    for (const item of mostPlayed(await apis.tidalTracksByIsrc(isrc))) {
+      const credited = objects(item["artists"]).find((named) => matches(metadata, str(named["name"]), ""));
+      if (credited !== undefined) return credited;
+    }
+    return undefined;
+  });
+  return artist === undefined ? undefined : `https://tidal.com/browse/artist/${num(artist["id"])}`;
 }
 
 /**

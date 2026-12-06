@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
-import { Apis } from "../src/apis.ts";
+import { Apis, musicBrainzPages } from "../src/apis.ts";
 import { decide, type Decision } from "../src/destination.ts";
-import type { Fetcher } from "../src/http.ts";
+import type { Fetcher, Init } from "../src/http.ts";
 import { lookFor } from "../src/matcher.ts";
 import type { Metadata, Service } from "../src/services.ts";
 import { fixture, internet, spotifyAlbumEmbed, spotifyEmbed, type Answer, type Internet } from "./support.ts";
@@ -20,9 +21,15 @@ function toTidal(url: string): boolean {
   return new URL(url).host === "api.tidal.com";
 }
 
+/** Each wait between two requests to MusicBrainz, in ms, as asked of the tests' pause, which waits for nothing. */
+const musicBrainzWaits: number[] = [];
+
 function run(url: string, preferred: Service, net: Internet): Promise<Decision> {
-  return decide(url, preferred, { fetch: net.fetch, country: "US" });
+  return decide(url, preferred, { fetch: net.fetch, country: "US", pause: async (ms) => void musicBrainzWaits.push(ms) });
 }
+
+/** MusicBrainz's answer for a page it links to no artist, as it answered on 2026-12-06. */
+const MUSICBRAINZ_NOBODY: [string, Answer] = ["https://musicbrainz.org/ws/2/url?", { status: 404, text: fixture("musicbrainz-not-found.json") }];
 
 /** What YouTube Music says of someone's own upload, which isn't a song or an official video. */
 const ugcVideo = JSON.stringify({ videoType: { musicVideoType: "MUSIC_VIDEO_TYPE_UGC" } });
@@ -218,6 +225,7 @@ test("a TIDAL code with nothing behind it is skipped, and nothing found opens TI
       ["https://api.deezer.com/search/track", JSON.stringify({ data: rows })],
       ["https://api.deezer.com/search/artist", JSON.stringify({ data: [] })],
       ["https://api.tidal.com/v1/tracks?isrc=X1&", JSON.stringify({ items: copies })],
+      MUSICBRAINZ_NOBODY,
     ]);
   const rows = [
     { title: "Never Gonna Give You Up", isrc: "X0" },
@@ -487,6 +495,7 @@ test("an artist none of whose songs Deezer finds by the name is found by their o
       ["https://api.deezer.com/artist/10671621", JSON.stringify({ data: [], total: 0 })],
       ["https://api.deezer.com/track/75457546", fixture("deezer-track-can.json")],
       ["https://api.tidal.com/v1/tracks?isrc=DEX170420804&limit=100&countryCode=US", fixture("tidal-tracks-isrc-can.json")],
+      MUSICBRAINZ_NOBODY,
     ]);
   const oneCan = JSON.stringify({ data: [{ id: 196, name: "The Cranberries" }, { id: 2344, name: "CAN" }], total: 2 });
   const found = can(oneCan, fixture("deezer-artist-top-can.json"));
@@ -573,6 +582,7 @@ test("an artist with fewer than a hundred times the fans of another of the name 
         "https://api.tidal.com/v1/tracks?isrc=QZHARBOR0001&",
         JSON.stringify({ items: [{ id: 200, title: "Tide", isrc: "QZHARBOR0001", artists: [{ id: 100, name: "The Quiet Harbor" }] }] }),
       ],
+      MUSICBRAINZ_NOBODY,
     ]);
   const exact = { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/100" };
   assert.deepEqual(await run(ARTIST, "tidal", harbor([10000, 100])), exact);
@@ -647,6 +657,7 @@ test("a less known artist's song first in Deezer's song search doesn't decide th
       ["https://api.tidal.com/v1/tracks?isrc=QM24S2204917&", fixture("tidal-tracks-isrc-low.json")],
       ["https://api.tidal.com/v1/tracks?isrc=USI4R0401462&", fixture("tidal-tracks-isrc-low-christmas.json")],
       ["https://api.tidal.com/v1/tracks?isrc=USANG2638828&", fixture("tidal-tracks-isrc-low-namesake-song.json")],
+      MUSICBRAINZ_NOBODY,
     ]);
   const isrcsAsked = (asked: string[]) => asked.filter(toTidal).map((url) => new URL(url).searchParams.get("isrc"));
   const band = { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/19151" };
@@ -674,6 +685,149 @@ test("a less known artist's song first in Deezer's song search doesn't decide th
   const oneLow = net(withoutSongsOf(413552201), nobody);
   assert.deepEqual(await run(ARTIST, "tidal", oneLow), band);
   assert.deepEqual(isrcsAsked(oneLow.asked), ["USI4R0401462"]);
+});
+
+/**
+ * What Deezer, MusicBrainz and TIDAL answered on 2026-12-06 for Spotify's link to Love, Arthur Lee's band, trimmed:
+ * Deezer's searches for the name list no Love; MusicBrainz links that Spotify page to the band, and has their
+ * recordings with an ISRC; TIDAL credits the first to the band, 13735. [musicBrainz] stands in for its two answers.
+ */
+const LOVE = "https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk";
+type Answered = Answer | ((url: string, init: Init | undefined) => Answer);
+function love(musicBrainz: { url?: Answered; recordings?: Answered } = {}): Internet {
+  return internet([
+    ["https://open.spotify.com/embed/artist/3Q6OOkfssqoMSTtl11J5Uk", fixture("spotify-embed-artist.html").replaceAll("Rick Astley", "Love")],
+    ["https://api.deezer.com/search/track?q=Love", fixture("deezer-search-track-love.json")],
+    ["https://api.deezer.com/search/artist?q=Love", fixture("deezer-search-artist-love.json")],
+    ["https://musicbrainz.org/ws/2/url?", musicBrainz.url ?? fixture("musicbrainz-url-spotify-love.json")],
+    ["https://musicbrainz.org/ws/2/recording?", musicBrainz.recordings ?? fixture("musicbrainz-recordings-isrc-love.json")],
+    ["https://api.tidal.com/v1/tracks?isrc=USEE10180966&", fixture("tidal-tracks-isrc-love-USEE10180966.json")],
+    ["https://api.tidal.com/v1/tracks?isrc=", JSON.stringify({ items: [], totalNumberOfItems: 0 })],
+  ]);
+}
+
+test("an artist Deezer doesn't list is found on TIDAL through MusicBrainz, by the link's own page", async () => {
+  const net = love();
+  musicBrainzWaits.length = 0;
+  assert.deepEqual(await run(LOVE, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/13735" });
+  const [lookup, search] = net.asked.filter((url) => new URL(url).host === "musicbrainz.org").map((url) => new URL(url));
+  assert.deepEqual(lookup?.searchParams.getAll("resource"), ["https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"]);
+  assert.equal(search?.searchParams.get("query"), "arid:34ec9a8d-c65b-48fd-bcdd-aad2f72fdb47 AND isrc:*");
+  // TIDAL is asked by the first three codes MusicBrainz gives, at once, and the first with the band opens.
+  assert.deepEqual(
+    net.asked.filter(toTidal).map((url) => new URL(url).searchParams.get("isrc")),
+    ["USEE10180966", "USEE10180954", "USEE10180962"],
+  );
+  // The second request to MusicBrainz waits out its one a second.
+  assert.equal(musicBrainzWaits.length, 2);
+  assert.ok((musicBrainzWaits[1] ?? 0) > 1_000, `waited ${musicBrainzWaits[1]} ms`);
+});
+
+test("MusicBrainz is asked as Crosstune, with where to reach whoever makes it", async () => {
+  const agents: string[] = [];
+  const net = love({
+    url: (_url, init) => {
+      agents.push(init?.headers?.["User-Agent"] ?? "");
+      return fixture("musicbrainz-url-spotify-love.json");
+    },
+  });
+  await run(LOVE, "tidal", net);
+  const version = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
+  assert.deepEqual(agents, [`Crosstune/${version} (https://github.com/astrovm/crosstune)`]);
+});
+
+test("an artist MusicBrainz can't name, or names twice, or that it can't be asked about, opens TIDAL's search", async () => {
+  const search = { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Love" };
+  const linked = JSON.parse(fixture("musicbrainz-url-spotify-love.json")) as { relations: { artist: { id: string } }[] };
+  const [relation] = linked.relations;
+  assert.ok(relation !== undefined);
+  const twice = JSON.stringify({ ...linked, relations: [relation, { ...relation, artist: { ...relation.artist, id: "28abfefb-cceb-4605-8330-a53b6d161403" } }] });
+  const none = JSON.stringify({ ...linked, relations: [] });
+  const cases: [string, { url?: Answered; recordings?: Answered }][] = [
+    ["no such page", { url: { status: 404, text: fixture("musicbrainz-not-found.json") } }],
+    ["no artist linked", { url: none }],
+    ["two artists linked", { url: twice }],
+    ["busy", { url: { status: 503, text: fixture("musicbrainz-busy.json") } }],
+    ["offline", { url: "unreachable" }],
+    ["busy for the recordings", { recordings: { status: 503, text: fixture("musicbrainz-busy.json") } }],
+    ["no recording with a code", { recordings: JSON.stringify({ count: 0, offset: 0, recordings: [] }) }],
+  ];
+  for (const [what, answers] of cases) {
+    const net = love(answers);
+    assert.deepEqual(await run(LOVE, "tidal", net), search, what);
+    assert.ok(!net.asked.some(toTidal), what);
+  }
+});
+
+test("an Apple Music artist is asked of MusicBrainz under each storefront it may keep them under", async () => {
+  // What iTunes, MusicBrainz and TIDAL answered for Queen on 2026-12-06, trimmed, with Deezer made to list no Queen.
+  // MusicBrainz keeps Queen's Apple Music page under the UK's storefront; TIDAL has the band's recording under
+  // MusicBrainz's third code only.
+  const net = internet([
+    ["https://itunes.apple.com/lookup?", fixture("itunes-lookup-artist-queen.json")],
+    ["https://api.deezer.com/search/", JSON.stringify({ data: [], total: 0 })],
+    ["https://musicbrainz.org/ws/2/url?", fixture("musicbrainz-url-apple-queen.json")],
+    ["https://musicbrainz.org/ws/2/recording?", fixture("musicbrainz-recordings-isrc-queen.json")],
+    ["https://api.tidal.com/v1/tracks?isrc=GBCEG0100023&", fixture("tidal-tracks-isrc-queen-GBCEG0100023.json")],
+    ["https://api.tidal.com/v1/tracks?isrc=", JSON.stringify({ items: [], totalNumberOfItems: 0 })],
+  ]);
+  assert.deepEqual(await run("https://music.apple.com/ar/artist/queen/3296287", "tidal", net), {
+    kind: "go",
+    how: "exact",
+    url: "https://tidal.com/browse/artist/8992",
+  });
+  const lookup = net.asked.map((url) => new URL(url)).find((url) => url.pathname === "/ws/2/url");
+  assert.deepEqual(lookup?.searchParams.getAll("resource"), [
+    "https://music.apple.com/ar/artist/3296287",
+    "https://itunes.apple.com/ar/artist/id3296287",
+    "https://music.apple.com/us/artist/3296287",
+    "https://itunes.apple.com/us/artist/id3296287",
+    "https://music.apple.com/gb/artist/3296287",
+    "https://itunes.apple.com/gb/artist/id3296287",
+  ]);
+  // Nothing MusicBrainz has of those pages: TIDAL's search.
+  const unknown = internet([
+    ["https://itunes.apple.com/lookup?", fixture("itunes-lookup-artist-queen.json")],
+    ["https://api.deezer.com/search/", JSON.stringify({ data: [], total: 0 })],
+    ["https://musicbrainz.org/ws/2/url?", fixture("musicbrainz-url-none.json")],
+  ]);
+  assert.deepEqual(await run("https://music.apple.com/us/artist/queen/3296287", "tidal", unknown), {
+    kind: "go",
+    how: "search",
+    url: "https://listen.tidal.com/search?q=Queen",
+  });
+  const asked = unknown.asked.map((url) => new URL(url)).find((url) => url.pathname === "/ws/2/url");
+  assert.deepEqual(asked?.searchParams.getAll("resource").length, 4);
+});
+
+test("MusicBrainz is asked only by an artist's page on Spotify, Apple Music or YouTube Music", () => {
+  const artist = { type: "artist", url: "" } as const;
+  assert.deepEqual(musicBrainzPages({ ...artist, service: "spotify", id: "3Q6OOkfssqoMSTtl11J5Uk" }), ["https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"]);
+  assert.deepEqual(musicBrainzPages({ ...artist, service: "youtubemusic", id: "UCs1lMnTZ5QWnvlSGSaeod2g" }), [
+    "https://music.youtube.com/channel/UCs1lMnTZ5QWnvlSGSaeod2g",
+    "https://www.youtube.com/channel/UCs1lMnTZ5QWnvlSGSaeod2g",
+  ]);
+  // An Apple Music link always says its storefront; without one, the US's.
+  assert.deepEqual(musicBrainzPages({ ...artist, service: "applemusic", id: "4049" }), [
+    "https://music.apple.com/us/artist/4049",
+    "https://itunes.apple.com/us/artist/id4049",
+    "https://music.apple.com/gb/artist/4049",
+    "https://itunes.apple.com/gb/artist/id4049",
+  ]);
+  assert.deepEqual(musicBrainzPages({ ...artist, service: "soundcloud", id: "love" }), []);
+  assert.deepEqual(musicBrainzPages({ service: "spotify", type: "track", id: "4cOdK2wGLETKBW3PvgPWqT", url: "" }), []);
+});
+
+test("an artist link's MusicBrainz pages go only into an artist's lookup", async () => {
+  // A Spotify song's link to TIDAL is found by the song's code, with MusicBrainz never asked.
+  const net = internet([
+    spotifyTrackPage,
+    ["https://api.deezer.com/search/track", fixture("deezer-search-track-isrc.json")],
+    [TIDAL_ISRC, fixture("tidal-tracks-isrc.json")],
+    ["https://api.tidal.com/v1/tracks?isrc=", JSON.stringify({ items: [], totalNumberOfItems: 0 })],
+  ]);
+  assert.deepEqual(await run(TRACK, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/track/491206012" });
+  assert.ok(!net.asked.some((url) => new URL(url).host === "musicbrainz.org"));
 });
 
 test("the only artist of the name on Deezer is found on TIDAL", async () => {

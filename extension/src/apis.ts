@@ -2,8 +2,10 @@
 // Crosstune app asks them (ServiceApis.kt, ExactMatcher.kt). None is an official API, so any of
 // them may stop answering; whatever uses them then falls back to the service's search.
 
+import pkg from "../package.json" with { type: "json" };
 import { Unreachable, json, parseJson, type Fetcher } from "./http.ts";
 import { list, obj, objects, runsText, str, type Obj, listItems } from "./json.ts";
+import type { MusicLink } from "./links.ts";
 import { spotify } from "./parsers.ts";
 import type { Metadata } from "./services.ts";
 
@@ -29,6 +31,13 @@ const TIDAL_TOKEN = "CzET4vdadNUFQ5JU";
 const SOUNDCLOUD_URL = "https://soundcloud.com/";
 const SOUNDCLOUD_API = "https://api-v2.soundcloud.com";
 const LISTENBRAINZ_SPOTIFY_IDS = "https://labs.api.listenbrainz.org/spotify-id-from-metadata/json";
+const MUSICBRAINZ_API = "https://musicbrainz.org/ws/2";
+/** How long MusicBrainz is left between two requests, as it takes one a second from one address, as in the app. */
+export const MUSICBRAINZ_GAP_MS = 1_100;
+/** MusicBrainz asks each caller to say who it is and where to reach whoever makes it. Chrome sends its own instead. */
+const MUSICBRAINZ_AGENT = `Crosstune/${pkg.version} (https://github.com/astrovm/crosstune)`;
+/** How many of an artist's recordings with an ISRC MusicBrainz is asked for; TIDAL is asked by the first few codes. */
+const MUSICBRAINZ_RECORDINGS = 5;
 const soundCloudScriptRegex = /<script crossorigin src="(https:\/\/a-v2\.sndcdn\.com\/assets\/[^"]+\.js)"/g;
 const soundCloudIdRegex = /client_id:"([A-Za-z0-9]{32})"/;
 
@@ -67,15 +76,38 @@ function query(params: Record<string, string>): string {
   return new URLSearchParams(params).toString();
 }
 
+/** Whose turn it is to ask MusicBrainz, and when it last was, shared by every lookup the extension makes. */
+let musicBrainzTurn: Promise<unknown> = Promise.resolve();
+let musicBrainzAskedAt = 0;
+
+/**
+ * The addresses MusicBrainz may keep for the artist [link] is, as it links an artist to their pages elsewhere: Apple
+ * Music's under the link's storefront, the US's or the UK's, as editors add them from theirs, and in its older form.
+ * None for another kind of link.
+ */
+export function musicBrainzPages(link: MusicLink): string[] {
+  if (link.type !== "artist") return [];
+  if (link.service === "spotify") return [`https://open.spotify.com/artist/${link.id}`];
+  if (link.service === "youtubemusic") return [`https://music.youtube.com/channel/${link.id}`, `https://www.youtube.com/channel/${link.id}`];
+  if (link.service !== "applemusic") return [];
+  return [...new Set([link.region ?? "us", "us", "gb"])].flatMap((store) => [
+    `https://music.apple.com/${store}/artist/${link.id}`,
+    `https://itunes.apple.com/${store}/artist/id${link.id}`,
+  ]);
+}
+
 export class Apis {
   private readonly fetcher: Fetcher;
   private readonly country: string;
   /** SoundCloud's key is read from its website's code once, and again if SoundCloud stops taking it. */
   private clientId: Promise<string> | undefined;
 
-  constructor(fetcher: Fetcher, country: string) {
+  private readonly pause: (ms: number) => Promise<void>;
+
+  constructor(fetcher: Fetcher, country: string, pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))) {
     this.fetcher = fetcher;
     this.country = country;
+    this.pause = pause;
   }
 
   /** The storefront for Apple Music's search, or none when the country isn't known. */
@@ -178,6 +210,42 @@ export class Apis {
   /** TIDAL's albums with the barcode [upc]. */
   async tidalAlbumsByUpc(upc: string): Promise<Obj[]> {
     return this.tidal("albums", { upc });
+  }
+
+  // MusicBrainz, which people keep in order
+
+  /** What MusicBrainz answers at [path], one request at a time and MUSICBRAINZ_GAP_MS apart; undefined for a 404. */
+  private musicBrainz(path: string, params: [string, string][]): Promise<Obj | undefined> {
+    const url = `${MUSICBRAINZ_API}/${path}?${new URLSearchParams([...params, ["fmt", "json"]]).toString()}`;
+    const ask = musicBrainzTurn.then(async () => {
+      await this.pause(Math.max(0, musicBrainzAskedAt + MUSICBRAINZ_GAP_MS - Date.now()));
+      try {
+        return obj(await this.getJson(url, { "User-Agent": MUSICBRAINZ_AGENT }));
+      } catch (error) {
+        if (error instanceof ServiceRefused && error.code === 404) return undefined;
+        throw error;
+      } finally {
+        musicBrainzAskedAt = Date.now();
+      }
+    });
+    musicBrainzTurn = ask.catch(() => undefined);
+    return ask;
+  }
+
+  /**
+   * ISRCs of the one artist MusicBrainz links to any of [pages], their pages on other services; none when it links
+   * them to no one, or to more than one.
+   */
+  async musicBrainzArtistIsrcs(pages: string[]): Promise<string[]> {
+    const asked = await this.musicBrainz("url", [...pages.map((page): [string, string] => ["resource", page]), ["inc", "artist-rels"]]);
+    // Asked for one page, MusicBrainz answers that one, or 404; asked for more, a list of those it has.
+    const urls = asked === undefined ? [] : "urls" in asked ? objects(asked["urls"]) : [asked];
+    const ids = urls.flatMap((url) => objects(url["relations"])).map((relation) => str(obj(relation["artist"])?.["id"]));
+    const [artist, ...others] = [...new Set(ids.filter((id) => id !== ""))];
+    if (artist === undefined || others.length > 0) return [];
+    const found = await this.musicBrainz("recording", [["query", `arid:${artist} AND isrc:*`], ["limit", String(MUSICBRAINZ_RECORDINGS)]]);
+    const isrcs = objects(found?.["recordings"]).flatMap((recording) => list(recording["isrcs"]).map((isrc) => str(isrc).trim()));
+    return [...new Set(isrcs.filter((isrc) => isrc !== ""))];
   }
 
   // SoundCloud

@@ -107,6 +107,40 @@ internal class MusicBrainz(
             .firstNotNullOfOrNull { SPOTIFY_ARTIST.matchEntire(it.optJSONObject("url")?.optString("resource").orEmpty())?.groupValues?.get(1) }
     }
 
+    /**
+     * ISRCs of the one artist MusicBrainz links to the artist page [link] is, as it links an artist to their pages on
+     * other services; empty when it links that page to no one, or to more than one, or [link] is no page it keeps; null
+     * when it couldn't be asked. Kept in [cache] like the facts.
+     */
+    suspend fun linkedArtistIsrcs(link: MusicLink): List<String>? {
+        val pages = artistPages(link).ifEmpty { return emptyList() }
+        val key = "linked-artist-isrcs|${pages.first()}"
+        cache.get(key)?.let { return JSONArray(it).strings() }
+        val isrcs = try {
+            findLinkedArtistIsrcs(pages)
+        } catch (_: IOException) {
+            return null
+        } catch (_: JSONException) {
+            return null
+        }
+        cache.keep(key, JSONArray(isrcs).toString())
+        return isrcs
+    }
+
+    private suspend fun findLinkedArtistIsrcs(pages: List<String>): List<String> {
+        val lookup = "$API/url".toHttpUrl().newBuilder().apply { pages.forEach { addQueryParameter("resource", it) } }
+            .addQueryParameter("inc", "artist-rels").build()
+        // Asked for one page, MusicBrainz answers that one, or 404; asked for more, a list of those it has.
+        val answer = get(lookup, notFound = JSONObject())
+        val urls = answer.optJSONArray("urls")?.objects() ?: listOf(answer)
+        val artist = urls.flatMap { it.optJSONArray("relations").objects() }.mapNotNull { it.optJSONObject("artist")?.nonBlankString("id") }
+            .distinct().singleOrNull() ?: return emptyList()
+        val search = "$API/recording".toHttpUrl().newBuilder().addQueryParameter("query", "arid:$artist AND isrc:*")
+            .addQueryParameter("limit", ISRC_RECORDINGS.toString()).build()
+        return get(search).optJSONArray("recordings").objects().flatMap { it.optJSONArray("isrcs").strings() }.map(String::trim)
+            .filter(String::isNotEmpty).distinct()
+    }
+
     private fun read(kept: String): ReleaseFacts? =
         kept.takeIf { it.isNotEmpty() }?.let { JSONObject(it) }?.let { ReleaseFacts(it.getInt("year"), it.optString("album").ifEmpty { null }) }
 
@@ -182,14 +216,18 @@ internal class MusicBrainz(
 
     private fun yearOf(date: String): Int? = date.take(YEAR_DIGITS).takeIf { it.length == YEAR_DIGITS }?.toIntOrNull()
 
-    private suspend fun get(url: HttpUrl): JSONObject = turn.asking.withLock {
+    /** What MusicBrainz answers at [url], or [notFound], when given, for a 404. */
+    private suspend fun get(url: HttpUrl, notFound: JSONObject? = null): JSONObject = turn.asking.withLock {
         delay(maxOf(0, turn.askedAt + gapMs - System.currentTimeMillis()))
         // MusicBrainz turns away a request that doesn't say who it is.
         val request = Request.Builder().url(url).header("User-Agent", "Crosstune/$versionName (https://github.com/astrovm/crosstune)").header("Accept", "application/json").get().build()
         try {
             client.newCall(request).answer(ioDispatcher) { response ->
-                if (!response.isSuccessful) throw IOException("MusicBrainz returned ${response.code}")
-                JSONObject(response.body.stringAtMost())
+                when {
+                    notFound != null && response.code == HTTP_NOT_FOUND -> notFound
+                    !response.isSuccessful -> throw IOException("MusicBrainz returned ${response.code}")
+                    else -> JSONObject(response.body.stringAtMost())
+                }
             }
         } finally {
             turn.askedAt = System.currentTimeMillis()
@@ -212,5 +250,24 @@ internal class MusicBrainz(
 
         /** A song's recordings from its first year whose albums are looked at, to stay inside MusicBrainz's one request a second. */
         private const val RECORDINGS_TRIED = 3
+
+        /** How many of an artist's recordings with an ISRC are asked for; TIDAL is asked by the first few codes. */
+        private const val ISRC_RECORDINGS = 5
+
+        private const val HTTP_NOT_FOUND = 404
+
+        /**
+         * The addresses MusicBrainz may keep for the artist page [link] is: Spotify's, YouTube Music's under both of
+         * YouTube's hosts, and Apple Music's under the link's storefront, the US's or the UK's, as editors add them from
+         * theirs, and in its older form. None for another service's.
+         */
+        fun artistPages(link: MusicLink): List<String> = when (link.service) {
+            MusicService.SPOTIFY -> listOf("https://open.spotify.com/artist/${link.id}")
+            MusicService.YOUTUBE_MUSIC -> listOf("https://music.youtube.com/channel/${link.id}", "https://www.youtube.com/channel/${link.id}")
+            MusicService.APPLE_MUSIC -> listOfNotNull(link.region, "us", "gb").distinct().flatMap { store ->
+                listOf("https://music.apple.com/$store/artist/${link.id}", "https://itunes.apple.com/$store/artist/id${link.id}")
+            }
+            else -> emptyList()
+        }
     }
 }

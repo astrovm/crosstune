@@ -337,6 +337,127 @@ class MusicBrainzTest {
         assertEquals(0, testScheduler.currentTime)
     }
 
+    /** MusicBrainz answering its URL lookup with [urls] and its recording search with [recordings]. */
+    private fun linking(urls: () -> Response?, recordings: () -> Response? = { null }) {
+        fake.handler = { request ->
+            val answer = if (request.url.encodedPath == "/ws/2/url") urls() else recordings()
+            answer ?: FakeSpotify.html(request, tidalFixture(if (request.url.encodedPath == "/ws/2/url") "musicbrainz-url-spotify-love" else "musicbrainz-recordings-isrc-love"))
+        }
+    }
+
+    private fun answer(body: String, code: Int = 200) = FakeSpotify.html(Request.Builder().url("https://musicbrainz.org/ws/2/").build(), body, code = code)
+
+    private fun linkedIsrcs(url: String, brainz: MusicBrainz = brainz()) = runBlocking { brainz.linkedArtistIsrcs(requireNotNull(MusicLinks.linkFor(url))) }
+
+    private val love = "https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"
+
+    @Test
+    fun anArtistsPageElsewhereGivesTheCodesOfTheOneArtistMusicBrainzLinksItTo() {
+        // What MusicBrainz answered on 2026-12-06 for Spotify's page of Love, Arthur Lee's band, and the band's recordings with a code.
+        linking({ null })
+        val isrcs = listOf("USEE10180966", "USEE10180954", "USEE10180962", "USEE10609238", "USRH10802825")
+        assertEquals(isrcs, linkedIsrcs(love))
+        val (lookup, search) = fake.requestedUrls.map { it.toHttpUrl() }
+        assertEquals(listOf(love), lookup.queryParameterValues("resource"))
+        assertEquals("artist-rels", lookup.queryParameter("inc"))
+        assertEquals("arid:34ec9a8d-c65b-48fd-bcdd-aad2f72fdb47 AND isrc:*", search.queryParameter("query"))
+        assertEquals("5", search.queryParameter("limit"))
+        assertEquals(
+            listOf("Crosstune/2.3.3 (https://github.com/astrovm/crosstune)"),
+            fake.requestHeaders.filter { it.first == "User-Agent" }.map { it.second }.distinct()
+        )
+        // Kept, also after the app starts again.
+        fake.requestedUrls.clear()
+        assertEquals(isrcs, linkedIsrcs(love))
+        assertEquals(emptyList<String>(), fake.requestedUrls)
+    }
+
+    @Test
+    fun aCodeMusicBrainzGivesTwiceOrBlankIsTakenOnce() {
+        val recordings = JSONObject().put("recordings", JSONArray()
+            .put(JSONObject().put("isrcs", JSONArray(listOf(" USEE10180966 ", ""))))
+            .put(JSONObject().put("isrcs", JSONArray(listOf("USEE10180966", "USEE10180954"))))
+            .put(JSONObject()))
+        linking({ null }, { answer(recordings.toString()) })
+        assertEquals(listOf("USEE10180966", "USEE10180954"), linkedIsrcs(love))
+    }
+
+    @Test
+    fun anAppleMusicArtistIsAskedUnderEachStorefrontMusicBrainzMayKeepThemUnder() {
+        // What MusicBrainz answered on 2026-12-06 for Queen's Apple Music page under three storefronts: a list, of the one it keeps.
+        linking({ answer(tidalFixture("musicbrainz-url-apple-queen")) }, { answer(tidalFixture("musicbrainz-recordings-isrc-queen")) })
+        assertEquals(
+            listOf("GBCEE8600032", "GBCEG7900005", "GBCEG0100023", "GBCEG7900016", "GBCEG0100034", "GBCEE8900004", "GBUM71106211", "GBUM71805981"),
+            linkedIsrcs("https://music.apple.com/ar/artist/queen/3296287")
+        )
+        assertEquals(
+            listOf(
+                "https://music.apple.com/ar/artist/3296287", "https://itunes.apple.com/ar/artist/id3296287",
+                "https://music.apple.com/us/artist/3296287", "https://itunes.apple.com/us/artist/id3296287",
+                "https://music.apple.com/gb/artist/3296287", "https://itunes.apple.com/gb/artist/id3296287"
+            ),
+            fake.requestedUrls.first().toHttpUrl().queryParameterValues("resource")
+        )
+        assertEquals("arid:0383dadf-2a4e-4d10-a46a-e9e041da8eb3 AND isrc:*", fake.requestedUrls.last().toHttpUrl().queryParameter("query"))
+    }
+
+    @Test
+    fun onlyAnArtistsPageOnSpotifyAppleMusicOrYouTubeMusicIsAskedAbout() {
+        assertEquals(
+            listOf("https://music.youtube.com/channel/UCs1lMnTZ5QWnvlSGSaeod2g", "https://www.youtube.com/channel/UCs1lMnTZ5QWnvlSGSaeod2g"),
+            MusicBrainz.artistPages(MusicLink(MusicService.YOUTUBE_MUSIC, ItemType.ARTIST, "UCs1lMnTZ5QWnvlSGSaeod2g", ""))
+        )
+        // An Apple Music link with no storefront, as none is made, is asked under the US's and the UK's.
+        assertEquals(
+            listOf("https://music.apple.com/us/artist/4049", "https://itunes.apple.com/us/artist/id4049", "https://music.apple.com/gb/artist/4049", "https://itunes.apple.com/gb/artist/id4049"),
+            MusicBrainz.artistPages(MusicLink(MusicService.APPLE_MUSIC, ItemType.ARTIST, "4049", ""))
+        )
+        // Another service's page is asked nothing about.
+        assertEquals(emptyList<String>(), linkedIsrcs("https://soundcloud.com/love"))
+        assertEquals(emptyList<String>(), fake.requestedUrls)
+    }
+
+    @Test
+    fun aPageMusicBrainzLinksToNoOneOrToTwoGivesNoCodesAndIsKept() {
+        val linked = JSONObject(tidalFixture("musicbrainz-url-spotify-love"))
+        val relation = linked.getJSONArray("relations").getJSONObject(0)
+        val other = JSONObject(relation.toString()).put("artist", JSONObject(relation.getJSONObject("artist").toString()).put("id", "28abfefb-cceb-4605-8330-a53b6d161403"))
+        val twice = JSONObject(linked.toString()).put("relations", JSONArray().put(relation).put(other))
+        val unnamed = JSONObject(linked.toString()).put("relations", JSONArray().put(JSONObject(relation.toString()).put("artist", JSONObject().put("id", " "))))
+        for ((what, answer) in listOf(
+            "not found" to { answer(tidalFixture("musicbrainz-not-found"), code = 404) },
+            "none of the pages" to { answer(tidalFixture("musicbrainz-url-none")) },
+            "two artists" to { answer(twice.toString()) },
+            "no artist's id" to { answer(unnamed.toString()) },
+        )) {
+            linking(answer)
+            val brainz = brainz(File(folder.root, "$what.json"))
+            fake.requestedUrls.clear()
+            assertEquals(what, emptyList<String>(), linkedIsrcs(love, brainz))
+            assertEquals(what, 1, fake.requestedUrls.size)
+            assertEquals(what, emptyList<String>(), linkedIsrcs(love, brainz))
+            assertEquals(what, 1, fake.requestedUrls.size)
+        }
+    }
+
+    @Test
+    fun whenMusicBrainzCantSayWhoAPageIsThereIsNoAnswerAndItIsAskedAgain() {
+        val brainz = brainz()
+        for ((what, urls, recordings) in listOf<Triple<String, () -> Response?, () -> Response?>>(
+            Triple("busy", { answer(tidalFixture("musicbrainz-busy"), code = 503) }, { null }),
+            Triple("offline", { throw IOException("offline") }, { null }),
+            Triple("a sign-in page", { answer("<html>Sign in</html>") }, { null }),
+            Triple("busy for the recordings", { null }, { answer(tidalFixture("musicbrainz-busy"), code = 503) }),
+            // A 404 is "none" only for a page looked up.
+            Triple("no recording search", { null }, { answer(tidalFixture("musicbrainz-not-found"), code = 404) }),
+        )) {
+            linking(urls, recordings)
+            assertNull(what, linkedIsrcs(love, brainz))
+        }
+        linking({ null })
+        assertEquals("USEE10180966", linkedIsrcs(love, brainz)?.first())
+    }
+
     @Test
     fun requestsKeepToTheOneASecondMusicBrainzAllows() {
         val times = mutableListOf<Long>()

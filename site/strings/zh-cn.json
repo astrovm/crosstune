@@ -62,7 +62,7 @@
   "privacy_link": "隐私政策",
   "language_label": "语言",
   "privacy_title": "Crosstune 隐私政策",
-  "updated": "最后更新：2026年11月30日",
+  "updated": "最后更新：2026年12月6日",
   "short_h2": "简要说明",
   "short_items": [
     "没有账号、广告或数据分析。",
@@ -100,7 +100,7 @@
     ],
     [
       "p",
-      "为了识别链接里的歌曲，Crosstune 会读取该链接所属服务的公开页面或 API：Spotify、YouTube、YouTube Music、Apple Music、Deezer、TIDAL、SoundCloud、Bandcamp、Audiomack、Presto Music、Shazam 或 Google，并加载它的封面。为了在其他应用中打开，标题和艺人会发送到该应用的搜索。当这个搜索拿不准时，它们还会发送到 Apple 和 Deezer 的搜索。为了识别艺人，Deezer 也可能单独收到艺人名。对于 TIDAL，它们会改为发送到 Deezer 的搜索，TIDAL 则收到歌曲的 ISRC 或专辑的条形码。对于 Spotify，它们会发送到 ListenBrainz，艺人的名字发送到 MusicBrainz，并读取 Spotify 的公开页面。“全部播放”和“随机播放”会对每首歌这样做，YouTube 用找到的视频生成播放列表。你输入的歌名会发送到 Deezer 和 Apple 的搜索。自定义目标会在你设置的网址中收到搜索词。 为了在 Presto Music 中查找专辑，Android 应用会将专辑名称和艺人发送到 Presto Music 的搜索 API。 为了确认是否为同一录音，也可能向 Apple 发送搜索结果的歌曲名和艺人名。 为了核对艺人的其他名称，MusicBrainz 可能收到艺人名。"
+      "为了识别链接里的歌曲，Crosstune 会读取该链接所属服务的公开页面或 API：Spotify、YouTube、YouTube Music、Apple Music、Deezer、TIDAL、SoundCloud、Bandcamp、Audiomack、Presto Music、Shazam 或 Google，并加载它的封面。为了在其他应用中打开，标题和艺人会发送到该应用的搜索。当这个搜索拿不准时，它们还会发送到 Apple 和 Deezer 的搜索。为了识别艺人，Deezer 也可能单独收到艺人名。对于 TIDAL，它们会改为发送到 Deezer 的搜索，TIDAL 则收到歌曲的 ISRC 或专辑的条形码。当 Deezer 无法确定艺人时，MusicBrainz 会收到艺人链接的地址。对于 Spotify，它们会发送到 ListenBrainz，艺人的名字发送到 MusicBrainz，并读取 Spotify 的公开页面。“全部播放”和“随机播放”会对每首歌这样做，YouTube 用找到的视频生成播放列表。你输入的歌名会发送到 Deezer 和 Apple 的搜索。自定义目标会在你设置的网址中收到搜索词。 为了在 Presto Music 中查找专辑，Android 应用会将专辑名称和艺人发送到 Presto Music 的搜索 API。 为了确认是否为同一录音，也可能向 Apple 发送搜索结果的歌曲名和艺人名。 为了核对艺人的其他名称，MusicBrainz 可能收到艺人名。"
     ],
     [
       "p",
@@ -168,7 +168,7 @@
     ],
     [
       "p",
-      "适用于 Chrome、Edge、Brave 和 Firefox 的扩展只在它支持的音乐网站上工作。它会把链接的标题和艺人发送到应用发送的地方，并且只在歌词侧边栏打开时，也发送到 LRCLIB、YouTube Music、网易云音乐、Letras 和 Genius。在歌词侧边栏中打开翻译后，歌词行会发送到 Google Translate 或 MyMemory。浏览器确定是你的语言的行不会被发送。它无法判断的行会被发送，即使是你的语言。拉丁字母在你的浏览器中生成。它的设置保存在你的浏览器里，也不向开发者发送任何内容。"
+      "适用于 Chrome、Edge、Brave 和 Firefox 的扩展只在它支持的音乐网站上工作。它会把链接的标题和艺人，以及艺人链接的地址，发送到应用发送的地方，并且只在歌词侧边栏打开时，也发送到 LRCLIB、YouTube Music、网易云音乐、Letras 和 Genius。在歌词侧边栏中打开翻译后，歌词行会发送到 Google Translate 或 MyMemory。浏览器确定是你的语言的行不会被发送。它无法判断的行会被发送，即使是你的语言。拉丁字母在你的浏览器中生成。它的设置保存在你的浏览器里，也不向开发者发送任何内容。"
     ],
     [
       "h2",

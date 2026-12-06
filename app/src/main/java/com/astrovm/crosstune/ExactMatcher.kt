@@ -99,6 +99,8 @@ internal class ExactMatcher(
     private val spotifyArtist: suspend (String) -> String? = { null },
     /** Independent names of an artist, or none when they cannot be established. */
     private val artistAliases: suspend (String) -> Set<String>? = { null },
+    /** ISRCs of the artist whose page elsewhere a link is, see [MusicBrainz.linkedArtistIsrcs]; none by default. */
+    private val linkedArtistIsrcs: suspend (MusicLink) -> List<String>? = { emptyList() },
     private val wallNow: () -> Long = { System.currentTimeMillis() },
     private val lookupTime: TimeSource = TimeSource.Monotonic,
     private val artistAliasTimeoutMs: Long = ARTIST_ALIAS_WAIT_MS,
@@ -192,15 +194,16 @@ internal class ExactMatcher(
     /** Recent can supply the retry and its provisional URL if the cache was cleared. [link] is what was opened, when it was a link. */
     suspend fun lookup(
         target: MusicService, metadata: MusicMetadata, retry: Retry? = null, provisionalUrl: String? = null, link: MusicLink? = null
-    ): Lookup = match(target, withDeezerLink(target, metadata, link), retry?.let { SavedAnswer(provisionalUrl, it) }).also { cache?.save() }
+    ): Lookup = match(target, withArtistLink(target, metadata, link), retry?.let { SavedAnswer(provisionalUrl, it) }).also { cache?.save() }
 
     /**
-     * A Deezer artist's link kept with the artist on its way to TIDAL, which finds a Deezer artist by the link's own songs:
-     * Deezer has other artists of most names, as the band Low's. Kept in [MusicMetadata.url], so it's remembered apart from
-     * the name. Only there: a song or an album has its own code, and other apps look for the name, so they share the answer.
+     * An artist's link kept with the artist on its way to TIDAL, which finds a Deezer artist by the link's own songs, and
+     * another service's artist through MusicBrainz when Deezer doesn't settle who: Deezer has other artists of most names,
+     * as the band Low's. Kept in [MusicMetadata.url], so it's remembered apart from the name. Only there: a song or an
+     * album has its own code, and other apps look for the name, so they share the answer.
      */
-    private fun withDeezerLink(target: MusicService, metadata: MusicMetadata, link: MusicLink?): MusicMetadata =
-        if (target == MusicService.TIDAL && link != null && isDeezerArtist(link)) metadata.copy(url = link.url) else metadata
+    private fun withArtistLink(target: MusicService, metadata: MusicMetadata, link: MusicLink?): MusicMetadata =
+        if (target == MusicService.TIDAL && link?.type == ItemType.ARTIST) metadata.copy(url = link.url) else metadata
 
     private fun isDeezerArtist(link: MusicLink) = link.service == MusicService.DEEZER && link.type == ItemType.ARTIST
 
@@ -748,25 +751,35 @@ internal class ExactMatcher(
     private fun JSONObject.code(key: String): String? = nonBlankString(key)?.trim()
 
     /**
-     * One of the artist's songs' ISRC. A Deezer artist's link gives it by the link's own artist, with no search by the
+     * Some of the artist's songs' ISRCs. A Deezer artist's link gives one by the link's own artist, with no search by the
      * name. Else Deezer's artist of the name is the one [likeliestArtist] takes, and the code is that artist's first
      * song among those Deezer finds by the name, or else, as a name like "Can" finds others' songs, their most played.
-     * The first song found of the name may be a far less known artist's, so it alone doesn't say who.
+     * The first song found of the name may be a far less known artist's, so it alone doesn't say who. With none taken,
+     * the link may still name them, see [linkedIsrcs].
      */
-    private suspend fun artistIsrc(metadata: MusicMetadata): String? {
-        val artistId = metadata.url?.let(MusicLinks::linkFor)?.takeIf(::isDeezerArtist)?.id ?: run {
+    private suspend fun artistIsrcs(metadata: MusicMetadata): List<String> {
+        val link = metadata.url?.let(MusicLinks::linkFor)
+        val artistId = link?.takeIf(::isDeezerArtist)?.id ?: run {
             val (songs, artists) = coroutineScope {
                 val songs = async { searchDeezer("search/track", searchQuery(metadata)) }
                 val artists = searchDeezer(metadata).filter { matches(metadata, it.optString("name"), "") }
                 songs.await() to artists
             }
-            val id = likeliestArtist(artists.ifEmpty { songArtists(metadata, songs) })?.optLong("id") ?: return null
-            songs.firstNotNullOfOrNull { song -> song.code("isrc")?.takeIf { song.optJSONObject("artist")?.optLong("id") == id } }?.let { return it }
+            val id = likeliestArtist(artists.ifEmpty { songArtists(metadata, songs) })?.optLong("id") ?: return linkedIsrcs(link)
+            songs.firstNotNullOfOrNull { song -> song.code("isrc")?.takeIf { song.optJSONObject("artist")?.optLong("id") == id } }?.let { return listOf(it) }
             id.toString()
         }
-        val top = deezer("artist/$artistId/top", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0) ?: return albumSongIsrc(artistId)
-        return deezer("track/${top.optLong("id")}").code("isrc")
+        val top = deezer("artist/$artistId/top", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0)
+        return listOfNotNull(if (top == null) albumSongIsrc(artistId) else deezer("track/${top.optLong("id")}").code("isrc"))
     }
+
+    /**
+     * ISRCs of the artist whose page elsewhere [link] is, as MusicBrainz knows them, for one Deezer's search doesn't
+     * settle, as Love, Arthur Lee's band, whom Deezer's search never lists; none without a link. MusicBrainz not
+     * answering is no answer, so the artist is looked for again next time.
+     */
+    private suspend fun linkedIsrcs(link: MusicLink?): List<String> =
+        link?.let { linkedArtistIsrcs(it) ?: throw IOException("MusicBrainz didn't answer") }.orEmpty()
 
     /**
      * The first song of the first album Deezer lists for the artist, for one it lists no most played songs of, as the band Low
@@ -797,13 +810,16 @@ internal class ExactMatcher(
         return most.first.takeIf { most.second > next.second && most.second >= FANS_AHEAD * next.second }
     }
 
-    /** An artist by one of their songs: the first artist of that name credited on TIDAL's copies of it, most played first. */
-    private suspend fun findArtistOnTidal(metadata: MusicMetadata): String? {
-        val isrc = artistIsrc(metadata) ?: return null
-        return mostPlayed(apis.tidalTracksByIsrc(isrc)).firstNotNullOfOrNull { item ->
-            item.optJSONArray("artists").objects().firstOrNull { matches(metadata, it.optString("name"), "") }
+    /**
+     * An artist by one of their songs: the first artist of that name credited on TIDAL's copies of it, most played first,
+     * under the first of the likeliest codes that has one.
+     */
+    private suspend fun findArtistOnTidal(metadata: MusicMetadata): String? =
+        firstFound(artistIsrcs(metadata).take(TIDAL_CODES)) { isrc ->
+            mostPlayed(apis.tidalTracksByIsrc(isrc)).firstNotNullOfOrNull { item ->
+                item.optJSONArray("artists").objects().firstOrNull { matches(metadata, it.optString("name"), "") }
+            }
         }?.let { "https://tidal.com/browse/artist/${it.optLong("id")}" }
-    }
 
     /**
      * What [find] finds for the first of [candidates] it finds anything for, the likeliest first. They're all asked
