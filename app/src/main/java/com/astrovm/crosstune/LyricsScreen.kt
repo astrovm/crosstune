@@ -2456,7 +2456,7 @@ private val TRANSLATION_SIZE = 14.sp
 private val TRANSLATION_LINE = 20.sp
 
 /** The room between a row's readings and the words under them, beside the words' size. */
-private const val READING_GAP = 0.05f
+internal const val READING_GAP = 0.05f
 
 /**
  * What a line can wrap between: a word in Latin letters with the space after it, or, since
@@ -2855,15 +2855,27 @@ private fun SongName(name: String, reading: LineReading?, learning: Learning, st
     }
 }
 
-/** [parts] with their readings over them, as [RubyLine] draws them, at the size [wholeWordsSize] picks in the width there is; the readings with it. */
+/**
+ * [parts] with their readings over them, as [RubyLine] draws them, at the size [wholeWordsSize] picks in the width there is; the readings
+ * with it. A row never breaks inside a piece with a reading, which would leave its whole reading over the part on the first row; and no
+ * reading is wider than a row, past which it would run over what's beside it. At a big font, Android grows small type more than big, so a
+ * reading can come out wider than its piece.
+ */
 @Composable
 private fun WholeWordsRuby(parts: List<Ruby>, style: TextStyle, scale: Float) {
     val measurer = rememberTextMeasurer()
     val text = remember(parts, scale) { rubyText(parts, scale) }
+    val kept = remember(parts) { insideReadPieces(parts) }
     BoxWithConstraints {
         val width = constraints.maxWidth
-        val size = remember(text, style, width, measurer) {
-            wholeWordsSize(text.text, style.fontSize) { measurer.measure(text, style.copy(fontSize = it), constraints = Constraints(maxWidth = width)) }
+        val size = remember(text, kept, style, width, measurer) {
+            val readings = parts.mapNotNull { it.reading }
+            wholeWordsSize(
+                text.text,
+                style.fontSize,
+                kept,
+                fits = { size -> readings.all { measurer.measure(it, readingStyle(style.copy(fontSize = size), scale)).size.width <= width } }
+            ) { measurer.measure(text, style.copy(fontSize = it), constraints = Constraints(maxWidth = width)) }
         }
         RubyLine(parts, style.copy(fontSize = size), scale)
     }
@@ -2872,20 +2884,31 @@ private fun WholeWordsRuby(parts: List<Ruby>, style: TextStyle, scale: Float) {
 /** Text as big as it's set, [largest], or as [wholeWordsSize] makes it smaller. */
 private data class WholeWords(private val largest: TextUnit) : TextAutoSize {
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
-        wholeWordsSize(text.text, largest) { performLayout(constraints, text, it) }
+        wholeWordsSize(text.text, largest, kept = emptySet(), fits = { true }) { performLayout(constraints, text, it) }
+}
+
+/** Where in the line [parts] make a row can't break: inside a piece with a reading, between its first character and its last. */
+private fun insideReadPieces(parts: List<Ruby>): Set<Int> {
+    var start = 0
+    return buildSet {
+        for (part in parts) {
+            if (part.reading != null) addAll(start + 1 until start + part.text.length)
+            start += part.text.length
+        }
+    }
 }
 
 /**
  * The size for [text], as big as it's set, [largest], but smaller, down to [SMALLEST_FITTED], where its lines break inside a word at that
- * size as [layout] lays it out, as Android's text does only with a word too wide for a line on its own. At the smallest, a word still too
- * wide wraps.
+ * size as [layout] lays it out, as Android's text does only with a word too wide for a line on its own, or at a place [kept] whole; or
+ * where what else is drawn with it [fits] only at a smaller size. At the smallest, a word still too wide wraps.
  */
-private fun wholeWordsSize(text: String, largest: TextUnit, layout: (TextUnit) -> TextLayoutResult): TextUnit {
+private fun wholeWordsSize(text: String, largest: TextUnit, kept: Set<Int>, fits: (TextUnit) -> Boolean, layout: (TextUnit) -> TextLayoutResult): TextUnit {
     val breaks = BreakIterator.getLineInstance().apply { setText(text) }
     var size = largest.value
     while (size > SMALLEST_FITTED.value) {
         val laidOut = layout(size.sp)
-        if ((0 until laidOut.lineCount - 1).all { breaks.isBoundary(laidOut.getLineEnd(it)) }) return size.sp
+        if ((0 until laidOut.lineCount - 1).map(laidOut::getLineEnd).all { breaks.isBoundary(it) && it !in kept } && fits(size.sp)) return size.sp
         size -= FITTING_STEP
     }
     return SMALLEST_FITTED
