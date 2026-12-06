@@ -603,6 +603,19 @@ class LyricsLineBreaksTest {
     fun aCyrillicWordInALineOpenToStudyIsOnePieceNeverWrappedInside() = keptWholeInStudy("Лунныестранникисегодня")
 
     @Test
+    fun aLineIsCutIntoWholeWordsAndSingleChineseOrJapaneseCharacters() {
+        // Latin with its punctuation and digits, each word with the spaces after it; spaces before any word on their own.
+        assertEquals(listOf("Don't, ", "stop!  ", "42 "), wrapPieces("Don't, stop!  42 "))
+        assertEquals(listOf("  ", "夜"), wrapPieces("  夜"))
+        // Words of other scripts whole, with their marks.
+        assertEquals(listOf("नमस्ते ", "Ελλάδα ", "שלום"), wrapPieces("नमस्ते Ελλάδα שלום"))
+        // Japanese and Chinese a character at a time, each with what can't start a row: a sound mark, small kana, 、. One past the basic plane too.
+        assertEquals(listOf("か\u3099", "きょ", "う、", "𠮷", "野"), wrapPieces("か\u3099きょう、𠮷野"))
+        // Anything else, as emoji, on its own.
+        assertEquals(listOf("🌙", "🌙 ", "moon"), wrapPieces("🌙🌙 moon"))
+    }
+
+    @Test
     fun kanaAndKanjiInALineOpenToStudyStillWrapACharacterAtATime() {
         val pieces = studyPieces(listOf(Ruby("夜空", "よぞら"), Ruby("のちょっと光る、ラーメン")))
         // A mark that can't start a row stays with the character before it.

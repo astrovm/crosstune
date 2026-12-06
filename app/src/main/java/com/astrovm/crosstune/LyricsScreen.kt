@@ -2660,13 +2660,42 @@ private val TRANSLATION_LINE = 20.sp
 private const val READING_GAP = 0.05f
 
 /**
- * What a line can wrap between: a word with the space after it, in letters of any script but Chinese and Japanese, with their marks, so an
+ * What a line can wrap between: a word with the spaces after it, in letters of any script but Chinese and Japanese, with their marks, so an
  * Arabic word stays joined and a Cyrillic one whole; or, since Japanese and Chinese wrap anywhere, a single character, keeping its marks
- * and those that can't start a line, like 。 or ー or small kana, with it.
+ * and those that can't start a line, like 。 or ー or small kana, with it. Told apart letter by letter rather than by a pattern, so a phone
+ * reads it as the tests do.
  */
-private val WORDS = phoneRegex(
-    """[\p{L}\p{M}\p{N}'’.,!?:;&()\-&&[^\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]]+\s*|\S[\p{M}ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ・、。，．！？」』）〕】]*\s*|\s+"""
-)
+internal fun wrapPieces(text: String): List<String> = buildList {
+    var at = 0
+    fun takeWhile(keeps: (Int) -> Boolean) {
+        while (at < text.length && keeps(text.codePointAt(at))) at += Character.charCount(text.codePointAt(at))
+    }
+    while (at < text.length) {
+        val start = at
+        val first = text.codePointAt(at)
+        at += Character.charCount(first)
+        when {
+            isPatternSpace(text[start]) -> {}
+            inWord(first) -> takeWhile(::inWord)
+            else -> takeWhile { it in KEPT_WITH_BEFORE || isMark(it) }
+        }
+        // No space is past the basic plane, so a letter's half is never one.
+        while (at < text.length && isPatternSpace(text[at])) at++
+        add(text.substring(start, at))
+    }
+}
+
+/** A letter, mark, digit or punctuation a word holds, in a script that isn't Chinese or Japanese. */
+private fun inWord(code: Int) =
+    (Character.isLetter(code) || isMark(code) || Character.getType(code).toByte() in NUMBERS || code in IN_WORDS) && Character.UnicodeScript.of(code) !in WRAPPED_ANYWHERE
+
+private fun isMark(code: Int) = Character.getType(code).toByte() in MARKS
+
+private val MARKS = setOf(Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.COMBINING_SPACING_MARK)
+private val NUMBERS = setOf(Character.DECIMAL_DIGIT_NUMBER, Character.LETTER_NUMBER, Character.OTHER_NUMBER)
+private val IN_WORDS = "'’.,!?:;&()-".codePoints().toArray().toSet()
+private val KEPT_WITH_BEFORE = "ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ・、。，．！？」』）〕】".codePoints().toArray().toSet()
+private val WRAPPED_ANYWHERE = setOf(Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA)
 
 /**
  * One line, open to study: what helps read it, its words to tap for their meaning and, signed in, examples, and what can be
@@ -2850,7 +2879,7 @@ private fun TappableRubyLine(parts: List<Ruby>, words: List<Word>, picked: Word?
         var at = 0
         parts.forEach { part ->
             // A part with a reading stays whole; one without wraps as the lyrics do.
-            val pieces = if (part.reading == null) WORDS.matchesIn(part.text).map { it.value }.toList() else listOf(part.text)
+            val pieces = if (part.reading == null) wrapPieces(part.text) else listOf(part.text)
             pieces.forEach { piece ->
                 val start = at
                 at += piece.length
