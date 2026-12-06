@@ -5701,6 +5701,34 @@ class MainViewModelTest {
     }
 
     @Test
+    fun theCoverTakesNoSoundIfThePhoneLocksDuringAutomaticResume() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false; startsInBackground = false }
+        var kept = 0
+        val sound = object : CoverSound {
+            override fun keep() {
+                kept++
+            }
+
+            override fun letGo() = Unit
+        }
+        val model = ytMusicModel(playback, coverSound = sound)
+        model.setCanFloatOverApps(true)
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        appPlays(playback)
+        playsOn()
+        until("came back") { playback.cameBack == 1 }
+        assertEquals(0, kept)
+
+        // The background resume fails just as the phone locks. Don't prepare the cover for a foreground retry.
+        playback.onPlay = { _, playing -> if (playing) playback.unlocked = false }
+        appPlays(playback, playing = false)
+        idle()
+        assertEquals(1, playback.resumeAttempts)
+        assertEquals("The cover must not take sound once the phone locks", 0, kept)
+    }
+
+    @Test
     fun aQueueChangeDoesNotMakeWatchLeftResumeAPlayingSong() = watchARealSession { controller, state, resumes ->
         shadowOf(controller).executeOnPlaybackStateChanged(state(PlaybackState.STATE_PLAYING, 4))
         idle()
