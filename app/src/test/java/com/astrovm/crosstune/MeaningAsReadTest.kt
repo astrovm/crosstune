@@ -149,23 +149,23 @@ class MeaningAsReadTest {
     }
 
     @Test
-    fun aLongMarkReadsAsTheVowelItDrawsOutWhereOnlyOneReadingDoes() {
+    fun aLongMarkReadsAsTheVowelBeforeIt() {
         // ちゅー is ちゅう, ジュー じゅう: a lyric's ruby can write either.
         assertEquals(listOf("medium (size)", "in", "during"), ReadingMeanings.of(Word("中", reading = "ちゅー")))
         assertEquals(listOf("(all) through (e.g. the night)", "within (e.g. the week)", "all over"), ReadingMeanings.of(Word("中", reading = "ジュー")))
-        // Where two readings draw out alike, おう and おお, a long mark says neither.
+        // A long mark in the table reads so too: 米 sung めえとる is JMdict's めーとる, a metre.
+        assertEquals(listOf("metre (unit of length)", "meter"), ReadingMeanings.of(Word("米", reading = "めえとる")))
+        // おー is おお, never おう; and with no long mark either side, a vowel is only itself: おお isn't おう.
         ReadingMeanings.goBy(mapOf("王" to mapOf("おう" to listOf("king"), "おお" to listOf("big"), "わん" to listOf("one"))))
-        assertNull(ReadingMeanings.of(Word("王", reading = "おー")))
+        assertEquals(listOf("big"), ReadingMeanings.of(Word("王", reading = "おー")))
         assertEquals(listOf("king"), ReadingMeanings.of(Word("王", reading = "おう")))
-        // With no long mark, a vowel is only itself: おお isn't おう, even where おう is the only row that draws out so.
         ReadingMeanings.goBy(mapOf("王" to mapOf("おう" to listOf("king"), "わん" to listOf("one"))))
         assertNull(ReadingMeanings.of(Word("王", reading = "おお")))
-        assertEquals(listOf("king"), ReadingMeanings.of(Word("王", reading = "おー")))
-        assertEquals("じょーず", ReadingMeanings.drawnOut("じょうず"))
-        assertEquals("ねーけーこー", ReadingMeanings.drawnOut("ねえけいこお"))
-        assertEquals("ありがとー", ReadingMeanings.drawnOut("ありがとう"))
-        // A vowel after another row's kana is its own: あい, かう.
-        assertEquals("あいかうきえ", ReadingMeanings.drawnOut("あいかうきえ"))
+        assertNull(ReadingMeanings.of(Word("王", reading = "おー")))
+        assertEquals("めえとる", ReadingMeanings.spelledOut("めーとる"))
+        assertEquals("じょおず ねええ ぁあ", ReadingMeanings.spelledOut("じょーず ねーー ぁー"))
+        // A long mark with no kana before it stays as it is.
+        assertEquals("ーあ", ReadingMeanings.spelledOut("ーあ"))
     }
 
     @Test

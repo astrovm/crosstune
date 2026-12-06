@@ -37,7 +37,7 @@ internal object ReadingMeanings {
      * The English glosses of [word] read as shown, or null when the table doesn't have it so: the word as written read as
      * shown, 一日 いちにち even where IPADIC looks it up as 一 read いち, or else its [Word.lookup] read as the dictionary
      * gives that form, 来る くる for 来た. A sound voiced at the start, as in a compound, is the word unvoiced: 印 shown じるし, from
-     * 目印, is しるし. A long mark is the vowel it draws out, ジョーズ じょうず, where only one reading reads so.
+     * 目印, is しるし. A long mark is the vowel before it, on either side: めえとる is めーとる.
      */
     fun of(word: Word): List<String>? {
         val shown = word.reading?.inHiragana(true) ?: return null
@@ -50,16 +50,13 @@ internal object ReadingMeanings {
     }
 
     /**
-     * The glosses of the one of [readings] that's [reading], or reads as it does with its first sound unvoiced. A long
-     * mark in [reading] is the vowel it draws out, where only one of [readings] reads so; with none, a vowel is itself.
+     * The glosses of the one of [readings] that's [reading], or reads as it does with its first sound unvoiced, a long
+     * mark on either side read as the vowel before it: ちゅー is ちゅう, めえとる めーとる, おー おお but never おう.
      */
     private fun matching(readings: Map<String, List<String>>, reading: String): List<String>? =
         listOf(reading, unvoiced(reading)).firstNotNullOfOrNull { said ->
-            readings[said] ?: readings.filterKeys { LONG_MARK in said && drawnOut(it) == drawnOut(said) }.values.singleOrNull()
+            readings[said] ?: readings.filterKeys { spelledOut(it) == spelledOut(said) }.values.singleOrNull()
         }
-
-    /** The long mark, ー, which hiragana writes as katakana does. */
-    private const val LONG_MARK = 'ー'
 
     /**
      * A translation of glosses asked together, "skillful, skilled", with a gloss said twice once: Google gives
@@ -76,18 +73,20 @@ internal object ReadingMeanings {
     /** [reading] with its first kana unvoiced, じるし as しるし, ぱ as は. */
     private fun unvoiced(reading: String): String = Normalizer.normalize(reading.take(1), Normalizer.Form.NFD).take(1) + reading.drop(1)
 
-    /** [reading] with each vowel that draws out the one before it written as a long mark: じょうず as じょーず, ねえ as ねー. */
-    internal fun drawnOut(reading: String): String = reading.mapIndexed { at, kana ->
-        val before = reading.getOrNull(at - 1)?.let { previous -> VOWEL_ROWS.entries.firstOrNull { previous in it.value }?.key }
-        if (before != null && kana in DRAWN_BY.getValue(before)) 'ー' else kana
-    }.joinToString("")
+    /** [reading] with each long mark written as the vowel before it: めーとる as めえとる, じょーず as じょおず. */
+    internal fun spelledOut(reading: String): String = buildString {
+        for (kana in reading) append(if (kana == LONG_MARK) lastOrNull()?.let(::vowelOf) ?: kana else kana)
+    }
+
+    /** The vowel [kana] ends in, or null for one that ends in none, as ん. */
+    private fun vowelOf(kana: Char): Char? = VOWEL_ROWS.entries.firstOrNull { kana in it.value }?.key
+
+    /** The long mark, ー, which hiragana writes as katakana does. */
+    private const val LONG_MARK = 'ー'
 
     /** The kana of each vowel's row, small ones too. */
     private val VOWEL_ROWS = mapOf(
         'あ' to "あかがさざただなはばぱまやゃらわぁ", 'い' to "いきぎしじちぢにひびぴみりぃ", 'う' to "うくぐすずつづぬふぶぷむゆゅるぅ",
         'え' to "えけげせぜてでねへべぺめれぇ", 'お' to "おこごそぞとどのほぼぽもよょろをぉ"
     )
-
-    /** What draws out each vowel: おう and おお, えい and ええ. */
-    private val DRAWN_BY = mapOf('あ' to "あ", 'い' to "い", 'う' to "う", 'え' to "いえ", 'お' to "うお")
 }
