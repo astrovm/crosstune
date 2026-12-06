@@ -351,6 +351,8 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     // Where the remote lands on the bar: Study back from Practice, which opened it, while the words show it; else the tool it's
     // sent back to, while that's there, or the bar's first.
     val landing = { remote.landOn(practised && state.lyrics.isNotEmpty(), toolsIn(state), bar) }
+    // A line open to study puts the remote on its own first tool as its words are written again, so the bar leaves it there.
+    val barTakesTheRemote = tv && toolsShown && studying == null
     WithVisuals(state, onlyVisuals, wordsBack, barMenu != null, onShowWords = { visualsOnly = false }) { ground ->
     Surface(color = ground, contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxSize()) {
     Box(
@@ -361,7 +363,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
             // tool it was last on, while that's there. The screen's own requests come in to what they ask for.
             .focusProperties {
                 onEnter = {
-                    if (tv && toolsShown && requestedFocusDirection != FocusDirection.Enter) {
+                    if (barTakesTheRemote && requestedFocusDirection != FocusDirection.Enter) {
                         remote.goBack()
                         landing().requestFocus()
                     }
