@@ -5,7 +5,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.runtime.remember
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -565,8 +569,57 @@ class ScreenOverlaysTest {
         assertEquals(0, dismissed)
     }
 
+    @Test
+    fun inTheCoverASheetPutAwayIsNotSeenOpenAgainInTheFramesBeforeWhatIsShownDropsIt() {
+        var closing by mutableStateOf(false)
+        screen(inside = true, touch = true) {
+            if (alert) ScreenSheet({ closing = true }) {
+                Column(Modifier.verticalScroll(rememberScrollState())) { repeat(LINES) { Text("Line $it") } }
+            }
+            // What's shown drops the sheet a frame or so after it's put away, as the state that holds it does.
+            LaunchedEffect(closing) {
+                if (closing) {
+                    withFrameNanos { }
+                    alert = false
+                }
+            }
+        }
+        val open = top("Line 0")
+        compose.mainClock.autoAdvance = false
+        handle.performTouchInput { swipeDown(startY = centerY, endY = centerY + 600f, durationMillis = 200) }
+        val tops = mutableListOf<Float>()
+        repeat(FRAMES) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodesWithText("Line 0").fetchSemanticsNodes().firstOrNull()?.let { tops += it.boundsInRoot.top }
+        }
+        // It went out, and from where it was well on its way down it never came back before it was gone.
+        val away = tops.indexOfFirst { it > open + 200f }
+        assertTrue("went to $tops", away >= 0)
+        assertTrue("came back in $tops", tops.drop(away).zipWithNext().all { (before, after) -> after >= before })
+        compose.onAllNodesWithText("Line 0").assertCountEquals(0)
+    }
+
+    @Test
+    fun inTheCoverTheScrimFadesAsTheSheetIsPulledDownAndIsBackWhenItGoesBackUp() {
+        coverSheet()
+        // The corner is the scrim's, beside the sheet, over nothing: its alpha is the scrim's.
+        fun scrim() = compose.onRoot().captureToImage().asAndroidBitmap().getPixel(2, 2) ushr 24
+        val open = scrim()
+        assertTrue(open > 0)
+        handle.performTouchInput {
+            down(center)
+            repeat(STEPS) { moveBy(Offset(0f, 20f), delayMillis = 100) }
+        }
+        compose.waitForIdle()
+        assertTrue("scrim $open then ${scrim()}", scrim() < open)
+        handle.performTouchInput { cancel() }
+        compose.waitForIdle()
+        assertEquals(open, scrim())
+    }
+
     private companion object {
         const val LINES = 60
+        const val FRAMES = 150
         const val STEPS = 10
         /** Material's own words for its handle. */
         const val DRAG_HANDLE = "Drag handle"

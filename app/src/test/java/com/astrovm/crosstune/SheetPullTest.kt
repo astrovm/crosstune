@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Where a sheet pulled down by a finger goes, each step and each edge of it, with the frames of its animation held till the test lets them by. */
@@ -32,7 +33,10 @@ class SheetPullTest {
         }
 
         /** Long enough for any animation here to end. */
-        fun toTheEnd() = repeat(FRAMES) { frame() }
+        fun toTheEnd(each: () -> Unit = {}) = repeat(FRAMES) {
+            frame()
+            each()
+        }
 
         private companion object {
             const val FRAME = 16_000_000L
@@ -184,14 +188,71 @@ class SheetPullTest {
     }
 
     @Test
-    fun aFlingOnASheetPulledDownIsLetGoAndOneOnASheetNotPulledIsLeftToTheContent() = runBlocking {
+    fun aFlingOnASheetPulledDownByThisTouchIsLetGoAndOneOnASheetNotPulledIsLeftToTheContent() = runBlocking {
         val letGoAt = mutableListOf<Float>()
         val open = pulled(0f).pastTop { letGoAt += it }
         assertEquals(Velocity.Zero, open.onPreFling(Velocity(0f, 300f)))
         assertEquals(emptyList<Float>(), letGoAt)
-        val down = pulled(1f).pastTop { letGoAt += it }
-        assertEquals(Velocity(0f, 300f), down.onPreFling(Velocity(0f, 300f)))
+        val pull = pulled(0f)
+        pull.touchStarted()
+        pull.by(1f)
+        assertEquals(Velocity(0f, 300f), pull.pastTop { letGoAt += it }.onPreFling(Velocity(0f, 300f)))
         assertEquals(listOf(300f), letGoAt)
+    }
+
+    @Test
+    fun aFlingOnTheContentWhileASheetSettlesFromAnEarlierPullIsLeftToTheContent() = runBlocking {
+        val letGoAt = mutableListOf<Float>()
+        val pull = pulled(30f)
+        pull.letGo(0f, FAR, FLICK) { gone++ }
+        frames.frame()
+        assertTrue(pull.down > 0f)
+        // A new touch on the lines, which scrolls them and doesn't pull the sheet, then flicks them toward their top.
+        pull.touchStarted()
+        assertEquals(Velocity.Zero, pull.pastTop { letGoAt += it }.onPreFling(Velocity(0f, 500f)))
+        assertEquals(emptyList<Float>(), letGoAt)
+        frames.toTheEnd()
+        // The sheet is left settling, back up, and not closed by the content's fling.
+        assertEquals(0, gone)
+        assertEquals(0f, pull.down, 0f)
+    }
+
+    @Test
+    fun aSheetLetGoWithAFlickUpNeverGoesAboveWhereItOpened() {
+        val pull = pulled(30f)
+        pull.letGo(-3000f, FAR, FLICK) { gone++ }
+        var lowest = pull.down
+        frames.toTheEnd { lowest = minOf(lowest, pull.down) }
+        assertEquals(0, gone)
+        assertTrue("went up to $lowest", lowest >= 0f)
+        assertEquals(0f, pull.down, 0f)
+    }
+
+    @Test
+    fun aSheetLetBackByAFlingOfTheContentUpNeverGoesAboveWhereItOpened() = runBlocking {
+        val pull = pulled(40f)
+        pull.touchStarted()
+        val connection = pull.pastTop { velocity -> pull.letGo(velocity, FAR, FLICK) { gone++ } }
+        assertEquals(Offset(0f, -30f), connection.onPreScroll(Offset(0f, -30f), scroll))
+        assertEquals(10f, pull.down, 0f)
+        connection.onPreFling(Velocity(0f, -3000f))
+        var lowest = pull.down
+        frames.toTheEnd { lowest = minOf(lowest, pull.down) }
+        assertTrue("went up to $lowest", lowest >= 0f)
+        assertEquals(0, gone)
+    }
+
+    @Test
+    fun aSheetPutAwayStaysOutOfSightTillItIsShownAgainAFrameOrTwoAfter() {
+        val pull = pulled(FAR + 4)
+        pull.letGo(FLICK, FAR, FLICK) { gone++ }
+        while (gone == 0) frames.frame()
+        // The sheet is taken out of what's shown a frame later, and must not be seen open again before.
+        assertEquals(TALL, pull.down, 0f)
+        frames.frame()
+        assertEquals(TALL, pull.down, 0f)
+        frames.frame()
+        assertEquals(0f, pull.down, 0f)
     }
 
     @Test

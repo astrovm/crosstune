@@ -358,14 +358,21 @@ class TvPlayTest {
         }
 
         /** What Android tells of a Back: the last of the highest priority, which from Android 14 on follows the gesture. */
-        private val top get() = callbacks.sortedBy { it.first }.last().second as OnBackAnimationCallback
+        private val top get() = callbacks.sortedBy { it.first }.last().second
+
+        /** What another window's part, like the keyboard's, adds after the cover's, at the cover's priority. */
+        fun add(callback: OnBackInvokedCallback) = registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
 
         /** A Back gesture from the screen's edge, half way across, then [letGo], or pulled back. */
         fun gesture(letGo: Boolean) {
             val callback = top
-            callback.onBackStarted(BackEvent(0f, EDGE_Y, 0f, BackEvent.EDGE_LEFT))
-            callback.onBackProgressed(BackEvent(HALF_X, EDGE_Y, 0.5f, BackEvent.EDGE_LEFT))
-            if (letGo) callback.onBackInvoked() else callback.onBackCancelled()
+            if (callback is OnBackAnimationCallback) {
+                callback.onBackStarted(BackEvent(0f, EDGE_Y, 0f, BackEvent.EDGE_LEFT))
+                callback.onBackProgressed(BackEvent(HALF_X, EDGE_Y, 0.5f, BackEvent.EDGE_LEFT))
+                if (letGo) callback.onBackInvoked() else callback.onBackCancelled()
+            } else if (letGo) {
+                callback.onBackInvoked()
+            }
         }
 
         private companion object {
@@ -406,6 +413,29 @@ class TvPlayTest {
         assertFalse(shadowOf(floating.get()).isStoppedBySelf)
         window.gesture(letGo = true)
         waitUntil { shadowOf(floating.get()).isStoppedBySelf }
+    }
+
+    /** What Android 16 does with a Back while the keyboard is up: the last callback of the same priority takes it, the keyboard's. */
+    @Test
+    fun aBackGestureTheKeyboardTakesHidesOnlyTheKeyboardAndTheCoverStaysWhereItIs() {
+        val window = backWindow()
+        launch()
+        playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+        var hid = 0
+        val keyboard = OnBackInvokedCallback { hid++ }
+        window.add(keyboard)
+        window.gesture(letGo = true)
+        composeRule.waitForIdle()
+        assertEquals(1, hid)
+        assertTrue(shown("Demo one"))
+        assertFalse(onPlayer())
+        // The keyboard hidden, its callback is gone, and the next Back is the cover's: back to the player.
+        window.unregisterOnBackInvokedCallback(keyboard)
+        window.gesture(letGo = true)
+        afterBack { onPlayer() }
+        assertEquals(1, hid)
     }
 
     @Test
