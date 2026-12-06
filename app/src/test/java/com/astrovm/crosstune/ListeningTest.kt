@@ -2701,10 +2701,10 @@ class ListeningTest {
         click(string(R.string.keep_offline))
         waitForKeeping(R.string.kept_offline)
         val pinned = File(app.noBackupFilesDir, "kept/sung_readings.json")
-        waitUntil(TIMEOUT_MS) { pinned.isFile && "まち" in pinned.readText() && "utaten|4|" in pinned.readText() }
+        waitUntil(TIMEOUT_MS) { pinned.isFile && "まち" in pinned.readText() && "utaten|${SungReadings.CACHE_VERSION}|" in pinned.readText() }
         controller?.destroyAndSettle()
-        // What version 3 kept for this song, still pinned: the version is in the key.
-        pinned.writeText(pinned.readText().replace("utaten|4|", "utaten|3|"))
+        // What version 3, the oldest whose readings are still used, kept for this song, still pinned: the version is in the key.
+        pinned.writeText(pinned.readText().replace("utaten|${SungReadings.CACHE_VERSION}|", "utaten|3|"))
         File(app.cacheDir, "sung_readings.json").delete()
         fake.requestedUrls.clear()
         fake.handler = { request ->
