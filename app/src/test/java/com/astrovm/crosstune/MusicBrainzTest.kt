@@ -559,7 +559,8 @@ class MusicBrainzTest {
     fun aRetryAfterThatsNeitherSecondsNorADateIsReadAsNotSaid() = runTest {
         knowing(listOf("her" to "Stella Lefty"))
         // Only digits are seconds, and only an HTTP date is a date: anything else gets the 2 s for none named, as in the extension.
-        for (retryAfter in listOf("-1", "1.5", "", "+5", "2030-10-21")) {
+        // "1/2" and "1:00" hold the characters just before "0" and just after "9".
+        for (retryAfter in listOf("-1", "1.5", "", "+5", "2030-10-21", "1/2", "1:00")) {
             assertEquals(retryAfter, MusicBrainz.BUSY_WAIT_MS, askedAgainAfter(retryAfter))
         }
         assertEquals(3_000L, askedAgainAfter("Wed, 21 Oct 2030 07:28:03 GMT"))

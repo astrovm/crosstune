@@ -1281,7 +1281,8 @@ test("a busy MusicBrainz that names when to come back is left alone until then, 
 test("a Retry-After that's neither seconds nor a date is read as not said", async () => {
   // Only digits are seconds, and only an HTTP date, with its names of day and month, is a date: anything else gets the
   // 2 s for none named, as in the app, not a date Date.parse makes of it, long gone by.
-  for (const retryAfter of ["-1", "1.5", "", "+5", "2030-10-21"]) {
+  // "1/2" and "1:00" hold the characters just before "0" and just after "9".
+  for (const retryAfter of ["-1", "1.5", "", "+5", "2030-10-21", "1/2", "1:00"]) {
     assert.equal(await askedAgainAfter(retryAfter), 2_000, retryAfter);
   }
   assert.equal(await askedAgainAfter("Wed, 21 Oct 2030 07:28:03 GMT"), 3_000);
