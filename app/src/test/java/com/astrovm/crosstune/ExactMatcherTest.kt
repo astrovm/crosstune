@@ -4622,6 +4622,19 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aHalfNameRuledOutByAllOfTheCreditIsntTakenBackFromApple() {
+        // YouTube Music's rows by "AC/DC" rule out the "DC"'s, but disagree on the recording. Apple has only the "DC"'s song:
+        // its loose search mustn't make "DC" a name of the link's, and open the row the rule ruled out. Then the first row by
+        // "AC/DC" as long as the link opens.
+        val link = MusicMetadata("Song", "AC/DC", lengthMs = 180_000)
+        val dc = youTubeMusicRow("Song", "DC • Hits • 3:00", videoId = "dc000000000")
+        val short = youTubeMusicRow("Song", "AC/DC • Album One • 2:53", videoId = "acdc1000000")
+        val long = youTubeMusicRow("Song", "AC/DC • Album Two • 3:07", videoId = "acdc2000000")
+        namesAndTabs(songs = listOf(dc, short, long), apple = mapOf("US" to appleSong("Song", "DC", 180_000)))
+        assertEquals("https://music.youtube.com/watch?v=acdc1000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, link) })
+    }
+
+    @Test
     fun aCreditHoldingTheWholeNameIsReadAsTheRuleIsSwitchedOn() {
         // A row by "AC/DC" switches the rule on for a link credited "ÁC/DC", as the matcher folds accents, case and spaces:
         // so a row by "AC/DC & Guest", or by "AC / DC & Guest" for "AC/DC", holds all of it, and the first opens, as on main.

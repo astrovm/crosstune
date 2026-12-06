@@ -2475,13 +2475,16 @@ internal class ExactMatcher(
         val matched = results.filter { matches(metadata, it.optString("trackName"), it.optString("artistName")) }
         val whole = wholeCredit ?: wholeCredit(metadata, matched.filter { asLong(metadata, it) { song -> song.optLong("trackTimeMillis") } }.map { it.optString("artistName") })
         val named = byWholeCredit(matched, whole) { it.optString("artistName") }
+        // With none named, any found by name were ruled out by all of the credit, and aren't taken back as loosely named:
+        // "DC" is no name of an "AC/DC" song's.
+        val left = results.filterNot { it in matched }
         val song = named.firstOrNull()
-            ?: results.firstOrNull {
+            ?: left.firstOrNull {
                 looselyMatches(metadata, it.optString("trackName"), it.optString("artistName")) &&
                     !SongNames.saysAnotherVersion(it.optString("trackName"), metadata.title, metadata.artist)
             }
-            ?: results.firstOrNull { inLatinLetters(metadata, it) }
-            ?: results.firstOrNull { song -> metadata.linkLengthMs?.let { kotlin.math.abs(song.optLong("trackTimeMillis") - it) <= SAME_RECORDING_LENGTH_MS } != false }
+            ?: left.firstOrNull { inLatinLetters(metadata, it) }
+            ?: left.firstOrNull { song -> metadata.linkLengthMs?.let { kotlin.math.abs(song.optLong("trackTimeMillis") - it) <= SAME_RECORDING_LENGTH_MS } != false }
                 ?.takeIf { namedAtHome(metadata, it, searched) }
         song?.let { AppleSong(it, listOf(it) + named.filter { other -> other !== it }) }
     }
