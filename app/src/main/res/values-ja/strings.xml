@@ -402,7 +402,7 @@
         <item quantity="other">%1$d件練習</item>
     </plurals>
     <string name="practice_back_to">%1$sに戻る</string>
-    <string name="practice_progress">%1$d / %2$d</string>
+    <string name="practice_progress">%1$d\u00A0/\u00A0%2$d</string>
     <string name="practice_reminders">練習のリマインダー</string>
     <string name="practice_remind_me">通知する</string>
     <string name="practice_reminder_at">%1$s に通知</string>

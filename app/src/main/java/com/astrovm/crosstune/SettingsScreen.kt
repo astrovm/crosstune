@@ -756,8 +756,7 @@ private fun SourcesRow(sources: List<SourceSettings>, modifier: Modifier, onOpen
 }
 
 /**
- * A value that opens nothing, [shown] after a row's name, drawn as a [MenuRow]'s is: in the size and the line breaks [rememberValueStyle] gives it, so a
- * count in Korean or Japanese is not broken inside a word, and after its [mark] if it has one.
+ * A row value without a chevron, such as a count or the name of the picked color. It fits its words as [MenuRow] does.
  */
 @Composable
 private fun SummaryValue(shown: String, mark: (@Composable () -> Unit)?) {
@@ -765,7 +764,7 @@ private fun SummaryValue(shown: String, mark: (@Composable () -> Unit)?) {
     val widthOf = rememberTextWidth()
     val oneLine = remember(widthOf, shown, usual) { widthOf(shown, usual) }
     MarkedValue(oneLine = oneLine, mark = mark?.let { mark -> { ValueMark(mark) } }, chevron = { Spacer(Modifier) }) { room ->
-        Text(text = shown, style = rememberValueStyle(shown, usual, room), color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag(MENU_VALUE_TAG))
+        FittedValueText(shown, usual, room)
     }
 }
 
@@ -1538,7 +1537,7 @@ private fun MenuRow(
                     // At the row's width, under the name, where the value is longest; beside it, it fits in one line.
                     // A word is never broken, but at a hyphen it has: in a size where the longest of them fits, its lines as close as that size has them.
                     // Android hyphenates a word of its own only where not even the smallest size fits it, which is better than a letter cut off.
-                    Text(text = shown, style = rememberValueStyle(shown, usual, room), color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag(MENU_VALUE_TAG))
+                    FittedValueText(shown, usual, room)
                 }
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { menu { expanded = false } }
             }
@@ -1576,7 +1575,7 @@ private fun PaletteRow(selected: Palette, onSelect: (Palette) -> Unit) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
         // The picked one by name, as the other rows say theirs, since a swatch alone doesn't say it.
         LabelAndValue(label = { LabelText(stringResource(R.string.setting_color), style = MaterialTheme.typography.bodyLarge) }) {
-            Text(text = stringResource(selected.labelRes), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            SummaryValue(stringResource(selected.labelRes), mark = null)
         }
         // All in sight, spread across the row, onto another only on a screen too narrow for them.
         FlowRow(

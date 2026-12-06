@@ -235,7 +235,7 @@
     <string name="setting_skip_heavy_visuals_description">在這支手機上會卡頓的。</string>
     <string name="setting_visuals_change">切換間隔</string>
     <string name="visuals_change_never">永不</string>
-    <string name="visuals_list_summary">已開啟 %1$d / %2$d</string>
+    <string name="visuals_list_summary">已開啟 %1$d\u00A0/\u00A0%2$d</string>
     <string name="visual_heavy">對這支手機太繁重</string>
     <string name="visual_show">顯示這個</string>
     <string name="visual_see">查看</string>
@@ -401,7 +401,7 @@
         <item quantity="other">已練習%1$d項</item>
     </plurals>
     <string name="practice_back_to">回到 %1$s</string>
-    <string name="practice_progress">%1$d / %2$d</string>
+    <string name="practice_progress">%1$d\u00A0/\u00A0%2$d</string>
     <string name="practice_reminders">練習提醒</string>
     <string name="practice_remind_me">提醒我</string>
     <string name="practice_reminder_at">%1$s 提醒</string>

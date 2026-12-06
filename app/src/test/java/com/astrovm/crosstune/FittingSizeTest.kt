@@ -137,6 +137,35 @@ class FittingSizeTest {
         assertEquals(12.5.sp, sizeWhereALineEndsAt(hangul, hangul.indexOf('본'), 3))
     }
 
+    @Test
+    fun aNumberCannotBeSeparatedFromItsHanCounter() {
+        val japanese = "150個中150個オン"
+        for (counter in listOf(japanese.indexOf('個'), japanese.lastIndexOf('個'))) {
+            assertEquals(false, endsAtWords(japanese, listOf(counter)))
+        }
+        assertTrue(endsAtWords(japanese, listOf(japanese.lastIndexOf("150"))))
+        assertEquals(false, endsAtWords("3本", listOf(1)))
+        assertEquals(false, endsAtWords("4张", listOf(1)))
+    }
+
+    @Test
+    fun joinersHoldWholeWordsAndDoNotMoveTheWordBoundaries() {
+        val violet = "バイオレット"
+        assertEquals(violet.toList().joinToString(WORD_JOINER.toString()), joinValueWords(violet))
+
+        val japanese = joinValueWords("6個中5個オン")
+        assertTrue(japanese.startsWith("6${WORD_JOINER}個"))
+        assertTrue(japanese.contains("5${WORD_JOINER}個"))
+        assertTrue(endsAtWords(japanese, listOf(japanese.indexOf('オ'))))
+        assertEquals(false, endsAtWords(japanese, listOf(japanese.lastIndexOf('個'))))
+
+        for (text in listOf("App-Sprache", "YouTube에서 재생", "한국어 (韓國語)")) {
+            assertEquals(text, joinValueWords(text))
+        }
+        val chinese = joinValueWords("在 YouTube Music 中播放")
+        assertEquals("在 YouTube Music 中播${WORD_JOINER}放", chinese)
+    }
+
     /** The very start and the very end of a text are no place inside a word, and have no letter on one side to be asked about. */
     @Test
     fun theStartAndTheEndOfATextSplitNoWord() {

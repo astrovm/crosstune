@@ -1,9 +1,12 @@
 package com.astrovm.crosstune
 
+import android.os.Build
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.NonRestartableComposable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.IntrinsicMeasurable
@@ -13,6 +16,10 @@ import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.MultiContentMeasurePolicy
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.Constraints
@@ -99,6 +106,19 @@ private class MarkedValuePolicy(private val oneLine: Int) : MultiContentMeasureP
 
     override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<List<IntrinsicMeasurable>>, height: Int): Int =
         (measurables[0].firstOrNull()?.maxIntrinsicWidth(height) ?: 0) + measurables[1].single().maxIntrinsicWidth(height) + oneLine
+}
+
+/** A value in the largest size that keeps its words whole. Screen readers get the original text, not its layout hints. */
+@Composable
+internal fun FittedValueText(value: String, style: TextStyle, room: Int) {
+    val drawn = remember(value) { if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) joinValueWords(value) else value }
+    val spoken = if (drawn == value) Modifier else Modifier.semantics { text = AnnotatedString(value) }
+    Text(
+        text = drawn,
+        style = rememberValueStyle(drawn, style, room),
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.testTag(MENU_VALUE_TAG).then(spoken)
+    )
 }
 
 /** Between a label and the value under it. */

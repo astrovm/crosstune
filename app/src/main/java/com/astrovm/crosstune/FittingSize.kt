@@ -75,16 +75,46 @@ internal fun valueSize(value: String, style: TextStyle, room: Int, fontScale: Fl
 /** Whether some of a [text] is in a script Android breaks a line inside of, as the room runs out: Han, Hangul, Hiragana and Katakana. */
 internal fun isBrokenBetweenLetters(text: String): Boolean = text.codePoints().anyMatch { Character.UnicodeScript.of(it) in BROKEN_BETWEEN_LETTERS }
 
-private val BROKEN_BETWEEN_LETTERS = setOf(Character.UnicodeScript.HAN, Character.UnicodeScript.HANGUL, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA)
+private val JOINED_SCRIPTS = setOf(Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA)
+private val BROKEN_BETWEEN_LETTERS = JOINED_SCRIPTS + Character.UnicodeScript.HANGUL
+
+internal const val WORD_JOINER = '\u2060'
+
+/** On Android without phrase breaks, give its line breaker the word boundaries it is missing. Hangul keeps its existing layout. */
+internal fun joinValueWords(value: String): String {
+    if (value.codePoints().noneMatch { Character.UnicodeScript.of(it) in JOINED_SCRIPTS }) return value
+    if (value.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HANGUL }) return value
+    val words = valueWordBreaks(value)
+    return buildString {
+        var start = 0
+        while (start < value.length) {
+            val end = value.offsetByCodePoints(start, 1)
+            append(value, start, end)
+            if (end < value.length && joinsAcross(value, start, end) && !endsAWord(value, end, words)) append(WORD_JOINER)
+            start = end
+        }
+    }
+}
+
+private fun joinsAcross(value: String, before: Int, after: Int) =
+    Character.UnicodeScript.of(value.codePointAt(before)) in JOINED_SCRIPTS || Character.UnicodeScript.of(value.codePointAt(after)) in JOINED_SCRIPTS
+
+private fun valueWordBreaks(text: String) = BreakIterator.getWordInstance(Locale.ROOT).apply { setText(text) }
+
+private fun endsAWord(text: String, end: Int, words: BreakIterator) = words.isBoundary(end) && !splitsAWord(text, end)
 
 /**
  * Whether every line of a [text] ends where a word does, as Unicode has them, which Chinese and Japanese have without spaces: a hyphen ends one too.
  * [ends] are where the lines end. A line is not to end where Unicode has a boundary but the reader has none: inside a run of Hangul, between Latin
- * or a number and the Hangul that follows it ("YouTube Music|에서", "150|개"), or before a Japanese particle or a small kana ("システム|のデフォルト").
+ * or a number and the Hangul that follows it ("YouTube Music|에서", "150|개"), before a counter ("150|個"), or before a Japanese particle or small kana.
  */
 internal fun endsAtWords(text: String, ends: List<Int>): Boolean {
-    val words = BreakIterator.getWordInstance(Locale.ROOT).apply { setText(text) }
-    return ends.all { words.isBoundary(it) && !splitsAWord(text, it) }
+    val plain = text.replace(WORD_JOINER.toString(), "")
+    val words = valueWordBreaks(plain)
+    return ends.all { end ->
+        val plainEnd = if (plain.length == text.length) end else (0 until end).count { text[it] != WORD_JOINER }
+        endsAWord(plain, plainEnd, words)
+    }
 }
 
 /** Whether a line that ends at [end] in a [text] with no space there splits a word of a reader's, as [endsAtWords] says. */
@@ -93,9 +123,11 @@ private fun splitsAWord(text: String, end: Int): Boolean {
     val before = text.codePointBefore(end)
     val after = text.codePointAt(end)
     if (Character.isWhitespace(before) || Character.isWhitespace(after) || before == '-'.code) return false
-    val hangul = Character.UnicodeScript.of(after) == Character.UnicodeScript.HANGUL
-    val particle = Character.UnicodeScript.of(after) == Character.UnicodeScript.HIRAGANA || after == PROLONGED_SOUND || after in SMALL_KANA
-    return (hangul && Character.isLetterOrDigit(before)) || particle
+    val script = Character.UnicodeScript.of(after)
+    val hangul = script == Character.UnicodeScript.HANGUL && Character.isLetterOrDigit(before)
+    val counter = script == Character.UnicodeScript.HAN && Character.isDigit(before)
+    val particle = script == Character.UnicodeScript.HIRAGANA || after == PROLONGED_SOUND || after in SMALL_KANA
+    return hangul || counter || particle
 }
 
 private const val PROLONGED_SOUND = 'ー'.code
