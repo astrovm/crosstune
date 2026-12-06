@@ -70,6 +70,7 @@ class SingingTest {
 
     /** Put back after, so other tests hear as the app does. */
     private val realSinging = MainActivity.singingFactory
+    private val realUniDic = MainActivity.uniDicFactory
 
     /** Six lines, three seconds apart, each sung [SHIFT_MS] later than they're timed; a test may give more. */
     private var lines = listOf("Sing to me tonight", "Under the yellow moon", "Every river finds the sea", "Hold the morning light", "Dancing on the water", "Never let it go")
@@ -129,6 +130,7 @@ class SingingTest {
         MainActivity.hearingFactory = null
         MainActivity.singingFactory = realSinging
         MainActivity.lyricsLanguageFactory = null
+        MainActivity.uniDicFactory = realUniDic
     }
 
     private fun prefs() = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
@@ -2677,6 +2679,7 @@ class SingingTest {
 
     @Test
     fun lyricsKeptBeforePlaybackCanHearAnotherReadingWhenReopened() {
+        MainActivity.uniDicFactory = { _, _ -> null }
         lines = listOf("明日を待つ", "夜空の星を数える", "明るい朝が来た", "静かな川を渡る")
         val times = listOf(3, 6, 9, 12)
         lyricsTimedFor(seconds = 40, times = times, noSungReadings = true)
