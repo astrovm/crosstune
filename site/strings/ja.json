@@ -112,7 +112,7 @@
     ],
     [
       "p",
-      "曲のタイトルとアーティストは、歌詞のために LRCLIB、YouTube Music、NetEase Cloud Music、Letras、Genius に、コードのために Ultimate Guitar、Cifra Club、LaCuerda、U-FRET、J-Total、ChordWiki に、カバー曲の原曲を探すために Apple に、日本語の曲の読みのために UtaTen に送られます。翻訳する行は Google Translate か MyMemory に送られ、意味を調べた単語はそれらか Wiktionary に送られます。すでにあなたの言語になっている歌詞は送られません。読みはスマートフォン上で作られます。ChordWiki は非表示のブラウザページで開かれ、スクリプトが実行され、アプリのブラウザストレージに Cookie が保存されることがあり、Cloudflare や Google に接続することもあります。Maven Central の日本語辞書は Wi-Fi のときに一度だけダウンロードされ、Hugging Face の音声モデルは Wi-Fi のとき、または希望すればモバイルデータ通信で一度だけダウンロードされます。"
+      "曲のタイトルとアーティストは、歌詞のために LRCLIB、YouTube Music、NetEase Cloud Music、Letras、Genius に、コードのために Ultimate Guitar、Cifra Club、LaCuerda、U-FRET、J-Total、ChordWiki に、カバー曲の原曲を探すために Apple に、日本語の曲の読みのために UtaTen に送られます。翻訳する行は Google Translate か MyMemory に送られ、意味を調べた単語はそれらか Wiktionary に送られます。すでにあなたの言語になっている歌詞は送られません。読みはスマートフォン上で作られます。ChordWiki は非表示のブラウザページで開かれ、スクリプトが実行され、アプリのブラウザストレージに Cookie が保存されることがあり、Cloudflare や Google に接続することもあります。Maven Central の日本語辞書は従量制でないネットワークのときに一度だけダウンロードされ、Hugging Face の音声モデルは従量制でないネットワークのとき、または希望すれば従量制ネットワークで一度だけダウンロードされます。"
     ],
     [
       "h2",
