@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assert
@@ -8367,6 +8368,8 @@ class MainActivityTest {
         })
         shadowOf(app.packageManager).setApplicationIcon(installed.packageName, android.graphics.drawable.ColorDrawable(android.graphics.Color.RED))
         val custom = DestinationStore(prefs()).addCustom("Player", "player://search/{query}")
+        // Typed as カ and a combining dakuten: its letter tile shows ガ, the mark kept on its letter.
+        val marked = DestinationStore(prefs()).addCustom("\u30AB\u3099\u304B\u306A", "marked://search/{query}")
         val choices = listOf(Destination.Service(MusicService.SPOTIFY), custom, Destination.Service(installed))
         assertEquals(listOf(Destination.Service(installed), Destination.Service(MusicService.SPOTIFY), custom), choices.installedFirst(setOf(installed)))
         respondWithTrack("Picker summary", "Artist · Song")
@@ -8375,7 +8378,8 @@ class MainActivityTest {
         waitForText(string(R.string.picker_title))
         assertTextShown("Picker summary")
         composeRule.onNodeWithTag("destination-icon:YOUTUBE", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag("destination-icon:" + custom.key, useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("destination-icon:" + custom.key, useUnmergedTree = true).assert(hasAnyDescendant(hasText("P")))
+        composeRule.onNodeWithTag("destination-icon:" + marked.key, useUnmergedTree = true).assert(hasAnyDescendant(hasText("\u30AB\u3099")))
         // Apps that aren't on the phone wait behind More.
         composeRule.onNodeWithTag("destination-icon:APPLE_MUSIC", useUnmergedTree = true).assertDoesNotExist()
         // By its word: the card behind has a ⋮ that screen readers hear as More too.
