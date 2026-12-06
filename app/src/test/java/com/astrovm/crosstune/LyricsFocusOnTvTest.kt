@@ -429,6 +429,14 @@ class LyricsFocusOnTvTest {
     }
 
     @Test
+    fun theTimingCardOpensByItselfOnceTheClockSaysWhereTheSongIs() {
+        show(following = playing(false).copy(timingKnown = false), offTake = true)
+        assertFalse("The timing card opened with no clock to tap the lines against", timingCard())
+        change { it.copy(following = it.following?.copy(timingKnown = true)) }
+        assertTrue("The timing card didn't open once the clock was known", timingCard())
+    }
+
+    @Test
     fun theSongsCoverArrivingLeavesAMenuOpenWithTheRemoteInIt() {
         show(following = playing(false))
         focus(tool(R.string.visuals_options))
