@@ -134,7 +134,7 @@ internal class LinkResolver(
                     val covers = if (link.type == ItemType.PLAYLIST) MetadataParsers.spotifyCovers(page) else emptyMap()
                     if (response.isSuccessful) {
                         // Against how many songs its page says it has, as a cut list of only clean ones isn't a clean album.
-                        if (link.type == ItemType.ALBUM) explicit = MetadataParsers.spotifyEmbedExplicit(body, metadata.statedSongs)
+                        if (link.type == ItemType.ALBUM) explicit = MetadataParsers.spotifyEmbedExplicit(body, MetadataParsers.spotifyAlbumSongs(page))
                         editionUnread = false
                         MetadataParsers.spotifyEmbedTracks(body).map { track -> covers[track.url]?.let { track.copy(artworkUrl = it) } ?: track }
                     } else {

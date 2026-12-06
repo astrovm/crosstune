@@ -392,10 +392,15 @@ class HistoryStoreTest {
     @Test
     fun anAlbumKeepsItsEditionSoRecentOpensTheSameOne() {
         val damn = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM)
-        val clean = HistoryEntry(checkNotNull(MusicLinks.linkFor("https://www.deezer.com/album/39941941")), damn.copy(explicit = false, upc = "602557608724", releaseType = "album", statedSongs = 14))
+        val clean = HistoryEntry(checkNotNull(MusicLinks.linkFor("https://www.deezer.com/album/39941941")), damn.copy(explicit = false, upc = "602557608724", releaseType = "album"))
         val explicit = HistoryEntry(checkNotNull(MusicLinks.linkFor("https://music.apple.com/us/album/damn/1440881047")), damn.copy(explicit = true))
         val unsaid = entry(3, ItemType.ALBUM)
         listOf(clean, explicit, unsaid).forEach(store::add)
+        assertEquals(listOf(unsaid, explicit, clean).map { it.metadata }, HistoryStore(preferences).load().map { it.metadata })
+        // One kept while an album's stated song count was saved too still reads as it was.
+        val saved = checkNotNull(preferences.getString("history", null))
+        assertTrue("\"releaseType\":\"album\"" in saved)
+        preferences.edit { putString("history", saved.replace("\"releaseType\":\"album\"", "\"releaseType\":\"album\",\"statedSongs\":14")) }
         assertEquals(listOf(unsaid, explicit, clean).map { it.metadata }, HistoryStore(preferences).load().map { it.metadata })
 
         // A cover found with what was read before the edition was known keeps the edition.
@@ -404,9 +409,6 @@ class HistoryStoreTest {
         assertEquals(clean.metadata.copy(artworkUrl = cover), HistoryStore(preferences).load().last().metadata)
         // And one read before the edition was saved takes it from the catalogue.
         assertEquals(explicit.metadata, HistoryEntry(explicit.link, damn, albumChecked = false).afterAlbumLookup(explicit.metadata).metadata)
-        // How many songs its page says stays as kept, so TIDAL's saved answer for it is found again; one that wasn't is taken.
-        assertEquals(14, clean.afterAlbumLookup(clean.metadata.copy(statedSongs = 15)).metadata.statedSongs)
-        assertEquals(15, HistoryEntry(clean.link, damn).afterAlbumLookup(clean.metadata.copy(statedSongs = 15)).metadata.statedSongs)
 
         // An edition its service failed to give, as Spotify's embed page failing, is asked again, here and once kept.
         val spotify = checkNotNull(MusicLinks.linkFor("https://open.spotify.com/album/4eLPsYPBmXABThSJ821sqY"))

@@ -656,34 +656,16 @@ class MetadataParsersTest {
     }
 
     @Test
-    fun anAlbumSaysHowManySongsItHasWhereItsOwnAnswerDoes() {
-        // Deezer's nb_tracks, Apple's trackCount and Spotify's music:song_count, alike whether its songs are listed or not.
-        val deezer = MetadataParsers.deezer(json("""{"title":"DAMN.","nb_tracks":14,"tracks":{"data":[{"title":"DNA.","artist":{"name":"K"}}]}}"""), ItemType.ALBUM)
-        assertEquals(14, deezer?.statedSongs)
-        assertNull(MetadataParsers.deezer(json("""{"title":"DAMN.","nb_tracks":0}"""), ItemType.ALBUM)?.statedSongs)
-        assertNull(MetadataParsers.deezer(json("""{"title":"DNA.","nb_tracks":14}"""), ItemType.TRACK)?.statedSongs)
-        fun apple(count: Int) = MetadataParsers.appleMusic(json("""{"results":[{"collectionName":"A","artistName":"B","trackCount":$count}]}"""), ItemType.ALBUM)
-        assertEquals(15, apple(15)?.statedSongs)
-        assertNull(apple(0)?.statedSongs)
-        val page = """<meta property="og:title" content="DAMN."><meta name="music:song_count" content="14">"""
-        assertEquals(14, MetadataParsers.spotify(page, ItemType.ALBUM)?.statedSongs)
-        assertNull(MetadataParsers.spotify(page, ItemType.PLAYLIST)?.statedSongs)
-        assertNull(MetadataParsers.spotify(page.substringBefore("<meta name"), ItemType.ALBUM)?.statedSongs)
-    }
-
-    @Test
-    fun aSpotifyAlbumsPageSaysItsTotalInItsOwnData() {
+    fun aSpotifyAlbumsPageSaysHowManySongsItHas() {
         // What Spotify's page for DAMN.'s clean edition answered on 2026-12-06, trimmed: its data lists 1 of its songs and
         // says it has 14, as no music:song_count does.
         val damn = requireNotNull(javaClass.getResource("/tidal/spotify-album-damn-clean.html")).readText()
-        assertEquals(14, MetadataParsers.spotify(damn, ItemType.ALBUM)?.statedSongs)
-        assertNull(MetadataParsers.spotify(damn, ItemType.PLAYLIST)?.statedSongs)
+        assertEquals(14, MetadataParsers.spotifyAlbumSongs(damn))
         // A music:song_count, where a page has one, comes first.
-        assertEquals(15, MetadataParsers.spotify(damn.replace("</head>", """<meta name="music:song_count" content="15"></head>"""), ItemType.ALBUM)?.statedSongs)
-        // Only an album's own total says it; one of none, data that isn't JSON or isn't base64, says nothing.
-        fun stated(data: String) = MetadataParsers.spotify(
-            """<meta property="og:title" content="DAMN."><script id="initialState" type="text/plain">$data</script>""", ItemType.ALBUM
-        )?.statedSongs
+        assertEquals(15, MetadataParsers.spotifyAlbumSongs(damn.replace("</head>", """<meta name="music:song_count" content="15"></head>""")))
+        assertEquals(15, MetadataParsers.spotifyAlbumSongs("""<meta name="music:song_count" content="15">"""))
+        // Only an album's own total says it; one of none, data that isn't JSON or isn't base64, or no data, says nothing.
+        fun stated(data: String) = MetadataParsers.spotifyAlbumSongs("""<script id="initialState" type="text/plain">$data</script>""")
         fun encoded(json: String) = Base64.getEncoder().encodeToString(json.toByteArray())
         assertEquals(1, stated(encoded("""{"entities":{"items":{"spotify:album:1":{"tracksV2":{"totalCount":1}}}}}""")))
         assertNull(stated(encoded("""{"entities":{"items":{"spotify:album:1":{"tracksV2":{"totalCount":0}}}}}""")))
@@ -691,6 +673,7 @@ class MetadataParsersTest {
         assertNull(stated(encoded("""{"session":{}}""")))
         assertNull(stated(encoded("not JSON")))
         assertNull(stated("not base64!"))
+        assertNull(MetadataParsers.spotifyAlbumSongs("""<meta property="og:title" content="DAMN.">"""))
     }
 
     @Test

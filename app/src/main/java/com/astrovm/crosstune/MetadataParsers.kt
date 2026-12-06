@@ -48,12 +48,7 @@ internal data class MusicMetadata(
      */
     val editionUnread: Boolean = false,
     /** An album link's kind of release, as Deezer names them: album, single, ep or compile, when its service says. */
-    val releaseType: String? = null,
-    /**
-     * How many songs an album link's own page or answer says it has, which every open of the link gives alike: unlike
-     * [tracks] and [trackCount], as some services list an album's songs apart, and that can fail or be cut.
-     */
-    val statedSongs: Int? = null
+    val releaseType: String? = null
 ) {
     val instrumentalAlbum: String? = album?.takeIf(SongNames::albumOfInstrumentals)
 }
@@ -247,10 +242,7 @@ internal object MetadataParsers {
         val length = songLengthRegex.find(html)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { type == ItemType.TRACK }?.times(1000)
         // An album's page says its kind of release second: "Kendrick Lamar · Album · 2017 · 14 songs".
         val release = releaseType(tags["og:description"]?.split(" · ")?.getOrNull(1)).takeIf { type == ItemType.ALBUM }
-        return MusicMetadata(
-            title, artist, type, tags.image(), trackCount = count, lengthMs = length, releaseType = release,
-            statedSongs = if (type == ItemType.ALBUM) count ?: spotifyAlbumSongs(html) else null
-        )
+        return MusicMetadata(title, artist, type, tags.image(), trackCount = count, lengthMs = length, releaseType = release)
     }
 
     /** A kind of release as Deezer names them, from how a service says it, or none for what isn't one. */
@@ -273,10 +265,12 @@ internal object MetadataParsers {
     }
 
     /**
-     * How many songs a Spotify album's page says it has, in its own data: the album's total, which stays when the page
-     * lists only some of them, unlike the embed page's list, which can fail or be cut.
+     * How many songs a Spotify album's page says it has: its music:song_count, or else the album's total in its own
+     * data, which stays when the page lists only some of them, unlike the embed page's list, which can be cut. Only to
+     * check that list while the link is read, so it isn't kept.
      */
-    private fun spotifyAlbumSongs(html: String): Int? {
+    fun spotifyAlbumSongs(html: String): Int? {
+        songCountRegex.find(html)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
         val items = spotifyEntities(html) ?: return null
         return items.keys().asSequence().filter { it.startsWith("spotify:album:") }
             .firstNotNullOfOrNull { key -> items.optJSONObject(key)?.optJSONObject("tracksV2")?.optInt("totalCount")?.takeIf { it > 0 } }
@@ -805,8 +799,7 @@ internal object MetadataParsers {
                     appleAlbumSongs(results, result.nonBlankString("collectionName")),
                     explicit = appleExplicitness[result.optString("collectionExplicitness")],
                     // Apple names a single or an EP so, and calls each an album.
-                    releaseType = appleReleaseTypes.entries.firstOrNull { name.endsWith(it.key) }?.value ?: "album",
-                    statedSongs = result.optInt("trackCount").takeIf { it > 0 }
+                    releaseType = appleReleaseTypes.entries.firstOrNull { name.endsWith(it.key) }?.value ?: "album"
                 )
             }
             else -> MusicMetadata(artist, "", type)
@@ -929,7 +922,7 @@ internal object MetadataParsers {
         return MusicMetadata(
             title, artist, type, artwork, tracks, trackCount = count, lengthMs = lengthMs, album = albumName,
             explicit = edition?.opt("explicit_lyrics") as? Boolean, upc = edition?.nonBlankString("upc")?.trim(),
-            releaseType = releaseType(edition?.optString("record_type")), statedSongs = edition?.optInt("nb_tracks")?.takeIf { it > 0 }
+            releaseType = releaseType(edition?.optString("record_type"))
         ).takeIf { title.isNotBlank() }
     }
 
