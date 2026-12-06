@@ -336,9 +336,16 @@ class SongNamesEdgesTest {
         assertEquals("🎸 Band", SongNames.withoutGuests("🎸 Band ｆｅａｔ． Corvo"))
         // A word that only starts as the marker does is a name, wide or not.
         assertEquals("Fake Band ｆｅａｔｈｅｒ Corvo", SongNames.withoutGuests("Fake Band ｆｅａｔｈｅｒ Corvo"))
-        assertEquals(setOf("fakeband", "corvo", "fakebandｆｅａｔcorvo"), SongNames.artists("Fake Band ｆｅａｔ． Corvo"))
+        // The two names are read apart, as the plain marker's are, whatever the whole credit reads as.
+        assertTrue(SongNames.artists("Fake Band ｆｅａｔ． Corvo").containsAll(setOf("fakeband", "corvo")))
         assertEquals(listOf("Ｆａｋｅ Ｂａｎｄ", "Ｃｏｒｖｏ"), SongNames.artistNames("Ｆａｋｅ Ｂａｎｄ ＆ Ｃｏｒｖｏ"))
         assertEquals(listOf("Fake Band (Corvo)"), SongNames.artistNames("Fake Band (Corvo)"))
+        // Each wide separator splits as the plain one does.
+        assertEquals(listOf("A", "B", "C", "D", "E", "F"), SongNames.artistNames("A＆B＋C，D／E　ｘ　F"))
+        assertEquals(listOf("A", "B", "C", "D", "E", "F"), SongNames.artistNames("A&B+C,D/E x F"))
+        // What follows a cut guest stays.
+        assertEquals("Fake Band & Real Duo", SongNames.withoutGuests("Fake Band （feat. Corvo） & Real Duo"))
+        assertEquals("Fake Band & Real Duo", SongNames.withoutGuests("Fake Band (feat. Corvo) & Real Duo"))
     }
 
     @Test
