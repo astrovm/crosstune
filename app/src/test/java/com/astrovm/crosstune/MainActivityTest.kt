@@ -2336,6 +2336,24 @@ class MainActivityTest {
 
     private val recordsSearch = PreparedLink("https://listen.tidal.com/search?q=Record%20Band", exact = false, matchingEnabled = true)
 
+    @Test
+    fun aRecentTidalPlaylistKeptAtAnAlbumsVersionOpensWhatItKept() {
+        // A SoundCloud set with no songs listed is looked up as an album, but TIDAL looks for no edition of a playlist, so
+        // what it found at an album's version is current: it opens, and nothing is asked.
+        prefs().edit().putString("default_target", "TIDAL").putBoolean("play_right_away", true).commit()
+        val link = checkNotNull(MusicLinks.linkFor("https://soundcloud.com/band/sets/record"))
+        val kept = PreparedLink("https://tidal.com/browse/album/7", exact = true, matchingEnabled = true)
+        HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Record", "Band", ItemType.PLAYLIST), mapOf("TIDAL" to kept)))
+        val stored = org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null))
+        stored.getJSONObject(0).getJSONObject("destinations").getJSONObject("TIDAL").put("matcher", HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION)
+        prefs().edit().putString(HistoryStore.KEY_HISTORY, stored.toString()).commit()
+        fake.handler = ::recordOnTidal
+        launch()
+        assertEquals(kept.url, openRecentRecord())
+        assertEquals(0, recordSearches())
+        assertEquals(HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION, recentRecordsVersion())
+    }
+
     /** Recent with Apple's deluxe Record, by Band, and [kept] for [target], written by the matcher's version [storedAt], or now's. */
     private fun keepRecentRecord(kept: PreparedLink, storedAt: Int?, target: String = "TIDAL") {
         prefs().edit().putString("default_target", target).putBoolean("play_right_away", true).commit()

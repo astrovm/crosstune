@@ -158,6 +158,38 @@ class HistoryStoreTest {
     }
 
     @Test
+    fun aTidalBuildsAlbumsKeptBeforeEditionsCountedAreFoundAgain() {
+        // A TIDAL build found by the links it opens is kept as TIDAL@ its package, and finds an album's edition as TIDAL does.
+        val build = "${MusicService.TIDAL.name}${Destination.BUILD_SEPARATOR}com.example.tidal"
+        val found = PreparedLink("https://tidal.com/browse/album/1", true, true)
+        val album = entry(1, ItemType.ALBUM).copy(destinationLinks = mapOf(build to found))
+        store.replace(listOf(album))
+        val stored = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        stored.getJSONObject(0).getJSONObject("destinations").getJSONObject(build).put("matcher", HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION)
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, stored.toString()) }
+        // Kept at an album's version, before editions counted: old, so it's looked up again.
+        val old = HistoryStore(preferences).load().single().destinationLinks.getValue(build)
+        assertEquals(HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION, old.olderMatcher)
+        // What that lookup finds is kept at a TIDAL album's version, and is current from then on.
+        val again = PreparedLink("https://tidal.com/browse/album/2", true, true)
+        HistoryStore(preferences).remember(album.link.url, build, again)
+        val kept = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0).getJSONObject("destinations").getJSONObject(build)
+        assertEquals(HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION, kept.getInt("matcher"))
+        assertEquals(again, HistoryStore(preferences).load().single().destinationLinks.getValue(build))
+    }
+
+    @Test
+    fun tidalPlaylistsKeptAtAnAlbumsVersionStay() {
+        // A playlist is looked up as an album, by name, but TIDAL looks for no edition of it: an album's version is current.
+        val found = PreparedLink("https://tidal.com/browse/album/1", true, true)
+        val playlist = entry(1, ItemType.PLAYLIST, MusicService.SOUNDCLOUD).copy(destinationLinks = mapOf(MusicService.TIDAL.name to found))
+        store.replace(listOf(playlist))
+        val stored = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        assertEquals(HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION, stored.getJSONObject(0).getJSONObject("destinations").getJSONObject(MusicService.TIDAL.name).getInt("matcher"))
+        assertEquals(playlist, HistoryStore(preferences).load().single())
+    }
+
+    @Test
     fun whatsReadIsKeptUntilAnotherWritesInstead() {
         store.add(entry(1))
         val first = store.load()
