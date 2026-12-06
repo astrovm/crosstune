@@ -66,6 +66,14 @@ class ReadingsEdgesTest {
     }
 
     @Test
+    fun kanaTheDictionaryCantReadInEitherFormStayAsWritten() {
+        // Read again in hiragana, ぁゝた is no word either, and its piece still has a small katakana: it stays as written.
+        assertEquals("ひかりァヽタ", Readings.of(listOf("光ァヽタ"), Script.JAPANESE).single().reading)
+        // A dot and a long mark are no katakana: what the dictionary can't read there takes the reading in hiragana.
+        assertEquals("よるに・ー", Readings.of(listOf("夜ニ・ー"), Script.JAPANESE).single().reading)
+    }
+
+    @Test
     fun anOldKanaWordReadsAsTodaysSpelling() {
         assertEquals("きょうははれ", Readings.of(listOf("けふは晴れ"), Script.JAPANESE).single().reading)
     }
