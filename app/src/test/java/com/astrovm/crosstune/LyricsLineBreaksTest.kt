@@ -48,7 +48,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
@@ -62,6 +64,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 
 /**
@@ -266,6 +269,14 @@ class LyricsLineBreaksTest {
         compose.setContent { room = LocalLineRoom.current }
         compose.waitForIdle()
         assertEquals(Int.MAX_VALUE, room)
+    }
+
+    @Test
+    fun linesAreFittedAwayFromTheScreenOffTheMainThread() {
+        var away: CoroutineContext? = null
+        compose.setContent { away = LocalFitAway.current }
+        compose.waitForIdle()
+        assertSame(Dispatchers.Default, away)
     }
 
     @Test
