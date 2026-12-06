@@ -3011,7 +3011,8 @@ class SingingTest {
         MainActivity.uniDicFactory = { _, _ -> null }
         prefs().edit().putBoolean("lyrics_readings", false).commit()
         lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る")
-        val times = listOf(1, 4, 7, 10)
+        // Leave room for every candidate's end, including the last line, in one capture.
+        val times = listOf(1, 3, 5, 7)
         lyricsTimedFor(seconds = null, times = times, noSungReadings = true)
         singing.answer = { sungAt(times, List(times.size) { 0L }) }
         openLyrics()
@@ -3032,6 +3033,7 @@ class SingingTest {
         waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == Ruby("明日", "あす", Reader.HEARD) }
         assertEquals(placed, model().uiState.lyricLines)
         waitUntil { prefs().contains("sung_readings_scored") }
+        assertEquals(listOf(true), singing.scoreOffers)
         plays(positionMs = 9_000, playing = false)
         composeRule.runOnIdle { model().dismissLyrics(); model().showLyrics() }
         waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == Ruby("明日", "あす", Reader.HEARD) }
