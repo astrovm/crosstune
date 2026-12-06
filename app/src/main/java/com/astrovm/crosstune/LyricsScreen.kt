@@ -65,6 +65,9 @@ import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
+import androidx.compose.ui.unit.Constraints
+import android.icu.text.BreakIterator
 import androidx.compose.foundation.systemGestureExclusion
 import android.os.SystemClock
 import androidx.compose.foundation.combinedClickable
@@ -2800,7 +2803,7 @@ private fun ScrollingTabs(tab: SongTab, onTab: (SongTab) -> Unit, labels: List<S
             Tab(
                 selected = index == tab.ordinal,
                 onClick = { onTab(SongTab.entries[index]) },
-                text = { Text(label, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = SMALLEST_TAB_WORD, maxFontSize = LocalTextStyle.current.fontSize)) },
+                text = { Text(label, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = SMALLEST_FITTED, maxFontSize = LocalTextStyle.current.fontSize)) },
                 modifier = Modifier.width(with(density) { widths[index].toDp() })
             )
         }
@@ -2813,8 +2816,8 @@ private val TAB_WORD_PADDING = 16.dp
 /** How much of the row is left at each side of the widest tab, for the words of the tabs beside it, which start [TAB_WORD_PADDING] in. */
 private val TAB_PEEK = 40.dp
 
-/** The smallest a tab's word is made, to fit, as the card's main button's. */
-private val SMALLEST_TAB_WORD = 8.sp
+/** The smallest words are made to fit, as the card's main button's. */
+private val SMALLEST_FITTED = 8.sp
 
 /** Out over the [margin] on each side of what holds it, to its edges, as a row that scrolls goes. */
 private fun Modifier.overMargins(margin: Dp): Modifier = layout { measurable, constraints ->
@@ -2842,11 +2845,31 @@ private fun SongNames(state: UiState, modifier: Modifier) {
 @Composable
 private fun SongName(name: String, reading: LineReading?, learning: Learning, style: TextStyle) {
     val parts = reading?.parts?.takeIf { learning.readings && it.any { part -> part.reading != null } && it.joinToString("") { part -> part.text } == name }
-    if (parts != null) RubyLine(parts, style, learning.readingScale) else Text(name, style = style)
+    if (parts != null) RubyLine(parts, style, learning.readingScale) else Text(name, style = style, autoSize = WholeWords(style.fontSize))
     reading?.latin(learning.romajiTyped)?.takeIf { learning.romanized && it.isNotBlank() && it != name }?.let {
         Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/**
+ * The text as big as it's set, [largest], but made smaller, down to [SMALLEST_FITTED], where its lines break inside a word at that size,
+ * as Android's text does only with a word too wide for a line on its own. At the smallest, a word still too wide wraps.
+ */
+private data class WholeWords(private val largest: TextUnit) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
+        val breaks = BreakIterator.getLineInstance().apply { setText(text.text) }
+        var size = largest.value
+        while (size > SMALLEST_FITTED.value) {
+            val layout = performLayout(constraints, text, size.sp)
+            if ((0 until layout.lineCount - 1).all { breaks.isBoundary(layout.getLineEnd(it)) }) return size.sp
+            size -= FITTING_STEP
+        }
+        return SMALLEST_FITTED
+    }
+}
+
+/** How much smaller, in sp, each size [WholeWords] tries is than the last. */
+private const val FITTING_STEP = 0.5f
 
 /**
  * What ChatGPT says the whole song is about, as it writes it; or that the plan's used up, or it
