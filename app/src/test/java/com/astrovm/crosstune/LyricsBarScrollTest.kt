@@ -72,10 +72,29 @@ class LyricsBarScrollTest {
         phone = phone
     )
 
+    /**
+     * The fullest bar: a found song's words, followed by a clock with no app to say which, so it can still play in its app from
+     * here and the microphone offers to listen along. Eight slots, the offline mark among them.
+     */
+    private val eight = UiState(
+        result = song,
+        lyricsFor = song,
+        selectedDestination = Destination.Service(MusicService.TIDAL),
+        installed = setOf(MusicService.TIDAL),
+        lyrics = lines.joinToString("\n") { it.text },
+        lyricLines = lines,
+        following = Following(PlaybackClock(1_700, SystemClock.elapsedRealtime(), playing = false), null, canSeek = false),
+        canFollowApps = true,
+        offline = true
+    )
+
     private fun string(id: Int, vararg args: Any): String = ApplicationProvider.getApplicationContext<Application>().getString(id, *args)
 
     private val followingTools get() = listOf(R.string.lyrics_learn, R.string.lyrics_study, R.string.visuals_show, R.string.floating_float, R.string.lyrics_sync).map { string(it) } +
         string(R.string.lyrics_following_app, "Spotify")
+
+    private val eightTools get() = listOf(R.string.lyrics_learn, R.string.lyrics_study, R.string.visuals_show, R.string.floating_float, R.string.lyrics_sync, R.string.lyrics_listen_along)
+        .map { string(it) } + string(R.string.play_in_background, string(MusicService.TIDAL.labelRes))
 
     private fun show(state: UiState, keys: Boolean = false) {
         composeRule.setContent {
@@ -146,6 +165,71 @@ class LyricsBarScrollTest {
         show(following(phone = Phone.TV))
         assertEquals(BarEnds(start = false, end = false), ends())
     }
+
+    /** A finger swipes the bar along to its last tool, which a tap then plays or pauses. */
+    private fun swipeToTheLastAndTapIt() {
+        show(following())
+        // Across the middle of the bar, clear of the screen's edge, where a swipe is Back; as many times as it takes, as a finger would.
+        swipe(toEnd = true)
+        assertInSight(followingTools.last())
+        assertEquals(BarEnds(start = true, end = false), ends())
+        tool(followingTools.last()).performTouchInput { click() }
+        assertEquals(listOf("play or pause"), calls)
+    }
+
+    @Test
+    fun at200DpAFingerSwipesTheBarToItsLastToolAndTapsIt() = swipeToTheLastAndTapIt()
+
+    @Test
+    @Config(qualifiers = "en-w240dp-h800dp", fontScale = 2f)
+    fun at240DpAFingerSwipesTheBarToItsLastToolAndTapsIt() = swipeToTheLastAndTapIt()
+
+    /** A keyboard's Tab goes from tool to tool, each brought into sight as it's reached. */
+    @Test
+    fun theKeyboardBringsEachToolIntoSightAsItComesToIt() {
+        show(following(), keys = true)
+        val first = tool(followingTools.first())
+        first.requestFocus()
+        composeRule.waitForIdle()
+        for (name in followingTools.drop(1)) {
+            composeRule.onRoot().performKeyInput { pressKey(Key.Tab) }
+            composeRule.waitForIdle()
+            tool(name).assertIsFocused()
+            assertInSight(name)
+        }
+    }
+
+    /** A TV's remote starts on the bar's first tool and walks it to its last, Right by Right. */
+    @Test
+    @Config(qualifiers = "en-w960dp-h540dp")
+    fun aTvsRemoteWalksTheWholeBar() {
+        show(following(phone = Phone.TV), keys = true)
+        tool(followingTools.first()).assertIsFocused()
+        for (name in followingTools.drop(1)) {
+            composeRule.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+            composeRule.waitForIdle()
+            tool(name).assertIsFocused()
+            assertInSight(name)
+        }
+    }
+
+    /** The fullest bar's eight slots each come into sight a finger wide, and the last plays the song in its app. */
+    private fun everyOneOfEightComesIntoSight() {
+        show(eight)
+        for (name in eightTools) {
+            tool(name).performScrollTo()
+            assertInSight(name)
+        }
+        tool(eightTools.last()).performTouchInput { click() }
+        assertEquals(listOf("play here"), calls)
+    }
+
+    @Test
+    fun at200DpEveryOneOfEightToolsComesIntoSight() = everyOneOfEightComesIntoSight()
+
+    @Test
+    @Config(qualifiers = "en-w240dp-h800dp", fontScale = 2f)
+    fun at240DpEveryOneOfEightToolsComesIntoSight() = everyOneOfEightComesIntoSight()
 
     /** While the song plays, the bar fades away and comes back where it was scrolled to; the next song's starts at its start. */
     @Test
