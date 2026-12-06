@@ -6313,6 +6313,19 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongPausedInItsAppIsNotPlayedTillTheAppSaysItPlays() {
+        val playback = FakePlayback().apply { access = true }
+        val model = ytMusicModel(playback, packageName = morpheMusic)
+        // Already in its app, paused: it's asked to carry on, and the app says nothing yet.
+        appPlays(playback, playing = false, packageName = morpheMusic)
+        model.playResult()
+        until("carried on") { playback.plays.isNotEmpty() }
+        assertEquals(false, model.uiState.player?.played)
+        appPlays(playback, packageName = morpheMusic)
+        until("played") { model.uiState.player?.played == true }
+    }
+
+    @Test
     fun aSongAskedOfItsAppPlaysInThePlayerAndOnlyOpensTheAppWhenItWouldNot() {
         val playback = FakePlayback().apply { access = true }
         val model = ytMusicModel(playback, packageName = morpheMusic)
