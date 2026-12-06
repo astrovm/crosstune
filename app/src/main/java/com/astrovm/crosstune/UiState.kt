@@ -325,7 +325,7 @@ internal data class UiState(
      * SoundCloud, as opposed to an app Crosstune can't search, which may well have it.
      */
     val resultMissing: Boolean
-        get() = result != null && destinationUrls[resultDestination]?.let { !it.exact && it.matchingEnabled } == true &&
+        get() = result != null && destinationUrls[resultDestination]?.currentMiss == true &&
             resultDestination.matchService?.let { canBeMissing(it, result) } == true
 
     /** A one-time choice takes precedence over the source rule and global default. */

@@ -11,16 +11,41 @@ internal object Takes {
     enum class Take { LIVE, OTHER }
 
     /**
-     * The take a tag of [name] says it is: "(ライブ)", "(Live from Budokan)", "- Live", "(オフ・ヴォーカル)", "(TV Size)". Only
+     * The takes the tags of [name] say it is: "(ライブ)", "(Live from Budokan)", "- Live", "(オフ・ヴォーカル)", "(TV Size)". Only
      * how a tag starts, or ends in a remix or a cover, counts, so a show's name inside one, "(TVアニメ「ライブ」オープニング
-     * テーマ)", and a credit, "(with Live Crew)", say nothing, nor a tag that is an [artists] own name, "(Live Crew)". Null when no
-     * tag does. The picker can investigate an unclear credit when [includeUnclearLive] is false.
+     * テーマ)", and a credit, "(with Live Crew)", say nothing, nor a tag that is an [artists] own name, "(Live Crew)".
+     * The picker can investigate an unclear credit when [includeUnclearLive] is false.
      */
-    fun saysAnotherTake(name: String, artists: Collection<String> = emptyList(), includeUnclearLive: Boolean = true): Take? {
+    fun takesInTags(name: String, artists: Collection<String> = emptyList(), includeUnclearLive: Boolean = true): Set<Take> {
         val named = artists.flatMap(SongNames::artistNames).map(SongNames::normalize)
-        val takes = tagsOf(name).filter { tag -> SongNames.normalize(tag).let { letters -> named.none { letters == it } } }
-            .mapNotNull { takeOfTag(it, includeUnclearLive) }
-        return takes.firstOrNull { it == Take.LIVE } ?: takes.firstOrNull()
+        val tags = tagsOf(name).filterNot { SongNames.normalize(it) in named }
+        return buildSet {
+            if (tags.any(::isOtherTag)) add(Take.OTHER)
+            if (tags.any { isLiveTag(it, includeUnclearLive) }) add(Take.LIVE)
+        }
+    }
+
+    /** When a caller needs one label, a non-live take takes precedence over live. */
+    fun saysAnotherTake(name: String, artists: Collection<String> = emptyList(), includeUnclearLive: Boolean = true): Take? =
+        takesInTags(name, artists, includeUnclearLive).firstOrNull()
+
+    /** Live notes, not an ordinary title such as "Live Forever" or a release called "Live Best". */
+    fun saysLive(name: String): Boolean {
+        val title = name.trim()
+        val base = SongNames.bareTitle(title)
+        return bareLiveLabel(title) || liveAtEnd(title) || liveAtEnd(base) || tagsOf(title).any { isLiveTag(it) }
+    }
+
+    /** A bare note rather than an arbitrary name that starts with a live word. */
+    private fun bareLiveLabel(note: String): Boolean = SongNames.normalize(note) in bareLiveLabels
+
+    /** Live after a colon, in guillemets, or before "ver" or "version" in a link's own title. */
+    fun liveAtEnd(title: String): Boolean {
+        if (bareLiveLabel(title.substringAfterLast(':', ""))) return true
+        if (bareLiveLabel(title.substringAfterLast('«', "").substringBefore('»', ""))) return true
+        val word = title.takeLastWhile { !it.isWhitespace() }
+        return word.lowercase(java.util.Locale.ROOT) in LIVE_VERSION_ENDINGS &&
+            title.dropLast(word.length).trimEnd().takeLastWhile { !it.isWhitespace() }.lowercase(java.util.Locale.ROOT) in SongNames.liveWords
     }
 
     /** A video's recording notes are separate from subtitles, upload language and remaster notes. */
@@ -33,7 +58,8 @@ internal object Takes {
      * [title] says it's another version, a cover, karaoke, a remix, by a word or a mark anywhere in it, but not for the word
      * "live", which a song's own name may hold, as "Live Forever" does: a live take says so in a tag, which [saysAnotherTake] reads.
      */
-    fun saysAnotherVersionBesidesLive(title: String): Boolean = SongNames.saysAnotherVersion(title, "live", "")
+    fun saysAnotherVersionBesidesLive(title: String): Boolean =
+        SongNames.saysAnotherVersion(liveVersionNote.replace(title, ""), "", "", includeLive = false)
 
     /** Read only a disco note on a normalized copy. The matcher still needs the original title or album. */
     fun namesDisco(name: String): Boolean =
@@ -84,35 +110,47 @@ internal object Takes {
         return cuts.zip(cuts.drop(1) + name.length) { from, to -> name.substring(from, to) }
     }
 
-    private fun takeOfTag(tag: String, includeUnclearLive: Boolean): Take? {
-        val letters = SongNames.normalize(tag).trimStart { it.isDigit() }
+    fun isLiveTag(tag: String, includeUnclearLive: Boolean = false): Boolean {
         val words = SongNames.wordList(tag).dropWhile { it.all(Char::isDigit) }
         val first = words.firstOrNull()
-        val spoken = words.take(2).joinToString("")
-        return when {
-            letters.isEmpty() -> null
-            liveTag(first, words, includeUnclearLive) || spoken in LIVE_PAIRS || LIVE_MARKS.any(letters::startsWith) -> Take.LIVE
-            first in OTHER_FIRST_WORDS || spoken in OTHER_PAIRS || words.lastOrNull() in OTHER_LAST_WORDS ||
-                OTHER_MARKS.any(letters::startsWith) -> Take.OTHER
-            else -> null
+        return liveTag(first, words, includeUnclearLive) || words.take(2).joinToString("") in LIVE_PAIRS ||
+            SongNames.liveMarks.any(SongNames.normalize(tag).trimStart(Char::isDigit)::startsWith)
+    }
+
+    private fun isOtherTag(tag: String): Boolean {
+        val words = SongNames.wordList(tag).dropWhile { it.all(Char::isDigit) }
+        val first = words.firstOrNull()
+        val pair = words.take(2).joinToString("")
+        // A live note can also name a take, as "Live Karaoke" or "ライブカラオケ" does.
+        val other = when {
+            first in SongNames.liveWords -> words.drop(1)
+            pair in LIVE_PAIRS -> words.drop(2)
+            else -> words
         }
+        val letters = SongNames.normalize(tag).trimStart(Char::isDigit)
+        val afterLive = SongNames.liveMarks.firstOrNull(letters::startsWith)?.let(letters::removePrefix) ?: letters
+        val tagged = other.firstOrNull() in OTHER_FIRST_WORDS || other.take(2).joinToString("") in OTHER_PAIRS ||
+            other.lastOrNull() in OTHER_LAST_WORDS || OTHER_MARKS.any(afterLive::startsWith)
+        return tagged || tagsOf(tag).any(::isOtherTag)
     }
 
     private fun liveTag(first: String?, words: List<String>, includeUnclearLive: Boolean): Boolean {
-        if (first !in LIVE_FIRST_WORDS) return false
+        if (first !in SongNames.liveWords) return false
         if (first != "live" || includeUnclearLive || words.size == 1) return true
         val following = words[1]
         return following in LIVE_NOTE_WORDS || following.all(Char::isDigit)
     }
 
-    private val LIVE_FIRST_WORDS = setOf("live", "vivo", "directo")
+    private val LIVE_VERSION_ENDINGS = setOf("ver", "ver.", "version")
+    private val bareLiveLabels = SongNames.liveWords + setOf("livever", "liveversion", "envivo", "aovivo", "endirecto") +
+        SongNames.liveMarks.flatMap { mark -> listOf("", "版", "バージョン", "버전").map { suffix -> mark + SongNames.normalize(suffix) } }
+    private val liveVersionNote = Regex("""\b(?:${SongNames.liveWords.joinToString("|")})\s+ver\b\.?""", RegexOption.IGNORE_CASE)
     private val LIVE_NOTE_WORDS = setOf("at", "from", "in", "on", "version", "ver", "performance", "acoustic", "recording", "remix")
     private val VIDEO_RECORDINGS = listOf(
         "English Version", "Japanese Version", "Korean Version", "Spanish Version", "Versión Español", "Reprise",
         "THE FIRST TAKE", "Christmas Version", "クリスマスバージョン", "Ballad Version", "バラードバージョン"
     ).map(SongNames::normalize).toSet()
     private val LIVE_PAIRS = setOf("envivo", "aovivo")
-    private val LIVE_MARKS = listOf("ライブ", "ライヴ", "现场", "現場", "演唱会", "演唱會", "라이브").map(SongNames::normalize)
     private val OTHER_FIRST_WORDS = setOf(
         "karaoke", "instrumental", "inst", "acoustic", "unplugged", "demo", "cover", "piano", "guitar", "remix", "orgel", "musicbox",
         "ktv", "acapella", "acappella", "cappella", "short"

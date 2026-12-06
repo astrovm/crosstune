@@ -29,7 +29,7 @@ path.write_text("".join(line for line in lines if "MATCHCHECK_ARTIST_ALIASES" no
 PY
 fi
 cd "$root"
-python3 scripts/matchcheck/replay.py prepare "$out" --require-answers --also-latin --source-length
+python3 scripts/matchcheck/replay.py prepare "$out" --require-answers --also-latin --source-length --resume-queries
 # The probe only records missing searches. Its match results are not used in the comparison.
 previous_queries='{}'
 if [[ -f "$out/app-queries.json" ]]; then previous_queries=$(<"$out/app-queries.json"); fi

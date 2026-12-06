@@ -5689,13 +5689,14 @@ internal class MainViewModel(
         uiState.link?.youtubePlaylistOn(service)?.let { return destination.adapt(it) }
         uiState.link?.takeIf { metadata.type == ItemType.TRACK }?.youtubeVideoOn(service)?.let { return destination.adapt(it) }
         val saved = uiState.destinationUrls[destination]
-        saved?.takeIf(PreparedLink::lasting)?.let { return it.url.forSharing() }
+        saved?.takeIf(PreparedLink::ready)?.let { return it.url.forSharing() }
         val lookup = if (uiState.exactMatch && service != null) {
             uiState = uiState.copy(isMatching = true)
             lookupDestination(service, metadata, saved, uiState.link).also { uiState = uiState.copy(isMatching = false) }
         } else {
             null
         }
+        if (saved != null && saved.keepDuring(lookup)) return saved.url.forSharing()
         val prepared = preparedLink(destination, metadata, lookup)
         rememberDestination(destination, prepared)
         return prepared.url.forSharing()
@@ -5807,7 +5808,7 @@ internal class MainViewModel(
             val url = urlForHistory(entry, destination) ?: return@launchKept
             val prepared = uiState.history.firstOrNull { it.link.url == entry.link.url }?.destinationLinks?.get(destination.key)
             val service = destination.matchService
-            if (prepared != null && prepared.url.forSharing() == url && !prepared.exact && prepared.matchingEnabled && service != null &&
+            if (prepared?.currentMiss == true && prepared.url.forSharing() == url && service != null &&
                 canBeMissing(service, entry.metadata)
             ) {
                 return@launchKept openMissing(entry.metadata, entry.link, destination, url, finishAfterOpen)
@@ -5837,8 +5838,9 @@ internal class MainViewModel(
             }
         }
         val saved = entry.destinationLinks[destination.key]
-        saved?.takeIf { it.lasting && it.canUseFor(uiState.exactMatch) }?.let { return it.url.forSharing() }
+        saved?.takeIf { it.ready && it.canUseFor(uiState.exactMatch) }?.let { return it.url.forSharing() }
         val lookup = if (uiState.exactMatch && service != null) lookupDestination(service, entry.metadata, saved, entry.link) else null
+        if (saved != null && saved.keepDuring(lookup)) return saved.url.forSharing()
         val prepared = preparedLink(destination, entry.metadata, lookup)
         val history = historyStore.remember(entry.link.url, destination.key, prepared)
         uiState = uiState.copy(history = history)

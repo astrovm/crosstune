@@ -2150,6 +2150,71 @@ class MainActivityTest {
         assertTrue(fake.requestedUrls.none { "music.youtube.com" in it })
     }
 
+    private fun recentSavedByTheOldYouTubeMusicMatcher(url: String, exact: Boolean): String {
+        val source = "https://open.spotify.com/track/$TRACK_ID"
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").putBoolean("play_right_away", true).putString(HistoryStore.KEY_HISTORY, """[
+            {"type":"TRACK","id":"$TRACK_ID","url":"$source","title":"Song","artist":"Artist","destinations":{
+            "YOUTUBE_MUSIC":{"url":"$url","exact":$exact,"matchingEnabled":true,"matcher":18}}}]""").commit()
+        return source
+    }
+
+    private fun answerRecentSong(request: okhttp3.Request): okhttp3.Response = FakeSpotify.html(request, """{"contents":[{"musicResponsiveListItemRenderer":{
+        "flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Song"}]}}},
+        {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Artist • Studio • 1:30"}]}}}],
+        "playlistItemData":{"videoId":"studio00000"}}}]}""")
+
+    @Test
+    fun recentLooksUpAnOldYouTubeMusicMissAgain() {
+        val source = recentSavedByTheOldYouTubeMusicMatcher("https://music.youtube.com/search?q=Song+Artist", exact = false)
+        fake.handler = ::answerRecentSong
+        val model = ViewModelProvider(launch())[MainViewModel::class.java]
+        composeRule.runOnIdle { model.openRecent(source) }
+        waitUntil { fake.requestedUrls.any { "music.youtube.com/youtubei" in it } }
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://music.youtube.com/watch?v=studio00000", nextStartedActivity()?.dataString)
+    }
+
+    @Test
+    fun recentKeepsAnOldYouTubeMusicAnswerOfflineUntilItCanBeReplaced() {
+        val old = "https://music.youtube.com/watch?v=karaoke0000"
+        val source = recentSavedByTheOldYouTubeMusicMatcher(old, exact = true)
+        fake.handler = { throw java.io.IOException("offline") }
+        val offline = ViewModelProvider(launch())[MainViewModel::class.java]
+        composeRule.runOnIdle { offline.openRecent(source) }
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals(old, nextStartedActivity()?.dataString)
+        assertTrue(fake.requestedUrls.any { "music.youtube.com/youtubei" in it })
+        // A write unrelated to matching must not stamp the old answer with the new matcher's version.
+        HistoryStore(prefs()).update(source, MusicMetadata("Song", "Artist", artworkUrl = "https://example.com/song.png"))
+        val stored = org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0)
+            .getJSONObject("destinations").getJSONObject("YOUTUBE_MUSIC")
+        assertEquals(18, stored.getInt("matcher"))
+        checkNotNull(controller).destroyAndSettle()
+        fake.handler = ::answerRecentSong
+        val online = ViewModelProvider(launch())[MainViewModel::class.java]
+        composeRule.runOnIdle { online.openRecent(source) }
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://music.youtube.com/watch?v=studio00000", nextStartedActivity()?.dataString)
+        assertEquals(21, org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0)
+            .getJSONObject("destinations").getJSONObject("YOUTUBE_MUSIC").getInt("matcher"))
+    }
+
+    @Test
+    fun anOldMissShownInCrosstuneIsNotACurrentMissWhileOffline() {
+        val search = "https://music.youtube.com/search?q=Song%20Artist"
+        val source = recentSavedByTheOldYouTubeMusicMatcher(search, exact = false)
+        prefs().edit().putBoolean("links_in_crosstune", true).putBoolean("play_right_away", false).commit()
+        fake.handler = { throw IOException("offline") }
+        val model = ViewModelProvider(launch())[MainViewModel::class.java]
+        composeRule.runOnIdle { model.openRecent(source) }
+        waitUntil { fake.requestedUrls.any { "music.youtube.com/youtubei" in it } }
+        composeRule.runOnIdle {
+            assertFalse(model.uiState.resultMissing)
+            assertEquals(search, model.destinationUrl())
+            assertEquals(18, HistoryStore(prefs()).load().single().destinationLinks["YOUTUBE_MUSIC"]?.staleMatcherVersion)
+        }
+    }
+
     @Test
     fun recentLooksAgainAfterOpeningAFanUploadDuringAnOutage() {
         prefs().edit().putString("default_target", "YOUTUBE_MUSIC").putBoolean("play_right_away", true).commit()
@@ -2342,7 +2407,7 @@ class MainActivityTest {
         prefs().edit().putString("default_target", "YOUTUBE_MUSIC").putBoolean("play_right_away", true).commit()
         savePlaylist((1..51).map { MusicMetadata("Song $it", "Band") })
         // Every song was found before, so only the playlist is asked of YouTube.
-        val found = (1..51).joinToString(",") { """["find@$MATCH_VERSION|YOUTUBE_MUSIC|TRACK|Song $it|Band|","https://music.youtube.com/watch?v=video${it.toString().padStart(6, '0')}"]""" }
+        val found = (1..51).joinToString(",") { """["find@${matchVersion(MusicService.YOUTUBE_MUSIC, ItemType.TRACK)}|YOUTUBE_MUSIC|TRACK|Song $it|Band|","https://music.youtube.com/watch?v=video${it.toString().padStart(6, '0')}"]""" }
         java.io.File(app.cacheDir, "lookups.json").writeText("[$found]")
         var asked = ""
         fake.handler = { request ->

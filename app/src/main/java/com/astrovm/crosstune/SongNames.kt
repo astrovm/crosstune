@@ -256,30 +256,41 @@ internal object SongNames {
      * [name] says it's another version of [title] by [artist]: a cover, karaoke, live, a remix… unless
      * the song's own name says so, "Bzrp Music Sessions" or "Little Mix".
      */
-    fun saysAnotherVersion(name: String, title: String, artist: String): Boolean {
+    fun saysAnotherVersion(name: String, title: String, artist: String, includeLive: Boolean = true): Boolean {
         val own = words(title) + words(artist)
-        if ((words(name) - own).any { it in VERSION_WORDS }) return true
+        val versionWords = if (includeLive) VERSION_WORDS else NON_LIVE_VERSION_WORDS
+        if ((words(name) - own).any { it in versionWords }) return true
         val letters = normalize(name)
-        return VERSION_MARKS.any { it in letters && it !in normalize(title) && it !in normalize(artist) }
+        val versionMarks = if (includeLive) VERSION_MARKS else NON_LIVE_VERSION_MARKS
+        return versionMarks.any { it in letters && it !in normalize(title) && it !in normalize(artist) }
     }
 
+    /** Live notes have the same vocabulary when they identify a take or are ignored by a broader version check. */
+    val liveWords = setOf("live", "vivo", "directo")
+    // Some live marks count only in an explicit note. A matching video can name a concert when that is all it says.
+    private val LIVE_MARKS = mapOf("ライブ" to true, "ライヴ" to false, "现场" to false, "現場" to false,
+        "演唱会" to false, "演唱會" to false, "라이브" to true)
+    val liveMarks = LIVE_MARKS.keys.map(::normalize)
+
     /** Words a video's title has when it's another version of the song, or not the song at all. */
-    private val VERSION_WORDS = setOf(
-        "cover", "covers", "covered", "karaoke", "live", "unplugged", "mtv", "vivo", "directo", "session", "sessions",
+    private val NON_LIVE_VERSION_WORDS = setOf(
+        "cover", "covers", "covered", "karaoke", "unplugged", "mtv", "session", "sessions",
         "concert", "tour", "remix", "mix", "instrumental", "inst", "acoustic", "acustico", "piano", "pianos", "guitar", "guitars",
         "bass", "drum", "drums", "chords", "tab", "tabs", "tutorial", "lesson", "practice", "reaction", "slowed",
         "reverb", "sped", "nightcore", "8d", "demo", "medley", "mashup", "amv", "mmd", "ver", "tribute", "ktv",
         "acapella", "acappella", "cappella", "capella", "8bit", "orgel", "musicbox"
     )
+    private val VERSION_WORDS = NON_LIVE_VERSION_WORDS + liveWords
 
     /**
      * The same, as other scripts write them, found anywhere in a title; written as [normalize]
      * leaves them, which takes the marks off ブ and splits 커버 into its letters.
      */
-    private val VERSION_MARKS = listOf(
-        "カラオケ", "ライブ", "弾き語り", "歌ってみた", "演奏してみた", "弾いてみた", "叩いてみた", "ピアノ", "ギター",
-        "カバー", "メドレー", "練習", "オルゴール", "アカペラ", "翻唱", "伴奏", "伴唱", "卡拉ok", "커버", "라이브", "노래방"
+    private val NON_LIVE_VERSION_MARKS = listOf(
+        "カラオケ", "弾き語り", "歌ってみた", "演奏してみた", "弾いてみた", "叩いてみた", "ピアノ", "ギター",
+        "カバー", "メドレー", "練習", "オルゴール", "アカペラ", "翻唱", "伴奏", "伴唱", "卡拉ok", "커버", "노래방"
     ).map(::normalize)
+    private val VERSION_MARKS = NON_LIVE_VERSION_MARKS + LIVE_MARKS.filterValues { it }.keys.map(::normalize)
 
     /**
      * Whether [song] is many songs in one, which has no one song's words to find: a medley, a mashup,

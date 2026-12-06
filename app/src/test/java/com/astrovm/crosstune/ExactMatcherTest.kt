@@ -220,16 +220,76 @@ class ExactMatcherTest {
     }
 
     @Test
-    fun aNameWithALiveTagOnAStudioAlbumOpensTheRowOffTheLiveAlbum() = runBlocking {
-        // Apple names the song with a live tag on a studio album: the same name on a live album is the live take, so the
-        // row on another album is the song, whichever comes first.
+    fun aLiveNameDoesNotProveWhichOfTwoLiveRowsIsTheSong() = runBlocking {
+        // Both titles say the row is live. Neither row is on Apple's album, so neither has better evidence.
         val title = "Song (Live from Budokan)"
         val song = MusicMetadata(title, "Artist", lengthMs = 90_000)
         val studio = youTubeMusicRow(title, "Artist • Hits • 1:30", videoId = "studio00000")
         val live = youTubeMusicRow(title, "Artist • Live at Budokan • 1:30", videoId = "budokan0000")
         for (rows in listOf(listOf(live, studio), listOf(studio, live))) {
             namesAndTabs(songs = rows, apple = mapOf("US" to appleSong(title, "Artist", 90_000, album = "Album")))
-            assertEquals("https://music.youtube.com/watch?v=studio00000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+            assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+            assertEquals("https://music.youtube.com/watch?v=budokan0000",
+                matcher("US").find(MusicService.YOUTUBE_MUSIC, song.copy(album = "Live at Budokan")))
+        }
+        val sameRecording = youTubeMusicRow(title, "Artist • Hits • 1:30", videoId = "budokan0000")
+        namesAndTabs(songs = listOf(sameRecording, live), apple = mapOf("US" to appleSong(title, "Artist", 90_000, album = "Album")))
+        assertEquals("https://music.youtube.com/watch?v=budokan0000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+    }
+
+    @Test
+    fun aLiveAlbumDoesNotExcuseARowThatAlsoSaysAnotherTake() = runBlocking {
+        val song = MusicMetadata("Song", "Artist", lengthMs = 90_000)
+        val apple = mapOf("US" to appleSong("Song", "Artist", 90_000, album = "Live at Budokan"))
+        for (title in listOf("ソング (Live) [Karaoke]", "ソング (Live Karaoke)", "ソング (Live Remix)")) {
+            namesAndTabs(songs = listOf(youTubeMusicRow(title, "Artist • ソング • 1:30", videoId = "other000000")), apple = apple)
+            assertNull(title, matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+        }
+    }
+
+    @Test
+    fun aLiveNameDoesNotExcuseAKaraokeAlbum() = runBlocking {
+        val title = "Song «Live»"
+        val song = MusicMetadata(title, "Artist", lengthMs = 90_000)
+        val apple = mapOf("US" to appleSong(title, "Artist", 90_000, album = "Live at Budokan"))
+        for ((album, expected) in listOf("Karaoke Picks" to null, "Live at Budokan (Remix)" to null,
+            "Live at Budokan" to "https://music.youtube.com/watch?v=take0000000")) {
+            namesAndTabs(songs = listOf(youTubeMusicRow("曲 (Live from Budokan)", "Artist • $album • 1:30", videoId = "take0000000")), apple = apple)
+            assertEquals(album, expected, matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+        }
+    }
+
+    @Test
+    fun aLocalizedAppleLiveNameDoesNotExcuseKaraoke() = runBlocking {
+        val song = MusicMetadata("Song", "Artist", lengthMs = 90_000)
+        val apple = mapOf("US" to appleSong("Song", "Artist", 90_000, album = "Album"))
+        val local = mapOf("JP" to appleSong("歌 (ライブ)", "Artist", 90_000, album = "Other"))
+        namesAndTabs(songs = listOf(youTubeMusicRow("ソング (カラオケ)", "Artist • ソング • 1:30", videoId = "karaoke0000")), apple = apple, elsewhere = local)
+        assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+        namesAndTabs(songs = listOf(youTubeMusicRow("ソング (ライブ)", "Artist • ソング • 1:30", videoId = "live0000000")), apple = apple, elsewhere = local)
+        assertEquals("https://music.youtube.com/watch?v=live0000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+    }
+
+    @Test
+    fun anUpgradeOnlyLooksUpOldYouTubeMusicSongCacheEntriesAgain() = runBlocking {
+        val directory = kotlin.io.path.createTempDirectory("lookups").toFile()
+        try {
+            val cache = LookupCache(directory.resolve("lookups.json"), Dispatchers.Unconfined)
+            val stale = "https://music.youtube.com/watch?v=karaoke0000"
+            val fresh = "https://music.youtube.com/watch?v=studio00000"
+            cache.put("find@18|YOUTUBE_MUSIC|TRACK|Song|Artist|", stale)
+            cache.put("find@18|YOUTUBE_MUSIC|ALBUM|Album|Artist|", "https://music.youtube.com/browse/album")
+            cache.put("find@18|YOUTUBE|TRACK|Song|Artist|", "https://www.youtube.com/watch?v=kept0000000")
+            val matcher = ExactMatcher(fake.client(), "US", Dispatchers.Unconfined, cache)
+            namesAndTabs(songs = listOf(youTubeMusicRow("Song", "Artist • Studio • 1:30", videoId = "studio00000")))
+            val song = MusicMetadata("Song", "Artist")
+            assertEquals(fresh, matcher.find(MusicService.YOUTUBE_MUSIC, song))
+            fake.handler = { error("The new and unaffected answers should be cached") }
+            assertEquals(fresh, matcher.find(MusicService.YOUTUBE_MUSIC, song))
+            assertEquals("https://music.youtube.com/browse/album", matcher.find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Album", "Artist", ItemType.ALBUM)))
+            assertEquals("https://www.youtube.com/watch?v=kept0000000", matcher.find(MusicService.YOUTUBE, song))
+        } finally {
+            directory.deleteRecursively()
         }
     }
 
@@ -239,10 +299,14 @@ class ExactMatcherTest {
 
     @Test
     fun noAlbumOfApplesPicksTheStudioRowBesideALiveOne() = runBlocking {
-        // Apple has the song on two albums, so neither is its album, and Taiwan's store, which could name it, didn't answer:
-        // nothing proves the row off the live album is the song.
-        val title = "Song (Live from Budokan)"
-        val editions = appleSong(title, "Artist", 0, album = "Album") + "," + appleSong(title, "Artist", 0, id = 8, album = "Album 2")
+        // Apple has several lengths but no single album or primary length, so neither listed row has better evidence.
+        // Taiwan's store, which could name the song, didn't answer.
+        val title = "Song"
+        val editions = listOf(
+            appleSong(title, "Artist", 0, album = "Album"),
+            appleSong(title, "Artist", 90_000, id = 8, album = "Album 2"),
+            appleSong(title, "Artist", 95_000, id = 9, album = "Album 3")
+        ).joinToString(",")
         namesAndTabs(songs = studioBesideLive(), apple = mapOf("US" to editions), elsewhere = mapOf("JP" to appleSong("歌", "Artist", 0, album = "Album")),
             failing = setOf("TW"))
         assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata(title, "Artist")))
@@ -4137,7 +4201,7 @@ class ExactMatcherTest {
             assertEquals(mixUrl, matcher.find(MusicService.YOUTUBE_MUSIC, disco))
             assertEquals(originalUrl, matcher.find(MusicService.YOUTUBE_MUSIC, source))
             // A plain song keeps the key the playlist widget reads before looking up a song again.
-            assertEquals(originalUrl, cache.get("find@$MATCH_VERSION|YOUTUBE_MUSIC|TRACK|Song|Band|"))
+            assertEquals(originalUrl, cache.get("find@${matchVersion(MusicService.YOUTUBE_MUSIC, ItemType.TRACK)}|YOUTUBE_MUSIC|TRACK|Song|Band|"))
             val linked = source.copy(url = "https://open.spotify.com/track/1234567890123456789012")
             val linkedUrl = "https://music.youtube.com/watch?v=linked00000"
             namesAndTabs(songs = listOf(youTubeMusicRow("Song", "Band • Album • 4:41", videoId = "linked00000")))

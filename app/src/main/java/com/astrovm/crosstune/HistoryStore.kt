@@ -8,11 +8,17 @@ import kotlin.math.abs
 
 /** A prepared destination URL, with the retry it still needs if a store was down. */
 internal data class PreparedLink(
-    val url: String, val exact: Boolean, val matchingEnabled: Boolean, val retry: ExactMatcher.Retry? = null
+    val url: String, val exact: Boolean, val matchingEnabled: Boolean, val retry: ExactMatcher.Retry? = null,
+    val staleMatcherVersion: Int? = null
 ) {
     val lasting: Boolean get() = retry == null
+    val ready: Boolean get() = lasting && staleMatcherVersion == null
+    val currentMiss: Boolean get() = staleMatcherVersion == null && !exact && matchingEnabled
 
     fun canUseFor(exactMatch: Boolean): Boolean = if (lasting) matchingEnabled == exactMatch else exactMatch
+
+    fun keepDuring(lookup: ExactMatcher.Lookup?): Boolean =
+        staleMatcherVersion != null && (lookup?.match == ExactMatcher.Match.Failed || lookup?.match == ExactMatcher.Match.WaitingForNames)
 }
 
 internal data class HistoryEntry(
@@ -115,7 +121,8 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
                     .put("destinations", JSONObject().apply {
                         entry.destinationLinks.forEach { (key, prepared) ->
                             put(key, JSONObject().put("url", prepared.url).put("exact", prepared.exact)
-                                .put("matchingEnabled", prepared.matchingEnabled).put("matcher", destinationMatchVersion(entry.link.type, key))
+                                .put("matchingEnabled", prepared.matchingEnabled)
+                                .put("matcher", prepared.staleMatcherVersion ?: destinationMatchVersion(entry.link.type, key))
                                 .putOpt("retry", prepared.retry?.toJson()))
                         }
                     })
@@ -162,18 +169,25 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val value = optJSONObject(key) ?: return@mapNotNull null
         val url = value.optString("url").ifBlank { return@mapNotNull null }
         val exact = value.optBoolean("exact")
-        // Look up old exact links again. Presto album searches from before it could match albums also need a lookup.
-        val checkVersion = exact || isPrestoAlbumDestination(type, key)
-        if (checkVersion && value.optInt("matcher", 1) != destinationMatchVersion(type, key)) return@mapNotNull null
+        val matchingEnabled = value.optBoolean("matchingEnabled")
+        val version = value.optInt("matcher", 1)
+        val current = destinationMatchVersion(type, key)
+        val upgradedSong = isYouTubeMusicSong(destinationService(key), type) && (exact || matchingEnabled)
+        // The preceding matcher's answer, including a miss, is still a fallback while the new lookup is offline.
+        val stale = version.takeIf { upgradedSong && it in MATCH_VERSION until current }
+        val mustMatchVersion = exact || isPrestoAlbumDestination(type, key) || upgradedSong
+        if (mustMatchVersion && version != current && stale == null) return@mapNotNull null
         val retry = value.optJSONObject("retry")?.let { ExactMatcher.Retry.fromJson(it) }
-        key to PreparedLink(url, exact, value.optBoolean("matchingEnabled"), retry)
+        key to PreparedLink(url, exact, matchingEnabled, retry, stale)
     }.toMap()
 
     private fun destinationMatchVersion(type: ItemType, key: String): Int =
-        if (isPrestoAlbumDestination(type, key)) maxOf(MATCH_VERSION, FIRST_PRESTO_ALBUM_MATCH_VERSION) else MATCH_VERSION
+        maxOf(matchVersion(destinationService(key), type), if (isPrestoAlbumDestination(type, key)) FIRST_PRESTO_ALBUM_MATCH_VERSION else MATCH_VERSION)
+
+    private fun destinationService(key: String): MusicService? = MusicService.fromName(key.substringBefore(Destination.BUILD_SEPARATOR))
 
     private fun isPrestoAlbumDestination(type: ItemType, key: String): Boolean =
-        type == ItemType.ALBUM && key.substringBefore(Destination.BUILD_SEPARATOR) == MusicService.PRESTO_MUSIC.name
+        type == ItemType.ALBUM && destinationService(key) == MusicService.PRESTO_MUSIC
 
     companion object {
         const val KEY_HISTORY = "history"

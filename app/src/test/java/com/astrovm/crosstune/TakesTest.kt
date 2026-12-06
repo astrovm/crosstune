@@ -53,8 +53,10 @@ class TakesTest {
             "偽の歌 (カヴァー)", "偽の歌 (Piano)", "偽の歌 (Acoustic)", "偽の歌 (인스트)", "偽の歌 - Karaoke", "偽の歌 (Demo)"
         )
         for (name in other) assertEquals(name, Takes.Take.OTHER, Takes.saysAnotherTake(name))
-        // A live take that is also a remix is the live one, whichever tag comes first.
-        assertEquals(Takes.Take.LIVE, Takes.saysAnotherTake("偽の歌 (Remix) (Live)"))
+        // Calling it live must not hide a different take, whether it is in the same tag or another one.
+        for (name in listOf("偽の歌 (Remix) (Live)", "偽の歌 (Live) [Karaoke]", "偽の歌 (Live Karaoke)", "偽の歌 (Live Remix)", "偽の歌 (ライブカラオケ)")) {
+            assertEquals(name, Takes.Take.OTHER, Takes.saysAnotherTake(name))
+        }
     }
 
     @Test
@@ -97,6 +99,10 @@ class TakesTest {
         assertFalse(Takes.saysAnotherVersionBesidesLive("Fake Song"))
         assertTrue(Takes.saysAnotherVersionBesidesLive("Fake Song Acoustic"))
         assertTrue(Takes.saysAnotherVersionBesidesLive("偽の歌 (カラオケ)"))
+        for (live in listOf("Live Ver.", "En Vivo", "Ao Vivo", "En Directo", "ライブ", "ライヴ", "现场版", "現場版", "演唱会", "演唱會", "라이브")) {
+            assertFalse(live, Takes.saysAnotherVersionBesidesLive("Song ($live)"))
+            assertTrue(live, Takes.saysAnotherVersionBesidesLive("Song ($live) (Karaoke)"))
+        }
     }
 
     @Test
@@ -104,7 +110,7 @@ class TakesTest {
         // A bracket may open the name, close without opening, or hold another.
         assertEquals(Takes.Take.LIVE, Takes.saysAnotherTake("(Live) 偽の歌"))
         assertEquals(Takes.Take.LIVE, Takes.saysAnotherTake("偽の歌) (Live)"))
-        assertEquals(Takes.Take.LIVE, Takes.saysAnotherTake("偽の歌 (Live (Remix))"))
+        assertEquals(Takes.Take.OTHER, Takes.saysAnotherTake("偽の歌 (Live (Remix))"))
         assertNull(Takes.saysAnotherTake("偽の歌 (2019 (Single) Version)"))
         // A dash sets a tag apart only with a space on each side; each tag ends where the next dash does.
         assertEquals(Takes.Take.LIVE, Takes.saysAnotherTake("偽の歌 - Live"))

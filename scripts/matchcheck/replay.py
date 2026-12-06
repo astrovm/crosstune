@@ -4,6 +4,7 @@
     python3 scripts/matchcheck/replay.py prepare OUT       # OUT/replay.json: what each song is served, and which results are right
     python3 scripts/matchcheck/replay.py prepare OUT --apple-down --source-length
     python3 scripts/matchcheck/replay.py prepare OUT --require-answers  # fail if a search wasn't captured
+    python3 scripts/matchcheck/replay.py prepare OUT --resume-queries  # finish an interrupted capture first
     python3 scripts/matchcheck/replay.py run OUT LABEL [--apple-down | --both]  # --both writes LABEL-up and LABEL-down
     python3 scripts/matchcheck/replay.py run OUT probe --both --probe
     python3 scripts/matchcheck/replay.py capture-queries OUT  # capture searches that differ from the app's
@@ -23,7 +24,8 @@ second probe can run the matcher and list the missing candidate searches and art
 without --probe refuses a mismatched query.
 
 With --source-length a collected length is passed to the matcher. With --apple-down every Apple request fails.
-A song result is right when one of its names is a name a store gives the song, by its artist. A video
+A song result is right when one of its names is a name a store gives the song, by its artist, and
+its album does not say it is a different take. A video
 is right when it's named so, says no other version, and is the artist's; or names the artist, where
 no song result and no video of the artist's is right, as someone else's lyrics video is no match where
 the song is there. Every wrong open, and every video, is listed with -v, to be checked by eye.
@@ -108,6 +110,23 @@ SONG_LENGTH_MS = 8_000
 VIDEO_LENGTH_MS = 45_000
 
 
+# Words that identify a recording on a release, not stock words such as "version" or "mix".
+RELEASE_TAKES = {"studio", "live", "karaoke", "instrumental", "remix", "acoustic", "unplugged", "demo", "cover"}
+RELEASE_ALIASES = {"vivo": "live", "directo": "live", "acustico": "acoustic"}
+
+
+def release_takes(name):
+    words = {RELEASE_ALIASES.get(word, analyze.canon(word)) for word in analyze.latin_words(name)}
+    marks = {word for mark, meanings in analyze.VERSION_MARKS.items() if analyze.mark_found(mark, name)
+             for word in meanings}
+    return (words | marks) & RELEASE_TAKES
+
+
+def title_takes(name):
+    bare = analyze.bare_title(name)
+    return release_takes(name.strip()[len(bare):] or bare.partition(":")[2])
+
+
 def as_long(row, song, tolerance):
     """Whether a result is as long as the song's recording, give or take [tolerance]; one that says no length may be."""
     wanted, length = song.get("lengthMs"), row.get("lengthMs")
@@ -120,6 +139,16 @@ def right_ids(song, results, videos):
     native = {analyze.bare(n["title"]) for n in song["native"]} | {analyze.normalize(n["title"]) for n in song["native"]}
     wanted = analyze.artists(song["artist"]) | {a for n in song["native"] for a in analyze.artists(n["artist"])}
     wanted |= {alias for artist in wanted for alias in ARTIST_ALIASES.get(artist, set())}
+    source_title = title_takes(song["title"])
+    source_release = release_takes(song.get("album", "")) - ({"studio"} if source_title else set())
+    source_takes = (source_title | source_release) or {"studio"}
+
+    def fits_album(row):
+        album = release_takes(row["details"][1]) if len(row["details"]) > 1 else set()
+        # A plain compilation needn't name the take again, but an album that names a take must agree.
+        if "studio" in album and title_takes(row["name"]):
+            album -= {"studio"}
+        return album <= source_takes
 
     def by_eye(row):
         return (song["artist"], row["name"]) in analyze.RIGHT_BY_EYE or (
@@ -138,11 +167,13 @@ def right_ids(song, results, videos):
         return analyze.says_another_version_of(row["name"], titles, song["artist"])
 
     # Checked by eye, it's the song, whatever its name says: "(Directors Edit Version)" for "(Director's Edit Version)".
-    ids = {r["id"] for r in results if r["id"] and as_long(r, song, SONG_LENGTH_MS) and (
+    ids = {r["id"] for r in results if r["id"] and fits_album(r) and as_long(r, song, SONG_LENGTH_MS) and (
         by_eye(r) or (named(r) and analyze.artists(r["details"][0]) & wanted and not says_another(r)))}
+    # A recording whose album says it is another take does not become right in the videos tab.
+    different = {r["id"] for r in results if not fits_album(r)} - ids
     named_only = set()
     for v in videos:
-        if not v["id"] or not named(v) or says_another(v) or not as_long(v, song, VIDEO_LENGTH_MS):
+        if not v["id"] or v["id"] in different or not named(v) or says_another(v) or not as_long(v, song, VIDEO_LENGTH_MS):
             continue
         if own_channel(v["details"][0], [song["artist"]] + [n["artist"] for n in song["native"]] + list(wanted)):
             ids.add(v["id"])
@@ -382,12 +413,15 @@ def main():
     parser.add_argument("--apple-down", action="store_true", help="make Apple requests fail")
     parser.add_argument("--both", action="store_true", help="write LABEL-up and LABEL-down in one run")
     parser.add_argument("--require-answers", action="store_true", help="fail preparation if a YouTube Music answer is missing")
+    parser.add_argument("--resume-queries", action="store_true", help="complete any earlier app query capture before preparing")
     parser.add_argument("--require-proofs", action="store_true", help="fail the replay if a candidate Apple search is missing")
     parser.add_argument("--probe", action="store_true", help="record app query differences, or candidate searches without using saved proofs")
     parser.add_argument("--also-latin", action="store_true", help="add captured Latin-artist queries for the same songs")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
     if args.action == "prepare":
+        if args.resume_queries and os.path.isfile(os.path.join(args.out, "app-queries.json")):
+            capture_queries(args.out)
         prepare(args.out, args.require_answers, args.also_latin, apple_down=args.apple_down, source_length=args.source_length)
     elif args.action == "run":
         run(args.out, args.label, args.apple_down, args.both, args.require_proofs, args.probe)

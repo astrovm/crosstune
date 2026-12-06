@@ -20,6 +20,23 @@ LYRICS_VIDEO = {"id": "Kl5G4bAwpOg", "name": "Lemon - 米津玄師｜歌詞あ�
 
 
 class RightIdsTest(unittest.TestCase):
+    def test_an_album_can_name_the_rows_recording_even_when_the_title_does_not(self):
+        song = {"title": "Song", "artist": "Artist", "album": "Studio", "native": []}
+        studio = {"id": "studio", "name": "Song", "details": ["Artist", "Studio", "4:00"]}
+        live = dict(studio, id="live", details=["Artist", "Live at Budokan", "4:00"])
+        karaoke = dict(studio, id="karaoke", details=["Artist", "Karaoke Classics", "4:00"])
+        mixed = dict(studio, id="mixed", details=["Artist", "Live Karaoke", "4:00"])
+        rows = [studio, live, karaoke, mixed]
+        self.assertEqual(["studio"], replay.right_ids(song, rows, []))
+        self.assertEqual(["live"], replay.right_ids(dict(song, album="Live at Budokan"), rows, []))
+        self.assertEqual(["karaoke"], replay.right_ids(dict(song, album="Karaoke Classics"), rows, []))
+        self.assertEqual([], replay.right_ids(song, [karaoke], [dict(karaoke, details=["Artist", "10K views", "4:00"])]))
+
+    def test_an_unmarked_compilation_does_not_prove_the_tracks_take(self):
+        song = {"title": "Song", "artist": "Artist", "album": "Cover Collection", "native": []}
+        row = {"id": "same", "name": "Song", "details": ["Artist", "Greatest Hits", "4:00"]}
+        self.assertEqual(["same"], replay.right_ids(song, [row], []))
+
     def test_artist_alias_capture_rejects_ambiguity_and_search_hints(self):
         one = {"artists": [{"id": "artist-1", "name": "米津玄師", "aliases": [{"name": "Kenshi Yonezu", "type": "Artist name"},
                                                           {"name": "Other", "type": "Search hint"}]}]}
@@ -104,6 +121,41 @@ class RightIdsTest(unittest.TestCase):
 
 
 class PrepareTest(unittest.TestCase):
+    def test_a_comparison_can_prepare_after_an_interrupted_app_query_capture(self):
+        with tempfile.TemporaryDirectory() as out:
+            captured, app = "Lemon (Remastered) Kenshi Yonezu", "Lemon Kenshi Yonezu"
+            song = dict(LEMON, id=1, album="Lemon", lengthMs=255_000, editionsMs=[], query=captured, deezerArtistsAnswered=True)
+            os.mkdir(os.path.join(out, "raw"))
+
+            def keep(url, body, answer):
+                key = hashlib.sha256((url + json.dumps(body, sort_keys=True)).encode()).hexdigest()[:24]
+                with open(os.path.join(out, "raw", key + ".json"), "w", encoding="utf-8") as saved:
+                    json.dump(answer, saved)
+
+            for name, data in (("songs.json", [song]), ("app-queries.json", {"0": {"captured": captured, "app": app}})):
+                with open(os.path.join(out, name), "w", encoding="utf-8") as saved:
+                    json.dump(data, saved)
+            existing = collect.ytm_body(app, collect.YTM_SONGS)
+            keep(collect.YTM_SEARCH, existing, {"contents": []})
+            fetched = []
+
+            def fetch(folder, url, body=None, pause=0):
+                kept = replay.raw_path(folder, url, body)
+                if kept:
+                    return replay.read_json(kept)
+                fetched.append((url, body))
+                answer = {"contents": []} if url == collect.YTM_SEARCH else {"data": []}
+                keep(url, body, answer)
+                return answer
+
+            with patch("replay.collect.fetch", side_effect=fetch), patch.object(sys, "argv", ["replay.py", "prepare", out, "--require-answers", "--resume-queries"]), contextlib.redirect_stderr(io.StringIO()):
+                replay.main()
+                self.assertEqual(5, len(fetched))
+                self.assertNotIn((collect.YTM_SEARCH, existing), fetched)
+                replay.main()
+                self.assertEqual(5, len(fetched))
+            self.assertEqual(app, replay.read_json(os.path.join(out, "replay.json"))[0]["query"])
+
     @patch("replay.collect.fetch", return_value={"contents": []})
     def test_captures_the_probes_exact_search_in_every_replay_variant(self, fetch):
         with tempfile.TemporaryDirectory() as out:
