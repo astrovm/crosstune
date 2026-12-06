@@ -199,8 +199,7 @@ public class ExcludedLinesTest {
     public void everyExclusionLeavesOutOnlyWhatsInItsPlacesAndEachPlaceSomething() throws IOException {
         Path app = Path.of(System.getProperty("appSources"));
         Path classes = Path.of(System.getProperty("appClasses"));
-        assertEquals("The app's classes were built from other code than its sources: build them again with :app:compileDebugKotlin, then "
-            + ":pitest-changed-lines:appClassesSources", Files.readString(Path.of(System.getProperty("appClassesSources"))).trim(), sourcesHash(app));
+        assertEquals("", stale(Path.of(System.getProperty("appCompiled")), Path.of(System.getProperty("appInputsNow")), classes));
         Mutater mutater = new GregorEngineFactory().createEngine(EngineArguments.arguments().withMutators(List.of("DEFAULTS")))
             .createMutator(new ClassPathByteArraySource(new ClassPath(new DirectoryClassPathRoot(classes.toFile()))));
         Map<String, Integer> lengths = new HashMap<>();
@@ -243,27 +242,53 @@ public class ExcludedLinesTest {
     }
 
     @Test
-    public void classesBuiltFromOtherSourcesAreSeen() throws IOException {
-        Path app = Files.createTempDirectory("app");
-        Files.writeString(app.resolve("Song.kt"), "fun a() = 1\n");
-        String built = sourcesHash(app);
-        assertEquals(built, sourcesHash(app));
-        Files.writeString(app.resolve("Song.kt"), "fun a() = 2\n");
-        assertFalse(built.equals(sourcesHash(app)));
-        Files.writeString(app.resolve("Song.kt"), "fun a() = 1\n");
-        Files.writeString(app.resolve("Other.kt"), "");
-        assertFalse(built.equals(sourcesHash(app)));
+    public void classesLeftFromAnotherCompileOrChangedSinceAreSeen() throws IOException {
+        Path build = Files.createTempDirectory("app");
+        Path classes = Files.createDirectories(build.resolve("classes/com/example"));
+        Files.write(classes.resolve("Song.class"), new byte[] {1, 2});
+        Path compiled = build.resolve("compiled.txt");
+        Path now = build.resolve("now.txt");
+        Files.writeString(now, "read\n");
+        assertTrue(stale(compiled, now, build.resolve("classes")).startsWith("No note of the Kotlin compile"));
+        Files.writeString(compiled, "inputs read\nclasses " + treeHash(build.resolve("classes")) + "\n");
+        assertEquals("", stale(compiled, now, build.resolve("classes")));
+        Files.writeString(now, "read since\n");
+        assertTrue(stale(compiled, now, build.resolve("classes")).startsWith("The app's classes were compiled from other inputs"));
+        Files.writeString(now, "read\n");
+        Files.write(classes.resolve("Song.class"), new byte[] {1, 3});
+        assertTrue(stale(compiled, now, build.resolve("classes")).startsWith("The app's classes changed"));
+        Files.write(classes.resolve("Song.class"), new byte[] {1, 2});
+        Files.write(classes.resolve("Other.class"), new byte[0]);
+        assertTrue(stale(compiled, now, build.resolve("classes")).startsWith("The app's classes changed"));
+        Files.delete(classes.resolve("Other.class"));
+        assertEquals("", stale(compiled, now, build.resolve("classes")));
+    }
+
+    /**
+     * Why the classes in [classes] aren't what the Kotlin compiler last wrote from what it reads now, or "" when they are.
+     * [compiled] is the compile's own note of the hash of what it read and of the classes it wrote, and [now] the hash of
+     * what it would read now, as app/build.gradle.kts writes them.
+     */
+    static String stale(Path compiled, Path now, Path classes) throws IOException {
+        String rerun = ": run ./gradlew :app:compileDebugKotlin --rerun";
+        if (!Files.exists(compiled)) return "No note of the Kotlin compile in " + compiled + rerun;
+        List<String> note = Files.readAllLines(compiled);
+        if (!note.get(0).equals("inputs " + Files.readString(now).trim())) {
+            return "The app's classes were compiled from other inputs than the compile reads now, as when it was left out" + rerun;
+        }
+        if (!note.get(1).equals("classes " + treeHash(classes))) return "The app's classes changed since the compile wrote them" + rerun;
+        return "";
     }
 
     /** Each place, the line, what the change is, and how many mutants of it are left out there, in the app as built. */
     private static final String LISTED = "src/test/resources/excluded-mutants.tsv";
 
-    /** The SHA-256 of the app's Kotlin sources, each named by its path in [app], as appClassesSources writes it. */
-    static String sourcesHash(Path app) throws IOException {
-        try (Stream<Path> files = Files.walk(app)) {
+    /** The SHA-256 of each file under [dir], by its path there and its bytes, as app/build.gradle.kts's treeHash writes it. */
+    static String treeHash(Path dir) throws IOException {
+        try (Stream<Path> files = Files.walk(dir)) {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            for (Path file : files.filter(it -> it.toString().endsWith(".kt")).sorted(Comparator.comparing(it -> app.relativize(it).toString().replace('\\', '/'))).toList()) {
-                digest.update(app.relativize(file).toString().replace('\\', '/').getBytes(StandardCharsets.UTF_8));
+            for (Path file : files.filter(Files::isRegularFile).sorted(Comparator.comparing(it -> dir.relativize(it).toString().replace('\\', '/'))).toList()) {
+                digest.update(dir.relativize(file).toString().replace('\\', '/').getBytes(StandardCharsets.UTF_8));
                 digest.update((byte) 0);
                 digest.update(Files.readAllBytes(file));
                 digest.update((byte) 0);

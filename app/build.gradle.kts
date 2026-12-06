@@ -1,4 +1,7 @@
 import java.lang.management.ManagementFactory
+import java.security.MessageDigest
+import java.util.HexFormat
+import java.util.concurrent.Callable
 import java.util.zip.ZipFile
 import kotlinx.kover.gradle.plugin.dsl.CoverageUnit
 import org.gradle.api.artifacts.FileCollectionDependency
@@ -358,6 +361,67 @@ val songCheck = tasks.register<Test>("songCheck") {
     systemProperty("songcheck.dir", providers.gradleProperty("songcheckDir").getOrElse(rootProject.file("build/songcheck").path))
     testLogging.showStandardStreams = true
     outputs.upToDateWhen { false }
+}
+
+// The census of the app's mutants (ExcludedLinesTest, in tools/pitest-changed-lines) reads the classes the Kotlin compiler
+// leaves. They're the app's code only if the compile ran on what it reads now and nothing changed them since. So the compile
+// itself notes a hash of all it read, each file by its path and bytes and each setting that prints as itself (the
+// compiler's flags, the JDK's version), and a hash of the classes it wrote. kotlinInputsNow hashes what it would read now,
+// without compiling. A compile left out (-x), or taken as up to date when it wasn't, leaves an older note, which the
+// census then fails on. The compile makes each of its outputs a folder before it runs, so its note is a file in one.
+val kotlinCompiled = layout.buildDirectory.dir("crosstune/kotlin-compiled")
+val kotlinInputsNowFile = layout.buildDirectory.file("crosstune/kotlin-inputs-now.txt")
+val root: File = rootDir
+
+fun kotlinInputs(task: Task): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    // Files in the checkout by their path in it, so a copy of the checkout reads the same; the rest, as the Gradle
+    // cache's jars, by name, as their path there differs from one machine to another.
+    task.inputs.files.files.flatMap { if (it.isDirectory) it.walk().filter(File::isFile).toList() else listOf(it) }.filter(File::isFile)
+        .map { (if (it.startsWith(root)) it.relativeTo(root).invariantSeparatorsPath else it.name) to it }
+        .sortedWith(compareBy({ it.first }, { it.second.path })).forEach { (name, file) ->
+            digest.update(name.toByteArray())
+            digest.update(0)
+            digest.update(file.readBytes())
+            digest.update(0)
+        }
+    // A setting that prints as an object's address, or as the task, says nothing of what it holds; its parts are listed too.
+    val address = Regex("@[0-9a-f]{4,}|task '")
+    task.inputs.properties.toSortedMap().forEach { (name, value) ->
+        val shown = "$value"
+        if (!address.containsMatchIn(shown)) digest.update("$name=$shown\n".toByteArray())
+    }
+    return HexFormat.of().formatHex(digest.digest())
+}
+
+// Each file under [dir] by its path in it and its bytes, as ExcludedLinesTest.treeHash reads them again.
+fun treeHash(dir: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    dir.walk().filter(File::isFile).map { it.relativeTo(dir).invariantSeparatorsPath to it }.sortedBy { it.first }.forEach { (name, file) ->
+        digest.update(name.toByteArray())
+        digest.update(0)
+        digest.update(file.readBytes())
+        digest.update(0)
+    }
+    return HexFormat.of().formatHex(digest.digest())
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().matching { it.name == "compileDebugKotlin" }.configureEach {
+    outputs.dir(kotlinCompiled).withPropertyName("crosstuneCompiled")
+    val classes = destinationDirectory
+    doLast {
+        kotlinCompiled.get().file("note.txt").asFile.apply { parentFile.mkdirs() }.writeText("inputs ${kotlinInputs(this)}\nclasses ${treeHash(classes.get().asFile)}\n")
+    }
+}
+
+tasks.register("kotlinInputsNow") {
+    // What makes the files the compile reads, as resources' R classes, runs first; the compile itself doesn't.
+    dependsOn(Callable { tasks.getByName("compileDebugKotlin").inputs.files })
+    outputs.file(kotlinInputsNowFile)
+    outputs.upToDateWhen { false }
+    doLast {
+        kotlinInputsNowFile.get().asFile.apply { parentFile.mkdirs() }.writeText(kotlinInputs(tasks.getByName("compileDebugKotlin")) + "\n")
+    }
 }
 
 // Robolectric's Android runtimes, one for each SDK level the tests run on, fetched by Gradle and kept
