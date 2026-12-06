@@ -29,6 +29,7 @@ import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.net.URLDecoder
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * A tapped Japanese word's meaning without ChatGPT, through the app's translator and a fake Google that writes back
@@ -254,7 +255,8 @@ class MeaningAsReadTest {
         runBlocking {
             tutoring(this).run {
                 lookUpWord(Word("印", reading = "しるし"), 0)
-                withContext(Dispatchers.IO) { loading.await() }
+                // A tap that never reads the table fails here, rather than waiting for ever.
+                assertTrue(withContext(Dispatchers.IO) { loading.await(5, TimeUnit.SECONDS) })
                 // Tapped again while the first tap's table is still loading: the first tap's answer never shows.
                 lookUpWord(Word("印", reading = "いん"), 0)
                 yield()
@@ -271,7 +273,8 @@ class MeaningAsReadTest {
         runBlocking {
             tutoring(this).run {
                 lookUpWord(Word("印", reading = "しるし"), 0)
-                withContext(Dispatchers.IO) { loading.await() }
+                // A tap that never reads the table fails here, rather than waiting for ever.
+                assertTrue(withContext(Dispatchers.IO) { loading.await(5, TimeUnit.SECONDS) })
                 dismissWord()
                 loaded.countDown()
             }
