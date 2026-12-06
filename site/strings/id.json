@@ -115,6 +115,10 @@
       "Judul dan artis sebuah lagu dikirim ke LRCLIB, YouTube Music, NetEase Cloud Music, Letras, dan Genius untuk liriknya, ke Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total, dan ChordWiki untuk chord-nya, ke Apple untuk mencari aslinya dari sebuah cover, dan ke UtaTen untuk bacaan lagu Jepang. Baris yang kamu terjemahkan dikirim ke Google Translate atau MyMemory, dan kata yang kamu cari dikirim ke keduanya atau ke Wiktionary. Lirik yang sudah dalam bahasamu tidak dikirim. Bacaan dihitung di ponselmu. ChordWiki dibuka di halaman browser tersembunyi, yang menjalankan skripnya, bisa menyimpan cookie di penyimpanan browser aplikasi, dan mungkin menghubungi Cloudflare dan Google. Kamus Jepang dari Maven Central dan model suara dari Hugging Face diunduh sekali, lewat Wi-Fi."
     ],
     [
+      "p",
+      "Untuk file musik lokal, pencarian lirik dapat mengirim judul lagu dan artis yang tercantum dalam judul file ke LRCLIB, serta inisial judul lagu dan nama artis ke YouTube Music."
+    ],
+    [
       "h2",
       "Mengikuti musikmu"
     ],

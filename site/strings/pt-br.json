@@ -115,6 +115,10 @@
       "O título e o artista de uma música vão para LRCLIB, YouTube Music, NetEase Cloud Music, Letras e Genius, para a letra; para Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total e ChordWiki, para os acordes; para a Apple, para achar o original de um cover; e para o UtaTen, para as leituras de uma música japonesa. As linhas que você traduz vão para o Google Tradutor ou para o MyMemory, e uma palavra que você consulta vai para eles ou para o Wikcionário. Letras que já estão no seu idioma não são enviadas. As leituras são calculadas no seu celular. O ChordWiki abre numa página de navegador oculta, que executa os scripts dele, pode guardar cookies no armazenamento do navegador do app e pode contatar a Cloudflare e o Google. Um dicionário de japonês do Maven Central e um modelo de voz do Hugging Face são baixados uma vez, no Wi-Fi."
     ],
     [
+      "p",
+      "Para arquivos de música locais, a busca de letras pode enviar ao LRCLIB o título da música e o artista que constam no título do arquivo, e ao YouTube Music as iniciais do título da música e o nome do artista."
+    ],
+    [
       "h2",
       "Acompanhar sua música"
     ],

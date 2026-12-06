@@ -115,6 +115,10 @@
       "A song's title and artist go to LRCLIB, YouTube Music, NetEase Cloud Music, Letras and Genius for its lyrics, to Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total and ChordWiki for its chords, to Apple to find the original of a cover, and to UtaTen for the readings of a Japanese song. Lines you translate go to Google Translate, or to MyMemory, and a word you look up goes to them or to Wiktionary. Lyrics already in your language aren't sent. Readings are worked out on your phone. ChordWiki opens in a hidden browser page, which runs its scripts, can keep cookies in the app's browser storage, and may contact Cloudflare and Google. A Japanese dictionary from Maven Central and a speech model from Hugging Face download once, on Wi-Fi."
     ],
     [
+      "p",
+      "For local music files, lyrics lookup can send the song and artist named in the file's title to LRCLIB, and the song title's initials and artist to YouTube Music."
+    ],
+    [
       "h2",
       "Following your music"
     ],

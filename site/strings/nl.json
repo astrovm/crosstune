@@ -115,6 +115,10 @@
       "De titel en artiest van een nummer gaan naar LRCLIB, YouTube Music, NetEase Cloud Music, Letras en Genius voor de songtekst, naar Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total en ChordWiki voor de akkoorden, naar Apple om het origineel van een cover te vinden, en naar UtaTen voor de lezingen van een Japans nummer. Regels die je vertaalt gaan naar Google Translate of naar MyMemory, en een woord dat je opzoekt gaat naar die twee of naar Wiktionary. Teksten die al in jouw taal zijn, worden niet verstuurd. Lezingen worden op je telefoon berekend. ChordWiki opent in een verborgen browserpagina, die zijn scripts uitvoert, cookies kan bewaren in de browseropslag van de app en Cloudflare en Google kan contacteren. Een Japans woordenboek van Maven Central en een spraakmodel van Hugging Face worden één keer gedownload, via wifi."
     ],
     [
+      "p",
+      "Bij lokale muziekbestanden kan de zoekfunctie voor songteksten de titel van het nummer en de artiest uit de titel van het bestand naar LRCLIB sturen, en de beginletters van de nummertitel en de artiest naar YouTube Music."
+    ],
+    [
       "h2",
       "Je muziek volgen"
     ],
