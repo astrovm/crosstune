@@ -11,10 +11,14 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
@@ -3111,6 +3115,25 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun wordsKeptWithALengthOfNothingHaveNoLengthAndFitAnyTake() {
+        val song = MusicMetadata("Kept", "Band", lengthMs = 200_000)
+        fun kept(length: Long): Lyrics.Found {
+            val cache = LookupCache(File.createTempFile("lyrics", ".json").apply { delete() }, Dispatchers.Unconfined)
+            val json = JSONObject().put("words", "One").put("length", length).put("source", LyricsFinder.LRCLIB).put("lines", JSONArray().put(JSONArray().put(10_000).put("One")))
+            runBlocking { cache.put("${LyricsFinder.cacheVersion(song)}\u0000${RecordingKey.of(song)}", json.toString()) }
+            return runBlocking { LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache).firstLook(song) }.lyrics as Lyrics.Found
+        }
+        // A length of 0 says nothing: the words aren't said to be timed for another take of the song.
+        val none = kept(0)
+        assertNull(none.lengthMs)
+        assertTrue(none.timedFor(song.lengthMs))
+        // Any real length is kept, and tells.
+        val short = kept(1)
+        assertEquals(1L, short.lengthMs)
+        assertFalse(short.timedFor(song.lengthMs))
+    }
+
+    @Test
     fun theWordsComeFirstAndTheirBetterTimesAfterAndAreKeptSo() {
         val copies = arrayOf(
             lasting(answer("Asphalt Lady", "Sugiyama Kiyotaka & Omega Tribe", "", synced = romaji), 309.0),
@@ -3378,6 +3401,58 @@ class LyricsFinderTest {
         assertEquals(listOf(14_200L, 14_640L, 15_080L, 15_520L, 15_960L), lines[1].words.map { it.timeMs })
         assertEquals(16_400L, lines[1].endMs)
         assertEquals(listOf(18_200L, 18_600L, 19_000L, 19_400L, 19_800L), lines[2].words.map { it.timeMs })
+    }
+
+    @Test
+    fun timingSetByHandOnLinesPutBackWhereAnotherSheetHasThemHoldsForTheirWordsOnly() {
+        val prefs = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("rushed-sync-test", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val points = listOf(SyncPoint(10_200, 11_000))
+        // Unhurried, NetEase's own times: other words at them take what was set by hand.
+        rushedSheets(evenSheet(), netEaseSheet())
+        val own = found(rushedSong) as Lyrics.Found
+        assertTrue(own.timesItsOwn)
+        LyricsSyncStore(prefs).save(rushedSong, own.lines, points, byHand = true, ownTimes = own.timesItsOwn)
+        assertEquals(points, LyricsSyncStore(prefs).load(rushedSong, own.lines.map { it.copy(text = it.text.uppercase()) }, ownTimes = true))
+        // Rushed lines put back where LRCLIB's sheet has them: those times are LRCLIB's, still said to be NetEase's words.
+        rushedSheets(evenSheet(), netEaseSheet(rushed = arrayOf(Triple(0, 15_000L, 160L), Triple(1, 15_900L, 100L))))
+        val rushed = found(rushedSong) as Lyrics.Found
+        assertEquals(LyricsFinder.NETEASE, rushed.source)
+        assertFalse(rushed.timesItsOwn)
+        LyricsSyncStore(prefs).save(rushedSong, rushed.lines, points, byHand = true, ownTimes = rushed.timesItsOwn)
+        assertEquals(points, LyricsSyncStore(prefs).load(rushedSong, rushed.lines, ownTimes = rushed.timesItsOwn))
+        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs).load(rushedSong, rushed.lines.map { it.copy(text = it.text.uppercase()) }, ownTimes = true))
+    }
+
+    @Test
+    fun linesPutBackWhereAnotherSheetHasThemAreStillBorrowedWhenReadBackFromTheCache() {
+        rushedSheets(evenSheet(), netEaseSheet(rushed = arrayOf(Triple(0, 15_000L, 160L), Triple(1, 15_900L, 100L))))
+        val file = File.createTempFile("lyrics", ".json").apply { delete() }
+        val found = runBlocking { LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = LookupCache(file, Dispatchers.Unconfined)).lyricsOf(rushedSong) } as Lyrics.Found
+        assertTrue(found.timesBorrowed)
+        // After a restart, read back from the cache with nothing asked: NetEase's words, with times its own source doesn't say were borrowed.
+        val asked = fake.requestedUrls.size
+        val kept = runBlocking { LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = LookupCache(file, Dispatchers.Unconfined)).firstLook(rushedSong) }
+        assertEquals(asked, fake.requestedUrls.size)
+        assertEquals(LyricsFinder.FirstLook(found, final = true), kept)
+        val read = kept.lyrics as Lyrics.Found
+        assertEquals(LyricsFinder.NETEASE, read.source)
+        assertFalse(read.timesItsOwn)
+    }
+
+    @Test
+    fun aCopyLastingLessThanAMillisecondHasNoLength() {
+        val song = MusicMetadata("Blink", "Band")
+        fun lengthOf(seconds: Double): Long? {
+            fake.handler = { request ->
+                if (request.url.host == "lrclib.net") FakeSpotify.html(request, "[${lasting(answer("Blink", "Band", "", synced = "[00:01.00]One\n[00:02.00]Two"), seconds)}]")
+                else FakeSpotify.html(request, """{"results":[]}""")
+            }
+            return (found(song) as Lyrics.Found).lengthMs
+        }
+        // Under a millisecond is no length at all, not one its lines go past.
+        assertNull(lengthOf(0.0004))
+        assertEquals(200_000L, lengthOf(200.0))
     }
 
     @Test

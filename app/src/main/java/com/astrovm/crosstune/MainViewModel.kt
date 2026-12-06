@@ -217,6 +217,9 @@ internal class MainViewModel(
     private var foundLines: List<LyricLine> = emptyList()
     private var found: LyricsFinder.Lyrics.Found? = null
 
+    /** Whether [foundLines] are timed as the words' place has them, so timing set by hand holds for other spellings at those times. */
+    private val ownTimes get() = found?.timesItsOwn == true
+
     /** The words found in Latin letters, written in Japanese or Korean by ChatGPT, line by line, once they are. */
     private var restored: List<String>? = null
 
@@ -3034,9 +3037,9 @@ internal class MainViewModel(
         foundLines = answer.lines
         found = answer
         syncStore.pending(song, foundLines)
-        syncPoints = syncStore.load(song, foundLines)
-        wordsPace = syncStore.pace(song, foundLines)
-        keptByHand = syncStore.byHand(song, foundLines)
+        syncPoints = syncStore.load(song, foundLines, ownTimes)
+        wordsPace = syncStore.pace(song, foundLines, ownTimes)
+        keptByHand = syncStore.byHand(song, foundLines, ownTimes)
     }
 
     /**
@@ -3102,7 +3105,7 @@ internal class MainViewModel(
         restored = kept.japanese
         syncPoints = kept.syncPoints
         wordsPace = kept.pace
-        keptByHand = syncStore.byHand(song, foundLines)
+        keptByHand = syncStore.byHand(song, foundLines, ownTimes)
         uiState = uiState.copy(
             lyricsFor = song, lyrics = kept.lyrics, lyricLines = kept.lines, lyricsSynced = kept.synced, lyricsTimedByEar = kept.timedByEar, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = false,
             learning = uiState.learning.fresh(kept.learning.script).copy(
@@ -3422,7 +3425,7 @@ internal class MainViewModel(
         if (heardPace == wordsPace) return
         wordsPace = heardPace
         TimingLog.note("pace $heardPace from speed ${heard.speed} player speed $playerSpeed")
-        syncStore.save(shown, foundLines, withGuess(syncPoints), heardPace, keptByHand)
+        syncStore.save(shown, foundLines, withGuess(syncPoints), heardPace, keptByHand, ownTimes)
         showPoints()
     }
 
@@ -4643,7 +4646,7 @@ internal class MainViewModel(
         timedByHand = true
         // Kept so with the words, as the points or Shazam's gap moved are, past leaving them.
         keptByHand = true
-        syncStore.save(song, foundLines, withGuess(syncPoints), wordsPace, byHand = true)
+        syncStore.save(song, foundLines, withGuess(syncPoints), wordsPace, byHand = true, ownTimes = ownTimes)
         // Put in time by hand, the singing isn't heard to put them in time too.
         liningUp = false
         singingJob?.cancel()
@@ -5017,7 +5020,7 @@ internal class MainViewModel(
         farReportPending = false
         // Kept for the words as found, which is how they're found next time. Put in time by the singing, they no longer are by hand.
         keptByHand = timedByHand
-        syncStore.save(song, foundLines, withGuess(points), wordsPace, keptByHand)
+        syncStore.save(song, foundLines, withGuess(points), wordsPace, keptByHand, ownTimes)
         uiState = uiState.copy(lyricLines = linesFrom(points), lyricsSynced = points.isNotEmpty(), lyricsOffTake = false)
         keepInTime()
         // Lines kept to practise play from where they're heard now.

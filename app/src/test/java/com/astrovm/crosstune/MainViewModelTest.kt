@@ -3220,7 +3220,8 @@ class MainViewModelTest {
         keptOnDisk: LookupCache? = null,
         reports: ReportSender? = null,
         words: Boolean = true,
-        listener: SongHearing = SongHearing { Heard.Nothing }
+        listener: SongHearing = SongHearing { Heard.Nothing },
+        cache: LookupCache? = null
     ): MainViewModel {
         fake.handler = { request ->
             // No answer at all is a service that can't be reached.
@@ -3229,7 +3230,7 @@ class MainViewModelTest {
         playback.playing.value = app
         // Answered on the thread that asks, so a lookup ahead is done before the words are, and none is
         // still on its way when a test counts what was asked.
-        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined, cache = cache)
         val model = playingModel(playback, lyricsFinder = finder, keptOnDisk = keptOnDisk, reports = reports, listener = listener)
         model.playerLyrics()
         if (words) until("found the words") { model.uiState.lyrics.isNotEmpty() }
@@ -4884,6 +4885,62 @@ class MainViewModelTest {
     private fun appAt(playback: FakePlayback, ms: Long) {
         playback.playing.value = following().copy(clock = PlaybackClock(ms, android.os.SystemClock.elapsedRealtime()))
         idle()
+    }
+
+    @Test
+    fun linesPutInTimeByHandStayPutWhenAFixRespellsTheirWords() {
+        val playback = FakePlayback()
+        fun words(one: String, two: String) = """[{"trackName":"Hush","artistName":"Band","duration":200,"syncedLyrics":"[00:10.00] $one\n[00:20.00] $two\n[01:50.00] Three"}]"""
+        val model = lyricsModel(playback, answer = words("La cancion", "Aqu estoy"))
+        assertEquals(10_000L, model.uiState.lyricLines[0].timeMs)
+        appAt(playback, 12_000)
+        model.syncLine(0)
+        assertEquals(12_000L, model.uiState.lyricLines[0].timeMs)
+        // Looked up again once a fix gives the words their accents back, the lines are where they were put, still by hand.
+        val again = lyricsModel(playback, answer = words("La canción", "Aquí estoy"))
+        assertEquals(listOf("La canción", "Aquí estoy", "Three"), again.uiState.lyricLines.map { it.text })
+        assertEquals(model.uiState.lyricLines.map { it.timeMs }, again.uiState.lyricLines.map { it.timeMs })
+        assertTrue(again.uiState.lyricsSynced)
+    }
+
+    @Test
+    fun wordsHeardSungStayHeardWhenTheirTimingMovesToTheirRespelling() {
+        val playback = FakePlayback()
+        fun words(one: String) = """[{"trackName":"Hush","artistName":"Band","duration":200,"syncedLyrics":"[00:10.00] $one\n[00:20.00] Two\n[01:50.00] Three"}]"""
+        val model = lyricsModel(playback, answer = words("La cancion"))
+        appAt(playback, 12_000)
+        model.syncLine(0)
+        val heard = checkNotNull(model.uiState.lyricsFor)
+        SungStore(prefs()).save(heard, listOf(LyricLine(10_000, "La cancion"), LyricLine(20_000, "Two"), LyricLine(110_000, "Three")))
+        // Looked up again respelled, the timing set by hand moves to the new words, and so does that they were heard sung.
+        val again = lyricsModel(playback, answer = words("La canción"), reports = ReportSender(fake.client(), "9.9.9", Dispatchers.Unconfined))
+        assertTrue(again.uiState.lyricsSynced)
+        assertTrue(SungStore(prefs()).heard(heard, listOf(LyricLine(10_000, "La canción"), LyricLine(20_000, "Two"), LyricLine(110_000, "Three"))))
+        again.sendReport("Off")
+        until("sent") { again.uiState.report == ReportStatus.SENT }
+        val sent = JSONObject(fake.requestBodies[fake.requestedUrls.indexOfLast { it.startsWith(ReportSender.URL) }])
+        assertTrue(sent.getJSONObject("song").getBoolean("sung"))
+    }
+
+    @Test
+    fun linesPutInTimeByHandOnTimesBorrowedForOtherWordsHoldForThoseWordsOnly() {
+        val playback = FakePlayback()
+        // Letras' words, timed by an LRCLIB copy of the song, as kept from an earlier lookup.
+        fun borrowed(one: String) = LookupCache(File.createTempFile("lyrics", ".json").apply { delete() }, Dispatchers.Unconfined).also { cache ->
+            val lines = JSONArray().put(JSONArray().put(10_000).put(one)).put(JSONArray().put(20_000).put("Two")).put(JSONArray().put(110_000).put("Three"))
+            val kept = JSONObject().put("words", "$one\nTwo\nThree").put("source", "letras, timed by lrclib").put("lines", lines)
+            runBlocking { cache.put("${LyricsFinder.cacheVersion(song)}\u0000${RecordingKey.of(song)}", kept.toString()) }
+        }
+        val model = lyricsModel(playback, answer = "[]", cache = borrowed("La cancion"))
+        appAt(playback, 12_000)
+        model.syncLine(0)
+        assertEquals(12_000L, model.uiState.lyricLines[0].timeMs)
+        // The same words come back to it; others timed by the same copy, even spelled alike, may be other lines at those times.
+        assertEquals(12_000L, lyricsModel(playback, answer = "[]", cache = borrowed("La cancion")).uiState.lyricLines[0].timeMs)
+        val other = lyricsModel(playback, answer = "[]", cache = borrowed("La canción"))
+        assertEquals("La canción", other.uiState.lyricLines[0].text)
+        assertEquals(10_000L, other.uiState.lyricLines[0].timeMs)
+        assertFalse(other.uiState.lyricsSynced)
     }
 
     @Test
