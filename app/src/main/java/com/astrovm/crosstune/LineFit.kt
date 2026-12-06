@@ -9,10 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.NonRestartableComposable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,23 +71,6 @@ internal fun rememberFittingStyle(text: AnnotatedString, style: TextStyle): Text
     // Read here, so a font that loads later has the line fitted again in it.
     val typeface = fitter.typefaceOf(style)
     return remember(fitter, text, style, room, typeface) { fitter.fit(text, style, room) }
-}
-
-/**
- * Each of [lines], a text as drawn and its style, as [rememberFittingStyle] fits it: the first [now] at once, the rest away from the screen, drawn
- * in their own style until they're fitted. A page shows all its lines at once, and fitting each would hold its first frame up.
- */
-@Composable
-internal fun rememberFittingStyles(lines: List<Pair<AnnotatedString, TextStyle>>, now: Int): List<TextStyle> {
-    val room = LocalLineRoom.current
-    val fitter = rememberLineFitter()
-    val away = LocalFitAway.current
-    var fittedAway by remember(fitter, lines, room) { mutableStateOf(false) }
-    LaunchedEffect(fitter, lines, room) {
-        fitAway(away, fitter, lines.drop(now), room)
-        fittedAway = true
-    }
-    return remember(fitter, lines, room, now, fittedAway) { lines.mapIndexed { index, (text, style) -> if (index < now) fitter.fit(text, style, room) else fitter.fitted(text, style, room) ?: style } }
 }
 
 /** Each of [lines], a text as drawn and its style, fitted to a [room] away from the screen, so a list's lines are fitted by the time it shows them. */

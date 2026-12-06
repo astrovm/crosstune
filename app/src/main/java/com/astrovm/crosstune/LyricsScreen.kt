@@ -99,7 +99,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.material3.Typography
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
@@ -1696,25 +1696,33 @@ private fun LoadingLines() {
 /** Words with no timings, read as a page. */
 @Composable
 private fun PlainLyrics(words: String, scale: Float, centered: Boolean) {
-    val style = MaterialTheme.typography.titleLarge.run { copy(fontSize = fontSize * scale, lineHeight = 34.sp * scale, textAlign = alignment(centered)) }
-    LineRoom(
+    val style = pageStyle(MaterialTheme.typography, scale, centered)
+    // A line to a text, so one with a word too wide for it is made smaller, or hyphenated, on its own. Only the lines on screen are laid
+    // out, each fitted as it comes on if it isn't yet, and the rest are fitted ahead, away from the screen.
+    val lines = remember(words, style) { words.lines().map { AnnotatedString(it) to style } }
+    var room by remember { mutableIntStateOf(Constraints.Infinity) }
+    FitAhead(lines, room)
+    LazyColumn(
         Modifier
             .fillMaxSize()
             .fadedEdges()
-            .verticalScroll(rememberScrollState())
-            .padding(start = LINE_MARGIN, end = LINE_MARGIN, top = 16.dp, bottom = BAR_ROOM)
             // The words are the point, so they read as one block rather than by line.
             .semantics(mergeDescendants = true) {},
-        Alignment.TopStart
+        contentPadding = PaddingValues(start = LINE_MARGIN, end = LINE_MARGIN, top = 16.dp, bottom = BAR_ROOM)
     ) {
-        // A line to a text, so one with a word too wide for it is made smaller, or hyphenated, on its own. Those on the first two screens
-        // are fitted before they show, and the rest after, away from the screen.
-        val lines = remember(words, style) { words.lines().map { AnnotatedString(it) to style } }
-        val rows = LocalWindowInfo.current.containerSize.height / with(LocalDensity.current) { style.lineHeight.toPx() }
-        val styles = rememberFittingStyles(lines, now = (rows * 2).toInt())
-        Column { lines.forEachIndexed { index, (line, _) -> Text(line, style = styles[index], modifier = Modifier.fillMaxWidth()) } }
+        items(lines) { (line, _) ->
+            LineRoom(Modifier.fillMaxWidth(), Alignment.TopStart) {
+                val seen = LocalLineRoom.current
+                SideEffect { room = seen }
+                Text(line, style = rememberFittingStyle(line, style), modifier = Modifier.fillMaxWidth())
+            }
+        }
     }
 }
+
+/** The plain page's words, at the reader's [scale]. */
+internal fun pageStyle(typography: Typography, scale: Float, centered: Boolean) =
+    typography.titleLarge.run { copy(fontSize = fontSize * scale, lineHeight = 34.sp * scale, textAlign = alignment(centered)) }
 
 /** The song as the words show it, [ms] ahead, so each line, its words and chords light that much before they're sung. */
 internal fun Following.ahead(ms: Long) = copy(clock = clock.copy(positionMs = clock.positionMs + ms))

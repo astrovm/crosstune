@@ -23,6 +23,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
@@ -37,7 +38,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalLocaleList
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -59,12 +59,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
@@ -74,8 +73,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 
@@ -288,7 +285,9 @@ class LyricsLineBreaksTest {
         var away: CoroutineContext? = null
         compose.setContent { away = LocalFitAway.current }
         compose.waitForIdle()
-        assertSame(Dispatchers.Default, away)
+        val screen = Thread.currentThread()
+        // What's handed there runs on another thread than the screen's; the tests below show the lines ahead are handed there.
+        runBlocking(checkNotNull(away)) { assertNotSame(screen, Thread.currentThread()) }
     }
 
     @Test
@@ -449,6 +448,7 @@ class LyricsLineBreaksTest {
 
     @Test
     fun linesBelowTheScreenAreFittedAheadAwayFromIt() {
+        val away = QueuedAway()
         val far = "Paper lanterns, Starlitdreamersahead tonight"
         val lines = List(40) { "We sail on tonight $it" } + far
         lateinit var headline: TextStyle
@@ -457,46 +457,77 @@ class LyricsLineBreaksTest {
             CrosstuneTheme {
                 headline = MaterialTheme.typography.headlineSmall
                 fitter = LineFitter(LocalFontFamilyResolver.current, LocalLocaleList.current, LocalDensity.current, LocalLayoutDirection.current)
-                LyricsScreen(UiState(lyricsFor = song, lyrics = lines.joinToString("\n"), lyricLines = lines.mapIndexed { index, text -> LyricLine(1_000L + index * 4_000L, text) }), ScreenActions())
+                CompositionLocalProvider(LocalFitAway provides away) {
+                    LyricsScreen(UiState(lyricsFor = song, lyrics = lines.joinToString("\n"), lyricLines = lines.mapIndexed { index, text -> LyricLine(1_000L + index * 4_000L, text) }), ScreenActions())
+                }
             }
         }
         compose.waitForIdle()
         assertTrue(compose.onAllNodesWithText(far, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         val room = layoutOf("We sail on tonight 0").layoutInput.constraints.maxWidth
         val style = lineStyle(headline, WordsLook.on(UiState().phone), page = true, scale = 1f, centered = UiState().wordsCentered, text = far)
-        compose.waitUntil(10_000) { fitter.fitted(AnnotatedString(far), style, room) != null }
+        // Handed away from the screen, and not fitted until that runs.
+        assertTrue(away.waiting > 0)
+        assertNull(fitter.fitted(AnnotatedString(far), style, room))
+        away.runAll()
         assertTrue(checkNotNull(fitter.fitted(AnnotatedString(far), style, room)).fontSize < 22.sp)
     }
 
-    @Test
-    fun aLongPageFitsItsFirstTwoScreensAtOnceAndTheRestAwayFromThem() {
-        HeldAway().use { away ->
-            var now = 0
-            var state by mutableStateOf<UiState?>(null)
-            compose.setContent {
-                CrosstuneTheme {
-                    // As many lines as two screens hold, at the page's line height.
-                    now = (LocalWindowInfo.current.containerSize.height / with(LocalDensity.current) { 34.sp.toPx() } * 2).toInt()
-                    CompositionLocalProvider(LocalFitAway provides away.context) { state?.let { LyricsScreen(it, ScreenActions()) } }
-                }
+    /** A plain page of [page] fitted away in [away], and the fitter and room to look up how its lines were fitted. */
+    private class Page(val fitter: LineFitter, val style: TextStyle, val room: Int)
+
+    private fun showPage(page: List<String>, away: QueuedAway, state: () -> UiState): Page {
+        lateinit var fitter: LineFitter
+        lateinit var style: TextStyle
+        compose.setContent {
+            CrosstuneTheme {
+                fitter = LineFitter(LocalFontFamilyResolver.current, LocalLocaleList.current, LocalDensity.current, LocalLayoutDirection.current)
+                val shown = state()
+                style = pageStyle(MaterialTheme.typography, shown.learning.wordsScale, shown.wordsCentered)
+                CompositionLocalProvider(LocalFitAway provides away) { LyricsScreen(shown, ScreenActions()) }
             }
-            compose.waitForIdle()
-            assertTrue("$now lines on two screens", now in 2..30)
-            // Filler, but for the last line of the first two screens and the one after it, each too wide.
-            val near = "Moonlitwanderers nearby"
-            val far = "Starlitdreamersafar tonight"
-            val page = List(40) { index -> if (index == now - 1) near else if (index == now) far else "We sail $index" }
-            state = UiState(lyricsFor = song, lyrics = page.joinToString("\n"))
-            compose.waitForIdle()
-            assertTrue(sizeOf(near) < 22.sp)
-            assertWhole(near)
-            // Drawn in its own size until it's fitted away from the screen.
-            assertEquals(22.sp, sizeOf(far))
-            away.go()
-            compose.waitUntil(10_000) { sizeOf(far) < 22.sp }
-            assertWhole(far)
-            assertEquals(22.sp, sizeOf("We sail 39"))
         }
+        compose.waitForIdle()
+        return Page(fitter, style, layoutOf(page.first()).layoutInput.constraints.maxWidth)
+    }
+
+    private fun Page.fitted(line: String) = fitter.fitted(AnnotatedString(line), style, room)
+
+    @Test
+    fun aLongPageFitsTheLinesOnScreenAtOnceAndTheRestAwayFromThem() {
+        val away = QueuedAway()
+        val near = "Moonlitwanderers nearby"
+        val far = "Starlitdreamersafar tonight"
+        val page = listOf("We sail", near) + List(40) { "We sail $it" } + far
+        val shown = showPage(page, away) { UiState(lyricsFor = song, lyrics = page.joinToString("\n")) }
+        // On the screen, fitted before it's drawn.
+        assertTrue(sizeOf(near) < 22.sp)
+        assertWhole(near)
+        // Off it, not fitted until what's away from the screen runs.
+        assertTrue(compose.onAllNodesWithText(far, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        assertNull(shown.fitted(far))
+        assertNull(shown.fitted("We sail 39"))
+        away.runAll()
+        assertTrue(checkNotNull(shown.fitted(far)).fontSize < 22.sp)
+        assertEquals(22.sp, checkNotNull(shown.fitted("We sail 39")).fontSize)
+    }
+
+    @Test
+    fun aPageFittedAwayStopsOnceTheSongChanges() {
+        val away = QueuedAway()
+        val farFirst = "Starlitdreamersafar first"
+        val farNext = "Starlitdreamersafar next"
+        val first = List(40) { "We sail $it" } + farFirst
+        val next = List(40) { "We sail $it" } + farNext
+        var state by mutableStateOf(UiState(lyricsFor = song, lyrics = first.joinToString("\n")))
+        val shown = showPage(first, away) { state }
+        assertTrue(away.waiting > 0)
+        // The song changes before the first song's lines were fitted away.
+        state = state.copy(lyrics = next.joinToString("\n"))
+        compose.waitForIdle()
+        away.runAll()
+        assertNull(shown.fitted(farFirst))
+        assertTrue(checkNotNull(shown.fitted(farNext)).fontSize < 22.sp)
     }
 
     @Test
@@ -539,6 +570,19 @@ class LyricsLineBreaksTest {
         // The rest of the line in the same size, and its reading in step with it.
         assertEquals(size, layoutOf(studied("夜")).layoutInput.style.fontSize)
         assertEquals(size.value * READING_SCALE, layoutOf(studied("よる")).layoutInput.style.fontSize.value, 0.01f)
+    }
+
+    @Test
+    fun aPageLineScrolledToBeforeItsFittedAwayIsFittedAsItShows() {
+        val away = QueuedAway()
+        val far = "Starlitdreamersafar tonight"
+        val page = List(60) { "We sail $it" } + far
+        compose.setContent { CrosstuneTheme { CompositionLocalProvider(LocalFitAway provides away) { LyricsScreen(UiState(lyricsFor = song, lyrics = page.joinToString("\n")), ScreenActions()) } } }
+        compose.waitForIdle()
+        // Scrolled to before anything away from the screen has run.
+        scrollTo(far)
+        assertTrue(sizeOf(far) < 22.sp)
+        assertWhole(far)
     }
 
     @Test
@@ -594,6 +638,19 @@ class LyricsLineBreaksTest {
         assertNull(other.fitted(text, style, 300))
     }
 
+    /** Scrolls the words down until [text] is all on the screen. */
+    private fun scrollTo(text: String) {
+        val screen = compose.onAllNodes(isRoot()).fetchSemanticsNodes().first().boundsInRoot
+        repeat(80) {
+            val node = compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
+            if (node != null && node.boundsInRoot.top >= screen.top && node.boundsInRoot.bottom <= screen.bottom) return
+            val words = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().maxBy { it.size.height }
+            compose.runOnIdle { checkNotNull(words.config[SemanticsActions.ScrollBy].action)(0f, 300f) }
+            compose.waitForIdle()
+        }
+        error("\"$text\" never came on the screen")
+    }
+
     @Test
     fun theFloatingLineSungIsLitTheNextBrightensAsItComesAndTheOneBeforeIsDim() {
         val lines = listOf(LyricLine(0, "We sail on"), LyricLine(4_000, "Under paper lanterns"), LyricLine(8_000, "Hold the light"))
@@ -620,20 +677,21 @@ class LyricsLineBreaksTest {
     }
 }
 
-/** Lines fitted away from the screen held until [go], so a test sees them before they're fitted. */
-private class HeldAway : AutoCloseable {
-    private val gate = CountDownLatch(1)
-    private val pool = Executors.newSingleThreadExecutor()
-    val context = pool.asCoroutineDispatcher()
+/**
+ * Where lines are fitted away from the screen in a test: nothing runs until [runAll], which runs all that was handed to it, on the test's
+ * thread, so a test sees lines before they're fitted away and right after.
+ */
+internal class QueuedAway : CoroutineDispatcher() {
+    private val queued = ArrayDeque<Runnable>()
 
-    init {
-        pool.execute { gate.await() }
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        synchronized(queued) { queued.addLast(block) }
     }
 
-    fun go() = gate.countDown()
+    /** How many runs are waiting. */
+    val waiting get() = synchronized(queued) { queued.size }
 
-    override fun close() {
-        gate.countDown()
-        pool.shutdown()
+    fun runAll() {
+        while (true) (synchronized(queued) { queued.removeFirstOrNull() } ?: return).run()
     }
 }
