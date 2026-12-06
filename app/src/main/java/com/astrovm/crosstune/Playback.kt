@@ -275,7 +275,7 @@ internal interface PlaybackSource {
     /** Has the app playing [song], [app] when named, repeat [how], or, one with a repeat button of its own, the next way it goes on to there. */
     fun repeat(song: MusicMetadata, how: Repeat, app: String? = null, session: Int? = null)
 
-    /** The player closed: what it asked an app is no longer watched for the app's answer. */
+    /** The player, or Crosstune, closed: what it asked an app is no longer watched for the app's answer. */
     fun playerClosed()
 
     /** Presses the own like of the app playing [song], [app] when named, which likes it there, or no longer, as the app has it. */
@@ -752,7 +752,7 @@ internal class MediaSessionPlayback(
             guard.act {
                 if (playing?.sessionToken != followed?.sessionToken) {
                     // Moved on from the session, as to another app, what was asked of it is no longer watched.
-                    followed?.let { left -> leftSession(left.sessionToken) }
+                    leftSession(followed?.sessionToken)
                     followed?.unregisterCallback(callback)
                     modesWatched()
                     followed = playing
@@ -822,6 +822,8 @@ internal class MediaSessionPlayback(
                 renamed.forEach { (controller, callback) -> controller.unregisterCallback(callback); unwatchQueue(controller.sessionToken) }
                 followed?.unregisterCallback(callback)
                 modesWatched()
+                // Crosstune closed right after asking, what it asked of the app is no longer its to undo.
+                leftSession(followed?.sessionToken)
                 clockLog.note("follow_end", now) { put("observer", clockObserver) }
             }
         }
@@ -1089,8 +1091,8 @@ internal class MediaSessionPlayback(
         repeatWatch.get()?.end()
     }
 
-    /** A follow moved on from the session [left]: an ask of it is no longer watched. */
-    private fun leftSession(left: MediaSession.Token) {
+    /** A follow moved on from the session [left], or ended: an ask of it is no longer watched. */
+    private fun leftSession(left: MediaSession.Token?) {
         repeatWatch.get()?.takeIf { it.token == left }?.end()
     }
 

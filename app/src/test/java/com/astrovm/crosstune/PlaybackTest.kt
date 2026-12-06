@@ -6702,6 +6702,19 @@ class PlaybackTest {
     }
 
     @Test
+    fun anAskIsNoLongerWatchedOnceItsFollowEnds() {
+        // Crosstune closed right after it asked, the app's error later is no answer to it.
+        val left = music("closed.on")
+        val following = CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect {} }
+        shadowOf(Looper.getMainLooper()).idle()
+        playback.repeat(song, Repeat.ONE, "closed.on")
+        following.cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        left.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("closed.on", Repeat.ONE), modes.toldRepeat)
+    }
+
+    @Test
     fun anAskEndsWithItsSongThoughTheAppComesBackToIt() {
         // Moved on to another song, then back, an error on the song asked of is no answer: the ask ended with it.
         val away = music("away.and.back")

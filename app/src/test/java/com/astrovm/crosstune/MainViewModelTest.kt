@@ -1973,6 +1973,9 @@ class MainViewModelTest {
         assertEquals(0, playback.playersClosed)
         model.closePlayer()
         assertEquals(1, playback.playersClosed)
+        // Crosstune gone, nothing it asked is watched either.
+        model.onClearedForTest()
+        assertEquals(2, playback.playersClosed)
     }
 
     @Test

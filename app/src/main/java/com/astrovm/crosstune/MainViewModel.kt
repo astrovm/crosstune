@@ -415,6 +415,8 @@ internal class MainViewModel(
         coverSound?.letGo()
         stopWatchingOneTap?.invoke()
         preferences.unregisterOnSharedPreferenceChangeListener(visualsChanged)
+        // Gone, Crosstune no longer undoes what it asked of an app.
+        playback?.playerClosed()
     }
 
     /**
