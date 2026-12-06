@@ -1809,17 +1809,7 @@ private fun cardActions(result: MusicMetadata, state: UiState, actions: ScreenAc
     val destination = state.resultDestination
     val app = destination.label()
     val enabled = !state.isMatching && state.queueProgress == null
-    // A playlist's songs play, since a search for its name elsewhere rarely finds it.
-    if (state.isSongList) {
-        if (!state.canPlayAll) {
-            return listOf(
-                MainAction(stringResource(R.string.play_first_button), stringResource(R.string.play_first_in, app), enabled, drawable = R.drawable.ic_play) {
-                    actions.onOpenTrack(result.tracks.first())
-                }
-            )
-        }
-        return listOf(MainAction(stringResource(R.string.play_all_button), stringResource(R.string.play_all_in, app), enabled, drawable = R.drawable.ic_play, onClick = actions.onPlayAll))
-    }
+    if (state.isSongList) return listOf(playListedSongs(result, state, actions, app, enabled))
     // Not there, the song plays where it is instead, unless searching anyway was picked.
     state.link?.service?.takeIf { state.resultMissing && state.notFoundAction != NotFoundAction.SEARCH }?.let { original ->
         return listOf(MainAction(stringResource(R.string.open_button), stringResource(original.openLabelRes), enabled, Destination.Service(original), onClick = actions.onOpenOriginal))
@@ -1835,19 +1825,35 @@ private fun cardActions(result: MusicMetadata, state: UiState, actions: ScreenAc
         state.destinationUrls[destination]?.exact == false -> null
         else -> MainAction(stringResource(R.string.open_button), destination.openLabel(), enabled, onClick = actions.onOpen)
     }
-    // A secondary Search doesn't need a match. Keep it available while the TV remote can be on it.
-    val holdsSearchFocus = state.phone == Phone.TV && state.playRightAway && song != null
-    val search = MainAction(
+    val search = searchByNameOnCard(state, actions, app, hasSongAction = song != null)
+    if (song == null) return listOf(search)
+    // Where the song plays from here, it can also just open there, last, where it stays put.
+    val open = MainAction(stringResource(R.string.open_button), destination.openLabel(), enabled, onClick = actions.onOpen).takeIf { state.opensApart }
+    return (if (state.playRightAway) listOf(song, search) else listOf(search, song)) + listOfNotNull(open)
+}
+
+/** A playlist's songs play, since a search for its name elsewhere rarely finds it. */
+@Composable
+private fun playListedSongs(result: MusicMetadata, state: UiState, actions: ScreenActions, app: String, enabled: Boolean): MainAction =
+    if (state.canPlayAll) {
+        MainAction(stringResource(R.string.play_all_button), stringResource(R.string.play_all_in, app), enabled, drawable = R.drawable.ic_play, onClick = actions.onPlayAll)
+    } else {
+        MainAction(stringResource(R.string.play_first_button), stringResource(R.string.play_first_in, app), enabled, drawable = R.drawable.ic_play) {
+            actions.onOpenTrack(result.tracks.first())
+        }
+    }
+
+/** A secondary Search doesn't need a match. Keep it available while the TV remote can be on it. */
+@Composable
+private fun searchByNameOnCard(state: UiState, actions: ScreenActions, app: String, hasSongAction: Boolean): MainAction {
+    val holdsSearchFocus = state.phone == Phone.TV && state.playRightAway && hasSongAction
+    return MainAction(
         stringResource(R.string.search_button),
         stringResource(R.string.search_in_destination, app),
         state.queueProgress == null && (!state.isMatching || holdsSearchFocus),
         drawable = R.drawable.ic_search,
         onClick = actions.onSearchResult
     )
-    if (song == null) return listOf(search)
-    // Where the song plays from here, it can also just open there, last, where it stays put.
-    val open = MainAction(stringResource(R.string.open_button), destination.openLabel(), enabled, onClick = actions.onOpen).takeIf { state.opensApart }
-    return (if (state.playRightAway) listOf(song, search) else listOf(search, song)) + listOfNotNull(open)
 }
 
 /** The main button, floating at the bottom once the card it's on has scrolled away. */
