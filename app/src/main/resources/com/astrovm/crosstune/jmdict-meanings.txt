@@ -1,5 +1,5 @@
-# JMdict 2026-12-06, by the Electronic Dictionary Research and Development Group, https://www.edrdg.org/dokuwiki/doku.php?id=wiki_index.php_jmdict-edict_dictionary_project
-# read from EDRDG's JMdict_e.gz; the JMdict workflow's next remake reads it through jmdict-simplified. Licensed under CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
+# JMdict 2026-11-30, by the Electronic Dictionary Research and Development Group, https://www.edrdg.org/dokuwiki/doku.php?id=wiki_index.php_jmdict-edict_dictionary_project
+# through jmdict-simplified 3.6.2. Licensed under CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
 # as the Group's licence asks, https://www.edrdg.org/edrdg/licence.html
 # Changed: only common written forms whose readings are different words, each reading with the first
 # 2 glosses of its first sense, tab-separated. For a word's meaning by the reading shown.
@@ -148,8 +148,6 @@
 下り	くんだり	all the way ... (to this remote place)	as far as ...
 下る	くだる	to descend	to go down
 下る	さがる	to come down	to go down
-下品	げひん	vulgar	indecent
-下品	げぼん	lowest of the three grades of rebirth in the Pure Land
 下手	したて	humble position	inferior
 下手	したで	humble position	inferior
 下手	しもて	lower part	foot
@@ -1458,7 +1456,6 @@
 所	じょ	counter for places (offices, facilities, stations)
 所	とこ	place	spot
 所	ところ	place	spot
-所	どころ	spot where one ...s	place to ...
 手前	てまえ	before oneself	in front of one
 手前	てめえ	you
 手取り	てとり	talented wrestler
