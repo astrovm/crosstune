@@ -6,19 +6,23 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
 
-/** A prepared destination URL, with the retry it still needs if a store was down. */
+/**
+ * A prepared destination URL, with the retry it still needs if a store was down. [olderMatcher] is the matcher's version
+ * that found it, when that's older than the one finding it now: it's looked up again, and opens until that's answered.
+ */
 internal data class PreparedLink(
     val url: String, val exact: Boolean, val matchingEnabled: Boolean, val retry: ExactMatcher.Retry? = null,
-    val staleMatcherVersion: Int? = null
+    val olderMatcher: Int? = null
 ) {
-    val lasting: Boolean get() = retry == null
-    val ready: Boolean get() = lasting && staleMatcherVersion == null
-    val currentMiss: Boolean get() = staleMatcherVersion == null && !exact && matchingEnabled
+    val lasting: Boolean get() = retry == null && olderMatcher == null
+
+    /**
+     * A search because the matcher looked and found nothing: not one an older matcher kept, which is looked up again and
+     * opens only when that lookup can't answer, as a search.
+     */
+    val missed: Boolean get() = !exact && matchingEnabled && olderMatcher == null
 
     fun canUseFor(exactMatch: Boolean): Boolean = if (lasting) matchingEnabled == exactMatch else exactMatch
-
-    fun keepDuring(lookup: ExactMatcher.Lookup?): Boolean =
-        staleMatcherVersion != null && (lookup?.match == ExactMatcher.Match.Failed || lookup?.match == ExactMatcher.Match.WaitingForNames)
 }
 
 internal data class HistoryEntry(
@@ -121,8 +125,7 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
                     .put("destinations", JSONObject().apply {
                         entry.destinationLinks.forEach { (key, prepared) ->
                             put(key, JSONObject().put("url", prepared.url).put("exact", prepared.exact)
-                                .put("matchingEnabled", prepared.matchingEnabled)
-                                .put("matcher", prepared.staleMatcherVersion ?: destinationMatchVersion(entry.link.type, key))
+                                .put("matchingEnabled", prepared.matchingEnabled).put("matcher", prepared.olderMatcher ?: destinationMatchVersion(entry.link.type, key))
                                 .putOpt("retry", prepared.retry?.toJson()))
                         }
                     })
@@ -169,30 +172,37 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val value = optJSONObject(key) ?: return@mapNotNull null
         val url = value.optString("url").ifBlank { return@mapNotNull null }
         val exact = value.optBoolean("exact")
+        // Old exact links are looked up again. So are an album's searches, as what the matcher missed for an album was
+        // once kept by its name alone; and a YouTube Music song an older matcher missed.
         val matchingEnabled = value.optBoolean("matchingEnabled")
-        val version = value.optInt("matcher", 1)
-        val current = destinationMatchVersion(type, key)
-        val upgradedSong = isYouTubeMusicSong(destinationService(key), type) && (exact || matchingEnabled)
-        // The preceding matcher's answer, including a miss, is still a fallback while the new lookup is offline.
-        val stale = version.takeIf { upgradedSong && it in MATCH_VERSION until current }
-        val mustMatchVersion = exact || isPrestoAlbumDestination(type, key) || upgradedSong
-        if (mustMatchVersion && version != current && stale == null) return@mapNotNull null
+        val youtubeMusicMiss = isYouTubeMusicSong(destinationService(key), type) && matchingEnabled
+        val checkVersion = exact || foundAsAlbum(type) || youtubeMusicMiss
+        val older = value.optInt("matcher", 1).takeIf { checkVersion && it != destinationMatchVersion(type, key) }
         val retry = value.optJSONObject("retry")?.let { ExactMatcher.Retry.fromJson(it) }
-        key to PreparedLink(url, exact, matchingEnabled, retry, stale)
+        key to PreparedLink(url, exact, matchingEnabled, retry, older)
     }.toMap()
 
+    /**
+     * The matcher's version what's found for an item of [type] is kept at, so what was found before a fix for it is found
+     * again. An album's, and a playlist's looked up as an album, on every service, from [FIRST_LINK_ALBUM_MATCH_VERSION].
+     */
     private fun destinationMatchVersion(type: ItemType, key: String): Int =
-        maxOf(matchVersion(destinationService(key), type), if (isPrestoAlbumDestination(type, key)) FIRST_PRESTO_ALBUM_MATCH_VERSION else MATCH_VERSION)
+        maxOf(matchVersion(destinationService(key), type), if (foundAsAlbum(type)) FIRST_LINK_ALBUM_MATCH_VERSION else MATCH_VERSION)
 
     private fun destinationService(key: String): MusicService? = MusicService.fromName(key.substringBefore(Destination.BUILD_SEPARATOR))
 
-    private fun isPrestoAlbumDestination(type: ItemType, key: String): Boolean =
-        type == ItemType.ALBUM && destinationService(key) == MusicService.PRESTO_MUSIC
+    /** An album, or a playlist, which is looked up as an album when its songs aren't known. */
+    private fun foundAsAlbum(type: ItemType): Boolean = type == ItemType.ALBUM || type == ItemType.PLAYLIST
 
     companion object {
         const val KEY_HISTORY = "history"
         private const val MAX_ENTRIES = 20
-        private const val FIRST_PRESTO_ALBUM_MATCH_VERSION = 12
+        /**
+         * Albums from 20, when answers were kept by the link they came from: before, one was kept by the album's name and
+         * artist alone, so a deluxe album Apple names like its standard one could have kept the standard one's (Issue #1457).
+         * It's past Presto's 12, when it could match albums.
+         */
+        internal const val FIRST_LINK_ALBUM_MATCH_VERSION = 20
     }
 }
 

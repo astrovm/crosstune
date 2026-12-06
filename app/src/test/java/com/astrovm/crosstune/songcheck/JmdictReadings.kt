@@ -4,17 +4,14 @@ import com.astrovm.crosstune.Readings
 import com.astrovm.crosstune.Script
 import com.astrovm.crosstune.TestUniDic
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import java.io.File
 
 /**
  * Makes the app's `jmdict-readings.txt`: of the words JMdict reads one way only, in `listed.txt`,
  * those Crosstune reads otherwise on their own, with IPADIC or with UniDic, so it can read them as
  * JMdict does. Not part of the unit tests: scripts/readingsaudit/readingsaudit.py `table` writes
- * `listed.txt` and runs it through Gradle's `songCheck` task.
+ * `listed.txt` and runs it through Gradle's `songCheck` task without starting Android.
  */
-@RunWith(RobolectricTestRunner::class)
 class JmdictReadings {
 
     @Test

@@ -61,6 +61,14 @@ internal object Takes {
     fun saysAnotherVersionBesidesLive(title: String): Boolean =
         SongNames.saysAnotherVersion(liveVersionNote.replace(title, ""), "", "", includeLive = false)
 
+    /**
+     * As [saysAnotherVersionBesidesLive], with live written in Japanese or Korean as live too: "偽の歌 (ライブ)" is no other
+     * version. Nor are the words that say how or where a live take was played: "(Live ver.)", "(En Vivo)", "[MTV Unplugged]",
+     * "(Live Session)", "(Live at Wembley, World Tour 2019)". A remix, cover, karaoke, instrumental or acoustic take still is.
+     */
+    fun saysAnotherVersionThanLive(title: String): Boolean =
+        SongNames.saysAnotherVersion(title, LIVE_PRESENTATION_WORDS, "", includeLive = false)
+
     /** Read only a disco note on a normalized copy. The matcher still needs the original title or album. */
     fun namesDisco(name: String): Boolean =
         tagsOf(Normalizer.normalize(name, Normalizer.Form.NFKC)).any { tag ->
@@ -151,6 +159,8 @@ internal object Takes {
         "THE FIRST TAKE", "Christmas Version", "クリスマスバージョン", "Ballad Version", "バラードバージョン"
     ).map(SongNames::normalize).toSet()
     private val LIVE_PAIRS = setOf("envivo", "aovivo")
+    /** How or where the live take was played is not another arrangement. */
+    private const val LIVE_PRESENTATION_WORDS = "ver unplugged mtv session sessions concert tour"
     private val OTHER_FIRST_WORDS = setOf(
         "karaoke", "instrumental", "inst", "acoustic", "unplugged", "demo", "cover", "piano", "guitar", "remix", "orgel", "musicbox",
         "ktv", "acapella", "acappella", "cappella", "short"

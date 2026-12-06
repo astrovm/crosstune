@@ -608,6 +608,10 @@ class MatcherCasesTest {
         assertEquals("song1", find(Case("disco asked", "song1", title = "Fake Song (Disco Version)", lengthMs = null, songs = songs)))
         val plain = Case("disco not asked", "song0", lengthMs = null, songs = listOf(row("Fake Song"), row("Fake Song", album = "Fake Album (Disco Version)")))
         assertEquals("song0", find(plain))
+        // Nor does one of the Japanese name with the link's in brackets, with no link length to allow it.
+        val catalogName = Case("disco by its catalog name", null, japan = japanese("偽の歌"),
+            songs = listOf(row("偽の歌 (Fake Song)", album = "Fake Album (Disco Version)")))
+        assertEquals(null, find(catalogName))
     }
 
     /** A live link opens the one live row of the song's name, not the studio row before it. */
@@ -615,13 +619,18 @@ class MatcherCasesTest {
     fun aLiveLinkOpensTheOneLiveRowOfTheSongsName() {
         val case = Case("live asked", "song1", title = "Fake Song (Live)", lengthMs = null, songs = listOf(row("Fake Song"), row("Fake Song", album = "Live at Budokan")))
         assertEquals("song1", find(case))
+        // So do rows named only in Japanese: the live one as long as the link, not the one of another length.
+        val abroad = Case("live asked abroad", null, title = "Fake Song (Live)", linkMs = 90_000, songs = listOf(
+            row("偽の歌", "Live at Budokan"), row("偽の歌", "Live in London", length = "4:00"), row("偽の歌")))
+        assertEquals("song0", find(abroad))
     }
 
-    /** A dash before the song's own name is the title, not a take: "Short Hair" is no short version. */
+    /** A dash before the song's own name is the title, not a take: "Short Hair" is no short version, "Cover Me" no cover. */
     @Test
     fun aVideoOfASongNamedLikeATakeIsStillTheSong() {
         val case = Case("short hair", "video0", title = "Short Hair", picked = 0, videos = listOf(video("Fake Band - Short Hair", channel = "Fan")))
         assertEquals("video0", find(case))
+        assertEquals("video0", find(case.copy(title = "Cover Me", lengthMs = null, videos = listOf(video("Fake Band - Cover Me", channel = "Fan")))))
         assertEquals(null, find(case.copy(title = "Fake Song", videos = listOf(video("Fake Song - Short Version", channel = "Fan")))))
     }
 
@@ -651,6 +660,21 @@ class MatcherCasesTest {
         assertEquals("the one by itself", "song0", find(pick.copy(lengthMs = 90_000, songs = twice.take(1))))
     }
 
+    /**
+     * Nor does it offer a row the link's edition rules out: a part the link doesn't name, a studio row for a live edition,
+     * or a live row where nothing says the song is live. A live edition's live row it offers.
+     */
+    @Test
+    fun thePickerOffersNoRowTheLinksEditionRulesOut() {
+        assertEquals("a part the link doesn't name", emptyList<String>(),
+            offered(Case("part", null, japan = japanese("偽の歌 Pt.2"), songs = listOf(row("偽の歌 Pt.2", length = "4:00")))))
+        val live = Case("live edition", null, lengthMs = 240_000, linkMs = 240_000, album = "Live at Budokan", editions = listOf("Fake Album" to 210_000))
+        assertEquals("a studio row for a live edition", emptyList<String>(), offered(live.copy(songs = listOf(row("偽の歌", length = "")))))
+        assertEquals("the live edition's live row", listOf("偽の歌 (ライブ)"), offered(live.copy(songs = listOf(row("偽の歌 (ライブ)", length = "")))))
+        val plain = Case("plain link", null, lengthMs = null, linkMs = 90_000)
+        assertEquals("a live row for a plain link", listOf("偽の歌"), offered(plain.copy(songs = listOf(row("偽の歌 (ライブ)"), row("偽の歌")))))
+    }
+
 
     /**
      * Of two rows of the song's Japanese name, the usual release beside a best-of carries the same studio take, so the first
@@ -665,12 +689,38 @@ class MatcherCasesTest {
         assertEquals("song1", find(editions))
     }
 
+    /** Two rows of the song's Japanese name nothing tells apart: the artist's own video of the song opens, not the first row. */
+    @Test
+    fun theArtistsVideoOpensBesideTwoRowsNothingTellsApart() {
+        val case = Case("best of beside the album", "video0", songs = listOf(row("偽の歌", "Best of Fake Band"), row("偽の歌")), videos = listOf(video("Fake Song")))
+        assertEquals("video0", find(case))
+    }
+
+    /** Apple's one edition tells a live album's row of the Japanese name from the studio one: by its album, or by its length. */
+    @Test
+    fun applesEditionTellsALiveAlbumsRowFromTheStudioOne() {
+        val live = Case("live album edition", "song0", album = "Live at Budokan", songs = listOf(row("偽の歌", "Live at Budokan"), row("偽の歌")))
+        assertEquals("song0", find(live))
+        val studio = Case("studio edition", "song1", lengthMs = 210_000, editions = listOf("Live at Budokan" to 240_000),
+            songs = listOf(row("偽の歌", "Live at Budokan", length = "3:30"), row("偽の歌", length = "3:30")))
+        assertEquals("song1", find(studio))
+    }
+
 
     /** Apple's album tells two rows of the song's Japanese name apart. */
     @Test
     fun applesAlbumTellsTwoRowsOfTheJapaneseNameApart() {
         val case = Case("album", "song1", japan = japanese("偽の歌"), songs = listOf(row("偽の歌", "Other Album"), row("偽の歌", "Fake Album")))
         assertEquals("song1", find(case))
+    }
+
+    /** Two Apple editions as long as the link: a row of the Japanese name that names neither is only offered, never opened. */
+    @Test
+    fun twoEditionsAsLongAsTheLinkLeaveARowOfTheJapaneseNameToThePicker() {
+        val case = Case("two editions", null, lengthMs = 210_000, linkMs = 210_000, editions = listOf("Another Album" to 210_000),
+            songs = listOf(row("偽の歌", length = "3:30")))
+        assertEquals(null, find(case))
+        assertEquals(listOf("偽の歌"), offered(case))
     }
 
     /** A row from a karaoke album is someone else's take: the picker doesn't offer it, unless the song's name says karaoke. */
@@ -769,6 +819,29 @@ class MatcherCasesTest {
         assertEquals(cases.map(Case::main), cases.map(::find))
     }
 
+    // A spelling with ø or ü that matches no known title isn't the song. Nor is a row's name with its credit left off, or
+    // with nothing left, when the song's title is only marks: those leave no letters to match. A row named by its credit
+    // alone, after a space YouTube Music leaves in, or after marks only, was the song of such a title, as its name cut down to
+    // nothing.
+    @Test
+    fun aLatinSpellingMustMatchAKnownTitle() {
+        val theme = " (tv anime \"Bjørk\" opening theme)"
+        val credits = listOf(" (with Bjørk)", theme, "♪ (with Bjørk)", "★ (with Bjørk)", "- (with Bjørk)", "♪$theme") +
+            // An edition tag after the marks is no name either.
+            listOf("♪ - Remastered (with Bjørk)", "♪ - 2011 Remaster (with Bjørk)")
+        val rows = listOf(row("Søng"), row("Søng(Mix)"), row("Søng (x) y)")) + credits.map { row(it) }
+        val cases = rows.map { Case("only marks", null, title = "♪♪♪", songs = listOf(it)) } +
+            Case("another title", null, songs = listOf(row("Other Søng")))
+        assertEquals(cases.map { null }, cases.map(::find))
+    }
+
+    // A Latin spelling is held to how the Japanese name reads only when it writes a long vowel with a macron, as ō or ū.
+    @Test
+    fun aLatinSpellingIsHeldToTheJapaneseReadingOnlyWithAMacron() {
+        val opens = listOf("Tōkyou", "Tøukyou").map { find(Case(it, null, title = "Tokyo", japan = japanese("東京"), songs = listOf(row(it)))) }
+        assertEquals(listOf("song0", null), opens)
+    }
+
     @Test
     fun anArtistsVideoCanNameTheSongInAnotherScript() {
         val search = Case(
@@ -822,6 +895,20 @@ class MatcherCasesTest {
         assertEquals(emptyList<String>(), wrong)
     }
 
+    // Live ver, Live ver. and Live Version at a title's end each say live, in any case. Another word before Version doesn't.
+    @Test
+    fun liveVerOrVersionAtTheEndSaysLive() {
+        val opens = listOf("Fake Song Live ver.", "Fake Song Live ver", "Fake Song Live Version", "Fake Song LIVE VER.", "Fake Song Studio Version").map { title ->
+            listOf(
+                find(Case(title, null, title = title, songs = listOf(row("偽の歌 (ライブ)"), row("偽の歌")))),
+                find(Case("$title plain first", null, title = title, songs = listOf(row("偽の歌"), row("偽の歌 (ライブ)")))),
+                find(Case("$title latin", null, title = title, songs = listOf(row("Fake Song (Live)"), row("Fake Song"), row(title))))
+            )
+        }
+        val live = listOf("song0", "song1", "song2")
+        assertEquals(listOf(live, live, live, live, listOf("song1", "song0", "song2")), opens)
+    }
+
     @Test
     fun thePickerCannotChooseALiveRecordingWhenSameNamedRowsAreAmbiguous() {
         val case = Case("ambiguous studio and live", null, album = "",
@@ -838,6 +925,20 @@ class MatcherCasesTest {
         }
     }
 
+    /** Apple has the song but gives no length: a first video of another edition still leaves the song's own video to open. */
+    @Test
+    fun aFirstVideoOfAnotherEditionLeavesTheSongsVideoWhereAppleGivesNoLength() {
+        val case = Case("no length at Apple", "video1", lengthMs = 0, videos = listOf(video("Fake Song (English Version)"), video("Fake Song")))
+        assertEquals("video1", find(case))
+    }
+
+    /** THE FIRST TAKE's video is the song only where the link names that take, in brackets or not. */
+    @Test
+    fun theFirstTakesVideoIsTheSongOnlyWhereTheLinkNamesIt() {
+        assertEquals("video0", find(Case("first take named", "video0", title = "Fake Song From THE FIRST TAKE", videos = listOf(video("Fake Song (From THE FIRST TAKE)")))))
+        assertEquals(null, find(Case("first take not named", null, videos = listOf(video("Fake Song (THE FIRST TAKE)")))))
+    }
+
     @Test
     fun anAmbiguousSongCannotFallThroughToAShortTeaser() {
         val case = Case("ambiguous songs and teaser", null, album = "",
@@ -852,6 +953,28 @@ class MatcherCasesTest {
             videos = listOf(video("Chijimu (Official Video)", "1:34", "偽バンド"), video("Kokoro", "1:32", "偽バンド")),
             chooses = { rows -> rows.indexOfFirst { it.startsWith("Kokoro |") }.takeIf { it >= 0 } })
         assertEquals("video1", find(case))
+    }
+
+    /**
+     * Where a row of the song's name runs another length, a video opens only as long as the link and named as the song,
+     * and the artist's own video named otherwise isn't offered. Another band's row says nothing about the song's length.
+     */
+    @Test
+    fun aRowOfAnotherLengthLeavesOnlyANamedVideoAsLongAsTheLink() {
+        val link = Case("row of another length", null, linkMs = 90_000)
+        assertEquals("no length", null, find(link.copy(songs = listOf(row("Fake Song", length = "4:00"), row("Fake Song (Live)")), videos = listOf(video("Fake Song", "")))))
+        assertEquals("named with the artist", "video0",
+            find(link.copy(songs = listOf(row("Fake Song", length = "4:00")), videos = listOf(video("Fake Band - Fake Song", channel = "Someone")))))
+        val live = Case("live edition", null, lengthMs = 240_000, linkMs = 240_000, album = "Live at Budokan", editions = listOf("Fake Album" to 210_000))
+        assertEquals("named otherwise", emptyList<String>(),
+            offered(live.copy(songs = listOf(row("偽の歌 Pt.2", length = "3:30")), videos = listOf(video("Something Else", "4:00")))))
+        assertEquals("another band's row", listOf("偽の歌"), offered(live.copy(
+            songs = listOf(row("偽の歌", artist = "Other Band", length = "3:30"), row("偽の歌", length = "4:00")), videos = listOf(video("偽の歌", "4:00")))))
+        // The Japanese name's row is as long as another edition: the artist's own video named before a tilde is offered, another's isn't.
+        val edition = Case("another edition's length", null, linkMs = 90_000, editions = listOf("Other Album" to 240_000), japan = japanese("偽の歌"),
+            songs = listOf(row("偽の歌", length = "4:00")))
+        assertEquals("own video", listOf("Fake Song～Something"), offered(edition.copy(videos = listOf(video("Fake Song～Something")))))
+        assertEquals("someone's video", emptyList<String>(), offered(edition.copy(videos = listOf(video("Fake Song～Something", channel = "Someone")))))
     }
 
     @Test
@@ -897,6 +1020,17 @@ class MatcherCasesTest {
         }
     }
 
+    // A picked video can name the part in one half of its title, and a picked song on its album.
+    @Test
+    fun aPickedPartCanBeNamedInAVideosHalfOrASongsAlbum() {
+        val title = "Fake Song, Pt. 2"
+        assertEquals(listOf("video0", "song0", "song0"), listOf(
+            find(Case("video half", null, title = title, videos = listOf(video("Other Band - Fake Song Pt. 2")), picked = 0)),
+            find(Case("album", null, title = title, songs = listOf(row("Fake Song", "Fake Song (Part 2)")), picked = 0)),
+            find(Case("album without brackets", null, title = title, songs = listOf(row("Fake Song", "Fake Song Pt. 2")), picked = 0))
+        ))
+    }
+
     @Test
     fun aTranslatedTitleCannotReplaceThePartsNumber() {
         assertEquals(null, find(Case(
@@ -916,6 +1050,102 @@ class MatcherCasesTest {
         )))
     }
 
+    /** Issue #1302: the first and the last Roman numeral, in either case, are a part's number; one run into the name isn't. */
+    @Test
+    fun everyRomanNumeralNamesItsPart() {
+        for ((number, numerals) in listOf("1" to listOf("Ⅰ", "ⅰ"), "12" to listOf("Ⅻ", "ⅻ"))) for (numeral in numerals) {
+            assertEquals(numeral, "song1", find(Case(
+                "part $number in Roman numerals", "song1", title = "Fake Song, Pt. $number", japan = japanese("偽の歌 Part $number"),
+                songs = listOf(row("偽の歌 Ⅲ"), row("偽の歌 $numeral"))
+            )))
+            assertEquals(numeral, "song0", find(Case(
+                "picked part $number", "song0", title = "Fake Song Pt.$number", songs = listOf(row("Fake Song Pt.$numeral")), picked = 0
+            )))
+        }
+        // Ⅼ is fifty, not a clock's numeral: no part's number.
+        for (numeral in listOf("Ⅼ", "ⅼ")) {
+            assertEquals(numeral, null, find(Case("part fifty", null, title = "Fake Song Pt.50", songs = listOf(row("Fake Song Pt.$numeral")), picked = 0)))
+        }
+        // In brackets it's the part too, but not a numeral that ends the name itself.
+        val part = Case("part two in brackets", "song1", title = "Fake Song, Pt. 2", japan = japanese("偽の歌 Part 2"))
+        assertEquals("bracket", "song1", find(part.copy(songs = listOf(row("偽の歌 Ⅲ"), row("偽の歌(Ⅱ)")))))
+        assertEquals("space and bracket", "song0", find(part.copy(songs = listOf(row("偽の歌 (Ⅱ)")))))
+        assertEquals("run in", null, find(part.copy(songs = listOf(row("偽の歌Ⅱ")))))
+    }
+
+    /** Issue #1302: a part's number may end in 0 or 9, and its label may follow the name after a mark instead of a space. */
+    @Test
+    fun aPartsNumberCanEndInAnyDigit() {
+        for ((number, numeral) in listOf("9" to "Ⅸ", "10" to "Ⅹ")) {
+            assertEquals(number, "song0", find(Case(
+                "picked part $number", "song0", title = "Fake Song Pt.$number", songs = listOf(row("Fake Song Pt.$numeral")), picked = 0
+            )))
+        }
+        assertEquals("label after a middle dot", "song1", find(Case(
+            "label after a middle dot", "song1", title = "Fake Song, Pt. 2", japan = japanese("偽の歌・Part 2"), songs = listOf(row("偽の歌 Ⅲ"), row("偽の歌 Ⅱ"))
+        )))
+        // A title cut off after the number, as a share's text can be: the colon isn't part of it.
+        assertEquals("colon after the number", "song0", find(Case(
+            "colon after the number", "song0", title = "Fake Song Pt.2:", songs = listOf(row("Fake Song Pt.2")), picked = 0
+        )))
+    }
+
+    // A length column that can't be read says nothing, so it is no reason to pass a row over for one that is far off.
+    @Test
+    fun aRowWhoseLengthCannotBeReadBeatsOneFarOff() {
+        assertEquals("song1", find(Case("unread length", null, songs = listOf(row("Fake Song", length = "4:00"), row("Fake Song", length = "x:30")))))
+    }
+
+    // A title that names its part is explicit, so the link's length is no reason to open a live take of it, as it is
+    // for a plain title. With Apple's take 30 s off the link, neither row is sure.
+    @Test
+    fun theLinksLengthPicksNoLiveTakeOfANamedPart() {
+        val opens = listOf("Fake Song", "Fake Song Pt. 2").map { title ->
+            find(Case(title, null, title = title, lengthMs = 210_000, linkMs = 240_000,
+                songs = listOf(row(title, length = "3:30"), row("$title (Live)", "Live at Budokan", length = "4:00"))))
+        }
+        assertEquals(listOf("song1", null), opens)
+    }
+
+    // The link's length names one of Apple's editions when it has two. One Apple lists without a length, here a live
+    // album's, is still the other: the studio edition, as long as the link, names the studio row, timed or not. With the
+    // studio edition alone, the live row isn't the song.
+    @Test
+    fun anEditionWithoutALengthIsStillAnotherEdition() {
+        val rows = listOf(row("偽の歌 (ライブ)", length = "3:30"), row("偽の歌", length = "3:30"))
+        val opens = listOf(listOf("Live at Budokan" to 0L), listOf("Live at Budokan" to 240_000L), emptyList()).map { editions ->
+            find(Case("live edition $editions", null, lengthMs = 210_000, linkMs = 210_000, editions = editions, songs = rows))
+        }
+        assertEquals(listOf("song1", "song1", "song1"), opens)
+    }
+
+    /** A row with no length opens for the linked edition only where its take fits it: live for a live one, studio for a studio one. */
+    @Test
+    fun aRowWithNoLengthOpensOnlyForTheEditionItsTakeFits() {
+        val rows = listOf(row("Fake Song", "Live at Budokan", length = ""), row("Fake Song", length = ""))
+        val live = Case("live edition", "song0", lengthMs = 240_000, linkMs = 240_000, album = "Live at Budokan", editions = listOf("Fake Album" to 210_000), songs = rows)
+        assertEquals("song0", find(live))
+        val studio = Case("studio edition", "song1", lengthMs = 210_000, linkMs = 210_000, editions = listOf("Live at Budokan" to 240_000), songs = rows)
+        assertEquals("song1", find(studio))
+        val kanji = studio.copy(japan = japanese("偽の歌"), songs = listOf(row("偽の歌", "Live at Budokan", length = ""), row("偽の歌", length = "4:00")))
+        assertEquals(null, find(kanji))
+    }
+
+    // A title that is only its part, as Part 2, has no name to hold the row's part to.
+    @Test
+    fun aPartWithNoNameIsNoPartToPick() {
+        assertEquals(null, find(Case("part alone", null, title = "Part 2", songs = listOf(row("Pt. 2")), picked = 0)))
+    }
+
+    // Apple's take is 1:30. A row named only in another script is the song up to 3 s off it.
+    @Test
+    fun aRowOnlyInAnotherScriptIsTheSongUpToThreeSecondsOff() {
+        val lengths = listOf("1:33" to "song0", "1:34" to null, "1:27" to "song0", "1:26" to null)
+        assertEquals(lengths.map { it.second }, lengths.map { (length) ->
+            find(Case("another script $length", null, songs = listOf(row("偽の歌", length = length))))
+        })
+    }
+
     @Test
     fun discoNotesOnSongsAlbumsAndVideosNeedLinkEvidenceInEveryPickerMode() {
         val title = "Fake Song (DISCOバージョン)"
@@ -931,6 +1161,14 @@ class MatcherCasesTest {
                 assertEquals(case.what, case.main, find(case.copy(linkMs = 447_000, picked = picked)))
             }
         }
+    }
+
+    // A song's album is read for a disco note even when the row runs as long as Apple's take. Only a video's second
+    // column, its views, isn't an album.
+    @Test
+    fun thePickerReadsADiscoNoteOnASongsAlbumAtAnyLength() {
+        val rows = listOf(listOf(row("Fake Song", "Album (Disco Ver.)")), listOf(row("偽の歌", "Album (Disco Ver.)")))
+        assertEquals(listOf(null, null), rows.map { find(Case("album note", null, songs = it, picked = 0)) })
     }
 
     @Test
@@ -1011,6 +1249,56 @@ class MatcherCasesTest {
         ))))
     }
 
+    // A plain title's studio row up to 8 s off the 4:00 link is still the song; past that, the live take as long as the
+    // link is.
+    @Test
+    fun aPlainTitlesStudioRowStaysTheSongUpToEightSecondsOffTheLink() {
+        val studio = listOf("4:08" to "song0", "4:09" to "song1", "3:52" to "song0", "3:51" to "song1")
+        assertEquals(studio.map { it.second }, studio.map { (length) ->
+            find(Case("studio $length", null, lengthMs = null, linkMs = 240_000, songs = listOf(
+                row("Fake Song", length = length), row("Fake Song (Live)", "Live at Budokan", length = "4:00")
+            )))
+        })
+    }
+
+    // Rows of the same name in Japan's script, one on a live album and one on a compilation named "Live Best": a plain
+    // title is the compilation's studio row, in either order, and a live title or a link from the live album the live row.
+    @Test
+    fun aStudioRowBesideALiveRowOfTheSameNameIsAPlainTitlesSong() {
+        val live = "Live at Budokan"
+        val orders = listOf(listOf(row("偽の歌", live), row("偽の歌", "Live Best")), listOf(row("偽の歌", "Live Best"), row("偽の歌", live)))
+        val opens = orders.map { songs -> listOf(
+            find(Case("plain", null, songs = songs, japan = japanese("偽の歌"))),
+            find(Case("subtitled", null, title = "Fake Song (Piano Man)", songs = songs, japan = japanese("偽の歌"))),
+            find(Case("live title", null, title = "Fake Song (Live)", songs = songs, japan = japanese("偽の歌"))),
+            find(Case("live album", null, album = live, songs = songs, japan = japanese("偽の歌")))
+        ) }
+        assertEquals(listOf(listOf("song1", "song1", "song0", "song0"), listOf("song0", "song0", "song1", "song1")), opens)
+    }
+
+    // Apple's song is the studio take, as long as the link, and has a live edition on "Live at Budokan". The row it names
+    // is that live album's, so the other row of its name, as long as the link, opens instead: when its notes can be read.
+    @Test
+    fun anotherRowOfTheSongsNameOpensAtTheLinksLengthOnlyWhenItsNotesCanBeRead() {
+        val opens = listOf("偽の歌 (Mono)", "偽の歌 (Live]", "偽の歌 (Mono)\u0085\u001F (Live)").map { other ->
+            find(Case(other, null, lengthMs = 210_000, linkMs = 210_000, editions = listOf("Live at Budokan" to 240_000), japan = japanese("偽の歌"),
+                songs = listOf(row("偽の歌", "Live at Budokan", length = "4:00"), row(other, length = "3:30"))))
+        }
+        assertEquals(listOf("song1", null, null), opens)
+    }
+
+    // Apple's song is the live take on "Live at Budokan", as long as the link, with a studio edition. The other row of the
+    // song's name, at the live length, doesn't open when its notes say studio or can't be read, for a plain or a live title.
+    @Test
+    fun aRowAtTheLiveEditionsLengthOpensOnlyWhenItsNotesSayLive() {
+        val live = Case("", null, lengthMs = 240_000, linkMs = 240_000, album = "Live at Budokan", editions = listOf("Fake Album" to 210_000),
+            japan = japanese("偽の歌"))
+        fun opens(other: String, title: String = "Fake Song") =
+            find(live.copy(what = other, title = title, songs = listOf(row("偽の歌", length = "3:30"), row(other, length = "4:00"))))
+        assertEquals(listOf(null, null, null),
+            listOf(opens("偽の歌 (Mono)"), opens("偽の歌 (Mono)\u0085\u001F (2012 Remaster)"), opens("偽の歌 (Mono)", title = "Fake Song (Live)")))
+    }
+
     @Test
     fun takeNotesKeepTheRemasterAndRejectARemixAfterAGuestCredit() {
         val remaster = Case("studio remaster", "song1", lengthMs = 240_000, linkMs = 210_000, album = "Live at Budokan",
@@ -1021,6 +1309,39 @@ class MatcherCasesTest {
             row("Fake Song", length = "3:30"), row("Fake Song ft. Guest - Remix - Live Version", "Live at Budokan", length = "4:00")
         ))
         assertEquals(listOf("song1", "song0"), listOf(find(remaster), find(guest)))
+    }
+
+    // The link is as long as the second row, a take of the same title: it opens when its notes say live, on a live
+    // album, or say nothing on a studio one. A dash only parts notes with a space on each side, and a word after the
+    // notes, as after a line break, is no note.
+    @Test
+    fun eachNoteOfALinkedTakeIsReadOnItsOwn() {
+        fun opens(take: String, album: String) = find(Case("take $take", null, linkMs = 240_000, songs = listOf(
+            row("Fake Song", length = "3:30"), row(take, album, length = "4:00")
+        )))
+        val live = "Live at Budokan"
+        val studio = "Fake Album"
+        val takes = listOf(
+            Triple("Fake Song (2012 Remaster)(Live)", live, "song1"),
+            Triple("Fake Song (2012 Remaster)(Live)", studio, "song0"),
+            Triple("Fake Song - Live- 2012 Remaster - Mono", live, "song0"),
+            Triple("Fake Song - Live -2012 Remaster - Mono", live, "song0"),
+            Triple("Fake Song - Live - 2012 Remaster - Mono", live, "song1"),
+            Triple("Fake Song (Mono) - Live", live, "song1"),
+            Triple("Fake Song (Mono)", studio, "song1"),
+            Triple("Fake Song (2012 Remaster)", studio, "song1"),
+            Triple("Fake Song (Remastered 2012) - Live", live, "song1"),
+            Triple("Fake Song (Remaster Live) - Live", live, null),
+            Triple("Fake Song\n- Live (Mono)", live, "song1"),
+            Triple("Fake Song\n- Live (Mono) Tour", live, "song0"),
+            // A guest's name may have a dash in it, glued on one side; one with a space on each side parts notes.
+            Triple("Fake Song - Live (feat. Guest- Two)", live, "song1"),
+            Triple("Fake Song - Live (feat. Guest -Two)", live, "song1"),
+            Triple("Fake Song - Live (feat. Guest - Two)", live, null),
+            // A line break at the very end, that trimming leaves, is no note.
+            Triple("Fake Song (Live)\u0085", live, "song1")
+        )
+        assertEquals(takes.map { it.third }, takes.map { (take, album) -> opens(take, album) })
     }
 
     @Test
@@ -1463,6 +1784,13 @@ class MatcherCasesTest {
     }
 
     private fun find(case: Case): String? = found(case).id
+
+    /** The rows ChatGPT is offered for [case], by name, when it picks none; none when it isn't asked. */
+    private fun offered(case: Case): List<String> {
+        val shown = mutableListOf<String>()
+        find(case.copy(chooses = { rows -> rows.filter(String::isNotEmpty).mapTo(shown) { it.substringBefore(" |") }; null }))
+        return shown
+    }
 
     /**
      * [case] as the link alone tells it, signed out: its length, the song's or Deezer's where it says none, and no
