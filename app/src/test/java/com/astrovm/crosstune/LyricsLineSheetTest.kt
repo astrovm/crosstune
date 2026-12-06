@@ -370,6 +370,27 @@ class LyricsLineSheetTest {
     }
 
     @Test
+    fun onATvTheRemoteStaysOnAWordWhenAnotherWordsReadingChanges() {
+        outOfTouchMode {
+            val night = Ruby("Night", "nait")
+            val first = LineReading(listOf(night, Ruby(" "), Ruby("sky", "skai")), "nait skai", "nait skai")
+            open(base(Learning(readings = true, lines = listOf(first)), signedIn = true).copy(phone = Phone.TV))
+            val word = hasAnyAncestor(study) and SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus)
+            fun words() = compose.onAllNodes(word, useUnmergedTree = true)
+            compose.waitUntil(5_000) { words().fetchSemanticsNodes().size == 2 }
+            words().onFirst().performSemanticsAction(SemanticsActions.RequestFocus)
+            words().onFirst().assertIsFocused()
+            // The reading over the second word changes. The first word's link is still there.
+            val corrected = LineReading(listOf(night, Ruby(" "), Ruby("sky", "skaɪ")), "nait skaɪ", "nait skaɪ")
+            state = state.copy(learning = state.learning.copy(lines = listOf(corrected)))
+            compose.onNode(hasText("skaɪ") and hasAnyAncestor(study)).assertExists()
+            words().assertCountEquals(2)
+            words().onFirst().assertIsFocused()
+            compose.onNode(hasText("Explain this line") and hasClickAction()).assertIsNotFocused()
+        }
+    }
+
+    @Test
     fun onATvTheRemoteOnAToolStaysThereWhenTheLinesReadingsCome() {
         outOfTouchMode {
             open(base(Learning(readings = true), signedIn = true).copy(phone = Phone.TV))

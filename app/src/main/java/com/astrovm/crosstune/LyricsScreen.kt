@@ -96,6 +96,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.animation.AnimatedContent
@@ -2479,13 +2480,18 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
     val saved = state.savedLines.any { it.text == text && it.title == state.lyricsFor?.title && it.artist == state.lyricsFor.artist }
     // The line's readings over it, when there are any to show.
     val parts = reading?.parts?.takeIf { parts -> parts.any { it.reading != null } }
-    // On a TV, the remote on one of the line's words loses it when the words go: as the line is written again in its
-    // own script, or its readings over it come or change. Then it goes to the line's first tool, just under the line,
-    // rather than anywhere on the screen. It stays there when the new words come, so it never jumps twice.
+    // On a TV, a word link that goes away should leave the remote on the line's first tool. If the link stays,
+    // as when the reading over another word changes, the remote stays where it is.
     var onAWord by remember { mutableStateOf(false) }
     val tools = remember { FocusRequester() }
-    val lostTheRemote = remember(words, parts) { state.phone == Phone.TV && onAWord }
-    LaunchedEffect(words, parts) { if (lostTheRemote) tools.requestFocus() }
+    val wasOnAWord = remember(words, parts) { state.phone == Phone.TV && onAWord }
+    val hasWords = words.isNotEmpty()
+    LaunchedEffect(words, parts) {
+        if (!wasOnAWord) return@LaunchedEffect
+        // A rewrite leaves no links until its new words are read. Otherwise let the links lay out before checking focus.
+        if (hasWords) withFrameNanos { }
+        if (!hasWords || !onAWord) tools.requestFocus()
+    }
     // Open all the way, so one back closes it rather than lowering it halfway first.
     ScreenSheet(onDismiss) {
         // Scrolled, so a long explanation is read to its end.
