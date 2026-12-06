@@ -215,7 +215,7 @@ internal object Readings {
             val rest = last?.takeIf { startsPhrase(lastIndex) }?.let { afterWhichOne(it.surface, piece.surface) }
             when {
                 // Take かど as the corner when the words around it point to one.
-                rest == "も" && last.surface == "ど" && getOrNull(lastIndex - 1)?.surface == "か" &&
+                (rest == "も" || rest == "か") && last.surface == "ど" && getOrNull(lastIndex - 1)?.surface == "か" &&
                     cornerFollows(lastIndex - 2, pieces.subList(at + 1, pieces.size)) -> {
                     set(lastIndex - 1, Piece("かど", "かど", "名詞", "一般", end = last.end, reader = Reader.RULES))
                     removeAt(lastIndex)
@@ -232,7 +232,10 @@ internal object Readings {
         }
     }
 
-    /** Whether the piece at [at] points to the corner. IPADIC can tag あの as a filler and a noun's の as another noun. */
+    /**
+     * Whether the word at [at], before か, and the words [after] いつも or いつか point to a corner.
+     * IPADIC can tag あの as a filler and a noun's の as another noun.
+     */
     private fun List<Piece>.cornerFollows(at: Int, after: List<Piece>): Boolean {
         val before = get(at)
         if (before.kind == "連体詞" || before.surface == "あの") return true
@@ -241,20 +244,26 @@ internal object Readings {
     }
 
     /**
-     * 君のか can be "is it yours?" as well as the start of "your corner". A question word or a verb of asking or
-     * knowing points to the question. So does a pronoun unless the next verb is "turn", as in 君のかどいつも曲がる.
+     * 君のか can be "is it yours?" as well as the start of "your corner". The first verb or adjective in the
+     * clause is the clue, even after an adverb or a comma. Turning points to a corner, even with a question
+     * word before の. Otherwise a question word, a pronoun, or a verb like "ask" points to the question.
      */
     private fun cornerAfterOwner(owner: Piece, after: List<Piece>): Boolean {
-        val verb = after.firstOrNull { it.surface.isNotBlank() }?.takeIf { it.kind == "動詞" }?.base
+        val predicate = after.asSequence()
+            .takeWhile { piece -> piece.surface.none { it in "。．.！？!?" || isLineBreak(it) } }
+            .firstOrNull { it.kind in INFLECTED }?.base
         return when {
+            predicate in CORNER_TURNS -> true
             owner.surface in QUESTION_WORDS -> false
-            verb in CORNER_TURNS -> true
-            else -> owner.subkind != "代名詞" && verb !in QUESTION_PREDICATES
+            else -> owner.subkind != "代名詞" && predicate !in QUESTION_PREDICATES
         }
     }
 
-    private val CORNER_TURNS = setOf("曲がる", "まがる", "曲る")
-    private val QUESTION_PREDICATES = setOf("聞く", "訊く", "きく", "尋ねる", "たずねる", "問う", "知る", "しる", "分かる", "わかる", "解る", "判る")
+    private val CORNER_TURNS = setOf("曲がる", "まがる", "曲る", "回る", "まわる")
+    private val QUESTION_PREDICATES = setOf(
+        "聞く", "訊く", "きく", "尋ねる", "訊ねる", "たずねる", "問う", "知る", "しる", "分かる", "わかる", "解る", "判る",
+        "確かめる", "疑う", "迷う", "調べる"
+    )
 
     /** What [surface] adds to どいつ after [last], どい or ど, when its start finishes the word: つら gives ら. Null when it doesn't. */
     private fun afterWhichOne(last: String, surface: String): String? {

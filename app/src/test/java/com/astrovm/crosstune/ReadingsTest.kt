@@ -716,9 +716,62 @@ class ReadingsTest {
         // A question verb also works after a noun other than a pronoun, and a pronoun can stand without one.
         "兄のかどいつも聞く" to ("ani no ka doitsu mo kiku" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|聞く=聞く"),
         "これは君のかどいつも笑う" to ("kore wa kimi no ka doitsu mo warau" to "これ=これ|は=は|君=君|の=の|か=か|どいつ=どいつ|も=も|笑う=笑う"),
-        "誰のかどいつも曲がる" to ("dare no ka doitsu mo magaru" to "誰=誰|の=の|か=か|どいつ=どいつ|も=も|曲がる=曲がる"),
         "君のかどいつも" to ("kimi no ka doitsu mo" to "君=君|の=の|か=か|どいつ=どいつ|も=も"),
+        "お前のかどいつも痛い" to ("omae no ka doitsu mo itai" to "お前=お前|の=の|か=か|どいつ=どいつ|も=も|痛い=痛い"),
         "するのかどうか" to ("suru no ka doo ka" to "する=する|の=の|か=か|どう=どう|か=か")
+    ))
+
+    @Test
+    fun aCornerKeepsItsukaAsOneWord() = assertReadsInBothModes(listOf(
+        "このかどいつか曲がる" to ("kono kado itsuka magaru" to "この=この|かど=かど|いつか=いつか|曲がる=曲がる"),
+        "駅のかどいつか曲がる" to ("eki no kado itsuka magaru" to "駅=駅|の=の|かど=かど|いつか=いつか|曲がる=曲がる"),
+        "あのかどいつか" to ("ano kado itsuka" to "あの=あの|かど=かど|いつか=いつか")
+    ))
+
+    @Test
+    fun timeWordsDoNotTakeDoFromTheWordBefore() = assertReadsInBothModes(listOf(
+        "夢などいつか消える" to ("yume nado itsuka kieru" to "夢=夢|など=など|いつか=いつか|消える=消える"),
+        "君などいつも笑う" to ("kimi nado itsumo warau" to "君=君|など=など|いつも=いつも|笑う=笑う"),
+        "なんどいつも" to ("nando itsumo" to "なんど=なんど|いつも=いつも")
+    ))
+
+    @Test
+    fun aCornerClueCanFollowAnAdverbOrParticlePhrase() = assertReadsInBothModes(listOf(
+        "君のかどいつも右に曲がる" to ("kimi no kado itsumo migi ni magaru" to "君=君|の=の|かど=かど|いつも=いつも|右=右|に=に|曲がる=曲がる"),
+        "君のかどいつもすぐ曲がる" to ("kimi no kado itsumo sugu magaru" to "君=君|の=の|かど=かど|いつも=いつも|すぐ=すぐ|曲がる=曲がる"),
+        "兄のかどいつもすぐ聞く" to ("ani no ka doitsu mo sugu kiku" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|すぐ=すぐ|聞く=聞く"),
+        // 痛い is the first clue. A verb later in the same line does not replace it.
+        "お前のかどいつも痛くて曲がる" to ("omae no ka doitsu mo itakute magaru" to
+            "お前=お前|の=の|か=か|どいつ=どいつ|も=も|痛くて=痛い|曲がる=曲がる")
+    ))
+
+    @Test
+    fun cornerCluesCrossACommaButNotASentenceEnd() = assertReadsInBothModes(listOf(
+        "君のかどいつも、曲がる" to ("kimi no kado itsumo、 magaru" to "君=君|の=の|かど=かど|いつも=いつも|曲がる=曲がる"),
+        "兄のかどいつも、聞く" to ("ani no ka doitsu mo、 kiku" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|聞く=聞く"),
+        "君のかどいつも。曲がる" to ("kimi no ka doitsu mo。 magaru" to "君=君|の=の|か=か|どいつ=どいつ|も=も|曲がる=曲がる"),
+        "君のかどいつも\n曲がる" to ("kimi no ka doitsu mo magaru" to "君=君|の=の|か=か|どいつ=どいつ|も=も|曲がる=曲がる"),
+        "兄のかどいつも。聞く" to ("ani no kado itsumo。 kiku" to "兄=兄|の=の|かど=かど|いつも=いつも|聞く=聞く")
+    ))
+
+    @Test
+    fun askingCheckingOrDoubtingKeepsTheQuestionParticle() = assertReadsInBothModes(listOf(
+        "兄のかどいつも訊ねる" to ("ani no ka doitsu mo tazuneru" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|訊ねる=訊ねる"),
+        "兄のかどいつも確かめる" to ("ani no ka doitsu mo tashikameru" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|確かめる=確かめる"),
+        "本当のかどいつも疑う" to ("hontoo no ka doitsu mo utagau" to "本当=本当|の=の|か=か|どいつ=どいつ|も=も|疑う=疑う"),
+        "兄のかどいつも迷う" to ("ani no ka doitsu mo mayou" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|迷う=迷う"),
+        "兄のかどいつも調べる" to ("ani no ka doitsu mo shiraberu" to "兄=兄|の=の|か=か|どいつ=どいつ|も=も|調べる=調べる")
+    ))
+
+    @Test
+    fun aTurningVerbPointsToTheCornerEvenAfterAQuestionWord() = assertReadsInBothModes(listOf(
+        // The question is whose or which corner they turn at, not which one of them is doing it.
+        "誰のかどいつも曲がる" to ("dare no kado itsumo magaru" to "誰=誰|の=の|かど=かど|いつも=いつも|曲がる=曲がる"),
+        "どこのかどいつも曲がる" to ("doko no kado itsumo magaru" to "どこ=どこ|の=の|かど=かど|いつも=いつも|曲がる=曲がる"),
+        "何のかどいつも曲がる" to ("nan no kado itsumo magaru" to "何=何|の=の|かど=かど|いつも=いつも|曲がる=曲がる"),
+        "誰のかどいつも曲がった" to ("dare no kado itsumo magatta" to "誰=誰|の=の|かど=かど|いつも=いつも|曲がった=曲がる"),
+        "君のかどいつも回る" to ("kimi no kado itsumo mawaru" to "君=君|の=の|かど=かど|いつも=いつも|回る=回る"),
+        "君のかどいつもまわる" to ("kimi no kado itsumo mawaru" to "君=君|の=の|かど=かど|いつも=いつも|まわる=まわる")
     ))
 
     @Test
