@@ -46,6 +46,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -57,6 +58,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -270,15 +272,20 @@ internal class FixBarPlace(playing: Boolean, private val scroll: ScrollState) {
     var inPage by mutableStateOf(false)
         private set
 
+    /** Whether the bar has its place yet. Until then it's pinned to be measured, but neither drawn nor read out. */
+    var placed by mutableStateOf(false)
+        private set
+
     /** How tall the bar is, wherever it is, as [bar] says. */
     var height by mutableIntStateOf(0)
+        private set
 
-    /** How tall the page is between the bars, as [page] says. */
+    /** How tall the page is under the top bar, whatever's at the bottom, as [page] says. */
     var room by mutableIntStateOf(0)
         private set
 
-    /** Whether the bar was in the page when its [room] was measured, which is a frame after it moves. */
-    var roomInPage by mutableStateOf(false)
+    /** How tall the bar of what's playing is, with the navigation bar under it, as [playingBar] says. */
+    var playingHeight by mutableIntStateOf(0)
         private set
 
     /** Whether the bar of what's playing is in sight, which the bar waits on to settle before it moves. */
@@ -291,12 +298,15 @@ internal class FixBarPlace(playing: Boolean, private val scroll: ScrollState) {
     /** Set as the bar moves with the remote on it, until its new place has the remote. */
     private var carrying = false
 
-    /** How far the page scrolls as the bar moves, so what's in sight stays still, until the move is composed. */
-    private var shift = 0f
+    /** Whether the page had the bar as it was last composed. */
+    private var pageHadIt = false
 
     private val focus = FocusRequester()
 
     val bar: Modifier = Modifier.onSizeChanged { height = it.height }.onFocusChanged { focused = it.hasFocus }.focusRequester(focus)
+
+    /** Pinned at the bottom, once it's known to stay there. */
+    val pinnedBar: Modifier get() = if (placed) bar else Modifier.alpha(0f).clearAndSetSemantics {}.then(bar)
 
     /** In the page, out over its gutters, so it's as wide as pinned, and so as tall. */
     val inPageBar: Modifier = Modifier.layout { measurable, constraints ->
@@ -306,26 +316,26 @@ internal class FixBarPlace(playing: Boolean, private val scroll: ScrollState) {
         layout(constraints.maxWidth, placeable.height) { placeable.place(-gutter, 0) }
     }.then(bar)
 
-    val page: Modifier = Modifier.onSizeChanged {
-        room = it.height
-        roomInPage = inPage
-    }
+    val page: Modifier = Modifier.onSizeChanged { room = it.height }
 
-    /**
-     * Puts the bar in the page or at the bottom, and the remote with it if it's on it, so it never lands just anywhere.
-     * Once the page is scrolled, the bar comes or goes above what's in sight, so the page scrolls with it to keep that still.
-     */
+    val playingBar: Modifier = Modifier.onSizeChanged { playingHeight = it.height }
+
+    /** Puts the bar in the page or at the bottom, and the remote with it if it's on it, so it never lands just anywhere. */
     fun move(toPage: Boolean) {
+        placed = true
         if (toPage == inPage) return
         carrying = focused
         inPage = toPage
-        if (scroll.value > 0) shift = if (toPage) height.toFloat() else -height.toFloat()
     }
 
-    /** Scrolls the page as far as the bar moved, as the move is composed, so both are laid out in the same frame. */
-    fun scrollWithMove() {
-        scroll.dispatchRawDelta(shift)
-        shift = 0f
+    /**
+     * As the page gets the bar or loses it, by a move or the last fix, it comes or goes above what's in sight once the
+     * page is scrolled. So the page scrolls by as much, as that's composed, to keep what's in sight still in the same frame.
+     */
+    fun keepInSight(shown: Boolean) {
+        val has = shown && inPage
+        if (has != pageHadIt && scroll.value > 0) scroll.dispatchRawDelta(if (has) height.toFloat() else -height.toFloat())
+        pageHadIt = has
     }
 
     /** Once the bar is in its new place, gives it the remote it had. */
@@ -337,17 +347,14 @@ internal class FixBarPlace(playing: Boolean, private val scroll: ScrollState) {
 }
 
 /**
- * Whether the bar goes in the page: pinned at the bottom, it would leave the [page] under a third of the [window],
- * and the page has room for all of it. While it's [inPage], the page has the room it would take: its [bar] height,
- * and the navigation bar [under] it when nothing's playing. It's as tall in both places, so the two agree and it
- * never goes back and forth. Pinned, a page with no room at all may have less than none, so it stays where it can
- * be tapped. Null until the bar is laid out, which can be after the first frame: it waits, rather than move.
+ * Whether the bar goes in the page: pinned at the bottom, it would leave the page under a third of the [window], and the
+ * page has room for all of it. [room] is the page's without the bar, under the top bar and over what's playing. Pinned,
+ * the bar takes its [bar] height from it, and the navigation bar [under] it when nothing's playing. None of it depends
+ * on where the bar is, so it never goes back and forth, and it's known on the first frame the bar is laid out.
+ * Null until then: it waits, rather than move.
  */
-internal fun fixBarInPage(page: Int, window: Int, bar: Int, under: Int, inPage: Boolean): Boolean? = when {
-    bar == 0 -> null
-    inPage -> page >= bar && (page - bar - under) * 3 < window
-    else -> page > 0 && page * 3 < window
-}
+internal fun fixBarInPage(room: Int, window: Int, bar: Int, under: Int): Boolean? =
+    if (bar == 0) null else room >= bar && (room - bar - under) * 3 < window
 
 /**
  * The place of the bar of things to fix, which is [shown] while there's something to fix, over the bar of what's
@@ -361,11 +368,11 @@ internal fun rememberFixBarPlace(shown: Boolean, playing: Boolean, scroll: Scrol
     val under = if (playing) 0 else WindowInsets.navigationBars.getBottom(LocalDensity.current)
     LaunchedEffect(place, window, under) {
         // While what's playing comes or goes, the page's room is neither one nor the other, so it waits for it to settle.
-        snapshotFlow { if (place.playing.isIdle) fixBarInPage(place.room, window, place.height, under, place.roomInPage) else null }
+        snapshotFlow { if (place.playing.isIdle) fixBarInPage(place.room - place.playingHeight, window, place.height, under) else null }
             .filterNotNull()
             .collect(place::move)
     }
-    SideEffect { place.scrollWithMove() }
+    SideEffect { place.keepInSight(shown) }
     // After the move is drawn, so the bar the remote was on is gone and the one it goes to is there.
     LaunchedEffect(place, place.inPage) { place.carryFocus() }
     val leaving = !shown && place.focused

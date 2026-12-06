@@ -161,6 +161,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
@@ -697,6 +698,17 @@ private fun appLabel(packageName: String): String? {
     return remember(packageName) { runCatching { packageManager.getApplicationInfo(packageName, 0).loadLabel(packageManager).toString() }.getOrNull() }
 }
 
+/**
+ * The [bottom] of [all], or all of it but the bottom. Read as it's laid out, as [all] is: a scaffold's changes with its
+ * bars as they're laid out, so read as the page is composed, it would be a frame behind them.
+ */
+private class Sides(private val all: PaddingValues, private val bottom: Boolean) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection) = if (bottom) 0.dp else all.calculateLeftPadding(layoutDirection)
+    override fun calculateTopPadding() = if (bottom) 0.dp else all.calculateTopPadding()
+    override fun calculateRightPadding(layoutDirection: LayoutDirection) = if (bottom) 0.dp else all.calculateRightPadding(layoutDirection)
+    override fun calculateBottomPadding() = if (bottom) all.calculateBottomPadding() else 0.dp
+}
+
 /** The room under a page's last row, [full] where the page [shown] at once has room for it, less where it hasn't. */
 internal fun endRoom(full: Int, shown: Int): Int = (shown - 2 * full).coerceIn(0, full)
 
@@ -715,7 +727,7 @@ internal fun Page(
     floatingActionButton: @Composable () -> Unit = {},
     /** Pass the step's scroll state so each setup step starts at the top. */
     scrollState: ScrollState = rememberScrollState(),
-    /** Told the room the page has between its bars, keyboard or not. */
+    /** Told the room the page has under its top bar, whatever's at the bottom, keyboard or not. */
     room: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
@@ -812,8 +824,9 @@ private fun PageFrame(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(Sides(innerPadding, bottom = false))
                 .then(room)
+                .padding(Sides(innerPadding, bottom = true))
                 .consumeWindowInsets(innerPadding)
                 .imePadding(),
             contentAlignment = Alignment.TopCenter
@@ -886,16 +899,18 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
                 // Moved into the page, it goes from here at once rather than fade out, so it's never in both places.
                 if (!fixBarInPage) {
                     AnimatedVisibility(visible = toFix > 0, enter = Motion.appear, exit = Motion.disappear) {
-                        FixBar(toFix, actions.onOpenFixes, modifier = (if (bar == null) Modifier.navigationBarsPadding() else Modifier).then(fixPlace.bar))
+                        FixBar(toFix, actions.onOpenFixes, modifier = (if (bar == null) Modifier.navigationBarsPadding() else Modifier).then(fixPlace.pinnedBar))
                     }
                 }
-                AnimatedVisibility(visibleState = fixPlace.playing, enter = Motion.appear, exit = Motion.disappear) {
-                    // Kept while it fades out, as the song goes when it's tapped.
-                    val shown = remember { mutableStateOf(bar) }
-                    if (bar != null) shown.value = bar
-                    when (val now = shown.value) {
-                        is NowPlaying -> NowPlayingBar(now, actions)
-                        is PlayingUnnamed -> UnnamedBar(now, actions)
+                Column(fixPlace.playingBar) {
+                    AnimatedVisibility(visibleState = fixPlace.playing, enter = Motion.appear, exit = Motion.disappear) {
+                        // Kept while it fades out, as the song goes when it's tapped.
+                        val shown = remember { mutableStateOf(bar) }
+                        if (bar != null) shown.value = bar
+                        when (val now = shown.value) {
+                            is NowPlaying -> NowPlayingBar(now, actions)
+                            is PlayingUnnamed -> UnnamedBar(now, actions)
+                        }
                     }
                 }
             }

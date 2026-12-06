@@ -498,6 +498,64 @@ class FixBarRoomTest {
     }
 
     @Test
+    fun aSongAtTheTopOfThePageStaysThereAsTheLastFixTakesTheBarFromIt() {
+        val allBroken = allBroken.copy(history = recent(20))
+        val state = mutableStateOf(allBroken)
+        show(state)
+        assertFalse(pinned())
+        songAtTop(6)
+        val top = bounds(song(6)).top
+        val tops = eachFrame(change = { state.value = allBroken.copy(intercepted = emptySet(), canFollowApps = true, reminder = Reminder()) }) {
+            bounds(song(6)).top
+        }
+        assertTrue(compose.onAllNodesWithTag(FIX_BAR_TAG).fetchSemanticsNodes().isEmpty())
+        assertTrue("Song 6 moved, frame by frame from $top: $tops", tops.all { abs(it - top) <= 1f })
+    }
+
+    @Test
+    fun aSongAtTheTopOfThePageStaysThereAsSomethingToFixPutsTheBarInIt() {
+        val fixed = allBroken.copy(history = recent(20), intercepted = emptySet(), canFollowApps = true, reminder = Reminder())
+        val state = mutableStateOf(allBroken.copy(history = recent(20)))
+        show(state)
+        state.value = fixed
+        compose.waitForIdle()
+        songAtTop(6)
+        val top = bounds(song(6)).top
+        val tops = eachFrame(change = { state.value = allBroken.copy(history = recent(20)) }) { bounds(song(6)).top }
+        assertFalse(pinned())
+        assertTrue("Song 6 moved, frame by frame from $top: $tops", tops.all { abs(it - top) <= 1f })
+    }
+
+    @Test
+    fun openingWhereThePageTakesTheBarItIsNeverPinned() {
+        // As the app opens, what's broken is known a moment after the screen first shows.
+        val state = mutableStateOf(allBroken.copy(systemStateKnown = false))
+        show(state)
+        val pinnedEachFrame = eachFrame(change = { state.value = allBroken }) { pinnedBars() }
+        assertTrue("Pinned bars, frame by frame: $pinnedEachFrame", pinnedEachFrame.all { it == 0 })
+        assertFalse(pinned())
+    }
+
+    @Test
+    fun openingWhereThePageTakesTheBarItIsNeverPinnedFromTheFirstFrame() {
+        compose.mainClock.autoAdvance = false
+        show(mutableStateOf(allBroken))
+        val pinnedEachFrame = List(30) {
+            compose.mainClock.advanceTimeByFrame()
+            pinnedBars()
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertTrue("Pinned bars, frame by frame: $pinnedEachFrame", pinnedEachFrame.all { it == 0 })
+        assertFalse(pinned())
+    }
+
+    /** How many bars of things to fix are shown pinned, outside the page. */
+    private fun pinnedBars() = compose.onAllNodesWithTag(FIX_BAR_TAG).fetchSemanticsNodes().count { bar ->
+        generateSequence(bar.parent) { it.parent }.none { SemanticsProperties.VerticalScrollAxisRange in it.config }
+    }
+
+    @Test
     @Config(qualifiers = "en-w200dp-h280dp", fontScale = 2f)
     fun inAPageShorterThanASongAndItsEndTheLastSongCanStillBeScrolledIntoSight() {
         // Only the top bar is left out of 280 dp: the page has 82, a song 78, and the room under it would take 56.
@@ -506,6 +564,19 @@ class FixBarRoomTest {
         assertTrue("Song 7 at ${bounds(song(7))}, the page at ${page()}", bounds(song(7)).top >= page().top && bounds(song(7)).bottom <= page().bottom)
     }
 
+    @Test
+    fun theBarGoesInThePageWhenPinnedItLeavesItUnderAThirdOfTheWindow() {
+        // Pinned, the bar takes its height from the page, and the navigation bar under it when nothing's playing.
+        assertEquals(false, fixBarInPage(room = 424, window = 900, bar = 100, under = 24))
+        assertEquals(true, fixBarInPage(room = 423, window = 900, bar = 100, under = 24))
+        assertEquals(false, fixBarInPage(room = 400, window = 900, bar = 100, under = 0))
+        assertEquals(true, fixBarInPage(room = 399, window = 900, bar = 100, under = 0))
+        // Before the bar is laid out, nothing moves.
+        assertNull(fixBarInPage(room = 0, window = 900, bar = 0, under = 0))
+        // The page has to have room for all of it, or it stays pinned, where it can be tapped.
+        assertEquals(true, fixBarInPage(room = 100, window = 900, bar = 100, under = 24))
+        assertEquals(false, fixBarInPage(room = 99, window = 900, bar = 100, under = 24))
+    }
 
     @Test
     fun theRoomUnderAPagesLastRowGivesWayWhereThePageIsShort() {
@@ -515,25 +586,5 @@ class FixBarRoomTest {
         assertEquals(1, endRoom(full = 56, shown = 113))
         assertEquals(0, endRoom(full = 56, shown = 112))
         assertEquals(0, endRoom(full = 56, shown = 82))
-    }
-
-    @Test
-    fun theBarGoesInThePageWhenPinnedItLeavesItUnderAThirdOfTheWindow() {
-        // Pinned, the page's room is what it has.
-        assertEquals(false, fixBarInPage(page = 300, window = 900, bar = 100, under = 24, inPage = false))
-        assertEquals(true, fixBarInPage(page = 299, window = 900, bar = 100, under = 24, inPage = false))
-        // In the page, the room it would take pinned comes off, with the navigation bar under it.
-        assertEquals(false, fixBarInPage(page = 424, window = 900, bar = 100, under = 24, inPage = true))
-        assertEquals(true, fixBarInPage(page = 423, window = 900, bar = 100, under = 24, inPage = true))
-        assertEquals(false, fixBarInPage(page = 400, window = 900, bar = 100, under = 0, inPage = true))
-        assertEquals(true, fixBarInPage(page = 399, window = 900, bar = 100, under = 0, inPage = true))
-        // Before the bar is laid out, nothing moves.
-        assertNull(fixBarInPage(page = 0, window = 900, bar = 0, under = 0, inPage = false))
-        assertEquals(true, fixBarInPage(page = 1, window = 900, bar = 1, under = 0, inPage = false))
-        // Pinned with no room at all, the page may have less than none: it can't say, so the bar stays where it can be tapped.
-        assertEquals(false, fixBarInPage(page = 0, window = 900, bar = 1, under = 0, inPage = false))
-        // In the page, the page has to have room for all of it.
-        assertEquals(true, fixBarInPage(page = 100, window = 900, bar = 100, under = 24, inPage = true))
-        assertEquals(false, fixBarInPage(page = 99, window = 900, bar = 100, under = 24, inPage = true))
     }
 }
