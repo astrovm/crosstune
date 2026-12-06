@@ -315,6 +315,33 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    fun aSignWithALetterRightOnBothSidesIsPartOfOneName() {
+        // Issue #1474: "AC/DC" is one band, so a song by a "DC" is none of theirs, nor is "AC" theirs to search for.
+        assertEquals(listOf("AC/DC"), SongNames.artistNames("AC/DC"))
+        assertEquals(setOf("acdc"), SongNames.artists("AC/DC"))
+        assertFalse(SongNames.sameArtist("AC/DC", "DC"))
+        assertFalse(SongNames.sameArtist("DC", "AC/DC"))
+        assertTrue(SongNames.sameArtist("AC/DC", "AC/DC"))
+        assertEquals(listOf("R&B Band"), SongNames.artistNames("R&B Band"))
+        assertEquals(listOf("B2/B3"), SongNames.artistNames("B2/B3"))
+        assertEquals(listOf("𝐀/𝐁"), SongNames.artistNames("𝐀/𝐁"))
+        // Other separators split, and the sign splits where it isn't inside one name.
+        assertEquals(listOf("AC/DC", "Guest"), SongNames.artistNames("AC/DC & Guest"))
+        assertEquals(listOf("A", "B"), SongNames.artistNames("A,B"))
+        assertEquals(listOf("A", "B"), SongNames.artistNames("A+B"))
+        // A duo or two artists credited with spaces around the sign are two names, each matching alone.
+        for (credit in listOf("A & B", "A / B", "A &B", "A/ B")) {
+            assertEquals(credit, listOf("A", "B"), SongNames.artistNames(credit))
+            assertTrue(credit, SongNames.sameArtist(credit, "B"))
+        }
+        // A sign at an end, or with no letter or digit right beside it, is between names.
+        assertEquals(listOf("DC"), SongNames.artistNames("/DC"))
+        assertEquals(listOf("AC"), SongNames.artistNames("AC/"))
+        assertEquals(listOf("AC.", "DC"), SongNames.artistNames("AC./DC"))
+        assertEquals(listOf("AC", ".DC"), SongNames.artistNames("AC/.DC"))
+    }
+
+    @Test
     fun aCreditsGuestIsCutAfterANumberToo() {
         assertEquals("Fake Band 9", SongNames.withoutGuests("Fake Band 9 feat. Corvo"))
         assertEquals("Fake Band 9", SongNames.withoutGuests("Fake Band 9 ft. Corvo"))

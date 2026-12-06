@@ -129,6 +129,14 @@ class MusicBrainzTest {
     }
 
     @Test
+    fun aBandWithASignInItsNameIsAskedForWhole() {
+        // Issue #1474: "AC/DC" is one band, searched for whole, and no recording of a "DC"'s is theirs.
+        answering(listOf(recording("dc", "1975", title = "Back In Black", credit = "DC"), recording("studio", "1980", title = "Back In Black", credit = "AC/DC")))
+        assertEquals(1980, facts(MusicMetadata("Back In Black", "AC/DC"))?.year)
+        assertEquals("artist:\"AC/DC\"", fake.requestedUrls.first().toHttpUrl().queryParameter("query")?.substringAfter(" AND ")?.substringBefore(" AND "))
+    }
+
+    @Test
     fun aSongIsAskedAboutOnceAndRemembersWhenThereWasNoAnswer() {
         answering(listOf(recording("studio", "1990")), mapOf("studio" to listOf(group("Canción animal", "1990"))))
         val file = File(folder.root, "musicbrainz.json")

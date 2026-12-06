@@ -2087,6 +2087,18 @@ Singing to the morning light</div>"""
     }
 
     @Test
+    fun aBandWithASignInItsNameIsSearchedForWholeOnChordWiki() {
+        // Issue #1474: a band with a "/" in its name, "Fake/Band", is searched for whole, not as a "Fake".
+        noOtherChordSites()
+        val queries = mutableListOf<String>()
+        chords(MusicMetadata("川の道", "Fake/Band"), japanese, withWiki(ChordWikiPages { url ->
+            if ("search.html" in url) queries += java.net.URLDecoder.decode(url, "UTF-8").substringAfter("q=")
+            ""
+        }))
+        assertEquals(listOf("川の道 Fake/Band"), queries.distinct())
+    }
+
+    @Test
     fun aHalfwidthBangStillOpensTheFullwidthChordWikiPage() {
         // Apple writes a halfwidth "!". ChordWiki's page uses the fullwidth one, so the edit page of
         // the name Apple gives is empty. The search lists nothing for that halfwidth name either.

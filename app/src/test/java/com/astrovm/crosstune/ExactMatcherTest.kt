@@ -1543,6 +1543,22 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aBandWithASignInItsNameIsLookedAmongForWhole() {
+        // Issue #1474: the most played songs of "AC/DC" are asked for, not those of an "AC".
+        val song = "3backInBlackDDDDDDDDDD"
+        fake.handler = { request ->
+            when (request.url.host) {
+                "labs.api.listenbrainz.org" -> FakeSpotify.html(request, """[{"spotify_track_ids":[]}]""")
+                else -> FakeSpotify.html(request, FakeSpotify.artistPage("AC/DC", Triple("Back In Black", song, 255)))
+            }
+        }
+        val asked = mutableListOf<String>()
+        val matcher = ExactMatcher(fake.client(), "AR", spotifyArtist = { name -> asked += name; "1acdcAAAAAAAAAAAAAAAAA".takeIf { name == "AC/DC" } })
+        assertEquals("https://open.spotify.com/track/$song", runBlocking { matcher.find(MusicService.SPOTIFY, MusicMetadata("Back In Black", "AC/DC", lengthMs = 255_000)) })
+        assertEquals(listOf("AC/DC"), asked)
+    }
+
+    @Test
     fun aSongNotFoundStaysNotFoundForAWhileButNoAnswerIsAskedAgain() {
         var clock = 4_000L
         var asked = 0
@@ -4361,6 +4377,17 @@ class ExactMatcherTest {
     }
 
     private val video = "https://music.youtube.com/watch?v=video000000"
+
+    @Test
+    fun aBandWithASignInItsNameIsNoSongByHalfOfIt() {
+        // Issue #1474: "AC/DC" is one band, and a "DC" with a song of the same name is another.
+        assertNull(findsVideo("Back In Black", "AC/DC", "Back In Black", "DC"))
+        assertNull(findsVideo("Back In Black", "AC/DC", "Back In Black", "AC"))
+        assertEquals(video, findsVideo("Back In Black", "AC/DC", "Back In Black", "AC/DC"))
+        // A duo credited with spaces around the sign still matches a row by either one.
+        assertEquals(video, findsVideo("Song", "Fake Duo & Corvo", "Song", "Corvo"))
+        assertEquals(video, findsVideo("Song", "Fake Duo / Corvo", "Song", "Fake Duo"))
+    }
 
     @Test
     fun titleTagsAreIgnoredInEveryFormAndCase() {
