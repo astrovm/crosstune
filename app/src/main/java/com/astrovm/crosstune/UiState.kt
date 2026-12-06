@@ -435,7 +435,9 @@ internal data class PlayerState(
      */
     val songless: Boolean = false,
     val stationAppLabel: String? = null,
-    val session: Int? = null
+    val session: Int? = null,
+    /** Until when the words that closed to it, as its app went on to what names no song, come back with the app's next song. */
+    val wordsBackUntilMs: Long? = null
 ) {
     val stationOnly: Boolean get() = stationAppLabel != null
 
