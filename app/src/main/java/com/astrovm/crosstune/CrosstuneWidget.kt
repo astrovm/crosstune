@@ -10,15 +10,14 @@ import com.astrovm.crosstune.ui.theme.wallpaperColors
 import com.astrovm.crosstune.ui.theme.Palette
 import androidx.glance.appwidget.updateAll
 import android.content.Context
+import androidx.annotation.VisibleForTesting
+import okhttp3.OkHttpClient
 import android.content.SharedPreferences
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
@@ -89,13 +88,10 @@ class CrosstuneWidget : GlanceAppWidget() {
 
     override val sizeMode = SizeMode.Responsive(setOf(PILL, NARROW_LIST, LIST))
 
-    override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val drawn = Drawn(widgetSongs(context), widgetPalette(context))
-        provideContent {
-            val now = followed(context, FOLLOWED, drawn) { Drawn(widgetSongs(context), widgetPalette(context)) }
+    override suspend fun provideGlance(context: Context, id: GlanceId) =
+        provideFollowing(context, FOLLOWED, { Drawn(widgetSongs(context), widgetPalette(context)) }) { now ->
             WidgetTheme(now.palette) { WidgetContent(now.songs) }
         }
-    }
 
     /** What the widget shows: Recent's songs, in the app's color. */
     private data class Drawn(val songs: List<WidgetSong>, val palette: Palette)
@@ -109,22 +105,29 @@ class CrosstuneWidget : GlanceAppWidget() {
         private val FOLLOWED = setOf(HistoryStore.KEY_HISTORY, RecommendedWords.KEY, MainViewModel.KEY_PALETTE)
 
         /**
-         * [first], then [read] again each time one of [keys] changes in the app's preferences. While a widget's session
-         * runs, the app's redraw only composes it again, so the widget follows what it shows itself.
+         * Draws [content] with what [read] gives, read again each time one of [keys] changes in the app's preferences.
+         * While a widget's session runs, the app's redraw only composes it again, so the widget follows what it shows
+         * itself. It listens before it first reads, so nothing that changes during that read is lost, and reads once
+         * for every size it's drawn at. What reads the same as before draws nothing new.
          */
-        @Composable
-        fun <T> followed(context: Context, keys: Set<String>, first: T, read: suspend () -> T): T {
-            val now by remember { changes(context, keys).map { read() } }.collectAsState(first)
-            return now
-        }
-
-        /** Each time one of [keys] changes in the app's preferences, one at a time however many change meanwhile. */
-        private fun changes(context: Context, keys: Set<String>): Flow<Unit> = callbackFlow {
-            val preferences = context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
-            val changed = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key in keys) trySend(Unit) }
-            preferences.registerOnSharedPreferenceChangeListener(changed)
-            awaitClose { preferences.unregisterOnSharedPreferenceChangeListener(changed) }
-        }.conflate()
+        suspend fun <T> GlanceAppWidget.provideFollowing(context: Context, keys: Set<String>, read: suspend () -> T, content: @Composable (T) -> Unit): Nothing =
+            coroutineScope {
+                val preferences = context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+                val changed = Channel<Unit>(Channel.CONFLATED)
+                // Android holds a listener weakly: this one stays as long as the session does, here.
+                val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key in keys) changed.trySend(Unit) }
+                preferences.registerOnSharedPreferenceChangeListener(listener)
+                try {
+                    val now = MutableStateFlow(read())
+                    launch { for (change in changed) now.value = read() }
+                    provideContent {
+                        val shown by now.collectAsState()
+                        content(shown)
+                    }
+                } finally {
+                    preferences.unregisterOnSharedPreferenceChangeListener(listener)
+                }
+            }
 
         /** Below this height there's only room for the button. */
         val LIST_MIN_HEIGHT = 100.dp
@@ -161,13 +164,14 @@ class CrosstuneWidget : GlanceAppWidget() {
             LyricsWidget().updateAll(context)
         }
 
-        /** One client for every update's covers, rather than a new one, with its own pool, each time. */
-        private val client by lazy { httpClient() }
+        /** One client for every update's covers, rather than a new one, with its own pool, each time; a test hands its own. */
+        @VisibleForTesting
+        internal var coverClient: Lazy<OkHttpClient> = lazy { httpClient() }
 
         /** Recent, newest first, with the covers the app already saved, or downloads them, a few at once. */
         suspend fun widgetSongs(context: Context): List<WidgetSong> = coroutineScope {
             val preferences = context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
-            val artwork = ArtworkLoader(client, cacheDir = File(context.cacheDir, ARTWORK_DIR), keptDir = File(context.noBackupFilesDir, "$KEPT_OFFLINE_DIR/$ARTWORK_DIR"))
+            val artwork = ArtworkLoader(coverClient.value, cacheDir = File(context.cacheDir, ARTWORK_DIR), keptDir = File(context.noBackupFilesDir, "$KEPT_OFFLINE_DIR/$ARTWORK_DIR"))
             val downloads = Semaphore(COVERS_AT_ONCE)
             HistoryStore(preferences).load().map { entry -> async {
                 val details = listOf(

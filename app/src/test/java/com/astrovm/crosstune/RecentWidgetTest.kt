@@ -13,7 +13,11 @@ import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import androidx.glance.appwidget.updateAll
 import org.junit.Before
@@ -37,6 +41,7 @@ class RecentWidgetTest {
     private val app: Context = ApplicationProvider.getApplicationContext()
     private val fake = FakeSpotify()
     private val widgets = AppWidgetManager.getInstance(app)
+    private val coverClientBefore = CrosstuneWidget.coverClient
     private var controller: ActivityController<MainActivity>? = null
 
     private fun prefs() = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
@@ -44,6 +49,7 @@ class RecentWidgetTest {
     @Before
     fun setUp() {
         MainActivity.httpClientFactory = { fake.client() }
+        CrosstuneWidget.coverClient = lazyOf(fake.client())
         prefs().edit().clear().putBoolean("setup_complete", true).commit()
         WorkManagerTestInitHelper.initializeTestWorkManager(app, Configuration.Builder().setExecutor(SynchronousExecutor()).build())
         // Glance learns once which widgets there are and keeps it for the tests after, as an earlier one may have, with
@@ -86,6 +92,8 @@ class RecentWidgetTest {
         controller?.destroyAndSettle()
         WorkManager.getInstance(app).cancelAllWork()
         MainActivity.httpClientFactory = ::httpClient
+        CrosstuneWidget.coverClient = coverClientBefore
+        File(app.cacheDir, "artwork").delete()
     }
 
     /** What widget [id] was last drawn with: Robolectric keeps it but doesn't say. */
@@ -125,10 +133,25 @@ class RecentWidgetTest {
 
     /** Waits until widget [id] shows what [wanted] looks for: Glance draws on threads of its own. */
     private fun shows(what: String, id: Int = WIDGET_ID, wanted: (List<String>) -> Boolean) {
-        val until = System.currentTimeMillis() + TIMEOUT_MS
-        while (!wanted(shown(drawing(id))) && System.currentTimeMillis() < until) passes(STEP_MS)
+        until { wanted(shown(drawing(id))) }
         assertTrue("$what: ${shown(drawing(id))}", wanted(shown(drawing(id))))
     }
+
+    /** Waits until [done], with the main thread's clock moving along. */
+    private fun until(done: () -> Boolean) {
+        val until = System.currentTimeMillis() + TIMEOUT_MS
+        while (!done() && System.currentTimeMillis() < until) passes(STEP_MS)
+    }
+
+    /** Saves [title] by [artist] to Recent, with a cover from [cover] if there's one. */
+    private fun saved(title: String, artist: String, cover: String? = null) {
+        val name = MusicMetadata(title, artist, artworkUrl = cover)
+        val song = MusicLinks.recognizedSong(name).url
+        HistoryStore(prefs()).add(HistoryEntry(MusicLink(null, ItemType.TRACK, song, song), name))
+    }
+
+    /** How often a cover was asked for. */
+    private fun coversAsked() = fake.requestedUrls.count { it == COVER }
 
     /** Learns Spotify's words, as Crosstune does once two artists' songs end with them, even with the app closed. */
     private fun learnedSpotifysWords() = RecommendedWords(prefs()).run {
@@ -167,6 +190,43 @@ class RecentWidgetTest {
     }
 
     @Test
+    fun whatChangesDuringItsFirstReadIsntLost() {
+        // A widget drawn anew reads Recent, then downloads its covers, before it draws: what changes meanwhile shows.
+        WorkManager.getInstance(app).cancelAllWork().result.get()
+        passes(STEP_MS)
+        val asked = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        fake.handler = { request ->
+            asked.countDown()
+            answer.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            FakeSpotify.image(request, FakeSpotify.png())
+        }
+        saved("Technologic", "Daft Punk", COVER)
+        MainActivity.redrawWidget(app)
+        until { asked.count == 0L }
+        saved("Robot Rock", "Daft Punk")
+        picked(Palette.OCEAN)
+        answer.countDown()
+        shows("drawn with what changed as it first read") { "Robot Rock" in it && "Technologic" in it && wears(it, Palette.OCEAN) }
+    }
+
+    @Test
+    fun anotherSettingChangedReadsNoCoverAgain() {
+        // Each read of Recent reads its covers, from disk, or here from the network, as none can be kept.
+        File(app.cacheDir, "artwork").run { deleteRecursively(); createNewFile() }
+        fake.handler = { request -> FakeSpotify.image(request, FakeSpotify.png()) }
+        saved("Technologic", "Daft Punk", COVER)
+        shows("drawn with its cover") { "Technologic" in it }
+        val before = coversAsked()
+        prefs().edit().putBoolean("unrelated", true).commit()
+        // Read now, a read would see Recent as it was, before the next song, and one more read would follow it.
+        passes(STEP_MS)
+        saved("Robot Rock", "Daft Punk")
+        shows("drawn with the next song") { "Robot Rock" in it }
+        assertEquals("covers read once, for the next song", before + 1, coversAsked())
+    }
+
+    @Test
     fun whileItsDrawnItFollowsTheColor() {
         shows("drawn in another color first") { !wears(it, Palette.OCEAN) }
         picked(Palette.OCEAN)
@@ -199,6 +259,7 @@ class RecentWidgetTest {
         const val WIDGET_ID = 7
         /** The buttons' widgets, one after the other. */
         const val BUTTON_ID = 8
+        const val COVER = "https://covers.example/technologic.png"
         const val TIMEOUT_MS = 10_000L
         const val STEP_MS = 50L
     }
