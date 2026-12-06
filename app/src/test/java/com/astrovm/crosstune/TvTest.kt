@@ -1326,6 +1326,29 @@ class TvTest {
     }
 
     @Test
+    fun onATvTheRemoteGoesDownThroughTheFormsFieldsToItsButtonsAndBackUp() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        val address = composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label)))
+        nameField().assertIsFocused()
+        // Keys other than up and down are the field's, to type and move its cursor with.
+        pressOnFocused(Key.A)
+        nameField().assert(hasText("a", substring = true))
+        pressOnFocused(Key.DirectionLeft)
+        nameField().assertIsFocused()
+        pressOnFocused(Key.DirectionDown)
+        address.assertIsFocused()
+        pressOnFocused(Key.DirectionDown)
+        val onButton = focused().fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+        assertTrue("the remote on $onButton", onButton in listOf(string(R.string.add_button), string(R.string.cancel_button)))
+        pressOnFocused(Key.DirectionUp)
+        address.assertIsFocused()
+        pressOnFocused(Key.DirectionUp)
+        nameField().assertIsFocused()
+    }
+
+    @Test
     fun onATvTheRemoteGoesFromCancelAcrossToAddBesideIt() {
         settingsByRemote(R.string.settings_custom_title)
         addAnAppOrSite().performScrollTo().requestFocus()

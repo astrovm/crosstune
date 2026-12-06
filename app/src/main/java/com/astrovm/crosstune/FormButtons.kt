@@ -9,6 +9,13 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
@@ -83,3 +90,15 @@ private class SideBySideOrStackedPolicy(private val gap: Dp) : MultiContentMeasu
 
 /** Between a form's buttons, side by side or one over the other. */
 private val FORM_BUTTONS_GAP = 4.dp
+
+/**
+ * On a TV, up and down take the remote out of a one-line field to what's over or under it, whatever sends
+ * the keys; a field would keep them to move its cursor, and the remote couldn't leave it. [focus] is null
+ * elsewhere.
+ */
+internal fun Modifier.upAndDownLeave(focus: FocusManager?): Modifier = if (focus == null) this else onPreviewKeyEvent { event ->
+    val down = event.key == Key.DirectionDown
+    if (!down && event.key != Key.DirectionUp) return@onPreviewKeyEvent false
+    if (event.type == KeyEventType.KeyDown) focus.moveFocus(if (down) FocusDirection.Down else FocusDirection.Up)
+    true
+}

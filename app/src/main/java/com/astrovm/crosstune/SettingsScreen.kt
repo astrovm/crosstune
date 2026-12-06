@@ -26,6 +26,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.draw.rotate
 import androidx.compose.runtime.SideEffect
@@ -1187,7 +1188,8 @@ private fun CustomDestinations(destinations: List<Destination>, installed: Set<M
                         actions.onAddCustom(name, template).also { added -> if (added) addingCustom = false }
                     },
                     onCancel = { addingCustom = false },
-                    first = remote
+                    first = remote,
+                    tv = tv
                 )
             } else {
                 TextButton(
@@ -1960,10 +1962,11 @@ private fun RuleMenu(rule: Destination?, fallback: Destination, destinations: Li
 }
 
 @Composable
-private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCancel: () -> Unit, first: FocusRequester) {
+private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCancel: () -> Unit, first: FocusRequester, tv: Boolean) {
     var name by rememberSaveable { mutableStateOf("") }
     var template by rememberSaveable { mutableStateOf("https://") }
     var invalid by rememberSaveable { mutableStateOf(false) }
+    val remote = LocalFocusManager.current.takeIf { tv }
     Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)) {
         OutlinedTextField(
             value = name,
@@ -1971,7 +1974,7 @@ private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCance
             label = { Text(stringResource(R.string.custom_name_label)) },
             singleLine = true,
             shape = MaterialTheme.shapes.small,
-            modifier = Modifier.fillMaxWidth().focusRequester(first)
+            modifier = Modifier.fillMaxWidth().focusRequester(first).upAndDownLeave(remote)
         )
         OutlinedTextField(
             value = template,
@@ -1987,6 +1990,7 @@ private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCance
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 12.dp)
+                .upAndDownLeave(remote)
         )
         FormButtons(
             icon = R.drawable.ic_add,
