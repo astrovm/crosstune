@@ -342,21 +342,33 @@ private suspend fun PointerInputScope.followsTheTouch(pull: SheetPull) = awaitEa
 
 /**
  * A pull down from anywhere on the sheet that nothing under it scrolls or takes, as Material's sheet takes one on
- * its whole surface: the sheet follows the finger, and is [letGo] at the speed it's lifted at.
+ * its whole surface: the sheet follows the finger, and is [letGo] at the speed it's lifted at. That speed is the
+ * finger's on the screen, not on the sheet, which moves with it, and it is taken up to the lift, so a finger that
+ * stops before it's lifted lets go at no speed.
  */
 private suspend fun PointerInputScope.pullsDown(pull: SheetPull, letGo: (Float) -> Unit) = awaitEachGesture {
     val first = awaitFirstDown(requireUnconsumed = false)
     val speed = VelocityTracker()
     val started = awaitVerticalTouchSlopOrCancellation(first.id) { change, over ->
         change.consume()
-        speed.addPosition(change.uptimeMillis, change.position)
+        speed.addPointerInputChange(change)
         pull.by(over)
     }
     if (started != null) {
-        val lifted = verticalDrag(started.id) { change ->
-            speed.addPosition(change.uptimeMillis, change.position)
-            pull.by(change.positionChange().y)
-            change.consume()
+        var lifted: Boolean? = null
+        while (lifted == null) {
+            val change = awaitPointerEvent().changes.firstOrNull { it.id == started.id }
+            if (change == null || change.isConsumed) {
+                lifted = false
+            } else {
+                speed.addPointerInputChange(change)
+                if (change.pressed) {
+                    pull.by(change.positionChange().y)
+                    change.consume()
+                } else {
+                    lifted = true
+                }
+            }
         }
         if (lifted) letGo(speed.calculateVelocity().y) else pull.back()
     }
@@ -432,10 +444,14 @@ internal class SheetPull(private val scope: CoroutineScope) {
         }
     }
 
-    /** Down past the top of what's in the sheet, the sheet is pulled, and back up, it's let back before that scrolls again. */
+    /**
+ * Down past the top of what's in the sheet, the sheet is pulled, and back up, it's let back before that scrolls again.
+ * Only a finger does either: a scroll that's no finger's, like a screen reader's, leaves the sheet where it is, even as
+ * it settles.
+ */
     fun pastTop(letGo: (Float) -> Unit) = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource) =
-            if (available.y < 0f && down > 0f) Offset(0f, by(available.y)) else Offset.Zero
+            if (available.y < 0f && down > 0f && touching) Offset(0f, by(available.y)) else Offset.Zero
 
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
             if (available.y > 0f && source == NestedScrollSource.UserInput && touching) Offset(0f, by(available.y)) else Offset.Zero

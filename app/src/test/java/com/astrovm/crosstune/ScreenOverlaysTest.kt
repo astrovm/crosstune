@@ -424,10 +424,30 @@ class ScreenOverlaysTest {
             down(center)
             moveBy(Offset(0f, 15f), delayMillis = 20)
             moveBy(Offset(0f, 15f), delayMillis = 20)
+            advanceEventTime(10)
             up()
         }
         compose.waitForIdle()
         assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun inTheCoverASheetPulledFastAndShortThenHeldStillBeforeItIsLiftedGoesBackUp() {
+        headedSheet()
+        val open = top("Header")
+        // From a title that doesn't scroll, and from the top of the lines that do: fast, 30 px, 300 ms still, then lifted.
+        for (text in listOf("Header", "Line 2")) {
+            compose.onNodeWithText(text).performTouchInput {
+                down(center)
+                moveBy(Offset(0f, 15f), delayMillis = 20)
+                moveBy(Offset(0f, 15f), delayMillis = 20)
+                advanceEventTime(300)
+                up()
+            }
+            compose.waitForIdle()
+            assertEquals(0, dismissed)
+            assertEquals(open, top("Header"))
+        }
     }
 
     @Test

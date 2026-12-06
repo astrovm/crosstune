@@ -131,7 +131,7 @@ class SheetPullTest {
 
     @Test
     fun scrollingUpOnASheetPulledDownLetsItBackUpFirst() {
-        val connection = pulled(10f).let { it.pastTop { } to it }
+        val connection = pulled(10f).let { it.touchStarted(); it.pastTop { } to it }
         assertEquals(Offset(0f, -5f), connection.first.onPreScroll(Offset(0f, -5f), scroll))
         assertEquals(5f, connection.second.down, 0f)
         // Down, it is the content that scrolls first.
@@ -139,6 +139,7 @@ class SheetPullTest {
         assertEquals(5f, connection.second.down, 0f)
         // And a sheet not pulled down has nothing to let back.
         val open = pulled(0f)
+        open.touchStarted()
         assertEquals(Offset.Zero, open.pastTop { }.onPreScroll(Offset(0f, -5f), scroll))
     }
 
@@ -252,6 +253,27 @@ class SheetPullTest {
         frames.toTheEnd()
         assertEquals(0, gone)
         assertEquals(0f, pull.down, 0f)
+    }
+
+    @Test
+    fun aScrollThatIsNoFingersWhileASheetSettlesLeavesItSettling() {
+        val out = pulled(FAR + 4)
+        out.letGo(0f, FAR, FLICK) { gone++ }
+        frames.frame()
+        frames.frame()
+        assertEquals(Offset.Zero, out.pastTop { }.onPreScroll(Offset(0f, -5f), scroll))
+        frames.toTheEnd()
+        // Still out, all the way, and not stopped part way with nothing to settle it.
+        assertEquals(1, gone)
+        assertEquals(0f, out.down, 0f)
+        val back = pulled(FAR - 4)
+        back.letGo(0f, FAR, FLICK) { gone += 10 }
+        frames.frame()
+        frames.frame()
+        assertEquals(Offset.Zero, back.pastTop { }.onPreScroll(Offset(0f, -5f), scroll))
+        frames.toTheEnd()
+        assertEquals(1, gone)
+        assertEquals(0f, back.down, 0f)
     }
 
     private companion object {
