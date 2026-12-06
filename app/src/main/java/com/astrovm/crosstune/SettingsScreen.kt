@@ -500,7 +500,7 @@ private fun FrontendSiteRow(web: Destination.Alternative, onChange: (String) -> 
             value = address,
             onValueChange = { address = it; invalid = false },
             label = { Text(stringResource(R.string.frontend_address_title, web.frontend.label)) },
-            supportingText = { if (invalid) Text(stringResource(R.string.frontend_address_invalid)) },
+            supportingText = { if (invalid) Text(stringResource(R.string.frontend_address_invalid), modifier = Modifier.problem(0)) },
             isError = invalid,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -1981,7 +1981,8 @@ private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCance
             onValueChange = { template = it; invalid = false },
             label = { Text(stringResource(R.string.custom_template_label)) },
             supportingText = {
-                Text(stringResource(if (invalid) R.string.custom_template_invalid else R.string.custom_template_hint))
+                if (invalid) Text(stringResource(R.string.custom_template_invalid), modifier = Modifier.problem(1))
+                else Text(stringResource(R.string.custom_template_hint))
             },
             isError = invalid,
             singleLine = true,

@@ -49,6 +49,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /** The main action's icon, which has nothing to say to a screen reader, for tests to find it by. */
 internal const val FORM_BUTTON_ICON_TAG = "form-button-icon"
@@ -125,7 +127,8 @@ private val FORM_BUTTONS_GAP = 4.dp
  * A form in settings: its fields, and its [FormButtons] under them. While one of its fields is typed in,
  * the page shows that field and all under it over the keyboard, rather than the field alone, with its
  * buttons under the keyboard; again as the keyboard changes, and as the form grows, as when an error
- * shows under a field.
+ * shows under a field. An error shows with the buttons under it whether a field is typed in or not, as
+ * it can push them off the page.
  */
 @Composable
 internal fun Form(content: @Composable FormInView.() -> Unit) {
@@ -143,6 +146,7 @@ internal class FormInView {
     private val requester = BringIntoViewRequester()
     private var form: LayoutCoordinates? = null
     private val fields = mutableMapOf<Int, LayoutCoordinates>()
+    private val problems = mutableMapOf<Int, LayoutCoordinates>()
 
     /** The field typed in, by its place in the form. */
     var typedIn by mutableStateOf<Int?>(null)
@@ -158,12 +162,25 @@ internal class FormInView {
     fun Modifier.field(place: Int): Modifier = onGloballyPositioned { fields[place] = it }
         .onFocusChanged { if (it.isFocused) typedIn = place else if (typedIn == place) typedIn = null }
 
-    /** From the top of the field typed in to the foot of the form, so a form taller than what shows keeps that field. */
+    /** On what's wrong under the form's field at [place], shown only while it's wrong. */
+    fun Modifier.problem(place: Int): Modifier = onGloballyPositioned { problems[place] = it }
+
+    /**
+     * From the top of the field typed in, or else of the one with an error, to the foot of the form, so a
+     * form taller than what shows keeps that field. Where that doesn't fit, as at the biggest font with the
+     * keyboard up, an error and the buttons under it show, under as much of the field as fits: the page
+     * would otherwise show the field's top and leave the error and the buttons under the keyboard. With no
+     * error, typing keeps the field's cursor in sight, as the field itself asks.
+     */
     internal suspend fun show() {
         val whole = form ?: return
-        val field = typedIn?.let(fields::get) ?: return
-        val top = whole.localPositionOf(field, Offset.Zero).y
-        requester.bringIntoView(Rect(0f, top, whole.size.width.toFloat(), whole.size.height.toFloat()))
+        val wrong = problems.entries.firstOrNull { it.value.isAttached }
+        val field = (typedIn ?: wrong?.key)?.let(fields::get) ?: return
+        fun fromTopOf(part: LayoutCoordinates) = Rect(0f, whole.localPositionOf(part, Offset.Zero).y, whole.size.width.toFloat(), whole.size.height.toFloat())
+        coroutineScope {
+            launch { requester.bringIntoView(fromTopOf(field)) }
+            if (wrong != null) launch { requester.bringIntoView(fromTopOf(wrong.value)) }
+        }
     }
 }
 

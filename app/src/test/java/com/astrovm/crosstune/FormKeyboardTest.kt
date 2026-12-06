@@ -17,6 +17,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -25,6 +26,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -122,5 +124,64 @@ class FormKeyboardTest {
         assertTrue("Save under the keyboard once the form grew", button(R.string.save_button).over(keyboard))
         assertTrue("Cancel under the keyboard once the form grew", button(R.string.cancel_button).over(keyboard))
         assertTrue("the field under the keyboard once the form grew", composeRule.onNode(hasSetTextAction()).over(keyboard))
+    }
+
+    /** A web frontend's site, its form open. */
+    private fun frontendSiteForm() {
+        val site = Destination.Alternative(Frontend.INVIDIOUS, "https://yewtu.be")
+        composeRule.setContent {
+            view = LocalView.current
+            // These actions take no site, so Save says what's wrong under the field.
+            CrosstuneTheme { SettingsScreen(UiState(destinations = listOf(site)), ScreenActions(), onBack = {}, openSource = Destination.FRONTEND_PREFIX + Frontend.INVIDIOUS.name) }
+        }
+        composeRule.onNode(hasText(string(R.string.frontend_site_on, "yewtu.be")) and hasClickAction()).performScrollTo().performClick()
+        composeRule.waitForIdle()
+    }
+
+    private fun error() = composeRule.onNode(hasText(string(R.string.frontend_address_invalid)))
+
+    @Test
+    @Config(qualifiers = "w200dp-h444dp", fontScale = 2f)
+    fun anErrorThatLeavesNoRoomForTheWholeFormOverTheKeyboardShowsWithTheButtons() {
+        frontendSiteForm()
+        composeRule.onNode(hasSetTextAction()).requestFocus()
+        keyboard(204.dp)
+        button(R.string.save_button).performClick()
+        composeRule.waitForIdle()
+        // The field, its error and the buttons are taller than what's over the keyboard: the error and the
+        // buttons show, under as much of the field as fits.
+        val page = composeRule.onNode(hasScrollAction()).getUnclippedBoundsInRoot()
+        val field = composeRule.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
+        val room = composeRule.onRoot().getUnclippedBoundsInRoot().bottom - 204.dp - page.top
+        val form = button(R.string.cancel_button).getUnclippedBoundsInRoot().bottom - field.top
+        assertTrue("the form, $form tall, fits in $room over the keyboard", form > room)
+        assertTrue("the error under the keyboard", error().over(204.dp))
+        assertTrue("Save under the keyboard", button(R.string.save_button).over(204.dp))
+        assertTrue("Cancel under the keyboard", button(R.string.cancel_button).over(204.dp))
+        assertTrue("the field at $field, out of the page at $page", field.bottom > page.top + 8.dp)
+        // Typed in again, the error goes, and what's typed stays in sight, at the field's foot.
+        composeRule.onNode(hasSetTextAction()).performTextInput("x")
+        composeRule.waitForIdle()
+        error().assertDoesNotExist()
+        val again = composeRule.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
+        assertTrue("the field at $again, its foot out of the page at $page", again.bottom > page.top && again.bottom <= page.top + room + 0.5.dp)
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h300dp", fontScale = 2f)
+    fun anErrorWithNoKeyboardBringsTheButtonsItPushedOffThePageBack() {
+        frontendSiteForm()
+        // The form's foot at the window's, nothing typed in.
+        val foot = composeRule.onRoot().getUnclippedBoundsInRoot().bottom - button(R.string.cancel_button).getUnclippedBoundsInRoot().bottom
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -with(composeRule.density) { foot.toPx() }) }
+        composeRule.waitForIdle()
+        val window = composeRule.onRoot().getUnclippedBoundsInRoot().bottom
+        val cancelFoot = button(R.string.cancel_button).getUnclippedBoundsInRoot().bottom
+        assertEquals("Cancel's foot at the window's, $window", window.value, cancelFoot.value, 1f)
+        button(R.string.save_button).performClick()
+        composeRule.waitForIdle()
+        assertTrue("the error off the page", error().over(0.dp))
+        assertTrue("Save off the page", button(R.string.save_button).over(0.dp))
+        assertTrue("Cancel off the page", button(R.string.cancel_button).over(0.dp))
     }
 }
