@@ -112,7 +112,7 @@
     ],
     [
       "p",
-      "노래의 제목과 아티스트는 가사를 위해 LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius로, 코드를 위해 Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total, ChordWiki로, 커버곡의 원곡을 찾기 위해 Apple로, 일본어 노래의 읽기를 위해 UtaTen으로 가요. 번역하는 줄은 Google Translate나 MyMemory로 가고, 뜻을 찾아본 단어는 이들이나 Wiktionary로 가요. 이미 사용자의 언어로 된 가사는 보내지 않아요. 읽기는 휴대폰에서 만들어져요. ChordWiki는 숨은 브라우저 페이지로 열리는데, 이 페이지는 스크립트를 실행하고, 앱의 브라우저 저장소에 쿠키를 저장할 수 있고, Cloudflare와 Google에 연결할 수도 있어요. Maven Central의 일본어 사전과 Hugging Face의 음성 모델은 Wi-Fi에서 한 번 다운로드돼요."
+      "노래의 제목과 아티스트는 가사를 위해 LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius로, 코드를 위해 Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total, ChordWiki로, 커버곡의 원곡을 찾기 위해 Apple로, 일본어 노래의 읽기를 위해 UtaTen으로 가요. 번역하는 줄은 Google Translate나 MyMemory로 가고, 뜻을 찾아본 단어는 이들이나 Wiktionary로 가요. 읽기가 둘 이상인 일본어 단어는 대신 앱 사전에 있는 영어 뜻으로 가요. 앱이 일본어일 때는 빼고요. 앱이 영어면 아무것도 가지 않아요. 이미 사용자의 언어로 된 가사는 보내지 않아요. 읽기는 휴대폰에서 만들어져요. ChordWiki는 숨은 브라우저 페이지로 열리는데, 이 페이지는 스크립트를 실행하고, 앱의 브라우저 저장소에 쿠키를 저장할 수 있고, Cloudflare와 Google에 연결할 수도 있어요. Maven Central의 일본어 사전과 Hugging Face의 음성 모델은 Wi-Fi에서 한 번 다운로드돼요."
     ],
     [
       "h2",
