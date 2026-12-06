@@ -34,9 +34,7 @@ internal class SungReadings(
         read: List<LineReading>,
         stillWanted: () -> Boolean = { true },
     ): List<ReadingFix>? {
-        kept(song, lines, CACHE_VERSION)?.let { return it }
-        // Version 3 kept real readings under its own key. Only its "none" was a page UtaTen doesn't write.
-        keptFromBefore(song, lines)?.let { return it }
+        keptAnswer(song, lines)?.let { return it }
         if (!stillWanted()) return null
         val fixes = withTimeoutOrNull(TIMEOUT_MS) {
             try {
@@ -50,9 +48,17 @@ internal class SungReadings(
         return fixes
     }
 
-    /** Readings version 3 kept for [song]'s [lines], when it kept some. None from then is asked again. */
-    private suspend fun keptFromBefore(song: MusicMetadata, lines: List<String>): List<ReadingFix>? =
-        kept(song, lines, BEFORE_NONE_WAS_A_PAGE)?.takeIf { it.isNotEmpty() }
+    /**
+     * What's kept for [song]'s [lines]: this version's answer, none and all, or else the readings of the latest version since
+     * [OLDEST_READINGS_USED] that kept some, as their none may be false and is asked again. Each is only looked at until it's
+     * the one used, so a none passed over isn't kept on for a song kept offline.
+     */
+    private suspend fun keptAnswer(song: MusicMetadata, lines: List<String>): List<ReadingFix>? {
+        val version = (CACHE_VERSION downTo OLDEST_READINGS_USED).firstOrNull { version ->
+            kept(song, lines, version, used = false)?.let { version == CACHE_VERSION || it.isNotEmpty() } == true
+        } ?: return null
+        return kept(song, lines, version)
+    }
 
     /** All positive answers, even ones later lost by the site. Only the current cache can confirm "none". Never asks the site. */
     suspend fun cachedForSavedLines(song: MusicMetadata, lines: List<String>): List<List<ReadingFix>> {
@@ -170,12 +176,16 @@ internal class SungReadings(
         /**
          * Bumped when what was found before should be looked up again: 2 for songs a phone's pages found nothing for,
          * 3 for those its search answered with nothing, as it does without a Referer, 4 for those it answered with
-         * another page, which was taken as none. A version 3 entry that holds readings is still read. Only its none was that page.
+         * another page, which was taken as none, 5 for those whose page gave the reading's tag an attribute, which was read
+         * as no readings. A version 3 or 4 entry that holds readings is still read. Only its none may be false.
          */
-        const val CACHE_VERSION = 4
+        const val CACHE_VERSION = 5
 
-        /** The cache version that could keep "none" for a page UtaTen doesn't write. Readings it kept are still used. */
-        private const val BEFORE_NONE_WAS_A_PAGE = 3
+        /**
+         * The oldest cache version whose readings are still used when a song is read: 3 and 4 kept real readings, and only
+         * their none may be false, 3's for a page UtaTen doesn't write, 4's for a reading's tag with an attribute.
+         */
+        private const val OLDEST_READINGS_USED = 3
 
         private const val FIRST_CACHE_VERSION = 1
 
@@ -222,15 +232,16 @@ internal class SungReadings(
         private const val LINK_END = "</a>"
 
         /**
-         * Each kanji in [line] with how it's sung, its range and both, as main's
-         * `<span class="ruby"><span class="rb">(.*?)</span><span class="rt">(.*?)</span></span>` read them.
+         * Each kanji in [line] with how it's sung, its range and both, as
+         * `<span class="ruby"><span class="rb">(.*?)</span><span class="rt"[^>]*>(.*?)</span></span>` reads them. UtaTen
+         * gives the reading's tag attributes of its own, `<span class="rt" data-nosnippet>`, so the tag ends at its `>`.
          */
         internal fun rubies(line: String): Sequence<Triple<IntRange, String, String>> = sequence {
             var at = line.indexOf(RUBY)
             while (at >= 0) {
                 val written = at + RUBY.length
                 val middle = line.indexOf(RUBY_MIDDLE, written).orNone() ?: return@sequence
-                val sung = middle + RUBY_MIDDLE.length
+                val sung = (line.indexOf('>', middle + RUBY_MIDDLE.length).orNone() ?: return@sequence) + 1
                 val end = line.indexOf(RUBY_END, sung).orNone() ?: return@sequence
                 yield(Triple(at until end + RUBY_END.length, line.substring(written, middle), line.substring(sung, end)))
                 // From its end: a ruby has no `</span>` in it, so none starts in it either.
@@ -239,7 +250,7 @@ internal class SungReadings(
         }
 
         private const val RUBY = """<span class="ruby"><span class="rb">"""
-        private const val RUBY_MIDDLE = """</span><span class="rt">"""
+        private const val RUBY_MIDDLE = "</span><span class=\"rt\""
         private const val RUBY_END = "</span></span>"
         private val exclaimed = phoneRegex("[!?！？]")
         private val titleMark = phoneRegex("[()（）\\[\\]～~〜「」『』]| - ")
@@ -253,7 +264,8 @@ internal class SungReadings(
                 var at = 0
                 for ((range, written, sung) in rubies(line)) {
                     plain(line.substring(at, range.first))?.let { parts += Ruby(it) }
-                    parts += Ruby(plain(written).orEmpty(), plain(sung))
+                    // A reading of only spaces says nothing of how the kanji is sung.
+                    parts += Ruby(plain(written).orEmpty(), plain(sung)?.takeIf(String::isNotBlank))
                     at = range.last + 1
                 }
                 plain(line.substring(at))?.let { parts += Ruby(it) }
