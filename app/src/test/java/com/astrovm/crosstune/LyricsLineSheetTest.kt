@@ -492,6 +492,26 @@ class LyricsLineSheetTest {
     }
 
     @Test
+    @Config(qualifiers = "w960dp-h540dp")
+    fun onATvTheRemoteThatReachesAToolBeforeTheFrameThatLandsItStaysThere() {
+        outOfTouchMode {
+            onSkyWithTheClockHeld(signedIn = true)
+            val explain = hasText("Explain this line") and hasClickAction()
+            // "sky" goes, and before the frame that would land the remote on the first tool, the user moves it to
+            // another one.
+            readAs(Ruby("Night sky", "naitskai"))
+            compose.onNode(hasText("naitskai") and hasAnyAncestor(study)).assertExists()
+            compose.onNode(saveLine).performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.onNode(saveLine).assertIsFocused()
+            compose.mainClock.advanceTimeByFrame()
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+            compose.onNode(saveLine).assertIsFocused()
+            compose.onNode(explain).assertIsNotFocused()
+        }
+    }
+
+    @Test
     fun onATvTheRemoteOnAToolStaysThereWhenTheLinesReadingsCome() {
         outOfTouchMode {
             open(base(Learning(readings = true), signedIn = true).copy(phone = Phone.TV))

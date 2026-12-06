@@ -2486,6 +2486,9 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
     // The remote was on a word when the words changed, and hasn't landed since. It outlasts the change: another one
     // that comes before the frame that lands it finds the remote already off the word, and still has to land it.
     var landing by remember { mutableStateOf(false) }
+    // The remote on one of the line's tools. If it got there before the frame that lands it, it's where the user put
+    // it, and landing would pull it back to the first tool.
+    var onATool by remember { mutableStateOf(false) }
     val tools = remember { FocusRequester() }
     val wasOnAWord = remember(words, parts) { state.phone == Phone.TV && onAWord }
     val hasWords = words.isNotEmpty()
@@ -2497,7 +2500,7 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
         if (!landing) return@LaunchedEffect
         // A rewrite leaves no links until its new words are read. Otherwise let the links lay out before checking focus.
         if (hasWords) withFrameNanos { }
-        if (!hasWords || !onAWord) tools.requestFocus()
+        if ((!hasWords || !onAWord) && !onATool) tools.requestFocus()
         landing = false
     }
     // Open all the way, so one back closes it rather than lowering it halfway first.
@@ -2534,7 +2537,7 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
             val explanation = learning.explanation?.takeIf { it.index == index }
             // What can be done with the line, side by side, wrapping as they need: signed in, explained
             // by ChatGPT, until it is; played again; and kept.
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp).focusRequester(tools).focusGroup()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp).onFocusChanged { onATool = it.hasFocus }.focusRequester(tools).focusGroup()) {
                 if (signedIn && (explanation == null || explanation.mayAskAgain)) {
                     LineAction(R.string.lyrics_explain_line, R.drawable.ic_info) { actions.onExplainLine(index) }
                 }
