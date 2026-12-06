@@ -788,13 +788,19 @@ internal class ExactMatcher(
     private fun tidalCandidates(albums: List<JSONObject>, metadata: MusicMetadata): List<JSONObject> {
         val songs = songCount(metadata)
         if (songs == null && metadata.releaseType == null) return editionFirst(albums, metadata.explicit).take(TIDAL_CODES)
-        val kind = metadata.releaseType ?: "album"
-        val nearest = albums.sortedWith(compareBy({ it.optString("record_type") != kind }, { if (songs == null) 0 else abs(it.optInt("nb_tracks") - songs) }))
+        val kind = releaseKind(metadata.releaseType ?: "album")
+        val nearest = albums.sortedWith(compareBy({ releaseKind(it.optString("record_type")) != kind }, { if (songs == null) 0 else abs(it.optInt("nb_tracks") - songs) }))
         return editionFirst(nearest, metadata.explicit).take(TIDAL_CODES)
     }
 
     /** How many songs the link's album has, when its service says or lists them. */
     private fun songCount(metadata: MusicMetadata): Int? = metadata.trackCount ?: metadata.tracks.size.takeIf { it > 0 }
+
+    /**
+     * A kind of release as Deezer names them, with a compilation of an album's kind: Apple calls its compilations albums,
+     * so only a single and an EP stand apart from an album.
+     */
+    private fun releaseKind(type: String): String = type.takeIf { it == "single" || it == "ep" } ?: "album"
 
     /** TIDAL's album under the barcode [upc] that's the album by its name and artist: of the link's edition first, then the most played. */
     private suspend fun albumOnTidal(metadata: MusicMetadata, upc: String): JSONObject? =

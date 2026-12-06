@@ -445,6 +445,18 @@ class AlbumEditionTest {
     }
 
     @Test
+    fun aCompilationIsOfAnAlbumsKindSoItsSongCountDecides() {
+        // Made up: a 14-song link Apple calls an album, as it has no compilations; Deezer lists a 14-song compilation of its
+        // name, then a 35-song album.
+        eachOnTidal("""{"id":1,"record_type":"compile"}""", """{"id":2,"nb_tracks":35}""")
+        val album = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM, trackCount = 14, releaseType = "album")
+        fun onTidal(album: MusicMetadata) = runBlocking { ExactMatcher(fake.client(), "US").lookFor(MusicService.TIDAL, album) }
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(album))
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(album.copy(releaseType = "compile")))
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/2"), onTidal(album.copy(trackCount = 35)))
+    }
+
+    @Test
     fun anAlbumOnTidalIsRememberedApartByItsKindOfReleaseAndSongCount() {
         // Made up: links alike but for their kind of release or how many songs they have, as an Apple album and its single
         // of one name are. Deezer lists a 14-song album, a 1-song single and a 35-song album of the name.
