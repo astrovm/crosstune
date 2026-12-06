@@ -287,7 +287,8 @@ internal object MetadataParsers {
      * own data, which is base64-encoded JSON.
      */
     fun spotifyCovers(html: String): Map<String, String> {
-        val items = spotifyEntities(html) ?: return emptyMap()
+        // A page without its data lists no covers, the same way as one whose data lists none.
+        val items = spotifyEntities(html) ?: JSONObject()
         return items.keys().asSequence().mapNotNull { items.optJSONObject(it)?.optJSONObject("content")?.optJSONArray("items") }
             .flatMap { list -> list.objects().mapNotNull { it.optJSONObject("itemV2")?.optJSONObject("data") } }
             .mapNotNull { song ->
