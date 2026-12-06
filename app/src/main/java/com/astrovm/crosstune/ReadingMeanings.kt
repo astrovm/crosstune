@@ -16,9 +16,14 @@ internal object ReadingMeanings {
         checkNotNull(ReadingMeanings::class.java.getResourceAsStream(MEANINGS)).bufferedReader().use { it.readLines() }
     }
 
-    /** Each written form's readings, in hiragana, and their glosses, once read; null to read them again, or a test's own. */
+    /** Each written form's readings, in hiragana, and their glosses, once read. */
     @Volatile
-    internal var table: Map<String, Map<String, List<String>>>? = null
+    private var table: Map<String, Map<String, List<String>>>? = null
+
+    /** Has words go by [given] instead of [lines], or by [lines] read again when null: a test's own table. */
+    internal fun goBy(given: Map<String, Map<String, List<String>>>?) {
+        table = given
+    }
 
     /** [table], read when a word first asks, which is never on the main thread: it's most of 100 ms the first time. */
     private fun loaded(): Map<String, Map<String, List<String>>> = table ?: synchronized(this) {

@@ -57,7 +57,7 @@ class MeaningAsReadTest {
 
     @After
     fun readTheShippedTableAgain() {
-        ReadingMeanings.table = null
+        ReadingMeanings.goBy(null)
         ReadingMeanings.lines = shippedLines
     }
 
@@ -148,7 +148,7 @@ class MeaningAsReadTest {
         assertEquals(listOf("medium (size)", "in", "during"), ReadingMeanings.of(Word("中", reading = "ちゅー")))
         assertEquals(listOf("(all) through (e.g. the night)", "within (e.g. the week)", "all over"), ReadingMeanings.of(Word("中", reading = "ジュー")))
         // Where two readings draw out alike, おう and おお, a long mark says neither.
-        ReadingMeanings.table = mapOf("王" to mapOf("おう" to listOf("king"), "おお" to listOf("big"), "わん" to listOf("one")))
+        ReadingMeanings.goBy(mapOf("王" to mapOf("おう" to listOf("king"), "おお" to listOf("big"), "わん" to listOf("one"))))
         assertNull(ReadingMeanings.of(Word("王", reading = "おー")))
         assertEquals(listOf("king"), ReadingMeanings.of(Word("王", reading = "おう")))
         assertEquals("じょーず", ReadingMeanings.drawnOut("じょうず"))
@@ -161,7 +161,7 @@ class MeaningAsReadTest {
     @Test
     fun aConjugatedWordIsReadAsTheDictionaryFormItsTokenizerGives() {
         // 来た read きた and 来ない read こない are 来る read くる, not きる or こる.
-        ReadingMeanings.table = mapOf("来る" to mapOf("くる" to listOf("to come"), "きたる" to listOf("to come (of a date)")))
+        ReadingMeanings.goBy(mapOf("来る" to mapOf("くる" to listOf("to come"), "きたる" to listOf("to come (of a date)"))))
         for (line in listOf("来た", "来ない")) {
             val ipadic = Readings.words(line, Script.JAPANESE).first()
             val uniDic = TestUniDic.reading { Readings.words(line, Script.JAPANESE) }.first()
@@ -226,7 +226,7 @@ class MeaningAsReadTest {
     fun aTapNeverReadsTheTableOnTheMainThread() {
         assertTrue(Looper.getMainLooper().isCurrentThread)
         val readOn = mutableListOf<Thread>()
-        ReadingMeanings.table = null
+        ReadingMeanings.goBy(null)
         ReadingMeanings.lines = { readOn += Thread.currentThread(); shippedLines() }
         // In Japanese, and for a word with no reading, the table isn't read at all.
         lookUp(Word("印", reading = "じるし"), language = "ja")
