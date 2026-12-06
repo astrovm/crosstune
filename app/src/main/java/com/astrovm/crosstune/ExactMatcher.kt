@@ -64,8 +64,12 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * Version 16 can prove a parenthesized catalog alias from both credited video titles.
  * Version 17 checks the recording and artist across Apple Music, Deezer and MusicBrainz.
  * Version 18 opens an explicit or a clean edition by Apple's badge, or the first, and a radio edit's album take.
+ * Version 21 reads a credit as one name where a service credits all of it, so an AC/DC song or album isn't a DC one
+ * (Issue #1474). It skips 19 and 20 because albums are kept at 20 already: at 19, an AC/DC album kept at 20 would stay.
  */
-internal const val MATCH_VERSION = 18
+// A fix that changes what an album lookup finds must go past every floor in HistoryStore, as FIRST_LINK_ALBUM_MATCH_VERSION,
+// or the album answers Recent kept stay: it keeps an album's at the higher of this and the floor.
+internal const val MATCH_VERSION = 21
 
 /**
  * Finds a direct link to the same item using services' key-less search APIs: Apple's iTunes

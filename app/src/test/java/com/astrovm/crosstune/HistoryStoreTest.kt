@@ -16,6 +16,9 @@ class HistoryStoreTest {
         .getSharedPreferences("history_test", Context.MODE_PRIVATE)
     private val store = HistoryStore(preferences)
 
+    /** A matcher's version from before albums' answers were kept by the link they came from: older than an album's now. */
+    private val beforeLinksCounted = HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION - 1
+
     private fun entry(n: Int, type: ItemType = ItemType.TRACK, service: MusicService = MusicService.DEEZER) =
         HistoryEntry(
             MusicLink(service, type, "$n", "https://example.com/${service.name}/$type/$n"),
@@ -62,13 +65,15 @@ class HistoryStoreTest {
         val old = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
         for (index in 0 until old.length()) {
             val destinations = old.getJSONObject(index).getJSONObject("destinations")
-            destinations.keys().forEach { destinations.getJSONObject(it).put("matcher", MATCH_VERSION) }
+            // Albums and playlists as kept before answers were kept by their link; songs and artists as kept now.
+            val version = if (index < 2) beforeLinksCounted else MATCH_VERSION
+            destinations.keys().forEach { destinations.getJSONObject(it).put("matcher", version) }
         }
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         val again = HistoryStore(preferences).load()
         assertEquals(kinds, again.map { it.link.type })
         assertEquals(
-            listOf(MATCH_VERSION, MATCH_VERSION, null, null).map { older -> services.associate { it.name to older } },
+            listOf(beforeLinksCounted, beforeLinksCounted, null, null).map { older -> services.associate { it.name to older } },
             again.map { entry -> entry.destinationLinks.mapValues { it.value.olderMatcher } }
         )
     }
@@ -86,12 +91,12 @@ class HistoryStoreTest {
         store.add(album)
         val old = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
         val destinations = old.getJSONObject(0).getJSONObject("destinations")
-        destinations.keys().forEach { destinations.getJSONObject(it).put("matcher", MATCH_VERSION) }
+        destinations.keys().forEach { destinations.getJSONObject(it).put("matcher", beforeLinksCounted) }
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         HistoryStore(preferences).add(entry(2))
         val kept = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(1).getJSONObject("destinations")
         assertEquals(setOf("TIDAL", "DEEZER"), kept.keys().asSequence().toSet())
-        assertEquals(listOf(MATCH_VERSION, MATCH_VERSION), listOf("TIDAL", "DEEZER").map { kept.getJSONObject(it).getInt("matcher") })
+        assertEquals(listOf(beforeLinksCounted, beforeLinksCounted), listOf("TIDAL", "DEEZER").map { kept.getJSONObject(it).getInt("matcher") })
         assertEquals("https://tidal.com/browse/album/7", kept.getJSONObject("TIDAL").getString("url"))
     }
 
