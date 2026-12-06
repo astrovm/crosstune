@@ -369,6 +369,54 @@ class LyricsSyncTest {
     }
 
     @Test
+    fun linesPutInTimeByHandHoldWhenAFixRespellsTheirWords() {
+        val found = listOf(LyricLine(10_000, "Estoy aqu"), LyricLine(20_000, "Dont go"), LyricLine(30_000, "año 2"))
+        val fixed = listOf(LyricLine(10_000, "  ESTOY AQUÍ, "), LyricLine(20_000, "Don't go"), LyricLine(30_000, "ao 2!"))
+        val points = listOf(SyncPoint(10_000, 12_000), SyncPoint(30_000, 33_000))
+        LyricsSyncStore(prefs).save(song, found, points, 0.97, byHand = true)
+        val later = LyricsSyncStore(prefs)
+        assertEquals(points, later.load(song, fixed))
+        assertEquals(0.97, later.pace(song, fixed), 0.0)
+        assertTrue(later.byHand(song, fixed))
+        // On first use it moves to the words as they're spelt now, so it's theirs from then on.
+        val kept = JSONObject(checkNotNull(prefs.getString("lyrics_sync", null)))
+        assertEquals(1, kept.length())
+        val words = kept.getJSONObject(kept.keys().next()).getString("words")
+        LyricsSyncStore(prefs).save(song, fixed, points, 0.97, byHand = true)
+        val resaved = JSONObject(checkNotNull(prefs.getString("lyrics_sync", null)))
+        assertEquals(resaved.getJSONObject(resaved.keys().next()).getString("words"), words)
+        assertEquals(points, LyricsSyncStore(prefs).load(song, fixed))
+    }
+
+    @Test
+    fun respeltWordsTakeOnlyTimingSetByHandOnTheSameLines() {
+        val respelt = lines.map { it.copy(text = it.text.uppercase() + "é") }
+        val points = listOf(SyncPoint(10_000, 12_000))
+        // Timed by itself: the new words are timed their own way.
+        LyricsSyncStore(prefs).save(song, lines, points)
+        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs).load(song, respelt))
+        LyricsSyncStore(prefs).save(song, lines, points, byHand = true)
+        val before = prefs.getString("lyrics_sync", null)
+        // Any line at another time, other letters, or another line: not the same lines.
+        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs).load(song, respelt.map { it.copy(timeMs = it.timeMs + 1) }))
+        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs).load(song, lines.mapIndexed { index, line -> if (index == 1) line.copy(timeMs = 20_001) else line }))
+        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs).load(song, lines.map { it.copy(text = it.text + "s") }))
+        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs).load(song, lines.map { it.copy(text = it.text + "1") }))
+        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs).load(song, lines.dropLast(1)))
+        assertFalse(LyricsSyncStore(prefs).byHand(song, lines.dropLast(1)))
+        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs).load(MusicMetadata("Joanna", "S.Kiyotaka & Omega Tribe"), respelt))
+        // None of those took it, and the words it was set on still have it.
+        assertEquals(before, prefs.getString("lyrics_sync", null))
+        assertEquals(points, LyricsSyncStore(prefs).load(song, lines))
+        // Kept by hand before the spelling was kept, it holds for its own words only.
+        val old = JSONObject(checkNotNull(before))
+        old.getJSONObject(old.keys().next()).remove("spelling")
+        prefs.edit().putString("lyrics_sync", old.toString()).commit()
+        assertEquals(points, LyricsSyncStore(prefs).load(song, lines))
+        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs).load(song, respelt))
+    }
+
+    @Test
     fun aLaterPlayFindsTheLinesAndThePaceKeptBeforeIt() {
         val points = listOf(SyncPoint(10_000, 12_000), SyncPoint(30_000, 33_000))
         LyricsSyncStore(prefs).save(song, lines, points, 0.966)

@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.util.Locale
 import kotlin.math.abs
 
 /** A line put in time by hand: the words had it at [lineMs], and the user heard it at [songMs]. */
@@ -118,7 +119,9 @@ internal object LyricsSync {
 /**
  * The lines put in time by hand, per song, on the phone only, and the pace the words go on at past
  * them, and whether a person put them in time. They hold for the words they were set on: other words
- * for the song, e.g. from another place, are timed their own way, so they start over.
+ * for the song, e.g. from another place, are timed their own way, so they start over. Lines put in time
+ * by hand also hold for the same lines spelt another way, as when a fix gives back the accents a place
+ * lost: the line times are the same, so the timing still fits, and a person shouldn't set it twice.
  */
 internal class LyricsSyncStore(private val preferences: SharedPreferences) {
 
@@ -174,14 +177,25 @@ internal class LyricsSyncStore(private val preferences: SharedPreferences) {
         all.remove(key)
         if (points.isNotEmpty() || pace != 1.0 || byHand) {
             val array = JSONArray().apply { points.forEach { put(JSONArray().put(it.lineMs).put(it.songMs)) } }
-            all.put(key, JSONObject().put("words", fingerprint(lines)).put("points", array).apply { if (pace != 1.0) put("pace", pace) }.apply { if (byHand) put("hand", true) })
+            all.put(key, JSONObject().put("words", fingerprint(lines)).put("points", array).apply { if (pace != 1.0) put("pace", pace) }.apply { if (byHand) put("hand", true).put("spelling", spellingFingerprint(lines)) })
         }
         // The oldest go first once there are many; JSONObject keeps the order they were put in.
         while (all.length() > MAX_SONGS) all.remove(all.keys().next())
         preferences.edit { putString(KEY, all.toString()) }
     }
 
-    private fun saved(song: MusicMetadata, lines: List<LyricLine>) = all()?.optJSONObject(keyOf(song))?.takeIf { it.optString("words") == fingerprint(lines) }
+    private fun saved(song: MusicMetadata, lines: List<LyricLine>): JSONObject? {
+        val all = all() ?: return null
+        val key = keyOf(song)
+        val saved = all.optJSONObject(key) ?: return null
+        val words = fingerprint(lines)
+        if (saved.optString("words") == words) return saved
+        // Set by hand on these lines spelt another way: it moves to how they're spelt now, so the next look finds it at once.
+        if (!saved.optBoolean("hand") || saved.optString("spelling") != spellingFingerprint(lines)) return null
+        all.put(key, saved.put("words", words))
+        preferences.edit { putString(KEY, all.toString()) }
+        return saved
+    }
 
     private fun all(): JSONObject? = preferences.getString(KEY, null)?.let {
         try {
@@ -198,6 +212,15 @@ internal class LyricsSyncStore(private val preferences: SharedPreferences) {
 
     /** Which words these are, timings and all, in a few characters. */
     private fun fingerprint(lines: List<LyricLine>) = lines.joinToString("\n") { "${it.timeMs} ${it.text}" }.hashCode().toString(16)
+
+    /**
+     * The same, kept to each line's time and its plain letters and digits: what a fix to the words leaves
+     * alone. Accents and letters past ASCII go whole, as a place that loses one drops the letter ("aqu"
+     * for "aquí"), and so do capitals, spaces and punctuation.
+     */
+    private fun spellingFingerprint(lines: List<LyricLine>) = lines.joinToString("\n") { line ->
+        "${line.timeMs} ${line.text.lowercase(Locale.ROOT).filter { it in 'a'..'z' || it in '0'..'9' }}"
+    }.hashCode().toString(16)
 
     private companion object {
         const val KEY = "lyrics_sync"
