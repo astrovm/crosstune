@@ -1,8 +1,13 @@
 package com.astrovm.crosstune
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,6 +50,11 @@ class HeardReadingsTest {
     fun theEdgeKanaOfTheSyllabaryAreNotParticlesAndAConjugationMustFit() {
         for (suffix in listOf("ぁ", "ゖ")) {
             assertTrue(table.candidates(tomorrow.copy(parts = listOf(Ruby("明日", "あした"), Ruby(suffix))), emptyList()).isEmpty())
+        }
+        // A character immediately outside the kana range is not a kana continuation.
+        for (suffix in listOf("\u3040", "\u3097")) {
+            val line = tomorrow.copy(parts = listOf(Ruby("明日", "あした"), Ruby(suffix)))
+            assertEquals(listOf("あした", "あす"), table.candidates(line, emptyList()).single().options)
         }
         val impossible = tomorrow.copy(parts = listOf(Ruby("開", "ひら"), Ruby("う")))
         assertTrue(table.candidates(impossible, emptyList()).isEmpty())
@@ -115,6 +125,18 @@ class HeardReadingsTest {
         assertNull(plan.inWindow(timed, 2_001, 20_000))
         assertNull(plan.inWindow(timed, 0, 3_999))
         assertNull(plan.inWindow(timed.dropLast(1), 0, 20_000))
+        // An inconsistent end time from a lyrics provider cannot move the start inside the recording.
+        val late = timed.map { it.copy(timeMs = 20_000, endMs = 19_000) }
+        assertNull(plan.inWindow(late, 0, 20_000))
+    }
+
+    @Test
+    fun aVeryLowFiniteScoreIsStillEvidenceAgainstThatReading() = runBlocking {
+        val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
+        val window = checkNotNull(plan.inWindow(timed, 0, 20_000))
+        val scores = checkNotNull(window.decode { _, silence -> floatArrayOf(-Float.MAX_VALUE, if (silence) -20f else -4f) })
+        assertTrue(window.reference.missing(window.silence).isEmpty())
+        assertEquals(lines.indices.map { HeardReading(it, 0, "明日", "あした", "あす") }, plan.heard(scores))
     }
 
     @Test
@@ -228,6 +250,39 @@ class HeardReadingsTest {
         cache.unpin("playlist")
         assertEquals(emptyList<HeardReading>(), store.load(song, lines))
         assertEquals(fix, store.load(later, lines))
+    }
+
+    @Test
+    fun aReadingAndItsLaterOfflinePinBothSurviveRestartWithoutAnotherSave() = runBlocking {
+        val file = folder.newFile("readings.json")
+        val pinned = folder.newFile("offline-readings.json")
+        fun store() = HeardReadingStore(LookupCache(file, Dispatchers.Unconfined, maxEntries = 1, pinnedFile = pinned))
+        val song = MusicMetadata("Demo", "Band")
+        val fix = listOf(HeardReading(0, 0, "明日", "あした", "あす"))
+        store().save(song, lines, fix)
+        val next = store()
+        assertEquals(fix, next.load(song, lines))
+        next.pin(song, "playlist")
+        val reopened = store()
+        val other = song.copy(title = "Another")
+        reopened.save(other, lines, fix)
+        assertEquals(fix, reopened.load(song, lines))
+        assertEquals(fix, reopened.load(other, lines))
+    }
+
+    @Test
+    fun keepingAReadingOfflineWaitsForTheColdCacheToLoad() = runTest {
+        val file = folder.newFile("cold-readings.json")
+        val song = MusicMetadata("Demo", "Band")
+        val other = song.copy(title = "Another")
+        val fix = listOf(HeardReading(0, 0, "明日", "あした", "あす"))
+        HeardReadingStore(LookupCache(file, Dispatchers.Unconfined, maxEntries = 1)).save(song, lines, fix)
+        val store = HeardReadingStore(LookupCache(file, StandardTestDispatcher(testScheduler), maxEntries = 1))
+        val keeping = async(start = CoroutineStart.UNDISPATCHED) { store.pin(song, "playlist") }
+        assertFalse(keeping.isCompleted)
+        keeping.await()
+        store.save(other, lines, fix)
+        assertEquals(fix, store.load(song, lines))
     }
 }
 

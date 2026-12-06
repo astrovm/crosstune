@@ -98,6 +98,18 @@ class KeptWordsTest {
     }
 
     @Test
+    fun onlyFinishedJapaneseReadingsOfTheSameKindOfSheetCanBeReusedWithoutChatGpt() {
+        val song = MusicMetadata("Demo", "Band")
+        val finished = all.learning.copy(fromRomaji = false)
+        for (notReusable in listOf(all.learning, finished.copy(script = null), finished.copy(readingsUnfinished = true), finished.copy(lines = emptyList()))) {
+            assertNull(keptReadingsWithoutChatGpt(song, notReusable))
+        }
+        assertEquals(listOf(LyricsFinder.cacheVersion(song), Readings.VERSION).toString(), keptReadingsWithoutChatGpt(song, finished))
+        val instrumental = song.copy(album = "Demo (Instrumentals)")
+        assertEquals(listOf(LyricsFinder.cacheVersion(instrumental), Readings.VERSION).toString(), keptReadingsWithoutChatGpt(instrumental, finished))
+    }
+
+    @Test
     fun wordsThatCantBeReadAreWorkedOutAgain() {
         assertNull(KeptWords.from("not json"))
         assertNull(KeptWords.from("{}"))

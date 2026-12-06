@@ -2671,6 +2671,12 @@ class SingingTest {
         composeRule.onNodeWithText("明日を待つ", substring = true).assertExists()
         singing.score = null
         composeRule.runOnIdle { model().dismissLyrics() }
+        // The finished sheet keeps the dictionary reading. Its separate hearing can be withdrawn later.
+        val disk = File(app.cacheDir, "kept_words.json")
+        val entries = org.json.JSONArray(disk.readText())
+        val kept = (0 until entries.length()).mapNotNull { KeptWords.from(entries.getJSONArray(it).getString(1)) }
+            .single { it.learning.lines.firstOrNull()?.parts?.firstOrNull()?.text == "明日" }
+        assertEquals(Ruby("明日", "あした"), kept.learning.lines.first().parts.first())
         composeRule.runOnIdle { model().showLyrics() }
         waitUntil {
             model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == Ruby("明日", "あす", Reader.HEARD)
@@ -2696,6 +2702,22 @@ class SingingTest {
     }
 
     @Test
+    fun aMatchTwoSecondsAwayDoesNotScoreReadings() {
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る")
+        val times = listOf(3, 6, 9, 12)
+        lyricsTimedFor(seconds = 40, times = times, noSungReadings = true)
+        singing.answer = { sungAt(times, List(times.size) { 2_000L }) }
+        var batches = 0
+        singing.score = ReadingScorer { _, _, _ -> batches++; false }
+        openLyrics()
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        plays(positionMs = 2_000, durationMs = 40_000)
+        waitUntil { "sung 2000 off" in TimingLog.lastMinute() }
+        assertEquals(0, batches)
+    }
+
+    @Test
     fun atHalfSpeedASecondWindowHearsTheLinesThatDidNotFitInTheFirst() {
         val times = listOf(2, 5, 8, 14, 17, 20)
         lyricsTimedFor(seconds = null, times = times)
@@ -2714,6 +2736,100 @@ class SingingTest {
         waitUntil { "clock sure true" in TimingLog.lastMinute() && singing.hears == 1 }
         passes(30_000)
         assertTrue("The ending was not heard at half speed", singing.hears > 1)
+    }
+
+    @Test
+    fun aClockCorrectionKeepsTheCurrentReadingButASeekStopsIt() {
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る")
+        val times = listOf(3, 6, 9, 12)
+        lyricsTimedFor(seconds = null, times = times, noSungReadings = true)
+        singing.answer = { sungAt(times, List(times.size) { 0L }) }
+        val decoding = CompletableDeferred<Unit>()
+        singing.score = ReadingScorer { _, _, _ ->
+            decoding.complete(Unit)
+            kotlinx.coroutines.awaitCancellation()
+        }
+        fun position() = checkNotNull(playback.playing.value).clock.positionAt(SystemClock.elapsedRealtime())
+        openLyrics()
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        plays(positionMs = 2_000)
+        waitUntil { decoding.isCompleted }
+        plays(positionMs = position() + MainViewModel.STEADY_CLOCK_MS)
+        assertEquals(0, singing.stopped)
+        plays(positionMs = position() + MainViewModel.STEADY_CLOCK_MS + 1)
+        waitUntil { singing.stopped == 1 }
+        assertEquals(Ruby("明日", "あした"), model().uiState.learning.lines.first().parts.first())
+    }
+
+    @Test
+    fun aNewReadingOfAnOfflineSongIsSavedWithItsOfflineFile() {
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る")
+        val times = listOf(3, 6, 9, 12)
+        lyricsTimedFor(seconds = 40, times = times, noSungReadings = true)
+        singing.answer = { sungAt(times, List(times.size) { 0L }) }
+        singing.score = readingScorer { texts, silence ->
+            texts.map { if (!silence && "あすの予定" in it) -10f else -30f }.toFloatArray()
+        }
+        openLyrics()
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        composeRule.runOnIdle { model().offlineKeeping.keep() }
+        waitUntil { model().uiState.keptOffline.isNotEmpty() }
+        val pin = model().uiState.keptOffline.single().id
+        val offline = File(app.noBackupFilesDir, "$KEPT_OFFLINE_DIR/heard_readings.json")
+        plays(positionMs = 2_000, durationMs = 40_000)
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.by == Reader.HEARD }
+        waitUntil {
+            if (!offline.isFile) false else {
+                val entries = org.json.JSONArray(offline.readText())
+                (0 until entries.length()).any { i ->
+                    val pins = entries.getJSONArray(i).getJSONArray(4)
+                    (0 until pins.length()).any { pins.getString(it) == pin }
+                }
+            }
+        }
+        assertEquals(Ruby("明日", "あす", Reader.HEARD), model().uiState.learning.lines.first().parts.first())
+    }
+
+    @Test
+    fun anUnchangedHumanAnswerDoesNotThrowAwayEvidenceAlreadyHeard() {
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "明日の予定", "乾いた紙を折る", "新しい鍵を作る")
+        val times = listOf(3, 6, 9, 30, 33, 36)
+        lyricsTimedFor(seconds = null, times = times, noSungReadings = true)
+        val requested = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val answer = fake.handler
+        fake.handler = { request ->
+            if (request.url.host == "utaten.com") {
+                requested.countDown()
+                release.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            }
+            answer(request)
+        }
+        singing.answer = { sungAt(times, List(times.size) { 0L }) }
+        var audio = 0
+        singing.score = readingScorer { texts, silence ->
+            if (!silence) audio++
+            texts.map { if (!silence && "あすの予定" in it) -16f else -20f }.toFloatArray()
+        }
+        openLyrics()
+        try {
+            waitUntil { requested.count == 0L && model().uiState.learning.lines.isNotEmpty() }
+            plays(positionMs = 2_000)
+            waitUntil { audio == 1 }
+            composeRule.waitForIdle()
+            assertEquals(Ruby("明日", "あした"), model().uiState.learning.lines.first().parts.first())
+        } finally {
+            release.countDown()
+        }
+        // The save waits for the human answer. It did not add ruby or change the dictionary.
+        composeRule.runOnIdle { model().keep() }
+        waitUntil { File(app.cacheDir, "kept_words.json").isFile }
+        plays(positionMs = 13_000, playing = false)
+        plays(positionMs = 28_800)
+        waitUntil { model().uiState.learning.lines.first().parts.first() == Ruby("明日", "あす", Reader.HEARD) }
     }
 
     @Test
@@ -2876,7 +2992,17 @@ class SingingTest {
 
         var score: ReadingScorer? = null
 
+        private var hearingAt = Long.MIN_VALUE
+        private var hearingsThen = 0
+
         override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? {
+            // The real recorder waits for sound. Catch a loop in the fake before it can run out of memory.
+            val now = SystemClock.elapsedRealtime()
+            if (now != hearingAt) {
+                hearingAt = now
+                hearingsThen = 0
+            }
+            check(hearingsThen++ < 32) { "Singing kept asking for the same time" }
             languages += language
             if (first != null && early?.invoke()?.let { first(it) } == true) {
                 agains++

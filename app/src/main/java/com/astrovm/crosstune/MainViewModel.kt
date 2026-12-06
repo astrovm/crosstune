@@ -3071,7 +3071,7 @@ internal class MainViewModel(
             // Chords none were found for are looked for again.
             madeWith(song), uiState.chords.takeIf { it.sheet != null } ?: uiState.chords.fresh(), wordsPace, canPreview = lyricsCanPreview,
             humanReadings = hearing?.human.orEmpty(),
-            withoutChatGpt = withoutChatGpt(song, learning),
+            withoutChatGpt = keptReadingsWithoutChatGpt(song, learning),
         )
         kept[key] = words
         keptOnDisk?.let { disk ->
@@ -3091,7 +3091,7 @@ internal class MainViewModel(
      */
     private fun showKept(song: MusicMetadata): Boolean {
         val kept = kept[RecordingKey.of(song)]?.takeIf {
-            (it.madeWith == madeWith(song) || !usesChatGpt() && it.withoutChatGpt != null && it.withoutChatGpt == withoutChatGpt(song, it.learning)) &&
+            (it.madeWith == madeWith(song) || !usesChatGpt() && it.withoutChatGpt != null && it.withoutChatGpt == keptReadingsWithoutChatGpt(song, it.learning)) &&
                 it.canPreview != false && it.found?.let { found -> LyricsFinder.cleaned(found, song) == found } != false
         } ?: return false
         found = kept.found
@@ -3135,12 +3135,6 @@ internal class MainViewModel(
      */
     private fun madeWith(song: MusicMetadata) =
         listOf(LyricsFinder.cacheVersion(song), Readings.VERSION, translateInto(), uiState.learning.untranslated.sorted(), usesChatGpt(), uiState.learning.chatGptTranslation, TRANSLATION_VERSION, uiState.chatGpt.model).toString()
-
-    private fun withoutChatGpt(song: MusicMetadata, learning: Learning): String? {
-        if (learning.script != Script.JAPANESE || learning.fromRomaji) return null
-        if (learning.readingsUnfinished || learning.lines.isEmpty()) return null
-        return listOf(LyricsFinder.cacheVersion(song), Readings.VERSION).toString()
-    }
 
     /**
      * [found], [song]'s words as shown, timed better once that's worked out, e.g. from another copy

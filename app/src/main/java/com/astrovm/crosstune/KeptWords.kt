@@ -4,6 +4,13 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
+/** The saved Japanese sheet is reusable without ChatGPT only if the words and readings were finished without a rewrite. */
+internal fun keptReadingsWithoutChatGpt(song: MusicMetadata, learning: Learning): String? {
+    if (learning.script != Script.JAPANESE || learning.fromRomaji) return null
+    if (learning.readingsUnfinished || learning.lines.isEmpty()) return null
+    return listOf(LyricsFinder.cacheVersion(song), Readings.VERSION).toString()
+}
+
 /**
  * What was worked out for a song's words, kept so they show again at once, as they were left; on
  * disk too, as [json], so they still do after the app's been closed.
