@@ -2780,6 +2780,11 @@ class SingingTest {
             release.countDown()
         }
         waitUntil { model().uiState.learning.lines.first().parts.first() == Ruby("明日", "あした") }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { model().dismissLyrics(); model().showLyrics() }
+        composeRule.waitForIdle()
+        // The stored hearing still disagrees. A finished sheet keeps the human ruby that prevents it from coming back.
+        assertEquals(Ruby("明日", "あした"), model().uiState.learning.lines.first().parts.first())
     }
 
     /** Hears what a test gives it. */
