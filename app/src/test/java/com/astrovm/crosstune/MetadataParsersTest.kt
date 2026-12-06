@@ -688,6 +688,7 @@ class MetadataParsersTest {
         assertNull(listing("""{"title":"DNA.","isExplicit":"true"}"""))
         assertNull(listing())
         assertEquals(true, listing(cleanOne, """{"title":"DNA.","isExplicit":"true"}""", """{"title":"DNA.","isExplicit":true}"""))
+        assertEquals(false, listing(cleanOne))
         assertEquals(false, listing(*Array(99) { cleanOne }))
         assertNull(listing(*Array(100) { cleanOne }))
         assertEquals(true, listing(*Array(99) { cleanOne }, """{"title":"DNA.","isExplicit":true}"""))
