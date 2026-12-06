@@ -208,7 +208,7 @@ internal class MusicBrainz(
             val artist = part.optJSONObject("artist")
             listOf(artist?.optString("name").orEmpty()) + artist?.optJSONArray("aliases").objects().map { it.optString("name") }
         }
-        return SongNames.artists(credit.joinToString("") { it.optString("name") + it.optString("joinphrase") }) + names.map(SongNames::normalize)
+        return SongNames.artists(credit.joinToString("") { it.optString("name") + it.optString("joinphrase") }) + names.map { SongNames.normalize(SongNames.narrowName(it)) }
     }
 
     /**

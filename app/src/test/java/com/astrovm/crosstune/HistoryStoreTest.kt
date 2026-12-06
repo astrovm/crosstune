@@ -51,7 +51,8 @@ class HistoryStoreTest {
     fun albumsFoundBeforeLinksCountedAreFoundAgainOnEveryService() {
         // An album's answer was once kept by its name alone, so a deluxe album Apple names like its standard one may have
         // kept the standard one's; so may a playlist looked up as an album, as a SoundCloud set. A song's answer was kept by
-        // its exact length too, and an artist's lookup goes by the name alone, so theirs stay.
+        // its exact length too, and an artist's lookup goes by the name alone, so theirs stay, but for a TIDAL artist's, which
+        // is found again for its own fix (Issue #1381).
         val kinds = listOf(ItemType.ALBUM, ItemType.PLAYLIST, ItemType.TRACK, ItemType.ARTIST)
         val services = listOf(MusicService.TIDAL, MusicService.DEEZER, MusicService.YOUTUBE_MUSIC, MusicService.APPLE_MUSIC, MusicService.QOBUZ)
         val found = PreparedLink("https://example.com/found", exact = true, matchingEnabled = true)
@@ -67,8 +68,9 @@ class HistoryStoreTest {
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         val again = HistoryStore(preferences).load()
         assertEquals(kinds, again.map { it.link.type })
+        val tidalArtist = services.associate { service -> service.name to MATCH_VERSION.takeIf { service == MusicService.TIDAL } }
         assertEquals(
-            listOf(MATCH_VERSION, MATCH_VERSION, null, null).map { older -> services.associate { it.name to older } },
+            listOf(MATCH_VERSION, MATCH_VERSION, null).map { older -> services.associate { it.name to older } } + listOf(tidalArtist),
             again.map { entry -> entry.destinationLinks.mapValues { it.value.olderMatcher } }
         )
     }
