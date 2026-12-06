@@ -356,6 +356,8 @@ val songCheck = tasks.register<Test>("songCheck") {
     classpath = unitTests.classpath
     filter.includeTestsMatching(providers.gradleProperty("songcheckTest").getOrElse("com.astrovm.crosstune.songcheck.SongCheck"))
     systemProperty("songcheck.dir", providers.gradleProperty("songcheckDir").getOrElse(rootProject.file("build/songcheck").path))
+    // Where ReadingsAudit writes the readings: scripts/readingsaudit/readingsaudit.py names a new folder for each run.
+    providers.gradleProperty("readingsauditOut").orNull?.let { systemProperty("readingsaudit.out", it) }
     testLogging.showStandardStreams = true
     outputs.upToDateWhen { false }
 }

@@ -578,9 +578,9 @@ def left(folder):
     return sorted(str(path.relative_to(folder)) for path in folder.rglob("*"))
 
 
-def held_shared(folder):
-    """True when a step holds the audit shared: another reader gets in, and `run` waits."""
-    with open(folder / "audit.lock", "a") as lock:
+def held_shared(found):
+    """True when a step holds the audit folder [found] shared: another reader gets in, and `run` waits."""
+    with open(found.with_name(f"{found.name}.lock"), "a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -593,8 +593,8 @@ class Compare(unittest.TestCase):
     def test_pinned_lyrics_are_compared_without_counting_unmeasured_timing_or_chords(self):
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)
-            found = folder / "audit"
-            found.mkdir()
+            found = readingsaudit.audit_of(folder)
+            found.mkdir(parents=True)
             ordinary = {"kind": "other", "title": "Title", "artist": "Artist", "lyrics": "found",
                         "script": "JAPANESE", "utaten": "ordinary", "timed": False, "lines": []}
             pinned = {**ordinary, "kind": "oldkana", "title": "Historical title", "utatenPage": "pinned"}
@@ -608,12 +608,13 @@ class Compare(unittest.TestCase):
     def test_reads_the_audit_while_no_run_writes_it(self):
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)
-            (folder / "audit").mkdir()
-            (folder / "audit" / "a.json").write_text(json.dumps({"kind": "other", "title": "T", "artist": "A", "lyrics": "none"}))
+            found = readingsaudit.audit_of(folder)
+            found.mkdir(parents=True)
+            (found / "a.json").write_text(json.dumps({"kind": "other", "title": "T", "artist": "A", "lyrics": "none"}))
             loads, held = json.loads, []
 
             def read(text):
-                held.append(held_shared(folder))
+                held.append(held_shared(found))
                 return loads(text)
             with mock.patch("builtins.print"), mock.patch.object(readingsaudit.json, "loads", side_effect=read):
                 readingsaudit.compare(folder, words=False)
@@ -911,51 +912,214 @@ for i in $(seq 600); do echo beat >> "$MARKS/beat"; sleep 0.05; done
         self.assertEqual(-signal.SIGKILL, child.returncode)
 
 
-class AuditLock(unittest.TestCase):
-    """audit/ holds what one checkout's code read: a run writes it alone, and the steps that read it wait for that run."""
+def fake_audit(read=None, stop_after=None):
+    """A songcheck that writes what ReadingsAudit would in the folder `run` names: each song of songs.json, its line's
+    日 read as [read] gives it for the checkout it runs in. Stopped as a signal would after [stop_after] songs."""
+    calls = []
 
-    def test_a_run_holds_the_audit_alone(self):
+    def songcheck(folder, test, gradle=None, root=readingsaudit.ROOT, props=()):
+        calls.append((folder, test, gradle, Path(root), props))
+        out = Path(props[0].removeprefix("-PreadingsauditOut="))
+        out.mkdir()
+        for at, song in enumerate(json.loads((folder / "songs.json").read_text())):
+            if at == stop_after:
+                raise SystemExit(128 + signal.SIGTERM)
+            kana = (read or {}).get(Path(root), "ひ")
+            (out / f"{song['id']}.json").write_text(json.dumps({**song, "lines": [
+                {"text": "日", "truth": [["日", "ひ"]], "builtIn": [["日", kana]], "uniDic": [["日", kana]], "shown": [["日", kana]]}]}))
+        return 0
+    return songcheck, calls
+
+
+def write_songs(folder, *ids):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "songs.json").write_text(json.dumps([{"id": name, "kind": "other", "title": "T", "artist": "A"} for name in ids]))
+
+
+def songs_in(found):
+    return {path.stem: json.loads(path.read_text()) for path in sorted(found.glob("*.json"))}
+
+
+class AuditLock(unittest.TestCase):
+    """A run puts its audit in place alone, and the steps that read one wait for that."""
+
+    def test_a_run_builds_without_the_lock_and_puts_its_audit_in_place_holding_it_alone(self):
         with tempfile.TemporaryDirectory() as folder:
             folder, held = Path(folder), []
+            write_songs(folder, "a")
+            fake, _calls = fake_audit()
+            found = readingsaudit.audit_of(folder)
 
-            def songcheck(where, test, gradle):
-                with open(where / "audit.lock", "a") as lock:
-                    try:
-                        fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
-                    except BlockingIOError:
-                        held.append(test)
-                return 0
-            with mock.patch.object(readingsaudit, "songcheck", side_effect=songcheck), self.assertRaises(SystemExit):
+            def songcheck(*args, **kwargs):
+                # A step can read the audit while the build runs: only the swap waits for it.
+                found.parent.mkdir(parents=True, exist_ok=True)
+                held.append(held_shared(found))
+                return fake(*args, **kwargs)
+            real = readingsaudit.audit_held
+
+            def audit_held(where, alone=False):
+                held.append((where, alone))
+                return real(where, alone)
+            with mock.patch.object(readingsaudit, "songcheck", side_effect=songcheck), \
+                    mock.patch.object(readingsaudit, "audit_held", side_effect=audit_held), mock.patch("builtins.print"):
                 readingsaudit.run(folder)
-            self.assertEqual([readingsaudit.AUDIT_TEST], held)
+            self.assertEqual([False, (found, True)], held)
 
     def test_a_step_that_reads_the_audit_waits_for_the_run_that_writes_it_and_a_run_for_the_steps(self):
         for alone, other, waits in ((False, fcntl.LOCK_EX, "finish writing"), (True, fcntl.LOCK_SH, "finish with")):
             with self.subTest(alone=alone), tempfile.TemporaryDirectory() as folder:
                 folder, said, done = Path(folder), io.StringIO(), []
-                (folder / "audit").mkdir()
+                found = readingsaudit.audit_of(folder)
+                found.mkdir(parents=True)
 
-                def step(folder=folder, alone=alone, done=done):
-                    with readingsaudit.audit_held(folder, alone=alone):
+                def step(found=found, alone=alone, done=done):
+                    with readingsaudit.audit_held(found, alone=alone):
                         done.append(True)
-                with open(folder / "audit.lock", "a") as held, contextlib.redirect_stderr(said):
+                with open(found.with_name(f"{found.name}.lock"), "a") as held, contextlib.redirect_stderr(said):
                     fcntl.flock(held, other)
                     waiting = threading.Thread(target=step)
                     waiting.start()
                     waited = time.monotonic() + 30
                     while not said.getvalue() and time.monotonic() < waited:
                         time.sleep(0.01)
-                    self.assertEqual(f"Waiting for another audit to {waits} {folder / 'audit'}\n", said.getvalue())
+                    self.assertEqual(f"Waiting for another audit to {waits} {found}\n", said.getvalue())
                     self.assertEqual([], done)
                 waiting.join(timeout=30)
                 self.assertEqual([True], done)
 
-    def test_a_step_with_no_audit_says_so(self):
+    def test_a_step_with_no_audit_says_so_and_how_to_make_it(self):
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder) / "none"
             with self.assertRaises(SystemExit) as stop:
                 readingsaudit.compare(folder, words=False)
-            self.assertEqual(f"no audit in {folder / 'audit'}", stop.exception.code)
+            self.assertEqual(f"no audit in {readingsaudit.audit_of(folder)}: make it with readingsaudit.py run", stop.exception.code)
+            with self.assertRaises(SystemExit) as stop, readingsaudit.audit_held(folder / readingsaudit.SHARED):
+                pass
+            self.assertEqual(f"no audit in {folder / 'audit'}: make it with readingsaudit.py run --shared", stop.exception.code)
+
+
+class PerCheckout(unittest.TestCase):
+    """What `run` writes depends on the checkout's code, so each checkout has its own audit: Issue #1399."""
+
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.said = self.enterContext(mock.patch("builtins.print"))
+        write_songs(self.folder, "a", "b")
+
+    def run_audit(self, songcheck, **options):
+        with mock.patch.object(readingsaudit, "songcheck", side_effect=songcheck):
+            readingsaudit.run(self.folder, **options)
+
+    def test_each_checkout_has_an_audit_of_its_own_named_by_its_folder(self):
+        one, two = Path("/work/crosstune"), Path("/other/crosstune")
+        self.assertEqual(self.folder / "audits", readingsaudit.audit_of(self.folder, one).parent)
+        self.assertTrue(readingsaudit.audit_of(self.folder, one).name.startswith("crosstune-"))
+        self.assertNotEqual(readingsaudit.audit_of(self.folder, one), readingsaudit.audit_of(self.folder, two))
+        self.assertEqual(readingsaudit.audit_of(self.folder, one), readingsaudit.audit_of(self.folder, Path("/work/../work/crosstune")))
+        self.assertEqual(readingsaudit.audit_of(self.folder, readingsaudit.ROOT), readingsaudit.audit_of(self.folder))
+
+    def test_two_checkouts_runs_each_write_their_own_audit_in_their_own_checkout(self):
+        one, two = Path("/work/one"), Path("/work/two")
+        fake, calls = fake_audit({one: "ひ", two: "か"})
+        self.run_audit(fake, root=one)
+        self.run_audit(fake, root=two)
+        self.assertEqual([one, two], [call[3] for call in calls])
+        self.assertEqual([readingsaudit.AUDIT_TEST] * 2, [call[1] for call in calls])
+        for root, kana in ((one, "ひ"), (two, "か")):
+            found = songs_in(readingsaudit.audit_of(self.folder, root))
+            self.assertEqual(["a", "b"], sorted(found))
+            self.assertEqual([["日", kana]], found["a"]["lines"][0]["builtIn"])
+        self.assertFalse((self.folder / "audit").exists())
+        # Nothing of a run is left in runs/.
+        self.assertEqual([], list((self.folder / "runs").iterdir()))
+        self.said.assert_called_with(f"audit in {readingsaudit.audit_of(self.folder, two)}")
+
+    def test_the_build_writes_a_new_folder_in_runs_never_the_audit_itself(self):
+        fake, calls = fake_audit()
+        self.run_audit(fake, gradle="./gradlew")
+        (folder, _test, gradle, _root, props), = calls
+        self.assertEqual((self.folder, "./gradlew"), (folder, gradle))
+        out = Path(props[0].removeprefix("-PreadingsauditOut="))
+        self.assertEqual(("-PreadingsauditOut=", self.folder / "runs", "audit"),
+                         (props[0][:len("-PreadingsauditOut=")], out.parent.parent, out.name))
+
+    def test_shared_writes_the_audit_lines_reads_and_leaves_the_checkouts(self):
+        fake, _calls = fake_audit()
+        self.run_audit(fake, shared=True)
+        self.assertEqual(["a", "b"], sorted(songs_in(self.folder / "audit")))
+        self.assertFalse((self.folder / "audits").exists())
+        # Again, it takes the old one's place.
+        (self.folder / "audit" / "gone.json").write_text("{}")
+        self.run_audit(fake, shared=True)
+        self.assertEqual(["a", "b"], sorted(songs_in(self.folder / "audit")))
+
+    def test_a_run_stopped_part_way_leaves_the_audit_it_had(self):
+        before, _calls = fake_audit()
+        self.run_audit(before)
+        found = readingsaudit.audit_of(self.folder)
+        had = songs_in(found)
+        stopped, _calls = fake_audit({readingsaudit.ROOT: "か"}, stop_after=1)
+        with self.assertRaises(SystemExit) as stop:
+            self.run_audit(stopped)
+        self.assertEqual(128 + signal.SIGTERM, stop.exception.code)
+        self.assertEqual(had, songs_in(found))
+        self.assertEqual([], list((self.folder / "runs").iterdir()))
+
+    def test_a_failed_build_leaves_the_audit_it_had_and_exits_with_its_code(self):
+        before, _calls = fake_audit()
+        self.run_audit(before)
+        found = readingsaudit.audit_of(self.folder)
+        had = songs_in(found)
+        fake, _calls = fake_audit({readingsaudit.ROOT: "か"})
+        def failed(*args, **kwargs):
+            fake(*args, **kwargs)
+            return 3
+        with self.assertRaises(SystemExit) as stop:
+            self.run_audit(failed)
+        self.assertEqual(3, stop.exception.code)
+        self.assertEqual(had, songs_in(found))
+
+    def test_a_run_that_missed_a_song_leaves_the_audit_it_had_and_says_so(self):
+        before, _calls = fake_audit()
+        self.run_audit(before)
+        found = readingsaudit.audit_of(self.folder)
+        had = songs_in(found)
+        write_songs(self.folder, "a", "b", "c")
+        fake, _calls = fake_audit({readingsaudit.ROOT: "か"})
+
+        def missed(folder, *args, **kwargs):
+            code = fake(folder, *args, **kwargs)
+            out = Path(kwargs["props"][0].removeprefix("-PreadingsauditOut="))
+            (out / "c.json").unlink()
+            return code
+        with self.assertRaises(SystemExit) as stop:
+            self.run_audit(missed)
+        self.assertEqual(f"ReadingsAudit wrote 2 of 3 songs; {found} stays as it was", stop.exception.code)
+        self.assertEqual(had, songs_in(found))
+        # A build that made no folder at all wrote none of them.
+        with self.assertRaises(SystemExit) as stop:
+            self.run_audit(lambda *args, **kwargs: 0)
+        self.assertEqual(f"ReadingsAudit wrote 0 of 3 songs; {found} stays as it was", stop.exception.code)
+        self.assertEqual(had, songs_in(found))
+
+    def test_a_run_stopped_between_moving_the_old_audit_out_and_the_new_in_leaves_none(self):
+        fake, _calls = fake_audit()
+        self.run_audit(fake)
+        found = readingsaudit.audit_of(self.folder)
+        rename = Path.rename
+
+        def stopped(path, target):
+            if Path(target) == found:
+                raise SystemExit(128 + signal.SIGTERM)
+            return rename(path, target)
+        with mock.patch.object(Path, "rename", stopped), self.assertRaises(SystemExit):
+            self.run_audit(fake)
+        # No part of either: a step says there is none.
+        self.assertFalse(found.exists())
+        with self.assertRaises(SystemExit) as stop:
+            readingsaudit.compare(self.folder, words=False)
+        self.assertEqual(f"no audit in {found}: make it with readingsaudit.py run", stop.exception.code)
+        self.assertEqual([], list((self.folder / "runs").iterdir()))
 
 
 class Run(unittest.TestCase):
@@ -972,6 +1136,11 @@ class Run(unittest.TestCase):
         box = str(readingsaudit.ROOT / "scripts/gradle-box/gradle-box.sh")
         self.assertEqual(["nice", "-n", "10", box, "--max-workers=2", *tail], self.gradle_command())
         self.assertEqual(["nice", "-n", "10", "./gradlew", "--build-cache", *tail], self.gradle_command("./gradlew --build-cache"))
+
+    def test_passes_the_test_its_properties_last(self):
+        with mock.patch.object(readingsaudit.subprocess, "Popen", **{"return_value.wait.return_value": 0}) as call:
+            readingsaudit.songcheck(Path("/fake/folder"), "Some.Test", "./gradlew", props=("-PreadingsauditOut=/fake/out",))
+        self.assertEqual(["-PsongcheckTest=Some.Test", "-PreadingsauditOut=/fake/out"], call.call_args.args[0][-2:])
 
 
 class DataDir(unittest.TestCase):
@@ -1023,7 +1192,10 @@ class Main(unittest.TestCase):
             table.assert_called_once_with(Path("/fake"), "./gradlew")
             with mock.patch.object(readingsaudit, "run") as run:
                 readingsaudit.main(["run"])
-            run.assert_called_once_with(Path("/fake"), gradle=None)
+            run.assert_called_once_with(Path("/fake"), gradle=None, shared=False)
+            with mock.patch.object(readingsaudit, "run") as run:
+                readingsaudit.main(["run", "--shared", "--gradle", "./gradlew"])
+            run.assert_called_once_with(Path("/fake"), gradle="./gradlew", shared=True)
             with mock.patch.object(readingsaudit, "fetch") as fetch:
                 readingsaudit.main(["fetch", "--tag", TAG])
             fetch.assert_called_once_with(Path("/fake"), TAG)

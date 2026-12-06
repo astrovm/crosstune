@@ -2,10 +2,11 @@
 """Checks the readings (furigana) Crosstune shows on Japanese songs against how the songs are sung.
 
   python3 scripts/readingsaudit/readingsaudit.py songs     # the songs below, as SongCheck's songs.json
-  python3 scripts/readingsaudit/readingsaudit.py run       # the app's lyrics, timing, chords and readings on each, through gradle-box
+  python3 scripts/readingsaudit/readingsaudit.py run       # the app's lyrics, timing, chords and readings on each, through gradle-box, into this checkout's audit
+  python3 scripts/readingsaudit/readingsaudit.py run --shared   # the same into the shared audit/ that `lines` reads and the golden file names: a new audit
   python3 scripts/readingsaudit/readingsaudit.py compare   # each word's reading against UtaTen's ruby; numbers, and the wrong ones by cause
   python3 scripts/readingsaudit/readingsaudit.py compare --words   # every wrong word too, with its song: for a person to read, not to publish
-  python3 scripts/readingsaudit/readingsaudit.py compare --before before   # and what changed since a run kept in that folder: cp -r audit before
+  python3 scripts/readingsaudit/readingsaudit.py compare --before before   # and what changed since a run kept in that folder: cp -r the audit `run` named before
   python3 scripts/readingsaudit/readingsaudit.py table     # remake the app's jmdict-readings.txt from jmdict.json, through gradle-box
   python3 scripts/readingsaudit/readingsaudit.py golden    # lock every reading right today into readings-golden.tsv, through gradle-box; a row already there stays
   python3 scripts/readingsaudit/readingsaudit.py golden --accept WORD KANA   # and drop the lock on WORD read as KANA, when that change is on purpose
@@ -24,8 +25,12 @@ Songs' words are people's, so everything goes in a cache, never in the repo: $RE
 deletes a folder left 3 days, and the golden file names the audit by its lines, so one made again is a new audit.
 `run` looks each song's words up once (found/), and works the readings out again each time, so a
 change to them is measured on the same words; UtaTen's pages are kept (http/) and asked a second apart.
-audit/ holds what one checkout's code read, so `run` writes it alone, and `lines`, `golden`, `hole` and `compare` wait
-for a run to end before they read it.
+What `run` writes depends on the checkout's code, so each checkout has its own audit, in audits/, named by the
+checkout's folder: `golden`, `hole` and `compare` read that one, never another checkout's. `lines` reads the shared
+audit/ instead, as the golden file names it by its hash and every checkout's `lines` must read the same lines;
+`run --shared` makes it. A run writes a new folder in runs/ and puts it in place only once every song is in it, so a
+run stopped part way leaves the audit it had. Putting it in place holds its lock alone, and a step that reads an
+audit holds it shared, so no step reads part of one run and part of another.
 Each lines, golden, table and fetch run keeps its job in a folder of its own in runs/, removed after; a run
 removes what a stopped one left there. Only the script writes in runs/: keep copies, like `before`, out of it.
 The truth is UtaTen's ruby, the kana it writes over each kanji as it's sung, on the page the app
@@ -345,16 +350,16 @@ def table(folder, gradle=None):
 GRADLE_BOX = ("scripts/gradle-box/gradle-box.sh", "--max-workers=2")
 
 
-def songcheck(folder, test, gradle=None, root=ROOT, also=()):
+def songcheck(folder, test, gradle=None, root=ROOT, also=(), props=()):
     """Runs one songcheck test class through Gradle, gradle-box unless [gradle] says otherwise, on the audit folder, in
     the checkout at [root]: gradle-box builds the checkout its script is in. Then in each checkout of [also] too, in
-    the same gradle-box run, so it waits in line once. Its exit code."""
+    the same gradle-box run, so it waits in line once. [props] are more Gradle properties for the test. Its exit code."""
     # gradle-box mounts SONGCHECK_DIR, so the words stay out of the checkout.
     env = {**os.environ, "SONGCHECK_DIR": str(folder)}
     if gradle and also:
         raise SystemExit("Only gradle-box reads more than one checkout in one run: leave out --gradle")
     gradle = shlex.split(gradle) if gradle else [str(Path(root) / GRADLE_BOX[0]), *(f"--also={Path(tree).resolve()}" for tree in also), *GRADLE_BOX[1:]]
-    command = ["nice", "-n", "10", *gradle, ":app:songCheck", f"-PsongcheckDir={folder}", f"-PsongcheckTest={test}"]
+    command = ["nice", "-n", "10", *gradle, ":app:songCheck", f"-PsongcheckDir={folder}", f"-PsongcheckTest={test}", *props]
     child = subprocess.Popen(command, env=env, cwd=root)
     try:
         return child.wait()
@@ -448,20 +453,33 @@ def exit_on_signals():
             signal.signal(number, stop)
 
 
+# The audit `lines` reads, the one the golden file names. Each checkout's own are in AUDITS.
+SHARED = "audit"
+AUDITS = "audits"
+
+
+def audit_of(folder, root=ROOT):
+    """The audit the checkout at [root] writes with `run` and reads with `golden`, `hole` and `compare`: what `run`
+    writes depends on the checkout's code, so another checkout's would give it readings its code did not read. Named
+    by the checkout's folder, its name for a person and a hash of its path, so two checkouts never share one."""
+    root = Path(root).resolve()
+    return folder / AUDITS / f"{root.name}-{hashlib.sha256(str(root).encode()).hexdigest()[:12]}"
+
+
 @contextlib.contextmanager
-def audit_held(folder, alone=False):
-    """Holds the audit/ folder: [alone] while `run` writes it, else shared while a step reads it. audit/ holds what one
-    checkout's code read, so two pull requests' runs at once would leave a mix, and a step reading during a run would
-    read part of each."""
+def audit_held(found, alone=False):
+    """Holds the audit folder [found]: [alone] while `run` puts a new one in its place, else shared while a step reads
+    it, so no step reads part of one run and part of another."""
     # A step that reads it says plainly that there is none, before the lock file would fail with a traceback.
-    if not alone and not (folder / "audit").is_dir():
-        raise SystemExit(f"no audit in {folder / 'audit'}")
-    with open(folder / "audit.lock", "a") as lock:
+    if not alone and not found.is_dir():
+        raise SystemExit(f"no audit in {found}: make it with readingsaudit.py run{' --shared' if found.name == SHARED else ''}")
+    found.parent.mkdir(parents=True, exist_ok=True)
+    with open(found.with_name(f"{found.name}.lock"), "a") as lock:
         kind = fcntl.LOCK_EX if alone else fcntl.LOCK_SH
         try:
             fcntl.flock(lock, kind | fcntl.LOCK_NB)
         except BlockingIOError:
-            print(f"Waiting for another audit to {'finish with' if alone else 'finish writing'} {folder / 'audit'}",
+            print(f"Waiting for another audit to {'finish with' if alone else 'finish writing'} {found}",
                   file=sys.stderr, flush=True)
             fcntl.flock(lock, kind)
         yield
@@ -470,11 +488,28 @@ def audit_held(folder, alone=False):
 AUDIT_TEST = "com.astrovm.crosstune.songcheck.ReadingsAudit"
 
 
-def run(folder, test=AUDIT_TEST, gradle=None):
+def run(folder, test=AUDIT_TEST, gradle=None, shared=False, root=ROOT):
+    """Runs [test] on the audit folder. ReadingsAudit writes a new audit for the checkout at [root], or the shared one,
+    in a run folder first: it takes the place of the old one only once every song is in it."""
     if test != AUDIT_TEST:
         sys.exit(songcheck(folder, test, gradle))
-    with audit_held(folder, alone=True):
-        sys.exit(songcheck(folder, test, gradle))
+    dest = folder / SHARED if shared else audit_of(folder, root)
+    with job_folder(folder, "audit") as job:
+        new = job / SHARED
+        code = songcheck(folder, test, gradle, root=root, props=(f"-PreadingsauditOut={new}",))
+        if code != 0:
+            sys.exit(code)
+        wanted = {song["id"] for song in json.loads((folder / "songs.json").read_text())}
+        wrote = {path.stem for path in new.glob("*.json")} if new.is_dir() else set()
+        if wanted - wrote:
+            raise SystemExit(f"ReadingsAudit wrote {len(wanted & wrote)} of {len(wanted)} songs; {dest} stays as it was")
+        with audit_held(dest, alone=True):
+            # Stopped between the two, the old one is in the run folder, which a later run's sweep takes away, and
+            # there is no audit: a step then says so, rather than reading part of one.
+            if dest.exists():
+                dest.rename(job / "old")
+            new.rename(dest)
+    print(f"audit in {dest}")
 
 
 # ---- fetch and age ----
@@ -828,9 +863,9 @@ def checked(audit):
     return out
 
 
-def changed(folder, before):
+def changed(folder, found, before):
     """Words right before and wrong now, and the other way, by reader, from the run kept in [before]."""
-    old, new = checked(folder / before / "."), checked(folder / "audit")
+    old, new = checked(folder / before / "."), checked(found)
     for reader in ("builtIn", "uniDic", "shown"):
         keys = [k for k in new if k[0] == reader and k in old]
         broke = [new[k] for k in keys if old[k][0] and not new[k][0]]
@@ -840,11 +875,12 @@ def changed(folder, before):
             print(f"  now wrong: {word} {shown}→{right}")
 
 
-def compare(folder, words, before=None):
-    with audit_held(folder):
+def compare(folder, words, before=None, root=ROOT):
+    found = audit_of(folder, root)
+    with audit_held(found):
         if before:
-            changed(folder, before)
-        reports = [json.loads(path.read_text()) for path in sorted((folder / "audit").glob("*.json"))]
+            changed(folder, found, before)
+        reports = [json.loads(path.read_text()) for path in sorted(found.glob("*.json"))]
     jmdict = load_jmdict(folder)
     totals = defaultdict(Counter)
     wrong = defaultdict(list)
@@ -931,8 +967,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("step", choices=["songs", "run", "compare", "table", "oldkana", "fetch", "age", "golden", "hole", "lines"])
     parser.add_argument("--words", action="store_true", help="compare: list every wrong word shown, with its song and line")
-    parser.add_argument("--before", help="compare: a folder in the data folder with an earlier run's audit/, to count what changed")
+    parser.add_argument("--before", help="compare: a folder in the data folder with a copy of an earlier run's audit, to count what changed")
     parser.add_argument("--gradle", help="run, table: the Gradle command, instead of gradle-box")
+    parser.add_argument("--shared", action="store_true", help="run: write the shared audit lines reads, a new audit, instead of this checkout's")
     parser.add_argument("--tag", help="fetch: this jmdict-simplified release instead of the newest")
     parser.add_argument("--accept", action="append", nargs=2, default=[], metavar=("WORD", "KANA"),
                         help="golden, lines: drop the lock on WORD read as KANA, when the app now reads it otherwise on purpose")
@@ -949,7 +986,7 @@ def main(argv=None):
     if args.step == "songs":
         songs(folder)
     elif args.step == "run":
-        run(folder, gradle=args.gradle)
+        run(folder, gradle=args.gradle, shared=args.shared)
     elif args.step == "table":
         table(folder, args.gradle)
     elif args.step == "oldkana":
