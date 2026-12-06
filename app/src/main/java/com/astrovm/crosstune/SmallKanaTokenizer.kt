@@ -114,7 +114,7 @@ internal class SmallKanaTokenizer(private val words: () -> Readings.OldKana) : T
             .mapNotNull { features -> features.getOrNull(READING)?.takeIf { it != "*" }?.let(Readings::hiragana) }
             .distinct()
             .groupBy { it.commonPrefixWith(read).length }
-            .maxByOrNull { it.key }?.value?.singleOrNull()
+            .let { byStart -> byStart.keys.maxOrNull()?.let(byStart::getValue) }?.singleOrNull()
 
     /** A noun IPADIC knows as one word, read as written. */
     fun isNoun(text: String): Boolean = knownWord(text)?.let {
