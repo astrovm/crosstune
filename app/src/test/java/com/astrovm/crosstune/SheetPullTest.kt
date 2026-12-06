@@ -154,6 +154,7 @@ class SheetPullTest {
     fun aSheetLetGoAtItsTopIsLeftGoingOutByAScrollUpThatHasNowhereToLetItBack() {
         gone = 0
         val pull = pulled(0f)
+        pull.touchStarted()
         val connection = pull.pastTop { }
         pull.letGo(FLICK, FAR, FLICK) { gone++ }
         // Not yet a frame on, it's not pulled down, so a scroll up leaves it.

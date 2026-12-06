@@ -146,6 +146,10 @@ class TvPlayTest {
     private fun waitUntil(condition: () -> Boolean) =
         composeRule.waitUntil(TIMEOUT_MS) { Snapshot.sendApplyNotifications(); shadowOf(android.os.Looper.getMainLooper()).idle(); condition() }
 
+    /** What a Back does, which is at once: a bound short enough that a Back not taken fails the test, not hangs it. */
+    private fun afterBack(condition: () -> Boolean) =
+        composeRule.waitUntil(BACK_MS) { Snapshot.sendApplyNotifications(); shadowOf(android.os.Looper.getMainLooper()).idle(); condition() }
+
     private fun shown(text: String) = composeRule.onAllNodes(hasText(text) or hasContentDescription(text)).fetchSemanticsNodes().isNotEmpty()
 
     // The now-playing bar has a pause button too, so the player is told by its cover.
@@ -238,15 +242,15 @@ class TvPlayTest {
 
         // Back goes back in Crosstune, from the words to the player and on to the main screen, still over YouTube.
         pressBack(floating.get())
-        waitUntil { composeRule.onAllNodes(hasTestTag(PLAYER_COVER_TAG)).fetchSemanticsNodes().isNotEmpty() }
+        afterBack { composeRule.onAllNodes(hasTestTag(PLAYER_COVER_TAG)).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(onPlayer())
         assertFalse(shadowOf(floating.get()).isStoppedBySelf)
         pressBack(floating.get())
-        waitUntil { !onPlayer() }
+        afterBack { !onPlayer() }
         assertFalse(shadowOf(floating.get()).isStoppedBySelf)
         // From there, Back leaves Crosstune, to YouTube, which plays on.
         pressBack(floating.get())
-        waitUntil { shadowOf(floating.get()).isStoppedBySelf }
+        afterBack { shadowOf(floating.get()).isStoppedBySelf }
         checkNotNull(controller) { "Expected controller to be non-null" }.start().resume()
         composeRule.waitForIdle()
         assertFalse(shown("Demo one"))
@@ -323,7 +327,7 @@ class TvPlayTest {
         assertTrue(shown("Demo one"))
         // A whole press let go goes back, to the player.
         pressBack(floating.get())
-        waitUntil { onPlayer() }
+        afterBack { onPlayer() }
         // And that press is spent: an end alone after it goes nowhere.
         assertTrue(view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)))
         composeRule.waitForIdle()
@@ -414,12 +418,12 @@ class TvPlayTest {
         waitUntil { shown("Demo one") }
         // Back from the words, the remote is on the player's main button, rather than nowhere.
         pressBack(floating.get())
-        waitUntil { onPlayer() }
+        afterBack { onPlayer() }
         composeRule.waitForIdle()
         composeRule.onNode(hasContentDescription(string(R.string.lyrics_pause)) and hasClickAction()).assertIsFocused()
         // Back from the player, it's on the card's Play, the way the user came.
         pressBack(floating.get())
-        waitUntil { !onPlayer() }
+        afterBack { !onPlayer() }
         composeRule.waitForIdle()
         composeRule.onNode(hasContentDescription(play) and hasClickAction()).assertIsFocused()
     }
@@ -565,7 +569,7 @@ class TvPlayTest {
         click(string(R.string.practice_song))
         waitUntil { !shown("Demo two") }
         pressBack(floating.get())
-        waitUntil { shown("Demo two") }
+        afterBack { shown("Demo two") }
         composeRule.waitForIdle()
         // Practice is drawn in the words' place, the same screen, so nothing closes: the remote goes back to Study, which
         // opened it, not the bar's first button (Issue #1137).
@@ -598,9 +602,9 @@ class TvPlayTest {
         // The bar has a pause button too, so the player is told by its cover.
         fun onPlayer() = composeRule.onAllNodes(hasTestTag(PLAYER_COVER_TAG)).fetchSemanticsNodes().isNotEmpty()
         pressBack(floating.get())
-        waitUntil { onPlayer() }
+        afterBack { onPlayer() }
         pressBack(floating.get())
-        waitUntil { !onPlayer() }
+        afterBack { !onPlayer() }
         waitUntil { composeRule.onAllNodes(hasTestTag(NOW_PLAYING_TAG)).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(shown("Demo"))
         // Selected with the remote, it opens the player again, still over YouTube.
@@ -610,9 +614,9 @@ class TvPlayTest {
         assertTrue(playback.nowPlayingWatchers > 0)
         // Back to the main screen and out to YouTube: with nothing of Crosstune left on the TV, it stops watching.
         pressBack(floating.get())
-        waitUntil { !onPlayer() }
+        afterBack { !onPlayer() }
         pressBack(floating.get())
-        waitUntil { shadowOf(floating.get()).isStoppedBySelf }
+        afterBack { shadowOf(floating.get()).isStoppedBySelf }
         waitUntil { playback.nowPlayingWatchers == 0 }
         // Android hasn't destroyed the service yet. The activity must not stop it a second time.
         assertTrue(FloatingLyricsService.covering)
@@ -628,9 +632,9 @@ class TvPlayTest {
         playing()
         waitUntil { shown("Demo one") }
         pressBack(floating.get())
-        waitUntil { onPlayer() }
+        afterBack { onPlayer() }
         pressBack(floating.get())
-        waitUntil { !onPlayer() && composeRule.onAllNodes(hasTestTag(NOW_PLAYING_TAG)).fetchSemanticsNodes().isNotEmpty() }
+        afterBack { !onPlayer() && composeRule.onAllNodes(hasTestTag(NOW_PLAYING_TAG)).fetchSemanticsNodes().isNotEmpty() }
         composeRule.waitForIdle()
         // Back from the player the card's Play opened, the remote is on Play, with the bar under it.
         composeRule.onNode(hasContentDescription(play) and hasClickAction()).assertIsFocused()
@@ -640,7 +644,7 @@ class TvPlayTest {
         bar.performKeyInput { pressKey(Key.DirectionCenter) }
         waitUntil { onPlayer() }
         pressBack(floating.get())
-        waitUntil { !onPlayer() }
+        afterBack { !onPlayer() }
         composeRule.waitForIdle()
         bar.assertIsFocused()
     }
@@ -651,10 +655,10 @@ class TvPlayTest {
         val floating = playCovered()
         // Not playing yet, Back goes back from the player to the main screen, and from there to YouTube.
         pressBack(floating.get())
-        waitUntil { !onPlayer() }
+        afterBack { !onPlayer() }
         assertFalse(shadowOf(floating.get()).isStoppedBySelf)
         pressBack(floating.get())
-        waitUntil { shadowOf(floating.get()).isStoppedBySelf }
+        afterBack { shadowOf(floating.get()).isStoppedBySelf }
     }
 
     @Test
@@ -1290,9 +1294,9 @@ class TvPlayTest {
 
         // Back puts each away, as it does a window's.
         pressBack(floating.get())
-        waitUntil { !shown(string(R.string.report_send)) }
+        afterBack { !shown(string(R.string.report_send)) }
         pressBack(floating.get())
-        waitUntil { composeRule.onAllNodes(report).fetchSemanticsNodes().isEmpty() }
+        afterBack { composeRule.onAllNodes(report).fetchSemanticsNodes().isEmpty() }
         assertTrue(shown("Demo one"))
         assertFalse(shadowOf(floating.get()).isStoppedBySelf)
     }
@@ -1332,11 +1336,11 @@ class TvPlayTest {
 
         // Back puts away the one on top, and the remote goes back to what opened it, one then the other.
         pressBack(floating.get())
-        waitUntil { !shown(string(R.string.report_send)) }
+        afterBack { !shown(string(R.string.report_send)) }
         assertTrue(shown(string(R.string.lyrics_songs_like)) || composeRule.onAllNodes(report).fetchSemanticsNodes().isNotEmpty())
         composeRule.onNode(report).assertIsFocused()
         pressBack(floating.get())
-        waitUntil { composeRule.onAllNodes(report).fetchSemanticsNodes().isEmpty() }
+        afterBack { composeRule.onAllNodes(report).fetchSemanticsNodes().isEmpty() }
         assertTrue(shown("Demo one"))
         info.assertIsFocused()
         assertFalse(shadowOf(floating.get()).isStoppedBySelf)
@@ -1412,7 +1416,7 @@ class TvPlayTest {
     fun onAPhoneBackOnThePlayersMenuOverTheCoverClosesOnlyTheMenu() {
         val floating = coveredInFront()
         pressBack(floating.get())
-        waitUntil { onPlayer() }
+        afterBack { onPlayer() }
         val windows = { Shadow.extract<ShadowWindowManagerImpl>(floating.get().getSystemService(WindowManager::class.java)).views }
         val before = windows().size
         composeRule.onNode(hasContentDescription(string(R.string.more_button))).performSemanticsAction(SemanticsActions.OnClick)
@@ -1429,6 +1433,7 @@ class TvPlayTest {
 
     private companion object {
         const val TIMEOUT_MS = 10_000L
+        const val BACK_MS = 3_000L
         /** Material's own words for its sheet's handle. */
         const val DRAG_HANDLE = "Drag handle"
         const val SWIPE_PX = 900f
