@@ -71,7 +71,14 @@ import com.astrovm.crosstune.ui.theme.LightColorScheme
 import java.io.File
 
 /** One song in the widget, as Recent shows it, with its cover made small enough for a widget. */
-internal data class WidgetSong(val title: String, val subtitle: String, val url: String, val cover: Bitmap?)
+internal data class WidgetSong(val title: String, val subtitle: String, val url: String, val cover: WidgetCover?)
+
+/** A song's cover as the widget draws it: known by where it's from, so the same cover read again is the same. */
+internal class WidgetCover(val url: String, val bitmap: Bitmap) {
+    override fun equals(other: Any?) = other is WidgetCover && other.url == url
+
+    override fun hashCode() = url.hashCode()
+}
 
 /** Places [CrosstuneWidget] on the home screen. */
 class CrosstuneWidgetReceiver : GlanceAppWidgetReceiver() {
@@ -179,7 +186,9 @@ class CrosstuneWidget : GlanceAppWidget() {
                     entry.metadata.artist,
                     entry.link.service?.let { context.getString(it.labelRes) }.orEmpty()
                 ).filter { it.isNotBlank() }.joinToString(", ")
-                val cover = entry.metadata.artworkUrl?.let { url -> downloads.withPermit { artwork.load(url) } }?.asAndroidBitmap()?.scale(COVER_PIXELS, COVER_PIXELS)
+                val cover = entry.metadata.artworkUrl?.let { url ->
+                    downloads.withPermit { artwork.load(url) }?.let { WidgetCover(url, it.asAndroidBitmap().scale(COVER_PIXELS, COVER_PIXELS)) }
+                }
                 WidgetSong(entry.metadata.title, details, entry.link.url, cover)
             } }.awaitAll()
         }
@@ -296,7 +305,7 @@ private fun SongRow(song: WidgetSong, withOpen: Boolean) {
     ) {
         val coverModifier = GlanceModifier.size(44.dp).cornerRadius(10.dp)
         if (song.cover != null) {
-            Image(ImageProvider(song.cover), contentDescription = null, modifier = coverModifier)
+            Image(ImageProvider(song.cover.bitmap), contentDescription = null, modifier = coverModifier)
         } else {
             Box(modifier = coverModifier.background(GlanceTheme.colors.surfaceVariant), contentAlignment = Alignment.Center) {
                 Image(
