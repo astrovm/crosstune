@@ -80,14 +80,36 @@ class SongTabsTvTest {
         return node.size.width - node.boundsInRoot.width
     }
 
-    @Test
-    fun theRemoteGoesAlongTheTabsAndBringsEachIntoSight() {
-        scenario = ActivityScenario.launch(ComponentActivity::class.java).onActivity { it.setContent { CrosstuneTheme { CrosstuneScreen(state, ScreenActions()) } } }
+    /** The sheet about the song, opened with the remote, over the words of a song in [shown]. */
+    private fun openSheet(shown: UiState = state) {
+        scenario = ActivityScenario.launch(ComponentActivity::class.java).onActivity { it.setContent { CrosstuneTheme { CrosstuneScreen(shown, ScreenActions()) } } }
         composeRule.waitForIdle()
         val info = composeRule.onNode(hasContentDescription(string(R.string.lyrics_about_song)))
         info.requestFocus()
         info.performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp", fontScale = 1f)
+    fun fromWhatsUnderTheTabsLeftAndRightGoUpToTheTabsAtEachSide() {
+        // Not signed in to ChatGPT, the way to is all that's under the tabs.
+        openSheet(state.copy(chatGpt = ChatGptState()))
+        tab(SongTab.MEANING).assertIsFocused()
+        press(Key.DirectionDown)
+        val signIn = composeRule.onNode(hasText(string(R.string.chatgpt_continue)) and hasAnyAncestor(isDialog()))
+        signIn.assertIsFocused()
+        press(Key.DirectionLeft)
+        tab(SongTab.MEANING).assertIsFocused()
+        press(Key.DirectionDown)
+        signIn.assertIsFocused()
+        press(Key.DirectionRight)
+        tab(SongTab.ARTIST).assertIsFocused()
+    }
+
+    @Test
+    fun theRemoteGoesAlongTheTabsAndBringsEachIntoSight() {
+        openSheet()
         // The remote starts on the tab shown, in the sheet drawn over the screen.
         composeRule.onNode(isDialog()).assertExists()
         tab(SongTab.MEANING).assertIsFocused().assertIsSelected()
