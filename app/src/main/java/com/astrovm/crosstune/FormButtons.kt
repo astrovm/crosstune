@@ -65,9 +65,10 @@ private class SideBySideOrStackedPolicy(private val gap: Dp) : MultiContentMeasu
             val end = second.measure(Constraints(maxWidth = secondWide))
             val width = constraints.constrainWidth(start.width + space + end.width)
             val height = constraints.constrainHeight(maxOf(start.height, end.height))
+            // Placed in the order they're seen, as that's the order a screen reader reads them in.
             return layout(width, height) {
-                end.placeRelative(width - end.width, (height - end.height) / 2)
                 start.placeRelative(width - end.width - space - start.width, (height - start.height) / 2)
+                end.placeRelative(width - end.width, (height - end.height) / 2)
             }
         }
         val width = constraints.maxWidth

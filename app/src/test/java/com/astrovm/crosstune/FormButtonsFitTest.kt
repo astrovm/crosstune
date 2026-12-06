@@ -149,6 +149,13 @@ class FormButtonsFitTest(private val language: String, private val widthDp: Int,
         }
         val (shown, cancel) = buttons
         assertFalse("$form: \"${string(main)}\" at $shown over Cancel at $cancel", shown.overlaps(cancel))
+        // A screen reader reads them in the order they're seen: from the start side by side, from the top one over the other.
+        val beside = shown.top < cancel.bottom && cancel.top < shown.bottom
+        val cancelFirst = if (beside) cancel.left < shown.left else cancel.top < shown.top
+        val seen = listOf(string(main), string(R.string.cancel_button)).let { if (cancelFirst) it.reversed() else it }
+        val read = composeRule.onAllNodes(hasClickAction() and (hasText(string(main)) or hasText(string(R.string.cancel_button)))).fetchSemanticsNodes()
+            .map { node -> node.config[SemanticsProperties.Text].single().text }
+        assertEquals("$form, $language at ${widthDp}dp x$fontScale: read in the order seen", seen, read)
         if (fontScale == 1f) {
             // Side by side at the card's end, Cancel first, as they always were.
             assertEquals(shown.top, cancel.top)
