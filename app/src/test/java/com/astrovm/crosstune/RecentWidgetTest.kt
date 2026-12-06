@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.Bitmap
 import android.os.Looper
 import android.widget.RemoteViews
 import androidx.test.core.app.ApplicationProvider
@@ -102,8 +103,10 @@ class RecentWidgetTest {
     private class Reads : Executor {
         private val thread = Executors.newSingleThreadExecutor()
         val going = AtomicInteger()
+        val ran = AtomicInteger()
 
         override fun execute(command: Runnable) {
+            ran.incrementAndGet()
             going.incrementAndGet()
             thread.execute {
                 try {
@@ -184,8 +187,8 @@ class RecentWidgetTest {
     private fun drawing(id: Int = WIDGET_ID): RemoteViews? = drawings(id).lastOrNull()
 
     /**
-     * What [views] puts on the launcher's screen, at each size Glance drew and in each song of its list: its words, and
-     * its colors as numbers. A list is drawn by an adapter a test can't lay out, so they're read from what the views set,
+     * What [views] puts on the launcher's screen, at each size Glance drew and in each song of its list: its words, its
+     * colors as numbers, and its pictures by size. A list is drawn by an adapter a test can't lay out, so they're read from what the views set,
      * as the launcher would apply it.
      */
     private fun shown(views: RemoteViews?): List<String> {
@@ -197,6 +200,7 @@ class RecentWidgetTest {
                 is CharSequence -> words += value.toString()
                 // A color is a number, as a day and a night one.
                 is Int -> words += "$value"
+                is Bitmap -> words += "picture ${value.width}x${value.height}"
                 is Iterable<*> -> value.forEach(::read)
                 is Map<*, *> -> value.values.forEach(::read)
                 is Array<*> -> value.forEach(::read)
@@ -320,6 +324,14 @@ class RecentWidgetTest {
     }
 
     @Test
+    fun aSongsCoverIsDrawnInItsRow() {
+        fake.handler = { request -> FakeSpotify.image(request, FakeSpotify.png()) }
+        saved("Technologic", "Daft Punk", COVER)
+        val cover = "picture ${CrosstuneWidget.COVER_PIXELS}x${CrosstuneWidget.COVER_PIXELS}"
+        shows("drawn with the song's cover") { "Technologic" in it && cover in it }
+    }
+
+    @Test
     fun itReadsRecentAndItsColorOffTheMainThread() {
         listOf(RecognizeWidgetReceiver(), LyricsWidgetReceiver()).forEachIndexed { index, receiver -> placed(receiver, BUTTON_ID + index) }
         saved("Technologic", "Daft Punk")
@@ -335,6 +347,7 @@ class RecentWidgetTest {
         saved("Technologic", "Daft Punk")
         shows("drawn with the song") { "Technologic" in it }
         until { reads.going.get() == 0 }
+        assertTrue("the widget reads where the test can see them", reads.ran.get() > 0)
         val before = listened.recentReads.get()
         prefs().edit().putBoolean("unrelated", true).commit()
         // Android tells the widget's listener within the commit, and the widget takes each change off its queue on the

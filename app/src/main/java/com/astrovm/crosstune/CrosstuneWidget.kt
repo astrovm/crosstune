@@ -80,7 +80,7 @@ internal data class WidgetSong(val title: String, val subtitle: String, val url:
  * A song's cover as the widget draws it: the same cover read again is the same, but a new picture at the same address,
  * as when a YouTube video's thumbnail changes, isn't.
  */
-internal class WidgetCover(val url: String, val bitmap: Bitmap) {
+internal class WidgetCover(private val url: String, val bitmap: Bitmap) {
     override fun equals(other: Any?) = other is WidgetCover && other.url == url && other.bitmap.sameAs(bitmap)
 
     override fun hashCode() = url.hashCode()
