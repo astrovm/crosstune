@@ -634,6 +634,8 @@ internal class MainViewModel(
     }
 
     private var job: Job? = null
+    // Opening or playing the card can replace job, but it doesn't stop filling in the saved song.
+    private var recentDetailsJob: Job? = null
     private var lastRequest: Request? = null
     private var pendingOpen = false
     /** A link opened in Crosstune plays as soon as it's found, once. */
@@ -1964,6 +1966,7 @@ internal class MainViewModel(
     }
 
     private suspend fun prepareResult() {
+        recentDetailsJob?.join()
         // Where a link goes on its own may be a build only found by the links it opens, which Android says once asked.
         if (pendingOpen) snapshotFlow { uiState.systemStateKnown }.first { it }
         // A link shared from the app the user listens in would only open back in that app, so ask
@@ -2147,7 +2150,8 @@ internal class MainViewModel(
         qobuzNumbers?.off()
         val destination = uiState.resultDestination as? Destination.Service ?: return
         adoptDefault(destination)
-        val song = uiState.result ?: return
+        if (uiState.result == null) return
+        pendingPlay = false
         // On a TV the song's words cover the app it plays in, which Android has to let them first.
         if (uiState.phone == Phone.TV && !uiState.canFloatOverApps) {
             // Allowed now, which only the activity looks up again when it resumes, so play goes on knowing it.
@@ -2159,6 +2163,7 @@ internal class MainViewModel(
             uiState = uiState.copy(playingResult = true)
             try {
                 val link = prepareDestination(destination) ?: return@launchKept
+                val song = uiState.result ?: return@launchKept
                 playPreparedSong(song, destination, link)
             } finally {
                 uiState = uiState.copy(playingResult = false)
@@ -5679,6 +5684,7 @@ internal class MainViewModel(
     }
 
     private suspend fun prepareDestination(destination: Destination): String? {
+        recentDetailsJob?.join()
         val metadata = uiState.result ?: return null
         val service = destination.matchService
         // The link already belongs to the destination's service: open it as is instead of searching.
@@ -5726,6 +5732,7 @@ internal class MainViewModel(
         job?.cancel()
         cancelTrackWork()
         pendingOpen = false
+        pendingPlay = false
         uiState = uiState.copy(showDestinationPicker = false, isMatching = false)
         val finishAfterOpen = lastRequest?.openWhenReady == true
         effectChannel.trySend(opening(link.url, link.service?.packageName, finishAfterOpen))
@@ -5762,18 +5769,16 @@ internal class MainViewModel(
     fun showHistoryEntry(entry: HistoryEntry, play: Boolean = false) {
         selectHistoryEntry(entry)
         pendingPlay = play
-        val refresh = !entry.albumChecked && !uiState.offline
-        if (refresh) uiState = uiState.copy(result = null, isLoading = true)
-        viewModelScope.launchKept({ job = it }) {
-            if (refresh) {
-                val updated = refreshSavedAlbum(entry)
-                val history = if (updated.albumChecked) historyStore.update(entry.link.url, updated.metadata, albumChecked = true) else uiState.history
-                uiState = uiState.copy(result = updated.metadata, history = history, isLoading = false)
+        viewModelScope.launchKept({ recentDetailsJob = it }) {
+            val updated = refreshSavedAlbum(entry)
+            if (updated !== entry) {
+                val history = historyStore.update(entry.link.url, updated.metadata, albumChecked = true)
+                uiState = uiState.copy(result = updated.metadata, history = history)
             }
             lookAhead()
             loadTrackCovers()
-            prepareResult()
         }
+        viewModelScope.launchKept({ job = it }) { prepareResult() }
     }
 
     /**
@@ -5931,6 +5936,8 @@ internal class MainViewModel(
     private fun cancelContentWork(closesPlayer: Boolean = true, keepsWords: Boolean = false) {
         job?.cancel()
         job = null
+        recentDetailsJob?.cancel()
+        recentDetailsJob = null
         forgetHeld()
         lastRequest = null
         pendingOpen = false

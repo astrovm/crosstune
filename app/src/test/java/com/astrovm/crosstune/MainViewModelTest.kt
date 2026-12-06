@@ -5052,6 +5052,25 @@ class MainViewModelTest {
     @Test
     fun tappingPlayOnTheSavedCardDoesNotPlayAgainWhenTheAlbumAnswers() = playRecentAlbum(tapPlay = true)
 
+    @Test
+    fun openingTheSavedCardsOriginalLinkDoesNotAlsoPlayItInTheDefaultApp() {
+        shadowOf(app.packageManager).installPackage(installedApp(ytMusic, "YouTube Music"))
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        val playback = FakePlayback()
+        withHeldRecentAlbum(playback = playback) { model, entry, release, _ ->
+            val effects = mutableListOf<Effect>()
+            model.viewModelScope.launch { model.effects.collect { effects += it } }
+            model.openOriginal()
+            // Android can report the destination again after the original app opens.
+            model.selectResultDestination(Destination.Service(MusicService.YOUTUBE_MUSIC))
+            release.countDown()
+            until("the original opened and the saved card filled in") { effects.isNotEmpty() && !model.lookingUp }
+            assertEquals(listOf(entry.link.url), effects.filterIsInstance<Effect.Open>().map { it.url })
+            assertEquals("The Album", model.uiState.result?.album)
+            assertTrue(playback.songsAsked.isEmpty())
+        }
+    }
+
     private fun playRecentAlbum(tapPlay: Boolean) {
         shadowOf(app.packageManager).installPackage(installedApp(ytMusic, "YouTube Music"))
         prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
