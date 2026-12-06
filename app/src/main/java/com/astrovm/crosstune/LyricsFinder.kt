@@ -329,33 +329,180 @@ private fun List<LyricLine>.withoutOpeningMoments(): List<LyricLine> =
 /** How quick a word NetEase times is, at most, to be no singing; all of a song's opening credits and headings are, in its word-by-word words. */
 private const val MOMENT_MS_A_WORD = 150L
 
+private class NetEaseLine(val text: String, val timeMs: Long? = null)
+
 /**
- * NetEase's word-by-word lines with the letters it lost put back from [lrc], its same lines timed a line at a time.
- * On some songs its word-by-word words have no accented letter at all: "aqu" or "aqui" for the "aquí" its lines have
- * (report 190). A word takes [lrc]'s spelling only when it's the one spelling there it can be, and [lrc] never
- * writes the word as it's written here, as a song can sing both "si" and "sí". Words that kept an accented letter
- * lost none, and stay as they are. So does a word timed in pieces, as a syllable at a time, as which piece a letter
- * goes in can't be told.
+ * NetEase's word-by-word lines with the letters it lost put back from [lrc], its lyrics timed a line at a time.
+ * Line pairs in song order can place a spelling. Without a sure pair, only put back an accented spelling if the
+ * song never uses another possible spelling.
  */
-private fun List<LyricLine>.withLettersOf(lrc: List<String>): List<LyricLine> {
+private fun List<LyricLine>.withLettersOf(lrc: List<NetEaseLine>): List<LyricLine> {
     if (any { line -> line.text.any { isLostLetter(it) || isMark(it) } }) return this
-    val written = lrc.flatMap { line -> spelled.matchesIn(Normalizer.normalize(line, Normalizer.Form.NFC)).map { it.value.lowercase() }.toList() }.toSet()
-    val spellings = written.filter { word -> word.any(::isLostLetter) }
-        .flatMap { word -> listOf(word.filterNot(::isLostLetter), withoutMarks(word).filterNot(::isLostLetter)).distinct().map { it to word } }
-        .groupBy({ it.first }, { it.second })
-    fun spelling(word: String) = word.lowercase().let { lower -> spellings[lower]?.singleOrNull()?.takeIf { lower !in written } }?.inCaseOf(word)
-    return map { line -> line.respelled(::spelling) }
+    val matches = spellingWords { spelled.matchesIn(it.text) } ?: return this
+    val lrcWords = lrc.spellingWords { line ->
+        spelled.matchesIn(Normalizer.normalize(line.text, Normalizer.Form.NFC)).map { it.value.lowercase() }
+    } ?: return this
+    val forms = lrcWords.flatten().distinct().associateWith(::netEaseSpellings)
+    val accented = forms.flatMap { (word, variants) -> variants.filter { it != word }.map { it to word } }.groupBy({ it.first }, { it.second })
+    if (accented.isEmpty()) return this
+    val spellings = NetEaseLineSpellings(lrc.timedSpellings(lrcWords), forms, accented)
+    val timed = mapIndexed { index, line -> NetEaseSpellingLine(line.timeMs, matches[index].map { it.value.lowercase() }) }
+    val pairs = spellings.pairs(timed)
+    return mapIndexed { index, line ->
+        val words = timed[index].words
+        val paired = pairs[index]
+        val repairs = buildMap {
+            for ((at, match) in matches[index].withIndex()) {
+                val spelling = spellings.accentAt(words[at], paired?.spellingAt(at))
+                if (spelling != null) put(match.range, spelling.inCaseOf(match.value))
+            }
+        }
+        line.respelled(repairs)
+    }
 }
 
-/** This line with each whole word spelled as [spelling] says, where it says; a word split over timed pieces, as syllables are, stays as it is. */
-private fun LyricLine.respelled(spelling: (String) -> String?): LyricLine {
-    val joined = words.joinToString("") { it.text }
+/** A song usually has a few hundred words. Above 2,048 in either copy, keep the timed words and skip the spelling index. */
+private const val MAX_NETEASE_SPELLING_WORDS = 2_048
+private const val MIN_NETEASE_PAIRED_WORDS = 3
+
+/** The copies can be a little apart (233 ms at the median on report 190). Don't take a spelling from a distant repeat. */
+private const val NETEASE_SPELLING_WINDOW_MS = 1_000
+
+/** One more pair is worth more than all the time differences that can add up in a song. */
+private const val NETEASE_PAIR_BONUS =
+    (MAX_NETEASE_SPELLING_WORDS / MIN_NETEASE_PAIRED_WORDS + 1) * NETEASE_SPELLING_WINDOW_MS
+
+private class NetEaseSpellingLine(val timeMs: Long, val words: List<String>)
+
+private fun List<NetEaseLine>.timedSpellings(wordsByLine: List<List<String>>): List<NetEaseSpellingLine> =
+    mapIndexedNotNull { index, line ->
+        val words = wordsByLine[index]
+        line.timeMs?.takeIf { words.size >= MIN_NETEASE_PAIRED_WORDS }?.let { NetEaseSpellingLine(it, words) }
+    }
+
+private fun <T, W> List<T>.spellingWords(wordsIn: (T) -> Sequence<W>): List<List<W>>? {
+    var left = MAX_NETEASE_SPELLING_WORDS
+    return map { line ->
+        val words = wordsIn(line).take(left + 1).toList()
+        left -= words.size
+        if (left < 0) return null
+        words
+    }
+}
+
+/** As [word] was written, with the accented letters left out, or with only their plain forms left. */
+private fun netEaseSpellings(word: String): Set<String> =
+    if (word.any(::isLostLetter)) setOf(word, word.filterNot(::isLostLetter), withoutMarks(word).filterNot(::isLostLetter)) else setOf(word)
+
+/** A line in the other copy, with at most one word skipped or different. */
+private class NetEaseLinePair(private val line: List<String>, private val gap: Int, private val shift: Int) {
+    fun spellingAt(at: Int): String? = when {
+        at < gap -> line[at]
+        shift <= 0 && at == gap -> null
+        else -> line[at + shift]
+    }
+}
+
+/** Where the longer line has an extra word, only if it could not also be the word just before it. */
+private fun oneExtraWord(shorter: Int, shares: (Int, Int) -> Boolean): Int? {
+    val gap = (0 until shorter).firstOrNull { !shares(it, it) } ?: shorter
+    if ((gap until shorter).any { !shares(it, it + 1) }) return null
+    return gap.takeUnless { gap > 0 && shares(gap - 1, gap) }
+}
+
+/** Best scores for the prefixes of both copies, either skipping a line or pairing them in order. A zero score just skips both lines. */
+private fun netEasePairPrefixes(scores: List<IntArray>, width: Int): Array<IntArray> {
+    val prefixes = Array(scores.size + 1) { IntArray(width + 1) }
+    for ((i, row) in scores.withIndex()) {
+        val before = prefixes[i]
+        val through = prefixes[i + 1]
+        for (j in row.indices) through[j + 1] = maxOf(before[j + 1], through[j], before[j] + row[j])
+    }
+    return prefixes
+}
+
+/** The same scores from the end of the song. Only the next row is needed at each step. */
+private fun netEasePairSuffix(row: IntArray, after: IntArray): IntArray {
+    val through = IntArray(after.size)
+    for (j in row.indices.reversed()) through[j] = maxOf(after[j], through[j + 1], after[j + 1] + row[j])
+    return through
+}
+
+/** A line has no sure partner if a best alignment can skip it or pair it with a different line. */
+private fun netEaseSurePair(row: IntArray, before: IntArray, after: IntArray, best: Int): Int? {
+    if (before.indices.any { before[it] + after[it] == best }) return null
+    return row.indices.singleOrNull { row[it] > 0 && before[it] + row[it] + after[it + 1] == best }
+}
+
+private fun netEaseLineAlignment(scores: List<IntArray>, width: Int): List<Int?> {
+    val prefixes = netEasePairPrefixes(scores, width)
+    val best = prefixes.last()[width]
+    val pairs = MutableList<Int?>(scores.size) { null }
+    var after = IntArray(width + 1)
+    for (i in scores.indices.reversed()) {
+        val row = scores[i]
+        pairs[i] = netEaseSurePair(row, prefixes[i], after, best)
+        after = netEasePairSuffix(row, after)
+    }
+    return pairs
+}
+
+private class NetEaseLineSpellings(
+    private val lrc: List<NetEaseSpellingLine>,
+    private val forms: Map<String, Set<String>>,
+    private val accented: Map<String, List<String>>
+) {
+    /** Pair as many compatible lines as possible, then keep their total time difference as small as possible. */
+    fun pairs(yrc: List<NetEaseSpellingLine>): Map<Int, NetEaseLinePair> {
+        val sung = yrc.withIndex().filter { it.value.words.size >= MIN_NETEASE_PAIRED_WORDS }
+        val scores = sung.map { (_, line) -> IntArray(lrc.size) { pairScore(line, lrc[it]) } }
+        val alignment = netEaseLineAlignment(scores, lrc.size)
+        return buildMap {
+            for ((i, partner) in alignment.withIndex()) {
+                if (partner == null) continue
+                val (index, line) = sung[i]
+                pairWith(line.words, lrc[partner].words)?.let { put(index, it) }
+            }
+        }
+    }
+
+    private fun pairScore(yrc: NetEaseSpellingLine, lrc: NetEaseSpellingLine): Int {
+        val distance = abs(yrc.timeMs - lrc.timeMs)
+        if (distance > NETEASE_SPELLING_WINDOW_MS || pairWith(yrc.words, lrc.words) == null) return 0
+        return NETEASE_PAIR_BONUS - distance.toInt()
+    }
+
+    private fun pairWith(words: List<String>, line: List<String>): NetEaseLinePair? {
+        fun shares(yrc: Int, lrc: Int) = words[yrc] in forms.getValue(line[lrc])
+        return when (line.size - words.size) {
+            0 -> sameLengthPair(line) { shares(it, it) }
+            1 -> oneExtraWord(words.size, ::shares)?.let { NetEaseLinePair(line, it, 1) }
+            -1 -> oneExtraWord(line.size) { shorter, longer -> shares(longer, shorter) }?.let { NetEaseLinePair(line, it, -1) }
+            else -> null
+        }
+    }
+
+    private fun sameLengthPair(line: List<String>, shares: (Int) -> Boolean): NetEaseLinePair? {
+        val gap = line.indices.firstOrNull { !shares(it) } ?: line.size
+        if (gap < line.size && (line.size == MIN_NETEASE_PAIRED_WORDS || (gap + 1 until line.size).any { !shares(it) })) return null
+        return NetEaseLinePair(line, gap, 0)
+    }
+
+    fun accentAt(plain: String, paired: String?): String? {
+        val candidates = accented[plain] ?: return null
+        if (paired != null) return paired.takeIf { it in candidates }
+        return candidates.singleOrNull()?.takeUnless { plain in forms }
+    }
+}
+
+/** A repair must cover the whole word in a single timed piece. It can't tell which syllable lost a letter. */
+private fun LyricLine.respelled(repairs: Map<IntRange, String>): LyricLine {
+    if (repairs.isEmpty()) return this
     var at = 0
     val respelled = words.map { word ->
         val start = at.also { at += word.text.length }
         word.copy(text = spelled.replaceEach(word.text) { run ->
-            val whole = !inWord(joined, start + run.range.first - 1) && !inWord(joined, start + run.range.last + 1)
-            run.value.takeUnless { whole } ?: spelling(run.value) ?: run.value
+            repairs[(start + run.range.first)..(start + run.range.last)] ?: run.value
         })
     }
     return copy(text = respelled.joinToString("") { it.text }.trim(), words = respelled)
@@ -380,13 +527,6 @@ private val tooManyMarks = phoneRegex("""\p{M}{31}""")
 
 /** A word as it's spelled: letters and their marks, with an apostrophe between letters, as in "it's". Taken whole, as [lrcTag] is. */
 private val spelled = phoneRegex("""[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*+""")
-
-/** Whether the character [at] in [text] is in a word: a letter, a mark, or an apostrophe between letters. */
-private fun inWord(text: String, at: Int): Boolean {
-    val character = text.getOrNull(at) ?: return false
-    return character.isLetter() || isMark(character) ||
-        character in "'’" && text.getOrNull(at - 1)?.isLetter() == true && text.getOrNull(at + 1)?.isLetter() == true
-}
 
 /** A letter NetEase's word-by-word words can lose: a Latin one past plain ASCII, as í, ñ or ß. */
 private fun isLostLetter(letter: Char) =
@@ -1676,10 +1816,11 @@ internal class LyricsFinder(
 
     /** NetEase's words timed word by word, spelled as [lrc] spells them, without credits; null when it hasn't them so. */
     private fun netEaseWordByWord(yrc: String, lrc: String, song: MusicMetadata): Lyrics.Found? {
-        val sung = netEaseLines(lrc.lines().filterNot { tooManyMarks.containsMatchIn(it) }.joinToString("\n"), song).filterNot { lrcTag.matches(it) }
-        val lines = SyncedLyrics.parseWordByWord(yrc).withoutNetEaseExtras(song) { it.text }.withoutOpeningMoments().withLettersOf(sung)
+        val lines = SyncedLyrics.parseWordByWord(yrc).withoutNetEaseExtras(song) { it.text }.withoutOpeningMoments()
         if (lines.isEmpty()) return null
-        return Lyrics.Found(lines.joinToString("\n") { it.text }, lines, source = NETEASE)
+        val sung = netEaseLines(lrc.lines().filterNot { tooManyMarks.containsMatchIn(it) }.joinToString("\n"), song).filterNot { lrcTag.matches(it.text) }
+        val repaired = lines.withLettersOf(sung)
+        return Lyrics.Found(repaired.joinToString("\n") { it.text }, repaired, source = NETEASE)
     }
 
     /**
@@ -1705,15 +1846,16 @@ internal class LyricsFinder(
     /** NetEase's words, without the credits, such as "作词 : …", it puts first or last; null for none. */
     private fun netEaseWords(lrc: String, song: MusicMetadata): Lyrics.Found? {
         val lines = SyncedLyrics.withPauses(SyncedLyrics.parse(lrc).withoutNetEaseExtras(song) { it.text })
-        val words = netEaseLines(lrc, song).joinToString("\n").trim()
+        val words = netEaseLines(lrc, song).joinToString("\n") { it.text }.trim()
         if (words.isEmpty()) return null
         return Lyrics.Found(words, lines, source = NETEASE)
     }
 
     /** The lines of NetEase's [lrc] sung, without its tags and credits: those with timings, or all when none has one. */
-    private fun netEaseLines(lrc: String, song: MusicMetadata): List<String> {
+    private fun netEaseLines(lrc: String, song: MusicMetadata): List<NetEaseLine> {
         val stamped = SyncedLyrics.parse(lrc)
-        return if (stamped.isNotEmpty()) stamped.withoutNetEaseExtras(song) { it.text }.map { it.text } else lrc.lines().withoutNetEaseExtras(song) { it }
+        val lines = if (stamped.isNotEmpty()) stamped.map { NetEaseLine(it.text, it.timeMs) } else lrc.lines().map { NetEaseLine(it) }
+        return lines.withoutNetEaseExtras(song) { it.text }
     }
 
     /** What the service said, or null when it said something that isn't a list of answers. */
