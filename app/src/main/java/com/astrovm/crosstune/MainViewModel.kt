@@ -1905,7 +1905,7 @@ internal class MainViewModel(
             it.destination to preparedLink(it.destination, resolution.metadata, it.lookup)
         }
         val links = if (namedLink == null) prepared else prepared + (namedLink.first.key to namedLink.second)
-        val entry = HistoryEntry(resolution.link, resolution.metadata, links, albumChecked = saved?.albumChecked ?: true)
+        val entry = HistoryEntry(resolution.link, resolution.metadata, links, albumChecked = (saved?.albumChecked ?: true) && !resolution.metadata.editionUnread)
         val history = historyStore.add(entry)
         // The box shows the clean link Crosstune works with, e.g. without "?si=" or a short link's redirect.
         uiState = uiState.copy(
@@ -5790,10 +5790,12 @@ internal class MainViewModel(
 
     /**
      * What [lookup] prepared, or [saved] when an older matcher found it and this lookup got no answer, e.g. offline: what
-     * was found before opens, and stays to be looked up again, rather than a search.
+     * was found before opens, and stays to be looked up again, rather than a search. Not while TIDAL waits for an album's
+     * edition, see [waitsForEdition].
      */
     private fun preparedOrOlder(destination: Destination, metadata: MusicMetadata, lookup: ExactMatcher.Lookup?, saved: PreparedLink?): PreparedLink =
-        saved?.takeIf { it.olderMatcher != null && lookup != null && !matched(lookup.match) } ?: preparedLink(destination, metadata, lookup)
+        saved?.takeIf { it.olderMatcher != null && lookup != null && !matched(lookup.match) && !waitsForEdition(destination.matchService, metadata) }
+            ?: preparedLink(destination, metadata, lookup)
 
     private fun preparedLink(destination: Destination, metadata: MusicMetadata, lookup: ExactMatcher.Lookup?): PreparedLink {
         val found = lookup?.match as? ExactMatcher.Match.Found
@@ -5889,9 +5891,14 @@ internal class MainViewModel(
         openSaved(entry, finishAfterOpen = true)
     }
 
-    private fun openSaved(entry: HistoryEntry, finishAfterOpen: Boolean) {
+    private fun openSaved(saved: HistoryEntry, finishAfterOpen: Boolean) {
         cancelContentWork()
         viewModelScope.launchKept({ job = it }) {
+            // An album kept by an older version is asked its edition first, as the card and an opened link do.
+            val entry = refreshSavedAlbum(saved)
+            if (!saved.albumChecked && entry.albumChecked) {
+                uiState = uiState.copy(history = historyStore.update(saved.link.url, entry.metadata, albumChecked = true))
+            }
             val destination = destinationFor(entry)
             val url = urlForHistory(entry, destination) ?: return@launchKept
             val prepared = uiState.history.firstOrNull { it.link.url == entry.link.url }?.destinationLinks?.get(destination.key)
