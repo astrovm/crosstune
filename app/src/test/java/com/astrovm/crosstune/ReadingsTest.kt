@@ -726,6 +726,13 @@ class ReadingsTest {
     ))
 
     @Test
+    fun cornerCluesStartAfterTheItsukuStem() = assertReadsInBothModes(listOf(
+        // In いつかず (without settling), いつか is part of いつく, not "someday". The scan starts after that piece.
+        "君のかどいつかずに回る猫" to ("kimi no kado itsukazu ni mawaru neko" to
+            "君=君|の=の|かど=かど|いつかず=いつく|に=に|回る=回る|猫=猫")
+    ))
+
+    @Test
     fun itsukaStaysWithAnOwnerEvenWithoutACornerClue() = assertReadsInBothModes(listOf(
         "君のかどいつか" to ("kimi no ka do itsuka" to "君=君|の=の|か=か|ど=ど|いつか=いつか"),
         "君のかどいつか見た" to ("kimi no ka do itsuka mita" to "君=君|の=の|か=か|ど=ど|いつか=いつか|見た=見る"),
