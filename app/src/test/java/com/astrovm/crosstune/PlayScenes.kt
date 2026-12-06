@@ -23,8 +23,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.PlaybackInfoBuilder
 import org.robolectric.shadows.ShadowMediaSessionManager
 
-/** A kind of session an app shows: what it says it plays, by which app. */
-internal data class Kind(val name: String, val app: String, val label: String, val title: String, val artist: String?, val album: String? = null)
+/** A kind of session an app shows: what it says it plays, by which app, and whether it marks it as an [ad]. */
+internal data class Kind(val name: String, val app: String, val label: String, val title: String, val artist: String?, val album: String? = null, val ad: Boolean = false)
 
 /** A session of a [kind], on the phone or played [remote]ly, as a speaker, a TV or a computer has it, [playing] or paused. */
 internal data class Played(val kind: Kind, val remote: Boolean, val playing: Boolean) {
@@ -52,7 +52,9 @@ internal object PlayScenes {
         Kind("vlog", "com.google.android.youtube", "YouTube", "Fake Vlog Day 3", "Fake Channel"),
         Kind("unknown", "com.example.files", "Fake Files", "Fake Song", "<unknown>"),
         Kind("dashed", "com.example.radio", "Fake Radio", "Fake Band - Fake Song", ""),
-        Kind("computer", "org.kde.kdeconnect_tp", "KDE Connect", "Fake Song", "Fake Band", "Fake Album")
+        Kind("computer", "org.kde.kdeconnect_tp", "KDE Connect", "Fake Song", "Fake Band", "Fake Album"),
+        // Free Spotify's ad between songs, as a phone logged one: marked as an ad, by the advertiser, with no album (Issue #1323).
+        Kind("ad", "com.spotify.music", "Spotify", "Fake Brand", "Advertisement • 1 of 1", "", ad = true)
     )
 
     /** Songs a follow asks for: the song, as an app with no artist names it, a station, a video, and another one. */
@@ -66,7 +68,7 @@ internal object PlayScenes {
     /** Each session alone, and each two of other apps in both orders, with the phone's sound on and off. */
     fun all(): List<Scene> {
         val alone = kinds.flatMap(::each).map(::listOf)
-        val two = kinds.flatMap { one -> kinds.filter { it != one }.flatMap { other -> each(one).flatMap { first -> each(other).map { last -> listOf(first, last) } } } }
+        val two = kinds.flatMap { one -> kinds.filter { it.app != one.app }.flatMap { other -> each(one).flatMap { first -> each(other).map { last -> listOf(first, last) } } } }
         return (alone + two).flatMap { sessions -> listOf(true, false).map { Scene(sessions, it) } }
     }
 
@@ -112,7 +114,9 @@ internal object PlayScenes {
             MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, kind.title)
                 .apply { if (kind.artist != null) putString(MediaMetadata.METADATA_KEY_ARTIST, kind.artist) }
                 .apply { if (kind.album != null) putString(MediaMetadata.METADATA_KEY_ALBUM, kind.album) }
-                .putLong(MediaMetadata.METADATA_KEY_DURATION, 200_000).build()
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, 200_000)
+                // Where AndroidX's media library has an app mark an ad, which Android's own has no name for.
+                .apply { if (kind.ad) putLong("android.media.metadata.ADVERTISEMENT", 1) }.build()
         )
         val state = if (played.playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
         shadowOf(controller).setPlaybackState(PlaybackState.Builder().setState(state, 42_000, 1f, at).setActions(PlaybackState.ACTION_SEEK_TO).build())

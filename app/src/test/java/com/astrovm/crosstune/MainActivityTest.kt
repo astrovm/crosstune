@@ -190,6 +190,9 @@ class MainActivityTest {
 
     private fun prefs() = app.getSharedPreferences("crosstune_preferences", Context.MODE_PRIVATE)
 
+    /** Lets an app's song play on long enough to be taken for it, see [SONG_HELD_MS]. */
+    private fun playsOn() = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(SONG_HELD_MS))
+
     /** Buttons are found by their text, or by their accessibility label when they're icons. */
     private fun clickResultText() {
         composeRule.onNodeWithTag(RESULT_TEXT_TAG).performClick()
@@ -1210,6 +1213,7 @@ class MainActivityTest {
         assertEquals(listOf(music to queue), phone.opened)
         composeRule.runOnIdle { phone.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime()), "YouTube Music", canSeek = true, appPackage = music) }
         waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(hasTestTag(PLAYER_COVER_TAG)).fetchSemanticsNodes().isNotEmpty() }
+        playsOn()
         waitUntil(TIMEOUT_MS) { phone.cameBack == 1 }
         // With no app to ask or open, it opens the list there, as it did, with no player.
         composeRule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
@@ -1669,6 +1673,7 @@ class MainActivityTest {
         assertTrue(phone.songsAsked.isEmpty())
         composeRule.runOnIdle { phone.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime()), "Spotify", canSeek = true, appPackage = spotify) }
         // Playing there, Crosstune comes back over it, with the list going on and nothing else opened.
+        playsOn()
         waitUntil { phone.cameBack == 1 }
         assertNull(shadowOf(app).peekNextStartedActivity())
         composeRule.runOnIdle { phone.inApp(spotify).value = AppPlays(MusicMetadata("First Song", "Band"), 3) }
@@ -1700,6 +1705,53 @@ class MainActivityTest {
         assertEquals("https://open.spotify.com/track/${ids["First Song"]}", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.dataString)
         // And the list isn't left to play on from it.
         waitUntil { !File(app.noBackupFilesDir, "play_queue.json").exists() }
+    }
+
+    @Test
+    fun aPlaylistInSpotifyWaitsOutTheAdsBeforeItsFirstSong() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val phone = FakePlayback().apply { access = true }
+        MainActivity.playbackFactory = { phone }
+        prefs().edit().putString("default_target", "SPOTIFY").commit()
+        val ids = mapOf("First Song" to "1firstAAAAAAAAAAAAAAAA", "Second Song" to "2secondBBBBBBBBBBBBBBB")
+        fake.handler = { request ->
+            when (request.url.host) {
+                "api.deezer.com" -> FakeSpotify.html(
+                    request,
+                    """{"title":"Mix","picture_big":"","tracks":{"data":[{"title":"First Song","artist":{"name":"Band"}},{"title":"Second Song","artist":{"name":"Band"}}]}}"""
+                )
+                "labs.api.listenbrainz.org" -> FakeSpotify.html(
+                    request,
+                    """[{"spotify_track_ids":["${ids.entries.first { "\"${it.key}\"" in FakeSpotify.bodyOf(request) }.value}"]}]"""
+                )
+                "open.spotify.com" -> FakeSpotify.html(
+                    request, FakeSpotify.trackPage(ids.entries.first { it.value == request.url.pathSegments.last() }.key, "Band · Mix · Song · 2020")
+                )
+                else -> FakeSpotify.html(request, "", code = 404)
+            }
+        }
+        shadowOf(app.packageManager).installPackage(installedApp(spotify, "Spotify"))
+        launch()
+        resolveTyped("https://www.deezer.com/playlist/9")
+        waitForText("First Song")
+        click(string(R.string.play_all_in, string(MusicService.SPOTIFY.labelRes)))
+        waitUntil { phone.opened.isNotEmpty() }
+        // The free plan plays an ad first, marked as one, longer than a song takes to start.
+        composeRule.runOnIdle { phone.playsAd = spotify }
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.LOAD_SONG_MS + 13_000))
+        assertTrue(File(app.noBackupFilesDir, "play_queue.json").exists())
+        assertEquals(0, phone.cameBack)
+        // Then the first song: Crosstune comes back over it, and the list goes on.
+        composeRule.runOnIdle {
+            phone.playsAd = null
+            phone.playing.value = Following(PlaybackClock(101, SystemClock.elapsedRealtime()), "Spotify", canSeek = true, appPackage = spotify)
+        }
+        playsOn()
+        waitUntil { phone.cameBack == 1 }
+        composeRule.runOnIdle { phone.inApp(spotify).value = AppPlays(MusicMetadata("First Song", "Band"), 3) }
+        composeRule.runOnIdle { phone.inApp(spotify).value = AppPlays(MusicMetadata("Album Song", "Band"), 4) }
+        waitUntil { phone.opened.size == 2 }
+        assertEquals(spotify to "https://open.spotify.com/track/${ids["Second Song"]}", phone.opened.last())
     }
 
     @Test
@@ -4131,31 +4183,35 @@ class MainActivityTest {
     @Test
     fun aSongShowsItsWordsAndSaysSoWhenItHasNoneOrTheServiceIsBusy() {
         MainActivity.lookAheadLyrics = true
-        fun lyrics(json: String) {
-            fake.handler = { request ->
-                if (request.url.host == "lrclib.net") FakeSpotify.html(request, json)
-                else FakeSpotify.html(request, """{"title":"Dakare Ni Kita Onna","author_name":"Kingo Hamada"}""")
+        // The words take a moment to come back, and the sheet shows they're on their way, with no
+        // words of its own, rather than sitting blank while it waits. They're held until that's been
+        // seen, as a set delay can be over before the sheet opens on a loaded machine.
+        val held = CountDownLatch(1)
+        fake.handler = { request ->
+            if (request.url.host == "lrclib.net") {
+                held.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                FakeSpotify.html(request, """[{"trackName":"Dakare Ni Kita Onna","artistName":"Kingo Hamada","plainLyrics":"夜が灯りを投げるBedで"}]""")
+            } else {
+                FakeSpotify.html(request, """{"title":"Dakare Ni Kita Onna","author_name":"Kingo Hamada"}""")
             }
         }
-        val words = """[{"trackName":"Dakare Ni Kita Onna","artistName":"Kingo Hamada","plainLyrics":"夜が灯りを投げるBedで"}]"""
-        lyrics(words)
-        launch()
-        // The words take a moment to come back, and the sheet shows they're on their way, with no
-        // words of its own, rather than sitting blank while it waits. The delay is what keeps that
-        // state on screen long enough to be seen at all, on a loaded machine as well as a quiet one.
-        fake.delayMillis = 500
-        resolveTyped("https://music.youtube.com/watch?v=sPmul8b17AU")
-        waitForResult()
+        // Let go however this part ends, so a failure here doesn't leave the lookup waiting out its timeout too.
+        try {
+            launch()
+            resolveTyped("https://music.youtube.com/watch?v=sPmul8b17AU")
+            waitForResult()
 
-        // They're looked up as soon as the song shows, so they're on their way before the button's tapped.
-        waitUntil(TIMEOUT_MS) { fake.requestedUrls.any { it.startsWith("https://lrclib.net") } }
-        assertTextShown(string(R.string.lyrics_button))
-        assertTextAbsent("夜が灯りを投げるBedで")
-        click(string(R.string.lyrics_button))
-        waitForDescription(string(R.string.lyrics_loading))
-        assertEquals(0, composeRule.onAllNodesWithTextCount(string(R.string.lyrics_loading)))
+            // They're looked up as soon as the song shows, so they're on their way before the button's tapped.
+            waitUntil(TIMEOUT_MS) { fake.requestedUrls.any { it.startsWith("https://lrclib.net") } }
+            assertTextShown(string(R.string.lyrics_button))
+            assertTextAbsent("夜が灯りを投げるBedで")
+            click(string(R.string.lyrics_button))
+            waitForDescription(string(R.string.lyrics_loading))
+            assertEquals(0, composeRule.onAllNodesWithTextCount(string(R.string.lyrics_loading)))
+        } finally {
+            held.countDown()
+        }
         waitForText("夜が灯りを投げるBedで")
-        fake.delayMillis = 0
         // The words fill the screen, under the song they're of.
         assertTextShown("Kingo Hamada")
         assertResultAbsent()
@@ -4495,6 +4551,7 @@ class MainActivityTest {
         assertEquals(youTubeMusic to link, phone.opened.single())
         assertEquals(0, phone.cameBack)
         playing()
+        playsOn()
         waitUntil { phone.cameBack == 1 }
 
         // An app that can't be asked is opened right away.
@@ -4504,6 +4561,7 @@ class MainActivityTest {
         waitUntil { phone.opened.size == 2 }
         assertEquals(2, phone.songsAsked.size)
         playing()
+        playsOn()
         waitUntil { phone.cameBack == 2 }
 
         // Unable to see it play, Crosstune opens it as Open does, and stays out of the way.
@@ -4983,6 +5041,7 @@ class MainActivityTest {
         waitUntil { phone.opened.size == 1 }
         assertEquals(0, phone.cameBack)
         phone.onThePhone = Heard.Song(MusicMetadata("黄昏のBAY CITY", "八神純子"), null, app = youTubeMusic)
+        playsOn()
         waitUntil { phone.cameBack == 1 }
     }
 

@@ -262,8 +262,11 @@ internal interface PlaybackSource {
      */
     suspend fun resume(song: MusicMetadata, app: String? = null, session: Int? = null): Boolean
 
-    /** Brings the app [song] is paused in to the front and has it play on there, from where it is; false when it can't be. */
-    suspend fun bringToFront(song: MusicMetadata, app: String? = null, session: Int? = null): Boolean
+    /**
+     * Brings the app [song] is paused in to the front and plays on from where it was.
+     * Returns false if it can't, or if [mayPlay] disallows opening the app or sending Play.
+     */
+    suspend fun bringToFront(song: MusicMetadata, app: String? = null, session: Int? = null, mayPlay: () -> Boolean = { true }): Boolean
 
     /** Has the app playing [song], [app] when named, go on to its [next] song, or back to the one before, and play it. */
     fun skip(song: MusicMetadata, next: Boolean, app: String? = null, session: Int? = null)
@@ -308,6 +311,9 @@ internal interface PlaybackSource {
 
     /** Whether the phone is in use, its screen on and unlocked, so an app [openSong] opens comes to the front now. */
     fun unlocked(): Boolean
+
+    /** A number that changes when the phone locks, even if it is already unlocked again when asked. */
+    fun lockCount(): Long
 
     /** Whether the phone has no PIN, pattern or password, so its screen turned on is all it takes to use it. */
     fun lockless(): Boolean
@@ -355,6 +361,10 @@ internal interface PlaybackSource {
     /** What [app] plays, playing or paused, and where in its queue, as that changes; null while it plays nothing. */
     @MainThread
     fun plays(app: String): Flow<AppPlays?>
+
+    /** Whether [app] plays an ad it marks as one, see [WhatPlays.Ad], as that changes: Spotify's free plan, between songs. */
+    @MainThread
+    fun adUpdates(app: String): Flow<Boolean>
 
     /** Has [app] play the list of songs at [link], from its first, in the background where it can; false with no app to ask, or, if [mustStart], see [playSong]. */
     suspend fun playList(app: String, link: String, mustStart: Boolean = false): Boolean
@@ -967,7 +977,7 @@ internal class MediaSessionPlayback(
     }
 
     // Opened as from its icon, which brings back the screen it was on, song and all; a link would start it over.
-    override suspend fun bringToFront(song: MusicMetadata, app: String?, session: Int?): Boolean {
+    override suspend fun bringToFront(song: MusicMetadata, app: String?, session: Int?, mayPlay: () -> Boolean): Boolean {
         val playing = runCatching { appFor(song, app = app, session = session) }.getOrNull() ?: return false
         val opens = context.packageManager.getLaunchIntentForPackage(playing.packageName) ?: return false
         val back = CompletableDeferred<Unit>()
@@ -978,13 +988,14 @@ internal class MediaSessionPlayback(
         }
         playing.registerCallback(callback, handler)
         try {
-            if (runCatching { context.startActivity(opens.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isFailure) return false
+            if (!mayPlay() || runCatching { context.startActivity(opens.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isFailure) return false
             opened = playing.packageName
             // Back in front, YouTube Music puts the song where it was, paused; asked to play before that, it starts it over.
             withTimeoutOrNull(startMs) { back.await() }
             // While waiting, the app can lose its playback state or replace this session.
             return runCatching {
                 val current = appFor(song, app = playing.packageName, token = playing.sessionToken, session = session) ?: return false
+                if (!mayPlay()) return false
                 current.clockCommand("play") { play() }
             }.isSuccess
         } finally {
@@ -1121,6 +1132,10 @@ internal class MediaSessionPlayback(
     override fun unlocked(): Boolean = context.getSystemService(PowerManager::class.java).isInteractive &&
         !context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
+    private val phoneLocks by lazy { PhoneLocks.shared(context) }
+
+    override fun lockCount(): Long = phoneLocks.count()
+
     override fun lockless(): Boolean = !context.getSystemService(KeyguardManager::class.java).isDeviceSecure
 
     override fun wakeScreen() {
@@ -1148,8 +1163,9 @@ internal class MediaSessionPlayback(
 
     override fun songForRecognition(): Heard.Song? = firstPlayingApp()?.let { playing(it, forRecognition = true) }
 
+    // An ad isn't listened to for a song: it has none.
     override fun playsHereWithoutSong(): Boolean = firstPlayingApp()?.let {
-        it.place() == Place.PHONE && playing(it, forRecognition = true) == null
+        it.place() == Place.PHONE && !it.playsAd() && playing(it, forRecognition = true) == null
     } == true
 
     override fun playingUnnamed(): Unnamed? = (whatPlays() as? WhatPlays.Nameless)?.playing
@@ -1157,7 +1173,8 @@ internal class MediaSessionPlayback(
     override fun whatPlays(): WhatPlays? =
         firstPlayingApp()?.let { app ->
             // Without playback state this is a station, not a song whose transport can be followed.
-            app.playbackState?.let { playing(app) }?.let(WhatPlays::Named) ?: WhatPlays.Nameless(app.unnamed())
+            if (app.playsAd()) WhatPlays.Ad(app.packageName)
+            else app.playbackState?.let { playing(app) }?.let(WhatPlays::Named) ?: WhatPlays.Nameless(app.unnamed())
         }
 
     private fun firstPlayingApp(): MediaController? =
@@ -1218,7 +1235,8 @@ internal class MediaSessionPlayback(
             .filter { sameApp(app, it.packageName, context::hasApp) }
             .firstNotNullOfOrNull { controller ->
                 val ended = controller.ended()
-                controller.takeIf { ended || (it.playbackState?.state ?: PlaybackState.STATE_NONE) !in NOT_PLAYING }
+                // An ad is no song the app plays, nor one it was asked to: what it plays after is.
+                controller.takeIf { !it.playsAd() && (ended || (it.playbackState?.state ?: PlaybackState.STATE_NONE) !in NOT_PLAYING) }
                     // A video that doesn't say it's music is still what the app was asked to play: YouTube
                     // names "Thriller" by "Michael Jackson" with no album, as it does any video.
                     ?.let { playing(it)?.metadata ?: it.named() }
@@ -1230,6 +1248,14 @@ internal class MediaSessionPlayback(
                     }
             }
     }
+
+    override fun adUpdates(app: String): Flow<Boolean> = changes {
+        // Only the app's own sessions: the other builds that stand for an app are all of YouTube or YouTube Music, whose ad
+        // marks aren't believed.
+        runCatching { activeSessions() }.getOrNull().orEmpty().any {
+            it.packageName == app && it.playsAd() && it.playbackState?.state == PlaybackState.STATE_PLAYING
+        }
+    }.distinctUntilChanged()
 
     /**
      * How long the app says what it plays is, as it said before for the song; see [SteadyLengths]. Under
@@ -1257,6 +1283,22 @@ internal class MediaSessionPlayback(
         // The one said last, of the song's versions, when not asked for one.
         return (listOfNotNull(asked) + known.asReversed()).firstOrNull { it >= LONGEST_AD_MS }
     }
+
+    /**
+     * Whether it plays an ad between songs, as it marks one: Spotify's free plan marks each with [ADVERTISEMENT], and
+     * names it as a song, by the advertiser (Issue #1323). Only the mark tells, as the rest is said in the phone's
+     * language, and an ad's length is a short song's too.
+     */
+    private fun MediaController.playsAd(): Boolean = metadata?.let { marksAd(it) } == true
+
+    /**
+     * Whether [metadata] is of an ad, as this app marks one. YouTube Music and YouTube have rules of their own for their
+     * ads, see [songUnderAd]: YouTube Music keeps the song's name through its ads, and the bar and the player keep the song.
+     * YouTube Music was seen not to mark its ads: two in a row on the Samsung (2026-11-30) said no mark. YouTube's weren't
+     * seen, as none came in 7 videos. Should either mark them, its own rules still hold.
+     */
+    private fun MediaController.marksAd(metadata: MediaMetadata): Boolean =
+        MusicService.ofPackage(packageName) !in YOUTUBE_APPS && metadata.getLong(ADVERTISEMENT) != 0L
 
     /** What plays, as the app names it. */
     private fun MediaController.named(): MusicMetadata? =
@@ -1377,6 +1419,8 @@ internal class MediaSessionPlayback(
      */
     private fun said(controller: MediaController, asked: Long? = null, snapshot: MediaMetadata? = controller.metadata): MusicMetadata? {
         val metadata = snapshot ?: return null
+        // An ad says the advertiser's name where a song's title goes, and Spotify "Advertisement • 1 of 2" where its artist does.
+        if (controller.marksAd(metadata)) return null
         val (said, by) = controller.names(metadata)
         val named = controller.songName(said, by) ?: return null
         if (named.unnamed) return named.takeUnless { controller.isVideo() }
@@ -1527,7 +1571,8 @@ internal class MediaSessionPlayback(
     private fun MediaController.plays(song: MusicMetadata): Boolean {
         if (packageName == RadioGarden.PACKAGE) return false
         val playing = metadata ?: return false
-        if (anotherRecording(playing, song)) return false
+        // An ad has no song, whatever it's named: one taken for a song before, as by an earlier Crosstune, is over.
+        if (marksAd(playing) || anotherRecording(playing, song)) return false
         val (title, artist) = names(playing)
         if (MetadataParsers.noArtist(artist)) return playsWithNoArtist(title, artist, song)
         return SongNames.names(title, artist, song)
@@ -1647,6 +1692,15 @@ internal const val SAYING_MS = 300L
 
 /** An app saying where it is to within this of where it was going is saying the same, and the timing log keeps it once. */
 private const val SAME_CLOCK_NOTE_MS = 20L
+
+/**
+ * Where an app marks what it plays as an ad, 1 for one, as AndroidX's media library has it: Spotify says 0 for each
+ * song, and its free plan 1 for each ad. Android's own [MediaMetadata] has no name for it.
+ */
+private const val ADVERTISEMENT = "android.media.metadata.ADVERTISEMENT"
+
+/** The apps whose ads Crosstune knows by rules of their own, not by a mark: see [MediaSessionPlayback]'s songUnderAd. */
+private val YOUTUBE_APPS = setOf(MusicService.YOUTUBE, MusicService.YOUTUBE_MUSIC)
 
 /** Where Spotify marks a song it picked by itself, in its playback state's extras: see [MediaSessionPlayback]'s artistOf. */
 private const val RECOMMENDATION = "com.spotify.music.extra.IS_RECOMMENDATION"

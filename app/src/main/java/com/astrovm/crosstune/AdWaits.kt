@@ -1,0 +1,62 @@
+package com.astrovm.crosstune
+
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * What an app opened on a song is [seen] to do with it, given [START_SONG_MS] to start it, and, not seen to, whether it
+ * was [busy] within [MainViewModel.LOAD_SONG_MS] with something it plays first, as the ads YouTube without Premium and
+ * Spotify's free plan play before a song: the song may still come once they're over, up to [MainViewModel.ADS_MS] more,
+ * so 313 s from the open at most. Neither, the app isn't getting anywhere. With nothing to tell it by, [busy] is null.
+ *
+ * Only this timing is shared by the waits for a song. Each caller says what's busy, what's seen, and what's done when
+ * the song never comes: for the first song, an ad, another song playing or a session that names nothing is busy, and
+ * the player closes; for a later song of a list, only an ad is, and the list plays on. Both see the song once it's played
+ * on for [SONG_HELD_MS], not once it's named.
+ */
+internal suspend fun <T : Any> seenOrBusy(busy: Flow<Boolean>?, seen: suspend () -> T?): Pair<T?, Boolean> = coroutineScope {
+    val anything = async { busy != null && withTimeoutOrNull(MainViewModel.LOAD_SONG_MS) { busy.first { it } } != null }
+    val found = seen()
+    (found to (found == null && anything.await())).also { anything.cancel() }
+}
+
+/** What [seen] gives within [START_SONG_MS], or, should the app be [busy] meanwhile, see [seenOrBusy], within [MainViewModel.ADS_MS] more. */
+internal suspend fun <T : Any> seenAfterAnyAds(busy: Flow<Boolean>, seen: suspend (withinMs: Long) -> T?): T? {
+    val (found, wasBusy) = seenOrBusy(busy) { seen(START_SONG_MS) }
+    return found ?: if (wasBusy) seen(MainViewModel.ADS_MS) else null
+}
+
+/**
+ * How long a song has to play on before it's taken to: Spotify says the playing state of an ad before it marks it as one,
+ * under the name of the song it plays after, 0.27 s apart on the phone.
+ */
+internal const val SONG_HELD_MS = 1_000L
+
+/**
+ * How long an app opened on a song is given to start it and play it on: [MainViewModel.LOAD_SONG_MS], and the
+ * [SONG_HELD_MS] more a song started at its very end needs to be taken.
+ */
+internal const val START_SONG_MS = MainViewModel.LOAD_SONG_MS + SONG_HELD_MS
+
+/**
+ * The first of these to pass [starts], once it and each after it have passed [keeps] for [ms] without a break. One that
+ * fails [keeps] breaks the hold, and the next to pass [starts] begins another. Given as it began: what comes after it
+ * within [ms], as another song the app goes on to, is only checked to keep it.
+ */
+internal suspend fun <T> Flow<T>.firstHeld(ms: Long, keeps: (T) -> Boolean, starts: (T) -> Boolean): T = channelFlow {
+    var holding: Job? = null
+    collect { value ->
+        if (!keeps(value)) {
+            holding?.cancel()
+            holding = null
+        } else if (holding == null && starts(value)) {
+            launchKept({ holding = it }) { delay(ms); send(value) }
+        }
+    }
+}.first()
