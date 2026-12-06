@@ -656,6 +656,7 @@ class ReadingsTest {
         "どいつ" to ("doitsu" to "どいつ=どいつ"),
         "どいつも" to ("doitsu mo" to "どいつ=どいつ|も=も"),
         "どいつもこいつも" to ("doitsu mo koitsu mo" to "どいつ=どいつ|も=も|こいつ=こいつ|も=も"),
+        "ドイツも" to ("doitsu mo" to "ドイツ=ドイツ|も=も"),
         // At the end of a line, the tokenizer cuts でも after 誰 too.
         "どいつでも" to ("doitsu de mo" to "どいつ=どいつ|で=で|も=も"),
         "誰でも" to ("dare de mo" to "誰=誰|で=で|も=も"),
@@ -667,6 +668,13 @@ class ReadingsTest {
         // After a particle, it starts its phrase: this one and that one, you or which one.
         "あいつもどいつも" to ("aitsu mo doitsu mo" to "あいつ=あいつ|も=も|どいつ=どいつ|も=も"),
         "君かどいつか" to ("kimi ka doitsu ka" to "君=君|か=か|どいつ=どいつ|か=か"),
+        "この人かどいつも選べ" to ("kono hito ka doitsu mo erabe" to "この=この|人=人|か=か|どいつ=どいつ|も=も|選べ=選ぶ"),
+        // A verb can end a question with か or のか. Neither starts the corner.
+        "あるかどいつも？" to ("aru ka doitsu mo？" to "ある=ある|か=か|どいつ=どいつ|も=も"),
+        "見るのかどいつも" to ("miru no ka doitsu mo" to "見る=見る|の=の|か=か|どいつ=どいつ|も=も"),
+        // Nor does の without a noun. IPADIC tags ＃ as a noun, but it's just a mark.
+        "のかどいつも" to ("no ka doitsu mo" to "の=の|か=か|どいつ=どいつ|も=も"),
+        "＃のかどいつも" to ("＃ no ka doitsu mo" to "の=の|か=か|どいつ=どいつ|も=も"),
         // After a verb, ど is "even though".
         "待てどいつも" to ("matedo itsumo" to "待てど=待つ|いつも=いつも"),
         // After a word's other kana, ど ends it: the window, always, and the corner, always, where か can't be a particle
@@ -677,7 +685,23 @@ class ReadingsTest {
 
     @Test
     fun aCornerAfterADeterminerIsNotAQuestionWord() = assertReadsInBothModes(listOf(
-        "このかどいつも曲がる" to ("kono kado itsumo magaru" to "この=この|かど=かど|いつも=いつも|曲がる=曲がる")
+        "このかどいつも曲がる" to ("kono kado itsumo magaru" to "この=この|かど=かど|いつも=いつも|曲がる=曲がる"),
+        "そのかどいつも曲がる" to ("sono kado itsumo magaru" to "その=その|かど=かど|いつも=いつも|曲がる=曲がる"),
+        "どのかどいつも曲がる" to ("dono kado itsumo magaru" to "どの=どの|かど=かど|いつも=いつも|曲がる=曲がる"),
+        "こんなかどいつも曲がる" to ("konna kado itsumo magaru" to "こんな=こんな|かど=かど|いつも=いつも|曲がる=曲がる"),
+        "あんなかどいつも曲がる" to ("anna kado itsumo magaru" to "あんな=あんな|かど=かど|いつも=いつも|曲がる=曲がる")
+    ))
+
+    @Test
+    fun aCornerAfterAnoIsNotAQuestionWord() = assertReadsInBothModes(listOf(
+        "あのかどいつも曲がる" to ("ano kado itsumo magaru" to "あの=あの|かど=かど|いつも=いつも|曲がる=曲がる")
+    ))
+
+    @Test
+    fun aCornerAfterANounWithNoIsNotAQuestionWord() = assertReadsInBothModes(listOf(
+        "例のかどいつも曲がる" to ("ree no kado itsumo magaru" to "例=例|の=の|かど=かど|いつも=いつも|曲がる=曲がる"),
+        "君のかどいつも曲がる" to ("kimi no kado itsumo magaru" to "君=君|の=の|かど=かど|いつも=いつも|曲がる=曲がる"),
+        "駅のかどいつも曲がる" to ("eki no kado itsumo magaru" to "駅=駅|の=の|かど=かど|いつも=いつも|曲がる=曲がる")
     ))
 
     @Test

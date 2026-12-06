@@ -204,18 +204,19 @@ internal object Readings {
 
     /**
      * IPADIC cuts どいつ, which one, wrong: どい, from どく (step aside), and つ or つら, or ど and いつ, いつも (always) or
-     * いつか (someday). It's one word, as UniDic has it, when it starts its phrase: after a word, ど ends it. 待てどいつも is
-     * waited, always, and まどいつも and かどいつも are the window and the corner, always. The で and が that follow どい and
-     * つ, as in どいつでも and どいつが, are tagged as a verb's endings, where after 誰 they're particles.
+     * いつか (someday). It's one word, as UniDic has it, when it starts its phrase. The ど of 待てどいつも goes with the
+     * verb, and the ど of まどいつも goes with the window. In このかどいつも, the か goes with the corner, not どいつ.
+     * The で and が that follow どい and つ, as in どいつでも and どいつが, are tagged as a verb's endings, where
+     * after 誰 they're particles.
      */
     private fun whichOne(pieces: List<Piece>): List<Piece> = buildList {
         for (piece in pieces) {
             val last = lastOrNull()
             val rest = last?.takeIf { startsPhrase(lastIndex) }?.let { afterWhichOne(it.surface, piece.surface) }
             when {
-                // After a word that needs a noun, か can't be a particle: このかどいつも is this corner, always.
+                // After a determiner or a noun's の, take かど as the corner, not か as the question particle.
                 rest == "も" && last.surface == "ど" && getOrNull(lastIndex - 1)?.surface == "か" &&
-                    getOrNull(lastIndex - 2)?.kind == "連体詞" -> {
+                    cornerFollows(lastIndex - 2) -> {
                     set(lastIndex - 1, Piece("かど", "かど", "名詞", "一般", end = last.end, reader = Reader.RULES))
                     removeAt(lastIndex)
                     add(piece)
@@ -229,6 +230,13 @@ internal object Readings {
                 else -> add(piece)
             }
         }
+    }
+
+    /** Whether the piece at [at] points to the corner. IPADIC can tag あの as a filler and a noun's の as another noun. */
+    private fun List<Piece>.cornerFollows(at: Int): Boolean {
+        val before = get(at)
+        return before.kind == "連体詞" || before.surface == "あの" ||
+            (before.surface == "の" && getOrNull(at - 1)?.isNoun == true)
     }
 
     /** What [surface] adds to どいつ after [last], どい or ど, when its start finishes the word: つら gives ら. Null when it doesn't. */
@@ -1285,7 +1293,7 @@ internal object Readings {
         fun strayAffix(before: Piece?) = surface.any(::isHan) && (kind == "接頭詞" || (subkind == "接尾" && !(before?.isNoun ?: false)))
 
         /** A noun, a number in digits too, not a mark IPADIC calls one, ! or (. */
-        private val isNoun get() = kind == "名詞" && surface.any(Char::isLetterOrDigit)
+        val isNoun get() = kind == "名詞" && surface.any(Char::isLetterOrDigit)
 
         /** It read [kana] by Crosstune's own rules, as a word of [kind] and [subkind] when that changes too. */
         fun read(kana: String, kind: String = this.kind, subkind: String = this.subkind) =
