@@ -5417,6 +5417,25 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aRecentAlbumCheckRestoresTheMatchForItsOwnLinkNotTheNewestEntry() {
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        withHeldRecentAlbum(album = "") { model, entry, release, _ ->
+            val anotherUrl = "https://music.youtube.com/watch?v=other000000"
+            val another = HistoryEntry(
+                checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/456")),
+                MusicMetadata("Another", "Band"),
+                mapOf("YOUTUBE_MUSIC" to PreparedLink(anotherUrl, exact = true, matchingEnabled = true))
+            )
+            HistoryStore(prefs()).add(another)
+            release.countDown()
+            until("the album check finished") { !model.lookingUp }
+            assertEquals(another, model.uiState.history.first())
+            assertEquals(entry.metadata, model.uiState.result)
+            assertEquals(ytLink, model.destinationUrl())
+        }
+    }
+
+    @Test
     fun aRecentSongSetToPlayRightAwayPlaysOnceWhenItsAlbumAnswers() = playRecentAlbum(tapPlay = false)
 
     @Test

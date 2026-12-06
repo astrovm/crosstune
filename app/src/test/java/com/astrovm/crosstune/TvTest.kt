@@ -1142,6 +1142,39 @@ class TvTest {
     }
 
     @Test
+    fun aCardCannotRestoreTheRemoteBeforeItsButtonsArePlaced() {
+        val focus = ScreenFocus()
+        focus.goBackTo("search")
+        assertFalse(focus.restore())
+    }
+
+    @Test
+    fun playingTheFirstSongUsesItsLatestDetailsWhenThePlaylistCardFillsIn() {
+        val first = MusicMetadata("First", "Band")
+        val filled = first.copy(album = "Its Album")
+        val list = MusicMetadata("Playlist", "", ItemType.PLAYLIST, tracks = listOf(first))
+        val link = MusicLink(MusicService.SPOTIFY, ItemType.PLAYLIST, "list", "https://open.spotify.com/playlist/list")
+        val state = mutableStateOf(UiState(
+            phone = Phone.TV, result = list, link = link, defaultDestination = Destination.Service(MusicService.DEEZER)
+        ))
+        val played = mutableListOf<MusicMetadata>()
+        val actions = ScreenActions(onOpenTrack = { played.add(it) })
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            screen.get().setContent { CrosstuneTheme { CrosstuneScreen(state.value, actions) } }
+            val play = composeRule.onNode(hasContentDescription(
+                app.getString(R.string.play_first_in, string(MusicService.DEEZER.labelRes))
+            ) and hasClickAction())
+            play.requestFocus().assertIsFocused()
+            composeRule.runOnIdle { state.value = state.value.copy(result = list.copy(tracks = listOf(filled))) }
+            play.assertIsFocused().performClick()
+            assertEquals(listOf(filled), played)
+        } finally {
+            screen.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun aRecentRowRetriesFocusUntilPlacedButDoesNotWaitForever() {
         val focus = RowButtonFocus()
         val frames = BroadcastFrameClock()

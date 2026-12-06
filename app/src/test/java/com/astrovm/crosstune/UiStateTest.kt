@@ -60,6 +60,21 @@ class UiStateTest {
     }
 
     @Test
+    fun aMissingSongSharesItsOriginalLinkUnlessSearchingAnywayWasPicked() {
+        val apple = Destination.Service(MusicService.APPLE_MUSIC)
+        val original = "https://www.deezer.com/track/123"
+        val search = "https://music.apple.com/us/search?term=Song"
+        val link = checkNotNull(MusicLinks.linkFor(original))
+        val ready = UiState(result = song, link = link, selectedDestination = apple)
+        val missing = ready.copy(destinationUrls = mapOf(apple to PreparedLink(search, exact = false, matchingEnabled = true)))
+        assertNull(ready.destinationUrl())
+        assertEquals(original, missing.destinationUrl())
+        assertEquals(original, missing.copy(notFoundAction = NotFoundAction.ORIGINAL).destinationUrl())
+        assertEquals(search, missing.copy(notFoundAction = NotFoundAction.SEARCH).destinationUrl())
+        assertEquals(search, missing.copy(link = link.copy(service = null)).destinationUrl())
+    }
+
+    @Test
     fun theWordsCanStartTheSongOnlyOnceTheyAreItsAndNotFollowedInAnAppYet() {
         val ready = UiState(
             result = song, lyricsFor = song,

@@ -4206,6 +4206,24 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aNewlyKnownAlbumSeparatesCachedRecordingsOnYouTubeToo() = runBlocking {
+        val directory = kotlin.io.path.createTempDirectory("lookups").toFile()
+        try {
+            val cache = LookupCache(directory.resolve("lookups.json"), Dispatchers.Unconfined)
+            val matcher = ExactMatcher(fake.client(), "US", Dispatchers.Unconfined, cache)
+            val song = MusicMetadata("Song", "Band")
+            val studio = youTubeMusicRow("Song", "Band • Studio • 4:41", videoId = "studio00000")
+            val live = youTubeMusicRow("Song", "Band • Live Album • 4:41", videoId = "live0000000")
+            namesAndTabs(songs = listOf(studio))
+            assertEquals("https://www.youtube.com/watch?v=studio00000", matcher.find(MusicService.YOUTUBE, song))
+            namesAndTabs(songs = listOf(studio, live))
+            assertEquals("https://www.youtube.com/watch?v=live0000000", matcher.find(MusicService.YOUTUBE, song.copy(album = "Live Album")))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
     fun ordinaryMixLabelsInTitlesAndAlbumsKeepTheirExistingMatches() = runBlocking {
         val song = MusicMetadata("Song", "Band")
         val url = "https://music.youtube.com/watch?v=original000"
