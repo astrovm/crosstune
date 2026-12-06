@@ -783,14 +783,15 @@ internal class ExactMatcher(
     /**
      * Which of Deezer's [albums] by the name are looked up on TIDAL, the likeliest first: Deezer's order, but those of the
      * link's kind first when it says it's a single or an EP; and those of an album's kind by how near their song count is
-     * to the link's, when it's known, see [nearestAlbums]; then the link's edition first among albums of one shape, when it
-     * says which, see [editionFirst]. Services name kinds apart, as Apple calls an EP without " - EP" in its name an album,
+     * to the one the link's page says, see [nearestAlbums], not to how many it lists, which can be cut; then the link's
+     * edition first among albums of one shape, when it says which, see [editionFirst]. Services name kinds apart, as Apple calls an EP without " - EP" in its name an album,
      * so a link that says album doesn't move an album ahead of a single or an EP listed before it.
      */
     private fun tidalCandidates(albums: List<JSONObject>, metadata: MusicMetadata): List<JSONObject> {
         val kind = metadata.releaseType?.takeUnless(::albumLike)
         val ofKind = if (kind == null) albums else albums.sortedBy { it.optString("record_type") != kind }
-        val songs = songCount(metadata)
+        // Only what the link's page says, which its saved answer is kept by: one key, one order.
+        val songs = metadata.statedSongs
         val nearest = if (songs == null) ofKind else nearestAlbums(ofKind, songs)
         return editionFirst(nearest, metadata.explicit).take(TIDAL_CODES)
     }
@@ -806,9 +807,6 @@ internal class ExactMatcher(
             compareBy({ run[it] }, { if (albumLike(albums[it].optString("record_type"))) abs(albums[it].optInt("nb_tracks") - songs) else Int.MAX_VALUE })
         ).map(albums::get)
     }
-
-    /** How many songs the link's album has: what its page or answer says, else what its service says or lists. */
-    private fun songCount(metadata: MusicMetadata): Int? = metadata.statedSongs ?: metadata.trackCount ?: metadata.tracks.size.takeIf { it > 0 }
 
     /**
      * Whether a kind of release, as Deezer names them, is an album's: an album, a compilation, or one it doesn't name. Apple
