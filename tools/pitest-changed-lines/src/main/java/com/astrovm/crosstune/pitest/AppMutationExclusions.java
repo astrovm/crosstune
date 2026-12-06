@@ -162,8 +162,7 @@ final class AppMutationExclusions {
             // Shizuku never has the root flag. A true flag would choose the wrong setup path.
             case "ShizukuShell.kt" -> rootFlag(mutation, method, change, "com/astrovm/crosstune/ShizukuShell", false);
             case "SongRecognizers.kt" -> recognizerWiring(mutation, method, change);
-            case "Milkdrop.kt" -> visualVisibilityWiring(mutation, method, change) || projectMCall(mutation, method, change) ||
-                closedAsset(mutation, method, change);
+            case "Milkdrop.kt" -> visualVisibilityWiring(mutation, method, change) || projectMCall(mutation, method, change);
             // The framework's tile callback is empty. The calls that open lyrics or paste a link are tested.
             case "LyricsTileService.kt", "ClipboardTileService.kt" -> change.equals(CALL + "android/service/quicksettings/TileService::onClick");
             // At an anchor's own letter, the anchors on either side give that anchor's time; `after == 0` is checked first.
@@ -365,13 +364,6 @@ final class AppMutationExclusions {
                 change.equals("replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop::show");
             default -> false;
         };
-    }
-
-    private static boolean closedAsset(MutationDetails mutation, String method, String change) {
-        // Each asset's read whole before it's closed; an unclosed one gives the same text, image and files.
-        return mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MilkdropKt") &&
-            (method.equals("milkdropPreset") || method.equals("milkdropThumb") || method.equals("milkdropTextures")) &&
-            change.equals(CALL + "kotlin/io/CloseableKt::closeFinally");
     }
 
     private static boolean lyricsDecoration(String method, String change) {

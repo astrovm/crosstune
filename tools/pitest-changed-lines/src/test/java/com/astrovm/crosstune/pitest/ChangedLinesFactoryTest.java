@@ -791,9 +791,10 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.ignore(changedCall(behind, file, "surfaceCreated$lambda$0", "(Landroid/view/Surface;II)Z", "removed call to com/astrovm/crosstune/GlThread::start")));
         String assets = "com/astrovm/crosstune/MilkdropKt";
         String close = "removed call to kotlin/io/CloseableKt::closeFinally";
-        assertTrue(AppMutationExclusions.ignore(changedCall(assets, file, "milkdropPreset", "(Landroid/content/res/AssetManager;Ljava/lang/String;)Ljava/lang/String;", close)));
-        assertTrue(AppMutationExclusions.ignore(changedCall(assets, file, "milkdropThumb", "(Landroid/content/res/AssetManager;Ljava/lang/String;)Landroidx/compose/ui/graphics/ImageBitmap;", close)));
-        assertTrue(AppMutationExclusions.ignore(changedCall(assets, file, "milkdropTextures", "(Landroid/content/Context;)Ljava/io/File;", close)));
+        // An asset left open is caught: MilkdropTest counts the assets Android has open.
+        assertFalse(AppMutationExclusions.ignore(changedCall(assets, file, "milkdropPreset", "(Landroid/content/res/AssetManager;Ljava/lang/String;)Ljava/lang/String;", close)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(assets, file, "milkdropThumb", "(Landroid/content/res/AssetManager;Ljava/lang/String;)Landroidx/compose/ui/graphics/ImageBitmap;", close)));
+        assertFalse(AppMutationExclusions.ignore(changedCall(assets, file, "milkdropTextures", "(Landroid/content/Context;)Ljava/io/File;", close)));
         assertFalse(AppMutationExclusions.ignore(changedCall(assets, file, "milkdropPresets", "(Landroid/content/res/AssetManager;)Ljava/util/List;", close)));
         assertFalse(AppMutationExclusions.ignore(changedCall(assets, file, "milkdropTextures", "(Landroid/content/Context;)Ljava/io/File;", "removed call to kotlin/io/ByteStreamsKt::copyTo$default")));
     }
