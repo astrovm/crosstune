@@ -97,7 +97,12 @@ class LyricsFocusOnTvTest {
         val started = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         controller = started
         screen.value = state
-        started.get().setContent { CompositionLocalProvider(LocalVisuals provides { _, _ -> }) { CrosstuneTheme { LyricsScreen(screen.value, actions) } } }
+        // On a TV, sheets and dialogs are drawn over the screen, where the remote reaches them, as the app draws them there.
+        started.get().setContent {
+            CompositionLocalProvider(LocalVisuals provides { _, _ -> }) {
+                CrosstuneTheme { WithOverlays(inside = true, rememberOverlays { false }) { LyricsScreen(screen.value, actions) } }
+            }
+        }
         rule.waitForIdle()
     }
 
@@ -187,6 +192,27 @@ class LyricsFocusOnTvTest {
         assertOnALine()
         press(Key.DirectionLeft)
         assertOnlyFocused(download)
+    }
+
+    @Test
+    fun theRemoteOnTheSpeechModelOffersDismissComesBackToIt() {
+        show(offer = ModelOffer.MISSING)
+        val dismiss = tool(R.string.singing_model_close)
+        focus(dismiss)
+        toolsGo()
+        assertOnALine()
+        press(Key.DirectionLeft)
+        assertOnlyFocused(dismiss)
+    }
+
+    @Test
+    fun theToolsComingBackAsTheSongIsPausedGiveTheRemoteBackToTheToolItLeft() {
+        show()
+        focus(tool(R.string.lyrics_sync))
+        toolsGo()
+        // Paused from the music app, with no key to Crosstune: the tools stay from now on, and so does the remote on its tool.
+        change { it.copy(following = playing(false)) }
+        assertOnlyFocused(tool(R.string.lyrics_sync))
     }
 
     @Test
@@ -353,6 +379,47 @@ class LyricsFocusOnTvTest {
         back()
         assertTrue(rule.onAllNodes(hasText(string(R.string.visuals_drop))).fetchSemanticsNodes().isEmpty())
         assertOnlyFocused(tool(R.string.visuals_options))
+    }
+
+    // A sheet opened from the tools keeps them, so Back gives the remote back to the tool that opened it, still there.
+
+    @Test
+    fun backFromTheSongsInfoOpenLongerThanTheToolsStayLandsOnItsButton() {
+        show()
+        focus(tool(R.string.lyrics_about_song))
+        press(Key.DirectionCenter)
+        assertTrue("The song's info didn't open", described(R.string.report_problem))
+        passes(6_000)
+        back()
+        assertFalse("The song's info is still open", described(R.string.report_problem))
+        assertOnlyFocused(tool(R.string.lyrics_about_song))
+    }
+
+    @Test
+    fun backFromAReportOfTheSongOpenLongerThanTheToolsStayLandsOnTheButtonsThatOpenedIt() {
+        show()
+        focus(tool(R.string.lyrics_about_song))
+        press(Key.DirectionCenter)
+        focus(tool(R.string.report_problem))
+        press(Key.DirectionCenter)
+        passes(6_000)
+        back()
+        assertOnlyFocused(tool(R.string.report_problem))
+        back()
+        assertOnlyFocused(tool(R.string.lyrics_about_song))
+    }
+
+    @Test
+    fun backFromTheLinesToPractiseOpenLongerThanTheToolsStayLandsOnStudy() {
+        show()
+        focus(tool(R.string.lyrics_study))
+        press(Key.DirectionCenter)
+        // With no line kept yet, practising the song opens its lines to choose from first.
+        focus(rule.onAllNodes(hasText(string(R.string.practice_song)) and hasClickAction())[0])
+        press(Key.DirectionCenter)
+        passes(6_000)
+        back()
+        assertOnlyFocused(tool(R.string.lyrics_study))
     }
 
     // Issue #1459: the visuals turned off or on from the bar draw the screen afresh, and the remote stays on their button.

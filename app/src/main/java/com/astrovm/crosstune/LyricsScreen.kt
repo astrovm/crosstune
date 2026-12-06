@@ -284,6 +284,12 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     // The song's info and the bar get out of the way of the words a few seconds after the screen opens, or after the last touch or remote key.
     var touches by remember { mutableIntStateOf(0) }
     var awake by remember { mutableStateOf(true) }
+    // A sheet opened from them gives the remote back to the tool that opened it as it's put away, so they're there to take it,
+    // and stay as long as after a key: Back, which put it away, went to the sheet, not to them.
+    val sheetGone = {
+        awake = true
+        touches++
+    }
     // Counted from when they start to follow too, so playing doesn't hide them the moment it starts.
     LaunchedEffect(touches, state.following?.clock?.playing == true) {
         awake = true
@@ -303,17 +309,20 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     val wordsList = remember { FocusRequester() }
     // They only go while timed words follow a song that's playing, where the words move on by themselves; paused, or read at
     // one's own pace, the tools stay. They also stay while there's something to do with them: a menu open, the words being put
-    // in time, or a screen reader that can't tap to bring them back. The remote resting on them doesn't keep them, as on a TV
-    // it starts there; each key it presses does.
+    // in time, a sheet opened from them, which gives the remote back to the tool that opened it as it goes, or a screen reader
+    // that can't tap to bring them back. The remote resting on them doesn't keep them, as on a TV it starts there; each key it
+    // presses does.
     val following = state.following
     val gliding = state.lyricLines.isNotEmpty() && following != null && following.timingKnown && following.clock.playing
     val reader = rememberScreenReaderOn()
-    val toolsShown = awake || !gliding || barMenu != null || syncing || reader
-    // Going, they hand the remote to the words, to the line being sung by name, where any key brings them back with the
-    // remote on the tool it was on. Moved Up or Down from where it was, it could land on Dismiss, which the next Select
-    // would press (Issue #1483).
+    val sheetOpen = songTab != null || reporting || choosing != null
+    val toolsShown = awake || !gliding || barMenu != null || sheetOpen || syncing || reader
+    // Going, they hand the remote to the words, to the line being sung by name. Moved Up or Down from where it was, it could
+    // land on Dismiss, which the next Select would press (Issue #1483). Coming back, by a key or by themselves as the song is
+    // paused, they take it back to the tool it was on, rather than leave it on a line it never chose.
     LaunchedEffect(toolsShown) {
         if (toolsShown) {
+            remote.away?.let(remote::land)
             remote.away = null
         } else if (remote.onTool) {
             remote.away = remote.last
@@ -412,8 +421,9 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
                     .padding(bottom = 16.dp)
                     .onPreviewKeyEvent {
                         tv && it.type == KeyEventType.KeyDown && when {
-                            // Handed to the words as the tools went, any key the remote moves or selects with takes it back to the tool it was on.
-                            toolsAway && remote.away != null && (it.key in SELECT_KEYS || it.key in ARROW_KEYS) -> { remote.land(remote.away); true }
+                            // Handed to the words as the tools went, any key the remote moves or selects with only brings them back, which
+                            // takes the remote back to the tool it was on.
+                            toolsAway && remote.away != null && (it.key in SELECT_KEYS || it.key in ARROW_KEYS) -> true
                             toolsAway && it.key in SELECT_KEYS -> true
                             it.key != Key.DirectionRight -> false
                             toolsAway -> { remote.land(null); true }
@@ -478,20 +488,36 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
             onChooseLines = { practise -> choosing = practise },
             menu = barMenu, onMenuChange = { barMenu = it }, bar = bar, remote = remote,
             // Study is on the bar only with the words.
-            landOn = remote.landOn(practised && state.lyrics.isNotEmpty(), toolsIn(state), bar),
+            landOn = { remote.landOn(practised && state.lyrics.isNotEmpty(), toolsIn(state), bar) },
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
         )
     }
     }
     }
-    songTab?.let { tab -> SongSheet(state, actions, tab, onTab = openTab, onReport = { reporting = true }, onDismiss = { songTab = null }, opener = info, reportButton = reportButton) }
+    songTab?.let { tab ->
+        SongSheet(
+            state, actions, tab, onTab = openTab, onReport = { reporting = true },
+            onDismiss = {
+                songTab = null
+                sheetGone()
+            },
+            opener = info, reportButton = reportButton
+        )
+    }
     if (reporting) {
         SongReportDialog(state.report, onSend = actions.onSendReport, opener = reportButton, onDismiss = {
             reporting = false
+            sheetGone()
             actions.onCloseReport()
         })
     }
-    choosing?.let { practise -> ChooseLinesSheet(state, actions, practise, onDismiss = { choosing = null }) }
+    // Opened from the Study menu, which gives the remote to Study as it goes, it gives the remote back there too.
+    choosing?.let { practise ->
+        ChooseLinesSheet(state, actions, practise, opener = remote.requester(LyricsTool.STUDY)) {
+            choosing = null
+            sheetGone()
+        }
+    }
     studying?.let { line ->
         LineSheet(line, state, actions) {
             studying = null
@@ -737,8 +763,11 @@ private fun LyricsActions(
     bar: FocusRequester,
     /** Where a TV's remote goes on the bar, and each tool by name. */
     remote: RemoteOnBar,
-    /** Where the remote lands when it's sent to the bar: the tool it's sent back to, [bar], or Study back from Practice. */
-    landOn: FocusRequester,
+    /**
+     * Where the remote lands when it's sent to the bar: the tool it's sent back to, [bar], or Study back from Practice. Asked as
+     * it lands, as it can be sent there after the screen was last drawn.
+     */
+    landOn: () -> FocusRequester,
     modifier: Modifier = Modifier
 ) {
     // A menu put away with the remote in it hands the remote back to the bar button that opened it, rather than to nowhere. It's
@@ -764,7 +793,7 @@ private fun LyricsActions(
                         // Off, the visuals take the screen drawn over them with them, so the remote is sent back to their button.
                         VisualsMenu(menu == BarMenu.VISUALS && state.visuals, state, actions, onOnlyVisuals, close, onHide = { remote.land(LyricsTool.VISUALS) })
                     }
-                    state.singingModel?.let { SingingModelOffer(it, actions, Modifier.remoteOn(remote, LyricsTool.OFFER)) }
+                    state.singingModel?.let { SingingModelOffer(it, actions, remote) }
                 }
             }
             // Not while a menu is open, which it would push up under a finger.
@@ -783,7 +812,7 @@ private fun LyricsActions(
                     LaunchedEffect(remote.focusBar) {
                         if (remote.focusBar) {
                             remote.focusBar = false
-                            landOn.requestFocus()
+                            landOn().requestFocus()
                         }
                     }
                     Surface(
@@ -803,8 +832,8 @@ private fun LyricsActions(
 /** What's opened from the bar, each by the tool that opens it. */
 private enum class BarMenu(val opener: LyricsTool) { LEARN(LyricsTool.LEARN), STUDY(LyricsTool.STUDY), VISUALS(LyricsTool.VISUALS) }
 
-/** What a TV's remote can be on among the tools that come and go with the bar: the bar's own, the song's info, and the speech model's offer. */
-private enum class LyricsTool { INFO, LEARN, STUDY, VISUALS, FLOAT, SYNC, SOURCE, PLAY, OFFER }
+/** What a TV's remote can be on among the tools that come and go with the bar: the bar's own, the song's info, and the speech model offer's buttons. */
+private enum class LyricsTool { INFO, LEARN, STUDY, VISUALS, FLOAT, SYNC, SOURCE, PLAY, DOWNLOAD, DISMISS_OFFER }
 
 /** The tools [state] shows, which the remote can be sent back to. */
 private fun toolsIn(state: UiState): Set<LyricsTool> = buildSet {
@@ -818,7 +847,11 @@ private fun toolsIn(state: UiState): Set<LyricsTool> = buildSet {
     // Putting the words in time needs to know where the song is, and words timed by ear time themselves.
     if (state.lyricLines.isNotEmpty() && state.following != null && !state.lyricsTimedByEar) add(LyricsTool.SYNC)
     if (playFrom(state) != null) add(LyricsTool.PLAY)
-    if (state.singingModel != null) add(LyricsTool.OFFER)
+    // The speech model offer can be put away while it's fetched, and fetched again once fetching failed.
+    state.singingModel?.let { offer ->
+        add(LyricsTool.DISMISS_OFFER)
+        if (offer != ModelOffer.FETCHING) add(LyricsTool.DOWNLOAD)
+    }
 }
 
 /** Not playing anywhere yet, the song's app, which starts it from the bar. */
@@ -980,12 +1013,12 @@ private const val OFFER_ARM_MS = 500L
  * which isn't fetched on mobile data by itself: fetched by hand, on any network.
  */
 @Composable
-private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions, modifier: Modifier) {
+private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions, remote: RemoteOnBar) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
         shape = MaterialTheme.shapes.extraLarge,
         shadowElevation = 6.dp,
-        modifier = modifier.padding(bottom = 8.dp)
+        modifier = Modifier.padding(bottom = 8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 20.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
             Text(
@@ -997,13 +1030,15 @@ private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions, modifie
             if (offer == ModelOffer.FETCHING) {
                 CircularProgressIndicator(strokeWidth = 3.dp, modifier = Modifier.padding(12.dp).size(24.dp))
             } else {
-                Button(onClick = actions.onFetchSingingModel) {
+                Button(onClick = actions.onFetchSingingModel, modifier = Modifier.remoteOn(remote, LyricsTool.DOWNLOAD)) {
                     AppIcon(R.drawable.ic_download, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
                     Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                     Text(stringResource(R.string.singing_model_download))
                 }
             }
-            IconButton(onClick = actions.onCloseSingingModel) { AppIcon(R.drawable.ic_close, contentDescription = stringResource(R.string.singing_model_close)) }
+            IconButton(onClick = actions.onCloseSingingModel, modifier = Modifier.remoteOn(remote, LyricsTool.DISMISS_OFFER)) {
+                AppIcon(R.drawable.ic_close, contentDescription = stringResource(R.string.singing_model_close))
+            }
         }
     }
 }
@@ -1317,13 +1352,13 @@ private fun StudyMenu(open: Boolean, state: UiState, actions: ScreenActions, onC
 
 /** The lines of the song whose words show, to choose which to learn; practised after when [practise]. */
 @Composable
-private fun ChooseLinesSheet(state: UiState, actions: ScreenActions, practise: Boolean, onDismiss: () -> Unit) {
+private fun ChooseLinesSheet(state: UiState, actions: ScreenActions, practise: Boolean, opener: FocusRequester, onDismiss: () -> Unit) {
     val song = state.lyricsFor ?: return
     val texts = state.lyricLines.map { it.text }.ifEmpty { state.lyrics.lines() }
     val words = state.learning.wordsToKnow?.value.orEmpty().map { it.word }
     ChooseLinesSheet(
         song, texts, words, state.savedLines.filter { it.isOf(song) }, actions.loadArtwork, practise,
-        onSave = { add, remove -> actions.onChooseLines(add, remove, practise) }, onDismiss = onDismiss
+        onSave = { add, remove -> actions.onChooseLines(add, remove, practise) }, onDismiss = onDismiss, opener = opener
     )
 }
 
