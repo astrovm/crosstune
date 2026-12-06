@@ -2,7 +2,10 @@ package com.astrovm.crosstune
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
@@ -164,6 +167,29 @@ class FittingSizeTest {
         }
         val chinese = joinValueWords("在 YouTube Music 中播放")
         assertEquals("在 YouTube Music 中播${WORD_JOINER}放", chinese)
+    }
+
+    @Test
+    @Config(sdk = [32])
+    fun android12LJoinsTheCounterToItsNumberInTheLayoutOnly() {
+        val drawn = fittedLayout("6個オン")
+        assertTrue(drawn.layoutInput.text.text.startsWith("6${WORD_JOINER}個"))
+    }
+
+    @Test
+    @Config(sdk = [33])
+    fun android13BreaksByPhraseWithoutAddingJoiners() {
+        val value = "6個オン"
+        val drawn = fittedLayout(value)
+        assertEquals(value, drawn.layoutInput.text.text)
+        assertEquals(LineBreak.WordBreak.Phrase, drawn.layoutInput.style.lineBreak.wordBreak)
+    }
+
+    private fun fittedLayout(value: String): TextLayoutResult {
+        composeRule.setContent {
+            CrosstuneTheme { FittedValueText(value, MaterialTheme.typography.bodyMedium, room = 300) }
+        }
+        return composeRule.onNodeWithTag(MENU_VALUE_TAG).assertTextEquals(value).textLayout()
     }
 
     /** The very start and the very end of a text are no place inside a word, and have no letter on one side to be asked about. */
