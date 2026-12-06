@@ -1951,6 +1951,16 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun netEaseLeavesATiePlainWithOnlyOneEligibleLine() {
+        // "Si vienes" supplies the plain spelling but is too short to be a partner.
+        netEaseSpellingLinesAt(
+            "[00:10.00]Dime sí voy\n[00:14.00]Si vienes",
+            9_600 to "Dime si voy", 10_400 to "Dime si voy"
+        )
+        assertEquals("Dime si voy\nDime si voy", words(song))
+    }
+
+    @Test
     fun netEasePairsRepeatsDespiteATimestampOnlyLine() {
         netEaseSpellingLines(
             "[00:10.00]Dime que sí voy ahora\n[00:12.00]\n[00:14.00]Dime que si no voy ahora",
