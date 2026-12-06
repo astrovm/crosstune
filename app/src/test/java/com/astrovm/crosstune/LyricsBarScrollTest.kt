@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import android.app.Application
+import android.graphics.Color
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -11,7 +12,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -30,6 +33,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -166,6 +170,24 @@ class LyricsBarScrollTest {
         assertEquals(BarEnds(start = false, end = false), ends())
     }
 
+    /** A cover found later for the song playing is still that song: the bar stays where it was scrolled to. */
+    @Test
+    fun aCoverFoundLaterLeavesTheBarWhereItWas() {
+        var shown by mutableStateOf(following())
+        composeRule.setContent { CrosstuneTheme { LyricsScreen(shown, actions) } }
+        tool(followingTools.last()).performScrollTo()
+        composeRule.waitForIdle()
+        assertEquals(BarEnds(start = true, end = false), ends())
+        shown = shown.copy(lyricsFor = song.copy(artworkUrl = "https://covers.example/river-road.jpg"))
+        composeRule.waitForIdle()
+        assertInSight(followingTools.last())
+        assertEquals(BarEnds(start = true, end = false), ends())
+        // Another song by the same name from elsewhere is another song.
+        shown = shown.copy(lyricsFor = song.copy(url = "https://music.example/another-river-road"))
+        composeRule.waitForIdle()
+        assertEquals(BarEnds(start = false, end = true), ends())
+    }
+
     /** A finger swipes the bar along to its last tool, which a tap then plays or pauses. */
     private fun swipeToTheLastAndTapIt() {
         show(following())
@@ -275,6 +297,18 @@ class LyricsBarScrollTest {
     }
 
     private companion object {
+        /** The bar's own inset at each end, past its tools. */
+        val INSET = 6.dp
+
+        /** How far in from an end of the bar its tools fade. */
+        val FADE = 20.dp
+
+        /** A bar icon's size. */
+        val ICON = 22.dp
+
+        /** Ink enough to be seen, out of 255. */
+        const val DRAWN = 24
+
         /** Swipes across the bar, enough to reach its far end at 200 dp, where it's furthest. */
         const val SWIPES = 3
 
