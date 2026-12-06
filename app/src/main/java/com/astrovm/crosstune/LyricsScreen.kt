@@ -60,6 +60,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SingleChoiceSegmentedButtonRowScope
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Tab
 import androidx.compose.material3.PrimaryTabRow
 import android.os.SystemClock
@@ -113,6 +116,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -131,6 +135,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -253,6 +258,13 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     val timedList = rememberSaveable(song, saver = LazyListState.Saver) { LazyListState() }
     // Only the visuals, full screen, until a tap, Back or a swipe in from a side brings the words back.
     var visualsOnly by rememberSaveable { mutableStateOf(false) }
+    // On a TV the remote starts on the bar, rather than walk every line to reach it, and Right from a line goes back there.
+    val tv = state.phone == Phone.TV
+    val remote = remember { RemoteOnBar(tv) }
+    val showWords = {
+        visualsOnly = false
+        remote.wordsBack()
+    }
     // Putting the words in time: a line tapped is the one being sung. Only while something says where the song is.
     var syncingAsked by rememberSaveable(song) { mutableStateOf(false) }
     val syncing = syncingAsked && state.lyricLines.isNotEmpty() && state.following != null && !state.lyricsTimedByEar
@@ -269,7 +281,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     // How far the words have come back, by Back, or by a swipe in from a side, which with Android's
     // bars hidden comes to the screen rather than as Back.
     val wordsBack = remember { Animatable(0f) }
-    swipedAway(enabled = onlyVisuals, away = wordsBack) { visualsOnly = false }
+    swipedAway(enabled = onlyVisuals, away = wordsBack, onBack = showWords)
     val tint by animateColorAsState(
         coverColor(cover, actions.loadArtwork) ?: MaterialTheme.colorScheme.primary,
         tween(durationMillis = 700),
@@ -285,11 +297,9 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
         awake = false
     }
     var barMenu by remember(song) { mutableStateOf<BarMenu?>(null) }
-    // On a TV the remote starts on the bar, rather than walk every line to reach it, and Right from a line goes back there.
-    val tv = state.phone == Phone.TV
     val bar = remember { FocusRequester() }
     val study = remember { FocusRequester() }
-    var focusBar by remember { mutableStateOf(tv) }
+    val visuals = remember { FocusRequester() }
     var infoFocused by remember { mutableStateOf(false) }
     // What the song's info and its report open on a TV give the remote back to.
     val info = remember { FocusRequester() }
@@ -313,8 +323,8 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     // went, so it isn't aimed at a line. A tap is, so it does what a tap on that line does, and brings them back too.
     val toolsAway by rememberUpdatedState(!toolsShown)
     // Again once the words arrive, which put their own tools first on it; not while the bar is away, where it would only pull the remote back.
-    if (tv) LaunchedEffect(state.lyrics.isEmpty()) { if (toolsShown) focusBar = true }
-    WithVisuals(state, onlyVisuals, wordsBack, barMenu != null, onShowWords = { visualsOnly = false }) { ground ->
+    if (tv) LaunchedEffect(state.lyrics.isEmpty()) { if (toolsShown) remote.focusBar = true }
+    WithVisuals(state, onlyVisuals, wordsBack, barMenu != null, onShowWords = showWords) { ground ->
     Surface(color = ground, contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxSize()) {
     Box(
         modifier = Modifier
@@ -331,6 +341,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
                     touches++
                     // The words send the remote to Study each time until it's used: they do more than once as they come back.
                     practised = false
+                    remote.fromVisuals = false
                 }
                 false
             }
@@ -389,7 +400,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
                         tv && it.type == KeyEventType.KeyDown && when {
                             toolsAway && it.key in SELECT_KEYS -> true
                             it.key != Key.DirectionRight -> false
-                            toolsAway -> { focusBar = true; true }
+                            toolsAway -> { remote.focusBar = true; true }
                             else -> bar.requestFocus()
                         }
                     }
@@ -451,8 +462,8 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
             onChooseLines = { practise -> choosing = practise },
             menu = barMenu, onMenuChange = { barMenu = it }, focus = bar, study = study,
             // Study is on the bar only with the words.
-            landOn = if (practised && state.lyrics.isNotEmpty()) study else bar,
-            focusBar = focusBar, onFocusBar = { focusBar = it }, onBarFocus = { barFocused = it },
+            visuals = visuals, landOn = remote.landOn(practised && state.lyrics.isNotEmpty(), study, visuals, bar),
+            focusBar = remote.focusBar, onFocusBar = { remote.focusBar = it }, onBarFocus = { barFocused = it },
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
         )
     }
@@ -711,6 +722,8 @@ private fun LyricsActions(
     focus: FocusRequester,
     /** Study, on the bar. */
     study: FocusRequester,
+    /** Visuals, on the bar. */
+    visuals: FocusRequester,
     /** Where the remote lands when it's sent to the bar: [focus], or [study] back from Practice. */
     landOn: FocusRequester,
     /** Whether the remote is to land on the bar once it's there to take it. */
@@ -719,23 +732,34 @@ private fun LyricsActions(
     onBarFocus: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // A menu put away with the remote in it hands the remote back to the bar button that opened it, rather than to nowhere, where it lands
+    // on the first thing on the screen. It's asked for before the menu goes, which is when its place is still there to leave.
+    val learn = remember { FocusRequester() }
+    val ends = remember { MenuEnds() }
+    val openers = mapOf(BarMenu.LEARN to learn, BarMenu.STUDY to study, BarMenu.VISUALS to visuals)
+    var menuFocused by remember(menu) { mutableStateOf(false) }
+    val close = {
+        if (menuFocused) menu?.let { openers.getValue(it) }?.requestFocus()
+        onMenuChange(null)
+    }
     // The readings page handles back first, while it's open, and returns to its card.
-    val closing = swipedAway(enabled = menu != null, shown = menu) { onMenuChange(null) }
+    val closing = swipedAway(enabled = menu != null, shown = menu, onBack = close)
     // The bar's place stays when it goes, so the offer over it doesn't move for it.
     var barHeight by remember { mutableIntStateOf(0) }
     var offerFocused by remember { mutableStateOf(false) }
     Box(modifier = modifier.widthIn(max = 392.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            val close = { onMenuChange(null) }
             AnimatedVisibility(visible = shown, enter = fadeIn(tween(TOOLS_FADE_MS)), exit = fadeOut(tween(TOOLS_FADE_MS))) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     // Swiped back, a menu sinks into the bar it came from.
-                    Column(Modifier.goingAway(closing, TransformOrigin(0.5f, 1f))) {
-                        LearnMenu(menu == BarMenu.LEARN && state.lyrics.isNotEmpty(), state, actions)
-                        StudyMenu(menu == BarMenu.STUDY && state.lyrics.isNotEmpty(), state, actions, onChooseLines, close)
-                        VisualsMenu(menu == BarMenu.VISUALS && state.visuals, state, actions, onOnlyVisuals, close)
+                    Column(Modifier.goingAway(closing, TransformOrigin(0.5f, 1f)).onFocusChanged { menuFocused = it.hasFocus }) {
+                        LearnMenu(menu == BarMenu.LEARN && state.lyrics.isNotEmpty(), state, actions, ends.last)
+                        StudyMenu(menu == BarMenu.STUDY && state.lyrics.isNotEmpty(), state, actions, onChooseLines, close, ends.last)
+                        VisualsMenu(menu == BarMenu.VISUALS && state.visuals, state, actions, onOnlyVisuals, close, last = ends.last)
                     }
-                    state.singingModel?.let { SingingModelOffer(it, actions) }
+                    state.singingModel?.let {
+                        SingingModelOffer(it, actions, ends.offer, ends.fromOffer(menu), onCloseWithFocus = { onFocusBar(true) })
+                    }
                 }
             }
             // Not while a menu is open, which it would push up under a finger.
@@ -763,7 +787,7 @@ private fun LyricsActions(
                         shadowElevation = 6.dp,
                         modifier = Modifier.onSizeChanged { barHeight = maxOf(barHeight, it.height) }
                     ) {
-                        BarTools(state, actions, syncing, menu, onMenuChange, onSync, focus, study)
+                        BarTools(state, actions, syncing, menu, onMenuChange, onSync, focus, study, learn, visuals, ends)
                     }
                 }
             }
@@ -772,6 +796,55 @@ private fun LyricsActions(
 }
 
 private enum class BarMenu { LEARN, STUDY, VISUALS }
+
+/**
+ * Where a TV's remote goes when the screen sends it to the bar: whether it's asked to land there once the bar is there to take it
+ * ([focusBar]), and on which button.
+ */
+private class RemoteOnBar(private val tv: Boolean) {
+    /** Whether the remote is to land on the bar once it's there to take it; a TV's starts there, rather than walk every line to reach it. */
+    var focusBar by mutableStateOf(tv)
+
+    /** The words are back from the visuals alone, which the bar's visuals button sent the remote away from. */
+    var fromVisuals by mutableStateOf(false)
+
+    /** The words back from the visuals alone give the remote to the bar's visuals button, which sent it away, rather than to nowhere. */
+    fun wordsBack() {
+        if (!tv) return
+        fromVisuals = true
+        focusBar = true
+    }
+
+    /** Study back from Practice, which opened it; the visuals' button back from the visuals alone; else the bar's first tool. */
+    fun landOn(fromPractice: Boolean, study: FocusRequester, visuals: FocusRequester, bar: FocusRequester): FocusRequester = when {
+        fromPractice -> study
+        fromVisuals -> visuals
+        else -> bar
+    }
+}
+
+/**
+ * Where the remote goes Up while a menu is open, which its own search for what's above would miss: the card's last row, which can lie
+ * under the card's fold, and the speech model's offer over the bar, which it'd pass over to reach the card.
+ */
+private class MenuEnds {
+    /** The last row of the open card. */
+    val last = FocusRequester()
+
+    /** The offer's button. */
+    val offer = FocusRequester()
+
+    /** From the bar: the offer when it shows, else the card's last row. Its own search, with no menu. */
+    fun fromBar(menu: BarMenu?, model: ModelOffer?): FocusRequester = when {
+        menu == null -> FocusRequester.Default
+        model != null -> offer
+        else -> last
+    }
+
+    /** From the offer: the card's last row, with a menu open. */
+    fun fromOffer(menu: BarMenu?): FocusRequester = if (menu == null) FocusRequester.Default else last
+}
+
 
 /** The bar's tools in a row: what helps read the words, the visuals, floating, putting them in time, and what they follow. */
 @Composable
@@ -783,26 +856,39 @@ private fun BarTools(
     onMenuChange: (BarMenu?) -> Unit,
     onSync: () -> Unit,
     focus: FocusRequester,
-    study: FocusRequester
+    study: FocusRequester,
+    learn: FocusRequester,
+    visuals: FocusRequester,
+    /** Where Up from the bar goes while a menu is open. */
+    ends: MenuEnds
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.focusRequester(focus).focusGroup().padding(horizontal = 6.dp, vertical = 2.dp)) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.focusRequester(focus)
+            // A card scrolls on a short screen or at a large font, and the row nearest the bar can lie below its fold, where Up from the
+            // bar, which looks for what's above it, goes past it to the one over. Up from the bar always lands on what's nearest it: the
+            // speech model's offer, when it has a button, or else the card's last row. After the group, so it's the bar's buttons it is for.
+            .focusGroup()
+            .focusProperties { up = ends.fromBar(menu, state.singingModel) }
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    ) {
         // Offline, what needs the internet waits for it: said once, here, rather than by each part failing.
         if (state.offline) Offline(Modifier.size(48.dp))
         if (state.lyrics.isNotEmpty()) {
-            BreathingButton(state.learning.translating, R.drawable.ic_translate, R.string.lyrics_learn, selected = menu == BarMenu.LEARN, onClick = { onMenuChange(if (menu == BarMenu.LEARN) null else BarMenu.LEARN) })
+            BreathingButton(state.learning.translating, R.drawable.ic_translate, R.string.lyrics_learn, selected = menu == BarMenu.LEARN, modifier = Modifier.focusRequester(learn), onClick = { onMenuChange(if (menu == BarMenu.LEARN) null else BarMenu.LEARN) })
         }
         // The song's lines are learned, and lines kept are studied.
         if (state.lyrics.isNotEmpty()) {
             BreathingButton(state.chords.loading, R.drawable.ic_school, R.string.lyrics_study, selected = menu == BarMenu.STUDY, modifier = Modifier.focusRequester(study), onClick = { onMenuChange(if (menu == BarMenu.STUDY) null else BarMenu.STUDY) })
         }
-        VisualsButton(state.visuals, selected = menu == BarMenu.VISUALS, hears = state.visualsPlay.hears, onClick = { if (state.visuals) onMenuChange(if (menu == BarMenu.VISUALS) null else BarMenu.VISUALS) else actions.onVisualsChange(true) })
+        VisualsButton(state.visuals, selected = menu == BarMenu.VISUALS, hears = state.visualsPlay.hears, modifier = Modifier.focusRequester(visuals), onClick = { if (state.visuals) onMenuChange(if (menu == BarMenu.VISUALS) null else BarMenu.VISUALS) else actions.onVisualsChange(true) })
         // Floating shows the line being sung, which only timed words have.
         if (state.lyricLines.isNotEmpty()) {
             IconButton(onClick = actions.onFloat) { AppIcon(R.drawable.ic_float, contentDescription = stringResource(R.string.floating_float)) }
         }
         // Putting the words in time needs to know where the song is, and words timed by ear time themselves.
         if (state.lyricLines.isNotEmpty() && state.following != null && !state.lyricsTimedByEar) {
-            LitButton(syncing, R.drawable.ic_timer, stringResource(R.string.lyrics_sync), onClick = onSync)
+            LitButton(syncing, R.drawable.ic_timer, stringResource(R.string.lyrics_sync), modifier = Modifier, onClick = onSync)
         }
         SyncSource(state, actions)
     }
@@ -861,12 +947,14 @@ private const val OFFER_ARM_MS = 500L
  * which isn't fetched on mobile data by itself: fetched by hand, on any network.
  */
 @Composable
-private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions) {
+private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions, focus: FocusRequester, above: FocusRequester, onCloseWithFocus: () -> Unit) {
+    var hasFocus by remember { mutableStateOf(false) }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
         shape = MaterialTheme.shapes.extraLarge,
         shadowElevation = 6.dp,
-        modifier = Modifier.padding(bottom = 8.dp)
+        // What's in it goes Up to [above], the card's last row with a menu open.
+        modifier = Modifier.onFocusChanged { hasFocus = it.hasFocus }.focusProperties { up = above }.padding(bottom = 8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 20.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
             Text(
@@ -878,13 +966,21 @@ private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions) {
             if (offer == ModelOffer.FETCHING) {
                 CircularProgressIndicator(strokeWidth = 3.dp, modifier = Modifier.padding(12.dp).size(24.dp))
             } else {
-                Button(onClick = actions.onFetchSingingModel) {
+                Button(onClick = actions.onFetchSingingModel, modifier = Modifier.focusRequester(focus)) {
                     AppIcon(R.drawable.ic_download, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
                     Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                     Text(stringResource(R.string.singing_model_download))
                 }
             }
-            IconButton(onClick = actions.onCloseSingingModel) { AppIcon(R.drawable.ic_close, contentDescription = stringResource(R.string.singing_model_close)) }
+            // Fetching, it has no button but this to stop on.
+            IconButton(
+                onClick = {
+                    // Ask the bar to take the remote before the offer is removed.
+                    if (hasFocus) onCloseWithFocus()
+                    actions.onCloseSingingModel()
+                },
+                modifier = if (offer == ModelOffer.FETCHING) Modifier.focusRequester(focus) else Modifier
+            ) { AppIcon(R.drawable.ic_close, contentDescription = stringResource(R.string.singing_model_close)) }
         }
     }
 }
@@ -966,16 +1062,16 @@ private val Learning.shows get() = translation || (script != null && reads)
  * three; and a translation, for any.
  */
 @Composable
-private fun LearnMenu(open: Boolean, state: UiState, actions: ScreenActions) {
+private fun LearnMenu(open: Boolean, state: UiState, actions: ScreenActions, last: FocusRequester) {
     if (!open) return
     val learning = state.learning
     MenuCard("lyrics-display-options", vertical = 16.dp) {
         WordsOptions(
-            learning, actions, state.wordsCentered, folded = true,
+            learning, actions, state.wordsCentered, folded = true, last = last,
             // What's set once and left waits with the sizes, so the menu fits over the words without scrolling.
             more = {
                 if (learning.translation) UntranslatedRow(learning.untranslated, actions.onUntranslatedChange)
-                LinesEarlyRow(state.linesEarlyMs, actions.onLinesEarlyChange)
+                LinesEarlyRow(state.linesEarlyMs, actions.onLinesEarlyChange, Modifier.focusRequester(last))
             }
         ) {
             // Under the layer they change: the language the words are put into, and who translates.
@@ -1002,6 +1098,7 @@ internal fun WordsOptions(
     centered: Boolean? = null,
     folded: Boolean = false,
     more: @Composable () -> Unit = {},
+    last: FocusRequester? = null,
     underLayers: @Composable () -> Unit = {}
 ) {
     val script = learning.script
@@ -1013,13 +1110,13 @@ internal fun WordsOptions(
     val readings = (script == Script.JAPANESE || script == Script.CHINESE) && learning.showsAs == WordsAs.WRITTEN
     LayerChips(learning, actions, readings)
     if (script == Script.JAPANESE && (learning.romanized || learning.showsAs == WordsAs.LATIN)) {
-        MenuSwitch(R.string.lyrics_romaji_typed, learning.romajiTyped, style = MaterialTheme.typography.bodyMedium, onChange = actions.onRomajiTypedChange)
+        MenuSwitch(R.string.lyrics_romaji_typed, learning.romajiTyped, icon = null, style = MaterialTheme.typography.bodyMedium, modifier = Modifier, onChange = actions.onRomajiTypedChange)
     }
     if (script == Script.JAPANESE && learning.showsAs == WordsAs.KANA) {
-        MenuSwitch(R.string.lyrics_katakana_as_hiragana, learning.katakanaAsHiragana, style = MaterialTheme.typography.bodyMedium, onChange = actions.onKatakanaAsHiraganaChange)
+        MenuSwitch(R.string.lyrics_katakana_as_hiragana, learning.katakanaAsHiragana, icon = null, style = MaterialTheme.typography.bodyMedium, modifier = Modifier, onChange = actions.onKatakanaAsHiraganaChange)
     }
     underLayers()
-    WordsSizes(learning, actions, centered, readings && learning.readings, folded, more)
+    WordsSizes(learning, actions, centered, readings && learning.readings, folded, last, more)
 }
 
 /** What can be added to the words, a chip each: [readings] over them, Latin letters over any that aren't in them, and a translation. */
@@ -1028,33 +1125,104 @@ private fun LayerChips(learning: Learning, actions: ScreenActions, readings: Boo
     val script = learning.script
     // Named as "Show as" is, so Latin letters here read as a line added, not as the words shown another way.
     if (script != null) MenuCaption(R.string.lyrics_add)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+    val widthOf = rememberTextWidth()
+    val glyph = MaterialTheme.typography.titleMedium
+    val iconWidth = with(LocalDensity.current) { CHIP_ICON.roundToPx() }
+    val layers = buildList {
         if (readings) {
-            LayerChip(stringResource(R.string.lyrics_reading_options), R.string.lyrics_readings, learning.readings, actions.onReadingsChange, Modifier.weight(1f)) {
-                Text(if (script == Script.JAPANESE) "あ" else "拼", style = MaterialTheme.typography.titleMedium)
-            }
+            val letter = if (script == Script.JAPANESE) "あ" else "拼"
+            add(ChipLayer(stringResource(R.string.lyrics_reading_options), R.string.lyrics_readings, learning.readings, actions.onReadingsChange, widthOf(letter, glyph)) { style ->
+                Text(letter, style = style)
+            })
         }
         if (script != null && learning.showsAs != WordsAs.LATIN) {
-            LayerChip(stringResource(R.string.lyrics_display_latin), R.string.lyrics_romanized, learning.romanized, actions.onRomanizedChange, Modifier.weight(1f)) {
-                Text("Aa", style = MaterialTheme.typography.titleMedium)
-            }
+            add(ChipLayer(stringResource(R.string.lyrics_display_latin), R.string.lyrics_romanized, learning.romanized, actions.onRomanizedChange, widthOf("Aa", glyph)) { style ->
+                Text("Aa", style = style)
+            })
         }
-        LayerChip(stringResource(R.string.lyrics_translation), R.string.lyrics_translation, learning.translation, actions.onTranslationChange, Modifier.weight(1f)) {
-            AppIcon(R.drawable.ic_translate, contentDescription = null, modifier = Modifier.size(22.dp))
+        add(ChipLayer(stringResource(R.string.lyrics_translation), R.string.lyrics_translation, learning.translation, actions.onTranslationChange, iconWidth) { _ ->
+            AppIcon(R.drawable.ic_translate, contentDescription = null, modifier = Modifier.size(CHIP_ICON))
+        })
+    }
+    val label = MaterialTheme.typography.labelSmall
+    val sidePadding = with(LocalDensity.current) { CHIP_SIDE_PADDING.roundToPx() }
+    // Side by side while each label, or its glyph if that's wider, fits whole in its share of the row; else one under another,
+    // each with the whole row and its label beside its glyph, rather than a label cut short.
+    SideBySideIfTheyFit(layers.map { maxOf(widthOf(it.label, label), it.glyphWidth) + sidePadding * 2 }, CHIP_GAP, Modifier.fillMaxWidth().padding(bottom = 4.dp)) { sideBySide, width ->
+        if (sideBySide) {
+            Row(horizontalArrangement = Arrangement.spacedBy(CHIP_GAP), modifier = Modifier.fillMaxWidth()) {
+                layers.forEach { LayerChip(it, stackedSize = null, Modifier.weight(1f)) }
+            }
+        } else {
+            val size = rememberStackedSize(layers.map { it.label to 0 }, width)
+            Column(verticalArrangement = Arrangement.spacedBy(CHIP_GAP), modifier = Modifier.fillMaxWidth()) {
+                layers.forEach { LayerChip(it, size, Modifier.fillMaxWidth()) }
+            }
         }
     }
 }
 
+/**
+ * [content], told whether [needs], a width each in pixels, all fit side by side across the row, [gap] apart, and how wide the row is: each in its equal
+ * share of it, as a row of equal weights gives one. It counts in the pixels the layout works in, which round every gap and
+ * padding by themselves and give an item a pixel less than its share where the row doesn't divide, so a label a pixel short
+ * is never judged to fit and then drawn on two lines.
+ */
+@Composable
+private fun SideBySideIfTheyFit(needs: List<Int>, gap: Dp, modifier: Modifier, content: @Composable (sideBySide: Boolean, width: Int) -> Unit) {
+    val gapWidth = with(LocalDensity.current) { gap.roundToPx() }
+    BoxWithConstraints(modifier) {
+        val share = (constraints.maxWidth - gapWidth * (needs.size - 1)) / needs.size
+        content(needs.all { it <= share }, constraints.maxWidth)
+    }
+}
+
+/**
+ * The size the labels of one stack share: the largest, down to the size they have at the usual font, at which each of them fits
+ * on one line in the room a stack of [width] pixels leaves it, less what comes after it ([labels] pair each with that).
+ * One size for the stack, as its glyphs share one slot, so one label is never smaller than the next only because it is longer.
+ */
+@Composable
+private fun rememberStackedSize(labels: List<Pair<String, Int>>, width: Int): TextUnit {
+    val widthOf = rememberTextWidth()
+    val density = LocalDensity.current
+    val beside = with(density) { STACKED_GAP.roundToPx() * 3 + STACKED_GLYPH.roundToPx() }
+    return rememberLargestSize(MaterialTheme.typography.labelSmall, Triple(widthOf, labels, width)) { sized ->
+        labels.all { (label, after) -> widthOf(label, sized) <= width - beside - after }
+    }
+}
+
+/** The room a stacked chip or choice gives its glyph, whatever it is. */
+private val STACKED_GLYPH = 24.dp
+
+/** Between the layers' chips, beside or under each other. */
+private val CHIP_GAP = 8.dp
+
+/** What a chip keeps clear at each side of its label. */
+private val CHIP_SIDE_PADDING = 4.dp
+
+/** What a stacked chip or choice keeps clear at its start, and between its glyph and its label. */
+private val STACKED_GAP = 12.dp
+
+/** How big the translate icon is: not text, so it keeps its own size. */
+private val CHIP_ICON = 22.dp
+
+/** A layer that can go over the words: what its chip says, what a screen reader calls it, whether it's on, and how wide its glyph is, in pixels. */
+private class ChipLayer(val label: String, @StringRes val name: Int, val on: Boolean, val onChange: (Boolean) -> Unit, val glyphWidth: Int, val glyph: @Composable (TextStyle) -> Unit)
+
 /** How big each layer is and where the words sit, then [more]; [folded], behind one row until it's tapped, so the menu stays short. */
 @Composable
-private fun WordsSizes(learning: Learning, actions: ScreenActions, centered: Boolean?, readings: Boolean, folded: Boolean, more: @Composable () -> Unit) {
+private fun WordsSizes(learning: Learning, actions: ScreenActions, centered: Boolean?, readings: Boolean, folded: Boolean, last: FocusRequester?, more: @Composable () -> Unit) {
     var open by rememberSaveable { mutableStateOf(!folded) }
     if (folded) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { open = !open }
-                // Said as folded or not, rather than as a switch that's on or off.
-                .semantics { if (open) collapse { open = false; true } else expand { open = true; true } }
+            // The card's last row while it's folded, which is what Up from the bar is to land on; unfolded, the last of what it holds is.
+            modifier = Modifier.fillMaxWidth().then(if (last != null && !open) Modifier.focusRequester(last) else Modifier).ringRoom {
+                heightIn(min = 48.dp).clickable(role = Role.Button) { open = !open }
+                    // Said as folded or not, rather than as a switch that's on or off.
+                    .semantics { if (open) collapse { open = false; true } else expand { open = true; true } }
+            }
         ) {
             AppIcon(R.drawable.ic_tune, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
             Text(stringResource(R.string.more_button), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
@@ -1093,24 +1261,52 @@ private fun AlignPicker(centered: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
-/** A layer over the words, switched by tapping it and lit while it's on; [name] is what a screen reader calls it. */
+/**
+ * A layer over the words, switched by tapping it and lit while it's on. Its label is under its icon, or [stacked], with the
+ * chip across the whole row, beside it, where the row has no room for the label under it.
+ */
 @Composable
-private fun LayerChip(label: String, @StringRes name: Int, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier, glyph: @Composable () -> Unit) {
+private fun LayerChip(layer: ChipLayer, stackedSize: TextUnit?, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
-    val description = stringResource(name)
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier.heightIn(min = 56.dp).clip(shape)
-            .then(if (on) Modifier.background(colors.secondaryContainer) else Modifier.border(1.dp, colors.outlineVariant, shape))
-            .toggleable(on, interactionSource = null, indication = focusRing(shape), role = Role.Switch, onValueChange = onChange)
-            .semantics { contentDescription = description }
-            .padding(horizontal = 4.dp, vertical = 8.dp)
-    ) {
-        CompositionLocalProvider(LocalContentColor provides if (on) colors.onSecondaryContainer else colors.onSurfaceVariant) {
-            // At least an icon's height, and taller with a letter at a large font, which a fixed height cuts off.
-            Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.Center) { glyph() }
-            Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val description = stringResource(layer.name)
+    val chip = modifier.heightIn(min = if (stackedSize != null) 48.dp else 56.dp).clip(shape)
+        .then(if (layer.on) Modifier.background(colors.secondaryContainer) else Modifier.border(1.dp, colors.outlineVariant, shape))
+        .toggleable(layer.on, interactionSource = null, indication = focusRing(shape), role = Role.Switch, onValueChange = layer.onChange)
+        .semantics { contentDescription = description }
+    CompositionLocalProvider(LocalContentColor provides if (layer.on) colors.onSecondaryContainer else colors.onSurfaceVariant) {
+        if (stackedSize != null) {
+            StackedWords({ layer.glyph(MaterialTheme.typography.labelLarge) }, layer.label, stackedSize, chip, after = {})
+        } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = chip.padding(horizontal = CHIP_SIDE_PADDING, vertical = 8.dp)) {
+                // At least an icon's height, and taller with a letter at a large font, which a fixed height cuts off.
+                Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.Center) { layer.glyph(MaterialTheme.typography.titleMedium) }
+                Text(layer.label, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+/**
+ * A glyph and its label from the start, one beside the other: how a stacked chip and a stacked choice both lie, so the two
+ * stacks one under the other line up on the glyphs' left edge and the labels'. The label is [size], the one its whole stack shares. [after] goes behind the label.
+ */
+@Composable
+private fun StackedWords(glyph: @Composable () -> Unit, label: String, size: TextUnit, modifier: Modifier, after: @Composable () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(STACKED_GAP), modifier = modifier.padding(horizontal = STACKED_GAP, vertical = 8.dp)) {
+        // An icon's room whatever the glyph is, so the labels start at one place; a letter keeps its size at any font, as an icon
+        // does, so a large font's room goes to the label, which is what the words are.
+        val density = LocalDensity.current
+        Box(Modifier.size(STACKED_GLYPH), contentAlignment = Alignment.Center) {
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) { glyph() }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // The mark is measured before the label, which takes what's left, so a narrow window never squeezes the mark out.
+            Text(
+                label, style = MaterialTheme.typography.labelSmall.copy(fontSize = size), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            after()
         }
     }
 }
@@ -1165,13 +1361,13 @@ internal fun SizeSlider(@StringRes label: Int, scale: Float, range: ClosedFloati
  * practise, with how many are due; with none kept, practising it chooses them first. Then its chords.
  */
 @Composable
-private fun StudyMenu(open: Boolean, state: UiState, actions: ScreenActions, onChooseLines: (Boolean) -> Unit, onClose: () -> Unit) {
+private fun StudyMenu(open: Boolean, state: UiState, actions: ScreenActions, onChooseLines: (Boolean) -> Unit, onClose: () -> Unit, last: FocusRequester) {
     if (!open) return
     MenuCard("lyrics-study-options") {
         val song = state.lyricsFor
         val here = if (song == null) emptyList() else state.savedLines.filter { it.isOf(song) }
         if (here.isNotEmpty()) {
-            MenuAction(R.drawable.ic_playlist_add, R.string.choose_lines, trailing = here.size.toString()) {
+            MenuAction(R.drawable.ic_playlist_add, R.string.choose_lines, trailing = here.size.toString(), accent = false, modifier = Modifier) {
                 onClose()
                 onChooseLines(false)
             }
@@ -1183,13 +1379,14 @@ private fun StudyMenu(open: Boolean, state: UiState, actions: ScreenActions, onC
             R.drawable.ic_play, R.string.practice_song,
             trailing = if (due > 0) stringResource(R.string.practice_due, due) else null,
             accent = true,
+            modifier = Modifier,
         ) {
             onClose()
             if (practisable.isEmpty()) onChooseLines(true) else actions.onPractiseSong()
         }
         // Chords are learned like lines are, so they're switched on here.
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        MenuSwitch(R.string.lyrics_chords, state.chords.on, R.drawable.ic_chords, onChange = actions.onChordsChange)
+        MenuSwitch(R.string.lyrics_chords, state.chords.on, R.drawable.ic_chords, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.focusRequester(last), onChange = actions.onChordsChange)
     }
 }
 
@@ -1309,42 +1506,104 @@ private fun ChoiceRow(text: String, on: Boolean, onChange: (Boolean) -> Unit, be
 }
 
 /**
- * How the words show, picked from written (文), kana (あ, Japanese only) and Latin letters (Aa); the
- * menu stays open, to switch on more.
+ * How the words show, picked from written (the script's own glyph, as 日), kana (あ, Japanese only) and Latin letters (Aa); the
+ * menu stays open, to switch on more. The choices share a row while each label fits whole in its share of it;
+ * else they go one under another, each across the row with its label beside its glyph, rather than a label cut short.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun WordsAsPicker(script: Script?, selected: WordsAs, onChange: (WordsAs) -> Unit, fromRomaji: Boolean = false) {
+internal fun WordsAsPicker(script: Script, selected: WordsAs, onChange: (WordsAs) -> Unit, fromRomaji: Boolean = false) {
     val choices = buildList {
-        add(Triple(WordsAs.WRITTEN, script?.glyph ?: "文", R.string.lyrics_as_written))
-        if (script == Script.JAPANESE) add(Triple(WordsAs.KANA, "あ", R.string.lyrics_only_kana))
-        add(Triple(WordsAs.LATIN, "Aa", R.string.lyrics_only_latin))
+        add(AsChoice(WordsAs.WRITTEN, script.glyph, stringResource(R.string.lyrics_as_written), stringResource(R.string.lyrics_display_original)))
+        if (script == Script.JAPANESE) add(AsChoice(WordsAs.KANA, "あ", stringResource(R.string.lyrics_only_kana), stringResource(R.string.lyrics_display_kana)))
+        add(AsChoice(WordsAs.LATIN, "Aa", stringResource(R.string.lyrics_only_latin), stringResource(R.string.lyrics_display_latin)))
     }
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(bottom = 8.dp)) {
-        choices.forEachIndexed { index, (wordsAs, glyph, label) ->
-            val name = stringResource(label)
-            SegmentedButton(
-                selected = selected == wordsAs,
-                onClick = { onChange(wordsAs) },
-                shape = SegmentedButtonDefaults.itemShape(index, choices.size),
-                icon = {},
-                modifier = Modifier.fillMaxHeight().semantics { contentDescription = name }
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(glyph)
-                    Text(stringResource(when (wordsAs) {
-                        WordsAs.WRITTEN -> R.string.lyrics_display_original
-                        WordsAs.KANA -> R.string.lyrics_display_kana
-                        WordsAs.LATIN -> R.string.lyrics_display_latin
-                    }), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                // Found in Latin letters, the words as written are ChatGPT's.
-                if (wordsAs == WordsAs.WRITTEN && fromRomaji) {
-                    val from = if (script == Script.KOREAN) R.string.lyrics_from_romanized_korean else R.string.lyrics_from_romaji
-                    AppIcon(R.drawable.ic_translator_chatgpt, contentDescription = stringResource(from), modifier = Modifier.padding(start = 4.dp).size(14.dp))
+    // Found in Latin letters, the words as written are ChatGPT's.
+    val from = if (fromRomaji) if (script == Script.KOREAN) R.string.lyrics_from_romanized_korean else R.string.lyrics_from_romaji else null
+    val widthOf = rememberTextWidth()
+    val label = MaterialTheme.typography.labelSmall
+    val glyph = MaterialTheme.typography.labelLarge
+    val (markRoom, sideRoom) = with(LocalDensity.current) { (MARK_SIZE.roundToPx() + MARK_GAP.roundToPx()) to SEGMENT_SIDE_ROOM.roundToPx() }
+    val needs = choices.map { choice ->
+        val mark = if (choice.wordsAs == WordsAs.WRITTEN && from != null) markRoom else 0
+        maxOf(widthOf(choice.label, label), widthOf(choice.glyph, glyph)) + mark + sideRoom * 2
+    }
+    // A segmented row's buttons overlap by their border.
+    SideBySideIfTheyFit(needs, -SegmentedButtonDefaults.BorderWidth, Modifier.fillMaxWidth().padding(bottom = 8.dp)) { sideBySide, width ->
+        if (sideBySide) {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                choices.forEachIndexed { index, choice ->
+                    WordsAsButton(choice, selected, index, choices.size, from, onChange)
                 }
             }
+        } else {
+            val size = rememberStackedSize(choices.map { choice -> choice.label to if (choice.wordsAs == WordsAs.WRITTEN && from != null) markRoom else 0 }, width)
+            // One group, so a screen reader says "2 of 3" and not "1 of 1" for each.
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().selectableGroup()) {
+                choices.forEach { choice -> WordsAsPill(choice, size, choice.wordsAs == selected, from, onChange) }
+            }
         }
+    }
+}
+
+/** One way the words can show: what it is, its glyph, what a screen reader calls it, and its short label. */
+private class AsChoice(val wordsAs: WordsAs, val glyph: String, val name: String, val label: String)
+
+/** What a segment keeps clear at each side of its words, as Material's own padding does. */
+private val SEGMENT_SIDE_ROOM = 12.dp
+
+/** ChatGPT's mark beside the written choice, and the space before it. */
+private val MARK_SIZE = 14.dp
+private val MARK_GAP = 4.dp
+
+/** ChatGPT's mark, behind the written choice when its words were found in Latin letters. */
+@Composable
+private fun ChatGptMark(@StringRes from: Int) {
+    AppIcon(R.drawable.ic_translator_chatgpt, contentDescription = stringResource(from), modifier = Modifier.padding(start = MARK_GAP).size(MARK_SIZE))
+}
+
+/** A choice of [WordsAsPicker] in a row: its glyph over its label. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SingleChoiceSegmentedButtonRowScope.WordsAsButton(choice: AsChoice, selected: WordsAs, index: Int, count: Int, from: Int?, onChange: (WordsAs) -> Unit) {
+    SegmentedButton(
+        selected = selected == choice.wordsAs,
+        onClick = { onChange(choice.wordsAs) },
+        shape = SegmentedButtonDefaults.itemShape(index, count),
+        icon = {},
+        modifier = Modifier.fillMaxHeight().semantics { contentDescription = choice.name }
+    ) {
+        // The button lays its content's children over one another, so the mark has a row with the words to be beside them.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f, fill = false)) {
+                Text(choice.glyph, style = MaterialTheme.typography.labelLarge)
+                Text(choice.label, style = MaterialTheme.typography.labelSmall)
+            }
+            if (choice.wordsAs == WordsAs.WRITTEN && from != null) ChatGptMark(from)
+        }
+    }
+}
+
+/**
+ * A choice of [WordsAsPicker] on a row of its own: an outline, filled while it's the one in use, as a segment is, but with
+ * its glyph and label from the start, as a stacked layer chip has them, since the two stacks sit one under the other.
+ */
+@Composable
+private fun WordsAsPill(choice: AsChoice, size: TextUnit, selected: Boolean, from: Int?, onChange: (WordsAs) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = CircleShape
+    CompositionLocalProvider(LocalContentColor provides if (selected) colors.onSecondaryContainer else colors.onSurface) {
+        StackedWords(
+            glyph = { Text(choice.glyph, style = MaterialTheme.typography.labelLarge) },
+            label = choice.label,
+            size = size,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape)
+                .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
+                .border(1.dp, colors.outline, shape)
+                .selectable(selected, interactionSource = null, indication = focusRing(shape), role = Role.RadioButton) { onChange(choice.wordsAs) }
+                .semantics { contentDescription = choice.name },
+            after = { if (choice.wordsAs == WordsAs.WRITTEN && from != null) ChatGptMark(from) }
+        )
     }
 }
 
@@ -1531,9 +1790,9 @@ private fun BreathingButton(working: Boolean, @DrawableRes icon: Int, @StringRes
  * done with them. On but not let [hears] the music, its dot is red, as things to fix are.
  */
 @Composable
-private fun VisualsButton(on: Boolean, selected: Boolean = on, hears: Boolean = true, onClick: () -> Unit) {
+private fun VisualsButton(on: Boolean, selected: Boolean, hears: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Box {
-        LitButton(selected, R.drawable.ic_visuals, stringResource(if (on) R.string.visuals_options else R.string.visuals_show), onClick)
+        LitButton(selected, R.drawable.ic_visuals, stringResource(if (on) R.string.visuals_options else R.string.visuals_show), modifier, onClick)
         val dot = if (hears) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
         if (on && (!selected || !hears)) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).size(4.dp).background(dot, CircleShape))
     }
@@ -1541,10 +1800,10 @@ private fun VisualsButton(on: Boolean, selected: Boolean = on, hears: Boolean = 
 
 /** A button in the bar, lit while what it does is on. */
 @Composable
-private fun LitButton(on: Boolean, icon: Int, description: String, onClick: () -> Unit) {
+private fun LitButton(on: Boolean, icon: Int, description: String, modifier: Modifier, onClick: () -> Unit) {
     val background by animateColorAsState(if (on) MaterialTheme.colorScheme.primary else Color.Transparent, label = "button background")
     val tint by animateColorAsState(if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, label = "button tint")
-    IconButton(onClick = onClick, modifier = Modifier.semantics { selected = on }) {
+    IconButton(onClick = onClick, modifier = modifier.semantics { selected = on }) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(40.dp).background(background, CircleShape)) {
             Icon(painterResource(icon), contentDescription = description, tint = tint, modifier = Modifier.size(22.dp))
         }
@@ -1556,12 +1815,12 @@ private fun LitButton(on: Boolean, icon: Int, description: String, onClick: () -
  * each shows, from swapping fast to staying on one, the next, never this one again, them alone, or off.
  */
 @Composable
-private fun VisualsMenu(open: Boolean, state: UiState, actions: ScreenActions, onOnlyVisuals: () -> Unit, onClose: () -> Unit) {
+private fun VisualsMenu(open: Boolean, state: UiState, actions: ScreenActions, onOnlyVisuals: () -> Unit, onClose: () -> Unit, last: FocusRequester) {
     if (!open) return
     MenuCard("lyrics-visuals-options") {
         // Without the microphone they can't hear the music, so they don't move to it.
         if (!state.visualsPlay.hears) {
-            MenuAction(R.drawable.ic_recognize_off, R.string.fix_mic_title) {
+            MenuAction(R.drawable.ic_recognize_off, R.string.fix_mic_title, trailing = null, accent = false, modifier = Modifier) {
                 onClose()
                 actions.onVisualsChange(true)
             }
@@ -1595,19 +1854,19 @@ private fun VisualsMenu(open: Boolean, state: UiState, actions: ScreenActions, o
         }
         VisualsChangeRow(state.visualsSettings.changeMs, actions.onVisualsChangeEveryChange, modifier = Modifier.fillMaxWidth(), inset = 0.dp, icon = R.drawable.ic_timer)
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        MenuAction(R.drawable.ic_skip_next, R.string.visuals_next) {
+        MenuAction(R.drawable.ic_skip_next, R.string.visuals_next, trailing = null, accent = false, modifier = Modifier) {
             onClose()
             actions.onNextVisual()
         }
-        MenuAction(R.drawable.ic_visibility_off, R.string.visuals_drop) {
+        MenuAction(R.drawable.ic_visibility_off, R.string.visuals_drop, trailing = null, accent = false, modifier = Modifier) {
             onClose()
             actions.onDropVisual()
         }
-        MenuAction(R.drawable.ic_visuals, R.string.visuals_only) {
+        MenuAction(R.drawable.ic_visuals, R.string.visuals_only, trailing = null, accent = false, modifier = Modifier) {
             onClose()
             onOnlyVisuals()
         }
-        MenuAction(R.drawable.ic_close, R.string.visuals_hide) {
+        MenuAction(R.drawable.ic_close, R.string.visuals_hide, trailing = null, accent = false, modifier = Modifier.focusRequester(last)) {
             onClose()
             actions.onVisualsChange(false)
         }
@@ -1632,10 +1891,10 @@ private fun MenuCard(tag: String, vertical: Dp = 8.dp, content: @Composable () -
 
 /** One thing a card can do, with what it leads to on the right when there is any. */
 @Composable
-private fun MenuAction(@DrawableRes icon: Int, @StringRes label: Int, trailing: String? = null, accent: Boolean = false, onClick: () -> Unit) {
+private fun MenuAction(@DrawableRes icon: Int, @StringRes label: Int, trailing: String?, accent: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick)
+        modifier = modifier.fillMaxWidth().ringRoom { heightIn(min = 48.dp).clickable(onClick = onClick) }
     ) {
         AppIcon(icon, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
         if (trailing == null) {
@@ -1654,10 +1913,10 @@ private fun MenuAction(@DrawableRes icon: Int, @StringRes label: Int, trailing: 
 
 /** A setting in a card, switched as soon as it changes, and the card stays open. */
 @Composable
-internal fun MenuSwitch(@StringRes label: Int, on: Boolean, @DrawableRes icon: Int? = null, style: TextStyle = MaterialTheme.typography.bodyLarge, onChange: (Boolean) -> Unit) {
+internal fun MenuSwitch(@StringRes label: Int, on: Boolean, @DrawableRes icon: Int?, style: TextStyle, modifier: Modifier, onChange: (Boolean) -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange)
+        modifier = modifier.fillMaxWidth().ringRoom { heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange) }
     ) {
         if (icon != null) AppIcon(icon, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
         // Under its words where a word of theirs wouldn't fit beside it.
