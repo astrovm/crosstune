@@ -1639,6 +1639,27 @@ class ListeningTest {
     }
 
     @Test
+    fun spotifysWordsLearnedOnceTheScreenIsGoneAreLeftForTheNextOne() {
+        // A song Spotify picked, saved before PR #1406, and a screen that came and went.
+        val url = "https://www.google.com/search?q=Technologic%20by%20Daft%20Punk%20%E2%80%A2%20Recommended%20for%20you"
+        val saved = """[{"service":"RECOGNIZED_SONG","type":"TRACK","id":"$url","url":"$url","title":"Technologic","artist":"Daft Punk • Recommended for you"}]"""
+        prefs().edit().putString(HistoryStore.KEY_HISTORY, saved).commit()
+        launch()
+        val model = controllerModel()
+        checkNotNull(controller).destroyAndSettle()
+        controller = null
+        // Spotify's words are learned with no screen up: the screen that's gone doesn't save Recent again, or keep a
+        // copy of it; the next screen reads it without them.
+        RecommendedWords(prefs()).seen("Recommended for you", "Justice")
+        RecommendedWords(prefs()).seen("Recommended for you", "Kavinsky")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(saved, prefs().getString(HistoryStore.KEY_HISTORY, null))
+        assertEquals("Daft Punk • Recommended for you", model.uiState.history.single().metadata.artist)
+        launch()
+        assertEquals("Daft Punk", controllerModel().uiState.history.single().metadata.artist)
+    }
+
+    @Test
     fun whenAnAdEndsTheBarAndThePlayerShowTheSongAtItsStartAsLongAsItIs() {
         // Free YouTube Music as a phone had it (the Samsung, 2026-11-26): a song's first play there, behind two ads under
         // its name, 15 and 20 s long, with nothing to tell them from the song by until each ends.
