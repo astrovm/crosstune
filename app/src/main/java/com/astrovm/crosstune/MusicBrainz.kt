@@ -9,6 +9,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -41,7 +42,9 @@ internal class MusicBrainz(
     /** How long to leave MusicBrainz alone after it says it's busy without saying for how long; tests pass 0. */
     private val busyWaitMs: Long = BUSY_WAIT_MS,
     /** The time of day in milliseconds, which a busy MusicBrainz may name as when to come back. */
-    private val wallClock: () -> Long = System::currentTimeMillis
+    private val wallClock: () -> Long = System::currentTimeMillis,
+    /** How long, at least, before each time a busy MusicBrainz is asked again, and so how many times it is; tests pass 0s. */
+    private val againAfterMs: List<Long> = AGAIN_AFTER_MS
 ) {
     /** The same artist-name lookup for single songs and queues. */
     val matcherArtistAliases: suspend (String) -> Set<String>? = ::artistAliases
@@ -233,29 +236,30 @@ internal class MusicBrainz(
 
     private fun yearOf(date: String): Int? = date.take(YEAR_DIGITS).takeIf { it.length == YEAR_DIGITS }?.toIntOrNull()
 
-    /** What MusicBrainz answers at [url], or [notFound], when given, for a 404. */
+    /**
+     * What MusicBrainz answers at [url], or [notFound], when given, for a 404. A busy MusicBrainz is asked again after each
+     * of [againAfterMs], or longer when it asks for longer: it turns an address away for a few seconds at a time, and
+     * asking again at once, or after only the second it asks for, was turned away again for one link in three. The turn
+     * is held all along, so the app's other lookups wait their turn behind it.
+     */
     private suspend fun get(url: HttpUrl, notFound: JSONObject? = null): JSONObject = turn.asking.withLock {
-        turn.next?.let { delay(-it.elapsedNow()) }
         // MusicBrainz turns away a request that doesn't say who it is.
         val request = Request.Builder().url(url).header("User-Agent", "Crosstune/$versionName (https://github.com/astrovm/crosstune)").header("Accept", "application/json").get().build()
+        for (again in againAfterMs) ask(request, notFound, again.milliseconds)?.let { return@withLock it }
+        // The last time, only as long as MusicBrainz asks.
+        ask(request, notFound, Duration.ZERO) ?: throw IOException("MusicBrainz is busy")
+    }
+
+    /** What MusicBrainz answers to [request], as [get] says, or null when it's busy, and then it's left alone at least [again]. */
+    private suspend fun ask(request: Request, notFound: JSONObject?, again: Duration): JSONObject? {
+        turn.next?.let { delay(-it.elapsedNow()) }
         try {
-            client.newCall(request).answer(ioDispatcher) { response ->
+            return client.newCall(request).answer(ioDispatcher) { response ->
                 when {
                     notFound != null && response.code == HTTP_NOT_FOUND -> notFound
                     response.code == HTTP_BUSY -> {
-                        // Retry-After is seconds, only digits, or a date: one gone by is no wait. Seconds are taken as said,
-                        // up to an hour, however many digits; a date is held to a minute, as a phone clock that's behind
-                        // would turn a date half a minute off into hours with no MusicBrainz.
-                        // A date is one of HTTP's three forms only, see httpDateMillis, as in the extension.
-                        val said = response.header("Retry-After")?.trim()
-                        val asked = said?.takeIf { it.isNotEmpty() && it.all { digit -> digit in '0'..'9' } }
-                            ?.let { minOf(it.toLongOrNull()?.seconds ?: Duration.INFINITE, MAX_SECONDS_WAIT_MS.milliseconds) }
-                            ?: said?.let { value ->
-                                val now = wallClock()
-                                httpDateMillis(value, now)?.let { minOf(maxOf(0L, it - now), MAX_DATE_WAIT_MS).milliseconds }
-                            }
-                        turn.waitFor(asked ?: busyWaitMs.milliseconds)
-                        throw IOException("MusicBrainz is busy")
+                        turn.waitFor(maxOf(busyFor(response), again))
+                        null
                     }
                     !response.isSuccessful -> throw IOException("MusicBrainz returned ${response.code}")
                     else -> JSONObject(response.body.stringAtMost())
@@ -264,6 +268,23 @@ internal class MusicBrainz(
         } finally {
             turn.waitFor(gapMs.milliseconds)
         }
+    }
+
+    /**
+     * How long a busy MusicBrainz asks to be left alone in its [response]'s Retry-After, or [busyWaitMs] when it doesn't say.
+     * Retry-After is seconds, only digits, or a date: one gone by is no wait. Seconds are taken as said, up to an hour,
+     * however many digits; a date is held to a minute, as a phone clock that's behind would turn a date half a minute off
+     * into hours with no MusicBrainz. A date is one of HTTP's three forms only, see httpDateMillis, as in the extension.
+     */
+    private fun busyFor(response: Response): Duration {
+        val said = response.header("Retry-After")?.trim()
+        val asked = said?.takeIf { it.isNotEmpty() && it.all { digit -> digit in '0'..'9' } }
+            ?.let { minOf(it.toLongOrNull()?.seconds ?: Duration.INFINITE, MAX_SECONDS_WAIT_MS.milliseconds) }
+            ?: said?.let { value ->
+                val now = wallClock()
+                httpDateMillis(value, now)?.let { minOf(maxOf(0L, it - now), MAX_DATE_WAIT_MS).milliseconds }
+            }
+        return asked ?: busyWaitMs.milliseconds
     }
 
     /**
@@ -291,6 +312,13 @@ internal class MusicBrainz(
 
         /** How long to leave MusicBrainz alone when it's busy and doesn't say for how long: it turns an address away until it slows down. */
         const val BUSY_WAIT_MS = 2000L
+
+        /**
+         * How long, at least, before each time a busy MusicBrainz is asked again: asked for an artist's page, it was busy for one
+         * lookup in three, still three times in a row when asked again after the one second it asks for, and never with
+         * these, the slowest in 8.3 s.
+         */
+        val AGAIN_AFTER_MS = listOf(1100L, 2200L, 4400L)
 
         /** The longest a busy MusicBrainz is left alone for a date it names, as the date is taken against the phone's clock. */
         const val MAX_DATE_WAIT_MS = 60_000L

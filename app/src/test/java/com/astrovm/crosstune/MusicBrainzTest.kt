@@ -10,6 +10,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.Response
@@ -71,7 +72,7 @@ class MusicBrainzTest {
     private fun brainz(
         file: File = File(folder.root, "musicbrainz.json"), gapMs: Long = 0, turn: MusicBrainz.Turn = MusicBrainz.Turn(), busyWaitMs: Long = 0,
         wallClock: () -> Long = System::currentTimeMillis
-    ) = MusicBrainz(fake.client(), "2.3.3", LookupCache(file, Dispatchers.Unconfined), turn, Dispatchers.Unconfined, gapMs, busyWaitMs, wallClock)
+    ) = MusicBrainz(fake.client(), "2.3.3", LookupCache(file, Dispatchers.Unconfined), turn, Dispatchers.Unconfined, gapMs, busyWaitMs, wallClock, againAfterMs = listOf(0L, 0L, 0L))
 
     /** An app other than [app], as the next test's is. */
     private fun anotherApp(): Context = object : ContextWrapper(app) {
@@ -481,6 +482,98 @@ class MusicBrainzTest {
         recordings[1].put("artist-credit", JSONArray().put(arthur))
         linking({ null }, { answer(JSONObject().put("recordings", JSONArray(recordings)).toString()) })
         assertEquals(listOf("USEE10180962", "USEE10609238", "USRH10802825"), linkedIsrcs(love))
+    }
+
+    /** The app's own MusicBrainz, at its own pace, on the test's clock. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun TestScope.atItsPace() = MusicBrainz(
+        fake.client(), "2.3.3", LookupCache(File(folder.root, "musicbrainz.json"), Dispatchers.Unconfined), MusicBrainz.Turn(testScheduler.timeSource),
+        Dispatchers.Unconfined, againAfterMs = MusicBrainz.AGAIN_AFTER_MS
+    )
+
+    /** A busy MusicBrainz, asking to be left alone for [retryAfter]. */
+    private fun busy(retryAfter: String) = answer(tidalFixture("musicbrainz-busy"), code = 503).newBuilder().header("Retry-After", retryAfter).build()
+
+    /** When, on the test's clock, each request goes from now on. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun TestScope.timed(): List<Long> {
+        val times = mutableListOf<Long>()
+        val answer = fake.handler
+        fake.handler = { request -> times += testScheduler.currentTime; answer(request) }
+        return times
+    }
+
+    private suspend fun MusicBrainz.loveIsrcs() = linkedArtistIsrcs(requireNotNull(MusicLinks.linkFor(love))) { SongNames.normalize(it) == "love" }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aBusyMusicBrainzIsAskedAgainAfterWaitsThatGrow() = runTest {
+        // Busy twice for Love's page, asking for a second each time, as it did one lookup in three.
+        var busyFor = 2
+        linking({ if (busyFor-- > 0) busy("1") else null })
+        val times = timed()
+        assertEquals("USEE10180966", atItsPace().loveIsrcs()?.first())
+        // Asked again after 1.1 s, then 2.2 s, longer than the second it asks for; then the recordings, at the usual gap.
+        assertEquals(listOf(0L, 1_100L, 3_300L, 4_400L), times)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aMusicBrainzBusyFourTimesInARowIsNoAnswerAndTheNextAskStillKeepsThePace() = runTest {
+        linking({ busy("1") })
+        val times = timed()
+        val brainz = atItsPace()
+        assertNull(brainz.loveIsrcs())
+        // Asked three more times, the last after 4.4 s, and then left alone for the usual gap, as no wait is left to grow.
+        assertEquals(listOf(0L, 1_100L, 3_300L, 7_700L), times)
+        linking({ null })
+        val next = timed()
+        assertEquals("USEE10180966", brainz.loveIsrcs()?.first())
+        assertEquals(listOf(8_800L, 9_900L), next)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aBusyMusicBrainzAskingForLongerThanTheGrowingWaitIsLeftAloneThatLong() = runTest {
+        // Three seconds the first time, longer than the 1.1 s; a second the next, shorter than the 2.2 s.
+        val asks = mutableListOf("3", "1")
+        linking({ asks.removeFirstOrNull()?.let(::busy) })
+        val times = timed()
+        assertEquals("USEE10180966", atItsPace().loveIsrcs()?.first())
+        assertEquals(listOf(0L, 3_000L, 5_200L, 6_300L), times)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aLookupGivenUpOnWhileItWaitsToAskABusyMusicBrainzAgainAsksNoMore() = runTest {
+        linking({ busy("1") })
+        val times = timed()
+        val turn = MusicBrainz.Turn(testScheduler.timeSource)
+        val brainz = MusicBrainz(
+            fake.client(), "2.3.3", LookupCache(File(folder.root, "musicbrainz.json"), Dispatchers.Unconfined), turn,
+            Dispatchers.Unconfined, againAfterMs = MusicBrainz.AGAIN_AFTER_MS
+        )
+        val start = testScheduler.timeSource.markNow()
+        // The caller's own time runs out 2 s in, during the 2.2 s wait after the second ask.
+        val lookup = async { withTimeoutOrNull(2_000) { brainz.loveIsrcs() } }
+        // Each busy answer comes back on OkHttp's own thread, so the test's clock is moved on by hand, once the turn
+        // says when the next ask may go, and not by runTest while the answer is on its way.
+        fun answeredUntil(ms: Long) {
+            val deadline = System.nanoTime() + 10_000_000_000L
+            while (turn.next?.minus(start) != ms.milliseconds) {
+                assertTrue("next ask at ${turn.next?.minus(start)}, not at $ms ms", System.nanoTime() < deadline)
+                testScheduler.runCurrent()
+                Thread.sleep(1)
+            }
+        }
+        answeredUntil(1_100)
+        testScheduler.advanceTimeBy(1_100)
+        testScheduler.runCurrent()
+        answeredUntil(3_300)
+        testScheduler.advanceTimeBy(60_000)
+        testScheduler.runCurrent()
+        assertNull(lookup.await())
+        assertEquals(listOf(0L, 1_100L), times)
     }
 
     @Test
