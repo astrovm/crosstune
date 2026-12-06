@@ -840,7 +840,7 @@ private val BAR_END_FADE = 20.dp
  * bar's end falls across the middle of the next one, so half of it peeks out under the fade at that end.
  */
 @Composable
-private fun PeekingRow(room: Int, modifier: Modifier, content: @Composable () -> Unit) {
+internal fun PeekingRow(room: Int, modifier: Modifier, content: @Composable () -> Unit) {
     Layout(content, modifier) { measurables, constraints ->
         val tools = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
         val gap = peekGap(tools.map { it.width }, room)
