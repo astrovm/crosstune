@@ -4848,6 +4848,7 @@ class ExactMatcherTest {
             val url = request.url
             when {
                 url.host == "api.deezer.com" && url.encodedPath == "/search/track" -> FakeSpotify.html(request, tidalFixture("deezer-search-track-isrc"))
+                url.host == "api.deezer.com" && url.encodedPath == "/search/artist" -> FakeSpotify.html(request, tidalFixture("deezer-search-artist-rick-astley"))
                 url.host == "api.deezer.com" && url.encodedPath == "/search/album" -> FakeSpotify.html(request, tidalFixture("deezer-search-album"))
                 url.host == "api.deezer.com" && url.encodedPath == "/album/302127" -> FakeSpotify.html(request, tidalFixture("deezer-album"))
                 url.encodedPath.startsWith("/v1/search") ->
@@ -4895,8 +4896,8 @@ class ExactMatcherTest {
         // Deezer rows with no artist, no ISRC or no barcode, codes with spaces around them, and TIDAL copies credited to someone else.
         fake.handler = { request ->
             val body = when (request.url.encodedPath) {
-                "/search/track" -> """{"data":[{"title":"Song","isrc":"X0"},{"title":"Song","artist":{"name":"Band"},"isrc":""},
-                    {"title":"Song","artist":{"name":"Band"},"isrc":" X1 "},{"title":"Tune","artist":{"name":"Solo"},"isrc":"X2"}]}"""
+                "/search/track" -> """{"data":[{"title":"Song","isrc":"X0"},{"title":"Song","artist":{"id":1,"name":"Band"},"isrc":""},
+                    {"title":"Song","artist":{"id":1,"name":"Band"},"isrc":" X1 "},{"title":"Tune","artist":{"id":2,"name":"Solo"},"isrc":"X2"}]}"""
                 "/search/album" -> """{"data":[{"id":0,"title":"Record"},{"id":1,"title":"Record","artist":{"name":"Band"}},{"id":2,"title":"Record","artist":{"name":"Band"}}]}"""
                 "/album/1" -> """{"id":1,"upc":""}"""
                 "/album/2" -> """{"id":2,"upc":" 123\n"}"""
@@ -5464,6 +5465,52 @@ class ExactMatcherTest {
         } finally {
             directory.deleteRecursively()
         }
+    }
+
+    @Test
+    fun aLessKnownArtistsSongFirstInDeezersSongSearchDoesNotDecideTheArtist() {
+        // What Deezer and TIDAL answered for Low on 2026-12-06, trimmed: the song search had the band's "Just Like Christmas"
+        // and, after it, a song by another Low with 2 fans, here moved ahead of it. TIDAL credits that song to another Low.
+        val namesakeFirst = tidalFixture("deezer-search-track-low-namesake-first")
+        var songs = namesakeFirst
+        var artists = tidalFixture("deezer-search-artist-low")
+        fake.handler = { request ->
+            val body = when (request.url.queryParameter("isrc")) {
+                "USANG2638828" -> tidalFixture("tidal-tracks-isrc-low-namesake-song")
+                "USI4R0401462" -> tidalFixture("tidal-tracks-isrc-low-christmas")
+                else -> if (request.url.encodedPath == "/search/track") songs else lowOnDeezer(request, artists)
+            }
+            FakeSpotify.html(request, body)
+        }
+        fun isrcsAsked() = fake.requestedUrls.mapNotNull { it.toHttpUrl().queryParameter("isrc") }
+        fun withoutSongsOf(id: Long) = JSONObject(namesakeFirst).getJSONArray("data").objects()
+            .filter { it.getJSONObject("artist").getLong("id") != id }.let { """{"data":${JSONArray(it)}}""" }
+        val low = MusicMetadata("Low", "", ItemType.ARTIST)
+        val band = "https://tidal.com/browse/artist/19151"
+        // The band has far the most fans, so their own song in the search gives the code, with nothing more asked of Deezer.
+        assertEquals(band, find(MusicService.TIDAL, low))
+        assertEquals(listOf("USI4R0401462"), isrcsAsked())
+        assertTrue(fake.requestedUrls.none { "/top" in it })
+        // Without the band's song there, their most played, not the other Low's song.
+        songs = withoutSongsOf(4377)
+        fake.requestedUrls.clear()
+        assertEquals(band, find(MusicService.TIDAL, low))
+        assertEquals(listOf("QM24S2204917"), isrcsAsked())
+        // Fans too close to tell: TIDAL's search, though Deezer found a song of the name.
+        artists = """{"data":[{"id":4377,"name":"Low","nb_fan":22813},{"id":413552201,"name":"Low","nb_fan":2000}]}"""
+        songs = namesakeFirst
+        fake.requestedUrls.clear()
+        assertNull(find(MusicService.TIDAL, low))
+        assertTrue(fake.requestedUrls.none { "api.tidal.com" in it })
+        // The artist search with none of the name: the song search's artists of it, whose fans it doesn't tell, so one
+        // only when there's no other. Two Lows there is TIDAL's search.
+        artists = """{"data":[{"id":189,"name":"Lenny Kravitz","nb_fan":1887371}]}"""
+        assertNull(find(MusicService.TIDAL, low))
+        assertTrue(fake.requestedUrls.none { "api.tidal.com" in it })
+        songs = withoutSongsOf(413552201)
+        fake.requestedUrls.clear()
+        assertEquals(band, find(MusicService.TIDAL, low))
+        assertEquals(listOf("USI4R0401462"), isrcsAsked())
     }
 
     @Test

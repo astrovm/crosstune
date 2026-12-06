@@ -276,21 +276,27 @@ async function findAlbumOnTidal(metadata: Metadata, apis: Apis): Promise<string 
 
 /**
  * One of the artist's songs' ISRC, or blank. A Deezer artist's link gives it by the link's own artist, with no search
- * by the name. Else it's the first of Deezer's songs found by the name that's theirs, or else, as a name like "Can"
- * finds others' songs, the most played song of Deezer's artist of that name, see likeliestArtist.
+ * by the name. Else Deezer's artist of the name is the one likeliestArtist takes, and the code is that artist's first
+ * song among those Deezer finds by the name, or else, as a name like "Can" finds others' songs, their most played.
+ * The first song found of the name may be a far less known artist's, so it alone doesn't say who.
  */
 async function artistIsrc(metadata: Metadata, apis: Apis): Promise<string> {
   let artistId = metadata.deezerId;
   if (artistId === undefined) {
-    const song = (await apis.deezerSearch("track", searchQuery(metadata))).find(
-      (result) => str(result["isrc"]).trim() !== "" && matches(metadata, str(obj(result["artist"])?.["name"]), ""),
-    );
-    if (song !== undefined) return str(song["isrc"]).trim();
-    const artist = likeliestArtist(
-      (await apis.deezerSearch("artist", searchQuery(metadata))).filter((result) => matches(metadata, str(result["name"]), "")),
-    );
+    const [songs, found] = await Promise.all([
+      apis.deezerSearch("track", searchQuery(metadata)),
+      apis.deezerSearch("artist", searchQuery(metadata)),
+    ]);
+    const artists = found.filter((result) => matches(metadata, str(result["name"]), ""));
+    const artist = likeliestArtist(artists.length > 0 ? artists : songArtists(metadata, songs));
     if (artist === undefined) return "";
-    artistId = String(num(artist["id"]));
+    const id = num(artist["id"]);
+    const song = songs.find((result) => {
+      const by = obj(result["artist"]);
+      return by !== undefined && num(by["id"]) === id && str(result["isrc"]).trim() !== "";
+    });
+    if (song !== undefined) return str(song["isrc"]).trim();
+    artistId = String(id);
   }
   const top = objects((await apis.deezer(`artist/${artistId}/top`, { limit: "1" }))?.["data"])[0];
   if (top === undefined) return albumSongIsrc(artistId, apis);
@@ -305,6 +311,19 @@ async function albumSongIsrc(artistId: string, apis: Apis): Promise<string> {
   const album = objects((await apis.deezer(`artist/${artistId}/albums`, { limit: "1" }))?.["data"])[0];
   if (album === undefined) return "";
   return str(objects((await apis.deezer(`album/${num(album["id"])}/tracks`, { limit: "1" }))?.["data"])[0]?.["isrc"]).trim();
+}
+
+/**
+ * The artists of [metadata]'s name credited on Deezer's [songs], each once, for a name Deezer's artist search lists no
+ * one of. Their fans are untold there, so likeliestArtist takes one only when they're all the same artist.
+ */
+function songArtists(metadata: Metadata, songs: Obj[]): Obj[] {
+  const artists = new Map<number, Obj>();
+  for (const song of songs) {
+    const artist = obj(song["artist"]);
+    if (artist !== undefined && matches(metadata, str(artist["name"]), "") && !artists.has(num(artist["id"]))) artists.set(num(artist["id"]), artist);
+  }
+  return [...artists.values()];
 }
 
 /**

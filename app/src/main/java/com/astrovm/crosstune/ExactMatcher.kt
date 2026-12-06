@@ -749,15 +749,20 @@ internal class ExactMatcher(
 
     /**
      * One of the artist's songs' ISRC. A Deezer artist's link gives it by the link's own artist, with no search by the
-     * name. Else it's the first of Deezer's songs found by the name that's theirs, or else, as a name like "Can"
-     * finds others' songs, the most played song of Deezer's artist of that name, see [likeliestArtist].
+     * name. Else Deezer's artist of the name is the one [likeliestArtist] takes, and the code is that artist's first
+     * song among those Deezer finds by the name, or else, as a name like "Can" finds others' songs, their most played.
+     * The first song found of the name may be a far less known artist's, so it alone doesn't say who.
      */
     private suspend fun artistIsrc(metadata: MusicMetadata): String? {
         val artistId = metadata.url?.let(MusicLinks::linkFor)?.takeIf(::isDeezerArtist)?.id ?: run {
-            searchDeezer("search/track", searchQuery(metadata)).firstNotNullOfOrNull { song ->
-                song.code("isrc")?.takeIf { matches(metadata, song.optJSONObject("artist")?.optString("name").orEmpty(), "") }
-            }?.let { return it }
-            likeliestArtist(searchDeezer(metadata).filter { matches(metadata, it.optString("name"), "") })?.optLong("id")?.toString() ?: return null
+            val (songs, artists) = coroutineScope {
+                val songs = async { searchDeezer("search/track", searchQuery(metadata)) }
+                val artists = searchDeezer(metadata).filter { matches(metadata, it.optString("name"), "") }
+                songs.await() to artists
+            }
+            val id = likeliestArtist(artists.ifEmpty { songArtists(metadata, songs) })?.optLong("id") ?: return null
+            songs.firstNotNullOfOrNull { song -> song.code("isrc")?.takeIf { song.optJSONObject("artist")?.optLong("id") == id } }?.let { return it }
+            id.toString()
         }
         val top = deezer("artist/$artistId/top", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0) ?: return albumSongIsrc(artistId)
         return deezer("track/${top.optLong("id")}").code("isrc")
@@ -771,6 +776,13 @@ internal class ExactMatcher(
         val album = deezer("artist/$artistId/albums", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0) ?: return null
         return deezer("album/${album.optLong("id")}/tracks", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0)?.code("isrc")
     }
+
+    /**
+     * The artists of [metadata]'s name credited on Deezer's [songs], each once, for a name Deezer's artist search lists no
+     * one of. Their fans are untold there, so [likeliestArtist] takes one only when they're all the same artist.
+     */
+    private fun songArtists(metadata: MusicMetadata, songs: List<JSONObject>): List<JSONObject> =
+        songs.mapNotNull { it.optJSONObject("artist") }.filter { matches(metadata, it.optString("name"), "") }.distinctBy { it.optLong("id") }
 
     /**
      * The one of Deezer's [artists] of a name to take: the only one, or the one with at least [FANS_AHEAD] times the fans

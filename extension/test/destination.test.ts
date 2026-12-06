@@ -468,6 +468,7 @@ test("an artist on TIDAL is found through one of their songs", async () => {
   const net = internet([
     [ARTIST_EMBED, fixture("spotify-embed-artist.html")],
     ["https://api.deezer.com/search/track?q=Rick+Astley", fixture("deezer-search-track-isrc.json")],
+    ["https://api.deezer.com/search/artist?q=Rick+Astley", fixture("deezer-search-artist-rick-astley.json")],
     [TIDAL_ISRC, fixture("tidal-tracks-isrc.json")],
   ]);
   assert.deepEqual(await run(ARTIST, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/1798" });
@@ -626,6 +627,53 @@ test("a Deezer artist with no most played songs is found by their first album's 
     url: "https://listen.tidal.com/search?q=Low",
   });
   assert.ok(!none.asked.some(toTidal));
+});
+
+test("a less known artist's song first in Deezer's song search doesn't decide the artist", async () => {
+  // What Deezer and TIDAL answered for Low on 2026-12-06, trimmed: the song search had the band's "Just Like Christmas"
+  // and, after it, a song by another Low with 2 fans, here moved ahead of it. TIDAL credits that song to another Low.
+  const namesakeFirst = fixture("deezer-search-track-low-namesake-first.json");
+  const withoutSongsOf = (id: number) => {
+    const all = JSON.parse(namesakeFirst) as { data: { artist: { id: number } }[] };
+    return JSON.stringify({ data: all.data.filter((song) => song.artist.id !== id) });
+  };
+  const net = (songs: string, artists = fixture("deezer-search-artist-low.json")) =>
+    internet([
+      [ARTIST_EMBED, fixture("spotify-embed-artist.html").replaceAll("Rick Astley", "Low")],
+      ["https://api.deezer.com/search/track?q=Low", songs],
+      ["https://api.deezer.com/search/artist?q=Low", artists],
+      ["https://api.deezer.com/artist/4377/top?limit=1", fixture("deezer-artist-top-low.json")],
+      ["https://api.deezer.com/track/1928552717", fixture("deezer-track-low.json")],
+      ["https://api.tidal.com/v1/tracks?isrc=QM24S2204917&", fixture("tidal-tracks-isrc-low.json")],
+      ["https://api.tidal.com/v1/tracks?isrc=USI4R0401462&", fixture("tidal-tracks-isrc-low-christmas.json")],
+      ["https://api.tidal.com/v1/tracks?isrc=USANG2638828&", fixture("tidal-tracks-isrc-low-namesake-song.json")],
+    ]);
+  const isrcsAsked = (asked: string[]) => asked.filter(toTidal).map((url) => new URL(url).searchParams.get("isrc"));
+  const band = { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/19151" };
+  const search = { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Low" };
+  // The band has far the most fans, so their own song in the search gives the code, with nothing more asked of Deezer.
+  const first = net(namesakeFirst);
+  assert.deepEqual(await run(ARTIST, "tidal", first), band);
+  assert.deepEqual(isrcsAsked(first.asked), ["USI4R0401462"]);
+  assert.ok(!first.asked.some((url) => new URL(url).pathname.endsWith("/top")));
+  // Without the band's song there, their most played, not the other Low's song.
+  const noBandSong = net(withoutSongsOf(4377));
+  assert.deepEqual(await run(ARTIST, "tidal", noBandSong), band);
+  assert.deepEqual(isrcsAsked(noBandSong.asked), ["QM24S2204917"]);
+  // Fans too close to tell: TIDAL's search, though Deezer found a song of the name.
+  const close = JSON.stringify({ data: [{ id: 4377, name: "Low", nb_fan: 22813 }, { id: 413552201, name: "Low", nb_fan: 2000 }] });
+  const tooClose = net(namesakeFirst, close);
+  assert.deepEqual(await run(ARTIST, "tidal", tooClose), search);
+  assert.ok(!tooClose.asked.some(toTidal));
+  // The artist search with none of the name: the song search's artists of it, whose fans it doesn't tell, so one only
+  // when there's no other. Two Lows there is TIDAL's search.
+  const nobody = JSON.stringify({ data: [{ id: 189, name: "Lenny Kravitz", nb_fan: 1887371 }] });
+  const twoLows = net(namesakeFirst, nobody);
+  assert.deepEqual(await run(ARTIST, "tidal", twoLows), search);
+  assert.ok(!twoLows.asked.some(toTidal));
+  const oneLow = net(withoutSongsOf(413552201), nobody);
+  assert.deepEqual(await run(ARTIST, "tidal", oneLow), band);
+  assert.deepEqual(isrcsAsked(oneLow.asked), ["USI4R0401462"]);
 });
 
 test("the only artist of the name on Deezer is found on TIDAL", async () => {
