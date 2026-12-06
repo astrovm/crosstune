@@ -131,6 +131,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -1694,17 +1695,21 @@ private fun LoadingLines() {
 /** Words with no timings, read as a page. */
 @Composable
 private fun PlainLyrics(words: String, scale: Float, centered: Boolean) {
-    Text(
-        text = words,
-        style = MaterialTheme.typography.titleLarge.run { copy(fontSize = fontSize * scale, lineHeight = 34.sp * scale, textAlign = alignment(centered)) },
-        modifier = Modifier
-            .fillMaxSize()
-            .fadedEdges()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = BAR_ROOM)
-            // The words are the point, so they read as one block rather than by line.
-            .semantics(mergeDescendants = true) {}
-    )
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val style = MaterialTheme.typography.titleLarge.run { copy(fontSize = fontSize * scale, lineHeight = 34.sp * scale, textAlign = alignment(centered)) }
+        val room = with(LocalDensity.current) { (maxWidth - LINE_MARGIN * 2).roundToPx() }
+        Text(
+            text = rememberFittingLines(words, style, room),
+            style = style,
+            modifier = Modifier
+                .fillMaxSize()
+                .fadedEdges()
+                .verticalScroll(rememberScrollState())
+                .padding(start = LINE_MARGIN, end = LINE_MARGIN, top = 16.dp, bottom = BAR_ROOM)
+                // The words are the point, so they read as one block rather than by line.
+                .semantics(mergeDescendants = true) {}
+        )
+    }
 }
 
 /** The song as the words show it, [ms] ahead, so each line, its words and chords light that much before they're sung. */
@@ -1827,18 +1832,27 @@ private fun LyricLines(state: UiState, onStudy: (Int) -> Unit) {
 /** A song's [lines] down the screen, each no wider than reads well and fading out at the list's edges. */
 @Composable
 private fun <T> WordsList(lines: List<T>, list: LazyListState, look: WordsLook, top: Dp, bottom: Dp, line: @Composable (Int, T) -> Unit) {
-    LazyColumn(
-        state = list,
-        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = top, bottom = bottom),
-        verticalArrangement = Arrangement.spacedBy(look.gap),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxSize()
-    ) {
-        itemsIndexed(lines) { index, one ->
-            Box(Modifier.widthIn(max = look.width).fadedAtEdges(list, index)) { line(index, one) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // How wide each line is laid out, so one with a word wider than that is made smaller to keep the word whole.
+        val room = with(LocalDensity.current) { minOf(maxWidth - LINE_MARGIN * 2, look.width).roundToPx() }
+        CompositionLocalProvider(LocalLineRoom provides room) {
+            LazyColumn(
+                state = list,
+                contentPadding = PaddingValues(start = LINE_MARGIN, end = LINE_MARGIN, top = top, bottom = bottom),
+                verticalArrangement = Arrangement.spacedBy(look.gap),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                itemsIndexed(lines) { index, one ->
+                    Box(Modifier.widthIn(max = look.width).fadedAtEdges(list, index)) { line(index, one) }
+                }
+            }
         }
     }
 }
+
+/** The room on each side of a song's lines. */
+private val LINE_MARGIN = 24.dp
 
 /** Chords already placed over the lines they were for, so words opened again have theirs on the first frame. */
 private val placedChords = LruCache<Pair<ChordSheet, List<String>>, List<LineChords>>(PLACED_CHORD_SHEETS)
@@ -1963,15 +1977,18 @@ private fun LyricLineText(
     val scale by animateFloatAsState(if (lit || place == null) 1f else 0.94f, spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow), label = "line scale")
     // Words with no timings, a page to read rather than lines to follow, are a little smaller.
     val size = look.size * (if (place == null) 22f / 26f else 1f) * textScale
-    val style = MaterialTheme.typography.headlineSmall.copy(
-        fontSize = size,
-        // Rows of a line close together and lines further apart, so a line that wraps still reads as one.
-        lineHeight = size * WORDS_ROWS,
-        fontWeight = if (place == null) FontWeight.SemiBold else FontWeight.Bold,
-        // Rows of about even length, broken between words, so no word or kana is left alone on the last.
-        lineBreak = LineBreak.Heading,
-        textAlign = alignment(centered)
-    ).writing(text)
+    val style = rememberFittingStyle(
+        instead ?: text,
+        MaterialTheme.typography.headlineSmall.copy(
+            fontSize = size,
+            // Rows of a line close together and lines further apart, so a line that wraps still reads as one.
+            lineHeight = size * WORDS_ROWS,
+            fontWeight = if (place == null) FontWeight.SemiBold else FontWeight.Bold,
+            // Rows of about even length, broken between words, so no word or kana is left alone on the last.
+            lineBreak = LineBreak.Heading,
+            textAlign = alignment(centered)
+        ).writing(text)
+    )
     Column(
         // The rows of a line are centered by their style; this centers the line where it's shorter than the screen.
         horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
@@ -2085,11 +2102,11 @@ private fun LineHelps(help: LineHelp?, instead: String?, style: TextStyle, look:
     val small = MaterialTheme.typography.bodyLarge.copy(fontSize = style.fontSize * 0.62f, lineHeight = style.lineHeight * 0.62f, textAlign = style.textAlign)
     // Shown in them already, they'd say it twice.
     if (help?.romanized == true) help.latin?.takeIf { it.isNotBlank() && it != instead }?.let {
-        Text(it, style = small, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(it, style = rememberFittingStyle(it, small), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     help?.translation?.let {
         val translated = MaterialTheme.typography.bodyLarge.copy(fontSize = TRANSLATION_SIZE * help.translationScale * look.translation, lineHeight = TRANSLATION_LINE * help.translationScale * look.translation, textAlign = style.textAlign)
-        Text(it, style = translated, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 2.dp))
+        Text(it, style = rememberFittingStyle(it, translated), color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
