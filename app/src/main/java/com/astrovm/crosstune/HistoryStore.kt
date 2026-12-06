@@ -19,11 +19,11 @@ internal data class HistoryEntry(
     val link: MusicLink,
     val metadata: MusicMetadata,
     val destinationLinks: Map<String, PreparedLink> = emptyMap(),
-    /** Whether the catalogue has already been asked for this item's or its tracks' albums. */
+    /** Whether the catalogue has already been asked for this item's or its tracks' albums, and an album link its edition. */
     val albumChecked: Boolean = true
 ) {
-    fun afterAlbumLookup(latest: MusicMetadata) =
-        copy(metadata = metadata.withMissingCatalogueDetails(latest), albumChecked = true)
+    /** With what the catalogue answered: an edition its service failed to give is asked again. */
+    fun afterAlbumLookup(latest: MusicMetadata) = metadata.withMissingCatalogueDetails(latest).let { copy(metadata = it, albumChecked = !it.editionUnread) }
 }
 
 /** Keeps the most recent resolved items, newest first, in SharedPreferences. */
@@ -155,12 +155,12 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val album = (if (isNull("album")) optString("instrumentalAlbum") else optString("album")).ifBlank { null }
         val metadata = MusicMetadata(
             title, optString("artist"), type, optString("artwork").ifEmpty { null }, tracks, trackCount = count, lengthMs = length,
-            album = album, explicit = opt("explicit") as? Boolean, upc = optString("upc").ifEmpty { null }
+            album = album, explicit = opt("explicit") as? Boolean, upc = optString("upc").ifEmpty { null },
+            // Kept before editions counted, or when its service failed to say: asked once more, as a missing album name is.
+            editionUnread = link.tellsEdition && !has("explicit")
         )
         val missingAlbum = if (type == ItemType.TRACK) album == null else tracks.any { it.album == null }
-        // An album kept before editions counted is asked its edition once, as a missing album name is.
-        val editionChecked = !link.tellsEdition || has("explicit")
-        return HistoryEntry(link, metadata, prepared, albumChecked = (!link.hasCatalogAlbum || has("album") || !missingAlbum) && editionChecked)
+        return HistoryEntry(link, metadata, prepared, albumChecked = (!link.hasCatalogAlbum || has("album") || !missingAlbum) && !metadata.editionUnread)
     }
 
     private fun JSONObject.toDestinations(type: ItemType): Map<String, PreparedLink> = keys().asSequence().mapNotNull { key ->
@@ -204,9 +204,9 @@ private fun HistoryEntry.isSameAs(other: HistoryEntry): Boolean =
         (link.type == ItemType.TRACK && other.link.type == ItemType.TRACK && (link.service == null || link.service != other.link.service) &&
             metadata.isNamedAs(other.metadata) && metadata.mayBeOnSameAlbum(other.metadata) && metadata.mayBeAsLongAs(other.metadata))
 
-/** What Recent keeps of an album's edition: null when its service was asked and didn't say, none when it wasn't asked yet. */
+/** What Recent keeps of an album's edition: null when its service was asked and didn't say, none when that's still unread. */
 private val HistoryEntry.savedEdition: Any?
-    get() = metadata.explicit ?: JSONObject.NULL.takeIf { albumChecked && link.tellsEdition }
+    get() = metadata.explicit ?: JSONObject.NULL.takeIf { link.tellsEdition && !metadata.editionUnread }
 
 /** An album whose service says which edition it is, explicit or clean. */
 private val MusicLink.tellsEdition: Boolean
@@ -226,7 +226,8 @@ private fun MusicMetadata.withMissingCatalogueDetails(latest: MusicMetadata): Mu
         lengthMs = lengthMs ?: latest.lengthMs,
         album = album ?: latest.album,
         explicit = explicit ?: latest.explicit,
-        upc = upc ?: latest.upc
+        upc = upc ?: latest.upc,
+        editionUnread = editionUnread && latest.editionUnread
     )
 
 /** Use a name unique in both lists with a compatible length only when the saved track has no ID. */

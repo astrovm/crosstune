@@ -285,12 +285,16 @@ class LinkResolverTest {
         fake.handler = { request -> FakeSpotify.html(request, if (request.url.encodedPath.startsWith("/embed/")) embed else page, code = if (request.url.encodedPath.startsWith("/embed/")) embedCode else 200) }
         val album = (resolve("https://open.spotify.com/album/4eLPsYPBmXABThSJ821sqY") as Resolution.Resolved).metadata
         assertEquals(MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM), album.copy(artworkUrl = null, tracks = emptyList(), explicit = null))
-        assertEquals(true to 14, album.explicit to album.tracks.size)
+        assertEquals(Triple(true, 14, false), Triple(album.explicit, album.tracks.size, album.editionUnread))
         // A playlist's songs say nothing of an edition.
-        assertEquals(null, (resolve("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M") as Resolution.Resolved).metadata.explicit)
-        // Without its songs, the album still opens, with no edition to go by.
+        val playlist = (resolve("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M") as Resolution.Resolved).metadata
+        assertEquals(null to false, playlist.explicit to playlist.editionUnread)
+        // Without its songs, the album still opens, with its edition unread: not one that says none, so it's asked again.
+        fun edition() = (resolve("https://open.spotify.com/album/4eLPsYPBmXABThSJ821sqY") as Resolution.Resolved).metadata.let { it.explicit to it.editionUnread }
         embedCode = 404
-        assertEquals(null, (resolve("https://open.spotify.com/album/4eLPsYPBmXABThSJ821sqY") as Resolution.Resolved).metadata.explicit)
+        assertEquals(null to true, edition())
+        fake.handler = { request -> if (request.url.encodedPath.startsWith("/embed/")) throw java.io.IOException("offline") else FakeSpotify.html(request, page) }
+        assertEquals(null to true, edition())
     }
 
     @Test

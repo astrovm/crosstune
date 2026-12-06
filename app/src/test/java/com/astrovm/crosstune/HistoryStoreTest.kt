@@ -80,7 +80,7 @@ class HistoryStoreTest {
         preferences.edit { putString(HistoryStore.KEY_HISTORY, stored.toString()) }
         // The album is asked its edition and looked for on TIDAL again; the song stays.
         assertEquals(
-            listOf(album.copy(destinationLinks = emptyMap(), albumChecked = false), song, unsaid),
+            listOf(album.copy(metadata = album.metadata.copy(editionUnread = true), destinationLinks = emptyMap(), albumChecked = false), song, unsaid),
             HistoryStore(preferences).load()
         )
         // Kept again before it was asked, it's still to be asked.
@@ -308,7 +308,7 @@ class HistoryStoreTest {
             "https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj"
         )
         // Kept before editions counted, it's asked its edition once.
-        assertEquals(listOf(HistoryEntry(link, MusicMetadata("After Hours", "The Weeknd", ItemType.ALBUM), albumChecked = false)), store.load())
+        assertEquals(listOf(HistoryEntry(link, MusicMetadata("After Hours", "The Weeknd", ItemType.ALBUM, editionUnread = true), albumChecked = false)), store.load())
     }
 
     @Test
@@ -404,6 +404,18 @@ class HistoryStoreTest {
         assertEquals(clean.metadata.copy(artworkUrl = cover), HistoryStore(preferences).load().last().metadata)
         // And one read before the edition was saved takes it from the catalogue.
         assertEquals(explicit.metadata, HistoryEntry(explicit.link, damn, albumChecked = false).afterAlbumLookup(explicit.metadata).metadata)
+
+        // An edition its service failed to give, as Spotify's embed page failing, is asked again, here and once kept.
+        val spotify = checkNotNull(MusicLinks.linkFor("https://open.spotify.com/album/4eLPsYPBmXABThSJ821sqY"))
+        val failed = HistoryEntry(spotify, damn.copy(editionUnread = true), albumChecked = false).afterAlbumLookup(damn.copy(editionUnread = true))
+        assertEquals(false, failed.albumChecked)
+        store.add(failed.copy(albumChecked = true))
+        assertEquals(false, HistoryStore(preferences).load().first().albumChecked)
+        // Read at last, it's read, here and once kept, though it says no edition.
+        val read = failed.afterAlbumLookup(damn)
+        assertEquals(true to false, read.albumChecked to read.metadata.editionUnread)
+        store.add(read)
+        assertEquals(true, HistoryStore(preferences).load().first().albumChecked)
     }
 
     @Test
