@@ -5,7 +5,7 @@
 
 JMdict
 from: 93aaea2be9a2
-note: Crosstune'un JMdict'ten yaptığı kelime listeleri değiştirilmiştir. Okunuşlar: yalnızca JMdict’in tek şekilde, Crosstune’un ise başka okuduğu kelimeler. Kana ile yazılan kelimeler: eski yazımları tanımak için kelimeler ve arama için küçük kana içeren yaygın kelimeler. Bunlar da CC BY-SA 4.0 altındadır. Aşağıda Group'un lisansı (https://www.edrdg.org/edrdg/licence.html), CC BY-SA 4.0 lisansı ve JMdict'in belgeleri var.
+note: Crosstune'un JMdict'ten yaptığı kelime listeleri değiştirilmiştir. Yaygın alternatifler: Crosstune'un şarkıdaki sesle karşılaştırdığı kanji sözcüklerinin okunuşları. Okunuşlar: yalnızca JMdict’in tek şekilde, Crosstune’un ise başka okuduğu kelimeler. Kana ile yazılan kelimeler: eski yazımları tanımak için kelimeler ve arama için küçük kana içeren yaygın kelimeler. Bunlar da CC BY-SA 4.0 altındadır. Aşağıda Group'un lisansı (https://www.edrdg.org/edrdg/licence.html), CC BY-SA 4.0 lisansı ve JMdict'in belgeleri var.
 
 Kuromoji
 from: 962013f376a7

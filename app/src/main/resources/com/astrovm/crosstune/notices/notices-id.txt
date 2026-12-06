@@ -5,7 +5,7 @@
 
 JMdict
 from: 93aaea2be9a2
-note: Daftar kata yang dibuat Crosstune dari JMdict sudah diubah. Bacaannya: hanya kata yang dibaca JMdict dengan satu cara dan Crosstune dengan cara lain. Kata dalam kana: kata untuk mengenali ejaan lama dan kata umum dengan kana kecil untuk pencarian. Semuanya juga di bawah CC BY-SA 4.0. Di bawah ada lisensi Group (https://www.edrdg.org/edrdg/licence.html), lisensi CC BY-SA 4.0, dan dokumentasi JMdict.
+note: Daftar kata yang dibuat Crosstune dari JMdict sudah diubah. Alternatif umum: cara membaca kata berkanji yang dibandingkan Crosstune dengan nyanyian. Bacaannya: hanya kata yang dibaca JMdict dengan satu cara dan Crosstune dengan cara lain. Kata dalam kana: kata untuk mengenali ejaan lama dan kata umum dengan kana kecil untuk pencarian. Semuanya juga di bawah CC BY-SA 4.0. Di bawah ada lisensi Group (https://www.edrdg.org/edrdg/licence.html), lisensi CC BY-SA 4.0, dan dokumentasi JMdict.
 
 Kuromoji
 from: 962013f376a7
