@@ -169,6 +169,14 @@ class HeardReadingsTest {
     }
 
     @Test
+    fun onlyRubyOnThisLineCanKeepAWordOutOfTheWindow() {
+        val human = listOf(ReadingFix(0, "明日", "あした", Reader.SUNG), ReadingFix(1, "", "", Reader.SUNG))
+        val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), human, emptyList(), table)
+        assertNull(plan.inWindow(timed, 0, 20_000))
+        assertEquals(1, plan.inWindow(timed, 20_000, 40_000)?.queries?.single()?.line)
+    }
+
+    @Test
     fun onlyReadingsOfTheSameRecordingAndSheetAreKept() = runBlocking {
         val cache = LookupCache(folder.newFile("readings.json"), Dispatchers.Unconfined)
         val store = HeardReadingStore(cache)

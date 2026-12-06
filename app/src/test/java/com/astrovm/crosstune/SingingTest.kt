@@ -139,14 +139,17 @@ class SingingTest {
         composeRule.waitUntil(TIMEOUT_MS) { shadowOf(android.os.Looper.getMainLooper()).idle(); condition() }
 
     /** LRCLIB has the six lines, three seconds apart or at [times] seconds, timed for a recording [seconds] long, when it says. */
-    private fun lyricsTimedFor(seconds: Int?, times: List<Int> = lines.indices.map { it * 3 }) {
+    private fun lyricsTimedFor(seconds: Int?, times: List<Int> = lines.indices.map { it * 3 }, noSungReadings: Boolean = false) {
         val synced = lines.zip(times) { line, at -> "[%02d:%02d.00] %s".format(at / 60, at % 60, line) }.joinToString("\n")
         val duration = seconds?.let { "\"duration\":$it," }.orEmpty()
         fake.handler = { request ->
             FakeSpotify.html(
                 request,
-                if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band",$duration"syncedLyrics":"$synced"}]"""
-                else """{"title":"Demo","author_name":"Band"}"""
+                when {
+                    request.url.host == "lrclib.net" -> """[{"trackName":"Demo","artistName":"Band",$duration"syncedLyrics":"$synced"}]"""
+                    noSungReadings && request.url.host == "utaten.com" -> "<p>歌詞が見つかりませんでした</p>"
+                    else -> """{"title":"Demo","author_name":"Band"}"""
+                }
             )
         }
     }
@@ -2670,6 +2673,30 @@ class SingingTest {
         waitUntil {
             model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == Ruby("明日", "あす", Reader.HEARD)
         }
+    }
+
+    @Test
+    fun lyricsKeptBeforePlaybackCanHearAnotherReadingWhenReopened() {
+        lines = listOf("明日を待つ", "夜空の星を数える", "明るい朝が来た", "静かな川を渡る")
+        val times = listOf(3, 6, 9, 12)
+        lyricsTimedFor(seconds = 40, times = times, noSungReadings = true)
+        openLyrics()
+        waitUntil {
+            with(model().uiState) { !isLoadingLyrics && !learning.readingsUnfinished && learning.lines.isNotEmpty() }
+        }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { model().dismissLyrics() }
+        // A reopened sheet must not need the lyrics service to make its local hearing plan.
+        val asked = fake.requestedUrls.count { "lrclib.net" in it }
+        composeRule.runOnIdle { model().showLyrics() }
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        assertEquals(asked, fake.requestedUrls.count { "lrclib.net" in it })
+        singing.answer = { sungAt(times, List(times.size) { 700L }) }
+        singing.score = ReadingScorer { texts, silence ->
+            texts.map { if (silence || "あすを待つ" !in it) -35f else -10f }.toFloatArray()
+        }
+        plays(positionMs = 2_000, durationMs = 40_000)
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == Ruby("明日", "あす", Reader.HEARD) }
     }
 
     /** Hears what a test gives it. */

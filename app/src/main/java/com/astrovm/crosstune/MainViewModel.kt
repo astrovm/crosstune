@@ -3087,8 +3087,9 @@ internal class MainViewModel(
         timeSavedLines(song)
         // Whatever's switched on since, and wasn't worked out then.
         learn()
-        // Readings that lacked something then, shown as they were until they're read again.
-        if (kept.learning.readingsUnfinished) readWords(wordLines())
+        // A saved sheet holds the readings, not the plan for hearing them. Prepare it even when the dictionary and UtaTen finished.
+        val canHearReadings = heardReadings != null && kept.learning.script == Script.JAPANESE && foundLines.isNotEmpty()
+        if (kept.learning.readingsUnfinished || canHearReadings) readWords(wordLines())
         chords()
         return true
     }
@@ -5413,7 +5414,7 @@ internal class MainViewModel(
             // Read without UniDic while it may still come: read again with it, once it's here, when the words show again.
             val withoutUniDic = script == Script.JAPANESE && uniDic != null && Readings.uniDic == null
             val coming = puttingRight(script, song)
-            val shown = keeping(kept, read, coming)
+            val shown = keeping(kept, read, coming + Reader.HEARD)
             uiState = uiState.copy(learning = uiState.learning.copy(lines = shown, names = names, readingsUnfinished = withoutUniDic))
             // Lines kept with no reading, as ones once written otherwise, are read as they are now; all of them, but
             // for what was put right in them, once the dictionary's readings are all there are, as for Japanese once
