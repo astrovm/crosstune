@@ -2,6 +2,8 @@ package com.astrovm.crosstune
 
 import android.icu.text.BreakIterator
 import android.icu.util.ULocale
+import android.content.Context
+import android.graphics.Typeface
 import android.os.SystemClock
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -31,6 +33,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalLocaleList
@@ -38,6 +41,12 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.AndroidFont
+import androidx.compose.ui.text.font.FontLoadingStrategy
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.Paragraph
 import androidx.compose.ui.unit.Constraints
@@ -53,6 +62,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
@@ -529,6 +539,59 @@ class LyricsLineBreaksTest {
         // The rest of the line in the same size, and its reading in step with it.
         assertEquals(size, layoutOf(studied("夜")).layoutInput.style.fontSize)
         assertEquals(size.value * READING_SCALE, layoutOf(studied("よる")).layoutInput.style.fontSize.value, 0.01f)
+    }
+
+    @Test
+    fun aLineIsFittedAgainOnceItsFontLoads() {
+        // A font that loads once the test lets it, wider than the one drawn until then.
+        val loaded = CompletableDeferred<Unit>()
+        val loader = object : AndroidFont.TypefaceLoader {
+            override fun loadBlocking(context: Context, font: AndroidFont): Typeface = error("loaded as it's asked to be, later")
+            override suspend fun awaitLoad(context: Context, font: AndroidFont): Typeface {
+                loaded.await()
+                return Typeface.MONOSPACE
+            }
+        }
+        val late = FontFamily(object : AndroidFont(FontLoadingStrategy.Async, loader, FontVariation.Settings()) {
+            override val weight = FontWeight.Normal
+            override val style = FontStyle.Normal
+        })
+        val long = "We sail on, Moonlitwanderers tonight"
+        val state = UiState(lyricsFor = song, lyrics = long, lyricLines = listOf(LyricLine(1_000, long)))
+        compose.setContent {
+            CrosstuneTheme {
+                val type = MaterialTheme.typography
+                MaterialTheme(MaterialTheme.colorScheme, typography = type.copy(headlineSmall = type.headlineSmall.copy(fontFamily = late))) { LyricsScreen(state, ScreenActions()) }
+            }
+        }
+        compose.waitForIdle()
+        assertWhole(long)
+        val before = sizeOf(long)
+        loaded.complete(Unit)
+        compose.waitForIdle()
+        assertWhole(long)
+        assertTrue("${sizeOf(long)} after $before", sizeOf(long) < before)
+    }
+
+    @Test
+    fun aLineFittedInAnotherWindowsFontsIsFittedAgainInThese() {
+        lateinit var fitter: LineFitter
+        lateinit var other: LineFitter
+        compose.setContent {
+            CrosstuneTheme {
+                val locales = LocalLocaleList.current
+                val density = LocalDensity.current
+                val direction = LocalLayoutDirection.current
+                fitter = LineFitter(LocalFontFamilyResolver.current, locales, density, direction)
+                other = LineFitter(createFontFamilyResolver(LocalContext.current), locales, density, direction)
+            }
+        }
+        compose.waitForIdle()
+        val text = AnnotatedString("Moonlitwanderers tonight")
+        val style = TextStyle(fontSize = 22.sp, lineHeight = 28.sp)
+        fitter.fit(text, style, 300)
+        assertNotNull(fitter.fitted(text, style, 300))
+        assertNull(other.fitted(text, style, 300))
     }
 
     @Test

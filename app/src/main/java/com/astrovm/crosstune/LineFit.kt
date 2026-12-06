@@ -25,6 +25,9 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontSynthesis
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.Constraints
@@ -68,7 +71,9 @@ internal fun rememberFittingStyle(text: String, style: TextStyle): TextStyle = r
 internal fun rememberFittingStyle(text: AnnotatedString, style: TextStyle): TextStyle {
     val room = LocalLineRoom.current
     val fitter = rememberLineFitter()
-    return remember(fitter, text, style, room) { fitter.fit(text, style, room) }
+    // Read here, so a font that loads later has the line fitted again in it.
+    val typeface = fitter.typefaceOf(style)
+    return remember(fitter, text, style, room, typeface) { fitter.fit(text, style, room) }
 }
 
 /**
@@ -127,8 +132,13 @@ internal class LineFitter(private val fonts: FontFamily.Resolver, private val lo
     /** How [text] in [style] was fitted to a [room], or null where it hasn't been yet. */
     fun fitted(text: AnnotatedString, style: TextStyle, room: Int): TextStyle? = if (room == Constraints.Infinity) style else kept[keyOf(text, style, room)]
 
-    /** What a line's fit is told apart by. */
-    private fun keyOf(text: AnnotatedString, style: TextStyle, room: Int): List<Any> = listOf(text, style, room, density.density, density.fontScale, direction, locales)
+    /** What a line's fit is told apart by: what it measures, down to the fonts it's drawn in, as they are now. */
+    private fun keyOf(text: AnnotatedString, style: TextStyle, room: Int): List<Any> =
+        listOf(text, style, room, density.density, density.fontScale, direction, locales, fonts, typefaceOf(style))
+
+    /** The typeface [style] is drawn in now: until a font that loads later does, the one drawn instead. */
+    fun typefaceOf(style: TextStyle): Any =
+        fonts.resolve(style.fontFamily, style.fontWeight ?: FontWeight.Normal, style.fontStyle ?: FontStyle.Normal, style.fontSynthesis ?: FontSynthesis.All).value
 
     /** [text] in [style], or smaller, so every word is whole in a [room] in pixels. */
     fun fit(text: AnnotatedString, style: TextStyle, room: Int): TextStyle {
