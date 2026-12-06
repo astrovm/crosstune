@@ -5108,22 +5108,105 @@ class MainViewModelTest {
         assertEquals(1, playback.cameBack)
     }
 
-    @Test
-    fun aSongPausedBeforeCrosstuneComesBackStaysPaused() {
-        val playback = FakePlayback().apply { access = true }
-        // Paused in Spotify by the user just as Crosstune comes back over it, with Spotify still in front.
-        val pausedFirst = object : PlaybackSource by playback {
-            override fun comesBack() {
-                playback.playing.value = spotifyOnTheSong(playing = false, positionMs = 500)
-                playback.comesBack()
-            }
+    /**
+     * [playback], with what Spotify does [beforeReturn], by Crosstune's last look at it before it asks to come back,
+     * and [atReturn], as it asks: an app that stops once left may have stopped already by the first look after.
+     */
+    private fun aroundTheReturn(playback: FakePlayback, beforeReturn: () -> Unit = {}, atReturn: () -> Unit = {}) = object : PlaybackSource by playback {
+        private var looked = false
+
+        override fun matching(song: MusicMetadata): List<PlaybackMatch> {
+            if (!looked) beforeReturn()
+            looked = true
+            return playback.matching(song)
         }
-        playTappedInSpotify(playback, pausedFirst)
-        playback.playing.value = spotifyOnTheSong()
-        until("came back") { playback.cameBack == 1 }
+
+        override fun comesBack() {
+            atReturn()
+            playback.comesBack()
+        }
+    }
+
+    /** **Play** tapped on a Spotify song, seen playing there, and Crosstune back over it, with [playback] around the return. */
+    private fun cameBackOverSpotify(fakePlayback: FakePlayback, playback: PlaybackSource) {
+        playTappedInSpotify(fakePlayback, playback)
+        fakePlayback.playing.value = spotifyOnTheSong()
+        until("came back") { fakePlayback.cameBack == 1 }
+    }
+
+    @Test
+    fun aSongPausedBeforeCrosstuneAsksToComeBackStaysPaused() {
+        val playback = FakePlayback().apply { access = true }
+        // Paused by the user with Spotify still in front, by the last look before Crosstune asks to come back.
+        cameBackOverSpotify(playback, aroundTheReturn(playback, beforeReturn = { playback.playing.value = spotifyOnTheSong(playing = false, positionMs = 500) }))
         pass(START_MS)
         // Not stopped by Crosstune coming back over it, so not played again.
         assertTrue(playback.plays.isEmpty())
+    }
+
+    @Test
+    fun anAppAlreadyStoppedByTheFirstLookAfterTheReturnPlaysAgain() {
+        val playback = FakePlayback().apply { access = true }
+        // Playing at the last look before, then stopped as Crosstune came over it, as YouTube Music without Premium does.
+        cameBackOverSpotify(playback, aroundTheReturn(playback, atReturn = { playback.playing.value = spotifyOnTheSong(playing = false, positionMs = 200) }))
+        until("played again") { playback.plays.isNotEmpty() }
+        assertEquals(listOf(true), playback.plays)
+    }
+
+    @Test
+    fun aSongStillLoadingByTheFirstLookAfterTheReturnThatThenStopsPlaysAgain() {
+        val playback = FakePlayback().apply { access = true }
+        // Loading for a moment as Crosstune came over it, which reads as not playing; then on, then stopped once left.
+        cameBackOverSpotify(playback, aroundTheReturn(playback, atReturn = { playback.playing.value = spotifyOnTheSong(playing = false, positionMs = 200) }))
+        playback.playing.value = spotifyOnTheSong(positionMs = 300)
+        playback.playing.value = spotifyOnTheSong(playing = false, positionMs = 400)
+        pass(START_MS)
+        assertTrue(true in playback.plays)
+    }
+
+    @Test
+    fun anAdAtTheLastLookBeforeTheReturnIsntAPause() {
+        val playback = FakePlayback().apply { access = true }
+        // On an ad under the song's name as Crosstune asks to come back: no pause of the user's, so the song's stop is watched.
+        val ad = spotifyOnTheSong(playing = false).copy(ad = true)
+        cameBackOverSpotify(playback, aroundTheReturn(playback, beforeReturn = { playback.playing.value = ad }))
+        playback.playing.value = spotifyOnTheSong(positionMs = 300)
+        playback.playing.value = spotifyOnTheSong(playing = false, positionMs = 400)
+        until("played again") { playback.plays.isNotEmpty() }
+        assertEquals(listOf(true), playback.plays)
+    }
+
+    @Test
+    fun anotherAppPausedOnTheSongAtTheLastLookIsntTheAppsPause() {
+        val playback = FakePlayback().apply { access = true }
+        // Spotify has let go of the song at the last look, while another app has it paused: neither is Spotify's pause.
+        val youTubeMusic = MusicService.YOUTUBE_MUSIC.packageName
+        playback.appPlaying[youTubeMusic] = MutableStateFlow(Following(PlaybackClock(9_000, SystemClock.elapsedRealtime(), playing = false), "YouTube Music", canSeek = true, appPackage = youTubeMusic))
+        cameBackOverSpotify(playback, aroundTheReturn(playback, beforeReturn = { playback.playing.value = null }))
+        playback.playing.value = spotifyOnTheSong(positionMs = 300)
+        playback.playing.value = spotifyOnTheSong(playing = false, positionMs = 400)
+        until("played again") { playback.plays.isNotEmpty() }
+        assertEquals(listOf(true), playback.plays)
+    }
+
+    @Test
+    fun anAdMarkedAfterTheSongPlayedIsntTakenForAStop() {
+        val playback = FakePlayback().apply { access = true }
+        cameBackOverSpotify(playback, playback)
+        // On to an ad under the song's name, which YouTube Music plays as if it were the song: it plays on, if not the song.
+        playback.playing.value = spotifyOnTheSong(playing = false).copy(ad = true)
+        pass(START_MS)
+        assertTrue(playback.plays.isEmpty())
+    }
+
+    @Test
+    fun aSongLetGoOfAfterItPlayedPlaysAgain() {
+        val playback = FakePlayback().apply { access = true }
+        cameBackOverSpotify(playback, playback)
+        // Left, YouTube without Premium stops altogether, with nothing paused to follow.
+        playback.playing.value = null
+        until("played again") { playback.plays.isNotEmpty() }
+        assertEquals(listOf(true), playback.plays)
     }
 
     @Test

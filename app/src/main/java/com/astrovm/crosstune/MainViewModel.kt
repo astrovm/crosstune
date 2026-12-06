@@ -41,7 +41,6 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -2202,10 +2201,10 @@ internal class MainViewModel(
         if (asked && (source == null || playsAsAsked(source, song, app, link, exact))) return true
         val back = source?.takeIf { exact && app != null && openWatched(it, song, app, link) } ?: return false.also { closePlayer() }
         val (seen, busy) = seenPlayingOrBusy(back, song, app, link)
-        if (!busy) return true.also { leftOrNot(back, seen, song, list) }
+        if (!busy) return true.also { leftOrNot(back, seen, song, app, list) }
         // Still on something else, as the ads YouTube without Premium plays first, it's left there, or covered, until the
         // song's on: left during an ad, it might stop, and that's no song to see stop and bring it back for.
-        viewModelScope.launchKept({ adJob = it }) { leftOrNot(back, seenPlaying(back, song, app, link, mustPlay = true, withinMs = ADS_MS), song, list) }
+        viewModelScope.launchKept({ adJob = it }) { leftOrNot(back, seenPlaying(back, song, app, link, mustPlay = true, withinMs = ADS_MS), song, app, list) }
         return true
     }
 
@@ -2216,7 +2215,7 @@ internal class MainViewModel(
      * Left once it plays [song], not once it shows it: YouTube Music, left before it starts, never does. Never [seen]
      * playing, as Apple Music signed out, it stays in front, where it says why, and the player and a [list] to play on go.
      */
-    private fun leftOrNot(back: PlaybackSource, seen: Seen?, song: MusicMetadata, list: Boolean) {
+    private fun leftOrNot(back: PlaybackSource, seen: Seen?, song: MusicMetadata, app: String?, list: Boolean) {
         if (seen == null) {
             // Out from under the cover, which would hide why.
             uncover()
@@ -2224,8 +2223,17 @@ internal class MainViewModel(
             if (list) playQueue?.stop()
             return
         }
+        // Paused in [app] by the last look before Crosstune asks to come back, the user paused it there, with the app
+        // still in front. Looked at once Crosstune asked, an app that stops once left may have stopped already.
+        val paused = pausedIn(back, song, app)
         back.comesBack()
-        watchLeft(song)
+        if (!paused) watchLeft(song)
+    }
+
+    /** Whether [app] has [song] paused, not under an ad, in each of its sessions that has it, now. */
+    private fun pausedIn(source: PlaybackSource, song: MusicMetadata, app: String?): Boolean {
+        val there = source.matching(song).mapNotNull { match -> match.following?.takeIf { sameApp(app, match.app, interception::isInstalled) } }
+        return there.isNotEmpty() && there.none { it.clock.playing || it.ad }
     }
 
     /** Whether [app], asked for [song], was seen to play it. Someone else's song it stopped when there's no [exact] link to take over. */
@@ -2308,9 +2316,8 @@ internal class MainViewModel(
     /**
      * An app that stops, or lets go of the song, as soon as Crosstune comes back over it only plays in front, as YouTube and YouTube Music without Premium,
      * which Crosstune can't learn by asking it from behind when it isn't running: asked to play on, it's brought back
-     * there, covered. Paused from Crosstune meanwhile, it's left paused. Already paused as Crosstune comes back, it was
-     * the user, with the app still in front, so it's left paused too. A pause the user makes just after looks the same
-     * as the app's own stop, as a media session gives no reason for one, so that one is played again.
+     * there, covered. Paused from Crosstune meanwhile, it's left paused. A pause the user makes in the app just after
+     * looks the same as the app's own stop, as a media session gives no reason for one, so that one is played again.
      */
     private fun watchLeft(song: MusicMetadata) {
         leftJob?.cancel()
@@ -2318,10 +2325,7 @@ internal class MainViewModel(
         if (uiState.coveringApp) return
         viewModelScope.launchKept({ leftJob = it }) {
             // Stopped, or let go of altogether, as YouTube does, and not waiting under an ad, which YouTube Music plays on as if it were the song.
-            // Only once seen playing: stopped at the first look, as Crosstune comes back, the user stopped it.
-            val stopped = withTimeoutOrNull(START_MS) {
-                source.follow(song).dropWhile { it == null }.map { it == null || !it.clock.playing && !it.ad }.withIndex().first { it.value }.index > 0
-            }
+            val stopped = withTimeoutOrNull(START_MS) { source.follow(song).dropWhile { it == null }.first { it == null || !it.clock.playing && !it.ad }; true }
             if (stopped == true) source.playPause(song, true)
         }
     }
