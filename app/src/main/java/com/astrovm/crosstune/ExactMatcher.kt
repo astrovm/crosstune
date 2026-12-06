@@ -319,11 +319,13 @@ internal class ExactMatcher(
     /**
      * An album's explicit and clean editions go by one name, and TIDAL finds each apart, so each is remembered apart there.
      * Always said for a TIDAL album, even when the link doesn't say, so what was found before editions counted is looked for again.
-     * Elsewhere an album's edition isn't looked at, so it isn't remembered apart.
+     * So are its kind of release and how many songs it has, when it says, as an album and its single of one name are found
+     * apart, see [tidalCandidates]. Elsewhere an album's edition isn't looked at, so it isn't remembered apart.
      */
     private fun tidalAlbumEdition(target: String, metadata: MusicMetadata): List<String> =
         if (target == MusicService.TIDAL.name && metadata.type == ItemType.ALBUM) {
-            listOf("edition", metadata.explicit.toString(), metadata.upc.orEmpty())
+            listOf("edition", metadata.explicit.toString(), metadata.upc.orEmpty()) +
+                listOfNotNull(metadata.releaseType?.let { "kind=$it" }, songCount(metadata)?.let { "songs=$it" })
         } else {
             emptyList()
         }
@@ -784,11 +786,14 @@ internal class ExactMatcher(
      * which, see [editionFirst]. A single of the album's title with as many songs isn't the album.
      */
     private fun tidalCandidates(albums: List<JSONObject>, metadata: MusicMetadata): List<JSONObject> {
-        val songs = metadata.trackCount ?: metadata.tracks.size.takeIf { it > 0 }
+        val songs = songCount(metadata)
         val kind = metadata.releaseType ?: "album"
         val nearest = if (songs == null) albums else albums.sortedWith(compareBy({ it.optString("record_type") != kind }, { abs(it.optInt("nb_tracks") - songs) }))
         return editionFirst(nearest, metadata.explicit).take(TIDAL_CODES)
     }
+
+    /** How many songs the link's album has, when its service says or lists them. */
+    private fun songCount(metadata: MusicMetadata): Int? = metadata.trackCount ?: metadata.tracks.size.takeIf { it > 0 }
 
     /** TIDAL's album under the barcode [upc] that's the album by its name and artist: of the link's edition first, then the most played. */
     private suspend fun albumOnTidal(metadata: MusicMetadata, upc: String): JSONObject? =

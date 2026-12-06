@@ -398,6 +398,35 @@ class AlbumEditionTest {
         assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/2"), onTidal(album.copy(releaseType = "ep")))
     }
 
+    /** Deezer lists [albums], each on TIDAL under its own id as its barcode. */
+    private fun eachOnTidal(vararg albums: String) {
+        fake.handler = { request ->
+            val url = request.url
+            FakeSpotify.html(request, when {
+                url.encodedPath == "/search/album" -> deezerAlbums(*albums)
+                url.encodedPath.startsWith("/album/") -> """{"upc":"${url.encodedPath.removePrefix("/album/")}"}"""
+                else -> tidalAlbums("""{"id":${url.queryParameter("upc")}}""")
+            })
+        }
+    }
+
+    @Test
+    fun anAlbumOnTidalIsRememberedApartByItsKindOfReleaseAndSongCount() {
+        // Made up: links alike but for their kind of release or how many songs they have, as an Apple album and its single
+        // of one name are. Deezer lists a 14-song album, a 1-song single and a 35-song album of the name.
+        eachOnTidal("""{"id":1}""", """{"id":2,"record_type":"single","nb_tracks":1}""", """{"id":3,"nb_tracks":35}""")
+        val matcher = ExactMatcher(fake.client(), "US", cache = LookupCache(folder.newFile(), Dispatchers.Unconfined))
+        val album = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM, releaseType = "album")
+        fun onTidal(album: MusicMetadata) = runBlocking { matcher.lookFor(MusicService.TIDAL, album) }
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(album.copy(trackCount = 14)))
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/3"), onTidal(album.copy(trackCount = 35)))
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/2"), onTidal(album.copy(trackCount = 1, releaseType = "single")))
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(album.copy(trackCount = 1)))
+        // How many songs is counted from its songs too, when the link doesn't say.
+        val songs = List(35) { MusicMetadata("Song $it", "Kendrick Lamar") }
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/3"), onTidal(album.copy(tracks = songs)))
+    }
+
     @Test
     fun onlyTidalRemembersAnAlbumsEditionsApart() {
         val cache = LookupCache(folder.newFile(), Dispatchers.Unconfined)
