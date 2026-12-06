@@ -4635,6 +4635,23 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aCopyByAcDcUnderOneCodeRulesOutACopyByDcUnderAnother() {
+        // Deezer gives two codes for the song; TIDAL has the "AC/DC"'s copy under the first, and a more played "DC"'s under the second.
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                when (request.url.queryParameter("isrc")) {
+                    null -> """{"data":[{"title":"Back In Black","artist":{"name":"AC/DC"},"isrc":"AU0000000001","duration":255},
+                        {"title":"Back In Black","artist":{"name":"AC/DC"},"isrc":"AU0000000002","duration":255}]}"""
+                    "AU0000000001" -> """{"items":[{"id":2,"title":"Back In Black","artists":[{"name":"AC/DC"}],"duration":255,"popularity":10}]}"""
+                    else -> """{"items":[{"id":1,"title":"Back In Black","artists":[{"name":"DC"}],"duration":255,"popularity":90}]}"""
+                }
+            )
+        }
+        assertEquals("https://tidal.com/browse/track/2", find(MusicService.TIDAL, backInBlack))
+    }
+
+    @Test
     fun aCreditHoldingTheWholeNameIsReadAsTheRuleIsSwitchedOn() {
         // A row by "AC/DC" switches the rule on for a link credited "ÁC/DC", as the matcher folds accents, case and spaces:
         // so a row by "AC/DC & Guest", or by "AC / DC & Guest" for "AC/DC", holds all of it, and the first opens, as on main.

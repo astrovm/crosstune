@@ -701,7 +701,10 @@ internal class ExactMatcher(
         val named = deezerByName(metadata)
         val codes = asLongFirst(metadata, named, ::durationMs).mapNotNull { it.code("isrc") }.distinct()
         val answers = copiesUnder(codes.take(TIDAL_CODES), lastCall) { isrc -> copiesOnTidal(metadata, isrc) }
-        val copies = answers.flatMap { it.getOrNull().orEmpty() }
+        // A copy by all of the credit under one code rules out one by a part of it under another.
+        val copies = byWholeCredit(metadata, answers.flatMap { it.getOrNull().orEmpty() }, lengthMs = ::durationMs) {
+            ServiceApis.tidalTrack(it)?.artist.orEmpty()
+        }
         // None found after one failed is no answer, not "not there", as the one that failed may have been it.
         if (copies.isEmpty()) answers.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
         return asLongAs(metadata, mostPlayed(copies), ::durationMs)?.let { "https://tidal.com/browse/track/${it.optLong("id")}" }
@@ -735,8 +738,7 @@ internal class ExactMatcher(
 
     /** TIDAL's copies of the recording [isrc] that are the song by its name and artist. */
     private suspend fun copiesOnTidal(metadata: MusicMetadata, isrc: String): List<JSONObject> =
-        byWholeCredit(metadata, apis.tidalTracksByIsrc(isrc).filter { item -> ServiceApis.tidalTrack(item)?.let { matches(metadata, it.title, it.artist) } == true },
-            lengthMs = ::durationMs) { ServiceApis.tidalTrack(it)?.artist.orEmpty() }
+        apis.tidalTracksByIsrc(isrc).filter { item -> ServiceApis.tidalTrack(item)?.let { matches(metadata, it.title, it.artist) } == true }
 
     /** Deezer's songs or albums by [metadata]'s name and artist, as [byWholeCredit] has them. */
     private suspend fun deezerByName(metadata: MusicMetadata): List<JSONObject> {
