@@ -208,7 +208,45 @@ class TitlesAgainstMainTest {
                 val flat = if (nested(it.title, "([【")) it.variant("${TitleFuzz.FLAT}([【")?.whole("coverOf") else null
                 TitleFuzz.depth(it.title, "([【") >= 0 && listOf(it.main(), flat).any { main -> main != null && it.here() == byToABracket(main) }
             },
+            // "Band（feat. X）" is "Band", as main read "Band (feat. X)": a guest opened by a wide bracket, or marked in wide
+            // letters, is cut as the plain one is (Issue #1471). Main's reading with that one guest taken out.
+            // Where more than that guest changed, the reading is the plain title's, which reads as on main, with the wide
+            // brackets and markers written plain on both sides.
+            Better("a guest marked in wide letters is cut", setOf("featuring")) { reading ->
+                WIDE_GUEST.containsMatchIn(reading.title) &&
+                    (wideGuestCut(reading.main(), reading.here()) || reading.here()?.let(::plain) == SongNames.withoutFeaturing(plain(reading.title)))
+            },
         )
+
+        /**
+         * [text] with the wide letters of a guest marker written plain, and each wide bracket that opens a guest, with the
+         * one that closes it. Other wide brackets stay, as main read them: no bracket.
+         */
+        private fun plain(text: String): String {
+            val letters = text.map { WIDE_LETTERS[it] ?: it }.toCharArray()
+            val opened = ArrayDeque<Boolean>()
+            for (at in letters.indices) {
+                val letter = letters[at]
+                if (letter in "（［") opened.addLast(GUEST_AFTER.matchesAt(String(letters), at + 1)).also { if (opened.last()) letters[at] = WIDE_BRACKETS.getValue(letter) }
+                if (letter in "）］" && opened.removeLastOrNull() == true) letters[at] = WIDE_BRACKETS.getValue(letter)
+            }
+            return String(letters)
+        }
+
+        private val WIDE_LETTERS = "ｆｅａｔｕｒｉｎｇＦＥＡＴＵＲＩＮＧ．".zip("featuringFEATURING.").toMap()
+        private val WIDE_BRACKETS = "（）［］".zip("()[]").toMap()
+        private val GUEST_AFTER = Regex("""\s*(?:feat|ft|featuring)\b""", RegexOption.IGNORE_CASE)
+
+        /** A guest opened by a wide bracket, "（feat", or a marker in wide letters, "ｆｅａｔ" or "ｆｔ". */
+        private val WIDE_GUEST = Regex("""[（［]\s*(?:feat|ft|featuring)\b|[ｆＦ](?:[ｅＥ][ａＡ][ｔＴ]|[ｔＴ])""", RegexOption.IGNORE_CASE)
+
+        /** Whether [here] is [main] with one piece taken out, which holds a [WIDE_GUEST]. */
+        private fun wideGuestCut(main: String?, here: String?): Boolean {
+            if (main == null || here == null || here.length >= main.length) return false
+            val before = main.commonPrefixWith(here).length
+            val after = minOf(main.commonSuffixWith(here).length, here.length - before)
+            return main.take(before) + main.takeLast(after) == here && WIDE_GUEST.containsMatchIn(main.substring(before, main.length - after))
+        }
 
         private val EMPTY_PLAYER_FIELD = phoneRegex("""(?:\s+[-–—])+\s*$""")
 
