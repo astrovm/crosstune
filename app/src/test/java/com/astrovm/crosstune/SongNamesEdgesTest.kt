@@ -332,6 +332,21 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    fun aNameKnownWholeIsOneNameWhereACreditHoldsIt() {
+        // Issue #1474: once "AC/DC" is known as one band, a credit holding it reads it whole, whatever its case.
+        assertEquals(setOf("acdc"), SongNames.artists("AC/DC", "AC/DC"))
+        assertEquals(setOf("acdc", "guest", "acdcguest"), SongNames.artists("ac/dc & Guest", "AC/DC"))
+        assertEquals(setOf("dc"), SongNames.artists("DC", "AC/DC"))
+        assertEquals(setOf("acdc", "acdcacdc"), SongNames.artists("AC/DC, AC/DC", "AC/DC"))
+        // A name it holds that a conjunction joins is whole too; other names are split as ever.
+        assertEquals(setOf("zionylennox", "q", "zionylennoxq"), SongNames.artists("Zion y Lennox & Q", "Zion y Lennox"))
+        assertEquals(setOf("simon", "garfunkel", "simongarfunkel"), SongNames.artists("Simon & Garfunkel", "Other"))
+        assertEquals(SongNames.artists("A & B"), SongNames.artists("A & B", null))
+        assertEquals(SongNames.artists("A & B"), SongNames.artists("A & B", " "))
+        assertEquals("acdc", SongNames.wholeArtist("The AC/DC"))
+    }
+
+    @Test
     fun aCreditsGuestIsCutAfterANumberToo() {
         assertEquals("Fake Band 9", SongNames.withoutGuests("Fake Band 9 feat. Corvo"))
         assertEquals("Fake Band 9", SongNames.withoutGuests("Fake Band 9 ft. Corvo"))

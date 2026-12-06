@@ -330,6 +330,31 @@ internal object SongNames {
         (artistNames(credit).flatMap { it.split(conjunction) } + credit)
             .map { name -> normalize(name.replace(leadingArticle, "")) }.filter { it.isNotEmpty() }.toSet()
 
+    /**
+     * As [artists], but [whole], where [credit] holds it, is one name, separators and all: "AC/DC & Guest" is an "AC/DC"
+     * and a "Guest", not an "AC" and a "DC", once a service is known to credit "AC/DC" whole (Issue #1474). Where it
+     * holds none of it, or there's none, it's as [artists].
+     */
+    fun artists(credit: String, whole: String?): Set<String> {
+        val name = whole?.trim().orEmpty()
+        val spans = if (name.isEmpty()) emptyList() else spansOf(credit, name)
+        if (spans.isEmpty()) return artists(credit)
+        val cuts = artistSeparator.matchesIn(credit).map { it.range }.filterNot { cut -> spans.any { cut.first >= it.first && cut.last <= it.last } }.toList()
+        val starts = listOf(0) + cuts.map { it.last + 1 }
+        val names = starts.mapIndexed { index, start -> credit.substring(start, cuts.getOrNull(index)?.first ?: credit.length).trim() }
+        return (names.flatMap { if (it.equals(name, ignoreCase = true)) listOf(it) else it.split(conjunction) } + credit)
+            .map(::artistName).filter { it.isNotEmpty() }.toSet()
+    }
+
+    /** Each place [credit] holds [name], whatever its case. */
+    private fun spansOf(credit: String, name: String): List<IntRange> =
+        generateSequence(credit.indexOf(name, ignoreCase = true).takeIf { it >= 0 }) { at ->
+            credit.indexOf(name, at + name.length, ignoreCase = true).takeIf { it >= 0 }
+        }.map { it until it + name.length }.toList()
+
+    /** All of [credit] as one name, as [artists] reads the whole credit. */
+    fun wholeArtist(credit: String): String = artistName(credit)
+
     /** Each name in a credit, split on the separators services use between them. */
     fun artistNames(credit: String): List<String> =
         credit.split(artistSeparator).map { it.trim() }.filter { it.isNotEmpty() }
