@@ -416,9 +416,15 @@ class MainActivity : ComponentActivity() {
         @VisibleForTesting
         internal var lyricsMatchingDispatcher: CoroutineDispatcher? = null
 
+        /** The apps that refused repeating the song, one for every playback source while Crosstune runs. */
+        private val repeatOneRefusals = RepeatOneRefusals()
+
+        /** A playback source of the phone's media sessions, sharing what's learned of them with the others. */
+        internal val sessionPlayback: (Context) -> PlaybackSource = { MediaSessionPlayback(it, repeatOneRefusals = repeatOneRefusals) }
+
         /** What music apps are playing, which a song's timed words follow. */
         @VisibleForTesting
-        internal var playbackFactory: (Context) -> PlaybackSource = ::MediaSessionPlayback
+        internal var playbackFactory: (Context) -> PlaybackSource = sessionPlayback
 
         /** The small YouTube player a card's line plays in when its music app can't move to the line. */
         @VisibleForTesting

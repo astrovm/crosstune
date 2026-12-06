@@ -15,6 +15,23 @@ import androidx.media3.session.MediaController as Media3Controller
 /** How a music app repeats: not at all, its whole list, or the one song. */
 internal enum class Repeat { OFF, ALL, ONE }
 
+/**
+ * The apps that answered being told to repeat the one song with an error, as Spotify's free plan does (Issue #1453), by
+ * package, so none is told to again while Crosstune runs. One for every playback source, so what one learns all know.
+ * Kept in memory only: an app that erred for another reason, or whose plan changed, is asked again after a restart.
+ */
+internal class RepeatOneRefusals {
+    private val refusing: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Whether [app] refused it. */
+    fun refuses(app: String) = app in refusing
+
+    /** [app] refused it. */
+    fun refused(app: String) {
+        refusing += app
+    }
+}
+
 /** A music app's shuffle and repeat, which Android's media sessions have no word for. */
 internal interface AppModes {
     /** Whether [app] shuffles; null when it doesn't say, or can't be told to. */
@@ -29,8 +46,12 @@ internal interface AppModes {
     /** Has [app] repeat [how]. */
     fun repeat(app: MediaController, how: Repeat)
 
-    /** Calls [changed], on [handler], whenever [app] shuffles or repeats otherwise; what it gives back stops that. */
-    fun watch(app: MediaController, handler: Handler, changed: () -> Unit): () -> Unit
+    /**
+     * Calls [changed], on [handler], whenever [app] shuffles or repeats otherwise, with how its session last said it
+     * repeats: said even while it says it can't be told to, as Spotify's free plan, whose error offers nothing
+     * (Issue #1453). Media3 says a way it was told at once, before the app took it. What it gives back stops that.
+     */
+    fun watch(app: MediaController, handler: Handler, changed: (Repeat?) -> Unit): () -> Unit
 }
 
 /**
@@ -64,9 +85,9 @@ internal class SessionModes(private val context: Context) : AppModes {
         }
     }
 
-    override fun watch(app: MediaController, handler: Handler, changed: () -> Unit): () -> Unit {
-        val watcher = { handler.post(changed); Unit }
+    override fun watch(app: MediaController, handler: Handler, changed: (Repeat?) -> Unit): () -> Unit {
         val watched = of(app)
+        val watcher = { handler.post { changed(watched.repeats) }; Unit }
         watched.watchers += watcher
         return { watched.watchers -= watcher }
     }

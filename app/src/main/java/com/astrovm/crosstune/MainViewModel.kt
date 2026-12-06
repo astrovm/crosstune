@@ -2499,6 +2499,7 @@ internal class MainViewModel(
         playerJob?.cancel()
         playerJob = null
         peekJob?.cancel()
+        playback?.playerClosed()
         uiState = uiState.copy(player = null)
     }
 

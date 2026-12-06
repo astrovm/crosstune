@@ -1969,6 +1969,10 @@ class MainViewModelTest {
         assertEquals(List<Int?>(5) { 41 }, playback.controlledSessions)
         assertEquals(listOf<Int?>(41), playback.queuedSessions)
         assertEquals(listOf<Int?>(41), playback.controlSeekSessions)
+        // Closed, what it asked is no longer watched for the app's answer.
+        assertEquals(0, playback.playersClosed)
+        model.closePlayer()
+        assertEquals(1, playback.playersClosed)
     }
 
     @Test
