@@ -6,7 +6,7 @@ import java.util.Arrays;
 public class NativeWhisper {
     private native long nativeOpen(String model);
     private native byte[] nativeWords(long instance, float[] samples, String language, int threads);
-    private native float[] nativeScores(long instance, String[] lines, boolean silence, int threads);
+    private native float[] nativeScores(long instance, byte[][] lines, boolean silence, int threads);
     private native void nativeClose(long instance);
 
     public static void main(String[] args) {
@@ -19,7 +19,8 @@ public class NativeWhisper {
                 float[] samples = new float[20 * 16000];
                 samples[0] = 1;
                 bridge.nativeWords(instance, samples, "ja", 1);
-                String[] lines = {"あす", "あした", ""};
+                byte[][] lines = Arrays.stream(new String[]{"あす😀", "あした", ""})
+                    .map(line -> line.getBytes(StandardCharsets.UTF_8)).toArray(byte[][]::new);
                 float[] heard = bridge.nativeScores(instance, lines, false, 1);
                 float[] silence = bridge.nativeScores(instance, lines, true, 1);
                 if (heard.length != lines.length || silence.length != lines.length

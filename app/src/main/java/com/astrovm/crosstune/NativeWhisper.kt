@@ -12,7 +12,7 @@ internal class NativeWhisper private constructor(private var handle: Long) : Wor
 
     override fun score(lines: List<String>, silence: Boolean): FloatArray? {
         val start = SystemClock.elapsedRealtime()
-        val scores = nativeScores(handle, lines.toTypedArray(), silence, THREADS)
+        val scores = nativeScores(handle, lines.map { it.encodeToByteArray() }.toTypedArray(), silence, THREADS)
         if (Log.isLoggable(READING_LOG, Log.DEBUG)) {
             Log.d(READING_LOG, "${lines.size} candidates, silence $silence, ${SystemClock.elapsedRealtime() - start} ms, $THREADS threads")
         }
@@ -25,7 +25,7 @@ internal class NativeWhisper private constructor(private var handle: Long) : Wor
     }
 
     private external fun nativeWords(instance: Long, samples: FloatArray, language: String?, threads: Int): ByteArray?
-    private external fun nativeScores(instance: Long, lines: Array<String>, silence: Boolean, threads: Int): FloatArray?
+    private external fun nativeScores(instance: Long, lines: Array<ByteArray>, silence: Boolean, threads: Int): FloatArray?
     private external fun nativeClose(instance: Long)
 
     companion object {

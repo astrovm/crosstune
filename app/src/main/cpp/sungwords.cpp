@@ -114,16 +114,19 @@ JNIEXPORT jfloatArray JNICALL Java_com_astrovm_crosstune_NativeWhisper_nativeSco
     std::vector<float> scores;
     scores.reserve(count);
     for (jsize i = 0; i < count; ++i) {
-        auto line = static_cast<jstring>(env->GetObjectArrayElement(lines, i));
+        auto line = static_cast<jbyteArray>(env->GetObjectArrayElement(lines, i));
         if (line == nullptr) return nullptr;
-        const char* text = env->GetStringUTFChars(line, nullptr);
-        if (text == nullptr) return nullptr;
-        scores.push_back(sung::score(ctx, text, threads));
-        env->ReleaseStringUTFChars(line, text);
+        const auto length = env->GetArrayLength(line);
+        // Java's modified UTF-8 changes supplementary characters. Whisper
+        // tokenizes the same UTF-8 bytes as a line from a file on the host.
+        std::vector<char> text(static_cast<size_t>(length) + 1, '\0');
+        if (length > 0) env->GetByteArrayRegion(line, 0, length, reinterpret_cast<jbyte*>(text.data()));
+        if (env->ExceptionCheck()) return nullptr;
+        scores.push_back(sung::score(ctx, text.data(), threads));
         env->DeleteLocalRef(line);
     }
     auto result = env->NewFloatArray(count);
-    if (result != nullptr) env->SetFloatArrayRegion(result, 0, count, scores.data());
+    if (result != nullptr && count > 0) env->SetFloatArrayRegion(result, 0, count, scores.data());
     return result;
 }
 

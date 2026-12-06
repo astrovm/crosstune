@@ -5443,7 +5443,8 @@ internal class MainViewModel(
 
     /** Publish only for the sheet that asked and still shows. The file holds readings, not model scores or sound. */
     private suspend fun keepHeardReadings(sheet: HeardReadingSheet?, scores: ReadingScores?) {
-        if (sheet == null || scores == null || sheet !== heardReadingSheet || !uiState.learning.reads || !shown(sheet.song) || wordLines() != sheet.lines) return
+        if (sheet == null || scores == null || sheet !== heardReadingSheet) return
+        if (!uiState.learning.reads || !shown(sheet.song) || wordLines() != sheet.lines) return
         val answers = sheet.plan.heard(scores)
         if (answers == sheet.fixes) return
         sheet.fixes = answers
@@ -5453,14 +5454,18 @@ internal class MainViewModel(
     }
 
     /** Only the displayed copy takes the heard readings. UtaTen and ChatGPT still get the dictionary's. */
-    private suspend fun readWithHearing(song: MusicMetadata, lines: List<String>, base: List<LineReading>, human: List<ReadingFix>): List<LineReading> {
-        val store = heardReadings ?: return base
-        val existing = heardReadingSheet?.takeIf { sameSong(it.song, song) && it.lines == lines && it.human == human }
-        val fixes = existing?.fixes ?: store.load(song, lines)
-        if (!shown(song) || wordLines() != lines) return base
-        val sheet = (existing ?: HeardReadingSheet(song, lines, human, base, fixes)).also { it.base = base }
-        heardReadingSheet = sheet
-        return sheet.shown()
+    private suspend fun showReadingSource(song: MusicMetadata, lines: List<String>, base: List<LineReading>, human: List<ReadingFix>): Boolean {
+        if (!shown(song) || wordLines() != lines) return false
+        val displayed = heardReadings?.let { store ->
+            val existing = heardReadingSheet?.takeIf { sameSong(it.song, song) && it.lines == lines && it.human == human }
+            val fixes = existing?.fixes ?: store.load(song, lines)
+            if (!shown(song) || wordLines() != lines) return false
+            val sheet = (existing ?: HeardReadingSheet(song, lines, human, base, fixes)).also { it.base = base }
+            heardReadingSheet = sheet
+            sheet.shown()
+        } ?: base
+        uiState = uiState.copy(learning = uiState.learning.copy(lines = displayed))
+        return true
     }
 
     /**
@@ -5476,27 +5481,18 @@ internal class MainViewModel(
         val sung = sungReadingsOf(song, lines, read)
         if (sung == null && sungReadings != null) unfinished()
         if (sung != null) {
-            // Words timed better meanwhile from another copy, which may write them otherwise.
-            if (wordLines() != lines) return
             waiting -= Reader.SUNG
             read = Readings.corrected(read, sung)
-            val displayed = readWithHearing(song, lines, keeping(kept, read, waiting), sung)
-            if (!shown(song) || wordLines() != lines) return
-            uiState = uiState.copy(learning = uiState.learning.copy(lines = displayed))
+            if (!showReadingSource(song, lines, keeping(kept, read, waiting), sung)) return
             // With none from UtaTen, and no ChatGPT to put them right, the dictionary's are all there are.
             if (sung.isNotEmpty() || Reader.CHATGPT !in waiting) rereadSavedLines(song)
-        } else if (heardReadings != null) {
-            val displayed = readWithHearing(song, lines, keeping(kept, read, waiting), emptyList())
-            if (!shown(song) || wordLines() != lines) return
-            uiState = uiState.copy(learning = uiState.learning.copy(lines = displayed))
+        } else if (heardReadings != null && !showReadingSource(song, lines, keeping(kept, read, waiting), emptyList())) {
+            return
         }
         // Signed in, ChatGPT puts right the readings the dictionary gets wrong in this song.
         if (Reader.CHATGPT !in waiting) return
         val checked = tutor?.checkReadings(song, lines, read) ?: return unfinished()
-        if (wordLines() == lines) {
-            val displayed = readWithHearing(song, lines, keeping(kept, checked, waiting - Reader.CHATGPT), sung.orEmpty())
-            if (!shown(song) || wordLines() != lines) return
-            uiState = uiState.copy(learning = uiState.learning.copy(lines = displayed))
+        if (showReadingSource(song, lines, keeping(kept, checked, waiting - Reader.CHATGPT), sung.orEmpty())) {
             rereadSavedLines(song)
         }
     }

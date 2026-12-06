@@ -50,7 +50,7 @@ int whisper_token_count(whisper_context*, const char* text) { return std::strlen
 int whisper_tokenize(whisper_context*, const char* text, whisper_token* tokens, int n) {
     if (n != 2) return -2;
     tokens[0] = 0;
-    tokens[1] = std::strcmp(text, "あす") == 0 ? 1 : 2;
+    tokens[1] = std::strcmp(text, "あす😀") == 0 ? 1 : 2;
     return n;
 }
 int crosstune_whisper_decode_line(whisper_context* ctx, const whisper_token* tokens, int n, int) {

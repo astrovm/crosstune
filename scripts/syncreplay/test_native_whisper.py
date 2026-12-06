@@ -45,7 +45,7 @@ class NativeWhisperTest(unittest.TestCase):
         cls.java = str(jdk / "bin/java")
 
     def run_outcome(self, outcome):
-        subprocess.run([self.java, "-Xcheck:jni", "-cp", str(self.out),
+        subprocess.run([self.java, "-Xcheck:jni", "--enable-native-access=ALL-UNNAMED", "-cp", str(self.out),
                         "com.astrovm.crosstune.NativeWhisper", str(self.lib), str(outcome)], check=True)
 
     def test_failure_returns_null(self):
