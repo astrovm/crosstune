@@ -1,6 +1,5 @@
 package com.astrovm.crosstune
 
-import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.ScrollState
@@ -815,7 +814,6 @@ internal data class BarEnds(val start: Boolean, val end: Boolean)
 
 /** The ends of the bar that fade, for the tests. */
 internal val BarEndsFaded = SemanticsPropertyKey<BarEnds>("BarEndsFaded")
-private var SemanticsPropertyReceiver.barEnds by BarEndsFaded
 
 /** Fades the [ends] that have tools past them, so a bar that scrolls shows it, with no word or arrow for it. */
 internal fun Modifier.fadedEnds(ends: BarEnds): Modifier = if (!ends.start && !ends.end) this else graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
@@ -852,7 +850,7 @@ private fun BarTools(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.focusRequester(focus).focusGroup()
             .testTag(LYRICS_BAR_TAG)
-            .semantics { barEnds = ends }
+            .semantics { set(BarEndsFaded, ends) }
             .fadedEnds(ends)
             // The bar's own inset stays put, so scrolled to the end, its last tool is whole and that end has nothing to fade.
             .padding(horizontal = 6.dp, vertical = 2.dp)
