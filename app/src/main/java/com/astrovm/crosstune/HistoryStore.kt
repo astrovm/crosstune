@@ -24,8 +24,10 @@ internal data class HistoryEntry(
 ) {
     fun afterAlbumLookup(latest: MusicMetadata): HistoryEntry {
         val filled = metadata.withMissingCatalogueDetails(latest)
-        // A link matched without this album may point to another recording of the same song.
-        val links = destinationLinks.takeIf { filled.album == metadata.album }.orEmpty()
+        // The album can rule out a saved recording. A name hold is only a search while waiting to match it.
+        val links = if (filled.album == metadata.album) destinationLinks else destinationLinks.filterValues {
+            !it.exact && it.retry?.heldAtMs != null
+        }
         return copy(metadata = filled, destinationLinks = links, albumChecked = true)
     }
 }
