@@ -2,7 +2,6 @@ package com.astrovm.crosstune
 
 import android.app.Application
 import android.os.SystemClock
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -10,9 +9,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -73,18 +69,11 @@ class LyricsNarrowWindowTest(private val language: String, private val widthDp: 
 
     private fun string(id: Int, vararg args: Any): String = ApplicationProvider.getApplicationContext<Application>().getString(id, *args)
 
-    private lateinit var measurer: TextMeasurer
-    private lateinit var style: TextStyle
-
     private fun show() {
         RuntimeEnvironment.setQualifiers("$language-w${widthDp}dp-h${if (tv) 540 else 800}dp")
         RuntimeEnvironment.setFontScale(if (tv) 1f else 2f)
         composeRule.setContent {
-            CrosstuneTheme {
-                measurer = rememberTextMeasurer()
-                style = MaterialTheme.typography.titleMedium
-                LyricsScreen(state, ScreenActions())
-            }
+            CrosstuneTheme { LyricsScreen(state, ScreenActions()) }
         }
         composeRule.waitForIdle()
     }
@@ -92,14 +81,11 @@ class LyricsNarrowWindowTest(private val language: String, private val widthDp: 
     @Test
     fun theHeaderShowsTheStartOfTheTitle() {
         show()
-        val shown = composeRule.onNode(hasText(title), useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val start = measurer.measure(title.take(1) + "…", style).size.width
-        val room = with(composeRule.density) { (shown.right - shown.left).toPx() }
-        println("measure $language $widthDp tv=$tv title ${shown.right - shown.left} wide, its first letter and … need ${with(composeRule.density) { start.toDp() }}")
-        assertTrue("the title has $room px, its first letter and … need $start", room >= start)
+        val node = composeRule.onNode(hasText(title), useUnmergedTree = true)
+        assertShowsItsStart(node, title)
         // The cover keeps its place beside the title wherever both fit: 240 dp and wider, and on a TV.
         val song = composeRule.onNodeWithTag(LYRICS_SONG_TAG).getUnclippedBoundsInRoot()
-        assertEquals("where the title starts in the song", if (widthDp < 240) 4f else 66f, (shown.left - song.left).value, 0.5f)
+        assertEquals("where the title starts in the song", if (widthDp < 240) 4f else 66f, (node.getUnclippedBoundsInRoot().left - song.left).value, 0.5f)
     }
 
     @Test

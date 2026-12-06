@@ -1,5 +1,7 @@
 package com.astrovm.crosstune
 
+import android.icu.text.BreakIterator
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.border
 import androidx.compose.material3.LocalContentColor
@@ -673,15 +675,20 @@ private fun LyricsHeader(
 /** The song in the header: its cover, its title and its artist. */
 @Composable
 private fun HeaderSong(shown: MusicMetadata, loadArtwork: suspend (String) -> ImageBitmap?) {
-    // In a window as narrow as a split screen gives, at the largest font, the cover would leave the title only its "…"
-    // (Issue #1404). The title is what says which song it is, so it keeps the room, and the cover's colour still tints the screen.
+    val style = MaterialTheme.typography.titleMedium
+    val measurer = rememberTextMeasurer()
     BoxWithConstraints {
-        val em = with(LocalDensity.current) { MaterialTheme.typography.titleMedium.fontSize.toDp() }
-        val cover = coverFits(maxWidth, em)
+        // In a window as narrow as a split screen gives, at the largest font, the cover could leave the title only its "…"
+        // (Issue #1404). The title is what says which song it is, so it takes the cover's room unless it shows its start beside it;
+        // the cover's colour still tints the screen.
+        val room = (constraints.maxWidth - with(LocalDensity.current) { COVER_ROOM.roundToPx() }).coerceAtLeast(0)
+        val cover = remember(shown.title, style, room, measurer) {
+            measurer.measure(shown.title, style, TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = room)).showsStart()
+        }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
             if (cover) CoverArt(shown.artworkUrl, loadArtwork, size = 48.dp, modifier = Modifier.padding(start = 4.dp))
             Column(modifier = Modifier.padding(start = if (cover) 14.dp else 4.dp)) {
-                Text(shown.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(shown.title, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     shown.artist,
                     style = MaterialTheme.typography.bodyMedium,
@@ -697,11 +704,16 @@ private fun HeaderSong(shown: MusicMetadata, loadArtwork: suspend (String) -> Im
 /** What the header's cover takes of the song's room: its margin, itself and the gap to the title. */
 private val COVER_ROOM = 4.dp + 48.dp + 14.dp
 
-/** How many of the title's letters, at its font, have to fit beside the cover: one letter and its "…", in any script. */
-private const val TITLE_EMS = 2
-
-/** Whether the header's cover fits in [width] with room left for the start of a title whose letters are [em] wide. */
-internal fun coverFits(width: Dp, em: Dp): Boolean = width >= COVER_ROOM + em * TITLE_EMS
+/**
+ * Whether a one-line text shows at least its first letter, as the reader sees one: whole, or cut after it with "…". Android
+ * says a line cut before its first letter is cut nowhere, and then counts the whole line as shown.
+ */
+internal fun TextLayoutResult.showsStart(): Boolean {
+    if (!isLineEllipsized(0)) return true
+    val text = layoutInput.text.text
+    val letters = BreakIterator.getCharacterInstance().apply { setText(text) }
+    return getLineEnd(0, visibleEnd = true) in letters.next() until text.length
+}
 
 /** The song's info button. It fades out of its place rather than leave it, so the song doesn't move. */
 @Composable
