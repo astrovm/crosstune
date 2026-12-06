@@ -53,6 +53,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -4368,6 +4369,16 @@ class MainViewModelTest {
     }
 
     /** Idles until [done] holds, since the account is read and the browser answered on real threads. */
+    /** The jobs the model has going: a lookup it starts is one, to wait for till it ends rather than for a time. */
+    private fun MainViewModel.jobs() = viewModelScope.coroutineContext.job.children.toSet()
+
+    /** Waits till each of a lookup's [jobs] has ended, then lets what they left for the main thread run. */
+    private fun ended(jobs: Set<Job>) {
+        assertTrue("no lookup to wait for", jobs.isNotEmpty())
+        until("the held lookup ends") { jobs.all { it.isCompleted } }
+        idle()
+    }
+
     private fun until(what: String, done: () -> Boolean) {
         val end = System.currentTimeMillis() + 10_000
         while (!done()) {
@@ -7542,12 +7553,17 @@ class MainViewModelTest {
         val effects = mutableListOf<Effect>()
         model.viewModelScope.launch { model.effects.collect { effects += it } }
         model.selectNotFoundAction(NotFoundAction.SEARCH)
+        val asked = CountDownLatch(1)
         val held = CountDownLatch(1)
         val answer = fake.handler
-        fake.handler = { request -> held.await(5, TimeUnit.SECONDS); answer(request) }
+        fake.handler = { request -> asked.countDown(); held.await(); answer(request) }
+        var lookup = emptySet<Job>()
         try {
+            val before = model.jobs()
             model.openTrack(MusicMetadata("Moon", "Luna"))
-            until("looking it up") { model.uiState.isMatching }
+            until("the lookup asks") { asked.count == 0L }
+            lookup = model.jobs() - before
+            assertTrue(model.uiState.isMatching)
             // Another one opens by its own link, and the one looked up is dropped.
             model.openTrack(MusicMetadata("A", "x", url = ytLink))
             until("opened") { effects.size == 1 }
@@ -7555,8 +7571,7 @@ class MainViewModelTest {
         } finally {
             held.countDown()
         }
-        until("the held lookup ends") { fake.callsEnded() }
-        pass(1_000)
+        ended(lookup)
         assertEquals(1, effects.size)
         // Looked up to the end, it opens, and says it's done.
         model.openTrack(MusicMetadata("Moon", "Luna"))
@@ -7570,18 +7585,22 @@ class MainViewModelTest {
             val effects = mutableListOf<Effect>()
             model.viewModelScope.launch { model.effects.collect { effects += it } }
             model.selectNotFoundAction(NotFoundAction.SEARCH)
+            val asked = CountDownLatch(1)
             val held = CountDownLatch(1)
             val answer = fake.handler
-            fake.handler = { request -> held.await(5, TimeUnit.SECONDS); answer(request) }
+            fake.handler = { request -> asked.countDown(); held.await(); answer(request) }
+            var lookup = emptySet<Job>()
             try {
+                val before = model.jobs()
                 model.openTrack(MusicMetadata("Moon", "Luna"))
-                until("looking it up") { model.uiState.isMatching }
+                until("the lookup asks") { asked.count == 0L }
+                lookup = model.jobs() - before
+                assertTrue(model.uiState.isMatching)
                 instead(model)
             } finally {
                 held.countDown()
             }
-            until("the held lookup ends") { fake.callsEnded() }
-            pass(1_000)
+            ended(lookup)
             assertTrue(effects.none { "Moon" in (it as? Effect.Open)?.url.orEmpty() })
         }
         dropped(ytMusicModel(FakePlayback().apply { access = true })) { it.playAll() }
@@ -7699,19 +7718,28 @@ class MainViewModelTest {
         val embed = """<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{"trackList":[
             {"title":"First Song","subtitle":"Band"},{"title":"Second Song","subtitle":"Band"}]}}}}}}</script>"""
         fun deezer(title: String) = """{"data":[{"title":"$title","artist":{"name":"Band"},"album":{"cover_big":"https://covers.test/$title"}}]}"""
+        val asked = CountDownLatch(1)
         val held = CountDownLatch(1)
         fake.handler = { request ->
             when {
                 request.url.encodedPath.startsWith("/embed/") -> FakeSpotify.html(request, embed)
                 request.url.host != "api.deezer.com" -> FakeSpotify.html(request, FakeSpotify.trackPage("Road Trip | Spotify", "playlist"))
                 "First" in request.url.toString() -> FakeSpotify.html(request, deezer("First Song"))
-                else -> FakeSpotify.html(request, deezer("Second Song")).also { held.await(5, TimeUnit.SECONDS) }
+                else -> {
+                    asked.countDown()
+                    held.await()
+                    FakeSpotify.html(request, deezer("Second Song"))
+                }
             }
         }
         val model = model()
+        var lookup = emptySet<Job>()
         try {
+            val before = model.jobs()
             model.onUrlChange(playlistLink)
             model.resolveTypedInput()
+            until("the second cover is asked for") { asked.count == 0L }
+            lookup = model.jobs() - before
             until("the first cover shows") { model.uiState.result?.tracks?.firstOrNull()?.artworkUrl == "https://covers.test/First Song" }
             assertNull(model.uiState.result?.tracks?.get(1)?.artworkUrl)
             // Left before the second is found: the first stays with the playlist in Recent, and the second is no longer looked for.
@@ -7719,8 +7747,7 @@ class MainViewModelTest {
         } finally {
             held.countDown()
         }
-        until("the held lookup ends") { fake.callsEnded() }
-        pass(1_000)
+        ended(lookup)
         assertEquals(listOf("https://covers.test/First Song", null), model.uiState.history.single().metadata.tracks.map { it.artworkUrl })
         // Opened again from Recent, the cover still missing is looked for.
         model.showHistoryEntry(model.uiState.history.single())
