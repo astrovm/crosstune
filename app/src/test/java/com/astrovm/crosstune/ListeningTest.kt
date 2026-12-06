@@ -1863,7 +1863,7 @@ class ListeningTest {
         composeRule.onNodeWithTag(NOW_PLAYING_TAG).performClick()
         waitForDescription(string(R.string.lyrics_button))
         click(string(R.string.lyrics_button))
-        waitForText("Night sky\nStars")
+        waitForText("Night sky")
         // Shown from what was kept: the sites the words come from were each asked once.
         assertEquals(1, fake.requestedUrls.count { it.startsWith("https://music.163.com/") })
         // Named by the app, nothing was listened to.
@@ -2031,7 +2031,7 @@ class ListeningTest {
     @Test
     fun theWordsPulledDownALittleAndLetGoStay() {
         wordsOf(null, "Night sky\\nStars")
-        waitUntil(TIMEOUT_MS) { shown("Night sky\nStars") }
+        waitUntil(TIMEOUT_MS) { shown("Night sky") }
         composeRule.onRoot().performTouchInput {
             down(center)
             moveBy(Offset(0f, 150f))
@@ -2041,7 +2041,7 @@ class ListeningTest {
             up()
         }
         composeRule.waitForIdle()
-        assertTrue(shown("Night sky\nStars"))
+        assertTrue(shown("Night sky"))
     }
 
     @Test
@@ -6438,14 +6438,14 @@ class ListeningTest {
     @Test
     fun theWordsAreClosedByASwipeDownFromTheTopNotByPullingThemDown() {
         wordsOf(null, "Night sky\\nStars")
-        waitUntil(TIMEOUT_MS) { shown("Night sky\nStars") }
+        waitUntil(TIMEOUT_MS) { shown("Night sky") }
         // Pulled down from the first line, they only scroll, which they can't: they stay.
-        composeRule.onNode(hasText("Night sky\nStars")).performTouchInput { swipeDown() }
+        composeRule.onNode(hasText("Night sky")).performTouchInput { swipeDown() }
         composeRule.waitForIdle()
-        assertTrue(shown("Night sky\nStars"))
+        assertTrue(shown("Night sky"))
         // From the top of the screen, it closes them.
         composeRule.onRoot().performTouchInput { swipeDown() }
-        waitUntil(TIMEOUT_MS) { !shown("Night sky\nStars") }
+        waitUntil(TIMEOUT_MS) { !shown("Night sky") }
     }
 
     @Test
@@ -7147,7 +7147,7 @@ class ListeningTest {
     fun savedLinesArePractisedAsCardsTurnedThenSaidHowWellTheyWereKnown() {
         val saved = """[{"text":"Night sky","translation":"Cielo nocturno","title":"Demo","artist":"Band"},{"text":"Stars","translation":"Estrellas","title":"Demo","artist":"Band","box":1,"due":1}]"""
         prefs().edit().putString("saved_lines", saved).putBoolean("lyrics_translation", true).commit()
-        wordsOf(null, "Night sky\nStars")
+        wordsOf(null, "Night sky")
         waitForText("[Stars]")
         studyMenu()
         click(string(R.string.practice_song))
@@ -7574,7 +7574,7 @@ class ListeningTest {
     @Test
     fun chordsSwitchedOnShowOverTheWordsFromNowOn() {
         wordsOf(null, "Walking down the river road\\nSinging to the morning light")
-        waitForText("Walking down the river road\nSinging to the morning light")
+        waitForText("Walking down the river road")
         val words = fake.handler
         var up = false
         val page = { content: String ->
@@ -7947,7 +7947,7 @@ class ListeningTest {
     @Test
     fun wordsKeptBeforeTheirHeadingWasLeftOutShowWithoutIt() {
         wordsOf(null, "Walking down the river road\\nSinging to the morning light")
-        waitForText("Walking down the river road\nSinging to the morning light")
+        waitForText("Walking down the river road")
         // Kept once they're timed, by a second copy from LRCLIB, which may still be on its way when the app's left.
         composeRule.runOnIdle { checkNotNull(controller) { "Expected controller to be non-null" }.pause().stop() }
         waitUntil(TIMEOUT_MS) { File(app.cacheDir, "kept_words.json").let { it.isFile && "river road" in it.readText() } }
@@ -7988,7 +7988,7 @@ class ListeningTest {
     /** Words kept, then changed as they would have been before a fix, by [before] in what they were worked out with read as [after]: they're worked out again. */
     private fun keptBeforeAFix(before: String, after: String) {
         wordsOf(null, "Walking down the river road\\nSinging to the morning light")
-        waitForText("Walking down the river road\nSinging to the morning light")
+        waitForText("Walking down the river road")
         composeRule.runOnIdle { checkNotNull(controller) { "Expected controller to be non-null" }.pause().stop() }
         waitUntil(TIMEOUT_MS) { File(app.cacheDir, "kept_words.json").let { it.isFile && "river road" in it.readText() } }
         composeRule.settle(checkNotNull(controller) { "Expected controller to be non-null" }.get())
@@ -8016,7 +8016,7 @@ class ListeningTest {
     @Test
     fun chordsSwitchedOffStopBeingLookedUp() {
         wordsOf(null, "Walking down the river road\\nSinging to the morning light")
-        waitForText("Walking down the river road\nSinging to the morning light")
+        waitForText("Walking down the river road")
         val words = fake.handler
         val searches = java.util.concurrent.atomic.AtomicInteger()
         val page = { content: String ->

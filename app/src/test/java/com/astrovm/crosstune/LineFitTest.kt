@@ -5,40 +5,33 @@ import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import kotlin.random.Random
 
 /** How a line is sized so its rows end between words, away from the screen. */
+@RunWith(RobolectricTestRunner::class)
 class LineFitTest {
 
     private val style = TextStyle(fontSize = 26.sp, lineHeight = 31.2.sp)
+    private val room = 456
+    private val noHope: (TextStyle) -> TextStyle = { error("no size fits ${it.fontSize}") }
 
-    @Test
-    fun rowsEndingAtASpaceAHyphenADashOrASlashEndBetweenWords() {
-        val text = "one two-three four–five six—seven eight/nine ten‐eleven"
-        assertTrue(endsBetweenWords(text, emptyList()))
-        // Before a space, after one, and at the end.
-        assertTrue(endsBetweenWords(text, listOf(3, 4, text.length)))
-        for (after in listOf("-", "–", "—", "/", "‐")) assertTrue(after, endsBetweenWords(text, listOf(text.indexOf(after) + 1)))
-        assertFalse(endsBetweenWords(text, listOf(2)))
-        assertFalse("before a hyphen is inside the word", endsBetweenWords(text, listOf(text.indexOf('-'))))
-        assertFalse("one row inside a word is enough", endsBetweenWords(text, listOf(3, 6)))
-        assertFalse("a row ending before the first letter", endsBetweenWords(text, listOf(0)))
-    }
+    /** Each size drawn as big as it is. */
+    private val asIs: (Float) -> Float = { it }
+
+    /** A widest run that only fits at [most] sp and under, as wide as if it grew in step with its size. */
+    private fun fitsAtMost(most: Float): (TextStyle) -> Float = { room * it.fontSize.value / (most + 0.1f) }
 
     @Test
     fun aLineThatFitsKeepsItsStyleAndIsMeasuredOnce() {
         var measures = 0
-        assertSame(style, fittingStyle("We sail on", style, 13.sp) { measures++; true })
+        assertSame(style, fittingStyle(style, 13.sp, room, asIs, { error("measured its widest") }, { measures++; true }, noHope))
         assertEquals(1, measures)
-    }
-
-    @Test
-    fun chineseJapaneseAndKoreanKeepTheirSizeUnmeasured() {
-        for (text in listOf("夜空", "ひかり", "カタカナ", "하늘 아래", "Run 走")) {
-            assertSame(text, style, fittingStyle(text, style, 13.sp) { error("measured $text") })
-        }
     }
 
     @Test
@@ -46,7 +39,7 @@ class LineFitTest {
         // Every step from the smallest to one under the largest, as the largest that fits.
         for (step in 1..52) {
             val most = 26f - step * 0.25f
-            val fitted = fittingStyle("Moonlitwanderers", style, 13.sp) { it.fontSize.value <= most }
+            val fitted = fittingStyle(style, 13.sp, room, asIs, fitsAtMost(most), { it.fontSize.value <= most }, noHope)
             assertEquals(most.sp, fitted.fontSize)
             assertEquals(31.2f * most / 26f, fitted.lineHeight.value, 0.001f)
             assertEquals(Hyphens.Unspecified, fitted.hyphens)
@@ -54,29 +47,141 @@ class LineFitTest {
     }
 
     @Test
-    fun aWordTooWideForEvenTheSmallestSizeIsHyphenatedThere() {
-        val fitted = fittingStyle("Moonlitwanderers", style, 13.sp) { false }
+    fun aWordThatShrinksInStepWithItsSizeIsMeasuredAFewTimes() {
+        var widest = 0
+        var fits = 0
+        // 600 px at 26 sp fits 456 px at 19.76 sp: 19.75 is a step under it.
+        val fitted = fittingStyle(style, 13.sp, room, asIs, { widest++; 600f * it.fontSize.value / 26f }, { fits++; it.fontSize.value <= 19.75f }, noHope)
+        assertEquals(19.75.sp, fitted.fontSize)
+        assertEquals(3, widest)
+        assertEquals(2, fits)
+    }
+
+    @Test
+    fun aWordAtABigFontIsGuessedAtByHowBigItsLettersAreDrawn() {
+        // As Android draws sizes over 20 sp at a big font, growing them less.
+        val drawn = { size: Float -> if (size > 20f) 20f + (size - 20f) / 4f else size }
+        var widest = 0
+        // 600 px at 26 sp, as drawn at 21.5: 456 px at 16.34 sp, so 16.25 sp.
+        val fitted = fittingStyle(style, 13.sp, room, drawn, { widest++; 600f * drawn(it.fontSize.value) / 21.5f }, { it.fontSize.value <= 16.25f }, noHope)
+        assertEquals(16.25.sp, fitted.fontSize)
+        assertEquals(3, widest)
+    }
+
+    @Test
+    fun whereAndroidLaysASizeOutWorseThanOneSmallerTheLargestThatFitsIsKept() {
+        // As a word just too wide can be left running past the edge, while a size a little smaller lays it out well.
+        val widest: (TextStyle) -> Float = { if (it.fontSize.value <= 20.5f) 400f else 500f }
+        assertEquals(20.sp, fittingStyle(style, 13.sp, room, asIs, widest, { it.fontSize.value <= 20f && it.fontSize.value != 19.5f }, noHope).fontSize)
+        assertEquals(19.75.sp, fittingStyle(style, 13.sp, room, asIs, widest, { it.fontSize.value < 20f || it.fontSize.value == 23f }, noHope).fontSize)
+    }
+
+    @Test
+    fun theSizeIsAlwaysTheLargestThatFitsOfThoseItsWidestRunFits() {
+        val random = Random(1495)
+        repeat(2_000) { trial ->
+            // The widest run fits from a step on, or at none; Android lays some of those out well, any of them.
+            val from = random.nextInt(0, 54)
+            val good = (0..52).filter { it >= from && random.nextFloat() < 0.4f }.toSet()
+            fun step(style: TextStyle) = ((26f - style.fontSize.value) / 0.25f).toInt()
+            val fitted = fittingStyle(style, 13.sp, room, asIs, fitsAtMost(26f - from * 0.25f), { step(it) in good }, { it.copy(hyphens = Hyphens.Auto) })
+            val expected = good.minOrNull()
+            if (expected == null) {
+                assertEquals("$trial", 13.sp, fitted.fontSize)
+                assertEquals("$trial", Hyphens.Auto, fitted.hyphens)
+            } else {
+                assertEquals("$trial: from $from, good $good", (26f - expected * 0.25f).sp, fitted.fontSize)
+            }
+        }
+    }
+
+    @Test
+    fun aWordTooWideForEvenTheSmallestSizeIsDrawnThereAsHopelessSays() {
+        val fitted = fittingStyle(style, 13.sp, room, asIs, { 1_000f }, { false }) { it.copy(hyphens = Hyphens.Auto) }
         assertEquals(13.sp, fitted.fontSize)
         assertEquals(15.6f, fitted.lineHeight.value, 0.001f)
         assertEquals(Hyphens.Auto, fitted.hyphens)
         // The smallest between two steps is the step over it.
-        assertEquals(13.25.sp, fittingStyle("Moonlitwanderers", style, 13.1.sp) { false }.fontSize)
+        assertEquals(13.25.sp, fittingStyle(style, 13.1.sp, room, asIs, { 1_000f }, { false }) { it }.fontSize)
+    }
+
+    @Test
+    fun aLineAndroidLaysOutBadlyAtEverySizeItsWordsFitIsHopelessToo() {
+        val fitted = fittingStyle(style, 13.sp, room, asIs, fitsAtMost(20f), { false }) { it.copy(hyphens = Hyphens.None) }
+        assertEquals(13.sp, fitted.fontSize)
+        assertEquals(Hyphens.None, fitted.hyphens)
+    }
+
+    @Test
+    fun aWordTooWideForAnySizeIsHyphenatedUnlessHyphensWouldBreakAWordThatFits() {
+        val least = style.copy(fontSize = 13.sp)
+        val wide = listOf(100f, 900f, 456f, 457f)
+        // Only the runs wider than the room broken: the one too wide, and one a pixel too wide.
+        for (broken in listOf(emptyList(), listOf(1), listOf(1, 3))) {
+            assertEquals("$broken", Hyphens.Auto, hopelessStyle(least, wide, room) { assertEquals(Hyphens.Auto, it.hyphens); broken }.hyphens)
+        }
+        // A run that fits, even one as wide as the room, broken as well.
+        for (broken in listOf(listOf(0), listOf(1, 2))) {
+            val drawn = hopelessStyle(least, wide, room) { broken }
+            assertEquals("$broken", Hyphens.None, drawn.hyphens)
+            assertEquals(13.sp, drawn.fontSize)
+        }
     }
 
     @Test
     fun theSmallestIsWhereAWordFitsOnlyThere() {
-        val fitted = fittingStyle("Moonlitwanderers", style, 13.sp) { it.fontSize.value <= 13f }
+        val fitted = fittingStyle(style, 13.sp, room, asIs, fitsAtMost(13f), { it.fontSize.value <= 13f }, noHope)
         assertEquals(13.sp, fitted.fontSize)
         assertEquals(Hyphens.Unspecified, fitted.hyphens)
     }
 
     @Test
-    fun whereAndroidLaysASizeOutWorseThanOneBiggerTheSizeKeptIsStillOneThatFits() {
-        // As a word just too wide can be left running past the edge, while a size a little bigger breaks it.
-        for (odd in listOf(19.75f, 19.5f, 15f, 13.25f)) {
-            val fitted = fittingStyle("Moonlitwanderers", style, 13.sp) { it.fontSize.value <= 20f && it.fontSize.value != odd }
-            assertTrue("$odd gave ${fitted.fontSize}", fitted.fontSize.value <= 20f && fitted.fontSize.value != odd)
+    fun anEmptyLineHasNoWidestRunToGuessBy() {
+        assertEquals(25.75.sp, fittingStyle(style, 13.sp, room, asIs, { 0f }, { it.fontSize.value < 26f }, noHope).fontSize)
+    }
+
+    @Test
+    fun theFirstStepSomethingHoldsAtIsWalkedToFromAGuess() {
+        val from = { first: Int -> { step: Int -> step >= first } }
+        for (guess in 0..10) {
+            assertEquals("guess $guess", 4, firstHolding(10, guess, from(4)))
+            assertEquals("guess $guess", 0, firstHolding(10, guess, from(0)))
+            assertEquals("guess $guess", 10, firstHolding(10, guess, from(10)))
+            assertNull("guess $guess", firstHolding(10, guess, from(11)))
         }
+        // Each step tried once, walking out from the guess.
+        val tried = mutableListOf<Int>()
+        assertEquals(6, firstHolding(10, 3) { tried += it; it >= 6 })
+        assertEquals(listOf(3, 4, 5, 6), tried)
+        tried.clear()
+        assertEquals(6, firstHolding(10, 8) { tried += it; it >= 6 })
+        assertEquals(listOf(8, 7, 6, 5), tried)
+    }
+
+    @Test
+    fun rowsMayEndBetweenWordsAsICUFindsThem() {
+        assertEquals(listOf(0, 3, 8, 10), lineBreaks("We sail on"))
+        assertEquals(listOf(0, 4, 9), lineBreaks("two-three"))
+        assertEquals(listOf(0), lineBreaks(""))
+        // Never at a no-break space, always after a zero-width one.
+        assertEquals(listOf(0, 7), lineBreaks("We sail"))
+        assertEquals(listOf(0, 5, 8), lineBreaks("Moon​lit"))
+        // Between the letters of Chinese and Japanese, the words of Thai, and emoji.
+        assertEquals(listOf(0, 1, 2), lineBreaks("夜空"))
+        assertEquals(listOf(0, 3, 6, 9), lineBreaks("ฉันรักเธอ"))
+        assertEquals(listOf(0, 2, 4), lineBreaks("🌙🌙"))
+        // Right to left as well.
+        assertEquals(listOf(0, 6, 10), lineBreaks("אנחנו שטים"))
+        assertEquals(listOf(0, 4, 8), lineBreaks("نحن نبحر"))
+    }
+
+    @Test
+    fun aRowEndingAnywhereButAtABreakEndsInsideTheRunAroundIt() {
+        val breaks = listOf(0, 3, 8, 10)
+        assertEquals(emptyList<Int>(), brokenRuns(emptyList(), breaks))
+        assertEquals(emptyList<Int>(), brokenRuns(listOf(3, 8), breaks))
+        assertEquals(listOf(1), brokenRuns(listOf(5), breaks))
+        assertEquals(listOf(0, 2), brokenRuns(listOf(1, 3, 9), breaks))
     }
 
     @Test

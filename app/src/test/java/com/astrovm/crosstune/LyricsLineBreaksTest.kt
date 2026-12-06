@@ -1,25 +1,50 @@
 package com.astrovm.crosstune
 
+import android.icu.text.BreakIterator
+import android.icu.util.ULocale
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.filterToOne
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onRoot
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalLocaleList
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.Paragraph
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.Hyphens
-import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -62,21 +87,58 @@ class LyricsLineBreaksTest {
 
     private fun layoutOf(text: String): TextLayoutResult = layoutOf(compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().first())
 
-    /** Each row of [text] ends between words, and none of its letters is past the screen's edge. */
-    private fun assertWhole(text: String) {
-        val layout = layoutOf(text)
-        val screen = compose.onRoot().fetchSemanticsNode().size.width
+    /** Where a row may end in [text], as ICU finds it, loosely, as Android breaks the lyrics' rows: between words, never inside one. */
+    private fun breaks(text: String): List<Int> {
+        val breaks = BreakIterator.getLineInstance(ULocale.ROOT.setKeywordValue("lb", "loose"))
+        breaks.setText(text)
+        return generateSequence(breaks.first()) { breaks.next().takeIf { it != BreakIterator.DONE } }.toList()
+    }
+
+    /**
+     * What's wrong with how a [layout] draws its words, or null: a row ending inside a run of letters that can't be broken, but where the run is
+     * wider than the row when it [wideMayBreak], as a word too long for any size is; an empty row; a letter past the row, by any part of a pixel, or a text wider than the screen.
+     */
+    private fun problem(layout: TextLayoutResult, wideMayBreak: Boolean = false): String? {
+        val input = layout.layoutInput
+        val text = input.text.text
+        val room = input.constraints.maxWidth
+        val breaks = breaks(text)
+        val rows = (0 until layout.lineCount).joinToString(" / ") { "\"${text.substring(layout.getLineStart(it), layout.getLineEnd(it))}\" ${layout.getLineLeft(it)}..${layout.getLineRight(it)}" }
+        val said = "\"$text\" at ${input.style.fontSize} ${input.style.fontWeight} ${input.style.hyphens} in $room px, rows $rows"
         for (row in 0 until layout.lineCount - 1) {
-            val end = layout.getLineEnd(row, visibleEnd = true)
-            val between = text.getOrNull(end)?.isWhitespace() != false || text[end - 1].let { it.isWhitespace() || it == '-' }
-            assertTrue("\"$text\" breaks inside a word: \"${text.substring(layout.getLineStart(row), end)}|${text.substring(end)}\" at ${layout.layoutInput.style.fontSize}", between)
+            val end = layout.getLineEnd(row)
+            if (text.substring(layout.getLineStart(row), end).isBlank()) return "$said: row $row is empty"
+            if (end in breaks) continue
+            val start = breaks.last { it < end }
+            val run = text.substring(start, breaks.first { it > end }).trimEnd()
+            // In its own bold or not, and spaced out as it's drawn.
+            val wide = Paragraph(run, input.style, Constraints(), input.density, input.fontFamilyResolver, input.defaultLocaleList, spanStyles = input.text.subSequence(start, start + run.length).spanStyles).maxIntrinsicWidth
+            if (!wideMayBreak || wide <= room) return "$said: breaks inside \"$run\", ${wide} px"
         }
         for (index in text.indices.filterNot { text[it].isWhitespace() }) {
             val glyph = layout.getBoundingBox(index)
-            val rows = (0 until layout.lineCount).joinToString(" / ") { "\"${text.substring(layout.getLineStart(it), layout.getLineEnd(it))}\" ${layout.getLineLeft(it)}..${layout.getLineRight(it)}" }
-            assertTrue("\"$text\": '${text[index]}' at $glyph is past ${layout.size.width} px, at ${layout.layoutInput.style.fontSize} ${layout.layoutInput.style.fontWeight} ${layout.layoutInput.style.lineBreak} in ${layout.layoutInput.constraints}, rows $rows", glyph.right <= layout.size.width + 0.5f && glyph.left >= -0.5f)
+            if (glyph.right > room || glyph.left < 0f) return "$said: '${text[index]}' at $glyph is past the row"
         }
-        assertTrue("\"$text\" is ${layout.size.width} px on a screen of $screen", layout.size.width <= screen)
+        // The sheet a line opens to study is a window of its own, as wide as the screen.
+        val screen = compose.onAllNodes(isRoot()).fetchSemanticsNodes().maxOf { it.size.width }
+        return "$said: ${layout.size.width} px on a screen of $screen".takeIf { layout.size.width > screen }
+    }
+
+    /**
+     * Each row of [text], drawn as [node] or else its first, ends between words, or, where it has a word too long for any size, the [hopeless]
+     * one, inside a word wider than the row, and stays in its row.
+     */
+    private fun assertWhole(text: String, node: SemanticsNode? = null, hopeless: Boolean = false) =
+        assertNull(problem(layoutOf(node ?: compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().first()), wideMayBreak = hopeless))
+
+    /** [text] is drawn at the largest size its words are whole at, a quarter sp a step: a step bigger, one would be broken or past the edge. */
+    private fun assertLargest(text: String) {
+        val layout = layoutOf(text)
+        val input = layout.layoutInput
+        val bigger = input.style.copy(fontSize = (input.style.fontSize.value + 0.25f).sp)
+        val measured = TextMeasurer(input.fontFamilyResolver, input.defaultLocaleList, input.density, input.layoutDirection, 0).measure(input.text, bigger, constraints = input.constraints)
+        assertNull(problem(layout))
+        assertNotNull("\"$text\" fits at ${bigger.fontSize} too", problem(measured))
     }
 
     private fun sizeOf(text: String) = layoutOf(text).layoutInput.style.fontSize
@@ -88,6 +150,7 @@ class LyricsLineBreaksTest {
         // Only the line with a word too wide gets smaller: the others keep the size they have, a page's while the song isn't followed.
         assertEquals(22.sp, sizeOf(short))
         assertTrue("${sizeOf(long)} is not smaller than 22.sp", sizeOf(long) < 22.sp)
+        assertLargest(long)
         // Made smaller, it's drawn in the same weight as the page around it.
         assertEquals(FontWeight.SemiBold, layoutOf(long).layoutInput.style.fontWeight)
     }
@@ -109,15 +172,12 @@ class LyricsLineBreaksTest {
     @Test
     fun anUntimedPageKeepsItsWordsWholeAndItsSmallerSize() {
         val long = "We sail on, Moonlitwanderers tonight"
-        val page = "We sail on tonight\n$long"
-        // With nothing under them to help read them, the words are one block, each line in it fitted on its own.
-        show(page.lines(), timed = false)
-        val laid = layoutOf(page)
-        assertWhole(page)
-        assertEquals(22.sp, laid.layoutInput.style.fontSize)
-        val sized = laid.layoutInput.text.spanStyles.filter { it.item.fontSize.isSpecified }
-        assertEquals(listOf(page.indexOf(long) to page.length), sized.map { it.start to it.end })
-        assertTrue(sized.single().item.fontSize < 22.sp)
+        // With nothing under them to help read them, the words are a page, each line on it fitted on its own.
+        show(listOf("We sail on tonight", long), timed = false)
+        assertWhole(long)
+        assertEquals(22.sp, sizeOf("We sail on tonight"))
+        assertTrue(sizeOf(long) < 22.sp)
+        assertLargest(long)
     }
 
     @Test
@@ -152,6 +212,7 @@ class LyricsLineBreaksTest {
     fun aWordTooLongForAnySizeIsHyphenatedAtHalfItsUsualSize() {
         val endless = "Moonlitwanderersofthenightthatneverends"
         show(listOf(endless))
+        assertWhole(endless, hopeless = true)
         val input = layoutOf(endless).layoutInput
         assertEquals(Hyphens.Auto, input.style.hyphens)
         // Half the 22 sp a page's lines have at the usual font, as drawn at this one.
@@ -190,5 +251,194 @@ class LyricsLineBreaksTest {
         compose.setContent { room = LocalLineRoom.current }
         compose.waitForIdle()
         assertEquals(Int.MAX_VALUE, room)
+    }
+
+    @Test
+    fun aPageLineWithAWordTooLongForAnySizeIsHyphenatedAndOnlyThatLine() {
+        // 25 made-up letters, wider than the line even at half its size; the word under it fits once made smaller.
+        val endless = "Wanderwomenmoonmemorywall"
+        val page = listOf("We sail on tonight", "$endless far", "Moonlitwanderers tonight")
+        show(page, timed = false)
+        page.forEach { assertWhole(it, hopeless = it == page[1]) }
+        val laid = layoutOf(page[1])
+        assertEquals(Hyphens.Auto, laid.layoutInput.style.hyphens)
+        val row = (0 until laid.lineCount - 1).first { laid.getLineEnd(it) < endless.length }
+        assertTrue("no hyphen where \"$endless\" is broken", laid.getLineRight(row) - laid.getLineLeft(row) > laid.lettersWide(row) + 0.5f)
+        for (whole in listOf(page[0], page[2])) assertNotEquals(whole, Hyphens.Auto, layoutOf(whole).layoutInput.style.hyphens)
+    }
+
+    @Test
+    fun theFloatingWordsKeepTheirWordsWhole() {
+        val long = "We sail on, Moonlitwanderers tonight"
+        val next = "Starlitdreamers sing"
+        val lines = listOf(LyricLine(0, long), LyricLine(4_000, next))
+        // As wide as the floating window is on a screen this narrow: its sides 32 dp short of the screen's.
+        compose.setContent {
+            CrosstuneTheme {
+                Box(Modifier.padding(horizontal = 32.dp)) {
+                    FloatingLyrics(UiState(lyricsFor = song, lyricLines = lines, following = Following(PlaybackClock(500, 0, playing = false), null, false)), Modifier.fillMaxWidth())
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertWhole(long)
+        assertWhole(next)
+        assertTrue(sizeOf(long) < 18.sp)
+        assertTrue(sizeOf(next) < 14.sp)
+    }
+
+    @Test
+    fun theLineOpenToStudyKeepsItsWordsWholeWithItsLatinLettersAndTranslation() {
+        val long = "We sail on, Moonlitwanderers tonight"
+        val translated = "Wir segeln durch Unvergesslichkeiten"
+        show(listOf(long), learning = Learning(translations = listOf(translated)))
+        compose.onAllNodesWithText(long, useUnmergedTree = true).onFirst().performTouchInput { longClick() }
+        compose.waitForIdle()
+        val studied = compose.onNode(hasTestTag(STUDY_LINE_TAG), useUnmergedTree = true).fetchSemanticsNode()
+        assertWhole(long, studied)
+        assertTrue(layoutOf(studied).layoutInput.style.fontSize < 24.sp)
+        assertEquals(FontWeight.Bold, layoutOf(studied).layoutInput.style.fontWeight)
+        assertWhole(translated)
+        assertTrue(sizeOf(translated) < 16.sp)
+    }
+
+    @Test
+    fun theLatinLettersOfALineOpenToStudyKeepTheirWordsWhole() {
+        val latin = "yozoranohoshiwatarimonotachi wa"
+        show(listOf("夜空の星渡り者は"), learning = Learning(script = Script.JAPANESE, lines = listOf(LineReading(emptyList(), "よぞら", latin))))
+        compose.onAllNodesWithTag(LYRIC_LINE_TAG).onFirst().performTouchInput { longClick() }
+        compose.waitForIdle()
+        assertWhole(latin)
+        assertTrue(sizeOf(latin) < 16.sp)
+    }
+
+    @Test
+    fun aRunTooWideForAnySizeIsTheOnlyThingBrokenOnItsLine() {
+        // Digits Android finds no hyphen in, and a made-up word too long for any size beside words that fit once made smaller.
+        val digits = "1234567890123456789012345678901234567890 we sail"
+        val word = "Wanderwomenmoonmemorywallsofthenight remembering wanderers"
+        show(listOf(digits, word))
+        assertWhole(digits, hopeless = true)
+        assertWhole(word, hopeless = true)
+        for (line in listOf(digits, word)) {
+            val input = layoutOf(line).layoutInput
+            assertEquals(line, 11f, with(input.density) { input.style.fontSize.toDp().value }, 0.3f)
+        }
+    }
+
+    @Test
+    fun aPageLineWithARunTooWideForAnySizeBreaksOnlyThatRun() {
+        val digits = "1234567890123456789012345678901234567890 we sail"
+        val word = "Wanderwomenmoonmemorywallsofthenight remembering wanderers"
+        show(listOf(digits, word), timed = false)
+        assertWhole(digits, hopeless = true)
+        assertWhole(word, hopeless = true)
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h640dp-390dpi")
+    fun aLineIsFittedToTheRowItIsDrawnInToThePixel() {
+        // At this density a row is 369 px, worked out from the screen's width in dp 370, and the word 369.5 px at the size the words are set to.
+        show(listOf("Wanderers", "We sail"), learning = Learning(wordsScale = 0.8731f))
+        assertEquals(369, layoutOf("Wanderers").layoutInput.constraints.maxWidth)
+        assertWhole("Wanderers")
+        assertTrue(sizeOf("Wanderers") < sizeOf("We sail"))
+        assertLargest("Wanderers")
+    }
+
+    @Test
+    fun aPageLineJustNarrowerThanItsRowKeepsItsSize() {
+        // 97.7% of the row: drawn as part of a larger text, Android set it a few percent wider.
+        show(listOf("Wanderers", "We sail"), timed = false, learning = Learning(wordsScale = 0.852f))
+        assertWhole("Wanderers")
+        assertEquals(sizeOf("We sail"), sizeOf("Wanderers"))
+    }
+
+    @Test
+    fun aLineOfKanjiAndLatinLettersKeepsItsLatinWordsWhole() {
+        val mixed = "夜 Moonlitwanderers tonight"
+        show(listOf(mixed, "夜空の星渡り者は夜空の星渡り者は"))
+        assertWhole(mixed)
+        assertTrue(sizeOf(mixed) < 22.sp)
+        assertLargest(mixed)
+        // Kanji alone are broken between, as they're written, and keep their size.
+        assertEquals(22.sp, sizeOf("夜空の星渡り者は夜空の星渡り者は"))
+    }
+
+    @Test
+    fun aLineOfKanjiAndLatinLettersWithReadingsOverItIsFittedAsDrawn() {
+        val mixed = "夜 Moonlitwanderers tonight"
+        val reading = LineReading(listOf(Ruby("夜", "よる"), Ruby(" Moonlitwanderers tonight")), "よる Moonlitwanderers tonight", "yoru Moonlitwanderers tonight")
+        show(listOf(mixed), learning = Learning(script = Script.JAPANESE, readings = true, lines = listOf(reading)))
+        compose.onAllNodesWithText(mixed, useUnmergedTree = true).onFirst().assert(SemanticsMatcher.expectValue(ReadingsShown, listOf("よる")))
+        assertWhole(mixed)
+        assertTrue(sizeOf(mixed) < 22.sp)
+        assertLargest(mixed)
+    }
+
+    @Test
+    fun wordsKeptApartByAZeroWidthSpaceKeepTheirSize() = keepsItsSize("Moon\u200Blit\u200Bwan\u200Bder\u200Bers\u200Bto\u200Bnight")
+
+    @Test
+    fun thaiBrokenBetweenItsWordsKeepsItsSize() = keepsItsSize("ฉันรักเธอมากมายเหลือเกินทุกวันทุกคืน")
+
+    @Test
+    fun emojiBrokenBetweenEachOtherKeepTheirSize() = keepsItsSize("🌙🌙🌙🌙🌙🌙🌙🌙🌙🌙🌙🌙🌙🌙🌙🌙")
+
+    private fun keepsItsSize(line: String) {
+        show(listOf(line))
+        assertWhole(line)
+        assertEquals(22.sp, sizeOf(line))
+    }
+
+    @Test
+    fun wordsJoinedByANoBreakSpaceStayTogether() {
+        val joined = "We sail on Moonlit\u00A0wanderers"
+        show(listOf(joined))
+        assertWhole(joined)
+        assertLargest(joined)
+    }
+
+    @Test
+    fun aHebrewLineWithALongWordIsMadeSmallerNotBroken() {
+        val long = "אנחנו שטים התאהבויותיהםשלנו"
+        show(listOf(long, "אנחנו שטים"))
+        assertWhole(long)
+        assertTrue(sizeOf(long) < 22.sp)
+        assertEquals(22.sp, sizeOf("אנחנו שטים"))
+        assertLargest(long)
+    }
+
+    @Test
+    fun linesBelowTheScreenAreFittedAheadAwayFromIt() {
+        val far = "Paper lanterns, Starlitdreamersahead tonight"
+        val lines = List(40) { "We sail on tonight $it" } + far
+        lateinit var headline: TextStyle
+        lateinit var fitter: LineFitter
+        compose.setContent {
+            CrosstuneTheme {
+                headline = MaterialTheme.typography.headlineSmall
+                fitter = LineFitter(LocalFontFamilyResolver.current, LocalLocaleList.current, LocalDensity.current, LocalLayoutDirection.current)
+                LyricsScreen(UiState(lyricsFor = song, lyrics = lines.joinToString("\n"), lyricLines = lines.mapIndexed { index, text -> LyricLine(1_000L + index * 4_000L, text) }), ScreenActions())
+            }
+        }
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithText(far, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        val room = layoutOf("We sail on tonight 0").layoutInput.constraints.maxWidth
+        val style = lineStyle(headline, WordsLook.on(UiState().phone), page = true, scale = 1f, centered = UiState().wordsCentered, text = far)
+        compose.waitUntil(10_000) { fitter.fitted(AnnotatedString(far), style, room) != null }
+        assertTrue(checkNotNull(fitter.fitted(AnnotatedString(far), style, room)).fontSize < 22.sp)
+    }
+
+    @Test
+    fun aLongPageFitsItsFirstScreensAtOnceAndTheRestAwayFromThem() {
+        val near = "Moonlitwanderers nearby"
+        val far = "Starlitdreamersafar tonight"
+        val page = listOf(near) + List(80) { "We sail $it" } + far
+        show(page, timed = false)
+        assertTrue(sizeOf(near) < 22.sp)
+        compose.waitUntil(10_000) { sizeOf(far) < 22.sp }
+        assertWhole(far)
+        assertEquals(22.sp, sizeOf("We sail 79"))
     }
 }

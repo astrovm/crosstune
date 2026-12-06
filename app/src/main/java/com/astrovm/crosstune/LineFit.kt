@@ -1,117 +1,238 @@
 package com.astrovm.crosstune
 
+import android.icu.text.BreakIterator
+import android.icu.util.ULocale
+import android.util.LruCache
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalLocaleList
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.Hyphens
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
-/** How wide a song's lines are laid out, in pixels: a list of them says, and none is narrower than that by default. */
-internal val LocalLineRoom = staticCompositionLocalOf { Int.MAX_VALUE }
+/** How wide a song's lines are laid out, in pixels, as [LineRoom] gives it: no narrower than that by default. */
+internal val LocalLineRoom = staticCompositionLocalOf { Constraints.Infinity }
+
+/** [content], placed by [contentAlignment], its lines fitted to the width it's laid out in, to the pixel, as Android draws them there. */
+@Composable
+internal fun LineRoom(modifier: Modifier = Modifier, contentAlignment: Alignment = Alignment.TopStart, content: @Composable () -> Unit) {
+    BoxWithConstraints(modifier, contentAlignment) { CompositionLocalProvider(LocalLineRoom provides constraints.maxWidth, content = content) }
+}
+
+/** [rememberFittingStyle] for a line of plain [text]. */
+@Composable
+internal fun rememberFittingStyle(text: String, style: TextStyle): TextStyle = rememberFittingStyle(remember(text) { AnnotatedString(text) }, style)
 
 /**
- * The style a song's line, its [text], is drawn in, in the room [LocalLineRoom] gives it: [style] where Android lays it out with each word
- * whole. At a big font in a narrow window a word can be wider than the line, and Android then breaks it anywhere, or lets it run past the
- * edge: such a line is made smaller, as little as it takes, so the word is whole again. It's worked out again only when what it reads
- * changes, so a line keeps its size as it scrolls or is lit.
+ * The style a song's line is drawn in, its [text] as drawn, in the room [LocalLineRoom] gives it: [style] where Android lays it out with each
+ * word whole. At a big font in a narrow window a word can be wider than the line, and Android then breaks it anywhere, or lets it run past
+ * the edge: such a line is made smaller, as little as it takes, so the word is whole again. It's worked out again only when what it reads
+ * changes, so a line keeps its size as it scrolls or is lit, and once for a line, its style and room, however often the screen opens.
  */
 @Composable
-internal fun rememberFittingStyle(text: String, style: TextStyle): TextStyle {
-    val fit = rememberLineFit(LocalLineRoom.current, sized = false)
-    return remember(fit, text, style) { fit(text, style) }
+internal fun rememberFittingStyle(text: AnnotatedString, style: TextStyle): TextStyle {
+    val room = LocalLineRoom.current
+    val fitter = rememberLineFitter()
+    return remember(fitter, text, style, room) { fitter.fit(text, style, room) }
 }
 
 /**
- * A song's [words], a line to a row, drawn in [style] in a [room] in pixels: a line with a word too wide for it made smaller, as
- * [rememberFittingStyle] makes it, and every other line as it is.
+ * Each of [lines], a text as drawn and its style, as [rememberFittingStyle] fits it: the first [now] at once, the rest away from the screen, drawn
+ * in their own style until they're fitted. A page shows all its lines at once, and fitting each would hold its first frame up.
  */
 @Composable
-internal fun rememberFittingLines(words: String, style: TextStyle, room: Int): AnnotatedString {
-    val fit = rememberLineFit(room, sized = true)
-    return remember(fit, words, style) {
-        buildAnnotatedString {
-            words.split('\n').forEachIndexed { index, line ->
-                if (index > 0) append('\n')
-                val fitted = fit(line, style)
-                if (fitted === style) append(line) else withStyle(sizeOf(fitted)) { append(line) }
-            }
-        }
+internal fun rememberFittingStyles(lines: List<Pair<AnnotatedString, TextStyle>>, now: Int): List<TextStyle> {
+    val room = LocalLineRoom.current
+    val fitter = rememberLineFitter()
+    var fittedAway by remember(fitter, lines, room) { mutableStateOf(false) }
+    LaunchedEffect(fitter, lines, room) {
+        fitAway(fitter, lines.drop(now), room)
+        fittedAway = true
+    }
+    return remember(fitter, lines, room, now, fittedAway) { lines.mapIndexed { index, (text, style) -> if (index < now) fitter.fit(text, style, room) else fitter.fitted(text, style, room) ?: style } }
+}
+
+/** Each of [lines], a text as drawn and its style, fitted to a [room] away from the screen, so a list's lines are fitted by the time it shows them. */
+@Composable
+internal fun FitAhead(lines: List<Pair<AnnotatedString, TextStyle>>, room: Int) {
+    val fitter = rememberLineFitter()
+    LaunchedEffect(fitter, lines, room) { fitAway(fitter, lines, room) }
+}
+
+private suspend fun fitAway(fitter: LineFitter, lines: List<Pair<AnnotatedString, TextStyle>>, room: Int) = withContext(Dispatchers.Default) {
+    // Its own, as a measurer keeps what it measures.
+    val away = fitter.another()
+    lines.forEach { (text, style) ->
+        // Stopped once the lines or their room change, as for another song.
+        ensureActive()
+        away.fit(text, style, room)
     }
 }
 
-/**
- * How a line is fitted in a [room] in pixels at the density and fonts in use, by [fittingStyle]: measured as it's drawn, in the style it's
- * given, or [sized] by a span over the style of the words around it, which Android draws a little wider at a big font.
- */
+/** A line fitter for the density, direction, fonts and languages the screen is in. */
 @Composable
-private fun rememberLineFit(room: Int, sized: Boolean): (String, TextStyle) -> TextStyle {
-    val measurer = rememberTextMeasurer()
+private fun rememberLineFitter(): LineFitter {
     val density = LocalDensity.current
-    return remember(measurer, density, room, sized) {
-        { text, style ->
-            // Half its size at the usual font, the smallest it gets, is still read with ease from a phone held close.
-            val smallest = with(density) { (style.fontSize.value * SMALLEST_SHARE).dp.toSp() }
-            fittingStyle(text, style, smallest) { tried ->
-                val laid = if (sized) measurer.measure(buildAnnotatedString { withStyle(sizeOf(tried)) { append(text) } }, style, constraints = Constraints(maxWidth = room))
-                else measurer.measure(text, tried, constraints = Constraints(maxWidth = room))
-                laid.hasWordsWhole(text, room)
-            }
-        }
+    val direction = LocalLayoutDirection.current
+    val fonts = LocalFontFamilyResolver.current
+    val locales = LocalLocaleList.current
+    return remember(density, direction, fonts, locales) { LineFitter(fonts, locales, density, direction) }
+}
+
+/** Fits lines, measured as Android lays them out at a [density] and [direction], in the [fonts] and [locales] given. */
+internal class LineFitter(private val fonts: FontFamily.Resolver, private val locales: LocaleList, private val density: Density, private val direction: LayoutDirection) {
+    private val measurer = TextMeasurer(fonts, locales, density, direction, cacheSize = 0)
+
+    /** One like this, for another thread. */
+    fun another() = LineFitter(fonts, locales, density, direction)
+
+    /** How [text] in [style] was fitted to a [room], or null where it hasn't been yet. */
+    fun fitted(text: AnnotatedString, style: TextStyle, room: Int): TextStyle? = if (room == Constraints.Infinity) style else kept[keyOf(text, style, room)]
+
+    private fun keyOf(text: AnnotatedString, style: TextStyle, room: Int) = Fit(text, style, room, density.density, density.fontScale, direction, locales)
+
+    /** [text] in [style], or smaller, so every word is whole in a [room] in pixels. */
+    fun fit(text: AnnotatedString, style: TextStyle, room: Int): TextStyle {
+        if (room == Constraints.Infinity) return style
+        val key = keyOf(text, style, room)
+        return kept[key] ?: fitting(text, style, room).also { kept.put(key, it) }
+    }
+
+    private fun fitting(text: AnnotatedString, style: TextStyle, room: Int): TextStyle {
+        val breaks = lineBreaks(text.text)
+        fun laid(tried: TextStyle) = measurer.measure(text, tried, constraints = Constraints(maxWidth = room))
+        // On one row, as wide as each run between two breaks is drawn.
+        fun widths(tried: TextStyle) = measurer.measure(text, tried).let { row -> breaks.zipWithNext { start, end -> row.widthOf(start, end) } }
+        // Half its size at the usual font, the smallest it gets, is still read with ease from a phone held close.
+        val smallest = with(density) { (style.fontSize.value * SMALLEST_SHARE).dp.toSp() }
+        return fittingStyle(
+            style, smallest, room,
+            drawn = { size -> with(density) { size.sp.toPx() } },
+            widest = { tried -> widths(tried).maxOrNull() ?: 0f },
+            fits = { tried -> laid(tried).let { brokenRuns(it.rowEnds(), breaks).isEmpty() && it.rowsInRoom(room) } },
+            hopeless = { least -> hopelessStyle(least, widths(least), room) { brokenRuns(laid(it).rowEnds(), breaks) } }
+        )
+    }
+
+    private fun TextLayoutResult.rowEnds() = (0 until lineCount - 1).map { getLineEnd(it) }
+
+    private fun TextLayoutResult.rowsInRoom(room: Int) = rowsInRoom((0 until lineCount).map { getLineLeft(it)..getLineRight(it) }, room)
+
+    /** How wide the letters from [start] to [end] on a row are drawn, without the spaces after them: from its first letter to its last, either way. */
+    private fun TextLayoutResult.widthOf(start: Int, end: Int): Float {
+        val last = start + layoutInput.text.text.substring(start, end).trimEnd().length - 1
+        val ends = listOf(getBoundingBox(start), getBoundingBox(last.coerceAtLeast(start)))
+        return ends.maxOf { it.right } - ends.minOf { it.left }
+    }
+
+    /** What a line's fit is told apart by. */
+    private data class Fit(val text: AnnotatedString, val style: TextStyle, val room: Int, val density: Float, val fontScale: Float, val direction: LayoutDirection, val locales: LocaleList)
+
+    private companion object {
+        /** Each line fitted, kept past the list items and screens showing it, so a line scrolled to again, or a song opened again, isn't measured again. */
+        val kept = LruCache<Fit, TextStyle>(FITS_KEPT)
     }
 }
 
-private fun sizeOf(style: TextStyle) = SpanStyle(fontSize = style.fontSize)
+/** A few songs' lines, with their translations and Latin letters, in a style or two. */
+private const val FITS_KEPT = 2048
 
 /** The smallest a line is made, beside its size at the usual font. */
 private const val SMALLEST_SHARE = 0.5f
 
-/** Whether every row of a [text] laid out so ends between words and stays in its [room]. */
-private fun TextLayoutResult.hasWordsWhole(text: String, room: Int): Boolean =
-    endsBetweenWords(text, (0 until lineCount - 1).map { getLineEnd(it, visibleEnd = true) }) && rowsInRoom((0 until lineCount).map { getLineLeft(it)..getLineRight(it) }, room)
-
 /**
- * [style], or the largest size a step smaller than it down to [smallest] at which [fits] holds for a line's [text], with its rows as far apart for
- * that size. Where it doesn't hold even then, [smallest], with Android's hyphens, so a word too long for any size is broken with one rather than
- * anywhere. Chinese, Japanese and Korean break between letters anyway, so they keep their size.
+ * [style], or the largest size a step smaller than it, down to [smallest], at which [fits] holds, with its rows as far apart for that size.
+ * [widest] is how wide the widest run of letters the line can't be broken inside is drawn at a size: as that only gets narrower with the size,
+ * and none fits a [room] narrower than it, every size it's too wide at is passed over and each smaller one is tried in turn, as Android doesn't
+ * always lay a line out better a size smaller. Where none fits, [hopeless] picks how the smallest is drawn. [drawn] is how big a size in sp is
+ * drawn: at a big font, Android grows big sizes less than small ones.
  */
-internal fun fittingStyle(text: String, style: TextStyle, smallest: TextUnit, fits: (TextStyle) -> Boolean): TextStyle {
-    if (text.codePoints().anyMatch { Character.UnicodeScript.of(it) in BROKEN_BETWEEN_LETTERS } || fits(style)) return style
+internal fun fittingStyle(
+    style: TextStyle,
+    smallest: TextUnit,
+    room: Int,
+    drawn: (Float) -> Float,
+    widest: (TextStyle) -> Float,
+    fits: (TextStyle) -> Boolean,
+    hopeless: (TextStyle) -> TextStyle
+): TextStyle {
+    if (fits(style)) return style
     val largest = style.fontSize.value
     fun sized(step: Int) = (largest - step * SIZE_STEP).let { size -> style.copy(fontSize = size.sp, lineHeight = style.lineHeight * (size / largest)) }
-    val steps = ((largest - smallest.value) / SIZE_STEP).toInt()
-    if (!fits(sized(steps))) return sized(steps).copy(hyphens = Hyphens.Auto)
-    // Found by halves, a few measures rather than one a step. Android doesn't always lay a line out better a size smaller, as a word just
-    // too wide can be left running past the edge, so the size kept is always one measured to fit: the smallest at first.
-    var low = 1
-    var high = steps
-    while (low < high) {
-        val middle = (low + high) / 2
-        if (fits(sized(middle))) high = middle else low = middle + 1
-    }
-    return sized(high)
+    val last = ((largest - smallest.value) / SIZE_STEP).toInt()
+    // Where the widest run would fit if it shrank in step with how big its letters are drawn, which it nearly does.
+    val narrow = drawn(largest) * room / widest(style)
+    val guess = (0..last).firstOrNull { drawn(largest - it * SIZE_STEP) <= narrow } ?: last
+    val first = firstHolding(last, guess) { widest(sized(it)) <= room } ?: return hopeless(sized(last))
+    return (first..last).firstOrNull { fits(sized(it)) }?.let(::sized) ?: hopeless(sized(last))
 }
+
+/**
+ * How a line with a word too wide even at its [least] size is drawn: the word breaks where it runs out of room, with a hyphen where Android finds
+ * one. Hyphens let Android break words that fit too, to even its rows out, so they're left off where the runs it would break, by their place, as
+ * [broken] says, aren't all among those [wide]r than the [room].
+ */
+internal fun hopelessStyle(least: TextStyle, wide: List<Float>, room: Int, broken: (TextStyle) -> List<Int>): TextStyle =
+    least.copy(hyphens = Hyphens.Auto).takeIf { hyphened -> broken(hyphened).all { wide[it] > room } } ?: least.copy(hyphens = Hyphens.None)
 
 /** How much smaller each size tried is, in sp. */
 private const val SIZE_STEP = 0.25f
 
-private val BROKEN_BETWEEN_LETTERS = setOf(Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA, Character.UnicodeScript.HANGUL)
+/**
+ * The first of the steps 0 to [last] that [holds] at, walked to from a [guess], where it holds at every step after one it holds at; null where it
+ * holds at none.
+ */
+internal fun firstHolding(last: Int, guess: Int, holds: (Int) -> Boolean): Int? {
+    var step = guess
+    if (holds(step)) {
+        while (step > 0 && holds(step - 1)) step--
+        return step
+    }
+    while (step < last) if (holds(++step)) return step
+    return null
+}
 
-/** Whether each row of a [text] that [ends] at those places ends between two words: at a space, or after a hyphen, a dash or a slash. */
-internal fun endsBetweenWords(text: String, ends: List<Int>): Boolean =
-    ends.all { end -> text.getOrNull(end)?.isWhitespace() != false || text.getOrNull(end - 1)?.let { it.isWhitespace() || it in BREAKS_AFTER } == true }
+/**
+ * Where a row may end in [text], as ICU finds it, as Android breaks lines: between words, after a space, a hyphen or a dash, between the letters of
+ * Chinese or Japanese, between words of Thai, between emoji; never at a no-break space or inside a word. Loosely, as the lyrics' rows are broken,
+ * which allows the most. Its first is the start and its last the end.
+ */
+internal fun lineBreaks(text: String): List<Int> {
+    val breaks = BreakIterator.getLineInstance(LOOSELY)
+    breaks.setText(text)
+    return generateSequence(breaks.first()) { breaks.next().takeIf { it != BreakIterator.DONE } }.toList()
+}
 
-private const val BREAKS_AFTER = "-‐–—/"
+/** Any language, its rows broken as loosely as Android breaks the lyrics'. */
+private val LOOSELY = ULocale.ROOT.setKeywordValue("lb", "loose")
+
+/** Which of the runs between [breaks] rows that end at [ends] end inside of, by their place in [breaks]. */
+internal fun brokenRuns(ends: List<Int>, breaks: List<Int>): List<Int> = ends.map { breaks.binarySearch(it) }.filter { it < 0 }.map { -it - 2 }
 
 /** Whether each of the [rows], from its left edge to its right in pixels, is inside a [room] that wide. */
 internal fun rowsInRoom(rows: List<ClosedFloatingPointRange<Float>>, room: Int): Boolean = rows.all { it.start >= 0f && it.endInclusive <= room }
