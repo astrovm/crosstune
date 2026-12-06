@@ -6699,6 +6699,10 @@ class PlaybackTest {
         shadowOf(gone).setPlaybackState(null)
         reportsRepeat(Repeat.OFF)
         assertEquals(emptyList<String>(), asked())
+        // That ended the ask: back in its error, off said again, it still isn't played.
+        gone.nowSays(PlaybackState.STATE_ERROR)
+        reportsRepeat(Repeat.OFF)
+        assertEquals(emptyList<String>(), asked())
     }
 
     @Test
