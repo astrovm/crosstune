@@ -2267,7 +2267,8 @@ class MainActivityTest {
         fake.handler = ::recordOnTidal
         assertEquals("https://tidal.com/browse/album/8", openRecentRecord())
         assertEquals(1, recordSearches())
-        assertEquals(HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION, recentRecordsVersion())
+        // A TIDAL album's version is past every album's, as TIDAL looks for its edition too.
+        assertEquals(HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION, recentRecordsVersion())
         assertEquals("https://tidal.com/browse/album/8", openRecentRecord())
         assertEquals(1, recordSearches())
     }

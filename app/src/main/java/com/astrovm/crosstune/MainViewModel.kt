@@ -5786,10 +5786,12 @@ internal class MainViewModel(
 
     /**
      * What [lookup] prepared, or [saved] when an older matcher found it and this lookup got no answer, e.g. offline: what
-     * was found before opens, and stays to be looked up again, rather than a search.
+     * was found before opens, and stays to be looked up again, rather than a search. Not while TIDAL waits for an album's
+     * edition, see [waitsForEdition].
      */
     private fun preparedOrOlder(destination: Destination, metadata: MusicMetadata, lookup: ExactMatcher.Lookup?, saved: PreparedLink?): PreparedLink =
-        saved?.takeIf { it.olderMatcher != null && lookup != null && !matched(lookup.match) } ?: preparedLink(destination, metadata, lookup)
+        saved?.takeIf { it.olderMatcher != null && lookup != null && !matched(lookup.match) && !waitsForEdition(destination.matchService, metadata) }
+            ?: preparedLink(destination, metadata, lookup)
 
     private fun preparedLink(destination: Destination, metadata: MusicMetadata, lookup: ExactMatcher.Lookup?): PreparedLink {
         val found = lookup?.match as? ExactMatcher.Match.Found

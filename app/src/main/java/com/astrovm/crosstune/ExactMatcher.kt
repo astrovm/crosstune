@@ -68,6 +68,12 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
 internal const val MATCH_VERSION = 18
 
 /**
+ * TIDAL finds an album's edition, so with the link's unread, as when its service failed, it isn't looked for yet. Nor is
+ * an older matcher's answer opened then: it was found before editions counted, so it may be the other edition (Issue #1368).
+ */
+internal fun waitsForEdition(target: MusicService?, metadata: MusicMetadata): Boolean = target == MusicService.TIDAL && metadata.editionUnread
+
+/**
  * Finds a direct link to the same item using services' key-less search APIs: Apple's iTunes
  * Search API and Deezer's public API, plus the search behind Bandcamp's, YouTube Music's, TIDAL's,
  * SoundCloud's, Audiomack's and Presto Music's own sites, and Qobuz's store pages, which have no documented API.
@@ -212,8 +218,7 @@ internal class ExactMatcher(
         val item = if (maybeAlbum) metadata.copy(type = ItemType.ALBUM) else metadata
         // Other apps need an account to search, so there's nothing to look up or remember.
         if (!canMatchExactly(target, item.type)) return Lookup(Match.Missing)
-        // TIDAL finds an album's edition, so with the link's unread, as when its service failed, it isn't looked for yet.
-        if (target == MusicService.TIDAL && item.editionUnread) return Lookup(Match.Failed)
+        if (waitsForEdition(target, item)) return Lookup(Match.Failed)
         return remembered("find", target.name, item, previous, link) { lookUp(target, item) }
     }
 
