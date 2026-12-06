@@ -207,7 +207,8 @@ internal object Readings {
      */
     private fun goodAfterDemo(pieces: List<Piece>): List<Piece> = pieces.mapIndexed { at, piece ->
         val ends = pieces.getOrNull(at + 1)?.surface?.none(Char::isLetterOrDigit) ?: true
-        if (ends && piece.surface == "いい" && piece.base == "いう" && pieces.getOrNull(at - 1)?.surface == "でも") {
+        val saidIi = piece.surface == "いい" && piece.base == "いう"
+        if (ends && saidIi && pieces.getOrNull(at - 1)?.surface == "でも") {
             Piece(piece.surface, piece.kana, "形容詞", "自立", "いい", piece.spoken, piece.end, reader = Reader.RULES)
         } else piece
     }
