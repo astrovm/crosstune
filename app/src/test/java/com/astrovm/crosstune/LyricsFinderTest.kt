@@ -1993,6 +1993,37 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun netEaseDoesNotPairALineWhenSkippingOneWordStillLeavesADifference() {
+        netEaseSpellingLines(
+            "[00:10.00]Ahora dime sí voy mañana\n[00:14.00]Si vienes te espero",
+            "Dime si voy ahora"
+        )
+        assertEquals("Dime si voy ahora", words(song))
+    }
+
+    @Test
+    fun netEaseRestoresAnAccentAfterAnExtraWordInTheTimedLine() {
+        val lrc = "[00:10.00]Dime sí voy\n[00:14.00]Si vienes ahora"
+        netEaseSpellingLines(lrc, "Dime ahora si voy")
+        assertEquals("Dime ahora sí voy", words(song))
+        netEaseSpellingLines(lrc, "Dime ahora si salgo")
+        assertEquals("Dime ahora si salgo", words(song))
+    }
+
+    @Test
+    fun netEasePairsEqualLengthLinesOnlyWhenEnoughOtherWordsMatch() {
+        val lrc = "[00:10.00]Dime que sí voy ahora\n[00:14.00]Si vienes te espero"
+        // The first word differs, but the rest of the line agrees.
+        netEaseSpellingLines(lrc, "Cuenta que si voy ahora")
+        assertEquals("Cuenta que sí voy ahora", words(song))
+        netEaseSpellingLines(lrc, "Cuenta que si vuelvo ahora")
+        assertEquals("Cuenta que si vuelvo ahora", words(song))
+        // With a different word in a three-word line, only two words agree.
+        netEaseSpellingLines("[00:10.00]Dime sí voy\n[00:14.00]Si vienes ahora", "Cuenta si voy")
+        assertEquals("Cuenta si voy", words(song))
+    }
+
+    @Test
     fun netEaseDoesNotPairALineWhenItCannotPlaceTheMissingWord() {
         netEaseSpellingLines("[00:10.00]Digo que sí si voy ahora", "Digo que si voy ahora")
         assertEquals("Digo que si voy ahora", words(song))
