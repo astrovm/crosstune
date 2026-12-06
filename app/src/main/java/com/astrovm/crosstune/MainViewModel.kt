@@ -532,6 +532,7 @@ internal class MainViewModel(
             preferences.edit { putBoolean(KEY_SETUP_COMPLETE, true) }
             preselectSources()
         }
+        rememberLinksOffBefore()
         // What's kept for offline, and what's still to fetch for it.
         viewModelScope.launch { offlineKeeping.showKept() }
         // Read as the app starts, before anyone can open them, so they show at once as they were left.
@@ -6000,8 +6001,24 @@ internal class MainViewModel(
         if (back.isEmpty()) return
         back.forEach { interception.setEnabled(it, true) }
         keepTurnedOffForTheApp(turnedOffForTheApp() - back)
-        // Android 12 and newer keep the sites allowed while they're off; older ones may ask which app opens them again.
-        uiState = uiState.copy(showLinkSettingsHelper = true)
+        // Android 12 and newer keep the sites allowed while they're off; older ones may ask which app opens them again,
+        // whatever a link tested earlier showed.
+        uiState = uiState.copy(showLinkSettingsHelper = true, linksTested = uiState.linksTested - Need.Links.key)
+    }
+
+    /**
+     * Once, for an install from before Crosstune kept which links it turned off: the music app's own links, off with
+     * no rule, were most likely turned off by Crosstune as it was picked, so leaving it brings them back. Any other
+     * app's links that are off can't be told from ones the user turned off, so they stay as they are. Read at start,
+     * as [selectDefault] changes the app before it looks at what it turned off.
+     */
+    private fun rememberLinksOffBefore() {
+        if (preferences.contains(KEY_OFF_FOR_THE_APP)) return
+        val app = (destinationStore.defaultDestination() as? Destination.Service)?.service?.takeIf {
+            uiState.phone != Phone.TV && !uiState.linksInCrosstune && destinationStore.hasDefault() && it.opensTappedLinks &&
+                !interception.isEnabled(it) && destinationStore.rule(it) == null
+        }
+        keepTurnedOffForTheApp(setOfNotNull(app))
     }
 
     private fun turnedOffForTheApp(): Set<MusicService> {
@@ -6038,8 +6055,9 @@ internal class MainViewModel(
         interception.setEnabled(source, enabled)
         // The user's choice now, so leaving the app doesn't undo it.
         keepTurnedOffForTheApp(turnedOffForTheApp() - source)
-        // Android still has to be told to let Crosstune open the newly added domains.
+        // Android still has to be told to let Crosstune open the newly added domains, whatever a link tested earlier showed.
         uiState = uiState.withDestinations().copy(showLinkSettingsHelper = enabled || uiState.showLinkSettingsHelper)
+        if (enabled) uiState = uiState.copy(linksTested = uiState.linksTested - Need.Links.key)
         loadSystemState()
     }
 
