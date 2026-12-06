@@ -1,6 +1,6 @@
 # Ledger verdicts for PR #1315
 
-Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `8952fb6c` of `t3/fix-missed-mutants` (origin/main 56d3a918 merged in).
+Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `d5c36db9` of `t3/fix-missed-mutants` (origin/main f2e7ff26 merged in).
 
 1. The verdicts:
    a. Caught: a test at the ledger commit 2f5b9ae6c catches the mutant at the head, or PIT stops it with a timeout or a memory error.
@@ -9,7 +9,7 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `8952f
    d. Excluded: `AppMutationExclusions` leaves it out, with a one-line reason and a test in `tools/pitest-changed-lines`.
    e. Gone: the method is not there any more.
    f. No verdict: the mutant survives at the head.
-2. CI at the head: `./gradlew :app:ci :pitest-changed-lines:test` passed in 18 m 6 s.
+2. CI at the head: `./gradlew :app:ci :pitest-changed-lines:test` passes (run here in two parts, unit tests then `:app:ci`, as one run at once ran out of the sandbox's 15 GB).
 3. Row numbers below are line numbers in the `.tsv` file, counted from 1.
 4. `verdicts.json` has each row with its paired mutant: the PIT part, the line at the head, the status and the killing test. For Readings rows 29, 30, 58 and 59 it is the mutant part D01 saw survive, which the exclusions now leave out.
 
@@ -19,6 +19,7 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `8952f
   - 427b3c27 merged origin/main at d5a980a1 (with PR #1322, which moved the ChatGPT help and the offline keeping out of `MainViewModel`). The `LyricsFinder.kt` conflict kept both sides.
   - 877f153e pulled the owner commit 5f98b294 (`readings-golden.tsv`).
   - 2b303c38 merged origin/main at 56d3a918 (PR #1403, #1416, #1397, #1419). In the `LyricsFinder.kt` conflict, main drops NetEase words under every version (`discardNetEase`), and this branch reads `picked.own`. Both are kept.
+  - fac92f91 merged origin/main at f2e7ff26 (PR #1414, #1398, #1431), with no conflict. It moved 6 places of the exclusions in `MainActivity.kt` and `MainViewModel.kt`; d5c36db9 moves them to where that code is now.
 - After the merges, `git diff --name-only origin/main HEAD` and `git diff --name-only origin/main...HEAD` list the same files: only this PR's own.
 - Commits on top since the first merge, oldest first:
   - `f19b767b` chore(pitest): move the exclusions that name a line to where main's merge put those lines
@@ -48,17 +49,25 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `8952f
   - `21bd1962` fix(pitest): hold every exclusion to its class, method and lines, and fail when one matches code outside them
   - `3f3b1f76` test(visuals): see each copied texture file closed, and the asset closed when no copy can be made
   - `8952fb6c` fix(pitest): leave out only the texture file's close on a copy that fails midway, which no JVM file can do
+  - `b6c917cc` test(visuals): count each texture file's close, a copy cut short by a breaking asset included
+  - `c0ead0fc` fix(pitest): keep the texture file's close on a copy cut short, which MilkdropTest now sees
+  - `cdd3b1e4` test(visuals): wait for a frame on Android's clock, at a millisecond short of it and at it, and see the wait is the renderer's
+  - `970da7b7` test(lookup): hold a lookup once it's asked, and wait for its own jobs to end, with no time limit on the hold
+  - `9c711d88` fix(pitest): hold each place to every line of its text, and each mutant it leaves out to a list
+  - `55766f1b` fix(pitest): fail the census on app classes built from other sources than the checkout's
+  - `c024416e` test(pitest): name what a moved place's line holds now, where its code went, and the lines and hash to set
+  - `d5c36db9` chore(pitest): move the places main's merge moved in MainActivity and MainViewModel
 
 ## Counts per verdict
 
 5. Caught: 373.
-6. Killed: 358.
+6. Killed: 359.
 7. Rewritten: 535.
-8. Excluded: 122.
+8. Excluded: 121.
 9. Gone: 181.
 10. No verdict: 38.
 11. Total: 1607 ledger rows.
-12. `verdicts.json` has 1609 entries: these 1607 ledger rows and the 2 PR #1419 rows at the end of this report (`"extra": true`). Over all 1609: 373 caught, 358 killed, 535 rewritten, 124 excluded, 181 gone, 38 no verdict. The counts above and `counts.tsv`'s TOTAL row are the ledger's alone; its EXTRA and ALL rows add the PR #1419 rows.
+12. `verdicts.json` has 1609 entries: these 1607 ledger rows and the 2 PR #1419 rows at the end of this report (`"extra": true`). Over all 1609: 373 caught, 359 killed, 535 rewritten, 123 excluded, 181 gone, 38 no verdict. The counts above and `counts.tsv`'s TOTAL row are the ledger's alone; its EXTRA and ALL rows add the PR #1419 rows.
 
 ## Counts per ledger file
 
@@ -80,7 +89,7 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `8952f
 | LyricsScreen | 177 | 14 | 22 | 98 | 31 | 12 | 0 |
 | MainViewModel | 281 | 18 | 53 | 165 | 4 | 41 | 0 |
 | MetadataParsers | 17 | 4 | 4 | 5 | 3 | 1 | 0 |
-| Milkdrop | 73 | 13 | 38 | 7 | 8 | 7 | 0 |
+| Milkdrop | 73 | 13 | 39 | 7 | 7 | 7 | 0 |
 | Playback | 65 | 49 | 3 | 11 | 0 | 2 | 0 |
 | PlayerScreen | 9 | 3 | 5 | 0 | 0 | 1 | 0 |
 | Practice | 54 | 32 | 9 | 5 | 0 | 8 | 0 |
@@ -94,7 +103,7 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `8952f
 | SungReadings | 9 | 1 | 4 | 2 | 0 | 2 | 0 |
 | SungTiming | 15 | 6 | 0 | 4 | 5 | 0 | 0 |
 | SungWords | 25 | 4 | 17 | 3 | 1 | 0 | 0 |
-| **Total** | **1607** | **373** | **358** | **535** | **122** | **181** | **38** |
+| **Total** | **1607** | **373** | **359** | **535** | **121** | **181** | **38** |
 
 ## The 8 Readings.kt rows of the last round
 
@@ -162,15 +171,25 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `8952f
 63. ExactMatcher.kt:1718 (`equivalentAlbumReleases`): real. A best-of row left alone in its group, beside a live row of its name that eligibility drops, opened with `>= 1`. `ExactMatcherTest.severalAppleRecordingsKeepSameNamedStudioAndLiveRowsAmbiguous` now holds it ambiguous (78e212ab), and the rule keeps only line 1711, with PR #1335's lines 1538 and 1541 (7be9ef58). Line 1711 is equivalent: every row `anotherScriptRows` reads has a length, so a lone row at the primary edition is as live as it, and `appleSongRow` returns a lone row from `chooseNamedRecording` first. No ledger row is on these lines.
 64. Readings.kt:1137 (`withGiven`): real. The rule dropped all three subtractions. It now drops indexes 136 and 144 only (29b24eda). Index 143 was always killed, by `ReadingsTest.readingsTheLyricsGiveInBracketsAreTheKanjisAndArentReadAgain`, as the cut goes below 0 and throws. Ledger rows 22 and 23 are indexes 136 and 144 and stay excluded.
 65. LyricsScreen.kt:633 and 642: real. `LyricsKeepScreenTest.aSwipeBackToWhereItStartedOrOfJustAQuarterOfTheWidthSkipsNothing` kills both (15737a96), and their rules are gone (0c5bfb13). Ledger rows 41 and 44 are now killed.
-66. Milkdrop.kt:277, 281, 310: real for 5 of 6. `MilkdropTest.eachAssetReadForTheVisualsIsClosedOnceRead` reads Android's count of open assets and kills the asset closes on 277, 281 and 310 (0f60e453), and the rule is gone (a453a5c2). Two closes on line 310 had no test: the texture file's close (index 179) and the asset's close when a copy fails (index 224). The first test now also counts the process's open files, and `texturesThatCantBeCopiedOutLeaveNoAssetOpen` puts a file where the textures' folder goes (3f3b1f76). Ledger rows 18, 19, 20, 22 and 23 are now killed. Row 21 (index 194, the texture file's close when a copy fails midway) stays excluded, by a rule for that index alone (8952fb6c): on the JVM no file the app may make fails a write once open, so no test can run it.
+66. Milkdrop.kt:277, 281, 310: real for 5 of 6. `MilkdropTest.eachAssetReadForTheVisualsIsClosedOnceRead` reads Android's count of open assets and kills the asset closes on 277, 281 and 310 (0f60e453), and the rule is gone (a453a5c2). Two closes on line 310 had no test: the texture file's close (index 179) and the asset's close when a copy fails (index 224). The first test now also counts the process's open files, and `texturesThatCantBeCopiedOutLeaveNoAssetOpen` puts a file where the textures' folder goes (3f3b1f76). Ledger rows 18, 19, 21, 22 and 23 are now killed. Row 20 (index 194, the texture file's close when a copy fails midway) stays excluded, by a rule for that index alone (8952fb6c): on the JVM no file the app may make fails a write once open, so no test can run it.
 67. Rules keyed on lambda numbers and hashes: real. Every rule is now held to its class, method and lines (21bd1962). `ExcludedLinesTest` makes all 96,086 mutants of the app as built and fails when a rule matches one outside its lines, or a line no longer holds its code. On real lines the rules drop the same 543 mutants as before. 128 others, at line 0 or past the end of the file where Kotlin puts inlined code, are no longer dropped. No changed line can name them, so PIT never ran them. The ledger also had 9 rows marked excluded whose mutant the head no longer makes (LyricsScreen rows 98, 104, 105, 106, 113, 115 and 119, PlayerScreen row 8, PracticeList row 5): the old rules matched the ledger's method name alone. They are now rewritten or gone. A row whose line moved more than 10 lines now pairs to the one mutant of its kind in the head's census.
 68. The waits on the clock: `MainViewModelTest` now waits until the fake server's calls have ended, the code each answer resumed included (ee2d7c01), and the frame test interrupts the wait instead of timing it (f4567d57). Each still catches its mutant: an uncancelled track lookup, an uncancelled cover lookup, no frame wait.
-69. The counts: both were right. 1,607 is the ledger and 1,609 is `verdicts.json`, which also has the 2 PR #1419 rows. This report and `counts.tsv` now give both. After this round the excluded rows are 122 of the ledger and 124 in `verdicts.json`.
+69. The counts: both were right. 1,607 is the ledger and 1,609 is `verdicts.json`, which also has the 2 PR #1419 rows. This report and `counts.tsv` now give both. After the round before this one the excluded rows were 122 of the ledger and 124 in `verdicts.json`; after this one, 121 and 123.
+
+## The re-check of 8952fb6ca
+
+70. Milkdrop.kt:310, index 194, the texture file's close on a copy cut short: real. The reason the rule gave was wrong: an asset that throws during the copy cuts it short with the file open. `milkdropTextures` now takes how it opens each asset and each copy (b6c917cc), and `MilkdropTest.aTextureCopyCutShortLeavesNoFileOpen` breaks an asset after its first bytes and sees the file and the asset closed. The rule is gone (c0ead0fc), and ledger row 20 is killed. An earlier version of this report called it row 21; row 21 is index 209.
+71. A place checked only its first and last lines: real. The change the review gave (a condition added inside `ControlFor`, a line taken out so line 132 is still `}`) passed every check at c0ead0fc. Now each place holds the hash of every line of its text, and `excluded-mutants.tsv` lists each of the 543 mutants each place leaves out (9c711d88). The same change now fails both checks. A failure names what the place's line holds now, where its first line went, and the lines and hash to set (c024416e).
+72. The census could read stale classes: real. Built from the attacked code and checked against the real sources, it passed at c0ead0fc. Now Gradle's `appClassesSources` notes the hash of the sources the classes were built from, and the census fails when the checkout's sources differ (55766f1b). The census covers the classes the Kotlin compiler writes for the debug build, with PIT's default mutators, which the app's PIT runs too. The app has no Java sources.
+73. The open file count in `MilkdropTest`: real, and worse than said. Run with the whole class, the test passed with the copy's close removed, as the garbage collector closed the leaked files first. The test now deletes the textures folder first and counts each copy's close through the new seam (b6c917cc). It fails with either close removed, every run.
+74. The frame wait: the flake is not real here, as Robolectric's clock moves only when a test moves it, so the wait is always known. The loose `assertThrows` is real. The test now sets Android's clock 1 ms short of a frame's time, sees the wait come from the renderer's own `Thread.sleep` in `frame`, then at the frame's time sees no wait (cdd3b1e4). It kills `wait >= 0`, which the old test let live.
+75. The held lookups: real. Each handler now says when the lookup is inside it, holds it with no time limit, and the test waits for the jobs that call started to end, not for the dispatchers to go idle (970da7b7). Each still fails with its `cancel()` removed, and passed 3 runs in a row.
 
 ## How it was measured
 
-70. PIT 1.30.2 ran on the ledger lines, mapped to the head, in parts under 1 hour, one Gradle build at a time. Each part names the test classes that reach its lines.
-71. Parts whose files changed in the merge (LyricsFinder, MainViewModel, SungReadings) ran again at the merged head. The other parts ran at earlier heads of this branch, where those files are the same.
-72. A row pairs to the mutant at the head with the same class, method, mutator and description, nearest in bytecode index and line. MainViewModel rows 85 to 87 are pinned by hand: `followPlayer` went from a Pair to a Triple, which moved its indexes by 5.
-73. PR #1419 made 82 mutants on the lines it changed in `LyricsFinder.kt`. At the merged head (part D04), 80 are killed and 2 survived. Those 2 are now excluded, as the section above says, and part D05 at the head kills the other 7 mutants on their lines. They pair to no ledger row.
-74. The tests use made-up words only. This report quotes no song.
+76. PIT 1.30.2 ran on the ledger lines, mapped to the head, in parts under 1 hour, one Gradle build at a time. Each part names the test classes that reach its lines.
+77. Parts whose files changed in the merge of 56d3a918 (LyricsFinder, MainViewModel, SungReadings) ran again at the merged head. The other parts ran at earlier heads of this branch, where those files are the same.
+78. After the merge of f2e7ff26, the 495 MainViewModel rows below line 2323, which that merge moved, ran again at the merged head (parts RA07 to RA11, each with its part's test classes), and their earlier results were set aside. Part D08 ran again for `Milkdrop.kt`.
+79. A row pairs to the mutant at the head with the same class, method, mutator and description, nearest in bytecode index and line. MainViewModel rows 85 to 87 are pinned by hand: `followPlayer` went from a Pair to a Triple, which moved its indexes by 5.
+80. PR #1419 made 82 mutants on the lines it changed in `LyricsFinder.kt`. At the merged head (part D04), 80 are killed and 2 survived. Those 2 are now excluded, as the section above says, and part D05 at the head kills the other 7 mutants on their lines. They pair to no ledger row.
+81. The tests use made-up words only. This report quotes no song.

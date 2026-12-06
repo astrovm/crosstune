@@ -20842,7 +20842,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 101,
 "head_lines": [
-2428
+2451
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20860,12 +20860,12 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 10,
 "mut": {
-"part": "A07",
+"part": "RA07",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel",
 "method": "closePlayer",
 "descr": "()V",
-"line": 2473,
+"line": 2497,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 10,
 "desc": "removed call to kotlinx/coroutines/Job::cancel$default",
@@ -20875,7 +20875,7 @@
 },
 "stage": 0,
 "head_lines": [
-2473
+2497
 ],
 "verdict": "caught",
 "why": "closingThePlayerDoesNotBringBackAnAppThatStopsOnceLeft"
@@ -20893,7 +20893,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 30,
 "head_lines": [
-2473
+2497
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20911,7 +20911,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 60,
 "head_lines": [
-2473
+2497
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20929,7 +20929,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 21,
 "head_lines": [
-2479
+2503
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20947,7 +20947,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 173,
 "head_lines": [
-2536
+2560
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20965,7 +20965,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 183,
 "head_lines": [
-2536
+2560
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -20983,7 +20983,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 146,
 "head_lines": [
-2565
+2589
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21001,7 +21001,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 18,
 "head_lines": [
-2568
+2592
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21019,7 +21019,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 28,
 "head_lines": [
-2568
+2592
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21037,7 +21037,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 238,
 "head_lines": [
-2574
+2598
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21055,7 +21055,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 28,
 "head_lines": [
-2594
+2618
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21073,7 +21073,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 59,
 "head_lines": [
-2594
+2618
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21091,7 +21091,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 59,
 "head_lines": [
-2594
+2618
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21109,7 +21109,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 77,
 "head_lines": [
-2594
+2618
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21127,7 +21127,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 90,
 "head_lines": [
-2594
+2618
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21145,7 +21145,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 97,
 "head_lines": [
-2599
+2623
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21163,7 +21163,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanFalseReturnValsMutator",
 "index": 13,
 "head_lines": [
-2654
+2678
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -21181,7 +21181,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 13,
 "head_lines": [
-2654
+2678
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -21199,7 +21199,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 624,
 "head_lines": [
-2656
+2680
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21217,7 +21217,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 6,
 "head_lines": [
-2718
+2742
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21235,12 +21235,12 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 96,
 "mut": {
-"part": "A07",
+"part": "RA07",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel",
 "method": "showLyricsFor",
 "descr": "(Lcom/astrovm/crosstune/MusicMetadata;Z)V",
-"line": 2912,
+"line": 2936,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 96,
 "desc": "negated conditional",
@@ -21250,7 +21250,7 @@
 },
 "stage": 0,
 "head_lines": [
-2906
+2930
 ],
 "verdict": "killed",
 "why": "theWordsOfWhatsPlayingStopAListenByHandForTheSongOnTheBar"
@@ -21268,7 +21268,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 123,
 "head_lines": [
-2907
+2931
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21286,7 +21286,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 127,
 "head_lines": [
-2914
+2938
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21304,7 +21304,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 137,
 "head_lines": [
-2915
+2939
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21322,7 +21322,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 150,
 "head_lines": [
-2917
+2941
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21340,22 +21340,22 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 54,
 "mut": {
-"part": "A07",
+"part": "RA07",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel$showLyricsFor$3",
 "method": "invokeSuspend",
 "descr": "(Ljava/lang/Object;)Ljava/lang/Object;",
-"line": 2941,
+"line": 2965,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 58,
 "desc": "negated conditional",
 "status": "KILLED",
 "killing": "com.astrovm.crosstune.MainViewModelTest.keptWordsTimedForAnotherReleaseThanTheOneOpenedAreStillOfferedToPutInTimeByHand(com.astrovm.crosstune.MainViewModelTest)",
-"tests": "25"
+"tests": "29"
 },
 "stage": 2,
 "head_lines": [
-2935
+2959
 ],
 "verdict": "killed",
 "why": "keptWordsTimedForAnotherReleaseThanTheOneOpenedAreStillOfferedToPutInTimeByHand"
@@ -21373,7 +21373,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 99,
 "head_lines": [
-3019
+3043
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21391,12 +21391,12 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 489,
 "mut": {
-"part": "A07",
+"part": "RA07",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel",
 "method": "showKept",
 "descr": "(Lcom/astrovm/crosstune/MusicMetadata;)Z",
-"line": 3084,
+"line": 3108,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 569,
 "desc": "removed call to com/astrovm/crosstune/MainViewModel::setUiState",
@@ -21406,7 +21406,7 @@
 },
 "stage": 0,
 "head_lines": [
-3076
+3100
 ],
 "verdict": "killed",
 "why": "keptWordsTimedForAnotherReleaseThanTheOneOpenedAreStillOfferedToPutInTimeByHand"
@@ -21424,12 +21424,12 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 494,
 "mut": {
-"part": "A07",
+"part": "RA07",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel",
 "method": "showKept",
 "descr": "(Lcom/astrovm/crosstune/MusicMetadata;)Z",
-"line": 3085,
+"line": 3109,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 574,
 "desc": "removed call to com/astrovm/crosstune/MainViewModel::followSavedLines",
@@ -21439,7 +21439,7 @@
 },
 "stage": 0,
 "head_lines": [
-3085
+3109
 ],
 "verdict": "killed",
 "why": "aLineKeptFromOtherWordsMovesToItsLineInTheKeptWordsOpenedAgain"
@@ -21457,12 +21457,12 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 502,
 "mut": {
-"part": "A07",
+"part": "RA07",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel",
 "method": "showKept",
 "descr": "(Lcom/astrovm/crosstune/MusicMetadata;)Z",
-"line": 3086,
+"line": 3110,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 582,
 "desc": "removed call to com/astrovm/crosstune/MainViewModel::timeSavedLines$default",
@@ -21472,7 +21472,7 @@
 },
 "stage": 0,
 "head_lines": [
-3086
+3110
 ],
 "verdict": "killed",
 "why": "aLineKeptBeforeItCouldBeTimedIsTimedByKeptWordsOpenedInTheNextSession"
@@ -21490,7 +21490,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 506,
 "head_lines": [
-3088
+3112
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21508,7 +21508,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 510,
 "head_lines": [
-3091
+3115
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21526,7 +21526,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 330,
 "head_lines": [
-3122
+3146
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21544,22 +21544,22 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 161,
 "mut": {
-"part": "A07",
+"part": "RA07",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel",
 "method": "listenAlong",
 "descr": "()V",
-"line": 3158,
+"line": 3182,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 164,
 "desc": "negated conditional",
 "status": "KILLED",
 "killing": "com.astrovm.crosstune.ListeningTest.anotherReleaseLinedUpByEarAgainBackInSightIsNotOfferedToPutInTimeByHandMeanwhile(com.astrovm.crosstune.ListeningTest)",
-"tests": "193"
+"tests": "183"
 },
 "stage": 0,
 "head_lines": [
-3152
+3176
 ],
 "verdict": "killed",
 "why": "anotherReleaseLinedUpByEarAgainBackInSightIsNotOfferedToPutInTimeByHandMeanwhile"
@@ -21577,22 +21577,22 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 292,
 "mut": {
-"part": "A07",
+"part": "RA07",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel",
 "method": "listenAlong",
 "descr": "()V",
-"line": 3158,
+"line": 3182,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 299,
 "desc": "removed call to com/astrovm/crosstune/MainViewModel::setUiState",
 "status": "KILLED",
 "killing": "com.astrovm.crosstune.ListeningTest.anotherReleaseLinedUpByEarAgainBackInSightIsNotOfferedToPutInTimeByHandMeanwhile(com.astrovm.crosstune.ListeningTest)",
-"tests": "161"
+"tests": "151"
 },
 "stage": 0,
 "head_lines": [
-3155
+3179
 ],
 "verdict": "killed",
 "why": "anotherReleaseLinedUpByEarAgainBackInSightIsNotOfferedToPutInTimeByHandMeanwhile"
@@ -21610,7 +21610,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 19,
 "head_lines": [
-3159
+3183
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21628,7 +21628,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 23,
 "head_lines": [
-3159
+3183
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21646,7 +21646,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 27,
 "head_lines": [
-3159
+3183
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21664,7 +21664,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 412,
 "head_lines": [
-3211
+3235
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -21682,7 +21682,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 413,
 "head_lines": [
-3211
+3235
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -21700,7 +21700,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.IncrementsMutator",
 "index": 418,
 "head_lines": [
-3212
+3236
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -21718,7 +21718,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 68,
 "head_lines": [
-3339
+3363
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21736,7 +21736,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 26,
 "head_lines": [
-3350
+3374
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21754,7 +21754,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 102,
 "head_lines": [
-3368
+3392
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21772,7 +21772,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 46,
 "head_lines": [
-3443
+3467
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21790,7 +21790,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 52,
 "head_lines": [
-3443
+3467
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21808,7 +21808,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 94,
 "head_lines": [
-3443
+3467
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21826,7 +21826,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 159,
 "head_lines": [
-3458
+3482
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21844,7 +21844,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 10,
 "head_lines": [
-3838
+3862
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21862,7 +21862,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 17,
 "head_lines": [
-3844
+3868
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21880,7 +21880,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 58,
 "head_lines": [
-3845
+3869
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21898,7 +21898,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 15,
 "head_lines": [
-3858
+3882
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21916,7 +21916,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanFalseReturnValsMutator",
 "index": 138,
 "head_lines": [
-4010
+4034
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21934,7 +21934,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 28,
 "head_lines": [
-4065
+4089
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21952,7 +21952,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 35,
 "head_lines": [
-4065
+4089
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21970,8 +21970,8 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 106,
 "head_lines": [
-4065,
-4077
+4089,
+4101
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -21989,7 +21989,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 66,
 "head_lines": [
-4118
+4142
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22007,7 +22007,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 84,
 "head_lines": [
-4138
+4162
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22025,7 +22025,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 35,
 "head_lines": [
-4158
+4182
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22043,7 +22043,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 180,
 "head_lines": [
-4175
+4199
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22061,7 +22061,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 4,
 "head_lines": [
-4194
+4218
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22079,7 +22079,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 32,
 "head_lines": [
-4199
+4223
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -22097,7 +22097,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 332,
 "head_lines": [
-4216
+4240
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -22115,7 +22115,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 336,
 "head_lines": [
-4216
+4240
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -22133,7 +22133,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 16,
 "head_lines": [
-4298
+4374
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22151,7 +22151,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 213,
 "head_lines": [
-4330
+4406
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22169,7 +22169,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 127,
 "head_lines": [
-4344
+4420
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22187,7 +22187,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 4,
 "head_lines": [
-4415
+4491
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22205,7 +22205,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 67,
 "head_lines": [
-4411
+4487
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22223,7 +22223,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 128,
 "head_lines": [
-4411
+4487
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22241,7 +22241,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 177,
 "head_lines": [
-4455
+4531
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22259,7 +22259,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 151,
 "head_lines": [
-4839
+4915
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22277,7 +22277,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 90,
 "head_lines": [
-4908
+4984
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -22295,7 +22295,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 303,
 "head_lines": [
-4916
+4992
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -22313,7 +22313,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 308,
 "head_lines": [
-4917
+4993
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -22331,7 +22331,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 48,
 "head_lines": [
-4962
+5038
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22349,7 +22349,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 23,
 "head_lines": [
-4969
+5045
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22367,25 +22367,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 182,
 "mut": {
-"part": "A09",
+"part": "RA09",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel",
 "method": "dismissLyrics",
 "descr": "()V",
-"line": 4976,
+"line": 5052,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 391,
 "desc": "removed call to com/astrovm/crosstune/MainViewModel::setUiState",
 "status": "KILLED",
-"killing": "com.astrovm.crosstune.MainViewModelTest.aLateLyricsAnswerCannotReopenClosedWords(com.astrovm.crosstune.MainViewModelTest)",
-"tests": "55"
+"killing": "com.astrovm.crosstune.MainViewModelTest.theWordsOfASongStillLoadingGoOnceItsAppGoesOnToWhatNamesNoSong(com.astrovm.crosstune.MainViewModelTest)",
+"tests": "39"
 },
 "stage": 0,
 "head_lines": [
-4976
+5052
 ],
 "verdict": "killed",
-"why": "aLateLyricsAnswerCannotReopenClosedWords"
+"why": "theWordsOfASongStillLoadingGoOnceItsAppGoesOnToWhatNamesNoSong"
 },
 {
 "file": "MainViewModel",
@@ -22400,7 +22400,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 186,
 "head_lines": [
-4973
+5049
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22418,7 +22418,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 234,
 "head_lines": [
-5124
+5200
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22436,7 +22436,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 556,
 "head_lines": [
-5134
+5210
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22454,7 +22454,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 4,
 "head_lines": [
-5205
+5281
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22472,7 +22472,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 24,
 "head_lines": [
-5224
+5300
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22490,7 +22490,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 27,
 "head_lines": [
-5224
+5300
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22508,7 +22508,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 36,
 "head_lines": [
-5224
+5300
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22526,7 +22526,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 106,
 "head_lines": [
-5225
+5301
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22544,7 +22544,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 57,
 "head_lines": [
-5225
+5301
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -22577,7 +22577,7 @@
 },
 "stage": 4,
 "head_lines": [
-5293
+5369
 ],
 "verdict": "killed",
 "why": "sentencesStillOnTheirWayStopOnceAnotherWordIsLookedUpOrTheWordIsClosed"
@@ -22610,7 +22610,7 @@
 },
 "stage": 4,
 "head_lines": [
-5312
+5388
 ],
 "verdict": "killed",
 "why": "sentencesStillOnTheirWayStopOnceAnotherWordIsLookedUpOrTheWordIsClosed"
@@ -22643,7 +22643,7 @@
 },
 "stage": 4,
 "head_lines": [
-5313
+5389
 ],
 "verdict": "killed",
 "why": "replacingOrClosingAWordCancelsItsRequestEvenWhenTheOldAnswerIsOnItsWay"
@@ -22676,7 +22676,7 @@
 },
 "stage": 4,
 "head_lines": [
-5327
+5403
 ],
 "verdict": "killed",
 "why": "askingAgainStopsTheAnswerStillOnItsWayAndShowsWhatsAskedAtOnce"
@@ -22709,7 +22709,7 @@
 },
 "stage": 4,
 "head_lines": [
-5328
+5404
 ],
 "verdict": "killed",
 "why": "whatAnOlderExplanationWroteLastNeverLandsOnTheSameLineExplainedAgain"
@@ -22727,22 +22727,22 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 21,
 "mut": {
-"part": "A10",
+"part": "RA10",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel$readWithUniDic$3",
 "method": "invokeSuspend",
 "descr": "(Ljava/lang/Object;)Ljava/lang/Object;",
-"line": 5328,
+"line": 5404,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 52,
 "desc": "negated conditional",
 "status": "KILLED",
 "killing": "com.astrovm.crosstune.ListeningTest.kanjiTheShippedDictionaryCantReadAreReadOnceUniDicIsFetched(com.astrovm.crosstune.ListeningTest)",
-"tests": "43"
+"tests": "41"
 },
 "stage": 2,
 "head_lines": [
-5332
+5408
 ],
 "verdict": "killed",
 "why": "kanjiTheShippedDictionaryCantReadAreReadOnceUniDicIsFetched"
@@ -22760,12 +22760,12 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 37,
 "mut": {
-"part": "A10",
+"part": "RA10",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel$readWithUniDic$3",
 "method": "invokeSuspend",
 "descr": "(Ljava/lang/Object;)Ljava/lang/Object;",
-"line": 5329,
+"line": 5405,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 67,
 "desc": "negated conditional",
@@ -22775,7 +22775,7 @@
 },
 "stage": 2,
 "head_lines": [
-5332
+5408
 ],
 "verdict": "killed",
 "why": "kanjiTheShippedDictionaryCantReadAreReadOnceUniDicIsFetched"
@@ -22793,12 +22793,12 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 53,
 "mut": {
-"part": "A10",
+"part": "RA10",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel$readWithUniDic$3",
 "method": "invokeSuspend",
 "descr": "(Ljava/lang/Object;)Ljava/lang/Object;",
-"line": 5329,
+"line": 5405,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 75,
 "desc": "negated conditional",
@@ -22808,7 +22808,7 @@
 },
 "stage": 2,
 "head_lines": [
-5332
+5408
 ],
 "verdict": "killed",
 "why": "kanjiTheShippedDictionaryCantReadAreReadOnceUniDicIsFetched"
@@ -22826,12 +22826,12 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 66,
 "mut": {
-"part": "A10",
+"part": "RA10",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel$readWithUniDic$3",
 "method": "invokeSuspend",
 "descr": "(Ljava/lang/Object;)Ljava/lang/Object;",
-"line": 5329,
+"line": 5405,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 84,
 "desc": "negated conditional",
@@ -22841,7 +22841,7 @@
 },
 "stage": 2,
 "head_lines": [
-5332
+5408
 ],
 "verdict": "killed",
 "why": "kanjiTheShippedDictionaryCantReadAreReadOnceUniDicIsFetched"
@@ -22859,7 +22859,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 81,
 "head_lines": [
-5332
+5408
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -22877,12 +22877,12 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 209,
 "mut": {
-"part": "A10",
+"part": "RA10",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel$readWithUniDic$3",
 "method": "invokeSuspend",
 "descr": "(Ljava/lang/Object;)Ljava/lang/Object;",
-"line": 5331,
+"line": 5407,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 267,
 "desc": "removed call to com/astrovm/crosstune/MainViewModel::access$setUiState",
@@ -22892,7 +22892,7 @@
 },
 "stage": 2,
 "head_lines": [
-5337
+5413
 ],
 "verdict": "killed",
 "why": "kanjiTheShippedDictionaryCantReadAreReadOnceUniDicIsFetched"
@@ -22910,7 +22910,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 23,
 "head_lines": [
-5357
+5433
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -22928,7 +22928,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 26,
 "head_lines": [
-5357
+5433
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -22946,7 +22946,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 39,
 "head_lines": [
-5357
+5433
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -22964,7 +22964,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 60,
 "head_lines": [
-5357
+5433
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -22982,7 +22982,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 133,
 "head_lines": [
-5378
+5454
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -23000,12 +23000,12 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 21,
 "mut": {
-"part": "A10",
+"part": "RA10",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel$learn$2",
 "method": "invokeSuspend",
 "descr": "(Ljava/lang/Object;)Ljava/lang/Object;",
-"line": 5377,
+"line": 5453,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 979,
 "desc": "negated conditional",
@@ -23015,7 +23015,7 @@
 },
 "stage": 2,
 "head_lines": [
-5382
+5458
 ],
 "verdict": "killed",
 "why": "aTranslationThatFinishesWhileALineMovesIsKeptWithItsNewWords"
@@ -23033,12 +23033,12 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 24,
 "mut": {
-"part": "A10",
+"part": "RA10",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel$learn$2",
 "method": "invokeSuspend",
 "descr": "(Ljava/lang/Object;)Ljava/lang/Object;",
-"line": 5379,
+"line": 5455,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 1014,
 "desc": "negated conditional",
@@ -23048,7 +23048,7 @@
 },
 "stage": 2,
 "head_lines": [
-5382
+5458
 ],
 "verdict": "killed",
 "why": "wordsOpenedAgainShowAtOnceAsTheyWereLeft"
@@ -23066,12 +23066,12 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 37,
 "mut": {
-"part": "A10",
+"part": "RA10",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel$learn$2",
 "method": "invokeSuspend",
 "descr": "(Ljava/lang/Object;)Ljava/lang/Object;",
-"line": 5381,
+"line": 5457,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 1033,
 "desc": "negated conditional",
@@ -23081,7 +23081,7 @@
 },
 "stage": 2,
 "head_lines": [
-5382
+5458
 ],
 "verdict": "killed",
 "why": "signedInWithChatGptTheSongIsTranslatedWholeLinesExplainedAndWordsLookedUpInThem"
@@ -23099,7 +23099,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 51,
 "head_lines": [
-5382
+5458
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -23132,7 +23132,7 @@
 },
 "stage": 4,
 "head_lines": [
-5393
+5469
 ],
 "verdict": "caught",
 "why": "whatTheSongCoversIsAskedOnceAtATimeAndAgainOnlyIfItWasntFound"
@@ -23165,7 +23165,7 @@
 },
 "stage": 4,
 "head_lines": [
-5406
+5482
 ],
 "verdict": "killed",
 "why": "aLineQuestionUsesOnlyFinishedAnswersAndTheExplanationOfThatLine"
@@ -23198,7 +23198,7 @@
 },
 "stage": 4,
 "head_lines": [
-5409
+5485
 ],
 "verdict": "killed",
 "why": "whatAnOlderAnswerWroteLastNeverLandsOnTheNextQuestionAboutTheSong"
@@ -23231,7 +23231,7 @@
 },
 "stage": 4,
 "head_lines": [
-5410
+5486
 ],
 "verdict": "killed",
 "why": "whatAnOlderAnswerWroteLastNeverLandsOnTheNextQuestionAboutTheSong"
@@ -23249,12 +23249,12 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 23,
 "mut": {
-"part": "A10",
+"part": "RA10",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel$readWords$2",
 "method": "invokeSuspend",
 "descr": "(Ljava/lang/Object;)Ljava/lang/Object;",
-"line": 5407,
+"line": 5483,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 314,
 "desc": "negated conditional",
@@ -23264,7 +23264,7 @@
 },
 "stage": 2,
 "head_lines": [
-5413
+5489
 ],
 "verdict": "killed",
 "why": "wordsWithNothingToPutTheirReadingsRightAreDoneOnceRead"
@@ -23282,22 +23282,22 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 26,
 "mut": {
-"part": "A10",
+"part": "RA10",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel$readWords$2",
 "method": "invokeSuspend",
 "descr": "(Ljava/lang/Object;)Ljava/lang/Object;",
-"line": 5411,
+"line": 5487,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 409,
 "desc": "negated conditional",
 "status": "KILLED",
 "killing": "com.astrovm.crosstune.ListeningTest.japaneseWordsWrittenChinasWayAreReadAsJapanWritesThemAndSoAreLinesKeptFromThem(com.astrovm.crosstune.ListeningTest)",
-"tests": "16"
+"tests": "15"
 },
 "stage": 2,
 "head_lines": [
-5413
+5489
 ],
 "verdict": "killed",
 "why": "japaneseWordsWrittenChinasWayAreReadAsJapanWritesThemAndSoAreLinesKeptFromThem"
@@ -23315,22 +23315,22 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 39,
 "mut": {
-"part": "A10",
+"part": "RA10",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel$readWords$2",
 "method": "invokeSuspend",
 "descr": "(Ljava/lang/Object;)Ljava/lang/Object;",
-"line": 5411,
+"line": 5487,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 429,
 "desc": "negated conditional",
 "status": "KILLED",
 "killing": "com.astrovm.crosstune.ListeningTest.aReadingKeptAsItsSungButUnmarkedStaysAsKeptWhenUtaTenAnswersWithAPageItDoesntWrite(com.astrovm.crosstune.ListeningTest)",
-"tests": "12"
+"tests": "14"
 },
 "stage": 2,
 "head_lines": [
-5413
+5489
 ],
 "verdict": "killed",
 "why": "aReadingKeptAsItsSungButUnmarkedStaysAsKeptWhenUtaTenAnswersWithAPageItDoesntWrite"
@@ -23348,7 +23348,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 58,
 "head_lines": [
-5413
+5489
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -23381,7 +23381,7 @@
 },
 "stage": 4,
 "head_lines": [
-5431
+5507
 ],
 "verdict": "killed",
 "why": "askingAgainStopsTheAnswerStillOnItsWayAndShowsWhatsAskedAtOnce"
@@ -23414,7 +23414,7 @@
 },
 "stage": 4,
 "head_lines": [
-5448
+5524
 ],
 "verdict": "killed",
 "why": "linesOfTheWordsAreKeptAndLetGo"
@@ -23447,7 +23447,7 @@
 },
 "stage": 4,
 "head_lines": [
-5448
+5524
 ],
 "verdict": "killed",
 "why": "linesOfTheWordsAreKeptAndLetGo"
@@ -23480,7 +23480,7 @@
 },
 "stage": 4,
 "head_lines": [
-5458
+5534
 ],
 "verdict": "killed",
 "why": "theArtistsAnswerIsWrittenAgainByAnotherModelPicked"
@@ -23498,7 +23498,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 21,
 "head_lines": [
-5461
+5537
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -23516,7 +23516,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 24,
 "head_lines": [
-5461
+5537
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -23534,7 +23534,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 37,
 "head_lines": [
-5461
+5537
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -23552,7 +23552,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 51,
 "head_lines": [
-5461
+5537
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -23585,7 +23585,7 @@
 },
 "stage": 4,
 "head_lines": [
-5479
+5555
 ],
 "verdict": "killed",
 "why": "askingAgainStopsTheAnswerStillOnItsWayAndShowsWhatsAskedAtOnce"
@@ -23618,7 +23618,7 @@
 },
 "stage": 4,
 "head_lines": [
-5480
+5556
 ],
 "verdict": "killed",
 "why": "askingAgainStopsTheAnswerStillOnItsWayAndShowsWhatsAskedAtOnce"
@@ -23651,7 +23651,7 @@
 },
 "stage": 4,
 "head_lines": [
-5496
+5572
 ],
 "verdict": "caught",
 "why": "whatAnOlderAnswerWroteLastNeverLandsOnTheNextQuestionAboutALine"
@@ -23669,7 +23669,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 102,
 "head_lines": [
-5282
+5358
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -23687,7 +23687,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 81,
 "head_lines": [
-5535
+5611
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -23705,7 +23705,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 94,
 "head_lines": [
-5535
+5611
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -23723,7 +23723,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 68,
 "head_lines": [
-5568
+5644
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -23741,7 +23741,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 131,
 "head_lines": [
-5325
+5401
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -23759,7 +23759,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 99,
 "head_lines": [
-5348
+5424
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -23777,7 +23777,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 174,
 "head_lines": [
-5594
+5670
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -23795,7 +23795,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 628,
 "head_lines": [
-5600
+5676
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -23813,7 +23813,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 20,
 "head_lines": [
-5609
+5685
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -23831,7 +23831,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 27,
 "head_lines": [
-5609
+5685
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -23849,7 +23849,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 188,
 "head_lines": [
-5365
+5441
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -23867,7 +23867,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 148,
 "head_lines": [
-5704
+5780
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -23885,7 +23885,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 52,
 "head_lines": [
-5738
+5814
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -23903,7 +23903,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 60,
 "head_lines": [
-5494
+5570
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -23921,12 +23921,12 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 141,
 "mut": {
-"part": "A10",
+"part": "RA10",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel",
 "method": "setChords",
 "descr": "(Z)V",
-"line": 5496,
+"line": 5572,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 141,
 "desc": "negated conditional",
@@ -23936,7 +23936,7 @@
 },
 "stage": 3,
 "head_lines": [
-5740
+5816
 ],
 "verdict": "killed",
 "why": "chordsSwitchedOffWhileTheyreLookedUpStopBeingLookedUp"
@@ -23954,12 +23954,12 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 154,
 "mut": {
-"part": "A10",
+"part": "RA10",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel",
 "method": "setChords",
 "descr": "(Z)V",
-"line": 5496,
+"line": 5572,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 154,
 "desc": "negated conditional",
@@ -23969,7 +23969,7 @@
 },
 "stage": 3,
 "head_lines": [
-5740
+5816
 ],
 "verdict": "caught",
 "why": "closingLyricsStopsTheChordsReadingsAndTranslationForThoseWords"
@@ -23987,7 +23987,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 211,
 "head_lines": [
-5532
+5608
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24005,7 +24005,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 216,
 "head_lines": [
-5564
+5640
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24023,7 +24023,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 159,
 "head_lines": [
-5813
+5889
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24041,7 +24041,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 10,
 "head_lines": [
-5582
+5658
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24059,7 +24059,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 217,
 "head_lines": [
-5604
+5680
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24077,7 +24077,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 31,
 "head_lines": [
-5654
+5730
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24095,7 +24095,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 160,
 "head_lines": [
-5656
+5732
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24113,7 +24113,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 128,
 "head_lines": [
-5664
+5740
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24131,7 +24131,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 190,
 "head_lines": [
-5963
+6039
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24149,7 +24149,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 325,
 "head_lines": [
-5970
+6046
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24167,7 +24167,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 8,
 "head_lines": [
-5731
+5807
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24185,7 +24185,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 72,
 "head_lines": [
-5998
+6074
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24203,7 +24203,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.NullReturnValsMutator",
 "index": 91,
 "head_lines": [
-5999
+6075
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24221,7 +24221,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 123,
 "head_lines": [
-6003
+6079
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24240,10 +24240,10 @@
 "index": 142,
 "dropped": true,
 "head_lines": [
-5785
+5861
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 5785"
+"why": "AppMutationExclusions drops line 5861"
 },
 {
 "file": "MainViewModel",
@@ -24259,10 +24259,10 @@
 "index": 389,
 "dropped": true,
 "head_lines": [
-5796
+5872
 ],
 "verdict": "excluded",
-"why": "AppMutationExclusions drops line 5796"
+"why": "AppMutationExclusions drops line 5872"
 },
 {
 "file": "MainViewModel",
@@ -24277,7 +24277,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 22,
 "head_lines": [
-5878
+5954
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24295,7 +24295,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 10,
 "head_lines": [
-5895
+5971
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24313,7 +24313,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 319,
 "head_lines": [
-5925
+6001
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24331,7 +24331,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 100,
 "head_lines": [
-6181
+6264
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24349,7 +24349,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 104,
 "head_lines": [
-6181
+6264
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24367,7 +24367,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 155,
 "head_lines": [
-5938
+6014
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24385,12 +24385,12 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanFalseReturnValsMutator",
 "index": 42,
 "mut": {
-"part": "A11",
+"part": "RA11",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel",
 "method": "addCustomDestination",
 "descr": "(Ljava/lang/String;Ljava/lang/String;)Z",
-"line": 5945,
+"line": 6021,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanFalseReturnValsMutator",
 "index": 42,
 "desc": "replaced boolean return with false for com/astrovm/crosstune/MainViewModel::addCustomDestination",
@@ -24400,7 +24400,7 @@
 },
 "stage": 3,
 "head_lines": [
-6189
+6272
 ],
 "verdict": "caught",
 "why": "customDestinationsCanBeAddedUsedAndRemoved"
@@ -24418,7 +24418,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 152,
 "head_lines": [
-5952
+6028
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24436,7 +24436,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 124,
 "head_lines": [
-5970
+6046
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24520,7 +24520,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 124,
 "head_lines": [
-6016
+6092
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24617,7 +24617,7 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 389,
 "head_lines": [
-5095
+5171
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24638,10 +24638,10 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 24,
 "head_lines": [
-5585,
-5586,
-5587,
-5588
+5661,
+5662,
+5663,
+5664
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24662,10 +24662,10 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 28,
 "head_lines": [
-5585,
-5586,
-5587,
-5588
+5661,
+5662,
+5663,
+5664
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24686,10 +24686,10 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 753,
 "head_lines": [
-5585,
-5586,
-5587,
-5588
+5661,
+5662,
+5663,
+5664
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -24710,10 +24710,10 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 760,
 "head_lines": [
-5585,
-5586,
-5587,
-5588
+5661,
+5662,
+5663,
+5664
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -24734,10 +24734,10 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 815,
 "head_lines": [
-5585,
-5586,
-5587,
-5588
+5661,
+5662,
+5663,
+5664
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -24758,10 +24758,10 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 832,
 "head_lines": [
-5585,
-5586,
-5587,
-5588
+5661,
+5662,
+5663,
+5664
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -24782,10 +24782,10 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 841,
 "head_lines": [
-5585,
-5586,
-5587,
-5588
+5661,
+5662,
+5663,
+5664
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -24806,10 +24806,10 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 1003,
 "head_lines": [
-5585,
-5586,
-5587,
-5588
+5661,
+5662,
+5663,
+5664
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -24830,10 +24830,10 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 1012,
 "head_lines": [
-5585,
-5586,
-5587,
-5588
+5661,
+5662,
+5663,
+5664
 ],
 "verdict": "gone",
 "why": "method gone"
@@ -24855,11 +24855,11 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 452,
 "head_lines": [
-6010,
-6011,
-6012,
-6013,
-6014
+6086,
+6087,
+6088,
+6089,
+6090
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24883,13 +24883,13 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 57,
 "head_lines": [
-5087,
-5088,
-5089,
-5090,
-5091,
-5092,
-5093
+5163,
+5164,
+5165,
+5166,
+5167,
+5168,
+5169
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -24949,32 +24949,32 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 22,
 "mut": {
-"part": "A09",
+"part": "RA09",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel",
 "method": "leaveWords",
 "descr": "()Z",
-"line": 4685,
+"line": 4761,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 94,
 "desc": "negated conditional",
 "status": "KILLED",
 "killing": "com.astrovm.crosstune.SingingTest.wordsHeardOffAreReportedWhenProblemsAreAllowedWithoutAsking(com.astrovm.crosstune.SingingTest)",
-"tests": "737"
+"tests": "766"
 },
 "stage": 1,
 "head_lines": [
-4686,
-4687,
-4688,
-4689,
-4690,
-4691,
-4692,
-4693,
-4694,
-4695,
-4696
+4762,
+4763,
+4764,
+4765,
+4766,
+4767,
+4768,
+4769,
+4770,
+4771,
+4772
 ],
 "verdict": "caught",
 "why": "wordsHeardOffAreReportedWhenProblemsAreAllowedWithoutAsking"
@@ -25003,18 +25003,18 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 22,
 "head_lines": [
-5936,
-5937,
-5938,
-5939,
-5940,
-5941,
-5942,
-5943,
-5944,
-5945,
-5946,
-5947
+6012,
+6013,
+6014,
+6015,
+6016,
+6017,
+6018,
+6019,
+6020,
+6021,
+6022,
+6023
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -25044,34 +25044,34 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 264,
 "mut": {
-"part": "A07",
+"part": "RA07",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel$showLyricsFor$3",
 "method": "invokeSuspend",
 "descr": "(Ljava/lang/Object;)Ljava/lang/Object;",
-"line": 2946,
+"line": 2970,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 275,
 "desc": "negated conditional",
 "status": "KILLED",
 "killing": "com.astrovm.crosstune.MainActivityTest.aSongsWordsLookedUpAsItShowsAreTheOnesOpened(com.astrovm.crosstune.MainActivityTest)",
-"tests": "6"
+"tests": "9"
 },
 "stage": 2,
 "head_lines": [
-2940,
-2941,
-2942,
-2943,
-2944,
-2945,
-2946,
-2947,
-2948,
-2949,
-2950,
-2951,
-2952
+2964,
+2965,
+2966,
+2967,
+2968,
+2969,
+2970,
+2971,
+2972,
+2973,
+2974,
+2975,
+2976
 ],
 "verdict": "caught",
 "why": "aSongsWordsLookedUpAsItShowsAreTheOnesOpened"
@@ -25101,19 +25101,19 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 552,
 "head_lines": [
-3294,
-3295,
-3296,
-3297,
-3298,
-3299,
-3300,
-3301,
-3302,
-3303,
-3304,
-3305,
-3306
+3318,
+3319,
+3320,
+3321,
+3322,
+3323,
+3324,
+3325,
+3326,
+3327,
+3328,
+3329,
+3330
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -25143,19 +25143,19 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 573,
 "head_lines": [
-3294,
-3295,
-3296,
-3297,
-3298,
-3299,
-3300,
-3301,
-3302,
-3303,
-3304,
-3305,
-3306
+3318,
+3319,
+3320,
+3321,
+3322,
+3323,
+3324,
+3325,
+3326,
+3327,
+3328,
+3329,
+3330
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -25212,12 +25212,12 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 213,
 "mut": {
-"part": "A08",
+"part": "RA08",
 "file": "MainViewModel",
 "cls": "com.astrovm.crosstune.MainViewModel",
 "method": "placeThisTime",
 "descr": "(Lcom/astrovm/crosstune/MusicMetadata;Lcom/astrovm/crosstune/Sung;Lcom/astrovm/crosstune/PlaybackClock;Ljava/util/List;JZ)V",
-"line": 3925,
+"line": 3949,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 198,
 "desc": "changed conditional boundary",
@@ -25227,7 +25227,7 @@
 },
 "stage": 1,
 "head_lines": [
-3908
+3932
 ],
 "verdict": "caught",
 "why": "pickedUpPartwayTwoWhilesHeardFarOffASecondApartDontAgreeThatNear"
@@ -25284,46 +25284,46 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 789,
 "head_lines": [
-5137,
-5138,
-5139,
-5140,
-5141,
-5142,
-5143,
-5144,
-5145,
-5146,
-5147,
-5148,
-5149,
-5150,
-5151,
-5152,
-5153,
-5154,
-5155,
-5156,
-5157,
-5158,
-5159,
-5160,
-5161,
-5162,
-5163,
-5164,
-5165,
-5166,
-5167,
-5168,
-5169,
-5170,
-5171,
-5172,
-5173,
-5174,
-5175,
-5176
+5213,
+5214,
+5215,
+5216,
+5217,
+5218,
+5219,
+5220,
+5221,
+5222,
+5223,
+5224,
+5225,
+5226,
+5227,
+5228,
+5229,
+5230,
+5231,
+5232,
+5233,
+5234,
+5235,
+5236,
+5237,
+5238,
+5239,
+5240,
+5241,
+5242,
+5243,
+5244,
+5245,
+5246,
+5247,
+5248,
+5249,
+5250,
+5251,
+5252
 ],
 "verdict": "rewritten",
 "why": "method kept, mutant gone"
@@ -26261,7 +26261,7 @@
 "desc": "removed call to kotlin/io/CloseableKt::closeFinally",
 "status": "KILLED",
 "killing": "com.astrovm.crosstune.MilkdropTest.eachAssetReadForTheVisualsIsClosedOnceRead(com.astrovm.crosstune.MilkdropTest)",
-"tests": "1"
+"tests": "2"
 },
 "stage": 0,
 "head_lines": [
@@ -26320,21 +26320,21 @@
 "file": "Milkdrop",
 "cls": "com.astrovm.crosstune.MilkdropKt",
 "method": "milkdropTextures",
-"descr": "(Landroid/content/Context;)Ljava/io/File;",
+"descr": "(Landroid/content/Context;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ljava/io/File;",
 "line": 310,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
-"index": 224,
+"index": 177,
 "desc": "removed call to kotlin/io/CloseableKt::closeFinally",
 "status": "KILLED",
-"killing": "com.astrovm.crosstune.MilkdropTest.texturesThatCantBeCopiedOutLeaveNoAssetOpen(com.astrovm.crosstune.MilkdropTest)",
-"tests": "1"
+"killing": "com.astrovm.crosstune.MilkdropTest.eachAssetReadForTheVisualsIsClosedOnceRead(com.astrovm.crosstune.MilkdropTest)",
+"tests": "2"
 },
-"stage": 0,
+"stage": 1,
 "head_lines": [
 310
 ],
 "verdict": "killed",
-"why": "texturesThatCantBeCopiedOutLeaveNoAssetOpen"
+"why": "eachAssetReadForTheVisualsIsClosedOnceRead"
 },
 {
 "file": "Milkdrop",
@@ -26348,12 +26348,26 @@
 "descr": "(Landroid/content/Context;)Ljava/io/File;",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 194,
-"dropped": true,
+"mut": {
+"part": "D08",
+"file": "Milkdrop",
+"cls": "com.astrovm.crosstune.MilkdropKt",
+"method": "milkdropTextures",
+"descr": "(Landroid/content/Context;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ljava/io/File;",
+"line": 310,
+"mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
+"index": 192,
+"desc": "removed call to kotlin/io/CloseableKt::closeFinally",
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MilkdropTest.aTextureCopyCutShortLeavesNoFileOpen(com.astrovm.crosstune.MilkdropTest)",
+"tests": "1"
+},
+"stage": 1,
 "head_lines": [
 310
 ],
-"verdict": "excluded",
-"why": "AppMutationExclusions drops line 310"
+"verdict": "killed",
+"why": "aTextureCopyCutShortLeavesNoFileOpen"
 },
 {
 "file": "Milkdrop",
@@ -26367,11 +26381,26 @@
 "descr": "(Landroid/content/Context;)Ljava/io/File;",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 209,
+"mut": {
+"part": "D08",
+"file": "Milkdrop",
+"cls": "com.astrovm.crosstune.MilkdropKt",
+"method": "milkdropTextures",
+"descr": "(Landroid/content/Context;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ljava/io/File;",
+"line": 310,
+"mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
+"index": 207,
+"desc": "removed call to kotlin/io/CloseableKt::closeFinally",
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MilkdropTest.eachAssetReadForTheVisualsIsClosedOnceRead(com.astrovm.crosstune.MilkdropTest)",
+"tests": "2"
+},
+"stage": 1,
 "head_lines": [
 310
 ],
 "verdict": "killed",
-"why": "texturesThatCantBeCopiedOutLeaveNoAssetOpen (PIT ran indexes 224, 209 and 179 as one mutant)"
+"why": "eachAssetReadForTheVisualsIsClosedOnceRead"
 },
 {
 "file": "Milkdrop",
@@ -26390,16 +26419,16 @@
 "file": "Milkdrop",
 "cls": "com.astrovm.crosstune.MilkdropKt",
 "method": "milkdropTextures",
-"descr": "(Landroid/content/Context;)Ljava/io/File;",
+"descr": "(Landroid/content/Context;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ljava/io/File;",
 "line": 310,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
-"index": 224,
+"index": 222,
 "desc": "removed call to kotlin/io/CloseableKt::closeFinally",
 "status": "KILLED",
 "killing": "com.astrovm.crosstune.MilkdropTest.texturesThatCantBeCopiedOutLeaveNoAssetOpen(com.astrovm.crosstune.MilkdropTest)",
 "tests": "1"
 },
-"stage": 3,
+"stage": 1,
 "head_lines": [
 310
 ],
