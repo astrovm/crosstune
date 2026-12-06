@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -49,13 +50,39 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.dialog
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.verticalDrag
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlin.math.roundToInt
 
 /*
  * A dialog or a sheet is a window of its own, which Crosstune can only open from an activity. The
@@ -66,6 +93,9 @@ import androidx.compose.material3.ProvideTextStyle
 
 /** What's drawn over the screen, the last on top; null where dialogs and sheets are windows. */
 private val LocalOverlays = staticCompositionLocalOf<Overlays?> { null }
+
+/** Whether a sheet drawn inside the screen is dragged as Material's own is: by touch, rather than on a TV's remote. */
+private val LocalSheetsDrag = staticCompositionLocalOf { false }
 
 /**
  * What's drawn over a screen, the last on top. As the last is put away, [putAway] is told whether it had
@@ -99,11 +129,14 @@ internal class Overlay(val content: State<@Composable () -> Unit>, val opener: F
 @Composable
 internal fun inAnActivity(): Boolean = LocalContext.current is Activity
 
-/** Draws [content], the screen, with room over it in [overlays] for [ScreenAlert]s and [ScreenSheet]s, where [inside]. */
+/**
+ * Draws [content], the screen, with room over it in [overlays] for [ScreenAlert]s and [ScreenSheet]s, where [inside]. Where
+ * [touch], its sheets have the handle and the drag down that Material's have in a window of their own.
+ */
 @Composable
-internal fun WithOverlays(inside: Boolean, overlays: Overlays, content: @Composable () -> Unit) {
+internal fun WithOverlays(inside: Boolean, overlays: Overlays, touch: Boolean, content: @Composable () -> Unit) {
     if (!inside) return content()
-    CompositionLocalProvider(LocalOverlays provides overlays) {
+    CompositionLocalProvider(LocalOverlays provides overlays, LocalSheetsDrag provides touch) {
         Box {
             Box(Modifier.focusRequester(overlays.screen).focusGroup()) { content() }
             overlays.shown.forEach { key(it) { OverlayFrame(it) } }
@@ -190,7 +223,8 @@ internal fun ScreenSheet(onDismiss: () -> Unit, opener: FocusRequester? = null, 
         // about as tall as the screen grew as it was dragged up, which moved it again, and it shook.
         ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)), modifier = Modifier.statusBarsPadding(), content = content)
     } else {
-        InOverlay(overlays, opener) { InlineSheet(onDismiss, content = content) }
+        val drags = LocalSheetsDrag.current
+        InOverlay(overlays, opener) { InlineSheet(onDismiss, drags, content) }
     }
 }
 
@@ -243,12 +277,21 @@ private fun InlineAlert(
 }
 
 /**
- * A sheet rising from the bottom over what's under it, which a tap beside it, or Back, puts away. The
- * player's up next is one too, as it's over the player rather than in a window of its own.
+ * A sheet rising from the bottom over what's under it, which a tap beside it, or Back, puts away. Where it
+ * [drags], as Material's sheet does in a window of its own, it has its handle, and follows a finger down, from
+ * anywhere on it that isn't a scroll, or from the top of what scrolls in it, and is put away once let go far enough
+ * down or flicked. A touch Android takes back, as it does the one it hands to a gesture, sends it back up instead.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun InlineSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun InlineSheet(onDismiss: () -> Unit, drags: Boolean, content: @Composable ColumnScope.() -> Unit) {
     BackHandler(onBack = onDismiss)
+    val scope = rememberCoroutineScope()
+    val pull = remember(scope) { SheetPull(scope) }
+    val putAway by rememberUpdatedState(onDismiss)
+    val (far, flick) = with(LocalDensity.current) { SHEET_FAR.toPx() to SHEET_FLICK.toPx() }
+    // Read as it is when a finger lets go, so a change of density, which moves far and flick, is taken in what's already on the screen.
+    val letGo by rememberUpdatedState { velocity: Float -> pull.letGo(velocity, far, flick) { putAway() } }
     Box(contentAlignment = Alignment.BottomCenter, modifier = Modifier.fillMaxSize()) {
         Scrim(onDismiss)
         Surface(
@@ -259,12 +302,155 @@ internal fun InlineSheet(onDismiss: () -> Unit, content: @Composable ColumnScope
                 .padding(top = 48.dp)
                 .widthIn(max = ContentMaxWidth)
                 .fillMaxWidth()
+                .onSizeChanged { pull.tallAs(it.height.toFloat()) }
+                .offset { IntOffset(0, pull.down.roundToInt()) }
+                .then(if (drags) Modifier.nestedScroll(remember(pull) { pull.pastTop { velocity -> letGo(velocity) } }) else Modifier)
+                .then(if (drags) Modifier.pointerInput(pull) { followsTheTouch(pull) } else Modifier)
+                .then(if (drags) Modifier.pointerInput(pull) { pullsDown(pull) { velocity -> letGo(velocity) } } else Modifier)
                 .keepsTheRemote()
         ) {
-            Column(modifier = Modifier.navigationBarsPadding().padding(top = 24.dp), content = content)
+            Column(modifier = Modifier.navigationBarsPadding().padding(top = if (drags) 0.dp else 24.dp)) {
+                if (drags) {
+                    // Material's own, dragged as its sheet is, and put away from by a screen reader as its sheet is.
+                    BottomSheetDefaults.DragHandle(
+                        Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .semantics(mergeDescendants = true) { dismiss { putAway(); true } }
+                    )
+                }
+                content()
+            }
         }
     }
 }
+
+/**
+ * What a finger is doing on the sheet, seen before anything under it sees it: down, up, or taken back by Android. It
+ * is how a scroll that isn't a finger's, like Page Up or a screen reader's, is told from one that is, and a touch Android
+ * takes back from one that is let go: Compose gives the first as the pointer's end already marked consumed.
+ */
+private suspend fun PointerInputScope.followsTheTouch(pull: SheetPull) = awaitEachGesture {
+    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+    pull.touchStarted()
+    var taken = false
+    do {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        if (event.changes.fastAny { it.previousPressed && !it.pressed && it.isConsumed }) taken = true
+    } while (event.changes.fastAny { it.pressed })
+    if (taken) pull.touchTaken() else pull.touchEnded()
+}
+
+/**
+ * A pull down from anywhere on the sheet that nothing under it scrolls or takes, as Material's sheet takes one on
+ * its whole surface: the sheet follows the finger, and is [letGo] at the speed it's lifted at.
+ */
+private suspend fun PointerInputScope.pullsDown(pull: SheetPull, letGo: (Float) -> Unit) = awaitEachGesture {
+    val first = awaitFirstDown(requireUnconsumed = false)
+    val speed = VelocityTracker()
+    val started = awaitVerticalTouchSlopOrCancellation(first.id) { change, over ->
+        change.consume()
+        speed.addPosition(change.uptimeMillis, change.position)
+        pull.by(over)
+    }
+    if (started != null) {
+        val lifted = verticalDrag(started.id) { change ->
+            speed.addPosition(change.uptimeMillis, change.position)
+            pull.by(change.positionChange().y)
+            change.consume()
+        }
+        if (lifted) letGo(speed.calculateVelocity().y) else pull.back()
+    }
+}
+
+/** How far down a sheet is pulled, in pixels, and where it goes once let go. */
+@VisibleForTesting
+internal class SheetPull(private val scope: CoroutineScope) {
+    var down by mutableFloatStateOf(0f)
+        private set
+
+    /** How tall the sheet is, as far as it goes down. */
+    private var tall = 0f
+
+    fun tallAs(px: Float) {
+        tall = px
+    }
+
+    private var settling: Job? = null
+
+    /** A finger is on the sheet, which only a finger pulls: a scroll that isn't one leaves it where it is. */
+    private var touching = false
+
+    /** The last touch was taken back by Android, so what comes of its end is not a let go. */
+    private var taken = false
+
+    fun touchStarted() {
+        touching = true
+        taken = false
+    }
+
+    fun touchEnded() {
+        touching = false
+    }
+
+    /** Android took the touch back, as it does to hand it to a gesture: not let go, so the sheet goes back up. */
+    fun touchTaken() {
+        touching = false
+        taken = true
+        back()
+    }
+
+    /** Pulls it [px] further down, or back up, no higher than open, and returns how much of that it took. */
+    fun by(px: Float): Float {
+        settling?.cancel()
+        val from = down
+        down = (from + px).coerceIn(0f, maxOf(tall, from))
+        return down - from
+    }
+
+    /** Back up to where it opened, if it's down. */
+    fun back() {
+        if (down <= 0f) return
+        settling?.cancel()
+        scope.launchKept({ settling = it }) { animate(down, 0f) { value, _ -> down = value } }
+    }
+
+    /**
+     * Let go at [velocity], down positive: past [far], or flicked down faster than [flick], it goes down and out of sight,
+     * then [gone]; else back up. Back where it was after, in case it's still to be shown. The sheet may be taller by the
+     * time it's out of sight, as a long answer arriving makes it, so it goes on till it is.
+     */
+    fun letGo(velocity: Float, far: Float, flick: Float, gone: () -> Unit) {
+        val out = velocity >= flick || (velocity > -flick && down >= far)
+        settling?.cancel()
+        scope.launchKept({ settling = it }) {
+            animate(down, if (out) tall else 0f, velocity) { value, _ -> down = value }
+            if (out) {
+                while (down < tall) animate(down, tall) { value, _ -> down = value }
+                gone()
+                down = 0f
+            }
+        }
+    }
+
+    /** Down past the top of what's in the sheet, the sheet is pulled, and back up, it's let back before that scrolls again. */
+    fun pastTop(letGo: (Float) -> Unit) = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource) =
+            if (available.y < 0f && down > 0f) Offset(0f, by(available.y)) else Offset.Zero
+
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
+            if (available.y > 0f && source == NestedScrollSource.UserInput && touching) Offset(0f, by(available.y)) else Offset.Zero
+
+        override suspend fun onPreFling(available: Velocity): Velocity {
+            if (down <= 0f) return Velocity.Zero
+            if (!taken) letGo(available.y)
+            return available
+        }
+    }
+}
+
+/** How far Material's sheet is dragged down before it goes once let go, and how fast a flick that puts it away is. */
+private val SHEET_FAR = 56.dp
+private val SHEET_FLICK = 125.dp
 
 /** A tap beside what's over the screen puts it away; the remote has Back for that, so it takes no focus. */
 @Composable

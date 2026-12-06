@@ -22,6 +22,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
+import android.view.View
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.WindowManager
@@ -31,6 +32,8 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
+import androidx.activity.addCallback
+import androidx.annotation.VisibleForTesting
 import androidx.activity.setViewTreeOnBackPressedDispatcherOwner
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
@@ -72,16 +75,13 @@ internal interface FloatingHost {
  * Android requires for it, which can also unlock or close them. With the microphone allowed, it can
  * keep listening along too.
  */
-class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner, OnBackPressedDispatcherOwner {
+class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
     // The words' window is in sight, and so as live as a screen in front, from when it's shown.
     private val registry = LifecycleRegistry(this)
     override val lifecycle: Lifecycle get() = registry
     private val savedState = SavedStateRegistryController.create(this)
     override val savedStateRegistry: SavedStateRegistry get() = savedState.savedStateRegistry
-
-    // Back goes back in the screen covering another app, as it does in Crosstune, and from its main screen closes it.
-    override val onBackPressedDispatcher = OnBackPressedDispatcher { close() }
 
     private val windows get() = getSystemService(WindowManager::class.java)
     private var view: FrameLayout? = null
@@ -319,15 +319,23 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
                 }
             }
         }
-        val view = BackFrame(this).apply {
+        // Back goes back in the screen covering another app, as it does in Crosstune, and from its main screen closes it. That
+        // last step is a callback, always there, rather than the dispatcher's fallback, so Android always has one to ask.
+        val back = OnBackPressedDispatcher().apply { addCallback { close() } }
+        val owner = object : OnBackPressedDispatcherOwner {
+            override val onBackPressedDispatcher = back
+            override val lifecycle: Lifecycle = registry
+        }
+        val view = BackFrame(this, back).apply {
             addView(content)
             setViewTreeLifecycleOwner(this@FloatingLyricsService)
             setViewTreeSavedStateRegistryOwner(this@FloatingLyricsService)
-            setViewTreeOnBackPressedDispatcherOwner(this@FloatingLyricsService)
+            setViewTreeOnBackPressedDispatcherOwner(owner)
         }
         this.view = view
         registry.currentState = Lifecycle.State.RESUMED
         windows.addView(view, coverParams)
+        tieBack(view, back)
     }
 
     private fun uncover() {
@@ -337,11 +345,15 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
     }
 
     /**
-     * Takes Back, which no activity is there to. It goes back only when the press started here too: the keyboard
-     * takes a press to hide, and leaves its end to come here alone. A press's end marked canceled still counts,
-     * as that's how a Samsung on Android 16 sends every Back to a window like this one.
+     * Takes Back as a key, which no activity is there to, where Android sends it so: before Android 13, and where Crosstune
+     * doesn't take Back through its windows' callbacks ([tieBack]). It goes back only when the press started here too, as
+     * the keyboard takes a press to hide and leaves its end to come here alone, and only once let go, not canceled.
+     *
+     * Where Crosstune does take Back through callbacks, as on Android 16 (it aims at 36 and up), Android has already given
+     * the press to the window's callback by the time its key gets here, and marks its end canceled on the way (ViewRootImpl's
+     * NativePreImeInputStage.doOnBackKeyEvent), so a canceled end is never a Back of its own.
      */
-    private inner class BackFrame(context: Context) : FrameLayout(context) {
+    private class BackFrame(context: Context, private val back: OnBackPressedDispatcher) : FrameLayout(context) {
         private var pressed = false
 
         override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -350,7 +362,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
                 pressed = true
             } else if (pressed) {
                 pressed = false
-                onBackPressedDispatcher.onBackPressed()
+                if (!event.isCanceled) back.onBackPressed()
             }
             return true
         }
@@ -574,6 +586,16 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
         /** Why Android closes what shows over apps, and the reasons that leave the app in front for another. */
         const val CLOSE_REASON = "reason"
         val LEFT_THE_APP = setOf("homekey", "recentapps")
+
+        /**
+         * Ties the Back of the cover's window, `view`'s, to `back`, from Android 13 on, as an activity's is: Android then tells
+         * it a Back gesture started, followed, and pulled back, or let go, rather than send keys, so one pulled back goes
+         * nowhere. Where Crosstune isn't let take Back so, Android declines the callback and goes on sending keys to [BackFrame].
+         */
+        @VisibleForTesting
+        internal var tieBack: (View, OnBackPressedDispatcher) -> Unit = { view, back ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) view.findOnBackInvokedDispatcher()?.let(back::setOnBackInvokedDispatcher)
+        }
 
         /** Set while there's a screen to float out of; the words close without one. */
         var host: FloatingHost? = null
