@@ -2678,6 +2678,24 @@ class SingingTest {
     }
 
     @Test
+    fun theWindowThatMovesALineInsideTheRecordingCanAlsoCorrectItsReading() {
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("古い箱を開ける", "机の上の時計", "乾いた紙を折る", "明日の予定", "白い窓を閉める", "新しい鍵を作る")
+        val times = listOf(3, 6, 9, 18, 22, 27)
+        lyricsTimedFor(seconds = null, times = times, noSungReadings = true)
+        singing.answer = { sungAt(times, List(times.size) { -1_511L }) }
+        singing.score = readingScorer { texts, silence ->
+            texts.map { if (!silence && "あすの予定" in it) -10f else -30f }.toFloatArray()
+        }
+        openLyrics()
+        waitUntil { model().uiState.learning.lines.getOrNull(3)?.parts?.firstOrNull()?.reading == "あした" }
+        plays(positionMs = 2_000)
+        waitUntil { model().uiState.lyricLines[3].timeMs == 16_489L }
+        composeRule.waitForIdle()
+        assertEquals(Ruby("明日", "あす", Reader.HEARD), model().uiState.learning.lines[3].parts.first())
+    }
+
+    @Test
     fun lyricsKeptBeforePlaybackCanHearAnotherReadingWhenReopened() {
         MainActivity.uniDicFactory = { _, _ -> null }
         lines = listOf("明日を待つ", "夜空の星を数える", "明るい朝が来た", "静かな川を渡る")

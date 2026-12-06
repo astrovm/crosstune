@@ -3822,24 +3822,24 @@ internal class MainViewModel(
             val clock = uiState.following?.clock?.takeIf { playingLinedUp() } ?: return
             singingTries++
             var readings: HeardReadingSheet? = null
-            var aligned = false
             var done = false
             val sung = hearOnce(hearing, lines.map { it.text }, heardFirst(song, lines, clock, shown, heardTo == null) { voiced = true }) { sung ->
                 if (!stillPlays(song, lines, clock)) return@hearOnce null
                 // Nothing where the words are timed may mean they're far off. Hear the next while straight on.
                 val shift = SungAlignment.shiftMs(sung, clock::positionAt, shown)
-                aligned = shift != null && abs(shift) <= READING_TIMING_MS
                 straightOn = shift == null
                 found = foundSinging(found, sung, clock, shown, shift, voiced)
                 val first = heardTo == null
                 val end = sung.startedAtMs + SingingListener.SECONDS * 1000L
                 heardTo = clock.positionAt(end)
                 done = placeHearing(song, lines, sung, clock, shown, shift, first)
+                // Score the lines that fit after this window moves them. A far match may be a different chorus.
+                val readingShift = shift?.takeIf { abs(it) < WORDS_OFF_MS } ?: return@hearOnce null
                 readings = hearingReadings(song, lines)
-                readings?.plan?.inWindow(shown, clock.positionAt(sung.startedAtMs), clock.positionAt(end))
+                readings?.plan?.inWindow(shown, clock.positionAt(sung.startedAtMs) - readingShift, clock.positionAt(end) - readingShift)
             } ?: return
             if (!stillPlays(song, lines, clock)) return
-            keepHeardReadings(readings, sung.readings, aligned)
+            keepHeardReadings(readings, sung.readings)
             if (done) return
         }
     }
@@ -5567,10 +5567,10 @@ internal class MainViewModel(
         heardReadingSheet?.takeIf { uiState.learning.reads && sameSong(it.song, song) && it.lines == lines.map(LyricLine::text) }
 
     /** Publish only for the sheet that asked and still shows. The file holds readings, not model scores or sound. */
-    private suspend fun keepHeardReadings(sheet: HeardReadingSheet?, scores: ReadingScores?, aligned: Boolean) {
+    private suspend fun keepHeardReadings(sheet: HeardReadingSheet?, scores: ReadingScores?) {
         if (sheet == null || scores == null || sheet !== heardReadingSheet) return
         if (!uiState.learning.reads || !shown(sheet.song) || wordLines() != sheet.lines) return
-        val answers = sheet.plan.heard(scores, aligned)
+        val answers = sheet.plan.heard(scores)
         if (answers == sheet.fixes) return
         sheet.fixes = answers
         uiState = uiState.copy(learning = uiState.learning.copy(lines = sheet.shown()))
