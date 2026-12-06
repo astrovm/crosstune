@@ -2510,6 +2510,114 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongsPlayerIsntTakenUpByItsOwnAppNamingItByItsTitleAlone() {
+        // Issue #1223, on the Samsung: YouTube without Premium played the song, stopped as Crosstune came back, and was
+        // brought back over its ad, which it named by the song's title alone. The player took that for something new and
+        // showed "Never Gonna Give You Up" over "YouTube", with no menu, through the ads and the song.
+        val youTube = MusicService.YOUTUBE.packageName
+        val video = MusicMetadata("Never Gonna Give You Up", "Rick Astley")
+        val playback = FakePlayback().apply {
+            access = true
+            playing.value = following(app = youTube)
+            onThePhone = Heard.Song(video, null, app = youTube)
+        }
+        val model = model(playback = playback)
+        model.viewModelScope.launch { model.watchPlayingNow() }
+        idle()
+        model.peekPlayingNow()
+        idle()
+        assertEquals(video, model.uiState.player?.song)
+        playback.playing.value = null
+        playback.onThePhone = null
+        playback.unnamed.value = Unnamed(youTube, "YouTube", "Never Gonna Give You Up")
+        idle()
+        assertEquals(video, model.uiState.player?.song)
+        assertEquals(false, model.uiState.player?.songless)
+        // Once it names the song again, the player follows it there.
+        playback.unnamed.value = null
+        playback.playing.value = following(app = youTube)
+        playback.onThePhone = Heard.Song(video, null, app = youTube)
+        idle()
+        assertEquals(video, model.uiState.player?.song)
+        assertEquals(youTube, model.uiState.player?.following?.appPackage)
+        // A video by another title, with no song named, is something new.
+        val vlog = Unnamed(youTube, "YouTube", "Fake Vlog Day 3")
+        playback.playing.value = null
+        playback.onThePhone = null
+        playback.unnamed.value = vlog
+        idle()
+        assertEquals(vlog.played, model.uiState.player?.song)
+        assertEquals(true, model.uiState.player?.songless)
+    }
+
+    @Test
+    fun onlyYouTubeNamingTheSongByItsTitleAloneKeepsThePlayerOnIt() {
+        // Each of YouTube's apps names its song so over an ad. Another app's item by the song's title, as an untagged file
+        // after the tagged one, or YouTube Music's, is what it plays, and so is what reports no state, which has no
+        // transport to follow.
+        val song = MusicMetadata("Intro", "Band A")
+        fun playerAfter(next: Unnamed): PlayerState? {
+            val playback = FakePlayback().apply {
+                access = true
+                playing.value = following(app = next.app)
+                onThePhone = Heard.Song(song, null, app = next.app)
+            }
+            val model = model(playback = playback)
+            model.viewModelScope.launch { model.watchPlayingNow() }
+            idle()
+            model.peekPlayingNow()
+            idle()
+            assertEquals(song, model.uiState.player?.song)
+            playback.playing.value = null
+            playback.onThePhone = null
+            playback.unnamed.value = next
+            idle()
+            return model.uiState.player
+        }
+        for (app in MusicService.YOUTUBE.packageNames) {
+            assertEquals(app, song, playerAfter(Unnamed(app, "YouTube", song.title))?.song)
+        }
+        val others = listOf("org.example.files", MusicService.YOUTUBE_MUSIC.packageName).map { Unnamed(it, "Files", song.title) } +
+            Unnamed(MusicService.YOUTUBE.packageName, "YouTube", song.title, reportsState = false)
+        for (next in others) {
+            val player = playerAfter(next)
+            assertEquals(next.toString(), next.played, player?.song)
+            assertEquals(next.toString(), true, player?.songless)
+        }
+    }
+
+    @Test
+    fun aPlayerStopsFollowingWhenItsAppOnlyNamesTheSongByTitle() {
+        val app = MusicService.YOUTUBE.packageName
+        val video = MusicMetadata("Fake Song", "Fake Band")
+        val clock = following(app = app)
+        val playback = FakePlayback().apply {
+            access = true
+            playing.value = clock
+            onThePhone = Heard.Song(video, null, app = app)
+        }
+        val source = object : PlaybackSource by playback {
+            override fun follow(song: MusicMetadata, app: String?, session: Int?): Flow<Following?> = playback.playing
+        }
+        val model = model(playback = source)
+        model.viewModelScope.launch { model.watchPlayingNow() }
+        idle()
+        model.peekPlayingNow()
+        idle()
+        assertEquals(clock, model.uiState.player?.following)
+
+        // The app renames the item before the follow flow says it has lost the song.
+        playback.onThePhone = null
+        playback.unnamed.value = Unnamed(app, "YouTube", video.title)
+        idle()
+        playback.playing.value = null
+        idle()
+
+        assertEquals(video, model.uiState.player?.song)
+        assertNull(model.uiState.player?.following)
+    }
+
+    @Test
     fun aSongsPlayerOpenedBeforeItsAppIsKnownIsTakenUpByWhatThatAppGoesOnTo() {
         // The bar has the song before any app is seen to play it: its player opens for no app.
         val playback = FakePlayback()
@@ -2618,6 +2726,28 @@ class MainViewModelTest {
         idle()
         assertEquals(followed + 1, playback.followed.size)
         assertEquals(9, model.uiState.player?.session)
+    }
+
+    @Test
+    fun openingAnUnnamedPlayerFollowsItsSessionOnlyOnce() {
+        val current = station.copy(session = 9)
+        val playback = FakePlayback().apply {
+            access = true
+            unnamed.value = current
+        }
+        val model = model(playback = playback)
+        model.viewModelScope.launch { model.watchPlayingNow() }
+        idle()
+        assertEquals(current, model.uiState.playingUnnamed?.playing)
+
+        // The session names the station but gives no clock. Opening it must not keep reopening it.
+        val followed = playback.followedSessions.size
+        model.peekPlayingUnnamed()
+        idle()
+
+        assertEquals(listOf(current.session), playback.followedSessions.drop(followed))
+        assertEquals(current.played, model.uiState.player?.song)
+        assertNull(model.uiState.player?.following)
     }
 
     @Test
@@ -3815,7 +3945,7 @@ class MainViewModelTest {
         assertNull(store.load().single().readWith)
         val model = modelWithReadingCache { lyrics, sung ->
             lyrics.putCachedLyrics(song, text)
-            sung.putCachedSung(song, listOf(text), version = 4, answer = "[]")
+            sung.putCachedSung(song, listOf(text), version = SungReadings.CACHE_VERSION, answer = "[]")
         }
         model.startPractice()
         idle()
@@ -3854,14 +3984,14 @@ class MainViewModelTest {
             kept.filter { it != noLyrics }.forEach { line ->
                 lyrics.putCachedLyrics(MusicMetadata(line.title, line.artist), if (line == different) "三本の花に" else line.text)
             }
-            sung.putCachedSung(MusicMetadata(noLyrics.title, noLyrics.artist), listOf(text), version = 4, answer = "[]")
-            sung.putCachedSung(MusicMetadata(noSung.title, noSung.artist), listOf("違う歌詞", text), version = 4, answer = "[]")
-            sung.putCachedSung(MusicMetadata(corrupt.title, corrupt.artist), listOf(text), version = 4, answer = "not json")
+            sung.putCachedSung(MusicMetadata(noLyrics.title, noLyrics.artist), listOf(text), version = SungReadings.CACHE_VERSION, answer = "[]")
+            sung.putCachedSung(MusicMetadata(noSung.title, noSung.artist), listOf("違う歌詞", text), version = SungReadings.CACHE_VERSION, answer = "[]")
+            sung.putCachedSung(MusicMetadata(corrupt.title, corrupt.artist), listOf(text), version = SungReadings.CACHE_VERSION, answer = "not json")
             sung.putCachedSung(MusicMetadata(oldNone.title, oldNone.artist), listOf(text), version = 3, answer = "[]")
             sung.putCachedSung(MusicMetadata(olderNone.title, olderNone.artist), listOf(text), version = 2, answer = "[]")
-            sung.putCachedSung(MusicMetadata(different.title, different.artist), listOf("三本の花に"), version = 4, answer = "[]")
+            sung.putCachedSung(MusicMetadata(different.title, different.artist), listOf("三本の花に"), version = SungReadings.CACHE_VERSION, answer = "[]")
             for (line in listOf(otherTake, current, edited, word, chinese)) {
-                sung.putCachedSung(MusicMetadata(line.title, line.artist), listOf(line.text), version = 4, answer = "[]")
+                sung.putCachedSung(MusicMetadata(line.title, line.artist), listOf(line.text), version = SungReadings.CACHE_VERSION, answer = "[]")
             }
         }
         idle()
@@ -3900,7 +4030,7 @@ class MainViewModelTest {
         val model = modelWithReadingCache { lyrics, sung ->
             val key = "16\u0000${RecordingKey.of(song.copy(lengthMs = null))}"
             lyrics.put(key, """{"words":"$text","lines":[],"length":80000}""")
-            sung.putCachedSung(song, listOf(text), version = 4, answer = "[]")
+            sung.putCachedSung(song, listOf(text), version = SungReadings.CACHE_VERSION, answer = "[]")
         }
         idle()
         assertEquals(line, model.uiState.savedLines.single())
@@ -3921,7 +4051,7 @@ class MainViewModelTest {
             lyrics.putCachedLyrics(song, lines.joinToString("\n"))
             sung.putCachedSung(song, lines, version = 2, answer = """[[0,"都会","まち"]]""")
             sung.putCachedSung(song, lines, version = 3, answer = """[[0,"都会","みやこ"]]""")
-            sung.putCachedSung(song, lines, version = 4, answer = """[[0,"都会","まち"]]""")
+            sung.putCachedSung(song, lines, version = SungReadings.CACHE_VERSION, answer = """[[0,"都会","まち"]]""")
         }
         idle()
         assertEquals(line, model.uiState.savedLines.first())
@@ -4075,7 +4205,7 @@ class MainViewModelTest {
         store.addAll(listOf(line))
         val model = modelWithReadingCache { lyrics, sung ->
             lyrics.putCachedLyrics(song, "$text\n$text")
-            sung.putCachedSung(song, listOf(text, text), version = 4, answer = """[[0,"都会","まち"],[1,"都会","みやこ"]]""")
+            sung.putCachedSung(song, listOf(text, text), version = SungReadings.CACHE_VERSION, answer = """[[0,"都会","まち"],[1,"都会","みやこ"]]""")
         }
         idle()
         assertEquals(line, model.uiState.savedLines.single())
@@ -4110,7 +4240,7 @@ class MainViewModelTest {
         SavedLinesStore(prefs()).addAll(listOf(line))
         val model = modelWithReadingCache(tutored = { it.put("readings|gpt-x|Another song|Band|42", "[]") }) { lyrics, sung ->
             lyrics.putCachedLyrics(song, text)
-            sung.putCachedSung(song, listOf(text), version = 4, answer = "[]")
+            sung.putCachedSung(song, listOf(text), version = SungReadings.CACHE_VERSION, answer = "[]")
         }
         idle()
         assertEquals(line, model.uiState.savedLines.single())
@@ -4128,7 +4258,7 @@ class MainViewModelTest {
         SavedLinesStore(prefs()).addAll(listOf(line))
         val model = modelWithReadingCache(tutored = { it.put("translation|gpt-x|Another song", "[]") }) { lyrics, sung ->
             lyrics.putCachedLyrics(song, text)
-            sung.putCachedSung(song, listOf(text), version = 4, answer = "[]")
+            sung.putCachedSung(song, listOf(text), version = SungReadings.CACHE_VERSION, answer = "[]")
         }
         idle()
         assertEquals("さんぼんのはな", model.uiState.savedLines.single().reading)

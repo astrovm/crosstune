@@ -193,10 +193,12 @@ class PagesReadAsMainReadTest {
 
     @Test
     fun aSheetsChordsAreReadAsMainReadThem() {
-        val ruby = main("""<span class="ruby"><span class="rb">(.*?)</span><span class="rt">(.*?)</span></span>""", DOT_MATCHES_ALL)
+        // The reading's tag as UtaTen writes it now, with attributes of its own.
+        val ruby = main("""<span class="ruby"><span class="rb">(.*?)</span><span class="rt"[^>]*>(.*?)</span></span>""", DOT_MATCHES_ALL)
         texts(
-            """<span class="ruby"><span class="rb">""", """</span><span class="rt">""", "</span></span>", "</span>", "a", "\n",
+            """<span class="ruby"><span class="rb">""", "</span><span class=\"rt\"", " data-nosnippet", ">", "</span></span>", "</span>", "a", "\n",
             """<span class="ruby"><span class="rb">字</span><span class="rt">じ</span></span>""",
+            """<span class="ruby"><span class="rb">字</span><span class="rt" data-nosnippet>じ</span></span>""",
         ).forEach { line ->
             assertEquals(line, ruby.findAll(line).map { Triple(it.range, it.groupValues[1], it.groupValues[2]) }.toList(), SungReadings.rubies(line).toList())
         }
