@@ -30,7 +30,8 @@ checkout's folder: `golden`, `hole` and `compare` read that one, never another c
 audit/ instead, as the golden file names it by its hash and every checkout's `lines` must read the same lines;
 `run --shared` makes it. A run writes a new folder in runs/ and puts it in place only once every song is in it, so a
 run stopped part way leaves the audit it had. Putting it in place holds its lock alone, and a step that reads an
-audit holds it shared, so no step reads part of one run and part of another.
+audit holds it shared, so no step reads part of one run and part of another. `run` also removes the audits of
+checkouts whose folder is gone, a worktree moved or removed, unless a step reads one.
 Each lines, golden, table and fetch run keeps its job in a folder of its own in runs/, removed after; a run
 removes what a stopped one left there. Only the script writes in runs/: keep copies, like `before`, out of it.
 The truth is UtaTen's ruby, the kana it writes over each kanji as it's sung, on the page the app
@@ -496,6 +497,36 @@ def audit_held(found, alone=False):
         yield
 
 
+# Next to each checkout's audit, the path of its checkout, so `run` can tell which checkouts are gone.
+CHECKOUT = ".checkout"
+
+
+def drop_gone(folder):
+    """Removes the audits of checkouts whose folder is gone, a worktree moved or removed: nothing else would, as the
+    data folder is kept for good. One a step holds stays, so no step loses the audit it reads."""
+    audits = folder / AUDITS
+    if not audits.is_dir():
+        return
+    for named in sorted(audits.glob(f"*{CHECKOUT}")):
+        try:
+            checkout = named.read_text()
+        except FileNotFoundError:
+            # Another run removed it just now.
+            continue
+        if Path(checkout).exists():
+            continue
+        found = named.with_suffix("")
+        with open(lock_of(found), "a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                continue
+            shutil.rmtree(found, ignore_errors=True)
+            named.unlink(missing_ok=True)
+            lock_of(found).unlink(missing_ok=True)
+        print(f"Removed the audit of {checkout}, a checkout that is gone")
+
+
 # What exit_on_signals turns into an exit: held back while an audit is swapped, so the swap is never cut in half.
 STOPS = {signal.SIGTERM, signal.SIGHUP, signal.SIGINT}
 
@@ -527,6 +558,7 @@ def run(folder, test=AUDIT_TEST, gradle=None, shared=False, root=ROOT):
     if test != AUDIT_TEST:
         sys.exit(songcheck(folder, test, gradle))
     dest = folder / SHARED if shared else audit_of(folder, root)
+    drop_gone(folder)
     with job_folder(folder, "audit") as job:
         new = job / SHARED
         code = songcheck(folder, test, gradle, root=root, props=(f"-PreadingsauditOut={new}",))
@@ -537,6 +569,8 @@ def run(folder, test=AUDIT_TEST, gradle=None, shared=False, root=ROOT):
         if wanted - wrote:
             raise SystemExit(f"ReadingsAudit wrote {len(wanted & wrote)} of {len(wanted)} songs; {dest} stays as it was")
         with audit_held(dest, alone=True):
+            if not shared:
+                dest.with_name(f"{dest.name}{CHECKOUT}").write_text(str(Path(root).resolve()))
             swap(new, dest, job / "old")
     print(f"audit in {dest}")
 

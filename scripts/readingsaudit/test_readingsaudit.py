@@ -1183,6 +1183,55 @@ class PerCheckout(unittest.TestCase):
         waiting.join(timeout=30)
         self.assertEqual([["a"]], read)
 
+    def test_a_run_names_its_checkout_next_to_its_audit_and_the_shared_one_names_none(self):
+        fake, _calls = fake_audit()
+        self.run_audit(fake, root=Path("/work/one"))
+        found = readingsaudit.audit_of(self.folder, Path("/work/one"))
+        self.assertEqual("/work/one", found.with_name(found.name + readingsaudit.CHECKOUT).read_text())
+        self.run_audit(fake, shared=True)
+        self.assertEqual([], list(self.folder.glob("*" + readingsaudit.CHECKOUT)))
+
+    def test_a_run_removes_the_audits_of_checkouts_that_are_gone_but_not_one_a_step_reads(self):
+        fake, _calls = fake_audit()
+        live = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        gone, read = live / "gone", live / "read"
+        for root in (live, gone, read):
+            root.mkdir(exist_ok=True)
+            self.run_audit(fake, root=root)
+        gone.rmdir()
+        read.rmdir()
+        # An audit with no checkout named next to it is left: nothing says whose it is.
+        unnamed = self.folder / readingsaudit.AUDITS / "unnamed"
+        unnamed.mkdir()
+        audits = {root: readingsaudit.audit_of(self.folder, root) for root in (live, gone, read)}
+        with readingsaudit.audit_held(audits[read]):
+            self.run_audit(fake, root=live)
+        left_now = sorted(path.name for path in (self.folder / readingsaudit.AUDITS).iterdir())
+        name = audits[gone].name
+        self.assertNotIn(name, left_now)
+        self.assertNotIn(name + ".lock", left_now)
+        self.assertNotIn(name + readingsaudit.CHECKOUT, left_now)
+        for kept in (audits[live], audits[read]):
+            self.assertIn(kept.name, left_now)
+            self.assertIn(kept.name + readingsaudit.CHECKOUT, left_now)
+        self.assertIn("unnamed", left_now)
+        self.said.assert_any_call(f"Removed the audit of {gone}, a checkout that is gone")
+        # Once no step reads it, the next run takes it.
+        self.run_audit(fake, root=live)
+        self.assertFalse(audits[read].exists())
+
+    def test_a_checkout_name_another_run_removed_just_now_is_passed_over(self):
+        fake, _calls = fake_audit()
+        self.run_audit(fake, root=Path("/work/one"))
+        found = readingsaudit.audit_of(self.folder, Path("/work/one"))
+        with mock.patch.object(Path, "read_text", side_effect=FileNotFoundError):
+            readingsaudit.drop_gone(self.folder)
+        self.assertTrue(found.is_dir())
+
+    def test_with_no_audits_yet_there_is_nothing_to_remove(self):
+        readingsaudit.drop_gone(self.folder)
+        self.assertFalse((self.folder / readingsaudit.AUDITS).exists())
+
     def test_a_step_finds_no_audit_of_its_own_among_others(self):
         fake, _calls = fake_audit()
         self.run_audit(fake, root=Path("/work/one"))

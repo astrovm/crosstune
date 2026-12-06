@@ -512,7 +512,11 @@ class Golden(unittest.TestCase):
     def test_each_checkouts_golden_and_hole_read_the_readings_its_own_run_wrote(self):
         """Issue #1399: checkout two's run ends after checkout one's, and one's golden still reads one's readings."""
         with tempfile.TemporaryDirectory() as folder:
-            folder, one, two = Path(folder), Path("/work/one"), Path("/work/two")
+            folder = Path(folder)
+            # Real folders: a run removes the audits of checkouts that are gone.
+            one, two = folder / "one", folder / "two"
+            one.mkdir()
+            two.mkdir()
             write_songs(folder, "t-01")
             # Checkout one reads 日 as it is sung; checkout two's code reads it otherwise.
             fake, _calls = fake_audit({one: "ひ", two: "か"})
