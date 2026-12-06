@@ -282,15 +282,16 @@ internal class ExactMatcher(
      * and not asked again at once, as the store that failed is likely still down.
      */
     private suspend fun lookUp(target: MusicService, metadata: MusicMetadata, loosely: Boolean = false, retrying: Boolean = false): Looked {
+        val tryMs = tryMs(target, metadata)
         repeat(if (retrying) 2 else 1) {
             val start = lookupTime.markNow()
-            val answer = withTimeoutOrNull(timeoutMs) {
+            val answer = withTimeoutOrNull(tryMs) {
                 answeredOr(null) { findOn(target, metadata, loosely) }
             }
             if (answer != null) {
                 // A stalled localized search spends only what's left of the search time and doesn't lose the picker.
                 val url = answer.url ?: answer.localizedUrl?.let { localize ->
-                    withTimeoutOrNull(timeoutMs - start.elapsedNow().inWholeMilliseconds) { localize() }
+                    withTimeoutOrNull(tryMs - start.elapsedNow().inWholeMilliseconds) { localize() }
                 }
                 val match = url?.let { Match.Found(it, answer.lasting) } ?: answer.toPick?.let { picked(it, answer.lasting) } ?: Match.Missing
                 return if (match == Match.Missing && !answer.final) Looked(Match.Failed, unsure = true)
@@ -298,6 +299,17 @@ internal class ExactMatcher(
             }
         }
         return Looked(Match.Failed)
+    }
+
+    /**
+     * How long a try of [lookUp] has: [timeoutMs], or [LINKED_ARTIST_PARTS] fifths of it for an artist on TIDAL whose link
+     * MusicBrainz may be asked about, as a busy MusicBrainz is asked again after up to 7.7 s of waits. Its link still
+     * says first only within [LINK_FIRST_PARTS] fifths, see [findArtistOnTidal].
+     */
+    private fun tryMs(target: MusicService, metadata: MusicMetadata): Long {
+        val linked = target == MusicService.TIDAL && metadata.type == ItemType.ARTIST &&
+            metadata.url?.let(MusicLinks::linkFor)?.let { MusicBrainz.artistPages(it) }.orEmpty().isNotEmpty()
+        return if (linked) timeoutMs * LINKED_ARTIST_PARTS / LOOKUP_PARTS else timeoutMs
     }
 
     private suspend fun findOn(target: MusicService, metadata: MusicMetadata, loosely: Boolean): Answer = when (target) {
@@ -2917,6 +2929,13 @@ internal class ExactMatcher(
          */
         private const val LOOKUP_PARTS = 5
         private const val LINK_FIRST_PARTS = 3
+
+        /**
+         * The fifths of the lookup's time a try has for an artist on TIDAL whose link MusicBrainz may be asked about, 12 s of
+         * the 5: a busy MusicBrainz, asked again after up to 7.7 s of waits, answered a link in 8.3 s at the slowest, measured
+         * from a computer, and TIDAL is asked after it.
+         */
+        private const val LINKED_ARTIST_PARTS = 12
 
         /**
          * How many times the fans of each other artist of a name on Deezer the one taken for it must have. Measured live on

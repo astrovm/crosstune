@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -14,10 +15,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
@@ -45,6 +49,7 @@ import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.GZIPInputStream
+import java.io.File
 import java.io.IOException
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.milliseconds
@@ -5815,6 +5820,115 @@ class ExactMatcherTest {
         } finally {
             deezerMayAnswer.countDown()
             tidalMayAnswer.countDown()
+        }
+    }
+
+    /** The requests a client has out, and how many of those a test holds on purpose, counted as OkHttp starts and ends each. */
+    private class Requests : EventListener() {
+        val out = AtomicInteger()
+        val held = AtomicInteger()
+        override fun callStart(call: Call) {
+            out.incrementAndGet()
+        }
+        override fun callEnd(call: Call) {
+            out.decrementAndGet()
+        }
+        override fun callFailed(call: Call, ioe: IOException) {
+            out.decrementAndGet()
+        }
+    }
+
+    /**
+     * What [lookup] comes to on the test's clock, which moves on 10 ms at a time, and only while no request of [requests]
+     * is out but those held on purpose: an answer comes back on OkHttp's own thread, and is in before the clock moves on.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun <T> TestScope.onTheTestsClock(requests: Requests, lookup: Deferred<T>): T {
+        val deadline = System.nanoTime() + 60_000_000_000L
+        while (!lookup.isCompleted) {
+            assertTrue("the lookup ended", System.nanoTime() < deadline)
+            testScheduler.runCurrent()
+            if (requests.out.get() > requests.held.get()) Thread.sleep(1)
+            else {
+                testScheduler.advanceTimeBy(10)
+                testScheduler.runCurrent()
+            }
+        }
+        return lookup.await()
+    }
+
+    /** Love's Deezer, MusicBrainz and TIDAL, as on 2026-12-06, with MusicBrainz busy for the page's first [busy] asks, each asking for a second. */
+    private fun loveOnBusyMusicBrainz(busy: Int, urlAsks: AtomicInteger) {
+        fake.handler = { request ->
+            when (request.url.encodedPath) {
+                "/ws/2/url" -> if (urlAsks.incrementAndGet() <= busy) {
+                    FakeSpotify.html(request, tidalFixture("musicbrainz-busy"), code = 503).newBuilder().header("Retry-After", "1").build()
+                } else FakeSpotify.html(request, tidalFixture("musicbrainz-url-spotify-love"))
+                "/ws/2/recording" -> FakeSpotify.html(request, tidalFixture("musicbrainz-recordings-isrc-love"))
+                "/search/track" -> FakeSpotify.html(request, tidalFixture("deezer-search-track-love"))
+                "/search/artist" -> FakeSpotify.html(request, tidalFixture("deezer-search-artist-love"))
+                else -> FakeSpotify.html(request, if (request.url.queryParameter("isrc") == "USEE10180966") tidalFixture("tidal-tracks-isrc-love-USEE10180966") else NO_TIDAL_COPY)
+            }
+        }
+    }
+
+    private val loveLink = requireNotNull(MusicLinks.linkFor("https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"))
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aMusicBrainzBusyUntilItsFourthAskStillOpensTheTidalArtistWithinTheTimeALinkHas() = runTest {
+        val urlAsks = AtomicInteger()
+        loveOnBusyMusicBrainz(busy = 3, urlAsks)
+        val requests = Requests()
+        val client = fake.client().newBuilder().eventListener(requests).build()
+        // The app's own MusicBrainz at its own pace, on the test's clock, as on the Samsung try, where it was busy for one link in three.
+        val cache = LookupCache(File.createTempFile("musicbrainz", ".json").apply { delete(); deleteOnExit() }, Dispatchers.Unconfined)
+        val brainz = MusicBrainz(client, "1", cache, MusicBrainz.Turn(testScheduler.timeSource), Dispatchers.Unconfined)
+        val matcher = ExactMatcher(
+            client, "AR", StandardTestDispatcher(testScheduler), linkedArtistIsrcs = brainz::linkedArtistIsrcs, lookupTime = testScheduler.timeSource
+        )
+        val lookup = async { matcher.lookup(MusicService.TIDAL, MusicMetadata("Love", "", ItemType.ARTIST), link = loveLink).match }
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/13735"), onTheTestsClock(requests, lookup))
+        assertEquals(4, urlAsks.get())
+        // Asked at 0, 1.1, 3.3 and 7.7 s, the recordings at 8.8 s: past a plain lookup's 5 s, inside the 12 s an artist's link has.
+        assertTrue("${testScheduler.currentTime} ms", testScheduler.currentTime in 8_800L until 12_000L)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun onlyATidalArtistWithALinkHasLongerThanTheLookupsTime() = runTest {
+        // A link kept with each, even where the app keeps none, so only what's looked for and where says how long it has.
+        val artist = MusicMetadata("Love", "", ItemType.ARTIST, url = loveLink.url)
+        val song = MusicMetadata("Alone Again Or", "Love", url = "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8")
+        for ((what, lookup, ms) in listOf(
+            Triple("a TIDAL artist's link", Triple(MusicService.TIDAL, artist, loveLink), 12_000L),
+            Triple("a TIDAL artist's name", Triple(MusicService.TIDAL, artist.copy(url = null), null), 5_000L),
+            // Deezer's own artist page, which TIDAL's lookup reads on Deezer, not on MusicBrainz.
+            Triple("a TIDAL artist's Deezer link", Triple(MusicService.TIDAL, artist.copy(url = null), requireNotNull(MusicLinks.linkFor("https://www.deezer.com/artist/27"))), 5_000L),
+            Triple("a Deezer artist's link", Triple(MusicService.DEEZER, artist, loveLink), 5_000L),
+            Triple("a TIDAL song", Triple(MusicService.TIDAL, song, null), 5_000L),
+        )) {
+            // Deezer never answers, so each lookup runs out of its own time.
+            val deezerMayAnswer = CountDownLatch(1)
+            val requests = Requests()
+            fake.handler = { request ->
+                requests.held.incrementAndGet()
+                deezerMayAnswer.await(60, SECONDS)
+                FakeSpotify.html(request, "", code = 503)
+            }
+            val client = fake.client().newBuilder().eventListener(requests).build()
+            val matcher = ExactMatcher(
+                client, "AR", StandardTestDispatcher(testScheduler), linkedArtistIsrcs = { _, _ -> awaitCancellation() },
+                lookupTime = testScheduler.timeSource
+            )
+            val start = testScheduler.currentTime
+            val (target, metadata, link) = lookup
+            try {
+                assertEquals(what, ExactMatcher.Match.Failed, onTheTestsClock(requests, async { matcher.lookup(target, metadata, link = link).match }))
+                assertEquals(what, ms, testScheduler.currentTime - start)
+            } finally {
+                deezerMayAnswer.countDown()
+            }
         }
     }
 
