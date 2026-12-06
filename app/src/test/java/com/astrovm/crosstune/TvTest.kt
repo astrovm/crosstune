@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.InputDevice
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
@@ -1334,7 +1337,7 @@ class TvTest {
         nameField().assertIsFocused()
         // Keys other than up and down are the field's, to type and move its cursor with.
         pressOnFocused(Key.A)
-        nameField().assert(hasText("a", substring = true))
+        nameField().assert(hasText("a"))
         pressOnFocused(Key.DirectionLeft)
         nameField().assertIsFocused()
         pressOnFocused(Key.DirectionDown)
@@ -1345,6 +1348,29 @@ class TvTest {
         pressOnFocused(Key.DirectionUp)
         address.assertIsFocused()
         pressOnFocused(Key.DirectionUp)
+        nameField().assertIsFocused()
+    }
+
+    /** A press of [keyCode] from a remote's D-pad, as Android sends it, rather than from a keyboard. */
+    private fun dpad(keyCode: Int) {
+        val window = checkNotNull(controller).get().window
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            window.decorView.dispatchKeyEvent(KeyEvent(0L, 0L, action, keyCode, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_DPAD))
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun onATvARemotesDPadGoesThroughTheFormsFieldsOneAtATime() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        val address = composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label)))
+        nameField().assertIsFocused()
+        // A field moves on from a D-pad itself; moved on here as well, the remote would skip Address.
+        dpad(KeyEvent.KEYCODE_DPAD_DOWN)
+        address.assertIsFocused()
+        dpad(KeyEvent.KEYCODE_DPAD_UP)
         nameField().assertIsFocused()
     }
 
