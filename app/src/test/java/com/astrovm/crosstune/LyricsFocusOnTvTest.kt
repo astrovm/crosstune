@@ -92,7 +92,8 @@ class LyricsFocusOnTvTest {
         )
         val actions = ScreenActions(
             onVisualsChange = { on -> screen.value = screen.value.copy(visuals = on) },
-            onFetchSingingModel = { screen.value = screen.value.copy(singingModel = ModelOffer.FETCHING) }
+            onFetchSingingModel = { screen.value = screen.value.copy(singingModel = ModelOffer.FETCHING) },
+            onCloseAutoReportOffer = { screen.value = screen.value.copy(reportOfferFor = emptySet()) }
         )
         val started = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         controller = started
@@ -390,9 +391,31 @@ class LyricsFocusOnTvTest {
         press(Key.DirectionCenter)
         assertTrue("The song's info didn't open", described(R.string.report_problem))
         passes(6_000)
-        back()
+        // Frame by frame, as the sheet goes: the remote is never handed to a line on the way.
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread { checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed() }
+        repeat(30) {
+            rule.mainClock.advanceTimeByFrame()
+            assertEquals("The remote went to a line as the sheet went", 0, rule.onAllNodes(isFocused() and hasTestTag(LYRIC_LINE_TAG)).fetchSemanticsNodes().size)
+        }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
         assertFalse("The song's info is still open", described(R.string.report_problem))
         assertOnlyFocused(tool(R.string.lyrics_about_song))
+        // The tools stay as long as after a key, and then go as they do.
+        toolsGo()
+    }
+
+    @Test
+    fun backFromTheStudyMenuOpenLongerThanTheToolsStayLandsOnStudy() {
+        show()
+        press(Key.DirectionRight)
+        press(Key.DirectionCenter)
+        focus(rule.onAllNodes(hasText(string(R.string.lyrics_chords)))[0])
+        passes(6_000)
+        back()
+        assertOnlyFocused(tool(R.string.lyrics_study))
+        toolsGo()
     }
 
     @Test
@@ -420,6 +443,52 @@ class LyricsFocusOnTvTest {
         passes(6_000)
         back()
         assertOnlyFocused(tool(R.string.lyrics_study))
+    }
+
+    @Test
+    fun aToolThatGoesLeavesTheRemoteOnTheBarsFirstToolRatherThanOneTheToolsCameBackTo() {
+        show()
+        repeat(5) { press(Key.DirectionRight) }
+        val source = rule.onNode(hasContentDescription(string(R.string.lyrics_following_app, "Music")) and hasClickAction())
+        source.assertIsFocused()
+        toolsGo()
+        press(Key.DirectionUp)
+        // Brought back to the music app's button, then moved on to Fix the timing, which goes as nothing says where the song is.
+        press(Key.DirectionLeft)
+        tool(R.string.lyrics_sync).assertIsFocused()
+        change { it.copy(following = null) }
+        assertOnlyFocused(tool(R.string.lyrics_learn))
+    }
+
+    @Test
+    fun theReportOfferAnsweredLeavesTheRemoteOnTheBarsFirstTool() {
+        show(following = playing(false)) { it.copy(reportOfferFor = setOf(SongProblem.NO_TIMING)) }
+        // It can be answered only once it has shown a moment.
+        passes(600)
+        press(Key.DirectionRight)
+        press(Key.DirectionRight)
+        tool(R.string.visuals_options).assertIsFocused()
+        focus(tool(R.string.auto_report_not_now))
+        press(Key.DirectionCenter)
+        assertFalse("The offer is still there", described(R.string.auto_report_not_now))
+        assertOnlyFocused(tool(R.string.lyrics_learn))
+    }
+
+    @Test
+    fun backFromPracticeLandsOnStudy() {
+        show(following = playing(false))
+        change { it.copy(practice = Practice()) }
+        change { it.copy(practice = null) }
+        assertOnlyFocused(tool(R.string.lyrics_study))
+    }
+
+    @Test
+    fun backFromPracticeAsTheWordsLoadAgainLandsOnTheBarsFirstTool() {
+        show(following = playing(false))
+        change { it.copy(practice = Practice()) }
+        // Study is on the bar only with the words.
+        change { words(it.copy(practice = null), loading = true) }
+        assertOnlyFocused(tool(R.string.visuals_options))
     }
 
     // Issue #1459: the visuals turned off or on from the bar draw the screen afresh, and the remote stays on their button.

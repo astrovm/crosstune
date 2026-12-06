@@ -66,6 +66,49 @@ class LyricsKeptForTheSongTest {
         compose.waitForIdle()
     }
 
+    // The cover the words show with: the song's own, or the one found for it by its title and artist.
+
+    private fun coversLoaded(shown: MusicMetadata, found: MusicMetadata): List<String> {
+        val loaded = mutableListOf<String>()
+        state = UiState(lyricsFor = shown, result = found, lyrics = lines.joinToString("\n") { it.text })
+        compose.setContent {
+            CrosstuneTheme {
+                LyricsScreen(
+                    state,
+                    ScreenActions(loadArtwork = {
+                        loaded += it
+                        null
+                    })
+                )
+            }
+        }
+        compose.waitForIdle()
+        return loaded
+    }
+
+    @Test
+    fun aSongWithNoCoverShowsTheOneFoundForIt() {
+        assertTrue(cover in coversLoaded(song, song.copy(artworkUrl = cover)))
+    }
+
+    @Test
+    fun aSongWithACoverShowsItsOwn() {
+        val own = "https://example.com/own.jpg"
+        val loaded = coversLoaded(song.copy(artworkUrl = own), song.copy(artworkUrl = cover))
+        assertTrue(own in loaded)
+        assertFalse("The cover found for the result showed instead of the song's own", cover in loaded)
+    }
+
+    @Test
+    fun aCoverFoundForAnotherTitleIsntShown() {
+        assertFalse(cover in coversLoaded(song, MusicMetadata("Day Song", "Band", artworkUrl = cover)))
+    }
+
+    @Test
+    fun aCoverFoundForAnotherArtistIsntShown() {
+        assertFalse(cover in coversLoaded(song, MusicMetadata("Night Song", "Other Band", artworkUrl = cover)))
+    }
+
     @Test
     fun theSongsCoverArrivingKeepsTheLineOpenToStudyAndWhereTheWordsWereScrolledTo() {
         open()
