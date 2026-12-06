@@ -62,7 +62,7 @@
   "privacy_link": "Política de privacidade",
   "language_label": "Idioma",
   "privacy_title": "Política de privacidade do Crosstune",
-  "updated": "Última atualização: 30 de novembro de 2026",
+  "updated": "Última atualização: 6 de dezembro de 2026",
   "short_h2": "Em resumo",
   "short_items": [
     "Sem conta, anúncios ou análises.",
@@ -112,7 +112,7 @@
     ],
     [
       "p",
-      "O título e o artista de uma música vão para LRCLIB, YouTube Music, NetEase Cloud Music, Letras e Genius, para a letra; para Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total e ChordWiki, para os acordes; para a Apple, para achar o original de um cover; e para o UtaTen, para as leituras de uma música japonesa. As linhas que você traduz vão para o Google Tradutor ou para o MyMemory, e uma palavra que você consulta vai para eles ou para o Wikcionário. Letras que já estão no seu idioma não são enviadas. As leituras são calculadas no seu celular. O ChordWiki abre numa página de navegador oculta, que executa os scripts dele, pode guardar cookies no armazenamento do navegador do app e pode contatar a Cloudflare e o Google. Um dicionário de japonês do Maven Central e um modelo de voz do Hugging Face são baixados uma vez, no Wi-Fi."
+      "O título e o artista de uma música vão para LRCLIB, YouTube Music, NetEase Cloud Music, Letras e Genius, para a letra; para Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total e ChordWiki, para os acordes; para a Apple, para achar o original de um cover; e para o UtaTen, para as leituras de uma música japonesa. As linhas que você traduz vão para o Google Tradutor ou para o MyMemory, e uma palavra que você consulta vai para eles ou para o Wikcionário. Letras que já estão no seu idioma não são enviadas. As leituras são calculadas no seu celular. O ChordWiki abre numa página de navegador oculta, que executa os scripts dele, pode guardar cookies no armazenamento do navegador do app e pode contatar a Cloudflare e o Google. Um dicionário de japonês do Maven Central é baixado uma vez, no Wi-Fi, e um modelo de voz do Hugging Face é baixado uma vez, no Wi-Fi ou nos dados móveis se você pedir."
     ],
     [
       "h2",
