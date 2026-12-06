@@ -15,8 +15,13 @@ import java.util.Locale
 internal object SongNames {
     private const val ARTICLE = "the"
     private val leadingArticle = phoneRegex("""^$ARTICLE\s+""", RegexOption.IGNORE_CASE)
+    /**
+     * After "feat", "ft" or "featuring" in a credit, a dot, a space, a bracket or the end, so "featuring" is no "feat" and
+     * "FTISLAND" no "ft". A guest cut reads its own ends, as [withoutFeaturing] reads main's titles.
+     */
+    private const val WORD_ENDS = """(?=[.\s()\[\]]|$)"""
     private val artistSeparator = phoneRegex(
-        """$SPACES_START\s*+(?:,|&|\+|/|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*+""",
+        """$SPACES_START\s*+(?:,|&|\+|/|\bx\b|\b(?:featuring|feat|ft)$WORD_ENDS\.?)\s*+""",
         RegexOption.IGNORE_CASE
     )
     private val marks = phoneRegex("""\p{M}+""")

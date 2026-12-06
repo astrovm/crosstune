@@ -349,6 +349,27 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    fun aGuestMarkerIsAWholeWordInEveryWidth() {
+        // "feat", "ft" and "featuring" are markers only before a dot, a space, a bracket or the end.
+        for (credit in listOf("FTISLAND", "ＦＴＩＳＬＡＮＤ", "FT아일랜드", "ＦＴ아일랜드", "ＦＴIsland", "Feather Band", "ｆｅａｔｈｅｒ Band")) {
+            assertEquals(credit, listOf(credit), SongNames.artistNames(credit))
+            assertEquals(credit, credit, SongNames.withoutGuests(credit))
+            assertEquals(credit, credit, SongNames.withoutGuests("($credit)").removeSurrounding("(", ")"))
+        }
+        for (marker in listOf("feat.", "feat", "ft.", "ft", "featuring", "ｆｅａｔ．", "ＦＴ", "ｆｅａｔｕｒｉｎｇ", "(feat.", "（featuring")) {
+            val credit = "Fake Band $marker Corvo"
+            assertEquals(credit, listOf("Fake Band", "Corvo"), SongNames.artistNames(credit).map { it.trim('(', '（', ' ') })
+            assertEquals(credit, "Fake Band", SongNames.withoutGuests(if ('(' in marker || '（' in marker) "$credit)" else credit))
+        }
+        assertEquals(listOf("Fake Band", "Corvo"), SongNames.artistNames("Fake Band featuring Corvo"))
+        assertEquals(listOf("Fake Band", "Corvo"), SongNames.artistNames("Fake Band ft.Corvo"))
+        assertEquals(listOf("Fake Band", "(Corvo)"), SongNames.artistNames("Fake Band ft(Corvo)"))
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band (feat)"))
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band [ft]"))
+        assertEquals(listOf("Fake Band"), SongNames.artistNames("Fake Band ft"))
+    }
+
+    @Test
     fun aCreditWithAWideGuestMarkerLeadsAsThePlainOneDoes() {
         val pairs = listOf(
             "Other Band feat. Corvo" to "Fake Band feat. Corvo",
