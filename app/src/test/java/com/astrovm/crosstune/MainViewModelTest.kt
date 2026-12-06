@@ -5060,29 +5060,39 @@ class MainViewModelTest {
         assertTrue(effects.single() is Effect.Open)
     }
 
-    @Test
-    fun aPlayTapOpensSpotifyOnTheSongAndComesBackOnceItPlays() {
+    /** **Play** tapped on a Spotify song's link, with [playback] seeing the phone's apps, up to Spotify opened on it. */
+    private fun playTappedInSpotify(fakePlayback: FakePlayback, playback: PlaybackSource = fakePlayback): MainViewModel {
         val spotify = MusicService.SPOTIFY.packageName
-        val link = "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8"
         shadowOf(app.packageManager).installPackage(installedApp(spotify, "Spotify"))
         prefs().edit().putString("default_target", MusicService.SPOTIFY.name).commit()
         fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage("Never Gonna Give You Up", "Rick Astley · Song · 1987")) }
-        val playback = FakePlayback().apply { access = true }
         val model = model(playback = playback)
         model.refreshSystemState()
         idle()
-        model.onUrlChange(link)
+        model.onUrlChange(SPOTIFY_TRACK)
         model.resolveTypedInput()
         until("looked the song up") { model.uiState.result != null && !model.uiState.isLoading }
         until("Play offered, with the song's own link") { model.uiState.canPlayResult }
         model.playResult()
+        until("opened there") { fakePlayback.opened.isNotEmpty() }
+        return model
+    }
+
+    /** Spotify on the song, at [positionMs], [playing] or paused. */
+    private fun spotifyOnTheSong(playing: Boolean = true, positionMs: Long = 0) =
+        Following(PlaybackClock(positionMs, SystemClock.elapsedRealtime(), playing = playing), "Music", canSeek = true, appPackage = MusicService.SPOTIFY.packageName)
+
+    @Test
+    fun aPlayTapOpensSpotifyOnTheSongAndComesBackOnceItPlays() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val playback = FakePlayback().apply { access = true }
+        val model = playTappedInSpotify(playback)
         // Spotify plays no song another app asks for, so it's opened on the song's own link.
-        until("opened there") { playback.opened.isNotEmpty() }
-        assertEquals(spotify to link, playback.opened.single())
+        assertEquals(spotify to SPOTIFY_TRACK, playback.opened.single())
         assertTrue(playback.songsAsked.isEmpty())
         assertEquals(0, playback.cameBack)
         // Left once it plays the song.
-        playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "Music", canSeek = true, appPackage = spotify)
+        playback.playing.value = spotifyOnTheSong()
         until("came back") { playback.cameBack == 1 }
         assertEquals("Never Gonna Give You Up", model.uiState.player?.song?.title)
         // Never playing there, as an app signed out, it's left in front, where it says why, with no player.
@@ -5096,6 +5106,166 @@ class MainViewModelTest {
         until("given up on it") { !model.uiState.playingResult }
         assertNull(model.uiState.player)
         assertEquals(1, playback.cameBack)
+    }
+
+    /**
+     * [playback], with what Spotify does [beforeReturn], by Crosstune's last look at it before it asks to come back,
+     * and [atReturn], as it asks: an app that stops once left may have stopped already by the first look after.
+     */
+    private fun aroundTheReturn(playback: FakePlayback, beforeReturn: () -> Unit = {}, atReturn: () -> Unit = {}) = object : PlaybackSource by playback {
+        private var looked = false
+
+        override fun matching(song: MusicMetadata): List<PlaybackMatch> {
+            if (!looked) beforeReturn()
+            looked = true
+            return playback.matching(song)
+        }
+
+        override fun comesBack() {
+            atReturn()
+            playback.comesBack()
+        }
+    }
+
+    /** **Play** tapped on a Spotify song, seen playing there, and Crosstune back over it, with [playback] around the return. */
+    private fun cameBackOverSpotify(fakePlayback: FakePlayback, playback: PlaybackSource) {
+        playTappedInSpotify(fakePlayback, playback)
+        fakePlayback.playing.value = spotifyOnTheSong()
+        until("came back") { fakePlayback.cameBack == 1 }
+    }
+
+    @Test
+    fun aSongPausedBeforeCrosstuneAsksToComeBackStaysPaused() {
+        val playback = FakePlayback().apply { access = true }
+        // Paused by the user with Spotify still in front, by the last look before Crosstune asks to come back.
+        cameBackOverSpotify(playback, aroundTheReturn(playback, beforeReturn = { playback.playing.value = spotifyOnTheSong(playing = false, positionMs = 500) }))
+        pass(START_MS)
+        // Not stopped by Crosstune coming back over it, so not played again.
+        assertTrue(playback.plays.isEmpty())
+    }
+
+    @Test
+    fun anAppAlreadyStoppedByTheFirstLookAfterTheReturnPlaysAgain() {
+        val playback = FakePlayback().apply { access = true }
+        // Playing at the last look before, then stopped as Crosstune came over it, as YouTube Music without Premium does.
+        cameBackOverSpotify(playback, aroundTheReturn(playback, atReturn = { playback.playing.value = spotifyOnTheSong(playing = false, positionMs = 200) }))
+        until("played again") { playback.plays.isNotEmpty() }
+        assertEquals(listOf(true), playback.plays)
+    }
+
+    @Test
+    fun aSongStillLoadingByTheFirstLookAfterTheReturnThatThenStopsPlaysAgain() {
+        val playback = FakePlayback().apply { access = true }
+        // Loading for a moment as Crosstune came over it, which reads as not playing; then on, then stopped once left.
+        cameBackOverSpotify(playback, aroundTheReturn(playback, atReturn = { playback.playing.value = spotifyOnTheSong(playing = false, positionMs = 200) }))
+        playback.playing.value = spotifyOnTheSong(positionMs = 300)
+        playback.playing.value = spotifyOnTheSong(playing = false, positionMs = 400)
+        pass(START_MS)
+        assertTrue(true in playback.plays)
+    }
+
+    @Test
+    fun anAdAtTheLastLookBeforeTheReturnIsntAPause() {
+        val playback = FakePlayback().apply { access = true }
+        // On an ad under the song's name as Crosstune asks to come back: no pause of the user's, so the song's stop is watched.
+        val ad = spotifyOnTheSong(playing = false).copy(ad = true)
+        cameBackOverSpotify(playback, aroundTheReturn(playback, beforeReturn = { playback.playing.value = ad }))
+        playback.playing.value = spotifyOnTheSong(positionMs = 300)
+        playback.playing.value = spotifyOnTheSong(playing = false, positionMs = 400)
+        until("played again") { playback.plays.isNotEmpty() }
+        assertEquals(listOf(true), playback.plays)
+    }
+
+    @Test
+    fun anotherAppPausedOnTheSongAtTheLastLookIsntTheAppsPause() {
+        val playback = FakePlayback().apply { access = true }
+        // Spotify has let go of the song at the last look, while another app has it paused: neither is Spotify's pause.
+        val youTubeMusic = MusicService.YOUTUBE_MUSIC.packageName
+        playback.appPlaying[youTubeMusic] = MutableStateFlow(Following(PlaybackClock(9_000, SystemClock.elapsedRealtime(), playing = false), "YouTube Music", canSeek = true, appPackage = youTubeMusic))
+        cameBackOverSpotify(playback, aroundTheReturn(playback, beforeReturn = { playback.playing.value = null }))
+        playback.playing.value = spotifyOnTheSong(positionMs = 300)
+        playback.playing.value = spotifyOnTheSong(playing = false, positionMs = 400)
+        until("played again") { playback.plays.isNotEmpty() }
+        assertEquals(listOf(true), playback.plays)
+    }
+
+    @Test
+    fun aPauseInAnotherBuildIsTheAppsWhenTheAppAskedForIsntInstalled() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        // Only Morphe's build is on the phone, so the official app asked for plays in it: its pause is the user's.
+        val source = aroundTheReturn(playback, beforeReturn = { appPlays(playback, playing = false, packageName = morpheMusic) })
+        val model = ytMusicModel(source, packageName = morpheMusic)
+        model.selectResultDestination(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        assertEquals(ytMusic, playback.opened.single().first)
+        appPlays(playback, packageName = morpheMusic)
+        until("came back") { playback.cameBack == 1 }
+        pass(START_MS)
+        assertTrue(playback.plays.isEmpty())
+    }
+
+    @Test
+    fun aPauseInAnotherBuildIsntTheAppsWhenTheAppAskedForIsInstalled() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        // The official app asked for is on the phone and has let go of the song by the last look before the return:
+        // Morphe's paused copy is another app's, not a pause in the app asked for, so its stop is watched.
+        playback.appPlaying[morpheMusic] = MutableStateFlow(Following(PlaybackClock(9_000, SystemClock.elapsedRealtime(), playing = false), "YT Music Morphe", canSeek = true, appPackage = morpheMusic))
+        val model = ytMusicModel(aroundTheReturn(playback, beforeReturn = { playback.playing.value = null }))
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        appPlays(playback)
+        until("came back") { playback.cameBack == 1 }
+        appPlays(playback)
+        appPlays(playback, playing = false)
+        until("played again") { playback.plays.isNotEmpty() }
+        assertEquals(listOf(true), playback.plays)
+    }
+
+    @Test
+    fun anAdMarkedAfterTheSongPlayedIsntTakenForAStop() {
+        val playback = FakePlayback().apply { access = true }
+        cameBackOverSpotify(playback, playback)
+        // On to an ad under the song's name, which YouTube Music plays as if it were the song: it plays on, if not the song.
+        playback.playing.value = spotifyOnTheSong(playing = false).copy(ad = true)
+        pass(START_MS)
+        assertTrue(playback.plays.isEmpty())
+    }
+
+    @Test
+    fun aSongLetGoOfAfterItPlayedPlaysAgain() {
+        val playback = FakePlayback().apply { access = true }
+        cameBackOverSpotify(playback, playback)
+        // Left, YouTube without Premium stops altogether, with nothing paused to follow.
+        playback.playing.value = null
+        until("played again") { playback.plays.isNotEmpty() }
+        assertEquals(listOf(true), playback.plays)
+    }
+
+    @Test
+    fun anAppThatStopsAsSoonAsCrosstuneComesBackPlaysAgain() {
+        val playback = FakePlayback().apply { access = true }
+        playTappedInSpotify(playback)
+        playback.playing.value = spotifyOnTheSong()
+        until("came back") { playback.cameBack == 1 }
+        // Playing as Crosstune came back, then stopped, as YouTube does once left: it's asked to play on.
+        playback.playing.value = spotifyOnTheSong(playing = false, positionMs = 300)
+        until("played again") { playback.plays.isNotEmpty() }
+        assertEquals(listOf(true), playback.plays)
+    }
+
+    @Test
+    fun aPauseASecondAfterCrosstuneComesBackCantBeToldFromAnAppThatStopsOnceLeft() {
+        val playback = FakePlayback().apply { access = true }
+        playTappedInSpotify(playback)
+        playback.playing.value = spotifyOnTheSong()
+        until("came back") { playback.cameBack == 1 }
+        pass(1_000)
+        // A media key's pause looks the same as the app's own stop: a paused state, with no reason given. Within
+        // START_MS it's taken for the app's, and played again. That's the limit of what Crosstune can see.
+        playback.playing.value = spotifyOnTheSong(playing = false, positionMs = 1_000)
+        until("played again") { playback.plays.isNotEmpty() }
+        assertEquals(listOf(true), playback.plays)
     }
 
     @Test
@@ -6514,5 +6684,7 @@ class MainViewModelTest {
     private companion object {
         /** How long UtaTen takes to answer: a slow one, as a test machine with much else to do may be. */
         const val UTATEN_MS = 200L
+
+        const val SPOTIFY_TRACK = "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8"
     }
 }
