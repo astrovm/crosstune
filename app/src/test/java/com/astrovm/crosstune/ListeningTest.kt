@@ -7147,7 +7147,7 @@ class ListeningTest {
     fun savedLinesArePractisedAsCardsTurnedThenSaidHowWellTheyWereKnown() {
         val saved = """[{"text":"Night sky","translation":"Cielo nocturno","title":"Demo","artist":"Band"},{"text":"Stars","translation":"Estrellas","title":"Demo","artist":"Band","box":1,"due":1}]"""
         prefs().edit().putString("saved_lines", saved).putBoolean("lyrics_translation", true).commit()
-        wordsOf(null, "Night sky")
+        wordsOf(null, "Night sky\nStars")
         waitForText("[Stars]")
         studyMenu()
         click(string(R.string.practice_song))
