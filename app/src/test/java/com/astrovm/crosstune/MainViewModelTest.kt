@@ -2996,6 +2996,26 @@ class MainViewModelTest {
 
     private fun lrclibAsked() = fake.requestedUrls.count { "lrclib.net" in it }
 
+    @Test
+    fun aPatchedAppsCoverReachesTheLyricsOnlyWhileItsOfficialAppIsMissing() {
+        val official = MusicService.YOUTUBE_MUSIC.packageName
+        val patched = "app.morphe.android.apps.youtube.music"
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = official))
+        assertNull(model.uiState.lyricsPlaybackCover)
+
+        val first = "file:///patched-app.jpg"
+        playback.onThePhone = Heard.Song(song.copy(artworkUrl = first), null, app = patched)
+        idle()
+        assertEquals(first, model.uiState.lyricsPlaybackCover)
+
+        shadowOf(app.packageManager).installPackage(installedApp(official, "YouTube Music"))
+        playback.onThePhone = Heard.Song(song.copy(artworkUrl = "file:///another-cover.jpg"), null, app = patched)
+        idle()
+        assertEquals(first, model.uiState.lyricsPlaybackCover)
+        assertEquals(song, model.uiState.lyricsFor)
+    }
+
     /**
      * The Japanese words of [song] shown over its player with their readings, read by the dictionary on the phone alone, with
      * no UniDic on its way; UtaTen answers as [utaTen] does, and there's none when that's null.

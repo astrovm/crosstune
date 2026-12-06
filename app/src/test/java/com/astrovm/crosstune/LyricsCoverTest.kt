@@ -14,6 +14,7 @@ import android.media.session.PlaybackState
 import android.os.Looper
 import android.provider.Settings
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -55,6 +56,36 @@ class LyricsCoverTest {
     private val app: Application = ApplicationProvider.getApplicationContext()
     private val sessions = app.getSystemService(MediaSessionManager::class.java)
     private val headerCover = hasTestTag(ARTWORK_TAG) and hasAnyAncestor(hasTestTag(LYRICS_SONG_TAG))
+    private val song = MusicMetadata("First song", "Band")
+
+    @Test
+    fun aResultForTheSameSongProvidesTheLyricsHeaderCover() {
+        showLyricsWithResult(song)
+        val image = compose.onNode(headerCover, useUnmergedTree = true).captureToImage().asAndroidBitmap()
+        val center = image.getPixel(image.width / 2, image.height / 2)
+        assertTrue("The lyrics header should show the matching result's blue cover", Color.blue(center) > Color.red(center))
+    }
+
+    @Test
+    fun aResultWithAnotherTitleDoesNotGiveTheLyricsHeaderItsCover() {
+        showLyricsWithResult(song.copy(title = "Another song"))
+        compose.onNode(headerCover, useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun aResultWithAnotherArtistDoesNotGiveTheLyricsHeaderItsCover() {
+        showLyricsWithResult(song.copy(artist = "Another band"))
+        compose.onNode(headerCover, useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    private fun showLyricsWithResult(result: MusicMetadata) {
+        val url = "file:///result-cover.jpg"
+        val cover = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }.asImageBitmap()
+        val state = UiState(lyricsFor = song, result = result.copy(artworkUrl = url), lyrics = "The words")
+        val actions = ScreenActions(loadArtwork = { if (it == url) cover else null })
+        compose.setContent { CrosstuneTheme { LyricsScreen(state, actions) } }
+        compose.waitForIdle()
+    }
 
     @Test
     fun aNotificationSkipUpdatesTheLyricsHeaderWhenTheCoverFinishesSaving() {
