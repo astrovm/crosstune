@@ -415,7 +415,9 @@ internal class MainViewModel(
      * there and in the widget and the launcher (Issue #1415).
      */
     private val recommendedWordsLearned = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == RecommendedWords.KEY) uiState = uiState.copy(history = historyStore.tidy())
+        if (key != RecommendedWords.KEY) return@OnSharedPreferenceChangeListener
+        historyStore.tidy()
+        uiState = uiState.copy(history = historyStore.load())
     }.also(preferences::registerOnSharedPreferenceChangeListener)
 
     override fun onCleared() {

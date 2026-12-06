@@ -474,19 +474,19 @@ class HistoryStoreTest {
     fun recentIsSavedAsItReadsOnceTheWordsAreKnown() {
         // Cleared, Recent stays so.
         believe("Recommended for you")
-        assertEquals(emptyList<HistoryEntry>(), store.tidy())
+        assertEquals(emptyList<HistoryEntry>(), store.tidied())
         assertFalse(preferences.contains(HistoryStore.KEY_HISTORY))
         stored(savedWithSpotifysWords(), savedWithSpotifysWords("Daft Punk • Te recomendamos esto", "Robot Rock"))
-        assertEquals(listOf("Daft Punk", "Daft Punk • Te recomendamos esto"), store.tidy().map { it.metadata.artist })
+        assertEquals(listOf("Daft Punk", "Daft Punk • Te recomendamos esto"), store.tidied().map { it.metadata.artist })
         assertEquals(listOf("Daft Punk", "Daft Punk • Te recomendamos esto"), storedArtists())
         // The phone's language changed: the words before it are still known, and those saved are still saved so.
         believe("Te recomendamos esto")
-        assertEquals(listOf("Daft Punk", "Daft Punk"), store.tidy().map { it.metadata.artist })
+        assertEquals(listOf("Daft Punk", "Daft Punk"), store.tidied().map { it.metadata.artist })
         // Nothing more to take off, nothing is written.
         val writes = mutableListOf<String?>()
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key -> writes += key }
         preferences.registerOnSharedPreferenceChangeListener(listener)
-        assertEquals(listOf("Daft Punk", "Daft Punk"), HistoryStore(preferences).tidy().map { it.metadata.artist })
+        assertEquals(listOf("Daft Punk", "Daft Punk"), HistoryStore(preferences).tidied().map { it.metadata.artist })
         assertEquals(emptyList<String?>(), writes)
         preferences.unregisterOnSharedPreferenceChangeListener(listener)
     }
@@ -561,7 +561,7 @@ class HistoryStoreTest {
         store.update(song.link.url, MusicMetadata("Technologic", "Daft Punk • Recommended for you", album = "Human After All"), albumChecked = true)
         assertEquals(MusicService.SPOTIFY.packageName, HistoryStore(preferences).load().single().playedBy)
         believe("Recommended for you")
-        assertEquals("Daft Punk", HistoryStore(preferences).tidy().single().metadata.artist)
+        assertEquals("Daft Punk", HistoryStore(preferences).tidied().single().metadata.artist)
     }
 
     @Test
@@ -591,7 +591,7 @@ class HistoryStoreTest {
         assertEquals(listOf("Artist A • Guest", "Artist B • Guest"), store.load().map { it.metadata.artist })
         assertEquals(setOf("YOUTUBE_MUSIC"), store.load().first().destinationLinks.keys)
         believe("Recommended for you")
-        assertEquals(listOf("Artist A • Guest", "Artist B • Guest"), store.tidy().map { it.metadata.artist })
+        assertEquals(listOf("Artist A • Guest", "Artist B • Guest"), store.tidied().map { it.metadata.artist })
         assertEquals(text, preferences.getString(HistoryStore.KEY_HISTORY, null))
     }
 
@@ -604,7 +604,7 @@ class HistoryStoreTest {
             savedWithSpotifysWords("B • Guest • Recommended for you", "Genesis")
         )
         assertEquals(listOf("A • Guest", "B • Guest"), store.load().map { it.metadata.artist })
-        assertEquals(listOf("A • Guest", "B • Guest"), store.tidy().map { it.metadata.artist })
+        assertEquals(listOf("A • Guest", "B • Guest"), store.tidied().map { it.metadata.artist })
         assertEquals(listOf("A • Guest", "B • Guest"), storedArtists())
         assertEquals(listOf("Artist 1", "A • Guest", "B • Guest"), store.add(entry(1)).map { it.metadata.artist })
         assertEquals(listOf("Artist 1", "A • Guest", "B • Guest"), HistoryStore(preferences).load().map { it.metadata.artist })
@@ -627,7 +627,7 @@ class HistoryStoreTest {
         store.add(played("Picked", "Artist E • Guest", MusicService.SPOTIFY.packageName))
         val expected = listOf("Artist E", "Artist D • Guest", "Artist C • Guest")
         assertEquals(expected, store.load().map { it.metadata.artist })
-        assertEquals(expected, HistoryStore(preferences).tidy().map { it.metadata.artist })
+        assertEquals(expected, HistoryStore(preferences).tidied().map { it.metadata.artist })
         assertEquals(expected, storedArtists())
         assertEquals(listOf(MusicService.SPOTIFY.packageName, MusicService.YOUTUBE_MUSIC.packageName, null), store.load().map { it.playedBy })
     }
@@ -637,7 +637,7 @@ class HistoryStoreTest {
         val song = played("Technologic", "Daft Punk • Recommended for you", MusicService.SPOTIFY.packageName)
         store.add(song)
         believe("Recommended for you")
-        assertEquals("Daft Punk", store.tidy().single().metadata.artist)
+        assertEquals("Daft Punk", store.tidied().single().metadata.artist)
         return song
     }
 
@@ -696,7 +696,7 @@ class HistoryStoreTest {
             .put("tracks", org.json.JSONArray().put(org.json.JSONArray().put("")).put(5))
         preferences.edit { putString(HistoryStore.KEY_HISTORY, org.json.JSONArray().put(song).toString()) }
         believe("Recommended for you")
-        assertEquals("Daft Punk", store.tidy().single().metadata.artist)
+        assertEquals("Daft Punk", store.tidied().single().metadata.artist)
         val written = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0)
         // The links found by the name with the words go too: they were found for another artist.
         val expected = org.json.JSONObject(song.toString()).put("artist", "Daft Punk").put("spotifyWordsOff", true)
@@ -708,14 +708,14 @@ class HistoryStoreTest {
     fun recentThisVersionCantReadAllOfIsLeftAsItIs() {
         believe("Recommended for you")
         preferences.edit { putString(HistoryStore.KEY_HISTORY, "not a list") }
-        assertEquals(emptyList<HistoryEntry>(), store.tidy())
+        assertEquals(emptyList<HistoryEntry>(), store.tidied())
         assertEquals("not a list", preferences.getString(HistoryStore.KEY_HISTORY, null))
         // One song kept in a shape this version doesn't know, as a newer one may keep it, and one it does.
         val unknown = """{"service":"RECOGNIZED_SONG","type":"SOMETHING_NEW","id":"x","title":"New","artist":"Who • Recommended for you"}"""
         listOf(unknown, "1").forEach { other ->
             stored(other, savedWithSpotifysWords())
             val text = preferences.getString(HistoryStore.KEY_HISTORY, null)
-            assertEquals(listOf("Daft Punk"), store.tidy().map { it.metadata.artist })
+            assertEquals(listOf("Daft Punk"), store.tidied().map { it.metadata.artist })
             assertEquals(text, preferences.getString(HistoryStore.KEY_HISTORY, null))
         }
     }
@@ -758,5 +758,11 @@ class HistoryStoreTest {
         assertEquals(emptySet<String>(), words.known())
         preferences.edit { putString(RecommendedWords.KEY, """{"believed":["", "Recommended for you"]}""") }
         assertEquals(setOf("Recommended for you"), words.known())
+    }
+
+    /** Recent as [HistoryStore.tidy] leaves it. */
+    private fun HistoryStore.tidied(): List<HistoryEntry> {
+        tidy()
+        return load()
     }
 }

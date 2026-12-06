@@ -70,15 +70,15 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
      * Saves Recent as it reads now, once Spotify's words for a song it picked are known: saved so, it reads so with
      * any words later, and the widget and the launcher show it so too.
      */
-    fun tidy(): List<HistoryEntry> {
-        val stored = preferences.getString(KEY_HISTORY, null) ?: return emptyList()
+    fun tidy() {
+        val stored = preferences.getString(KEY_HISTORY, null) ?: return
         // What this version can't read all of, e.g. kept by a newer one, is left as it is: only words come off.
-        val array = runCatching { JSONArray(stored) }.getOrNull() ?: return emptyList()
-        val objects = (0 until array.length()).map { array.opt(it) as? JSONObject ?: return load() }
-        val read = objects.map { it.toEntry() ?: return load() }
+        val array = runCatching { JSONArray(stored) }.getOrNull() ?: return
+        val objects = (0 until array.length()).map { array.opt(it) as? JSONObject ?: return }
+        val read = objects.map { it.toEntry() ?: return }
         val words = recommended.known()
         val tidied = read.map { it.withoutRecommended(words) }
-        if (tidied == read) return load()
+        if (tidied == read) return
         // Only the artist and the mark change, and the links found by the name with the words go: whatever else a
         // newer version keeps with a song stays as it kept it.
         objects.forEachIndexed { index, json ->
@@ -86,7 +86,6 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
             json.put("artist", tidied[index].metadata.artist).put("spotifyWordsOff", true).remove("destinations")
         }
         preferences.edit { putString(KEY_HISTORY, array.toString()) }
-        return load()
     }
 
     /** Updates cached links without changing recency or resurrecting cleared history. */

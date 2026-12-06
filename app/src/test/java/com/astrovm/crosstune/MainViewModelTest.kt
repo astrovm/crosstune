@@ -3148,6 +3148,17 @@ class MainViewModelTest {
     }
 
     @Test
+    fun spotifysWordsLearnedWhileOpenStayOffOnceForgotten() {
+        savedBeforeItsAppWasKept(MusicMetadata("Moon", "Luna • Recommended for you"))
+        val model = model()
+        learn("Recommended for you")
+        until("words came off") { idle(); model.uiState.history.single().metadata.artist == "Luna" }
+        // Words of more languages than are kept are believed since, so these are forgotten: Recent keeps "Luna" saved.
+        (1..8).forEach { learn("Words $it") }
+        assertEquals("Luna", model().uiState.history.single().metadata.artist)
+    }
+
+    @Test
     fun aSongShazamNamedOpenedAgainIsntTakenForAnEntrySavedMeanwhile() {
         val heard = MusicMetadata("Moon", "Luna • Recommended for you")
         val model = model(listener = SongHearing { Heard.Song(heard, appleMusicId = null) })
