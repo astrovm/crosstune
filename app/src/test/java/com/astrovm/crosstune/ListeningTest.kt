@@ -6298,9 +6298,11 @@ class ListeningTest {
 
     /**
      * Waits until the app has had nothing out with the fake for [QUIET_MS], the main looper's work run all along: no call
-     * out and nothing new asked, the time counted again whenever a call is out or one more is asked. So a check that
-     * nothing was asked also sees what's asked a moment late. It can't tell that nothing will ever be: a lookup the app
-     * starts more than [QUIET_MS] after the last call ended still goes unseen.
+     * out and nothing new asked, the time counted again whenever a call is out, one more is asked or one more ends. A
+     * call's end counts as OkHttp ends it before the app reads the answer: what the app asks next from that answer, a
+     * translation after the words, say, comes after. So a check that nothing was asked also sees what's asked a moment
+     * late. It can't tell that nothing will ever be: a lookup the app starts more than [QUIET_MS] after the last call
+     * ended still goes unseen.
      *
      * Each poll reads the calls ended before those started, and the URLs last. A call starts before its URL is recorded
      * and ends after, so one that starts, or starts and ends, while a poll reads shows as started and not ended, and
@@ -6308,15 +6310,17 @@ class ListeningTest {
      * poll see nothing, then end the wait right after a call, not [QUIET_MS] after.
      */
     private fun quietNetwork() {
+        var ended = fake.callsEnded
         var started = fake.callsStarted
         var asked = fake.requestedUrls.size
         var quietSince = System.nanoTime()
         try {
             waitUntil(TIMEOUT_MS) {
-                val ended = fake.callsEnded
+                val nowEnded = fake.callsEnded
                 val nowStarted = fake.callsStarted
                 val nowAsked = fake.requestedUrls.size
-                if (nowStarted != ended || nowStarted != started || nowAsked != asked) {
+                if (nowStarted != nowEnded || nowEnded != ended || nowStarted != started || nowAsked != asked) {
+                    ended = nowEnded
                     started = nowStarted
                     asked = nowAsked
                     quietSince = System.nanoTime()
@@ -6341,9 +6345,20 @@ class ListeningTest {
             if (!latch.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)) timedOut.set(true)
         }
 
-        fun release() {
+        /**
+         * Runs [checks] while the answer is held, then lets it go, passing or failing, so no held answer blocks the fake's
+         * threads into the next test. A check that failed is the failure reported, not a wait that ran out after it.
+         */
+        fun <T> holding(checks: () -> T): T {
+            val result = try {
+                checks()
+            } catch (failed: Throwable) {
+                latch.countDown()
+                throw failed
+            }
             latch.countDown()
             assertFalse("A held answer went out after $TIMEOUT_MS ms, before the test let it go", timedOut.get())
+            return result
         }
     }
 
@@ -7061,29 +7076,31 @@ class ListeningTest {
         val held = java.util.concurrent.atomic.AtomicBoolean(false)
         val asked = CountDownLatch(1)
         val hold = Held()
-        wordsOf(null, "都会の夜", openAi = openAi, sites = { request ->
-            when {
-                request.url.host != "utaten.com" -> null
-                held.get() -> {
-                    asked.countDown()
-                    hold.await()
-                    throw java.io.IOException("offline")
+        val looked = hold.holding {
+            wordsOf(null, "都会の夜", openAi = openAi, sites = { request ->
+                when {
+                    request.url.host != "utaten.com" -> null
+                    held.get() -> {
+                        asked.countDown()
+                        hold.await()
+                        throw java.io.IOException("offline")
+                    }
+                    else -> throw java.io.IOException("offline")
                 }
-                else -> throw java.io.IOException("offline")
-            }
-        })
-        // UtaTen couldn't be asked, so they're read again when they show again; ChatGPT put 夜 right meanwhile.
-        waitUntil(TIMEOUT_MS) { readingShown("よ") }
-        settle()
-        assertTrue(controllerModel().uiState.learning.readingsUnfinished)
-        val looked = closedAndOpenedHolding { held.set(true) }
-        assertTrue(asked.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
-        composeRule.waitForIdle()
-        // Read again, but what ChatGPT put right stays until it answers again.
-        assertTrue(readingShown("よ"))
-        assertFalse(readingShown("よる"))
-        assertEquals(Reader.CHATGPT, controllerModel().uiState.learning.lines.single().parts.last().by)
-        hold.release()
+            })
+            // UtaTen couldn't be asked, so they're read again when they show again; ChatGPT put 夜 right meanwhile.
+            waitUntil(TIMEOUT_MS) { readingShown("よ") }
+            settle()
+            assertTrue(controllerModel().uiState.learning.readingsUnfinished)
+            val lrclibBefore = closedAndOpenedHolding { held.set(true) }
+            assertTrue(asked.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+            composeRule.waitForIdle()
+            // Read again, but what ChatGPT put right stays until it answers again.
+            assertTrue(readingShown("よ"))
+            assertFalse(readingShown("よる"))
+            assertEquals(Reader.CHATGPT, controllerModel().uiState.learning.lines.single().parts.last().by)
+            lrclibBefore
+        }
         // UtaTen fails again once let go, so the words are left to be read again; ChatGPT's 夜 still shows.
         waitUntil(TIMEOUT_MS) { controllerModel().uiState.learning.readingsUnfinished }
         // Kept, they weren't looked up again.
@@ -8079,21 +8096,22 @@ class ListeningTest {
         // kept: with every answer held, they're there at once, before anything could come from the network.
         val beforeGerman = fake.requestedUrls.size
         val held = Held()
-        val answers = fake.handler
-        fake.handler = { request ->
-            held.await()
-            answers(request)
+        held.holding {
+            val answers = fake.handler
+            fake.handler = { request ->
+                held.await()
+                answers(request)
+            }
+            composeRule.runOnIdle {
+                controllerModel().dismissLyrics()
+                controllerModel().setTranslateInto("de")
+                controllerModel().showLyrics()
+            }
+            composeRule.waitForIdle()
+            assertTrue(shown("Walking down the river road"))
+            assertEquals(listOf("G", "C"), chordsOver("Walking down the river road"))
+            waitUntil(TIMEOUT_MS) { fake.requestedUrls.any { GOOGLE_TRANSLATE_HOST in it && "tl=de" in it } }
         }
-        composeRule.runOnIdle {
-            controllerModel().dismissLyrics()
-            controllerModel().setTranslateInto("de")
-            controllerModel().showLyrics()
-        }
-        composeRule.waitForIdle()
-        assertTrue(shown("Walking down the river road"))
-        assertEquals(listOf("G", "C"), chordsOver("Walking down the river road"))
-        waitUntil(TIMEOUT_MS) { fake.requestedUrls.any { GOOGLE_TRANSLATE_HOST in it && "tl=de" in it } }
-        held.release()
         quietNetwork()
         val german = fake.requestedUrls.drop(beforeGerman)
         assertTrue(german.toString(), german.none { "ultimate-guitar" in it || "lrclib" in it })
@@ -8122,11 +8140,12 @@ class ListeningTest {
             if (request.url.host == "lrclib.net" && searches.incrementAndGet() == 2) timing.await()
             chordSites(request)
         }
-        wordsOf(null, "Walking down the river road\\nSinging to the morning light", sites = sites)
-        waitUntil(TIMEOUT_MS) { chordsOver("Walking down the river road") == listOf("G", "C") && shown("[Singing to the morning light]") && searches.get() == 2 }
-        // Left while they're still being timed, the words are kept once they are, and then Android closes the app.
-        composeRule.runOnIdle { checkNotNull(controller) { "Expected controller to be non-null" }.pause().stop() }
-        timing.release()
+        timing.holding {
+            wordsOf(null, "Walking down the river road\\nSinging to the morning light", sites = sites)
+            waitUntil(TIMEOUT_MS) { chordsOver("Walking down the river road") == listOf("G", "C") && shown("[Singing to the morning light]") && searches.get() == 2 }
+            // Left while they're still being timed, the words are kept once they are, and then Android closes the app.
+            composeRule.runOnIdle { checkNotNull(controller) { "Expected controller to be non-null" }.pause().stop() }
+        }
         waitUntil(TIMEOUT_MS) { File(app.cacheDir, "kept_words.json").let { it.isFile && "river road" in it.readText() } }
         composeRule.settle(checkNotNull(controller) { "Expected controller to be non-null" }.get())
         checkNotNull(controller) { "Expected controller to be non-null" }.destroy()
@@ -8965,6 +8984,7 @@ class ListeningTest {
         // The asks about Demo the app let go of.
         val letGo = java.util.concurrent.atomic.AtomicInteger()
         MainActivity.httpClientFactory = {
+            // Its own listener replaces the fake's, so quietNetwork() can't see this test's calls.
             fake.client().newBuilder().eventListener(object : okhttp3.EventListener() {
                 override fun canceled(call: okhttp3.Call) {
                     if (call.request().url.toString() == ChatGpt.RESPONSES_URL && aboutDemo(org.json.JSONObject(FakeSpotify.bodyOf(call.request())))) letGo.incrementAndGet()
