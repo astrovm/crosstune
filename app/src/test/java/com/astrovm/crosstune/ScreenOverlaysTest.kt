@@ -516,6 +516,45 @@ class ScreenOverlaysTest {
     }
 
     @Test
+    fun inTheCoverAPullThatIsShortAndQuickPutsTheSheetAwayEvenWhenItsFirstStepIsTheOnlyOne() {
+        headedSheet()
+        // 25 px in one step and lifted 10 ms on: short of far, but quick.
+        compose.onNodeWithText("Header").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 25f), delayMillis = 10)
+            advanceEventTime(10)
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun inTheCoverAPullWithTwoFingersGoesOnWithTheSecondWhenTheFirstIsLifted() {
+        headedSheet()
+        val open = top("Header")
+        compose.onNodeWithText("Header").performTouchInput {
+            down(0, center)
+            down(1, center + Offset(30f, 0f))
+            moveBy(0, Offset(0f, 25f), delayMillis = 20)
+            moveBy(0, Offset(0f, 15f), delayMillis = 20)
+            advanceEventTime(10)
+            up(0)
+        }
+        compose.waitForIdle()
+        // The first finger went up fast, and the second is still down: the sheet is still where it was pulled to.
+        assertEquals(0, dismissed)
+        assertTrue(top("Header") > open)
+        compose.onNodeWithText("Header").performTouchInput {
+            advanceEventTime(300)
+            up(1)
+        }
+        compose.waitForIdle()
+        assertEquals(0, dismissed)
+        assertEquals(open, top("Header"))
+    }
+
+    @Test
     fun onATvASheetHasNoHandleAsTheRemoteCantDragIt() {
         coverSheet(touch = false)
         compose.onNodeWithText("Line 0").assertExists()

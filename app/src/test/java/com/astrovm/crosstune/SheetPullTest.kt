@@ -276,6 +276,20 @@ class SheetPullTest {
         assertEquals(0f, back.down, 0f)
     }
 
+    @Test
+    fun aFlingThatGoesOnAfterAFingerLeftLeavesASettlingSheetSettlingWhileAFingerRestsOnIt() {
+        val pull = pulled(FAR + 4)
+        pull.letGo(0f, FAR, FLICK) { gone++ }
+        frames.frame()
+        frames.frame()
+        pull.touchStarted()
+        val connection = pull.pastTop { }
+        assertEquals(Offset.Zero, connection.onPreScroll(Offset(0f, -5f), NestedScrollSource.SideEffect))
+        frames.toTheEnd()
+        assertEquals(1, gone)
+        assertEquals(0f, pull.down, 0f)
+    }
+
     private companion object {
         const val TALL = 100f
         const val FAR = 56f

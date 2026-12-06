@@ -344,21 +344,25 @@ private suspend fun PointerInputScope.followsTheTouch(pull: SheetPull) = awaitEa
 /**
  * A pull down from anywhere on the sheet that nothing under it scrolls or takes, as Material's sheet takes one on
  * its whole surface: the sheet follows the finger, and is [letGo] at the speed it's lifted at. That speed is the
- * finger's on the screen, not on the sheet, which moves with it, and it is taken up to the lift, so a finger that
- * stops before it's lifted lets go at no speed.
+ * finger's on the screen, not on the sheet, which moves with it, and it is taken from where the finger came down to
+ * where it's lifted, so a quick short pull has its speed and a finger that stops before it's lifted has none. When
+ * the finger that pulls is lifted with another still down, the pull goes on with the other.
  */
 private suspend fun PointerInputScope.pullsDown(pull: SheetPull, letGo: (Float) -> Unit) = awaitEachGesture {
     val first = awaitFirstDown(requireUnconsumed = false)
     val speed = VelocityTracker()
+    speed.addPointerInputChange(first)
     val started = awaitVerticalTouchSlopOrCancellation(first.id) { change, over ->
         change.consume()
         speed.addPointerInputChange(change)
         pull.by(over)
     }
     if (started != null) {
+        var finger = started.id
         var lifted: Boolean? = null
         while (lifted == null) {
-            val change = awaitPointerEvent().changes.firstOrNull { it.id == started.id }
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull { it.id == finger }
             if (change == null || change.isConsumed) {
                 lifted = false
             } else {
@@ -367,7 +371,15 @@ private suspend fun PointerInputScope.pullsDown(pull: SheetPull, letGo: (Float) 
                     pull.by(change.positionChange().y)
                     change.consume()
                 } else {
-                    lifted = true
+                    val other = event.changes.firstOrNull { it.pressed && it.id != finger }
+                    if (other == null) {
+                        lifted = true
+                    } else {
+                        // Another finger is down: the pull is its now, and the speed is of where it is.
+                        finger = other.id
+                        speed.resetTracking()
+                        speed.addPointerInputChange(other)
+                    }
                 }
             }
         }
@@ -446,13 +458,13 @@ internal class SheetPull(private val scope: CoroutineScope) {
     }
 
     /**
- * Down past the top of what's in the sheet, the sheet is pulled, and back up, it's let back before that scrolls again.
- * Only a finger does either: a scroll that's no finger's, like a screen reader's, leaves the sheet where it is, even as
- * it settles.
- */
+     * Down past the top of what's in the sheet, the sheet is pulled, and back up, it's let back before that scrolls again.
+     * Only a finger's scroll does either, and one with a finger on the sheet: a scroll that's no finger's, like a screen
+     * reader's, or a fling that goes on after the finger left, leaves the sheet where it is, even as it settles.
+     */
     fun pastTop(letGo: (Float) -> Unit) = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource) =
-            if (available.y < 0f && down > 0f && touching) Offset(0f, by(available.y)) else Offset.Zero
+            if (available.y < 0f && down > 0f && source == NestedScrollSource.UserInput && touching) Offset(0f, by(available.y)) else Offset.Zero
 
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
             if (available.y > 0f && source == NestedScrollSource.UserInput && touching) Offset(0f, by(available.y)) else Offset.Zero
