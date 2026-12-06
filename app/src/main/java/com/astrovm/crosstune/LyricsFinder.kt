@@ -333,8 +333,8 @@ private class NetEaseLine(val text: String, val timeMs: Long? = null)
 
 /**
  * NetEase's word-by-word lines with the letters it lost put back from [lrc], its lyrics timed a line at a time.
- * The nearest time on a line that shares its words can place a spelling. Without that match, only put back an
- * accented spelling if the song never uses another possible spelling.
+ * Line pairs in song order can place a spelling. Without a sure pair, only put back an accented spelling if the
+ * song never uses another possible spelling.
  */
 private fun List<LyricLine>.withLettersOf(lrc: List<NetEaseLine>): List<LyricLine> {
     if (any { line -> line.text.any { isLostLetter(it) || isMark(it) } }) return this
@@ -346,9 +346,11 @@ private fun List<LyricLine>.withLettersOf(lrc: List<NetEaseLine>): List<LyricLin
     val accented = forms.flatMap { (word, variants) -> variants.filter { it != word }.map { it to word } }.groupBy({ it.first }, { it.second })
     if (accented.isEmpty()) return this
     val spellings = NetEaseLineSpellings(lrc.timedSpellings(lrcWords), forms, accented)
+    val timed = mapIndexed { index, line -> NetEaseSpellingLine(line.timeMs, matches[index].map { it.value.lowercase() }) }
+    val pairs = spellings.pairs(timed)
     return mapIndexed { index, line ->
-        val words = matches[index].map { it.value.lowercase() }
-        val paired = spellings.pair(line.timeMs, words)
+        val words = timed[index].words
+        val paired = pairs[index]
         val repairs = buildMap {
             for ((at, match) in matches[index].withIndex()) {
                 val spelling = spellings.accentAt(words[at], paired?.spellingAt(at))
@@ -364,7 +366,11 @@ private const val MAX_NETEASE_SPELLING_WORDS = 2_048
 private const val MIN_NETEASE_PAIRED_WORDS = 3
 
 /** The copies can be a little apart (233 ms at the median on report 190). Don't take a spelling from a distant repeat. */
-private const val NETEASE_SPELLING_WINDOW_MS = 1_000L
+private const val NETEASE_SPELLING_WINDOW_MS = 1_000
+
+/** One more pair is worth more than all the time differences that can add up in a song. */
+private const val NETEASE_PAIR_BONUS =
+    (MAX_NETEASE_SPELLING_WORDS / MIN_NETEASE_PAIRED_WORDS + 1) * NETEASE_SPELLING_WINDOW_MS
 
 private class NetEaseSpellingLine(val timeMs: Long, val words: List<String>)
 
@@ -404,24 +410,66 @@ private fun oneExtraWord(shorter: Int, shares: (Int, Int) -> Boolean): Int? {
     return gap.takeUnless { gap > 0 && shares(gap - 1, gap) }
 }
 
+/** Best scores for the prefixes of both copies, either skipping a line or pairing them in order. A zero score just skips both lines. */
+private fun netEasePairPrefixes(scores: List<IntArray>, width: Int): Array<IntArray> {
+    val prefixes = Array(scores.size + 1) { IntArray(width + 1) }
+    for ((i, row) in scores.withIndex()) {
+        val before = prefixes[i]
+        val through = prefixes[i + 1]
+        for (j in row.indices) through[j + 1] = maxOf(before[j + 1], through[j], before[j] + row[j])
+    }
+    return prefixes
+}
+
+/** The same scores from the end of the song. Only the next row is needed at each step. */
+private fun netEasePairSuffix(row: IntArray, after: IntArray): IntArray {
+    val through = IntArray(after.size)
+    for (j in row.indices.reversed()) through[j] = maxOf(after[j], through[j + 1], after[j + 1] + row[j])
+    return through
+}
+
+/** A line has no sure partner if a best alignment can skip it or pair it with a different line. */
+private fun netEaseSurePair(row: IntArray, before: IntArray, after: IntArray, best: Int): Int? {
+    if (before.indices.any { before[it] + after[it] == best }) return null
+    return row.indices.singleOrNull { row[it] > 0 && before[it] + row[it] + after[it + 1] == best }
+}
+
+private fun netEaseLineAlignment(scores: List<IntArray>, width: Int): List<Int?> {
+    val prefixes = netEasePairPrefixes(scores, width)
+    val best = prefixes.last()[width]
+    val pairs = MutableList<Int?>(scores.size) { null }
+    var after = IntArray(width + 1)
+    for (i in scores.indices.reversed()) {
+        val row = scores[i]
+        pairs[i] = netEaseSurePair(row, prefixes[i], after, best)
+        after = netEasePairSuffix(row, after)
+    }
+    return pairs
+}
+
 private class NetEaseLineSpellings(
     private val lrc: List<NetEaseSpellingLine>,
     private val forms: Map<String, Set<String>>,
     private val accented: Map<String, List<String>>
 ) {
-    /** Find the uniquely nearest compatible line, not a repeat elsewhere that happens to share more words. */
-    fun pair(timeMs: Long, words: List<String>): NetEaseLinePair? {
-        if (words.size < MIN_NETEASE_PAIRED_WORDS) return null
-        var best: NetEaseLinePair? = null
-        var closest = Long.MAX_VALUE
-        for (line in lrc) {
-            val distance = abs(timeMs - line.timeMs)
-            if (distance > NETEASE_SPELLING_WINDOW_MS || distance > closest) continue
-            val paired = pairWith(words, line.words) ?: continue
-            best = paired.takeIf { distance < closest }
-            closest = distance
+    /** Pair as many compatible lines as possible, then keep their total time difference as small as possible. */
+    fun pairs(yrc: List<NetEaseSpellingLine>): Map<Int, NetEaseLinePair> {
+        val sung = yrc.withIndex().filter { it.value.words.size >= MIN_NETEASE_PAIRED_WORDS }
+        val scores = sung.map { (_, line) -> IntArray(lrc.size) { pairScore(line, lrc[it]) } }
+        val alignment = netEaseLineAlignment(scores, lrc.size)
+        return buildMap {
+            for ((i, partner) in alignment.withIndex()) {
+                if (partner == null) continue
+                val (index, line) = sung[i]
+                pairWith(line.words, lrc[partner].words)?.let { put(index, it) }
+            }
         }
-        return best
+    }
+
+    private fun pairScore(yrc: NetEaseSpellingLine, lrc: NetEaseSpellingLine): Int {
+        val distance = abs(yrc.timeMs - lrc.timeMs)
+        if (distance > NETEASE_SPELLING_WINDOW_MS || pairWith(yrc.words, lrc.words) == null) return 0
+        return NETEASE_PAIR_BONUS - distance.toInt()
     }
 
     private fun pairWith(words: List<String>, line: List<String>): NetEaseLinePair? {

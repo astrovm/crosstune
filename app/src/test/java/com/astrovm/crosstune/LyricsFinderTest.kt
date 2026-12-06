@@ -1901,6 +1901,56 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun netEasePairsCloseRepeatsInOrderDespiteASteadyOffset() {
+        netEaseSpellingLinesAt("[00:09.80]Dime sí voy\n[00:10.60]Dime si voy", 9_200 to "Dime si voy", 10_000 to "Dime si voy")
+        assertEquals("Dime sí voy\nDime si voy", words(song))
+        netEaseSpellingLinesAt("[00:09.80]Dime si voy\n[00:10.60]Dime sí voy", 9_200 to "Dime si voy", 10_000 to "Dime si voy")
+        assertEquals("Dime si voy\nDime sí voy", words(song))
+    }
+
+    @Test
+    fun netEasePairsCloseRepeatsAtTheOneSecondBoundary() {
+        netEaseSpellingLinesAt("[00:10.20]Dime sí voy\n[00:11.00]Dime si voy", 9_200 to "Dime si voy", 10_000 to "Dime si voy")
+        assertEquals("Dime sí voy\nDime si voy", words(song))
+    }
+
+    @Test
+    fun netEaseDoesNotReuseALineAcrossThreeRepeats() {
+        netEaseSpellingLinesAt(
+            "[00:09.80]Dime sí voy\n[00:10.60]Dime si voy\n[00:11.40]Dime sí voy",
+            9_200 to "Dime si voy", 10_000 to "Dime si voy", 10_800 to "Dime si voy"
+        )
+        assertEquals("Dime sí voy\nDime si voy\nDime sí voy", words(song))
+    }
+
+    @Test
+    fun netEasePairsCloseRepeatsInOrderDespiteAnExtraTimedLine() {
+        netEaseSpellingLinesAt(
+            "[00:09.80]Dime sí voy\n[00:10.60]Dime si voy",
+            9_200 to "Dime si voy", 9_600 to "Todos quieren bailar", 10_000 to "Dime si voy"
+        )
+        assertEquals("Dime sí voy\nTodos quieren bailar\nDime si voy", words(song))
+    }
+
+    @Test
+    fun netEaseDoesNotPairAcrossAnEarlierMatchWhenALineIsMissing() {
+        netEaseSpellingLinesAt(
+            "[00:09.80]Dime sí voy\n[00:10.25]Canta la luna\n[00:10.60]Dime si voy",
+            9_800 to "Canta la luna", 10_000 to "Dime si voy"
+        )
+        assertEquals("Canta la luna\nDime si voy", words(song))
+    }
+
+    @Test
+    fun netEaseLeavesBothRepeatsPlainWhenEitherCouldUseTheOnlyPair() {
+        netEaseSpellingLinesAt(
+            "[00:10.00]Dime sí voy\n[00:14.00]Si vienes hoy",
+            9_600 to "Dime si voy", 10_400 to "Dime si voy"
+        )
+        assertEquals("Dime si voy\nDime si voy", words(song))
+    }
+
+    @Test
     fun netEasePairsRepeatsDespiteATimestampOnlyLine() {
         netEaseSpellingLines(
             "[00:10.00]Dime que sí voy ahora\n[00:12.00]\n[00:14.00]Dime que si no voy ahora",
