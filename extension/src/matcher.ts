@@ -181,13 +181,14 @@ async function findOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number): P
  * but then none found is no answer, as the one that failed may have been it. Deezer without the thing asked,
  * as an album taken down, is none for that one; Deezer busy fails the rest, as it would fail them too.
  * One that [rank] puts above 0 is passed over for a later one of the same [shape] next to it that it puts lower; of
- * those it puts alike, the likeliest wins. One at RANK_IF_NONE_FAILED is taken only when none before it failed, as
- * that may have been the better one.
+ * those it puts alike, the likeliest wins. One at RANK_IF_NONE_FAILED is taken only when none before it failed, nor
+ * [failed] before them all, as that may have been the better one.
  */
 async function firstFound<T, R>(
   candidates: T[],
   shape: (candidate: T) => string,
   rank: (found: R) => number,
+  failed: unknown,
   find: (candidate: T) => Promise<R | undefined>,
 ): Promise<R | undefined> {
   // Each settles, so one that fails after the answer is known is no unhandled rejection.
@@ -199,7 +200,7 @@ async function firstFound<T, R>(
     places.push(previous === undefined ? 0 : (places[index - 1] ?? 0) + Number(shape(previous) !== shape(candidate)));
   });
   const standing = (found: { found: R; index: number }) => (places[found.index] ?? 0) * RANKS + rank(found.found);
-  let failure: unknown;
+  let failure: unknown = failed;
   let best: { found: R; index: number } | undefined;
   for (const [index, tried] of tries.entries()) {
     const answer = await tried;
@@ -290,36 +291,43 @@ async function findSongOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number
 
 /**
  * The album by the link's own barcode, as a Deezer album's, which is the edition itself, with no search. Else, or when
- * TIDAL has nothing or fails under it, by the name, see tidalAlbumByName: a reissue may still be there. TIDAL failing
- * under the link's own barcode is no answer only when the name finds nothing, as it may have been the album.
+ * TIDAL has nothing, fails or has only the other edition under it, by the name, see tidalAlbumByName: a reissue may
+ * still be there. The other edition under the link's own barcode opens over the name's; the link's barcode failing
+ * counts as one more lookup that failed, so the name's other edition doesn't open after it.
  */
 async function findAlbumOnTidal(metadata: Metadata, apis: Apis): Promise<string | undefined> {
-  let found: Obj | undefined;
+  let own: Obj | undefined;
   let ownFailure: Unreachable | undefined;
   if (metadata.upc !== undefined) {
     try {
-      found = await albumOnTidal(metadata, metadata.upc, apis);
+      own = await albumOnTidal(metadata, metadata.upc, apis);
     } catch (error) {
       if (!(error instanceof Unreachable)) throw error;
       ownFailure = error;
     }
   }
-  found ??= await tidalAlbumByName(metadata, apis);
-  if (found === undefined && ownFailure !== undefined) throw ownFailure;
+  const verified = (album: Obj | undefined) => (album !== undefined && editionRank(metadata, album) < RANK_IF_NONE_FAILED ? album : undefined);
+  let found = verified(own);
+  if (found === undefined) {
+    const named = await tidalAlbumByName(metadata, apis, ownFailure);
+    found = own === undefined ? named : (verified(named) ?? own);
+  }
   return found === undefined ? undefined : `https://tidal.com/browse/album/${num(found["id"])}`;
 }
 
 /**
  * The album by the barcode of the first of Deezer's albums by the name that TIDAL has, the link's edition first, see
  * editionFirst: an explicit and a clean edition go by one name, and Deezer lists DAMN.'s explicit one first, which
- * opened for its clean link. TIDAL says which edition it has too, see editionRank, but only among albums of one shape:
- * a single of the album's name, or its deluxe edition, is another release, even of the link's edition.
+ * opened for its clean link. TIDAL says which edition it has too, see editionRank, but only among albums of one shape
+ * next to each other: a single of the album's name, or its deluxe edition, is another release, even of the link's
+ * edition. [failed] is a lookup that failed before, as of the link's own barcode. Unlike the app, the extension doesn't
+ * know how many songs the link's album has, so Deezer's order across shapes stays.
  */
-async function tidalAlbumByName(metadata: Metadata, apis: Apis): Promise<Obj | undefined> {
+async function tidalAlbumByName(metadata: Metadata, apis: Apis, failed: Unreachable | undefined): Promise<Obj | undefined> {
   const named = (await apis.deezerSearch("album", searchQuery(metadata))).filter((result) =>
     matches(metadata, str(result["title"]), str(obj(result["artist"])?.["name"])),
   );
-  return firstFound(editionFirst(named, metadata.explicit).slice(0, TIDAL_CODES), albumShape, (album) => editionRank(metadata, album), async (album) => {
+  return firstFound(editionFirst(named, metadata.explicit).slice(0, TIDAL_CODES), albumShape, (album) => editionRank(metadata, album), failed, async (album) => {
     const upc = code((await apis.deezer(`album/${num(album["id"])}`))?.["upc"]);
     return upc === "" ? undefined : albumOnTidal(metadata, upc, apis);
   });
@@ -350,18 +358,21 @@ function editionRank(metadata: Metadata, album: Obj): number {
 }
 
 /**
- * Deezer's [albums] of the link's edition first, when it says which, explicit or clean, else as Deezer lists them. Only
- * among albums of one shape, see albumShape, each shape where Deezer first lists it: a two-song single of the name that
- * says it's the link's edition, where the album doesn't say, isn't the album.
+ * Deezer's [albums] of the link's edition first, when it says which, explicit or clean, else as they are. Only among
+ * albums of one shape, see albumShape, listed next to each other, as an album's two editions are, so no other release
+ * moves: a two-song single of the name that says it's the link's edition isn't the album, nor is a deluxe edition
+ * listed after the album.
  */
 function editionFirst(albums: Obj[], explicit: boolean | undefined): Obj[] {
   if (explicit === undefined) return albums;
-  const byShape = new Map<string, Obj[]>();
-  for (const album of albums) byShape.set(albumShape(album), [...(byShape.get(albumShape(album)) ?? []), album]);
+  const runs: Obj[][] = [];
+  for (const album of albums) {
+    const run = runs.at(-1);
+    if (run !== undefined && albumShape(run.at(-1) ?? album) === albumShape(album)) run.push(album);
+    else runs.push([album]);
+  }
   // A stable sort, so each edition keeps Deezer's order.
-  return [...byShape.values()].flatMap((same) =>
-    same.sort((a, b) => Number(a["explicit_lyrics"] !== explicit) - Number(b["explicit_lyrics"] !== explicit)),
-  );
+  return runs.flatMap((run) => run.sort((a, b) => Number(a["explicit_lyrics"] !== explicit) - Number(b["explicit_lyrics"] !== explicit)));
 }
 
 /** A Deezer album's shape: the kind of release, as album or single, and how many songs, which two editions of one album share. */

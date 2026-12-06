@@ -168,6 +168,44 @@ test("by its name, an album TIDAL says is the link's edition opens over one it d
   assert.deepEqual(await onTidal(APPLE_CLEAN, byName(both, NOTHING_ON_TIDAL)), found(3));
 });
 
+test("the other edition opens after the link's own barcode only when nothing failed and nothing better is found", async () => {
+  const deezerClean = "https://www.deezer.com/album/39941941";
+  const net = (search: string, tidal: Record<string, string | "unreachable">) => internet([
+    ["https://api.deezer.com/search/album", search],
+    ["https://api.deezer.com/album/1", JSON.stringify({ id: 1, upc: "000000000001" })],
+    ["https://api.tidal.com/v1/albums?upc=000000000001&", tidalAlbums([{ id: 1, explicit: false }])],
+    ...damnRoutes(tidal),
+  ]);
+  const explicitOnly = deezerAlbums([{ id: 39949511, explicit_lyrics: true }]);
+  // TIDAL failing for the clean edition's barcode, and Deezer's search finding only the explicit one: no answer.
+  assert.deepEqual(await onTidal(deezerClean, net(explicitOnly, { [UPC_CLEAN]: "unreachable" })), { kind: "leave" });
+  // Made up: TIDAL with only the explicit edition under the clean one's barcode. A clean reissue by the name opens.
+  const underClean = { [UPC_CLEAN]: tidalAlbums([{ id: 5, explicit: true }]) };
+  const withReissue = deezerAlbums([{ id: 39949511, explicit_lyrics: true }, { id: 1, explicit_lyrics: false }]);
+  assert.deepEqual(await onTidal(deezerClean, net(withReissue, underClean)), { kind: "go", how: "exact", url: "https://tidal.com/browse/album/1" });
+  // With only the explicit edition by the name too, the link's own barcode's opens, as no lookup failed; not when one did.
+  assert.deepEqual(await onTidal(deezerClean, net(explicitOnly, underClean)), { kind: "go", how: "exact", url: "https://tidal.com/browse/album/5" });
+  assert.deepEqual(await onTidal(deezerClean, net(explicitOnly, { ...underClean, [UPC_EXPLICIT]: "unreachable" })), { kind: "leave" });
+});
+
+test("Deezer's order of releases stays, and the link's edition of one shape is waited for after another", async () => {
+  // Made up: DAMN.s that don't say their edition on Deezer unless given, each id under its own barcode, as TIDAL has them.
+  const net = (search: string) => internet([
+    ["https://itunes.apple.com/lookup?id=1440881722&", fixture("itunes-lookup-album-damn-clean.json")],
+    ["https://api.deezer.com/search/album", search],
+    [/^https:\/\/api\.deezer\.com\/album\//, (url) => JSON.stringify({ upc: url.split("/").at(-1)?.split("?")[0] })],
+    [/^https:\/\/api\.tidal\.com\//, (url) => ({
+      "1": NOTHING_ON_TIDAL, "2": tidalAlbums([{ id: 2 }]), "3": tidalAlbums([{ id: 3, explicit: false }]),
+      "4": tidalAlbums([{ id: 4, explicit: true }]), "5": tidalAlbums([{ id: 5, explicit: false }]),
+    })[new URL(url).searchParams.get("upc") ?? ""] ?? NOTHING_ON_TIDAL],
+  ]);
+  const found = (id: number): Decision => ({ kind: "go", how: "exact", url: `https://tidal.com/browse/album/${id}` });
+  // After a deluxe TIDAL lacks, the 14-song one opens, not the clean deluxe Deezer lists after it.
+  assert.deepEqual(await onTidal(APPLE_CLEAN, net(deezerAlbums([{ id: 1, nb_tracks: 35 }, { id: 2 }, { id: 3, nb_tracks: 35, explicit_lyrics: false }]))), found(2));
+  // The 14-song explicit one waits for the clean one of its shape after it.
+  assert.deepEqual(await onTidal(APPLE_CLEAN, net(deezerAlbums([{ id: 1, nb_tracks: 35 }, { id: 4 }, { id: 5 }]))), found(5));
+});
+
 test("the link's edition found first isn't held up by the rest", async () => {
   // Deezer busy for the explicit edition's page fails the lookup only when the clean one wasn't found before it.
   const busy = JSON.stringify({ error: { type: "Exception", message: "Quota limit exceeded", code: 4 } });
