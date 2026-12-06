@@ -771,9 +771,12 @@ internal class ExactMatcher(
      * [linkedArtistOnTidal]. When Deezer's artist search can't back its song search, failing or finding no one, the link
      * and the songs are asked at once, and the link says first when it names someone within [LINK_FIRST_PARTS] fifths
      * of the lookup's time; else the songs say, with TIDAL already asked, and the link only when they name no one. Deezer
-     * failing is no answer only when the link doesn't settle it either.
+     * failing is no answer only when the link doesn't settle it either. This is the first thing a try of [lookUp] does
+     * for an artist on TIDAL, so the link's fifths count from the try's start, not from Deezer's answer: a slow Deezer
+     * leaves the songs the rest of the lookup's time to say, not a window that outlasts it.
      */
     private suspend fun findArtistOnTidal(metadata: MusicMetadata): String? = coroutineScope {
+        val linkFirstUntil = lookupTime.markNow() + (timeoutMs * LINK_FIRST_PARTS / LOOKUP_PARTS).milliseconds
         val link = metadata.url?.let(MusicLinks::linkFor)
         val deezer = tried { deezerArtistIsrcs(metadata, link) }
         val linked = async(start = CoroutineStart.LAZY) { tried { linkedArtistOnTidal(metadata, link) } }
@@ -782,7 +785,7 @@ internal class ExactMatcher(
         }
         if (deezer.getOrNull()?.backed == false) {
             sung.start()
-            withTimeoutOrNull(timeoutMs * LINK_FIRST_PARTS / LOOKUP_PARTS) { linked.await() }?.getOrNull()?.let {
+            withTimeoutOrNull(-linkFirstUntil.elapsedNow()) { linked.await() }?.getOrNull()?.let {
                 sung.cancel()
                 return@coroutineScope "https://tidal.com/browse/artist/$it"
             }

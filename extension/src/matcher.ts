@@ -180,7 +180,7 @@ async function findOnDeezer(metadata: Metadata, apis: Apis): Promise<string | un
 async function findOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number, done: AbortSignal): Promise<string | undefined> {
   if (metadata.type === "track") return findSongOnTidal(metadata, apis, timeoutMs);
   if (metadata.type === "album") return findAlbumOnTidal(metadata, apis);
-  return findArtistOnTidal(metadata, apis, AbortSignal.any([done, AbortSignal.timeout(timeoutMs * MUSICBRAINZ_SHARE)]), timeoutMs * LINK_FIRST_SHARE);
+  return findArtistOnTidal(metadata, apis, done, timeoutMs);
 }
 
 /**
@@ -420,12 +420,15 @@ function likeliestArtist(artists: Obj[], sung: number | undefined): Obj | undefi
  * An artist by their songs on TIDAL, as in the app. Deezer's searches say who first, see deezerArtistIsrcs, and the first
  * artist of the name TIDAL credits on its most played copy of their song is them. With none found that way, as for an
  * artist Deezer doesn't list or one whose songs TIDAL credits to no one of the name, the link may still say who, see
- * linkedArtistOnTidal, with MusicBrainz given up on by [musicBrainz]. When Deezer's artist search can't back its song
- * search, failing or finding no one, the link and the songs are asked at once, and the link says first when it names
- * someone within [linkFirstMs]; else the songs say, with TIDAL already asked, and the link only when they name no one.
- * Deezer failing is no answer only when the link doesn't settle it either.
+ * linkedArtistOnTidal, with MusicBrainz given up on past its share of [timeoutMs]. When Deezer's artist search can't back
+ * its song search, failing or finding no one, the link and the songs are asked at once, and the link says first when it
+ * names someone within LINK_FIRST_SHARE of the lookup's time, from its start, so the songs still have the rest to say
+ * in; else the songs say, with TIDAL already asked, and the link only when they name no one. MusicBrainz is given up
+ * on too once the lookup is [done]. Deezer failing is no answer only when the link doesn't settle it either.
  */
-async function findArtistOnTidal(metadata: Metadata, apis: Apis, musicBrainz: AbortSignal, linkFirstMs: number): Promise<string | undefined> {
+async function findArtistOnTidal(metadata: Metadata, apis: Apis, done: AbortSignal, timeoutMs: number): Promise<string | undefined> {
+  const linkFirstUntil = Date.now() + timeoutMs * LINK_FIRST_SHARE;
+  const musicBrainz = AbortSignal.any([done, AbortSignal.timeout(timeoutMs * MUSICBRAINZ_SHARE)]);
   const failures: unknown[] = [];
   // A failure that isn't the network's or a service's is a bug, not an answer to pass over.
   const kept = <T>(promise: Promise<T>): Promise<T | undefined> =>
@@ -441,7 +444,7 @@ async function findArtistOnTidal(metadata: Metadata, apis: Apis, musicBrainz: Ab
   if (unbacked) void link().catch(() => undefined);
   const sung = kept(firstFound((codes?.isrcs ?? []).slice(0, TIDAL_CODES), async (isrc) => (await namedOnTidal(metadata, isrc, apis))[0]));
   void sung.catch(() => undefined);
-  const first = unbacked ? await within(link(), linkFirstMs) : undefined;
+  const first = unbacked ? await within(link(), linkFirstUntil - Date.now()) : undefined;
   const found = first ?? (await sung) ?? (await link());
   if (found === undefined && failures.length > 0) throw failures[0];
   return found === undefined ? undefined : `https://tidal.com/browse/artist/${found}`;

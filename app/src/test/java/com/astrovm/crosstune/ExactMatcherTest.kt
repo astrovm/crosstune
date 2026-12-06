@@ -5721,22 +5721,67 @@ class ExactMatcherTest {
     }
 
     @Test
-    fun aSlowMusicBrainzLeavesTheSongSearchsArtistTimeToOpen() = runBlocking {
-        // Only the band's song in the song search and an artist search that finds no one, with MusicBrainz never answering.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aSlowMusicBrainzLeavesTheSongSearchsArtistTimeToOpenHoweverLongDeezerTook() = runTest {
+        // A 5 s lookup: Deezer answers at 2.5 s, with only the band's song in the song search and an artist search that
+        // finds no one; TIDAL answers for the song 0.3 s later, and MusicBrainz never does.
+        val deezerAsked = CountDownLatch(1)
+        val deezerMayAnswer = CountDownLatch(1)
+        val tidalAsked = CountDownLatch(1)
+        val tidalMayAnswer = CountDownLatch(1)
+        val tidalRead = AtomicBoolean()
         fake.handler = { request ->
-            when {
-                request.url.encodedPath == "/search/artist" -> FakeSpotify.html(request, """{"data":[]}""")
-                request.url.encodedPath == "/search/track" -> FakeSpotify.html(request, lowSongs(4377))
-                else -> FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-christmas"))
+            when (request.url.encodedPath) {
+                "/search/artist", "/search/track" -> {
+                    deezerAsked.countDown()
+                    deezerMayAnswer.await(30, SECONDS)
+                    FakeSpotify.html(request, if (request.url.encodedPath == "/search/track") lowSongs(4377) else """{"data":[]}""")
+                }
+                else -> {
+                    tidalAsked.countDown()
+                    tidalMayAnswer.await(30, SECONDS)
+                    val response = FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-christmas"))
+                    // Read and closed by the lookup, on the test's clock: TIDAL's answer is in.
+                    val read = object : ForwardingSource(response.body.source()) {
+                        override fun close() = super.close().also { tidalRead.set(true) }
+                    }
+                    response.newBuilder().body(read.buffer().asResponseBody(response.body.contentType())).build()
+                }
             }
         }
-        val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, timeoutMs = 1_000, linkedArtistIsrcs = { _, _ -> awaitCancellation() })
-        val start = System.nanoTime()
-        val found = matcher.lookup(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST), link = lowLink).match
-        val tookMs = (System.nanoTime() - start) / 1_000_000
-        // MusicBrainz has three fifths of the lookup's time to say first; then the song's artist opens, well within it.
-        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), found)
-        assertTrue("$tookMs ms", tookMs in 600L..<1_000L)
+        // The lookup's clock is the test's, so only the held answers move it.
+        val matcher = ExactMatcher(
+            fake.client(), "AR", StandardTestDispatcher(testScheduler), timeoutMs = 5_000,
+            linkedArtistIsrcs = { _, _ -> awaitCancellation() }, lookupTime = testScheduler.timeSource
+        )
+        fun runUntil(what: String, done: () -> Boolean) {
+            val deadline = System.nanoTime() + 30_000_000_000L
+            while (!done()) {
+                assertTrue(what, System.nanoTime() < deadline)
+                testScheduler.runCurrent()
+                Thread.sleep(1)
+            }
+        }
+        val lookup = async { matcher.lookup(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST), link = lowLink).match }
+        try {
+            testScheduler.runCurrent()
+            assertTrue("Deezer was asked", deezerAsked.await(30, SECONDS))
+            testScheduler.advanceTimeBy(2_500)
+            testScheduler.runCurrent()
+            deezerMayAnswer.countDown()
+            runUntil("TIDAL was asked for the song") { tidalAsked.count == 0L }
+            testScheduler.advanceTimeBy(300)
+            testScheduler.runCurrent()
+            tidalMayAnswer.countDown()
+            runUntil("TIDAL's answer was read") { tidalRead.get() }
+            // MusicBrainz had three fifths of the lookup's time from its start, to 3 s; then the song's artist opens,
+            // with the 2 s left, not a window counted from Deezer's answer that outlasts the lookup.
+            assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), lookup.await())
+            assertEquals(3_000L, testScheduler.currentTime)
+        } finally {
+            deezerMayAnswer.countDown()
+            tidalMayAnswer.countDown()
+        }
     }
 
     @Test

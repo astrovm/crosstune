@@ -1027,21 +1027,62 @@ test("MusicBrainz held past its share of the lookup's time opens TIDAL's search,
   assert.deepEqual(await lookFor("tidal", metadata, new Apis(love().fetch, "US", async () => {})), { kind: "found", url: "https://tidal.com/browse/artist/13735" });
 });
 
-test("a slow MusicBrainz leaves the song search's artist time to open", async () => {
-  // Only the band's song in the song search and an artist search that finds no one, with MusicBrainz never answering
-  // and TIDAL taking 300 ms, as it can.
-  const metadata: Metadata = { title: "Low", artist: "", type: "artist", artistPages: ["https://open.spotify.com/artist/0wz0jO9anccPzH04N7FLBH"] };
-  const tidal = (): Promise<Answer> => new Promise((resolve) => setTimeout(() => resolve(fixture("tidal-tracks-isrc-low-christmas.json")), 300));
-  const net = lowSearches(lowSongs(4377), JSON.stringify({ data: [] }), [
+/** An answer held until [give] is called, with whether it was asked and how it was given up on. */
+function held(): { route: Answered; give: (answer: Answer) => void; asked: () => boolean; signal: () => AbortSignal | undefined } {
+  let give: (answer: Answer) => void = () => {};
+  const answer = new Promise<Answer>((resolve) => (give = resolve));
+  let asked = false;
+  let signal: AbortSignal | undefined;
+  return {
+    route: (_url, init) => {
+      asked = true;
+      signal = init?.signal;
+      return answer;
+    },
+    give: (given) => give(given),
+    asked: () => asked,
+    signal: () => signal,
+  };
+}
+
+/** Lets what's waiting on answers already given run, on a clock that goes on only as the test says. */
+async function settled(): Promise<void> {
+  for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => setImmediate(resolve));
+}
+
+/** Low's artist link, as the extension reads it. */
+const LOW: Metadata = { title: "Low", artist: "", type: "artist", artistPages: ["https://open.spotify.com/artist/0wz0jO9anccPzH04N7FLBH"] };
+
+test("a slow MusicBrainz leaves the song search's artist time to open, however long Deezer took", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  // A 5 s lookup: Deezer answers at 2.5 s, with only the band's song and an artist search finding no one, TIDAL 0.3 s
+  // later, and MusicBrainz never.
+  const songs = held();
+  const artists = held();
+  const tidal = held();
+  const net = lowSearches(lowSongs(4377), "", [
     ["https://musicbrainz.org/ws/2/url?", () => new Promise<Answer>(() => {})],
-    ["https://api.tidal.com/v1/tracks?isrc=USI4R0401462&", tidal],
+    ["https://api.deezer.com/search/track?q=Low", songs.route],
+    ["https://api.deezer.com/search/artist?q=Low", artists.route],
+    ["https://api.tidal.com/v1/tracks?isrc=USI4R0401462&", tidal.route],
   ]);
-  const started = Date.now();
-  const found = await lookFor("tidal", metadata, new Apis(net.fetch, "US", undefined, new MusicBrainzTurn()), 1_000);
-  const took = Date.now() - started;
-  // MusicBrainz has three fifths of the lookup's time to say first; then the song's artist opens, well within it.
+  let found: unknown;
+  void lookFor("tidal", LOW, new Apis(net.fetch, "US", async () => {}, new MusicBrainzTurn()), 5_000).then((match) => (found = match));
+  await settled();
+  t.mock.timers.tick(2_500);
+  songs.give(lowSongs(4377));
+  artists.give(JSON.stringify({ data: [] }));
+  await settled();
+  assert.ok(tidal.asked());
+  t.mock.timers.tick(300);
+  tidal.give(fixture("tidal-tracks-isrc-low-christmas.json"));
+  // MusicBrainz's three fifths of the lookup's time count from its start, so the song's artist opens at 3 s.
+  while (found === undefined && Date.now() < 5_000) {
+    await settled();
+    if (found === undefined) t.mock.timers.tick(100);
+  }
   assert.deepEqual(found, { kind: "found", url: "https://tidal.com/browse/artist/19151" });
-  assert.ok(took >= 590 && took < 1_000, `${took} ms`);
+  assert.equal(Date.now(), 3_000);
 });
 
 test("a busy MusicBrainz is left alone as long as it asks, or a while when it doesn't say", async () => {
