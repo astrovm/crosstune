@@ -287,6 +287,51 @@ def old_kana(words):
     return {kana: next(iter(lookups)) if len(lookups) == 1 else kana for kana, lookups in sorted(looked_up.items())}, sorted(modern)
 
 
+MEANING_SENSES = 3
+
+
+def reading_meanings(words):
+    """{written: {reading: glosses}} for written forms with two or more common readings that are different JMdict
+    entries, different words, 印 いん a seal and 印 しるし a mark: each of its readings with the first gloss of each of
+    its first [MEANING_SENSES] senses that hold for both, 日 にち "Sunday; day". A form read one word's ways, or with one
+    common reading, is left out, as 重なる is: a translator gets it right from the form. A pair two entries share takes a
+    common one first, then the first listed."""
+    best = {}
+    for order, entry in enumerate(words):
+        for kanji in entry["kanji"]:
+            written = kanji["text"]
+            if set(kanji["tags"]) & ODD_FORMS:
+                continue
+            for kana in entry["kana"]:
+                if set(kana["tags"]) & ODD_KANA or not ("*" in kana["appliesToKanji"] or written in kana["appliesToKanji"]):
+                    continue
+                senses = [s for s in entry.get("sense", []) if ("*" in s.get("appliesToKanji", ["*"]) or written in s["appliesToKanji"])
+                          and ("*" in s.get("appliesToKana", ["*"]) or kana["text"] in s["appliesToKana"]) and s.get("gloss")]
+                if not senses:
+                    continue
+                glosses = list(dict.fromkeys(s["gloss"][0]["text"] for s in senses[:MEANING_SENSES]))
+                key = (written, hiragana(kana["text"]))
+                common = bool(kanji.get("common") and kana.get("common"))
+                if key not in best or (not common, order) < (not best[key][0], best[key][1]):
+                    best[key] = (common, order, glosses)
+    found = defaultdict(dict)
+    for (written, reading), picked in best.items():
+        found[written][reading] = picked
+    return {written: {reading: glosses for reading, (_, _, glosses) in sorted(readings.items())}
+            for written, readings in sorted(found.items())
+            if len({order for common, order, _ in readings.values() if common}) > 1}
+
+
+def meanings_header(date, version):
+    """jmdict-meanings.txt's header: where its words come from, their licence and how they were changed, as CC BY-SA 4.0 asks."""
+    return [f"# JMdict {date}, by the Electronic Dictionary Research and Development Group, {JMDICT_URL}",
+            f"# through jmdict-simplified {version}. Licensed under CC BY-SA 4.0, {CC_BY_SA_URL}",
+            f"# as the Group's licence asks, {EDRDG_LICENCE_URL}",
+            "# Changed: only written forms with two or more common readings that are different words, each reading with",
+            f"# the first gloss of each of its first {MEANING_SENSES} senses, tab-separated. For a word's meaning by the reading shown.",
+            "# Made by scripts/readingsaudit/readingsaudit.py oldkana."]
+
+
 def old_kana_header(date, version):
     """old-kana.txt's header: where its words come from, their licence and how they were changed, as CC BY-SA 4.0 asks."""
     return [f"# JMdict {date}, by the Electronic Dictionary Research and Development Group, {JMDICT_URL}",
@@ -304,7 +349,11 @@ def oldkana(folder):
     no_downgrade(jmdict["dictDate"], OLD_KANA)
     no_downgrade(jmdict["dictDate"], OLD_KANA.with_name("shifted-words.txt"))
     no_downgrade(jmdict["dictDate"], OLD_KANA.with_name("common-split-words.txt"))
+    no_downgrade(jmdict["dictDate"], OLD_KANA.with_name(MEANINGS))
     today, modern = old_kana(jmdict["words"])
+    meanings = reading_meanings(jmdict["words"])
+    rows = ["\t".join([written, reading, *glosses]) for written, readings in meanings.items() for reading, glosses in readings.items()]
+    OLD_KANA.with_name(MEANINGS).write_text("\n".join(meanings_header(jmdict["dictDate"], jmdict["version"]) + rows) + "\n")
     header = old_kana_header(jmdict["dictDate"], jmdict["version"])
     small = small_kana(jmdict["words"])
     adjectives = kana_adjectives(jmdict["words"])
@@ -322,10 +371,12 @@ def oldkana(folder):
     OLD_KANA.write_text("\n".join(header + [f"{kana}\t{lookup}" for kana, lookup in today.items()] + modern
                                    + [f"+{kana}\t{lookup}" for kana, lookup in small.items()]
                                    + [f"~{kana}\t" + "\t".join(forms) for kana, forms in adjectives.items()]) + "\n")
-    print(f"{len(today)} words today and {len(modern)} modern words in {OLD_KANA}; {len(small)} small-kana words for search")
+    print(f"{len(today)} words today and {len(modern)} modern words in {OLD_KANA}; {len(small)} small-kana words for search;"
+          f" {len(meanings)} words read with other meanings in {MEANINGS}")
 
 
 OLD_KANA = ROOT / "app/src/main/resources/com/astrovm/crosstune/old-kana.txt"
+MEANINGS = "jmdict-meanings.txt"
 
 
 def table(folder, gradle=None):
@@ -957,7 +1008,8 @@ def main(argv=None):
     elif args.step == "fetch":
         fetch(folder, args.tag)
     elif args.step == "age":
-        sys.exit(age([TABLE, OLD_KANA, OLD_KANA.with_name("shifted-words.txt"), OLD_KANA.with_name("common-split-words.txt")], datetime.date.today()))
+        sys.exit(age([TABLE, OLD_KANA, OLD_KANA.with_name("shifted-words.txt"), OLD_KANA.with_name("common-split-words.txt"),
+                     OLD_KANA.with_name(MEANINGS)], datetime.date.today()))
     elif args.step == "lines":
         # wholelines.py reads this module's audit too.
         import wholelines

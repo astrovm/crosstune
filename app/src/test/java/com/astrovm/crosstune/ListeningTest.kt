@@ -8543,6 +8543,55 @@ class ListeningTest {
         assertTrue(shown("思ひ出"))
     }
 
+    @Test
+    fun aTappedWordMeansWhatItsReadingSaysInTheLineSheet() = tapsTheMark(uniDic = false)
+
+    @Test
+    fun aTappedWordMeansWhatItsReadingSaysInTheLineSheetWithUniDic() = tapsTheMark(uniDic = true)
+
+    @Test
+    fun signedInWithChatGptATappedWordGoesToOpenAiWithItsLineEvenInEnglish() {
+        val openAi = signedInWithChatGpt()
+        tapsTheMark(uniDic = false, openAi = openAi, meaning = "the heavens")
+        // ChatGPT is asked the word in its line, as the privacy page says; the app's dictionary isn't what answers.
+        val asked = openAi.asked.filter { "a word in it" in it.getString("instructions") }
+        assertEquals(1, asked.size)
+        val input = org.json.JSONObject(asked.single().getJSONArray("input").getJSONObject(0).getString("content"))
+        assertEquals("印", input.getString("word"))
+        assertEquals("それが愛の印", input.getString("line"))
+        assertFalse(shown("mark; symbol; badge"))
+    }
+
+    @Test
+    fun whenChatGptsAnswerFailsATappedWordMeansWhatItsReadingSays() {
+        val openAi = signedInWithChatGpt()
+        val replies = openAi.reply
+        openAi.reply = { body -> if ("a word in it" in body.getString("instructions")) 500 to "" else replies(body) }
+        tapsTheMark(uniDic = false, openAi = openAi)
+        assertEquals(1, openAi.asked.count { "a word in it" in it.getString("instructions") })
+    }
+
+    /**
+     * 印 sung しるし, tapped in the line's sheet, is a mark, not a seal, whichever dictionary reads the line; signed in
+     * with [openAi], what ChatGPT says, [meaning].
+     */
+    private fun tapsTheMark(uniDic: Boolean, openAi: FakeOpenAi? = null, meaning: String = "mark; symbol; badge") {
+        prefs().edit().putBoolean("lyrics_readings", true).putBoolean("lyrics_translation", true).commit()
+        if (uniDic) {
+            TestUniDic.files.copyRecursively(File(app.noBackupFilesDir, "unidic/files"))
+            MainActivity.uniDicFactory = { _, client -> UniDic(client, File(app.noBackupFilesDir, "unidic"), mayFetch = { true }) }
+        }
+        wordsOf(null, "それが愛の印", openAi = openAi)
+        waitUntil(TIMEOUT_MS) { readingShown("しるし") }
+        composeRule.onAllNodesWithTag(LYRIC_LINE_TAG)[0].performClick()
+        composeRule.waitForIdle()
+        val word = hasText("印") and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag(STUDY_LINE_TAG))
+        waitUntil(TIMEOUT_MS) { runCatching { composeRule.onAllNodes(word).onFirst().performFirstLinkClick() }.isSuccess }
+        // Translations are into English, so the reading's own glosses show, or ChatGPT's answer, and the word isn't sent to a translator.
+        waitForText(meaning)
+        assertFalse(shown("[印]"))
+    }
+
     private companion object {
         const val TIMEOUT_MS = 5_000L
 

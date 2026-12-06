@@ -2799,7 +2799,8 @@ class MainActivityTest {
         launch()
         typeUrl(TRACK_ID)
         click(string(R.string.resolve_button))
-        assertResultShown()
+        // The song is named on another thread: on a loaded machine it shows after the tap's idle wait.
+        waitUntil(TIMEOUT_MS) { composeRule.onAllNodesWithTag(RESULT_TAG).fetchSemanticsNodes().isNotEmpty() }
         click(string(R.string.copy_link_button))
         val clipboard = app.getSystemService(ClipboardManager::class.java)
         assertNotNull(MusicLinks.parse(checkNotNull(clipboard.primaryClip) { "Expected clipboard.primaryClip to be non-null" }.getItemAt(0).text.toString()))
