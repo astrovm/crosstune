@@ -131,6 +131,31 @@ class RightIdsTest(unittest.TestCase):
         self.assertIsNone(replay.whole_credit("", [""]))
         self.assertEqual("AC/DC", replay.whole_credit("AC/DC", ["DC", "The AC/DC"]))
 
+    def test_only_a_result_that_is_the_song_says_the_credit_is_one_name(self):
+        # As ExactMatcher takes it: a result by "AC/DC" with nothing to play, of another version, or of another length,
+        # isn't one the matcher would open, so it says nothing of the credit, and the "DC"'s stays right.
+        song = {"title": "Song", "artist": "AC/DC", "native": [], "lengthMs": 180_000}
+        dc = {"id": "dc000000000", "name": "Song", "details": ["DC", "Album", "3:00"], "lengthMs": 180_000}
+        for acdc in (
+            {"id": None, "name": "Song", "details": ["AC/DC", "Album", "3:00"], "lengthMs": 180_000},
+            {"id": "acdc0000000", "name": "Song (Live)", "details": ["AC/DC", "Album", "3:00"], "lengthMs": 180_000},
+            {"id": "acdc0000000", "name": "Song", "details": ["AC/DC", "Album", "4:00"], "lengthMs": 240_000},
+        ):
+            self.assertEqual(["dc000000000"], replay.right_ids(song, [dc, acdc], []), acdc)
+        # One that is the song does.
+        acdc = {"id": "acdc0000000", "name": "Song", "details": ["AC/DC", "Album", "3:05"], "lengthMs": 185_000}
+        self.assertEqual(["acdc0000000"], replay.right_ids(song, [dc, acdc], []))
+
+    def test_a_whole_name_is_read_as_the_rule_compares_names(self):
+        # As SongNames.artists(credit, whole): accents, case and spaces aside, and only on a name's bounds.
+        self.assertEqual({"acdc", "guest", "acdcguest"}, replay.credited("AC/DC & Guest", "ÁC/DC"))
+        self.assertEqual({"acdc", "guest", "acdcguest"}, replay.credited("AC / DC & Guest", "AC/DC"))
+        self.assertEqual({"acdc", "guest", "acdcguest"}, replay.credited("The AC/DC & Guest", "AC/DC"))
+        self.assertEqual({"guest", "acdc", "guesttheacdc"}, replay.credited("Guest, The AC/DC", "AC/DC"))
+        self.assertEqual(replay.credited("MAC/DC & Guest"), replay.credited("MAC/DC & Guest", "AC/DC"))
+        self.assertEqual(replay.credited("AC/DCX & Guest"), replay.credited("AC/DCX & Guest", "AC/DC"))
+        self.assertEqual({"zionylennox", "q", "zionylennoxq"}, replay.credited("Zion y Lennox & Q", "Zion y Lennox"))
+
     def test_a_channel_is_named_as_the_app_normalizes_names(self):
         # SongNames.normalize drops accents but keeps fullwidth letters apart, as NFD does.
         for channel, own in (("YOASOBI", True), ("Yoasobi - Topic", True), ("ＹＯＡＳＯＢＩ", False)):

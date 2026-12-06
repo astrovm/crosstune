@@ -76,30 +76,42 @@ def normalized(text):
     return "".join(c for c in folded.lower() if unicodedata.category(c)[0] in "LN")
 
 
+def whole_name(credit):
+    """SongNames.wholeArtist: all of a credit as one name, without the article, normalized."""
+    return normalized(LEADING_ARTICLE.sub("", credit))
+
+
 def credited(credit, whole=None):
     """SongNames.artists: each artist in a credit, and the whole credit, without the article, normalized. With [whole], as
-    SongNames.artists(credit, whole): where the credit holds it, whatever its case, it's one name, separators and all."""
-    name = (whole or "").strip()
-    spans = [(m.start(), m.end()) for m in re.finditer(re.escape(name), credit, re.IGNORECASE)] if name else []
-    cuts = [m.span() for m in CREDIT_SEPARATOR.finditer(credit) if not any(s <= m.start() and m.end() <= e for s, e in spans)]
+    SongNames.artists(credit, whole): the fewest names in a row that whole_name finds all of it in are one name, separators
+    and all, so "AC / DC & Guest" holds an "AC/DC", and "MAC/DC" none."""
+    name = whole_name(whole or "")
+    if not name:
+        names = [part for piece in CREDIT_SEPARATOR.split(credit) if piece.strip() for part in CONJUNCTION.split(piece.strip())]
+        return {whole_name(n) for n in [*names, credit]} - {""}
+    cuts = [m.span() for m in CREDIT_SEPARATOR.finditer(credit)]
     starts = [0] + [end for _, end in cuts]
-    pieces = [credit[start:cuts[i][0] if i < len(cuts) else len(credit)].strip() for i, start in enumerate(starts)]
-    names = [part for piece in pieces if piece for part in ([piece] if spans and piece.lower() == name.lower() else CONJUNCTION.split(piece))]
-    return {normalized(LEADING_ARTICLE.sub("", n)) for n in [*names, credit]} - {""}
+    ends = [start for start, _ in cuts] + [len(credit)]
+    names, at = [], 0
+    while at < len(starts):
+        last = next((i for i in range(at, len(starts)) if whole_name(credit[starts[at]:ends[i]]) == name), None)
+        names += CONJUNCTION.split(credit[starts[at]:ends[at]].strip()) if last is None else [credit[starts[at]:ends[last]]]
+        at = (at if last is None else last) + 1
+    return {whole_name(n) for n in [*names, credit]} - {""}
 
 
 def whole_credit(artist, credits):
-    """ExactMatcher.wholeCredit: [artist] as one name, when one of [credits], of results named as the song, is all of it,
+    """ExactMatcher.wholeCredit: [artist] as one name, when one of [credits], of results that are the song, is all of it,
     as a row credited "AC/DC" says it's one band (Issue #1474). Else None, and for no artist."""
-    whole = normalized(LEADING_ARTICLE.sub("", artist))
-    one = any(normalized(LEADING_ARTICLE.sub("", credit)) == whole for credit in credits)
+    whole = whole_name(artist)
+    one = any(whole_name(credit) == whole for credit in credits)
     return artist if whole and one else None
 
 
 def own_channel(uploader, credits, whole=None):
     """Whether a video's channel is the artist's own, as ExactMatcher.isOwnVideo tells: the whole channel name, without its
     article, is one of the artists in [credits], maybe with what YouTube adds to it, each read with [whole] as one name."""
-    channel = normalized(LEADING_ARTICLE.sub("", uploader))
+    channel = whole_name(uploader)
     names = {name for credit in credits for name in credited(credit, whole)}
     return any(channel == a or (channel.startswith(a) and channel[len(a):] in CHANNEL_SUFFIXES) for a in names)
 
@@ -139,12 +151,14 @@ def right_ids(song, results, videos):
         titles = [song["title"]] + list({n["store"]: n["title"] for n in reversed(song["native"])}.values())
         return analyze.says_another_version_of(row["name"], titles, song["artist"])
 
-    # A result named as the song and credited to all of its artist says the credit is one name, as the matcher reads it:
-    # then a result by a part of it, "DC" for "AC/DC", is another's (Issue #1474).
-    whole = whole_credit(song["artist"], [r["details"][0] for r in results if named(r)])
+    # A result that is the song, credited to all of its artist, says the credit is one name, as the matcher reads it: then a
+    # result by a part of it, "DC" for "AC/DC", is another's (Issue #1474). Only one the matcher would open says so: one
+    # with something to play, named as the song and no other version of it, and as long as it.
+    evidence = [r["details"][0] for r in results if r["id"] and named(r) and not says_another(r) and as_long(r, song, SONG_LENGTH_MS)]
+    whole = whole_credit(song["artist"], evidence)
 
     def by_whole(row):
-        return whole is None or normalized(LEADING_ARTICLE.sub("", whole)) in credited(row["details"][0], whole)
+        return whole is None or whole_name(whole) in credited(row["details"][0], whole)
 
     # Checked by eye, it's the song, whatever its name says: "(Directors Edit Version)" for "(Director's Edit Version)".
     ids = {r["id"] for r in results if r["id"] and as_long(r, song, SONG_LENGTH_MS) and (
