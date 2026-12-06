@@ -243,11 +243,13 @@ internal class MusicBrainz(
                 when {
                     notFound != null && response.code == HTTP_NOT_FOUND -> notFound
                     response.code == HTTP_BUSY -> {
-                        // Retry-After is seconds, or a date: one gone by is no wait. Either is held to a minute, as a phone
-                        // clock that's behind would turn a date half a minute off into hours with no MusicBrainz.
-                        val asked = response.header("Retry-After")?.trim()?.toLongOrNull()?.takeIf { it >= 0 }?.seconds
-                            ?: response.headers.getDate("Retry-After")?.let { maxOf(0L, it.time - wallClock()).milliseconds }
-                        turn.waitFor(minOf(asked ?: busyWaitMs.milliseconds, MAX_BUSY_WAIT_MS.milliseconds))
+                        // Retry-After is seconds, or a date: one gone by is no wait. Seconds are taken as said, up to an
+                        // hour; a date is held to a minute, as a phone clock that's behind would turn a date half a minute
+                        // off into hours with no MusicBrainz.
+                        val asked = response.header("Retry-After")?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
+                            ?.let { minOf(it.seconds, MAX_SECONDS_WAIT_MS.milliseconds) }
+                            ?: response.headers.getDate("Retry-After")?.let { minOf(maxOf(0L, it.time - wallClock()), MAX_DATE_WAIT_MS).milliseconds }
+                        turn.waitFor(asked ?: busyWaitMs.milliseconds)
                         throw IOException("MusicBrainz is busy")
                     }
                     !response.isSuccessful -> throw IOException("MusicBrainz returned ${response.code}")
@@ -285,8 +287,15 @@ internal class MusicBrainz(
         /** How long to leave MusicBrainz alone when it's busy and doesn't say for how long: it turns an address away until it slows down. */
         const val BUSY_WAIT_MS = 2000L
 
-        /** The longest a busy MusicBrainz is left alone, whatever it asks. */
-        const val MAX_BUSY_WAIT_MS = 60_000L
+        /** The longest a busy MusicBrainz is left alone for a date it names, as the date is taken against the phone's clock. */
+        const val MAX_DATE_WAIT_MS = 60_000L
+
+        /**
+         * The longest a busy MusicBrainz is left alone for a number of seconds it names. Seconds don't hang on the phone's
+         * clock, so they're taken as said, up to an hour: a day or more is no wait a server means for one client, and an
+         * hour is already longer than anyone waits on a link.
+         */
+        const val MAX_SECONDS_WAIT_MS = 3_600_000L
 
         private const val API = "https://musicbrainz.org/ws/2"
         private val SPOTIFY_ARTIST = phoneRegex("""https://open\.spotify\.com/artist/([A-Za-z0-9]{22})""")

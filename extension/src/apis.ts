@@ -40,10 +40,16 @@ export const MUSICBRAINZ_GAP_MS = 1_100;
  */
 export const MUSICBRAINZ_BUSY_MS = 2_000;
 /**
- * The longest a busy MusicBrainz is left alone, whatever it asks, as in the app: a computer clock that's behind would turn
- * a date half a minute off into hours with no MusicBrainz.
+ * The longest a busy MusicBrainz is left alone for a date it names, as in the app: the date is taken against the
+ * computer's clock, and one that's behind would turn a date half a minute off into hours with no MusicBrainz.
  */
-export const MUSICBRAINZ_MAX_BUSY_MS = 60_000;
+export const MUSICBRAINZ_MAX_DATE_WAIT_MS = 60_000;
+/**
+ * The longest a busy MusicBrainz is left alone for a number of seconds it names, as in the app. Seconds don't hang on any
+ * clock, so they're taken as said, up to an hour: a day or more is no wait a server means for one client, and an hour
+ * is already longer than anyone waits on a link.
+ */
+export const MUSICBRAINZ_MAX_SECONDS_WAIT_MS = 3_600_000;
 /**
  * MusicBrainz asks each caller to say who it is and where to reach whoever makes it, by the User-Agent. Firefox sends
  * this one; Chrome sends its own instead (Chromium 158, 2026-12-06), so each request's address names the extension and
@@ -151,14 +157,15 @@ function untilGivenUp<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 /**
- * How long, in ms, a Retry-After of [value] asks for: seconds, or a date taken against [now], the time of day, where one
- * gone by is no wait. None for anything else, read as not said.
+ * How long, in ms, a Retry-After of [value] asks for: seconds, up to MUSICBRAINZ_MAX_SECONDS_WAIT_MS, or a date taken
+ * against [now], the time of day, up to MUSICBRAINZ_MAX_DATE_WAIT_MS, where one gone by is no wait. None for anything
+ * else, read as not said.
  */
 function retryAfterMs(value: string | undefined, now: number): number | undefined {
   if (value === undefined) return undefined;
-  if (/^\s*\d+\s*$/.test(value)) return Number(value) * 1_000;
+  if (/^\s*\d+\s*$/.test(value)) return Math.min(Number(value) * 1_000, MUSICBRAINZ_MAX_SECONDS_WAIT_MS);
   const at = Date.parse(value);
-  return Number.isNaN(at) ? undefined : Math.max(0, at - now);
+  return Number.isNaN(at) ? undefined : Math.min(Math.max(0, at - now), MUSICBRAINZ_MAX_DATE_WAIT_MS);
 }
 
 /**
@@ -323,7 +330,7 @@ export class Apis {
       this.turn.waitFor(MUSICBRAINZ_GAP_MS);
     }
     if (reply.status === 404) return undefined;
-    if (reply.status === 503) this.turn.waitFor(Math.min(retryAfterMs(reply.retryAfter, this.wallClock()) ?? MUSICBRAINZ_BUSY_MS, MUSICBRAINZ_MAX_BUSY_MS));
+    if (reply.status === 503) this.turn.waitFor(retryAfterMs(reply.retryAfter, this.wallClock()) ?? MUSICBRAINZ_BUSY_MS);
     if (!reply.ok) throw new ServiceRefused(reply.status, new URL(reply.url).hostname);
     return obj(parseJson(reply));
   }

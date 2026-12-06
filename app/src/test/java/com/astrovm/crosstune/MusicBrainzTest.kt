@@ -540,9 +540,11 @@ class MusicBrainzTest {
         for ((date, wait) in listOf(
             "Wed, 21 Oct 2030 07:28:03 GMT" to 3_000L,
             "Wed, 21 Oct 2030 07:27:00 GMT" to MusicBrainz.ASK_GAP_MS,
-            // Half a minute after a phone clock two hours behind, or two hours in seconds: a minute at most.
-            "Wed, 21 Oct 2030 09:28:30 GMT" to MusicBrainz.MAX_BUSY_WAIT_MS,
-            "7200" to MusicBrainz.MAX_BUSY_WAIT_MS,
+            // Half a minute after a phone clock two hours behind: a minute at most, as a date hangs on the phone's clock.
+            "Wed, 21 Oct 2030 09:28:30 GMT" to MusicBrainz.MAX_DATE_WAIT_MS,
+            // Seconds don't: an hour is an hour, and two are held to one.
+            "3600" to 3_600_000L,
+            "7200" to MusicBrainz.MAX_SECONDS_WAIT_MS,
         )) {
             val times = mutableListOf<Long>()
             val answer = fake.handler
@@ -557,7 +559,7 @@ class MusicBrainzTest {
             )
             assertNull(brainz.spotifyArtist("Stella Lefty"))
             assertNull(brainz.spotifyArtist("Stella Lefty"))
-            // A date to come back at is waited for, up to a minute; one gone by is no wait, only the usual gap, not the 2 s for none named.
+            // A time to come back at is waited for, up to a minute for a date or an hour for seconds; one gone by is no wait, only the usual gap, not the 2 s for none named.
             assertEquals(date, listOf(start, start + wait), times.take(2))
             fake.handler = answer
         }

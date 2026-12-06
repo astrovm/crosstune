@@ -1059,7 +1059,7 @@ test("a busy MusicBrainz is left alone as long as it asks, or a while when it do
   assert.ok((musicBrainzWaits[1] ?? 0) > 1_900, `waited ${musicBrainzWaits.join(", ")} ms`);
 });
 
-test("a busy MusicBrainz that names when to come back is left alone until then, up to a minute, and one gone by is no wait", async () => {
+test("a busy MusicBrainz that names when to come back is left alone until then, up to a minute for a date or an hour for seconds, and one gone by is no wait", async () => {
   const pages = ["https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"];
   const metadata: Metadata = { title: "Love", artist: "", type: "artist", artistPages: pages };
   const busy = (retryAfter: string): Answer => ({ status: 503, text: fixture("musicbrainz-busy.json"), retryAfter });
@@ -1067,9 +1067,11 @@ test("a busy MusicBrainz that names when to come back is left alone until then, 
   for (const [date, wait] of [
     ["Wed, 21 Oct 2030 07:28:03 GMT", 3_000],
     ["Wed, 21 Oct 2030 07:27:00 GMT", 1_100],
-    // Half a minute after a computer clock two hours behind, or two hours in seconds: a minute at most.
+    // Half a minute after a computer clock two hours behind: a minute at most, as the date hangs on that clock.
     ["Wed, 21 Oct 2030 09:28:30 GMT", 60_000],
-    ["7200", 60_000],
+    // Seconds hang on no clock: an hour is waited out, and more is held to an hour.
+    ["3600", 3_600_000],
+    ["7200", 3_600_000],
   ] as const) {
     // A clock that goes on only as the waits are waited out, and the time of day on it.
     let clock = 0;
