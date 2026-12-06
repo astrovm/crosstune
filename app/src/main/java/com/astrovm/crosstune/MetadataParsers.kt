@@ -873,13 +873,13 @@ internal object MetadataParsers {
      * Whether the album on Spotify's embed page is its explicit edition, by its songs: Spotify calls the album itself
      * not explicit even when it is, as DAMN.'s explicit edition, 13 of whose 14 songs it calls explicit. One explicit
      * song says it is, of however many it lists. That none is says it isn't only when the page lists as many as the album
-     * page says it has, [count], and says of each: it lists 100 at most (The Complete Stevie Wonder's 579, 2026-12-06),
-     * and a list can be cut. With no [count] to go by, it says neither.
+     * page says it has, [count], at least one, and says of each: it lists 100 at most (The Complete Stevie Wonder's 579,
+     * 2026-12-06), and a list can be cut. With no [count] to go by, it says neither.
      */
     fun spotifyEmbedExplicit(html: String, count: Int?): Boolean? {
         val list = spotifyEmbedList(html) ?: return null
         val said = (0 until list.length()).map { (list.opt(it) as? JSONObject)?.opt("isExplicit") as? Boolean }
-        return if (true in said) true else false.takeIf { said.size == count && null !in said }
+        return if (true in said) true else false.takeIf { said.isNotEmpty() && said.size == count && null !in said }
     }
 
     private fun spotifyEmbedList(html: String): JSONArray? =

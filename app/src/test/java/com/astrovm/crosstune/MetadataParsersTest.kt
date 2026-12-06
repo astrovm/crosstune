@@ -727,6 +727,8 @@ class MetadataParsersTest {
         assertNull(listing(1, "null"))
         assertNull(listing(1, """{"title":"DNA.","isExplicit":"true"}"""))
         assertNull(listing(null))
+        // A page that says none and lists none says nothing of an edition: clean needs a song that says it.
+        assertNull(listing(0))
         assertEquals(true, listing(null, cleanOne, """{"title":"DNA.","isExplicit":"true"}""", """{"title":"DNA.","isExplicit":true}"""))
         assertEquals(false, listing(1, cleanOne))
         assertNull(listing(null, cleanOne))
