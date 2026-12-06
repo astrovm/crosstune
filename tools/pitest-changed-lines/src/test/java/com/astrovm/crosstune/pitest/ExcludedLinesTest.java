@@ -50,7 +50,6 @@ public class ExcludedLinesTest {
         {"Chords.kt", "414", "start > bestStart + JTOTAL_TIE_DISTANCE"},
         {"Chords.kt", "883", "for (at in start + 1 until end) offsets[at]"},
         {"Chords.kt", "933", "if (letter in '！'..'～')"},
-        {"Milkdrop.kt", "310", "File(dir, name).outputStream().use { input.copyTo(it) }"},
         {"SungWords.kt", "131", "val (file, heard) = recording.use {"},
         {"LyricsFinder.kt", "390", "letter.code > 0x7F && letter.isLetter()"},
         {"LyricsFinder.kt", "405", "written.first().isUpperCase() -> replaceFirstChar(Char::uppercaseChar)"},
