@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
@@ -507,6 +508,36 @@ class LyricsLineSheetTest {
             compose.mainClock.autoAdvance = true
             compose.waitForIdle()
             compose.onNode(saveLine).assertIsFocused()
+            compose.onNode(explain).assertIsNotFocused()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp")
+    fun onATvTheRemoteLandedOnceAndMovedOffTheToolsIsLeftBeByALaterChange() {
+        outOfTouchMode {
+            onSkyWithTheClockHeld(signedIn = true)
+            val explain = hasText("Explain this line") and hasClickAction()
+            // The sheet's drag handle: the one thing in it the remote can reach that puts the sheet away.
+            val handle = SemanticsMatcher("drag handle") { it.config.getOrNull(SemanticsActions.Dismiss)?.label == "Dismiss bottom sheet" } and
+                SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus)
+            // "sky" goes, and the remote lands on the line's first tool.
+            readAs(Ruby("Night sky", "naitskai"))
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNode(explain).assertIsFocused()
+            compose.mainClock.autoAdvance = true
+            // Up on the handle, off both the words and the tools. The next change takes no word from under the remote,
+            // so it has nothing to land.
+            compose.onNode(handle).performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.waitForIdle()
+            compose.onNode(handle).assertIsFocused()
+            compose.mainClock.autoAdvance = false
+            readAs(Ruby("Night sky", "naɪtskaɪ"))
+            compose.onNode(hasText("naɪtskaɪ") and hasAnyAncestor(study)).assertExists()
+            compose.mainClock.advanceTimeByFrame()
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+            compose.onNode(handle).assertIsFocused()
             compose.onNode(explain).assertIsNotFocused()
         }
     }
