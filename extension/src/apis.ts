@@ -40,6 +40,12 @@ export const MUSICBRAINZ_GAP_MS = 1_100;
  */
 export const MUSICBRAINZ_BUSY_MS = 2_000;
 /**
+ * How long, at least, before each time a busy MusicBrainz is asked again, as in the app: asked for an artist's page, it
+ * was busy for one lookup in three, still three times in a row when asked again after the one second it asks for, and
+ * never with these, the slowest in 8.3 s.
+ */
+export const MUSICBRAINZ_AGAIN_AFTER_MS = [1_100, 2_200, 4_400];
+/**
  * The longest a busy MusicBrainz is left alone for a date it names, as in the app: the date is taken against the
  * computer's clock, and one that's behind would turn a date half a minute off into hours with no MusicBrainz.
  */
@@ -356,21 +362,38 @@ export class Apis {
     return untilGivenUp(ask, signal);
   }
 
+  /**
+   * A busy MusicBrainz is asked again after each of MUSICBRAINZ_AGAIN_AFTER_MS, or longer when it asks for longer, as in
+   * the app: it turns an address away for a few seconds at a time. The turn is held all along, so other lookups wait theirs.
+   */
   private async askMusicBrainz(url: string, signal: AbortSignal): Promise<Obj | undefined> {
-    const given = (): Unreachable => new Unreachable("MusicBrainz's turn came after the lookup gave up");
-    if (signal.aborted) throw given();
+    let reply = await this.askMusicBrainzOnce(url, signal);
+    for (const again of MUSICBRAINZ_AGAIN_AFTER_MS) {
+      if (reply.status !== 503) break;
+      this.turn.waitFor(Math.max(this.musicBrainzBusyMs(reply), again));
+      reply = await this.askMusicBrainzOnce(url, signal);
+    }
+    // The last time, only as long as MusicBrainz asks.
+    if (reply.status === 503) this.turn.waitFor(this.musicBrainzBusyMs(reply));
+    if (reply.status === 404) return undefined;
+    if (!reply.ok) throw new ServiceRefused(reply.status, new URL(reply.url).hostname);
+    return obj(parseJson(reply));
+  }
+
+  private async askMusicBrainzOnce(url: string, signal: AbortSignal): Promise<Reply> {
     await this.pause(this.turn.wait, signal);
-    if (signal.aborted) throw given();
-    let reply: Reply;
+    // Given up on before its turn, or while it waited for it: one given up on first waits only as long as the next would.
+    if (signal.aborted) throw new Unreachable("MusicBrainz's turn came after the lookup gave up");
     try {
-      reply = await this.fetcher(url, { headers: { "User-Agent": MUSICBRAINZ_AGENT }, signal });
+      return await this.fetcher(url, { headers: { "User-Agent": MUSICBRAINZ_AGENT }, signal });
     } finally {
       this.turn.waitFor(MUSICBRAINZ_GAP_MS);
     }
-    if (reply.status === 404) return undefined;
-    if (reply.status === 503) this.turn.waitFor(retryAfterMs(reply.retryAfter, this.wallClock()) ?? MUSICBRAINZ_BUSY_MS);
-    if (!reply.ok) throw new ServiceRefused(reply.status, new URL(reply.url).hostname);
-    return obj(parseJson(reply));
+  }
+
+  /** How long a busy MusicBrainz asks to be left alone in [reply], or MUSICBRAINZ_BUSY_MS when it doesn't say. */
+  private musicBrainzBusyMs(reply: Reply): number {
+    return retryAfterMs(reply.retryAfter, this.wallClock()) ?? MUSICBRAINZ_BUSY_MS;
   }
 
   /**

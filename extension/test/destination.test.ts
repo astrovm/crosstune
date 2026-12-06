@@ -979,7 +979,9 @@ test("an artist search that can't back the song search lets the link say first",
     for (const [why, musicBrainz] of none) {
       const alone = lowSearches(lowSongs(413552201), artists, musicBrainz);
       assert.deepEqual(await run(ARTIST, "tidal", alone), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/40977172" }, `${what}, ${why}`);
-      assert.equal(alone.asked.filter((url) => url.startsWith("https://musicbrainz.org/ws/2/url?")).length, 1, `${what}, ${why}`);
+      // The page is looked up once for the lookup, and a busy MusicBrainz asked three more times.
+      const asks = why === "busy" ? 4 : 1;
+      assert.equal(alone.asked.filter((url) => url.startsWith("https://musicbrainz.org/ws/2/url?")).length, asks, `${what}, ${why}`);
     }
   }
 });
@@ -1222,6 +1224,71 @@ test("the link's three fifths are kept on a steady clock when the computer's clo
     (clocks) => clocks.moveWall(10_000),
   );
   assert.deepEqual(ahead.answer, { kind: "found", url: "https://tidal.com/browse/artist/19151" });
+});
+
+/**
+ * Love's codes asked of MusicBrainz on a clock that goes on only as the waits are waited out, with one turn for all its
+ * asks, and when, by that clock, each request went. Each ask's page lookup is answered with each of its [urls] in turn,
+ * then as on 2026-12-06, and the ask is given up on at [givenUpAt] ms.
+ */
+function paced(): { codes: (urls: Answer[], givenUpAt?: number) => Promise<string[]>; times: number[] } {
+  let clock = 0;
+  const times: number[] = [];
+  const turn = new MusicBrainzTurn(() => clock);
+  const codes = (urls: Answer[], givenUpAt = Infinity): Promise<string[]> => {
+    const given = new AbortController();
+    const timed = (answer: () => Answer): Answered => () => (times.push(clock), answer());
+    const net = love({
+      url: timed(() => urls.shift() ?? fixture("musicbrainz-url-spotify-love.json")),
+      recordings: timed(() => fixture("musicbrainz-recordings-isrc-love.json")),
+    });
+    const pause = async (ms: number): Promise<void> => {
+      if (clock + ms < givenUpAt) clock += ms;
+      else {
+        clock = givenUpAt;
+        given.abort();
+      }
+    };
+    return new Apis(net.fetch, "US", pause, turn).musicBrainzArtistIsrcs([LOVE], (name) => name === "Love", given.signal);
+  };
+  return { codes, times };
+}
+
+const busyFor = (retryAfter: string): Answer => ({ status: 503, text: fixture("musicbrainz-busy.json"), retryAfter });
+const busyFourTimes = (last = "1"): Answer[] => [busyFor("1"), busyFor("1"), busyFor("1"), busyFor(last)];
+
+test("a busy MusicBrainz is asked again after waits that grow, as in the app", async () => {
+  const { codes, times } = paced();
+  // Busy twice for Love's page, asking for a second each time, as it did one lookup in three.
+  assert.equal((await codes([busyFor("1"), busyFor("1")]))[0], "USEE10180966");
+  // Asked again after 1.1 s, then 2.2 s, longer than the second it asks for; then the recordings, at the usual gap.
+  assert.deepEqual(times, [0, 1_100, 3_300, 4_400]);
+});
+
+test("a MusicBrainz busy four times in a row is no answer, and the next ask still keeps the pace", async () => {
+  const { codes, times } = paced();
+  // The last time asking for 3 s.
+  await assert.rejects(codes(busyFourTimes("3")), /musicbrainz\.org answered 503/);
+  // Asked three more times, the last after 4.4 s, and then left alone for as long as it asks, as no wait is left to grow.
+  assert.deepEqual(times, [0, 1_100, 3_300, 7_700]);
+  assert.equal((await codes([]))[0], "USEE10180966");
+  assert.deepEqual(times.slice(4), [10_700, 11_800]);
+});
+
+test("a busy MusicBrainz asking for longer than the growing wait is left alone that long", async () => {
+  const { codes, times } = paced();
+  // Three seconds the first time, longer than the 1.1 s; a second the next, shorter than the 2.2 s.
+  assert.equal((await codes([busyFor("3"), busyFor("1")]))[0], "USEE10180966");
+  assert.deepEqual(times, [0, 3_000, 5_200, 6_300]);
+});
+
+test("a lookup given up on while it waits to ask a busy MusicBrainz again asks no more", async () => {
+  const { codes, times } = paced();
+  // Given up on 2 s in, during the 2.2 s wait after the second ask.
+  await assert.rejects(codes(busyFourTimes(), 2_000));
+  // Nothing left waiting asks later either.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(times, [0, 1_100]);
 });
 
 test("a busy MusicBrainz is left alone as long as it asks, or a while when it doesn't say", async () => {
