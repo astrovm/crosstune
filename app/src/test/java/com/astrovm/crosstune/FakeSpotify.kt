@@ -52,7 +52,16 @@ class FakeSpotify : Interceptor {
         return handler(request)
     }
 
-    fun client(): OkHttpClient = base.newBuilder().dispatcher(Dispatcher(requestThreads)).addInterceptor(this).build()
+    fun client(): OkHttpClient = base.newBuilder().dispatcher(Dispatcher(requestThreads).also { dispatchers += it }).addInterceptor(this).build()
+
+    /** The dispatchers of the clients [client] made, to see when their calls end. */
+    private val dispatchers = CopyOnWriteArrayList<Dispatcher>()
+
+    /**
+     * Whether every call of the clients [client] made has ended. A call ends once what its answer resumed has run
+     * or waits again, so a lookup left going after a test let its held answer go has done all it does with it.
+     */
+    fun callsEnded() = dispatchers.all { it.runningCallsCount() == 0 && it.queuedCallsCount() == 0 }
 
     /**
      * A client that answers on the thread that asks, at once, so a lookup started on the main looper ends

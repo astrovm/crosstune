@@ -7555,7 +7555,7 @@ class MainViewModelTest {
         } finally {
             held.countDown()
         }
-        Thread.sleep(200)
+        until("the held lookup ends") { fake.callsEnded() }
         pass(1_000)
         assertEquals(1, effects.size)
         // Looked up to the end, it opens, and says it's done.
@@ -7580,7 +7580,7 @@ class MainViewModelTest {
             } finally {
                 held.countDown()
             }
-            Thread.sleep(200)
+            until("the held lookup ends") { fake.callsEnded() }
             pass(1_000)
             assertTrue(effects.none { "Moon" in (it as? Effect.Open)?.url.orEmpty() })
         }
@@ -7719,7 +7719,7 @@ class MainViewModelTest {
         } finally {
             held.countDown()
         }
-        Thread.sleep(200)
+        until("the held lookup ends") { fake.callsEnded() }
         pass(1_000)
         assertEquals(listOf("https://covers.test/First Song", null), model.uiState.history.single().metadata.tracks.map { it.artworkUrl })
         // Opened again from Recent, the cover still missing is looked for.
