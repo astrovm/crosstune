@@ -10,10 +10,10 @@ import java.text.Normalizer
 internal object ReadingMeanings {
     private const val MEANINGS = "/com/astrovm/crosstune/jmdict-meanings.txt"
 
-    /** The table's lines; a test gives its own, or watches what reads them. */
+    /** The table's lines; a test gives its own, or watches what reads them. readLines closes the stream once it's read. */
     @Volatile
     internal var lines: () -> List<String> = {
-        checkNotNull(ReadingMeanings::class.java.getResourceAsStream(MEANINGS)).bufferedReader().use { it.readLines() }
+        checkNotNull(ReadingMeanings::class.java.getResourceAsStream(MEANINGS)).bufferedReader().readLines()
     }
 
     /** Each written form's readings, in hiragana, and their glosses, once read. */
