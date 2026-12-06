@@ -2,8 +2,10 @@ package com.astrovm.crosstune
 
 import android.app.Application
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
@@ -891,23 +893,34 @@ class TvTest {
         search.assertIsFocused()
     }
 
-    private fun recentCardSearch() = composeRule.onNode(
-        hasContentDescription(string(R.string.search_in_destination, "Apple Music")) and hasClickAction() and hasAnyAncestor(hasTestTag(CARD_TOOLS_TAG))
+    private fun recentCardSearch(appName: String = "Apple Music") = composeRule.onNode(
+        hasContentDescription(string(R.string.search_in_destination, appName)) and hasClickAction() and hasAnyAncestor(hasTestTag(CARD_TOOLS_TAG))
     )
 
     @Test
-    fun onATvTheRecentCardCannotCopyBeforeItsLinkIsReady() = withHeldTvRecentAlbum(appleMatch = true) { release ->
+    fun onATvTheRecentCardCannotCopyBeforeItsLinkIsReady() = copyRecentLinkWhenReady(savedMatch = false)
+
+    @Test
+    fun onATvTheUncheckedRecentCardCannotCopyTheSavedMatchBeforeItsAlbumAnswers() = copyRecentLinkWhenReady(savedMatch = true)
+
+    private fun copyRecentLinkWhenReady(savedMatch: Boolean) = withHeldTvRecentAlbum(appleMatch = true, savedMatch = savedMatch) { release ->
         val clipboard = app.getSystemService(ClipboardManager::class.java)
         openRecentCardTools()
         val copy = composeRule.onNodeWithText(string(R.string.copy_link_button))
         copy.assertIsNotEnabled()
+        assertEquals(null, model().destinationUrl())
         finishTvRecentAlbum(release)
         copy.assertIsEnabled().performClick()
         assertEquals(recentAppleUrl, checkNotNull(clipboard.primaryClip).getItemAt(0).text.toString())
     }
 
     @Test
-    fun onATvTheRecentCardCannotShareBeforeItsLinkIsReady() = withHeldTvRecentAlbum(appleMatch = true) { release ->
+    fun onATvTheRecentCardCannotShareBeforeItsLinkIsReady() = shareRecentLinkWhenReady(savedMatch = false)
+
+    @Test
+    fun onATvTheUncheckedRecentCardCannotShareTheSavedMatchBeforeItsAlbumAnswers() = shareRecentLinkWhenReady(savedMatch = true)
+
+    private fun shareRecentLinkWhenReady(savedMatch: Boolean) = withHeldTvRecentAlbum(appleMatch = true, savedMatch = savedMatch) { release ->
         openRecentCardTools()
         val share = composeRule.onNodeWithText(string(R.string.share_link_button))
         share.assertIsNotEnabled()
@@ -916,6 +929,60 @@ class TvTest {
         val chooser = shadowOf(app).nextStartedActivity
         assertEquals(Intent.ACTION_CHOOSER, chooser.action)
         assertEquals(recentAppleUrl, chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)?.getStringExtra(Intent.EXTRA_TEXT))
+    }
+
+    @Test
+    fun onATvSearchingDuringARecentMatchLeavesTheCardReadyWhenItsRetryAnswers() {
+        val browser = ComponentName("com.example.browser", "com.example.browser.Browser")
+        shadowOf(app.packageManager).apply {
+            addActivityIfNotPresent(browser)
+            addIntentFilterForActivity(browser, IntentFilter(Intent.ACTION_VIEW).apply {
+                addCategory(Intent.CATEGORY_DEFAULT)
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addDataScheme("https")
+            })
+        }
+        val arrived = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val provisional = PreparedLink("https://music.youtube.com/watch?v=old00000000", exact = true, matchingEnabled = true, retry = ExactMatcher.Retry())
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").putBoolean("play_right_away", true).commit()
+        HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Remember", "The Band", album = "The Album"), mapOf("YOUTUBE_MUSIC" to provisional)))
+        val freshId = "new00000000"
+        fake.handler = { request ->
+            if (request.url.host == "music.youtube.com") {
+                arrived.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+                FakeSpotify.html(request, """{"contents":[{"musicResponsiveListItemRenderer":{
+                    "flexColumns":[
+                        {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Remember"}]}}},
+                        {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"The Band • The Album • 3:00"}]}}}
+                    ],"playlistItemData":{"videoId":"$freshId"}
+                }}]}""")
+            } else FakeSpotify.html(request, "{}", code = 503)
+        }
+        val connection = MainActivity.connectionFactory
+        MainActivity.connectionFactory = { FakeConnection() }
+        try {
+            launch()
+            composeRule.onNode(hasText("Remember") and hasClickAction()).performScrollTo().requestFocus()
+            pressOnFocused(Key.DirectionCenter)
+            assertTrue("The retry started", arrived.await(5, TimeUnit.SECONDS))
+            assertTrue(model().uiState.isMatching)
+            assertEquals(provisional, model().uiState.destinationUrls[model().uiState.resultDestination])
+            recentCardSearch("YouTube Music").performScrollTo().requestFocus().assertIsFocused()
+            pressOnFocused(Key.DirectionCenter)
+            val intent = checkNotNull(shadowOf(app).nextStartedActivity)
+            assertTrue(checkNotNull(intent.dataString).contains("/search"))
+            finishTvRecentAlbum(release)
+            assertFalse(model().uiState.isMatching)
+            assertEquals("https://music.youtube.com/watch?v=$freshId", model().destinationUrl())
+            composeRule.onNode(hasContentDescription(string(R.string.open_in_youtube_music)) and hasClickAction() and hasAnyAncestor(hasTestTag(RESULT_TAG)))
+                .assertIsEnabled()
+        } finally {
+            release.countDown()
+            MainActivity.connectionFactory = connection
+        }
     }
 
     private val recentAppleUrl = "https://music.apple.com/us/song/123"
@@ -941,13 +1008,15 @@ class TvTest {
         target: MusicService = MusicService.APPLE_MUSIC,
         artist: String = "The Band",
         appleMatch: Boolean = false,
+        savedMatch: Boolean = false,
         verify: (CountDownLatch) -> Unit
     ) {
         val arrived = CountDownLatch(1)
         val release = CountDownLatch(1)
         val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
         prefs().edit().putString("default_target", target.name).putBoolean("play_right_away", true).commit()
-        HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Remember", artist), albumChecked = false))
+        val links = if (savedMatch) mapOf(target.name to PreparedLink("https://music.apple.com/us/song/321", exact = true, matchingEnabled = true)) else emptyMap()
+        HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Remember", artist), links, albumChecked = false))
         fake.handler = { request ->
             when {
                 request.url.host == "api.deezer.com" && request.url.encodedPath == "/track/123" -> {

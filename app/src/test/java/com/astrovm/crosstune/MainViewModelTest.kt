@@ -5026,6 +5026,55 @@ class MainViewModelTest {
     }
 
     @Test
+    fun searchingAnUncheckedRecentCardStillPreparesItsLinkAfterTheAlbumChanges() {
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        val freshId = "live0000000"
+        withHeldRecentAlbum(other = { request ->
+            if (request.url.host == "music.youtube.com") FakeSpotify.html(request, recentRecordings(freshId to "The Album"))
+            else FakeSpotify.html(request, "{}", code = 503)
+        }) { model, _, release, _ ->
+            val effects = mutableListOf<Effect>()
+            model.viewModelScope.launch { model.effects.collect { effects += it } }
+            model.searchResult()
+            idle()
+            assertEquals(1, effects.size)
+            assertTrue(effects.filterIsInstance<Effect.Open>().single().url.contains("/search"))
+            assertNull(model.uiState.result?.album)
+            release.countDown()
+            until("the album answered and destination preparation finished") { model.uiState.result?.album == "The Album" && !model.lookingUp }
+            val fresh = "https://music.youtube.com/watch?v=$freshId"
+            assertEquals(fresh, model.destinationUrl())
+            assertEquals(fresh, HistoryStore(prefs()).load().single().destinationLinks["YOUTUBE_MUSIC"]?.url)
+            assertEquals(1, effects.size)
+        }
+    }
+
+    @Test
+    fun anUncheckedRecentCardCanShareTheOriginalLinkWhileItsAlbumIsHeld() {
+        prefs().edit().putString("default_target", "DEEZER").commit()
+        withHeldRecentAlbum { model, entry, _, _ ->
+            assertEquals(entry.link.url, model.destinationUrl())
+        }
+    }
+
+    @Test
+    fun anUncheckedRecentCardCanUseItsSavedMatchWhileOffline() {
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
+        val saved = PreparedLink(ytLink, exact = true, matchingEnabled = true)
+        val entry = HistoryEntry(link, MusicMetadata("Remember", "Band"), mapOf("YOUTUBE_MUSIC" to saved), albumChecked = false)
+        HistoryStore(prefs()).add(entry)
+        val model = model()
+        model.connectionChanged(online = false)
+        model.showHistoryEntry(entry)
+        idle()
+        assertEquals(entry.metadata, model.uiState.result)
+        assertEquals(ytLink, model.destinationUrl())
+        assertFalse(model.lookingUp)
+        assertTrue(fake.requestedUrls.none { it == "https://api.deezer.com/track/123" })
+    }
+
+    @Test
     fun aLateRecentAlbumDoesNotReplaceTheNewerCard() = withHeldRecentAlbum { model, entry, release, finished ->
         val next = HistoryEntry(checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/456")), MusicMetadata("Next", "Band"))
         model.showHistoryEntry(next)
@@ -5047,6 +5096,7 @@ class MainViewModelTest {
         assertFalse(model.uiState.isLoading)
         assertNull(model.uiState.error)
         assertEquals(entry, HistoryStore(prefs()).load().single())
+        assertEquals(ytLink, model.destinationUrl())
         model.clear()
         assertNull(model.uiState.result)
         model.showHistoryEntry(model.uiState.history.single())

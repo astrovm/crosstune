@@ -1856,10 +1856,12 @@ internal class MainViewModel(
 
     /** Checks the catalogue once after an upgrade. If it can't answer, keep the old entry for another try. */
     private suspend fun refreshSavedAlbum(entry: HistoryEntry): HistoryEntry {
-        if (entry.albumChecked || uiState.offline) return entry
+        if (!needsSavedAlbum(entry)) return entry
         val refreshed = resolver.resolve(LinkInput.Link(entry.link)) as? Resolution.Resolved ?: return entry
         return entry.afterAlbumLookup(refreshed.metadata)
     }
+
+    private fun needsSavedAlbum(entry: HistoryEntry) = !entry.albumChecked && !uiState.offline
 
     /** What a link's lookup found, or why it failed; [saved] is how Recent had it. */
     private suspend fun lookedUp(resolution: Resolution, saved: HistoryEntry?, checked: CheckedPlayerSong?) {
@@ -2706,9 +2708,8 @@ internal class MainViewModel(
         // Whatever was on its way to open or play, the search is what was asked for now.
         pendingOpen = false
         pendingPlay = false
-        job?.cancel()
-        // The link Copy and Share give is still made, where it waited for Android to say whether the song can play.
-        if (destination !in uiState.destinationUrls) viewModelScope.launchKept({ job = it }) { prepareDestination(destination) }
+        // Open the search now, but still make the card's link from the details that come back.
+        prepareResultDestination()
         effectChannel.trySend(opening(destination.searchUrl(searchQuery(result)).forSharing(), destination.packageName, finishAfterOpen = false))
     }
 
@@ -5749,7 +5750,7 @@ internal class MainViewModel(
         prepareResultDestination()
     }
 
-    private fun selectHistoryEntry(entry: HistoryEntry) {
+    private fun selectHistoryEntry(entry: HistoryEntry, checkingAlbum: Boolean) {
         cancelContentWork()
         // The entry replaces whatever was being looked up, including a link from another app.
         lastRequest = null
@@ -5759,7 +5760,8 @@ internal class MainViewModel(
             isLoading = false,
             isMatching = false,
             result = entry.metadata,
-            destinationUrls = savedDestinations(entry),
+            // An album still being checked can rule out a saved match. The original link is already known.
+            destinationUrls = if (checkingAlbum) emptyMap() else savedDestinations(entry),
             selectedDestination = null,
             link = entry.link,
             error = null,
@@ -5772,12 +5774,13 @@ internal class MainViewModel(
 
     /** Shows [entry]'s card; [play], it plays from there, as a link shown here first does. */
     fun showHistoryEntry(entry: HistoryEntry, play: Boolean = false) {
-        selectHistoryEntry(entry)
+        val checkingAlbum = needsSavedAlbum(entry)
+        selectHistoryEntry(entry, checkingAlbum)
         pendingPlay = play
         viewModelScope.launchKept({ recentDetailsJob = it }) {
-            val updated = refreshSavedAlbum(entry)
-            if (updated !== entry) {
-                val history = historyStore.update(entry.link.url, updated.metadata, albumChecked = true)
+            if (checkingAlbum) {
+                val updated = refreshSavedAlbum(entry)
+                val history = if (updated === entry) uiState.history else historyStore.update(entry.link.url, updated.metadata, albumChecked = true)
                 val saved = history.firstOrNull { it.link.url == entry.link.url } ?: updated
                 uiState = uiState.copy(result = updated.metadata, history = history, destinationUrls = savedDestinations(saved))
             }
