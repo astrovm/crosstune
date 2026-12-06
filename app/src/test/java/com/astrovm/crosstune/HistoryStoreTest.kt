@@ -364,6 +364,17 @@ class HistoryStoreTest {
     }
 
     @Test
+    fun anOldEntrysAlbumIsCheckedOnlyOnceTheCatalogueAnswers() {
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/2"))
+        val saved = MusicMetadata("Song", "Band", url = link.url)
+        store.add(HistoryEntry(link, saved, albumChecked = false))
+        // A cover found meanwhile doesn't say the album was asked for.
+        assertFalse(store.update(link.url, saved.copy(artworkUrl = "https://example.com/song.jpg")).single().albumChecked)
+        assertTrue(store.update(link.url, saved.copy(album = "Album"), albumChecked = true).single().albumChecked)
+        assertTrue(HistoryStore(preferences).load().single().albumChecked)
+    }
+
+    @Test
     fun aCatalogueRefreshKeepsAnIdentifiedTrackWhenItsIdIsMissing() {
         val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/playlist/123"))
         val track = MusicMetadata("Same name", "Band", url = "https://www.deezer.com/track/2", lengthMs = 100_000)

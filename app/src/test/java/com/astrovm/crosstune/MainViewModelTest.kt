@@ -2854,6 +2854,23 @@ class MainViewModelTest {
     }
 
     @Test
+    fun theSongPlayingNowJoinsRecentWithTheAppThatPlaysIt() {
+        // The app gives no media ID or length, so the song's recording can't say which app played it.
+        val playback = FakePlayback()
+        playback.playing.value = following()
+        val model = playingModel(playback, open = false)
+        model.openPlayingNow()
+        // Its cover is looked for a while first.
+        until("saved") { pass(1_000); model.uiState.history.isNotEmpty() }
+        assertEquals(listOf(song to "com.spotify"), model.uiState.history.map { it.metadata to it.playedBy })
+        // Opened again, its card is already there: it isn't looked up again.
+        val asked = fake.requestedUrls.size
+        model.openPlayingNow()
+        idle()
+        assertEquals(false to asked, model.uiState.isLoading to fake.requestedUrls.size)
+    }
+
+    @Test
     fun aPlayerWithAnAppSendsItsButtonsThere() {
         val playback = FakePlayback()
         val sleep = SleepTimer(playback, MainScope())
