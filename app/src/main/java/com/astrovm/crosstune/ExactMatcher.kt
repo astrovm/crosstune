@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -768,18 +769,28 @@ internal class ExactMatcher(
      * the name TIDAL credits on its most played copy of their song is them. With none found that way, as for an artist
      * Deezer doesn't list or one whose songs TIDAL credits to no one of the name, the link may still say who, see
      * [linkedArtistOnTidal]. When Deezer's artist search can't back its song search, failing or finding no one, the link
-     * says first, and the songs say alone only when it names no one. Deezer failing is no answer only when the link doesn't
-     * settle it either.
+     * and the songs are asked at once, and the link says first when it names someone within [LINK_FIRST_PARTS] fifths
+     * of the lookup's time; else the songs say, with TIDAL already asked, and the link only when they name no one. Deezer
+     * failing is no answer only when the link doesn't settle it either.
      */
-    private suspend fun findArtistOnTidal(metadata: MusicMetadata): String? {
+    private suspend fun findArtistOnTidal(metadata: MusicMetadata): String? = coroutineScope {
         val link = metadata.url?.let(MusicLinks::linkFor)
         val deezer = tried { deezerArtistIsrcs(metadata, link) }
-        val linkedFirst = if (deezer.getOrNull()?.backed == false) tried { linkedArtistOnTidal(metadata, link) } else null
-        linkedFirst?.getOrNull()?.let { return "https://tidal.com/browse/artist/$it" }
-        val onDeezer = tried { firstFound(deezer.getOrThrow()?.isrcs.orEmpty().take(TIDAL_CODES)) { isrc -> namedOnTidal(metadata, isrc).firstOrNull() } }
-        val found = onDeezer.getOrNull() ?: (linkedFirst ?: tried { linkedArtistOnTidal(metadata, link) }).getOrThrow()
-            ?: onDeezer.exceptionOrNull()?.let { throw it }
-        return found?.let { "https://tidal.com/browse/artist/$it" }
+        val linked = async(start = CoroutineStart.LAZY) { tried { linkedArtistOnTidal(metadata, link) } }
+        val sung = async(start = CoroutineStart.LAZY) {
+            tried { firstFound(deezer.getOrThrow()?.isrcs.orEmpty().take(TIDAL_CODES)) { isrc -> namedOnTidal(metadata, isrc).firstOrNull() } }
+        }
+        if (deezer.getOrNull()?.backed == false) {
+            sung.start()
+            withTimeoutOrNull(timeoutMs * LINK_FIRST_PARTS / LOOKUP_PARTS) { linked.await() }?.getOrNull()?.let {
+                sung.cancel()
+                return@coroutineScope "https://tidal.com/browse/artist/$it"
+            }
+        }
+        val onDeezer = sung.await()
+        onDeezer.getOrNull()?.let { linked.cancel() }
+        val found = onDeezer.getOrNull() ?: linked.await().getOrThrow() ?: onDeezer.exceptionOrNull()?.let { throw it }
+        found?.let { "https://tidal.com/browse/artist/$it" }
     }
 
     /** Codes of an artist's songs, [backed] when more than Deezer's song search alone says whose they are. */
@@ -2896,6 +2907,13 @@ internal class ExactMatcher(
 
         /** A lookup of TIDAL's codes makes its last call one of this many parts of the lookup's time before its limit. */
         const val LAST_CALL_PARTS = 10
+
+        /**
+         * The lookup's time in fifths, of which MusicBrainz's answer for an artist link has [LINK_FIRST_PARTS] to come in
+         * first, over a song Deezer's artist search can't back: two requests a second apart, with the rest left for TIDAL.
+         */
+        private const val LOOKUP_PARTS = 5
+        private const val LINK_FIRST_PARTS = 3
 
         /**
          * How many times the fans of each other artist of a name on Deezer the one taken for it must have. Measured live on

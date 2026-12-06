@@ -5686,6 +5686,25 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aSlowMusicBrainzLeavesTheSongSearchsArtistTimeToOpen() = runBlocking {
+        // Only the band's song in the song search and an artist search that finds no one, with MusicBrainz never answering.
+        fake.handler = { request ->
+            when {
+                request.url.encodedPath == "/search/artist" -> FakeSpotify.html(request, """{"data":[]}""")
+                request.url.encodedPath == "/search/track" -> FakeSpotify.html(request, lowSongs(4377))
+                else -> FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-christmas"))
+            }
+        }
+        val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, timeoutMs = 1_000, linkedArtistIsrcs = { _, _ -> awaitCancellation() })
+        val start = System.nanoTime()
+        val found = matcher.lookup(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST), link = lowLink).match
+        val tookMs = (System.nanoTime() - start) / 1_000_000
+        // MusicBrainz has three fifths of the lookup's time to say first; then the song's artist opens, well within it.
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), found)
+        assertTrue("$tookMs ms", tookMs in 600L..<1_000L)
+    }
+
+    @Test
     fun aDeezerArtistSearchThatFailsLeavesTheSongSearchToSay() {
         var songs = lowSongs(4377)
         fake.handler = { request ->

@@ -41,6 +41,11 @@ const FANS_AHEAD = 100;
  * still has the rest to be looked up on TIDAL, and MusicBrainz slow is TIDAL's search, not no answer.
  */
 const MUSICBRAINZ_SHARE = 0.8;
+/**
+ * The part of a lookup's time MusicBrainz's answer has to come in first, over a song Deezer's artist search can't back,
+ * as in the app: two requests a second apart, with the rest left for TIDAL.
+ */
+const LINK_FIRST_SHARE = 0.6;
 
 const YOUTUBE_MUSIC_WATCH_URL = "https://music.youtube.com/watch?v=";
 const YOUTUBE_MUSIC_ALBUM_URL = "https://music.youtube.com/browse/";
@@ -175,7 +180,7 @@ async function findOnDeezer(metadata: Metadata, apis: Apis): Promise<string | un
 async function findOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number, done: AbortSignal): Promise<string | undefined> {
   if (metadata.type === "track") return findSongOnTidal(metadata, apis, timeoutMs);
   if (metadata.type === "album") return findAlbumOnTidal(metadata, apis);
-  return findArtistOnTidal(metadata, apis, AbortSignal.any([done, AbortSignal.timeout(timeoutMs * MUSICBRAINZ_SHARE)]));
+  return findArtistOnTidal(metadata, apis, AbortSignal.any([done, AbortSignal.timeout(timeoutMs * MUSICBRAINZ_SHARE)]), timeoutMs * LINK_FIRST_SHARE);
 }
 
 /**
@@ -416,32 +421,43 @@ function likeliestArtist(artists: Obj[], sung: number | undefined): Obj | undefi
  * artist of the name TIDAL credits on its most played copy of their song is them. With none found that way, as for an
  * artist Deezer doesn't list or one whose songs TIDAL credits to no one of the name, the link may still say who, see
  * linkedArtistOnTidal, with MusicBrainz given up on by [musicBrainz]. When Deezer's artist search can't back its song
- * search, failing or finding no one, the link says first, and the songs say alone only when it names no one. Deezer
- * failing is no answer only when the link doesn't settle it either.
+ * search, failing or finding no one, the link and the songs are asked at once, and the link says first when it names
+ * someone within [linkFirstMs]; else the songs say, with TIDAL already asked, and the link only when they name no one.
+ * Deezer failing is no answer only when the link doesn't settle it either.
  */
-async function findArtistOnTidal(metadata: Metadata, apis: Apis, musicBrainz: AbortSignal): Promise<string | undefined> {
-  const linked = (): Promise<number | undefined> => linkedArtistOnTidal(metadata, apis, musicBrainz);
-  let found: number | undefined;
-  let failure: unknown;
-  let linkAsked = false;
-  try {
-    const codes = await deezerArtistIsrcs(metadata, apis);
-    if (!codes.backed) {
-      linkAsked = true;
-      found = await linked().catch((error: unknown) => {
-        if (!(error instanceof Unreachable)) throw error;
-        failure = error;
-        return undefined;
-      });
-    }
-    found ??= await firstFound(codes.isrcs.slice(0, TIDAL_CODES), async (isrc) => (await namedOnTidal(metadata, isrc, apis))[0]);
-  } catch (error) {
-    if (!(error instanceof Unreachable)) throw error;
-    failure = error;
-  }
-  if (!linkAsked) found ??= await linked();
-  if (found === undefined && failure !== undefined) throw failure;
+async function findArtistOnTidal(metadata: Metadata, apis: Apis, musicBrainz: AbortSignal, linkFirstMs: number): Promise<string | undefined> {
+  const failures: unknown[] = [];
+  // A failure that isn't the network's or a service's is a bug, not an answer to pass over.
+  const kept = <T>(promise: Promise<T>): Promise<T | undefined> =>
+    promise.catch((error: unknown) => {
+      if (!(error instanceof Unreachable)) throw error;
+      failures.push(error);
+      return undefined;
+    });
+  const codes = await kept(deezerArtistIsrcs(metadata, apis));
+  let linked: Promise<number | undefined> | undefined;
+  const link = (): Promise<number | undefined> => (linked ??= kept(linkedArtistOnTidal(metadata, apis, musicBrainz)));
+  const unbacked = codes?.backed === false;
+  if (unbacked) void link().catch(() => undefined);
+  const sung = kept(firstFound((codes?.isrcs ?? []).slice(0, TIDAL_CODES), async (isrc) => (await namedOnTidal(metadata, isrc, apis))[0]));
+  void sung.catch(() => undefined);
+  const first = unbacked ? await within(link(), linkFirstMs) : undefined;
+  const found = first ?? (await sung) ?? (await link());
+  if (found === undefined && failures.length > 0) throw failures[0];
   return found === undefined ? undefined : `https://tidal.com/browse/artist/${found}`;
+}
+
+/** What [promise] gives within [ms], or none. */
+async function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const late = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), ms);
+    });
+    return await Promise.race([promise, late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**

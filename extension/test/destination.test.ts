@@ -1027,6 +1027,23 @@ test("MusicBrainz held past its share of the lookup's time opens TIDAL's search,
   assert.deepEqual(await lookFor("tidal", metadata, new Apis(love().fetch, "US", async () => {})), { kind: "found", url: "https://tidal.com/browse/artist/13735" });
 });
 
+test("a slow MusicBrainz leaves the song search's artist time to open", async () => {
+  // Only the band's song in the song search and an artist search that finds no one, with MusicBrainz never answering
+  // and TIDAL taking 300 ms, as it can.
+  const metadata: Metadata = { title: "Low", artist: "", type: "artist", artistPages: ["https://open.spotify.com/artist/0wz0jO9anccPzH04N7FLBH"] };
+  const tidal = (): Promise<Answer> => new Promise((resolve) => setTimeout(() => resolve(fixture("tidal-tracks-isrc-low-christmas.json")), 300));
+  const net = lowSearches(lowSongs(4377), JSON.stringify({ data: [] }), [
+    ["https://musicbrainz.org/ws/2/url?", () => new Promise<Answer>(() => {})],
+    ["https://api.tidal.com/v1/tracks?isrc=USI4R0401462&", tidal],
+  ]);
+  const started = Date.now();
+  const found = await lookFor("tidal", metadata, new Apis(net.fetch, "US", undefined, new MusicBrainzTurn()), 1_000);
+  const took = Date.now() - started;
+  // MusicBrainz has three fifths of the lookup's time to say first; then the song's artist opens, well within it.
+  assert.deepEqual(found, { kind: "found", url: "https://tidal.com/browse/artist/19151" });
+  assert.ok(took >= 590 && took < 1_000, `${took} ms`);
+});
+
 test("a busy MusicBrainz is left alone as long as it asks, or a while when it doesn't say", async () => {
   const pages = ["https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"];
   const metadata: Metadata = { title: "Love", artist: "", type: "artist", artistPages: pages };
