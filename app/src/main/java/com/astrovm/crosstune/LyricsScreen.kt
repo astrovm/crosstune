@@ -816,10 +816,11 @@ private fun LyricsActions(
     val barScroll = remember(state.lyricsFor?.identity) { ScrollState(0) }
     Box(modifier = modifier.widthIn(max = 392.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            AnimatedVisibility(visible = shown, enter = fadeIn(tween(TOOLS_FADE_MS)), exit = fadeOut(tween(TOOLS_FADE_MS))) {
+            // In a short window the upper panels may scroll, but the bar still needs room for its tools.
+            AnimatedVisibility(visible = shown, modifier = Modifier.weight(1f, fill = false), enter = fadeIn(tween(TOOLS_FADE_MS)), exit = fadeOut(tween(TOOLS_FADE_MS))) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    // Swiped back, a menu sinks into the bar it came from.
-                    Column(Modifier.goingAway(closing, TransformOrigin(0.5f, 1f)).onFocusChanged { menuFocused = it.hasFocus }) {
+                    // Swiped back, a menu sinks into its bar. Leave room for the offer below it.
+                    Column(Modifier.weight(1f, fill = false).goingAway(closing, TransformOrigin(0.5f, 1f)).onFocusChanged { menuFocused = it.hasFocus }) {
                         LearnMenu(menu == BarMenu.LEARN && state.lyrics.isNotEmpty(), state, actions, ends.last)
                         StudyMenu(menu == BarMenu.STUDY && state.lyrics.isNotEmpty(), state, actions, onChooseLines, close, ends.last)
                         VisualsMenu(menu == BarMenu.VISUALS && state.visuals, state, actions, onOnlyVisuals, close, last = ends.last)
@@ -1002,11 +1003,7 @@ private fun BarTools(
     // It fades out at an end with more tools past it, where the next tool peeks out from under the fade, so it's seen to be there.
     val ends = BarEnds(start = scroll.canScrollBackward, end = scroll.canScrollForward)
     BoxWithConstraints(
-        modifier = Modifier.focusRequester(focus)
-            // Up can otherwise pass over the offer, or miss a card's last row when it is below the fold.
-            .focusGroup()
-            .focusProperties { up = menuEnds.fromBar(menu, state.singingModel) }
-            .testTag(LYRICS_BAR_TAG)
+        modifier = Modifier.testTag(LYRICS_BAR_TAG)
             .semantics { set(BarEndsFaded, ends) }
             // The bar's own inset stays put, so scrolled to the end, its last tool is whole and that end has nothing to fade.
             .padding(horizontal = 6.dp, vertical = 2.dp)
@@ -1015,7 +1012,13 @@ private fun BarTools(
         val fade = with(LocalDensity.current) { BAR_END_FADE.toPx() }
         // A tool the keyboard or the remote comes to scrolls clear of the fade, so only the one peeking is ever under it.
         CompositionLocalProvider(LocalBringIntoViewSpec provides remember(fade) { ClearOfFade(fade) }) {
-            PeekingRow(room, Modifier.fadedEnds(ends).horizontalScroll(scroll)) {
+            PeekingRow(
+                room,
+                Modifier.fadedEnds(ends).horizontalScroll(scroll)
+                    // Set Up on the buttons inside the scroll, not on the scroll container's own focus target.
+                    .focusRequester(focus).focusGroup()
+                    .focusProperties { up = menuEnds.fromBar(menu, state.singingModel) }
+            ) {
                 // Offline, what needs the internet waits for it: said once, here, rather than by each part failing.
                 if (state.offline) Offline(Modifier.size(48.dp))
                 if (state.lyrics.isNotEmpty()) {
