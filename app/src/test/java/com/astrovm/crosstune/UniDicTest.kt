@@ -16,6 +16,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
@@ -67,20 +68,66 @@ class UniDicTest {
 
     @Test
     fun twoUniDicInstancesFetchingAtOnceBothSucceedAndLeaveNoTempFiles() = runBlocking {
+        val firstFetching = CountDownLatch(1)
         val bothFetching = CountDownLatch(2)
         val fake = FakeSpotify().apply {
             handler = { request ->
+                firstFetching.countDown()
                 bothFetching.countDown()
                 bothFetching.await(5, TimeUnit.SECONDS)
                 FakeSpotify.image(request, jar)
             }
         }
         val first = async(Dispatchers.IO) { uniDic(fake).tokenizer(fetch = true) }
+        firstFetching.await(5, TimeUnit.SECONDS)
+        val staleJar = File(dir, "unidic.crashed.jar").apply { writeText("stale") }
+        val staleUnpack = File(dir, "files.crashed").apply { mkdirs(); File(this, "x").writeText("stale") }
         val second = async(Dispatchers.IO) { uniDic(fake).tokenizer(fetch = true) }
         assertEquals("コボシ", checkNotNull(first.await()).tokenize("溢した").first().pronunciation)
         assertEquals("コボシ", checkNotNull(second.await()).tokenize("溢した").first().pronunciation)
+        assertFalse(staleJar.exists())
+        assertFalse(staleUnpack.exists())
         assertEquals(listOf("files"), checkNotNull(dir.list()).toList())
         if (Files.isDirectory(descriptors)) assertNoOpenFiles(dir)
+    }
+
+    @Test
+    fun staleTempFilesAndUnpackDirsAreRemovedOnFirstUse() = runBlocking {
+        dir.mkdirs()
+        val staleJar = File(dir, "unidic.leftover.jar").apply { writeText("old jar") }
+        val stalePart = File(dir, "part-unidic.leftover.jar.123.part").apply { writeText("old part") }
+        val staleUnpack = File(dir, "files.leftover").apply { mkdirs(); File(this, "doubleArrayTrie.bin").writeText("old") }
+        val keepNonTemp = File(dir, "unidic.keep.tmp").apply { writeText("keep") }
+        assertNull(uniDic(FakeSpotify(), mayFetch = false).tokenizer(fetch = false))
+        assertFalse("Expected stale jar to be deleted", staleJar.exists())
+        assertFalse("Expected stale part to be deleted", stalePart.exists())
+        assertFalse("Expected stale unpack dir to be deleted", staleUnpack.exists())
+        assertEquals(listOf("unidic.keep.tmp"), checkNotNull(dir.list()).toList())
+        keepNonTemp.delete()
+
+        // When the published dictionary already exists, stale temps are still swept and files/ stays intact.
+        check(TestUniDic.files.copyRecursively(File(dir, "files")))
+        val staleJar2 = File(dir, "unidic.after-crash.jar").apply { writeText("old jar") }
+        val staleUnpack2 = File(dir, "files.after-crash").apply { mkdirs(); File(this, "x").writeText("old") }
+        val tokenizer = checkNotNull(uniDic(FakeSpotify(), mayFetch = false).tokenizer(fetch = false))
+        assertEquals("コボシ", tokenizer.tokenize("溢した").first().pronunciation)
+        assertFalse(staleJar2.exists())
+        assertFalse(staleUnpack2.exists())
+        assertEquals(listOf("files"), checkNotNull(dir.list()).toList())
+    }
+
+    @Test
+    fun storageErrorCreatingTempFilesReturnsNullInsteadOfThrowing() = runBlocking {
+        // Storage error creating the temp jar file before download returns null and makes no request.
+        val blocker = File(folder.root, "not-a-dir").apply { writeText("x") }
+        val fake = serving()
+        val blocked = UniDic(fake.client(), blocker, { true }, Dispatchers.Unconfined, "https://maven.test/unidic.jar", UniDic.SHA256, room = 0)
+        assertNull(blocked.tokenizer(fetch = true))
+        assertEquals(emptyList<String>(), fake.requestedUrls)
+
+        // Storage error creating the temp unpack dir after fetching the jar returns false and cleans up the jar.
+        assertFalse(uniDic(serving()).fetched { throw IOException("No space left on device") })
+        assertEquals(emptyList<String>(), checkNotNull(dir.list()).toList())
     }
 
     @Test

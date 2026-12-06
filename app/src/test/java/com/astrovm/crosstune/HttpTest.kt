@@ -58,15 +58,15 @@ class HttpTest {
 
     @Test
     fun downloadClientSetsBoundedCallConnectAndReadTimeouts() {
-        assertEquals(2_913_313L, downloadCallTimeoutMs(UniDic.SIZE))
-        assertEquals(2_029_542L, downloadCallTimeoutMs(WhisperModel.SIZE))
+        assertEquals(23_166_510L, downloadCallTimeoutMs(UniDic.SIZE))
+        assertEquals(16_096_336L, downloadCallTimeoutMs(WhisperModel.SIZE))
         assertEquals(30_000L, downloadCallTimeoutMs(60L))
-        assertEquals(30_000L, downloadCallTimeoutMs(160_000L))
-        assertEquals(30_001L, downloadCallTimeoutMs(160_016L))
+        assertEquals(30_000L, downloadCallTimeoutMs(20_000L))
+        assertEquals(30_001L, downloadCallTimeoutMs(20_002L))
 
         val shared = httpClient()
         val download = shared.downloadClient(UniDic.SIZE, { true }, DOWNLOAD_READ_TIMEOUT_MS)
-        assertEquals(2_913_313, download.callTimeoutMillis)
+        assertEquals(23_166_510, download.callTimeoutMillis)
         assertEquals(20_000, download.connectTimeoutMillis)
         assertEquals(30_000, download.readTimeoutMillis)
         assertSame(shared.connectionPool, download.connectionPool)
@@ -203,9 +203,9 @@ class HttpTest {
         )
         assertEquals(emptyList<String>(), trickleDir.list()?.toList().orEmpty())
 
-        // One byte shy of the 16 KB/s floor at the exact 60 s window boundary fails.
+        // One byte shy of the 2 KB/s floor at the exact 60 s window boundary fails.
         var shortNow = 100_000L
-        val shortBytes = ByteArray(959_999) { 1 }
+        val shortBytes = ByteArray(119_999) { 1 }
         val shortClient = steppedClient(listOf(shortBytes)) { shortNow += 60_000L }
         val shortDir = File(folder.root, "short").apply { mkdirs() }
         assertFalse(
@@ -221,9 +221,9 @@ class HttpTest {
         )
         assertEquals(emptyList<String>(), shortDir.list()?.toList().orEmpty())
 
-        // Meeting the exact 16 KB/s floor across two 60 s windows succeeds.
+        // Meeting the exact 2 KB/s floor across two 60 s windows succeeds.
         var steadyNow = 100_000L
-        val half = ByteArray(960_000) { 2 }
+        val half = ByteArray(120_000) { 2 }
         val steadyBody = half + half
         val steadyClient = steppedClient(listOf(half, half)) { steadyNow += 60_000L }
         val steadyFile = File(folder.root, "steady.bin")
@@ -240,9 +240,9 @@ class HttpTest {
         )
         assertArrayEquals(steadyBody, steadyFile.readBytes())
 
-        // Bursting 2 MB in minute 1 cannot carry a 1-byte trickle through minute 2 once the window resets at 60 s.
+        // Bursting 250 KB in minute 1 cannot carry a 1-byte trickle through minute 2 once the window resets at 60 s.
         var burstNow = 100_000L
-        val burst = ByteArray(2_000_000) { 3 }
+        val burst = ByteArray(250_000) { 3 }
         val burstThenTrickle = burst + byteArrayOf(4)
         val burstClient = steppedClient(listOf(burst, byteArrayOf(4))) { burstNow += 60_000L }
         val burstDir = File(folder.root, "burst").apply { mkdirs() }
@@ -258,6 +258,66 @@ class HttpTest {
             ),
         )
         assertEquals(emptyList<String>(), burstDir.list()?.toList().orEmpty())
+    }
+
+    @Test
+    fun aSteadyEdgeSpeedLinkFinishes() = runBlocking {
+        // 12 KB/s (~96 kbit/s, real EDGE goodput) moves 720 KB per 60 s window and must finish.
+        var now = 100_000L
+        val minuteBytes = ByteArray(720_000) { 5 }
+        val body = minuteBytes + minuteBytes
+        val client = steppedClient(listOf(minuteBytes, minuteBytes)) { now += 60_000L }
+        val file = File(folder.root, "edge.bin")
+        assertTrue(
+            "Expected a steady 12 KB/s EDGE download to finish",
+            client.fetchChecked(
+                "https://files.test/edge.bin",
+                sha256(body),
+                file,
+                maxBytes = body.size.toLong(),
+                keepGoing = { true },
+                readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS,
+                clockMs = { now },
+            ),
+        )
+        assertArrayEquals(body, file.readBytes())
+        assertTrue(
+            "Total callTimeout must allow a 12 KB/s EDGE download of UniDic",
+            downloadCallTimeoutMs(UniDic.SIZE) >= UniDic.SIZE * 1_000L / 12_000L,
+        )
+    }
+
+    @Test
+    fun stalePartFilesAreRemovedBeforeANewDownload() = runBlocking {
+        val body = "fresh-download".toByteArray()
+        val targetDir = File(folder.root, "stale").apply { mkdirs() }
+        val stalePart = File(targetDir, "part-fresh.bin.leftover.part").apply { writeText("old partial") }
+        val keepNonPart = File(targetDir, "part-other.tmp").apply { writeText("keep") }
+        val keepOther = File(targetDir, "other.part").apply { writeText("keep") }
+        val file = File(targetDir, "fresh.bin")
+        val client = FakeSpotify().apply { handler = { FakeSpotify.image(it, body) } }.client()
+        assertTrue(client.fetchChecked("https://files.test/fresh.bin", sha256(body), file, body.size.toLong(), { true }))
+        assertFalse("Expected stale leftover .part file to be deleted", stalePart.exists())
+        assertTrue(keepNonPart.exists())
+        assertTrue(keepOther.exists())
+        assertEquals(listOf("fresh.bin", "other.part", "part-other.tmp"), targetDir.list()?.sorted().orEmpty())
+
+        // WhisperModel also sweeps stale .part files on first use without touching an already published model.
+        val whisperDir = File(folder.root, "whisper-stale").apply { mkdirs() }
+        val publishedModel = File(whisperDir, "ggml-tiny-q5_1.bin").apply { writeBytes(body) }
+        val whisperStale = File(whisperDir, "part-ggml-tiny-q5_1.bin.old.part").apply { writeText("old") }
+        val found = WhisperModel(FakeSpotify().client(), whisperDir, { false }, Dispatchers.Unconfined, "https://files.test/model.bin", sha256(body)).file()
+        assertEquals(publishedModel, found)
+        assertFalse("Expected WhisperModel to sweep stale .part files on first use", whisperStale.exists())
+        assertArrayEquals(body, publishedModel.readBytes())
+    }
+
+    @Test
+    fun storageErrorCreatingPartFileReturnsFalseInsteadOfThrowing() = runBlocking {
+        val blocker = File(folder.root, "not-a-dir").apply { writeText("x") }
+        val client = FakeSpotify()
+        assertFalse(client.client().fetchChecked("https://files.test/out.bin", "0".repeat(64), File(blocker, "out.bin"), 100L, { true }))
+        assertEquals(emptyList<String>(), client.requestedUrls)
     }
 
     @Test
@@ -383,7 +443,10 @@ class HttpTest {
             firstResult.set(client.fetchChecked("https://files.test/same.bin", sha256(body), file, body.size.toLong(), { true }))
         }
         assertTrue(aWrotePrefix.await(5, TimeUnit.SECONDS))
+        // A stale leftover in the same folder is swept by the second try, while the first try's live .part survives.
+        val stalePart = File(targetDir, "part-same.bin.crashed.part").apply { writeText("stale") }
         assertFalse(client.fetchChecked("https://files.test/same.bin", sha256(body), file, body.size.toLong(), { true }))
+        assertFalse("Expected second try to sweep stale .part file", stalePart.exists())
         bDone.countDown()
         first.join()
         assertTrue("First download should succeed cleanly despite overlapping failed try", firstResult.get())

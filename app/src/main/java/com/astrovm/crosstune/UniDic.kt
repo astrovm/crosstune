@@ -24,7 +24,6 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
-import java.nio.file.Files
 import java.util.TreeMap
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -32,7 +31,7 @@ import java.util.zip.ZipFile
 /**
  * UniDic, a Japanese dictionary that knows far more than the IPADIC shipped in the app: the rare
  * kanji lyrics love, 溢 or 踠, and words IPADIC breaks up, 微笑み. Too big to ship, it's fetched
- * the first time Japanese words show, only while [mayFetch], e.g. on Wi-Fi, as it's about 46 MB,
+ * the first time Japanese words show, only while [mayFetch] (on an unmetered network), as it's about 46 MB,
  * and kept in [dir]. Unpacked it's 150 MB, so it's read from its files where they are rather than
  * copied into memory.
  */
@@ -55,27 +54,40 @@ internal class UniDic(
 
     /** The dictionary when it's on the phone, fetched first when [fetch] and it may be; null when it isn't here. */
     suspend fun tokenizer(fetch: Boolean): Tokenizer? = withContext(ioDispatcher) {
-        fetching.withLock {
-            loaded ?: if (files.isDirectory || (fetch && mayFetch() && fetched())) MappedUniDic(files).build().also { loaded = it } else null
-        }
+        fetching.withLock { loaded ?: loadOrFetch(fetch) }
+    }
+
+    private suspend fun loadOrFetch(fetch: Boolean): Tokenizer? {
+        sweepStaleTemps(dir, ::isTempName)
+        val ready = files.isDirectory || (fetch && mayFetch() && fetched())
+        return if (ready) MappedUniDic(files).build().also { loaded = it } else null
     }
 
     /** Fetches the jar Maven Central has UniDic in, and unpacks its files, when there's room for them. */
-    private suspend fun fetched(): Boolean {
+    private suspend fun fetched(): Boolean = fetched { createTempDirTracked("files.", it) }
+
+    internal suspend fun fetched(makeUnpackDir: (File) -> File): Boolean {
         if (dir.apply { mkdirs() }.usableSpace < room) return false
-        val jar = File.createTempFile("unidic.", ".jar", dir)
-        val unpacking = Files.createTempDirectory(dir.toPath(), "files.").toFile()
+        var jar: File? = null
+        var unpacking: File? = null
         return try {
-            client.fetchChecked(url, sha256, jar, SIZE, keepGoing = mayFetch) &&
-                unpack(jar, unpacking) &&
-                (unpacking.renameTo(files) || files.isDirectory)
+            jar = createTempFileTracked("unidic.", ".jar", dir)
+            if (!client.fetchChecked(url, sha256, jar, SIZE, keepGoing = mayFetch)) return false
+            unpacking = makeUnpackDir(dir)
+            unpack(jar, unpacking) && (unpacking.renameTo(files) || files.isDirectory)
         } catch (_: IOException) {
             false
         } finally {
-            jar.delete()
-            unpacking.deleteRecursively()
+            jar?.let(::deleteTrackedTemp)
+            unpacking?.let(::deleteTrackedTemp)
         }
     }
+
+    private fun isTempName(name: String): Boolean =
+        isFetchPartName(name) || isJarTempName(name) || name.startsWith("files.")
+
+    private fun isJarTempName(name: String): Boolean =
+        name.startsWith("unidic.") && name.endsWith(".jar")
 
     private fun unpack(jar: File, unpacking: File): Boolean = ZipFile(jar).use { zip ->
         // Only the dictionary's own files, by the names known here, so nothing in the jar picks where one lands.

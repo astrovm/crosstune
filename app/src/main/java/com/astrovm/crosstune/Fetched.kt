@@ -14,14 +14,51 @@ import okhttp3.Response
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
 import java.security.MessageDigest
+
+private val tempLock = Any()
+
+/** Temp files and directories held by an in-flight download or unpack in this process. */
+private val liveTempPaths: MutableSet<File> = HashSet()
+
+internal fun isFetchPartName(name: String): Boolean = name.startsWith("part-") && name.endsWith(".part")
+
+internal fun createTempFileTracked(prefix: String, suffix: String, dir: File?): File = synchronized(tempLock) {
+    dir?.mkdirs()
+    File.createTempFile(prefix, suffix, dir).also { liveTempPaths += it.absoluteFile.normalize() }
+}
+
+internal fun createTempDirTracked(prefix: String, dir: File): File = synchronized(tempLock) {
+    dir.mkdirs()
+    Files.createTempDirectory(dir.toPath(), prefix).toFile().also { liveTempPaths += it.absoluteFile.normalize() }
+}
+
+internal fun deleteTrackedTemp(temp: File) {
+    try {
+        temp.deleteRecursively()
+    } finally {
+        synchronized(tempLock) { liveTempPaths.remove(temp.absoluteFile.normalize()) }
+    }
+}
+
+/**
+ * Deletes leftover temp files or directories in [dir] matching [isTemp], skipping any held by a
+ * live download or unpack in this process and never touching the published target.
+ */
+internal fun sweepStaleTemps(dir: File?, isTemp: (String) -> Boolean) {
+    val stale = synchronized(tempLock) {
+        dir?.listFiles()?.filter { isTemp(it.name) && it.absoluteFile.normalize() !in liveTempPaths }.orEmpty()
+    }
+    stale.forEach(File::deleteRecursively)
+}
 
 /**
  * Fetches [url] into [file], and keeps it only when it's the very file it was tried with, by its
  * [sha256] and at most [maxBytes] bytes: one cut short, oversized or changed is no use. Written to
  * a unique part file per try, so overlapping tries never corrupt each other and [file] is whole or
  * not there. Stops immediately when the coroutine is cancelled, when [keepGoing] turns false (e.g.
- * Wi-Fi drops to mobile data), or when transfer progress falls below [DOWNLOAD_MIN_BYTES_PER_SECOND].
+ * the network becomes metered), or when transfer progress falls below [DOWNLOAD_MIN_BYTES_PER_SECOND].
  */
 internal suspend fun OkHttpClient.fetchChecked(
     url: String,
@@ -42,10 +79,12 @@ internal suspend fun OkHttpClient.fetchChecked(
     clockMs: () -> Long,
 ): Boolean {
     if (!keepGoing()) return false
-    file.parentFile?.mkdirs()
-    val part = File.createTempFile("part-${file.name}.", ".part", file.parentFile)
-    val call = downloadClient(maxBytes, keepGoing, readTimeoutMs).newCall(Request.Builder().url(url).build())
+    var part: File? = null
     return try {
+        val parent = file.parentFile
+        sweepStaleTemps(parent, ::isFetchPartName)
+        part = createTempFileTracked("part-${file.name}.", ".part", parent)
+        val call = downloadClient(maxBytes, keepGoing, readTimeoutMs).newCall(Request.Builder().url(url).build())
         call.executeCancellable { response ->
             val length = response.body.contentLength()
             if (!response.isSuccessful || length > maxBytes) return@executeCancellable false
@@ -55,7 +94,7 @@ internal suspend fun OkHttpClient.fetchChecked(
         currentCoroutineContext().ensureActive()
         false
     } finally {
-        part.delete()
+        part?.let(::deleteTrackedTemp)
     }
 }
 

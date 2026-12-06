@@ -21,11 +21,12 @@ internal const val DOWNLOAD_CONNECT_TIMEOUT_MS = 20_000L
 internal const val DOWNLOAD_READ_TIMEOUT_MS = 30_000L
 
 /**
- * Sustained-progress floor for big downloads: 128 kbit/s (16 KB/s). Slow enough for an EDGE link
- * (~236 kbit/s raw) or congested Wi-Fi to finish, while a server trickling bytes every 29 s fails
- * after one minute and total call time stays bounded.
+ * Sustained-progress floor for big downloads: 2 KB/s (16 kbit/s, 120 KB per minute). Low enough
+ * that a steady EDGE link (~10-15 KB/s) or a slow link with brief dips still finishes, while a
+ * server trickling bytes every 29 s (~0.03 B/s) fails after one minute and total call time stays
+ * bounded.
  */
-internal const val DOWNLOAD_MIN_BYTES_PER_SECOND = 16_000L
+internal const val DOWNLOAD_MIN_BYTES_PER_SECOND = 2_000L
 
 /** How long a big download gets before sustained progress must meet [DOWNLOAD_MIN_BYTES_PER_SECOND]. */
 internal const val DOWNLOAD_PROGRESS_WINDOW_MS = 60_000L

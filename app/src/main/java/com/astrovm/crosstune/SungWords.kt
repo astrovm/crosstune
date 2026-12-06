@@ -223,7 +223,7 @@ internal object HeardWords {
 
 /**
  * whisper.cpp's tiny model, which hears words on the phone, fetched the first time it's needed and
- * kept in [dir]. Only while [mayFetch], e.g. on Wi-Fi, as it's about 32 MB.
+ * kept in [dir]. Only while [mayFetch] (on an unmetered network), as it's about 32 MB.
  */
 internal class WhisperModel(
     private val client: OkHttpClient,
@@ -245,7 +245,10 @@ internal class WhisperModel(
     suspend fun fetchAnyway(): File? = get(anyway = true)
 
     private suspend fun get(anyway: Boolean): File? = withContext(ioDispatcher) {
-        fetching.withLock { file.takeIf { it.isFile } ?: if (anyway || mayFetch()) fetch(anyway) else null }
+        fetching.withLock {
+            sweepStaleTemps(dir, ::isFetchPartName)
+            file.takeIf { it.isFile } ?: if (anyway || mayFetch()) fetch(anyway) else null
+        }
     }
 
     private suspend fun fetch(anyway: Boolean): File? =
