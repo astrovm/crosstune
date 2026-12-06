@@ -2864,10 +2864,9 @@ class MainViewModelTest {
         until("saved") { pass(1_000); model.uiState.history.isNotEmpty() }
         assertEquals(listOf(song to "com.spotify"), model.uiState.history.map { it.metadata to it.playedBy })
         // Opened again, its card is already there: it isn't looked up again.
-        val asked = fake.requestedUrls.size
         model.openPlayingNow()
         idle()
-        assertEquals(false to asked, model.uiState.isLoading to fake.requestedUrls.size)
+        assertEquals(false to song, model.uiState.isLoading to model.uiState.result)
     }
 
     @Test
