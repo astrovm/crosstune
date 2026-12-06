@@ -46,17 +46,21 @@ internal const val START_SONG_MS = MainViewModel.LOAD_SONG_MS + SONG_HELD_MS
 
 /**
  * The first of these to pass [starts], once it and each after it have passed [keeps] for [ms] without a break. One that
- * fails [keeps] breaks the hold, and the next to pass [starts] begins another. Given as it began: what comes after it
- * within [ms], as another song the app goes on to, is only checked to keep it.
+ * fails [keeps] or differs from the first according to [same] breaks the hold. The next to pass [starts] begins
+ * another. Gives the value that began the hold.
  */
-internal suspend fun <T> Flow<T>.firstHeld(ms: Long, keeps: (T) -> Boolean, starts: (T) -> Boolean): T = channelFlow {
-    var holding: Job? = null
+internal suspend fun <T> Flow<T>.firstHeld(
+    ms: Long, keeps: (T) -> Boolean, starts: (T) -> Boolean, same: (T, T) -> Boolean = { _, _ -> true }
+): T = channelFlow {
+    var holding: Pair<T, Job>? = null
     collect { value ->
-        if (!keeps(value)) {
-            holding?.cancel()
+        val keepsNow = keeps(value)
+        if (!keepsNow || holding?.let { !same(it.first, value) } == true) {
+            holding?.second?.cancel()
             holding = null
-        } else if (holding == null && starts(value)) {
-            launchKept({ holding = it }) { delay(ms); send(value) }
+        }
+        if (keepsNow && holding == null && starts(value)) {
+            launchKept({ holding = value to it }) { delay(ms); send(value) }
         }
     }
 }.first()

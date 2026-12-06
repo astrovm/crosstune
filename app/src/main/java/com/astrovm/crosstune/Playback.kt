@@ -217,8 +217,17 @@ internal data class Queued(val title: String, val artist: String, val id: Long? 
  * one after another, then what it plays on after those; TIDAL numbers each song by what it is.
  * [ended] once the app stopped at the song's end, as YouTube does after a list's last song.
  * [previousId] is the number of the song before it in the queue. [playing] now, not paused, loading, or stopped at the end.
+ * [session] identifies the app's media session. [ad] means the app still gives the song's name during an ad.
  */
-internal data class AppPlays(val song: MusicMetadata, val queueId: Long?, val ended: Boolean = false, val previousId: Long? = null, val playing: Boolean = true)
+internal data class AppPlays(
+    val song: MusicMetadata,
+    val queueId: Long?,
+    val ended: Boolean = false,
+    val previousId: Long? = null,
+    val playing: Boolean = true,
+    val session: Int? = null,
+    val ad: Boolean = false
+)
 
 /** A matching session and controls bound to its token, even when its app has other sessions. */
 internal data class PlaybackMatch(
@@ -1239,14 +1248,18 @@ internal class MediaSessionPlayback(
                 controller.takeIf { !it.playsAd() && (ended || (it.playbackState?.state ?: PlaybackState.STATE_NONE) !in NOT_PLAYING) }
                     // A video that doesn't say it's music is still what the app was asked to play: YouTube
                     // names "Thriller" by "Michael Jackson" with no album, as it does any video.
-                    ?.let { playing(it)?.metadata ?: it.named() }
-                    ?.let { song ->
-                        val id = controller.playbackState?.activeQueueItemId?.takeIf { it != MediaSession.QueueItem.UNKNOWN_ID.toLong() }
-                        val queue = queueOf(controller).orEmpty()
-                        val previous = queue.getOrNull(queue.indexOfFirst { it.queueId == id } - 1)?.queueId
-                        AppPlays(song, id, ended, previous, playing = !ended && controller.playbackState?.state == PlaybackState.STATE_PLAYING)
-                    }
+                    ?.let { appPlays(it, ended) }
             }
+    }
+
+    private fun appPlays(controller: MediaController, ended: Boolean): AppPlays? {
+        val playing = playing(controller)
+        val song = playing?.metadata ?: controller.named() ?: return null
+        val id = controller.playbackState?.activeQueueItemId?.takeIf { it != MediaSession.QueueItem.UNKNOWN_ID.toLong() }
+        val queue = queueOf(controller).orEmpty()
+        val previous = queue.getOrNull(queue.indexOfFirst { it.queueId == id } - 1)?.queueId
+        return AppPlays(song, id, ended, previous, playing = !ended && controller.playbackState?.state == PlaybackState.STATE_PLAYING,
+            session = playing?.session ?: sessionNumbers.of(controller.sessionToken), ad = playing?.ad == true)
     }
 
     override fun adUpdates(app: String): Flow<Boolean> = changes {
@@ -1409,7 +1422,8 @@ internal class MediaSessionPlayback(
             artworkUrl = artwork,
             url = uri?.takeIf(String::isNotBlank) ?: id?.takeIf { MusicLinks.parse(it) is LinkInput.Link },
             recordingId = RecordingKey.playing(controller.packageName, id, duration)
-        ), appleMusicId = null, offsetMs = clock?.positionMs, startedAtMs = clock?.atMs, app = controller.packageName, speed = clock?.speed ?: 1f, ad = follows?.ad == true)
+        ), appleMusicId = null, offsetMs = clock?.positionMs, startedAtMs = clock?.atMs, app = controller.packageName,
+            speed = clock?.speed ?: 1f, ad = follows?.ad == true, session = sessionNumbers.of(controller.sessionToken))
     }
 
     /**

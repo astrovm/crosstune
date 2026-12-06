@@ -4116,7 +4116,8 @@ class PlaybackTest {
         sounding()
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", album = "After Hours"))
-        assertEquals(Heard.Song(song.copy(album = "After Hours"), appleMusicId = null, offsetMs = 42_000, startedAtMs = PLAYED_AT, app = "com.spotify.music"), playback.nowPlaying())
+        assertEquals(Heard.Song(song.copy(album = "After Hours"), appleMusicId = null, offsetMs = 42_000, startedAtMs = PLAYED_AT,
+            app = "com.spotify.music", session = playback.matching(song).single().session), playback.nowPlaying())
     }
 
     @Test
@@ -6893,7 +6894,8 @@ class PlaybackTest {
             shadowOf(atEnd).setPlaybackState(PlaybackState.Builder().setState(state, position, 1f, PLAYED_AT).build())
             runBlocking { playback.plays(youTube).first() }?.ended
         }
-        assertEquals(AppPlays(MusicMetadata("Self Control", "Laura Branigan"), null, ended = true, playing = false), runBlocking { playback.plays(youTube).first() })
+        assertEquals(AppPlays(MusicMetadata("Self Control", "Laura Branigan"), null, ended = true, playing = false),
+            runBlocking { playback.plays(youTube).first() }?.copy(session = null))
         assertEquals(true, ended(PlaybackState.STATE_PAUSED, 244_000))
         // Short of it, paused it's still playing it, and stopped it plays nothing.
         assertEquals(false, ended(PlaybackState.STATE_PAUSED, 243_999))
@@ -6910,6 +6912,27 @@ class PlaybackTest {
         shadowOf(atEnd).setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "Self Control").putString(MediaMetadata.METADATA_KEY_ARTIST, "Laura Branigan").putLong(MediaMetadata.METADATA_KEY_DURATION, 246_000).build())
         shadowOf(atEnd).setPlaybackState(null)
         assertNull(runBlocking { playback.plays(youTube).first() })
+    }
+
+    @Test
+    fun theSessionThatNamedThePlayingSongIsStillIdentifiableAfterItPauses() {
+        allow()
+        sounding()
+        val appPackage = MusicService.YOUTUBE_MUSIC.packageName
+        val original = player(appPackage, "YouTube Music", song.title, song.artist)
+        shadowOf(sessions).addController(original)
+        val heard = checkNotNull(playback.nowPlaying())
+        val session = checkNotNull(heard.session)
+        val paused = PlaybackState.Builder().setState(PlaybackState.STATE_PAUSED, 42_000, 0f).build()
+        shadowOf(original).setPlaybackState(paused)
+        assertNull(playback.nowPlaying())
+        assertEquals(session, runBlocking { playback.plays(appPackage).first() }?.session)
+
+        shadowOf(sessions).clearControllers()
+        shadowOf(sessions).addController(player(appPackage, "YouTube Music", song.title, song.artist, state = PlaybackState.STATE_PAUSED))
+        val replacement = checkNotNull(runBlocking { playback.plays(appPackage).first() })
+        assertEquals(heard.metadata.title, replacement.song.title)
+        assertNotEquals(session, replacement.session)
     }
 
     @Test

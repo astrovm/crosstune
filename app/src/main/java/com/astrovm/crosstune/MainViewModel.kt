@@ -2283,7 +2283,7 @@ internal class MainViewModel(
     }
 
     /** What an app was seen doing with a song it was asked for: playing it as that song, or something it calls otherwise. */
-    private data class Seen(val following: Following?, val playing: Heard.Song?)
+    private data class Seen(val following: Following?, val playing: Heard.Song?, val canLearn: Boolean = true)
 
     /**
      * What [app] is seen, [withinMs], to do: to have [song], or, whatever the app names it, to have gone on to play
@@ -2297,7 +2297,7 @@ internal class MainViewModel(
             following != null && sameApp(app, following.appPackage, interception::isInstalled) ||
                 following == null && playing != null && startedAsked(playing, app, over, link)
         }
-        val (following, playing) = withTimeoutOrNull(withinMs) {
+        val held = withTimeoutOrNull(withinMs) {
             val both = combine(source.follow(song), source.nowPlayingUpdates(), ::Pair)
             // Played, then on it for a moment, paused or not: Spotify says an ad's playing state under the next song's name a
             // moment before it marks the ad, see [SONG_HELD_MS]. A pause the user makes then is still the song, but an ad
@@ -2305,27 +2305,47 @@ internal class MainViewModel(
             if (mustPlay) {
                 both.firstHeldSong(app?.let(source::plays) ?: flowOf(null), seen)
             } else {
-                both.first { (following, playing) -> seen(following, playing) }
+                both.first { (following, playing) -> seen(following, playing) }.let { (following, playing) -> Seen(following, playing) }
             }
         } ?: return null
         // Seen to go on to it from another song, that's what the app calls the song at that link. Not from nothing, as an
-        // app may show what it played last a moment first.
-        val wentOn = playing?.takeIf { following == null && over != null && !sameSong(it.metadata, over) }
+        // app may show what it played last a moment first. Nor a later song that replaced the first song in the hold.
+        val wentOn = held.playing?.takeIf { held.canLearn && held.following == null && over != null && !sameSong(it.metadata, over) }
         if (app != null && wentOn != null) playedAs[app to link] = wentOn.metadata
-        return Seen(following, playing)
+        return held
     }
 
     /**
      * The first of these [seen] to play and stay on for [SONG_HELD_MS], with no ad and no break, see [seenPlaying]; a song
      * named only the app's way also stays on while paused, as long as the app's session [plays] it, see [stillIn].
      */
-    private suspend fun Flow<Pair<Following?, Heard.Song?>>.firstHeldSong(plays: Flow<AppPlays?>, seen: (Following?, Heard.Song?) -> Boolean): Pair<Following?, Heard.Song?> =
-        stillIn(plays)
-            .firstHeld(SONG_HELD_MS, keeps = { seen(it.following, it.playing ?: it.still) && it.following?.ad != true }, starts = { it.following == null || it.following.clock.playing })
-            .let { it.following to it.playing }
+    private suspend fun Flow<Pair<Following?, Heard.Song?>>.firstHeldSong(plays: Flow<AppPlays?>, seen: (Following?, Heard.Song?) -> Boolean): Seen {
+        var first: Watched? = null
+        val held = stillIn(plays).firstHeld(
+            SONG_HELD_MS,
+            keeps = { seen(it.following, it.named) && it.following?.ad != true },
+            starts = { value ->
+                val playing = value.following?.clock?.playing ?: (value.playing != null)
+                if (playing && first == null) first = value
+                playing
+            },
+            same = ::sameHeldSong
+        )
+        return Seen(held.following, held.playing, canLearn = first?.let { sameHeldSong(it, held) } == true)
+    }
 
     /** The song an app was asked for, [following] by its own name, what [playing] plays, and the song it's [still] on. */
-    private data class Watched(val following: Following?, val playing: Heard.Song?, val still: Heard.Song?)
+    private data class Watched(val following: Following?, val playing: Heard.Song?, val still: Heard.Song?) {
+        val named: Heard.Song? get() = playing ?: still
+    }
+
+    private fun sameHeldSong(start: Watched, now: Watched): Boolean {
+        val followed = start.following
+        if (followed != null) return now.following?.let { it.appPackage == followed.appPackage && it.session == followed.session } == true
+        return now.following == null && start.playing?.let { old ->
+            now.named?.let { it.app == old.app && it.session == old.session && sameSong(it.metadata, old.metadata) }
+        } == true
+    }
 
     /**
      * Each of these, with the song last seen playing that the app's own session, as [plays] gives it, is still on. A song
@@ -2334,10 +2354,12 @@ internal class MainViewModel(
      */
     private fun Flow<Pair<Following?, Heard.Song?>>.stillIn(plays: Flow<AppPlays?>): Flow<Watched> =
         combine(this, plays, ::Pair).runningFold(null) { before: Watched?, (now, inApp) ->
-            val last = before?.let { it.playing ?: it.still }
-            val still = last?.takeIf { inApp?.takeUnless { it.ended }?.song?.let { song -> sameSong(song, it.metadata) } == true }
+            val still = before?.named?.takeIf { inApp?.keeps(it) == true }
             Watched(now.first, now.second, still)
         }.filterNotNull()
+
+    private fun AppPlays.keeps(named: Heard.Song): Boolean =
+        !ended && !ad && session != null && session == named.session && sameSong(song, named.metadata)
 
     /**
      * What each app was seen to go on to play for a link, by the name it gives it. Asked for that link again while still
