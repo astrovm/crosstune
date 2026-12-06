@@ -102,7 +102,12 @@ class CrosstuneWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(PILL, NARROW_LIST, LIST))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) =
-        provideFollowing(context, FOLLOWED, { Drawn(widgetSongs(context), widgetPalette(context)) }) { now ->
+        provideFollowing(context, FOLLOWED, {
+            // The color is read with Recent, before the covers download: read after them, a color that changed meanwhile
+            // would be drawn with Recent from before.
+            val palette = widgetPalette(context)
+            Drawn(widgetSongs(context), palette)
+        }) { now ->
             WidgetTheme(now.palette) { WidgetContent(now.songs) }
         }
 

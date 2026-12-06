@@ -39,6 +39,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.asCoroutineDispatcher
 import androidx.compose.ui.graphics.toArgb
@@ -297,6 +298,35 @@ class RecentWidgetTest {
         // Every drawing the launcher got on the way: none from before what changed.
         val drawn = drawings().drop(from).map(::shown)
         assertTrue("drawn from its first read, before what changed: $drawn", drawn.none { "Technologic" in it && "Robot Rock" !in it })
+    }
+
+    @Test
+    fun aDrawingNeverMixesAnOlderRecentWithANewerColor() {
+        // Each read downloads the cover again, as none can be kept. A drawn widget reads again when its color changes, and
+        // while it downloads, Recent and the color both change: it draws them both changed, or both as they were.
+        File(app.cacheDir, "artwork").run { deleteRecursively(); createNewFile() }
+        val holding = AtomicBoolean(false)
+        val asked = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        fake.handler = { request ->
+            if (holding.get()) {
+                asked.countDown()
+                answer.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            }
+            FakeSpotify.image(request, FakeSpotify.png())
+        }
+        saved("Technologic", "Daft Punk", COVER)
+        shows("drawn with Recent") { "Technologic" in it }
+        val from = drawings().size
+        holding.set(true)
+        picked(Palette.OCEAN)
+        until { asked.count == 0L }
+        saved("Robot Rock", "Daft Punk")
+        picked(Palette.FOREST)
+        answer.countDown()
+        shows("drawn with both changes") { "Robot Rock" in it && wears(it, Palette.FOREST) }
+        val drawn = drawings().drop(from).map(::shown)
+        assertTrue("drawn with the newer color and the older Recent: $drawn", drawn.none { wears(it, Palette.FOREST) && "Robot Rock" !in it })
     }
 
     @Test
