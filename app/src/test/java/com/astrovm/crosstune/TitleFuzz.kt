@@ -143,7 +143,8 @@ internal object TitleFuzz {
 
     /** A guest marker in wide letters, as a word of its own, with the wide dot after it. */
     private val wideMarker = Regex("""(?<![\p{L}\p{N}\p{M}])(?:[ｆＦ][ｅＥ][ａＡ][ｔＴ][ｕＵ][ｒＲ][ｉＩ][ｎＮ][ｇＧ]|[ｆＦ][ｅＥ][ａＡ][ｔＴ]|[ｆＦ][ｔＴ])(?![\p{L}\p{N}\p{M}])．?""")
-    private val guestAfter = Regex("""\s*(?:feat|ft|featuring)\b""", RegexOption.IGNORE_CASE)
+    // The baseline writes variants on Android and the test checks them on the JVM. Both must read the same markers.
+    private val guestAfter = phoneRegex("""\s*(?:feat|ft|featuring)\b""", RegexOption.IGNORE_CASE)
     private const val WIDE_OPENS = "（［"
     private const val WIDE_CLOSES = "）］"
 
