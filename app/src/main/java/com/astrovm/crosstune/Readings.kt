@@ -118,8 +118,9 @@ internal object Readings {
      * 29 to keep object commands before punctuation followed by another clause.
      * 30 to keep object commands across pauses and before spaces.
      * 31 to look up かわええ as かわいい, and read 頭がいてえ as 頭 が いてえ with UniDic.
+     * 32 to read full-width numbers as half-width ones and look up phrase-final いい after でも as the adjective.
      */
-    const val VERSION = 31
+    const val VERSION = 32
 
     /** The script [lines] are in: any kana is Japanese, as Japanese mixes kana with kanji, which Chinese never does. */
     fun scriptOf(lines: List<String>): Script? {
@@ -2487,7 +2488,11 @@ internal object Readings {
         // What read its kanji, or, for kana, what split it, which says how its particles read.
         val by = (word.filter { piece -> piece.surface.any(::isHan) }.ifEmpty { word }).map { it.reader }.distinct()
         // Letters the dictionary takes for marks, as Hangul in a Japanese line, are a word of marks: it looks itself up.
-        val base = (word.firstOrNull { it.kind != "記号" } ?: word.first()).base
+        val first = word.firstOrNull { it.kind != "記号" } ?: word.first()
+        // Keep what the number counts in the lookup: ２１人 and 21人 both ask for 21人, not 21.
+        val count = first.surface.length > 1 && first.base.all { it in '0'..'9' } &&
+            text.getOrNull(first.surface.length)?.let { isHan(it) || isKana(it) } == true
+        val base = if (count) first.base + text.drop(first.surface.length) else first.base
         // IPADIC says a few words in old kana alone as they're said today, きのふ as きのー: it names them so. Not an old
         // verb that ends in ひ, as that's a verb and 日 as well: ふるひ is 降る日 more than 振るひ.
         val ipadicSaid = word.singleOrNull()?.takeIf { it.reader == Reader.IPADIC && !(it.kind == "動詞" && it.surface.endsWith('ひ')) }?.said

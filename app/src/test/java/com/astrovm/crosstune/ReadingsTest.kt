@@ -3977,6 +3977,20 @@ class ReadingsTest {
     }
 
     @Test
+    fun aNumberAndItsCounterAreLookedUpTogether() {
+        fun check() {
+            for (written in listOf("21人", "２１人", "2１人")) {
+                val word = Readings.words("約${written}、参加する", Script.JAPANESE).single { it.text == written }
+                assertEquals(written, "21にん", word.reading)
+                assertEquals(written, "21nin", word.romanized)
+                assertEquals(written, "21人", word.lookup)
+            }
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
     fun iiAfterDemoEndingAPhraseIsTheAdjective() {
         fun lookup(line: String) = Readings.words(line, Script.JAPANESE).last { it.text == "いい" }.lookup
         fun check() {
