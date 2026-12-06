@@ -33,7 +33,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.PlaybackInfoBuilder
-import org.robolectric.shadows.ShadowMediaSessionManager
 
 /**
  * What a session update costs: the calls into Android's session service that reading it takes, with the followers of
@@ -63,7 +62,9 @@ class SessionReadsTest {
         CoverBitmap.before = Runnable { }
         CountedReads.beforeCallback = java.util.function.Consumer { }
         collecting.forEach(Job::cancel)
-        ShadowMediaSessionManager.reset()
+        playbacks.forEach(MediaSessionPlayback::close)
+        idle()
+        CountedReads.Sessions.reset()
         Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", "")
         NotificationManagerCompat.getEnabledListenerPackages(app)
     }
