@@ -5519,6 +5519,69 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongNamedOtherwisePausedInItsFirstSecondIsStillTheSongPlayStarted() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        val model = ytMusicModel(playback)
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        // The app plays the song under a name of its own, then half a second on it's paused, by the user or a call.
+        val named = MusicMetadata("抱かれにきた女", "浜田省吾")
+        playback.inApp(ytMusic).value = AppPlays(named, null)
+        playback.onThePhone = Heard.Song(named, null, app = ytMusic)
+        pass(500)
+        playback.inApp(ytMusic).value = AppPlays(named, null, playing = false)
+        playback.onThePhone = null
+        pass(1_000)
+        until("back as for a song that plays on") { playback.cameBack == 1 }
+        // And the player stays on it, paused as long as it is, past any wait for ads.
+        pass(MainViewModel.LOAD_SONG_MS + MainViewModel.ADS_MS)
+        assertNotNull(model.uiState.player)
+        assertEquals(1, playback.cameBack)
+    }
+
+    @Test
+    fun anAdPausedInItsFirstSecondIsntTheSongPlayStarted() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        val model = ytMusicModel(playback)
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        // Free YouTube Music plays its ad under the song's own name, and half a second on it's paused.
+        val asked = MusicMetadata("Dakare Ni Kita Onna", "Kingo Hamada")
+        playback.inApp(ytMusic).value = AppPlays(asked, null)
+        playback.onThePhone = Heard.Song(asked, null, app = ytMusic, ad = true)
+        pass(500)
+        playback.inApp(ytMusic).value = AppPlays(asked, null, playing = false)
+        playback.onThePhone = null
+        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        until("done playing it") { !model.uiState.playingResult }
+        // Busy with the ad, it's waited for, but never come back to.
+        assertEquals(0, playback.cameBack)
+        assertNotNull(model.uiState.player)
+        pass(MainViewModel.ADS_MS)
+        until("given up on it") { model.uiState.player == null }
+        assertEquals(0, playback.cameBack)
+    }
+
+    @Test
+    fun theSongBeforePausedInItsFirstSecondIsntTheSongPlayStarted() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        val model = ytMusicModel(playback)
+        val before = MusicMetadata("Old song", "Someone")
+        playback.onThePhone = Heard.Song(before, null, app = ytMusic)
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        // Asked for a link it doesn't go to, it plays on what it was on, and half a second on that's paused.
+        playback.inApp(ytMusic).value = AppPlays(before, null)
+        pass(500)
+        playback.inApp(ytMusic).value = AppPlays(before, null, playing = false)
+        playback.onThePhone = null
+        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        until("given up on it") { !model.uiState.playingResult }
+        assertNull(model.uiState.player)
+        assertEquals(0, playback.cameBack)
+    }
+
+    @Test
     fun anAppPausedOnAnotherSongIsntTakenAsGettingToIt() {
         val playback = FakePlayback().apply { access = true; startsInBackground = false }
         val model = ytMusicModel(playback)
