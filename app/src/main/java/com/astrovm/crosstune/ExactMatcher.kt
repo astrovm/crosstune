@@ -36,7 +36,6 @@ import java.io.InterruptedIOException
 import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -319,14 +318,12 @@ internal class ExactMatcher(
     /**
      * An album's explicit and clean editions go by one name, and TIDAL finds each apart, so each is remembered apart there.
      * Always said for a TIDAL album, even when the link doesn't say, so what was found before editions counted is looked for again.
-     * So are its kind of release and how many songs its page says it has, when it says, as an album and its single of one
-     * name are found apart, see [tidalCandidates]; but not how many it lists, as its list can fail to load or be cut, and
-     * one link is remembered alike each time. Elsewhere an album's edition isn't looked at, so it isn't remembered apart.
+     * So is its kind of release, when it says, as an album and its single of one name are found apart, see [tidalCandidates].
+     * Elsewhere an album's edition isn't looked at, so it isn't remembered apart.
      */
     private fun tidalAlbumEdition(target: String, metadata: MusicMetadata): List<String> =
         if (target == MusicService.TIDAL.name && metadata.type == ItemType.ALBUM) {
-            listOf("edition", metadata.explicit.toString(), metadata.upc.orEmpty()) +
-                listOfNotNull(metadata.releaseType?.let { "kind=$it" }, metadata.statedSongs?.let { "songs=$it" })
+            listOfNotNull("edition", metadata.explicit.toString(), metadata.upc.orEmpty(), metadata.releaseType?.let { "kind=$it" })
         } else {
             emptyList()
         }
@@ -782,30 +779,14 @@ internal class ExactMatcher(
 
     /**
      * Which of Deezer's [albums] by the name are looked up on TIDAL, the likeliest first: Deezer's order, but those of the
-     * link's kind first when it says it's a single or an EP; and those of an album's kind by how near their song count is
-     * to the one the link's page says, see [nearestAlbums], not to how many it lists, which can be cut; then the link's
-     * edition first among albums of one shape, when it says which, see [editionFirst]. Services name kinds apart, as Apple calls an EP without " - EP" in its name an album,
-     * so a link that says album doesn't move an album ahead of a single or an EP listed before it.
+     * link's kind first when it says it's a single or an EP; then the link's edition first among albums of one shape, when
+     * it says which, see [editionFirst]. Services count and name one release apart, as Apple says DAMN. has 15 songs where
+     * Deezer's has 14, and calls an EP without " - EP" in its name an album, so neither moves an album ahead.
      */
     private fun tidalCandidates(albums: List<JSONObject>, metadata: MusicMetadata): List<JSONObject> {
         val kind = metadata.releaseType?.takeUnless(::albumLike)
         val ofKind = if (kind == null) albums else albums.sortedBy { it.optString("record_type") != kind }
-        // Only what the link's page says, which its saved answer is kept by: one key, one order.
-        val songs = metadata.statedSongs
-        val nearest = if (songs == null) ofKind else nearestAlbums(ofKind, songs)
-        return editionFirst(nearest, metadata.explicit).take(TIDAL_CODES)
-    }
-
-    /**
-     * [albums] with each run of an album's kind between singles and EPs put by how near their song count is to [songs], so
-     * none moves past a single or an EP listed before it.
-     */
-    private fun nearestAlbums(albums: List<JSONObject>, songs: Int): List<JSONObject> {
-        // How many singles and EPs are listed before each: its run.
-        val run = albums.runningFold(0) { before, album -> if (albumLike(album.optString("record_type"))) before else before + 1 }
-        return albums.indices.sortedWith(
-            compareBy({ run[it] }, { if (albumLike(albums[it].optString("record_type"))) abs(albums[it].optInt("nb_tracks") - songs) else Int.MAX_VALUE })
-        ).map(albums::get)
+        return editionFirst(ofKind, metadata.explicit).take(TIDAL_CODES)
     }
 
     /**

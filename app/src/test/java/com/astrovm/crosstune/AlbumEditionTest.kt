@@ -306,15 +306,19 @@ class AlbumEditionTest {
     }
 
     @Test
-    fun anAlbumOfAsManySongsAsTheLinksIsLikeliestAndOtherwiseDeezersOrderStays() {
-        // Made up: Deezer's search with a 35-song deluxe DAMN. TIDAL lacks, a 14-song one TIDAL doesn't say the edition of,
-        // and a clean 35-song one. Not knowing how many songs the link's has, the 14-song one opens, in Deezer's order.
-        val songs = mapOf("1" to NOTHING_ON_TIDAL, "2" to tidalAlbums("""{"id":2}"""), "3" to tidalAlbums("""{"id":3,"explicit":false}"""), "4" to NOTHING_ON_TIDAL)
-        var search = deezerAlbums("""{"id":1,"nb_tracks":35}""", """{"id":2}""", """{"id":3,"nb_tracks":35,"explicit_lyrics":false}""")
+    fun aStatedSongCountDoesntMoveAnotherReleaseAheadOfDeezersOrder() {
+        // Services count one release apart: Apple says DAMN.'s clean edition (1440881047) has 15 songs and lists 14, where
+        // Deezer's has 14. Made up: Deezer lists the 14-song album, then a 15-song deluxe of the name, both on TIDAL.
+        eachOnTidal("""{"id":1}""", """{"id":2,"nb_tracks":15}""")
+        val apple = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM, statedSongs = 15, releaseType = "album")
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), runBlocking { ExactMatcher(fake.client(), "US").lookFor(MusicService.TIDAL, apple) })
+        // Made up: a 35-song deluxe TIDAL lacks, a 14-song one TIDAL doesn't say the edition of, and a clean 35-song one. A
+        // clean 35-song link opens the 14-song one, in Deezer's order, as the clean 35-song one has another shape.
+        val songs = mapOf("1" to NOTHING_ON_TIDAL, "2" to tidalAlbums("""{"id":2}"""), "3" to tidalAlbums("""{"id":3,"explicit":false}"""))
         fake.handler = { request ->
             val url = request.url
             FakeSpotify.html(request, when {
-                url.encodedPath == "/search/album" -> search
+                url.encodedPath == "/search/album" -> deezerAlbums("""{"id":1,"nb_tracks":35}""", """{"id":2}""", """{"id":3,"nb_tracks":35,"explicit_lyrics":false}""")
                 url.encodedPath.startsWith("/album/") -> """{"upc":"${url.encodedPath.removePrefix("/album/")}"}"""
                 else -> songs.getValue(checkNotNull(url.queryParameter("upc")))
             })
@@ -322,11 +326,7 @@ class AlbumEditionTest {
         val clean = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM, explicit = false)
         fun onTidal(album: MusicMetadata) = runBlocking { ExactMatcher(fake.client(), "US").lookFor(MusicService.TIDAL, album) }
         assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/2"), onTidal(clean))
-        // Knowing the link's has 35, a 35-song one is likeliest, and the clean one of them opens.
-        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/3"), onTidal(clean.copy(statedSongs = 35)))
-        // Knowing it has 14, the 14-song one is asked though Deezer lists it after three others.
-        search = deezerAlbums("""{"id":1,"nb_tracks":35}""", """{"id":4,"nb_tracks":35}""", """{"id":3,"nb_tracks":35,"explicit_lyrics":false}""", """{"id":2}""")
-        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/2"), onTidal(clean.copy(statedSongs = 14)))
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/2"), onTidal(clean.copy(statedSongs = 35)))
     }
 
     @Test
@@ -422,59 +422,40 @@ class AlbumEditionTest {
     }
 
     @Test
-    fun theSongCountIsWhatTheLinksPageSaysAndTheNearestOpens() {
-        // Made up: links that don't say their kind; Deezer lists a 14-song album of the name, then a 1-song one.
-        eachOnTidal("""{"id":1}""", """{"id":2,"nb_tracks":1}""")
-        val album = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM)
-        fun onTidal(album: MusicMetadata) = runBlocking { ExactMatcher(fake.client(), "US").lookFor(MusicService.TIDAL, album) }
-        val first = ExactMatcher.Match.Found("https://tidal.com/browse/album/1")
-        val second = ExactMatcher.Match.Found("https://tidal.com/browse/album/2")
-        // Saying none, Deezer's order stands, whatever it lists, as its list can be cut or fail to load.
-        assertEquals(first, onTidal(album))
-        assertEquals(first, onTidal(album.copy(tracks = listOf(MusicMetadata("DNA.", "Kendrick Lamar")), trackCount = 1)))
-        // The nearest to what its page says wins: 14 is 13 from 1, so 7 is nearer 1 and 8 nearer 14.
-        assertEquals(second, onTidal(album.copy(statedSongs = 1)))
-        assertEquals(second, onTidal(album.copy(statedSongs = 7)))
-        assertEquals(first, onTidal(album.copy(statedSongs = 8)))
-        assertEquals(first, onTidal(album.copy(statedSongs = 13)))
-        assertEquals(first, onTidal(album.copy(statedSongs = 14)))
-        assertEquals(first, onTidal(album.copy(statedSongs = 15)))
-    }
-
-    @Test
-    fun aCompilationIsOfAnAlbumsKindSoItsSongCountDecides() {
+    fun aCompilationIsOfAnAlbumsKindSoDeezersOrderDecides() {
         // Made up: a 14-song link Apple calls an album, as it has no compilations; Deezer lists a 14-song compilation of its
-        // name, then a 35-song album.
+        // name, then a 35-song album. Neither the link's kind nor its count moves the album ahead.
         eachOnTidal("""{"id":1,"record_type":"compile"}""", """{"id":2,"nb_tracks":35}""")
         val album = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM, statedSongs = 14, releaseType = "album")
         fun onTidal(album: MusicMetadata) = runBlocking { ExactMatcher(fake.client(), "US").lookFor(MusicService.TIDAL, album) }
         assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(album))
         assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(album.copy(releaseType = "compile")))
-        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/2"), onTidal(album.copy(statedSongs = 35)))
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(album.copy(statedSongs = 35)))
     }
 
     @Test
-    fun anAlbumOnTidalIsRememberedApartByItsKindOfReleaseAndSongCount() {
+    fun anAlbumOnTidalIsRememberedApartByItsKindOfRelease() {
         // Made up: links alike but for their kind of release or how many songs they have, as an Apple album and its single
         // of one name are. Deezer lists a 14-song album, a 35-song album and a 1-song single of the name.
         eachOnTidal("""{"id":1}""", """{"id":3,"nb_tracks":35}""", """{"id":2,"record_type":"single","nb_tracks":1}""")
         val matcher = ExactMatcher(fake.client(), "US", cache = LookupCache(folder.newFile(), Dispatchers.Unconfined))
         val album = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM, releaseType = "album")
         fun onTidal(album: MusicMetadata) = runBlocking { matcher.lookFor(MusicService.TIDAL, album) }
-        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(album.copy(statedSongs = 14)))
-        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/3"), onTidal(album.copy(statedSongs = 35)))
         assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/2"), onTidal(album.copy(statedSongs = 1, releaseType = "single")))
         assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(album.copy(statedSongs = 1)))
-        // How many songs it lists, which can fail to load, neither orders nor is remembered: listing 35 or none, it's one link.
+        // How many songs it says or lists orders nothing, so it isn't remembered: each is the album found first, not asked again.
+        val asked = fake.requestedUrls.size
         val songs = List(35) { MusicMetadata("Song $it", "Kendrick Lamar") }
-        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(album.copy(tracks = songs)))
-        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(album))
+        for (same in listOf(album, album.copy(statedSongs = 35), album.copy(tracks = songs))) {
+            assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(same))
+        }
+        assertEquals(asked, fake.requestedUrls.size)
     }
 
     @Test
     fun eachKindOfReleaseAgainstEachOther() {
         // Made up: Deezer lists a 12-song release of one kind, then a 5-song one of another, and the link has 5 songs. Only a
-        // single or an EP link moves its own kind ahead; between two of an album's kind, the song count decides.
+        // single or an EP link moves its own kind ahead; otherwise Deezer's order decides, whatever the song counts.
         val kinds = listOf("album", "compile", "single", "ep")
         val albumLike = setOf("album", "compile")
         for (first in kinds) for (second in kinds - first) for (link in kinds + listOf(null)) {
@@ -482,7 +463,6 @@ class AlbumEditionTest {
             val album = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM, statedSongs = 5, releaseType = link)
             val expected = when {
                 link == second && link !in albumLike -> 2
-                first in albumLike && second in albumLike -> 2
                 else -> 1
             }
             assertEquals("$first then $second for a link of kind $link", ExactMatcher.Match.Found("https://tidal.com/browse/album/$expected"),
@@ -577,9 +557,10 @@ class AlbumEditionTest {
     }
 
     @Test
-    fun aSpotifyAlbumIsOrderedByTheTotalItsPageSays() {
+    fun aSpotifyAlbumsStatedTotalIsReadAndDeezersOrderStands() {
         // DAMN.'s clean edition, its page as Spotify answered it on 2026-12-06, which says it has 14 songs in its own data;
-        // its embed page lists 1, as when it's cut. Made up: Deezer lists a 1-song release of the name, then a 14-song one.
+        // its embed page lists 1, as when it's cut. Made up: Deezer lists a 1-song release of the name, then a 14-song one: the
+        // first opens, as Deezer lists it first, whatever the count.
         val embed = page("spotify-embed-album-damn-clean.html")
         val list = Regex(""""trackList": ?\[(\{[^}]*\})[^\]]*\]""").find(embed)
         fake.handler = { request ->
@@ -597,7 +578,7 @@ class AlbumEditionTest {
         }
         val damn = metadata("https://open.spotify.com/album/$SPOTIFY_CLEAN_ID")
         assertEquals(listOf(1, 14), listOf(damn.tracks.size, damn.statedSongs))
-        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/2"), onTidal("https://open.spotify.com/album/$SPOTIFY_CLEAN_ID"))
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal("https://open.spotify.com/album/$SPOTIFY_CLEAN_ID"))
     }
 
     @Test
