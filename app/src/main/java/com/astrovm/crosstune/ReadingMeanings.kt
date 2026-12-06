@@ -10,13 +10,22 @@ import java.text.Normalizer
 internal object ReadingMeanings {
     private const val MEANINGS = "/com/astrovm/crosstune/jmdict-meanings.txt"
 
-    /** Each written form's readings, in hiragana, and their glosses. Read once, when a word first asks. */
-    private val table: Map<String, Map<String, List<String>>> by lazy {
-        checkNotNull(ReadingMeanings::class.java.getResourceAsStream(MEANINGS)).bufferedReader().useLines { lines ->
-            lines.filterNot { it.startsWith('#') }.map { it.split('\t') }
-                .groupBy({ it[0] }, { it[1] to it.drop(2) })
-                .mapValues { (_, readings) -> readings.toMap() }
-        }
+    /** The table's lines; a test gives its own, or watches what reads them. */
+    @Volatile
+    internal var lines: () -> List<String> = {
+        checkNotNull(ReadingMeanings::class.java.getResourceAsStream(MEANINGS)).bufferedReader().use { it.readLines() }
+    }
+
+    /** Each written form's readings, in hiragana, and their glosses, once read; null to read them again, or a test's own. */
+    @Volatile
+    internal var table: Map<String, Map<String, List<String>>>? = null
+
+    /** [table], read when a word first asks, which is never on the main thread: it's most of 100 ms the first time. */
+    private fun loaded(): Map<String, Map<String, List<String>>> = table ?: synchronized(this) {
+        table ?: lines().filterNot { it.startsWith('#') }.map { it.split('\t') }
+            .groupBy({ it[0] }, { it[1] to it.drop(2) })
+            .mapValues { (_, readings) -> readings.toMap() }
+            .also { table = it }
     }
 
     /**
@@ -28,6 +37,7 @@ internal object ReadingMeanings {
     fun of(word: Word): List<String>? {
         val shown = word.reading?.inHiragana(true) ?: return null
         val looked = if (word.text == word.lookup) shown else word.lookupKana
+        val table = loaded()
         return listOf(word.text to shown, word.lookup to looked).firstNotNullOfOrNull { (form, reading) ->
             val readings = table[form]
             if (readings == null || reading == null) null else matching(readings, reading)

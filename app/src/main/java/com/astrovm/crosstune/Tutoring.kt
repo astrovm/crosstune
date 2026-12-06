@@ -4,8 +4,10 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
@@ -68,7 +70,9 @@ internal class Tutoring(
      */
     private suspend fun meaningAsRead(translator: Translator, word: Word, language: String): WordMeaning? {
         val tongue = Locale.forLanguageTag(language).language
-        val glosses = ReadingMeanings.of(word)?.takeUnless { tongue == JAPANESE } ?: return null
+        // In Japanese the word is its own meaning, and a word with no reading has none to go by: neither reads the table.
+        if (tongue == JAPANESE || word.reading == null) return null
+        val glosses = withContext(Dispatchers.Default) { ReadingMeanings.of(word) } ?: return null
         val english = glosses.joinToString("; ")
         val translated = if (tongue == ENGLISH) listOf(null) else translator.translate(listOf(glosses.joinToString(", ")), language)
         val meaning = translated?.let { it.firstOrNull()?.let(ReadingMeanings::withoutRepeats) ?: english }
