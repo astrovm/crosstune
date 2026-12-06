@@ -170,6 +170,62 @@ class LyricsBarScrollTest {
         assertEquals(BarEnds(start = false, end = false), ends())
     }
 
+    /** Where the bar's tools show: the bar less its own inset at each end. */
+    private fun view(): DpRect = bar.getUnclippedBoundsInRoot().let { DpRect(it.left + INSET, it.top, it.right - INSET, it.bottom) }
+
+    /** [name], which the keyboard or the remote is on, is in view and clear of each fade showing. */
+    private fun assertClearOfTheFades(name: String) {
+        val tool = tool(name).getUnclippedBoundsInRoot()
+        val view = view()
+        val faded = ends()
+        val ltr = bar.fetchSemanticsNode().layoutInfo.layoutDirection == LayoutDirection.Ltr
+        // The fades at the left and at the right, as the language reads.
+        val left = if (ltr) faded.start else faded.end
+        val right = if (ltr) faded.end else faded.start
+        assertTrue("$name at ${tool.left}..${tool.right} is in the view ${view.left}..${view.right}", tool.left >= view.left - 0.5.dp && tool.right <= view.right + 0.5.dp)
+        if (left) assertTrue("$name at ${tool.left} is under the left fade, to ${view.left + FADE}", tool.left >= view.left + FADE - 0.5.dp)
+        if (right) assertTrue("$name at ${tool.right} is under the right fade, from ${view.right - FADE}", tool.right <= view.right - FADE + 0.5.dp)
+    }
+
+    /** Tab from tool to tool in an overflowing bar: each, once on it, is clear of the fades. */
+    private fun tabClearOfTheFades() {
+        show(following(), keys = true)
+        tool(followingTools.first()).requestFocus()
+        composeRule.waitForIdle()
+        var faded = 0
+        for (name in followingTools.drop(1)) {
+            composeRule.onRoot().performKeyInput { pressKey(Key.Tab) }
+            composeRule.waitForIdle()
+            tool(name).assertIsFocused()
+            assertClearOfTheFades(name)
+            if (ends().start || ends().end) faded++
+        }
+        assertTrue("the bar never overflowed", faded > 0)
+    }
+
+    @Test
+    fun aToolTheKeyboardComesToScrollsClearOfTheFades() = tabClearOfTheFades()
+
+    @Test
+    @Config(qualifiers = "ar-w200dp-h800dp", fontScale = 2f)
+    fun inArabicTooAToolTheKeyboardComesToScrollsClearOfTheFades() = tabClearOfTheFades()
+
+    /** A TV in a window too narrow for the bar, as a split screen gives: the remote walks it, each tool clear of the fades. */
+    @Test
+    @Config(qualifiers = "en-w240dp-h540dp")
+    fun onAnOverflowingTvBarEachToolTheRemoteComesToIsClearOfTheFades() {
+        show(following(phone = Phone.TV), keys = true)
+        tool(followingTools.first()).assertIsFocused()
+        assertEquals(BarEnds(start = false, end = true), ends())
+        for (name in followingTools.drop(1)) {
+            composeRule.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+            composeRule.waitForIdle()
+            tool(name).assertIsFocused()
+            assertClearOfTheFades(name)
+        }
+        assertEquals(BarEnds(start = true, end = false), ends())
+    }
+
     /**
      * At 240 dp the bar spreads its whole tools so the next one, the visuals', peeks out under the fade: its icon is drawn there,
      * fainter than a whole tool's.

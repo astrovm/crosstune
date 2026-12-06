@@ -27,4 +27,34 @@ class PeekingBarTest {
         assertEquals(0, peekGap(listOf(48, 48), 71))
         assertEquals(0, peekGap(listOf(48, 48), 72))
     }
+
+    private val clear = ClearOfFade(20f)
+
+    @Test
+    fun aToolClearOfBothFadesStaysPut() {
+        assertEquals(0f, clear.calculateScrollDistance(offset = 20f, size = 40f, containerSize = 100f))
+        assertEquals(0f, clear.calculateScrollDistance(offset = 40f, size = 40f, containerSize = 100f))
+    }
+
+    @Test
+    fun aToolUnderTheStartFadeScrollsBackClearOfIt() {
+        assertEquals(-1f, clear.calculateScrollDistance(offset = 19f, size = 40f, containerSize = 100f))
+    }
+
+    /** One just as wide as the room between the fades, under the start fade, scrolls back until it's clear of both. */
+    @Test
+    fun aToolJustAsWideAsTheRoomBetweenTheFadesScrollsClearOfThem() {
+        assertEquals(-10f, clear.calculateScrollDistance(offset = 10f, size = 70f, containerSize = 100f))
+    }
+
+    @Test
+    fun aToolUnderTheEndFadeScrollsOnClearOfIt() {
+        assertEquals(1f, clear.calculateScrollDistance(offset = 41f, size = 40f, containerSize = 100f))
+    }
+
+    /** A tool too wide to be clear of both fades at once stays where it is. */
+    @Test
+    fun aToolTooWideToClearBothFadesStaysPut() {
+        assertEquals(0f, clear.calculateScrollDistance(offset = 10f, size = 75f, containerSize = 100f))
+    }
 }
