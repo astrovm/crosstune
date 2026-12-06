@@ -61,12 +61,9 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
 
     fun add(entry: HistoryEntry): List<HistoryEntry> {
         // Only songs Spotify played may have its words taken off, as only its player says them: the song says which app
-        // played it, whichever way it got here. Opened again from Recent, one saved before that was kept stays unknown.
-        val saved = load()
-        val played = entry.metadata.playedBy.takeIf { entry.link.isPlayedSong }
-        val unknown = played == null && saved.any { it.link.url == entry.link.url && it.playedByUnknown }
-        val added = entry.copy(metadata = entry.metadata.copy(playedBy = played), playedByUnknown = unknown)
-        return save((listOf(added) + saved.filterNot { it.isSameAs(added) }).take(MAX_ENTRIES))
+        // played it, whichever way it got here. Opened again from Recent, its entry's marks come with it.
+        val added = entry.copy(metadata = entry.metadata.copy(playedBy = entry.metadata.playedBy.takeIf { entry.link.isPlayedSong }))
+        return save((listOf(added) + load().filterNot { it.isSameAs(added) }).take(MAX_ENTRIES))
     }
 
     /**

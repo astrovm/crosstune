@@ -3016,6 +3016,53 @@ class MainViewModelTest {
         assertEquals("Daft Punk", openedAgainThenWordsLearned(model))
     }
 
+    /**
+     * Recent with only [song], saved by its name, as it stores it: played by [playedBy], or before Crosstune kept which
+     * app played it when that's null.
+     */
+    private fun savedBeforeItsAppWasKept(song: MusicMetadata, playedBy: String? = null) {
+        val url = MusicLinks.recognizedSong(song).url
+        val entry = org.json.JSONObject().put("service", "RECOGNIZED_SONG").put("type", "TRACK").put("id", url).put("url", url)
+            .put("title", song.title).put("artist", song.artist).putOpt("playedBy", playedBy)
+        prefs().edit().putString(HistoryStore.KEY_HISTORY, org.json.JSONArray().put(entry).toString()).commit()
+    }
+
+    private fun learn(words: String) = RecommendedWords(prefs()).run {
+        seen(words, "Justice")
+        seen(words, "Kavinsky")
+    }
+
+    @Test
+    fun aSongWhoseWordsCameOffOpenedAgainLosesNoMoreOfItsArtist() {
+        savedBeforeItsAppWasKept(MusicMetadata("Moon", "A • Guest • Recommended for you"))
+        learn("Recommended for you")
+        val model = model()
+        assertEquals("A • Guest", model.uiState.history.single().metadata.artist)
+        // Opened again from Recent by its name, then "Guest" is learned too, and Crosstune starts again.
+        model.onUrlChange(model.uiState.history.single().link.url)
+        model.resolveTypedInput()
+        until("looked up again") { pass(1_000); model.uiState.result != null && !model.uiState.isLoading }
+        learn("Guest")
+        idle()
+        assertEquals("A • Guest", model.uiState.history.single().metadata.artist)
+        assertEquals("A • Guest", model().uiState.history.single().metadata.artist)
+    }
+
+    @Test
+    fun aSongShazamNamesAsAnOldEntryIsCalledIsntTakenForSpotifys() {
+        // Saved before Crosstune kept which app played it, so it may be Spotify's; Shazam then names a song by that name.
+        val heard = MusicMetadata("Moon", "Luna • Recommended for you")
+        savedBeforeItsAppWasKept(heard)
+        val model = model(listener = SongHearing { Heard.Song(heard, appleMusicId = null) })
+        model.listen()
+        until("heard") { pass(1_000); model.uiState.result == heard && !model.uiState.isLoading }
+        learn("Recommended for you")
+        idle()
+        // The words were Shazam's, so they stay; Recent has one entry for the song, as Shazam named it.
+        assertEquals(listOf("Luna • Recommended for you"), model.uiState.history.map { it.metadata.artist })
+        assertEquals(listOf("Luna • Recommended for you"), HistoryStore(prefs()).load().map { it.metadata.artist })
+    }
+
     @Test
     fun aPlayerWithAnAppSendsItsButtonsThere() {
         val playback = FakePlayback()
