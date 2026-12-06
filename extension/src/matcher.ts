@@ -260,18 +260,37 @@ async function findSongOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number
   return found === undefined ? undefined : `https://tidal.com/browse/track/${num(found["id"])}`;
 }
 
+/**
+ * The album by the link's own barcode, as a Deezer album's, which is the edition itself, with no search. Else by the
+ * barcode of the first of Deezer's albums by the name that TIDAL has, the link's edition first: an explicit and a clean
+ * edition go by one name, and Deezer lists DAMN.'s explicit one first, which opened for its clean link.
+ */
 async function findAlbumOnTidal(metadata: Metadata, apis: Apis): Promise<string | undefined> {
-  const named = (await apis.deezerSearch("album", searchQuery(metadata))).filter((result) =>
-    matches(metadata, str(result["title"]), str(obj(result["artist"])?.["name"])),
-  );
-  const found = await firstFound(named.slice(0, TIDAL_CODES), async (album) => {
-    const upc = str((await apis.deezer(`album/${num(album["id"])}`))?.["upc"]).trim();
-    if (upc === "") return undefined;
-    return mostPlayed(await apis.tidalAlbumsByUpc(upc)).find((item) =>
-      matches(metadata, str(item["title"]), objects(item["artists"]).map((artist) => str(artist["name"])).join(", ")),
+  let found = metadata.upc === undefined ? undefined : await firstFound([metadata.upc], (upc) => albumOnTidal(metadata, upc, apis));
+  if (found === undefined) {
+    const named = (await apis.deezerSearch("album", searchQuery(metadata))).filter((result) =>
+      matches(metadata, str(result["title"]), str(obj(result["artist"])?.["name"])),
     );
-  });
+    found = await firstFound(editionFirst(named, metadata.explicit).slice(0, TIDAL_CODES), async (album) => {
+      const upc = str((await apis.deezer(`album/${num(album["id"])}`))?.["upc"]).trim();
+      return upc === "" ? undefined : albumOnTidal(metadata, upc, apis);
+    });
+  }
   return found === undefined ? undefined : `https://tidal.com/browse/album/${num(found["id"])}`;
+}
+
+/** TIDAL's most played album under the barcode [upc] that's the album by its name and artist. */
+async function albumOnTidal(metadata: Metadata, upc: string, apis: Apis): Promise<Obj | undefined> {
+  return mostPlayed(await apis.tidalAlbumsByUpc(upc)).find((item) =>
+    matches(metadata, str(item["title"]), objects(item["artists"]).map((artist) => str(artist["name"])).join(", ")),
+  );
+}
+
+/** Deezer's [albums] of the link's edition first, when it says which, explicit or clean; else as Deezer lists them. */
+function editionFirst(albums: Obj[], explicit: boolean | undefined): Obj[] {
+  if (explicit === undefined) return albums;
+  // A stable sort, so each edition keeps Deezer's order.
+  return [...albums].sort((a, b) => Number(a["explicit_lyrics"] !== explicit) - Number(b["explicit_lyrics"] !== explicit));
 }
 
 /**

@@ -62,7 +62,20 @@ export function spotify(html: string, type: ItemType): Metadata | null {
         ? str(entity["subtitle"]).trim()
         : "";
   const lengthMs = num(entity["duration"]);
+  if (type === "album") {
+    const explicit = spotifyExplicit(list(entity["trackList"]));
+    return explicit === undefined ? { title, artist, type } : { title, artist, type, explicit };
+  }
   return type === "track" && lengthMs > 0 ? { title, artist, type, lengthMs } : { title, artist, type };
+}
+
+/**
+ * Whether an album on Spotify's embed page is its explicit edition, by its songs: Spotify calls the album itself not
+ * explicit even when it is, as DAMN.'s explicit edition, 13 of whose 14 songs it calls explicit. With no songs listed,
+ * it doesn't say.
+ */
+function spotifyExplicit(songs: unknown[]): boolean | undefined {
+  return songs.length === 0 ? undefined : songs.some((song) => obj(song)?.["isExplicit"] === true);
 }
 
 // Video titles often carry release noise such as "(Official Video)" or "[Lyrics]".
@@ -216,6 +229,9 @@ export function youtubeMusicPage(answer: unknown, type: ItemType): Metadata | nu
 }
 
 /** iTunes Lookup API result for a song, album or artist. */
+/** Apple's collectionExplicitness: the explicit edition, or a clean one, edited or never explicit. */
+const APPLE_EXPLICITNESS: Partial<Record<string, boolean>> = { explicit: true, cleaned: false, notExplicit: false };
+
 export function appleMusic(answer: unknown, type: ItemType): Metadata | null {
   const result = objects(obj(answer)?.["results"])[0];
   if (result === undefined) return null;
@@ -226,6 +242,8 @@ export function appleMusic(answer: unknown, type: ItemType): Metadata | null {
     found = { title: str(result["trackName"]), artist, type, ...(length > 0 ? { lengthMs: length } : {}) };
   } else if (type === "album") {
     found = { title: removeSuffix(removeSuffix(str(result["collectionName"]), " - Single"), " - EP"), artist, type };
+    const explicit = APPLE_EXPLICITNESS[str(result["collectionExplicitness"])];
+    if (explicit !== undefined) found.explicit = explicit;
   } else {
     found = { title: artist, artist: "", type };
   }
@@ -251,6 +269,12 @@ export function deezer(answer: unknown, type: ItemType): Metadata | null {
   const artist = type === "track" || type === "album" ? str(obj(json["artist"])?.["name"]) : "";
   const length = num(json["duration"]);
   if (title.trim() === "") return null;
+  if (type === "album") {
+    // An album says which edition it is, and its barcode, which finds that edition on TIDAL.
+    const explicit = json["explicit_lyrics"];
+    const upc = str(json["upc"]).trim();
+    return { title, artist, type, ...(typeof explicit === "boolean" ? { explicit } : {}), ...(upc === "" ? {} : { upc }) };
+  }
   return { title, artist, type, ...(type === "track" && length > 0 ? { lengthMs: length * 1000 } : {}) };
 }
 
