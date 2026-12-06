@@ -3,9 +3,9 @@ package com.astrovm.crosstune
 import java.text.Normalizer
 
 /**
- * What a Japanese word means read the way its line shows it, where its readings are different words: 印 read
+ * What a Japanese word means read the way its line shows it, where its common readings are different words: 印 read
  * しるし is a mark, read いん a seal. A translator given 印 alone picks one, whatever the line reads. Kept in
- * [MEANINGS], JMdict's first glosses in English for each reading: made by `scripts/readingsaudit`, see CONTRIBUTING.md.
+ * [MEANINGS], JMdict's English for each reading: made by `scripts/readingsaudit`, see CONTRIBUTING.md.
  */
 internal object ReadingMeanings {
     private const val MEANINGS = "/com/astrovm/crosstune/jmdict-meanings.txt"
@@ -20,27 +20,25 @@ internal object ReadingMeanings {
     }
 
     /**
-     * The English glosses of [word]'s [Word.lookup] as its reading says, or null when JMdict reads it one way, or
-     * the reading is none it knows. A sound voiced at the start, as in a compound, is the word unvoiced: 印 shown
-     * じるし, from 目印, is しるし. A word looked up by a part of it, 一 for 一日 as IPADIC splits it, is found as written.
+     * The English glosses of [word] read as shown, or null when the table doesn't have it so: the word as written read as
+     * shown, 一日 いちにち even where IPADIC looks it up as 一 read いち, or else its [Word.lookup] read as the dictionary
+     * gives that form, 来る くる for 来た. A sound voiced at the start, as in a compound, is the word unvoiced: 印 shown じるし, from
+     * 目印, is しるし. A long mark is the vowel it draws out, ジョーズ じょうず, where only one reading reads so.
      */
-    fun of(word: Word): List<String>? =
-        listOf(word.lookup to lookupReading(word), word.text to word.reading?.inHiragana(true)).firstNotNullOfOrNull { (form, reading) ->
+    fun of(word: Word): List<String>? {
+        val shown = word.reading?.inHiragana(true) ?: return null
+        val looked = if (word.text == word.lookup) shown else word.lookupKana
+        return listOf(word.text to shown, word.lookup to looked).firstNotNullOfOrNull { (form, reading) ->
             val readings = table[form]
-            if (readings == null || reading == null) null else readings[reading] ?: readings[unvoiced(reading)]
+            if (readings == null || reading == null) null else matching(readings, reading)
         }
-
-    /**
-     * How [word]'s [Word.lookup] reads, from how its text reads: 開いた read あいた is 開く read あく. Null for a
-     * word with no reading of its own, or one whose ending isn't the lookup's.
-     */
-    internal fun lookupReading(word: Word): String? {
-        val reading = word.reading?.inHiragana(true) ?: return null
-        val same = word.text.commonPrefixWith(word.lookup).length
-        val ending = word.text.substring(same).inHiragana(true)
-        if (!reading.endsWith(ending)) return null
-        return reading.dropLast(ending.length) + word.lookup.substring(same)
     }
+
+    /** The glosses of the one of [readings] that's [reading], or reads as it does with its first sound unvoiced, or drawn out. */
+    private fun matching(readings: Map<String, List<String>>, reading: String): List<String>? =
+        listOf(reading, unvoiced(reading)).firstNotNullOfOrNull { said ->
+            readings[said] ?: readings.filterKeys { drawnOut(it) == drawnOut(said) }.values.singleOrNull()
+        }
 
     /**
      * A translation of glosses asked together, "skillful, skilled", with a gloss said twice once: Google gives
@@ -56,4 +54,19 @@ internal object ReadingMeanings {
 
     /** [reading] with its first kana unvoiced, じるし as しるし, ぱ as は. */
     private fun unvoiced(reading: String): String = Normalizer.normalize(reading.take(1), Normalizer.Form.NFD).take(1) + reading.drop(1)
+
+    /** [reading] with each vowel that draws out the one before it written as a long mark: じょうず as じょーず, ねえ as ねー. */
+    internal fun drawnOut(reading: String): String = reading.mapIndexed { at, kana ->
+        val before = reading.getOrNull(at - 1)?.let { previous -> VOWEL_ROWS.entries.firstOrNull { previous in it.value }?.key }
+        if (before != null && kana in DRAWN_BY.getValue(before)) 'ー' else kana
+    }.joinToString("")
+
+    /** The kana of each vowel's row, small ones too. */
+    private val VOWEL_ROWS = mapOf(
+        'あ' to "あかがさざただなはばぱまやゃらわぁ", 'い' to "いきぎしじちぢにひびぴみりぃ", 'う' to "うくぐすずつづぬふぶぷむゆゅるぅ",
+        'え' to "えけげせぜてでねへべぺめれぇ", 'お' to "おこごそぞとどのほぼぽもよょろをぉ"
+    )
+
+    /** What draws out each vowel: おう and おお, えい and ええ. */
+    private val DRAWN_BY = mapOf('あ' to "あ", 'い' to "い", 'う' to "う", 'え' to "いえ", 'お' to "うお")
 }

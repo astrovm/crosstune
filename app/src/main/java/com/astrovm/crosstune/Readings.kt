@@ -73,7 +73,12 @@ internal data class Word(
     val typed: String? = romanized,
     val by: List<Reader> = emptyList(),
     /** How it's spelled today, when it's written in old kana, 思い出 for 思ひ出; the lyric keeps what it says. */
-    val modern: String? = null
+    val modern: String? = null,
+    /**
+     * How [lookup] reads, in hiragana, as the dictionary that read the word gives it: 来る くる for 来た read きた. Null
+     * when it doesn't say, or the word's reading was put right after it was read.
+     */
+    val lookupKana: String? = null
 )
 
 /**
@@ -638,7 +643,8 @@ internal object Readings {
             end,
             unread = reading == null,
             reader = if (token is SmallKanaTokenizer.JmdictToken || bridge?.jmdict == true) Reader.JMDICT else Reader.IPADIC,
-            startsCopula = startsCopula(token.partOfSpeechLevel1, token.conjugationType, token.surface)
+            startsCopula = startsCopula(token.partOfSpeechLevel1, token.conjugationType, token.surface),
+            conjugation = token.conjugationType.orEmpty()
         )
     }
 
@@ -962,7 +968,8 @@ internal object Readings {
             token.position + token.surface.length,
             unread = said == null,
             reader = Reader.UNIDIC,
-            startsCopula = startsCopula(token.partOfSpeechLevel1, token.conjugationType, token.surface)
+            startsCopula = startsCopula(token.partOfSpeechLevel1, token.conjugationType, token.surface),
+            baseKana = token.lemmaReadingForm.takeIf { it != "*" && said != null }?.let(::hiragana)
         )
     }
 
@@ -1221,7 +1228,11 @@ internal object Readings {
         val reader: Reader = Reader.IPADIC,
         /** How it is spelled today, when it is in old kana and [Furigana.byRule] says it. */
         val today: String? = null,
-        val startsCopula: Boolean = false
+        val startsCopula: Boolean = false,
+        /** How the dictionary conjugates it, 五段・カ行イ音便, to find how its [base] reads. */
+        val conjugation: String = "",
+        /** How its [base] reads, in hiragana, where the dictionary says, as UniDic does. */
+        val baseKana: String? = null
     ) {
         /** Kanji the dictionary can't read. */
         val unknown get() = unread && surface.any(::isHan)
@@ -2453,7 +2464,7 @@ internal object Readings {
             val lookup = if (inLine) read.lastOrNull { it.first <= starts[i] }?.second ?: word.lookup else word.lookup
             // ゐたんだ is from 居る. On its own, the modern いたんだ is read as the past of 痛む.
             val base = if (word.text == "ゐたんだ" && lookup == "いたむ") "いる" else lookup
-            word.copy(lookup = base).takeIf { word.text.any(Char::isLetter) }
+            word.copy(lookup = base, lookupKana = word.lookupKana.takeIf { base == word.lookup }).takeIf { word.text.any(Char::isLetter) }
         }
     }
 
@@ -2467,13 +2478,25 @@ internal object Readings {
         // What read its kanji, or, for kana, what split it, which says how its particles read.
         val by = (word.filter { piece -> piece.surface.any(::isHan) }.ifEmpty { word }).map { it.reader }.distinct()
         // Letters the dictionary takes for marks, as Hangul in a Japanese line, are a word of marks: it looks itself up.
-        val base = (word.firstOrNull { it.kind != "記号" } ?: word.first()).base
+        val head = word.firstOrNull { it.kind != "記号" } ?: word.first()
+        val base = head.base
         // IPADIC says a few words in old kana alone as they're said today, きのふ as きのー: it names them so. Not an old
         // verb that ends in ひ, as that's a verb and 日 as well: ふるひ is 降る日 more than 振るひ.
         val ipadicSaid = word.singleOrNull()?.takeIf { it.reader == Reader.IPADIC && !(it.kind == "動詞" && it.surface.endsWith('ひ')) }?.said
         val ruled = word.joinToString("") { it.today ?: it.surface }.trim { !it.isLetterOrDigit() }.takeIf { it != text }
         val modern = (if (inWordWrittenToday(text, line, place, sameSpan = true)) null else spelledToday(text, kana, said, ipadicSaid)) ?: ruled
-        return Word(text, kana.takeIf { it != text }, romaji(said), lookup = base, typed = romaji(typed, typed = true), by = by, modern = modern)
+        return Word(text, kana.takeIf { it != text }, romaji(said), lookup = base, typed = romaji(typed, typed = true), by = by, modern = modern,
+            lookupKana = baseKana(head))
+    }
+
+    /**
+     * How [piece]'s dictionary form reads: UniDic's own lemma reading; for IPADIC, the piece as read when it's written so,
+     * or else the reading IPADIC lists for its dictionary form conjugated the same way, 来る くる for 来 read き.
+     */
+    private fun baseKana(piece: Piece): String? = piece.baseKana ?: when {
+        piece.reader == Reader.UNIDIC -> null
+        piece.surface == piece.base -> piece.kana
+        else -> tokenizer.dictionaryReading(piece.base, piece.kind, piece.conjugation, piece.kana)
     }
 
     /**
@@ -2567,7 +2590,10 @@ internal object Readings {
         }
         if (by.isEmpty()) return null
         val read = hiragana(kana.toString())
-        return word.copy(reading = read, romanized = romaji(longVowels(read)), typed = romaji(read, typed = true), by = by.distinct())
+        return word.copy(
+            reading = read, romanized = romaji(longVowels(read)), typed = romaji(read, typed = true), by = by.distinct(),
+            lookupKana = word.lookupKana.takeIf { read == word.reading }
+        )
     }
 
     /** The words between [line]'s spaces and marks, or, in Chinese, between its words. */
