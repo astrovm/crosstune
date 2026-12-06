@@ -331,23 +331,29 @@ private const val MOMENT_MS_A_WORD = 150L
 
 /**
  * NetEase's word-by-word lines with the letters it lost put back from [lrc], its lyrics timed a line at a time.
- * Match by the words beside each spelling, as the line breaks can differ. Without that context, use an accented
- * spelling only if the song never uses another possible spelling. Lyrics that kept an accent stay as they are.
+ * Match a line by the words it shares, or use the words beside each spelling when the line breaks differ.
+ * Without that context, use an accented spelling only if the song never uses another possible spelling.
  */
 private fun List<LyricLine>.withLettersOf(lrc: List<String>): List<LyricLine> {
     if (any { line -> line.text.any { isLostLetter(it) || isMark(it) } }) return this
-    val sung = lrc.flatMap { line -> spelled.matchesIn(Normalizer.normalize(line, Normalizer.Form.NFC)).map { it.value.lowercase() }.toList() }
+    val matches = spellingWords { spelled.matchesIn(it.text) } ?: return this
+    val lrcWords = lrc.spellingWords { line ->
+        spelled.matchesIn(Normalizer.normalize(line, Normalizer.Form.NFC)).map { it.value.lowercase() }
+    } ?: return this
+    val sung = lrcWords.flatten()
     val forms = sung.distinct().associateWith(::netEaseSpellings)
     val accented = forms.flatMap { (word, variants) -> variants.filter { it != word }.map { it to word } }.groupBy({ it.first }, { it.second })
     if (accented.isEmpty()) return this
     val places = NetEaseSpellingPlaces(sung, forms, accented)
-    val matches = map { spelled.matchesIn(it.text).toList() }
-    val words = matches.flatten().map { it.value.lowercase() }
+    val distinctLines = lrcWords.distinct()
+    val byLine = matches.map { line -> line.map { it.value.lowercase() } }
+    val words = byLine.flatten()
     var at = 0
     return mapIndexed { index, line ->
+        val paired = places.pair(byLine[index], distinctLines)
         val repairs = buildMap {
-            for (match in matches[index]) {
-                val spelling = places.accentAt(words, at++)
+            for ((inLine, match) in matches[index].withIndex()) {
+                val spelling = places.accentAt(words, at++, paired?.spellingAt(inLine))
                 if (spelling != null) put(match.range, spelling.inCaseOf(match.value))
             }
         }
@@ -355,9 +361,39 @@ private fun List<LyricLine>.withLettersOf(lrc: List<String>): List<LyricLine> {
     }
 }
 
+/** A song usually has a few hundred words. Above 2,048 in either copy, keep the timed words and skip the spelling index. */
+private const val MAX_NETEASE_SPELLING_WORDS = 2_048
+private const val MIN_NETEASE_PAIRED_WORDS = 3
+
+private fun <T, W> List<T>.spellingWords(wordsIn: (T) -> Sequence<W>): List<List<W>>? {
+    var left = MAX_NETEASE_SPELLING_WORDS
+    return map { line ->
+        val words = wordsIn(line).take(left + 1).toList()
+        left -= words.size
+        if (left < 0) return null
+        words
+    }
+}
+
 /** As [word] was written, with the accented letters left out, or with only their plain forms left. */
 private fun netEaseSpellings(word: String): Set<String> =
     if (word.any(::isLostLetter)) setOf(word, word.filterNot(::isLostLetter), withoutMarks(word).filterNot(::isLostLetter)) else setOf(word)
+
+/** A line in the other copy, with at most one word skipped or different. */
+private data class NetEaseLinePair(val line: List<String>, val gap: Int, val shift: Int) {
+    fun spellingAt(at: Int): String? = when {
+        at < gap -> line[at]
+        shift <= 0 && at == gap -> null
+        else -> line[at + shift]
+    }
+}
+
+/** Where the longer line has an extra word, only if it could not also be the word just before it. */
+private fun oneExtraWord(shorter: Int, shares: (Int, Int) -> Boolean): Int? {
+    val gap = (0 until shorter).firstOrNull { !shares(it, it) } ?: shorter
+    if ((gap until shorter).any { !shares(it, it + 1) }) return null
+    return gap.takeUnless { gap > 0 && shares(gap - 1, gap) }
+}
 
 private enum class SpellingPlace(private val first: Int, private val second: Int) {
     BETWEEN(-1, 1), AFTER(-2, -1), BEFORE(1, 2);
@@ -369,7 +405,7 @@ private enum class SpellingPlace(private val first: Int, private val second: Int
     }
 }
 
-private data class SpellingContext(val place: SpellingPlace, val first: String, val second: String)
+private data class SpellingContext(val place: SpellingPlace, val first: String, val plain: String, val second: String)
 
 /** Pair stretches of three sung words, even across a line break. Two shared words tell where to look for the third. */
 private class NetEaseSpellingPlaces(
@@ -383,10 +419,18 @@ private class NetEaseSpellingPlaces(
 
     private fun MutableMap<SpellingContext, MutableSet<String>>.addPlaces(sung: List<String>, place: SpellingPlace) {
         for ((at, word) in sung.withIndex()) {
+            val possible = forms.getValue(word).filter { it in accented }
+            if (possible.isEmpty()) continue
             val (first, second) = place.neighbors(sung, at) ?: continue
-            for (one in forms.getValue(first)) for (two in forms.getValue(second)) {
-                getOrPut(SpellingContext(place, one, two), ::mutableSetOf).remember(word)
-            }
+            for (plain in possible) rememberAt(place, first, second, plain, word)
+        }
+    }
+
+    private fun MutableMap<SpellingContext, MutableSet<String>>.rememberAt(
+        place: SpellingPlace, first: String, second: String, plain: String, word: String
+    ) {
+        for (one in forms.getValue(first)) for (two in forms.getValue(second)) {
+            getOrPut(SpellingContext(place, one, plain, two), ::mutableSetOf).remember(word)
         }
     }
 
@@ -395,9 +439,49 @@ private class NetEaseSpellingPlaces(
         if (size < 2) add(word)
     }
 
-    fun accentAt(words: List<String>, at: Int): String? {
+    /** Use a whole line with at least three shared words. A tie is not enough to place a spelling. */
+    fun pair(words: List<String>, lrc: List<List<String>>): NetEaseLinePair? {
+        if (words.size < MIN_NETEASE_PAIRED_WORDS) return null
+        var best: NetEaseLinePair? = null
+        var shared = 0
+        for (line in lrc) {
+            if (line.size < MIN_NETEASE_PAIRED_WORDS) continue
+            val paired = pairWith(words, line) ?: continue
+            // All words on both lines is stronger than one line missing a word.
+            val score = when {
+                paired.shift != 0 -> minOf(words.size, line.size)
+                paired.gap == words.size -> words.size + 1
+                else -> words.size - 1
+            }
+            if (score == shared) best = null
+            if (score > shared) {
+                best = paired
+                shared = score
+            }
+        }
+        return best
+    }
+
+    private fun pairWith(words: List<String>, line: List<String>): NetEaseLinePair? {
+        fun shares(yrc: Int, lrc: Int) = words[yrc] in forms.getValue(line[lrc])
+        return when (line.size - words.size) {
+            0 -> sameLengthPair(line) { shares(it, it) }
+            1 -> oneExtraWord(words.size, ::shares)?.let { NetEaseLinePair(line, it, 1) }
+            -1 -> oneExtraWord(line.size) { shorter, longer -> shares(longer, shorter) }?.let { NetEaseLinePair(line, it, -1) }
+            else -> null
+        }
+    }
+
+    private fun sameLengthPair(line: List<String>, shares: (Int) -> Boolean): NetEaseLinePair? {
+        val gap = line.indices.firstOrNull { !shares(it) } ?: line.size
+        if (gap < line.size && (line.size == MIN_NETEASE_PAIRED_WORDS || (gap + 1 until line.size).any { !shares(it) })) return null
+        return NetEaseLinePair(line, gap, 0)
+    }
+
+    fun accentAt(words: List<String>, at: Int, paired: String?): String? {
         val plain = words[at]
         val candidates = accented[plain] ?: return null
+        if (paired != null) return paired.takeIf { it in candidates }
         val nearby = spellingsAt(words, at)
         return if (nearby.isEmpty()) candidates.singleOrNull()?.takeUnless { plain in forms }
         else nearby.singleOrNull()?.takeIf { it in candidates }
@@ -406,7 +490,7 @@ private class NetEaseSpellingPlaces(
     private fun spellingsAt(words: List<String>, at: Int): Set<String> {
         fun beside(place: SpellingPlace): Set<String> {
             val (first, second) = place.neighbors(words, at) ?: return emptySet()
-            return spellings[SpellingContext(place, first, second)].orEmpty()
+            return spellings[SpellingContext(place, first, words[at], second)].orEmpty()
         }
         // Two sides place the word more precisely. Otherwise either side can place it, if they do not disagree.
         return beside(SpellingPlace.BETWEEN).ifEmpty { beside(SpellingPlace.AFTER) + beside(SpellingPlace.BEFORE) }
@@ -2146,32 +2230,25 @@ internal class LyricsFinder(
          * Korean songs found in Latin letters; 12 for Korean words NetEase keeps garbled; 13 for commas it keeps as apostrophes, and the notes it opens with for a moment;
          * 14 for untimed words kept before the other title names were checked for timings; 15 for lines timed late and rushed; 16 for spaces and name capitals in saved words;
          * 17 for a song's words kept for an instrumental recording of it; 18 to check alternate NetEase artist credits again; 20 for the
-         * letters NetEase's word-by-word words lose, such as í (report 190); 22 for which words had those letters.
+         * letters NetEase's word-by-word words lose, such as í (report 190).
          */
-        const val CACHE_VERSION = 22
-        // These albums have their own cache versions, as their words are also checked against the album's title tag.
-        private const val INSTRUMENTAL_ALBUM_CACHE_VERSION = 23
+        const val CACHE_VERSION = 20
+        // Look again for albums of instrumentals whose saved words predate the title tag check; 21 as 20 is for other songs.
+        private const val INSTRUMENTAL_ALBUM_CACHE_VERSION = 21
         fun cacheVersion(song: MusicMetadata) = if (song.instrumentalAlbum == null) CACHE_VERSION else INSTRUMENTAL_ALBUM_CACHE_VERSION
 
         private const val BEFORE_NETEASE_ARTIST_CHECK = 17
         private const val BEFORE_NETEASE_LETTERS = 18
         private const val BEFORE_NETEASE_LETTERS_ON_INSTRUMENTAL_ALBUMS = 19
-        private const val BEFORE_NETEASE_SPELLING_PLACES = 20
-        private const val BEFORE_NETEASE_SPELLING_PLACES_ON_INSTRUMENTAL_ALBUMS = 21
 
         /** Every version words are kept under that's still shown, offline, the newest first. */
         private val keptVersions = listOf(
-            INSTRUMENTAL_ALBUM_CACHE_VERSION, CACHE_VERSION,
-            BEFORE_NETEASE_SPELLING_PLACES_ON_INSTRUMENTAL_ALBUMS, BEFORE_NETEASE_SPELLING_PLACES,
-            BEFORE_NETEASE_LETTERS_ON_INSTRUMENTAL_ALBUMS, BEFORE_NETEASE_LETTERS, BEFORE_NETEASE_ARTIST_CHECK, 16, 15
+            INSTRUMENTAL_ALBUM_CACHE_VERSION, CACHE_VERSION, BEFORE_NETEASE_LETTERS_ON_INSTRUMENTAL_ALBUMS, BEFORE_NETEASE_LETTERS, BEFORE_NETEASE_ARTIST_CHECK, 16, 15
         )
 
         /** The versions [song]'s words may be kept under from before, the newest first: NetEase's are checked again, others still do. */
-        private fun keptBefore(song: MusicMetadata) = if (song.instrumentalAlbum == null) {
-            listOf(BEFORE_NETEASE_SPELLING_PLACES, BEFORE_NETEASE_LETTERS, BEFORE_NETEASE_ARTIST_CHECK)
-        } else {
-            listOf(BEFORE_NETEASE_SPELLING_PLACES_ON_INSTRUMENTAL_ALBUMS, BEFORE_NETEASE_LETTERS_ON_INSTRUMENTAL_ALBUMS, BEFORE_NETEASE_ARTIST_CHECK)
-        }
+        private fun keptBefore(song: MusicMetadata) =
+            listOf(if (song.instrumentalAlbum == null) BEFORE_NETEASE_LETTERS else BEFORE_NETEASE_LETTERS_ON_INSTRUMENTAL_ALBUMS, BEFORE_NETEASE_ARTIST_CHECK)
         /** The lyrics cache when the app first kept sung readings. Older sheets can't have a matching answer. */
         private const val FIRST_SUNG_LYRICS_CACHE = 6
 

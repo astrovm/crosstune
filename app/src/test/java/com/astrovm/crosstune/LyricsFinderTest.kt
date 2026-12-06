@@ -1826,13 +1826,90 @@ class LyricsFinderTest {
     }
 
     @Test
-    fun netEaseKeepsItsWordWhenLinesWithTheSameNeighborsDisagree() {
-        // One line supplies the only accented spelling in the song, but the other fits just as well.
+    fun netEaseIgnoresUnrelatedWordsWithTheSameNeighbors() {
+        // The unrelated words come first. Neither belongs in the two-spelling limit for "cote".
         netEaseSpellingLines(
-            "[00:10.00]Je garde le côté ce soir\n[00:14.00]Je garde le code ce soir\n[00:18.00]Je garde le coffre ce soir",
+            "[00:10.00]Je garde le code ce soir\n[00:14.00]Je garde le coffre ce soir\n[00:18.00]Tu regardes le côté ce matin",
             "Je garde le cote ce soir"
         )
-        assertEquals("Je garde le cote ce soir", words(song))
+        assertEquals("Je garde le côté ce soir", words(song))
+        // The nearby spelling wins even when the song also sings another possible spelling.
+        netEaseSpellingLines(
+            "[00:10.00]Mets le code en haut\n[00:14.00]Mets le coffre en bas\n[00:18.00]Mets le côté en biais\n[00:22.00]Il est coté",
+            "Mets le cote en place donc"
+        )
+        assertEquals("Mets le côté en place donc", words(song))
+    }
+
+    @Test
+    fun netEaseRepairsAnAccentEvenWhenOtherLinesShareItsNeighbors() {
+        netEaseSpellingLines("[00:10.00]Ven aquí conmigo\n[00:14.00]Ven ya conmigo", "Ven aqui conmigo", "Ven ya conmigo")
+        assertEquals("Ven aquí conmigo\nVen ya conmigo", words(song))
+        netEaseSpellingLines("[00:10.00]Sí señor yo voy\n[00:14.00]Si vienes yo voy", "Si senor yo voy", "Si vienes yo voy")
+        assertEquals("Sí señor yo voy\nSi vienes yo voy", words(song))
+    }
+
+    @Test
+    fun netEaseKeepsItsWordWhenPossibleSpellingsShareItsNeighbors() {
+        netEaseSpellingLines("[00:10.00]Digo que sí voy\n[00:14.00]Digo que si voy", "Repito que si voy")
+        assertEquals("Repito que si voy", words(song))
+        netEaseSpellingLines("[00:10.00]Digo que sí voy\n[00:14.00]Digo que si voy", "Digo que si voy")
+        assertEquals("Digo que si voy", words(song))
+    }
+
+    @Test
+    fun netEaseUsesThePairedLineEvenWhenOneWordIsMissing() {
+        netEaseSpellingLines("[00:10.00]Que sí voy\n[00:14.00]Dime que si no voy", "Que si voy", "Dime que si voy")
+        assertEquals("Que sí voy\nDime que si voy", words(song))
+        // Keep the spelling at the place it is sung, even after the missing word and with different line times.
+        netEaseSpellingLines("[00:10.00]Te digo ahora sí voy\n[00:14.00]Si vienes", "Te digo si voy")
+        assertEquals("Te digo sí voy", words(song))
+        netEaseSpellingLines("[00:10.00]Dime que sí voy ahora\n[00:14.00]Canta que si voy", "Dime que si voy")
+        assertEquals("Dime que sí voy", words(song))
+    }
+
+    @Test
+    fun netEaseUsesThePairedLineWhenOnlyTheTimedCopyHasAnExtraWord() {
+        netEaseSpellingLines(
+            "[00:10.00]Seguro canta que sí voy hoy\n[00:14.00]Dime si voy",
+            "Seguro canta que si voy hoy", "Dime que si voy"
+        )
+        assertEquals("Seguro canta que sí voy hoy\nDime que si voy", words(song))
+    }
+
+    @Test
+    fun netEaseDoesNotPairALineWhenItCannotPlaceTheMissingWord() {
+        netEaseSpellingLines("[00:10.00]Digo que sí si voy ahora", "Digo que si voy ahora")
+        assertEquals("Digo que si voy ahora", words(song))
+    }
+
+    @Test
+    fun netEasePairsTheLineWhenAWordNextToTheAccentDiffers() {
+        netEaseSpellingLines("[00:10.00]Seguro canta que sí voy hoy\n[00:14.00]Dime que si salgo", "Dime que si voy")
+        assertEquals("Dime que si voy", words(song))
+    }
+
+    @Test
+    fun netEasePrefersAWholeLineToOneWithAnExtraWord() {
+        netEaseSpellingLines(
+            "[00:10.00]Dime que si no voy ahora\n[00:14.00]Dime que sí voy ahora\n[00:18.00]Dice que si voy ahora",
+            "Dime que si voy ahora"
+        )
+        assertEquals("Dime que sí voy ahora", words(song))
+    }
+
+    @Test
+    fun netEaseLeavesTheTimedWordsAloneIfEitherCopyHasTooManyWords() {
+        val fill = "la ".repeat(2_046)
+        val timed = "[10000,3000](10000,600,0)Ven (10600,600,0)aqui"
+        netEaseLostAccents(timed, "[00:10.00] ${fill}Ven aquí")
+        assertEquals("Ven aquí", words(song))
+        netEaseLostAccents(timed, "[00:10.00] ${fill}Ven aquí hoy")
+        assertEquals("Ven aqui", words(song))
+
+        // These words are in one stamped piece, so the limit counts words, not stamps.
+        netEaseLostAccents("[10000,3000](10000,600,0)${fill}Ven aqui hoy", "[00:10.00]Ven aquí")
+        assertEquals("${fill}Ven aqui hoy", words(song))
     }
 
     @Test
@@ -1850,7 +1927,7 @@ class LyricsFinderTest {
         // Two words on the left fit the first line, and two words on the right fit the last. Only the middle line
         // has the two words right beside the accent, one on each side.
         netEaseSpellingLines(
-            "[00:10.00]Dime que si no vas\n[00:14.00]Digo que sí voy hoy\n[00:18.00]Dime si voy hoy",
+            "[00:10.00]Dime que si no vas\n[00:14.00]Canto digo que sí voy hoy\n[00:18.00]Quizá si voy hoy",
             "Dime que si voy hoy"
         )
         assertEquals("Dime que sí voy hoy", words(song))
@@ -1958,10 +2035,9 @@ class LyricsFinderTest {
             val cache = LookupCache(file, Dispatchers.Unconfined)
             val finder = LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = cache)
             runBlocking {
-                // NetEase's, kept over several app updates, including the last spelling fix.
+                // NetEase's, kept twice for the recording, as an app updated over two versions keeps them.
                 cache.put("17\u0000${RecordingKey.of(song)}", """{"words":"Older words","lines":[],"source":"netease"}""")
                 cache.put("18\u0000${RecordingKey.of(song)}", """{"words":"Old words","lines":[],"source":"netease"}""")
-                cache.put("20\u0000${RecordingKey.of(song)}", """{"words":"Last words","lines":[],"source":"netease"}""")
                 assertEquals(Lyrics.Instrumental, finder.lyricsOf(song))
                 val online = fake.handler
                 fake.handler = { throw IOException("offline") }
@@ -2005,31 +2081,6 @@ class LyricsFinderTest {
                 assertEquals(Lyrics.Found("Kept words", source = LyricsFinder.LRCLIB), finder.lyricsOf(other))
                 assertEquals(Lyrics.Found("Kept too", source = LyricsFinder.LRCLIB), finder.lyricsOf(instrumental))
                 assertEquals(asked, fake.requestedUrls.size)
-            }
-        } finally {
-            file.delete()
-        }
-    }
-
-    @Test
-    fun netEaseWordsKeptBeforeTheyWerePairedAreLookedUpAgain() {
-        netEaseLostAccents()
-        val file = File.createTempFile("old-spellings", ".json").apply { deleteOnExit() }
-        try {
-            val cache = LookupCache(file, Dispatchers.Unconfined)
-            val finder = LyricsFinder(fake.client(), "2.3.3", busyPauseMs = 0, cache = cache)
-            runBlocking {
-                val online = fake.handler
-                val album = song.copy(album = "Song (Instrumental)")
-                for ((recording, version) in listOf(song to 20, album to 21)) {
-                    val key = "$version\u0000${RecordingKey.of(recording)}"
-                    cache.put(key, """{"words":"Offline words","lines":[],"source":"netease"}""")
-                    fake.handler = { throw IOException("offline") }
-                    assertEquals(Lyrics.Found("Offline words", source = LyricsFinder.NETEASE), finder.lyricsOf(recording))
-                    fake.handler = online
-                    val new = finder.lyricsOf(recording) as Lyrics.Found
-                    assertEquals("Si me ves, sí", new.lines[2].text)
-                }
             }
         } finally {
             file.delete()
