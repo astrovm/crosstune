@@ -65,8 +65,8 @@ class HistoryStoreTest {
             targets.associate { target ->
                 target.key to when (type) {
                     ItemType.ALBUM, ItemType.PLAYLIST -> 20
-                    ItemType.TRACK -> if (target.matchService == MusicService.YOUTUBE_MUSIC) 21 else MATCH_VERSION
-                    ItemType.ARTIST -> MATCH_VERSION
+                    ItemType.TRACK -> if (target.matchService == MusicService.YOUTUBE_MUSIC) 21 else BASE_MATCH_VERSION
+                    ItemType.ARTIST -> BASE_MATCH_VERSION
                 }
             }
         }
@@ -79,14 +79,14 @@ class HistoryStoreTest {
             for ((service, current) in versions[index]) {
                 val answer = destinations.getJSONObject(service)
                 assertEquals("${kinds[index]} on $service", current, answer.getInt("matcher"))
-                answer.put("matcher", MATCH_VERSION)
+                answer.put("matcher", BASE_MATCH_VERSION)
             }
         }
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         val again = HistoryStore(preferences).load()
         assertEquals(kinds, again.map { it.link.type })
         assertEquals(
-            versions.map { current -> current.mapValues { (_, version) -> if (version != MATCH_VERSION) MATCH_VERSION else null } },
+            versions.map { current -> current.mapValues { (_, version) -> if (version != BASE_MATCH_VERSION) BASE_MATCH_VERSION else null } },
             again.map { entry -> entry.destinationLinks.mapValues { it.value.olderMatcher } }
         )
     }
@@ -99,11 +99,11 @@ class HistoryStoreTest {
         val original = entry(1).copy(destinationLinks = mapOf(music to miss, video to miss))
         store.add(original)
         val saved = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
-        saved.getJSONObject(0).getJSONObject("destinations").getJSONObject(music).put("matcher", MATCH_VERSION)
+        saved.getJSONObject(0).getJSONObject("destinations").getJSONObject(music).put("matcher", BASE_MATCH_VERSION)
         preferences.edit { putString(HistoryStore.KEY_HISTORY, saved.toString()) }
 
         assertEquals(
-            original.copy(destinationLinks = mapOf(music to miss.copy(olderMatcher = MATCH_VERSION), video to miss)),
+            original.copy(destinationLinks = mapOf(music to miss.copy(olderMatcher = BASE_MATCH_VERSION), video to miss)),
             HistoryStore(preferences).load().single()
         )
     }
@@ -121,12 +121,12 @@ class HistoryStoreTest {
         store.add(album)
         val old = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
         val destinations = old.getJSONObject(0).getJSONObject("destinations")
-        destinations.keys().forEach { destinations.getJSONObject(it).put("matcher", MATCH_VERSION) }
+        destinations.keys().forEach { destinations.getJSONObject(it).put("matcher", BASE_MATCH_VERSION) }
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         HistoryStore(preferences).add(entry(2))
         val kept = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(1).getJSONObject("destinations")
         assertEquals(setOf("TIDAL", "DEEZER"), kept.keys().asSequence().toSet())
-        assertEquals(listOf(MATCH_VERSION, MATCH_VERSION), listOf("TIDAL", "DEEZER").map { kept.getJSONObject(it).getInt("matcher") })
+        assertEquals(listOf(BASE_MATCH_VERSION, BASE_MATCH_VERSION), listOf("TIDAL", "DEEZER").map { kept.getJSONObject(it).getInt("matcher") })
         assertEquals("https://tidal.com/browse/album/7", kept.getJSONObject("TIDAL").getString("url"))
     }
 
@@ -141,7 +141,7 @@ class HistoryStoreTest {
 
         val old = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
         val storedAlbum = old.getJSONObject(0).getJSONObject("destinations").getJSONObject(service)
-        assertEquals(maxOf(MATCH_VERSION, HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION), storedAlbum.getInt("matcher"))
+        assertEquals(maxOf(BASE_MATCH_VERSION, HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION), storedAlbum.getInt("matcher"))
         storedAlbum.put("matcher", 11)
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         assertEquals(listOf(album.copy(destinationLinks = mapOf(service to search.copy(olderMatcher = 11))), song), HistoryStore(preferences).load())

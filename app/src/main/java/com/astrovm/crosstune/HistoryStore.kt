@@ -186,8 +186,10 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
      * The matcher's version what's found for an item of [type] is kept at, so what was found before a fix for it is found
      * again. An album's, and a playlist's looked up as an album, on every service, from [FIRST_LINK_ALBUM_MATCH_VERSION].
      */
-    private fun destinationMatchVersion(type: ItemType, key: String): Int =
-        maxOf(matchVersion(destinationService(key), type), if (foundAsAlbum(type)) FIRST_LINK_ALBUM_MATCH_VERSION else MATCH_VERSION)
+    private fun destinationMatchVersion(type: ItemType, key: String): Int {
+        val version = matchVersion(destinationService(key), type)
+        return if (foundAsAlbum(type)) maxOf(version, FIRST_LINK_ALBUM_MATCH_VERSION) else version
+    }
 
     private fun destinationService(key: String): MusicService? {
         if (!key.startsWith(Destination.FRONTEND_PREFIX)) return MusicService.fromName(key.substringBefore(Destination.BUILD_SEPARATOR))

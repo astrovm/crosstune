@@ -64,15 +64,17 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * Version 16 can prove a parenthesized catalog alias from both credited video titles.
  * Version 17 checks the recording and artist across Apple Music, Deezer and MusicBrainz.
  * Version 18 opens an explicit or a clean edition by Apple's badge, or the first, and a radio edit's album take.
+ * Version 21 looks up YouTube Music songs again, so a live album cannot keep an old karaoke answer.
  */
-internal const val MATCH_VERSION = 18
-private const val FIRST_TAKE_AWARE_YOUTUBE_MUSIC_MATCH_VERSION = 21
+internal const val MATCH_VERSION = 21
+/** The latest version that applies to every kind of answer. */
+internal const val BASE_MATCH_VERSION = 18
 
 internal fun isYouTubeMusicSong(service: MusicService?, type: ItemType): Boolean =
     service == MusicService.YOUTUBE_MUSIC && type == ItemType.TRACK
 
 internal fun matchVersion(service: MusicService?, type: ItemType): Int =
-    if (isYouTubeMusicSong(service, type)) maxOf(MATCH_VERSION, FIRST_TAKE_AWARE_YOUTUBE_MUSIC_MATCH_VERSION) else MATCH_VERSION
+    if (isYouTubeMusicSong(service, type)) maxOf(BASE_MATCH_VERSION, MATCH_VERSION) else BASE_MATCH_VERSION
 
 /**
  * Finds a direct link to the same item using services' key-less search APIs: Apple's iTunes
