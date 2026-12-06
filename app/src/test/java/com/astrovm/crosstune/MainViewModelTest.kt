@@ -1869,14 +1869,17 @@ class MainViewModelTest {
         assertEquals(5_000L, model.uiState.playingUnnamed?.following?.clock?.positionMs)
     }
 
+    private fun stationAt(positionMs: Long, playing: Boolean) =
+        Following(PlaybackClock(positionMs, 0, playing = playing), station.label, canSeek = false, appPackage = station.app)
+
     /** A model on [station] playing, with its bar in sight, which [ears] named nothing in. */
     private fun stationPlaying(ears: EarsOnThePhone, playback: FakePlayback = FakePlayback()): MainViewModel {
-        playback.playing.value = Following(PlaybackClock(1_000, 0, playing = true), "VRadio", canSeek = false)
+        playback.playing.value = stationAt(1_000, playing = true)
         return radioModel(ears, playback).also { it.playingBarInSight(true); idle() }
     }
 
     private fun FakePlayback.pauses() {
-        playing.value = Following(PlaybackClock(2_000, 0, playing = false), "VRadio", canSeek = false)
+        playing.value = stationAt(2_000, playing = false)
         idle()
     }
 
@@ -1899,7 +1902,7 @@ class MainViewModelTest {
         assertEquals(listOf(true), playback.plays)
         assertEquals(listOf<String?>(station.app), playback.playedApps)
         // Played again, it's listened to at once.
-        playback.playing.value = Following(PlaybackClock(2_000, 0, playing = true), "VRadio", canSeek = false)
+        playback.playing.value = stationAt(2_000, playing = true)
         idle()
         assertEquals(2, ears.asked.size)
         assertEquals(true, model.uiState.playingUnnamed?.following?.clock?.playing)
@@ -1920,15 +1923,20 @@ class MainViewModelTest {
 
     @Test
     fun aSongPlayedSinceTakesAPausedStationsPlaceEvenOnceItsPausedToo() {
-        val playback = FakePlayback()
+        val radio = MutableStateFlow<Following?>(stationAt(1_000, playing = true))
+        val playback = FakePlayback().apply { appPlaying[station.app] = radio }
         val model = stationPlaying(EarsOnThePhone(Heard.Nothing), playback)
-        playback.pauses()
+        radio.value = stationAt(2_000, playing = false)
+        idle()
+        val spotify = MusicService.SPOTIFY.packageName
         val song = MusicMetadata("Other Fake Song", "Fake Artist")
-        playback.onThePhone = Heard.Song(song, null, 0, SystemClock.elapsedRealtime())
+        playback.playing.value = following(app = spotify)
+        playback.onThePhone = Heard.Song(song, null, 0, SystemClock.elapsedRealtime(), app = spotify)
         idle()
         assertEquals(song, model.uiState.playingNow?.song)
         assertNull(model.uiState.playingUnnamed)
         // Paused too, the song stays, as it played last; the station doesn't come back.
+        playback.playing.value = following(playing = false, app = spotify)
         playback.onThePhone = null
         idle()
         assertEquals(song, model.uiState.playingNow?.song)
