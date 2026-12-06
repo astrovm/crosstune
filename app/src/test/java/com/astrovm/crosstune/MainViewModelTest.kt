@@ -16,6 +16,7 @@ import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.time.Duration
 import androidx.lifecycle.viewModelScope
@@ -114,11 +115,12 @@ class MainViewModelTest {
         mayCalibrate: () -> Boolean = { false },
         mayCapture: () -> Boolean = { false },
         coverSound: CoverSound? = null,
-        systemDispatcher: CoroutineDispatcher = Dispatchers.Unconfined
+        systemDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+        resolverClient: OkHttpClient? = null
     ): MainViewModel {
         val client = fake.client()
         return MainViewModel(
-            LinkResolver(client, Dispatchers.Unconfined),
+            LinkResolver(resolverClient ?: client, Dispatchers.Unconfined),
             ExactMatcher(client, ioDispatcher = Dispatchers.Unconfined),
             lyricsFinder = lyricsFinder,
             chordFinder = chordFinder,
@@ -5006,6 +5008,105 @@ class MainViewModelTest {
         assertTrue(effects.filterIsInstance<Effect.Open>().single().url.contains("search"))
         // Copy and Share still have the song's link, though the wait that was to make it is over.
         until("the link made") { model.destinationUrl() != null }
+    }
+
+    @Test
+    fun anUncheckedRecentCardShowsBeforeTheAlbumAnswers() = withHeldRecentAlbum { model, entry, release, _ ->
+        assertEquals(entry.metadata, model.uiState.result)
+        assertFalse(model.uiState.isLoading)
+        assertFalse(model.uiState.isMatching)
+        release.countDown()
+        until("the album on the card and in Recent") { !model.lookingUp }
+        assertEquals(entry.metadata.copy(album = "The Album"), model.uiState.result)
+        assertEquals(model.uiState.result, model.uiState.history.single().metadata)
+        assertTrue(HistoryStore(prefs()).load().single().albumChecked)
+    }
+
+    @Test
+    fun aLateRecentAlbumDoesNotReplaceTheNewerCard() = withHeldRecentAlbum { model, entry, release, finished ->
+        val next = HistoryEntry(checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/456")), MusicMetadata("Next", "Band"))
+        model.showHistoryEntry(next)
+        release.countDown()
+        assertTrue(finished.await(5, TimeUnit.SECONDS))
+        idle()
+        assertEquals(next.link, model.uiState.link)
+        assertEquals(next.metadata, model.uiState.result)
+        assertEquals(entry, HistoryStore(prefs()).load().single())
+    }
+
+    @Test
+    fun aFailedRecentAlbumCheckLeavesTheCardAndCanBeTriedAgain() = withHeldRecentAlbum(code = 503) { model, entry, release, _ ->
+        assertEquals(entry.metadata, model.uiState.result)
+        assertFalse(model.uiState.isLoading)
+        release.countDown()
+        until("the failed album check finished") { !model.lookingUp }
+        assertEquals(entry.metadata, model.uiState.result)
+        assertFalse(model.uiState.isLoading)
+        assertNull(model.uiState.error)
+        assertEquals(entry, HistoryStore(prefs()).load().single())
+    }
+
+    @Test
+    fun aRecentSongSetToPlayRightAwayPlaysOnceWhenItsAlbumAnswers() = playRecentAlbum(tapPlay = false)
+
+    @Test
+    fun tappingPlayOnTheSavedCardDoesNotPlayAgainWhenTheAlbumAnswers() = playRecentAlbum(tapPlay = true)
+
+    private fun playRecentAlbum(tapPlay: Boolean) {
+        shadowOf(app.packageManager).installPackage(installedApp(ytMusic, "YouTube Music"))
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        val playback = FakePlayback()
+        withHeldRecentAlbum(playback = playback) { model, entry, release, _ ->
+            if (tapPlay) {
+                assertTrue(model.uiState.canPlayResult)
+                model.playResult()
+            }
+            assertTrue(playback.songsAsked.isEmpty())
+            release.countDown()
+            until("the saved song asked for") { playback.songsAsked.isNotEmpty() && !model.lookingUp }
+            // Preparing the link again must not pick up an autoplay request left behind by the tap.
+            model.selectResultDestination(Destination.Service(MusicService.YOUTUBE_MUSIC))
+            idle()
+            val enriched = entry.metadata.copy(album = "The Album")
+            assertEquals(listOf(enriched to ytMusic), playback.songsAsked)
+            assertEquals(listOf(ytLink), playback.linksAsked)
+            assertEquals(enriched, model.uiState.result)
+        }
+    }
+
+    private fun withHeldRecentAlbum(
+        code: Int = 200,
+        playback: FakePlayback? = null,
+        verify: (MainViewModel, HistoryEntry, CountDownLatch, CountDownLatch) -> Unit
+    ) {
+        val arrived = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
+        val target = PreparedLink(ytLink, exact = true, matchingEnabled = true)
+        val entry = HistoryEntry(link, MusicMetadata("Remember", "Band"), mapOf("YOUTUBE_MUSIC" to target), albumChecked = false)
+        HistoryStore(prefs()).add(entry)
+        fake.handler = { request ->
+            if (request.url.host == "api.deezer.com" && request.url.encodedPath == "/track/123") {
+                arrived.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+                FakeSpotify.html(request, """{"title":"Remember","artist":{"name":"Band"},"album":{"title":"The Album"}}""", code = code)
+            } else {
+                FakeSpotify.html(request, "{}", code = 503)
+            }
+        }
+        val resolverClient = fake.client().apply { dispatcher.idleCallback = Runnable { finished.countDown() } }
+        val model = model(playback = playback, resolverClient = resolverClient)
+        try {
+            model.refreshSystemState()
+            until("the system and Recent loaded") { model.uiState.systemStateKnown && model.uiState.history.isNotEmpty() }
+            model.showHistoryEntry(model.uiState.history.single(), play = playback != null)
+            idle()
+            assertTrue(arrived.await(5, TimeUnit.SECONDS))
+            verify(model, entry, release, finished)
+        } finally {
+            release.countDown()
+        }
     }
 
     @Test

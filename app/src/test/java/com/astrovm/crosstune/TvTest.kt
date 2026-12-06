@@ -829,6 +829,42 @@ class TvTest {
     }
 
     @Test
+    fun onATvTheRecentCardKeepsFocusWhenTheAlbumLookupFillsItsArtistIn() {
+        val release = CountDownLatch(1)
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
+        prefs().edit().putString("default_target", "DEEZER").commit()
+        HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Remember", ""), albumChecked = false))
+        fake.handler = { request ->
+            if (request.url.host == "api.deezer.com" && request.url.encodedPath == "/track/123") {
+                check(release.await(10, TimeUnit.SECONDS))
+                FakeSpotify.html(request, """{"title":"Remember","artist":{"name":"The Band"},"album":{"title":"The Album"}}""")
+            } else {
+                FakeSpotify.html(request, "{}", code = 503)
+            }
+        }
+        launch()
+        try {
+            composeRule.runOnIdle { model().connectionChanged(online = true) }
+            composeRule.onNode(hasText("Remember") and hasClickAction()).performScrollTo().requestFocus()
+            pressOnFocused(Key.DirectionCenter)
+            // The Recent row still has the name. Only the card has this tag.
+            val cardText = composeRule.onNodeWithTag(RESULT_TEXT_TAG)
+            cardText.performScrollTo().requestFocus().assertIsFocused()
+            assertFalse(shown("The Band"))
+            // Typing over the saved link makes Search available. The album is not a result for that text.
+            composeRule.runOnIdle { model().onUrlChange("Another song") }
+            val search = composeRule.onNode(hasText(string(R.string.search_button)) and hasClickAction() and !hasAnyAncestor(hasTestTag(RESULT_TAG)))
+            search.assertExists()
+            release.countDown()
+            composeRule.waitUntil(5_000) { model().uiState.result?.album == "The Album" && shown("The Band") }
+            cardText.assertIsFocused()
+            search.assertExists()
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
     fun onATvBackFromASongOpenedFromRecentLandsOnItsRow() {
         for (n in 1..3) {
             val url = "https://open.spotify.com/track/song$n"
