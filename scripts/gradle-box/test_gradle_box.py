@@ -57,6 +57,10 @@ if [ "$1" = "rm" ]; then
     exit 0
 fi
 if [ "$1" = "ps" ]; then
+    case "$FAKE_LIST" in
+        fail) echo "Podman listing failed" >&2; exit 125;;
+        hang) trap '' TERM; sleep 60; exit 125;;
+    esac
     for box in "$FAKE_DIR"/boxes/*; do
         [ -f "$box" ] && [ "label=$(cat "$box")" = "$4" ] || continue
         case "${box##*/}" in "${6#name=^}"*) echo "${box##*/}";; esac
@@ -1535,15 +1539,61 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertEqual(second.returncode, 0, output)
         self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"])
 
-    def test_reaps_a_box_created_after_the_dead_owners_record_was_removed(self):
+    def test_a_failed_or_hung_box_listing_does_not_stop_a_build(self):
+        for listing in ("fail", "hang"):
+            with self.subTest(listing=listing):
+                jobs = []
+                build = self.start(listing, "help", owned_jobs=jobs, FAKE_LIST=listing)
+                try:
+                    output, _ = build.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    self.fail("build did not get past its orphan listing within 5 s")
+                finally:
+                    if build.poll() is None:
+                        os.killpg(build.pid, signal.SIGKILL)
+                        build.communicate(timeout=5)
+                self.assertEqual(build.returncode, 0, output)
+                self.assertEqual(output.count("gradle-box: skipping the late box sweep"), 1, output)
+                self.assertTrue((self.dir / f"started.{listing}").exists())
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux parent-death signal")
+    def test_a_killed_launcher_cannot_create_a_box_after_a_waiter_takes_the_spare_slot(self):
         self.hold("launch.killed")
         self.hold("killed")
-        killed = self.start("killed", "help", FAKE_TRACK_BOXES="1")
+        self.hold("second")
+        killed = self.start("killed", "help", slots="2", FAKE_TRACK_BOXES="1")
         try:
             self.wait_for("launching.killed", killed)
             name, = self.box_names()
             owner, = (self.dir / "state" / "owners" / self.box_scope()).glob(f"*.{killed.pid}")
             box = self.dir / "boxes" / name
+            killed.kill()
+            killed.wait(timeout=20)
+            second = self.start("second", "help", slots="2", FAKE_TRACK_BOXES="1")
+            self.wait_for("started.second", second)
+            self.assertFalse(owner.exists())
+            self.assertFalse(box.exists())
+
+            self.release("launch.killed")
+            try:
+                killed.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.fail(f"launch client still alive after 5 s, late box exists: {box.exists()}")
+            self.assertFalse((self.dir / "started.killed").exists())
+            self.assertFalse(box.exists())
+        finally:
+            for gate in ("launch.killed", "killed", "second"):
+                (self.dir / f"hold.{gate}").unlink(missing_ok=True)
+
+    def test_reaps_a_box_created_after_the_dead_owners_record_was_removed(self):
+        # A remote Podman service can still create a box after its local client dies.
+        self.hold("killed")
+        killed = self.start("killed", "help", FAKE_TRACK_BOXES="1")
+        try:
+            self.wait_for("started.killed", killed)
+            name, = self.box_names()
+            box = self.dir / "boxes" / name
+            owner, = (self.dir / "state" / "owners" / self.box_scope()).glob(f"*.{killed.pid}")
             removal = f"rm --force --time 0 --ignore {name}"
             killed.kill()
             killed.wait(timeout=20)
@@ -1553,23 +1603,20 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
             self.said(second, "the machine is out of memory, stalled 20%")
             self.assertEqual(self.removed(), [removal])
             self.assertFalse(owner.exists())
-            self.assertFalse(box.exists())
+            killed.communicate(timeout=5)
 
-            self.release("launch.killed")
-            self.wait_for("started.killed")
-            try:
-                killed.communicate(timeout=5)
-            except subprocess.TimeoutExpired:
-                self.fail(f"only slot still blocked after 5 s, late box exists: {box.exists()}")
+            box.write_text(f"io.github.astrovm.crosstune.gradle-box.scope={self.box_scope()}\n")
+            deadline = time.monotonic() + 5
+            while box.exists():
+                self.assertLess(time.monotonic(), deadline, "the late box was not reaped within 5 s")
+                time.sleep(0.02)
             self.assertIsNone(second.poll(), "the next build should still wait for memory")
             self.stall(lately=0, total_s=0)
             output, _ = second.communicate(timeout=20)
             self.assertEqual(second.returncode, 0, output)
             self.assertEqual(self.removed(), [removal, removal])
-            self.assertFalse(box.exists())
         finally:
-            for gate in ("launch.killed", "killed"):
-                (self.dir / f"hold.{gate}").unlink(missing_ok=True)
+            self.release("killed")
 
     @unittest.skipUnless(sys.platform == "linux", "Linux procfs PID namespaces")
     def test_a_mismatched_proc_view_still_builds_without_reaping(self):

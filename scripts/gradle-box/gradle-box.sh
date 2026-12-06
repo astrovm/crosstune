@@ -267,6 +267,22 @@ reap_owned_boxes() {
     done
 }
 
+list_boxes() {
+    # macOS has no timeout(1), and not every Linux timeout kills helpers that keep the pipe open.
+    python3 -c 'import contextlib, os, signal, subprocess, sys
+listing = subprocess.Popen(sys.argv[1:], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, start_new_session=True)
+try:
+    names, _ = listing.communicate(timeout=2)
+except subprocess.TimeoutExpired:
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(listing.pid, signal.SIGKILL)
+    sys.exit(1)
+if listing.returncode:
+    sys.exit(1)
+sys.stdout.buffer.write(names)' "$@"
+}
+
+warned_late_sweep=
 reap_late_boxes() {
     [[ $scope != unverified ]] || return 0
     local names name
@@ -274,7 +290,13 @@ reap_late_boxes() {
     # travels with the box, so the next attempt to take a slot can find it without that record.
     # Only ask Podman when the queue lets this waiter through. Do it even under memory pressure,
     # since the late box may be the reason the machine is under pressure.
-    names=$(podman ps --all --filter "label=$box_label" --filter "name=^$box_prefix" --format '{{.Names}}')
+    if ! names=$(list_boxes podman ps --all --filter "label=$box_label" --filter "name=^$box_prefix" --format '{{.Names}}' 2>/dev/null); then
+        if [[ -z $warned_late_sweep ]]; then
+            echo "gradle-box: skipping the late box sweep, Podman listing failed or timed out" >&2
+            warned_late_sweep=1
+        fi
+        return 0
+    fi
     while IFS= read -r name; do
         box_owner_gone "$name" || continue
         remove_orphaned_box "$name" || return 1
@@ -556,7 +578,21 @@ run=(bash "$root/scripts/gradle-box/in-box.sh" "${run[@]}")
 child=
 stopped=
 trap 'stopped=1; [[ -z $child ]] || kill -TERM "$child" 2>/dev/null || true' INT TERM
-nice -n 10 podman run "${box[@]}" "$image" "${run[@]}" &
+launch=(nice -n 10)
+if [[ $host == Linux ]]; then
+    # The Podman client must not create a box after a killed shell's owner record is reaped.
+    # Check the parent after arming PR_SET_PDEATHSIG, in case it already died before prctl.
+    # Exec keeps the same PID, so the shell still forwards a stop directly to Podman.
+    launch+=(python3 -c 'import ctypes, os, signal, sys
+PR_SET_PDEATHSIG = 1
+libc = ctypes.CDLL(None, use_errno=True)
+if libc.prctl(PR_SET_PDEATHSIG, ctypes.c_ulong(signal.SIGKILL), 0, 0, 0) != 0:
+    sys.exit(f"gradle-box: cannot set Podman parent-death signal: {os.strerror(ctypes.get_errno())}")
+if os.getppid() != int(sys.argv[1]):
+    sys.exit(128 + signal.SIGKILL)
+os.execvp(sys.argv[2], sys.argv[2:])' "$$")
+fi
+"${launch[@]}" podman run "${box[@]}" "$image" "${run[@]}" &
 child=$!
 [[ -z $stopped ]] || kill -TERM "$child" 2>/dev/null || true
 # A stop ends the wait early, with 128 and the signal: while the build still runs, wait again for its own code.
