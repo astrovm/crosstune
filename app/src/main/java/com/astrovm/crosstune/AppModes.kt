@@ -32,7 +32,7 @@ internal interface AppModes {
     /** Calls [changed], on [handler], whenever [app] shuffles or repeats otherwise; what it gives back stops that. */
     fun watch(app: MediaController, handler: Handler, changed: () -> Unit): () -> Unit
 
-    /** Lets go of each app's session not in [active] any more, as Android lists them now. */
+    /** Lets go of sessions not in [active] once no follower watches them. */
     fun retain(active: Set<MediaSession.Token>)
 }
 
@@ -58,7 +58,7 @@ internal class SessionModes(
     private val apps = HashMap<MediaSession.Token, Session>()
     private var closed = false
 
-    // A follower can still be watching after an older list lets go of its connection.
+    // One follower's list can be older than another follower's watch on the same token.
     private val watchers = CopyOnWriteArrayList<Pair<MediaSession.Token, () -> Unit>>()
 
     private fun of(app: MediaController) = synchronized(apps) {
@@ -70,7 +70,14 @@ internal class SessionModes(
     fun sessions(): Int = synchronized(apps) { apps.size }
 
     override fun retain(active: Set<MediaSession.Token>) = synchronized(apps) {
-        apps.keys.filter { it !in active }.forEach(::forget)
+        apps.values.toList().forEach { session ->
+            session.listed = session.token in active
+            forgetIfUnwatched(session)
+        }
+    }
+
+    private fun forgetIfUnwatched(session: Session) {
+        if (!session.listed && watchers.none { it.first == session.token }) forget(session.token)
     }
 
     private fun forget(token: MediaSession.Token) {
@@ -79,8 +86,8 @@ internal class SessionModes(
 
     override fun close() = synchronized(apps) {
         closed = true
-        retain(emptySet())
         watchers.clear()
+        retain(emptySet())
     }
 
     /** Whether [app] says it can be told to [action]: one that can't says so. */
@@ -109,7 +116,12 @@ internal class SessionModes(
             of(app) ?: return {}
             val watcher = app.sessionToken to { handler.post(changed); Unit }
             watchers += watcher
-            return { watchers -= watcher }
+            return {
+                synchronized(apps) {
+                    watchers -= watcher
+                    apps[watcher.first]?.let(::forgetIfUnwatched)
+                }
+            }
         }
     }
 
@@ -118,7 +130,9 @@ internal class SessionModes(
      * app last said is kept here for any thread to read.
      */
     private inner class Session(private val app: MediaController) : Player.Listener {
-        private val token = app.sessionToken
+        val token = app.sessionToken
+        // Only read and written with the apps lock. A newly connected session has not been dropped from a list.
+        var listed = true
         private var controller: Player? = null
 
         /** Let go of: a connection that comes after is let go of at once. */

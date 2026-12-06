@@ -6576,9 +6576,8 @@ class PlaybackTest {
             looper.idle()
             assertEquals(listOf(true), heard)
 
-            // Only the Media3 connection goes. The follower still watches this token in case it reconnects.
-            // A mode change during release must not reach it from the old player.
-            modes.retain(emptySet())
+            // The session ends while it still has a watcher. A change during release must not reach that watcher.
+            shadowOf(spotify).executeOnSessionDestroyed()
             looper.idle()
             assertTrue(own.released)
             assertFalse(own.shuffleModeEnabled)
@@ -6636,34 +6635,85 @@ class PlaybackTest {
 
     @Test
     @Config(shadows = [CountedReads.Sessions::class])
-    fun aFollowerKeepsHearingShuffleAfterAnOlderListDropsItsConnection() {
+    fun anOlderListDoesNotStopAnotherFollowerHearingShuffle() = followsSpotifyAfterAnOlderList { spotify, seen, idle ->
+        assertEquals(true, seen.last()?.shuffle)
+        spotify.shuffles = false
+        idle()
+        assertEquals(false, seen.last()?.shuffle)
+    }
+
+    @Test
+    @Config(shadows = [CountedReads.Sessions::class])
+    fun anOlderListDoesNotStopAnotherFollowerHearingRepeat() = followsSpotifyAfterAnOlderList { spotify, seen, idle ->
+        assertEquals(Repeat.ALL, seen.last()?.repeat)
+        spotify.repeats = Player.REPEAT_MODE_ONE
+        idle()
+        assertEquals(Repeat.ONE, seen.last()?.repeat)
+    }
+
+    private fun followsSpotifyAfterAnOlderList(check: (OwnPlayer, List<Following?>, () -> Unit) -> Unit) {
         allow()
         val looper = shadowOf(Looper.getMainLooper())
         val players = mutableListOf<OwnPlayer>()
         val modes = SessionModes(app) { _, give -> give(OwnPlayer(shuffles = true).also { players += it }) }
         val playback = MediaSessionPlayback(app, now = { NOW }, modes = modes)
-        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = 1L shl 21)
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist,
+            state = PlaybackState.STATE_PAUSED, actions = (1L shl 21) or (1L shl 18))
         shadowOf(sessions).addController(spotify)
-        collecting += CoroutineScope(Dispatchers.Unconfined).launch {
+        val first = CoroutineScope(Dispatchers.Unconfined).launch {
             playback.follow(MusicMetadata("Another song", song.artist)).collect {}
         }
         looper.idle()
         // An older list is told, but the next follower gets a fresh list before the first one acts on it.
         CountedReads.Sessions.listening.single().onActiveSessionsChanged(emptyList())
         val seen = mutableListOf<Following?>()
-        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect { seen += it } }
-        assertEquals(true, seen.last()?.shuffle)
-        looper.idle()
-        assertTrue(players.single().released)
+        val second = CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect { seen += it } }
+        try {
+            looper.idle()
+            // No later session list, playback state, or metadata comes to make Spotify be read again.
+            check(players.single(), seen) { looper.idle() }
+            assertFalse(players.single().released)
+            // The old list cannot release the connection until the last follower there stops.
+            second.cancel()
+            looper.idle()
+            assertTrue(players.single().released)
+        } finally {
+            first.cancel()
+            second.cancel()
+            playback.close()
+            looper.idle()
+        }
+    }
 
-        CountedReads.Sessions.listening.single().onActiveSessionsChanged(listOf(spotify))
-        looper.idle()
-        assertEquals(2, players.size)
-        assertEquals(true, seen.last()?.shuffle)
-        players.last().shuffles = false
-        looper.idle()
-        // Android's session did not report new playback state or metadata.
-        assertEquals(false, seen.last()?.shuffle)
+    @Test
+    fun aSessionThatIsListedAgainKeepsItsConnectionWhenItsLastFollowerStops() {
+        val handler = Handler(Looper.getMainLooper())
+        val looper = shadowOf(Looper.getMainLooper())
+        val own = OwnPlayer(shuffles = true)
+        val modes = SessionModes(app) { _, give -> give(own) }
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist)
+        try {
+            val stop = modes.watch(spotify, handler) {}
+            stop()
+            looper.idle()
+            assertFalse(own.released)
+
+            val first = modes.watch(spotify, handler) {}
+            val second = modes.watch(spotify, handler) {}
+            modes.retain(emptySet())
+            first()
+            looper.idle()
+            assertFalse(own.released)
+
+            modes.retain(setOf(spotify.sessionToken))
+            second()
+            looper.idle()
+            assertFalse(own.released)
+            assertEquals(1, modes.sessions())
+        } finally {
+            modes.close()
+            looper.idle()
+        }
     }
 
     @Test
@@ -7448,7 +7498,11 @@ private class OwnPlayer(shuffles: Boolean, private val asItReleases: (OwnPlayer)
             invalidateState()
         }
 
-    private var repeat = Player.REPEAT_MODE_ALL
+    var repeats = Player.REPEAT_MODE_ALL
+        set(value) {
+            field = value
+            invalidateState()
+        }
 
     /** Whether Crosstune let go of it, as of an app's session gone. */
     var released = false
@@ -7457,7 +7511,7 @@ private class OwnPlayer(shuffles: Boolean, private val asItReleases: (OwnPlayer)
     override fun getState(): State = State.Builder()
         .setAvailableCommands(Player.Commands.Builder().addAll(Player.COMMAND_GET_TIMELINE, Player.COMMAND_SET_SHUFFLE_MODE, Player.COMMAND_SET_REPEAT_MODE, Player.COMMAND_RELEASE).build())
         .setPlaylist(listOf(MediaItemData.Builder("song").build()))
-        .setShuffleModeEnabled(shuffles).setRepeatMode(repeat).build()
+        .setShuffleModeEnabled(shuffles).setRepeatMode(repeats).build()
 
     override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean): com.google.common.util.concurrent.ListenableFuture<*> {
         shuffles = shuffleModeEnabled
@@ -7465,7 +7519,7 @@ private class OwnPlayer(shuffles: Boolean, private val asItReleases: (OwnPlayer)
     }
 
     override fun handleSetRepeatMode(repeatMode: Int): com.google.common.util.concurrent.ListenableFuture<*> {
-        repeat = repeatMode
+        repeats = repeatMode
         return com.google.common.util.concurrent.Futures.immediateVoidFuture()
     }
 
