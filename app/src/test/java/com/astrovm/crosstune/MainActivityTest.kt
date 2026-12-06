@@ -2147,6 +2147,182 @@ class MainActivityTest {
     }
 
     @Test
+    fun twoAppleAlbumsOfOneNameAreEachLookedUpOnTidal() = assertTwoAppleAlbumsOfOneNameAreLookedUpApart("TIDAL", "https://tidal.com/browse/album/8")
+
+    @Test
+    fun twoAppleAlbumsOfOneNameAreEachLookedUpOnDeezer() = assertTwoAppleAlbumsOfOneNameAreLookedUpApart("DEEZER", "https://www.deezer.com/album/1")
+
+    /**
+     * Apple names an album's standard and deluxe editions alike, and its lookup gives no address for either, so only the
+     * link tells them apart: the second is looked up for itself, not given the first one's answer.
+     */
+    private fun assertTwoAppleAlbumsOfOneNameAreLookedUpApart(target: String, found: String) {
+        prefs().edit().putString("default_target", target).putBoolean("play_right_away", true).commit()
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/lookup" -> """{"results":[{"wrapperType":"collection","collectionName":"Record","artistName":"Band"}]}"""
+                "/search/album" -> """{"data":[{"id":1,"title":"Record","artist":{"name":"Band"},"link":"https://www.deezer.com/album/1"}]}"""
+                "/album/1" -> """{"id":1,"upc":"123"}"""
+                "/v1/albums" -> """{"items":[{"id":8,"title":"Record","artists":[{"name":"Band"}]}]}"""
+                else -> "{}"
+            }
+            FakeSpotify.html(request, body)
+        }
+        val model = ViewModelProvider(launch())[MainViewModel::class.java]
+        for ((index, id) in listOf("1500000001", "1500000002").withIndex()) {
+            resolveTyped("https://music.apple.com/us/album/record/$id")
+            waitForDestinationReady()
+            assertEquals(found, model.destinationUrl())
+            assertEquals("Deezer's albums searched after album $id", index + 1, fake.requestedUrls.count { it.toHttpUrl().encodedPath == "/search/album" })
+        }
+    }
+
+    @Test
+    fun aRecentAlbumFoundBeforeLinksCountedIsLookedUpAgain() =
+        assertRecentAlbumOpens(storedAt = MATCH_VERSION, opened = "https://tidal.com/browse/album/8", searches = 1)
+
+    @Test
+    fun aRecentAlbumFoundSinceLinksCountedOpensWhatItKept() =
+        assertRecentAlbumOpens(storedAt = null, opened = "https://tidal.com/browse/album/7", searches = 0)
+
+    @Test
+    fun aRecentAlbumMissedBeforeLinksCountedIsLookedUpAgain() =
+        // The standard album was missed once, and the deluxe one Apple names alike was given that miss, a search.
+        assertRecentAlbumOpens(storedAt = MATCH_VERSION, opened = "https://tidal.com/browse/album/8", searches = 1, kept = recordsSearch)
+
+    /**
+     * A deluxe album Recent kept with the answer of the standard one Apple names alike, from before answers were kept by
+     * their link, is looked up again: the matcher's version it was kept at, [storedAt], is older than an album's now. Null
+     * keeps it at the version Recent writes now, which opens what it kept, with nothing asked.
+     */
+    private fun assertRecentAlbumOpens(storedAt: Int?, opened: String, searches: Int, kept: PreparedLink = standardRecord) {
+        keepRecentRecord(kept, storedAt)
+        fake.handler = ::recordOnTidal
+        launch()
+        assertEquals(opened, openRecentRecord())
+        assertEquals("Deezer's albums searched", searches, recordSearches())
+    }
+
+    @Test
+    fun aRecentAlbumFoundBeforeLinksCountedKeepsItsAnswerUntilALookupAnswers() {
+        // Offline, the lookup can't answer, so what Recent kept opens, and stays to be looked up again.
+        keepRecentRecord(standardRecord, storedAt = MATCH_VERSION)
+        fake.handler = { throw IOException("offline") }
+        launch()
+        assertEquals("https://tidal.com/browse/album/7", openRecentRecord())
+        assertEquals(MATCH_VERSION, recentRecordsVersion())
+        // Online, it's looked up, once: what's found is kept at an album's version now, and opens from then on.
+        fake.requestedUrls.clear()
+        fake.handler = ::recordOnTidal
+        assertEquals("https://tidal.com/browse/album/8", openRecentRecord())
+        assertEquals(1, recordSearches())
+        assertEquals(HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION, recentRecordsVersion())
+        assertEquals("https://tidal.com/browse/album/8", openRecentRecord())
+        assertEquals(1, recordSearches())
+    }
+
+    @Test
+    fun anAlbumOpenedAgainKeepsWhatAnOlderMatcherFoundWhileItsLookupFails() {
+        // The link opened again, as when shared once more, offline: Recent says what it is, but Deezer and TIDAL can't.
+        keepRecentRecord(standardRecord, storedAt = MATCH_VERSION)
+        fake.handler = { throw IOException("offline") }
+        val model = ViewModelProvider(launch())[MainViewModel::class.java]
+        resolveTyped("https://music.apple.com/us/album/record/1500000002")
+        waitForDestinationReady()
+        assertEquals("https://tidal.com/browse/album/7", model.destinationUrl())
+        assertEquals(MATCH_VERSION, recentRecordsVersion())
+    }
+
+    @Test
+    fun aRecentAlbumFoundBeforeLinksCountedOpensASearchWithoutExactMatching() {
+        // Nothing is looked up then, so the old answer isn't kept for a lookup that didn't answer: a search opens, as for any.
+        keepRecentRecord(standardRecord, storedAt = MATCH_VERSION)
+        prefs().edit().putBoolean("play_right_away", false).commit()
+        fake.handler = ::recordOnTidal
+        launch()
+        assertEquals("https://listen.tidal.com/search?q=Record%20Band", openRecentRecord())
+        assertEquals(0, recordSearches())
+    }
+
+    @Test
+    fun aRecentAlbumMissedBeforeLinksCountedOpensItsSearchWhileItsLookupFails() {
+        // Deezer can say an album isn't there, but a miss an older matcher kept is what's looked up again, not proof: offline,
+        // its search opens, as a lookup that didn't answer, rather than the album's own link, which a miss opens here.
+        prefs().edit().putString("not_found", "ORIGINAL").commit()
+        keepRecentRecord(recordsDeezerSearch, storedAt = MATCH_VERSION, target = "DEEZER")
+        fake.handler = { throw IOException("offline") }
+        launch()
+        assertEquals(recordsDeezerSearch.url, openRecentRecord())
+        assertEquals(MATCH_VERSION, recentRecordsVersion("DEEZER"))
+    }
+
+    @Test
+    fun aRecentAlbumMissedSinceLinksCountedOpensWhereAMissGoes() {
+        // A miss the matcher of now kept is one: offline as well, the album's own link opens, as asked for a miss.
+        prefs().edit().putString("not_found", "ORIGINAL").commit()
+        keepRecentRecord(recordsDeezerSearch, storedAt = null, target = "DEEZER")
+        fake.handler = { throw IOException("offline") }
+        launch()
+        assertEquals("https://music.apple.com/us/album/record/1500000002", openRecentRecord())
+    }
+
+    @Test
+    fun anAlbumOpenedAgainIsntMissingByAnOlderMatchersMissWhileItsLookupFails() {
+        // The card, offline: the older miss is its search, not an album Deezer doesn't have.
+        keepRecentRecord(recordsDeezerSearch, storedAt = MATCH_VERSION, target = "DEEZER")
+        fake.handler = { throw IOException("offline") }
+        val model = ViewModelProvider(launch())[MainViewModel::class.java]
+        resolveTyped("https://music.apple.com/us/album/record/1500000002")
+        waitForDestinationReady()
+        assertFalse("Record shown as missing on Deezer", model.uiState.resultMissing)
+        assertEquals(recordsDeezerSearch.url, model.destinationUrl())
+    }
+
+    private val recordsDeezerSearch = PreparedLink("https://www.deezer.com/search/Record%20Band", exact = false, matchingEnabled = true)
+
+    private val standardRecord = PreparedLink("https://tidal.com/browse/album/7", exact = true, matchingEnabled = true)
+
+    private val recordsSearch = PreparedLink("https://listen.tidal.com/search?q=Record%20Band", exact = false, matchingEnabled = true)
+
+    /** Recent with Apple's deluxe Record, by Band, and [kept] for [target], written by the matcher's version [storedAt], or now's. */
+    private fun keepRecentRecord(kept: PreparedLink, storedAt: Int?, target: String = "TIDAL") {
+        prefs().edit().putString("default_target", target).putBoolean("play_right_away", true).commit()
+        val link = checkNotNull(MusicLinks.linkFor("https://music.apple.com/us/album/record/1500000002"))
+        // With its songs, as Recent keeps an album, so it isn't asked of Apple again.
+        val record = MusicMetadata("Record", "Band", ItemType.ALBUM, tracks = listOf(MusicMetadata("Song", "Band", album = "Record")))
+        HistoryStore(prefs()).add(HistoryEntry(link, record, mapOf(target to kept)))
+        storedAt?.let { version ->
+            val stored = org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null))
+            stored.getJSONObject(0).getJSONObject("destinations").getJSONObject(target).put("matcher", version)
+            prefs().edit().putString(HistoryStore.KEY_HISTORY, stored.toString()).commit()
+        }
+    }
+
+    /** Made up: Deezer and TIDAL with one album, Record by Band, which TIDAL has as album 8. */
+    private fun recordOnTidal(request: Request): okhttp3.Response {
+        val body = when (request.url.encodedPath) {
+            "/search/album" -> """{"data":[{"id":1,"title":"Record","artist":{"name":"Band"}}]}"""
+            "/album/1" -> """{"id":1,"upc":"123"}"""
+            "/v1/albums" -> """{"items":[{"id":8,"title":"Record","artists":[{"name":"Band"}]}]}"""
+            else -> "{}"
+        }
+        return FakeSpotify.html(request, body)
+    }
+
+    /** What Recent's Open on Record starts. */
+    private fun openRecentRecord(): String? {
+        click(string(R.string.history_open, "Record"))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        return checkNotNull(nextStartedActivity()).dataString
+    }
+
+    private fun recordSearches() = fake.requestedUrls.count { it.toHttpUrl().encodedPath == "/search/album" }
+
+    /** The matcher's version Recent says what it has for Record on [target] was found by. */
+    private fun recentRecordsVersion(target: String = "TIDAL"): Int =
+        org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0).getJSONObject("destinations").getJSONObject(target).getInt("matcher")
+
+    @Test
     fun anIncomingLinkRefreshesItsSavedAlbumAndKeepsItsNameHold() {
         prefs().edit().putString("default_target", "YOUTUBE_MUSIC").putBoolean("play_right_away", true).commit()
         val source = "https://www.deezer.com/track/123"
@@ -2825,7 +3001,8 @@ class MainActivityTest {
         launch()
         typeUrl(TRACK_ID)
         click(string(R.string.resolve_button))
-        assertResultShown()
+        // The song is named on another thread: on a loaded machine it shows after the tap's idle wait.
+        waitUntil(TIMEOUT_MS) { composeRule.onAllNodesWithTag(RESULT_TAG).fetchSemanticsNodes().isNotEmpty() }
         click(string(R.string.copy_link_button))
         val clipboard = app.getSystemService(ClipboardManager::class.java)
         assertNotNull(MusicLinks.parse(checkNotNull(clipboard.primaryClip) { "Expected clipboard.primaryClip to be non-null" }.getItemAt(0).text.toString()))

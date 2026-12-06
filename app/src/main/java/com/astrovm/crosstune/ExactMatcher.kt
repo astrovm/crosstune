@@ -208,27 +208,28 @@ internal class ExactMatcher(
     /** Recent can supply the retry and its provisional URL if the cache was cleared. [link] is what was opened, when it was a link. */
     suspend fun lookup(
         target: MusicService, metadata: MusicMetadata, retry: Retry? = null, provisionalUrl: String? = null, link: MusicLink? = null
-    ): Lookup = match(target, withArtistLink(target, metadata, link), retry?.let { SavedAnswer(provisionalUrl, it) }).also { cache?.save() }
+    ): Lookup = match(target, withArtistLink(target, metadata, link), retry?.let { SavedAnswer(provisionalUrl, it) }, link).also { cache?.save() }
 
     /**
      * An artist's link kept with the artist on its way to TIDAL, which finds a Deezer artist by the link's own songs, and
      * another service's artist through MusicBrainz when Deezer doesn't settle who: Deezer has other artists of most names,
-     * as the band Low's. Kept in [MusicMetadata.url], so it's remembered apart from the name. Only there: a song or an
-     * album has its own code, and other apps look for the name, so they share the answer.
+     * as the band Low's. Only there: a song or an album has its own code, and other apps look for the name. Its answer is
+     * remembered by the link, as every link's is, see [cacheKey].
      */
     private fun withArtistLink(target: MusicService, metadata: MusicMetadata, link: MusicLink?): MusicMetadata =
         if (target == MusicService.TIDAL && link?.type == ItemType.ARTIST) metadata.copy(url = link.url) else metadata
 
     private fun isDeezerArtist(link: MusicLink) = link.service == MusicService.DEEZER && link.type == ItemType.ARTIST
 
-    private suspend fun match(target: MusicService, metadata: MusicMetadata, previous: SavedAnswer? = null): Lookup {
+    /** [link] is what was opened, when it was a link, which the answer is remembered by. */
+    private suspend fun match(target: MusicService, metadata: MusicMetadata, previous: SavedAnswer? = null, link: MusicLink? = null): Lookup {
         // A playlist whose songs aren't known may be an album put up as one, e.g. a SoundCloud set,
         // so it's found as that album, by the same artist, or not at all. Presto only looks up album links.
         val maybeAlbum = target != MusicService.PRESTO_MUSIC && metadata.type == ItemType.PLAYLIST && metadata.tracks.isEmpty()
         val item = if (maybeAlbum) metadata.copy(type = ItemType.ALBUM) else metadata
         // Other apps need an account to search, so there's nothing to look up or remember.
         if (!canMatchExactly(target, item.type)) return Lookup(Match.Missing)
-        return remembered("find", target.name, item, previous) { lookUp(target, item) }
+        return remembered("find", target.name, item, previous, link) { lookUp(target, item) }
     }
 
     /**
@@ -335,12 +336,23 @@ internal class ExactMatcher(
         return url.url?.let { Match.Found(it, lasting) } ?: Match.Missing
     }
 
-    /** By the song's length too, when it's known, as an edit of a song is often named just like it; and by how songs are matched, so what was found before is looked for again. */
-    private fun cacheKey(kind: String, target: String, metadata: MusicMetadata): String {
+    /**
+     * By the song's length too, when it's known, as an edit of a song is often named just like it; and by how songs are matched,
+     * so what was found before is looked for again. By the [link] it came from too, when it came from one, see [linkKey].
+     */
+    private fun cacheKey(kind: String, target: String, metadata: MusicMetadata, link: MusicLink? = null): String {
         val edition = if (metadata.requestsDisco()) "/disco" else ""
         return (listOf("$kind@${matchVersion(target, metadata.type)}$edition", target, metadata.type.name, metadata.title, metadata.artist, metadata.url.orEmpty()) +
-            listOfNotNull(metadata.linkLengthMs)).joinToString("|")
+            listOfNotNull(metadata.linkLengthMs, link?.let(::linkKey))).joinToString("|")
     }
+
+    /**
+     * A link's own item, by its service, kind and ID: what's read from a link doesn't always tell two of its items apart, as
+     * a standard and a deluxe album Apple names alike, whose lookup gives no address for either, so each is remembered by
+     * its link. Answers kept before, by the name alone, aren't a link's, so the link is looked up again once. None for a
+     * song known by name rather than by a service's link: it's remembered by the name.
+     */
+    private fun linkKey(link: MusicLink): String? = link.service?.let { "from=${it.name}/${link.type.name}/${link.id}" }
 
     /**
      * What was found for [metadata] before, or [lookUp]'s answer, which is kept when it found
@@ -353,9 +365,10 @@ internal class ExactMatcher(
      * short in-memory pause, so the artist's video can replace the upload once the store answers.
      */
     private suspend fun remembered(
-        kind: String, target: String, metadata: MusicMetadata, previous: SavedAnswer? = null, lookUp: suspend () -> Looked
+        kind: String, target: String, metadata: MusicMetadata, previous: SavedAnswer? = null, link: MusicLink? = null,
+        lookUp: suspend () -> Looked
     ): Lookup {
-        val key = cacheKey(kind, target, metadata)
+        val key = cacheKey(kind, target, metadata, link)
         val changes = CacheChanges()
         try {
             return changes.findAnswer(key, previous, lookUp).also(changes::keepRetry)
