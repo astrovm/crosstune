@@ -1,6 +1,7 @@
 // Checks the same public routes as try.mjs, but never logs a title or URL from a service's answer.
 import { appendFileSync, readFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { decide, type Decision, type How } from "../src/destination.ts";
 import { realFetcher } from "../src/http.ts";
 import { obj } from "../src/json.ts";
@@ -94,7 +95,7 @@ export function summarize(results: readonly Result[]): Report {
   };
 }
 
-if (import.meta.main) {
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const file = new URL("live-check-links.json", import.meta.url);
   const country = process.env.COUNTRY ?? "US";
   const io = { fetch: realFetcher(5_000), country };
