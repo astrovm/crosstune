@@ -206,6 +206,31 @@ test("Deezer's order of releases stays, and the link's edition of one shape is w
   assert.deepEqual(await onTidal(APPLE_CLEAN, net(deezerAlbums([{ id: 1, nb_tracks: 35 }, { id: 4 }, { id: 5 }]))), found(5));
 });
 
+test("the link's edition of the first found shape is looked for past another shape, and Deezer's order of kinds stays", async () => {
+  // Made up: Deezer lists an explicit 14-song DAMN., a 35-song deluxe, then a clean 14-song one, and TIDAL has each as that
+  // edition, and the clean link's own barcode only as the explicit one. The clean one opens, for a link with a barcode or without.
+  const search = deezerAlbums([{ id: 4, explicit_lyrics: true }, { id: 3, nb_tracks: 35, explicit_lyrics: false }, { id: 5, explicit_lyrics: false }]);
+  const tidal = {
+    [UPC_CLEAN]: tidalAlbums([{ id: 9, explicit: true }]), "4": tidalAlbums([{ id: 4, explicit: true }]),
+    "3": tidalAlbums([{ id: 3, explicit: false }]), "5": tidalAlbums([{ id: 5, explicit: false }]),
+  };
+  const net = () => internet([
+    ["https://api.deezer.com/search/album", search],
+    [/^https:\/\/api\.deezer\.com\/album\/[345]\b/, (url) => JSON.stringify({ upc: url.split("/").at(-1)?.split("?")[0] })],
+    ...damnRoutes(tidal),
+  ]);
+  const found = (id: number): Decision => ({ kind: "go", how: "exact", url: `https://tidal.com/browse/album/${id}` });
+  assert.deepEqual(await onTidal("https://www.deezer.com/album/39941941", net()), found(5));
+  assert.deepEqual(await onTidal(APPLE_CLEAN, net()), found(5));
+  // A 10-song album Deezer lists first opens over a single of its name after it: the extension doesn't sort by song count.
+  const single = internet([
+    ["https://api.deezer.com/search/album", deezerAlbums([{ id: 3, nb_tracks: 10 }, { id: 5, nb_tracks: 9, record_type: "single" }])],
+    [/^https:\/\/api\.deezer\.com\/album\/[35]\b/, (url) => JSON.stringify({ upc: url.split("/").at(-1)?.split("?")[0] })],
+    ...damnRoutes(tidal),
+  ]);
+  assert.deepEqual(await onTidal(APPLE_CLEAN, single), found(3));
+});
+
 test("the link's edition found first isn't held up by the rest", async () => {
   // Deezer busy for the explicit edition's page fails the lookup only when the clean one wasn't found before it.
   const busy = JSON.stringify({ error: { type: "Exception", message: "Quota limit exceeded", code: 4 } });

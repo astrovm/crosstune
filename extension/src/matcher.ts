@@ -30,8 +30,6 @@ const SPOTIFY_PAGES = 6;
 const TIDAL_CODES = 3;
 /** What firstFound takes only when none failed: TIDAL's album of the other edition, see editionRank. */
 const RANK_IF_NONE_FAILED = 2;
-/** How many ranks there are, see editionRank. */
-const RANKS = RANK_IF_NONE_FAILED + 1;
 /** A lookup of TIDAL's codes makes its last call one of this many parts of the lookup's time before its limit, as in the app. */
 const LAST_CALL_PARTS = 10;
 /**
@@ -180,9 +178,10 @@ async function findOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number): P
  * over one that answered sooner. One that fails, as TIDAL failing for one code, is passed over for the next;
  * but then none found is no answer, as the one that failed may have been it. Deezer without the thing asked,
  * as an album taken down, is none for that one; Deezer busy fails the rest, as it would fail them too.
- * One that [rank] puts above 0 is passed over for a later one of the same [shape] next to it that it puts lower; of
- * those it puts alike, the likeliest wins. One at RANK_IF_NONE_FAILED is taken only when none before it failed, nor
- * [failed] before them all, as that may have been the better one.
+ * The first one found sets the [shape] looked at: a later one of that shape, wherever it's listed, wins over it when
+ * [rank] puts it lower, as the link's edition over the other one; of those it puts alike, the likeliest. One of another
+ * shape after it isn't waited for. One at RANK_IF_NONE_FAILED is taken only when none waited for failed, nor [failed]
+ * before them all, as that may have been the better one.
  */
 async function firstFound<T, R>(
   candidates: T[],
@@ -192,33 +191,29 @@ async function firstFound<T, R>(
   find: (candidate: T) => Promise<R | undefined>,
 ): Promise<R | undefined> {
   // Each settles, so one that fails after the answer is known is no unhandled rejection.
-  const tries = candidates.map((candidate) => find(candidate).then((found) => ({ found }), (error: unknown) => ({ error })));
-  // Each candidate's place: how often the shape changed before it. One found stands by its place, then its rank.
-  const places: number[] = [];
-  candidates.forEach((candidate, index) => {
-    const previous = candidates[index - 1];
-    places.push(previous === undefined ? 0 : (places[index - 1] ?? 0) + Number(shape(previous) !== shape(candidate)));
-  });
-  const standing = (found: { found: R; index: number }) => (places[found.index] ?? 0) * RANKS + rank(found.found);
+  const tries = candidates.map((candidate) => ({
+    shape: shape(candidate),
+    answer: find(candidate).then((found) => ({ found }), (error: unknown) => ({ error })),
+  }));
   let failure: unknown = failed;
-  let best: { found: R; index: number } | undefined;
+  let best: { found: R; shape: string } | undefined;
   for (const [index, tried] of tries.entries()) {
-    const answer = await tried;
+    // One of another shape than the one found isn't waited for.
+    if (best !== undefined && tried.shape !== best.shape) continue;
+    const answer = await tried.answer;
     if ("error" in answer) {
       const { error } = answer;
       if (!(error instanceof Unreachable) || (error instanceof DeezerError && error.busy)) throw error;
       if (!(error instanceof DeezerError && error.noData)) failure ??= error;
-    } else if (answer.found !== undefined) {
-      const found = { found: answer.found, index };
-      if (best === undefined || standing(found) < standing(best)) best = found;
+    } else if (answer.found !== undefined && (best === undefined || rank(answer.found) < rank(best.found))) {
+      best = { found: answer.found, shape: tried.shape };
     }
     if (best === undefined) continue;
-    // Settled when none still asked can stand lower: there's none, or the next is of another shape.
-    const next = places[index + 1];
-    if (next === undefined || next * RANKS >= standing(best)) {
-      if (failure !== undefined && rank(best.found) >= RANK_IF_NONE_FAILED) throw failure;
-      return best.found;
-    }
+    // Settled once it's what rank puts first, or none of its shape is left.
+    const chosen = best;
+    if (rank(chosen.found) > 0 && tries.slice(index + 1).some((later) => later.shape === chosen.shape)) continue;
+    if (failure !== undefined && rank(chosen.found) >= RANK_IF_NONE_FAILED) throw failure;
+    return chosen.found;
   }
   if (failure !== undefined) throw failure;
   return undefined;
