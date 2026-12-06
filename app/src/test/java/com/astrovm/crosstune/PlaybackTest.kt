@@ -78,6 +78,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.PlaybackInfoBuilder
+import org.robolectric.shadows.ShadowMediaSessionManager
 import org.robolectric.shadows.ShadowSettings
 
 /** Following what a music app plays, through the media sessions Android shows Crosstune once allowed. */
