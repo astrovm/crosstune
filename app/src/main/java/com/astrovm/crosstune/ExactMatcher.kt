@@ -834,9 +834,10 @@ internal class ExactMatcher(
      * alone doesn't say who. A song by one of the name the artist search doesn't list leaves that one's fans untold, so
      * neither search says who, and the link may, see [linkedArtistOnTidal]. With the artist search failing or finding no
      * one, the songs say who, as long as they're all by the same one, but not [ArtistCodes.backed]; with it failing and
-     * them not all by one, it's no answer.
+     * them not all by one, it's no answer. None when Deezer names no one: whether it was backed then doesn't matter, as
+     * there are no songs to race the link.
      */
-    private suspend fun deezerArtistIsrcs(metadata: MusicMetadata, link: MusicLink?): ArtistCodes {
+    private suspend fun deezerArtistIsrcs(metadata: MusicMetadata, link: MusicLink?): ArtistCodes? {
         var backed = true
         val artistId = link?.takeIf(::isDeezerArtist)?.id ?: run {
             val (songs, listed) = coroutineScope {
@@ -851,8 +852,10 @@ internal class ExactMatcher(
                 sungBy.all { sung -> artists.any { it.optLong("id") == sung.optLong("id") } } -> artists
                 else -> emptyList()
             }
-            val id = likeliestArtist(candidates, sungBy.firstOrNull()?.optLong("id"))?.optLong("id")
-                ?: return listed.exceptionOrNull()?.let { throw it } ?: ArtistCodes(emptyList(), backed)
+            val id = likeliestArtist(candidates, sungBy.firstOrNull()?.optLong("id"))?.optLong("id") ?: run {
+                listed.exceptionOrNull()?.let { throw it }
+                return null
+            }
             songs.firstNotNullOfOrNull { song -> song.code("isrc")?.takeIf { song.optJSONObject("artist")?.optLong("id") == id } }
                 ?.let { return ArtistCodes(listOf(it), backed) }
             id.toString()
