@@ -6239,7 +6239,6 @@ internal class MainViewModel(
         /** Words heard sung less off than this stay as they are: hearing them is about as exact. */
         const val SINGING_NUDGE_MS = 150L
         /** Past this gap the lyric line may belong to another part of the heard window. */
-        private const val READING_TIMING_MS = 700L
         /** An app saying it plays from no further than this into the song, as it says it, starts it: where it says is sure. */
         const val SURE_START_MS = 1_500L
         /** An app's clock as far as this from where it was playing on to has jumped. */

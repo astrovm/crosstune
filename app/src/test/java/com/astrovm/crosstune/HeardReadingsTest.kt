@@ -118,27 +118,28 @@ class HeardReadingsTest {
     }
 
     @Test
-    fun aKeptReadingOnlyChangesAgainWithAClearWinner() {
+    fun aReadingIsWithdrawnWhenItsLeadFallsBelowTheMargin() {
         val kept = lines.indices.map { HeardReading(it, 0, "明日", "あした", "あす") }
-        val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), kept, table)
+        val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
         val first = checkNotNull(plan.inWindow(timed, 0, 20_000))
-        val weak = checkNotNull(first.decode { _, silence -> if (silence) floatArrayOf(-20f, -20f) else floatArrayOf(-19f, -20f) })
-        assertEquals(kept, plan.heard(weak))
+        val leading = checkNotNull(first.decode { _, silence -> if (silence) floatArrayOf(-20f, -20f) else floatArrayOf(-20f, -13f) })
+        assertEquals(kept, plan.heard(leading))
         val second = checkNotNull(plan.inWindow(timed, 20_000, 40_000))
-        val strong = checkNotNull(second.decode { _, _ -> floatArrayOf(-15f, -20f) })
-        assertEquals(emptyList<HeardReading>(), plan.heard(strong))
+        val opposing = checkNotNull(second.decode { _, _ -> floatArrayOf(-17f, -20f) })
+        assertEquals(kept, plan.heard(opposing, aligned = false))
+        assertEquals(emptyList<HeardReading>(), plan.heard(opposing))
     }
 
     @Test
-    fun completeWindowsIncludeTheirFirstStartAndLastEndButNotTheNextStart() {
+    fun completeWindowsLeaveTimingSlackAtBothEnds() {
         val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
-        val backToBack = listOf(LyricLine(2_000, lines[0]), LyricLine(4_000, lines[1], endMs = 4_000))
-        assertNull(plan.inWindow(backToBack, 2_000, 3_999))
-        assertEquals(0, plan.inWindow(backToBack, 2_000, 4_000)?.queries?.single()?.line)
-        assertNull(plan.inWindow(backToBack, 2_001, 4_000))
+        val backToBack = listOf(LyricLine(2_000, lines[0]), LyricLine(4_000, "", endMs = 4_000))
+        assertNull(plan.inWindow(backToBack, 1_300, 4_699))
+        assertEquals(0, plan.inWindow(backToBack, 1_300, 4_700)?.queries?.single()?.line)
+        assertNull(plan.inWindow(backToBack, 1_301, 4_700))
         val last = listOf(LyricLine(0, lines[0], endMs = 1), LyricLine(4_000, lines[1]))
-        assertNull(plan.inWindow(last, 4_000, 13_999))
-        assertEquals(1, plan.inWindow(last, 4_000, 14_000)?.queries?.single()?.line)
+        assertNull(plan.inWindow(last, 3_300, 14_699))
+        assertEquals(1, plan.inWindow(last, 3_300, 14_700)?.queries?.single()?.line)
     }
 
     @Test

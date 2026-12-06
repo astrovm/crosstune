@@ -3,6 +3,9 @@ package com.astrovm.crosstune
 import org.json.JSONArray
 import org.json.JSONException
 
+/** How far a timed line can be from the singing and still give reading evidence. */
+internal const val READING_TIMING_MS = 700L
+
 /** A reading heard for this one stretch, not for every place its kanji occur. */
 internal data class HeardReading(val line: Int, val start: Int, val word: String, val before: String, val kana: String)
 
@@ -158,8 +161,8 @@ internal class HeardReadingPlan(
         if (timed.size != lines.size) return null
         val inside = timed.indices.filter { i ->
             val line = timed[i]
-            line.text.isNotBlank() && line.timeMs in from until to &&
-                (line.endMs ?: minOf(timed.getOrNull(i + 1)?.timeMs ?: Long.MAX_VALUE, line.timeMs + MAX_LINE_MS)) <= to
+            line.text.isNotBlank() && line.timeMs in (from + READING_TIMING_MS) until to &&
+                (line.endMs ?: minOf(timed.getOrNull(i + 1)?.timeMs ?: Long.MAX_VALUE, line.timeMs + MAX_LINE_MS)) <= to - READING_TIMING_MS
         }
         val requests = inside.flatMap { i ->
             words[i].filterNot { i to it in heard }.map { word -> query(inside, i, word) }
@@ -198,11 +201,10 @@ internal class HeardReadingPlan(
             val (text, word) = group
             val totals = word.options.indices.map { i -> votes.sumOf { it.value[i].toDouble() } }
             val order = totals.indices.sortedByDescending { totals[it] }
-            if (totals[order[0]] - totals[order[1]] < MARGIN) continue
-            val best = word.options[order[0]]
+            val best = word.options[order[0]].takeIf { totals[order[0]] - totals[order[1]] >= MARGIN }
             for (i in lines.indices.filter { lines[it] == text && word in words[it] }) {
                 reconsidered += i to word.start
-                if (best != Readings.hiragana(word.before)) {
+                if (best != null && best != Readings.hiragana(word.before)) {
                     updated += HeardReading(i, word.start, word.text, word.before, best)
                 }
             }
