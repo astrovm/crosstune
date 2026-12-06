@@ -11,6 +11,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -3071,6 +3073,25 @@ class LyricsFinderTest {
         val found = found(remix) as Lyrics.Found
         assertEquals(SyncedLyrics.parse(early).map { it.text }, found.lines.map { it.text })
         found.lines.forEachIndexed { index, line -> assertTrue("${line.text} at ${line.timeMs}", abs(line.timeMs - sungAt[index]) <= 2_500) }
+    }
+
+    @Test
+    fun wordsKeptWithALengthOfNothingHaveNoLengthAndFitAnyTake() {
+        val song = MusicMetadata("Kept", "Band", lengthMs = 200_000)
+        fun kept(length: Long): Lyrics.Found {
+            val cache = LookupCache(File.createTempFile("lyrics", ".json").apply { delete() }, Dispatchers.Unconfined)
+            val json = JSONObject().put("words", "One").put("length", length).put("source", LyricsFinder.LRCLIB).put("lines", JSONArray().put(JSONArray().put(10_000).put("One")))
+            runBlocking { cache.put("${LyricsFinder.cacheVersion(song)}\u0000${RecordingKey.of(song)}", json.toString()) }
+            return runBlocking { LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache).firstLook(song) }.lyrics as Lyrics.Found
+        }
+        // A length of 0 says nothing: the words aren't said to be timed for another take of the song.
+        val none = kept(0)
+        assertNull(none.lengthMs)
+        assertTrue(none.timedFor(song.lengthMs))
+        // Any real length is kept, and tells.
+        val short = kept(1)
+        assertEquals(1L, short.lengthMs)
+        assertFalse(short.timedFor(song.lengthMs))
     }
 
     @Test
