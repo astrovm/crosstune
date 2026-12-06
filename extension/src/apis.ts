@@ -145,10 +145,15 @@ function untilGivenUp<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
-/** How long, in ms, a Retry-After of [value] seconds asks for; none for a date or anything else, read as not said. */
-function retryAfterMs(value: string | undefined): number | undefined {
-  if (value === undefined || !/^\s*\d+\s*$/.test(value)) return undefined;
-  return Number(value) * 1_000;
+/**
+ * How long, in ms, a Retry-After of [value] asks for: seconds, or a date taken against [now], the time of day, where one
+ * gone by is no wait. None for anything else, read as not said.
+ */
+function retryAfterMs(value: string | undefined, now: number): number | undefined {
+  if (value === undefined) return undefined;
+  if (/^\s*\d+\s*$/.test(value)) return Number(value) * 1_000;
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? undefined : Math.max(0, at - now);
 }
 
 /**
@@ -175,12 +180,15 @@ export class Apis {
 
   private readonly pause: (ms: number, signal?: AbortSignal) => Promise<void>;
   private readonly turn: MusicBrainzTurn;
+  /** The time of day in ms, which a busy MusicBrainz may name as when to come back. */
+  private readonly wallClock: () => number;
 
-  constructor(fetcher: Fetcher, country: string, pause = pauseFor, turn = musicBrainzTurn) {
+  constructor(fetcher: Fetcher, country: string, pause = pauseFor, turn = musicBrainzTurn, wallClock = (): number => Date.now()) {
     this.fetcher = fetcher;
     this.country = country;
     this.pause = pause;
     this.turn = turn;
+    this.wallClock = wallClock;
   }
 
   /** The storefront for Apple Music's search, or none when the country isn't known. */
@@ -310,7 +318,7 @@ export class Apis {
       this.turn.waitFor(MUSICBRAINZ_GAP_MS);
     }
     if (reply.status === 404) return undefined;
-    if (reply.status === 503) this.turn.waitFor(retryAfterMs(reply.retryAfter) ?? MUSICBRAINZ_BUSY_MS);
+    if (reply.status === 503) this.turn.waitFor(retryAfterMs(reply.retryAfter, this.wallClock()) ?? MUSICBRAINZ_BUSY_MS);
     if (!reply.ok) throw new ServiceRefused(reply.status, new URL(reply.url).hostname);
     return obj(parseJson(reply));
   }

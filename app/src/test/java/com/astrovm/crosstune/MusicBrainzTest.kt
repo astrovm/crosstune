@@ -67,8 +67,10 @@ class MusicBrainzTest {
         assertEquals(setOf("米津玄師"), service.artistAliases("米津玄師"))
     }
 
-    private fun brainz(file: File = File(folder.root, "musicbrainz.json"), gapMs: Long = 0, turn: MusicBrainz.Turn = MusicBrainz.Turn(), busyWaitMs: Long = 0) =
-        MusicBrainz(fake.client(), "2.3.3", LookupCache(file, Dispatchers.Unconfined), turn, Dispatchers.Unconfined, gapMs, busyWaitMs)
+    private fun brainz(
+        file: File = File(folder.root, "musicbrainz.json"), gapMs: Long = 0, turn: MusicBrainz.Turn = MusicBrainz.Turn(), busyWaitMs: Long = 0,
+        wallClock: () -> Long = System::currentTimeMillis
+    ) = MusicBrainz(fake.client(), "2.3.3", LookupCache(file, Dispatchers.Unconfined), turn, Dispatchers.Unconfined, gapMs, busyWaitMs, wallClock)
 
     /** An app other than [app], as the next test's is. */
     private fun anotherApp(): Context = object : ContextWrapper(app) {
@@ -527,6 +529,32 @@ class MusicBrainzTest {
         assertNull(brainz.spotifyArtist("Stella Lefty"))
         // "Retry-After: 0" is a wait MusicBrainz names, not a missing one, so the 2 s for a busy MusicBrainz that names none don't apply.
         assertEquals(listOf(0L, MusicBrainz.ASK_GAP_MS), times.take(2))
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aBusyMusicBrainzThatNamesWhenToComeBackIsLeftAloneUntilThen() = runTest {
+        knowing(listOf("her" to "Stella Lefty"))
+        // The phone's time of day at the test's start: Wed, 21 Oct 2030 07:28:00 GMT.
+        val day = 1_918_798_080_000L
+        for ((date, wait) in listOf("Wed, 21 Oct 2030 07:28:03 GMT" to 3_000L, "Wed, 21 Oct 2030 07:27:00 GMT" to MusicBrainz.ASK_GAP_MS)) {
+            val times = mutableListOf<Long>()
+            val answer = fake.handler
+            fake.handler = { request ->
+                times += testScheduler.currentTime
+                if (times.size == 1) FakeSpotify.html(request, tidalFixture("musicbrainz-busy"), code = 503).newBuilder().header("Retry-After", date).build() else answer(request)
+            }
+            val start = testScheduler.currentTime
+            val brainz = brainz(
+                File(folder.root, "$wait.json"), gapMs = MusicBrainz.ASK_GAP_MS, turn = MusicBrainz.Turn(testScheduler.timeSource), busyWaitMs = MusicBrainz.BUSY_WAIT_MS,
+                wallClock = { day + testScheduler.currentTime - start }
+            )
+            assertNull(brainz.spotifyArtist("Stella Lefty"))
+            assertNull(brainz.spotifyArtist("Stella Lefty"))
+            // A date to come back at is waited for; one gone by is no wait, only the usual gap, not the 2 s for none named.
+            assertEquals(date, listOf(start, start + wait), times.take(2))
+            fake.handler = answer
+        }
     }
 
     @Test

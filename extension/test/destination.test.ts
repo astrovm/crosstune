@@ -1035,6 +1035,27 @@ test("a busy MusicBrainz is left alone as long as it asks, or a while when it do
   assert.ok((musicBrainzWaits[1] ?? 0) > 1_900, `waited ${musicBrainzWaits.join(", ")} ms`);
 });
 
+test("a busy MusicBrainz that names when to come back is left alone until then, and one gone by is no wait", async () => {
+  const pages = ["https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"];
+  const metadata: Metadata = { title: "Love", artist: "", type: "artist", artistPages: pages };
+  const busy = (retryAfter: string): Answer => ({ status: 503, text: fixture("musicbrainz-busy.json"), retryAfter });
+  const day = Date.parse("Wed, 21 Oct 2030 07:28:00 GMT");
+  for (const [date, wait] of [["Wed, 21 Oct 2030 07:28:03 GMT", 3_000], ["Wed, 21 Oct 2030 07:27:00 GMT", 1_100]] as const) {
+    // A clock that goes on only as the waits are waited out, and the time of day on it.
+    let clock = 0;
+    const times: number[] = [];
+    const turn = new MusicBrainzTurn(() => clock);
+    const asked = (answer: Answer): Answered => () => (times.push(clock), answer);
+    const apis = (url: Answered): Apis => new Apis(love({ url }).fetch, "US", async (ms) => void (clock += ms), turn, () => day + clock);
+    assert.deepEqual(await lookFor("tidal", metadata, apis(asked(busy(date)))), { kind: "missing" });
+    assert.deepEqual(await lookFor("tidal", metadata, apis(asked(fixture("musicbrainz-url-spotify-love.json")))), {
+      kind: "found",
+      url: "https://tidal.com/browse/artist/13735",
+    });
+    assert.deepEqual(times, [0, wait], date);
+  }
+});
+
 test("two lookups at once keep to MusicBrainz's one request a second, by a clock that only goes on", async () => {
   const pages = ["https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"];
   const metadata: Metadata = { title: "Love", artist: "", type: "artist", artistPages: pages };

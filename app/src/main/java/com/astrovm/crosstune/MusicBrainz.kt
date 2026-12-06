@@ -39,7 +39,9 @@ internal class MusicBrainz(
     /** How long to leave between two requests, which MusicBrainz limits to one a second; tests pass 0. */
     private val gapMs: Long = ASK_GAP_MS,
     /** How long to leave MusicBrainz alone after it says it's busy without saying for how long; tests pass 0. */
-    private val busyWaitMs: Long = BUSY_WAIT_MS
+    private val busyWaitMs: Long = BUSY_WAIT_MS,
+    /** The time of day in milliseconds, which a busy MusicBrainz may name as when to come back. */
+    private val wallClock: () -> Long = System::currentTimeMillis
 ) {
     /** The same artist-name lookup for single songs and queues. */
     val matcherArtistAliases: suspend (String) -> Set<String>? = ::artistAliases
@@ -241,7 +243,10 @@ internal class MusicBrainz(
                 when {
                     notFound != null && response.code == HTTP_NOT_FOUND -> notFound
                     response.code == HTTP_BUSY -> {
-                        turn.waitFor(response.header("Retry-After")?.trim()?.toLongOrNull()?.takeIf { it >= 0 }?.seconds ?: busyWaitMs.milliseconds)
+                        // Retry-After is seconds, or a date: one gone by is no wait.
+                        val asked = response.header("Retry-After")?.trim()?.toLongOrNull()?.takeIf { it >= 0 }?.seconds
+                            ?: response.headers.getDate("Retry-After")?.let { maxOf(0L, it.time - wallClock()).milliseconds }
+                        turn.waitFor(asked ?: busyWaitMs.milliseconds)
                         throw IOException("MusicBrainz is busy")
                     }
                     !response.isSuccessful -> throw IOException("MusicBrainz returned ${response.code}")
