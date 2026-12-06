@@ -4,12 +4,16 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.View
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -28,6 +32,8 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -72,19 +78,24 @@ class FixBarRoomTest {
         history = listOf(HistoryEntry(link, MusicMetadata("Fake Song", "Fake Band")))
     )
 
-    /** [state] drawn edge to edge, under a 24 dp status bar and a 24 dp gesture bar, as on the emulator. */
     private lateinit var inputModes: InputModeManager
 
     private fun show(state: UiState) = show(mutableStateOf(state))
 
-    private fun show(state: State<UiState>) {
+    /**
+     * [state] drawn edge to edge, under a 24 dp status bar and a 24 dp gesture bar, as on the emulator, unless not [insets].
+     * It fills the window, or is [tall] where that's set, so a test can give the page more room or less in one go.
+     */
+    private fun show(state: State<UiState>, tall: State<Dp?> = mutableStateOf(null), insets: Boolean = true) {
         lateinit var view: View
         compose.setContent {
             view = LocalView.current
             inputModes = LocalInputModeManager.current
-            CrosstuneTheme { CrosstuneScreen(state.value, ScreenActions()) }
+            Box(tall.value?.let { Modifier.height(it) } ?: Modifier.fillMaxSize()) {
+                CrosstuneTheme { CrosstuneScreen(state.value, ScreenActions()) }
+            }
         }
-        compose.runOnIdle {
+        if (insets) compose.runOnIdle {
             var context = view.context
             while (context !is Activity) context = (context as ContextWrapper).baseContext
             WindowCompat.setDecorFitsSystemWindows(context.window, false)
@@ -96,6 +107,25 @@ class FixBarRoomTest {
         }
         compose.waitForIdle()
     }
+
+    /** Whether the bar is pinned at the bottom, over what's playing, rather than in the page. */
+    private fun pinned() = bounds(fixBar()).top >= page().bottom
+
+    /** How many bars of things to fix show, frame by frame, for [frames] frames after [change]. */
+    private fun barsEachFrame(frames: Int = 60, change: () -> Unit): List<Int> {
+        compose.mainClock.autoAdvance = false
+        change()
+        val counts = List(frames) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodes(hasText(string(R.string.fix_title))).fetchSemanticsNodes().size
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        return counts
+    }
+
+    /** As a remote does, so the buttons take focus. */
+    private fun byRemote() = compose.runOnIdle { inputModes.requestInputMode(InputMode.Keyboard) }
 
     private fun string(id: Int) = ApplicationProvider.getApplicationContext<Context>().getString(id)
 
@@ -137,17 +167,24 @@ class FixBarRoomTest {
 
     @Test
     fun movingIntoThePageItIsNeverInTwoPlacesAtOnce() {
-        compose.mainClock.autoAdvance = false
-        compose.setContent { CrosstuneTheme { CrosstuneScreen(allBroken, ScreenActions()) } }
-        // Frame by frame, as it opens pinned, finds it leaves the page too little room, and moves.
-        val counts = List(60) {
-            compose.mainClock.advanceTimeByFrame()
-            compose.onAllNodes(hasText(string(R.string.fix_title))).fetchSemanticsNodes().size
-        }
+        // As it opens pinned, finds it leaves the page too little room, and moves.
+        val counts = barsEachFrame { compose.setContent { CrosstuneTheme { CrosstuneScreen(allBroken, ScreenActions()) } } }
         assertTrue("Bars shown, frame by frame: $counts", counts.all { it <= 1 })
         assertEquals(1, counts.last())
-        compose.mainClock.autoAdvance = true
-        assertTrue(bounds(fixBar()).bottom <= page().bottom)
+        assertFalse(pinned())
+    }
+
+    @Test
+    @Config(qualifiers = "en-w200dp-h800dp", fontScale = 2f)
+    fun movingBackToTheBottomItIsNeverInTwoPlacesAtOnce() {
+        // A window that has room for it pinned, the screen held shorter first, so it's in the page.
+        val tall = mutableStateOf<Dp?>(444.dp)
+        show(mutableStateOf(allBroken), tall, insets = false)
+        assertFalse(pinned())
+        val counts = barsEachFrame { tall.value = null }
+        assertTrue("Bars shown, frame by frame: $counts", counts.all { it <= 1 })
+        assertEquals(1, counts.last())
+        assertTrue(pinned())
     }
 
     @Test
@@ -192,8 +229,7 @@ class FixBarRoomTest {
     @Test
     fun onATvTheRemoteGoesDownThroughTheBarToRecent() {
         show(allBroken.copy(phone = Phone.TV, playingNow = null))
-        // As a remote does, so the buttons take focus.
-        compose.runOnIdle { inputModes.requestInputMode(InputMode.Keyboard) }
+        byRemote()
         val settings = compose.onNode(hasContentDescription("Settings"))
         settings.requestFocus()
         // Down from the top bar: the bar of things to fix first, then the field and its buttons, then Recent.
@@ -215,6 +251,48 @@ class FixBarRoomTest {
     }
 
     private fun focused(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().config.getOrElse(SemanticsProperties.Focused) { false }
+
+    @Test
+    fun onATvTheRemoteOnTheBarGoesWithItIntoThePage() {
+        // Pinned while nothing plays; a song starting takes the room it leaves the page.
+        val state = mutableStateOf(allBroken.copy(phone = Phone.TV, playingNow = null))
+        show(state, insets = false)
+        assertTrue(pinned())
+        byRemote()
+        fixBar().requestFocus()
+        state.value = allBroken.copy(phone = Phone.TV)
+        compose.waitForIdle()
+        assertFalse(pinned())
+        assertTrue("The remote is on ${focusedNode()}", focused(fixBar()))
+    }
+
+    @Test
+    @Config(qualifiers = "en-w200dp-h800dp", fontScale = 2f)
+    fun onATvTheRemoteOnTheBarGoesWithItBackToTheBottom() {
+        val tall = mutableStateOf<Dp?>(444.dp)
+        show(mutableStateOf(allBroken.copy(phone = Phone.TV)), tall, insets = false)
+        assertFalse(pinned())
+        byRemote()
+        fixBar().requestFocus()
+        tall.value = null
+        compose.waitForIdle()
+        assertTrue(pinned())
+        assertTrue("The remote is on ${focusedNode()}", focused(fixBar()))
+    }
+
+    @Test
+    fun onATvTheRemoteElsewhereStaysWhereItIsAsTheBarMoves() {
+        val state = mutableStateOf(allBroken.copy(phone = Phone.TV, playingNow = null))
+        show(state, insets = false)
+        byRemote()
+        recentSong().performScrollTo().requestFocus()
+        state.value = allBroken.copy(phone = Phone.TV)
+        compose.waitForIdle()
+        assertFalse(pinned())
+        assertTrue("The remote is on ${focusedNode()}", focused(recentSong()))
+    }
+
+    private fun focusedNode() = compose.onAllNodes(isFocused()).fetchSemanticsNodes().map { it.config.getOrElseNullable(SemanticsProperties.Text) { null } }
 
     @Test
     fun theBarGoesInThePageWhenPinnedItLeavesItUnderAThirdOfTheWindow() {

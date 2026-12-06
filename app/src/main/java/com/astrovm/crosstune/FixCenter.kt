@@ -42,7 +42,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.layout
@@ -265,6 +269,7 @@ internal fun FixBar(count: Int, onClick: () -> Unit, modifier: Modifier = Modifi
 @Stable
 internal class FixBarPlace {
     var inPage by mutableStateOf(false)
+        private set
 
     /** How tall the bar is, wherever it is, as [bar] says. */
     var height by mutableIntStateOf(0)
@@ -272,9 +277,32 @@ internal class FixBarPlace {
     /** How tall the page is between the bars, as [page] says. */
     var room by mutableIntStateOf(0)
 
-    val bar: Modifier = Modifier.onSizeChanged { height = it.height }
+    /** Whether the remote is on the bar, wherever it is. */
+    private var focused = false
+
+    /** Set as the bar moves with the remote on it, until its new place has the remote. */
+    private var carrying = false
+
+    private val focus = FocusRequester()
+
+    val bar: Modifier = Modifier.onSizeChanged { height = it.height }.onFocusChanged { focused = it.hasFocus }.focusRequester(focus)
 
     val page: Modifier = Modifier.onSizeChanged { room = it.height }
+
+    /** Puts the bar in the page or at the bottom, and the remote with it if it's on it, so it never lands just anywhere. */
+    fun move(toPage: Boolean) {
+        if (toPage == inPage) return
+        carrying = focused
+        inPage = toPage
+    }
+
+    /** Once the bar is in its new place, gives it the remote it had; it's laid out a frame or two later. */
+    suspend fun carryFocus() {
+        if (!carrying) return
+        carrying = false
+        var frames = 0
+        while (!focus.requestFocus() && frames++ < FOCUS_FRAMES) withFrameNanos {}
+    }
 }
 
 /**
@@ -295,8 +323,10 @@ internal fun rememberFixBarPlace(underFixBar: Boolean): FixBarPlace {
     LaunchedEffect(place, window, under) {
         snapshotFlow { fixBarInPage(place.room, window, place.height, under, place.inPage) }
             .filterNotNull()
-            .collect { place.inPage = it }
+            .collect(place::move)
     }
+    // After the move is drawn, so the bar the remote was on is gone and the one it goes to is there.
+    LaunchedEffect(place, place.inPage) { place.carryFocus() }
     return place
 }
 
