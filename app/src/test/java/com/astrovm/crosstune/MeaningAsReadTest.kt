@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import android.content.Context
+import android.os.Looper
 import androidx.compose.runtime.mutableStateOf
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
@@ -8,8 +9,12 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.Request
 import okhttp3.Response
 import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -22,8 +27,8 @@ import java.net.URLDecoder
 
 /**
  * A tapped Japanese word's meaning without ChatGPT, through the app's translator and a fake Google that writes back
- * each line it's asked in brackets (Issue #1452): a word whose readings are different words is asked by what it
- * means read as shown, and any other word as before.
+ * each line it's asked in brackets (Issue #1452): a word whose common readings are different words is asked by what
+ * it means read as shown, and any other word as before.
  */
 @RunWith(RobolectricTestRunner::class)
 class MeaningAsReadTest {
@@ -39,23 +44,40 @@ class MeaningAsReadTest {
     /** Google: each line in brackets, unless a test says otherwise. */
     private var google: (String) -> String = { "<$it>" }
 
-    /** Whether Google and MyMemory turn every line away, as offline. */
+    /** Whether Google and MyMemory turn every line away, as offline; or Google alone, so MyMemory answers. */
     private var turnedAway = false
+    private var googleTurnsAway = false
 
-    /** Lookups so far, so each has a cache of its own and asks Google afresh. */
+    /** What MyMemory was asked, its q, and what it answers. */
+    private val myMemoryAsked = mutableListOf<String>()
+    private var myMemory: (String) -> String = { "{$it}" }
+
+    /** Lookups so far, so each has a cache of its own and asks afresh, unless a test names one. */
     private var lookups = 0
+
+    @After
+    fun readTheShippedTableAgain() {
+        ReadingMeanings.table = null
+        ReadingMeanings.lines = shippedLines
+    }
 
     private fun answer(request: Request): Response {
         if (turnedAway) return FakeSpotify.html(request, "", code = 503)
+        if (request.url.host == "api.mymemory.translated.net") {
+            val q = checkNotNull(request.url.queryParameter("q"))
+            myMemoryAsked += q
+            return FakeSpotify.html(request, JSONObject().put("responseStatus", 200).put("responseData", JSONObject().put("translatedText", myMemory(q))).toString())
+        }
+        if (googleTurnsAway) return FakeSpotify.html(request, "<html>Sorry...</html>", code = 429)
         val lines = FakeSpotify.bodyOf(request).split("&").map { URLDecoder.decode(it.removePrefix("q="), "UTF-8") }
         asked += lines
         return FakeSpotify.html(request, JSONArray(lines.map { JSONArray().put(google(it)).put("ja") }).toString())
     }
 
-    /** What [word] is found to mean in [language], as tapped in a line. */
-    private fun lookUp(word: Word, language: String = "es"): WordMeaning? {
+    /** What [word] is found to mean in [language], as tapped in a line, its translations kept in [cache]. */
+    private fun lookUp(word: Word, language: String = "es", cache: String = "translations-${lookups++}.json"): WordMeaning? {
         fake.handler = ::answer
-        val translator = Translator(fake.inlineClient(), LookupCache(File(folder.root, "translations-${lookups++}.json"), Dispatchers.Unconfined), Dispatchers.Unconfined)
+        val translator = Translator(fake.inlineClient(), LookupCache(File(folder.root, cache), Dispatchers.Unconfined), Dispatchers.Unconfined)
         val preferences = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("meaning-as-read", Context.MODE_PRIVATE)
         val screen = mutableStateOf(UiState())
         runBlocking {
@@ -68,61 +90,126 @@ class MeaningAsReadTest {
     fun aKanjiReadAsAMarkIsTranslatedAsAMarkNotAsThePrintTheBareKanjiIs() {
         // 印 shown read じるし, as in 目印: before, 印 alone was asked, and came back "print".
         val meaning = lookUp(Word("印", reading = "じるし"))
-        assertEquals(listOf("mark, sign"), asked)
-        assertEquals("<mark, sign>", meaning?.meaning)
+        assertEquals(listOf("mark, symbol, badge"), asked)
+        assertEquals("<mark, symbol, badge>", meaning?.meaning)
         assertFalse(meaning?.failed ?: true)
-        // Read しるし as written, the same; read いん, a seal.
+        // Read しるし as written, the same; read いん, a seal; in katakana, as in hiragana.
         asked.clear()
-        assertEquals("<mark, sign>", lookUp(Word("印", reading = "しるし"))?.meaning)
-        assertEquals("<stamp, seal>", lookUp(Word("印", reading = "いん"))?.meaning)
-        // A reading in katakana reads the same.
-        assertEquals("<mark, sign>", lookUp(Word("印", reading = "ジルシ"))?.meaning)
-        assertEquals(listOf("mark, sign", "stamp, seal", "mark, sign"), asked)
+        assertEquals("<mark, symbol, badge>", lookUp(Word("印", reading = "しるし"))?.meaning)
+        assertEquals("<stamp, seal impression, mudra (symbolic hand gesture)>", lookUp(Word("印", reading = "いん"))?.meaning)
+        assertEquals("<mark, symbol, badge>", lookUp(Word("印", reading = "ジルシ"))?.meaning)
+        assertEquals(listOf("mark, symbol, badge", "stamp, seal impression, mudra (symbolic hand gesture)", "mark, symbol, badge"), asked)
+    }
+
+    @Test
+    fun twoReadingsOfOneWordKeepTheirOwnMeaningsInOneCache() {
+        assertEquals("<mark, symbol, badge>", lookUp(Word("印", reading = "しるし"), cache = "shared.json")?.meaning)
+        assertEquals("<stamp, seal impression, mudra (symbolic hand gesture)>", lookUp(Word("印", reading = "いん"), cache = "shared.json")?.meaning)
+        // Asked again, each is kept under its own meaning, not the word: nothing more is asked.
+        assertEquals("<mark, symbol, badge>", lookUp(Word("印", reading = "しるし"), cache = "shared.json")?.meaning)
+        assertEquals("<stamp, seal impression, mudra (symbolic hand gesture)>", lookUp(Word("印", reading = "いん"), cache = "shared.json")?.meaning)
+        assertEquals(listOf("mark, symbol, badge", "stamp, seal impression, mudra (symbolic hand gesture)"), asked)
+    }
+
+    @Test
+    fun myMemoryIsAskedTheMeaningWhenGoogleTurnsItAway() {
+        googleTurnsAway = true
+        myMemory = { "marca, símbolo, insignia" }
+        assertEquals("marca, símbolo, insignia", lookUp(Word("印", reading = "じるし"))?.meaning)
+        assertEquals(listOf("mark, symbol, badge"), myMemoryAsked)
+    }
+
+    @Test
+    fun aWordReadSeveralWaysShowsMoreThanItsFirstSense() {
+        // 日 read にち is a day, not only a Sunday; 方 read かた a person too.
+        assertEquals("Sunday; nth day (of the month); counter for days", lookUp(Word("日", reading = "にち"), language = "en")?.meaning)
+        assertEquals("direction; person; method of", lookUp(Word("方", reading = "かた"), language = "en")?.meaning)
+        assertEquals("<Sunday, nth day (of the month), counter for days>", lookUp(Word("日", reading = "にち"))?.meaning)
+        // 重なる has one common reading, かさなる: it's asked as itself, as main asks it, and a translator gets "overlap".
+        asked.clear()
+        assertEquals("<重なる>", lookUp(Word("重なる", reading = "かさなる"))?.meaning)
+        assertEquals(listOf("重なる"), asked)
+        assertNull(ReadingMeanings.of(Word("重なる", reading = "かさなる")))
     }
 
     @Test
     fun eachReadingOfTheIssuesWordsHasItsOwnMeaning() {
         val cases = listOf(
-            Word("一日", reading = "ついたち") to "first day of the month, the first of the month",
-            Word("一日", reading = "いちにち") to "one day",
-            Word("上手", reading = "うわて") to "upper part",
-            Word("上手", reading = "じょうず") to "skillful, skilled",
-            Word("生", reading = "なま") to "raw, uncooked",
-            Word("生", reading = "せい") to "life, living"
+            Word("一日", reading = "ついたち") to "first day of the month",
+            Word("一日", reading = "いちにち") to "one day, all day (long), first day of the month",
+            Word("方", reading = "ほう") to "direction, side (of an argument, etc.), type"
         )
         for ((word, glosses) in cases) assertEquals(word.reading, "<$glosses>", lookUp(word)?.meaning)
     }
 
     @Test
-    fun theWordsOfALineFindTheirMeaningByTheReadingShown() {
-        // As Readings splits and reads a line: 印 at the end of it read しるし, and 一日 read いちにち, looked up as 一.
-        assertEquals(listOf("mark", "sign"), ReadingMeanings.of(Readings.words("それが愛の印", Script.JAPANESE).last()))
-        assertEquals(listOf("one day"), ReadingMeanings.of(Readings.words("一日だけ", Script.JAPANESE).first()))
+    fun aLongMarkReadsAsTheVowelItDrawsOutWhereOnlyOneReadingDoes() {
+        // ちゅー is ちゅう, ジュー じゅう: a lyric's ruby can write either.
+        assertEquals(listOf("medium (size)", "in", "during"), ReadingMeanings.of(Word("中", reading = "ちゅー")))
+        assertEquals(listOf("(all) through (e.g. the night)", "within (e.g. the week)", "all over"), ReadingMeanings.of(Word("中", reading = "ジュー")))
+        // Where two readings draw out alike, おう and おお, a long mark says neither.
+        ReadingMeanings.table = mapOf("王" to mapOf("おう" to listOf("king"), "おお" to listOf("big"), "わん" to listOf("one")))
+        assertNull(ReadingMeanings.of(Word("王", reading = "おー")))
+        assertEquals(listOf("king"), ReadingMeanings.of(Word("王", reading = "おう")))
+        assertEquals("じょーず", ReadingMeanings.drawnOut("じょうず"))
+        assertEquals("ねーけーこー", ReadingMeanings.drawnOut("ねえけいこお"))
+        assertEquals("ありがとー", ReadingMeanings.drawnOut("ありがとう"))
+        // A vowel after another row's kana is its own: あい, かう.
+        assertEquals("あいかうきえ", ReadingMeanings.drawnOut("あいかうきえ"))
+    }
+
+    @Test
+    fun aConjugatedWordIsReadAsTheDictionaryFormItsTokenizerGives() {
+        // 来た read きた and 来ない read こない are 来る read くる, not きる or こる.
+        ReadingMeanings.table = mapOf("来る" to mapOf("くる" to listOf("to come"), "きたる" to listOf("to come (of a date)")))
+        for (line in listOf("来た", "来ない")) {
+            val ipadic = Readings.words(line, Script.JAPANESE).first()
+            val uniDic = TestUniDic.reading { Readings.words(line, Script.JAPANESE) }.first()
+            for (word in listOf(ipadic, uniDic)) {
+                assertEquals("$line $word", "くる", word.lookupKana)
+                assertEquals("$line $word", listOf("to come"), ReadingMeanings.of(word))
+            }
+        }
+    }
+
+    @Test
+    fun aVerbListedMoreWaysIsReadTheWayItsLineReadsIt() {
+        // 開く is あく and ひらく; read あいた, it's あく.
+        assertEquals(listOf("to open (e.g. doors)", "to open (e.g. business, etc.)", "to be empty"),
+            ReadingMeanings.of(Word("開いた", reading = "あいた", lookup = "開く", lookupKana = "あく")))
+        assertEquals("<to open, to bloom, to open (for business, e.g. in the morning)>",
+            lookUp(Word("開いた", reading = "ひらいた", lookup = "開く", lookupKana = "ひらく"))?.meaning)
+        val read = Readings.words("扉が開いた", Script.JAPANESE).last()
+        assertEquals(read.reading?.take(1), read.lookupKana?.take(1))
+        assertNotNull(ReadingMeanings.of(read))
+        // With no dictionary form's reading, the word is asked as before.
+        asked.clear()
+        assertEquals("<開く>", lookUp(Word("開いた", reading = "あいた", lookup = "開く"))?.meaning)
+        assertEquals(listOf("開く"), asked)
+    }
+
+    @Test
+    fun aReadingPutRightAfterTheWordWasReadDropsTheDictionarysForm() {
+        val word = Readings.words("扉が開いた", Script.JAPANESE).last()
+        val put = if (word.reading == "あいた") "ひらいた" else "あいた"
+        val parts = listOf(Ruby("扉", "とびら"), Ruby("が"), Ruby("開", put.take(put.length - 2), by = Reader.SUNG), Ruby("いた"))
+        val shown = Readings.asShown(listOf(word), parts).single()
+        assertEquals(put, shown.reading)
+        assertNull(shown.lookupKana)
+        // The same reading put back keeps it.
+        val same = listOf(Ruby("扉", "とびら"), Ruby("が"), Ruby("開", checkNotNull(word.reading).dropLast(2), by = Reader.SUNG), Ruby("いた"))
+        assertEquals(word.lookupKana, Readings.asShown(listOf(word), same).single().lookupKana)
     }
 
     @Test
     fun aWordLookedUpByAPartOfItIsFoundAsWritten() {
         // IPADIC splits 一日 and looks it up as 一: the word as written, read as shown, has the meaning.
-        assertEquals("<one day>", lookUp(Word("一日", reading = "いちにち", lookup = "一"))?.meaning)
-        assertEquals("<first day of the month, the first of the month>", lookUp(Word("一日", reading = "ついたち", lookup = "一"))?.meaning)
+        assertEquals(listOf("one day", "all day (long)", "first day of the month"), ReadingMeanings.of(Readings.words("一日だけ", Script.JAPANESE).first()))
+        assertEquals("<first day of the month>", lookUp(Word("一日", reading = "ついたち", lookup = "一"))?.meaning)
+        assertEquals(listOf("first day of the month"), ReadingMeanings.of(Word("一日", reading = "ツイタチ", lookup = "一")))
         // A word whose text reads no way the dictionary has stays as before.
-        assertEquals(listOf("one day"), ReadingMeanings.of(Word("一日", reading = "イチニチ", lookup = "一")))
         assertNull(ReadingMeanings.of(Word("一日", reading = "ひとつ", lookup = "一")))
         assertNull(ReadingMeanings.of(Word("一日", lookup = "一")))
-    }
-
-    @Test
-    fun aVerbIsReadAsItsDictionaryFormFromHowItsTextReads() {
-        assertEquals("<to open (e.g. doors)>", lookUp(Word("開いた", reading = "あいた", lookup = "開く"))?.meaning)
-        assertEquals("<to open, to undo>", lookUp(Word("開いた", reading = "ひらいた", lookup = "開く"))?.meaning)
-        assertEquals("あく", ReadingMeanings.lookupReading(Word("開いた", reading = "あいた", lookup = "開く")))
-        // A lyric that writes the ending in katakana reads the same.
-        assertEquals("あく", ReadingMeanings.lookupReading(Word("開イタ", reading = "あいた", lookup = "開く")))
-        // A reading whose ending isn't the text's tells nothing: the word is asked as before.
-        assertNull(ReadingMeanings.lookupReading(Word("開いた", reading = "あけて", lookup = "開く")))
-        asked.clear()
-        assertEquals("<開く>", lookUp(Word("開いた", reading = "あけて", lookup = "開く"))?.meaning)
-        assertEquals(listOf("開く"), asked)
     }
 
     @Test
@@ -136,9 +223,26 @@ class MeaningAsReadTest {
     }
 
     @Test
+    fun aTapNeverReadsTheTableOnTheMainThread() {
+        assertTrue(Looper.getMainLooper().isCurrentThread)
+        val readOn = mutableListOf<Thread>()
+        ReadingMeanings.table = null
+        ReadingMeanings.lines = { readOn += Thread.currentThread(); shippedLines() }
+        // In Japanese, and for a word with no reading, the table isn't read at all.
+        lookUp(Word("印", reading = "じるし"), language = "ja")
+        lookUp(Word("しるし"))
+        assertTrue(readOn.isEmpty())
+        // The first word that needs it reads it once, off the main thread.
+        assertEquals("<mark, symbol, badge>", lookUp(Word("印", reading = "じるし"))?.meaning)
+        lookUp(Word("印", reading = "いん"))
+        assertEquals(1, readOn.size)
+        assertNotEquals(Looper.getMainLooper().thread, readOn.single())
+    }
+
+    @Test
     fun inEnglishTheMeaningIsShownAsTheDictionaryHasItWithNothingAsked() {
         val meaning = lookUp(Word("印", reading = "じるし"), language = "en")
-        assertEquals("mark; sign", meaning?.meaning)
+        assertEquals("mark; symbol; badge", meaning?.meaning)
         assertFalse(meaning?.failed ?: true)
         assertTrue(asked.isEmpty())
     }
@@ -153,7 +257,7 @@ class MeaningAsReadTest {
     fun aMeaningGivenBackAsItWasIsTheDictionarys() {
         // Google gives back what's already in the language asked; the English is shown then.
         google = { it }
-        assertEquals("mark; sign", lookUp(Word("印", reading = "じるし"))?.meaning)
+        assertEquals("mark; symbol; badge", lookUp(Word("印", reading = "じるし"))?.meaning)
     }
 
     @Test
@@ -172,7 +276,12 @@ class MeaningAsReadTest {
         assertEquals("印章", ReadingMeanings.withoutRepeats("印章、印章"))
         assertEquals("marca; signo", ReadingMeanings.withoutRepeats("marca; signo"))
         // Through the lookup too.
-        google = { "hábil, hábil" }
-        assertEquals("hábil", lookUp(Word("上手", reading = "じょうず"))?.meaning)
+        google = { "día, día" }
+        assertEquals("día", lookUp(Word("日", reading = "にち"))?.meaning)
+    }
+
+    private companion object {
+        /** The shipped table's lines, as the app reads them. */
+        val shippedLines: () -> List<String> = ReadingMeanings.lines
     }
 }
