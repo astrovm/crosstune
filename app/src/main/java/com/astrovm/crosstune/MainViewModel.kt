@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -2287,11 +2288,11 @@ internal class MainViewModel(
      * What [app] is seen, [withinMs], to do: to have [song], or, whatever the app names it, to have gone on to play
      * something other than what it played when asked. Null if neither. With [mustPlay], the song has to play, and either
      * has to stay so for [SONG_HELD_MS], with no ad and no break: the song itself playing or paused, the other one
-     * playing, as only what plays is named so.
+     * playing, or paused with the app's own session still on it, see [stillIn].
      */
     private suspend fun seenPlaying(source: PlaybackSource, song: MusicMetadata, app: String?, link: String, mustPlay: Boolean, withinMs: Long = LOAD_SONG_MS): Seen? {
         val over = uiState.player?.over
-        val seen = { (following, playing): Pair<Following?, Heard.Song?> ->
+        val seen = { following: Following?, playing: Heard.Song? ->
             following != null && sameApp(app, following.appPackage, interception::isInstalled) ||
                 following == null && playing != null && startedAsked(playing, app, over, link)
         }
@@ -2301,9 +2302,9 @@ internal class MainViewModel(
             // moment before it marks the ad, see [SONG_HELD_MS]. A pause the user makes then is still the song, but an ad
             // under its name, as YouTube Music's, isn't.
             if (mustPlay) {
-                both.firstHeld(SONG_HELD_MS, keeps = { seen(it) && it.first?.ad != true }, starts = { (following, _) -> following == null || following.clock.playing })
+                both.firstHeldSong(app?.let(source::plays) ?: flowOf(null), seen)
             } else {
-                both.first(seen)
+                both.first { (following, playing) -> seen(following, playing) }
             }
         } ?: return null
         // Seen to go on to it from another song, that's what the app calls the song at that link. Not from nothing, as an
@@ -2312,6 +2313,30 @@ internal class MainViewModel(
         if (app != null && wentOn != null) playedAs[app to link] = wentOn.metadata
         return Seen(following, playing)
     }
+
+    /**
+     * The first of these [seen] to play and stay on for [SONG_HELD_MS], with no ad and no break, see [seenPlaying]; a song
+     * named only the app's way also stays on while paused, as long as the app's session [plays] it, see [stillIn].
+     */
+    private suspend fun Flow<Pair<Following?, Heard.Song?>>.firstHeldSong(plays: Flow<AppPlays?>, seen: (Following?, Heard.Song?) -> Boolean): Pair<Following?, Heard.Song?> =
+        stillIn(plays)
+            .firstHeld(SONG_HELD_MS, keeps = { seen(it.following, it.playing ?: it.still) && it.following?.ad != true }, starts = { it.following == null || it.following.clock.playing })
+            .let { it.following to it.playing }
+
+    /** The song an app was asked for, [following] by its own name, what [playing] plays, and the song it's [still] on. */
+    private data class Watched(val following: Following?, val playing: Heard.Song?, val still: Heard.Song?)
+
+    /**
+     * Each of these, with the song last seen playing that the app's own session, as [plays] gives it, is still on. A song
+     * the app names its own way is named only while it plays, so paused, only the app's session still has it (Issue #1395).
+     * Not one that ended, nor another song it went on to.
+     */
+    private fun Flow<Pair<Following?, Heard.Song?>>.stillIn(plays: Flow<AppPlays?>): Flow<Watched> =
+        combine(this, plays, ::Pair).runningFold(null) { before: Watched?, (now, inApp) ->
+            val last = before?.let { it.playing ?: it.still }
+            val still = last?.takeIf { inApp?.takeUnless { it.ended }?.song?.let { song -> sameSong(song, it.metadata) } == true }
+            Watched(now.first, now.second, still)
+        }.filterNotNull()
 
     /**
      * What each app was seen to go on to play for a link, by the name it gives it. Asked for that link again while still
