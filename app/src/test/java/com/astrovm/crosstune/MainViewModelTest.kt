@@ -5723,7 +5723,7 @@ class MainViewModelTest {
 
     private fun watchARealSession(
         firstState: Int = PlaybackState.STATE_PLAYING,
-        check: (MediaController, (Int, Long) -> PlaybackState, List<Int?>) -> Unit
+        check: (MediaController, (Int, Long) -> PlaybackState, List<Pair<String?, Int?>>) -> Unit
     ) {
         val requested = MusicMetadata("Track", "Band")
         val receiver = MediaSession(app, "watch-left")
@@ -5738,15 +5738,13 @@ class MainViewModelTest {
         val sessions = shadowOf(app.getSystemService(MediaSessionManager::class.java))
         sessions.addController(controller)
         val media = MediaSessionPlayback(app)
-        val resumes = mutableListOf<Int?>()
+        val resumes = mutableListOf<Pair<String?, Int?>>()
         val fakePlayback = FakePlayback().apply { access = true }
         val playback = object : PlaybackSource by fakePlayback {
             override fun follow(song: MusicMetadata, app: String?, session: Int?) = media.follow(song, app, session)
             override fun matching(song: MusicMetadata) = media.matching(song)
             override suspend fun resume(song: MusicMetadata, app: String?, session: Int?): Boolean {
-                assertEquals(packageName, app)
-                assertEquals(media.matching(song).single().session, session)
-                resumes += session
+                resumes += app to session
                 return true
             }
         }
@@ -5758,6 +5756,7 @@ class MainViewModelTest {
             idle()
             assertTrue(shadowOf(controller).getCallbacks().isNotEmpty())
             check(controller, ::state, resumes)
+            assertEquals(List(resumes.size) { packageName to session }, resumes)
         } finally {
             model.onClearedForTest()
             sessions.clearControllers()
@@ -6282,7 +6281,30 @@ class MainViewModelTest {
     }
 
     @Test
-    fun aBackgroundQobuzOpenStartsItsPlaybackWatch() {
+    fun aBackgroundQobuzOpenStartsItsPlaybackWatch() = watchedQobuzOpen { playback, qobuz ->
+        pass(QobuzNumbers.WAIT_MS)
+        assertEquals(listOf(qobuz to "https://play.qobuz.com/track/1", qobuz to "https://play.qobuz.com/track/2"), playback.opened.toList())
+    }
+
+    @Test
+    fun resumingQobuzAfterTheComeBackDoesNotOpenItsOtherNumber() {
+        // A phone session can stay ahead of a remote Qobuz session in nowPlaying, even
+        // though Qobuz's own session says it plays the song and can be followed by name.
+        val onThePhone = Heard.Song(MusicMetadata("Another song", "Another artist"), null, app = MusicService.SPOTIFY.packageName)
+        watchedQobuzOpen(onThePhone) { playback, qobuz ->
+            playback.playing.value = following(app = qobuz)
+            playsOn()
+            until("Crosstune came back") { playback.cameBack == 1 }
+            playback.playing.value = following(playing = false, app = qobuz)
+            until("the Qobuz session was asked to resume") { playback.plays == listOf(true) }
+            assertEquals(listOf(qobuz), playback.playedApps)
+            pass(QobuzNumbers.WAIT_MS)
+            // Play on in that session, not by opening an alternate link from the beginning.
+            assertEquals(listOf(qobuz to "https://play.qobuz.com/track/1"), playback.opened.toList())
+        }
+    }
+
+    private fun watchedQobuzOpen(onThePhone: Heard.Song? = null, check: (FakePlayback, String) -> Unit) {
         fake.handler = { request -> FakeSpotify.html(request, """
             <li><div class="ListItem">
                 <a href="/x/album/slug/a1" class="ListItem__title" title="Hush">Hush</a>
@@ -6292,7 +6314,11 @@ class MainViewModelTest {
         val qobuz = MusicService.QOBUZ.packageName
         shadowOf(app.packageManager).installPackage(installedApp(qobuz, "Music"))
         prefs().edit().putString("default_target", MusicService.QOBUZ.name).commit()
-        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        val playback = FakePlayback().apply {
+            access = true
+            canPlaySongs = false
+            this.onThePhone = onThePhone
+        }
         val scope = kotlinx.coroutines.CoroutineScope(Dispatchers.Main.immediate)
         var looked = 0
         val numbers = QobuzNumbers(playback, { _, _ -> looked++; "https://play.qobuz.com/track/2" }, { true }, scope)
@@ -6305,8 +6331,7 @@ class MainViewModelTest {
             until("song ready") { model.uiState.destinationUrls.isNotEmpty() }
             model.playResult()
             until("first open") { playback.opened.isNotEmpty() }
-            pass(QobuzNumbers.WAIT_MS)
-            assertEquals(listOf(qobuz to "https://play.qobuz.com/track/1", qobuz to "https://play.qobuz.com/track/2"), playback.opened.toList())
+            check(playback, qobuz)
             assertEquals(1, looked)
         } finally {
             scope.cancel()
