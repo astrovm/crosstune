@@ -267,6 +267,116 @@ class OldKana(unittest.TestCase):
         self.assertEqual(readingsaudit.old_kana_header(date, version), header)
 
 
+def glossed(kanji, kana, senses):
+    """A JMdict entry for reading_meanings: kanji [(text, tags, common)], kana [(text, tags, common, applies to)],
+    senses [(glosses, applies to kanji, applies to kana)]."""
+    return {"kanji": [{"text": text, "tags": tags, "common": common} for text, tags, common in kanji],
+            "kana": [{"text": text, "tags": tags, "common": common, "appliesToKanji": applies} for text, tags, common, applies in kana],
+            "sense": [{"gloss": [{"text": g} for g in glosses], "appliesToKanji": to_kanji, "appliesToKana": to_kana}
+                      for glosses, to_kanji, to_kana in senses]}
+
+
+class ReadingMeanings(unittest.TestCase):
+    """Each reading of a written form whose readings are different words, with what it means (Issue #1452)."""
+
+    def test_a_form_whose_common_readings_are_different_words_lists_each_with_the_first_gloss_of_its_first_senses(self):
+        # 日 read にち is a Sunday, a day and a counter: the translator sees more than its first sense. Each sense's first gloss, the first 3.
+        words = [glossed([("日", [], True)], [("にち", [], True, ["*"])],
+                         [(["Sunday", "Sun."], ["*"], ["*"]), (["day"], ["*"], ["*"]), (["counter for days"], ["*"], ["*"]), (["Japan"], ["*"], ["*"])]),
+                 glossed([("日", [], True)], [("ひ", [], True, ["*"])], [(["day"], ["*"], ["*"]), (["day"], ["*"], ["*"])])]
+        # The same gloss twice is said once.
+        self.assertEqual({"日": {"にち": ["Sunday", "day", "counter for days"], "ひ": ["day"]}}, readingsaudit.reading_meanings(words))
+
+    def test_a_form_read_more_ways_in_one_entry_is_one_word_and_left_out(self):
+        words = [glossed([("一昨日", [], True)], [("おととい", [], True, ["*"]), ("いっさくじつ", [], True, ["*"])],
+                         [(["day before yesterday"], ["*"], ["*"])]),
+                 glossed([("目印", [], True)], [("めじるし", [], True, ["*"])], [(["mark"], ["*"], ["*"])])]
+        self.assertEqual({}, readingsaudit.reading_meanings(words))
+
+    def test_a_form_with_one_common_reading_is_left_out_whatever_its_other_words(self):
+        # 重なる: かさなる is common; a second word read otherwise is not. A translator gets 重なる right from the form.
+        words = [glossed([("重なる", [], True)], [("かさなる", [], True, ["*"])], [(["to be piled up"], ["*"], ["*"])]),
+                 glossed([("重なる", [], False)], [("おもなる", [], False, ["*"])], [(["to be main"], ["*"], ["*"])]),
+                 glossed([("重なる", [], True)], [("じゅうなる", [], False, ["*"])], [(["rare"], ["*"], ["*"])])]
+        self.assertEqual({}, readingsaudit.reading_meanings(words))
+        # With a second common one, every reading is listed, the uncommon ones too.
+        words.append(glossed([("重なる", [], True)], [("えなる", [], True, ["*"])], [(["made up"], ["*"], ["*"])]))
+        self.assertEqual({"重なる": {"えなる": ["made up"], "おもなる": ["to be main"], "かさなる": ["to be piled up"], "じゅうなる": ["rare"]}},
+                         readingsaudit.reading_meanings(words))
+
+    def test_an_odd_kana_is_no_common_reading(self):
+        # A common せい tagged as an irregular kana, ik, would make 生 a second common word; it isn't one.
+        words = [glossed([("生", [], True)], [("なま", [], True, ["*"])], [(["raw"], ["*"], ["*"])]),
+                 glossed([("生", [], True)], [("せい", ["ik"], True, ["*"])], [(["life"], ["*"], ["*"])])]
+        self.assertEqual({}, readingsaudit.reading_meanings(words))
+        # An odd form is no form either.
+        words = [glossed([("生", ["sK"], True)], [("なま", [], True, ["*"])], [(["raw"], ["*"], ["*"])]),
+                 glossed([("生", ["sK"], True)], [("せい", [], True, ["*"])], [(["life"], ["*"], ["*"])])]
+        self.assertEqual({}, readingsaudit.reading_meanings(words))
+
+    def test_a_reading_takes_the_senses_that_hold_for_it_and_its_form(self):
+        words = [glossed([("生", [], True), ("生る", [], False)], [("なま", [], True, ["*"]), ("き", [], True, ["生る"])],
+                         [(["only for the other"], ["*"], ["き"]), (["only written so"], ["生る"], ["*"]), ([], ["*"], ["*"]), (["raw"], ["*"], ["*"])]),
+                 glossed([("生", [], True)], [("せい", [], True, ["*"])], [(["life"], ["*"], ["*"])])]
+        # Not a kana written with another form, or a sense for another reading or form, or one with no gloss.
+        self.assertEqual({"生": {"なま": ["raw"], "せい": ["life"]}}, readingsaudit.reading_meanings(words))
+
+    def test_a_reading_two_entries_share_takes_the_common_one_then_the_first(self):
+        words = [glossed([("方", [], False)], [("ほう", [], False, ["*"])], [(["uncommon"], ["*"], ["*"])]),
+                 glossed([("方", [], True)], [("ほう", [], True, ["*"])], [(["direction"], ["*"], ["*"])]),
+                 glossed([("方", [], True)], [("ほう", [], True, ["*"])], [(["later"], ["*"], ["*"])]),
+                 glossed([("方", [], True)], [("カタ", [], True, ["*"])], [(["direction"], ["*"], ["*"]), (["person"], ["*"], ["*"])]),
+                 glossed([("方", [], True)], [("に", [], True, ["*"])], [])]
+        # A reading in katakana is listed in hiragana, as the app reads it; one with no sense at all is none.
+        self.assertEqual({"方": {"かた": ["direction", "person"], "ほう": ["direction"]}}, readingsaudit.reading_meanings(words))
+
+    def test_oldkana_writes_the_meanings_with_where_they_come_from(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            words = [glossed([("印", [], True)], [("いん", [], True, ["*"])], [(["stamp"], ["*"], ["*"]), (["seal"], ["*"], ["*"])]),
+                     glossed([("印", [], True)], [("しるし", [], True, ["*"])], [(["mark"], ["*"], ["*"])])]
+            (folder / "jmdict.json").write_text(json.dumps({"version": "9.9.9", "dictDate": "2000-01-01", "words": words}, ensure_ascii=False))
+            with mock.patch.object(readingsaudit, "OLD_KANA", folder / "old-kana.txt"), mock.patch("builtins.print") as said:
+                readingsaudit.oldkana(folder)
+            lines = (folder / "jmdict-meanings.txt").read_text().splitlines()
+            self.assertEqual(readingsaudit.meanings_header("2000-01-01", "9.9.9"), [line for line in lines if line.startswith("#")])
+            self.assertEqual(["印\tいん\tstamp\tseal", "印\tしるし\tmark"], [line for line in lines if not line.startswith("#")])
+            self.assertIn("1 words read with other meanings in jmdict-meanings.txt", said.call_args.args[0])
+
+    def test_the_committed_meanings_are_from_the_release_the_last_remake_fetched(self):
+        # One remake writes every table from one fetch: the meanings name the newest JMdict the other tables have, and
+        # its version, word for word in a header a remake writes. A table made from another source fails here.
+        others = [readingsaudit.TABLE, readingsaudit.OLD_KANA, readingsaudit.OLD_KANA.with_name("shifted-words.txt"),
+                  readingsaudit.OLD_KANA.with_name("common-split-words.txt")]
+        newest = max(others, key=readingsaudit.header_date)
+        version = newest.read_text().splitlines()[1].split()[3].rstrip(".")
+        header = [line for line in readingsaudit.OLD_KANA.with_name(readingsaudit.MEANINGS).read_text().splitlines() if line.startswith("#")]
+        self.assertEqual(readingsaudit.meanings_header(readingsaudit.header_date(newest).isoformat(), version), header)
+
+    def test_every_table_a_remake_writes_is_dated_by_the_jmdict_it_read_never_today(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            words = [glossed([("印", [], True)], [("いん", [], True, ["*"])], [(["seal"], ["*"], ["*"])]),
+                     glossed([("印", [], True)], [("しるし", [], True, ["*"])], [(["mark"], ["*"], ["*"])])]
+            (folder / "jmdict.json").write_text(json.dumps({"version": "9.9.9", "dictDate": "2000-01-01", "words": words}, ensure_ascii=False))
+            today = mock.Mock(wraps=datetime.date)
+            today.today.side_effect = AssertionError("a table's date is the JMdict's, not today's")
+            with mock.patch.object(readingsaudit, "OLD_KANA", folder / "old-kana.txt"), mock.patch("builtins.print"), \
+                    mock.patch.object(readingsaudit.datetime, "date", today):
+                readingsaudit.oldkana(folder)
+            for name in ("old-kana.txt", "shifted-words.txt", "common-split-words.txt", readingsaudit.MEANINGS):
+                lines = (folder / name).read_text().splitlines()
+                self.assertTrue(lines[0].startswith("# JMdict 2000-01-01, "), name)
+                self.assertEqual("# through jmdict-simplified 9.9.9.", lines[1].split(" Licensed")[0], name)
+            # The next remake from an older JMdict is refused for the meanings too.
+            (folder / "jmdict.json").write_text(json.dumps({"version": "9.9.8", "dictDate": "1999-12-31", "words": words}, ensure_ascii=False))
+            for name in ("old-kana.txt", "shifted-words.txt", "common-split-words.txt"):
+                (folder / name).unlink()
+            with mock.patch.object(readingsaudit, "OLD_KANA", folder / "old-kana.txt"), \
+                    self.assertRaisesRegex(SystemExit, "older than the 2000-01-01 of jmdict-meanings.txt"):
+                readingsaudit.oldkana(folder)
+
+
 TAG = "9.9.9+20000101000000"
 ZIP_NAME = f"jmdict-eng-{TAG}.json.zip"
 DOWNLOAD = f"https://github.com/scriptin/jmdict-simplified/releases/download/9.9.9%2B20000101000000/{ZIP_NAME}"
@@ -1031,7 +1141,7 @@ class Main(unittest.TestCase):
                 readingsaudit.main(["age"])
             self.assertEqual(1, stop.exception.code)
             self.assertEqual([readingsaudit.TABLE, readingsaudit.OLD_KANA, readingsaudit.OLD_KANA.with_name("shifted-words.txt"),
-                              readingsaudit.OLD_KANA.with_name("common-split-words.txt")],
+                              readingsaudit.OLD_KANA.with_name("common-split-words.txt"), readingsaudit.OLD_KANA.with_name(readingsaudit.MEANINGS)],
                                  age.call_args.args[0])
 
 

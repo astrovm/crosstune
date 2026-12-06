@@ -3407,11 +3407,11 @@ class ReadingsTest {
     fun aLineSplitsIntoWordsToLookUp() {
         val ipadic = listOf(Reader.IPADIC)
         assertEquals(
-            listOf(Word("夜空", "よぞら", "yozora", "夜空", by = ipadic), Word("に", null, "ni", "に", by = ipadic), Word("分かった", "わかった", "wakatta", "分かる", by = ipadic)),
+            listOf(Word("夜空", "よぞら", "yozora", "夜空", by = ipadic, lookupKana = "よぞら"), Word("に", null, "ni", "に", by = ipadic, lookupKana = "に"), Word("分かった", "わかった", "wakatta", "分かる", by = ipadic, lookupKana = "わかる")),
             Readings.words("夜空に、分かった!", Script.JAPANESE)
         )
         // Marks alone aren't words.
-        assertEquals(listOf(Word("さよなら", null, "sayonara", "さよなら", by = ipadic)), Readings.words("「さよなら」…", Script.JAPANESE))
+        assertEquals(listOf(Word("さよなら", null, "sayonara", "さよなら", by = ipadic, lookupKana = "さよなら")), Readings.words("「さよなら」…", Script.JAPANESE))
         // Chinese has no spaces: Android's dictionary splits it.
         val chinese = Readings.words("我们喜欢音乐。", Script.CHINESE)
         assertEquals(listOf("我们", "喜欢", "音乐"), chinese.map { it.text })
@@ -4003,7 +4003,7 @@ class ReadingsTest {
             assertTrue(Ruby("溢", "こぼ") in line.parts)
             assertEquals("utsumuite kimi ga koboshita", line.romanized)
             // As are its words, with the form each is listed under.
-            assertEquals(Word("溢した", "こぼした", "koboshita", lookup = "溢す", by = listOf(Reader.UNIDIC)), Readings.words("君が溢した", Script.JAPANESE).last())
+            assertEquals(Word("溢した", "こぼした", "koboshita", lookup = "溢す", by = listOf(Reader.UNIDIC), lookupKana = "こぼす"), Readings.words("君が溢した", Script.JAPANESE).last())
             // Said ほー, it's spelled ほお as listed, not ほう as a long o most often is.
             assertEquals("ほおをつたう", reading("頰を伝う").reading)
         }

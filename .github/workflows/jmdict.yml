@@ -1,8 +1,8 @@
 name: JMdict
 
-# The app's jmdict-readings.txt and old-kana.txt are made from JMdict. The EDRDG licence (section 4)
+# The app's jmdict-readings.txt, old-kana.txt and jmdict-meanings.txt are made from JMdict. The EDRDG licence (section 4)
 # asks for a way to update that data regularly from its newest version. Each month this fetches the
-# newest jmdict-eng of jmdict-simplified, remakes both lists, and copies the two EDRDG pages.
+# newest jmdict-eng of jmdict-simplified, remakes the lists, and copies the two EDRDG pages.
 # It opens one pull request for the changes, or brings the open one up to date. The release fails when a file's JMdict
 # is older than readingsaudit.py's MAX_AGE_DAYS.
 #
@@ -115,6 +115,7 @@ jobs:
             ${{ env.TABLES }}/old-kana.txt
             ${{ env.TABLES }}/shifted-words.txt
             ${{ env.TABLES }}/common-split-words.txt
+            ${{ env.TABLES }}/jmdict-meanings.txt
             ${{ env.TABLES }}/notices/edrdg-licence.txt
             ${{ env.TABLES }}/notices/jmdict-documentation.txt
             ${{ env.NOTICE_MANIFEST }}
