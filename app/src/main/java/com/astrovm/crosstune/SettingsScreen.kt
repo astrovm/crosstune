@@ -786,7 +786,7 @@ private fun SourcesPage(state: UiState, actions: ScreenActions, sources: List<So
             }
             SectionHeader(stringResource(R.string.settings_custom_title))
         }
-        CustomDestinations(state.destinations, state.installed, actions)
+        CustomDestinations(state.destinations, state.installed, actions, tv = state.phone == Phone.TV)
     }
 }
 
@@ -1149,8 +1149,11 @@ private val OFFLINE_SPACE_STEPS = listOf(50L, 100L, 200L, 500L, 1000L, 2000L)
 
 /** Apps and sites added by hand, each opened by a search link, with a way to add another. */
 @Composable
-private fun CustomDestinations(destinations: List<Destination>, installed: Set<MusicService>, actions: ScreenActions) {
+private fun CustomDestinations(destinations: List<Destination>, installed: Set<MusicService>, actions: ScreenActions, tv: Boolean) {
     var addingCustom by rememberSaveable { mutableStateOf(false) }
+    // On a TV the remote goes with the form, into its first field as it opens and back to the button as it
+    // closes, rather than up to Back, where it fell as the button or the form it was on went.
+    var opened by remember { mutableStateOf(false) }
     Group {
         destinations.filterIsInstance<Destination.Custom>().forEach { custom ->
             Row(
@@ -1175,17 +1178,20 @@ private fun CustomDestinations(destinations: List<Destination>, installed: Set<M
             }
         }
         AnimatedContent(targetState = addingCustom, transitionSpec = { swap() }, label = "add") { adding ->
+            val remote = remember { FocusRequester() }
+            if (tv && opened) LaunchedEffect(Unit) { remote.requestFocus() }
             if (adding) {
                 AddCustomDestinationForm(
                     onAdd = { name, template ->
                         actions.onAddCustom(name, template).also { added -> if (added) addingCustom = false }
                     },
-                    onCancel = { addingCustom = false }
+                    onCancel = { addingCustom = false },
+                    first = remote
                 )
             } else {
                 TextButton(
-                    onClick = { addingCustom = true },
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    onClick = { addingCustom = true; opened = true },
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).focusRequester(remote)
                 ) {
                     AppIcon(R.drawable.ic_add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text(stringResource(R.string.add_custom_destination_button), modifier = Modifier.padding(start = 8.dp))
@@ -1947,7 +1953,7 @@ private fun RuleMenu(rule: Destination?, fallback: Destination, destinations: Li
 }
 
 @Composable
-private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCancel: () -> Unit) {
+private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCancel: () -> Unit, first: FocusRequester) {
     var name by rememberSaveable { mutableStateOf("") }
     var template by rememberSaveable { mutableStateOf("https://") }
     var invalid by rememberSaveable { mutableStateOf(false) }
@@ -1958,7 +1964,7 @@ private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCance
             label = { Text(stringResource(R.string.custom_name_label)) },
             singleLine = true,
             shape = MaterialTheme.shapes.small,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().focusRequester(first)
         )
         OutlinedTextField(
             value = template,

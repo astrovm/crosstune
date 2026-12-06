@@ -1253,7 +1253,31 @@ class TvTest {
 
     private fun addAnAppOrSite() = composeRule.onNode(hasText(string(R.string.add_custom_destination_button)) and hasClickAction())
 
+    private fun nameField() = composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_name_label)))
+
     private fun formButton(id: Int) = composeRule.onNode(hasText(string(id)) and hasClickAction())
+
+    @Test
+    fun onATvTheRemoteGoesIntoTheFormForAnotherAppOrSiteAndBackToItsButton() {
+        settingsByRemote(R.string.settings_custom_title)
+        // Coming to the page, the remote is left where the page puts it.
+        addAnAppOrSite().performScrollTo().assertIsNotFocused()
+        addAnAppOrSite().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        nameField().assertIsFocused()
+        formButton(R.string.cancel_button).performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        addAnAppOrSite().assertIsFocused()
+
+        // Added, it's back on the button too, under the new one.
+        pressOnFocused(Key.DirectionCenter)
+        nameField().performTextReplacement("Word Finder")
+        composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label))).performTextReplacement("https://words.example/search?q={query}")
+        formButton(R.string.add_button).performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        assertTrue(shown("Word Finder"))
+        addAnAppOrSite().assertIsFocused()
+    }
 
     @Test
     @Config(qualifiers = "w200dp-h900dp", fontScale = 2f)

@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -139,6 +140,8 @@ class FormButtonsFitTest(private val language: String, private val widthDp: Int,
         show(UiState(), "sources")
         composeRule.onNode(hasText(string(R.string.add_custom_destination_button)) and hasClickAction()).performScrollTo().performClick()
         composeRule.waitForIdle()
+        // Tapped, the form takes no focus: only a TV's remote is taken into it, and a phone's keyboard waits for a tap.
+        composeRule.onAllNodes(hasSetTextAction())[0].assertIsNotFocused()
         checkButtons(R.string.add_button, "Add an app or site")
     }
 
