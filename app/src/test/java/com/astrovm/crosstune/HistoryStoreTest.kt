@@ -48,27 +48,40 @@ class HistoryStoreTest {
     }
 
     @Test
-    fun albumsFoundBeforeLinksCountedAreFoundAgainOnEveryService() {
+    fun onlyAlbumsPlaylistsAndYouTubeMusicSongsAreFoundAgainAfterTheUpgrade() {
         // An album's answer was once kept by its name alone, so a deluxe album Apple names like its standard one may have
-        // kept the standard one's; so may a playlist looked up as an album, as a SoundCloud set. A song's answer was kept by
-        // its exact length too, and an artist's lookup goes by the name alone, so theirs stay.
+        // kept the standard one's; so may a playlist looked up as an album, as a SoundCloud set. Only YouTube Music songs
+        // also need another lookup, to replace the old answer that could confuse live and karaoke.
         val kinds = listOf(ItemType.ALBUM, ItemType.PLAYLIST, ItemType.TRACK, ItemType.ARTIST)
         val services = listOf(MusicService.TIDAL, MusicService.DEEZER, MusicService.YOUTUBE_MUSIC, MusicService.APPLE_MUSIC, MusicService.QOBUZ)
         val found = PreparedLink("https://example.com/found", exact = true, matchingEnabled = true)
         val entries = kinds.mapIndexed { n, type -> entry(n, type, MusicService.SPOTIFY).copy(destinationLinks = services.associate { it.name to found }) }
+        val versions = kinds.map { type ->
+            services.associate { service ->
+                service.name to when (type) {
+                    ItemType.ALBUM, ItemType.PLAYLIST -> 20
+                    ItemType.TRACK -> if (service == MusicService.YOUTUBE_MUSIC) 21 else MATCH_VERSION
+                    ItemType.ARTIST -> MATCH_VERSION
+                }
+            }
+        }
         store.replace(entries)
         // Kept now, each stays.
         assertEquals(entries, HistoryStore(preferences).load())
         val old = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
         for (index in 0 until old.length()) {
             val destinations = old.getJSONObject(index).getJSONObject("destinations")
-            destinations.keys().forEach { destinations.getJSONObject(it).put("matcher", MATCH_VERSION) }
+            for ((service, current) in versions[index]) {
+                val answer = destinations.getJSONObject(service)
+                assertEquals("${kinds[index]} on $service", current, answer.getInt("matcher"))
+                answer.put("matcher", MATCH_VERSION)
+            }
         }
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         val again = HistoryStore(preferences).load()
         assertEquals(kinds, again.map { it.link.type })
         assertEquals(
-            listOf(MATCH_VERSION, MATCH_VERSION, null, null).map { older -> services.associate { it.name to older } },
+            versions.map { current -> current.mapValues { (_, version) -> if (version != MATCH_VERSION) MATCH_VERSION else null } },
             again.map { entry -> entry.destinationLinks.mapValues { it.value.olderMatcher } }
         )
     }
