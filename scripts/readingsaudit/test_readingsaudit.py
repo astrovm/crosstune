@@ -1106,24 +1106,62 @@ class PerCheckout(unittest.TestCase):
         self.assertEqual(f"ReadingsAudit wrote 0 of 3 songs; {found} stays as it was", stop.exception.code)
         self.assertEqual(had, songs_in(found))
 
-    def test_a_run_stopped_between_moving_the_old_audit_out_and_the_new_in_leaves_none(self):
+    def stop_on_signals(self):
+        """exit_on_signals as main installs it, put back as it was after the test."""
+        for number in readingsaudit.STOPS:
+            self.addCleanup(signal.signal, number, signal.getsignal(number))
+        readingsaudit.exit_on_signals()
+
+    def test_a_signal_between_moving_the_old_audit_out_and_the_new_in_waits_for_both(self):
         fake, _calls = fake_audit()
         self.run_audit(fake)
         found = readingsaudit.audit_of(self.folder)
+        changed, _calls = fake_audit({readingsaudit.ROOT: "か"})
+        self.stop_on_signals()
+        rename, sent = Path.rename, []
+
+        def signalled(path, target):
+            # Sent as the old one goes out: without the mask, the exit would come here, and the run folder's cleanup
+            # would take both audits.
+            if not sent:
+                sent.append(target)
+                os.kill(os.getpid(), signal.SIGTERM)
+            return rename(path, target)
+        with mock.patch.object(Path, "rename", signalled), self.assertRaises(SystemExit) as stop:
+            self.run_audit(changed)
+        self.assertEqual(128 + signal.SIGTERM, stop.exception.code)
+        self.assertEqual("old", Path(sent[0]).name)
+        self.assertEqual([["日", "か"]], songs_in(found)["a"]["lines"][0]["builtIn"])
+        self.assertEqual([], list((self.folder / "runs").iterdir()))
+        # The mask is back as it was.
+        self.assertEqual(set(), readingsaudit.STOPS & signal.pthread_sigmask(signal.SIG_BLOCK, set()))
+
+    def test_a_second_move_that_fails_puts_the_old_audit_back(self):
+        fake, _calls = fake_audit()
+        self.run_audit(fake)
+        found = readingsaudit.audit_of(self.folder)
+        had = songs_in(found)
         rename = Path.rename
 
-        def stopped(path, target):
-            if Path(target) == found:
-                raise SystemExit(128 + signal.SIGTERM)
+        def failing(path, target):
+            # The new audit's move from its run folder.
+            if Path(path).name == readingsaudit.SHARED and Path(path).parent.parent.name == readingsaudit.RUNS:
+                raise OSError("the disk said no")
             return rename(path, target)
-        with mock.patch.object(Path, "rename", stopped), self.assertRaises(SystemExit):
-            self.run_audit(fake)
-        # No part of either: a step says there is none.
-        self.assertFalse(found.exists())
-        with self.assertRaises(SystemExit) as stop:
-            readingsaudit.compare(self.folder, words=False)
-        self.assertEqual(f"no audit in {found}: make it with readingsaudit.py run", stop.exception.code)
+        changed, _calls = fake_audit({readingsaudit.ROOT: "か"})
+        with mock.patch.object(Path, "rename", failing), self.assertRaises(OSError):
+            self.run_audit(changed)
+        self.assertEqual(had, songs_in(found))
         self.assertEqual([], list((self.folder / "runs").iterdir()))
+        # With no audit before, there is none after, and a step says so.
+        other = readingsaudit.audit_of(self.folder, Path("/work/other"))
+        with mock.patch.object(Path, "rename", failing), self.assertRaises(OSError):
+            self.run_audit(changed, root=Path("/work/other"))
+        self.assertFalse(other.exists())
+        with self.assertRaises(SystemExit) as stop:
+            readingsaudit.compare(self.folder, words=False, root=Path("/work/other"))
+        self.assertEqual(f"no audit in {other}: make it with readingsaudit.py run", stop.exception.code)
+
     def test_a_reader_that_comes_during_the_swap_waits_for_the_new_audit(self):
         found = readingsaudit.audit_of(self.folder)
         found.parent.mkdir(parents=True)

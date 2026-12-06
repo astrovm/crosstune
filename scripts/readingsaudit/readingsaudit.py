@@ -496,6 +496,28 @@ def audit_held(found, alone=False):
         yield
 
 
+# What exit_on_signals turns into an exit: held back while an audit is swapped, so the swap is never cut in half.
+STOPS = {signal.SIGTERM, signal.SIGHUP, signal.SIGINT}
+
+
+def swap(new, dest, old):
+    """Puts the audit [new] in place of [dest], moving the one there to [old]. A stop signal waits until both moves
+    are done. Should the second move fail, the old audit goes back, so a step reads the audit it had."""
+    blocked = signal.pthread_sigmask(signal.SIG_BLOCK, STOPS)
+    try:
+        moved = dest.exists()
+        if moved:
+            dest.rename(old)
+        try:
+            new.rename(dest)
+        except BaseException:
+            if moved:
+                old.rename(dest)
+            raise
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
+
+
 AUDIT_TEST = "com.astrovm.crosstune.songcheck.ReadingsAudit"
 
 
@@ -515,11 +537,7 @@ def run(folder, test=AUDIT_TEST, gradle=None, shared=False, root=ROOT):
         if wanted - wrote:
             raise SystemExit(f"ReadingsAudit wrote {len(wanted & wrote)} of {len(wanted)} songs; {dest} stays as it was")
         with audit_held(dest, alone=True):
-            # Stopped between the two, the old one is in the run folder, which a later run's sweep takes away, and
-            # there is no audit: a step then says so, rather than reading part of one.
-            if dest.exists():
-                dest.rename(job / "old")
-            new.rename(dest)
+            swap(new, dest, job / "old")
     print(f"audit in {dest}")
 
 
