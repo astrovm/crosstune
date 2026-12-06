@@ -56,10 +56,12 @@ internal object Takes {
 
     /**
      * [title] says it's another version, a cover, karaoke, a remix, by a word or a mark anywhere in it, but not for the word
-     * "live", which a song's own name may hold, as "Live Forever" does: a live take says so in a tag, which [saysAnotherTake] reads.
+     * "live", which a song's own name may hold, as "Live Forever" does. When it names a live take, how or where it was
+     * played is not another take either: "Song (Live Session)" says nothing about karaoke.
      */
     fun saysAnotherVersionBesidesLive(title: String): Boolean =
-        SongNames.saysAnotherVersion(liveVersionNote.replace(title, ""), "", "", includeLive = false)
+        if (saysLive(title)) saysAnotherVersionThanLive(title)
+        else SongNames.saysAnotherVersion(liveVersionNote.replace(title, ""), "", "", includeLive = false)
 
     /**
      * As [saysAnotherVersionBesidesLive], with live written in Japanese or Korean as live too: "偽の歌 (ライブ)" is no other
@@ -153,7 +155,7 @@ internal object Takes {
     private val bareLiveLabels = SongNames.liveWords + setOf("livever", "liveversion", "envivo", "aovivo", "endirecto") +
         SongNames.liveMarks.flatMap { mark -> listOf("", "版", "バージョン", "버전").map { suffix -> mark + SongNames.normalize(suffix) } }
     private val liveVersionNote = Regex("""\b(?:${SongNames.liveWords.joinToString("|")})\s+ver\b\.?""", RegexOption.IGNORE_CASE)
-    private val LIVE_NOTE_WORDS = setOf("at", "from", "in", "on", "version", "ver", "performance", "acoustic", "recording", "remix")
+    private val LIVE_NOTE_WORDS = setOf("at", "from", "in", "on", "version", "ver", "performance", "acoustic", "recording", "remix", "session")
     private val VIDEO_RECORDINGS = listOf(
         "English Version", "Japanese Version", "Korean Version", "Spanish Version", "Versión Español", "Reprise",
         "THE FIRST TAKE", "Christmas Version", "クリスマスバージョン", "Ballad Version", "バラードバージョン"

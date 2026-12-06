@@ -225,6 +225,9 @@ class ExactMatcherTest {
         val karaoke = youTubeMusicRow("ソング (カラオケ)", "Artist • ソング • 1:30", videoId = "karaoke0000")
         val live = youTubeMusicRow("ソング (ライブ)", "Artist • ソング • 1:30", videoId = "live0000000")
         assertNull(find(karaoke, "Song (Live)"))
+        val plain = MusicMetadata("Song", "Artist", lengthMs = 90_000)
+        assertNull(find(karaoke, "Song (Live Session)", song = plain))
+        assertEquals(url("live0000000"), find(live, "Song (Live Session)", song = plain))
         // A name that says karaoke excuses the karaoke row, and one that says live, in a tag or after a colon, the live row.
         assertEquals(url("karaoke0000"), find(karaoke, "Song (カラオケ)", song = MusicMetadata("Song (カラオケ)", "Artist", lengthMs = 90_000)))
         assertEquals(url("live0000000"), find(live, "Song (Live)"))

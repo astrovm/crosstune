@@ -109,7 +109,10 @@ class TakesTest {
         assertTrue(Takes.saysAnotherVersionThanLive("偽の歌 (ライブ・カラオケ)"))
         // How or where the live take was played is no other version (PR #1335's review); another arrangement is.
         for (take in listOf("(Live ver.)", "(En Vivo)", "(Ao Vivo)", "(En Directo)", "(Live) [MTV Unplugged]", "(Live Session)",
-            "(Live in Concert)", "(Live at Wembley, World Tour 2019)")) assertFalse(take, Takes.saysAnotherVersionThanLive("Fake Song $take"))
+            "(Live in Concert)", "(Live at Wembley, World Tour 2019)")) {
+            assertFalse(take, Takes.saysAnotherVersionThanLive("Fake Song $take"))
+            assertFalse(take, Takes.saysAnotherVersionBesidesLive("Fake Song $take"))
+        }
         for (take in listOf("(Live Acoustic)", "(Live Cover)", "(Live Karaoke)", "(Live Instrumental)")) {
             assertTrue(take, Takes.saysAnotherVersionThanLive("Fake Song $take"))
         }
