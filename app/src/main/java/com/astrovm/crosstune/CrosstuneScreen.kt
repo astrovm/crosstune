@@ -793,6 +793,10 @@ private fun PageFrame(
     }
 }
 
+/** Filling in a linked card's details doesn't replace the card or the control the remote is on. */
+private val UiState.resultCardKey: Any?
+    get() = result?.let { link?.url ?: it.copy(tracks = emptyList()) }
+
 @Composable
 private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: () -> Unit, onOpenPractice: () -> Unit) {
     // The picker lists installed apps first, so it waits for Android to say which those are rather
@@ -871,9 +875,8 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
         UpdateNotice(state, actions)
         LinkField(state, actions)
         StatusSection(state, actions)
-        // A new result grows in where the last one was; the space for it opens and closes smoothly.
-        // Covers found for a playlist's songs fill in where they are rather than bring a new result.
-        AnimatedContent(targetState = state.result, contentKey = { it?.copy(tracks = emptyList()) }, transitionSpec = { swap() }, label = "result") { result ->
+        // A new result grows in where the last one was. Details found meanwhile fill in where they are.
+        AnimatedContent(targetState = state.resultCardKey to state.result, contentKey = { it.first }, transitionSpec = { swap() }, label = "result") { (_, result) ->
             result?.let {
                 Column {
                     ResultCard(it, state, actions, onMainButtonShown = { shown -> mainButtonShown = shown })
@@ -1283,7 +1286,7 @@ private fun LinkField(state: UiState, actions: ScreenActions) {
     val convertLabel = @Composable { Text(stringResource(label), style = MaterialTheme.typography.labelLarge) }
     // The text the result or error on screen came from: converting it again would change nothing,
     // and an error that's worth retrying has its own Try again.
-    val shownText = rememberSaveable(state.result, state.error) { state.linkText }
+    val shownText = rememberSaveable(state.resultCardKey, state.error) { state.linkText }
     val shown = (state.result != null || state.error != null) && state.linkText == shownText
     val press = rememberPress()
     // Only once there's something to convert: an empty field needs no button under it.
