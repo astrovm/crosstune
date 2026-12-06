@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,5 +66,27 @@ class HeaderCoverTest {
     @Config(qualifiers = "en-w240dp-h800dp", fontScale = 2f)
     fun aLongTitleWithNarrowLettersKeepsTheCoverInA240DpWindow() {
         assertEquals(66f, titleStart("Instrumental"), 0.5f)
+    }
+
+    /** A title that is one emoji: too wide beside the cover at 200 dp, so it takes the cover's room and shows whole. */
+    @Test
+    @Config(qualifiers = "en-w200dp-h800dp", fontScale = 2f)
+    fun aTitleThatIsOneEmojiShowsWhole() {
+        assertEquals(4f, titleStart("\uD83C\uDFB5"), 0.5f)
+        assertFalse(composeRule.onNode(hasText("\uD83C\uDFB5"), useUnmergedTree = true).laidOutText().isLineEllipsized(0))
+    }
+
+    /**
+     * A title that starts with a combining mark, which has no letter of its own to sit on: the mark is a letter of its own to
+     * Android, so beside the cover at 200 dp the title shows the mark alone before "…", and the cover stays.
+     */
+    @Test
+    @Config(qualifiers = "en-w200dp-h800dp", fontScale = 2f)
+    fun aTitleThatStartsWithACombiningMarkShowsItsStart() {
+        val title = "\u0301Instrumental"
+        val start = titleStart(title)
+        val shown = composeRule.onNode(hasText(title), useUnmergedTree = true).laidOutText().getLineEnd(0, visibleEnd = true)
+        assertEquals(66f, start, 0.5f)
+        assertEquals("\u0301", title.take(shown))
     }
 }
