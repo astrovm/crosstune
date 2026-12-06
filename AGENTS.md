@@ -84,6 +84,7 @@ Where each feature starts:
 - Test behavior through Compose in `MainActivityTest` and friends, with the fakes behind `MainActivity`'s `@VisibleForTesting` factories (`FakePlayback`, `FakeSpotify`, ...).
 - Tapping a disabled Compose node does nothing: wait for `isEnabled()` first.
 - The fakes answer at once, on `Dispatchers.Unconfined`, so loading states and late answers never show. To test one, hold the fake's answer (a `CountDownLatch` in its handler) until the test has looked.
+- `FakeSpotify.client()`, the network in the screen tests, answers on threads of its own, which a tap's `waitForIdle` doesn't wait for. After anything that may ask the network, a song from Recent with no cover included, wait for what it shows (`waitForResult`, `waitForText`) instead of asserting at once.
 - When the focused node goes away, focus can land anywhere. Assert focus on something that stays.
 - Compose's `waitForIdle` and `runOnIdle` wait 2 s for a resumed screen when none is: before one opens, or once it's stopped. There, use `settle(activity)` (`ActivityTeardown.kt`).
 - A screen that throws when it's composed again as it's laid out (a `Scaffold` slot, `BoxWithConstraints`, a lazy list), after state read outside it changed, doesn't fail a wait at once: Compose spins until the idle limit, 15 s in every Robolectric test (`ComposeIdleLimit.kt`), then fails with the screen's exception.

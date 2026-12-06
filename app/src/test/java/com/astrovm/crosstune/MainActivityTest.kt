@@ -250,14 +250,14 @@ class MainActivityTest {
     private fun assertOnlyCoverSearches() =
         assertTrue(fake.requestedUrls.toString(), fake.requestedUrls.all { it.startsWith("https://api.deezer.com/search/track?") })
 
-    private fun assertResultShown() {
-        composeRule.onNodeWithTag(RESULT_TAG).assertExists()
-    }
-
     private fun assertResultAbsent() {
         composeRule.onNodeWithTag(RESULT_TAG).assertDoesNotExist()
     }
 
+    /**
+     * Waits for the song's card. The fake network answers on threads of its own, which a tap's idle doesn't wait for, and even a
+     * song from Recent may ask first, as for a cover it has none of: read at once, it is still loading.
+     */
     private fun waitForResult() {
         waitUntil(TIMEOUT_MS) { composeRule.onAllNodesWithTag(RESULT_TAG).fetchSemanticsNodes().isNotEmpty() }
     }
@@ -657,7 +657,7 @@ class MainActivityTest {
         val activity = launch(
             Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/track/$TRACK_ID")).putExtra(MainActivity.EXTRA_SHOW_SONG, true)
         )
-        assertResultShown()
+        waitForResult()
         activity.onBackPressedDispatcher.onBackPressed()
         assertTrue(activity.isFinishing)
     }
@@ -671,7 +671,7 @@ class MainActivityTest {
         waitForText(string(R.string.error_network))
         respondWithTrack("Shared Song", "Artist · Song")
         click(string(R.string.retry_button))
-        assertResultShown()
+        waitForResult()
         activity.onBackPressedDispatcher.onBackPressed()
         assertTrue(activity.isFinishing)
     }
@@ -1871,7 +1871,7 @@ class MainActivityTest {
             Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/track/$TRACK_ID"))
                 .putExtra(MainActivity.EXTRA_SHOW_SONG, true)
         )
-        assertResultShown()
+        waitForResult()
         assertFalse(activity.isFinishing)
     }
 
@@ -2666,7 +2666,7 @@ class MainActivityTest {
         copied("Listen: https://open.spotify.com/track/$TRACK_ID?si=x")
         comeBack()
         waitForText("Copied Song")
-        assertResultShown()
+        waitForResult()
         // Looked up, not opened: what to do with it is still up to the user.
         assertNull(nextStartedActivity())
 
@@ -2799,7 +2799,7 @@ class MainActivityTest {
         launch()
         typeUrl(TRACK_ID)
         click(string(R.string.resolve_button))
-        assertResultShown()
+        waitForResult()
         click(string(R.string.copy_link_button))
         val clipboard = app.getSystemService(ClipboardManager::class.java)
         assertNotNull(MusicLinks.parse(checkNotNull(clipboard.primaryClip) { "Expected clipboard.primaryClip to be non-null" }.getItemAt(0).text.toString()))
@@ -2896,7 +2896,6 @@ class MainActivityTest {
         respondWithTrack("Old Song", "Artist · Song")
         launch()
         resolveTyped()
-        assertResultShown()
 
         // A name rather than a link is looked up as a song, and the old song goes, since what is
         // on screen is now the songs that name turned up rather than a result to open.
@@ -2916,7 +2915,6 @@ class MainActivityTest {
         respondWithTrack("Old Song", "Artist · Song")
         launch()
         resolveTyped()
-        assertResultShown()
 
         val onNewIntent = MainActivity::class.java.getDeclaredMethod("onNewIntent", Intent::class.java)
         onNewIntent.isAccessible = true
@@ -3053,7 +3051,7 @@ class MainActivityTest {
         click(string(R.string.resolve_button))
         waitForText("Cut To The Feeling")
 
-        assertResultShown()
+        waitForResult()
         assertTextShown("Carly Rae Jepsen")
         assertFalse(activity.isFinishing)
         // Manual resolution keeps the user's input as typed.
@@ -3188,7 +3186,7 @@ class MainActivityTest {
         launch()
         typeUrl("A Song by Example Band")
         click(string(R.string.search_button))
-        assertResultShown()
+        waitForResult()
         // Read back as the saved song: searched for by name while offline, nothing would show.
         assertTextShown("A Song")
     }
@@ -3205,7 +3203,7 @@ class MainActivityTest {
 
         // The box swaps the pasted text for the clean link, without "?si=".
         composeRule.onNode(hasSetTextAction()).assert(hasText("https://open.spotify.com/track/$TRACK_ID", substring = false))
-        assertResultShown()
+        waitForResult()
         assertNull(shadowOf(app).peekNextStartedActivity())
         assertFalse(activity.isFinishing)
     }
@@ -5429,7 +5427,7 @@ class MainActivityTest {
         waitForResult()
         // Nothing left to follow, a resume changes nothing.
         checkNotNull(controller) { "Expected controller to be non-null" }.pause().resume()
-        assertResultShown()
+        waitForResult()
     }
 
     @Test
@@ -6104,7 +6102,6 @@ class MainActivityTest {
 
         // Another app picked for a result can be made the one songs play in, which leaves its links opening here.
         resolveTyped()
-        assertResultShown()
         composeRule.onNodeWithTag(DEFAULT_MENU_TAG).performClick()
         composeRule.waitForIdle()
         composeRule.onAllNodesWithText(string(R.string.target_deezer)).onLast().performClick()
@@ -6124,7 +6121,6 @@ class MainActivityTest {
         respondWithTrack("Song", "Artist · Song")
         launch()
         resolveTyped()
-        assertResultShown()
         composeRule.onNodeWithTag(DEFAULT_MENU_TAG).performClick()
         composeRule.waitForIdle()
         assertEquals(1, composeRule.onAllNodesWithText("YouTube").fetchSemanticsNodes().size)
@@ -6173,7 +6169,7 @@ class MainActivityTest {
         click(string(R.string.cancel_button))
 
         assertTextAbsent(string(R.string.picker_title))
-        assertResultShown()
+        waitForResult()
         assertFalse(activity.isFinishing)
     }
 
@@ -6465,7 +6461,7 @@ class MainActivityTest {
 
         // Cancelling stays in Crosstune with the result, and the late match opens nothing.
         click(string(R.string.cancel_button))
-        assertResultShown()
+        waitForResult()
         release.countDown()
         Thread.sleep(200L)
         shadowOf(Looper.getMainLooper()).idle()
@@ -6566,7 +6562,7 @@ class MainActivityTest {
         fake.requestedUrls.clear()
 
         click("First Song")
-        assertResultShown()
+        waitForResult()
         composeRule.onNodeWithText("https://open.spotify.com/track/$TRACK_ID").assertExists()
         assertTrue(fake.requestedUrls.isEmpty())
 
@@ -8046,7 +8042,7 @@ class MainActivityTest {
         val activity = launch(trackLink())
 
         waitForText("Early")
-        assertResultShown()
+        waitForResult()
         assertTextAbsent(string(R.string.picker_title))
         assertTrue(ViewModelProvider(activity)[MainViewModel::class.java].uiState.exactMatch)
         assertTrue(phone.songsAsked.isEmpty())
@@ -8588,7 +8584,7 @@ class MainActivityTest {
         // The same song, shared with tracking added, is the same link once cleaned up.
         typeUrl("https://open.spotify.com/track/$TRACK_ID?si=abc")
         click(string(R.string.resolve_button))
-        assertResultShown()
+        waitForResult()
         assertTextShown("First Song")
         assertEquals(requests, fake.requestedUrls.size)
         // It moves to the top of Recent, as if looked up again.
