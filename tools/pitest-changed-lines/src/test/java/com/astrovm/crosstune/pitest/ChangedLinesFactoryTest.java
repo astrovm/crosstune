@@ -170,8 +170,9 @@ public class ChangedLinesFactoryTest {
         assertTrue(AppMutationExclusions.ignore(changedCall(screen + "$LyricsHeader$1$1", file, "invokeSuspend",
             "removed call to com/astrovm/crosstune/LyricsScreenKt::access$LyricsHeader$lambda$3")));
         assertTrue(AppMutationExclusions.ignore(changedCall(screen, file, layer, "removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha")));
-        assertTrue(AppMutationExclusions.ignore(changedCall(drag, file, "invoke$next", "changed conditional boundary")));
-        assertTrue(AppMutationExclusions.ignore(changedCall(drag + "$2$1", file, "invokeSuspend", "changed conditional boundary")));
+        // A drag back to nothing, and one of just a quarter of the width, are caught: LyricsKeepScreenTest makes both.
+        assertFalse(AppMutationExclusions.ignore(changedCall(drag, file, "invoke$next", "changed conditional boundary")));
+        assertFalse(AppMutationExclusions.ignore(changedCall(drag + "$2$1", file, "invokeSuspend", "changed conditional boundary")));
         assertTrue(AppMutationExclusions.ignore(changedCall(drag, file, "invoke$lambda$3", "removed call to androidx/compose/ui/input/pointer/PointerInputChange::consume")));
         assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, layer, "removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setTranslationX")));
         assertFalse(AppMutationExclusions.ignore(changedCall(screen, file, "LyricsHeader$lambda$5",

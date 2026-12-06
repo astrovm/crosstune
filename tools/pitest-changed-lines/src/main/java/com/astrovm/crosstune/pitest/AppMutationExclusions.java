@@ -421,11 +421,8 @@ final class AppMutationExclusions {
         // How faint the song gets as it's swiped. Where it moves, and what's skipped, stay in scope.
         if (owner.equals(screen) && method.equals("LyricsHeader$lambda$9$2$0") && (change.equals("Replaced float division with multiplication") ||
             change.equals("Replaced float subtraction with addition") || change.equals(CALL + "androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha"))) return true;
-        // A drag of exactly nothing, or of exactly a quarter of the width, to the float; and nothing around the song takes a sideways drag
-        // it leaves, while its own tap is already called off once the drag starts.
-        return owner.equals(drag) && method.equals("invoke$next") && change.equals("changed conditional boundary") ||
-            owner.equals(drag + "$2$1") && method.equals("invokeSuspend") && change.equals("changed conditional boundary") ||
-            owner.equals(drag) && method.equals("invoke$lambda$3") && change.equals(CALL + "androidx/compose/ui/input/pointer/PointerInputChange::consume");
+        // Nothing around the song takes a sideways drag it leaves, while its own tap is already called off once the drag starts.
+        return owner.equals(drag) && method.equals("invoke$lambda$3") && change.equals(CALL + "androidx/compose/ui/input/pointer/PointerInputChange::consume");
     }
 
     private static boolean lyricsWaitAndPlaceholders(String owner, String method, String change) {
