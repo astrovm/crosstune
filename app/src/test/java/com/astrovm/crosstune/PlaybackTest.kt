@@ -5493,6 +5493,48 @@ class PlaybackTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(shadows = [CoverBitmap::class])
+    fun aNumberedCoverUsesThePreviousFileWhileSavingAndRebuildsAMissingFile() {
+        val token = MediaSession(app, "numbered-cover").sessionToken
+        val writer = PlaybackCovers(File(app.cacheDir, "numbered-cover"))
+        val name = listOf(song.title, song.artist)
+        fun picture(color: Int) = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+        fun saved(times: Long) = runBlocking { withTimeout(5_000L) { writer.updates.first { it >= times } } }
+        val red = picture(Color.RED)
+        val blue = picture(Color.BLUE)
+        assertNull(writer.of(1L, token, name) { red })
+        saved(1L)
+        val redUrl = checkNotNull(writer.of(1L, token, name) { error("The saved red cover was read again") })
+
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val finish = java.util.concurrent.CountDownLatch(1)
+        CoverBitmap.before = Runnable {
+            entered.countDown()
+            check(finish.await(5, TimeUnit.SECONDS)) { "The test didn't let the blue cover finish saving" }
+        }
+        try {
+            assertEquals(redUrl, writer.of(2L, token, name) { blue })
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            assertEquals(redUrl, writer.of(2L, token, name) { error("The blue cover was read again while saving") })
+        } finally {
+            finish.countDown()
+            CoverBitmap.before = Runnable { }
+        }
+        saved(2L)
+        val blueUrl = checkNotNull(writer.of(2L, token, name) { error("The saved blue cover was read again") })
+        assertNotEquals(redUrl, blueUrl)
+
+        // Android can clear a cached file while the same song and metadata are still current.
+        val cached = File(URI(blueUrl))
+        assertTrue(cached.delete())
+        assertNull(writer.of(2L, token, name) { blue })
+        saved(3L)
+        assertTrue(cached.isFile)
+        assertEquals(blueUrl, writer.of(2L, token, name) { error("The rebuilt blue cover was read again") })
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(shadows = [CoverBitmap::class])
     fun newArtForTheSameSessionAndSongReplacesTheSavedCover() {
         val controller = aBitmapCover()
         val seen = offered()
