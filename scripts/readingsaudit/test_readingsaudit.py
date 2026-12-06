@@ -1384,8 +1384,58 @@ class PerCheckout(unittest.TestCase):
         self.assertTrue(found.is_dir())
         self.assertEqual(["a", "b"], sorted(songs_in(readingsaudit.audit_of(self.folder))))
 
+    def test_a_problem_with_a_stray_lock_file_is_said_and_the_run_goes_on(self):
+        stray = self.folder / readingsaudit.AUDITS / "stray-0"
+        stray.parent.mkdir(parents=True)
+        readingsaudit.lock_of(stray).write_text("")
+        with mock.patch.object(readingsaudit, "lock_held", side_effect=PermissionError("not yours")):
+            readingsaudit.drop_gone(self.folder)
+        self.said.assert_any_call(f"Could not look at {readingsaudit.lock_of(stray)}: not yours", file=sys.stderr)
+        self.assertTrue(readingsaudit.lock_of(stray).exists())
+
     def test_a_marker_gone_as_it_is_read_is_no_audit_to_remove(self):
         self.assertIsNone(readingsaudit.gone_for_good(self.folder / "none.checkout", time.time()))
+
+    def test_a_prune_stopped_part_way_is_finished_by_the_next_run(self):
+        for step in (".lock", readingsaudit.CHECKOUT, readingsaudit.MISSING):
+            with self.subTest(step=step):
+                _root, found = self.long_missing()
+                unlink = Path.unlink
+
+                def stopped(path, *args, step=step, unlink=unlink, **kwargs):
+                    if path.name.endswith(step):
+                        raise SystemExit(128 + signal.SIGTERM)
+                    return unlink(path, *args, **kwargs)
+                with mock.patch.object(Path, "unlink", stopped), self.assertRaises(SystemExit):
+                    readingsaudit.drop_gone(self.folder)
+                readingsaudit.drop_gone(self.folder)
+                self.assertEqual([], [path.name for path in found.parent.iterdir() if path.name.startswith(found.name)])
+
+    def test_lock_files_of_no_audit_go_and_the_rest_stay(self):
+        _root, gone = self.long_missing()
+        readingsaudit.drop_gone(self.folder)
+        self.assertFalse(gone.exists())
+        # A step that waited on the lock as the audit went makes the file again.
+        with self.assertRaises(SystemExit), readingsaudit.audit_held(gone):
+            pass
+        self.assertTrue(readingsaudit.lock_of(gone).exists())
+        audits = gone.parent
+        held, unnamed = audits / "held-0", audits / "unnamed"
+        unnamed.mkdir()
+        for path in (readingsaudit.lock_of(unnamed), self.folder / "audit.lock"):
+            path.write_text("")
+        (self.folder / "audit").mkdir()
+        fake, _calls = fake_audit()
+        live = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.run_audit(fake, root=live)
+        mine = readingsaudit.audit_of(self.folder, live)
+        with open(readingsaudit.lock_of(held), "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            readingsaudit.drop_gone(self.folder)
+        self.assertFalse(readingsaudit.lock_of(gone).exists())
+        for kept in (readingsaudit.lock_of(held), readingsaudit.lock_of(unnamed), readingsaudit.lock_of(mine),
+                     self.folder / "audit.lock", self.folder / "audit"):
+            self.assertTrue(kept.exists(), kept)
 
     def test_a_checkout_name_another_run_removed_just_now_is_passed_over(self):
         fake, _calls = fake_audit()

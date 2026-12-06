@@ -598,14 +598,34 @@ def drop_gone(folder, now=None):
                 checkout = gone_for_good(named, now or time.time())
                 if checkout is None:
                     continue
+                # The marker goes last: a prune stopped before it is done again by the next run, and one stopped
+                # after it leaves only files drop_strays takes.
                 shutil.rmtree(found, ignore_errors=True)
-                named.with_suffix(MISSING).unlink(missing_ok=True)
-                named.unlink(missing_ok=True)
                 lock_of(found).unlink(missing_ok=True)
+                named.unlink(missing_ok=True)
+                named.with_suffix(MISSING).unlink(missing_ok=True)
         except OSError as problem:
             print(f"Could not look at the audit in {found}: {problem}", file=sys.stderr)
             continue
         print(f"Removed the audit of {checkout}, a checkout missing for {GONE_SECONDS // 86400} days")
+    drop_strays(audits)
+
+
+def drop_strays(audits):
+    """Removes the lock files and notes in [audits] that belong to no audit: neither its folder nor its marker is
+    there. A prune stopped part way leaves them, and so does a step that waited on a lock its audit lost. Each lock is
+    taken without waiting and removed while held, as drop_gone does; one held stays."""
+    for stray in sorted({path.with_suffix("") for pattern in ("*.lock", f"*{MISSING}") for path in audits.glob(pattern)}):
+        if stray.exists() or checkout_of(stray).exists():
+            continue
+        try:
+            with lock_held(lock_of(stray), fcntl.LOCK_EX) as held:
+                if not held or stray.exists() or checkout_of(stray).exists():
+                    continue
+                lock_of(stray).unlink(missing_ok=True)
+                checkout_of(stray).with_suffix(MISSING).unlink(missing_ok=True)
+        except OSError as problem:
+            print(f"Could not look at {lock_of(stray)}: {problem}", file=sys.stderr)
 
 
 # What exit_on_signals turns into an exit: held back while an audit is swapped, so the swap is never cut in half.
