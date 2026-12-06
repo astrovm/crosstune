@@ -584,10 +584,48 @@ class SungWordsTest {
                 assertEquals(1_234L, sung.startedAtMs)
                 assertEquals(listOf("First", "明日", "last"), sung.words.map(HeardWord::text))
                 calls += "timed"
-                ReadingWindow(listOf(ReadingQuery(0, alternatives, texts, texts)), texts)
+                ReadingWindow(listOf(ReadingQuery(0, alternatives, texts)), texts)
             })
         assertEquals(listOf("320000:en", "timed", "あしたを, あすを:false", "あしたを, あすを:true", "close"), calls)
         assertEquals(mapOf("あしたを" to -17f, "あすを" to -24f), result?.readings?.audio)
+    }
+
+    @Test
+    fun aSeparateReadingJobOwnsTheDecoderOnlyIfItAcceptsTheWork() = runBlocking {
+        for (accepted in listOf(true, false)) {
+            var closed = 0
+            var score: (suspend () -> ReadingScores?)? = null
+            var release: (() -> Unit)? = null
+            val decoder = object : WordHearing, ReadingScorer, Closeable {
+                override fun words(samples: FloatArray, language: String?) = listOf(HeardWord("明日", 700))
+
+                override suspend fun score(lines: List<String>, silence: Boolean, received: (String, Float) -> Unit): Boolean {
+                    assertEquals(0, closed)
+                    for (line in lines) received(line, if (silence) -30f else -10f)
+                    return true
+                }
+
+                override fun close() { closed++ }
+            }
+            val alternatives = AmbiguousReadings.Word(0, "明日", "あした", listOf("あした", "あす"))
+            val texts = alternatives.prompts("明日を")
+            val delivery = ReadingDelivery { decode, close ->
+                if (accepted) {
+                    score = decode
+                    release = close
+                }
+                accepted
+            }
+            val result = listener(FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }, hearing = decoder)
+                .hear("ja", readings = { ReadingWindow(listOf(ReadingQuery(0, alternatives, texts)), texts, delivery = delivery) })
+            assertEquals(Sung(1_234, listOf(HeardWord("明日", 700))), result)
+            if (accepted) {
+                assertEquals(0, closed)
+                assertEquals(-10f, checkNotNull(score).invoke()?.audio?.get("あすを"))
+                checkNotNull(release).invoke()
+            }
+            assertEquals(1, closed)
+        }
     }
 
     @Test

@@ -178,6 +178,8 @@ internal class SingingListener(
         val caller = currentCoroutineContext().minusKey(Job)
         return withContext(computeDispatcher) {
             val hears = hearing(model) ?: return@withContext null
+            val release = { (hears as? Closeable)?.close(); Unit }
+            var handedOff = false
             try {
                 Busy.during {
                     val samples = audio.second
@@ -186,10 +188,15 @@ internal class SingingListener(
                     // Place the timing on the caller before decoding readings. Keep this context's audio encoding.
                     val window = readings?.let { withContext(caller) { it(sung) } }
                     val scorer = hears as? ReadingScorer
-                    if (window == null || scorer == null) sung else sung.copy(readings = window.decode(scorer))
+                    if (window == null || scorer == null) return@during sung
+                    val delivery = window.delivery ?: return@during sung.copy(readings = window.decode(scorer))
+                    withContext(caller) {
+                        handedOff = delivery.start({ withContext(computeDispatcher) { Busy.during { window.decode(scorer) } } }, release)
+                    }
+                    sung
                 }
             } finally {
-                (hears as? Closeable)?.close()
+                if (!handedOff) release()
             }
         }
     }
@@ -554,22 +561,29 @@ internal class HeardSongs(private val cache: LookupCache) {
 
 /** The songs whose words were heard sung and lined up, per recording and words, so each is heard once. */
 internal class SungStore(private val preferences: SharedPreferences) {
-    fun heard(song: MusicMetadata, lines: List<LyricLine>): Boolean = keyOf(song, lines) in all()
+    fun heard(song: MusicMetadata, lines: List<LyricLine>): Boolean = keyOf(song, lines) in all(TIMING)
 
-    fun save(song: MusicMetadata, lines: List<LyricLine>) {
+    fun save(song: MusicMetadata, lines: List<LyricLine>) = save(TIMING, song, lines)
+
+    fun scored(song: MusicMetadata, lines: List<LyricLine>): Boolean = keyOf(song, lines) in all(READINGS)
+
+    fun saveScores(song: MusicMetadata, lines: List<LyricLine>) = save(READINGS, song, lines)
+
+    private fun save(key: String, song: MusicMetadata, lines: List<LyricLine>) {
         // The oldest go first once there are many.
-        val all = (all() - keyOf(song, lines)).toList().takeLast(MAX_SONGS - 1) + keyOf(song, lines)
-        preferences.edit { putString(KEY, all.joinToString("\n")) }
+        val all = (all(key) - keyOf(song, lines)).toList().takeLast(MAX_SONGS - 1) + keyOf(song, lines)
+        preferences.edit { putString(key, all.joinToString("\n")) }
     }
 
-    private fun all(): Set<String> = preferences.getString(KEY, null)?.split('\n')?.toCollection(LinkedHashSet()) ?: emptySet()
+    private fun all(key: String): Set<String> = preferences.getString(key, null)?.split('\n')?.toCollection(LinkedHashSet()) ?: emptySet()
 
     /** Other words for the song are timed their own way, so they're heard again. */
     private fun keyOf(song: MusicMetadata, lines: List<LyricLine>) =
         (RecordingKey.of(song) + "\u0000" + lines.joinToString("\n") { "${it.timeMs} ${it.text}" }.hashCode().toString(16)).replace('\n', ' ')
 
     private companion object {
-        const val KEY = "sung_heard"
+        const val TIMING = "sung_heard"
+        const val READINGS = "sung_readings_scored"
         const val MAX_SONGS = 300
     }
 }

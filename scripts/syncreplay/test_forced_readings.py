@@ -36,3 +36,15 @@ class ForcedReadingsTest(unittest.TestCase):
         self.assertEqual(1, tally["breaks"])
         self.assertEqual(0, tally["fixes"])
         self.assertEqual(20000, tally["wrong ms"])
+
+    def test_repeated_words_count_each_occurrences_own_reference(self):
+        rows = ["W\t20000", f"F\t0\t0\t{replay.pack('明日')}\t{replay.pack('あす')}",
+                f"F\t1\t0\t{replay.pack('明日')}\t{replay.pack('あす')}"]
+        shown = list(replay.snapshots(rows))
+        parts = [[("明日", "あした"), ("を", None)]] * 2
+        truth = [[['明日', 'あす'], ['を', None]], [['明日', 'あした'], ['を', None]]]
+        tally = replay.decisions(["明日を"] * 2, parts, truth, {0: (1000, 2000), 1: (5000, 6000)},
+                                 {"明日": ["あした", "あす"]}, shown, 45000)
+        self.assertEqual(2, tally["words"])
+        self.assertEqual(1, tally["fixes"])
+        self.assertEqual(1, tally["breaks"])

@@ -3,6 +3,7 @@ package com.astrovm.crosstune
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
+import org.json.JSONObject
 import java.security.MessageDigest
 
 /** How far a timed line can be from the singing and still give reading evidence. */
@@ -119,15 +120,20 @@ internal data class ReadingWindow(
     val queries: List<ReadingQuery>,
     val silence: List<String>,
     val reference: ReadingSilence = ReadingSilence(),
+    val delivery: ReadingDelivery? = null,
 ) {
     val texts = queries.flatMap(ReadingQuery::text).distinct()
+}
+
+/** Gives the scoring job its own context and the responsibility to release it when done. */
+internal fun interface ReadingDelivery {
+    fun start(decode: suspend () -> ReadingScores?, release: () -> Unit): Boolean
 }
 
 internal data class ReadingQuery(
     val line: Int,
     val word: AmbiguousReadings.Word,
     val text: List<String>,
-    val reference: List<String>,
 )
 
 internal data class ReadingScores(
@@ -152,7 +158,7 @@ internal class ReadingSilence {
     fun put(text: String, score: Float) { if (score.isFinite()) scores[text] = score }
 
     @Synchronized
-    fun forQueries(queries: List<ReadingQuery>) = queries.flatMap(ReadingQuery::reference).mapNotNull { text ->
+    fun forQueries(queries: List<ReadingQuery>) = queries.flatMap(ReadingQuery::text).mapNotNull { text ->
         scores[text]?.let { text to it }
     }.toMap()
 }
@@ -165,7 +171,7 @@ internal suspend fun ReadingWindow.decode(scorer: ReadingScorer): ReadingScores?
     return ReadingScores(this, heard, reference.forQueries(queries))
 }
 
-/** A song's evidence, with repeated lines voting together and each occurrence counted only once. */
+/** Each sung occurrence can put its own reading right, without rewriting matching text elsewhere. */
 internal class HeardReadingPlan(
     private val lines: List<String>,
     read: List<LineReading>,
@@ -180,7 +186,9 @@ internal class HeardReadingPlan(
         else table.candidates(line, human.filter { it.line == i }.map(ReadingFix::kanji))
     }
     private val silence = referenceFor(words)
-    private val heard = mutableMapOf<Pair<Int, AmbiguousReadings.Word>, List<Float>>()
+    private val heard = mutableSetOf<Pair<Int, AmbiguousReadings.Word>>()
+
+    fun hasUnheard(): Boolean = words.withIndex().any { (line, candidates) -> candidates.any { (line to it) !in heard } }
 
     fun inWindow(timed: List<LyricLine>, from: Long, to: Long): ReadingWindow? {
         if (timed.size != lines.size) return null
@@ -193,46 +201,34 @@ internal class HeardReadingPlan(
             words[i].filterNot { i to it in heard }.map { word -> query(inside, i, word) }
         }
         if (requests.isEmpty()) return null
-        val prompts = requests.flatMap(ReadingQuery::reference).distinct()
+        val prompts = requests.flatMap(ReadingQuery::text).distinct()
         return ReadingWindow(requests, silence.missing(prompts), silence)
     }
 
     private fun query(inside: List<Int>, index: Int, word: AmbiguousReadings.Word): ReadingQuery {
         val variants = word.prompts(lines[index])
-        return ReadingQuery(index, word, variants.map { text -> inside.joinToString(" ") { if (it == index) text else lines[it] } }, variants)
+        return ReadingQuery(index, word, variants.map { text -> inside.joinToString(" ") { if (it == index) text else lines[it] } })
     }
 
     fun heard(scores: ReadingScores, aligned: Boolean = true): List<HeardReading> {
         if (!aligned) return kept
         for (query in scores.window.queries) {
-            val values = query.text.zip(query.reference).mapNotNull { (text, prior) ->
+            val values = query.text.mapNotNull { text ->
                 val audio = scores.audio[text]
-                val quiet = scores.silence[prior]
-                if (audio?.isFinite() == true && quiet?.isFinite() == true) audio + 0.5f * (audio - quiet) else null
+                val quiet = scores.silence[text]
+                // Comparing the same prompt with and without sound takes out its text-only lead.
+                if (audio?.isFinite() == true && quiet?.isFinite() == true) audio.toDouble() - quiet else null
             }
-            if (values.size == query.word.options.size) heard.putIfAbsent(query.line to query.word, values)
+            val word = query.word
+            if (values.size != word.options.size || !heard.add(query.line to word)) continue
+            val order = values.indices.sortedByDescending { values[it] }
+            val best = word.options[order[0]].takeIf { values[order[0]] - values[order[1]] >= MARGIN }
+            kept = kept.filterNot { it.line == query.line && it.start == word.start }
+            if (best != null && best != Readings.hiragana(word.before)) {
+                kept += HeardReading(query.line, word.start, word.text, word.before, best)
+            }
         }
-        refresh()
         return kept
-    }
-
-    private fun refresh() {
-        val together = heard.entries.groupBy { (key) -> lines[key.first] to key.second }
-        val updated = mutableListOf<HeardReading>()
-        val reconsidered = mutableSetOf<Pair<Int, Int>>()
-        for ((group, votes) in together) {
-            val (text, word) = group
-            val totals = word.options.indices.map { i -> votes.sumOf { it.value[i].toDouble() } }
-            val order = totals.indices.sortedByDescending { totals[it] }
-            val best = word.options[order[0]].takeIf { totals[order[0]] - totals[order[1]] >= MARGIN }
-            for (i in lines.indices.filter { lines[it] == text && word in words[it] }) {
-                reconsidered += i to word.start
-                if (best != null && best != Readings.hiragana(word.before)) {
-                    updated += HeardReading(i, word.start, word.text, word.before, best)
-                }
-            }
-        }
-        kept = kept.filterNot { it.line to it.start in reconsidered } + updated
     }
 
     private companion object {
@@ -245,7 +241,7 @@ internal class HeardReadingStore(private val cache: LookupCache) {
     suspend fun load(song: MusicMetadata, lines: List<String>): List<HeardReading> {
         val saved = cache.get(key(song, lines)) ?: return emptyList()
         return try {
-            val rows = JSONArray(saved)
+            val rows = JSONObject(saved).getJSONArray("fixes")
             (0 until rows.length()).map { i ->
                 val row = rows.getJSONArray(i)
                 HeardReading(row.getInt(0), row.getInt(1), row.getString(2), row.getString(3), row.getString(4))
@@ -257,17 +253,33 @@ internal class HeardReadingStore(private val cache: LookupCache) {
 
     suspend fun save(song: MusicMetadata, lines: List<String>, fixes: List<HeardReading>, pins: List<String> = emptyList()) {
         val key = key(song, lines)
-        cache.put(key, JSONArray(fixes.map { JSONArray(listOf(it.line, it.start, it.word, it.before, it.kana)) }).toString())
+        val saved = JSONObject().put("track", track(song)).put(
+            "fixes", JSONArray(fixes.map { JSONArray(listOf(it.line, it.start, it.word, it.before, it.kana)) }),
+        )
+        cache.put(key, saved.toString())
         for (pin in pins) withContext(Pinning(pin)) { cache.get(key) }
         cache.save()
     }
 
     suspend fun pin(song: MusicMetadata, pin: String) = withContext(Pinning(pin)) {
-        for ((key, _) in cache.entries()) if (key.startsWith(prefix(song))) cache.get(key)
+        val title = prefix(song)
+        val track = track(song)
+        for ((key, saved) in cache.entries()) {
+            if (key.startsWith(title) || track != null && cachedTrack(saved) == track) cache.get(key)
+        }
         cache.save()
     }
 
-    private fun prefix(song: MusicMetadata) = "v2|${RecordingKey.of(song)}|"
+    // A linked song can keep the playback recording's file without borrowing that recording's readings.
+    private fun track(song: MusicMetadata) = RecordingKey.trackIdentity(song.url)?.let { (service, id) -> "${service.name}:$id" }
+
+    private fun cachedTrack(saved: String): String? = try {
+        JSONObject(saved).optString("track")
+    } catch (_: JSONException) {
+        null
+    }
+
+    private fun prefix(song: MusicMetadata) = "v3|${RecordingKey.of(song)}|"
 
     private fun key(song: MusicMetadata, lines: List<String>): String {
         val sheet = MessageDigest.getInstance("SHA-256").digest(JSONArray(lines).toString().encodeToByteArray())

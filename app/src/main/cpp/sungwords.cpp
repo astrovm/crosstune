@@ -1,5 +1,6 @@
 // The bridge from Kotlin to whisper.cpp: hears the words sung in a stretch of sound, and when each starts.
 #include <jni.h>
+#include <mutex>
 #include <new>
 #include <string>
 #include <whisper.h>
@@ -17,6 +18,7 @@ Session* session(jlong instance) { return reinterpret_cast<Session*>(instance); 
 
 // Nothing is printed: Android has no console for it.
 void quiet(ggml_log_level, const char*, void*) {}
+std::once_flag quiet_once;
 
 // A line is scored against the whole window, not just a tail the free
 // transcription may go back to after it writes a segment.
@@ -44,7 +46,6 @@ bool keep_first(whisper_context* ctx, whisper_state*, void* data) noexcept {
 extern "C" {
 
 JNIEXPORT jlong JNICALL Java_com_astrovm_crosstune_NativeWhisper_nativeOpen(JNIEnv* env, jobject, jstring model) {
-    whisper_log_set(quiet, nullptr);
     const char* path = env->GetStringUTFChars(model, nullptr);
     if (path == nullptr) return 0;
     whisper_context_params params = whisper_context_default_params();
@@ -55,6 +56,7 @@ JNIEXPORT jlong JNICALL Java_com_astrovm_crosstune_NativeWhisper_nativeOpen(JNIE
     params.dtw_aheads_preset = WHISPER_AHEADS_TINY;
     whisper_context* instance = nullptr;
     try {
+        std::call_once(quiet_once, [] { whisper_log_set(quiet, nullptr); });
         instance = whisper_init_from_file_with_params(path, params);
     } catch (...) {
         // The model is unavailable when its native memory cannot be allocated.

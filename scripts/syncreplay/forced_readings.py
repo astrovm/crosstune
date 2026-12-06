@@ -15,7 +15,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -173,12 +173,9 @@ def audited_readings(text, units, parts, fixes):
 
 def decisions(lines, parts, ruby, spans, wide, shown, length):
     tally = Counter()
-    seen = set()
-    # Repeated identical lines vote together and count once, as in the original table.
     for index, text in enumerate(lines):
-        if index not in spans or text in seen or not ruby[index]:
+        if index not in spans or not ruby[index]:
             continue
-        seen.add(text)
         units = audit.truth_units(text, ruby[index])
         baseline = audited_readings(text, units, parts[index], ())
         scans = [(at, audited_readings(text, units, parts[index], fixes[index]) if fixes[index] else baseline)
@@ -236,8 +233,11 @@ def measure(aid, recording, folder, args, command, wide):
     read = json.loads((folder / "audit" / f"{aid}.json").read_text())
     known = [json.loads(line) for line in (replay.OUT / f"{recording}.truth.jsonl").read_text().splitlines()]
     spans = line_spans({item["line"]: round(item["start"] * 1000) for item in known})
-    by_text = {row["text"]: row for row in read["lines"]}
-    ruby = [by_text.get(text, {}).get("truth") for text in lines]
+    by_text = defaultdict(deque)
+    for row in read["lines"]:
+        by_text[row["text"]].append(row)
+    occurrences = [by_text[text].popleft() if by_text[text] else {} for text in lines]
+    ruby = [row.get("truth") for row in occurrences]
     sound = replay.as_the_phone_hears(wave).astype("<f4", copy=False)
     length = len(sound) // 16
     with tempfile.TemporaryDirectory(dir=args.scratch) as temp:
@@ -245,7 +245,7 @@ def measure(aid, recording, folder, args, command, wide):
         sound.tofile(pcm)
         plans, requests = defaultdict(dict), {}
         for reader in READERS:
-            parts = [by_text.get(text, {}).get(reader, [(text, None)]) for text in lines]
+            parts = [row.get(reader, [(text, None)]) for text, row in zip(lines, occurrences, strict=True)]
             for shift in SHIFTS:
                 request = app_input(lines, parts, spans, shift, length)
                 requests[shift, reader] = parts, request

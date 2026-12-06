@@ -30,6 +30,29 @@ class HeardReadingsTest {
     private val timed = listOf(LyricLine(2_000, lines[0], endMs = 4_000), LyricLine(24_000, lines[1], endMs = 26_000))
 
     @Test
+    fun aTextPreferenceWithEqualAudioGainDoesNotChangeTheDictionary() = runBlocking {
+        val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
+        val window = checkNotNull(plan.inWindow(timed, 0, 20_000))
+        val heard = checkNotNull(window.decode { _, silence ->
+            if (silence) floatArrayOf(-30f, -18f) else floatArrayOf(-24f, -12f)
+        })
+        assertEquals(listOf(tomorrow, tomorrow), withHeardReadings(listOf(tomorrow, tomorrow), plan.heard(heard), emptyList()))
+    }
+
+    @Test
+    fun twoIdenticalLinesCanBeSungWithDifferentReadings() = runBlocking {
+        val original = listOf(tomorrow, tomorrow)
+        val plan = HeardReadingPlan(lines, original, emptyList(), emptyList(), table)
+        val first = checkNotNull(plan.inWindow(timed, 0, 20_000))
+        val asu = checkNotNull(first.decode { _, silence -> if (silence) floatArrayOf(-35f, -35f) else floatArrayOf(-35f, -11f) })
+        val expected = listOf(HeardReading(0, 0, "明日", "あした", "あす"))
+        assertEquals(expected, plan.heard(asu))
+        val second = checkNotNull(plan.inWindow(timed, 20_000, 40_000))
+        val ashita = checkNotNull(second.decode { _, silence -> if (silence) floatArrayOf(-35f, -35f) else floatArrayOf(-25f, -35f) })
+        assertEquals(listOf("あすを", "あしたを"), withHeardReadings(original, plan.heard(ashita), emptyList()).map(LineReading::kana))
+    }
+
+    @Test
     fun readingsOfTheWrittenFormFitParticlesAndConjugation() {
         assertEquals(listOf("あした", "あす"), table.candidates(tomorrow, emptyList()).single().options)
         assertEquals(listOf("あした", "あす", "みょうにち"), AmbiguousReadings.bundled.candidates(tomorrow, emptyList()).single().options)
@@ -75,15 +98,16 @@ class HeardReadingsTest {
     }
 
     @Test
-    fun laterOccurrenceAddsItsEvidenceAndDoesNotScoreSilenceAgain() = runBlocking {
+    fun aLaterOccurrenceReusesIdenticalSilenceButNotTheEvidenceFromAnotherLine() = runBlocking {
         val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
         val first = checkNotNull(plan.inWindow(timed, 0, 20_000))
         assertEquals(listOf("あしたを", "あすを"), first.silence)
         assertEquals(first.silence, first.texts)
-        val one = checkNotNull(first.decode { _, silence -> if (silence) floatArrayOf(-20f, -20f) else floatArrayOf(-20f, -16f) })
-        assertEquals(emptyList<HeardReading>(), plan.heard(one))
+        val one = checkNotNull(first.decode { _, silence -> if (silence) floatArrayOf(-20f, -20f) else floatArrayOf(-20f, -5f) })
+        val expected = listOf(HeardReading(0, 0, "明日", "あした", "あす"))
+        assertEquals(expected, plan.heard(one))
         assertNull(plan.inWindow(timed, 0, 20_000))
-        assertEquals(emptyList<HeardReading>(), plan.heard(one))
+        assertEquals(expected, plan.heard(one))
         val second = checkNotNull(plan.inWindow(timed, 20_000, 40_000))
         assertEquals(emptyList<String>(), second.silence)
         val two = checkNotNull(second.decode { text, silence ->
@@ -91,10 +115,9 @@ class HeardReadingsTest {
             assertEquals(false, silence)
             floatArrayOf(-20f, -18f)
         })
-        val expected = lines.indices.map { HeardReading(it, 0, "明日", "あした", "あす") }
         assertEquals(expected, plan.heard(two))
         val shown = withHeardReadings(listOf(tomorrow, tomorrow), expected, emptyList())
-        assertEquals(listOf("あすを", "あすを"), shown.map(LineReading::kana))
+        assertEquals(listOf("あすを", "あしたを"), shown.map(LineReading::kana))
         assertEquals(Reader.HEARD, shown.first().parts.first().by)
         assertTrue(shown.first().romanized.startsWith("asu"))
     }
@@ -109,9 +132,9 @@ class HeardReadingsTest {
         val next = checkNotNull(plan.inWindow(timed, 20_000, 40_000))
         val accepted = checkNotNull(next.decode { _, silence ->
             assertEquals(false, silence)
-            floatArrayOf(-20f, -14f)
+            floatArrayOf(-20f, -10f)
         })
-        assertEquals(lines.indices.map { HeardReading(it, 0, "明日", "あした", "あす") }, plan.heard(accepted))
+        assertEquals(listOf(HeardReading(1, 0, "明日", "あした", "あす")), plan.heard(accepted))
     }
 
     @Test
@@ -136,19 +159,19 @@ class HeardReadingsTest {
         val window = checkNotNull(plan.inWindow(timed, 0, 20_000))
         val scores = checkNotNull(window.decode { _, silence -> floatArrayOf(-Float.MAX_VALUE, if (silence) -20f else -4f) })
         assertTrue(window.reference.missing(window.silence).isEmpty())
-        assertEquals(lines.indices.map { HeardReading(it, 0, "明日", "あした", "あす") }, plan.heard(scores))
+        assertEquals(listOf(HeardReading(0, 0, "明日", "あした", "あす")), plan.heard(scores))
     }
 
     @Test
-    fun aReadingIsWithdrawnWhenItsLeadFallsBelowTheMargin() = runBlocking {
+    fun weakEvidenceWithdrawsOnlyTheOccurrenceItHeard() = runBlocking {
         val kept = lines.indices.map { HeardReading(it, 0, "明日", "あした", "あす") }
-        val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), emptyList(), table)
+        val plan = HeardReadingPlan(lines, listOf(tomorrow, tomorrow), emptyList(), kept, table)
         val first = checkNotNull(plan.inWindow(timed, 0, 20_000))
         val leading = checkNotNull(first.decode { _, silence -> if (silence) floatArrayOf(-20f, -20f) else floatArrayOf(-20f, -13f) })
-        assertEquals(kept, plan.heard(leading))
+        assertEquals(kept.drop(1), plan.heard(leading))
         val second = checkNotNull(plan.inWindow(timed, 20_000, 40_000))
         val opposing = checkNotNull(second.decode { _, _ -> floatArrayOf(-17f, -20f) })
-        assertEquals(kept, plan.heard(opposing, aligned = false))
+        assertEquals(kept.drop(1), plan.heard(opposing, aligned = false))
         assertEquals(emptyList<HeardReading>(), plan.heard(opposing))
     }
 
@@ -177,7 +200,7 @@ class HeardReadingsTest {
         })
         assertTrue(plan.heard(invalidSilence).isEmpty())
         val referenceOnly = checkNotNull(first.copy(reference = ReadingSilence()).decode { _, silence -> if (silence) floatArrayOf(-20f, -40f) else floatArrayOf(-20f, -20f) })
-        assertEquals(lines.indices.map { HeardReading(it, 0, "明日", "あした", "あす") }, plan.heard(referenceOnly))
+        assertEquals(listOf(HeardReading(0, 0, "明日", "あした", "あす")), plan.heard(referenceOnly))
     }
 
     @Test
@@ -223,6 +246,7 @@ class HeardReadingsTest {
         assertEquals(emptyList<HeardReading>(), store.load(song, lines))
         store.save(song, lines, listOf(fix))
         assertEquals(listOf(fix), store.load(song, lines))
+        assertEquals(emptyList<HeardReading>(), store.load(song.copy(recordingId = "other"), lines))
         assertEquals(emptyList<HeardReading>(), store.load(song.copy(artist = "Other singer"), lines))
         assertEquals(emptyList<HeardReading>(), store.load(song, lines.take(1)))
         val key = cache.entries().single().first
@@ -283,6 +307,26 @@ class HeardReadingsTest {
         keeping.await()
         store.save(other, lines, fix)
         assertEquals(fix, store.load(song, lines))
+    }
+
+    @Test
+    fun keepingALinkDoesNotBorrowReadingsOrPinAnUnrelatedRecording() = runBlocking {
+        val cache = LookupCache(folder.newFile("linked-readings.json"), Dispatchers.Unconfined, maxEntries = 2)
+        val store = HeardReadingStore(cache)
+        val link = MusicMetadata("Demo", "Band", url = "https://open.spotify.com/track/0a0R1emNlJX0w6bMz49y5j")
+        val playing = link.copy(recordingId = "com.spotify.music:album-3")
+        val other = playing.copy(url = "https://open.spotify.com/track/1a0R1emNlJX0w6bMz49y5j", recordingId = "com.spotify.music:album-4")
+        val fix = listOf(HeardReading(0, 0, "明日", "あした", "あす"))
+        store.save(playing, lines, fix)
+        store.save(other, lines, fix)
+        store.pin(link, "saved")
+        assertEquals(emptyList<HeardReading>(), store.load(link, lines))
+        store.save(link.copy(title = "Third", url = null), lines, fix)
+        cache.put("v3|corrupt", "not JSON")
+        assertEquals(fix, store.load(playing, lines))
+        assertEquals(emptyList<HeardReading>(), store.load(other, lines))
+        store.pin(link, "saved")
+        assertEquals(fix, store.load(playing, lines))
     }
 }
 

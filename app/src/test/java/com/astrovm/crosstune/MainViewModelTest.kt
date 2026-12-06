@@ -275,6 +275,39 @@ class MainViewModelTest {
     }
 
     @Test
+    fun keepingALinkAlsoPinsThePlaybackRecordingThatSuppliedTheReading() = runBlocking {
+        val dir = File(app.cacheDir, "kept-linked-reading").apply { deleteRecursively() }
+        val file = File(dir, "heard.json")
+        fun cache() = LookupCache(file, Dispatchers.Unconfined, maxEntries = 1)
+        val onDisk = cache()
+        val store = HeardReadingStore(onDisk)
+        val kept = OfflineSongs(File(dir, "songs.json"), listOf(onDisk), null, Dispatchers.Unconfined)
+        val linked = song.copy(url = "https://open.spotify.com/track/6rqhFgbbKwnb9MLmUQDhG6")
+        val played = linked.copy(recordingId = "com.spotify.music:the-recording", lengthMs = 60_000)
+        val lines = listOf("明日の予定")
+        val fix = listOf(HeardReading(0, 0, "明日", "あした", "あす"))
+        val playback = FakePlayback().apply {
+            access = true
+            onThePhone = Heard.Song(linked, null, app = "com.spotify")
+            playing.value = following(playing = false)
+        }
+        val model = model(playback = playback, offline = kept, heardReadings = store, lookAhead = false)
+        model.viewModelScope.launch { model.watchPlayingNow() }
+        until("the song is on the bar") { model.uiState.playingNow != null }
+        model.openPlayingNow()
+        until("the linked song card is open") { model.uiState.result?.url == linked.url }
+        assertTrue(RecordingKey.of(checkNotNull(model.uiState.result)) != RecordingKey.of(played))
+        store.save(played, lines, fix)
+        model.offlineKeeping.keep()
+        until("the linked song is kept offline") { model.uiState.keptOffline.isNotEmpty() }
+        val reopened = HeardReadingStore(cache())
+        reopened.save(MusicMetadata("Another", "Band"), lines, fix)
+        assertEquals(fix, reopened.load(played, lines))
+        dir.deleteRecursively()
+        Unit
+    }
+
+    @Test
     fun failedChordDownloadIsNotKeptAndRetriesOnTheNextNetwork() = runBlocking {
         prefs().edit().putBoolean("lyrics_chords", true).commit()
         val dir = File(app.cacheDir, "kept-chord-failure").apply { deleteRecursively() }

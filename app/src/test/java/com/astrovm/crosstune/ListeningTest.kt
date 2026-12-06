@@ -8427,6 +8427,26 @@ class ListeningTest {
     }
 
     @Test
+    fun aReopenedJapaneseSheetDoesNotKeepTheTitleInAnUnwantedTranslation() {
+        MainActivity.lyricsLanguageFactory = { LyricsLanguage { "ja" } }
+        MainActivity.uniDicFactory = { _, _ -> null }
+        prefs().edit().putBoolean("lyrics_translation", true).putBoolean("lyrics_readings", true)
+            .putString("translate_into", "en").commit()
+        wordsOf(null, "都会の夜", sites = { request -> if (request.url.host == "utaten.com") utaTenHasNone(request) else null })
+        waitUntil(TIMEOUT_MS) {
+            composeRule.runOnIdle { controllerModel().uiState.learning.titleMeaning == "[Demo]" && !controllerModel().uiState.learning.readingsUnfinished }
+        }
+        composeRule.runOnIdle { controllerModel().keep() }
+        composeRule.runOnIdle {
+            controllerModel().dismissLyrics()
+            controllerModel().setUntranslated(setOf("ja"))
+            controllerModel().showLyrics()
+        }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.learning.translations == listOf(null) }
+        assertNull(controllerModel().uiState.learning.titleMeaning)
+    }
+
+    @Test
     fun aSongAlreadyInTheLanguageItWouldBeTranslatedIntoIsntWhateverItsVariety() {
         MainActivity.lyricsLanguageFactory = { LyricsLanguage { "es" } }
         prefs().edit().putBoolean("lyrics_translation", true).putString("translate_into", "es-AR").commit()
