@@ -506,12 +506,12 @@ private fun FrontendSiteRow(web: Destination.Alternative, onChange: (String) -> 
             shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth()
         )
-        Row(modifier = Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { editing = false }) { Text(stringResource(R.string.cancel_button)) }
-            TextButton(onClick = { if (onChange(address)) editing = false else invalid = true }) {
-                Text(stringResource(R.string.save_button))
-            }
-        }
+        FormButtons(
+            icon = R.drawable.ic_check,
+            label = stringResource(R.string.save_button),
+            onClick = { if (onChange(address)) editing = false else invalid = true },
+            onCancel = { editing = false }
+        )
     }
 }
 
@@ -1975,10 +1975,12 @@ private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCance
                 .fillMaxWidth()
                 .padding(top = 12.dp)
         )
-        Row(modifier = Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel_button)) }
-            TextButton(onClick = { invalid = !onAdd(name, template) }) { Text(stringResource(R.string.add_button)) }
-        }
+        FormButtons(
+            icon = R.drawable.ic_add,
+            label = stringResource(R.string.add_button),
+            onClick = { invalid = !onAdd(name, template) },
+            onCancel = onCancel
+        )
     }
 }
 

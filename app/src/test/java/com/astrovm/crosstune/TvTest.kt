@@ -48,6 +48,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -1248,5 +1249,42 @@ class TvTest {
         composeRule.waitUntil(5_000) { model().uiState.player == null }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(NOW_PLAYING_TAG).assertIsNotFocused()
+    }
+
+    private fun addAnAppOrSite() = composeRule.onNode(hasText(string(R.string.add_custom_destination_button)) and hasClickAction())
+
+    private fun formButton(id: Int) = composeRule.onNode(hasText(string(id)) and hasClickAction())
+
+    @Test
+    @Config(qualifiers = "w200dp-h900dp", fontScale = 2f)
+    fun inANarrowWindowAtTheBiggestFontTheRemoteGoesFromAddDownToCancelAndBack() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        val add = formButton(R.string.add_button)
+        val cancel = formButton(R.string.cancel_button)
+        cancel.performScrollTo()
+        // One over the other, Add on top.
+        assertTrue(add.getBoundsInRoot().bottom <= cancel.getBoundsInRoot().top)
+        add.requestFocus()
+        pressOnFocused(Key.DirectionDown)
+        cancel.assertIsFocused()
+        pressOnFocused(Key.DirectionUp)
+        add.assertIsFocused()
+    }
+
+    @Test
+    fun onATvTheRemoteGoesFromCancelAcrossToAddBesideIt() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        val add = formButton(R.string.add_button)
+        val cancel = formButton(R.string.cancel_button)
+        cancel.performScrollTo().requestFocus()
+        assertEquals(add.getBoundsInRoot().top, cancel.getBoundsInRoot().top)
+        pressOnFocused(Key.DirectionRight)
+        add.assertIsFocused()
+        pressOnFocused(Key.DirectionLeft)
+        cancel.assertIsFocused()
     }
 }
