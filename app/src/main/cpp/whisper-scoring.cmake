@@ -1,14 +1,14 @@
 # The public decoder only writes logits for the last token. For a line we already
-# know, also return the other positions, so one decoder pass can score the line.
+# know, return every position in a chunk while keeping the earlier tokens in the cache.
 function(crosstune_whisper_scoring source copy)
     crosstune_patch("${source}" "${copy}"
         "int whisper_decode(struct whisper_context * ctx,"
         [=[extern "C" int crosstune_whisper_decode_line(
-        struct whisper_context * ctx, const whisper_token * tokens, int n_tokens, int n_threads) {
+        struct whisper_context * ctx, const whisper_token * tokens, int n_tokens, int n_past, int n_threads) {
     auto * state = ctx->state;
-    whisper_batch_prep_legacy(state->batch, tokens, n_tokens, 0, 0);
+    whisper_batch_prep_legacy(state->batch, tokens, n_tokens, n_past, 0);
     std::fill_n(state->batch.logits, n_tokens, 1);
-    whisper_kv_cache_clear(state->kv_self);
+    if (n_past == 0) whisper_kv_cache_clear(state->kv_self);
     return whisper_decode_internal(*ctx, *state, state->batch, n_threads, false, nullptr, nullptr) ? 0 : 1;
 }
 

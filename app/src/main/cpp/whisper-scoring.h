@@ -6,7 +6,7 @@
 #include <vector>
 #include <whisper.h>
 
-extern "C" int crosstune_whisper_decode_line(whisper_context*, const whisper_token*, int, int);
+extern "C" int crosstune_whisper_decode_line(whisper_context*, const whisper_token*, int, int, int);
 
 namespace sung {
 constexpr int sample_rate = 16000;
@@ -24,17 +24,23 @@ inline float score(whisper_context* ctx, const char* text, int threads) {
     if (count < 1 || count > whisper_n_text_ctx(ctx) - prompt) return missing;
     tokens.resize(prompt + count);
     if (whisper_tokenize(ctx, text, tokens.data() + prompt, count) != count) return missing;
-    if (crosstune_whisper_decode_line(ctx, tokens.data(), prompt + count, threads) != 0) return missing;
     tokens.push_back(whisper_token_eot(ctx));
 
     const int vocab = whisper_n_vocab(ctx);
-    const float* logits = whisper_get_logits(ctx) + (prompt - 1) * vocab;
+    // Keep at most 32 rows of logits instead of up to 448. Earlier tokens stay in the attention cache.
+    constexpr int chunk = 32;
     float total = 0;
-    for (int i = prompt; i <= prompt + count; ++i, logits += vocab) {
-        const float high = *std::max_element(logits, logits + vocab);
-        float sum = 0;
-        for (int t = 0; t < vocab; ++t) sum += std::exp(logits[t] - high);
-        total += logits[tokens[i]] - high - std::log(sum);
+    for (int start = 0; start < prompt + count; start += chunk) {
+        const int size = std::min(chunk, prompt + count - start);
+        if (crosstune_whisper_decode_line(ctx, tokens.data() + start, size, start, threads) != 0) return missing;
+        const float* logits = whisper_get_logits(ctx);
+        for (int i = std::max(0, prompt - 1 - start); i < size; ++i) {
+            const float* row = logits + i * vocab;
+            const float high = *std::max_element(row, row + vocab);
+            float sum = 0;
+            for (int t = 0; t < vocab; ++t) sum += std::exp(row[t] - high);
+            total += row[tokens[start + i + 1]] - high - std::log(sum);
+        }
     }
     return total;
 }

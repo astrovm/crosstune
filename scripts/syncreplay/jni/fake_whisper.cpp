@@ -53,8 +53,8 @@ int whisper_tokenize(whisper_context*, const char* text, whisper_token* tokens, 
     tokens[1] = std::strcmp(text, "あす😀") == 0 ? 1 : 2;
     return n;
 }
-int crosstune_whisper_decode_line(whisper_context* ctx, const whisper_token* tokens, int n, int) {
-    if (n != 6 || tokens[0] != 4 || tokens[1] != 5 || tokens[2] != 6 || tokens[3] != 7 || tokens[4] != 0) return 1;
+int crosstune_whisper_decode_line(whisper_context* ctx, const whisper_token* tokens, int n, int past, int) {
+    if (past != 0 || n != 6 || tokens[0] != 4 || tokens[1] != 5 || tokens[2] != 6 || tokens[3] != 7 || tokens[4] != 0) return 1;
     ctx->logits[3 * 8] = 3;
     ctx->logits[4 * 8 + 1] = ctx->outcome == 1 ? 4 : 0;
     ctx->logits[4 * 8 + 2] = ctx->outcome == 1 ? 0 : 4;
