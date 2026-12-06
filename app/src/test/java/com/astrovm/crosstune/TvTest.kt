@@ -830,23 +830,27 @@ class TvTest {
 
     @Test
     fun onATvTheRecentCardKeepsFocusWhenTheAlbumLookupFillsItsArtistIn() {
+        val arrived = CountDownLatch(1)
         val release = CountDownLatch(1)
         val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
         prefs().edit().putString("default_target", "DEEZER").commit()
         HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Remember", ""), albumChecked = false))
         fake.handler = { request ->
             if (request.url.host == "api.deezer.com" && request.url.encodedPath == "/track/123") {
+                arrived.countDown()
                 check(release.await(10, TimeUnit.SECONDS))
                 FakeSpotify.html(request, """{"title":"Remember","artist":{"name":"The Band"},"album":{"title":"The Album"}}""")
             } else {
                 FakeSpotify.html(request, "{}", code = 503)
             }
         }
-        launch()
+        val connection = MainActivity.connectionFactory
+        MainActivity.connectionFactory = { FakeConnection() }
         try {
-            composeRule.runOnIdle { model().connectionChanged(online = true) }
+            launch()
             composeRule.onNode(hasText("Remember") and hasClickAction()).performScrollTo().requestFocus()
             pressOnFocused(Key.DirectionCenter)
+            assertTrue("The album request started", arrived.await(5, TimeUnit.SECONDS))
             // The Recent row still has the name. Only the card has this tag.
             val cardText = composeRule.onNodeWithTag(RESULT_TEXT_TAG)
             cardText.performScrollTo().requestFocus().assertIsFocused()
@@ -856,11 +860,13 @@ class TvTest {
             val search = composeRule.onNode(hasText(string(R.string.search_button)) and hasClickAction() and !hasAnyAncestor(hasTestTag(RESULT_TAG)))
             search.assertExists()
             release.countDown()
-            composeRule.waitUntil(5_000) { model().uiState.result?.album == "The Album" && shown("The Band") }
-            cardText.assertIsFocused()
+            composeRule.waitUntil(5_000) { !model().lookingUp }
+            assertEquals("The Album", model().uiState.result?.album)
+            cardText.assert(hasText("The Band")).assertIsFocused()
             search.assertExists()
         } finally {
             release.countDown()
+            MainActivity.connectionFactory = connection
         }
     }
 
