@@ -5122,11 +5122,33 @@ class ExactMatcherTest {
         assertEquals(listOf("100"), fake.requestedUrls.mapNotNull { it.toHttpUrl().queryParameter("upc") })
     }
 
+    @Test
+    fun aDeezerSongAsLongAsTheLinkIsTakenOverAnEarlierOneOfAnotherLength() {
+        // By "Ann", for an "Ann/Bea" link: neither is by all of the credit, so neither comes first for that.
+        respond(
+            """{"data":[{"title":"Song","link":"https://www.deezer.com/track/1","artist":{"name":"Ann"},"duration":270},
+                {"title":"Song","link":"https://www.deezer.com/track/2","artist":{"name":"Ann"},"duration":180}]}"""
+        )
+        assertEquals("https://www.deezer.com/track/2", find(MusicService.DEEZER, annAndBea))
+    }
+
     /** TIDAL with [copies] under the codes they're keyed by, and nothing under others; Deezer with [songs]. */
     private fun tidalCopies(songs: String, copies: Map<String, String>) {
         fake.handler = { request ->
             FakeSpotify.html(request, request.url.queryParameter("isrc")?.let { """{"items":[${copies[it].orEmpty()}]}""" } ?: """{"data":[$songs]}""")
         }
+    }
+
+    @Test
+    fun tidalIsAskedForTheCodesAsLongAsTheLinkFirst() {
+        // Three of Deezer's songs are another length, and TIDAL is asked for three codes at most: the one as long is first.
+        // By "Ann", for an "Ann/Bea" link, none is by all of the credit, so none comes first for that.
+        tidalCopies(
+            (1..3).joinToString(",") { """{"title":"Song","artist":{"name":"Ann"},"isrc":"AU000000000$it","duration":270}""" } +
+                """,{"title":"Song","artist":{"name":"Ann"},"isrc":"AU0000000004","duration":180}""",
+            mapOf("AU0000000004" to """{"id":4,"title":"Song","artists":[{"name":"Ann"}],"duration":180}""")
+        )
+        assertEquals("https://tidal.com/browse/track/4", find(MusicService.TIDAL, annAndBea))
     }
 
     @Test
