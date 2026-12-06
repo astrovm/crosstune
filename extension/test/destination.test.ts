@@ -1063,7 +1063,7 @@ test("only a page MusicBrainz keeps as the artist's own, and only recordings by 
   assert.deepEqual(net.asked.filter(toTidal).map((url) => new URL(url).searchParams.get("isrc")), ["USEE10180962", "USEE10609238", "USRH10802825"]);
 });
 
-test("MusicBrainz held past its share of the lookup's time opens TIDAL's search, and a lookup given up on takes no turn", async () => {
+test("MusicBrainz held past its share of the lookup's time opens TIDAL's search, and a lookup given up on takes no turn", async (t) => {
   const pages = ["https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"];
   const metadata: Metadata = { title: "Love", artist: "", type: "artist", artistPages: pages };
   let held = 0;
@@ -1074,15 +1074,20 @@ test("MusicBrainz held past its share of the lookup's time opens TIDAL's search,
     },
   });
   const apis = new Apis(slow.fetch, "US", undefined, new MusicBrainzTurn());
-  // One lookup whose MusicBrainz answer never comes, and another given less time, waiting behind it.
-  const started = Date.now();
-  const [first, second] = await Promise.all([lookFor("tidal", metadata, apis, 600), lookFor("tidal", metadata, apis, 300)]);
-  assert.deepEqual([first, second], [{ kind: "missing" }, { kind: "missing" }]);
-  assert.ok(Date.now() - started < 600, `${Date.now() - started} ms`);
+  const { answer } = await clocked(t, async () => {
+    // One lookup whose MusicBrainz answer never comes, and another given less time, waiting behind it. A TIDAL artist's
+    // link has 12 fifths of a lookup's time, 1,440 ms of 600, and MusicBrainz 0.8 of that, 1,152 ms.
+    const both = await Promise.all([lookFor("tidal", metadata, apis, 600), lookFor("tidal", metadata, apis, 300)]);
+    const at = performance.now();
+    // And the next lookup has its turn.
+    const next = await lookFor("tidal", metadata, new Apis(love().fetch, "US", async () => {}));
+    return { both, at, next };
+  });
+  assert.deepEqual(answer.both, [{ kind: "missing" }, { kind: "missing" }]);
+  assert.ok(answer.at >= 1_152 && answer.at < 1_440, `${answer.at} ms`);
   // The second's turn came after it was given up on, so it never asked.
   assert.equal(held, 1);
-  // And the next lookup has its turn.
-  assert.deepEqual(await lookFor("tidal", metadata, new Apis(love().fetch, "US", async () => {})), { kind: "found", url: "https://tidal.com/browse/artist/13735" });
+  assert.deepEqual(answer.next, { kind: "found", url: "https://tidal.com/browse/artist/13735" });
 });
 
 /** An answer held until [give] is called, with whether it was asked and how it was given up on. */
@@ -1256,6 +1261,69 @@ function paced(): { codes: (urls: Answer[], givenUpAt?: number) => Promise<strin
 
 const busyFor = (retryAfter: string): Answer => ({ status: 503, text: fixture("musicbrainz-busy.json"), retryAfter });
 const busyFourTimes = (last = "1"): Answer[] => [busyFor("1"), busyFor("1"), busyFor("1"), busyFor(last)];
+
+const LOVE_LINKED: Metadata = { title: "Love", artist: "", type: "artist", artistPages: [LOVE] };
+
+test("a MusicBrainz busy until its fourth ask still opens the TIDAL artist within the time a link has", async (t) => {
+  let asks = 0;
+  const net = love({ url: () => (++asks <= 3 ? busyFor("1") : fixture("musicbrainz-url-spotify-love.json")) });
+  // The extension's own MusicBrainz at its own pace, on made-up clocks, as on the Samsung try, where it was busy for one link in three.
+  const { answer, ms } = await clocked(t, () => lookFor("tidal", LOVE_LINKED, new Apis(net.fetch, "US", undefined, new MusicBrainzTurn())));
+  assert.deepEqual(answer, { kind: "found", url: "https://tidal.com/browse/artist/13735" });
+  assert.equal(asks, 4);
+  // Asked at 0, 1.1, 3.3 and 7.7 s, the recordings at 8.8 s: past a plain lookup's 5 s, inside the 12 s an artist's link has.
+  assert.ok(ms >= 8_800 && ms < 12_000, `${ms} ms`);
+});
+
+test("a TIDAL artist's lookup leaves no timer behind once it's over", async (t) => {
+  // Each timer the lookup sets, by the time it was set for, until it runs or is cleared.
+  const pending = new Map<ReturnType<typeof setTimeout>, number>();
+  const set = globalThis.setTimeout;
+  const clear = globalThis.clearTimeout;
+  t.mock.method(globalThis, "setTimeout", ((run: () => void, ms?: number) => {
+    const id = set(() => {
+      pending.delete(id);
+      run();
+    }, ms);
+    pending.set(id, ms ?? 0);
+    return id;
+  }) as typeof setTimeout);
+  t.mock.method(globalThis, "clearTimeout", ((id: ReturnType<typeof setTimeout>) => {
+    pending.delete(id);
+    clear(id);
+  }) as typeof clearTimeout);
+  const found = await lookFor("tidal", LOVE_LINKED, new Apis(love().fetch, "US", async () => {}, new MusicBrainzTurn()));
+  assert.deepEqual(found, { kind: "found", url: "https://tidal.com/browse/artist/13735" });
+  // None left to hold the browser's worker up, as MusicBrainz's 9.6 s would.
+  assert.deepEqual([...pending.values()], []);
+});
+
+test("only a TIDAL artist with a link has longer than the lookup's time", async (t) => {
+  // Deezer never answers, so each lookup runs out of its own time. A link is kept with each, even where none goes, so only
+  // what's looked for and where says how long it has.
+  const net = love({}, [["https://api.deezer.com/", () => new Promise<Answer>(() => {})]]);
+  const song: Metadata = { title: "Alone Again Or", artist: "Love", type: "track", artistPages: [LOVE] };
+  const { answer } = await clocked(t, async () => {
+    const ends: [string, number][] = [];
+    for (const [what, target, metadata] of [
+      ["a TIDAL artist's link", "tidal", LOVE_LINKED],
+      ["a TIDAL artist's name", "tidal", { title: "Love", artist: "", type: "artist" }],
+      ["a Deezer artist's link", "deezer", LOVE_LINKED],
+      ["a TIDAL song", "tidal", song],
+    ] as const) {
+      const start = performance.now();
+      assert.deepEqual(await lookFor(target, metadata, new Apis(net.fetch, "US", undefined, new MusicBrainzTurn())), { kind: "failed" }, what);
+      ends.push([what, performance.now() - start]);
+    }
+    return ends;
+  });
+  assert.deepEqual(answer, [
+    ["a TIDAL artist's link", 12_000],
+    ["a TIDAL artist's name", 5_000],
+    ["a Deezer artist's link", 5_000],
+    ["a TIDAL song", 5_000],
+  ]);
+});
 
 test("a busy MusicBrainz is asked again after waits that grow, as in the app", async () => {
   const { codes, times } = paced();

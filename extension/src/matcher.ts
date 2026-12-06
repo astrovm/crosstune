@@ -37,8 +37,8 @@ const LAST_CALL_PARTS = 10;
  */
 const FANS_AHEAD = 100;
 /**
- * The part of a lookup's time MusicBrainz has, from the lookup's start, waiting its turn included, so what it gives
- * still has the rest to be looked up on TIDAL, and MusicBrainz slow is TIDAL's search, not no answer.
+ * The part of a TIDAL artist link's lookup time MusicBrainz has, from the lookup's start, waiting its turn included, so
+ * what it gives still has the rest to be looked up on TIDAL, and MusicBrainz slow is TIDAL's search, not no answer.
  */
 const MUSICBRAINZ_SHARE = 0.8;
 /**
@@ -46,6 +46,12 @@ const MUSICBRAINZ_SHARE = 0.8;
  * as in the app: two requests a second apart, with the rest left for TIDAL.
  */
 const LINK_FIRST_SHARE = 0.6;
+/**
+ * The part of a lookup's time a TIDAL artist whose link MusicBrainz may be asked about has, as in the app: 12 s of the 5.
+ * A busy MusicBrainz, asked again after up to 7.7 s of waits, answered a link in 8.3 s at the slowest, measured from a
+ * computer, and TIDAL is asked after it. The link still says first only within LINK_FIRST_SHARE of the lookup's time.
+ */
+const LINKED_ARTIST_SHARE = 12 / 5;
 
 const YOUTUBE_MUSIC_WATCH_URL = "https://music.youtube.com/watch?v=";
 const YOUTUBE_MUSIC_ALBUM_URL = "https://music.youtube.com/browse/";
@@ -105,7 +111,7 @@ export async function lookFor(target: Service, metadata: Metadata, apis: Apis, t
   if (!canMatchExactly(target, metadata.type)) return { kind: "missing" };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), timeoutMs);
+    timer = setTimeout(() => resolve(null), tryMs(target, metadata, timeoutMs));
   });
   // What the lookup still asks, as MusicBrainz waiting its turn, is given up once it has an answer, or none in time.
   const done = new AbortController();
@@ -120,6 +126,19 @@ export async function lookFor(target: Service, metadata: Metadata, apis: Apis, t
     clearTimeout(timer);
     done.abort();
   }
+}
+
+/** How long a lookup has: [timeoutMs], or LINKED_ARTIST_SHARE of it for a TIDAL artist whose link MusicBrainz may be asked about. */
+function tryMs(target: Service, metadata: Metadata, timeoutMs: number): number {
+  return target === "tidal" && metadata.type === "artist" && metadata.artistPages !== undefined ? timeoutMs * LINKED_ARTIST_SHARE : timeoutMs;
+}
+
+/** An abort after [ms], or once [done], timed by setTimeout like the lookup's own time. */
+function abortAfter(ms: number, done: AbortSignal): AbortSignal {
+  const after = new AbortController();
+  const timer = setTimeout(() => after.abort(), ms);
+  done.addEventListener("abort", () => clearTimeout(timer), { once: true });
+  return AbortSignal.any([done, after.signal]);
 }
 
 async function lookUp(target: Service, metadata: Metadata, apis: Apis, timeoutMs: number, done: AbortSignal): Promise<string | undefined> {
@@ -421,7 +440,7 @@ function likeliestArtist(artists: Obj[], sung: number | undefined): Obj | undefi
  * An artist by their songs on TIDAL, as in the app. Deezer's searches say who first, see deezerArtistIsrcs, and the first
  * artist of the name TIDAL credits on its most played copy of their song is them. With none found that way, as for an
  * artist Deezer doesn't list or one whose songs TIDAL credits to no one of the name, the link may still say who, see
- * linkedArtistOnTidal, with MusicBrainz given up on past its share of [timeoutMs]. When Deezer's artist search can't back
+ * linkedArtistOnTidal, with MusicBrainz given up on past its share of the lookup's time. When Deezer's artist search can't back
  * its song search, failing or finding no one, the link and the songs are asked at once, and the link says first when it
  * names someone within LINK_FIRST_SHARE of the lookup's time, from its start, so the songs still have the rest to say
  * in; else the songs say, with TIDAL already asked, and the link only when they name no one. Each side's requests are
@@ -431,7 +450,8 @@ function likeliestArtist(artists: Obj[], sung: number | undefined): Obj | undefi
 async function findArtistOnTidal(metadata: Metadata, apis: Apis, done: AbortSignal, timeoutMs: number): Promise<string | undefined> {
   // On a steady clock: the computer's time of day can be set back or on while the lookup runs.
   const linkFirstUntil = performance.now() + timeoutMs * LINK_FIRST_SHARE;
-  const musicBrainz = AbortSignal.any([done, AbortSignal.timeout(timeoutMs * MUSICBRAINZ_SHARE)]);
+  // MusicBrainz is only asked for an artist with a link, which has LINKED_ARTIST_SHARE of the lookup's time.
+  const musicBrainz = abortAfter(timeoutMs * LINKED_ARTIST_SHARE * MUSICBRAINZ_SHARE, done);
   const failures: unknown[] = [];
   // A failure that isn't the network's or a service's is a bug, not an answer to pass over.
   const kept = <T>(promise: Promise<T>): Promise<T | undefined> =>
