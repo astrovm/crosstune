@@ -2121,6 +2121,37 @@ class MainActivityTest {
     }
 
     @Test
+    fun twoAppleAlbumsOfOneNameAreEachLookedUpOnTidal() = assertTwoAppleAlbumsOfOneNameAreLookedUpApart("TIDAL", "https://tidal.com/browse/album/8")
+
+    @Test
+    fun twoAppleAlbumsOfOneNameAreEachLookedUpOnDeezer() = assertTwoAppleAlbumsOfOneNameAreLookedUpApart("DEEZER", "https://www.deezer.com/album/1")
+
+    /**
+     * Apple names an album's standard and deluxe editions alike, and its lookup gives no address for either, so only the
+     * link tells them apart: the second is looked up for itself, not given the first one's answer.
+     */
+    private fun assertTwoAppleAlbumsOfOneNameAreLookedUpApart(target: String, found: String) {
+        prefs().edit().putString("default_target", target).putBoolean("play_right_away", true).commit()
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/lookup" -> """{"results":[{"wrapperType":"collection","collectionName":"Record","artistName":"Band"}]}"""
+                "/search/album" -> """{"data":[{"id":1,"title":"Record","artist":{"name":"Band"},"link":"https://www.deezer.com/album/1"}]}"""
+                "/album/1" -> """{"id":1,"upc":"123"}"""
+                "/v1/albums" -> """{"items":[{"id":8,"title":"Record","artists":[{"name":"Band"}]}]}"""
+                else -> "{}"
+            }
+            FakeSpotify.html(request, body)
+        }
+        val model = ViewModelProvider(launch())[MainViewModel::class.java]
+        for ((index, id) in listOf("1500000001", "1500000002").withIndex()) {
+            resolveTyped("https://music.apple.com/us/album/record/$id")
+            waitForDestinationReady()
+            assertEquals(found, model.destinationUrl())
+            assertEquals("Deezer's albums searched after album $id", index + 1, fake.requestedUrls.count { it.toHttpUrl().encodedPath == "/search/album" })
+        }
+    }
+
+    @Test
     fun anIncomingLinkRefreshesItsSavedAlbumAndKeepsItsNameHold() {
         prefs().edit().putString("default_target", "YOUTUBE_MUSIC").putBoolean("play_right_away", true).commit()
         val source = "https://www.deezer.com/track/123"
