@@ -617,25 +617,30 @@ internal class HeardSongs(private val cache: LookupCache) {
 
 /** The songs whose words were heard sung and lined up, per recording and words, so each is heard once. */
 internal class SungStore(private val preferences: SharedPreferences) {
-    fun heard(song: MusicMetadata, lines: List<LyricLine>): Boolean = keyOf(song, lines) in all(TIMING)
+    fun heard(song: MusicMetadata, lines: List<LyricLine>): Boolean = keyOf(song, wordsFingerprint(lines)) in all(TIMING)
 
     fun save(song: MusicMetadata, lines: List<LyricLine>) = save(TIMING, song, lines)
 
-    fun scored(song: MusicMetadata, lines: List<LyricLine>): Boolean = keyOf(song, lines) in all(READINGS)
+    fun scored(song: MusicMetadata, lines: List<LyricLine>): Boolean = keyOf(song, wordsFingerprint(lines)) in all(READINGS)
 
     fun saveScores(song: MusicMetadata, lines: List<LyricLine>) = save(READINGS, song, lines)
 
     private fun save(key: String, song: MusicMetadata, lines: List<LyricLine>) {
         // The oldest go first once there are many.
-        val all = (all(key) - keyOf(song, lines)).toList().takeLast(MAX_SONGS - 1) + keyOf(song, lines)
+        val words = keyOf(song, wordsFingerprint(lines))
+        val all = (all(key) - words).toList().takeLast(MAX_SONGS - 1) + words
         preferences.edit { putString(key, all.joinToString("\n")) }
+    }
+
+    /** Changes of spelling keep the timing heard, but the new spelling can have different readings to listen for. */
+    fun carry(song: MusicMetadata, from: String, lines: List<LyricLine>) {
+        if (keyOf(song, from) in all(TIMING)) save(song, lines)
     }
 
     private fun all(key: String): Set<String> = preferences.getString(key, null)?.split('\n')?.toCollection(LinkedHashSet()) ?: emptySet()
 
     /** Other words for the song are timed their own way, so they're heard again. */
-    private fun keyOf(song: MusicMetadata, lines: List<LyricLine>) =
-        (RecordingKey.of(song) + "\u0000" + lines.joinToString("\n") { "${it.timeMs} ${it.text}" }.hashCode().toString(16)).replace('\n', ' ')
+    private fun keyOf(song: MusicMetadata, words: String) = (RecordingKey.of(song) + "\u0000" + words).replace('\n', ' ')
 
     private companion object {
         const val TIMING = "sung_heard"

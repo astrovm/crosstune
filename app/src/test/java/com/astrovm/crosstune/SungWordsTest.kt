@@ -510,6 +510,22 @@ class SungWordsTest {
     }
 
     @Test
+    fun correctingTheSpellingCarriesTheTimingButNotTheOldReadingPass() {
+        val store = SungStore(prefs)
+        val demo = MusicMetadata("Demo", "Band", recordingId = "player:one", lengthMs = 200_000)
+        val found = listOf(LyricLine(2_000, "Estoy aqu"))
+        val fixed = listOf(LyricLine(2_000, "Estoy aquí"))
+        store.saveScores(demo, found)
+        store.carry(demo, wordsFingerprint(found), fixed)
+        assertFalse(store.heard(demo, fixed))
+        store.save(demo, found)
+        store.carry(demo, wordsFingerprint(found), fixed)
+        assertTrue(store.heard(demo, fixed))
+        assertTrue(store.scored(demo, found))
+        assertFalse(store.scored(demo, fixed))
+    }
+
+    @Test
     fun onlyTheLatestSongsHeardAreKept() {
         val store = SungStore(prefs)
         repeat(301) { store.save(MusicMetadata("Song $it", "Band"), song) }
