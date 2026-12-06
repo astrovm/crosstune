@@ -1346,6 +1346,47 @@ class PerCheckout(unittest.TestCase):
                 self.assertTrue(found.is_dir())
                 self.assertEqual(change == "read", self.missing_of(found).exists())
 
+    def test_a_checkout_back_while_a_run_notes_it_missing_stops_no_run(self):
+        """The reviewer's interleaving: one run notes a checkout missing, and before it dates the note, the checkout is
+        back and another run looks at it."""
+        fake, _calls = fake_audit()
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        one, other = work / "one", work / "other"
+        for root in (one, other):
+            root.mkdir()
+            self.run_audit(fake, root=root)
+        found = readingsaudit.audit_of(self.folder, one)
+        one.rmdir()
+        utime, nested = os.utime, []
+
+        def meanwhile(path, *args, **kwargs):
+            # The dating of the note once it is made: by its open file, or by its path (Path.touch dates a path first,
+            # before the file is there).
+            if not nested and (isinstance(path, int) or Path(path).exists()):
+                nested.append(path)
+                one.mkdir()
+                readingsaudit.drop_gone(self.folder)
+            return utime(path, *args, **kwargs)
+        with mock.patch.object(readingsaudit.os, "utime", side_effect=meanwhile):
+            self.run_audit(fake, root=other)
+        self.assertEqual(1, len(nested))
+        self.said.assert_any_call(f"audit in {readingsaudit.audit_of(self.folder, other)}")
+        self.assertTrue(found.is_dir())
+        # The next run finds it back, and clears the note.
+        readingsaudit.drop_gone(self.folder)
+        self.assertFalse(self.missing_of(found).exists())
+
+    def test_a_problem_with_one_checkouts_audit_is_said_and_the_run_goes_on(self):
+        _root, found = self.long_missing()
+        with mock.patch.object(readingsaudit, "gone_for_good", side_effect=PermissionError("not yours")):
+            self.run_audit(fake_audit()[0])
+        self.said.assert_any_call(f"Could not look at the audit in {found}: not yours", file=sys.stderr)
+        self.assertTrue(found.is_dir())
+        self.assertEqual(["a", "b"], sorted(songs_in(readingsaudit.audit_of(self.folder))))
+
+    def test_a_marker_gone_as_it_is_read_is_no_audit_to_remove(self):
+        self.assertIsNone(readingsaudit.gone_for_good(self.folder / "none.checkout", time.time()))
+
     def test_a_checkout_name_another_run_removed_just_now_is_passed_over(self):
         fake, _calls = fake_audit()
         self.run_audit(fake, root=Path("/work/one"))

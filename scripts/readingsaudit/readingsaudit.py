@@ -548,7 +548,7 @@ def checkout_of(found):
 def gone_for_good(named, now):
     """The checkout path in the marker [named] when that folder has been missing for GONE_SECONDS and the audit unused
     as long, else None. A folder missing now and not before is noted as missing from [now]; one there again is noted
-    as not. None too when another run removed the marker just now."""
+    as not. Called with the audit's lock held, so no other run notes or clears the same checkout meanwhile."""
     missing = named.with_suffix(MISSING)
     try:
         checkout, used = named.read_text(), named.stat().st_mtime
@@ -560,34 +560,51 @@ def gone_for_good(named, now):
     try:
         since = missing.stat().st_mtime
     except FileNotFoundError:
-        missing.touch()
-        os.utime(missing, (now, now))
+        # Made and dated through one open file, so the date can't land on a file another removed.
+        note = os.open(missing, os.O_WRONLY | os.O_CREAT, 0o644)
+        try:
+            os.utime(note, (now, now))
+        finally:
+            os.close(note)
         return None
     return checkout if now - since >= GONE_SECONDS and now - used >= GONE_SECONDS else None
+
+
+def worth_a_look(named):
+    """Whether the checkout in the marker [named] is missing, or was: else drop_gone has nothing to note or remove,
+    and leaves its lock alone."""
+    try:
+        return not Path(named.read_text()).exists() or named.with_suffix(MISSING).exists()
+    except FileNotFoundError:
+        return False
 
 
 def drop_gone(folder, now=None):
     """Removes the audits of checkouts long gone, a worktree moved or removed: nothing else would, as the data folder
     is kept for good. One a step holds stays, so no step loses the audit it reads. Its lock file goes too, while held:
-    lock_held lets go of a lock on a file no longer at its path, so no two hold two files."""
+    lock_held lets go of a lock on a file no longer at its path, so no two hold two files. A problem with one checkout's
+    audit is said, and the run goes on: removing old audits never stops one."""
     audits = folder / AUDITS
     if not audits.is_dir():
         return
     for named in sorted(audits.glob(f"*{CHECKOUT}")):
-        if gone_for_good(named, now or time.time()) is None:
+        if not worth_a_look(named):
             continue
         found = named.with_suffix("")
-        with lock_held(lock_of(found), fcntl.LOCK_EX) as held:
-            if not held:
-                continue
-            # Again once held: the folder may be back, or a step may have read the audit before it let go.
-            checkout = gone_for_good(named, now or time.time())
-            if checkout is None:
-                continue
-            shutil.rmtree(found, ignore_errors=True)
-            named.with_suffix(MISSING).unlink(missing_ok=True)
-            named.unlink(missing_ok=True)
-            lock_of(found).unlink(missing_ok=True)
+        try:
+            with lock_held(lock_of(found), fcntl.LOCK_EX) as held:
+                if not held:
+                    continue
+                checkout = gone_for_good(named, now or time.time())
+                if checkout is None:
+                    continue
+                shutil.rmtree(found, ignore_errors=True)
+                named.with_suffix(MISSING).unlink(missing_ok=True)
+                named.unlink(missing_ok=True)
+                lock_of(found).unlink(missing_ok=True)
+        except OSError as problem:
+            print(f"Could not look at the audit in {found}: {problem}", file=sys.stderr)
+            continue
         print(f"Removed the audit of {checkout}, a checkout missing for {GONE_SECONDS // 86400} days")
 
 
