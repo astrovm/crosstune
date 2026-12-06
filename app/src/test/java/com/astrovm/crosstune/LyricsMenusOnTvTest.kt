@@ -437,6 +437,22 @@ class LyricsMenusOnTvTest {
     }
 
     @Test
+    fun removingTheFocusedSpeechModelOfferGivesTheRemoteBackUntilTheBarTimesOut() {
+        show(offer = ModelOffer.MISSING, playing = true)
+        press(Key.DirectionUp)
+        focused().assert(hasText(string(R.string.singing_model_download)))
+        rule.mainClock.advanceTimeBy(6_000)
+        focused().assert(hasText(string(R.string.singing_model_download)))
+
+        // An offer can leave the screen without Select on either of its buttons.
+        change { it.copy(singingModel = null) }
+        rule.onNodeWithText(string(R.string.singing_model_download)).assertDoesNotExist()
+        assertOnlyFocused(R.string.lyrics_learn)
+        rule.mainClock.advanceTimeBy(6_000)
+        bar(R.string.lyrics_learn).assertDoesNotExist()
+    }
+
+    @Test
     fun aFailedSpeechModelDownloadLeavesTheRemoteOnTheOffer() {
         val result = startSpeechDownload(playing = true)
         result.complete(false)

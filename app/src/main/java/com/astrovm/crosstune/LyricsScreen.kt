@@ -317,7 +317,6 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     val toolsShown = awake || !gliding || barMenu != null || syncing || reader || modelOfferFocused
     if (state.singingModel == null && modelOfferFocused) SideEffect {
         // Keep the bar awake and put the remote back before it can act on another control.
-        modelOfferFocused = false
         awake = true
         touches++
         bar.requestFocus()
