@@ -2728,12 +2728,15 @@ private fun SongSheet(state: UiState, actions: ScreenActions, tab: SongTab, onTa
             // big font in a narrow window, widens its tab and the row scrolls, out to the sheet's edges, rather than
             // breaking the word a letter a line.
             BoxWithConstraints(Modifier.overMargins(margin)) {
+                val density = LocalDensity.current
+                val edge = with(density) { margin.roundToPx() }
                 PrimaryScrollableTabRow(
                     selectedTabIndex = tab.ordinal,
                     containerColor = Color.Transparent,
                     edgePadding = margin,
                     divider = { HorizontalDivider(Modifier.padding(horizontal = margin)) },
-                    minTabWidth = (maxWidth - margin * 2) / SongTab.entries.size
+                    // In whole pixels, rounded down, as fixed tabs are, so the thirds never come to more than the row.
+                    minTabWidth = with(density) { ((constraints.maxWidth - edge * 2) / SongTab.entries.size).toDp() }
                 ) {
                     SongTab.entries.forEach { shown ->
                         Tab(selected = shown == tab, onClick = { onTab(shown) }, text = { Text(stringResource(shown.label)) })

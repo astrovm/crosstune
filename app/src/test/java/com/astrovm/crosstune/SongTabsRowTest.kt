@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -16,6 +17,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,16 +53,25 @@ class SongTabsRowTest {
         composeRule.waitForIdle()
     }
 
+    /** The tabs in whole pixels, each a third of the row rounded down, as fixed tabs are; and the row stays put. */
     private fun thirds(widthDp: Int) {
         openSheet()
         val tabs = SongTab.entries.map { tab(it).fetchSemanticsNode() }
-        val room = with(composeRule.density) { (widthDp.dp - 48.dp).toPx() }
-        val start = with(composeRule.density) { 24.dp.toPx() }
+        val start = with(composeRule.density) { 24.dp.roundToPx() }
+        val third = (with(composeRule.density) { widthDp.dp.roundToPx() } - start * 2) / tabs.size
         for ((index, tab) in tabs.withIndex()) {
-            assertEquals("tab $index's width", room / tabs.size, tab.size.width.toFloat(), 1f)
-            assertEquals("where tab $index starts", start + index * room / tabs.size, tab.positionInRoot.x, 1.5f)
+            assertEquals("tab $index's width", third, tab.size.width)
+            assertEquals("where tab $index starts", (start + index * third).toFloat(), tab.positionInRoot.x, 0.5f)
         }
+        // With every word in its third, there's nothing to scroll to: not even a pixel the thirds rounded up to.
+        val scrolls = composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange) and hasAnyAncestor(isDialog()))
+            .fetchSemanticsNodes().map { it.config[SemanticsProperties.HorizontalScrollAxisRange].maxValue() }
+        assertTrue("the row scrolls by $scrolls px", scrolls.all { it == 0f })
     }
+
+    @Test
+    @Config(qualifiers = "w401dp-h891dp")
+    fun aRowThatDoesntSplitInThirdsStaysPut() = thirds(401)
 
     @Test
     @Config(qualifiers = "w411dp-h891dp")
