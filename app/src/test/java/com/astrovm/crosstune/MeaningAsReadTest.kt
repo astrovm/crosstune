@@ -106,6 +106,7 @@ class MeaningAsReadTest {
         assertEquals("<one day>", lookUp(Word("一日", reading = "いちにち", lookup = "一"))?.meaning)
         assertEquals("<first day of the month, the first of the month>", lookUp(Word("一日", reading = "ついたち", lookup = "一"))?.meaning)
         // A word whose text reads no way the dictionary has stays as before.
+        assertEquals(listOf("one day"), ReadingMeanings.of(Word("一日", reading = "イチニチ", lookup = "一")))
         assertNull(ReadingMeanings.of(Word("一日", reading = "ひとつ", lookup = "一")))
         assertNull(ReadingMeanings.of(Word("一日", lookup = "一")))
     }
@@ -115,6 +116,8 @@ class MeaningAsReadTest {
         assertEquals("<to open (e.g. doors)>", lookUp(Word("開いた", reading = "あいた", lookup = "開く"))?.meaning)
         assertEquals("<to open, to undo>", lookUp(Word("開いた", reading = "ひらいた", lookup = "開く"))?.meaning)
         assertEquals("あく", ReadingMeanings.lookupReading(Word("開いた", reading = "あいた", lookup = "開く")))
+        // A lyric that writes the ending in katakana reads the same.
+        assertEquals("あく", ReadingMeanings.lookupReading(Word("開イタ", reading = "あいた", lookup = "開く")))
         // A reading whose ending isn't the text's tells nothing: the word is asked as before.
         assertNull(ReadingMeanings.lookupReading(Word("開いた", reading = "あけて", lookup = "開く")))
         asked.clear()

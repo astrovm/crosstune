@@ -39,7 +39,7 @@ internal object ReadingMeanings {
         val same = word.text.commonPrefixWith(word.lookup).length
         val ending = word.text.substring(same).inHiragana(true)
         if (!reading.endsWith(ending)) return null
-        return reading.dropLast(ending.length) + word.lookup.substring(same).inHiragana(true)
+        return reading.dropLast(ending.length) + word.lookup.substring(same)
     }
 
     /**
