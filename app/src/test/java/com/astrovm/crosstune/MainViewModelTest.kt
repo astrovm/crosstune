@@ -5190,6 +5190,39 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aPauseInAnotherBuildIsTheAppsWhenTheAppAskedForIsntInstalled() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        // Only Morphe's build is on the phone, so the official app asked for plays in it: its pause is the user's.
+        val source = aroundTheReturn(playback, beforeReturn = { appPlays(playback, playing = false, packageName = morpheMusic) })
+        val model = ytMusicModel(source, packageName = morpheMusic)
+        model.selectResultDestination(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        assertEquals(ytMusic, playback.opened.single().first)
+        appPlays(playback, packageName = morpheMusic)
+        until("came back") { playback.cameBack == 1 }
+        pass(START_MS)
+        assertTrue(playback.plays.isEmpty())
+    }
+
+    @Test
+    fun aPauseInAnotherBuildIsntTheAppsWhenTheAppAskedForIsInstalled() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        // The official app asked for is on the phone and has let go of the song by the last look before the return:
+        // Morphe's paused copy is another app's, not a pause in the app asked for, so its stop is watched.
+        playback.appPlaying[morpheMusic] = MutableStateFlow(Following(PlaybackClock(9_000, SystemClock.elapsedRealtime(), playing = false), "YT Music Morphe", canSeek = true, appPackage = morpheMusic))
+        val model = ytMusicModel(aroundTheReturn(playback, beforeReturn = { playback.playing.value = null }))
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        appPlays(playback)
+        until("came back") { playback.cameBack == 1 }
+        appPlays(playback)
+        appPlays(playback, playing = false)
+        until("played again") { playback.plays.isNotEmpty() }
+        assertEquals(listOf(true), playback.plays)
+    }
+
+    @Test
     fun anAdMarkedAfterTheSongPlayedIsntTakenForAStop() {
         val playback = FakePlayback().apply { access = true }
         cameBackOverSpotify(playback, playback)
