@@ -33,7 +33,15 @@ internal class YouTubeMusicAdEnd {
 
     val sawReset: Boolean get() = end?.first != null
 
-    fun waitsFor(item: Item): Boolean = sawReset && end?.next == identified(item)
+    /**
+     * Whether a load at [positionMs] is the song waiting at its start after its ad. In no item of its queue, it is
+     * only until the song may have started there: once it's played on from its start, the load is the song's own.
+     */
+    fun waitsFor(item: Item, positionMs: Long): Boolean {
+        val pending = end?.takeIf { it.first != null } ?: return false
+        val identified = identified(item)
+        return pending.next == identified && (identified == item || !pending.started || positionMs <= SAME_CLOCK_MS)
+    }
 
     /**
      * An unknown queue ID does not erase the last known one. Another song's is never kept: heard, it ends the wait, and

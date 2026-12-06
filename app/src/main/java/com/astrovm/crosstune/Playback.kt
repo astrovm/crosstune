@@ -546,7 +546,7 @@ internal class MediaSessionPlayback(
     }
 
     private fun MediaController.adEnding(metadata: MediaMetadata?, state: PlaybackState): Boolean =
-        synchronized(queueWatchers) { adEnds[sessionToken]?.waitsFor(adItem(metadata, state)) == true }
+        synchronized(queueWatchers) { adEnds[sessionToken]?.waitsFor(adItem(metadata, state), state.position) == true }
 
     private fun MediaController.stateArrived(reported: PlaybackState?) = synchronized(queueWatchers) {
         if (sessionToken !in queueWatchers) return@synchronized

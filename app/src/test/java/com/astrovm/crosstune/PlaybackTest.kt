@@ -2275,6 +2275,22 @@ class PlaybackTest {
     }
 
     @Test
+    fun aSongLoadingInNoQueueItemAfterItsStartKeepsItsPosition() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW - 20_000, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 26)
+        music.says("Faded", "Alan Walker", 212_532)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW + 250, MediaSession.QueueItem.UNKNOWN_ID.toLong())
+        music.isAt(PlaybackState.STATE_BUFFERING, NOW + 650, MediaSession.QueueItem.UNKNOWN_ID.toLong(), position = 400)
+        // Not the ad's end: the song's own load, where it's got to. Its start in no item is taken as the window ends.
+        assertFalse(seen.now().ad)
+        assertFalse(seen.now().clock.playing)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS))
+        assertEquals(PlaybackClock(400, NOW + 650, playing = false), seen.now().clock)
+    }
+
+    @Test
     fun threeAdEndsRetimingAFollowerThatMissesEachLength() {
         allow()
         val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW, item = 26)
