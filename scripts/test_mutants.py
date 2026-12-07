@@ -1,0 +1,94 @@
+import contextlib
+import io
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import mutants
+
+GATHERING = "8:45:58 AM PIT >> INFO : MINION : 8:45:58 AM PIT >> FINE : Gathering coverage for test Description [testClass={}, name=fits[de](x)]"
+
+
+class Parameterized(unittest.TestCase):
+    def test_each_class_run_once_for_each_case_is_named_with_its_package(self):
+        with tempfile.TemporaryDirectory() as root:
+            tests = Path(root)
+            (tests / "com/astrovm/crosstune").mkdir(parents=True)
+            (tests / "com/astrovm/crosstune/FitTest.kt").write_text(
+                "package com.astrovm.crosstune\n\n"
+                "@RunWith(ParameterizedRobolectricTestRunner::class)\n"
+                "@GraphicsMode(GraphicsMode.Mode.NATIVE)\n"
+                '@Config(qualifiers = "w411dp")\n'
+                "internal class FitTest(private val language: String) {\n"
+                "    private inner class Helper\n"
+                "}\n"
+            )
+            (tests / "com/astrovm/crosstune/PlainTest.kt").write_text(
+                "package com.astrovm.crosstune\n\n@RunWith(RobolectricTestRunner::class)\nclass PlainTest {\n}\n"
+            )
+            (tests / "Loose.kt").write_text("@RunWith(Parameterized::class)\nclass LooseTest(val n: Int)\n")
+            self.assertEqual(mutants.parameterized(tests), ["LooseTest", "com.astrovm.crosstune.FitTest"])
+
+    def test_the_apps_own_are_found(self):
+        self.assertIn("com.astrovm.crosstune.LyricsNarrowWindowTest", mutants.parameterized())
+
+
+class Gradle(unittest.TestCase):
+    def test_it_passes_the_output_on_and_names_the_classes_pit_ran(self):
+        lines = ["> Task :app:pitestDebug", GATHERING.format("com.astrovm.crosstune.FitTest"), GATHERING.format("com.astrovm.crosstune.Fit$Inner")]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ran = mutants.gradle([sys.executable, "-c", f"print({chr(10).join(lines)!r})"])
+        self.assertEqual(ran, {"com.astrovm.crosstune.FitTest", "com.astrovm.crosstune.Fit$Inner"})
+        self.assertEqual(out.getvalue().splitlines(), lines)
+
+    def test_a_failed_run_fails(self):
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(subprocess.CalledProcessError):
+            mutants.gradle([sys.executable, "-c", "import sys; print('BUILD FAILED'); sys.exit(3)"])
+
+
+class Main(unittest.TestCase):
+    def run_main(self, ran):
+        with tempfile.TemporaryDirectory() as root:
+            report = Path(root) / "mutations.xml"
+
+            def pit(command):
+                """PIT, as far as main reads it: the report it writes and the classes it ran."""
+                self.assertIn(f"-PmutateLines={Path(root) / 'changed-lines.txt'}", command)
+                report.write_text(
+                    "<mutations><mutation status='KILLED'><sourceFile>Fit.kt</sourceFile><lineNumber>3</lineNumber></mutation></mutations>"
+                )
+                return ran
+
+            out, err = io.StringIO(), io.StringIO()
+            with (
+                mock.patch.object(mutants, "changed_lines", return_value=["com/astrovm/crosstune/Fit.kt:3"]),
+                mock.patch.object(mutants, "parameterized", return_value=["com.astrovm.crosstune.FitTest", "com.astrovm.crosstune.SyncTest"]),
+                mock.patch.object(mutants, "gradle", side_effect=pit),
+                mock.patch.object(mutants, "LINES", Path(root) / "changed-lines.txt"),
+                mock.patch.object(mutants, "REPORT", report),
+                mock.patch.object(sys, "argv", ["mutants.py"]),
+                contextlib.redirect_stdout(out),
+                contextlib.redirect_stderr(err),
+            ):
+                status = mutants.main()
+        return status, out.getvalue(), err.getvalue()
+
+    def test_when_pit_ran_every_parameterized_class_the_tally_counts(self):
+        status, out, err = self.run_main({"com.astrovm.crosstune.FitTest", "com.astrovm.crosstune.SyncTest", "com.astrovm.crosstune.PlainTest"})
+        self.assertEqual(status, 0)
+        self.assertIn("1 of 1 changes caught by a test.", out)
+        self.assertEqual(err, "")
+
+    def test_when_pit_ran_none_of_one_there_is_no_tally(self):
+        status, out, err = self.run_main({"com.astrovm.crosstune.FitTest", "com.astrovm.crosstune.PlainTest"})
+        self.assertEqual(status, 2)
+        self.assertNotIn("caught by a test", out)
+        self.assertIn("PIT ran none of the tests of com.astrovm.crosstune.SyncTest:", err)
+
+
+if __name__ == "__main__":
+    unittest.main()
