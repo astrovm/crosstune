@@ -168,10 +168,11 @@ class LabeledTextFieldScreenTest {
             first = drawn()
         }
         repeat(20) { rule.mainClock.advanceTimeByFrame() }
-        val last = drawn()!!
-        assertEquals("top", last.top, first!!.top, 1f)
-        assertEquals("left", last.left, first.left, 1f)
-        assertEquals("width", last.width, first.width, 1f)
+        val last = checkNotNull(drawn()) { "no label" }
+        val start = checkNotNull(first) { "the label was never drawn" }
+        assertEquals("top", last.top, start.top, 1f)
+        assertEquals("left", last.left, start.left, 1f)
+        assertEquals("width", last.width, start.width, 1f)
     }
 
     /** A window turned or resized has a width the field hasn't measured, so it draws no label until it has. */
