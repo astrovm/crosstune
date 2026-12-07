@@ -9,7 +9,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.io.path.createTempDirectory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -65,6 +71,34 @@ class CoversTest {
         assertEquals(first, color)
         assertTrue(coverShown())
         assertEquals(asked, fake.requestedUrls.size)
+    }
+
+    @Test
+    fun aCoverFetchedAgainBecauseItChangedShowsInPlaceOfTheOneItHad() {
+        val dir = createTempDirectory("artwork").toFile()
+        fake.handler = { request -> FakeSpotify.image(request, FakeSpotify.png(size = if (fake.requestedUrls.size == 1) 4 else 8)) }
+        runBlocking { ArtworkLoader(fake.client(), Dispatchers.Unconfined, cacheDir = dir).load(COVER) }
+        // A week old by now, as it is after the app was closed that long.
+        val name = java.security.MessageDigest.getInstance("SHA-256").digest(COVER.toByteArray()).joinToString("") { "%02x".format(it) }
+        File(dir, name).setLastModified(0)
+        val loader = ArtworkLoader(
+            fake.client(), Dispatchers.Unconfined, cacheDir = dir,
+            checks = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), mayCheck = { true }
+        )
+        val shown = CopyOnWriteArrayList<Int?>()
+        val colored = CopyOnWriteArrayList<Int?>()
+        composeRule.setContent {
+            CompositionLocalProvider(LocalCovers provides loader) {
+                CoverArt(COVER, { url -> loader.load(url).also { shown += it?.width } }, size = 48.dp)
+                coverColor(COVER) { url -> loader.load(url).also { colored += it?.width } }
+            }
+        }
+        // What's on disk first, then the picture that came.
+        composeRule.waitUntil(5_000) { shown.lastOrNull() == 8 && colored.lastOrNull() == 8 }
+        assertEquals(4, shown.first())
+        assertEquals(4, colored.first())
+        assertEquals(2, fake.requestedUrls.size)
+        dir.deleteRecursively()
     }
 
     private companion object {

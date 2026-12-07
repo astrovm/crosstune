@@ -7,11 +7,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.File
 import java.io.IOException
 import java.net.URI
@@ -20,17 +27,38 @@ import java.security.MessageDigest
 /** Where covers are kept, in the app's cache. */
 internal const val ARTWORK_DIR = "artwork"
 
+/** A cover on disk is asked about again once it's this old: covers rarely change, and each ask costs a request. */
+internal const val MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000L
+
+/** Each address is looked at once in this long, due or not, so one that fails isn't tried again at every draw. */
+internal const val LOOK_EVERY_MS = 60 * 60 * 1000L
+
 /**
  * Downloads cover art with the app's HTTP client and keeps the last few in memory, and, given a
  * [cacheDir], on disk, so Recent shows its covers straight away after the app restarts.
  * Artwork is decoration, so any failure just means no image.
+ *
+ * A cover on disk shows as it is, never held up by the network. Some addresses keep the same one
+ * after the picture changes (a YouTube video's thumbnail does), so, given a [checks] scope, one
+ * older than [MAX_AGE_MS] is asked about again in the background, as long as [mayCheck] says the
+ * network costs no data: the server answers "not modified" in a few bytes, or sends the new picture,
+ * which then replaces the old one on disk and on screen ([refreshed], [onRefreshed]). Offline, on a
+ * metered network or on any failure, the old cover stays, without a word. Each address is looked
+ * at once an hour at most, however often it's drawn.
  */
 internal class ArtworkLoader(
     private val client: OkHttpClient,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val cacheDir: File? = null,
     /** Where the covers of songs kept offline go, never dropped, away from the app's cache Android may clear. */
-    private val keptDir: File? = null
+    private val keptDir: File? = null,
+    /** Where a cover is asked about again in the background; with none, a cover on disk is never asked about. */
+    private val checks: CoroutineScope? = null,
+    /** Whether a cover may be asked about now: on a network that costs no data, as the big downloads wait for. */
+    private val mayCheck: () -> Boolean = { false },
+    /** Told once a cover's picture changed, e.g. for the widgets to draw it. */
+    private val onRefreshed: suspend () -> Unit = {},
+    private val clock: () -> Long = System::currentTimeMillis
 ) : Covers {
     /** Sized by memory rather than count, since a playlist's covers come by the hundred. */
     private val cache = object : LruCache<String, ImageBitmap>(MAX_CACHED_BYTES) {
@@ -39,6 +67,13 @@ internal class ArtworkLoader(
 
     /** The color each cover leans to, once worked out. */
     private val colors = LruCache<String, Color>(MAX_COLORS)
+
+    /** When each address was last looked at, in [clock]'s time. */
+    private val looked = LruCache<String, Long>(MAX_LOOKED)
+
+    private val refreshes = MutableSharedFlow<String>(extraBufferCapacity = MAX_PENDING_REFRESHES, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    override val refreshed: Flow<String> = refreshes
 
     override fun cover(url: String): ImageBitmap? = cache[url]
 
@@ -49,27 +84,35 @@ internal class ArtworkLoader(
     }
 
     suspend fun load(url: String): ImageBitmap? {
-        cache[url]?.let { return it }
+        cache[url]?.let { cover -> checkAgain(url); return cover }
         // A cover a music app showed, kept here as a file; none other is read.
         if (url.startsWith("file:")) return withContext(ioDispatcher) { kept(url)?.let(::readCached) }?.let { bitmap -> bitmap.asImageBitmap().also { cache.put(url, it) } }
-        val file = cacheDir?.let { File(it, fileName(url)) }
-        val bitmap = withContext(ioDispatcher) { keptFile(url)?.let(::readCached) ?: file?.let(::readCached) } ?: download(url, file) ?: return null
+        val file = cachedFile(url)
+        val onDisk = withContext(ioDispatcher) { keptFile(url)?.let(::readCached) ?: file?.let(::readCached) }
+        if (onDisk != null) checkAgain(url)
+        val bitmap = onDisk ?: download(url, file) ?: return null
         return bitmap.asImageBitmap().also { cache.put(url, it) }
     }
 
     private fun keptFile(url: String): File? = keptDir?.let { File(it, fileName(url)) }
 
+    private fun cachedFile(url: String): File? = cacheDir?.let { File(it, fileName(url)) }
+
     /** Keeps [url]'s cover for a song kept offline, downloading it unless it's already here; whether it's kept. */
     suspend fun keep(url: String): Boolean {
         val kept = keptFile(url) ?: return false
         if (withContext(ioDispatcher) { kept.isFile }) return true
-        val cached = cacheDir?.let { File(it, fileName(url)) }
+        val cached = cachedFile(url)
         val copied = cached != null && withContext(ioDispatcher) { cached.isFile && copy(cached, kept) }
         return copied || download(url, kept, prune = false) != null
     }
 
     private fun copy(from: File, to: File): Boolean = try {
         from.copyTo(to, overwrite = true)
+        // With the age it had, and what the server said of it, so it's asked about when it's due.
+        to.setLastModified(from.lastModified())
+        val validators = validatorsFile(from)
+        if (validators.isFile) validators.copyTo(validatorsFile(to), overwrite = true) else validatorsFile(to).delete()
         true
     } catch (_: IOException) {
         // Not copied, it's downloaded instead.
@@ -78,7 +121,7 @@ internal class ArtworkLoader(
 
     /** Lets go of [url]'s cover, no song kept offline needing it anymore. */
     suspend fun letGo(url: String) {
-        withContext(ioDispatcher) { keptFile(url)?.delete() }
+        withContext(ioDispatcher) { keptFile(url)?.let { it.delete(); validatorsFile(it).delete() } }
     }
 
     /** How many bytes the covers of songs kept offline take. */
@@ -98,7 +141,7 @@ internal class ArtworkLoader(
             client.newCall(request).answer(ioDispatcher) { response ->
                 if (!response.isSuccessful) return@answer null
                 val bytes = response.body.bytesAtMost()
-                decode(bytes)?.also { if (file != null) save(file, bytes, prune) }
+                decode(bytes)?.also { if (file != null) save(file, bytes, prune, Validators.of(response)) }
             }
         } catch (_: IOException) {
             null
@@ -109,14 +152,94 @@ internal class ArtworkLoader(
         if (file.isFile) file.readBytes().let(::decode) else null
 
     /** Keeps the newest covers: a few long playlists' worth, besides Recent; all of those kept offline, not [prune]d. */
-    private fun save(file: File, bytes: ByteArray, prune: Boolean) {
+    private fun save(file: File, bytes: ByteArray, prune: Boolean, validators: Validators) {
         try {
             val dir = file.parentFile
             dir?.mkdirs()
             file.writeBytes(bytes)
-            if (prune) dir?.listFiles()?.let { kept -> kept.sortedByDescending(File::lastModified).drop(MAX_ON_DISK).forEach(File::delete) }
+            validators.writeTo(validatorsFile(file))
+            if (prune) dir?.listFiles()?.let { kept ->
+                val covers = kept.filterNot { it.name.endsWith(VALIDATORS_SUFFIX) }
+                covers.sortedByDescending(File::lastModified).drop(MAX_ON_DISK).forEach { it.delete(); validatorsFile(it).delete() }
+            }
         } catch (_: IOException) {
             // A cover that isn't kept is just downloaded again next time.
+        }
+    }
+
+    /**
+     * Asks the server again about [url]'s cover when the one on disk is older than [MAX_AGE_MS], in the
+     * background. The conditional request says what the server sent along with the cover (its ETag, its
+     * Last-Modified), so for the same picture the answer is a 304 with no picture in it.
+     */
+    private fun checkAgain(url: String) {
+        val scope = checks ?: return
+        // A cover kept as a file, not fetched from anywhere, has nothing to ask.
+        val httpUrl = url.toHttpUrlOrNull() ?: return
+        val now = clock()
+        synchronized(looked) {
+            if (looked[url]?.let { now - it < LOOK_EVERY_MS } == true) return
+            looked.put(url, now)
+        }
+        scope.launch { if (askAgain(url, httpUrl, now)) onRefreshed() }
+    }
+
+    /** Whether the cover on disk was found changed, and replaced. */
+    private suspend fun askAgain(url: String, httpUrl: HttpUrl, now: Long): Boolean {
+        val shown = withContext(ioDispatcher) {
+            val files = listOfNotNull(keptFile(url), cachedFile(url)).filter(File::isFile)
+            files.takeIf { it.isNotEmpty() && now - it.first().lastModified() >= MAX_AGE_MS }
+        } ?: return false
+        if (!mayCheck()) return false
+        return try {
+            val sent = Validators.of(validatorsFile(shown.first()))
+            val request = Request.Builder().url(httpUrl).get().apply {
+                sent.etag?.let { header("If-None-Match", it) }
+                sent.modified?.let { header("If-Modified-Since", it) }
+            }.build()
+            client.newCall(request).answer(ioDispatcher) { response ->
+                when {
+                    response.code == NOT_MODIFIED -> { shown.forEach { it.setLastModified(now) }; false }
+                    !response.isSuccessful -> false
+                    else -> replace(url, shown, response.body.bytesAtMost(), Validators.of(response), now)
+                }
+            }
+        } catch (_: IOException) {
+            false
+        }
+    }
+
+    /** Puts a cover that came again over the ones on disk; whether its picture is another. */
+    private fun replace(url: String, files: List<File>, bytes: ByteArray, validators: Validators, now: Long): Boolean {
+        val bitmap = decode(bytes) ?: return false
+        val changed = !files.first().readBytes().contentEquals(bytes)
+        files.forEach { file ->
+            if (changed) save(file, bytes, prune = false, validators) else validators.writeTo(validatorsFile(file))
+            file.setLastModified(now)
+        }
+        if (changed) {
+            cache.put(url, bitmap.asImageBitmap())
+            colors.remove(url)
+            refreshes.tryEmit(url)
+        }
+        return changed
+    }
+
+    private fun validatorsFile(file: File): File = File(file.path + VALIDATORS_SUFFIX)
+
+    /** What a server said of a cover, to ask it later if that's still so: its ETag and its Last-Modified. */
+    private class Validators(val etag: String?, val modified: String?) {
+        fun writeTo(file: File) {
+            if (etag == null && modified == null) file.delete() else file.writeText("${etag.orEmpty()}\n${modified.orEmpty()}")
+        }
+
+        companion object {
+            fun of(response: Response) = Validators(response.header("ETag"), response.header("Last-Modified"))
+
+            fun of(file: File): Validators {
+                val lines = file.takeIf(File::isFile)?.readText()?.lines().orEmpty()
+                return Validators(lines.getOrNull(0)?.ifEmpty { null }, lines.getOrNull(1)?.ifEmpty { null })
+            }
         }
     }
 
@@ -138,6 +261,10 @@ internal class ArtworkLoader(
         const val BYTES_PER_PIXEL = 4
         const val MAX_ON_DISK = 600
         const val MAX_COLORS = 200
+        const val MAX_LOOKED = 1000
+        const val MAX_PENDING_REFRESHES = 64
+        const val NOT_MODIFIED = 304
+        const val VALIDATORS_SUFFIX = ".validators"
         const val MAX_SIZE_PX = 400
     }
 }
