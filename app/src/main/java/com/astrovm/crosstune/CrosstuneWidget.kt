@@ -80,6 +80,14 @@ import java.util.concurrent.CopyOnWriteArraySet
 /** One song in the widget, as Recent shows it, with its cover made small enough for a widget. */
 internal data class WidgetSong(val title: String, val subtitle: String, val url: String, val cover: Bitmap?)
 
+/**
+ * What the Recent widget shows of a song in Recent, as [CrosstuneWidget.widgetSongs] reads it. A change to the rest of it,
+ * such as an album or the links in other apps looked up for it, doesn't draw the widget again.
+ */
+internal data class ShownSong(val title: String, val artist: String, val type: ItemType, val service: MusicService?, val url: String, val cover: String?)
+
+internal val HistoryEntry.shown get() = ShownSong(metadata.title, metadata.artist, link.type, link.service, link.url, metadata.artworkUrl)
+
 /** Places [CrosstuneWidget] on the home screen. */
 class CrosstuneWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = CrosstuneWidget()

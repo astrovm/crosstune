@@ -377,7 +377,8 @@ class MainActivity : ComponentActivity() {
         private const val FRESH_COPY_MS = 10 * 60 * 1000L
 
         /** Where the widget is drawn again, outliving the screen that asked. */
-        private val widgetUpdates = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+        @VisibleForTesting
+        internal val widgetUpdates = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
 
         /** How long an app may wait to be opened, while Crosstune is out of sight, before it's not. */
         private const val STALE_OPEN_MS = 60_000L
@@ -665,9 +666,8 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // The widget shows all of Recent, not just the shortcuts' few, so a song added or one gone anywhere in it
                 // draws it again, even once Crosstune closes, e.g. right after opening a link shared from another app.
-                // Converted links saved on an entry don't show in it, so they don't.
-                snapshotFlow { viewModel.uiState.history.map { it.copy(destinationLinks = emptyMap()) } }
-                    .distinctUntilChanged()
+                // A change to what it doesn't show, such as an album looked up, doesn't.
+                snapshotFlow { viewModel.uiState.history.map { it.shown } }
                     .collect { widgetUpdates.launch { CrosstuneWidget.updateRecent(applicationContext) } }
             }
         }
