@@ -1152,7 +1152,8 @@ class TvTest {
     fun playingTheFirstSongUsesItsLatestDetailsWhenThePlaylistCardFillsIn() {
         val first = MusicMetadata("First", "Band")
         val filled = first.copy(album = "Its Album")
-        val list = MusicMetadata("Playlist", "", ItemType.PLAYLIST, tracks = listOf(first))
+        val otherSongs = (2..20).map { MusicMetadata("Track $it", "Band") }
+        val list = MusicMetadata("Playlist", "", ItemType.PLAYLIST, tracks = listOf(first) + otherSongs)
         val link = MusicLink(MusicService.SPOTIFY, ItemType.PLAYLIST, "list", "https://open.spotify.com/playlist/list")
         val state = mutableStateOf(UiState(
             phone = Phone.TV, result = list, link = link, defaultDestination = Destination.Service(MusicService.DEEZER)
@@ -1162,13 +1163,16 @@ class TvTest {
         val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         try {
             screen.get().setContent { CrosstuneTheme { CrosstuneScreen(state.value, actions) } }
-            val play = composeRule.onNode(hasContentDescription(
-                app.getString(R.string.play_first_in, string(MusicService.DEEZER.labelRes))
-            ) and hasClickAction())
-            play.requestFocus().assertIsFocused()
-            composeRule.runOnIdle { state.value = state.value.copy(result = list.copy(tracks = listOf(filled))) }
+            val playFirst = hasContentDescription(string(R.string.play_first_in, string(MusicService.DEEZER.labelRes))) and hasClickAction()
+            // The floating shortcut says the same thing. Use the card's button, which the remote can return to.
+            composeRule.onNodeWithText("Track 20").performScrollTo()
+            val onCard = hasAnyAncestor(hasTestTag(RESULT_TAG))
+            composeRule.waitUntil(5_000) { composeRule.onAllNodes(playFirst and !onCard).fetchSemanticsNodes().isNotEmpty() }
+            val play = composeRule.onNode(playFirst and onCard)
+            play.performScrollTo().requestFocus().assertIsFocused()
+            composeRule.runOnIdle { state.value = state.value.copy(result = list.copy(tracks = listOf(filled) + otherSongs)) }
             play.assertIsFocused().performClick()
-            assertEquals(listOf(filled), played)
+            composeRule.runOnIdle { assertEquals(listOf(filled), played) }
         } finally {
             screen.pause().stop().destroy()
         }
