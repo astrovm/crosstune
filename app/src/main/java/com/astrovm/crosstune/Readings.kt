@@ -1915,7 +1915,7 @@ internal object Readings {
             // 分 after a number after 寸 or 割 is a tenth of it, ぶ: 四寸四分, 五割五分. Elsewhere, minutes.
             val tenth = piece.surface == "分" && last?.subkind in NUMBERS && out.getOrNull(out.lastIndex - 1)?.surface?.lastOrNull()?.let { it in TENTHS } == true
             val count = last?.takeUnless { tenth }?.let { counted(it, piece) }
-            val digitMinutes = last?.takeUnless { tenth }?.let { minutesAfterDigits(it, out.getOrNull(out.lastIndex - 1), piece) }
+            val digitMinutes = last?.let { minutesAfterDigits(it, out.getOrNull(out.lastIndex - 1), piece) }
             val hundred = last?.takeIf { it.subkind in NUMBERS && piece.subkind in NUMBERS }?.let { hundreds(it.kana, piece.kana) }
             // A suffix after a mark or a space, or starting the line, is a suffix to nothing.
             val stray = piece.takeIf { it.subkind == "接尾" && it.surface.all(::isHan) && (last == null || last.surface.none(Char::isLetterOrDigit)) }?.let { alone(it.surface) }
@@ -2037,8 +2037,8 @@ internal object Readings {
                 inflected != null -> out[out.lastIndex] = inflected
                 word != null -> out[out.lastIndex] = Piece(last.surface + piece.surface, word, "名詞", "一般", reader = Reader.RULES)
                 last != null && count != null -> out[out.lastIndex] = Piece(last.surface + piece.surface, count, "名詞", "一般", reader = Reader.RULES)
-                digitMinutes != null -> out += piece.read(digitMinutes)
                 tenth -> out += piece.read("ぶ")
+                digitMinutes != null -> out += piece.read(digitMinutes)
                 last != null && hundred != null -> {
                     out[out.lastIndex] = last.read(hundred.first)
                     out += piece.read(hundred.second)
@@ -2191,8 +2191,8 @@ internal object Readings {
     private fun minutesAfterDigits(number: Piece, before: Piece?, piece: Piece): String? {
         if (piece.surface !in MINUTE_WORDS || !piece.kana.startsWith("ふん")) return null
         // The piece keeps the line's own digits, full width too: ３０分 is 30分.
-        val digits = number.surface.map { if (it in '０'..'９') '0' + (it - '０') else it }.joinToString("")
-        if (digits.isEmpty() || digits.any { it !in '0'..'9' }) return null
+        val digits = number.surface.map { FULL_WIDTH_DIGITS.indexOf(it).let { at -> if (at < 0) it else DIGITS[at] } }.joinToString("")
+        if (digits.isEmpty() || digits.any { it !in DIGITS }) return null
         val decimal = before?.surface?.endsWith('.') == true
         val said = lastSaid(digits, decimal) ?: return null
         return ranInto(said, "分", piece.kana)?.takeLast(piece.kana.length)
@@ -2206,6 +2206,9 @@ internal object Readings {
         val place = digits.reversed().indexOfFirst { it != '0' }
         return if (decimal || place <= 0) DIGIT_NAMES[digits.last() - '0'] else PLACES.getOrNull(place)
     }
+
+    private const val DIGITS = "0123456789"
+    private const val FULL_WIDTH_DIGITS = "０１２３４５６７８９"
 
     private val DIGIT_NAMES = listOf("ぜろ", "いち", "に", "さん", "よん", "ご", "ろく", "なな", "はち", "きゅう")
 

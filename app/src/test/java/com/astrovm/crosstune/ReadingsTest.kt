@@ -4273,6 +4273,7 @@ class ReadingsTest {
                 // By the number's last word: いち, さん, よん, ろく, はち and じゅう run into it, に, ご, なな and きゅう don't.
                 "11分" to "11ぷん", "12分" to "12ふん", "13分" to "13ぷん", "14分" to "14ぷん", "15分" to "15ふん",
                 "16分" to "16ぷん", "17分" to "17ふん", "18分" to "18ぷん", "19分" to "19ふん", "44分" to "44ぷん",
+                "90分" to "90ぷん", "９０分" to "90ぷん",
                 // ひゃく, せん, まん and おく run into it too; ちょう, past what a song counts, and ぜろ don't.
                 "100分" to "100ぷん", "300分" to "300ぷん", "1000分" to "1000ぷん", "20000分" to "20000ぷん",
                 "100000000000分" to "100000000000ぷん", "1000000000000分" to "1000000000000ふん", "0分" to "0ふん", "00分" to "00ふん",
@@ -4282,6 +4283,9 @@ class ReadingsTest {
                 "10分後" to "10ぷんご", "30分間" to "30ぷんかん", "30分の1" to "30ぶんの1", "30分かる" to "30わかる",
             )
             said.forEach { (written, kana) -> assertEquals("$withUniDic $written", kana, read(written).reading) }
+            // 分 after a number after 割 is still a tenth, ぶ; and 数分, some minutes, has no number in digits.
+            assertTrue("$withUniDic", read("5割30分").reading.endsWith("30ぶ"))
+            assertEquals("$withUniDic", read("数分後").reading, read("数分後").reading.replace("ぷん", "ふん"))
             assertEquals("$withUniDic", "gofun", read("5分").romanized)
             assertEquals("$withUniDic", "15fun", read("15分").romanized)
             assertEquals("$withUniDic", "yonji 44pun", read("4時44分").romanized)
