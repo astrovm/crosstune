@@ -127,7 +127,7 @@ class TvTest {
         MainActivity.phoneFactory = realPhone
         MainActivity.checksForUpdates = ::looksForUpdates
         MainActivity.shellFactory = { listOf(ShizukuShell(), RootShell()) }
-        MainActivity.playbackFactory = ::MediaSessionPlayback
+        MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.hearingFactory = null
     }
 
