@@ -62,7 +62,7 @@
   "privacy_link": "Privacy policy",
   "language_label": "Language",
   "privacy_title": "Crosstune Privacy Policy",
-  "updated": "Last updated: November 30, 2026",
+  "updated": "Last updated: December 6, 2026",
   "short_h2": "In short",
   "short_items": [
     "No account, ads or analytics.",
@@ -100,7 +100,7 @@
     ],
     [
       "p",
-      "To name a link's song, Crosstune reads its public page or API on the service it's from: Spotify, YouTube, YouTube Music, Apple Music, Deezer, TIDAL, SoundCloud, Bandcamp, Audiomack, Presto Music, Shazam or Google, and loads its cover. To open it in another app, the title and artist go to that app's search. When that search isn't sure, they also go to Apple's and Deezer's searches. Deezer may also receive the artist's name alone to identify the artist. For TIDAL, they go to Deezer's search instead, and TIDAL gets the song's ISRC or the album's barcode. For Spotify, they go to ListenBrainz, and the artist's name to MusicBrainz, and Spotify's public pages are read. Play all and Shuffle do this for each song, and YouTube makes the playlist from the videos found. A song name you type goes to Deezer's and Apple's searches. A custom destination gets the search words in the address you set. To find an album in Presto Music, the Android app sends the album's title and artist to Presto Music's search API. Apple may also receive a search result’s title and artist to check whether it is the same recording. MusicBrainz may receive the artist’s name to check the artist’s other names."
+      "To name a link's song, Crosstune reads its public page or API on the service it's from: Spotify, YouTube, YouTube Music, Apple Music, Deezer, TIDAL, SoundCloud, Bandcamp, Audiomack, Presto Music, Shazam or Google, and loads its cover. To open it in another app, the title and artist go to that app's search. When that search isn't sure, they also go to Apple's and Deezer's searches. Deezer may also receive the artist's name alone to identify the artist. For TIDAL, they go to Deezer's search instead, and TIDAL gets the song's ISRC or the album's barcode. For a TIDAL artist that Deezer doesn't settle, MusicBrainz gets the artist link's address, then that artist's MusicBrainz ID to find their recordings, and TIDAL gets up to three of those recordings' ISRCs. For Spotify, they go to ListenBrainz, and the artist's name to MusicBrainz, and Spotify's public pages are read. Play all and Shuffle do this for each song, and YouTube makes the playlist from the videos found. A song name you type goes to Deezer's and Apple's searches. A custom destination gets the search words in the address you set. To find an album in Presto Music, the Android app sends the album's title and artist to Presto Music's search API. Apple may also receive a search result’s title and artist to check whether it is the same recording. MusicBrainz may receive the artist’s name to check the artist’s other names."
     ],
     [
       "p",
@@ -112,7 +112,7 @@
     ],
     [
       "p",
-      "A song's title and artist go to LRCLIB, YouTube Music, NetEase Cloud Music, Letras and Genius for its lyrics, to Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total and ChordWiki for its chords, to Apple to find the original of a cover, and to UtaTen for the readings of a Japanese song. Lines you translate go to Google Translate, or to MyMemory, and a word you look up goes to them or to Wiktionary. Lyrics already in your language aren't sent. Readings are worked out on your phone. ChordWiki opens in a hidden browser page, which runs its scripts, can keep cookies in the app's browser storage, and may contact Cloudflare and Google. A Japanese dictionary from Maven Central and a speech model from Hugging Face download once, on Wi-Fi."
+      "A song's title and artist go to LRCLIB, YouTube Music, NetEase Cloud Music, Letras and Genius for its lyrics, to Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total and ChordWiki for its chords, to Apple to find the original of a cover, and to UtaTen for the readings of a Japanese song. Lines you translate go to Google Translate, or to MyMemory, and a word you look up goes to them or to Wiktionary. Signed in with ChatGPT, a word you look up goes to OpenAI with its line. Without ChatGPT, or when its answer is empty or fails, a Japanese word the app's dictionary has with the reading shown goes to the translator as that reading's English meaning instead, and other words go as before. This follows the language you translate into, not the app's: into English, nothing goes to a translator for that word, and into Japanese, it goes as before. Lyrics already in your language aren't sent. Readings are worked out on your phone. ChordWiki opens in a hidden browser page, which runs its scripts, can keep cookies in the app's browser storage, and may contact Cloudflare and Google. A Japanese dictionary from Maven Central and a speech model from Hugging Face download once, on Wi-Fi."
     ],
     [
       "h2",
@@ -168,7 +168,7 @@
     ],
     [
       "p",
-      "The extension for Chrome, Edge, Brave and Firefox works only on the music sites it supports. It sends a link's title and artist where the app does, and, only while its lyrics panel is open, to LRCLIB, YouTube Music, NetEase Cloud Music, Letras and Genius. With translation turned on in the panel, the lines go to Google Translate, or to MyMemory. A line your browser is sure is in your language isn't sent. A line it can't tell is sent, even if it's in your language. Latin letters are worked out in your browser. Its settings stay in your browser, and it sends nothing to the developer."
+      "The extension for Chrome, Edge, Brave and Firefox works only on the music sites it supports. It sends a link's title and artist where the app does, and, only while its lyrics panel is open, to LRCLIB, YouTube Music, NetEase Cloud Music, Letras and Genius. Like the app, for a TIDAL artist that Deezer doesn't settle, it sends the artist link's address and the artist's MusicBrainz ID to MusicBrainz, and up to three recording ISRCs to TIDAL. With translation turned on in the panel, the lines go to Google Translate, or to MyMemory. A line your browser is sure is in your language isn't sent. A line it can't tell is sent, even if it's in your language. Latin letters are worked out in your browser. Its settings stay in your browser, and it sends nothing to the developer."
     ],
     [
       "h2",

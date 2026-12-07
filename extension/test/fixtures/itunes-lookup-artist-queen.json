@@ -1,0 +1,15 @@
+{
+  "resultCount": 1,
+  "results": [
+    {
+      "wrapperType": "artist",
+      "artistType": "Artist",
+      "artistName": "Queen",
+      "artistLinkUrl": "https://music.apple.com/ar/artist/queen/3296287?uo=4",
+      "artistId": 3296287,
+      "amgArtistId": 5205,
+      "primaryGenreName": "Rock",
+      "primaryGenreId": 21
+    }
+  ]
+}

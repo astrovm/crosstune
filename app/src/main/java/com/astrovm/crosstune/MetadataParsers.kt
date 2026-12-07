@@ -34,9 +34,29 @@ internal data class MusicMetadata(
      */
     val unnamed: Boolean = false,
     /** The recording's album name, when the service or playing app gives one. */
-    val album: String? = null
+    val album: String? = null,
+    /**
+     * Whether an album link is the album's explicit edition, when its service says: Deezer and Apple say it of the
+     * album, Spotify of each song. An explicit and a clean edition go by one name, so only this tells them apart.
+     */
+    val explicit: Boolean? = null,
+    /** An album link's barcode, when its service gives it, as Deezer does: the edition itself, which TIDAL looks up. */
+    val upc: String? = null,
+    /**
+     * Whether the link says its album's edition but it couldn't be read, as when Spotify's embed page failed, or Recent
+     * has it from before editions counted: no answer yet, unlike an album whose service doesn't say. See [explicit].
+     */
+    val editionUnread: Boolean = false,
+    /** An album link's kind of release, as Deezer names them: album, single, ep or compile, when its service says. */
+    val releaseType: String? = null
 ) {
     val instrumentalAlbum: String? = album?.takeIf(SongNames::albumOfInstrumentals)
+
+    /**
+     * Which song this is on a screen, to keep what was done for it until another comes: all of it but its cover, which can come
+     * later for the same song. Two recordings of one song, told apart by their player's ids, are two songs.
+     */
+    val identity: MusicMetadata get() = copy(artworkUrl = null)
 }
 
 /** Turns each service's page, oEmbed or API response into [MusicMetadata]. Returns null when unusable. */
@@ -226,8 +246,15 @@ internal object MetadataParsers {
         val count = songCountRegex.find(html)?.groupValues?.get(1)?.toIntOrNull()
         // A song's page says how long it is, in seconds, which tells its versions apart.
         val length = songLengthRegex.find(html)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { type == ItemType.TRACK }?.times(1000)
-        return MusicMetadata(title, artist, type, tags.image(), trackCount = count, lengthMs = length)
+        // An album's page says its kind of release second: "Kendrick Lamar · Album · 2017 · 14 songs".
+        val release = releaseType(tags["og:description"]?.split(" · ")?.getOrNull(1)).takeIf { type == ItemType.ALBUM }
+        return MusicMetadata(title, artist, type, tags.image(), trackCount = count, lengthMs = length, releaseType = release)
     }
+
+    /** A kind of release as Deezer names them, from how a service says it, or none for what isn't one. */
+    private fun releaseType(said: String?): String? = releaseTypes[said?.trim()?.lowercase()]
+
+    private val releaseTypes = mapOf("album" to "album", "single" to "single", "ep" to "ep", "compile" to "compile", "compilation" to "compile")
 
     private const val SPOTIFY_LISTEN_TO = "Listen to "
 
@@ -236,14 +263,32 @@ internal object MetadataParsers {
 
     private val spotifyStateRegex = phoneRegex("""<script id="initialState" type="text/plain">([^<]*)</script>""")
 
+    /** What a Spotify page is about, by its "spotify:kind:ID", in the page's own data, which is base64-encoded JSON. */
+    private fun spotifyEntities(html: String): JSONObject? {
+        val encoded = spotifyStateRegex.find(html)?.groupValues?.get(1) ?: return null
+        val state = runCatching { JSONObject(String(Base64.getDecoder().decode(encoded.trim()))) }.getOrNull() ?: return null
+        return state.optJSONObject("entities")?.optJSONObject("items")
+    }
+
+    /**
+     * How many songs a Spotify album's page says it has: its music:song_count, or else the album's total in its own
+     * data, which stays when the page lists only some of them, unlike the embed page's list, which can be cut. Only to
+     * check that list while the link is read, so it isn't kept.
+     */
+    fun spotifyAlbumSongs(html: String): Int? {
+        songCountRegex.find(html)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+        val items = spotifyEntities(html) ?: return null
+        return items.keys().asSequence().filter { it.startsWith("spotify:album:") }
+            .firstNotNullOfOrNull { key -> items.optJSONObject(key)?.optJSONObject("tracksV2")?.optInt("totalCount")?.takeIf { it > 0 } }
+    }
+
     /**
      * Spotify's playlist page lists its first songs with their album covers, by song link, in its
      * own data, which is base64-encoded JSON.
      */
     fun spotifyCovers(html: String): Map<String, String> {
-        val encoded = spotifyStateRegex.find(html)?.groupValues?.get(1) ?: return emptyMap()
-        val state = runCatching { JSONObject(String(Base64.getDecoder().decode(encoded.trim()))) }.getOrNull() ?: return emptyMap()
-        val items = state.optJSONObject("entities")?.optJSONObject("items") ?: return emptyMap()
+        // A page without its data lists no covers, the same way as one whose data lists none.
+        val items = spotifyEntities(html) ?: JSONObject()
         return items.keys().asSequence().mapNotNull { items.optJSONObject(it)?.optJSONObject("content")?.optJSONArray("items") }
             .flatMap { list -> list.objects().mapNotNull { it.optJSONObject("itemV2")?.optJSONObject("data") } }
             .mapNotNull { song ->
@@ -754,13 +799,23 @@ internal object MetadataParsers {
                 album = result.nonBlankString("collectionName")
             )
             // Albums are looked up with their songs, which follow the album in the results.
-            ItemType.ALBUM -> MusicMetadata(
-                result.optString("collectionName").removeSuffix(" - Single").removeSuffix(" - EP"), artist, type, artwork,
-                appleAlbumSongs(results, result.nonBlankString("collectionName"))
-            )
+            ItemType.ALBUM -> result.optString("collectionName").let { name ->
+                MusicMetadata(
+                    name.removeSuffix(" - Single").removeSuffix(" - EP"), artist, type, artwork,
+                    appleAlbumSongs(results, result.nonBlankString("collectionName")),
+                    explicit = appleExplicitness[result.optString("collectionExplicitness")],
+                    // Apple names a single or an EP so, and calls each an album.
+                    releaseType = appleReleaseTypes.entries.firstOrNull { name.endsWith(it.key) }?.value ?: "album"
+                )
+            }
             else -> MusicMetadata(artist, "", type)
         }.takeIf { it.title.isNotBlank() }
     }
+
+    private val appleReleaseTypes = mapOf(" - Single" to "single", " - EP" to "ep")
+
+    /** Apple's collectionExplicitness: the explicit edition, or a clean one, edited or never explicit. */
+    private val appleExplicitness = mapOf("explicit" to true, "cleaned" to false, "notExplicit" to false)
 
     private fun appleAlbumSongs(results: JSONArray, album: String?): List<MusicMetadata> = (1 until results.length()).mapNotNull { index ->
         val song = results.optJSONObject(index)?.takeIf { it.optString("wrapperType") == "track" } ?: return@mapNotNull null
@@ -816,11 +871,26 @@ internal object MetadataParsers {
 
     /** Spotify's embed page lists an album's, playlist's or artist's first songs, each with its title, artists and length. */
     fun spotifyEmbedTracks(html: String): List<MusicMetadata> {
-        val list = spotifyData.firstBetween(html)?.let { JSONObject(it) }?.optJSONObject("props")?.optJSONObject("pageProps")?.optJSONObject("state")
-            ?.optJSONObject("data")?.optJSONObject("entity")?.optJSONArray("trackList")
         // One return: an empty list where none are found is the same as any empty list.
-        return list?.let { songs -> spotifyEmbedTracks(songs) }.orEmpty()
+        return spotifyEmbedList(html)?.let { songs -> spotifyEmbedTracks(songs) }.orEmpty()
     }
+
+    /**
+     * Whether the album on Spotify's embed page is its explicit edition, by its songs: Spotify calls the album itself
+     * not explicit even when it is, as DAMN.'s explicit edition, 13 of whose 14 songs it calls explicit. One explicit
+     * song says it is, of however many it lists. That none is says it isn't only when the page lists as many as the album
+     * page says it has, [count], at least one, and says of each: it lists 100 at most (The Complete Stevie Wonder's 579,
+     * 2026-12-06), and a list can be cut. With no [count] to go by, it says neither.
+     */
+    fun spotifyEmbedExplicit(html: String, count: Int?): Boolean? {
+        val list = spotifyEmbedList(html) ?: return null
+        val said = (0 until list.length()).map { (list.opt(it) as? JSONObject)?.opt("isExplicit") as? Boolean }
+        return if (true in said) true else false.takeIf { said.isNotEmpty() && said.size == count && null !in said }
+    }
+
+    private fun spotifyEmbedList(html: String): JSONArray? =
+        spotifyData.firstBetween(html)?.let { JSONObject(it) }?.optJSONObject("props")?.optJSONObject("pageProps")?.optJSONObject("state")
+            ?.optJSONObject("data")?.optJSONObject("entity")?.optJSONArray("trackList")
 
     private fun spotifyEmbedTracks(list: JSONArray): List<MusicMetadata> {
         return list.objects().mapNotNull { track ->
@@ -853,7 +923,13 @@ internal object MetadataParsers {
         val count = json.optInt("nb_tracks").takeIf { it > tracks.size }
         val lengthMs = json.optLong("duration").takeIf { type == ItemType.TRACK && it > 0 }?.times(1000)
         val albumName = album?.takeIf { type == ItemType.TRACK }?.nonBlankString("title")
-        return MusicMetadata(title, artist, type, artwork, tracks, trackCount = count, lengthMs = lengthMs, album = albumName).takeIf { title.isNotBlank() }
+        // An album says which edition it is, and its barcode, which finds that edition on TIDAL.
+        val edition = json.takeIf { type == ItemType.ALBUM }
+        return MusicMetadata(
+            title, artist, type, artwork, tracks, trackCount = count, lengthMs = lengthMs, album = albumName,
+            explicit = edition?.opt("explicit_lyrics") as? Boolean, upc = edition?.nonBlankString("upc")?.trim(),
+            releaseType = releaseType(edition?.optString("record_type"))
+        ).takeIf { title.isNotBlank() }
     }
 
     private fun deezerTracks(data: JSONArray, albumName: String?): List<MusicMetadata> = data.objects().mapNotNull { track ->
