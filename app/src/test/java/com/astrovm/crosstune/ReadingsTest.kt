@@ -4527,7 +4527,7 @@ class ReadingsTest {
             assertEquals("1234567円", words("１，２３４，５６７円").single().lookup)
             assertEquals("999,999en", reading("999,999円").romanized)
             // The first and last digit, half and full width, and a comma before the number, a mark.
-            for ((written, lookup) in listOf("1,000円" to "1000円", "０，０００円" to "0000円", "９，９９９円" to "9999円", ",1,234円" to "1234円")) {
+            for ((written, lookup) in listOf("1,000円" to "1000円", "１，０００円" to "1000円", "９，９９９円" to "9999円", ",1,234円" to "1234円")) {
                 assertEquals(written, lookup, words(written).single().lookup)
             }
             assertEquals(", 1,234en", reading(",1,234円").romanized)
@@ -4553,6 +4553,9 @@ class ReadingsTest {
                 Triple("1,2円", "1, nien", listOf("2円")),
                 Triple("12,34円", "12, 34en", listOf("34円")),
                 Triple("1,23円", "1, 23en", listOf("23円")),
+                // A number grouped by threes never starts with 0.
+                Triple("0,001円", "0, 001en", listOf("001円")),
+                Triple("０，０００円", "zero， 000en", listOf("000円")),
                 Triple("1,2345円", "1, 2345en", listOf("2345円")),
                 Triple("1234,567円", "1234, 567en", listOf("567円")),
                 Triple("1,234,56円", "1, 234, 56en", listOf("56円")),

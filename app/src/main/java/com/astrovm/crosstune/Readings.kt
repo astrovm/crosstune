@@ -1317,7 +1317,8 @@ internal object Readings {
         .map { start -> start until (line.indices.drop(start).firstOrNull { !inDigits(line, it) } ?: line.length) }
         .filter { number ->
             val groups = line.substring(number).split(',', '，')
-            groups.size > 1 && groups.first().length <= 3 && groups.drop(1).all { it.length == 3 }
+            // Never with a 0 first: 0,001 is no number grouped by threes.
+            groups.size > 1 && groups.first().length <= 3 && groups.first().first() !in "0０" && groups.drop(1).all { it.length == 3 }
         }
 
     /** Whether the letter at [at] is a digit, or a comma between two, one that may group them. */
