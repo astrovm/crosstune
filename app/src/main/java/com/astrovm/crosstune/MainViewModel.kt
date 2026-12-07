@@ -3164,25 +3164,26 @@ internal class MainViewModel(
 
     /**
      * The words shown are in other lines now, as [moved] says, e.g. timed by another copy that leaves out their blank lines:
-     * what was worked out line by line moves with its line. What's still being worked out is for the lines as they were,
-     * and what a line now never had, so both are worked out again for these (Issue #1578).
+     * what was worked out line by line moves with its line (Issue #1578). What's still being worked out goes on, as asking
+     * again costs data, and moves with its line once it's done, see [forShown].
      */
     private fun linesMoved(moved: MovedLines) {
         val learning = uiState.learning
-        val reading = readingsJob?.isActive == true
-        readingsJob?.cancel()
-        if (learning.translating) translationJob?.cancel()
-        uiState = uiState.copy(
-            learning = learning.copy(
-                lines = (if (reading) null else moved.carried(learning.lines)).orEmpty(),
-                translations = (if (learning.translating) null else moved.carried(learning.translations)).orEmpty(),
-                translating = false
-            )
-        )
-        uiState.repeating?.let { line -> moved.of(line)?.let { uiState = uiState.copy(repeating = it) } ?: stopRepeating() }
+        uiState = uiState.copy(learning = learning.copy(lines = moved.carried(learning.lines).orEmpty(), translations = moved.carried(learning.translations).orEmpty()))
+        // A line repeated is played from where it's sung now.
+        uiState.repeating?.let { line ->
+            stopRepeating()
+            moved.of(line)?.let(::repeatLine)
+        }
         tutoring.linesMoved(moved::of)
         learn()
     }
+
+    /**
+     * [done], worked out line by line for [lines], for the lines shown now, which another copy of the song may have timed
+     * meanwhile, leaving some out; null when a line shown now isn't one of those.
+     */
+    private fun <T> forShown(lines: List<String>, done: List<T>): List<T>? = MovedLines(lines, wordLines()).carried(done)
 
     /** Whether [song]'s words may still be timed anew: they're still shown, and no one has put them in time, by hand or by the singing. */
     private fun mayRetime(song: MusicMetadata) = shown(song) && syncPoints.isEmpty() && handGap == null
@@ -5539,7 +5540,7 @@ internal class MainViewModel(
                         tutor?.translate(lines, language, uiState.lyricsFor) { so ->
                             // Shown line by line as they come, while it's still translating these words.
                             viewModelScope.launch {
-                                if (uiState.learning.translating && wordLines() == lines) uiState = uiState.copy(learning = uiState.learning.copy(translations = so))
+                                if (uiState.learning.translating) forShown(lines, so)?.let { uiState = uiState.copy(learning = uiState.learning.copy(translations = it)) }
                             }
                         }
                     } else {
@@ -5548,7 +5549,7 @@ internal class MainViewModel(
                     ) ?: translator.translate(lines, language)
                 uiState = uiState.copy(
                     learning = uiState.learning.copy(
-                        translations = translated.orEmpty(), translating = false, translationFailed = translated == null
+                        translations = forShown(lines, translated.orEmpty()).orEmpty(), translating = false, translationFailed = translated == null
                     )
                 )
                 uiState.lyricsFor?.let(::retranslateSavedLines)
@@ -5580,7 +5581,7 @@ internal class MainViewModel(
             // Read without UniDic while it may still come: read again with it, once it's here, when the words show again.
             val withoutUniDic = script == Script.JAPANESE && uniDic != null && Readings.uniDic == null
             val coming = puttingRight(script, song)
-            val shown = keeping(kept, read, coming)
+            val shown = forShown(lines, keeping(kept, read, coming)) ?: return@launchKept
             uiState = uiState.copy(learning = uiState.learning.copy(lines = shown, names = names, readingsUnfinished = withoutUniDic))
             // Lines kept with no reading, as ones once written otherwise, are read as they are now; all of them, but
             // for what was put right in them, once the dictionary's readings are all there are, as for Japanese once
@@ -5607,21 +5608,20 @@ internal class MainViewModel(
         val sung = sungReadingsOf(song, lines, read)
         if (sung == null && sungReadings != null) unfinished()
         sung?.let { fixes ->
-            // Words timed better meanwhile from another copy, which may write them otherwise.
-            if (wordLines() != lines) return
             waiting -= Reader.SUNG
             read = Readings.corrected(read, fixes)
-            uiState = uiState.copy(learning = uiState.learning.copy(lines = keeping(kept, read, waiting)))
+            // Words timed better meanwhile from another copy, which may leave lines out, get them where they are now.
+            val shown = forShown(lines, keeping(kept, read, waiting)) ?: return
+            uiState = uiState.copy(learning = uiState.learning.copy(lines = shown))
             // With none from UtaTen, and no ChatGPT to put them right, the dictionary's are all there are.
             if (fixes.isNotEmpty() || Reader.CHATGPT !in waiting) rereadSavedLines(song)
         }
         // Signed in, ChatGPT puts right the readings the dictionary gets wrong in this song.
         if (Reader.CHATGPT !in waiting) return
         val checked = tutor?.checkReadings(song, lines, read) ?: return unfinished()
-        if (wordLines() == lines) {
-            uiState = uiState.copy(learning = uiState.learning.copy(lines = keeping(kept, checked, waiting - Reader.CHATGPT)))
-            rereadSavedLines(song)
-        }
+        val shown = forShown(lines, keeping(kept, checked, waiting - Reader.CHATGPT)) ?: return
+        uiState = uiState.copy(learning = uiState.learning.copy(lines = shown))
+        rereadSavedLines(song)
     }
 
     private var chordsJob: Job? = null

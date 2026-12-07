@@ -1008,7 +1008,8 @@ internal class LyricsFinder(
         val bare = SongNames.bareTitle(metadata.title).takeIf { it != metadata.title }
         if (wellTimed && bare == null) return found
         val rough = found.lines.filter { it.text.isNotBlank() }
-        val lines = rough.map { it.text }.ifEmpty { found.words.lines().map(String::trim).filter(String::isNotEmpty) }
+        // Each line written as shown, spaces and all, so what's worked out for it stays with it once it's timed (Issue #1578).
+        val lines = rough.map { it.text }.ifEmpty { found.words.lines().filter(String::isNotBlank) }
         val sounds = soundsOf(lines)
         suspend fun timedAs(copy: Answer): List<LyricLine>? {
             val other = copy.synced().filter { it.text.isNotBlank() }

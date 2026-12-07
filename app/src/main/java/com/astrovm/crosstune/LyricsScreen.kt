@@ -232,11 +232,11 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     val cover = song.artworkUrl ?: state.result?.takeIf { SongNames.same(it.title, song.title) && SongNames.sameArtist(it.artist, song.artist) }?.artworkUrl
     // The line open to study, over the words.
     var studying by rememberSaveable(song) { mutableStateOf<Int?>(null) }
-    // How it was written when opened, so it stays open on that line when lines before it go, e.g. a blank one, as another copy times the words.
-    var studied by rememberSaveable(song) { mutableStateOf<String?>(null) }
+    // Which line it is, so it stays open on that line when lines before it go, e.g. a blank one, as another copy times the words.
+    var studied by rememberSaveable(song) { mutableStateOf<Pair<String, Int>?>(null) }
     val openLine = { line: Int ->
         studying = line
-        studied = state.wordLines.getOrNull(line)
+        studied = lineKeys(state.wordLines).getOrNull(line)
     }
     // The sheet about the whole song, open at what it means, its words to know, or its artist.
     var songTab by rememberSaveable(song) { mutableStateOf<SongTab?>(null) }
@@ -485,7 +485,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     }
     choosing?.let { practise -> ChooseLinesSheet(state, actions, practise, onDismiss = { choosing = null }) }
     studying?.let { lineNowAt(it, studied, state.wordLines) }?.let { line ->
-        LineSheet(line, state, actions) {
+        LineSheet(line, studied ?: line, state, actions) {
             studying = null
             actions.onDismissWord()
         }
@@ -1381,7 +1381,9 @@ internal fun ChooseLinesSheet(
     val keptOf = { line: SongLine -> keptLines.firstOrNull { it.text.trim() == line.text } }
     // Kept, but not a line of the words shown: a word, or a line sung otherwise now.
     val others = kept.filter { saved -> saved.line != null || lines.none { it.text == saved.text.trim() } }
-    val picked = remember(lines) { mutableStateListOf<Int>().apply { if (kept.isEmpty()) addAll(lines.filter { !it.filler }.map { it.index }) } }
+    // Lines ticked, by their words, so they stay ticked when lines before them go, as another copy times the words.
+    val ticked = remember(song) { mutableStateListOf<String>().apply { if (kept.isEmpty()) addAll(lines.filter { !it.filler }.map { it.text }) } }
+    val picked = lines.filter { it.text in ticked }.map { it.index }
     val dropped = remember(song) { mutableStateListOf<SavedLine>() }
     ScreenSheet(onDismiss, opener) {
         Column(modifier = Modifier.padding(bottom = 16.dp)) {
@@ -1393,12 +1395,12 @@ internal fun ChooseLinesSheet(
                 }
             }
             LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
-                items(lines, key = { "line|${it.index}" }) { line ->
+                items(lines, key = { "line|${it.text}" }) { line ->
                     val saved = keptOf(line)
-                    val on = if (saved != null) saved !in dropped else line.index in picked
+                    val on = if (saved != null) saved !in dropped else line.text in ticked
                     ChoiceRow(line.text, on, onChange = { check ->
                         when {
-                            saved == null -> if (check) picked.add(line.index) else picked.remove(line.index)
+                            saved == null -> if (check) ticked.add(line.text) else ticked.remove(line.text)
                             check -> dropped.remove(saved)
                             else -> dropped.add(saved)
                         }
@@ -1424,7 +1426,7 @@ internal fun ChooseLinesSheet(
             // Practised, it needs a line to practise; saved, something to change.
             val left = kept.size - dropped.size + picked.size
             ChooseLinesButton(practise, enabled = if (practise) left > 0 else picked.isNotEmpty() || dropped.isNotEmpty()) {
-                onSave(picked.toList(), dropped.toList())
+                onSave(picked, dropped.toList())
                 onDismiss()
             }
         }
@@ -2625,7 +2627,7 @@ private val WORDS = phoneRegex("""[\p{sc=Latin}\p{sc=Hangul}\p{N}'’.,!?:;&()\-
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDismiss: () -> Unit) {
+private fun LineSheet(index: Int, opened: Any, state: UiState, actions: ScreenActions, onDismiss: () -> Unit) {
     val text = state.lyricLines.getOrNull(index)?.text ?: state.lyrics.lines().getOrNull(index) ?: return
     val learning = state.learning
     val reading = learning.lines.getOrNull(index)
@@ -2719,7 +2721,7 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
                 if (!explanation.failed) ExplanationCard(explanation)
                 if (explanation.failed) Text(stringResource(R.string.lyrics_explain_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 // Explained, more can be asked about it.
-                if (explanation.done) LineQuestions(index, learning, actions)
+                if (explanation.done) LineQuestions(index, opened, learning, actions)
             }
         }
     }
@@ -3052,10 +3054,13 @@ private fun SongsNamed(@StringRes label: Int, songs: List<Pair<String, String>>,
     }
 }
 
-/** The questions asked about line [index] with their answers, and a field to ask another. */
+/**
+ * The questions asked about line [index] with their answers, and a field to ask another, kept for the line [opened],
+ * so what's typed in it stays when the line moves.
+ */
 @Composable
-private fun LineQuestions(index: Int, learning: Learning, actions: ScreenActions) {
-    Questions(learning.questions.takeIf { learning.questionsAbout == index }.orEmpty(), R.string.lyrics_ask_line, key = index) { actions.onAskAboutLine(index, it) }
+private fun LineQuestions(index: Int, opened: Any, learning: Learning, actions: ScreenActions) {
+    Questions(learning.questions.takeIf { learning.questionsAbout == index }.orEmpty(), R.string.lyrics_ask_line, key = opened) { actions.onAskAboutLine(index, it) }
 }
 
 /** [questions] asked, with their answers, and a field, [hint], to ask another about what [key] is. */

@@ -1,5 +1,8 @@
 package com.astrovm.crosstune
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -65,6 +68,22 @@ class LyricsStudyTest {
         compose.onNodeWithContentDescription("Sung 2 times").assertExists()
         compose.onNodeWithText("Practice").performClick()
         assertEquals(listOf("choose [0, 3] [] true"), calls)
+    }
+
+    @Test
+    fun linesUntickedStayUntickedWhenAnotherCopyTimesTheWordsWithoutTheirBlankLine() {
+        var state by mutableStateOf(UiState(lyricsFor = song, lyrics = "Walking down\n\nla la la\nHome again"))
+        compose.setContent { CrosstuneTheme { LyricsScreen(state, actions) } }
+        compose.onNodeWithContentDescription("Study").performClick()
+        compose.onNodeWithText("Practice this song").performClick()
+        compose.waitForIdle()
+        row("Walking down").performClick()
+        // Timed by another copy with no blank line, while the sheet is open.
+        state = state.copy(lyricLines = listOf(LyricLine(1_000, "Walking down"), LyricLine(2_000, "la la la"), LyricLine(3_000, "Home again")))
+        compose.waitForIdle()
+        compose.onNodeWithText("Practice").performClick()
+        // Home again alone, line 2 now.
+        assertEquals(listOf("choose [2] [] true"), calls)
     }
 
     @Test

@@ -286,20 +286,33 @@ internal class Tutoring(
 
     /**
      * The words shown are in other lines now, line [Int] before at [moved]'s, or gone: what was asked about a line moves
-     * with it. What's still being asked is for the line where it was, so it stops, to be asked again.
+     * with it. What's still being asked goes on while its line is where it was; it's asked of that line there, so
+     * once the line's elsewhere, or gone, it stops, to be asked again.
      */
     fun linesMoved(moved: (Int) -> Int?) {
-        listOf(explanationJob, questionJob, examplesJob).forEach { it?.cancel() }
         val learning = uiState.learning
+        val explanation = learning.explanation?.let { explained -> movedOrStopped(explained.index, explained.writing, explanationJob, moved)?.let { explained.copy(index = it) } }
+        val examples = learning.examples?.let { found -> movedOrStopped(found.index, found.asking.value == null && !found.asking.failed, examplesJob, moved)?.let { found.copy(index = it) } }
         val about = learning.questionsAbout?.let(moved)
+        val answering = learning.questions.any { it.writing } && about != learning.questionsAbout
+        if (answering) questionJob?.cancel()
         uiState = uiState.copy(
             learning = learning.copy(
-                explanation = learning.explanation?.takeIf { !it.writing }?.let { explained -> moved(explained.index)?.let { explained.copy(index = it) } },
+                explanation = explanation,
                 questionsAbout = about,
-                questions = if (about == null) emptyList() else learning.questions.filterNot { it.writing },
-                examples = learning.examples?.takeIf { it.asking.value != null || it.asking.failed }?.let { found -> moved(found.index)?.let { found.copy(index = it) } }
+                // The questions answered before still are, wherever their line is now.
+                questions = if (about == null) emptyList() else learning.questions.filterNot { answering && it.writing },
+                examples = examples
             )
         )
+    }
+
+    /** Where line [index] is now, by [moved]; null when it's gone, or when what's still [asking] about it, its [job], had to stop as it moved. */
+    private fun movedOrStopped(index: Int, asking: Boolean, job: Job?, moved: (Int) -> Int?): Int? {
+        val now = moved(index)
+        if (!asking || now == index) return now
+        job?.cancel()
+        return null
     }
 
     /** Stops the explanations being written, as another model is picked to write them. */

@@ -9,6 +9,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
@@ -161,6 +162,34 @@ class LyricsLineSheetTest {
         // What's done with it is done with it where it is now.
         compose.onNodeWithText("Save line").performClick()
         assertEquals("toggle 1", calls.last())
+    }
+
+    @Test
+    fun aRepeatedLineOpenStaysOnItsOwnCopyWhenBlankLinesBeforeItGo() {
+        state = base(lyrics = "Night sky\n\nStars\n\nStars")
+        compose.setContent { CrosstuneTheme { LyricsScreen(state, actions) } }
+        compose.waitForIdle()
+        // The first Stars, line 2.
+        compose.onAllNodesWithText("Stars")[0].performTouchInput { longClick() }
+        compose.waitForIdle()
+        // Timed by another copy, with no blank lines: the first Stars is line 1 now, the second line 2.
+        state = state.copy(lyricLines = listOf(LyricLine(1_000, "Night sky"), LyricLine(2_000, "Stars"), LyricLine(3_000, "Stars")))
+        compose.waitForIdle()
+        compose.onNodeWithText("Save line").performClick()
+        assertEquals("toggle 1", calls.last())
+    }
+
+    @Test
+    fun aQuestionBeingTypedAboutALineStaysWhenTheLineMoves() {
+        open(base(Learning(explanation = LineExplanation(2, "Night.", done = true)), signedIn = true, lyrics = "Night sky\n\nStars"), line = "Stars")
+        compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("why")
+        // Timed by another copy with no blank line, as the view model moves the explanation with its line.
+        state = state.copy(
+            lyricLines = listOf(LyricLine(1_000, "Night sky"), LyricLine(2_000, "Stars")),
+            learning = state.learning.copy(explanation = LineExplanation(1, "Night.", done = true))
+        )
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).assert(hasText("why"))
     }
 
     @Test
