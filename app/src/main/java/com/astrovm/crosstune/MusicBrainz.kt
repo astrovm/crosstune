@@ -46,7 +46,7 @@ internal class MusicBrainz(
     /** How long, at least, before each time a busy MusicBrainz is asked again, and so how many times it is; tests pass 0s. */
     private val againAfterMs: List<Long> = AGAIN_AFTER_MS
 ) {
-    /** The same artist-name lookup for single songs and queues. */
+    /** The same artist-name lookup for single songs, queues and chords. */
     val matcherArtistAliases: suspend (String) -> Set<String>? = ::artistAliases
 
     /** Names MusicBrainz gives one exact artist; ambiguous names do not establish an identity. */
@@ -72,11 +72,15 @@ internal class MusicBrainz(
         return aliases
     }
 
-    /** [song]'s facts; null when MusicBrainz isn't sure which song it is, or couldn't be asked. */
+    /**
+     * [song]'s facts; null when MusicBrainz isn't sure which song it is, or couldn't be asked. A credit that's [oneName] is
+     * searched whole, and kept apart from what its first name found before.
+     */
     suspend fun release(song: MusicMetadata): ReleaseFacts? {
-        val artist = SongNames.artistNames(song.artist).firstOrNull() ?: return null
+        val whole = oneName(song.artist, ::artistAliases) == true
+        val artist = searchedArtist(song.artist, whole) ?: return null
         val title = SongNames.withoutEditionTag(song.title).trim().ifEmpty { return null }
-        val key = "release|${song.title}|${song.artist}"
+        val key = "release|${song.title}|${song.artist}" + if (whole) "|whole" else ""
         cache.get(key)?.let { return read(it) }
         val facts = try {
             find(song, title, artist)
@@ -351,6 +355,32 @@ internal class MusicBrainz(
          * under, as on 2026-12-06; other kinds, such as a fan's page, are someone else's.
          */
         private val ARTIST_PAGE_TYPES = setOf("free streaming", "streaming", "purchase for download", "youtube", "youtube music")
+
+        /**
+         * Whether [credit], before its guests, is one act's name though it holds "/" or "&", signs that in most credits join
+         * two artists' names: MusicBrainz knows exactly one artist by all of it, and writes that name with the sign too, as
+         * "AC/DC" or "Simon & Garfunkel" (Issues #1499 and #1505). [aliases] are MusicBrainz's names for the one artist it
+         * knows by a name, see [artistAliases]. False for a credit with neither sign, which isn't asked; null when MusicBrainz
+         * couldn't be asked. Asked on 2026-12-07 of 26 acts with either sign in their name, it named 20 of them one artist,
+         * and none of 24 credits that name two artists, as "Kygo & Selena Gomez" or "YOASOBI/Ado". The sign must be in
+         * MusicBrainz's name too: its search also finds "X/Y" as an artist it writes "X Y", and that name says nothing of the sign.
+         */
+        suspend fun oneName(credit: String, aliases: suspend (String) -> Set<String>?): Boolean? {
+            val lead = SongNames.withoutGuests(credit).trim()
+            if (!joinsNames(lead)) return false
+            val whole = SongNames.wholeArtist(lead)
+            return aliases(lead)?.any { joinsNames(it) && SongNames.wholeArtist(it) == whole }
+        }
+
+        /** Whether [credit] holds "/" or "&", in any width. */
+        private fun joinsNames(credit: String): Boolean = SongNames.narrowName(credit).any { it == '/' || it == '&' }
+
+        /**
+         * The artist a search names [credit] by: all of it before its guests when it's one name, [whole], as "AC/DC" is,
+         * see [oneName]; else its first name, as a credit with "/" or "&" most often names two artists.
+         */
+        fun searchedArtist(credit: String, whole: Boolean): String? =
+            if (whole) SongNames.withoutGuests(credit).trim() else SongNames.artistNames(credit).firstOrNull()
 
         /**
          * The addresses MusicBrainz may keep for the artist page [link] is: Spotify's, YouTube Music's under both of

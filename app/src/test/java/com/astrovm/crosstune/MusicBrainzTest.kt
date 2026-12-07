@@ -143,7 +143,52 @@ class MusicBrainzTest {
         // Issue #1474: "川村ミナ/Blue Sky Band" credits two artists; the first is searched for, and a recording of hers is the song.
         answering(listOf(recording("studio", "1990", title = "Song", credit = "川村ミナ")))
         assertEquals(1990, facts(MusicMetadata("Song", "川村ミナ/Blue Sky Band"))?.year)
-        assertEquals("artist:\"川村ミナ\"", fake.requestedUrls.first().toHttpUrl().queryParameter("query")?.substringAfter(" AND ")?.substringBefore(" AND "))
+        assertEquals("artist:\"川村ミナ\"", askedArtist())
+    }
+
+    /** MusicBrainz knowing one artist by each of [bands], and answering a search for the song with [recordings]. */
+    private fun answeringWithBands(recordings: List<JSONObject>, bands: List<String>) {
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/ws/2/artist" -> {
+                    val asked = request.url.queryParameter("query").orEmpty().removePrefix("artist:\"").removeSuffix("\"")
+                    JSONObject().put("artists", JSONArray(bands.filter { it == asked }.map { JSONObject().put("id", it).put("name", it) }))
+                }
+                "/ws/2/recording" -> JSONObject().put("recordings", JSONArray(recordings))
+                else -> JSONObject().put("releases", JSONArray())
+            }
+            FakeSpotify.html(request, body.toString())
+        }
+    }
+
+    private fun askedArtist() = fake.requestedUrls.map { it.toHttpUrl() }.last { it.encodedPath == "/ws/2/recording" }
+        .queryParameter("query")?.substringAfter(" AND ")?.substringBefore(" AND ")
+
+    @Test
+    fun aBandNamedWithASlashOrAnAmpersandIsAskedForWhole() {
+        // Issue #1499: MusicBrainz knows one band by all of "AC/DC" and "Simon & Garfunkel", so the song is searched by it.
+        answeringWithBands(listOf(recording("studio", "1980", title = "Back In Black", credit = "AC/DC")), listOf("AC/DC", "Simon & Garfunkel"))
+        assertEquals(1980, facts(MusicMetadata("Back In Black", "AC/DC"))?.year)
+        assertEquals("artist:\"AC/DC\"", askedArtist())
+        facts(MusicMetadata("The Boxer", "Simon & Garfunkel feat. Guest"))
+        assertEquals("artist:\"Simon & Garfunkel\"", askedArtist())
+        // A made-up credit of two artists, "Ann/Bea", that it knows no one by, is searched by its first.
+        facts(MusicMetadata("Song", "Ann/Bea"))
+        assertEquals("artist:\"Ann\"", askedArtist())
+    }
+
+    @Test
+    fun aBandsFactsAreAskedForAgainWhereItsFirstNameFoundNone() {
+        // What "AC" alone found, none, is kept under the song; once "AC/DC" is known as one band, it's asked again.
+        val cache = LookupCache(File(folder.root, "musicbrainz.json"), Dispatchers.Unconfined)
+        val brainz = MusicBrainz(fake.client(), "2.3.3", cache, MusicBrainz.Turn(), Dispatchers.Unconfined, 0, 0, againAfterMs = listOf(0L, 0L, 0L))
+        runBlocking { cache.keep("release|Back In Black|AC/DC", "") }
+        answeringWithBands(listOf(recording("studio", "1980", title = "Back In Black", credit = "AC/DC")), listOf("AC/DC"))
+        assertEquals(1980, facts(MusicMetadata("Back In Black", "AC/DC"), brainz)?.year)
+        // And kept, so it isn't asked again.
+        fake.requestedUrls.clear()
+        assertEquals(1980, facts(MusicMetadata("Back In Black", "AC/DC"), brainz)?.year)
+        assertTrue(fake.requestedUrls.none { "/ws/2/recording" in it })
     }
 
     @Test
@@ -252,7 +297,10 @@ class MusicBrainzTest {
     fun theQuestionNamesTheFirstArtistAndNotTheEditionOrQuotes() {
         answering(listOf(recording("studio", "1990", title = "Song \"One\"", credit = "A")))
         facts(MusicMetadata("Song \"One\" - Remastered 2012", "A \\ B & C feat. D"))
-        assertEquals("recording:\"Song One\" AND artist:\"A  B\" AND status:official AND primarytype:(album OR single OR ep)", fake.requestedUrls.single().toHttpUrl().queryParameter("query"))
+        val asked = fake.requestedUrls.map { it.toHttpUrl() }
+        assertEquals("recording:\"Song One\" AND artist:\"A  B\" AND status:official AND primarytype:(album OR single OR ep)", asked.single { it.encodedPath == "/ws/2/recording" }.queryParameter("query"))
+        // The credit holds "&", so MusicBrainz was asked first whether it's one name, before its guest.
+        assertEquals("artist:\"A  B & C\"", asked.single { it.encodedPath == "/ws/2/artist" }.queryParameter("query"))
     }
 
     @Test
