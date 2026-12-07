@@ -47,6 +47,13 @@ class BorrowedTimingsTest {
     }
 
     @Test
+    fun wordsAsLongAsCanBeLinedUpAreLinedUp() {
+        // 3,000 by 4,000 letters is the most it lines up; one more letter is too many.
+        assertEquals(4_000, BorrowedTimings.lineUp("a".repeat(3_000), "a".repeat(4_000))?.size)
+        assertNull(BorrowedTimings.lineUp("a".repeat(3_001), "a".repeat(4_000)))
+    }
+
+    @Test
     fun aLineWithNoWordsStaysUntimed() {
         val matched = BorrowedTimings.matchingLines(listOf(words[0], "", words[1], words[2], words[3]), timedEachSecond(words))
         assertEquals(listOf(1_000L, LyricLine.UNMATCHED_CUE, 2_000L, 3_000L, 4_000L), matched?.map { it.timeMs })

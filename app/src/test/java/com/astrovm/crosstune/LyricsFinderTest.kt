@@ -3332,6 +3332,14 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun aMissAfterTheInitialsUpgradeStillShowsAnotherSitesWordsSavedLongBefore() = reviewInitialsCache { cache ->
+        cache.put("18\u0000${RecordingKey.of(reviewSong)}", """{"words":${quote(reviewWords)},"source":"lrclib","lines":[]}""")
+        everywhere("[]", null)
+        val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache)
+        assertEquals(reviewWords, (finder.firstLook(reviewSong).lyrics as? Lyrics.Found)?.words)
+    }
+
+    @Test
     fun initialsCacheUpgradeDoesNotBringBackUncheckedNetEaseWords() = reviewInitialsCache { cache ->
         val playing = reviewSong.copy(lengthMs = 140_000)
         val oldKey = "17\u0000${RecordingKey.of(playing)}"
@@ -3465,17 +3473,28 @@ class LyricsFinderTest {
         assertEquals(listOf(2_000L, 7_000L, 11_000L), found.lines.map { it.timeMs })
         assertEquals(words, found.words)
 
+        // Each miss is final: the plain words are kept, with nothing to try again.
+        fun missed() {
+            val plain = runBlocking { finder.lyricsOf(playing) } as Lyrics.Found
+            assertTrue(plain.lines.isEmpty())
+            assertFalse(plain.retryTiming)
+        }
+
+        everywhere(sheet, timed, next = "{}")
+        initialsSearch(artist)
+        missed()
+
         everywhere(sheet, timed, next = watching("3:20"))
         initialsSearch(artist)
-        assertTrue((runBlocking { finder.lyricsOf(playing) } as Lyrics.Found).lines.isEmpty())
+        missed()
 
         everywhere(sheet, timed, next = watching("2:20", type = "OMV"))
         initialsSearch(artist)
-        assertTrue((runBlocking { finder.lyricsOf(playing) } as Lyrics.Found).lines.isEmpty())
+        missed()
 
         everywhere(sheet, youTubeMusicPage("Unrelated verse" to 2_000, "Different chorus" to 7_000), next = watching("2:20"))
         initialsSearch(artist)
-        assertTrue((runBlocking { finder.lyricsOf(playing) } as Lyrics.Found).lines.isEmpty())
+        missed()
     }
 
     @Test

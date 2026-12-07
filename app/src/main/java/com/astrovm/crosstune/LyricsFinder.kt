@@ -969,10 +969,11 @@ internal class LyricsFinder(
      * all and there's one, and kept so.
      */
     suspend fun retimed(metadata: MusicMetadata, found: Lyrics, timeoutMs: Long = TIMEOUT_MS): Lyrics {
-        val answer = (found as? Lyrics.Found)?.let { words ->
-            val better = timedBetter(metadata, words, timeoutMs).copy(markedInstrumental = words.markedInstrumental)
-            timedByInitials(metadata, better, timeoutMs)
-        } ?: found
+        val answer = if (found is Lyrics.Found) {
+            timedByInitials(metadata, timedBetter(metadata, found, timeoutMs).copy(markedInstrumental = found.markedInstrumental), timeoutMs)
+        } else {
+            found
+        }
         keep(metadata, answer)
         return asJapanWrites(answer)
     }
