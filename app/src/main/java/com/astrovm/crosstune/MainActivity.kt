@@ -70,6 +70,9 @@ class MainActivity : ComponentActivity() {
     /** Apps that name a song playing nearby, looked up again whenever the app comes back. */
     private var recognizers by mutableStateOf(emptyList<SongRecognizer>())
 
+    /** The launcher's and share sheet's shortcuts, set as Recent changes and again in a language picked since. */
+    private lateinit var shortcuts: AppShortcuts
+
     private val viewModel: MainViewModel by viewModels {
         viewModelFactory {
             initializer {
@@ -631,7 +634,8 @@ class MainActivity : ComponentActivity() {
             incomingLink != null && !viewModel.uiState.handlingIncomingLink -> viewModel.resolveIncoming(incomingLink)
         }
 
-        val shortcuts = AppShortcuts(applicationContext, viewModel.artwork::load)
+        // Made here, not when first used: that can be while a screen's drawn, too late to make the view model.
+        shortcuts = AppShortcuts(applicationContext, viewModel.artwork::load)
         // What plays is watched while the screen is in sight, including when words cover another app.
         // Floating radio words also need fresh queue text, even while this activity is stopped.
         lifecycleScope.launch {
@@ -882,9 +886,9 @@ class MainActivity : ComponentActivity() {
         onLanguageChange = { tag ->
             AppLanguage.set(this, tag)
             // The shortcuts and widgets speak it too. Not this screen's scope: the screen's made again in the new language.
-            val shortcuts = shortcutsOf(viewModel.uiState)
+            val shown = shortcutsOf(viewModel.uiState)
             viewModel.viewModelScope.launch {
-                shortcuts?.let { (recent, entries, app) -> AppShortcuts(applicationContext, viewModel.artwork::load).update(recent, entries, app) }
+                shown?.let { (recent, entries, app) -> shortcuts.update(recent, entries, app) }
                 CrosstuneWidget.updateAllWidgets(applicationContext)
             }
         },

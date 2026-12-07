@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import com.astrovm.crosstune.ui.theme.withAccent
@@ -25,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.unit.DpSize
@@ -76,7 +74,14 @@ import com.astrovm.crosstune.ui.theme.LightColorScheme
 import java.io.File
 
 /** One song in the widget, as Recent shows it, with its cover made small enough for a widget. */
-internal data class WidgetSong(val title: String, val artist: String, val type: ItemType?, val service: MusicService?, val url: String, val cover: Bitmap?) {
+internal data class WidgetSong(
+    val title: String,
+    private val artist: String,
+    private val type: ItemType?,
+    private val service: MusicService?,
+    val url: String,
+    val cover: Bitmap?
+) {
     /**
      * What it is, by whom and where, as "Album, Band, Deezer", a song just by whom, in [words]. Named as it's drawn rather
      * than as Recent is read, so a widget already drawing names them in a language picked since, see [CrosstuneWidget.AsPicked].
@@ -139,22 +144,23 @@ class CrosstuneWidget : GlanceAppWidget() {
         @Composable
         fun AsPicked(context: Context, content: @Composable () -> Unit) {
             val drawn by redraws.collectAsState()
-            key(drawn) {
-                CompositionLocalProvider(LocalContext provides AppLanguage.words(context)) { WidgetTheme(widgetPalette(context), content) }
-            }
+            // Read again for each update, not for each drawing: a drawing only for new songs keeps them.
+            val words = remember(drawn) { AppLanguage.words(context) }
+            val palette = remember(drawn) { widgetPalette(context) }
+            CompositionLocalProvider(LocalContext provides words) { WidgetTheme(palette, content) }
         }
 
         /**
-         * How many times [updateAllWidgets] has run. Glance doesn't start [provideGlance] again while a widget's content
+         * A new mark each time [updateAllWidgets] runs. Glance doesn't start [provideGlance] again while a widget's content
          * runs (about 45 s after each update), so what that content reads again, it reads when this changes.
          */
-        val redraws = MutableStateFlow(0)
+        val redraws = MutableStateFlow(Any())
 
         /**
          * Recent, read again, off the main thread, each time [updateAllWidgets] runs after [seen]: a song added since shows,
          * or a cover that changed. Each song's words are put in the picked language as it's drawn, see [WidgetSong.subtitle].
          */
-        fun songsFollowingCovers(context: Context, seen: Int, changes: StateFlow<Int> = redraws): Flow<List<WidgetSong>> =
+        fun songsFollowingCovers(context: Context, seen: Any, changes: StateFlow<Any> = redraws): Flow<List<WidgetSong>> =
             changes.filter { it != seen }.map { widgetSongs(context) }.flowOn(Dispatchers.IO)
 
         /** The app's colors on the home screen: the wallpaper's where it's picked and Android shares it, or else [palette]'s. */
@@ -172,7 +178,7 @@ class CrosstuneWidget : GlanceAppWidget() {
         /** Every Crosstune widget, drawn again, e.g. in another color or language, or with a song added to Recent. */
         suspend fun updateAllWidgets(context: Context) {
             // One drawing already reads them again; one that isn't starts with them.
-            redraws.update { it + 1 }
+            redraws.value = Any()
             CrosstuneWidget().updateAll(context)
             RecognizeWidget().updateAll(context)
             LyricsWidget().updateAll(context)
