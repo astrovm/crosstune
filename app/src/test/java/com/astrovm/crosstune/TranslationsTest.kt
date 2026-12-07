@@ -140,16 +140,61 @@ class TranslationsTest {
         assertTrue(File(res, "resources.properties").readText().contains("unqualifiedResLocale=en-US"))
     }
 
+    /**
+     * The folders of a region, in [res]: any of its values folders that isn't a language of the app or only a theme's. In whatever form
+     * its name takes, `values-pt-rBR`, `values-fil-rPH` or `values-b+es+419`, and any other qualifier, as it too is not the app's words.
+     */
+    private fun regionFolders(res: File): Set<String> = res.list().orEmpty().filter { folder ->
+        folder.startsWith("values-") && folder !in languages.keys && File(res, folder).list().orEmpty().any { it != "themes.xml" }
+    }.toSet()
+
+    /** What is wrong with the folders of a region in [res], if anything: each holds one file, close_sheet.xml, with one string, close_sheet. */
+    private fun regionFolderProblems(res: File): List<String> = regionFolders(res).sorted().flatMap { folder ->
+        val files = File(res, folder).list().orEmpty().toList()
+        val names = File(res, "$folder/close_sheet.xml").takeIf { it.exists() }?.let { file ->
+            val strings = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file).documentElement.getElementsByTagName("string")
+            (0 until strings.length).map { (strings.item(it) as org.w3c.dom.Element).getAttribute("name") }
+        }.orEmpty()
+        listOfNotNull(
+            "$folder holds $files, not close_sheet.xml alone".takeIf { files != listOf("close_sheet.xml") },
+            "$folder names $names, not close_sheet alone".takeIf { names != listOf("close_sheet") }
+        )
+    }
+
     /** Compose UI and Material 3 ship these regions with their own words for the sheet's close label, which beat the language's. */
     @Test
     fun aFolderOfARegionHoldsOnlyTheSheetCloseLabelAndIsNotALanguage() {
-        val regions = res.list().orEmpty().filter { Regex("values-[a-z]{2}-r[A-Z]{2}").matches(it) && it !in languages.keys }.toSet()
-        assertEquals(setOf("values-pt-rBR", "values-pt-rPT", "values-es-rUS", "values-fr-rCA", "values-zh-rHK"), regions)
-        for (folder in regions) {
-            assertEquals(folder, listOf("close_sheet.xml"), File(res, folder).list().orEmpty().toList())
-            val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File(res, "$folder/close_sheet.xml"))
-            val names = document.documentElement.getElementsByTagName("string")
-            assertEquals(folder, listOf("close_sheet"), (0 until names.length).map { (names.item(it) as org.w3c.dom.Element).getAttribute("name") })
+        assertEquals(setOf("values-pt-rBR", "values-pt-rPT", "values-es-rUS", "values-fr-rCA", "values-zh-rHK"), regionFolders(res))
+        assertEquals(emptyList<String>(), regionFolderProblems(res))
+    }
+
+    /** A folder of a region is also `values-b+es+419` or `values-fil-rPH`, and one that holds another string or file is a language by another name. */
+    @Test
+    fun aFolderOfARegionInAnyFormIsHeldToTheSheetCloseLabelToo() {
+        val folder = java.nio.file.Files.createTempDirectory("res").toFile()
+        fun write(name: String, file: String, vararg strings: String) {
+            File(folder, "$name/$file").also { checkNotNull(it.parentFile).mkdirs() }
+                .writeText("<resources>" + strings.joinToString("") { "<string name=\"$it\">x</string>" } + "</resources>")
+        }
+        write("values", "strings.xml", "app_name")
+        write("values-night", "themes.xml")
+        write("values-de", "strings.xml", "app_name")
+        write("values-fil-rPH", "close_sheet.xml", "close_sheet")
+        write("values-b+es+419", "close_sheet.xml", "close_sheet", "app_name")
+        write("values-pt-rBR", "strings.xml", "close_sheet")
+        write("values-sr-rRS", "close_sheet.xml", "close_sheet")
+        try {
+            assertEquals(setOf("values-fil-rPH", "values-b+es+419", "values-pt-rBR", "values-sr-rRS"), regionFolders(folder))
+            assertEquals(
+                listOf(
+                    "values-b+es+419 names [close_sheet, app_name], not close_sheet alone",
+                    "values-pt-rBR holds [strings.xml], not close_sheet.xml alone",
+                    "values-pt-rBR names [], not close_sheet alone"
+                ),
+                regionFolderProblems(folder)
+            )
+        } finally {
+            folder.deleteRecursively()
         }
     }
 
