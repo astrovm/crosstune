@@ -1848,11 +1848,9 @@ private fun RemoteBackAfterMatch(state: UiState, focus: ScreenFocus?) {
             back = onCard
             return@LaunchedEffect
         }
+        // Each match sets it as it starts, so nothing else has to clear it.
         val key = back ?: return@LaunchedEffect
-        back = null
-        val restore = { listOf(key, MAIN_FOCUS).any { focus?.focusOn(it) == true } }
-        // The buttons the match let go of may take the remote only on the next frame.
-        if (!restore()) run { withFrameNanos {}; restore() }
+        listOf(key, MAIN_FOCUS).any { focus?.focusOn(it) == true }
     }
 }
 

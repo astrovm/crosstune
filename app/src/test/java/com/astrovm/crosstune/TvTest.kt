@@ -913,6 +913,27 @@ class TvTest {
         }
     }
 
+    @Test
+    fun onATvTheRemoteGoesToTheRecentCardsMainButtonWhenTheMatchTakesAwayTheOneItWasOn() {
+        // Apple Music is on the TV, so the card plays the song from here and can also just open it there, last.
+        shadowOf(app.packageManager).installPackage(installedApp(MusicService.APPLE_MUSIC.packageName, "Apple Music"))
+        val match = CountDownLatch(1)
+        withHeldTvRecentAlbum(heldMatch = match) { release ->
+            val open = composeRule.onNode(hasContentDescription(string(R.string.open_in_apple_music)) and hasClickAction() and hasAnyAncestor(hasTestTag(CARD_TOOLS_TAG)))
+            open.performScrollTo().requestFocus().assertIsFocused()
+            release.countDown()
+            composeRule.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); model().uiState.isMatching }
+            composeRule.waitForIdle()
+            open.assertIsNotEnabled()
+            // Apple Music hasn't the song, so there's nothing to open there, and the remote has no Open to go back to.
+            match.countDown()
+            composeRule.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); !model().lookingUp && !model().uiState.isMatching }
+            composeRule.waitForIdle()
+            open.assertDoesNotExist()
+            focused().assert(hasAnyAncestor(hasTestTag(RESULT_TAG)) and hasClickAction() and !hasAnyAncestor(hasTestTag(CARD_TOOLS_TAG)))
+        }
+    }
+
     private fun recentCardSearch(appName: String = "Apple Music") = composeRule.onNode(
         hasContentDescription(string(R.string.search_in_destination, appName)) and hasClickAction() and hasAnyAncestor(hasTestTag(CARD_TOOLS_TAG))
     )
