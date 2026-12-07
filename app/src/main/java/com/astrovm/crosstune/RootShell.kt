@@ -11,7 +11,7 @@ import java.io.File
  */
 internal class RootShell(
     /** Starts a command, its errors in its output. */
-    @VisibleForTesting
+    @get:VisibleForTesting
     internal val start: (List<String>) -> Process = { ProcessBuilder(it).redirectErrorStream(true).start() }
 ) : Shell {
     override val root = true
