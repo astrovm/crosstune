@@ -3719,15 +3719,16 @@ class ListeningTest {
     @Test
     fun aVersionHeardOnceTheSongShownIsOverTakesOver() {
         val hearing = FakeHearing()
-        // Heard a millisecond before its end, a version heard then is still the song shown.
-        versionsWords(hearing, 302.412)
+        // Heard a moment before its end, a version heard then is still the song shown. Each wait of the test moves the
+        // clock on by a few dozen milliseconds, so the end itself can't be hit to the millisecond.
+        versionsWords(hearing, 301.0)
         waitUntil(TIMEOUT_MS) { lit("Smalltown Boy four") }
         val asked = fake.requestedUrls.size
         hearing.song("Smalltown Boy (1991 Remix)", 1.0, artist = "Jimmy Somerville", lengthMs = 288_520)
         waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
         assertTrue(keptWordsOf("Smalltown Boy", asked))
-        // A millisecond on, it's over, so the version heard now is the next song, as a playlist may have it.
-        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(1))
+        // Two seconds on, it's over, so the version heard now is the next song, as a playlist may have it.
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
         hearing.song("Smalltown Boy (1991 Remix)", 1.0, artist = "Jimmy Somerville", lengthMs = 288_520)
         waitUntil(TIMEOUT_MS) { lit("Smalltown Boy (1991 Remix) one") }
     }
