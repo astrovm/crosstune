@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -207,7 +208,8 @@ private fun CardTypeEditor(type: CardType, onPreview: (CardPreview?) -> Unit, ch
         IconButton(onClick = onBack) { AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button)) }
         LabeledTextField(
             value = type.name ?: title, onValueChange = { change(type.copy(name = it), true) }, singleLine = true,
-            label = stringResource(R.string.card_type_name), shape = MaterialTheme.shapes.small, modifier = Modifier.weight(1f)
+            label = stringResource(R.string.card_type_name), shape = MaterialTheme.shapes.small, modifier = Modifier.weight(1f),
+            keyboardOptions = KeyboardOptions.Default
         )
         if (preset == null) IconButton(onClick = onDelete) { AppIcon(R.drawable.ic_delete, contentDescription = stringResource(R.string.card_type_delete)) }
         // A preset can't go, but it can come back as it was, which only shows once it's been changed.

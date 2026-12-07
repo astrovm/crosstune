@@ -1956,6 +1956,7 @@ private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCance
             onValueChange = { name = it; invalid = false },
             label = stringResource(R.string.custom_name_label),
             singleLine = true,
+            keyboardOptions = KeyboardOptions.Default,
             shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth()
         )
