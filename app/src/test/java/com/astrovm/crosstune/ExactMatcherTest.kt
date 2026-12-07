@@ -2712,6 +2712,47 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun deezerTakesNoArtistWhoseNameOnlyHoldsAGuests() {
+        // Deezer's first artist for the link's credit names the song, by the lead rule the rows go by (Issue #1388).
+        val row = youTubeMusicRow("Paper Lanterns", "Corvo Lantern • Album • 4:00", videoId = "lantern0000")
+        val track = """[{"title":"Paper Lanterns","artist":{"id":1,"name":"Corvo Lantern"},"duration":240}]"""
+        fun find(credit: String): String? {
+            namesAndTabs(songs = listOf(row), deezer = track, deezerArtists = """[{"id":1,"name":"Corvo Lantern"}]""")
+            return runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Paper Lanterns", credit, lengthMs = 240_000)) }
+        }
+        // A guest, or a later name of a list, is no Corvo Lantern.
+        for (credit in listOf("Fake Band feat. Corvo", "Fake Band, Corvo", "Fake Band with Corvo", "Fake Band vs. Corvo", "Fake Band con Corvo")) {
+            assertNull(credit, find(credit))
+        }
+        // Nor is another artist; while the lead's own name, or a lead inside the lead, is.
+        assertNull(find("Other Band"))
+        for (credit in listOf("Corvo Lantern", "Corvo", "Corvo feat. Guest", "Corvo with Guest")) {
+            assertEquals(credit, "https://music.youtube.com/watch?v=lantern0000", find(credit))
+        }
+    }
+
+    @Test
+    fun aHomeStoreTakesNoArtistWhoseNameOnlyHoldsAGuests() {
+        // Japan's store names Apple's song as the link does, but by a longer name than its guest's (Issue #1388).
+        val row = youTubeMusicRow("Paper Lanterns", "Corvo Lantern • Album • 4:00", videoId = "lantern0000")
+        fun find(credit: String, home: String = "コルボランタン"): String? {
+            namesAndTabs(
+                songs = listOf(row), apple = mapOf("AR" to appleSong("Paper Lanterns", "Corvo Lantern", 240_000)),
+                elsewhere = mapOf("JP" to appleSong("紙の灯籠", home, 240_000))
+            )
+            return runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, MusicMetadata("紙の灯籠", credit, lengthMs = 240_000)) }
+        }
+        for (credit in listOf("偽バンド feat. コルボラン", "偽バンド、コルボラン", "偽バンド, コルボラン", "偽バンド with コルボラン")) {
+            assertNull(credit, find(credit))
+        }
+        assertNull(find("別のバンド"))
+        // The lead's own name, or a lead inside the lead, is the artist's.
+        for (credit in listOf("コルボランタン", "コルボラン", "コルボラン feat. ゲスト")) {
+            assertEquals(credit, "https://music.youtube.com/watch?v=lantern0000", find(credit))
+        }
+    }
+
+    @Test
     fun deezerNamesOnlyTheSameTimedSongInItsSearch() {
         val song = MusicMetadata("Song", "アーティスト", lengthMs = 240_000)
         val row = youTubeMusicRow("Song", "Artist • Album • 4:00", videoId = "original000")

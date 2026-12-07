@@ -2523,7 +2523,8 @@ internal class ExactMatcher(
             val written = song.optString("trackName") + song.optString("artistName")
             val stores = NAMING_STORES + listOfNotNull("US".takeIf { SongNames.storesWriting(written).isNotEmpty() })
             val elsewhere = namesIn(stores, id, searched)
-            linkedArtist = elsewhere.mapNotNull { it.first }.any { SongNames.sameArtist(it.optString("artistName"), metadata.artist) }
+            // By the rule the rows go by: a guest's name inside the store's is no proof (Issue #1388).
+            linkedArtist = elsewhere.mapNotNull { it.first }.any { SongNames.leadInside(it.optString("artistName"), metadata.artist) }
             japaneseTitle = elsewhere[NAMING_STORES.indexOf("JP")].first?.optString("trackName")?.takeIf(String::isNotBlank)
             (listOf(song) + elsewhere.mapNotNull { it.first }).forEach {
                 titles += it.optString("trackName").ifBlank { null } ?: return@forEach
@@ -2731,7 +2732,8 @@ internal class ExactMatcher(
         val store = SongNames.homeStore(metadata.title + metadata.artist) ?: return false
         val id = song.optLong("trackId")
         val home = (searched[store]?.firstOrNull { it.optLong("trackId") == id } ?: appleLookup(id, store)) ?: return false
-        return SongNames.same(home.optString("trackName"), metadata.title) && SongNames.sameArtist(home.optString("artistName"), metadata.artist)
+        // As the rows go by, so "コルボランタン" is no lead of "偽バンド feat. コルボラン" (Issue #1388).
+        return SongNames.same(home.optString("trackName"), metadata.title) && SongNames.leadInside(home.optString("artistName"), metadata.artist)
     }
 
     /**
@@ -3266,11 +3268,14 @@ internal fun sameVideoEvidence(
     return wanted.isEmpty() || wanted.any { sameRecordingLength(candidateLength, it) }
 }
 
-/** A missing alias answer is uncertain; an empty answer rules out the alias. */
+/**
+ * Deezer's first artist for [artist] is theirs, by the rule the rows go by, [SongNames.leadInside]: "Corvo Lantern" is no
+ * lead of "Fake Band feat. Corvo" (Issue #1388). A missing alias answer is uncertain; an empty answer rules out the alias.
+ */
 internal suspend fun deezerArtistMatches(artist: String, deezerArtist: String, aliases: suspend () -> Set<String>?): Boolean? {
     if (artist.isBlank() || deezerArtist.isBlank()) return false
-    if (SongNames.sameArtist(artist, deezerArtist)) return true
-    return aliases()?.any { SongNames.sameArtist(it, deezerArtist) }
+    if (SongNames.leadInside(artist, deezerArtist)) return true
+    return aliases()?.any { SongNames.leadInside(it, deezerArtist) }
 }
 
 /** The apps whose search needs no account and can look up songs, albums and artists. */
