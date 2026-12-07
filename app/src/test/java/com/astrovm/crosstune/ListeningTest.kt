@@ -3636,14 +3636,24 @@ class ListeningTest {
     /**
      * Recognizes [title] by [artist], [lengthMs] long, 2 seconds in, opens its words, which keep listening along, and
      * hears it again [seconds] into it, twice, as a skip is believed. LRCLIB has "<title> one" from the start of each
-     * song, "two" from 10 seconds in, "three" from 40 and "four" from 300. Every name here is made up.
+     * song, "two" from 10 seconds in, "three" from 40 and "four" from 300, timed for a recording [wordsSeconds] long, when
+     * that's given. Shazam calls the recording it hears [matchId]. Every name here is made up.
      */
-    private fun versionsWords(hearing: FakeHearing, seconds: Double, title: String = LANTERNS, artist: String = "Band", lengthMs: Long? = LANTERNS_MS) {
+    private fun versionsWords(
+        hearing: FakeHearing,
+        seconds: Double,
+        title: String = LANTERNS,
+        artist: String = "Band",
+        lengthMs: Long? = LANTERNS_MS,
+        matchId: String? = null,
+        wordsSeconds: Int? = null
+    ) {
         listeningAlong(hearing)
+        val duration = wordsSeconds?.let { "\"duration\":$it," }.orEmpty()
         fake.handler = { request ->
             val name = request.url.queryParameter("track_name")
             val by = request.url.queryParameter("artist_name")
-            FakeSpotify.html(request, """[{"trackName":"$name","artistName":"$by","syncedLyrics":"[00:00.00] $name one\n[00:10.00] $name two\n[00:40.00] $name three\n[05:00.00] $name four"}]""")
+            FakeSpotify.html(request, """[{"trackName":"$name","artistName":"$by",$duration"syncedLyrics":"[00:00.00] $name one\n[00:10.00] $name two\n[00:40.00] $name three\n[05:00.00] $name four"}]""")
         }
         allowMicrophone()
         launch()
@@ -3652,8 +3662,8 @@ class ListeningTest {
         waitForText(title)
         click(string(R.string.lyrics_button))
         waitUntil(TIMEOUT_MS) { lit("$title one") && described(string(R.string.lyrics_stop_listening)) }
-        hearing.song(title, seconds, artist = artist, lengthMs = lengthMs)
-        hearing.song(title, seconds, artist = artist, lengthMs = lengthMs)
+        hearing.song(title, seconds, matchId, artist = artist, lengthMs = lengthMs)
+        hearing.song(title, seconds, matchId, artist = artist, lengthMs = lengthMs)
         waitUntil(TIMEOUT_MS) { hearing.listens >= 4 }
     }
 
@@ -3887,11 +3897,19 @@ class ListeningTest {
         // Roman number does too.
         val hearing = FakeHearing()
         versionsWords(hearing, 36.0, title = "$LANTERNS (Parte 1)")
-        val parts = listOf("(Parte 2)", "(パート3)", "(Teil 4)", "(Pt. 2)", "(Pt. 3)", "(Part II)", "(Part III)", "(Pt. II)", "(Pt. III)", "(Take 101)", "(Take 102)")
+        val parts = listOf("(Parte 2)", "(パート3)", "(パート４)", "(パート５)", "(Teil 6)", "(Pt. 2)", "(Pt. 3)", "(Part II)", "(Part III)", "(Pt. II)", "(Pt. III)", "(Take 101)", "(Take 102)")
         parts.forEachIndexed { at, part ->
             hearing.song("$LANTERNS $part", 12.0, lengthMs = LANTERNS_MS)
             waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "$LANTERNS $part" && hearing.listens >= 5 + at }
         }
+    }
+
+    @Test
+    fun aPartNamedInWordsIsASongOfItsOwn() {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 36.0, title = "$LANTERNS (Part One)")
+        hearing.song("$LANTERNS (Part Two)", 12.0, lengthMs = LANTERNS_MS)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "$LANTERNS (Part Two)" }
     }
 
     @Test
@@ -3999,6 +4017,86 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { hearing.listens >= 7 }
         hearing.heard("$LANTERNS (Night Remix)", 81.0, listens = 8)
         assertTrue(keptWordsOf(LANTERNS, asked))
+    }
+
+    @Test
+    fun twoListensWithNoMatchBeforeLeavingStillSayTheSongStoppedOnceBack() {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 36.0)
+        hearing.next.trySend(Heard.Nothing)
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
+        hearing.next.trySend(Heard.Nothing)
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 6 }
+        checkNotNull(controller) { "Expected controller to be non-null" }.pause().stop()
+        checkNotNull(controller) { "Expected controller to be non-null" }.restart().resume()
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 7 }
+        // The music stopped before Crosstune left, so a version heard once it's back is another start.
+        hearing.song("$LANTERNS (Night Remix)", 50.0)
+        waitUntil(TIMEOUT_MS) { lit("$LANTERNS (Night Remix) three") }
+    }
+
+    @Test
+    fun aListenThatHeardNothingOfTheSongAfterOneWithNoMatchCountsAsASecond() {
+        // A 240 second song stops at 200 at a listen that names nothing, then the phone is offline 48 seconds, and a remix
+        // is heard 8 seconds in. Nothing says the song shown played on, and if it did, it's over.
+        val hearing = FakeHearing()
+        versionsWords(hearing, 200.0, lengthMs = 240_000)
+        hearing.next.trySend(Heard.Nothing)
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
+        hearing.next.trySend(Heard.Unsent { Heard.Nothing })
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 6 }
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(48))
+        hearing.song("$LANTERNS (Night Remix)", 8.0, lengthMs = 336_000)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "$LANTERNS (Night Remix)" && hearing.listens >= 7 }
+        // A listen that failed, as offline, is one too.
+        hearing.next.trySend(Heard.Nothing)
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 8 }
+        hearing.next.trySend(Heard.Failed(AppError.NETWORK))
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 9 }
+        hearing.song("$LANTERNS (Live)", 30.0, lengthMs = 280_000)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "$LANTERNS (Live)" }
+    }
+
+    @Test
+    fun anotherReleaseHeardWhereTheAppStoppedTheSongTakesOverAsBefore() {
+        // Only a listen that named nothing leaves the song maybe playing: the app stopping it says it stopped.
+        val phone = FakePlayback().apply {
+            access = true
+            playing.value = Following(PlaybackClock(39_500, SystemClock.elapsedRealtime(), playing = false), "Music", canSeek = true)
+        }
+        MainActivity.playbackFactory = { phone }
+        val hearing = FakeHearing()
+        listeningAlong(hearing)
+        allowMicrophone()
+        launch()
+        hearing.song("Demo", 2.0, lengthMs = 200_000)
+        recognize()
+        waitForText("Demo")
+        click(string(R.string.lyrics_button))
+        waitUntil(TIMEOUT_MS) { lit("Demo two") && described(string(R.string.lyrics_following_app, "Music")) }
+        phone.playing.value = Following(PlaybackClock(39_000, SystemClock.elapsedRealtime()), "Music", canSeek = true)
+        phone.playing.value = null
+        waitUntil(TIMEOUT_MS) { !described(string(R.string.lyrics_following_app, "Music")) }
+        // Another release, 6 seconds on from where the app stopped it: taken as the next song, as before.
+        hearing.song("Demo (Live at Home)", 45.0, lengthMs = 200_000)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "Demo (Live at Home)" }
+    }
+
+    @Test
+    fun wordsPutInTimeByHandAfterAGuessStillBelieveTheNextPlaceHeard() {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 36.0, matchId = "lanterns", wordsSeconds = 302)
+        hearing.next.trySend(Heard.Nothing)
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(20))
+        // Held on by a guess, then line three tapped as it's sung, which moves Shazam's gap for the recording.
+        hearing.heard("$LANTERNS (Night Remix)", 81.0, listens = 6)
+        val before = followedAt()
+        composeRule.runOnIdle { controllerModel().syncLine(2) }
+        assertTrue("The words followed are ${followedAt()} ms in, from $before", followedAt() < before - 5_000)
+        // Moved by hand, it's still a guess: the next place heard is believed at once.
+        hearing.heard(LANTERNS, 150.0, listens = 7, lengthMs = LANTERNS_MS)
+        assertTrue("The words followed are ${followedAt()} ms in", followedAt() in 150_000L..151_000L)
     }
 
     @Test
