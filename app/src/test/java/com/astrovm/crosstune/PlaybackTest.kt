@@ -6076,6 +6076,17 @@ class PlaybackTest {
         assertEquals(listOf("com.spotify.music" to true), modes.told)
     }
 
+    @Test
+    fun comingBackWhereThePhoneRefusesTheStartStillLeavesTheNotice() {
+        ShadowSettings.setCanDrawOverlays(false)
+        val refusing = object : ContextWrapper(app) {
+            override fun startActivity(intent: Intent) = throw SecurityException("Background activity start not allowed")
+        }
+        MediaSessionPlayback(refusing, now = { NOW }, modes = modes).comesBack()
+        val notice = app.getSystemService(NotificationManager::class.java).activeNotifications.single()
+        assertEquals(app.getString(R.string.return_title), notice.notification.extras.getString(Notification.EXTRA_TITLE))
+    }
+
     /** Android's media sessions, failing as [failure] says while it's set. */
     @Implements(MediaSessionManager::class)
     class FailingSessions : ShadowMediaSessionManager() {

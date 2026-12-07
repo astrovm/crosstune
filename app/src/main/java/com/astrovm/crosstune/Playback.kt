@@ -1137,7 +1137,11 @@ internal class MediaSessionPlayback(
     override fun comesBack() {
         if (opened?.let(onlyInFront::contains) == true) return
         val back = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-        context.tryStartActivity(back)
+        try {
+            context.startActivity(back)
+        } catch (_: RuntimeException) {
+            // A phone that won't let it start from behind may say so by throwing: the notice still brings it back.
+        }
         if (!comesBackByItself()) context.noticeToReturn(back)
     }
 
