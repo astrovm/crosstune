@@ -51,7 +51,10 @@ class WholeWordsTest {
     private var drawn: TextLayoutResult? = null
     private var reference: TextLayoutResult? = null
 
-    /** Drawn smaller, Robolectric's lines are as wide at 8 sp as at 14, so a size is told from another only from here up. */
+    /**
+     * Robolectric draws a size in whole sp, so X.5 sp is as wide as X.0 sp, and a width can't tell the right size from half a
+     * step smaller: the size the layout reports ([sizeOf]) does. The label is drawn between these two sizes.
+     */
     private val largest = 30.sp
     private val smallest = 16.sp
 
@@ -67,8 +70,11 @@ class WholeWordsTest {
         composeRule.waitForIdle()
     }
 
-    /** How big the letters are drawn, by how wide the lines are: a letter's own box is the same at sizes a few sp apart. */
+    /** How big the letters are drawn, by how wide the lines are, to a whole sp (see [largest]). */
     private fun letters(layout: TextLayoutResult?): Float = checkNotNull(layout).let { drawn -> (0 until drawn.lineCount).sumOf { (drawn.getLineRight(it) - drawn.getLineLeft(it)).toDouble() }.toFloat() }
+
+    /** The size a text was laid out at: for [WholeWords], the one it chose. */
+    private fun sizeOf(layout: TextLayoutResult?): Float = checkNotNull(layout).layoutInput.style.fontSize.value
 
     private fun breaksInsideAWord(layout: TextLayoutResult?): Boolean {
         val words = BreakIterator.getWordInstance(russian)
@@ -91,6 +97,7 @@ class WholeWordsTest {
         show()
         assertFalse(breaksInsideAWord(drawn))
         assertEquals(letters(at(largest)), letters(drawn), 0.01f)
+        assertEquals(largest.value, sizeOf(drawn), 0f)
     }
 
     @Test
@@ -98,6 +105,7 @@ class WholeWordsTest {
         room = 12
         show()
         assertEquals(letters(at(smallest)), letters(drawn), 0.01f)
+        assertEquals(smallest.value, sizeOf(drawn), 0f)
     }
 
     @Test
@@ -112,6 +120,8 @@ class WholeWordsTest {
             val sizes = generateSequence(largest.value) { it - 0.5f }.takeWhile { it >= smallest.value }
             val fits = sizes.firstOrNull { !breaksInsideAWord(at(it.sp)) } ?: smallest.value
             assertEquals("at $width dp", letters(at(fits.sp)), shown, 0.01f)
+            // Not half a step less, which draws as wide.
+            assertEquals("at $width dp", fits, sizeOf(drawn), 0f)
         }
     }
 
@@ -121,6 +131,7 @@ class WholeWordsTest {
         room = 12
         show(largest = 29.7.sp)
         assertEquals(letters(at(smallest)), letters(drawn), 0.01f)
+        assertEquals(smallest.value, sizeOf(drawn), 0f)
     }
 
     /** Asks for a size where sizes bigger than [breaksAbove] break (the label fits at it and below), and says which sizes it was asked about and what it took. */
@@ -168,6 +179,36 @@ class WholeWordsTest {
         assertTrue(ends("ChatGPT で続行", 7))
         assertTrue(ends("ChatGPT で続行", 8))
         assertTrue(ends("Продолжить с ChatGPT", 10, russian))
+    }
+
+    /** Whether the dictionary ends a word there, so a refusal below is [endsAWord]'s and not the dictionary's. */
+    private fun endsByTheDictionary(text: String, end: Int, language: Locale = Locale.JAPANESE): Boolean {
+        val words = BreakIterator.getWordInstance(language)
+        words.setText(text)
+        return words.isBoundary(end)
+    }
+
+    /** "ー", "。" and "，" are in no script of their own, or, "，", in none: they still end a word of Chinese or Japanese beside them. */
+    @Test
+    fun aMarkBetweenWordsOfChineseOrJapaneseDoesNotHideTheirEnd() {
+        // "ー" is in Hiragana and Katakana, "。" in Han, kana and more, "，" in the block of fullwidth forms.
+        assertTrue(ends("サーバー接続", 4))
+        assertTrue(ends("继续，使用", 2, Locale.CHINESE))
+        assertTrue(ends("继续，使用", 3, Locale.CHINESE))
+        assertTrue(ends("接続。次", 3))
+        assertTrue(ends("接続。次", 2))
+        // Punctuation of the block, other than a letter or a digit.
+        assertTrue(ends("接続「次」", 2))
+    }
+
+    @Test
+    fun aMarkIsNotChineseOrJapaneseBesideWhatIsWrittenInAnotherScript() {
+        for ((text, end) in listOf("ABC，继续" to 3, "ABCサーバー" to 3, "3サーバー" to 1, "サーバー3" to 4, "３サーバー" to 1, "サーバー３" to 4, "继续,使用" to 2, "继续,使用" to 3)) {
+            assertTrue("the dictionary ends a word of $text at $end", endsByTheDictionary(text, end, Locale.CHINESE))
+            assertFalse("$text at $end", ends(text, end, Locale.CHINESE))
+        }
+        assertTrue(endsByTheDictionary("계속，하기", 2, Locale.KOREAN))
+        assertFalse(ends("계속，하기", 2, Locale.KOREAN))
     }
 
     @Test

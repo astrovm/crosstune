@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import android.icu.lang.UScript
 import android.icu.text.BreakIterator
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
@@ -174,7 +175,14 @@ internal fun endsAWord(text: String, end: Int, words: BreakIterator): Boolean =
     text[end].isWhitespace() || text[end - 1].isWhitespace() ||
         (words.isBoundary(end) && unspaced(text.codePointBefore(end)) && unspaced(text.codePointAt(end)))
 
-/** Han, kana: written with no spaces between words. */
-private fun unspaced(codePoint: Int): Boolean = Character.UnicodeScript.of(codePoint) in UNSPACED
+/**
+ * Han, kana, and the marks written between them: written with no spaces between words. Kana and Han by script
+ * extensions, as "ー" and "。" are in no script of their own but in these, and so end or start a word beside them. "，"
+ * is in none at all, so a mark in the blocks of Chinese and Japanese punctuation is taken as theirs; a Latin letter, a
+ * digit, one in fullwidth, or ASCII punctuation is not.
+ */
+private fun unspaced(codePoint: Int): Boolean = UNSPACED.any { UScript.hasScript(codePoint, it) } || (Character.UnicodeBlock.of(codePoint) in MARKS && !Character.isLetterOrDigit(codePoint))
 
-private val UNSPACED = setOf(Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA)
+private val UNSPACED = intArrayOf(UScript.HAN, UScript.HIRAGANA, UScript.KATAKANA)
+
+private val MARKS = setOf(Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION, Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS)
