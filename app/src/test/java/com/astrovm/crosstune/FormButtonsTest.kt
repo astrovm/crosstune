@@ -1,6 +1,16 @@
 package com.astrovm.crosstune
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import kotlinx.coroutines.runBlocking
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -87,6 +97,35 @@ class FormButtonsTest {
         step = 1
         composeRule.onNode(hasText("one")).assertDoesNotExist()
         composeRule.onNode(hasText("two")).assertExists()
+    }
+
+    @Test
+    fun withTwoErrorsTheFormShowsFromTheFirstFieldWithOne() {
+        var wrong by mutableStateOf(listOf<Int>())
+        val page = ScrollState(0)
+        composeRule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                Column(Modifier.height(300.dp).verticalScroll(page)) {
+                    Spacer(Modifier.height(500.dp))
+                    Form {
+                        for (place in 0..1) {
+                            Box(Modifier.testTag("field $place").height(100.dp).fillMaxWidth().field(place))
+                            if (place in wrong) Box(Modifier.height(20.dp).problem(place))
+                        }
+                        Box(Modifier.height(50.dp))
+                    }
+                    Spacer(Modifier.height(500.dp))
+                }
+            }
+        }
+        // The second field's error first, then the first's: the form shows from the first field, the one over the other.
+        wrong = listOf(1)
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { runBlocking { page.scrollTo(page.maxValue) } }
+        wrong = listOf(0, 1)
+        composeRule.waitForIdle()
+        val first = composeRule.onNodeWithTag("field 0").getUnclippedBoundsInRoot()
+        assertTrue("the first field at $first, off the page's top", first.top >= 0.dp)
     }
 
     @Test

@@ -196,7 +196,8 @@ internal class FormInView {
         val whole = form ?: return
         val grew = whole.size.height != shownAt
         shownAt = whole.size.height
-        val wrong = problems.entries.firstOrNull { it.value.isAttached }
+        // The first error in the form, as two could show in either order.
+        val wrong = problems.filterValues { it.isAttached }.minByOrNull { it.key }
         val field = (typedIn ?: wrong?.key?.takeIf { grew })?.let(fields::get) ?: return
         fun topOf(part: LayoutCoordinates) = whole.localPositionOf(part, Offset.Zero).y
         fun from(top: Float, foot: Float = whole.size.height.toFloat()) = Rect(0f, top, whole.size.width.toFloat(), foot)
