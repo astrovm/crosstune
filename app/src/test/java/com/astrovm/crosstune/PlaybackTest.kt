@@ -36,6 +36,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.media3.common.FlagSet
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import androidx.test.core.app.ApplicationProvider
@@ -6482,7 +6484,7 @@ class PlaybackTest {
         val toldRepeat = mutableListOf<Pair<String, Repeat>>()
         val watching = mutableListOf<(Repeat?) -> Unit>()
 
-        private fun lets(app: MediaController, action: Long) = ((app.playbackState?.actions ?: 0L) and action) != 0L
+        private fun lets(app: MediaController, action: Long) = ((app.playbackStateNow?.actions ?: 0L) and action) != 0L
 
         override fun shuffles(app: MediaController) = on.takeIf { lets(app, SET_SHUFFLE_MODE) }
 
@@ -6716,6 +6718,37 @@ class PlaybackTest {
         own.repeats = Player.REPEAT_MODE_OFF
         looper.idle()
         assertEquals(listOf(Repeat.ONE, Repeat.OFF), heard)
+        stop()
+    }
+
+    @Test
+    fun aModesWatcherIsToldTheLastWayASessionSaidItRepeatsInABurst() {
+        allow()
+        val own = OwnPlayer(shuffles = false)
+        var told: Player.Listener? = null
+        // Media3's own player tells its listeners once a turn: this one is told as Media3 would tell it twice in one.
+        val connected = object : ForwardingPlayer(own) {
+            override fun addListener(listener: Player.Listener) {
+                told = listener
+                super.addListener(listener)
+            }
+        }
+        val modes = sessionModes { _, give -> give(connected) }
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist)
+        shadowOf(sessions).addController(spotify)
+        val heard = mutableListOf<Repeat?>()
+        val stop = modes.watch(spotify, Handler(Looper.getMainLooper())) { heard += it }
+        shadowOf(Looper.getMainLooper()).idle()
+        heard.clear()
+        val repeatChanged = Player.Events(FlagSet.Builder().add(Player.EVENT_REPEAT_MODE_CHANGED).build())
+        // Off, then all of its list, before the main thread's next turn: off is no longer how it repeats, so none is told it.
+        own.repeats = Player.REPEAT_MODE_OFF
+        checkNotNull(told).onEvents(connected, repeatChanged)
+        own.repeats = Player.REPEAT_MODE_ALL
+        checkNotNull(told).onEvents(connected, repeatChanged)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(heard.toString(), listOf<Repeat?>(Repeat.ALL), heard.distinct())
+        assertTrue(heard.toString(), heard.size >= 2)
         stop()
     }
 
@@ -6959,6 +6992,37 @@ class PlaybackTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(0, modes.sessions())
         assertEquals(listOf(true), players.map(OwnPlayer::released))
+    }
+
+    @Test
+    @Config(shadows = [TakenAccess::class])
+    fun anAppsSessionGoneWhileAndroidTellsTheModesNoListHasItsConnectionLetGoOfAsSessionsAreRead() {
+        allow()
+        val access = Shadow.extract<TakenAccess>(sessions)
+        val players = mutableListOf<OwnPlayer>()
+        val modes = sessionModes { _, give -> give(OwnPlayer(shuffles = true).also { players += it }) }
+        val playback = MediaSessionPlayback(app, now = { NOW }, modes = modes)
+        val youtube = player("com.google.android.apps.youtube.music", "YouTube Music", song.title, song.artist, actions = 1L shl 21)
+        shadowOf(sessions).addController(youtube)
+        val stop = modes.watch(youtube, Handler(Looper.getMainLooper())) {}
+        // Access taken and given back: Android dropped the modes' list listener, and nothing asked for one again.
+        access.take()
+        access.give()
+        shadowOf(Looper.getMainLooper()).idle()
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = 1L shl 21)
+        shadowOf(sessions).addController(spotify)
+        assertEquals(true, modes.shuffles(spotify))
+        assertEquals(2, modes.sessions())
+        // Spotify's session goes, unheard: what plays, asked, reads the sessions there are.
+        shadowOf(sessions).clearControllers()
+        shadowOf(sessions).addController(youtube)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, modes.sessions())
+        playback.nowPlaying()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, modes.sessions())
+        assertEquals(listOf(false, true), players.map(OwnPlayer::released))
+        stop()
     }
 
     @Test
@@ -7890,6 +7954,23 @@ class PlaybackTest {
             .putString(MediaMetadata.METADATA_KEY_ARTIST, song.artist).putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "another").build())
         shadowOf(Looper.getMainLooper()).idle()
         assertNull(seen.last())
+    }
+
+    @Test
+    @Config(shadows = [CountedReads.Controller::class])
+    fun aModeChangeIsReadOnceForEveryFollowerOfTheSession() {
+        music("com.spotify.music")
+        val first = followed()
+        val second = followed()
+        CountedReads.reset()
+        modes.repeats = Repeat.ONE
+        modes.said()
+        assertEquals(CountedReads.counts(), 0, CountedReads.states.get())
+        shadowOf(Looper.getMainLooper()).idle()
+        // Both followers show it, from one read of the session, together on the main thread's next turn.
+        assertEquals(listOf<Repeat?>(Repeat.ONE, Repeat.ONE), listOf(first.last()?.repeat, second.last()?.repeat))
+        assertEquals(CountedReads.counts(), 1, CountedReads.states.get())
+        assertTrue(CountedReads.counts(), CountedReads.metadata.get() <= 1)
     }
 
     @Test
