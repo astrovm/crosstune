@@ -53,6 +53,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.onFocusChanged
@@ -2706,11 +2707,16 @@ internal fun wordsTo(reading: String, at: Float): Int =
     ((1 until reading.length).filter { reading[it].isWhitespace() && !reading[it - 1].isWhitespace() } + reading.length + 0).minBy { abs(it - at) }
 
 /**
- * Where the letters [on] a [row] of [words] are drawn across, [spaced] wide with their spacing. It's measured, not taken from where
- * Android says each letter is, as Android 15 on leaves a spaced letter's room after it out of its box. A piece with a reading is kanji,
- * always laid out left to right.
+ * Where the letters [on] a [row] of [words] are drawn across, [spaced] wide with their spacing. Left to right it's measured, not taken
+ * from where Android says each letter is, as Android 15 on leaves a spaced letter's room after it out of its box. With any right to left,
+ * as a Hebrew or Arabic card's whole line read in Latin letters is, its first letter isn't at its left, and each letter's box holds its
+ * spacing on every Android: the piece is its letters' boxes, from the leftmost to the rightmost.
  */
 private fun extent(words: TextLayoutResult, on: IntRange, row: Int, spaced: Float): Pair<Float, Float> {
+    if (on.any { words.getBidiRunDirection(it) == ResolvedTextDirection.Rtl }) {
+        val boxes = on.map(words::getBoundingBox)
+        return boxes.minOf { it.left } to boxes.maxOf { it.right }
+    }
     val first = words.getBoundingBox(on.first)
     val last = words.getBoundingBox(on.last)
     return first.left to minOf(maxOf(last.right, first.left + spaced), words.getLineRight(row))

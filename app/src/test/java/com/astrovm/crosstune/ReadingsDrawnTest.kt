@@ -18,12 +18,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
@@ -49,11 +53,11 @@ class ReadingsDrawnTest {
     /** 承 between two 一, single strokes, so each letter's ink stands apart; 承 read うけたまわ, wider than it. */
     private val between = listOf(Ruby("一"), Ruby("承", "うけたまわ"), Ruby("一"))
 
-    private fun shot(width: Int, content: @Composable () -> Unit): Bitmap {
+    private fun shot(width: Int, direction: LayoutDirection = LayoutDirection.Ltr, content: @Composable () -> Unit): Bitmap {
         compose.setContent {
             // The words black, their readings red, chords blue, to tell them apart where they touch.
             MaterialTheme(colorScheme = lightColorScheme(onSurface = Color.Black, onSurfaceVariant = Color.Red, primary = Color.Blue)) {
-                CompositionLocalProvider(LocalDensity provides Density(1f)) { Box(Modifier.width(width.dp)) { content() } }
+                CompositionLocalProvider(LocalDensity provides Density(1f), LocalLayoutDirection provides direction) { Box(Modifier.width(width.dp)) { content() } }
             }
         }
         return shot()
@@ -76,11 +80,11 @@ class ReadingsDrawnTest {
         }
     }
 
-    /** The bands of rows with [kind] drawn, top to bottom. */
-    private fun Bitmap.bands(kind: Ink): List<IntRange> {
+    /** The bands of rows with [kind] drawn, top to bottom, those up to [gap] px apart taken as one. */
+    private fun Bitmap.bands(kind: Ink, gap: Int = 1): List<IntRange> {
         val rows = (0 until height).filter { y -> (0 until width).any { x -> inked(x, y, kind) } }
         return rows.fold(mutableListOf()) { bands, y ->
-            if (bands.isNotEmpty() && y == bands.last().last + 1) bands[bands.lastIndex] = bands.last().first..y else bands.add(y..y)
+            if (bands.isNotEmpty() && y - bands.last().last <= gap) bands[bands.lastIndex] = bands.last().first..y else bands.add(y..y)
             bands
         }
     }
@@ -257,4 +261,106 @@ class ReadingsDrawnTest {
         assertTrue("made smaller: ${small.first()}, as big ${full.first()}", small.first().count() < full.first().count())
         assertTrue("its ink ends ${small.first().last}, a full one's ${full.first().last}", abs(small.first().last - full.first().last) <= 2)
     }
+
+    /**
+     * A practice card's words, as `SideWords` draws them, at 36 sp: rows twice as tall as the letters, so the dots under one row of
+     * Arabic stay clear of the next row's reading.
+     */
+    private val card = TextStyle(fontSize = 36.sp, lineHeight = 72.sp, fontWeight = FontWeight.Bold)
+
+    /**
+     * A card of [text] with its [reading] on, as `PracticeScreen` makes its parts: a Hebrew or Arabic line is one piece, read in Latin
+     * letters, laid out right to left. Drawn [width] px wide in an app laid out in [direction].
+     */
+    private fun cardShot(text: String, reading: String, width: Int, direction: LayoutDirection = LayoutDirection.Ltr): Bitmap {
+        val parts = Readings.rubyOf(text, reading)
+        assertEquals(listOf(Ruby(text, reading)), parts)
+        return shot(width, direction) { RubyLine(parts, card, CardSide().readingScale) }
+    }
+
+    /** The readings drawn on the card, as `RubyLine` tells tests, row by row. */
+    private fun drawnOnTheCard(): List<String> =
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(ReadingsDrawn)).fetchSemanticsNodes().single().config[ReadingsDrawn].map { it.label.layoutInput.text.text }
+
+    /**
+     * On each of [rows] rows, the reading's ink is centred over the words' ink of the row under it, 3 px either way, and is inside the
+     * line. The words of a row are what's drawn between its reading and the next row's.
+     */
+    private fun assertEachRowsReadingOverItsWords(image: Bitmap, rows: Int) {
+        val readings = image.bands(Ink.READINGS, gap = 6)
+        assertEquals("the bands of readings: $readings", rows, readings.size)
+        readings.forEachIndexed { row, band ->
+            val reading = image.runs(band, Ink.READINGS, gap = 30).single()
+            val under = band.last + 1 until (readings.getOrNull(row + 1)?.first ?: image.height)
+            val words = image.runs(under, Ink.WORDS, gap = 30).let { it.first().first..it.last().last }
+            assertTrue("row $row: the reading's ink $reading is centred ${reading.middle()}, the words' $words ${words.middle()}", abs(reading.middle() - words.middle()) <= 3f)
+            assertTrue("row $row: the reading's ink $reading, in ${image.width} px", reading.first > 0 && reading.last < image.width - 1)
+        }
+    }
+
+    @Test
+    fun aHebrewCardsReadingIsDrawnOverItsLine() {
+        assertEachRowsReadingOverItsWords(cardShot("שלום עולם", "shalom olam", 300), rows = 1)
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun aHebrewCardsReadingIsDrawnOverItsLineOnAndroid14() {
+        assertEachRowsReadingOverItsWords(cardShot("שלום עולם", "shalom olam", 300), rows = 1)
+    }
+
+    @Test
+    fun anArabicCardsReadingIsDrawnOverItsLine() {
+        assertEachRowsReadingOverItsWords(cardShot("حبيبي يا نور العين", "habibi ya nour el ain", 300), rows = 1)
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun anArabicCardsReadingIsDrawnOverItsLineOnAndroid14() {
+        assertEachRowsReadingOverItsWords(cardShot("حبيبي يا نور العين", "habibi ya nour el ain", 300), rows = 1)
+    }
+
+    /** A Hebrew card on two rows: its reading broken between its words, each part over the row it reads. */
+    private fun hebrewOnTwoRows(direction: LayoutDirection = LayoutDirection.Ltr) {
+        assertEachRowsReadingOverItsWords(cardShot("אני אוהב אותך מאוד", "ani ohev otach meod", 260, direction), rows = 2)
+        assertEquals(listOf("ani ohev otach", "meod"), drawnOnTheCard())
+    }
+
+    /** An Arabic card on two rows, as [hebrewOnTwoRows]. Android doesn't space Arabic's joined letters out, so its piece is never widened. */
+    private fun arabicOnTwoRows(direction: LayoutDirection = LayoutDirection.Ltr) {
+        assertEachRowsReadingOverItsWords(cardShot("حبيبي يا نور العين", "habibi ya nour el ain", 240, direction), rows = 2)
+        assertEquals("habibi ya nour el ain", drawnOnTheCard().joinToString(" "))
+    }
+
+    @Test
+    fun aHebrewCardsReadingBrokenOverTwoRowsIsOverEachRow() = hebrewOnTwoRows()
+
+    @Test
+    @Config(sdk = [34])
+    fun aHebrewCardsReadingBrokenOverTwoRowsIsOverEachRowOnAndroid14() = hebrewOnTwoRows()
+
+    @Test
+    fun anArabicCardsReadingBrokenOverTwoRowsIsOverEachRow() = arabicOnTwoRows()
+
+    @Test
+    @Config(sdk = [34])
+    fun anArabicCardsReadingBrokenOverTwoRowsIsOverEachRowOnAndroid14() = arabicOnTwoRows()
+
+    @Test
+    fun aHebrewCardStartingWithAWordInLatinLettersHasItsReadingOverItsLine() {
+        // "Baby" is laid out left to right, at the line's left, and the Hebrew after it right to left: the row's last letter is in its middle.
+        assertEachRowsReadingOverItsWords(cardShot("Baby אני אוהב", "baby ani ohev", 300), rows = 1)
+    }
+
+    @Test
+    fun inAnAppLaidOutRightToLeftAHebrewCardsReadingIsDrawnOverItsLine() {
+        // The words go to the line's right edge.
+        assertEachRowsReadingOverItsWords(cardShot("שלום עולם", "shalom olam", 300, LayoutDirection.Rtl), rows = 1)
+    }
+
+    @Test
+    fun inAnAppLaidOutRightToLeftAHebrewCardsReadingBrokenOverTwoRowsIsOverEachRow() = hebrewOnTwoRows(LayoutDirection.Rtl)
+
+    @Test
+    fun inAnAppLaidOutRightToLeftAnArabicCardsReadingBrokenOverTwoRowsIsOverEachRow() = arabicOnTwoRows(LayoutDirection.Rtl)
 }
