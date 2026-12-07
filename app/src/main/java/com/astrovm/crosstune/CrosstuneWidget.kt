@@ -6,7 +6,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import com.astrovm.crosstune.ui.theme.withAccent
@@ -126,7 +125,7 @@ class CrosstuneWidget : GlanceAppWidget() {
         /** Every Crosstune widget, drawn again, e.g. with a song added to Recent or in another color. */
         suspend fun updateAllWidgets(context: Context) {
             // One drawing already reads it all again; one that isn't starts with it.
-            redraws.update { it + 1 }
+            redraws.value = Any()
             CrosstuneWidget().updateAll(context)
             RecognizeWidget().updateAll(context)
             LyricsWidget().updateAll(context)
@@ -153,8 +152,8 @@ class CrosstuneWidget : GlanceAppWidget() {
     }
 }
 
-/** How many times [CrosstuneWidget.updateAllWidgets] has run, so the widgets drawing read and draw it all again, see [provideRedrawn]. */
-private val redraws = MutableStateFlow(0)
+/** Made new each time [CrosstuneWidget.updateAllWidgets] runs, so the widgets drawing read and draw it all again, see [provideRedrawn]. */
+private val redraws = MutableStateFlow(Any())
 
 /**
  * [content], in the color picked in Crosstune, with what [read] gives, read again and drawn over from the start each time
