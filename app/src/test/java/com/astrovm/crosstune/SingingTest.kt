@@ -743,14 +743,11 @@ class SingingTest {
         assertFalse(singing.missing)
     }
 
+    // A late success after leaving the words, or changing songs, clears nothing that's there and hears nothing more
+    // than main would: the words are closed, or the next song hasn't missed the model. Only a late failure could show.
     @Test
-    fun leavingLyricsWinsOverALateSpeechModelFailure() = leavingLyricsBeforeTheSpeechModelFinishes(succeeded = false)
-
-    @Test
-    fun leavingLyricsWinsOverALateSpeechModelSuccess() = leavingLyricsBeforeTheSpeechModelFinishes(succeeded = true)
-
-    private fun leavingLyricsBeforeTheSpeechModelFinishes(succeeded: Boolean) = withPendingSpeechModelDownload { download ->
-        assertLateDownloadLeavesTheScreenAlone(download, succeeded, leaveLyricsForSpeechModelDownload())
+    fun leavingLyricsWinsOverALateSpeechModelFailure() = withPendingSpeechModelDownload { download ->
+        assertLateDownloadLeavesTheScreenAlone(download, false, leaveLyricsForSpeechModelDownload())
         assertNull(model().uiState.lyricsFor)
     }
 
@@ -762,15 +759,33 @@ class SingingTest {
     }
 
     @Test
-    fun changingSongsWinsOverALateSpeechModelFailure() = changingSongsBeforeTheSpeechModelFinishes(succeeded = false)
+    fun changingSongsWinsOverALateSpeechModelFailure() = withPendingSpeechModelDownload { download ->
+        val next = changeSongWhileTheSpeechModelDownloads()
+        assertLateDownloadLeavesTheScreenAlone(download, false, composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button)))
+        assertEquals(next, model().uiState.lyricsFor)
+    }
 
     @Test
-    fun changingSongsWinsOverALateSpeechModelSuccess() = changingSongsBeforeTheSpeechModelFinishes(succeeded = true)
-
-    private fun changingSongsBeforeTheSpeechModelFinishes(succeeded: Boolean) = withPendingSpeechModelDownload { download ->
-        val next = changeSongWhileTheSpeechModelDownloads()
-        assertLateDownloadLeavesTheScreenAlone(download, succeeded, composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button)))
+    fun notNowWinsOverALateSpeechModelSuccessForTheNextSong() = withPendingSpeechModelDownload { download ->
+        composeRule.onNodeWithContentDescription(app.getString(R.string.singing_model_close)).performClick()
+        // The next song misses the model too, but it was turned down, so it waits for no download.
+        val next = hearTheNextSongBeforeTheSpeechModelFinishes(download)
+        assertLateDownloadLeavesTheScreenAlone(download, true, composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button)))
         assertEquals(next, model().uiState.lyricsFor)
+    }
+
+    @Test
+    fun notNowWinsOverALateSpeechModelSuccessForTheWordsOpenedAgain() = withPendingSpeechModelDownload { download ->
+        composeRule.onNodeWithContentDescription(app.getString(R.string.singing_model_close)).performClick()
+        leaveLyricsForSpeechModelDownload().performClick()
+        waitUntil { model().uiState.lyricLines.size == lines.size }
+        val heard = singing.hears
+        plays()
+        waitUntil { singing.hears > heard }
+        composeRule.waitForIdle()
+        assertNull(model().uiState.singingModel)
+        assertLateDownloadLeavesTheScreenAlone(download, true, composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button)))
+        assertTrue(model().uiState.lyricsFor != null)
     }
 
     private fun changeSongWhileTheSpeechModelDownloads(): MusicMetadata {
