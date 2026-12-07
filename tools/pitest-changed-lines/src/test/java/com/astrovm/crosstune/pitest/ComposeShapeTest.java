@@ -71,6 +71,12 @@ public class ComposeShapeTest {
     }
 
     @Test
+    public void withNoLocalNamesAMaskCantBeTold() {
+        // With no local variable table, $changed has no name either, so an unnamed int is no sign of $default.
+        assertNull(at(checked("(" + COMPOSER + "II)V", "", 1, 14), Opcodes.IAND));
+    }
+
+    @Test
     public void anIntInAMethodWithNoComposerIsTheApps() {
         assertNull(at(checked("(Ljava/lang/String;II)V", "", 2, 2), Opcodes.IAND));
     }

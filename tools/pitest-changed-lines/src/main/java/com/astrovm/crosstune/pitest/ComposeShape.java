@@ -203,7 +203,9 @@ final class ComposeShape {
         private void load(VarInsnNode load) {
             String name = nameAt(load.var, method.instructions.indexOf(load));
             Matcher mask = MASK.matcher(name);
-            boolean unnamed = name.isEmpty() && composer >= 0 && load.var > composer && load.var < arguments;
+            // Without local names, $changed has none either, so an unnamed int tells nothing.
+            boolean named = method.localVariables != null && !method.localVariables.isEmpty();
+            boolean unnamed = named && name.isEmpty() && composer >= 0 && load.var > composer && load.var < arguments;
             if (mask.matches() || unnamed) {
                 found = true;
                 boolean own = unnamed || mask.group(1).length() == 1 && mask.group(4) == null;
