@@ -77,7 +77,7 @@ internal class NarrowText(val text: String) {
     }
 
     private companion object {
-        val READER = ThreadLocal<Reader>()
+        @JvmField val READER = ThreadLocal<Reader>()
 
         /** U+0300, the first combining mark: no character before it joins the one before it. */
         const val FIRST_JOINING_AFTER = '\u0300'
