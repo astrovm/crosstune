@@ -38,6 +38,7 @@ class WidgetCoverChecksTest {
 
     /** What ships, before a test stands in for it. */
     private val shippedFactory = CrosstuneWidget.clientFactory
+    private val shippedRedraw = CrosstuneWidget.redrawWidgets
 
     private fun png(color: Int): ByteArray = ByteArrayOutputStream().also {
         Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }.compress(Bitmap.CompressFormat.PNG, 100, it)
@@ -61,7 +62,7 @@ class WidgetCoverChecksTest {
     @After
     fun backToWhatShips() {
         CrosstuneWidget.clientFactory = shippedFactory
-        CrosstuneWidget.redrawWidgets = { CrosstuneWidget.updateAllWidgets(it) }
+        CrosstuneWidget.redrawWidgets = shippedRedraw
     }
 
     private fun shown() = checkNotNull(runBlocking { CrosstuneWidget.widgetSongs(app) }.single().cover) { "Expected a cover" }.getPixel(0, 0)
@@ -98,5 +99,12 @@ class WidgetCoverChecksTest {
         assertNotNull(client)
         assertSame(client, shippedFactory())
         assertSame(client, CrosstuneWidget.shippedClient)
+    }
+
+    @Test
+    fun aCoverThatChangedDrawsEveryWidgetAgain() = runBlocking {
+        val before = CrosstuneWidget.coverChanges.value
+        shippedRedraw(app)
+        assertEquals(before + 1, CrosstuneWidget.coverChanges.value)
     }
 }
