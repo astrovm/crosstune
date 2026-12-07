@@ -3674,9 +3674,9 @@ class ListeningTest {
         click(string(R.string.lyrics_study))
         waitForText(string(R.string.practice_song))
         val asked = fake.requestedUrls.size
-        // A remix by the band and another act, heard far from where the song shown is: not the same recording, but the
-        // same song, still playing.
-        hearing.song("Smalltown Boy (feat. Perfume Genius)", 81.0, artist = "Bronski Beat & The Knocks", lengthMs = 274_921)
+        // A remix by the band, heard far from where the song shown is: not the same recording, but the same song, still
+        // playing.
+        hearing.song("Smalltown Boy (Arnaud Rebotini Remix)", 81.0, artist = "Bronski Beat", lengthMs = 336_224)
         waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
         assertTrue(keptWordsOf("Smalltown Boy", asked))
         // A remix credited to its singer alone, by name not the band's: its title says it's a version.
@@ -3691,6 +3691,21 @@ class ListeningTest {
         assertTrue(lit("Smalltown Boy two"))
         assertTrue("The Study menu closed", shown(string(R.string.practice_song)))
         assertEquals("Smalltown Boy", HistoryStore(prefs()).load().first().metadata.title)
+    }
+
+    @Test
+    fun anotherReleaseHeardRightWhereTheSongShownIsStillKeepsItInTime() {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 41.0)
+        // Twice, 6 seconds on from where it was: the same recording on another release, so the song shown moves there.
+        hearing.song("Smalltown Boy (Live at Home)", 47.0, artist = "Bronski Beat", lengthMs = 302_413)
+        hearing.song("Smalltown Boy (Live at Home)", 47.0, artist = "Bronski Beat", lengthMs = 302_413)
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 6 }
+        composeRule.waitForIdle()
+        val state = controllerModel().uiState
+        assertEquals("Smalltown Boy", state.lyricsFor?.title)
+        val at = checkNotNull(state.following) { "Expected the words to follow the song" }.clock.positionAt(SystemClock.elapsedRealtime())
+        assertTrue("The song shown is $at ms in", at >= 47_000)
     }
 
     @Test
