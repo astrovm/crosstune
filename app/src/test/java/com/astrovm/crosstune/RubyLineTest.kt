@@ -434,6 +434,19 @@ class RubyLineTest {
     }
 
     @Test
+    fun aPieceReadInLatinLettersAfterAnotherGivesEachOfItsRowsItsShare() {
+        // 하나, then 가나다라마바 read "ga na da ra ma ba", two syllables a row: 하나 on the first row, the piece on the next three.
+        val card = TextStyle(fontSize = 36.sp, lineHeight = 44.sp)
+        val cardOver = readingStyle(card, CardSide().readingScale)
+        val parts = listOf(Ruby("하나 "), Ruby("가나다라마바", "ga na da ra ma ba"))
+        val text = rubyText(parts, measurer.spacing(card, cardOver, Density(1f)))
+        val words = (60..200).asSequence().map { measurer.measure(text, card, constraints = Constraints(maxWidth = it)) }
+            .first { laid -> (0..3).map(laid::getLineEnd) == listOf(3, 5, 7, 9) }
+        // A third of the piece on each row: a third of the reading's letters, to the nearest word end, the rest after it on the next.
+        assertEquals(listOf("ga na" to 1, "da ra" to 2, "ma ba" to 3), readingPlaces(parts, words, cardOver, measurer).map { it.reading to it.row })
+    }
+
+    @Test
     fun aKoreanCardsReadingBrokenOverTwoRowsBreaksBetweenItsWords() {
         // As PracticeScreen makes a Korean card's parts: the whole line one piece, read in Latin letters, on two rows in 220 px.
         val card = TextStyle(fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold)
