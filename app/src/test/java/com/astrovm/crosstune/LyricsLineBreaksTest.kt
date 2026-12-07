@@ -834,6 +834,7 @@ class LyricsLineBreaksTest {
         // A long mark sung long, or a trailing ellipsis, keeps only its first with the letter before it, and the ellipsis its first two, as it's
         // written in pairs; the rest may start a row, so a long run wraps rather than making the line smaller.
         assertPieces(listOf("けー", "ー", "ー", "ー"), "けーーーー")
+        assertPieces(listOf("ー", "ー", "ー"), "ーーー")
         assertPieces(listOf("夜", "に……", "…", "…"), "夜に…………")
         assertEquals(listOf(listOf(Ruby("夜", "よる"), Ruby("ー")), listOf(Ruby("ー")), listOf(Ruby("ー"))), studyItemsOf(listOf(Ruby("夜", "よる"), Ruby("ーーー"))))
     }
