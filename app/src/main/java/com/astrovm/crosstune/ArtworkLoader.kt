@@ -123,12 +123,13 @@ internal class ArtworkLoader(
     /**
      * The client that asks about an old cover over [network], and only it: its own connections, opened on that network,
      * so an ask that began on Wi-Fi can't carry on over mobile data when the phone moves, a redirect included: the
-     * connection fails instead. (Looking up the host, a few bytes, goes where the system sends it.)
+     * connection fails instead. The host is looked up on that network too, so nothing of the ask leaves any other.
      * It gives up where one that retries would try again.
      */
     @VisibleForTesting
     internal fun checkClient(network: Network): OkHttpClient = client.newBuilder()
         .socketFactory(network.socketFactory)
+        .dns { host -> network.getAllByName(host).toList() }
         .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
         .retryOnConnectionFailure(false)
         .build()
