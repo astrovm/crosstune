@@ -23,6 +23,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isNotFocusable
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasText
@@ -1254,6 +1255,47 @@ class TvPlayTest {
         assertTrue(shown("Demo one"))
         info.assertIsFocused()
         assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+    }
+
+    /** The sheet in the cover has a label for TalkBack to read and an action to put it away, which nothing else on the screen has. */
+    private fun closeSheet() = hasContentDescription(string(R.string.close_sheet))
+
+    @Test
+    fun onAPhoneTheSheetOverTheCoverCanBePutAwayFromItsCloseLabel() {
+        playInFront()
+        waitUntil { shadowOf(app).peekNextStartedService() != null }
+        val started = shadowOf(app).nextStartedService
+        checkNotNull(controller) { "Expected controller to be non-null" }.pause().stop()
+        Robolectric.buildService(FloatingLyricsService::class.java, started).create().startCommand(0, 1)
+        composeRule.waitForIdle()
+        playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        waitUntil { shown("Demo one") }
+        assertTrue(composeRule.onAllNodes(closeSheet()).fetchSemanticsNodes().isEmpty())
+
+        click(string(R.string.lyrics_about_song))
+        waitUntil { composeRule.onAllNodes(closeSheet()).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNode(closeSheet()).performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil { composeRule.onAllNodes(closeSheet()).fetchSemanticsNodes().isEmpty() }
+        assertTrue(shown("Demo one"))
+    }
+
+    @Test
+    fun onATvTheSheetOverTheCoverCanBePutAwayFromItsCloseLabelWithoutTheRemoteStoppingOnIt() {
+        launch()
+        playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+        val info = composeRule.onNode(hasContentDescription(string(R.string.lyrics_about_song)))
+        // The remote's, as a TV is: Robolectric starts as a touch screen, where rows take no focus.
+        composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
+        info.requestFocus()
+        info.performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil { composeRule.onAllNodes(closeSheet()).fetchSemanticsNodes().isNotEmpty() }
+        // The remote has Back for it, so the label is for TalkBack alone.
+        composeRule.onNode(closeSheet()).assert(isNotFocusable())
+        composeRule.onNode(closeSheet()).performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil { composeRule.onAllNodes(closeSheet()).fetchSemanticsNodes().isEmpty() }
+        assertTrue(shown("Demo one"))
     }
 
     private companion object {

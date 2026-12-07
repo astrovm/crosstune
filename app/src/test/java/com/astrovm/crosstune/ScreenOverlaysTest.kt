@@ -16,7 +16,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isNotFocusable
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -128,6 +132,27 @@ class ScreenOverlaysTest {
         assertEquals(1, dismissed)
         compose.onRoot().performTouchInput { click(Offset(2f, 2f)) }
         assertEquals(2, dismissed)
+    }
+
+    @Test
+    fun aSheetInsideTheScreenHasACloseLabelAndActionForTalkBackThatTheRemoteDoesNotStopOn() {
+        screen(inside = true) {
+            ScreenSheet({ dismissed++ }) { Text("Sheet words") }
+        }
+        val close = compose.onNode(hasContentDescription("Close sheet"))
+        close.assert(isNotFocusable())
+        // TalkBack is told the click was handled.
+        assertEquals(true, close.fetchSemanticsNode().config[SemanticsActions.OnClick].action?.invoke())
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun anAlertInsideTheScreenHasNoCloseSheetLabelOnItsScrim() {
+        screen(inside = true) {
+            ScreenAlert({ dismissed++ }, { Button(onClick = {}) { Text("Ok") } }, text = { Text("Words") })
+        }
+        compose.onNodeWithText("Words").assertExists()
+        compose.onAllNodes(hasContentDescription("Close sheet")).assertCountEquals(0)
     }
 
     @Test
