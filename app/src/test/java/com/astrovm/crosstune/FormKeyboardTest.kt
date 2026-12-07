@@ -246,6 +246,9 @@ class FormKeyboardTest {
         // What's wrong shows whole, at the page's top, and Save as much as fits under it.
         assertTrue("the error at $error, under the app bar or the keyboard", error().over(204.dp))
         assertEquals("the error's top at the page's", page().top.value, error.top.value, 1f)
+        val save = button(R.string.save_button).getUnclippedBoundsInRoot()
+        assertEquals("Save's top, right under the error at $error", error.bottom.value, save.top.value, 1f)
+        assertTrue("Save at $save, none of it shown", save.top < keyboardTop(204.dp))
     }
 
     @Test

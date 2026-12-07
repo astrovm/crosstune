@@ -187,7 +187,10 @@ internal class FormInView {
      * - the field, its error and the buttons;
      * - the error and the buttons, under as much of the field as fits;
      * - the error at the page's top, and as much of the buttons as fits under it: the main action first,
-     *   as it's on top when they're one over the other.
+     *   as it's on top when they're one over the other;
+     * - with less room than the error's own line, part of the error: Compose moves even that line only
+     *   by its nearer edge, and not at all once it covers what shows, so the rest of the error and the
+     *   buttons stay under the keyboard.
      * Without the error's own, a part bigger than the page that already covers it isn't moved, and an
      * error over the page's top stayed cut off. With no error, typing keeps the field's cursor in sight,
      * as the field itself asks.
