@@ -174,8 +174,9 @@ class ScreenOverlaysTest {
         var language by mutableStateOf(Locale.US)
         compose.setContent {
             val base = LocalContext.current
-            val resources = remember(language) {
-                base.createConfigurationContext(Configuration(base.resources.configuration).apply { setLocale(language) }).resources
+            val configuration = LocalConfiguration.current
+            val resources = remember(language, configuration) {
+                base.createConfigurationContext(Configuration(configuration).apply { setLocale(language) }).resources
             }
             CompositionLocalProvider(LocalConfiguration provides resources.configuration, LocalResources provides resources) {
                 CrosstuneTheme { WithOverlays(true, rememberOverlays { false }) { Box { ScreenSheet({ dismissed++ }) { Text("Sheet words") } } } }
