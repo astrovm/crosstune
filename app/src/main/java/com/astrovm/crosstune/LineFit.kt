@@ -142,6 +142,13 @@ internal class LineFitter(private val fonts: FontFamily.Resolver, private val lo
     /** One like this, for another thread. */
     fun another() = LineFitter(fonts, locales, density, direction)
 
+    /**
+     * How Android lays [AnnotatedString] out in a [TextStyle] in a room in pixels. A test stands in for what Robolectric never draws: hyphens that
+     * break a word that fits, to even rows out, as Android's do.
+     */
+    @VisibleForTesting
+    internal var layOut: (AnnotatedString, TextStyle, Int) -> TextLayoutResult = { text, style, room -> measurer.measure(text, style, constraints = Constraints(maxWidth = room)) }
+
     /** How many texts this has measured, each laid out or sized up once, so a test sees what a fit costs. */
     @VisibleForTesting
     internal var measures = 0
@@ -183,7 +190,7 @@ internal class LineFitter(private val fonts: FontFamily.Resolver, private val lo
     /** [text] laid out in [style] in a [room] in pixels, counted. */
     private fun measured(text: AnnotatedString, style: TextStyle, room: Int = Constraints.Infinity): TextLayoutResult {
         measures++
-        return measurer.measure(text, style, constraints = Constraints(maxWidth = room))
+        return layOut(text, style, room)
     }
 
     // Half its size at the usual font, the smallest it gets, is still read with ease from a phone held close.

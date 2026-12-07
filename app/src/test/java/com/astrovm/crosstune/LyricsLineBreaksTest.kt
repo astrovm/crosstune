@@ -1055,8 +1055,8 @@ class LyricsLineBreaksTest {
     @Test
     fun hyphensBreakNoWordThatFitsARowInTheseTests() {
         // Robolectric loads Android's hyphenation patterns, but a hyphen never breaks a word that fits a row here. So the rule that a line with a word
-        // too wide for any size leaves hyphens off where they'd break such a word (hopelessStyle) is checked with a fake in LineFitTest, as no line
-        // here can show it. Once this fails, check that rule on real lines too.
+        // too wide for any size leaves hyphens off where they'd break such a word is checked with a fake in LineFitTest, and through the fitter with
+        // a layout standing in for Android's hyphens below, as no line here can show it. Once this fails, check that rule on real lines too.
         lateinit var measurer: TextMeasurer
         compose.setContent { CrosstuneTheme { measurer = rememberTextMeasurer() } }
         compose.waitForIdle()
@@ -1073,6 +1073,21 @@ class LyricsLineBreaksTest {
                 assertEquals("$language at $room px", emptyList<Int>(), brokenRuns((0 until laid.lineCount - 1).map { laid.getLineEnd(it) }, lineBreaks(line)))
             }
         }
+    }
+
+    @Test
+    fun aLineWithAWordTooWideForAnySizeHasNoHyphensWhereTheyWouldBreakAWordThatFits() {
+        val fitter = themedFitter()
+        val text = AnnotatedString("Supercalifragilisticexpialidociousness tonight")
+        val style = TextStyle(fontSize = 22.sp, lineHeight = 28.sp)
+        // Only the word too wide for any size breaks, so it may break with a hyphen.
+        val hyphened = fitter.fit(text, style, 300)
+        assertEquals(Hyphens.Auto, hyphened.hyphens)
+        forgetFits()
+        // On a phone, hyphens can break a word that fits, to even the rows out: here they break "tonight" too, as a far narrower row would.
+        val drawn = fitter.layOut
+        fitter.layOut = { line, tried, room -> drawn(line, tried, if (tried.hyphens == Hyphens.Auto) room / 10 else room) }
+        assertEquals(hyphened.copy(hyphens = Hyphens.None), fitter.fit(text, style, 300))
     }
 
     @Test
