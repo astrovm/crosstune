@@ -1641,6 +1641,8 @@ class ListeningTest {
         // Nothing is asked for by the name with the words, by link or YouTube Music's search, and the link found by it
         // isn't opened.
         waitUntil(TIMEOUT_MS) { fake.requestBodies.any { "Technologic" in it } }
+        // And nothing late either: the lookups the tap started have all ended.
+        quietNetwork()
         val asked = fake.requestedUrls + fake.requestBodies
         assertTrue(asked.toString(), asked.none { "Recommended" in it || "%E2%80%A2" in it || "•" in it })
         assertTrue(model.uiState.destinationUrls.values.none { "wrongsong00" in it.url })
