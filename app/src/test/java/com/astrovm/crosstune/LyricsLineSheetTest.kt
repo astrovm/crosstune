@@ -203,24 +203,26 @@ class LyricsLineSheetTest {
         // As one Text of the line shows them: the Japanese left to right, and the Arabic run in it right to left, each word whole.
         assertEquals(listOf("の", "تحت", "المسافرون", "空"), listOf("の", "تحت", "المسافرون", "空").sortedBy(::left))
         assertTrue(left("夜") < left("の"))
-        // The space after a word is beside it, not in its piece, so the word's link starts where its piece does.
-        compose.onNode(hasText("المسافرون") and hasAnyAncestor(study)).assertExists()
+        // The space after a word is in its piece, after its letters, and not part of its link.
+        val word = compose.onNode(hasText("المسافرون ") and hasAnyAncestor(study))
+        compose.waitUntil(5_000) { word.fetchSemanticsNode().config[SemanticsProperties.Text].first().getLinkAnnotations(0, 10).isNotEmpty() }
+        assertEquals(listOf(0 until 9), word.fetchSemanticsNode().config[SemanticsProperties.Text].first().getLinkAnnotations(0, 10).map { it.start until it.end })
     }
 
     @Test
     fun aPersianWordWithANonJoinerInItIsOnePiece() {
         openMixed("夜の می\u200Cخواهم 空")
-        compose.onNode(hasText("می\u200Cخواهم") and hasAnyAncestor(study)).assertExists()
+        compose.onNode(hasText("می\u200Cخواهم ") and hasAnyAncestor(study)).assertExists()
     }
 
     @Test
     fun aQuestionMarkAfterAnArabicWordIsKeptWithItButIsNotPartOfItsLink() {
         openMixed("夜の المسافرون تحت؟ 空")
-        val asked = compose.onNode(hasText("تحت؟") and hasAnyAncestor(study))
+        val asked = compose.onNode(hasText("تحت؟ ") and hasAnyAncestor(study))
         compose.waitUntil(5_000) { asked.fetchSemanticsNode().config[SemanticsProperties.Text].first().getLinkAnnotations(0, 4).isNotEmpty() }
         assertEquals(listOf(0 until 3), asked.fetchSemanticsNode().config[SemanticsProperties.Text].first().getLinkAnnotations(0, 4).map { it.start until it.end })
         // A word that ends where a piece starts has no link of no letters in it.
-        val after = compose.onNode(hasText("の") and hasAnyAncestor(study)).fetchSemanticsNode().config[SemanticsProperties.Text].first()
+        val after = compose.onNode(hasText("の ") and hasAnyAncestor(study)).fetchSemanticsNode().config[SemanticsProperties.Text].first()
         assertTrue(after.getLinkAnnotations(0, after.length).all { it.start < it.end })
     }
 
@@ -228,7 +230,7 @@ class LyricsLineSheetTest {
     fun aRunOfArabicThatWrapsStartsOnTheFirstRowAndReadsRightToLeftOnEach() {
         val run = listOf("سماء", "بحر", "نهر", "جبل", "شجرة", "قمر", "نجم", "ريح", "مطر", "ثلج", "رمل", "صخر", "غيم", "ورق")
         openMixed("夜の ${run.joinToString(" ")} 空")
-        val tops = run.map { compose.onNode(hasText(it) and hasAnyAncestor(study)).fetchSemanticsNode().boundsInRoot.top }
+        val tops = run.map { compose.onNode(hasText("$it ") and hasAnyAncestor(study)).fetchSemanticsNode().boundsInRoot.top }
         // It wraps, and the first word is on the first row, the last on the last.
         assertTrue(tops.first() < tops.last())
         assertEquals(tops, tops.sorted())
@@ -350,7 +352,7 @@ class LyricsLineSheetTest {
         var at = infos.keys.single { id -> id !in next.values }
         return buildList {
             while (at in infos) {
-                add(infos.getValue(at).text.toString())
+                add(infos.getValue(at).text.trim().toString())
                 at = next.getValue(at)
             }
         }

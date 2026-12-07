@@ -2785,8 +2785,10 @@ private fun TappableRubyLine(parts: List<Ruby>, words: List<Word>, picked: Word?
         val units = parts.flatMap { part -> if (part.reading == null) wordsWhole(WORDS.matchesIn(part.text).map { it.value }.toList()).map(::Ruby) else listOf(part) }
         bidiLine(units, rightToLeftApp)
     }
+    val measurer = rememberTextMeasurer()
+    val space = remember(measurer, style) { measurer.measure(" ", style).multiParagraph.maxIntrinsicWidth.roundToInt() }
     // Arabic or Hebrew words in the line read right to left, as they would in one Text of it.
-    BidiRows(line, Modifier.testTag(STUDY_LINE_TAG)) { piece ->
+    BidiRows(line, space, Modifier.testTag(STUDY_LINE_TAG)) { piece ->
         val end = piece.start + piece.text.length
         // Each word the piece has letters of a link over just those, so a comma or question mark after a word isn't part of it.
         val shown = buildAnnotatedString {

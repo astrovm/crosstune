@@ -4,21 +4,26 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.offset
 import java.text.Bidi
 
 /**
  * A piece of a line drawn on its own: its [text], from [start] in the line, with the [reading] over it, if any. Its letters are all
- * at one bidi [level], so a Text of it in [direction] draws it as a Text of the whole line would. It's part of the [unit] no row ends inside.
+ * at one bidi [level], so a Text of it in [direction] draws it as a Text of the whole line would; the spaces it ends with are at
+ * [spaceLevel], which can put them away from its letters. It's part of the [unit] no row ends inside.
  */
-internal data class BidiPiece(val text: String, val reading: String?, val start: Int, val level: Int, val unit: Int) {
+internal data class BidiPiece(val text: String, val reading: String?, val start: Int, val level: Int, val unit: Int, val spaceLevel: Int) {
     val direction: TextDirection get() = if (level % 2 == 1) TextDirection.Rtl else TextDirection.Ltr
+
+    /** How many spaces it ends with. */
+    val spaces: Int get() = text.length - text.trimEnd().length
 }
 
 /** A line's [pieces], and the [base] level of the line: 0 when it reads left to right, 1 when right to left. */
@@ -26,9 +31,9 @@ internal data class BidiLine(val pieces: List<BidiPiece>, val base: Int)
 
 /**
  * [units] of a line, cut where their letters change bidi level, as the Unicode bidi algorithm reads the whole line: a word in Arabic
- * or Hebrew is right to left, and a number in it left to right. The spaces ending a unit are a piece of their own, so a row that ends
- * with them can put them at the line's level, as a Text does. A unit with a reading over it stays whole. The line reads the way its
- * first letter that has a way does, as a Text of it would, or the app's way when none has.
+ * or Hebrew is right to left, and a number in it left to right. The spaces ending a unit stay with its last piece, at their own level,
+ * which a row lays out apart from its letters (see [visualOrder]). A unit with a reading over it stays whole. The line reads the way
+ * its first letter that has a way does, as a Text of it would, or the app's way when none has.
  */
 internal fun bidiLine(units: List<Ruby>, rightToLeftApp: Boolean): BidiLine {
     val line = units.joinToString("") { it.text }
@@ -37,10 +42,10 @@ internal fun bidiLine(units: List<Ruby>, rightToLeftApp: Boolean): BidiLine {
     var start = 0
     units.forEachIndexed { unit, part ->
         val end = start + part.text.length
-        val spaces = start + part.text.trimEnd().length
-        val cuts = if (part.reading != null) emptyList() else (start + 1 until end).filter { it == spaces || bidi.getLevelAt(it) != bidi.getLevelAt(it - 1) }
+        val letters = start + part.text.trimEnd().length
+        val cuts = if (part.reading != null) emptyList() else (start + 1 until letters).filter { bidi.getLevelAt(it) != bidi.getLevelAt(it - 1) }
         (listOf(start) + cuts).zip(cuts + end).forEach { (from, to) ->
-            pieces += BidiPiece(line.substring(from, to), part.reading, from, bidi.getLevelAt(from), unit)
+            pieces += BidiPiece(line.substring(from, to), part.reading, from, bidi.getLevelAt(from), unit, bidi.getLevelAt(to - 1))
         }
         start = end
     }
@@ -107,14 +112,15 @@ private val RIGHT_TO_LEFT = setOf(Character.DIRECTIONALITY_RIGHT_TO_LEFT, Charac
 private val JOINED_AFTER = RIGHT_TO_LEFT + Character.DIRECTIONALITY_NONSPACING_MARK
 
 /**
- * The pieces each row holds, by their index: [units] of [widths] side by side, in the line's order, each onto the next row
- * whole when it doesn't fit [room] beside the ones before, and a piece at a time when it's wider than a row. Spaces, the pieces
- * that are [blank], take no room at a row's end: they hang past it, as a Text's do, and never start a row.
+ * The pieces each row holds, by their index: [units] of pieces side by side, in the line's order, each onto the next row whole
+ * when it doesn't fit [room] beside the ones before, and a piece at a time when it's wider than a row. A piece is as wide as its
+ * letters, [inks], and the spaces it ends with, [hangs]. The spaces ending a unit take no room at a row's end: they hang past it,
+ * as a Text's do, and a unit of spaces alone never starts a row.
  */
-internal fun bidiRows(units: List<Int>, widths: List<Int>, blank: List<Boolean>, room: Int): List<List<Int>> {
+internal fun bidiRows(units: List<Int>, inks: List<Int>, hangs: List<Int>, room: Int): List<List<Int>> {
     val rows = mutableListOf<MutableList<Int>>()
     var used = 0
-    fun inked(unit: List<Int>) = unit.filterNot { blank[it] }.sumOf { widths[it] }
+    fun inked(unit: List<Int>) = unit.sumOf { inks[it] + hangs[it] } - hangs[unit.last()]
     // A unit wider than a row flows a piece at a time instead, as a Text breaks a word too long for its line.
     val whole = units.indices.groupBy { units[it] }.values.flatMap { unit -> if (inked(unit) > room) unit.map(::listOf) else listOf(unit) }
     whole.forEach { unit ->
@@ -124,33 +130,43 @@ internal fun bidiRows(units: List<Int>, widths: List<Int>, blank: List<Boolean>,
             used = 0
         }
         rows.last() += unit
-        used += unit.sumOf { widths[it] }
+        used += ink + hangs[unit.last()]
     }
     return rows
 }
 
+/** The letters of a [piece], or the [spaces] it ends with, as a row lays them out. */
+internal data class Slot(val piece: Int, val spaces: Boolean)
+
 /**
- * The pieces of a [row] from left to right, as the bidi algorithm orders a row of a line: each run at a higher level turned
- * around. Spaces at the row's end are at the line's own level, so the row's last word stays beside the one before it.
+ * The letters and spaces of the pieces of a [row] from left to right, as the bidi algorithm orders a row of a line: each run at a
+ * higher level turned around. Spaces at the row's end are at the line's own level, so the row's last word stays beside the one before it.
  */
-internal fun visualOrder(row: List<Int>, line: BidiLine): List<Int> {
-    val levels = ByteArray(row.size) { at ->
-        val piece = line.pieces[row[at]]
-        (if (at == row.lastIndex && piece.text.isBlank()) line.base else piece.level).toByte()
+internal fun visualOrder(row: List<Int>, line: BidiLine): List<Slot> {
+    val slots = row.flatMap { listOf(Slot(it, spaces = false), Slot(it, spaces = true)) }
+    val levels = ByteArray(slots.size) { at ->
+        val (index, spaces) = slots[at]
+        val piece = line.pieces[index]
+        when {
+            !spaces -> piece.level
+            index == row.last() -> line.base
+            else -> piece.spaceLevel
+        }.toByte()
     }
-    val order = row.toTypedArray()
+    val order = slots.toTypedArray()
     Bidi.reorderVisually(levels, 0, order, 0, order.size)
     return order.toList()
 }
 
 /**
  * A [line]'s pieces, drawn by [piece], in rows as one Text of the line would lay them out: each row filled in the line's order, then
- * its pieces put in the order they read, so a run of Arabic or Hebrew words goes right to left in a line of Japanese. A line that
- * reads right to left has its rows on the right, and one that wraps is as wide as it may be, as a Text is. Each piece sits on the row's
- * bottom. Screen readers, and the keyboard's next, go through them in the line's order; spaces have nothing to read.
+ * its pieces put in the order they read, so a run of Arabic or Hebrew words goes right to left in a line of Japanese. A piece's spaces
+ * go where the line puts them, [space] wide each, and a piece is drawn with its spaces after its letters, the way it reads. A line
+ * that reads right to left has its rows on the right, and one that wraps is as wide as it may be, as a Text is. Each piece sits on
+ * the row's bottom. Screen readers, and the keyboard's next, go through them in the line's order; spaces have nothing to read.
  */
 @Composable
-internal fun BidiRows(line: BidiLine, modifier: Modifier, piece: @Composable (BidiPiece) -> Unit) {
+internal fun BidiRows(line: BidiLine, space: Int, modifier: Modifier, piece: @Composable (BidiPiece) -> Unit) {
     Layout(
         content = {
             line.pieces.forEachIndexed { index, one ->
@@ -159,13 +175,18 @@ internal fun BidiRows(line: BidiLine, modifier: Modifier, piece: @Composable (Bi
                     isTraversalGroup = true
                     traversalIndex = index.toFloat()
                 }
-                Box(if (one.text.isBlank()) Modifier.clearAndSetSemantics {} else read) { piece(one) }
+                Box(if (one.text.isBlank()) Modifier.semantics { hideFromAccessibility() } else read) { piece(one) }
             }
         },
         modifier = modifier.semantics { isTraversalGroup = true }
     ) { measurables, constraints ->
-        val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
-        val rows = bidiRows(line.pieces.map { it.unit }, placeables.map { it.width }, line.pieces.map { it.text.isBlank() }, constraints.maxWidth)
+        // A reading is centered over its piece, so its spaces are as much its letters as anything.
+        val spaced = line.pieces.map { one -> if (one.text.isBlank() || one.reading != null) 0 else one.spaces * space }
+        // Each with room for its own spaces past the row, as a Text lets its spaces hang past its width.
+        val placeables = measurables.mapIndexed { at, it -> it.measure(constraints.offset(horizontal = spaced[at]).copy(minWidth = 0, minHeight = 0)) }
+        val hangs = line.pieces.mapIndexed { at, one -> if (one.text.isBlank()) placeables[at].width else spaced[at] }
+        val inks = placeables.mapIndexed { at, placeable -> placeable.width - hangs[at] }
+        val rows = bidiRows(line.pieces.map { it.unit }, inks, hangs, constraints.maxWidth)
         val widths = rows.map { row -> row.sumOf { placeables[it].width } }
         val heights = rows.map { row -> row.map { placeables[it].height }.max() }
         val width = if (rows.size > 1 && constraints.hasBoundedWidth) constraints.maxWidth else constraints.constrainWidth(widths.maxOrNull() ?: 0)
@@ -175,10 +196,15 @@ internal fun BidiRows(line: BidiLine, modifier: Modifier, piece: @Composable (Bi
         var top = 0
         rows.forEachIndexed { at, row ->
             var x = if (line.base == 1) width - widths[at] else 0
-            visualOrder(row, line).forEach {
-                xs[it] = x
-                ys[it] = top + heights[at] - placeables[it].height
-                x += placeables[it].width
+            visualOrder(row, line).forEach { (index, spaces) ->
+                if (spaces) {
+                    x += hangs[index]
+                } else {
+                    // Drawn right to left, its spaces are on the left of its letters.
+                    xs[index] = x - if (line.pieces[index].direction == TextDirection.Rtl) hangs[index] else 0
+                    ys[index] = top + heights[at] - placeables[index].height
+                    x += inks[index]
+                }
             }
             top += heights[at]
         }
