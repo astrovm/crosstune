@@ -4,29 +4,21 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.view.View
 import android.view.WindowManager
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
-import androidx.core.graphics.Insets
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
@@ -54,46 +46,20 @@ class KeyboardRoomTest {
 
     private lateinit var view: View
 
-    /** The keyboard, [tall] pixels over the foot of the window, or gone at 0, under a 24 dp status bar. */
-    private fun keyboardPx(tall: Int) {
-        val bar = with(composeRule.density) { STATUS_BAR.roundToPx() }
-        composeRule.runOnIdle {
-            ViewCompat.dispatchApplyWindowInsets(
-                view,
-                WindowInsetsCompat.Builder()
-                    .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, bar, 0, 0))
-                    .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, tall))
-                    .setVisible(WindowInsetsCompat.Type.ime(), tall > 0)
-                    .build()
-            )
-        }
-        composeRule.waitForIdle()
-    }
+    private val room = KeyboardRoom(composeRule) { view }
 
-    private fun keyboard(tall: Dp) = keyboardPx(with(composeRule.density) { tall.roundToPx() })
+    private fun keyboardPx(tall: Int) = room.keyboardPx(tall)
 
-    private fun windowFoot() = composeRule.onRoot().getUnclippedBoundsInRoot().bottom
+    private fun keyboard(tall: Dp) = room.keyboard(tall)
+
+    private fun windowFoot() = room.windowFoot()
 
     /** Where the page starts, under its top bar, or under the status bar where it has none. */
     private fun pageTop() = composeRule.onNode(hasScrollAction()).getUnclippedBoundsInRoot().top
 
-    /** How tall the field [field] matches is, before the keyboard: shown, it's as tall, not squashed. */
-    private fun heightOf(field: SemanticsMatcher) = composeRule.onNode(field).getUnclippedBoundsInRoot().height
+    private fun heightOf(field: SemanticsMatcher) = room.heightOf(field)
 
-    /**
-     * Whether the field [field] matches shows whole, as tall as [height]: its top under the top of what scrolls
-     * it, the innermost, as the page under its top bar, and its foot over the keyboard, [tall].
-     */
-    private fun shows(field: SemanticsMatcher, tall: Dp, height: Dp): Boolean {
-        val bounds = composeRule.onNode(field).getUnclippedBoundsInRoot()
-        val scrollers = composeRule.onAllNodes(hasScrollAction() and hasAnyDescendant(field))
-        val top = List(scrollers.fetchSemanticsNodes().size) { scrollers[it].getUnclippedBoundsInRoot().top }.max()
-        return bounds.top >= top - 0.5.dp && bounds.bottom <= windowFoot() - tall + 0.5.dp && (bounds.height - height).value in -0.5f..0.5f
-    }
-
-    /** [shows], with what's wrong said. */
-    private fun assertShows(what: String, field: SemanticsMatcher, tall: Dp, height: Dp) =
-        assertTrue("$what at ${composeRule.onNode(field).getUnclippedBoundsInRoot()}, $height tall before, not whole over the keyboard", shows(field, tall, height))
+    private fun assertShows(what: String, field: SemanticsMatcher, tall: Dp, height: Dp) = room.assertShows(what, field, tall, height)
 
     private fun settings(state: UiState, open: String) {
         composeRule.setContent {
@@ -190,30 +156,6 @@ class KeyboardRoomTest {
         assertShows("the reading", last, PRACTICE_KEYBOARD, height)
     }
 
-    /**
-     * Where the room over the keyboard holds the whole dialog. With less, Material's layout gives the room to the
-     * dialog's buttons first, and the field's part, the dialog's text, can shrink to nothing.
-     */
-    @Test
-    @Config(qualifiers = "w960dp-h800dp")
-    fun onATvADialogsFieldShowsOverTheKeyboardWhereTheDialogFits() {
-        composeRule.setContent {
-            view = LocalView.current
-            CrosstuneTheme {
-                WithOverlays(inside = true, rememberOverlays { false }) {
-                    Box(Modifier.fillMaxSize())
-                    SongReportDialog(null, onSend = {}, onDismiss = {})
-                }
-            }
-        }
-        keyboard(0.dp)
-        val comment = hasSetTextAction()
-        composeRule.onNode(comment).requestFocus()
-        val height = heightOf(comment)
-        keyboard(TV_KEYBOARD)
-        assertShows("the comment", comment, TV_KEYBOARD, height)
-    }
-
     @Test
     fun androidLeavesTheKeyboardToTheScreensRatherThanSlidingTheWindowUp() {
         // Left unset, Android picks sliding the window up, over the room the screens already make for the keyboard.
@@ -222,8 +164,6 @@ class KeyboardRoomTest {
     }
 
     private companion object {
-        val STATUS_BAR = 24.dp
-
         /** The status bar and the bar's own 64 dp. */
         val TOP_BAR = 88.dp
 
@@ -232,9 +172,6 @@ class KeyboardRoomTest {
 
         /** Over the foot of the card's options, so they would be under it. */
         val PRACTICE_KEYBOARD = 600.dp
-
-        /** Over the middle of the screen, where a dialog stands, and leaving it room enough. */
-        val TV_KEYBOARD = 400.dp
     }
 }
 

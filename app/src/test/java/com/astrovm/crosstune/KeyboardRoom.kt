@@ -1,0 +1,64 @@
+package com.astrovm.crosstune
+
+import android.view.View
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import org.junit.Assert.assertTrue
+
+/** The status bar the tests of the keyboard's room put over the screen. */
+internal val STATUS_BAR = 24.dp
+
+/**
+ * A keyboard over what [rule] shows in [view], and whether a field shows whole over it: for the tests of the room
+ * the keyboard leaves (Issue #1530).
+ */
+internal class KeyboardRoom(private val rule: ComposeTestRule, private val view: () -> View) {
+
+    /** The keyboard, [tall] pixels over the foot of the window, or gone at 0, under a 24 dp status bar. */
+    fun keyboardPx(tall: Int) {
+        val bar = with(rule.density) { STATUS_BAR.roundToPx() }
+        rule.runOnIdle {
+            ViewCompat.dispatchApplyWindowInsets(
+                view(),
+                WindowInsetsCompat.Builder()
+                    .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, bar, 0, 0))
+                    .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, tall))
+                    .setVisible(WindowInsetsCompat.Type.ime(), tall > 0)
+                    .build()
+            )
+        }
+        rule.waitForIdle()
+    }
+
+    fun keyboard(tall: Dp) = keyboardPx(with(rule.density) { tall.roundToPx() })
+
+    fun windowFoot() = rule.onRoot().getUnclippedBoundsInRoot().bottom
+
+    /** How tall what [field] matches is, before the keyboard: shown, it's as tall, not squashed. */
+    fun heightOf(field: SemanticsMatcher) = rule.onNode(field).getUnclippedBoundsInRoot().height
+
+    /**
+     * Whether what [field] matches shows whole, as tall as [height]: its top under the top of what scrolls it, the
+     * innermost, as the page under its top bar, or the window's where nothing does, and its foot over the keyboard, [tall].
+     */
+    fun shows(field: SemanticsMatcher, tall: Dp, height: Dp): Boolean {
+        val bounds = rule.onNode(field).getUnclippedBoundsInRoot()
+        val scrollers = rule.onAllNodes(hasScrollAction() and hasAnyDescendant(field))
+        val top = List(scrollers.fetchSemanticsNodes().size) { scrollers[it].getUnclippedBoundsInRoot().top }.maxOrNull() ?: 0.dp
+        return bounds.top >= top - 0.5.dp && bounds.bottom <= windowFoot() - tall + 0.5.dp && (bounds.height - height).value in -0.5f..0.5f
+    }
+
+    /** [shows], with what's wrong said. */
+    fun assertShows(what: String, field: SemanticsMatcher, tall: Dp, height: Dp) =
+        assertTrue("$what at ${rule.onNode(field).getUnclippedBoundsInRoot()}, $height tall before, not whole over the keyboard", shows(field, tall, height))
+}
