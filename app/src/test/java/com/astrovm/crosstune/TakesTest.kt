@@ -119,7 +119,10 @@ class TakesTest {
         // A word of a place's or a session's name after "Unplugged" is no take, and the word reads in any script or width.
         for (album in listOf("Album (Live)", "Album (Unplugged)", "Album (2019 Unplugged)", "Album [Unplugged]", "Album - Unplugged",
             "Album - Live at Home", "Album (MTV Unplugged) (Live)", "Album (Unplugged at the Bass Concert Hall)", "Album (Unplugged at the Mix Lounge)",
-            "Album (Unplugged Piano Session)", "Album (アンプラグド)", "Album (언플러그드)", "Album (Ｕｎｐｌｕｇｇｅｄ)", "Album (Unplugged) (Remix)")) {
+            "Album (Unplugged Piano Session)", "Album (アンプラグド)", "Album (언플러그드)", "Album (Ｕｎｐｌｕｇｇｅｄ)", "Album (Unplugged) (Remix)",
+            "Album（Unplugged）", "Album【Unplugged】", "Album (UNPLUGGED)", "Album (Unplugged Version)", "Album (Unplugged Ver.)",
+            "Album (Unplugged Session)", "Album (Unplugged Live)", "Album (Unplugged 2019)", "Album (Unplugged in New York)",
+            "Album (Unplugged Remastered)", "Album (Unplugged) (Deluxe Edition)", "Album (Unplugged Edit)", "Album (Unplugged Acoustic)")) {
             assertTrue(album, Takes.saysLiveOnAlbum(album))
         }
         // A tag that starts with how a live take was played but says another take too is that other take: "(Session Remix)".
