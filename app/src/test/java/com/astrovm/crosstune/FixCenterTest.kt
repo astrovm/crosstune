@@ -113,7 +113,7 @@ class FixCenterTest {
         MainActivity.httpClientFactory = ::httpClient
         MainActivity.systemDispatcher = Dispatchers.Default
         MainActivity.lookupDispatcher = Dispatchers.IO
-        MainActivity.playbackFactory = ::MediaSessionPlayback
+        MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.shellFactory = { listOf(ShizukuShell(), RootShell()) }
         MainActivity.phoneFactory = realPhone
         MainActivity.checksForUpdates = ::looksForUpdates
