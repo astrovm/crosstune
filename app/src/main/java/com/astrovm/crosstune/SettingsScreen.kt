@@ -494,7 +494,7 @@ private fun FrontendSiteRow(web: Destination.Alternative, onChange: (String) -> 
     }
     var address by rememberSaveable { mutableStateOf(web.instance.orEmpty()) }
     var invalid by rememberSaveable { mutableStateOf(false) }
-    Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)) {
+    FormColumn(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)) {
         OutlinedTextField(
             value = address,
             onValueChange = { address = it; invalid = false },
@@ -1951,7 +1951,7 @@ private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCance
     var name by rememberSaveable { mutableStateOf("") }
     var template by rememberSaveable { mutableStateOf("https://") }
     var invalid by rememberSaveable { mutableStateOf(false) }
-    Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)) {
+    FormColumn(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)) {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it; invalid = false },
