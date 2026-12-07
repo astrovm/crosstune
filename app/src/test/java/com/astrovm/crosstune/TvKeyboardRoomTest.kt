@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -16,12 +17,17 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -68,7 +74,8 @@ class TvKeyboardRoomTest {
             view = LocalView.current
             CrosstuneTheme {
                 WithOverlays(inside = true, rememberOverlays { false }) {
-                    Box(Modifier.fillMaxSize())
+                    // A page, which makes room for the keyboard as the app's do, so the keyboard is heard before a dialog opens.
+                    Box(Modifier.fillMaxSize().imePadding())
                     content()
                 }
             }
@@ -133,6 +140,53 @@ class TvKeyboardRoomTest {
         // The title too: were the whole dialog to scroll, the remote on OK would take the title off the top.
         val title = hasText("Title")
         room.assertShows("the title", title, 0.dp, room.heightOf(title))
+    }
+
+    /**
+     * A field under the fold of a dialog comes into view as a keyboard comes up in one step, as a TV's can, with no
+     * frames of it rising in between.
+     */
+    @Test
+    fun aWrongReadingsFieldComesIntoViewWithAKeyboardUpInOneStep() {
+        show { WrongReadingDialog(Word("花", "か", "ka"), listOf("か"), null, onSend = {}, onDismiss = {}) }
+        val right = hasSetTextAction()
+        composeRule.onNode(right).requestFocus()
+        val height = room.heightOf(right)
+        room.keyboard(KEYBOARD)
+        room.assertShows("Right reading", right, KEYBOARD, height)
+    }
+
+    @Test
+    fun aFieldUnderLinesOfTextComesIntoViewWithAKeyboardUpInOneStep() {
+        show {
+            ScreenAlert(
+                onDismissRequest = {},
+                confirmButton = { TextButton(onClick = {}) { Text("OK") } },
+                title = { Text("Title") },
+                text = {
+                    Column {
+                        Text(List(5) { "A line of what the dialog says." }.joinToString("\n"))
+                        OutlinedTextField(value = "", onValueChange = {}, label = { Text("Ask") })
+                    }
+                }
+            )
+        }
+        composeRule.onNode(comment).requestFocus()
+        val height = room.heightOf(comment)
+        room.keyboard(KEYBOARD)
+        room.assertShows("the field", comment, KEYBOARD, height)
+    }
+
+    /** A dialog opened with the keyboard already up shows what the remote starts on. */
+    @Test
+    fun aDialogOpenedOverTheKeyboardShowsWhatHasTheRemote() {
+        var open by mutableStateOf(false)
+        show { if (open) SongReportDialog(null, onSend = {}, onDismiss = {}) }
+        room.keyboard(KEYBOARD)
+        composeRule.runOnIdle { open = true }
+        composeRule.waitForIdle()
+        val first = isFocused()
+        room.assertShows("what has the remote", first, KEYBOARD, room.heightOf(first))
     }
 
     /** Where the room over the keyboard holds the whole dialog, its text keeps scrolling on its own, as with the keyboard down. */

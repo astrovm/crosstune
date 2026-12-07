@@ -48,14 +48,16 @@ internal class KeyboardRoom(private val rule: ComposeTestRule, private val view:
     fun heightOf(field: SemanticsMatcher) = rule.onNode(field).getUnclippedBoundsInRoot().height
 
     /**
-     * Whether what [field] matches shows whole, as tall as [height]: its top under the top of what scrolls it, the
-     * innermost, as the page under its top bar, or the window's where nothing does, and its foot over the keyboard, [tall].
+     * Whether what [field] matches shows whole, as tall as [height]: inside each thing that scrolls it, which cuts off
+     * what's past its edges, as the page under its top bar or a dialog over the keyboard, and over the keyboard, [tall].
      */
     fun shows(field: SemanticsMatcher, tall: Dp, height: Dp): Boolean {
         val bounds = rule.onNode(field).getUnclippedBoundsInRoot()
         val scrollers = rule.onAllNodes(hasScrollAction() and hasAnyDescendant(field))
-        val top = List(scrollers.fetchSemanticsNodes().size) { scrollers[it].getUnclippedBoundsInRoot().top }.maxOrNull() ?: 0.dp
-        return bounds.top >= top - 0.5.dp && bounds.bottom <= windowFoot() - tall + 0.5.dp && (bounds.height - height).value in -0.5f..0.5f
+        val shownIn = List(scrollers.fetchSemanticsNodes().size) { scrollers[it].getUnclippedBoundsInRoot() }
+        val top = shownIn.maxOfOrNull { it.top } ?: 0.dp
+        val foot = minOf(windowFoot() - tall, shownIn.minOfOrNull { it.bottom } ?: windowFoot())
+        return bounds.top >= top - 0.5.dp && bounds.bottom <= foot + 0.5.dp && (bounds.height - height).value in -0.5f..0.5f
     }
 
     /** [shows], with what's wrong said. */

@@ -2,6 +2,8 @@ package com.astrovm.crosstune
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.platform.LocalDensity
@@ -204,7 +206,9 @@ internal fun ScreenSheet(onDismiss: () -> Unit, opener: FocusRequester? = null, 
  * An [AlertDialog] drawn in the screen. Its [text] scrolls on its own, so its buttons stay in sight over a
  * long one. While the keyboard is up, the whole of it scrolls instead, which keeps a field typed in in
  * sight as the room shrinks: given the room left over the keyboard first, the buttons took it all, and a
- * field shrank to nothing (Issue #1530).
+ * field shrank to nothing (Issue #1530). The whole of it scrolls with the keyboard down too, held to the
+ * room it has: a scroll put on as the room shrinks has no size to go by yet, so it didn't follow the field
+ * where a keyboard came up in one step, or what the remote started on in a dialog opened over it.
  */
 @Composable
 private fun InlineAlert(
@@ -219,15 +223,17 @@ private fun InlineAlert(
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val whole = rememberScrollState()
     val own = rememberScrollState()
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
         Scrim(onDismiss)
+        // The room in the Surface, inside its padding.
+        val room = maxHeight - 48.dp
         Surface(
             shape = AlertDialogDefaults.shape,
             color = AlertDialogDefaults.containerColor,
             tonalElevation = AlertDialogDefaults.TonalElevation,
             modifier = Modifier.padding(24.dp).widthIn(min = 280.dp, max = 560.dp)
         ) {
-            Column(modifier = Modifier.then(if (typing) Modifier.verticalScroll(whole) else Modifier).padding(24.dp)) {
+            Column(modifier = Modifier.verticalScroll(whole).then(if (typing) Modifier else Modifier.heightIn(max = room)).padding(24.dp)) {
                 icon?.let {
                     Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp)) {
                         CompositionLocalProvider(LocalContentColor provides AlertDialogDefaults.iconContentColor) { it() }
