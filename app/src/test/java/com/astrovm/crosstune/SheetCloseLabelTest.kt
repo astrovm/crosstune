@@ -20,9 +20,9 @@ import org.robolectric.annotation.GraphicsMode
  * Compose UI ships a folder of its own for: Material draws that scrim and labels it with Compose UI's
  * `close_sheet`, whose German is "Tabelle schließen" (close table) and Brazilian Portuguese "Fechar
  * planilha" (close spreadsheet). The labels here are Material 3's own for its bottom sheet, so it reads the
- * same as in any Material 3 app: each one closes the bottom sheet, and none names a table, a spreadsheet
- * or a sheet of paper alone. Each test opens a sheet in one language and reads the label off the scrim, as
- * the screen reader does.
+ * same as in any Material 3 app, with the app's own word for "close" where Material's differs (hi, in, ja):
+ * each one closes the bottom sheet, and none names a table, a spreadsheet or a sheet of paper alone. Each
+ * test opens a sheet in one language and reads the label off the scrim, as the screen reader does.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -62,11 +62,11 @@ class SheetCloseLabelTest {
 
     @Test
     @Config(qualifiers = "hi")
-    fun hindiReadsAsDismissingTheBottomSheet() = assertHears("बॉटम शीट को खारिज करें")
+    fun hindiReadsAsClosingTheBottomSheet() = assertHears("बॉटम शीट बंद करें")
 
     @Test
     @Config(qualifiers = "in")
-    fun indonesianReadsAsClosingTheBottomSheet() = assertHears("Menutup sheet bawah")
+    fun indonesianReadsAsClosingTheBottomSheet() = assertHears("Tutup sheet bawah")
 
     @Test
     @Config(qualifiers = "it")
@@ -74,7 +74,7 @@ class SheetCloseLabelTest {
 
     @Test
     @Config(qualifiers = "ja")
-    fun japaneseReadsAsClosingTheBottomSheet() = assertHears("ボトムシートを閉じます")
+    fun japaneseReadsAsClosingTheBottomSheet() = assertHears("ボトムシートを閉じる")
 
     @Test
     @Config(qualifiers = "ko")
