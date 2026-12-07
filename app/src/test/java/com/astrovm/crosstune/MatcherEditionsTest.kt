@@ -298,6 +298,21 @@ class MatcherEditionsTest {
         assertEquals("other000000", opens(link.copy(artist = "Guest"), listOf(other), emptyList(), ""))
     }
 
+    /**
+     * Issues #1471 and #1472: a row's guest written out in wide or styled letters before its note, "Song ｆｔ． Corvo
+     * (Live)", is cut as the plain one is, so the live link opens that row. Main opened none.
+     */
+    @Test
+    fun aLiveRowWithAGuestInWideOrStyledLettersOpensAsWithAPlainOne() {
+        val link = MusicMetadata("Song (Live)", "Fake Band", lengthMs = 240_000)
+        for (guest in listOf("ft. Corvo", "ｆｔ． Corvo", "ｆｅａｔ． Corvo", "\uD835\uDC1F\uD835\uDC2D. Corvo", "\uD835\uDC1F\uD835\uDC1E\uD835\uDC1A\uD835\uDC2D. Corvo")) {
+            for (note in listOf("(Live)", "- Live")) {
+                val rows = listOf(row("Song", "Fake Band • Album • 4:00", "studio00000"), row("Song $guest $note", "Fake Band • Album • 4:00", "live0000000"))
+                assertEquals("$guest $note", "live0000000", opens(link, rows, emptyList(), ""))
+            }
+        }
+    }
+
     /** PR #1473's review: a credit that starts with a separator's word is one name, so "X JAPAN" opens X JAPAN's row, not JAPAN's. */
     @Test
     fun aCreditThatStartsWithASeparatorsWordOpensItsOwnRow() {
