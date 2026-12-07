@@ -189,6 +189,45 @@ class TvKeyboardRoomTest {
         room.assertShows("the field", comment, KEYBOARD, height)
     }
 
+    /** A dialog with [lines] of text and a field under them, the remote on the field. */
+    private fun fieldUnder(lines: Int) {
+        show {
+            ScreenAlert(
+                onDismissRequest = {},
+                confirmButton = { TextButton(onClick = {}) { Text("OK") } },
+                title = { Text("Title") },
+                text = {
+                    Column {
+                        repeat(lines) { Text("Line ${it + 1}") }
+                        OutlinedTextField(value = "", onValueChange = {}, label = { Text("Ask") })
+                    }
+                }
+            )
+        }
+        composeRule.onNode(comment).requestFocus()
+    }
+
+    /**
+     * A field under more text than the dialog shows, the text scrolled on its own to show it, stays in sight as a keyboard
+     * rises 15 dp at a time, as an animated one does, and as it goes down again.
+     */
+    private fun staysInSightAsTheKeyboardMovesInSteps(lines: Int) {
+        fieldUnder(lines)
+        val height = room.heightOf(comment)
+        room.assertShows("the field, the keyboard down", comment, 0.dp, height)
+        val steps = (1..KEYBOARD.value.toInt() / 15).map { (it * 15).dp }
+        (steps + steps.reversed().drop(1) + 0.dp).forEach { tall ->
+            room.keyboard(tall)
+            room.assertShows("the field, the keyboard $tall tall", comment, tall, height)
+        }
+    }
+
+    @Test
+    fun aFieldUnderTenLinesStaysInSightAsTheKeyboardMovesInSteps() = staysInSightAsTheKeyboardMovesInSteps(10)
+
+    @Test
+    fun aFieldUnderThirtyLinesStaysInSightAsTheKeyboardMovesInSteps() = staysInSightAsTheKeyboardMovesInSteps(30)
+
     /** A dialog opened with the keyboard already up shows what the remote starts on. */
     @Test
     fun aDialogOpenedOverTheKeyboardShowsWhatHasTheRemote() {
