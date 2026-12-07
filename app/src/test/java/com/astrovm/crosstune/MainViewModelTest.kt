@@ -115,7 +115,8 @@ class MainViewModelTest {
         mayCalibrate: () -> Boolean = { false },
         mayCapture: () -> Boolean = { false },
         coverSound: CoverSound? = null,
-        systemDispatcher: CoroutineDispatcher = Dispatchers.Unconfined
+        systemDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+        translator: Translator? = null
     ): MainViewModel {
         val client = fake.client()
         return MainViewModel(
@@ -147,7 +148,8 @@ class MainViewModelTest {
             sungReadings = sungReadings,
             mayCalibrate = mayCalibrate,
             mayCapture = mayCapture,
-            coverSound = coverSound
+            coverSound = coverSound,
+            translator = translator
         ).also { made += it }
     }
 
@@ -447,11 +449,11 @@ class MainViewModelTest {
         Following(PlaybackClock(1_000, android.os.SystemClock.elapsedRealtime(), playing = playing), "Spotify", seek, app, canSkipNext = skipNext, canSkipPrevious = skipPrevious, shuffle = shuffle, repeat = repeat, like = like, upNext = upNext)
 
     /** A model whose music app plays [song], offered as playing now, with the player open on it when [open]. */
-    private fun playingModel(playback: FakePlayback, open: Boolean = true, sleepTimer: SleepTimer? = null, phone: Phone = Phone.OTHER, lyricsFinder: LyricsFinder? = null, keptOnDisk: LookupCache? = null, reports: ReportSender? = null, listener: SongHearing = SongHearing { Heard.Nothing }, queueOrder: QueueOrder? = null, playQueue: PlayQueue? = null, lookAhead: Boolean = true, sungReadings: SungReadings? = null): MainViewModel {
+    private fun playingModel(playback: FakePlayback, open: Boolean = true, sleepTimer: SleepTimer? = null, phone: Phone = Phone.OTHER, lyricsFinder: LyricsFinder? = null, keptOnDisk: LookupCache? = null, reports: ReportSender? = null, listener: SongHearing = SongHearing { Heard.Nothing }, queueOrder: QueueOrder? = null, playQueue: PlayQueue? = null, lookAhead: Boolean = true, sungReadings: SungReadings? = null, translator: Translator? = null, systemDispatcher: CoroutineDispatcher = Dispatchers.Unconfined): MainViewModel {
         playback.access = true
         playback.onThePhone = Heard.Song(song, null, app = "com.spotify")
         val ordered = queueOrder?.ordering(playback) ?: playback
-        val model = model(playback = playQueue?.skipping(ordered) ?: ordered, sleepTimer = sleepTimer, phone = phone, lyricsFinder = lyricsFinder, keptOnDisk = keptOnDisk, reports = reports, listener = listener, queueOrder = queueOrder, playQueue = playQueue, lookAhead = lookAhead, sungReadings = sungReadings)
+        val model = model(playback = playQueue?.skipping(ordered) ?: ordered, sleepTimer = sleepTimer, phone = phone, lyricsFinder = lyricsFinder, keptOnDisk = keptOnDisk, reports = reports, listener = listener, queueOrder = queueOrder, playQueue = playQueue, lookAhead = lookAhead, sungReadings = sungReadings, translator = translator, systemDispatcher = systemDispatcher)
         model.viewModelScope.launch { model.watchPlayingNow() }
         idle()
         if (open) {
@@ -3294,6 +3296,101 @@ class MainViewModelTest {
         until("UtaTen's readings") { model.uiState.learning.lines.single().parts.first().by == Reader.SUNG }
         assertEquals(listOf(Ruby("都会", "まち", Reader.SUNG), Ruby("の"), Ruby("夜", "よる")), model.uiState.learning.lines.single().parts)
         assertFalse(model.uiState.learning.readingsUnfinished)
+    }
+
+    /** Runs what's sent to it only once [release]d, as a busy phone does what's worked out away from the screen. */
+    private class HeldDispatcher : CoroutineDispatcher() {
+        private val held = mutableListOf<Runnable>()
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            synchronized(held) { held += block }
+        }
+
+        val waiting get() = synchronized(held) { held.size }
+
+        fun release() {
+            while (true) synchronized(held) { held.removeFirstOrNull() }?.run() ?: return
+        }
+    }
+
+    private val blankBetweenVerses = listOf("都会の夜", "", "夜の海")
+
+    /**
+     * Japanese words with no timing and a blank line between their verses, kept from a lookup still to be timed, read and
+     * translated, then timed by an LRCLIB copy of the song, which has no blank line. Google answers once [translating]
+     * lets it, and the words are read on [system].
+     */
+    private fun timedByACopy(translating: CountDownLatch? = null, system: CoroutineDispatcher = Dispatchers.Unconfined, timed: Boolean = true): MainViewModel {
+        prefs().edit().putBoolean("lyrics_readings", true).putBoolean("lyrics_translation", true).putString("translate_into", "en").commit()
+        Readings.uniDic = null
+        val cache = LookupCache(File.createTempFile("lyrics", ".json").apply { delete() }, Dispatchers.Unconfined)
+        val kept = JSONObject().put("words", blankBetweenVerses.joinToString("\n")).put("source", "letras").put("lines", JSONArray()).put("provisional", true)
+        runBlocking { cache.put("${LyricsFinder.cacheVersion(song)}\u0000${RecordingKey.of(song)}", kept.toString()) }
+        fake.handler = { request ->
+            when (request.url.host) {
+                "lrclib.net" -> FakeSpotify.html(request, if (timed) """[{"trackName":"Hush","artistName":"Band","duration":60,"syncedLyrics":"[00:10.00] 都会の夜\n[00:20.00] 夜の海"}]""" else "[]")
+                "clients5.google.com" -> {
+                    translating?.await()
+                    val lines = FakeSpotify.bodyOf(request).split("&").map { java.net.URLDecoder.decode(it.removePrefix("q="), "UTF-8") }
+                    FakeSpotify.html(request, JSONArray(lines.map { JSONArray().put("<$it>").put("ja") }).toString())
+                }
+                else -> FakeSpotify.html(request, "")
+            }
+        }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined, cache = cache)
+        val translator = Translator(if (translating == null) fake.inlineClient() else fake.client(), LookupCache(File.createTempFile("translations", ".json").apply { delete() }, Dispatchers.Unconfined), Dispatchers.Unconfined)
+        val model = playingModel(FakePlayback(), lyricsFinder = finder, translator = translator, systemDispatcher = system)
+        model.playerLyrics()
+        until("the words") { model.uiState.lyrics.isNotEmpty() && !model.findingWords }
+        return model
+    }
+
+    private fun readingOf(line: String) = Readings.of(listOf(line), Script.JAPANESE).single()
+
+    @Test
+    fun wordsTimedByACopyWithoutTheirBlankLineKeepEachLinesReadingAndTranslationWithItsLine() {
+        val untimed = timedByACopy(timed = false)
+        // Untimed, the blank line is a line of its own, read and translated as one.
+        assertEquals(blankBetweenVerses, untimed.uiState.wordLines)
+        assertEquals(3, untimed.uiState.learning.lines.size)
+        val model = timedByACopy()
+        assertEquals(listOf("都会の夜", "夜の海"), model.uiState.wordLines)
+        assertEquals(listOf(10_000L, 20_000L), model.uiState.lyricLines.map { it.timeMs })
+        // Each line read and translated as itself, not as the line before it was (Issue #1578).
+        assertEquals(listOf(readingOf("都会の夜"), readingOf("夜の海")), model.uiState.learning.lines)
+        assertEquals("よるのうみ", model.uiState.learning.lines[1].kana)
+        assertEquals(listOf("<都会の夜>", "<夜の海>"), model.uiState.learning.translations)
+        // A line kept is kept with its own.
+        model.toggleSavedLine(1)
+        val saved = model.uiState.savedLines.single()
+        assertEquals("夜の海", saved.text)
+        assertEquals("<夜の海>", saved.translation)
+        assertEquals(SavedLine("夜の海", title = "Hush", artist = "Band").readBy(readingOf("夜の海")).reading, saved.reading)
+    }
+
+    @Test
+    fun readingsAndTranslationsStillBeingWorkedOutWhenACopyTimesTheWordsAreWorkedOutForItsLines() {
+        val system = HeldDispatcher()
+        val translating = CountDownLatch(1)
+        val model = timedByACopy(translating, system)
+        assertEquals(listOf("都会の夜", "夜の海"), model.uiState.wordLines)
+        assertTrue(system.waiting > 0)
+        assertTrue(model.uiState.learning.translating)
+        translating.countDown()
+        system.release()
+        until("read and translated") { idle(); system.release(); !model.uiState.learning.translating && model.uiState.learning.lines.isNotEmpty() }
+        idle()
+        assertEquals(listOf(readingOf("都会の夜"), readingOf("夜の海")), model.uiState.learning.lines)
+        assertEquals(listOf("<都会の夜>", "<夜の海>"), model.uiState.learning.translations)
+    }
+
+    @Test
+    fun aLineKeptBeforeACopyTimedTheWordsIsTimedByIt() {
+        SavedLinesStore(prefs()).addAll(listOf(SavedLine("夜の海", title = "Hush", artist = "Band")))
+        val model = timedByACopy()
+        val saved = model.uiState.savedLines.single()
+        assertEquals(20_000L, saved.startMs)
+        assertTrue(saved.timed)
     }
 
     @Test

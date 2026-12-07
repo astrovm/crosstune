@@ -150,6 +150,28 @@ class LyricsLineSheetTest {
     }
 
     @Test
+    fun aLineOpenWhenAnotherCopyTimesTheWordsWithoutTheirBlankLineStaysOpen() {
+        // Untimed, the blank line between the verses is a line of its own.
+        open(base(lyrics = "Night sky\n\nStars"), line = "Stars")
+        compose.onNode(study and hasText("Stars")).assertExists()
+        // Timed by another copy of the song, which has no blank line, as the view model does while the line is open (Issue #1578).
+        state = state.copy(lyricLines = listOf(LyricLine(1_000, "Night sky"), LyricLine(2_000, "Stars")))
+        compose.waitForIdle()
+        compose.onNode(study and hasText("Stars")).assertExists()
+        // What's done with it is done with it where it is now.
+        compose.onNodeWithText("Save line").performClick()
+        assertEquals("toggle 1", calls.last())
+    }
+
+    @Test
+    fun aLineGoneWhileOpenClosesItsSheet() {
+        open(base(lyrics = "Night sky\nStars"), line = "Stars")
+        state = state.copy(lyrics = "Night sky", lyricLines = listOf(LyricLine(1_000, "Night sky")))
+        compose.waitForIdle()
+        compose.onAllNodes(study).assertCountEquals(0)
+    }
+
+    @Test
     fun aLineKeptShowsSavedInTheSheet() {
         open(base(saved = listOf(SavedLine("Night sky", title = song.title, artist = song.artist))))
         compose.onNodeWithText("Saved").assertExists()
