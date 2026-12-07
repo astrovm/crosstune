@@ -3332,6 +3332,45 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun initialsCacheUpgradeDoesNotBringBackUncheckedNetEaseWords() = reviewInitialsCache { cache ->
+        val playing = reviewSong.copy(lengthMs = 140_000)
+        val oldKey = "17\u0000${RecordingKey.of(playing)}"
+        cache.put(oldKey, """{"words":"Old NetEase line","source":"netease","lines":[[1000,"Old NetEase line"]]}""")
+        everywhere("[]", null)
+        val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache)
+        assertEquals(Lyrics.None, finder.firstLook(playing).lyrics)
+        assertNull(cache.get("${LyricsFinder.cacheVersion(playing)}\u0000${RecordingKey.of(playing)}"))
+    }
+
+    @Test
+    fun initialsTimingSkipsBorrowingWhenPlayerGivesNoLength() {
+        val page = youTubeMusicPage(reviewWords.lines()[0] to 2_000, reviewWords.lines()[1] to 7_000)
+        everywhere("[${answer("Winter X Tide", reviewSong.artist, reviewWords)}]", page, watching("2:20"))
+        initialsSearch(reviewSong.artist)
+        val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0)
+        val noLength = reviewSong.copy(lengthMs = null, heardLengthMs = null)
+        val found = runBlocking { finder.lyricsOf(noLength) } as Lyrics.Found
+        assertTrue(found.lines.isEmpty())
+    }
+
+    @Test
+    fun nonJsonInitialsReplySettlesPlainWordsWithoutRetrying() = reviewInitialsCache { cache ->
+        val playing = reviewSong.copy(lengthMs = 140_000)
+        everywhere("[${answer("Winter X Tide", playing.artist, reviewWords)}]", null)
+        val respond = fake.handler
+        fake.handler = { request ->
+            if (request.url.encodedPath == "/youtubei/v1/search" && "W X T" in FakeSpotify.bodyOf(request)) {
+                FakeSpotify.html(request, "<html>not json</html>")
+            } else respond(request)
+        }
+        val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache)
+        val found = finder.lyricsOf(playing) as Lyrics.Found
+        assertTrue(found.lines.isEmpty())
+        assertFalse(found.retryTiming)
+        assertTrue(finder.firstLook(playing).final)
+    }
+
+    @Test
     fun localReviewATimedOutInitialsLookupDoesNotFinalizePlainLyrics() = reviewInitialsCache { cache ->
         var attempts = 0
         val page = youTubeMusicPage(reviewWords.lines()[0] to 2_000, reviewWords.lines()[1] to 7_000)
