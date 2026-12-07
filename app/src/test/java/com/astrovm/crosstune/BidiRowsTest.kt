@@ -84,6 +84,25 @@ class BidiRowsTest {
     }
 
     @Test
+    fun bracketsAndQuotesStayWithTheirWord() {
+        // Around a word in Arabic, brackets, and quotes as Arabic writes them.
+        assertEquals(listOf("(تحت)", " ", "«تحت»"), wordsWhole(listOf("(", "ت", "ح", "ت", ")", " ", "«", "ت", "ح", "ت", "»")))
+        assertEquals(
+            listOf("[ت]", " ", "{ت}", " ", "“ت”", " ", "‘ت’"),
+            wordsWhole(listOf("[", "ت", "]", " ", "{", "ت", "}", " ", "“", "ت", "”", " ", "‘", "ت", "’"))
+        )
+        // As German writes them, the other way round.
+        assertEquals(listOf("»Wort« "), wordsWhole(listOf("»", "Wort", "« ")))
+        // What opens a question or an exclamation in Spanish.
+        assertEquals(listOf("¿Qué? ", "¡Sí!"), wordsWhole(listOf("¿", "Qué? ", "¡", "Sí!")))
+        // Not across a space.
+        assertEquals(listOf("( ", "ت"), wordsWhole(listOf("( ", "ت")))
+        assertEquals(listOf("ت ", ")"), wordsWhole(listOf("ت ", ")")))
+        // A closing mark is held on to the word before, not to the word after it.
+        assertEquals(listOf("ت)", "a"), wordsWhole(listOf("ت", ")", "a")))
+    }
+
+    @Test
     fun aLineIsCutWhereItsLettersChangeLevel() {
         val line = bidiLine(listOf(Ruby("夜", "よる"), Ruby("の "), Ruby("المسافرون "), Ruby("12 "), Ruby("تحت "), Ruby("空", "そら"), Ruby("  ")), rightToLeftApp = false)
         assertEquals(0, line.base)
