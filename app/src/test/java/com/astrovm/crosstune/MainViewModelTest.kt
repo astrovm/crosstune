@@ -513,11 +513,11 @@ class MainViewModelTest {
         Following(PlaybackClock(1_000, android.os.SystemClock.elapsedRealtime(), playing = playing), "Spotify", seek, app, canSkipNext = skipNext, canSkipPrevious = skipPrevious, shuffle = shuffle, repeat = repeat, like = like, upNext = upNext)
 
     /** A model whose music app plays [song], offered as playing now, with the player open on it when [open]. */
-    private fun playingModel(playback: FakePlayback, open: Boolean = true, sleepTimer: SleepTimer? = null, phone: Phone = Phone.OTHER, lyricsFinder: LyricsFinder? = null, keptOnDisk: LookupCache? = null, reports: ReportSender? = null, listener: SongHearing = SongHearing { Heard.Nothing }, queueOrder: QueueOrder? = null, playQueue: PlayQueue? = null, lookAhead: Boolean = true, sungReadings: SungReadings? = null): MainViewModel {
+    private fun playingModel(playback: FakePlayback, open: Boolean = true, sleepTimer: SleepTimer? = null, phone: Phone = Phone.OTHER, lyricsFinder: LyricsFinder? = null, keptOnDisk: LookupCache? = null, reports: ReportSender? = null, listener: SongHearing = SongHearing { Heard.Nothing }, queueOrder: QueueOrder? = null, playQueue: PlayQueue? = null, lookAhead: Boolean = true, sungReadings: SungReadings? = null, heardReadings: HeardReadingStore? = null): MainViewModel {
         playback.access = true
         playback.onThePhone = Heard.Song(song, null, app = "com.spotify")
         val ordered = queueOrder?.ordering(playback) ?: playback
-        val model = model(playback = playQueue?.skipping(ordered) ?: ordered, sleepTimer = sleepTimer, phone = phone, lyricsFinder = lyricsFinder, keptOnDisk = keptOnDisk, reports = reports, listener = listener, queueOrder = queueOrder, playQueue = playQueue, lookAhead = lookAhead, sungReadings = sungReadings)
+        val model = model(playback = playQueue?.skipping(ordered) ?: ordered, sleepTimer = sleepTimer, phone = phone, lyricsFinder = lyricsFinder, keptOnDisk = keptOnDisk, reports = reports, listener = listener, queueOrder = queueOrder, playQueue = playQueue, lookAhead = lookAhead, sungReadings = sungReadings, heardReadings = heardReadings)
         model.viewModelScope.launch { model.watchPlayingNow() }
         idle()
         if (open) {
@@ -3360,6 +3360,92 @@ class MainViewModelTest {
         until("UtaTen's readings") { model.uiState.learning.lines.single().parts.first().by == Reader.SUNG }
         assertEquals(listOf(Ruby("都会", "まち", Reader.SUNG), Ruby("の"), Ruby("夜", "よる")), model.uiState.learning.lines.single().parts)
         assertFalse(model.uiState.learning.readingsUnfinished)
+    }
+
+    @Test
+    fun readingsHeardForWordsSinceTimedByAnotherCopyStayOffThem() = lateReadingsForRetimedWords(LateReadings.HEARD)
+
+    @Test
+    fun utaTensReadingsForWordsSinceTimedByAnotherCopyStayOffThem() = lateReadingsForRetimedWords(LateReadings.UTATEN)
+
+    private enum class LateReadings { HEARD, UTATEN }
+
+    /**
+     * Words kept untimed, with a gap between verses, are shown while [late], the readings heard before or UtaTen's, is still
+     * on its way. Meanwhile another copy of the song times them, and the gap goes: the lines shown are other lines now. What
+     * [late] says once it answers is about the lines that were shown, so it doesn't go on these, and nothing more is asked
+     * for those.
+     */
+    private fun lateReadingsForRetimedWords(late: LateReadings) {
+        prefs().edit().putBoolean("lyrics_readings", true).commit()
+        Readings.uniDic = null
+        val untimed = listOf("都会の夜", "", "夜の海")
+        val asked = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        val ruby = """<span class="ruby"><span class="rb">都会</span><span class="rt">まち</span></span>"""
+        fake.handler = { request ->
+            when (request.url.host) {
+                // Only asked for a copy that times the words, and only once the late source is waiting.
+                "lrclib.net" -> {
+                    check(asked.await(5, TimeUnit.SECONDS)) { "The late source was never asked" }
+                    FakeSpotify.html(request, """[{"trackName":"Hush","artistName":"Band","duration":60,"syncedLyrics":"[00:03.00] 都会の夜\n[00:09.00] 夜の海"}]""")
+                }
+                "utaten.com" -> {
+                    if (late == LateReadings.UTATEN && asked.count > 0) {
+                        asked.countDown()
+                        answer.await(10, TimeUnit.SECONDS)
+                    }
+                    if (request.url.encodedPath == "/search") FakeSpotify.html(request, """<p class="searchResult__title"><a href="/lyric/ab0001/">Hush</a></p></td><td class="searchResult__artist"><p><a href="/artist/1/">Band</a>""")
+                    else FakeSpotify.html(request, """<div class="hiragana" >${ruby}の夜<br /><br />夜の海<br /></div>""")
+                }
+                else -> FakeSpotify.html(request, "")
+            }
+        }
+        val dir = File(app.cacheDir, "late-readings").apply { deleteRecursively() }
+        // The words as kept from an earlier look: found, still to be timed.
+        val lyrics = LookupCache(File(dir, "lyrics.json"), Dispatchers.Unconfined)
+        val kept = JSONObject().put("words", untimed.joinToString("\n")).put("provisional", true).put("source", "lrclib").put("lines", JSONArray())
+        runBlocking { lyrics.put("${LyricsFinder.cacheVersion(song)}\u0000${RecordingKey.of(song)}", kept.toString()) }
+        // Heard before on these very lines: 都会 as まち, which shows only once the late file is read.
+        val heardOnDisk = File(dir, "heard.json")
+        if (late == LateReadings.HEARD) {
+            runBlocking { HeardReadingStore(LookupCache(heardOnDisk, Dispatchers.Unconfined)).save(song, untimed, listOf(HeardReading(0, 0, "都会", "とかい", "まち"))) }
+        }
+        val heardIo = if (late == LateReadings.HEARD) {
+            object : CoroutineDispatcher() {
+                override fun dispatch(context: CoroutineContext, block: Runnable) {
+                    asked.countDown()
+                    Thread { answer.await(10, TimeUnit.SECONDS); block.run() }.start()
+                }
+            }
+        } else {
+            Dispatchers.Unconfined
+        }
+        val finder = LyricsFinder(fake.client(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined, cache = lyrics)
+        val playback = FakePlayback().apply { playing.value = following() }
+        val model = playingModel(
+            playback, lyricsFinder = finder, lookAhead = false,
+            sungReadings = SungReadings(fake.client(), ioDispatcher = Dispatchers.Unconfined),
+            heardReadings = HeardReadingStore(LookupCache(heardOnDisk, heardIo))
+        )
+        try {
+            model.playerLyrics()
+            until("the words timed by the other copy") { model.uiState.lyricLines.isNotEmpty() }
+            assertEquals(listOf("都会の夜", "夜の海"), model.uiState.wordLines)
+            val readings = MainViewModel::class.java.getDeclaredField("readingsJob").apply { isAccessible = true }.get(model) as Job
+            assertTrue("The late source must still be on its way", readings.isActive)
+            assertEquals(Ruby("都会", "とかい"), model.uiState.learning.lines.first().parts.first())
+            answer.countDown()
+            until("the late source answered") { readings.isCompleted }
+            idle()
+            assertEquals(Ruby("都会", "とかい"), model.uiState.learning.lines.first().parts.first())
+            assertTrue(model.uiState.learning.lines.flatMap { it.parts }.none { it.reading == "まち" })
+            // Read from the file first, UtaTen isn't asked about words no longer shown.
+            if (late == LateReadings.HEARD) assertEquals(0, fake.requestedUrls.count { "utaten.com" in it })
+        } finally {
+            answer.countDown()
+            dir.deleteRecursively()
+        }
     }
 
     @Test
