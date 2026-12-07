@@ -1167,7 +1167,10 @@ class TvTest {
             // The floating shortcut says the same thing. Use the card's button, which the remote can return to.
             composeRule.onNodeWithText("Track 20").performScrollTo()
             val onCard = hasAnyAncestor(hasTestTag(RESULT_TAG))
-            composeRule.waitUntil(5_000) { composeRule.onAllNodes(playFirst and !onCard).fetchSemanticsNodes().isNotEmpty() }
+            composeRule.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                composeRule.onAllNodes(playFirst and !onCard).fetchSemanticsNodes().isNotEmpty()
+            }
             val play = composeRule.onNode(playFirst and onCard)
             play.performScrollTo().requestFocus().assertIsFocused()
             composeRule.runOnIdle { state.value = state.value.copy(result = list.copy(tracks = listOf(filled) + otherSongs)) }
