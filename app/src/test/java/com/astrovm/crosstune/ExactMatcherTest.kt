@@ -250,6 +250,11 @@ class ExactMatcherTest {
         val sameRecording = youTubeMusicRow(title, "Artist • Hits • 1:30", videoId = "budokan0000")
         namesAndTabs(songs = listOf(sameRecording, live), apple = mapOf("US" to appleSong(title, "Artist", 90_000, album = "Album")))
         assertEquals("https://music.youtube.com/watch?v=budokan0000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+
+        // Different uploads on one album are not competing live releases. Both fit the song's length.
+        val sameAlbum = youTubeMusicRow(title, "Artist • Hits • 1:31", videoId = "samealbum00")
+        namesAndTabs(songs = listOf(studio, sameAlbum), apple = mapOf("US" to appleSong(title, "Artist", 90_000, album = "Album")))
+        assertEquals("https://music.youtube.com/watch?v=studio00000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
     }
 
     @Test
