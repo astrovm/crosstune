@@ -1552,13 +1552,63 @@ internal class MediaSessionPlayback(
     }.distinctUntilChanged()
 
     /**
+     * How long the song the app plays is: as it said first, while it plays on, see [keptLength]. Its clock goes by [saidLength].
+     */
+    private fun MediaController.lengthOf(metadata: MediaMetadata, asked: Long?): Long? =
+        saidLength(metadata, asked)?.let { keptLength(metadata, it) }
+
+    /**
      * How long the app says what it plays is, as it said before for the song; see [SteadyLengths]. Under
      * an ad, the song's: see [songUnderAd].
      */
-    private fun MediaController.lengthOf(metadata: MediaMetadata, asked: Long? = null): Long? =
+    private fun MediaController.saidLength(metadata: MediaMetadata, asked: Long? = null): Long? =
         metadata.getLong(MediaMetadata.METADATA_KEY_DURATION).takeIf { it > 0 }?.let {
             songUnderAd(metadata, asked) ?: lengths.of(metadata.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty(), metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty(), it, packageName)
         }
+
+    /** What each session last said of how long what it plays is; see [keptLength]. */
+    private val saidLengths = ConcurrentHashMap<MediaSession.Token, SaidLength>()
+
+    /**
+     * How long a session said [item], its title, artist and ID, is, [saidMs], and where it was then, [at]. Once it said
+     * longer as it played on, [keptMs] is how long it said first.
+     */
+    private data class SaidLength(val item: List<String?>, val saidMs: Long, val keptMs: Long?, val at: PlaybackClock?)
+
+    /**
+     * How long the song is, as its session said first, while it plays on. A radio app can say how long its stream has
+     * played, and a little more, as the song's length, and longer each minute the same song plays on, as VRadio does, with
+     * where it is (Issue #1581). Taken as the song's, the song turned into another recording each minute, and its words loaded
+     * again. So a longer length said for the same thing, with where it played on to since, isn't the song's, and the first one
+     * stays; it's still how long it has played, for its clock (Issue #998). Said as it starts over, as it loads, or with no
+     * word of where it is since, it's the song's. The apps that say an ad's length under the song's name, then the song's, have
+     * their own way, see [songUnderAd].
+     */
+    private fun MediaController.keptLength(metadata: MediaMetadata, said: Long): Long {
+        if (namesAdsAsSongs() || playsUnmovableAd()) return said
+        val item = listOf(MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_MEDIA_ID).map(metadata::getString)
+        val before = saidLengths[sessionToken]?.takeIf { it.item == item }
+        if (before != null && abs(said - before.saidMs) <= ExactMatcher.SAME_LENGTH_MS) return before.keptMs ?: said
+        val at = playbackStateNow?.saidClock()
+        val kept = before?.takeIf { said > it.saidMs && playsOn(it, at) }?.let { it.keptMs ?: it.saidMs }
+        saidLengths[sessionToken] = SaidLength(item, said, kept, at)
+        return kept ?: said
+    }
+
+    /** Where this state says what plays is, when it says. */
+    private fun PlaybackState.saidClock(): PlaybackClock? = takeIf { position >= 0 }?.let {
+        PlaybackClock(position, lastPositionUpdateTime.takeIf { time -> time > 0 } ?: now(), playbackSpeed.takeIf { speed -> speed > 0f } ?: 1f, state == PlaybackState.STATE_PLAYING)
+    }
+
+    /**
+     * Whether an app said where it played on to, [later], since it said where it was [before]: playing, further on than it
+     * said then, and no further behind where it was going than an app may be late to say so.
+     */
+    private fun playsOn(before: SaidLength, later: PlaybackClock?): Boolean {
+        val was = before.at ?: return false
+        if (later?.playing != true || later.positionMs <= was.positionMs) return false
+        return later.positionAt(now()) >= was.positionAt(now()) - STALE_CLOCK_MS
+    }
 
     /**
      * How long the song is, when it's an ad that plays: free YouTube Music plays its ads under the next
@@ -1602,7 +1652,7 @@ internal class MediaSessionPlayback(
     /** Stopped or paused at its song's end, where it said it is. */
     private fun MediaController.ended(): Boolean {
         val state = playbackStateNow ?: return false
-        val duration = metadataNow?.let { lengthOf(it) } ?: return false
+        val duration = metadataNow?.let { saidLength(it) } ?: return false
         return state.state in STILL && state.position >= duration - ENDED_WITHIN_MS
     }
 
@@ -1780,7 +1830,7 @@ internal class MediaSessionPlayback(
             clock, app, state.actions and PlaybackState.ACTION_SEEK_TO != 0L, controller.packageName, controller.isVideo(),
             canSkipNext = state.actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L,
             canSkipPrevious = state.actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
-            durationMs = duration,
+            durationMs = metadata?.let { controller.saidLength(it, asked) },
             recording = RecordingKey.playing(controller.packageName, metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID), duration),
             shuffle = modes.shuffles(controller),
             repeat = modes.repeats(controller),

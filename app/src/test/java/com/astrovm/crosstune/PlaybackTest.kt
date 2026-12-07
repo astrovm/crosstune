@@ -5057,6 +5057,86 @@ class PlaybackTest {
         assertNull(playback.playingUnnamed())
     }
 
+    /**
+     * As VRadio played a station on a TV (Issue #1581): no ID, and as the song's length, how long its stream has played and up
+     * to 3 minutes more, said longer each minute the song plays on, the stream's place as the song's, said with it. With no
+     * [position], it says the length alone.
+     */
+    private fun MediaController.radioSays(title: String, lengthMs: Long, position: Long?, at: Long, album: String = "VRadio", playing: Boolean = true) {
+        val mode = if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+        val state = position?.let { PlaybackState.Builder().setState(mode, it, 1f, at).setActions(2_355).build() }
+        // Where it is is already there when its callbacks tell of the length, as a TV showed.
+        state?.let { shadowOf(this).setPlaybackState(it) }
+        shadowOf(this).executeOnMetadataChanged(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, "Fake Artist").putString(MediaMetadata.METADATA_KEY_ALBUM, album)
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, lengthMs).build())
+        shadowOf(Looper.getMainLooper()).idle()
+        state?.let { shadowOf(this).executeOnPlaybackStateChanged(it) }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun aSongARadioSaysLongerEachMinuteItPlaysOnStaysOneRecordingTillTheNextSong() {
+        allow()
+        sounding()
+        val radio = player("com.ilv.vradio", "VRadio", "Fake Song (1969)", "Fake Artist", album = "VRadio", at = NOW - 180_000, position = 364_000, duration = 540_000)
+        shadowOf(sessions).addController(radio)
+        val first = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals(540_000L, first.lengthMs)
+        assertEquals("com.ilv.vradio:duration:540000", first.recordingId)
+        val offered = offered()
+        val seen = followed(first)
+        // Each minute it says a minute more, and where it played on to.
+        radio.radioSays("Fake Song (1969)", 600_000, position = 424_000, at = NOW - 120_000)
+        assertEquals(first, playback.nowPlaying()?.metadata)
+        // Said half a second late, as an app may, it's still where it played on to.
+        radio.radioSays("Fake Song (1969)", 660_000, position = 483_500, at = NOW - 60_000)
+        assertEquals(first, playback.nowPlaying()?.metadata)
+        assertEquals(listOf(first), offered.map { it?.metadata }.distinct())
+        assertEquals(first.recordingId, playback.recording(first)?.recordingId)
+        assertNotNull("the song stopped being followed", seen.last())
+        // Its clock still goes by how long it says it has played (Issue #998).
+        assertEquals(660_000L, seen.last()?.durationMs)
+
+        // The next song is another recording, of its own length as it said it first.
+        radio.radioSays("Other Song (1970)", 720_000, position = 544_000, at = NOW)
+        val next = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals(720_000L, next.lengthMs)
+        assertEquals("com.ilv.vradio:duration:720000", next.recordingId)
+    }
+
+    @Test
+    fun aSongSaidLongerWithNoWordItPlayedOnIsAsLongAsSaidThen() {
+        allow()
+        sounding()
+        // Put right as it plays, with no word of where it is since, it's that long.
+        val early = player("com.example.early", "Early", "Fake Song", "Fake Artist", album = "Fake Album", at = NOW - 2_000, position = 1_000, duration = 180_000)
+        shadowOf(sessions).addController(early)
+        assertEquals(180_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        early.radioSays("Fake Song", 240_000, position = null, at = NOW, album = "Fake Album")
+        assertEquals(240_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        ShadowMediaSessionManager.reset()
+        // A preview, then the whole song under its name, from its start.
+        val music = player("com.example.player", "Player", "Fake Song", "Fake Artist", album = "Fake Album", at = NOW - 25_000, position = 4_000, duration = 30_000)
+        shadowOf(sessions).addController(music)
+        assertEquals(30_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        // Further on than it said, but well behind where it was going, as after a seek back: it didn't play on.
+        music.radioSays("Fake Song", 200_000, position = 20_000, at = NOW, album = "Fake Album")
+        assertEquals(200_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        // From its start, it started over.
+        music.radioSays("Fake Song", 230_000, position = 0, at = NOW, album = "Fake Album")
+        assertEquals(230_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        // Paused further on, it isn't playing on either.
+        music.radioSays("Fake Song", 260_000, position = 5_000, at = NOW, album = "Fake Album", playing = false)
+        assertEquals(260_000L, playback.recording(MusicMetadata("Fake Song", "Fake Artist"))?.lengthMs)
+        // Said longer again where it doesn't say where it is, it can't be playing on, so that's its length too.
+        music.radioSays("Fake Song", 330_000, position = PlaybackState.PLAYBACK_POSITION_UNKNOWN, at = NOW, album = "Fake Album")
+        assertEquals(330_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        // Nor, said where it is again, did it play on from anywhere it said.
+        music.radioSays("Fake Song", 400_000, position = 250_000, at = NOW, album = "Fake Album")
+        assertEquals(400_000L, playback.nowPlaying()?.metadata?.lengthMs)
+    }
+
     @Test
     fun pausedRadioGardenDoesNotUseAnotherAppsSound() {
         allow()
