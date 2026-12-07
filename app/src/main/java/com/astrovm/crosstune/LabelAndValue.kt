@@ -177,12 +177,12 @@ internal fun endsAWord(text: String, end: Int, words: BreakIterator): Boolean =
 
 /**
  * Han, kana, and the marks written between them: written with no spaces between words. Kana and Han by script
- * extensions, as "ー" and "。" are in no script of their own but in these, and so end or start a word beside them. "，"
- * is in none at all, so a mark in the blocks of Chinese and Japanese punctuation is taken as theirs; a Latin letter, a
- * digit, one in fullwidth, or ASCII punctuation is not.
+ * extensions, as "ー", "。" and "「" are in no script of their own but in these, and so end or start a word beside them.
+ * "，" is in none at all, so a mark in the block of fullwidth forms is taken as theirs; a Latin letter, a digit, one in
+ * fullwidth, or ASCII punctuation is not.
  */
-private fun unspaced(codePoint: Int): Boolean = UNSPACED.any { UScript.hasScript(codePoint, it) } || (Character.UnicodeBlock.of(codePoint) in MARKS && !Character.isLetterOrDigit(codePoint))
+private fun unspaced(codePoint: Int): Boolean = UNSPACED.any { UScript.hasScript(codePoint, it) } || (Character.UnicodeBlock.of(codePoint) == FULLWIDTH && !Character.isLetterOrDigit(codePoint))
 
 private val UNSPACED = intArrayOf(UScript.HAN, UScript.HIRAGANA, UScript.KATAKANA)
 
-private val MARKS = setOf(Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION, Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS)
+private val FULLWIDTH = Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS

@@ -191,13 +191,12 @@ class WholeWordsTest {
     /** "ー", "。" and "，" are in no script of their own, or, "，", in none: they still end a word of Chinese or Japanese beside them. */
     @Test
     fun aMarkBetweenWordsOfChineseOrJapaneseDoesNotHideTheirEnd() {
-        // "ー" is in Hiragana and Katakana, "。" in Han, kana and more, "，" in the block of fullwidth forms.
+        // "ー" is in Hiragana and Katakana, "。" and "「" in Han, kana and more; "，" is in none, but in the block of fullwidth forms.
         assertTrue(ends("サーバー接続", 4))
         assertTrue(ends("继续，使用", 2, Locale.CHINESE))
         assertTrue(ends("继续，使用", 3, Locale.CHINESE))
         assertTrue(ends("接続。次", 3))
         assertTrue(ends("接続。次", 2))
-        // Punctuation of the block, other than a letter or a digit.
         assertTrue(ends("接続「次」", 2))
     }
 
@@ -226,9 +225,11 @@ class WholeWordsTest {
         assertFalse(ends("继续使用", 1, Locale.CHINESE))
         assertTrue(ends("で続行", 1))
         assertFalse(ends("続行", 1))
-        // Katakana, a third script written with none.
-        assertTrue(ends("で続行 ネットワーク", 1))
+        // Katakana, a third script written with none: "ク" is in no other, and "接" is Han.
+        assertTrue(ends("ネットワーク接続", 6))
         assertFalse(ends("ネットワーク", 2))
+        // Hiragana to Han.
+        assertTrue(ends("で続行 ネットワーク", 1))
     }
 
     /** Where the app's language isn't the phone's: Android 12 and older wrap the screen in it, and Android 13 sets it itself. */
