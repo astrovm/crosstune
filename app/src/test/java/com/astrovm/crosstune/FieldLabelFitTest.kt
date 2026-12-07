@@ -13,10 +13,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import com.astrovm.crosstune.ui.theme.AppTypography
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -28,7 +27,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * A text field's floating label sits on its top edge, half above it. In a narrow window at the biggest
  * font it needs more than one line, and the half above grew over the row over the field. The label
- * stays on one line, and what's over the field has the room the label needs.
+ * stays on one line, which Material makes room for above the field.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -66,8 +65,9 @@ class FieldLabelFitTest {
         val middle = (words.top + words.bottom) / 2
         assertTrue("label $words not on the top edge of its field $box", middle >= box.top && words.bottom <= box.bottom)
         assertTrue("label $words past the sides of its field $box", words.left >= box.left && words.right <= box.right)
-        // One line of a label, not two or three squeezed up out of the field.
-        assertTrue("label $words wraps", words.bottom - words.top < 60.dp)
+        // One line of a label, at this font, not two or three squeezed up out of the field.
+        val line = with(composeRule.density) { AppTypography.bodySmall.lineHeight.toDp() }
+        assertTrue("label $words wraps", words.bottom - words.top < line * 1.5f)
     }
 
     private fun siteForm() {
@@ -110,14 +110,12 @@ class FieldLabelFitTest {
     @Test
     fun theFieldsOfAnAppAddedByHandKeepTheirLabelsInTheirFields() = customForm()
 
+    // The biggest font there is, where a line of the label is the tallest.
+    @Test
+    @Config(fontScale = 3.2f)
+    fun theFieldsOfAnAppAddedByHandKeepTheirLabelsInTheirFieldsAtTheBiggestFontAndroidHas() = customForm()
+
     @Test
     @Config(qualifiers = "pl-w200dp-h891dp-xxhdpi")
     fun theFieldsOfAnAppAddedByHandKeepTheirLabelsInTheirFieldsInPolish() = customForm()
-
-    @Test
-    fun theRoomAboveAFieldGrowsWithTheFontAndOnlyWithIt() {
-        assertEquals(0.dp, labelRoom(scaled = 18.dp, plain = 18.dp))
-        assertEquals(9.dp, labelRoom(scaled = 36.dp, plain = 18.dp))
-        assertEquals(0.dp, labelRoom(scaled = 12.dp, plain = 18.dp))
-    }
 }
