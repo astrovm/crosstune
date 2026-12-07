@@ -227,10 +227,19 @@ final class ComposeShape {
             List<SourceValue> taken = taken(call);
             AbstractInsnNode key = only(taken.subList(taken.size() - 1, taken.size()));
             if (key instanceof VarInsnNode) {
-                String name = nameAt(((VarInsnNode) key).var, method.instructions.indexOf(key));
-                if (!name.isEmpty() && !name.startsWith("$")) names.add(name);
+                String name = keyName(nameAt(((VarInsnNode) key).var, method.instructions.indexOf(key)));
+                if (!name.isEmpty()) names.add(name);
             }
         }
+    }
+
+    /**
+     * A key by its local's name: the app's own, or one a lambda captured, which Kotlin names $text for text. Names
+     * with any other $ in them, and $this, are Kotlin's or Compose's own: none.
+     */
+    private static String keyName(String local) {
+        String name = local.startsWith("$") ? local.substring(1) : local;
+        return name.contains("$") || name.equals("this") ? "" : name;
     }
 
     /** The arguments a $default mask's bits are of: one bit each, the app's arguments past receivers, 31 to a mask. */

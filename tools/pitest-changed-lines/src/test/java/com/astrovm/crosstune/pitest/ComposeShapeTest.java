@@ -103,10 +103,19 @@ public class ComposeShapeTest {
     }
 
     @Test
-    public void aKeyInComposesOwnLocalHasNoName() {
+    public void aKeyALambdaCapturedIsNamedByIt() {
         MethodNode method = changing(m -> m.visitVarInsn(Opcodes.ALOAD, 0));
         method.localVariables.get(0).name = "$text";
-        assertEquals(bits(), at(method, Opcodes.IFEQ));
+        assertEquals(bits("text"), at(method, Opcodes.IFEQ));
+    }
+
+    @Test
+    public void aKeyInComposesOwnLocalHasNoName() {
+        for (String name : new String[] {"$i$a$-Wrap-ShapesKt$KeyedChildren$1", "$this", "$"}) {
+            MethodNode method = changing(m -> m.visitVarInsn(Opcodes.ALOAD, 0));
+            method.localVariables.get(0).name = name;
+            assertEquals(name, bits(), at(method, Opcodes.IFEQ));
+        }
     }
 
     @Test
