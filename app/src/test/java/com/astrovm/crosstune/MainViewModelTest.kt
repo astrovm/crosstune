@@ -5313,6 +5313,71 @@ class MainViewModelTest {
     }
 
     @Test
+    fun searchingCancelsTheOpenWaitingOnTheAppWhenTheLinkIsAlreadyMade() {
+        val playback = FakePlayback().apply { access = true }
+        val answers = MutableSharedFlow<Following?>(extraBufferCapacity = 1)
+        val source = object : PlaybackSource by playback {
+            override fun follow(song: MusicMetadata, app: String?, session: Int?): Flow<Following?> = answers
+        }
+        shadowOf(app.packageManager).installPackage(installedApp(ytMusic, "YouTube Music"))
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        fake.handler = { FakeSpotify.html(it, "{}", code = 503) }
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
+        val entry = HistoryEntry(link, MusicMetadata("Remember", "Band"), mapOf("YOUTUBE_MUSIC" to PreparedLink(ytLink, exact = true, matchingEnabled = true)))
+        HistoryStore(prefs()).add(entry)
+        val model = model(playback = source)
+        model.refreshSystemState()
+        idle()
+        val effects = mutableListOf<Effect>()
+        model.viewModelScope.launch { model.effects.collect { effects += it } }
+        model.showHistoryEntry(entry)
+        until("the card ready") { !model.lookingUp }
+        assertEquals(ytLink, model.destinationUrl())
+        model.openResult()
+        until("the open waiting on the app") { answers.subscriptionCount.value == 1 }
+        model.searchResult()
+        until("the open stopped") { answers.subscriptionCount.value == 0 }
+        assertTrue(answers.tryEmit(null))
+        idle()
+        // Only the search opens, and the link made before stays without another lookup.
+        assertTrue(effects.filterIsInstance<Effect.Open>().single().url.contains("/search"))
+        assertFalse(model.lookingUp)
+        assertEquals(ytLink, model.destinationUrl())
+        assertTrue(fake.requestedUrls.none { "music.youtube.com" in it })
+    }
+
+    @Test
+    fun searchingACardLeftWithoutALinkMakesItsLink() {
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        val release = CountDownLatch(1)
+        fake.handler = { request ->
+            if (request.url.host == "music.youtube.com") {
+                check(release.await(10, TimeUnit.SECONDS))
+                FakeSpotify.html(request, recentRecordings("live0000000" to "The Album"))
+            } else FakeSpotify.html(request, "{}", code = 503)
+        }
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
+        val entry = HistoryEntry(link, MusicMetadata("Remember", "Band", album = "The Album"))
+        HistoryStore(prefs()).add(entry)
+        val model = model()
+        try {
+            model.showHistoryEntry(entry)
+            until("the match started") { model.uiState.isMatching }
+            // Opening the original stops the match, so the card has no link and nothing is making one.
+            model.openOriginal()
+            idle()
+            assertFalse(model.lookingUp)
+            assertNull(model.destinationUrl())
+            model.searchResult()
+            assertTrue(model.lookingUp)
+            release.countDown()
+            until("the link made for Copy and Share") { model.destinationUrl() == "https://music.youtube.com/watch?v=live0000000" }
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
     fun searchingBeforeAndroidSaysWhatsOnThePhoneStillMakesTheLinkToShare() {
         prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
         // Android's look at apps held, so a song from Recent waits on it to know whether it can play.

@@ -640,6 +640,8 @@ internal class MainViewModel(
     private var job: Job? = null
     // Opening or playing the card can replace job, but it doesn't stop filling in the saved song.
     private var recentDetailsJob: Job? = null
+    // The job that's opening or playing the result, past matching it. A search stops it, as it opens something else.
+    private var handingOver: Job? = null
     private var lastRequest: Request? = null
     private var pendingOpen = false
     /** A link opened in Crosstune plays as soon as it's found, once. */
@@ -2008,8 +2010,11 @@ internal class MainViewModel(
         if (pendingPlay) {
             pendingPlay = false
             // Whether its app is on the phone is only known once Android says, which a song from Recent can beat.
+            // Meanwhile it's a Play on its way, which a search stops.
+            handingOver = currentCoroutineContext()[Job]
             snapshotFlow { uiState.systemStateKnown }.first { it }
             if (uiState.canPlayResult) return playResult(tapped = false)
+            handingOver = null
         }
         val destination = uiState.resultDestination
         val preparedUrl = prepareDestination(destination)
@@ -2167,7 +2172,7 @@ internal class MainViewModel(
             return
         }
         job?.cancel()
-        viewModelScope.launchKept({ job = it }) {
+        viewModelScope.launchKept({ job = it; handingOver = it }) {
             uiState = uiState.copy(playingResult = true)
             try {
                 val link = prepareDestination(destination) ?: return@launchKept
@@ -2674,6 +2679,7 @@ internal class MainViewModel(
 
     /** [tapped] is a tap on its button or in the picker, rather than a link that came in opening on its own. */
     private suspend fun open(destination: Destination, finishAfterOpen: Boolean, tapped: Boolean = false, preparedUrl: String? = null) {
+        handingOver = currentCoroutineContext()[Job]
         val url = preparedUrl ?: prepareDestination(destination) ?: return
         val original = uiState.link?.takeIf { it.service != null }
         if (uiState.resultMissing) {
@@ -2712,9 +2718,14 @@ internal class MainViewModel(
         // Whatever was on its way to open or play, the search is what was asked for now.
         pendingOpen = false
         pendingPlay = false
-        // Open the search now. A link still being made, as while a Recent song's album is asked, is made again from the
-        // details that come back. One already made stays as it is, so a search costs no lookup and keeps Play and Open.
-        if (lookingUp || destination !in uiState.destinationUrls) prepareResultDestination()
+        // An Open or Play on its way would follow the search into the app. Stopped, any match it was making is over too.
+        handingOver?.takeIf { it.isActive }?.let {
+            it.cancel()
+            uiState = uiState.copy(isMatching = false)
+        }
+        // A match still running, as while a Recent song's album is asked, ends with the details that come back. A link
+        // already made stays as it is. Only with neither is the link made now, for Copy and Share.
+        if (!lookingUp && destination !in uiState.destinationUrls) prepareResultDestination()
         effectChannel.trySend(opening(destination.searchUrl(searchQuery(result)).forSharing(), destination.packageName, finishAfterOpen = false))
     }
 

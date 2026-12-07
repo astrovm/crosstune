@@ -934,6 +934,25 @@ class TvTest {
         }
     }
 
+    @Test
+    fun onATvTheRemoteGoesBackToTheRecentCardsFirstToolWhenItsMatchEnds() {
+        val match = CountDownLatch(1)
+        withHeldTvRecentAlbum(appleMatch = true, heldMatch = match, playRightAway = false) { release ->
+            // Without Play right away, Search is the main button and the song's Open is the first tool.
+            val open = composeRule.onNode(hasContentDescription(string(R.string.open_in_apple_music)) and hasClickAction() and hasAnyAncestor(hasTestTag(CARD_TOOLS_TAG)))
+            open.performScrollTo().requestFocus().assertIsFocused()
+            release.countDown()
+            composeRule.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); model().uiState.isMatching }
+            composeRule.waitForIdle()
+            open.assertIsNotEnabled()
+            match.countDown()
+            composeRule.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); !model().lookingUp && !model().uiState.isMatching }
+            composeRule.waitForIdle()
+            assertEquals(recentAppleUrl, model().destinationUrl())
+            open.assertIsFocused()
+        }
+    }
+
     private fun recentCardSearch(appName: String = "Apple Music") = composeRule.onNode(
         hasContentDescription(string(R.string.search_in_destination, appName)) and hasClickAction() and hasAnyAncestor(hasTestTag(CARD_TOOLS_TAG))
     )
@@ -1015,7 +1034,10 @@ class TvTest {
             pressOnFocused(Key.DirectionCenter)
             val intent = checkNotNull(shadowOf(app).nextStartedActivity)
             assertTrue(checkNotNull(intent.dataString).contains("/search"))
+            // The match goes on: Search doesn't start it over and ask YouTube Music again.
+            assertTrue(model().uiState.isMatching)
             finishTvRecentAlbum(release)
+            assertEquals(3, fake.requestedUrls.count { it.contains("music.youtube.com") })
             assertFalse(model().uiState.isMatching)
             assertEquals("https://music.youtube.com/watch?v=$freshId", model().destinationUrl())
             composeRule.onNode(hasContentDescription(string(R.string.open_in_youtube_music)) and hasClickAction() and hasAnyAncestor(hasTestTag(RESULT_TAG)))
@@ -1051,12 +1073,15 @@ class TvTest {
         appleMatch: Boolean = false,
         savedMatch: Boolean = false,
         heldMatch: CountDownLatch? = null,
+        playRightAway: Boolean = true,
         verify: (CountDownLatch) -> Unit
     ) {
         val arrived = CountDownLatch(1)
         val release = CountDownLatch(1)
         val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
-        prefs().edit().putString("default_target", target.name).putBoolean("play_right_away", true).commit()
+        // Saying where links go keeps the first run from setting Play right away back on. Without it, links show here
+        // first, which keeps matching on.
+        prefs().edit().putString("default_target", target.name).putBoolean("play_right_away", playRightAway).putBoolean("links_in_crosstune", !playRightAway).commit()
         val links = if (savedMatch) mapOf(target.name to PreparedLink("https://music.apple.com/us/song/321", exact = true, matchingEnabled = true)) else emptyMap()
         HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Remember", artist), links, albumChecked = false))
         fake.handler = { request ->
