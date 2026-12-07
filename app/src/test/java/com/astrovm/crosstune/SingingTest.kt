@@ -2820,7 +2820,8 @@ class SingingTest {
             languages += language
             if (first != null && early?.invoke()?.let { first(it) } == true) {
                 agains++
-                (again ?: early)?.invoke()?.let { first(it) }
+                // Asked to hear them yet again is asked too, which the real listener never does.
+                if ((again ?: early)?.invoke()?.let { first(it) } == true) agains++
             }
             if (missing) return null
             return try {
