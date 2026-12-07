@@ -248,11 +248,15 @@ class SongNamesVersionTest {
             "Song — Mono — Live" to SongNames.withoutEditionTag("Song — Mono — Live"),
             "Song—Live" to SongNames.withoutEditionTag("Song—Live—Remastered"),
             "Song (Live)" to SongNames.withoutEditionTag("Song (Live)—Remastered"),
+            // A guest in a guest is cut a pass at a time, and the outer bracket, more than ten letters before the inner
+            // one, is read again once the inner guest goes, as with plain brackets.
+            "Song" to SongNames.withoutEditionTag("Song（feat. Somebody Longname（feat. Other））"),
+            "Song" to SongNames.withoutEditionTag("Song (feat. Somebody Longname (feat. Other))"),
             "Band feat. A" to SongNames.withGuests("Band", "Song（feat. A）"),
             "Band feat. B" to SongNames.withGuests("Band", "Song【feat. B】"),
             "true" to SongNames.same("Song（2011 Remaster）", "Song — Remastered").toString()
         )
-        assertEquals(emptyMap<String, String>(), read.filter { (wanted, got) -> wanted != got })
+        assertEquals(emptyList<Pair<String, String>>(), read.filter { (wanted, got) -> wanted != got })
     }
 
     @Test
