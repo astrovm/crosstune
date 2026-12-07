@@ -290,7 +290,7 @@ class ExactMatcherTest {
         val apple = mapOf("US" to appleSong("Song", "Artist", 90_000, album = "Album"))
         val karaoke = youTubeMusicRow("ソング (カラオケ)", "Artist • ソング • 1:30", videoId = "karaoke0000")
         val live = youTubeMusicRow("ソング (ライブ)", "Artist • ソング • 1:30", videoId = "live0000000")
-        for (note in listOf("ライブ", "Live Session", "En Directo")) {
+        for (note in listOf("ライブ", "Live Session", "En Directo", "Live Concert")) {
             val local = mapOf("JP" to appleSong("歌 ($note)", "Artist", 90_000, album = "Other"))
             namesAndTabs(songs = listOf(karaoke), apple = apple, elsewhere = local)
             assertNull(note, matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
