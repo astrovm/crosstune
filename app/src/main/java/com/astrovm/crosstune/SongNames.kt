@@ -357,9 +357,11 @@ internal object SongNames {
      */
     fun artists(credit: String): Set<String> {
         val narrow = narrowName(credit)
-        return (artistNames(narrow).flatMap { it.split(conjunction) } + narrow)
-            .map { name -> normalize(name.replace(leadingArticle, "")) }.filter { it.isNotEmpty() }.toSet()
+        return (namesIn(narrow) + artistName(narrow)).filter { it.isNotEmpty() }.toSet()
     }
+
+    /** Each name in a credit read [narrowName], as [artists] reads them, but not the whole of it. */
+    private fun namesIn(narrow: String) = artistNames(narrow).flatMap { it.split(conjunction) }.map(::artistName)
 
     /**
      * As [artists], but [whole], where [credit] holds it, is one name, separators and all: "AC / DC & Guest" is an
@@ -1276,17 +1278,14 @@ internal object SongNames {
      * written alike, as "Tom Petty and the Heartbreakers" is: a credit can't tell the two apart, and both lead with it.
      */
     fun leadInside(name: String, credit: String): Boolean {
-        val theirs = artists(name)
+        val theirs = listedArtists(name)
         if (theirs.isEmpty()) return false
-        val ours = artists(credit)
-        if (ours.isEmpty()) return true
-        val named = asList(name)
-        val crediting = asList(credit)
-        if ((ours + artists(crediting)).any((theirs + artists(named))::contains)) return true
-        val leads = artists(withoutGuests(named))
-        val leadNames = firstNames(named)
-        val ourNames = firstNames(crediting)
-        return artists(withoutGuests(crediting)).any { our ->
+        val ours = listedArtists(credit)
+        if (ours.isEmpty() || ours.any(theirs::contains)) return true
+        val leads = listedArtists(withoutGuests(name))
+        val leadNames = firstNames(name)
+        val ourNames = firstNames(credit)
+        return listedArtists(withoutGuests(credit)).any { our ->
             leads.any { lead -> lead == our || leadsInLead(lead, our, leadNames, ourNames) || leadsInLead(our, lead, ourNames, leadNames) }
         }
     }
@@ -1299,30 +1298,47 @@ internal object SongNames {
     fun sameLead(one: String, other: String) = artists(other).isEmpty() || leadInside(one, other)
 
     /**
-     * [credit] with each "with", "vs." and "con" between spaces written as a list's comma: "Fake Duo with Corvo", "DJ vs.
-     * Band" and "Corvo con Lantern" are a lead and a later name to [leadInside]. [artists] keeps such a credit whole, as a
-     * band may be named with the word, so only that check reads it as a list. Read letter by letter, as a pattern would
-     * read it with `\s`, but with no pattern of its own to measure on a phone.
+     * [credit]'s artists as [artists] reads them, and each name of it read as a list ([asList]). Not the whole of that list,
+     * as it drops the word that joined it: "DJ vs. Ozo" read as one name is no "DJ Ozo".
+     */
+    private fun listedArtists(credit: String) = artists(credit) + namesIn(narrowName(asList(credit))).filter(String::isNotEmpty)
+
+    /**
+     * [credit] with each "with", "vs.", "versus", "con" and "×" between spaces, after its first letter, written as a list's
+     * comma: "Fake Duo with Corvo", "DJ vs. Band" and "Corvo con Lantern" are a lead and a later name to [leadInside].
+     * [artists] keeps such a credit whole, as a band may be named with the word, so only that check reads it as a list.
+     * Read letter by letter, as a pattern would read it with `\s`, but with no pattern of its own to measure on a phone.
      */
     private fun asList(credit: String): String {
         val listed = StringBuilder(credit.length)
+        var named = false
         var at = 0
         while (at < credit.length) {
-            val end = laterNameJoinEnd(credit, at)
-            if (end == null) listed.append(credit[at++]) else listed.append(',').also { at = end }
+            val end = if (named) laterNameJoinEnd(credit, at) else null
+            if (end != null) {
+                listed.append(',')
+                at = end
+            } else {
+                // The word that starts a credit is its name's own, as "With Corvo", however many spaces come first.
+                named = named || !isPatternSpace(credit[at])
+                listed.append(credit[at++])
+            }
         }
         return listed.toString()
     }
 
-    /** Where the "with", "vs." or "con" at [at] in [credit] ends, when a space is right before it and right after it. */
+    /** Where the joining word at [at] in [credit] ends, when a space is right before it and right after it. */
     private fun laterNameJoinEnd(credit: String, at: Int): Int? {
-        if (at == 0 || !isPatternSpace(credit[at - 1])) return null
+        if (!isPatternSpace(credit[at - 1])) return null
         val join = LATER_NAME_JOINS.firstOrNull { credit.regionMatches(at, it, 0, it.length, ignoreCase = true) } ?: return null
         return (at + join.length).takeIf { it < credit.length && isPatternSpace(credit[it]) }
     }
 
-    /** "vs." before "vs", so the dot is read as the word's. */
-    private val LATER_NAME_JOINS = listOf("with", "vs.", "vs", "con")
+    /**
+     * "vs." before "vs", so the dot is read as the word's. Not "v.", which is also a middle initial, as in "Corvo V.
+     * Lantern".
+     */
+    private val LATER_NAME_JOINS = listOf("with", "versus", "vs.", "vs", "con", "×")
 
     /**
      * Whether [short], the first name of its credit or the whole of it ([shortNames]), is written inside [long], the
@@ -1338,12 +1354,13 @@ internal object SongNames {
      */
     private fun firstNames(credit: String): List<String> {
         val guestless = withoutGuests(credit)
-        val leads = narrowName(guestless)
-        val first = firstOf(leads).map(::artistName)
+        // The first name of the credit read as a list ([asList]), and the whole of it as it's written.
+        val listed = asList(guestless)
+        val first = firstOf(narrowName(listed)).map(::artistName)
         // [artists] reads a sign as a space, so a first name of signs alone, as "™", is a blank its split drops, and the
         // next name would be the first. With each sign kept as a mark of its own, that name is still there to find.
-        val signsAlone = firstOf(narrowName(guestless, SIGN.toString())).any { name -> name.all { it == SIGN || it.isWhitespace() } }
-        return if (signsAlone || first.any(String::isEmpty)) emptyList() else first + artistName(leads)
+        val signsAlone = firstOf(narrowName(listed, SIGN.toString())).any { name -> name.all { it == SIGN || it.isWhitespace() } }
+        return if (signsAlone || first.any(String::isEmpty)) emptyList() else first + artistName(narrowName(guestless))
     }
 
     /** The first name in [credit], before any "and", as it's written there: none when [credit] has no name. */
