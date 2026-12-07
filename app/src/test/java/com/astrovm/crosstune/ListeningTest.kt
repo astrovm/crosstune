@@ -3824,6 +3824,7 @@ class ListeningTest {
         val asked = fake.requestedUrls.size
         hearing.next.trySend(Heard.Nothing)
         waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
+        assertEquals(false, controllerModel().uiState.following?.clock?.playing)
         // The song may still be playing, so a version heard next is the song shown, and the words go on.
         hearing.heard("$LANTERNS (Night Remix)", 81.0, listens = 6)
         assertTrue(keptWordsOf(LANTERNS, asked))
