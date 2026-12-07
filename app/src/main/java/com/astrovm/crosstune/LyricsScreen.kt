@@ -2184,7 +2184,7 @@ private fun studiedText(state: UiState, index: Int): String? = state.lyricLines.
 
 /** A song's [lines] down the screen, each no wider than reads well and fading out at the list's edges. */
 @Composable
-private fun <T> WordsList(lines: List<T>, list: LazyListState, look: WordsLook, top: Dp, bottom: Dp, modifier: Modifier = Modifier, line: @Composable (Int, T) -> Unit) {
+private fun <T> WordsList(lines: List<T>, list: LazyListState, look: WordsLook, top: Dp, bottom: Dp, modifier: Modifier, line: @Composable (Int, T) -> Unit) {
     LazyColumn(
         state = list,
         contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = top, bottom = bottom),
