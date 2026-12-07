@@ -1511,6 +1511,40 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun anAlbumNamedOnlyALiveWordIsALiveAlbum() = runBlocking {
+        // Apple has the song on "Live", or "En Vivo": the live album, so its row is the live take, as on main, whichever
+        // comes first and whether the link names the album or not.
+        for (album in listOf("Live", "En Vivo")) for (linkAlbum in listOf(null, album)) for (liveFirst in listOf(true, false)) {
+            val live = youTubeMusicRow("Song", "Artist • $album • 1:30", videoId = "live0000000")
+            val studio = youTubeMusicRow("Song", "Artist • Hits • 1:30", videoId = "studio00000")
+            namesAndTabs(songs = if (liveFirst) listOf(live, studio) else listOf(studio, live),
+                apple = mapOf("US" to appleSong("Song", "Artist", 90_000, album = album)))
+            val song = MusicMetadata("Song", "Artist", album = linkAlbum, lengthMs = 90_000)
+            assertEquals("$album $linkAlbum $liveFirst", "https://music.youtube.com/watch?v=live0000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+        }
+    }
+
+    @Test
+    fun aSingleNamedAfterItsLiveWordSongIsNoLiveAlbum() = runBlocking {
+        // "Vivo" on "Vivo" is a single named after its song, not a live album: it opens as the single "Song" on "Song" does,
+        // by the album the link or Apple names, else by its place.
+        fun opens(title: String, ownFirst: Boolean, linkAlbum: String?, appleAlbum: String): String? {
+            val own = youTubeMusicRow(title, "Artist • $title • 1:30", videoId = "single00000")
+            val other = youTubeMusicRow(title, "Artist • Grandes Exitos • 1:30", videoId = "hits0000000")
+            namesAndTabs(songs = if (ownFirst) listOf(own, other) else listOf(other, own), apple = mapOf("US" to appleSong(title, "Artist", 90_000, album = appleAlbum)))
+            return runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata(title, "Artist", album = linkAlbum, lengthMs = 90_000)) }
+        }
+        for (title in listOf("Vivo", "Directo")) for (ownFirst in listOf(true, false)) for (linkAlbum in listOf(true, false)) {
+            for (appleAlbum in listOf(true, false)) {
+                fun named(name: String) = opens(name, ownFirst, name.takeIf { linkAlbum }, if (appleAlbum) name else "Grandes Exitos")
+                assertEquals("$title $ownFirst $linkAlbum $appleAlbum", named("Song"), named(title))
+            }
+            // The link's single opens its own row.
+            assertEquals("https://music.youtube.com/watch?v=single00000", opens(title, ownFirst, title, title))
+        }
+    }
+
+    @Test
     fun anAlbumOfApplesThatSaysOnlyARemixDoesNotExcuseALiveRow() {
         // Apple has the song on the row's own album, but that album says remix, not live: the row's live tag is still another take.
         val song = MusicMetadata("Song", "Artist", lengthMs = 90_000)

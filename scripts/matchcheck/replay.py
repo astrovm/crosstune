@@ -128,7 +128,7 @@ def title_takes(name):
     return release_takes(name.strip()[len(bare):] or bare.partition(":")[2])
 
 
-# Takes.kt's live notes, as ExactMatcher.liveAlbum reads an album: "Live and Let Die" names an album, "Hits (Live)" a take.
+# Takes.kt's live notes, as ExactMatcher.liveAlbum reads an album: "Live Like Comets" names an album, "Hits (Live)" a take.
 LIVE_WORDS = ("live", "vivo", "directo")
 LIVE_PAIRS = {"envivo", "aovivo", "endirecto"}
 LIVE_NOTE_WORDS = {"at", "from", "in", "on", "version", "ver", "performance", "acoustic", "recording", "remix", "session", "sessions",
@@ -189,12 +189,15 @@ def says_live(name):
     return live_at_end(title) or live_at_end(analyze.bare_title(title)) or any(is_live_tag(tag) for tag in tags_of(title))
 
 
-def album_takes(name):
-    """The takes an album's name says, as ExactMatcher reads it: live by a live note or "Live at ...", karaoke by the word
-    anywhere, and another take only in a tag, so "Live and Let Die (Original Motion Picture Soundtrack)" says none."""
+def album_takes(name, title):
+    """The takes an album of the song [title] says, as ExactMatcher.liveAlbum reads it: live by a live note, "Live at ...",
+    or a live word alone, as "En Vivo", unless that is the song's own name, as a single "Vivo" on "Vivo" is; karaoke by the
+    word anywhere; and another take only in a tag, so a film soundtrack named after a song with "Live" in it says none."""
     words = {RELEASE_ALIASES.get(word, analyze.canon(word)) for word in analyze.latin_words(name)}
     takes = {"studio", "karaoke"} & words
-    if says_live(name) or name.strip().lower().startswith(LIVE_ALBUM_STARTS):
+    alone = analyze.normalize(name)
+    named_live = alone in BARE_LIVE_LABELS and alone != analyze.normalize(analyze.bare_title(title))
+    if says_live(name) or name.strip().lower().startswith(LIVE_ALBUM_STARTS) or named_live:
         takes.add("live")
     return takes | {take for tag in tags_of(name) for take in release_takes(tag) - {"live", "studio"}}
 
@@ -212,11 +215,11 @@ def right_ids(song, results, videos):
     wanted = analyze.artists(song["artist"]) | {a for n in song["native"] for a in analyze.artists(n["artist"])}
     wanted |= {alias for artist in wanted for alias in ARTIST_ALIASES.get(artist, set())}
     source_title = title_takes(song["title"])
-    source_release = album_takes(song.get("album", "")) - ({"studio"} if source_title else set())
+    source_release = album_takes(song.get("album", ""), song["title"]) - ({"studio"} if source_title else set())
     source_takes = (source_title | source_release) or {"studio"}
 
     def fits_album(row):
-        album = album_takes(row["details"][1]) if len(row["details"]) > 1 else set()
+        album = album_takes(row["details"][1], row["name"]) if len(row["details"]) > 1 else set()
         # A plain compilation needn't name the take again, but an album that names a take must agree.
         if "studio" in album and title_takes(row["name"]):
             album -= {"studio"}

@@ -42,6 +42,9 @@ internal object Takes {
     /** A bare note rather than an arbitrary name that starts with a live word. */
     private fun bareLiveLabel(note: String): Boolean = SongNames.normalize(note) in bareLiveLabels
 
+    /** [name] is a live word and nothing else, as "Live", "En Vivo" or "ライブ" is: a note, or a name such as an album's. */
+    fun namesOnlyLive(name: String): Boolean = bareLiveLabel(name)
+
     /** Live after a colon, in guillemets, or before "ver" or "version" in a link's own title. */
     fun liveAtEnd(title: String): Boolean {
         if (bareLiveLabel(title.substringAfterLast(':', ""))) return true

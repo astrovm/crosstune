@@ -36,12 +36,17 @@ class RightIdsTest(unittest.TestCase):
         # A live word in an album's name is a note only as ExactMatcher reads one: "Live at", a tag, after a colon.
         song = {"title": "Song", "artist": "Artist", "album": "Greatest Hits", "native": []}
         row = {"id": "row", "name": "Song", "details": ["Artist", "", "4:00"]}
-        for album, right in [("Live and Let Die (Original Motion Picture Soundtrack)", ["row"]), ("Vivo", ["row"]),
+        for album, right in [("Live Like Comets (Original Motion Picture Soundtrack)", ["row"]), ("Vivo", []), ("En Vivo", []),
                              ("Acoustic Hits", ["row"]), ("Live at Budokan", []), ("Hits (Live)", []), ("Hits: En Vivo", []),
                              ("Hits (Remix)", []), ("ライブ・ベスト (ライブ)", []), ("Karaoke Hits", [])]:
             self.assertEqual(right, replay.right_ids(song, [dict(row, details=["Artist", album, "4:00"])], []), album)
-        self.assertEqual({"live"}, replay.album_takes("Live in Tokyo"))
-        self.assertEqual(set(), replay.album_takes("Live Forever"))
+        self.assertEqual({"live"}, replay.album_takes("Live in Tokyo", "Song"))
+        self.assertEqual(set(), replay.album_takes("Live Forever", "Song"))
+        # A single named after its song "Vivo" is no live album.
+        self.assertEqual(set(), replay.album_takes("Vivo", "Vivo"))
+        single = {"title": "Vivo", "artist": "Artist", "album": "Vivo", "native": []}
+        own = {"id": "own", "name": "Vivo", "details": ["Artist", "Vivo", "4:00"]}
+        self.assertEqual(["own"], replay.right_ids(single, [own], []))
 
     def test_an_unmarked_compilation_does_not_prove_the_tracks_take(self):
         song = {"title": "Song", "artist": "Artist", "album": "Cover Collection", "native": []}
