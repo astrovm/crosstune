@@ -223,7 +223,7 @@ class SongNamesVersionTest {
 
     @Test
     fun aCoverInWideBracketsOrAfterALongDashNamesItsSong() {
-        val covers = listOf("Song（Piano Cover）", "Song〔歌ってみた〕", "Song［Cover］", "Song — Acoustic Cover", "Song—Acoustic Cover", "Song —Cover")
+        val covers = listOf("Song（Piano Cover）", "Song〔歌ってみた〕", "Song［Cover］", "Song — Acoustic Cover", "Song—Acoustic Cover", "Song —Cover", "Song— Cover")
         assertEquals(emptyMap<String, SongNames.Covered?>(), covers.associateWith(SongNames::coverOf).filterValues { it != SongNames.Covered("Song", null) })
         assertEquals(SongNames.Covered("Song", "Artist"), SongNames.coverOf("Song（In the Style of Artist）"))
         assertEquals(SongNames.Covered("Song", "Artist"), SongNames.coverOf("Song〔Originally Performed by Artist〕［Karaoke］"))
