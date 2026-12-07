@@ -480,11 +480,20 @@ class SongNamesEdgesTest {
     @Test
     fun aSeparatorWithNoNameBeforeItIsPartOfTheFirstName() {
         val whole = listOf(
-            "X JAPAN", "x japan", "  X JAPAN", "FT Island", "Feat Club", "Featuring Band", "Ft. Band", "& Band", "+ Band", "/ Band", ", Band",
+            "X JAPAN", "x japan", "  X JAPAN", "FT Island", "Feat Club", "Featuring Band", "& Band", "&Band", "+ Band", "/ Band", ", Band",
             "Ｘ ＪＡＰＡＮ", "\uD835\uDC17 \uD835\uDC09\uD835\uDC00\uD835\uDC0F\uD835\uDC00\uD835\uDC0D", "Ⅹ JAPAN", "Ⓧ JAPAN",
             "ＦＴ Ｉｓｌａｎｄ", "\u3000Ｘ ＪＡＰＡＮ", "＆ Band",
+            // A control character before it is no name, as trimming reads it, though the pattern reads it as no space.
+            "\u001CX JAPAN",
         )
         for (credit in whole) assertEquals(credit, listOf(credit.trim()), SongNames.artistNames(credit))
+        // A dotted "feat." or "ft." says a guest, not a name: a credit of only a guest is the guest, as on main. And a
+        // credit of only separators names no one, so nothing searches for "&".
+        for (credit in listOf("feat. Corvo", "Ft. Corvo", "ft.Corvo", "  feat. Corvo", "ｆｅａｔ． Corvo", "Featuring. Corvo")) {
+            assertEquals(credit, listOf("Corvo"), SongNames.artistNames(credit))
+        }
+        for (credit in listOf("&", " & ", "ft", "FEAT.", "＆", ",", "\u001C&")) assertEquals(credit, emptyList<String>(), SongNames.artistNames(credit))
+        assertEquals(setOf("corvo", "featcorvo"), SongNames.artists("feat. Corvo"))
         // Names after it are split as before, the first with the separator in it.
         assertEquals(listOf("X JAPAN", "Guest"), SongNames.artistNames("X JAPAN & Guest"))
         assertEquals(listOf("Ｘ ＪＡＰＡＮ", "Guest"), SongNames.artistNames("Ｘ ＪＡＰＡＮ ｆｅａｔ． Guest"))

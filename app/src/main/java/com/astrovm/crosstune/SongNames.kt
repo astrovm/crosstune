@@ -425,18 +425,24 @@ internal object SongNames {
     /**
      * Where in [credit] as written each separator between its names is, found in its [NarrowText] reading, so a wide "＆" is
      * one, and only between characters as a person sees them: "&\u0301" is no "&". One with no name before it is part of
-     * the first name: "X JAPAN", "FT Island" and "Feat Club" are one name each, in any width. [artistNames] and
-     * [ArtistBefore] split on them.
+     * the first name: "X JAPAN", "FT Island" and "Feat Club" are one name each, in any width. But a dotted "feat." there
+     * says a guest, so "feat. Corvo" is Corvo, and a credit of only separators, "&", names no one, as on main.
+     * [artistNames] and [ArtistBefore] split on them.
      */
     private fun separatorsIn(credit: String): List<IntRange> {
         val narrow = NarrowText(credit)
-        // Where the first name starts: a separator from there on has none before it.
+        // Where the first name starts, as trimming reads it: a separator from there on has none before it. The pattern's
+        // own leading spaces aren't enough, as it reads a control character, U+001C to U+001F, as no space.
         val named = credit.indexOfFirst { !it.isWhitespace() }
+        // Where the last name ends: a separator past it has no name after it.
+        val ended = credit.indexOfLast { !it.isWhitespace() }
         val separators = ArrayList<IntRange>()
         for (found in artistSeparator.matchesIn(narrow.read)) {
             val range = found.range
             val start = narrow.start(range.first)
-            if (named < start && narrow.breaksAt(range.first) && narrow.breaksAt(range.last + 1)) separators += start until narrow.start(range.last + 1)
+            val end = narrow.start(range.last + 1)
+            val splits = named < start || '.' in found.value || ended < end
+            if (splits && narrow.breaksAt(range.first) && narrow.breaksAt(range.last + 1)) separators += start until end
         }
         return separators
     }
