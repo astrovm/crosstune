@@ -25,7 +25,9 @@ internal interface Connection {
  */
 internal fun Context.unmeteredNetwork(): Network? {
     val connectivity = getSystemService(ConnectivityManager::class.java) ?: return null
-    return connectivity.activeNetwork?.takeUnless { connectivity.isActiveNetworkMetered }
+    val network = connectivity.activeNetwork ?: return null
+    // Asked of this very network, not of "the one in use": when the phone moves from mobile data to Wi-Fi in between, that's another.
+    return network.takeIf { connectivity.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true }
 }
 
 /** Whether the network in use now costs the user no data, see [unmeteredNetwork]: where the big downloads wait for. */

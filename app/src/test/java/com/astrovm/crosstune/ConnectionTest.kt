@@ -67,6 +67,24 @@ class ConnectionTest {
     }
 
     @Test
+    fun theNetworkIsAskedWhatItselfCostsAndNotWhatTheOneInUseNowDoes() {
+        // Wi-Fi in use, as Android's own word on "the active network" has it, but this network says it's metered:
+        // the phone moved from one to the other between the two questions, and it's the network that's bound.
+        app.useNetwork(NETWORK_WIFI)
+        val network = checkNotNull(connectivity.activeNetwork) { "Expected an active network" }
+        shadowOf(connectivity).setNetworkCapabilities(network, capabilities())
+        assertNull(app.unmeteredNetwork())
+        // And the other way round: the one in use costs data, but this network doesn't.
+        app.useNetwork(NETWORK_MOBILE)
+        val mobile = checkNotNull(connectivity.activeNetwork) { "Expected an active network" }
+        shadowOf(connectivity).setNetworkCapabilities(mobile, capabilities(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+        assertEquals(mobile, app.unmeteredNetwork())
+        // With no word from the network at all, it's taken to cost data.
+        shadowOf(connectivity).setNetworkCapabilities(mobile, null)
+        assertNull(app.unmeteredNetwork())
+    }
+
+    @Test
     fun theBigDownloadsMayStartOnlyOnANetworkThatCostsNoData() {
         app.useNetwork(NETWORK_WIFI)
         assertTrue(app.onUnmeteredNetwork())

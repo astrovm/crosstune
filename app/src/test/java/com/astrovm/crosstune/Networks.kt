@@ -2,7 +2,9 @@ package com.astrovm.crosstune
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowNetworkCapabilities
 import org.robolectric.shadows.ShadowNetworkInfo
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
@@ -33,5 +35,12 @@ internal fun Context.useNetwork(type: Int?) {
             ClassParameter.from(stateClass, state)
         )
     }
-    ReflectionHelpers.callInstanceMethod<Any>(shadowOf(getSystemService(ConnectivityManager::class.java)), "setActiveNetworkInfo", ClassParameter.from(infoClass, info))
+    val connectivity = getSystemService(ConnectivityManager::class.java)
+    ReflectionHelpers.callInstanceMethod<Any>(shadowOf(connectivity), "setActiveNetworkInfo", ClassParameter.from(infoClass, info))
+    // What Android says of the network itself: Wi-Fi costs no data, mobile data does, and with none there's nothing to say.
+    connectivity.activeNetwork?.let { network ->
+        val capabilities = ShadowNetworkCapabilities.newInstance()
+        if (type == NETWORK_WIFI) shadowOf(capabilities).addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        shadowOf(connectivity).setNetworkCapabilities(network, capabilities)
+    }
 }
