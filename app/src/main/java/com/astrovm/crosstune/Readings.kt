@@ -2219,18 +2219,39 @@ internal object Readings {
 
     /**
      * [pieces] with 分の after a number in digits, which the dictionaries take for a fraction, ぶんの, cut into minutes, 分
-     * ふん, and の, where a word that is no number follows: 10分の休み is ten minutes' rest. With a number after it, 30分の1
-     * and 3分の2, it's a fraction; where the line ends after の it can't be told, and stays as the dictionaries read it.
+     * ふん, and の, where a word follows that is no number: 10分の休み is ten minutes' rest. A suffix after it, as the
+     * fraction had it, is read as the word it is alone, 10分の道 みち, not どう. Before a number, in digits, kanji or
+     * kana, 3分の2, 4分の3拍子, 3分のいち, 3分の何, it's a fraction; where the line or the phrase ends after の, at a
+     * mark, it can't be told, and stays as the dictionaries read it.
      */
     private fun minutesBeforeNo(pieces: List<Piece>): List<Piece> = pieces.indices.flatMap { at ->
         val piece = pieces[at]
-        val number = pieces.getOrNull(at - 1)?.surface?.let(::digitsOf)
-        val wordAfter = pieces.getOrNull(at + 1)?.let { it.subkind !in NUMBERS } == true
-        val readAsFraction = piece.surface == "分の" && piece.kana == "ぶんの"
-        if (readAsFraction && number != null && wordAfter) {
-            listOf(Piece("分", "ふん", "名詞", "接尾", reader = Reader.RULES), Piece("の", "の", "助詞", "連体化", reader = Reader.RULES))
-        } else listOf(piece)
+        val alone = piece.takeIf { minutesAt(pieces, at - 1) && it.subkind == "接尾" }?.let { alone(it.surface) }
+        when {
+            minutesAt(pieces, at) -> listOf(
+                Piece("分", "ふん", "名詞", "接尾", end = piece.end - 1, reader = Reader.RULES),
+                Piece("の", "の", "助詞", "連体化", end = piece.end, reader = Reader.RULES)
+            )
+            alone != null -> listOf(Piece(piece.surface, alone, "名詞", "一般", end = piece.end, reader = Reader.RULES))
+            else -> listOf(piece)
+        }
     }
+
+    /**
+     * Whether the piece at [at] is 分の read as a fraction after a number in digits, with a word after it, past any space,
+     * that starts with a kanji that is no number or with katakana: [minutesBeforeNo] reads those as minutes.
+     */
+    private fun minutesAt(pieces: List<Piece>, at: Int): Boolean {
+        val piece = pieces.getOrNull(at) ?: return false
+        val number = pieces.getOrNull(at - 1)?.surface?.let(::digitsOf)
+        val next = pieces.drop(at + 1).firstOrNull { it.surface.isNotBlank() }
+        val first = next?.surface?.first()
+        val word = first != null && (isHan(first) && first !in KANJI_NUMERALS || inKatakana(next))
+        return piece.surface == "分の" && piece.kana == "ぶんの" && number != null && word
+    }
+
+    /** Kanji that say a number, or ask for one: what comes after 分の in a fraction, 3分の二, 3分の何. */
+    private const val KANJI_NUMERALS = "〇一二三四五六七八九十百千万億兆零何幾"
 
     /**
      * [pieces] with a number in digits with a point between them, 1234.5 or 1．5, as one number, as written half width: the

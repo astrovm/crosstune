@@ -4337,6 +4337,36 @@ class ReadingsTest {
     }
 
     @Test
+    fun minutesBeforeNoAndAWordAreToldFromAFraction() {
+        for (withUniDic in listOf(false, true)) {
+            val read = { line: String -> if (withUniDic) TestUniDic.reading { reading(line) } else reading(line) }
+            // Before a number that counts something, in digits or kanji, it's a fraction: 4分の3拍子 is three-four time.
+            val fractions = mapOf(
+                "4分の3拍子" to "4ぶんの3びょうし", "4分の4拍子" to "4ぶんのしびょうし", "5分の4拍子" to "5ぶんのしびょうし",
+                "3分の2人" to "3ぶんのふたり", "3分の二人" to "3ぶんのふたり", "2分の1人前" to "2ぶんの1にんまえ",
+                "3分の1回" to "3ぶんの1かい", "4分の1世紀" to "4ぶんの1せいき",
+                // Past a space too, and where a mark ends the phrase after の it can't be told, as where the line ends.
+                "3分の 1" to "3ぶんの 1", "3分の　1" to "3ぶんの　1", "3分の、1" to "3ぶんの、1", "3分の、" to "3ぶんの、",
+                "10分の!" to "10ぶんの!", "10分の〜" to "10ぶんの〜",
+                // A number in kana, or one asked for.
+                "3分のいち" to "3ぶんのいち", "3分のひとつ" to "3ぶんのひとつ", "3分の何" to "3ぶんのなに",
+                // A tenth after 割 or 寸 is still ぶ.
+                "5割3分の休み" to "5わり3ぶのやすみ", "1寸5分の差" to "1すん5ぶのさ",
+            )
+            fractions.forEach { (written, kana) -> assertEquals("$withUniDic $written", kana, read(written).reading) }
+            assertTrue("$withUniDic", read("3分の1日").reading.startsWith("3ぶんの"))
+            // Before a word, past a space, or in katakana, it's minutes; a word the fraction read as its suffix is read alone.
+            val minutes = mapOf(
+                "駅まで10分の道" to "えきまで10ぷんのみち", "10分の数" to "10ぷんのかず", "10分の 休み" to "10ぷんの やすみ",
+                "10分のバス" to "10ぷんのばす",
+            )
+            minutes.forEach { (written, kana) -> assertEquals("$withUniDic $written", kana, read(written).reading) }
+            assertEquals("$withUniDic", listOf(Ruby("駅", "えき"), Ruby("まで10"), Ruby("分", "ぷん"), Ruby("の"), Ruby("道", "みち")), read("駅まで10分の道").parts)
+        }
+        assertEquals("10ぷんのあいだ", TestUniDic.reading { reading("10分の間") }.reading)
+    }
+
+    @Test
     fun aNumberInDigitsStaysAsWrittenAndItsCounterFollowsItsLastSound() {
         for (withUniDic in listOf(false, true)) {
             val read = { line: String -> if (withUniDic) TestUniDic.reading { reading(line) } else reading(line) }
