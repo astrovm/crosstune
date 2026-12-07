@@ -16,7 +16,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowNetworkCapabilities
-import org.robolectric.shadows.ShadowNetworkInfo
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
@@ -53,13 +52,12 @@ class ConnectionTest {
     }
 
     @Test
-    fun onAnUnmeteredNetworkWhileTheNetworkInUseCostsNoData() {
-        val shadow = shadowOf(connectivity)
-        fun using(info: android.net.NetworkInfo) = shadow.setActiveNetworkInfo(info)
-        using(ShadowNetworkInfo.newInstance(android.net.NetworkInfo.DetailedState.CONNECTED, ConnectivityManager.TYPE_WIFI, 0, true, android.net.NetworkInfo.State.CONNECTED))
-        assertTrue(app.onUnmeteredNetwork())
-        using(ShadowNetworkInfo.newInstance(android.net.NetworkInfo.DetailedState.CONNECTED, ConnectivityManager.TYPE_MOBILE, 0, true, android.net.NetworkInfo.State.CONNECTED))
+    fun theNetworkInUseCostsDataUnlessAndroidSaysItDoesNot() {
+        // Robolectric's default network is mobile data.
         assertFalse(app.onUnmeteredNetwork())
+        // With none in use, the call has nothing to say it costs.
+        shadowOf(connectivity).setActiveNetworkInfo(null)
+        assertTrue(app.onUnmeteredNetwork())
     }
 
     @Test

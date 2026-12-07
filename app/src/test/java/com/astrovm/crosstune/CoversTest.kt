@@ -73,31 +73,46 @@ class CoversTest {
         assertEquals(asked, fake.requestedUrls.size)
     }
 
-    @Test
-    fun aCoverFetchedAgainBecauseItChangedShowsInPlaceOfTheOneItHad() {
+    /** A cover a week old on disk, and a loader that asks about it as the screen draws it; the server has another by then. */
+    private fun staleCover(): Pair<File, ArtworkLoader> {
         val dir = createTempDirectory("artwork").toFile()
         fake.handler = { request -> FakeSpotify.image(request, FakeSpotify.png(size = if (fake.requestedUrls.size == 1) 4 else 8)) }
         runBlocking { ArtworkLoader(fake.client(), Dispatchers.Unconfined, cacheDir = dir).load(COVER) }
-        // A week old by now, as it is after the app was closed that long.
         val name = java.security.MessageDigest.getInstance("SHA-256").digest(COVER.toByteArray()).joinToString("") { "%02x".format(it) }
         File(dir, name).setLastModified(0)
-        val loader = ArtworkLoader(
+        return dir to ArtworkLoader(
             fake.client(), Dispatchers.Unconfined, cacheDir = dir,
             checks = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), mayCheck = { true }
         )
+    }
+
+    @Test
+    fun aCoverFetchedAgainBecauseItChangedShowsInPlaceOfTheOneItHad() {
+        val (dir, loader) = staleCover()
         val shown = CopyOnWriteArrayList<Int?>()
-        val colored = CopyOnWriteArrayList<Int?>()
         composeRule.setContent {
             CompositionLocalProvider(LocalCovers provides loader) {
                 CoverArt(COVER, { url -> loader.load(url).also { shown += it?.width } }, size = 48.dp)
-                coverColor(COVER) { url -> loader.load(url).also { colored += it?.width } }
             }
         }
         // What's on disk first, then the picture that came.
-        composeRule.waitUntil(5_000) { shown.lastOrNull() == 8 && colored.lastOrNull() == 8 }
+        composeRule.waitUntil(5_000) { shown.lastOrNull() == 8 }
         assertEquals(4, shown.first())
-        assertEquals(4, colored.first())
         assertEquals(2, fake.requestedUrls.size)
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun theColorOfACoverFetchedAgainIsWorkedOutAgain() {
+        val (dir, loader) = staleCover()
+        val colored = CopyOnWriteArrayList<Int?>()
+        composeRule.setContent {
+            CompositionLocalProvider(LocalCovers provides loader) {
+                coverColor(COVER) { url -> loader.load(url).also { colored += it?.width } }
+            }
+        }
+        composeRule.waitUntil(5_000) { colored.lastOrNull() == 8 }
+        assertEquals(4, colored.first())
         dir.deleteRecursively()
     }
 

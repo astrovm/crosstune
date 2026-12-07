@@ -89,9 +89,10 @@ internal class ArtworkLoader(
         if (url.startsWith("file:")) return withContext(ioDispatcher) { kept(url)?.let(::readCached) }?.let { bitmap -> bitmap.asImageBitmap().also { cache.put(url, it) } }
         val file = cachedFile(url)
         val onDisk = withContext(ioDispatcher) { keptFile(url)?.let(::readCached) ?: file?.let(::readCached) }
+        val bitmap = (onDisk ?: download(url, file) ?: return null).asImageBitmap().also { cache.put(url, it) }
+        // After it's in memory, so a newer picture that comes back at once isn't written over by this one.
         if (onDisk != null) checkAgain(url)
-        val bitmap = onDisk ?: download(url, file) ?: return null
-        return bitmap.asImageBitmap().also { cache.put(url, it) }
+        return bitmap
     }
 
     private fun keptFile(url: String): File? = keptDir?.let { File(it, fileName(url)) }
