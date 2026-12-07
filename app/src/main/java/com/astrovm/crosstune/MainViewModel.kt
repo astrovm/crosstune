@@ -3399,8 +3399,8 @@ internal class MainViewModel(
     }
 
     /**
-     * The parts what [title] adds to its name names, by number, in any language: "2" in "Song (Part 2)", "Song (Parte 2)"
-     * or "Song (パート2)". A year, as in "Song (2019 Remaster)", is no part. After "part" or "pt", a Roman number is one too,
+     * The parts of a song that [title]'s tags name, by number, in any language: "2" in "Song (Part 2)", "Song (Parte 2)" or
+     * "Song (パート2)". A year, as in "Song (2019 Remaster)", is no part. After "part" or "pt", a Roman number is one too,
      * "ii" in "Song (Pt. II)", but "Spare Part (Night Remix)" names none.
      */
     private fun partsOf(title: String): Set<String> {
@@ -6438,8 +6438,9 @@ internal class MainViewModel(
         /** The last timestamp starts the line, so leave room for singing and a short outro. In the replay cache, 4 of 5 durationless sheets ended within 30 s of it. */
         private const val WORDS_OUTRO_MS = 30_000L
 
-        /** Words a title names a part of a song by, before its number: "Part 2", "Pt. 2". */
+        /** Words a title names a part of a song by, before a Roman number: "Part II", "Pt. II". */
         private val PART_WORDS = setOf("part", "pt")
+        /** What a part's Roman number is written with, up to "xxxix". */
         private const val ROMAN_DIGITS = "ivx"
         /** A number this long in a title's tag is a year, not a part. */
         private const val YEAR_DIGITS = 4
