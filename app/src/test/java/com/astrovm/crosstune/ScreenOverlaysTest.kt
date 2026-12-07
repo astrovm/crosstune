@@ -7,7 +7,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.runtime.remember
@@ -619,13 +618,8 @@ class ScreenOverlaysTest {
             if (alert) ScreenSheet({ closing = true }) {
                 Column(Modifier.verticalScroll(rememberScrollState())) { repeat(LINES) { Text("Line $it") } }
             }
-            // What's shown drops the sheet a frame or so after it's put away, as the state that holds it does.
-            LaunchedEffect(closing) {
-                if (closing) {
-                    withFrameNanos { }
-                    alert = false
-                }
-            }
+            // What's shown drops the sheet a recomposition after it's put away, as the state that holds it does.
+            LaunchedEffect(closing) { if (closing) alert = false }
         }
         val open = top("Line 0")
         compose.mainClock.autoAdvance = false

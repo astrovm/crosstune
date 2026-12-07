@@ -498,7 +498,7 @@ private val SHEET_FAR = 56.dp
 private val SHEET_FLICK = 125.dp
 
 /** Frames a sheet put away waits, out of sight, for what's shown to drop it, before it's open again in case it isn't. */
-private const val FRAMES_TILL_DROPPED = 2
+private const val FRAMES_TILL_DROPPED = 3
 
 /** A tap beside what's over the screen puts it away; the remote has Back for that, so it takes no focus. */
 @Composable
