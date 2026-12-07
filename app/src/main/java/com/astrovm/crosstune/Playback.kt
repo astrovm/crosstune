@@ -1740,7 +1740,9 @@ internal fun Context.askToReturnToCard(launch: (String) -> Unit): Boolean {
 /** One tap back to the card. Android sends the tap, so it can start the activity the app itself no longer can. */
 private fun Context.noticeToReturn(back: Intent) {
     val notices = getSystemService(NotificationManager::class.java)
-    notices.createNotificationChannel(NotificationChannel(RETURN_CHANNEL, getString(R.string.return_channel), NotificationManager.IMPORTANCE_HIGH))
+    // In Crosstune's language: this is the app's own context, which below Android 13 speaks the phone's.
+    val words = AppLanguage.words(this)
+    notices.createNotificationChannel(NotificationChannel(RETURN_CHANNEL, words.getString(R.string.return_channel), NotificationManager.IMPORTANCE_HIGH))
     val options = ActivityOptions.makeBasic()
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         options.setPendingIntentCreatorBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS)
@@ -1750,8 +1752,8 @@ private fun Context.noticeToReturn(back: Intent) {
         RETURN_NOTICE_ID,
         NotificationCompat.Builder(this, RETURN_CHANNEL)
             .setSmallIcon(R.drawable.ic_lyrics)
-            .setContentTitle(getString(R.string.return_title))
-            .setContentText(getString(R.string.return_text))
+            .setContentTitle(words.getString(R.string.return_title))
+            .setContentText(words.getString(R.string.return_text))
             .setContentIntent(open)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)

@@ -10,12 +10,12 @@ import android.service.quicksettings.TileService
 class LyricsTileService : TileService() {
 
     override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(AppLanguage.words(newBase))
+        super.attachBaseContext(AppLanguage.wrap(newBase))
     }
 
+    // Android's own does nothing, and doesn't ask to be called.
     override fun onStartListening() {
-        super.onStartListening()
-        name(R.string.tile_lyrics_label)
+        labelInPickedLanguage(R.string.tile_lyrics_label)
     }
 
     override fun onClick() {

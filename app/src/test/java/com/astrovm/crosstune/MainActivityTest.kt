@@ -102,6 +102,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
+import androidx.compose.ui.unit.DpSize
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import androidx.glance.appwidget.runComposition
+import androidx.glance.ExperimentalGlanceApi
 import org.junit.Test
 import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
@@ -2856,6 +2861,43 @@ class MainActivityTest {
         composeRule.onNodeWithText("Deutsch").performClick()
         waitUntil(TIMEOUT_MS) { labels() == listOf("No Cover", "Deezer", "Link teilen", "Song zeigen") }
         AppLanguage.set(checkNotNull(controller) { "Expected controller to be non-null" }.get(), null)
+    }
+
+    @OptIn(ExperimentalGlanceApi::class)
+    @Test
+    @Config(sdk = [26])
+    fun belowAndroid13APickedLanguageIsSavedAndTheShortcutsAndAWidgetDrawingTakeIt() {
+        prefs().edit().putString("default_target", "DEEZER").commit()
+        respondWithTrack("No Cover", "Artist · Song")
+        launch()
+        resolveTyped()
+        waitUntil(TIMEOUT_MS) { dynamicShortcuts().size == 4 }
+        fun labels() = dynamicShortcuts().sortedBy { it.rank }.map { it.shortLabel.toString() }
+        val drawn = java.util.concurrent.LinkedBlockingQueue<android.widget.RemoteViews>()
+        val widget = CoroutineScope(Dispatchers.Default).launch {
+            LyricsWidget().runComposition(app, sizes = listOf(DpSize(40.dp, 40.dp))).collect { drawn.put(it) }
+        }
+        try {
+            fun says(word: String): Boolean {
+                val views = drawn.poll() ?: return false
+                return views.apply(app, android.widget.FrameLayout(app)).let { root ->
+                    generateSequence(listOf<android.view.View>(root)) { level -> level.flatMap { (it as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).map(g::getChildAt) }.orEmpty() }.ifEmpty { null } }
+                        .flatten().any { it.contentDescription?.toString() == word }
+                }
+            }
+            waitUntil(TIMEOUT_MS) { says(string(R.string.widget_lyrics_label)) }
+
+            openSettings()
+            composeRule.onNodeWithText(string(R.string.setting_language)).performScrollTo().performClick()
+            composeRule.onNodeWithText("Deutsch").performClick()
+            // Saved by Crosstune, as Android 8 has nowhere to keep it.
+            assertEquals("de", prefs().getString("language", null))
+            waitUntil(TIMEOUT_MS) { labels() == listOf("No Cover", "Deezer", "Link teilen", "Song zeigen") }
+            waitUntil(TIMEOUT_MS) { says("Songtext") }
+        } finally {
+            widget.cancel()
+            prefs().edit().remove("language").commit()
+        }
     }
 
     @Test

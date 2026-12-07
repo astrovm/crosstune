@@ -15,7 +15,7 @@ import androidx.core.content.ContextCompat
 class ChatGptSignInService : Service() {
 
     override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(AppLanguage.words(newBase))
+        super.attachBaseContext(AppLanguage.wrap(newBase))
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

@@ -15,6 +15,9 @@ import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -77,15 +80,16 @@ class CrosstuneWidgetReceiver : GlanceAppWidgetReceiver() {
  * with its cover, opening in the user's app with ▶ or shown in Crosstune with a tap. One row tall,
  * it's just the button; two columns wide, the name and ▶ make way for the songs. Colors follow the app's: the wallpaper's from Android 12, its own before.
  */
+/** Changed when the language or color picked may have, so the widgets drawing read them again, see [CrosstuneWidget.AsPicked]. */
+private val picked = mutableIntStateOf(0)
+
 class CrosstuneWidget : GlanceAppWidget() {
 
     override val sizeMode = SizeMode.Responsive(setOf(PILL, NARROW_LIST, LIST))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val words = AppLanguage.words(context)
-        val songs = widgetSongs(words)
-        val palette = widgetPalette(context)
-        provideContent { InAppLanguage(words) { WidgetTheme(palette) { WidgetContent(songs) } } }
+        val songs = widgetSongs(AppLanguage.words(context))
+        provideContent { AsPicked(context) { WidgetContent(songs) } }
     }
 
     internal companion object {
@@ -109,9 +113,15 @@ class CrosstuneWidget : GlanceAppWidget() {
         fun widgetPalette(context: Context): Palette =
             savedPalette(context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE).getString(MainViewModel.KEY_PALETTE, null))
 
-        /** [content] in [words], the language picked in Crosstune, where a widget would get the phone's. */
+        /**
+         * [content] in the language and color picked in Crosstune, where a widget would get the phone's language.
+         * Read again each time [updateAllWidgets] runs: Glance keeps a widget's content running for a while,
+         * and an update doesn't start it over, so what it read at first would stay.
+         */
         @Composable
-        fun InAppLanguage(words: Context, content: @Composable () -> Unit) = CompositionLocalProvider(LocalContext provides words, content = content)
+        fun AsPicked(context: Context, content: @Composable () -> Unit) = key(picked.intValue) {
+            CompositionLocalProvider(LocalContext provides AppLanguage.words(context)) { WidgetTheme(widgetPalette(context), content) }
+        }
 
         /** The app's colors on the home screen: the wallpaper's where it's picked and Android shares it, or else [palette]'s. */
         @Composable
@@ -125,8 +135,10 @@ class CrosstuneWidget : GlanceAppWidget() {
                 content = content
             )
 
-        /** Every Crosstune widget, drawn again, e.g. in another color. */
+        /** Every Crosstune widget, drawn again, e.g. in another color or language. */
         suspend fun updateAllWidgets(context: Context) {
+            // One drawing already reads them again; one that isn't starts with them.
+            Snapshot.withMutableSnapshot { picked.intValue++ }
             CrosstuneWidget().updateAll(context)
             RecognizeWidget().updateAll(context)
             LyricsWidget().updateAll(context)

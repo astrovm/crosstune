@@ -79,8 +79,9 @@ internal object AppLanguage {
     }
 
     /**
-     * Applies the saved language to a screen on versions where Android doesn't. Every screen that
-     * shows words takes it, as Android knows nothing of it there: one left out speaks the phone's.
+     * Applies the saved language to a screen or a service on versions where Android doesn't. Every one
+     * that shows words takes it, as Android knows nothing of it there: one left out speaks the phone's.
+     * From Android 13 on it's [base] itself, so a language changed in Android's settings reaches it too.
      */
     fun wrap(base: Context, sdk: Int = Build.VERSION.SDK_INT): Context {
         if (sdk >= Build.VERSION_CODES.TIRAMISU) return base
@@ -88,9 +89,9 @@ internal object AppLanguage {
     }
 
     /**
-     * [base] in the picked language, on every version. For what runs with no screen, like the daily
-     * alarm, a widget or a service's notice: Android 13 sets the app's language on screens, not on
-     * the app a broadcast starts.
+     * [base] in the picked language, on every version, as it is when called. For what's built with the
+     * app's own context, like the daily alarm, a widget or the notice back to the card: Android 13 sets
+     * the app's language on screens, not on the app a broadcast starts.
      */
     fun words(base: Context, sdk: Int = Build.VERSION.SDK_INT): Context = inLanguage(base, current(base, sdk) ?: return base)
 

@@ -4,6 +4,20 @@ import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ShortcutManager
+import android.service.quicksettings.Tile
+import android.widget.RemoteViews
+import androidx.glance.ExperimentalGlanceApi
+import androidx.glance.appwidget.runComposition
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration.Companion.seconds
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
+import org.robolectric.annotation.Resetter
+import org.robolectric.shadows.ShadowSettings
 import android.content.res.Configuration
 import android.view.View
 import android.view.ViewGroup
@@ -67,6 +81,21 @@ class PickedLanguageEverywhereTest {
     }
 
     @Test
+    @Config(sdk = [36])
+    fun fromAndroid13TheServicesAndTilesFollowALanguageChangedInAndroidsSettings() {
+        val made = listOf(
+            Robolectric.buildService(FloatingLyricsService::class.java).get(),
+            Robolectric.buildService(CaptureService::class.java).get(),
+            Robolectric.buildService(ChatGptSignInService::class.java).get(),
+            Robolectric.buildService(ClipboardTileService::class.java).get(),
+            Robolectric.buildService(LyricsTileService::class.java).get()
+        )
+        // Picked again in Android's settings, which Android applies to the app's own context.
+        RuntimeEnvironment.setQualifiers("fr")
+        made.forEach { assertEquals(it.javaClass.simpleName, "fr", it.language) }
+    }
+
+    @Test
     fun theWidgetsAreInThePickedLanguage() = runBlocking {
         val big = texts(CrosstuneWidgetReceiver().glanceAppWidget.compose(app, size = CrosstuneWidget.LIST).apply(app, FrameLayout(app)))
         assertTrue(big.toString(), "Tippe in einer beliebigen App auf einen Musiklink oder teile ihn mit Crosstune." in big)
@@ -84,11 +113,49 @@ class PickedLanguageEverywhereTest {
     }
 
     @Test
+    @Config(shadows = [ShownTiles::class])
     fun theQuickSettingsTilesAreInThePickedLanguage() {
-        val clipboard = Robolectric.buildService(ClipboardTileService::class.java).create().get().apply { onStartListening() }
-        assertEquals("Kopierten Musik-Link öffnen", clipboard.qsTile.label)
-        val lyrics = Robolectric.buildService(LyricsTileService::class.java).create().get().apply { onStartListening() }
-        assertEquals("Text zum laufenden Song", lyrics.qsTile.label)
+        Robolectric.buildService(ClipboardTileService::class.java).create().get().onStartListening()
+        Robolectric.buildService(LyricsTileService::class.java).create().get().onStartListening()
+        // What Android was told to show, not just what the tile holds.
+        assertEquals(listOf("Kopierten Musik-Link öffnen", "Text zum laufenden Song"), ShownTiles.shown)
+    }
+
+    @Test
+    fun theNoticeBackToTheCardIsInThePickedLanguageAndRenamesItsChannel() {
+        ShadowSettings.setCanDrawOverlays(false)
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val notices = app.getSystemService(NotificationManager::class.java)
+        AppLanguage.set(activity, null)
+        MediaSessionPlayback(app).comesBack()
+        assertEquals("Coming back", notices.getNotificationChannel("return").name)
+        // Picked since, the channel, made again under the same ID, takes its name too.
+        AppLanguage.set(activity, "de")
+        MediaSessionPlayback(app).comesBack()
+        assertEquals("Zurück zur Karte", shadowOf(shadowOf(notices).allNotifications.last()).contentTitle)
+        assertEquals("Zurückkommen", notices.getNotificationChannel("return").name)
+    }
+
+    @OptIn(ExperimentalGlanceApi::class)
+    @Test
+    fun aWidgetAlreadyDrawingTakesALanguagePickedSince() = runBlocking {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        AppLanguage.set(activity, null)
+        for ((widget, english, german) in listOf(
+            Triple(CrosstuneWidget(), "Tap a music link in any app, or share one to Crosstune.", "Tippe in einer beliebigen App auf einen Musiklink oder teile ihn mit Crosstune."),
+            Triple(LyricsWidget(), "Lyrics", "Songtext")
+        )) {
+            AppLanguage.set(activity, null)
+            val drawn = Channel<RemoteViews>(Channel.UNLIMITED)
+            // Glance keeps drawing the same content for a while, through updates, rather than start it over.
+            val session = launch(Dispatchers.Default) { widget.runComposition(app, sizes = listOf(CrosstuneWidget.LIST)).collect { drawn.send(it) } }
+            suspend fun next() = texts(withTimeout(20.seconds) { drawn.receive() }.apply(app, FrameLayout(app)))
+            next().let { assertTrue(it.toString(), english in it) }
+            AppLanguage.set(activity, "de")
+            CrosstuneWidget.updateAllWidgets(app)
+            next().let { assertTrue(it.toString(), german in it) }
+            session.cancel()
+        }
     }
 
     @Test
@@ -96,6 +163,26 @@ class PickedLanguageEverywhereTest {
         AppShortcuts(app) { null }.update(emptyList(), shareSheet = true, app = MusicService.DEEZER)
         val labels = app.getSystemService(ShortcutManager::class.java).dynamicShortcuts.sortedBy { it.rank }.map { it.shortLabel.toString() }
         assertEquals(listOf("Deezer", "Link teilen", "Song zeigen"), labels)
+    }
+
+    /** What Android is told to show of each tile: it sees a label only once the tile's updated. */
+    @Implements(Tile::class)
+    class ShownTiles {
+        @RealObject
+        private lateinit var tile: Tile
+
+        @Implementation
+        fun updateTile() {
+            shown += tile.label.toString()
+        }
+
+        companion object {
+            val shown = mutableListOf<String>()
+
+            @Resetter
+            @JvmStatic
+            fun reset() = shown.clear()
+        }
     }
 
     /** Every word a drawn widget shows or says. */

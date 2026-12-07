@@ -266,7 +266,7 @@ class CaptureAsk : Activity() {
 /** Holds the projection, which Android only gives a service of its kind, with its notification. */
 class CaptureService : Service() {
     override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(AppLanguage.words(newBase))
+        super.attachBaseContext(AppLanguage.wrap(newBase))
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
