@@ -29,9 +29,11 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -93,6 +95,7 @@ class BarInReachTest {
         composeRule.onNode(hasText(string(R.string.add_button)) and hasClickAction()).performScrollTo()
         val name = hasSetTextAction() and hasText(string(R.string.custom_name_label))
         val arrowHeight = room.heightOf(back)
+        val arrowWidth = composeRule.onNode(back).getUnclippedBoundsInRoot().width
         composeRule.onNode(name).requestFocus()
         val height = room.heightOf(name)
         room.keyboard(SHORT_KEYBOARD)
@@ -103,6 +106,7 @@ class BarInReachTest {
         val arrow = composeRule.onNode(back).getUnclippedBoundsInRoot()
         val field = composeRule.onNode(name).getUnclippedBoundsInRoot()
         assertTrue("the arrow at $arrow, beside the field at $field", arrow.right <= field.left)
+        assertEquals("the arrow as wide as before", arrowWidth.value, arrow.width.value, 0.5f)
         val title = hasText(string(R.string.settings_links_title))
         assertTrue("the title placed", placed(title))
         composeRule.onNode(back).requestFocus()

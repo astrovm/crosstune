@@ -822,7 +822,7 @@ private fun Modifier.givesWayTo(keyboard: WindowInsets, keeps: WindowInsets, pag
     }
     val beside = (constraints.maxWidth - page.roundToPx()) / 2
     val fits = beside >= measurable.minIntrinsicWidth(constraints.maxHeight)
-    val bar = measurable.measure(Constraints(maxWidth = if (fits) beside else 0))
+    val bar = measurable.measure(Constraints(maxWidth = beside.coerceAtLeast(0)))
     // Over the start of the page's room, where the page draws nothing.
     layout(constraints.maxWidth, keeps.getTop(this)) { if (fits) bar.placeRelative(0, 0) }
 }
