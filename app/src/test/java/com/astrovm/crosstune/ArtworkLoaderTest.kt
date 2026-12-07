@@ -545,6 +545,8 @@ class ArtworkLoaderTest {
         val told = async(start = CoroutineStart.UNDISPATCHED) { loader.refreshed.first() }
         assertEquals(4, checkNotNull(loader.load(COVER)) { "Expected the kept cover" }.width)
         old.settle()
+        // Said before it's waited for, so a cover that wasn't taken in fails here rather than hanging there.
+        assertEquals(8, checkNotNull(loader.cover(COVER)) { "Expected the new cover in memory" }.width)
         assertEquals(COVER, told.await())
         assertEquals(1, old.widgetsTold)
         listOf(old.dir, kept).forEach { place ->

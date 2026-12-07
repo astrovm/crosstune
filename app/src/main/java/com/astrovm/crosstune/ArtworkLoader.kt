@@ -13,8 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.job
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -69,7 +67,7 @@ internal class ArtworkLoader(
     /** Where the covers of songs kept offline go, never dropped, away from the app's cache Android may clear. */
     private val keptDir: File? = null,
     /** How an old cover is asked about again; with none, a cover on disk is never asked about. */
-    private val checks: CoverChecks? = null,
+    internal val checks: CoverChecks? = null,
     private val clock: () -> Long = System::currentTimeMillis
 ) : Covers {
     /** Sized by memory rather than count, since a playlist's covers come by the hundred. */
@@ -93,12 +91,6 @@ internal class ArtworkLoader(
      */
     @VisibleForTesting
     internal val checkClient: OkHttpClient by lazy { client.newBuilder().retryOnConnectionFailure(false).build() }
-
-    /** Waits for the asks started so far; for tests that look at what they did. */
-    @VisibleForTesting
-    internal suspend fun checksDone() {
-        checks?.scope?.coroutineContext?.job?.children?.toList()?.joinAll()
-    }
 
     override fun cover(url: String): ImageBitmap? = cache[url]
 
