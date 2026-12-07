@@ -6793,6 +6793,9 @@ class PlaybackTest {
             reportsRepeat(Repeat.OFF)
             assertEquals(each.name, emptyList<String>(), asked())
             OddControllers.odd.remove(refused)
+            // Let go, it isn't played though off is said again once it can be read.
+            reportsRepeat(Repeat.OFF)
+            assertEquals(each.name, emptyList<String>(), asked())
         }
     }
 
