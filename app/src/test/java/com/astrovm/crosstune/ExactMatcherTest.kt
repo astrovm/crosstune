@@ -1328,6 +1328,10 @@ class ExactMatcherTest {
         assertNull(find("残酷な天使のテーゼ (Remix)", "残酷な天使のテーゼ", linkAlbum = "残酷な天使のテーゼ (Karaoke Version)"))
         assertEquals("https://music.youtube.com/watch?v=take0000000",
             find("残酷な天使のテーゼ (カラオケ)", "残酷な天使のテーゼ", linkAlbum = "残酷な天使のテーゼ (Karaoke Version)"))
+        // A link's live album is read past its edition, where no tag says live.
+        assertEquals("https://music.youtube.com/watch?v=take0000000",
+            find("残酷な天使のテーゼ (ライブ)", "残酷な天使のテーゼ", linkAlbum = "残酷な天使のテーゼ «Live» (2019 Remaster)"))
+        assertNull(find("残酷な天使のテーゼ (ライブ)", "残酷な天使のテーゼ", linkAlbum = "残酷な天使のテーゼ «Live Wire» (2019 Remaster)"))
     }
 
     @Test
