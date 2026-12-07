@@ -73,7 +73,6 @@ import androidx.glance.text.TextStyle
 import com.astrovm.crosstune.ui.theme.DarkColorScheme
 import com.astrovm.crosstune.ui.theme.LightColorScheme
 import java.io.File
-import java.util.concurrent.atomic.AtomicReference
 import okhttp3.OkHttpClient
 
 /** One song in the widget, as Recent shows it, with its cover made small enough for a widget. */
@@ -176,17 +175,21 @@ class CrosstuneWidget : GlanceAppWidget() {
         @VisibleForTesting
         internal var redrawWidgets: suspend (Context) -> Unit = { updateAllWidgets(it) }
 
-        /** The widgets show Recent's covers, so any that changes draws them, once for changes in a row. */
-        private val coverRedraws = AtomicReference<WidgetRedraws>()
+        /** The application, as the latest update saw it: what the drawing for a cover that changed reaches the widgets with. */
+        @Volatile
+        private lateinit var application: Context
 
-        private fun coverRedraws(context: Context): WidgetRedraws = coverRedraws.get() ?: WidgetRedraws(checkScope, { true }, COVER_REDRAW_WAIT_MS) { redrawWidgets(context.applicationContext) }
-            .let { made -> if (coverRedraws.compareAndSet(null, made)) made else coverRedraws.get() }
+        /** The widgets show Recent's covers, so any that changes draws them, once for changes in a row. */
+        private val coverRedraws by lazy {
+            WidgetRedraws(checkScope, { true }, COVER_REDRAW_WAIT_MS) { redrawWidgets(application) }
+        }
 
         /** Recent, newest first, with the covers the app already saved, or downloads them, a few at once. */
         suspend fun widgetSongs(context: Context): List<WidgetSong> = coroutineScope {
             val preferences = context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
             // A cover a week old is asked about again too, as the app does, so someone who only uses the widget gets the new picture.
-            val checks = CoverChecks(checkScope, context::unmeteredNetwork) { coverRedraws(context).changed(it) }
+            application = context.applicationContext
+            val checks = CoverChecks(checkScope, context::unmeteredNetwork) { coverRedraws.changed(it) }
             val artwork = ArtworkLoader(
                 clientFactory(),
                 cacheDir = File(context.cacheDir, ARTWORK_DIR),
