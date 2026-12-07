@@ -8135,8 +8135,11 @@ class ListeningTest {
         assertEquals(listOf("G", "C"), chordsOver("Walking down the river road"))
     }
 
-    @Test
-    fun wordsOpenedAfterTheAppWasClosedShowAtOnceAsTheyWereLeft() {
+    /**
+     * Demo's words opened with their chords and their translation into Brazilian Portuguese, left once they're kept on
+     * disk, and the app closed.
+     */
+    private fun wordsKeptAndTheAppClosed() {
         prefs().edit().putBoolean("lyrics_chords", true).putBoolean("lyrics_translation", true).putString("translate_into", "pt-BR").commit()
         val page = { content: String ->
             val store = org.json.JSONObject().put("store", org.json.JSONObject().put("page", org.json.JSONObject().put("data", org.json.JSONObject(content)))).toString()
@@ -8167,6 +8170,11 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { File(app.cacheDir, "kept_words.json").let { it.isFile && "river road" in it.readText() } }
         composeRule.settle(checkNotNull(controller) { "Expected controller to be non-null" }.get())
         checkNotNull(controller) { "Expected controller to be non-null" }.destroy()
+    }
+
+    @Test
+    fun wordsOpenedAfterTheAppWasClosedShowAtOnceAsTheyWereLeft() {
+        wordsKeptAndTheAppClosed()
         val asked = fake.requestedUrls.size
 
         launch()
@@ -8186,6 +8194,38 @@ class ListeningTest {
         quietNetwork()
         val again = fake.requestedUrls.drop(asked)
         assertTrue(again.toString(), again.none { "ultimate-guitar" in it || GOOGLE_TRANSLATE_HOST in it || "lrclib" in it })
+    }
+
+    @Test
+    fun wordsOpenedAfterTheAppWasClosedAndTheLanguageChangedShowTheirChordsAtOnce() {
+        wordsKeptAndTheAppClosed()
+        // Translated into another language since, the words kept are worked out again: their chords needn't be.
+        prefs().edit().putString("translate_into", "de").commit()
+        val asked = fake.requestedUrls.size
+        launch()
+        recognize()
+        waitForSongCardLyrics()
+        val held = Held()
+        held.holding {
+            val answers = fake.handler
+            fake.handler = { request ->
+                held.await()
+                answers(request)
+            }
+            // The chords are there with the words, before anything else gets a turn.
+            composeRule.runOnUiThread {
+                controllerModel().showLyrics()
+                val state = controllerModel().uiState
+                assertEquals("Walking down the river road\nSinging to the morning light", state.lyrics)
+                assertNotNull(state.chords.sheet)
+            }
+            assertEquals(listOf("G", "C"), chordsOver("Walking down the river road"))
+            waitUntil(TIMEOUT_MS) { fake.requestedUrls.any { GOOGLE_TRANSLATE_HOST in it && "tl=de" in it } }
+        }
+        quietNetwork()
+        val again = fake.requestedUrls.drop(asked)
+        assertTrue(again.toString(), again.none { "ultimate-guitar" in it || "lrclib" in it })
+        assertEquals(listOf("G", "C"), chordsOver("Walking down the river road"))
     }
 
     @Test

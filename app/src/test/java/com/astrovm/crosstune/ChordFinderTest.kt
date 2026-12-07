@@ -1102,8 +1102,8 @@ Singing to the morning light</div>"""
         assertEquals(setOf(LOOKUPS), readFrom)
     }
 
-    @Test
-    fun theSameLinesAskedAgainHaveTheirChordsAtOnceWhereAsked() {
+    /** River Road's chords on Ultimate Guitar. */
+    private fun riverOnUltimateGuitar() {
         fake.handler = { request ->
             answer(
                 request,
@@ -1113,26 +1113,49 @@ Singing to the morning light</div>"""
                 )
             )
         }
-        val finder = finder()
+    }
+
+    /** [lines], noting in [readFrom] each thread that reads them. */
+    private fun readOn(lines: List<String>, readFrom: MutableSet<String>): List<String> = object : AbstractList<String>() {
+        override val size get() = lines.size
+        override fun get(index: Int) = lines[index].also { readFrom += Thread.currentThread().name.substringBefore(" @") }
+    }
+
+    /** A finder that keeps what it finds on disk, as the app's does. */
+    private fun keeping() = finder(LookupCache(File.createTempFile("chords", ".json").apply { delete(); deleteOnExit() }, Dispatchers.Unconfined))
+
+    @Test
+    fun theSameLinesAskedAgainHaveTheirChordsAtOnceWhereAsked() {
+        riverOnUltimateGuitar()
+        val finder = keeping()
         val first = chords(river, english, finder)
         assertTrue(first is ChordFinder.Chords.Found)
-        val readFrom = mutableSetOf<String>()
-        val texts = { lines: List<String> ->
-            object : AbstractList<String>() {
-                override val size get() = lines.size
-                override fun get(index: Int) = lines[index].also { readFrom += Thread.currentThread().name.substringBefore(" @") }
-            }
-        }
         // Opened again, e.g. translated into another language since: no wait for another thread, so they show with the words.
-        fake.handler = { throw IOException("offline") }
-        val asker = Thread.currentThread().name
-        assertEquals(first, chords(river, texts(english), finder))
-        assertEquals(setOf(asker), readFrom)
+        // Kept on disk too, the sheet would come from there all the same, a thread later.
+        val readFrom = mutableSetOf<String>()
+        assertEquals(first, chords(river, readOn(english, readFrom), finder))
+        assertEquals(setOf(Thread.currentThread().name), readFrom)
 
         // Other lines are placed again, away from whoever asked.
         readFrom.clear()
-        assertEquals(ChordFinder.Chords.Unavailable, chords(river, texts(english.take(1)), finder))
+        assertEquals(first, chords(river, readOn(english.take(1), readFrom), finder))
         assertTrue(readFrom.toString(), LOOKUPS in readFrom)
+    }
+
+    @Test
+    fun linesAskedForBySomethingElseLeaveTheScreensAtOnce() {
+        riverOnUltimateGuitar()
+        val finder = keeping()
+        val first = chords(river, english, finder)
+        // Keeping the song offline asks with the words as found, which can be other lines than the screen's, as timed by ear.
+        val asFound = listOf(english[0], "", english[1])
+        assertEquals(first, chords(river, asFound, finder))
+        val readFrom = mutableSetOf<String>()
+        assertEquals(first, chords(river, readOn(english, readFrom), finder))
+        assertEquals(setOf(Thread.currentThread().name), readFrom)
+        readFrom.clear()
+        assertEquals(first, chords(river, readOn(asFound, readFrom), finder))
+        assertEquals(setOf(Thread.currentThread().name), readFrom)
     }
 
     @Test

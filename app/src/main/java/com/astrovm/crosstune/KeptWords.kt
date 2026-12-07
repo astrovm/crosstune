@@ -28,6 +28,9 @@ internal data class KeptWords(
     /** Whether [lines] are timed by the singing heard: words found with no timing, with lines timed since. */
     val timedByEar: Boolean get() = foundLines.isEmpty() && lines.isNotEmpty()
 
+    /** The lines shown, as [UiState.wordLines] has them. */
+    val wordLines: List<String> get() = lines.map { it.text }.ifEmpty { lyrics.lines() }
+
     /** Only what shows them again: what's being asked of ChatGPT about the song is asked again. */
     fun json(): String = JSONObject()
         .put("lyrics", lyrics)

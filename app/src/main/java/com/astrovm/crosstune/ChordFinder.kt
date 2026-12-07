@@ -168,20 +168,31 @@ internal class ChordFinder(
     }
 
     /**
-     * The sheet each song's lines last took, by song, held in memory. The same lines shown again, e.g. once
-     * they're translated into another language, get it at once, on the caller's own thread, so their chords
-     * are there on the same frame as the words, which come from what's kept the same way (Issue #1564).
+     * The sheet each song's lines last took, by song, with the few lists of lines it was asked with lately: the screen's,
+     * and the words as found when the song's kept offline, which can be other lines, as when they're timed by ear. The
+     * same lines asked again, e.g. once they're translated into another language, get it at once, on the caller's own
+     * thread, so their chords are there on the same frame as the words, which come from what's kept the same way
+     * (Issue #1564). Only lines it was asked with count: placing it on others can mean reading them in Latin letters,
+     * which waits for no screen.
      */
-    private val placed = LruCache<String, Pair<List<String>, ChordSheet>>(PLACED_SONGS)
+    private val lastSheets = LruCache<String, LastSheet>(LAST_SHEETS)
+
+    private class LastSheet(val sheet: ChordSheet, val lines: List<List<String>>)
 
     /** [song]'s chords, from a sheet whose words line up with [texts], the lines shown. */
     suspend fun chordsOf(song: MusicMetadata, texts: List<String>, timeoutMs: Long = TIMEOUT_MS): Chords {
         val key = "$CACHE_VERSION\u0000${SongNames.normalize(song.title)}\u0000${SongNames.normalize(song.artist)}"
-        placed[key]?.takeIf { (lines, _) -> lines == texts }?.let { (_, sheet) -> return Chords.Found(sheet) }
+        lastSheets[key]?.takeIf { texts in it.lines }?.let { return Chords.Found(it.sheet) }
         // The lines are read away from whoever asked: placing a sheet on them can take reading them in Latin letters.
         return withContext(ioDispatcher) {
-            lookUp(song, key, texts, timeoutMs).also { if (it is Chords.Found) placed.put(key, texts.toList() to it.sheet) }
+            lookUp(song, key, texts, timeoutMs).also { if (it is Chords.Found) lastSheet(key, it.sheet, texts.toList()) }
         }
+    }
+
+    /** [sheet] as [key]'s last, placed on [lines] and, when it's the same sheet, those it was placed on before. */
+    private fun lastSheet(key: String, sheet: ChordSheet, lines: List<String>) {
+        val before = lastSheets[key]?.takeIf { it.sheet == sheet }?.lines.orEmpty()
+        lastSheets.put(key, LastSheet(sheet, (listOf(lines) + before).distinct().take(LINES_PER_SHEET)))
     }
 
     /** [chordsOf] away from whoever asked: from what's kept on disk, or else from the sites. */
@@ -880,8 +891,11 @@ internal class ChordFinder(
         /** Raised when sheets are read differently, so ones kept before are looked up again. */
         const val CACHE_VERSION = 2
 
-        /** Songs whose sheet [placed] holds: those of the last few songs opened is all it's for. */
-        private const val PLACED_SONGS = 8
+        /** Songs whose sheet [lastSheets] holds: those of the last few songs opened is all it's for. */
+        private const val LAST_SHEETS = 8
+
+        /** Lists of lines a sheet's kept for: the screen's and offline keeping's, and one more, e.g. before a line's timed by ear. */
+        private const val LINES_PER_SHEET = 3
         private const val WIKI_MISS_VERSION = 3
 
         /** Per site; looking a song up by its other names takes a few more requests. */
