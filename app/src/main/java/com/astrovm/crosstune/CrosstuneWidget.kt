@@ -3,6 +3,10 @@ package com.astrovm.crosstune
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import com.astrovm.crosstune.ui.theme.withAccent
@@ -14,6 +18,8 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -81,9 +87,7 @@ class CrosstuneWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(PILL, NARROW_LIST, LIST))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val songs = widgetSongs(context)
-        val palette = widgetPalette(context)
-        provideContent { WidgetTheme(palette) { WidgetContent(songs) } }
+        provideRedrawn(context, { widgetSongs(context) }) { WidgetContent(it) }
     }
 
     internal companion object {
@@ -119,8 +123,10 @@ class CrosstuneWidget : GlanceAppWidget() {
                 content = content
             )
 
-        /** Every Crosstune widget, drawn again, e.g. in another color. */
+        /** Every Crosstune widget, drawn again, e.g. with a song added to Recent or in another color. */
         suspend fun updateAllWidgets(context: Context) {
+            // One drawing already reads it all again; one that isn't starts with it.
+            redraws.update { it + 1 }
             CrosstuneWidget().updateAll(context)
             RecognizeWidget().updateAll(context)
             LyricsWidget().updateAll(context)
@@ -144,6 +150,24 @@ class CrosstuneWidget : GlanceAppWidget() {
                 WidgetSong(entry.metadata.title, details, entry.link.url, cover)
             } }.awaitAll()
         }
+    }
+}
+
+/** How many times [CrosstuneWidget.updateAllWidgets] has run, so the widgets drawing read and draw it all again, see [provideRedrawn]. */
+private val redraws = MutableStateFlow(0)
+
+/**
+ * [content], in the color picked in Crosstune, with what [read] gives, read again and drawn over from the start each time
+ * [CrosstuneWidget.updateAllWidgets] runs. Glance keeps a widget's content running for a while, and an update doesn't
+ * ask [GlanceAppWidget.provideGlance] again, so what it read at first would stay: a song added to Recent wouldn't show.
+ */
+internal suspend fun <T> GlanceAppWidget.provideRedrawn(context: Context, read: suspend () -> T, content: @Composable (T) -> Unit): Nothing = coroutineScope {
+    // The first drawing waits for the first reading, so it never shows a Recent that's empty for a moment.
+    val readings = redraws.map { redraw -> Triple(redraw, CrosstuneWidget.widgetPalette(context), read()) }.stateIn(this)
+    provideContent {
+        val (redraw, palette, value) = readings.collectAsState().value
+        // Made over, so it reads its words again too, e.g. in a language picked since.
+        key(redraw) { CrosstuneWidget.WidgetTheme(palette) { content(value) } }
     }
 }
 

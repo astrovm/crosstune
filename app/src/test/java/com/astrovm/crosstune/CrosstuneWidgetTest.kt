@@ -7,8 +7,10 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.glance.GlanceId
 import androidx.glance.GlanceTheme
 import androidx.glance.LocalContext
+import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.compose
 import androidx.glance.appwidget.testing.unit.GlanceAppWidgetUnitTest
 import androidx.glance.appwidget.testing.unit.hasStartActivityClickAction
@@ -17,6 +19,7 @@ import kotlin.time.Duration.Companion.seconds
 import androidx.glance.testing.unit.hasAnyDescendant
 import androidx.glance.testing.unit.hasContentDescription
 import androidx.glance.testing.unit.hasText
+import androidx.glance.layout.Column
 import androidx.glance.text.Text
 import androidx.glance.unit.ResourceColorProvider
 import androidx.test.core.app.ApplicationProvider
@@ -171,6 +174,58 @@ class CrosstuneWidgetTest {
         assertEquals("${app.getString(R.string.type_album)}, Deezer", songs[1].subtitle)
         assertEquals(CrosstuneWidget.COVER_PIXELS, checkNotNull(songs[0].cover) { "Expected songs[0].cover to be non-null" }.width)
         assertNull(songs[1].cover)
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun aWidgetAlreadyDrawingShowsASongAddedToRecentSince() = runBlocking {
+        val store = HistoryStore(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+        store.add(HistoryEntry(MusicLink(MusicService.SPOTIFY, ItemType.TRACK, "1", "https://open.spotify.com/track/1"), MusicMetadata("First", "Band")))
+        val widget = DrawingWidget(this, CrosstuneWidget(), app, CrosstuneWidget.LIST)
+        widget.next().let { assertTrue(it.toString(), "First" in it && "Second" !in it) }
+        store.add(HistoryEntry(MusicLink(MusicService.DEEZER, ItemType.TRACK, "2", "https://www.deezer.com/track/2"), MusicMetadata("Second", "Band")))
+        CrosstuneWidget.updateAllWidgets(app)
+        widget.next().let { assertTrue(it.toString(), "Second" in it && "First" in it) }
+        widget.stop()
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun aWidgetAlreadyDrawingWearsAColorPickedSince() = runBlocking {
+        val preferences = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        preferences.edit().putString(MainViewModel.KEY_PALETTE, "OCEAN").commit()
+        val widget = DrawingWidget(this, Shows({ "" }) { "" }, app, CrosstuneWidget.LIST)
+        widget.next().let { assertTrue(it.toString(), "${Palette.OCEAN.light.primary.toArgb()}" in it) }
+        preferences.edit().putString(MainViewModel.KEY_PALETTE, "FOREST").commit()
+        CrosstuneWidget.updateAllWidgets(app)
+        widget.next().let { assertTrue(it.toString(), "${Palette.FOREST.light.primary.toArgb()}" in it) }
+        widget.stop()
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun aWidgetAlreadyDrawingReadsItsWordsAgain() = runBlocking {
+        // As a label in a language picked since: read as it's drawn, not by what the widget loads.
+        var words = "Before"
+        val widget = DrawingWidget(this, Shows({ "Loaded" }) { words }, app, CrosstuneWidget.LIST)
+        widget.next().let { assertTrue(it.toString(), "Before" in it && "Loaded" in it) }
+        words = "After"
+        CrosstuneWidget.updateAllWidgets(app)
+        widget.next().let { assertTrue(it.toString(), "After" in it && "Loaded" in it) }
+        widget.stop()
+    }
+
+    /** Draws what it loads with [read], what [words] says as it's drawn, and the color it wears. */
+    private class Shows(val read: () -> String, val words: () -> String) : GlanceAppWidget() {
+        override suspend fun provideGlance(context: Context, id: GlanceId) {
+            provideRedrawn(context, { read() }) { loaded ->
+                Column {
+                    Text(loaded)
+                    Text(words())
+                    Text("${GlanceTheme.colors.primary.getColor(LocalContext.current).toArgb()}")
+                }
+            }
+        }
     }
 
     @Test
