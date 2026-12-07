@@ -3129,6 +3129,25 @@ class SingingTest {
     fun newHumanRubyKeepsTheNextWindowWhileTheOldNativeCallReturns() =
         humanRubyLetsTheNextWindowUseTheDecoder(beforeDecoding = false, slowCancel = true)
 
+    @Test
+    fun leavingTheScreenBeforeDeliveryClosesTheTransferredDecoder() {
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る")
+        val times = listOf(3, 6, 9, 12)
+        lyricsTimedFor(seconds = null, times = times, noSungReadings = true)
+        singing.answer = { sungAt(times, List(times.size) { 0L }) }
+        singing.beforeScore = { model().pauseFollowingNext() }
+        singing.score = ReadingScorer { _, _, _ -> error("A canceled reading pass must not score") }
+        openLyrics()
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        plays(positionMs = 2_000)
+        waitUntil { singing.readingOffers.size == 1 }
+        val offer = singing.readingOffers.single()
+        assertEquals(ReadingOffer.STARTED, offer.outcome)
+        assertEquals(0, offer.originalCalls)
+        assertEquals(1, offer.closes)
+    }
+
     private fun humanRubyLetsTheNextWindowUseTheDecoder(beforeDecoding: Boolean, slowCancel: Boolean = false) {
         MainActivity.uniDicFactory = { _, _ -> null }
         lines = listOf("明日を描こう", "夜空の色", "川からの声", "明日の予定", "乾いた紙を折る", "新しい鍵を作る")
