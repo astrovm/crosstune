@@ -72,7 +72,6 @@ class PageTextTest(unittest.TestCase):
             b'<p><strong><a name="d">2. Grant of Copyright License</a></strong>. Subject to the terms.</p>'
             b'<p><b>3. Note:</b> The files are free.</p>'
             b'<p><b>4. Scope</b> covers the files.</p>'
-            b'<p><b>5. Use</b> <a href="https://x.org/b">The rules</a> apply.</p>'
             b'<p><b>6. Terms</b> <i>These</i> apply.</p>'
             b'</body></html>'
         )
@@ -81,9 +80,27 @@ class PageTextTest(unittest.TestCase):
             "2. Grant of Copyright License. Subject to the terms.\n\n"
             "3. Note: The files are free.\n\n"
             "4. Scope covers the files.\n\n"
-            "5. Use The rules <https://x.org/b> apply.\n\n"
             "6. Terms\n\n"
             "These apply.\n",
+            notices.page_text(page, "utf-8", "https://www.edrdg.org/edrdg/licence.html").decode(),
+        )
+
+    def test_a_heading_before_an_anchor_or_another_heading_stays_its_own_block(self):
+        page = (
+            b'<html><body>'
+            b'<p><b>5. Title</b> <b>6. Next heading</b> Body of six.</p>'
+            b"<p><b>7. Scope</b> <a name='s'></a>The files.</p>"
+            b'<p><b>8. Use</b> <a href="https://x.org/u">The rules</a> apply.</p>'
+            b'</body></html>'
+        )
+        self.assertEqual(
+            "5. Title\n\n"
+            "6. Next heading\n\n"
+            "Body of six.\n\n"
+            "7. Scope\n\n"
+            "The files.\n\n"
+            "8. Use\n\n"
+            "The rules <https://x.org/u> apply.\n",
             notices.page_text(page, "utf-8", "https://www.edrdg.org/edrdg/licence.html").decode(),
         )
 

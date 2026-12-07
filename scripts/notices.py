@@ -74,8 +74,6 @@ class Text(html.parser.HTMLParser):
         elif tag == "br":
             self.words.append(" ")
         elif tag == "a":
-            # A link right after a heading keeps it inline, as its start is counted in the words before the split.
-            self.split = None
             href = dict(attrs).get("href") or ""
             self.links.append((urllib.parse.urljoin(self.base, href) if href and not href.startswith("#") else "", len(self.words)))
         elif tag in ("b", "strong") and not self.skip:
@@ -109,11 +107,16 @@ class Text(html.parser.HTMLParser):
             return
         if self.split is not None and data.strip():
             split, self.split = self.split, None
-            if data.lstrip()[0].isupper():
-                rest = self.words[split:]
+            text = data.lstrip()
+            # A new sentence, or the next numbered heading in bold, starts the block after the heading.
+            if text[0].isupper() or (self.bold and re.match(r"\d+\. \S", text)):
+                rest, bold, links = self.words[split:], self.bold, self.links
                 self.words = self.words[:split]
                 self.flush()
-                self.words = rest
+                # Only blanks came before this text, so a bold open here opens the new block, and a link open
+                # here started after the heading: its start moves with the words.
+                self.words, self.bold, self.heading = rest, bold, bold > 0
+                self.links = [(href, start - split) for href, start in links]
         self.words.append(data)
 
 
