@@ -125,8 +125,9 @@ internal object Readings {
      * 31 to look up かわええ as かわいい, and read 頭がいてえ as 頭 が いてえ with UniDic.
      * 32 to read colloquial adjectives before a noun, after an adverb and before んだ, Kansai ええ as いい, まじうざい, 頭蓋 and 一口.
      * 33 to read full-width numbers as half-width ones and look up phrase-final いい after でも as the adjective.
+     * 34 for minutes after a number in digits, said as the number's last word makes them, 30分 ぷん.
      */
-    const val VERSION = 33
+    const val VERSION = 34
 
     /** The script [lines] are in: any kana is Japanese, as Japanese mixes kana with kanji, which Chinese never does. */
     fun scriptOf(lines: List<String>): Script? {
@@ -1914,6 +1915,7 @@ internal object Readings {
             // 分 after a number after 寸 or 割 is a tenth of it, ぶ: 四寸四分, 五割五分. Elsewhere, minutes.
             val tenth = piece.surface == "分" && last?.subkind in NUMBERS && out.getOrNull(out.lastIndex - 1)?.surface?.lastOrNull()?.let { it in TENTHS } == true
             val count = last?.takeUnless { tenth }?.let { counted(it, piece) }
+            val digitMinutes = last?.takeUnless { tenth }?.let { minutesAfterDigits(it, out.getOrNull(out.lastIndex - 1), piece) }
             val hundred = last?.takeIf { it.subkind in NUMBERS && piece.subkind in NUMBERS }?.let { hundreds(it.kana, piece.kana) }
             // A suffix after a mark or a space, or starting the line, is a suffix to nothing.
             val stray = piece.takeIf { it.subkind == "接尾" && it.surface.all(::isHan) && (last == null || last.surface.none(Char::isLetterOrDigit)) }?.let { alone(it.surface) }
@@ -2035,6 +2037,7 @@ internal object Readings {
                 inflected != null -> out[out.lastIndex] = inflected
                 word != null -> out[out.lastIndex] = Piece(last.surface + piece.surface, word, "名詞", "一般", reader = Reader.RULES)
                 last != null && count != null -> out[out.lastIndex] = Piece(last.surface + piece.surface, count, "名詞", "一般", reader = Reader.RULES)
+                digitMinutes != null -> out += piece.read(digitMinutes)
                 tenth -> out += piece.read("ぶ")
                 last != null && hundred != null -> {
                     out[out.lastIndex] = last.read(hundred.first)
@@ -2178,6 +2181,39 @@ internal object Readings {
         }
         return stem + "っ" + plosive(kana)
     }
+
+    /**
+     * Minutes, 分 or 分間 read ふん, after a [number] in digits, as the word the number ends on runs into them, by the
+     * rule for kanji: 30分 さんじゅっぷん, 100分 ひゃっぷん, 12分 じゅうにふん. The digits stay as written, so only the
+     * minutes' own kana change, ぷん. A number after a decimal point, after [before], is said a digit at a time. Null
+     * when [piece] is no such minutes or they don't change.
+     */
+    private fun minutesAfterDigits(number: Piece, before: Piece?, piece: Piece): String? {
+        if (piece.surface !in MINUTE_WORDS || !piece.kana.startsWith("ふん")) return null
+        // The piece keeps the line's own digits, full width too: ３０分 is 30分.
+        val digits = number.surface.map { if (it in '０'..'９') '0' + (it - '０') else it }.joinToString("")
+        if (digits.isEmpty() || digits.any { it !in '0'..'9' }) return null
+        val decimal = before?.surface?.endsWith('.') == true
+        val said = lastSaid(digits, decimal) ?: return null
+        return ranInto(said, "分", piece.kana)?.takeLast(piece.kana.length)
+    }
+
+    /**
+     * The word [digits] end on when said: 30 さんじゅう on じゅう, 1000 on せん, 20000 on まん, 0 on ぜろ; as [decimal]
+     * digits, said one at a time, on the last one, 10 いちぜろ on ぜろ. Null from 兆 up, which no rule changes.
+     */
+    private fun lastSaid(digits: String, decimal: Boolean): String? {
+        val place = digits.reversed().indexOfFirst { it != '0' }
+        return if (decimal || place <= 0) DIGIT_NAMES[digits.last() - '0'] else PLACES.getOrNull(place)
+    }
+
+    private val DIGIT_NAMES = listOf("ぜろ", "いち", "に", "さん", "よん", "ご", "ろく", "なな", "はち", "きゅう")
+
+    /** What each place of a number is said as, from the tens: じゅう, ひゃく, せん, then まん and おく for four places each. */
+    private val PLACES = listOf("", "じゅう", "ひゃく", "せん") + List(4) { "まん" } + List(4) { "おく" }
+
+    /** Minutes, as the dictionaries cut them after a number: 30分, 30分間. */
+    private val MINUTE_WORDS = setOf("分", "分間")
 
     /** [ranInto] after ん: 分 is ぷん after any, the other counters in [AFTER_N] change only after さん and なん. */
     private fun afterN(number: String, counter: String, kana: String): String? {

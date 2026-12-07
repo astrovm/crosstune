@@ -4258,6 +4258,40 @@ class ReadingsTest {
     }
 
     @Test
+    fun minutesAfterANumberInDigitsSoundAsItsLastWordMakesThem() {
+        for (withUniDic in listOf(false, true)) {
+            val read = { line: String -> if (withUniDic) TestUniDic.reading { reading(line) } else reading(line) }
+            // Issue #1478: 30分 was 30ふん, but it's said さんじゅっぷん, as 十分前 is じゅっぷんまえ.
+            val line = read("10人と30分")
+            assertEquals("$withUniDic", "10にんと30ぷん", line.reading)
+            assertEquals("$withUniDic", "10nin to 30pun", line.romanized)
+            assertEquals("$withUniDic", listOf(Ruby("30"), Ruby("分", "ぷん")), read("30分").parts)
+            // A digit alone reads as its kanji, already: 1分 いっぷん, 5分 ごふん.
+            val said = mapOf(
+                "1分" to "いっぷん", "3分" to "さんぷん", "5分" to "ごふん", "10分" to "10ぷん", "30分" to "30ぷん",
+                "１分" to "いっぷん", "３分" to "さんぷん", "５分" to "ごふん", "１０分" to "10ぷん", "３０分" to "30ぷん",
+                // By the number's last word: いち, さん, よん, ろく, はち and じゅう run into it, に, ご, なな and きゅう don't.
+                "11分" to "11ぷん", "12分" to "12ふん", "13分" to "13ぷん", "14分" to "14ぷん", "15分" to "15ふん",
+                "16分" to "16ぷん", "17分" to "17ふん", "18分" to "18ぷん", "19分" to "19ふん", "44分" to "44ぷん",
+                // ひゃく, せん, まん and おく run into it too; ちょう, past what a song counts, and ぜろ don't.
+                "100分" to "100ぷん", "300分" to "300ぷん", "1000分" to "1000ぷん", "20000分" to "20000ぷん",
+                "100000000000分" to "100000000000ぷん", "1000000000000分" to "1000000000000ふん", "0分" to "0ふん", "00分" to "00ふん",
+                // After a decimal point each digit is said alone: 1.10 is いってんいちぜろ.
+                "1.10分" to "1.10ふん", "1.13分" to "1.13ぷん", "1.5分" to "1.ごふん",
+                // Minutes before 後 and 間 too, but a fraction is ぶん, and 分かる is another word.
+                "10分後" to "10ぷんご", "30分間" to "30ぷんかん", "30分の1" to "30ぶんの1", "30分かる" to "30わかる",
+            )
+            said.forEach { (written, kana) -> assertEquals("$withUniDic $written", kana, read(written).reading) }
+            assertEquals("$withUniDic", "gofun", read("5分").romanized)
+            assertEquals("$withUniDic", "15fun", read("15分").romanized)
+            assertEquals("$withUniDic", "yonji 44pun", read("4時44分").romanized)
+        }
+        fun word() = Readings.words("３０分", Script.JAPANESE).single()
+        assertEquals("30ぷん", word().reading)
+        assertEquals("30pun", TestUniDic.reading(::word).romanized)
+    }
+
+    @Test
     fun whatBeforeACounterIsNan() {
         for (withUniDic in listOf(false, true)) {
             val read = { line: String -> (if (withUniDic) TestUniDic.reading { reading(line) } else reading(line)).reading }
