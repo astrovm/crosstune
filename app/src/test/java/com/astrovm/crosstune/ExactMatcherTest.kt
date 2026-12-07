@@ -289,7 +289,7 @@ class ExactMatcherTest {
         // concert's row opens whichever comes first, where reading only the tag opened the studio row or nothing.
         val studio = youTubeMusicRow("Quiet Rooms", "Band • Quiet Rooms • 1:30", videoId = "studio00000")
         val live = "https://music.youtube.com/watch?v=live0000000"
-        for (untagged in listOf("MTV Unplugged", "Unplugged", "MTV Unplugged in New York")) {
+        for (untagged in listOf("MTV Unplugged", "Unplugged", "MTV Unplugged in New York", "Unplugged in Tokyo")) {
             // The link and Apple name it untagged; YouTube Music tags its row's album.
             val tagged = youTubeMusicRow("Quiet Rooms", "Band • Quiet Rooms (MTV Unplugged) • 1:30", videoId = "live0000000")
             val link = MusicMetadata("Quiet Rooms", "Band", album = untagged)

@@ -132,13 +132,12 @@ class TakesTest {
         // Issue #1609: one store tags the concert's album, "Quiet Rooms (MTV Unplugged)", where another names it "MTV Unplugged".
         val shows = listOf(
             "Unplugged", "MTV Unplugged", "MTV Unplugged in New York", "MTV Unplugged (Deluxe Edition)", "MTV Unplugged in New York (25th Anniversary)", "Band: MTV Unplugged",
-            "MTV Unplugged - Band", "Band Unplugged", "A & B: MTV Unplugged", "A - MTV Unplugged", "ＭＴＶ　Ｕｎｐｌｕｇｇｅｄ"
+            "MTV Unplugged - Band", "Band Unplugged", "A & B: MTV Unplugged", "A - MTV Unplugged", "ＭＴＶ　Ｕｎｐｌｕｇｇｅｄ",
+            "MTV Unplugged: Live in Tokyo", "Band MTV Unplugged Sessions", "Unplugged in Tokyo", "Band - Unplugged in New York"
         )
         for (album in shows) assertTrue(album, Takes.namesUnpluggedShow(album, if (album.startsWith("A ")) "A & B" else "Band"))
         // Another name, or another artist's, isn't the show; nor is an artist called "Unplugged"'s own album.
-        val names = listOf(
-            "MTV Unplugged in", "MTV Unplugged Hearts", "Unplugged in New York", "MTV", "Other: MTV Unplugged", "Band MTV Unplugged Hearts"
-        )
+        val names = listOf("Unplugged in", "Unplugged Hearts", "Unplugged at Home", "In Unplugged", "MTV", "Other: MTV Unplugged", "Other Unplugged in Tokyo")
         for (album in names) assertFalse(album, Takes.namesUnpluggedShow(album, "Band"))
         assertFalse(Takes.namesUnpluggedShow("Unplugged", "Unplugged"))
     }

@@ -45,8 +45,9 @@ internal object Takes {
     /**
      * [album] is named for an unplugged concert, so it's the live take's. By a tag, whatever show's name comes before the word,
      * and a place after it: "(MTV Unplugged)", "(Unplugged in New York)", "(Live & Unplugged)", "- Unplugged (Deluxe)". Or by
-     * its whole name, with [artist]'s taken off either end, as one store names the album another tags: "Unplugged", "MTV
-     * Unplugged", "MTV Unplugged in New York", "Band: MTV Unplugged". With more of a name after it, the word is a name:
+     * its whole name, with [artist]'s taken off either end, as one store names the album another tags: "Unplugged", one led by
+     * the show's own name, "MTV Unplugged" or "Band: MTV Unplugged in New York", or "Unplugged in Tokyo". With more of a name
+     * after it, the word is a name:
      * "Unplugged Hearts", "(Unplugged Hearts Edition)", and "(Unplugged Version)", as often a studio take. A tag of another
      * take, "(Karaoke Unplugged)" or the "[Remix]" of "(MTV Unplugged) [Remix]", makes the album that take's. Read on a
      * compatibility copy, as a store may write it wide: "（ＭＴＶ　Ｕｎｐｌｕｇｇｅｄ）".
@@ -69,7 +70,7 @@ internal object Takes {
     private fun namedForUnpluggedShow(words: List<String>, artist: String): Boolean {
         val credits = (listOf(artist) + SongNames.artistNames(artist)).map(SongNames::wordList)
         val name = credits.fold(words) { left, credit -> left.withoutEnd(credit) }
-        return name == listOf("unplugged") || name.take(2) == MTV_UNPLUGGED && (name.size == 2 || name[2] == "in" && name.size > 3)
+        return name == listOf("unplugged") || name.take(2) == MTV_UNPLUGGED || name.take(2) == UNPLUGGED_IN && name.size > 2
     }
 
     private fun List<String>.withoutEnd(credit: List<String>): List<String> = when {
@@ -80,6 +81,7 @@ internal object Takes {
 
     private val SHOW_PLACES = setOf("in", "at", "from", "live")
     private val MTV_UNPLUGGED = listOf("mtv", "unplugged")
+    private val UNPLUGGED_IN = listOf("unplugged", "in")
 
     /** Read only a disco note on a normalized copy. The matcher still needs the original title or album. */
     fun namesDisco(name: String): Boolean =
