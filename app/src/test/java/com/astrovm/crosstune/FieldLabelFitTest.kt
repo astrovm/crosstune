@@ -1,0 +1,123 @@
+package com.astrovm.crosstune
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * A text field's floating label sits on its top edge, half above it. In a narrow window at the biggest
+ * font it needs more than one line, and the half above grew over the row over the field. The label
+ * stays on one line, and what's over the field has the room the label needs.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w200dp-h891dp-xxhdpi", fontScale = 2f)
+class FieldLabelFitTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+
+    private fun string(id: Int, vararg args: Any) = context.getString(id, *args)
+
+    private var page by mutableStateOf<String?>(null)
+
+    private fun show(state: UiState, openSource: String) {
+        page = openSource
+        composeRule.setContent { CrosstuneTheme { SettingsScreen(state, ScreenActions(), onBack = {}, openSource = page, onOpenSource = { page = it }) } }
+        composeRule.waitForIdle()
+    }
+
+    private fun SemanticsNodeInteraction.bounds(): DpRect = getBoundsInRoot()
+
+    /**
+     * The label is on its field's top edge, in one line and not past the field's sides or its foot, and under
+     * [above], whatever is over the field. The page is scrolled to the field first and not again, so what is
+     * measured is measured in one place.
+     */
+    private fun labelStaysInItsField(label: String, above: SemanticsNodeInteraction, field: SemanticsNodeInteraction = composeRule.onNode(hasSetTextAction() and hasText(label))) {
+        field.performScrollTo()
+        val box = field.bounds()
+        val over = above.bounds()
+        val words = composeRule.onNodeWithText(label, useUnmergedTree = true).bounds()
+        assertTrue("label $words over $over, field $box", words.top >= over.bottom)
+        val middle = (words.top + words.bottom) / 2
+        assertTrue("label $words not on the top edge of its field $box", middle >= box.top && words.bottom <= box.bottom)
+        assertTrue("label $words past the sides of its field $box", words.left >= box.left && words.right <= box.right)
+        // One line of a label, not two or three squeezed up out of the field.
+        assertTrue("label $words wraps", words.bottom - words.top < 60.dp)
+    }
+
+    private fun siteForm() {
+        val frontend = Frontend.INVIDIOUS
+        show(
+            UiState(
+                destinations = MusicService.entries.map(Destination::Service) + Destination.Alternative(frontend, frontend.defaultInstance),
+                // Where YouTube's links go is where its frontends' go too: the row over the field says "(Spotify)".
+                rules = mapOf(MusicService.YOUTUBE to Destination.Service(MusicService.SPOTIFY))
+            ),
+            openSource = Destination.FRONTEND_PREFIX + frontend.name
+        )
+        composeRule.onNodeWithText(string(R.string.frontend_site_on, frontend.defaultInstance.orEmpty().removePrefix("https://"))).performClick()
+        composeRule.waitForIdle()
+        val opens = string(R.string.rule_opens_in, string(R.string.rule_default, string(MusicService.SPOTIFY.labelRes)))
+        val rule = composeRule.onNodeWithText(opens, useUnmergedTree = true)
+        labelStaysInItsField(string(R.string.frontend_address_title, frontend.label), rule)
+    }
+
+    @Test
+    fun aFrontendsAddressKeepsItsLabelInItsFieldAtTheBiggestFontOnANarrowWindow() = siteForm()
+
+    @Test
+    @Config(qualifiers = "es-w200dp-h891dp-xxhdpi")
+    fun aFrontendsAddressKeepsItsLabelInItsFieldInSpanish() = siteForm()
+
+    private fun customForm() {
+        show(
+            UiState(destinations = listOf(Destination.Custom("mine", "Mine", "https://example.com/?q={query}"))),
+            openSource = "sources"
+        )
+        composeRule.onNodeWithText(string(R.string.add_custom_destination_button)).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        val fields = composeRule.onAllNodes(hasSetTextAction())
+        labelStaysInItsField(string(R.string.custom_name_label), composeRule.onNodeWithText("Mine", useUnmergedTree = true), fields[0])
+        // The second field's label sits over the first field's bottom edge.
+        labelStaysInItsField(string(R.string.custom_template_label), fields[0], fields[1])
+    }
+
+    @Test
+    fun theFieldsOfAnAppAddedByHandKeepTheirLabelsInTheirFields() = customForm()
+
+    @Test
+    @Config(qualifiers = "pl-w200dp-h891dp-xxhdpi")
+    fun theFieldsOfAnAppAddedByHandKeepTheirLabelsInTheirFieldsInPolish() = customForm()
+
+    @Test
+    fun theRoomAboveAFieldGrowsWithTheFontAndOnlyWithIt() {
+        assertEquals(0.dp, labelRoom(scaled = 18.dp, plain = 18.dp))
+        assertEquals(9.dp, labelRoom(scaled = 36.dp, plain = 18.dp))
+        assertEquals(0.dp, labelRoom(scaled = 12.dp, plain = 18.dp))
+    }
+}

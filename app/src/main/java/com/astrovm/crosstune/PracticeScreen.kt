@@ -49,7 +49,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -368,10 +367,10 @@ internal fun ReadingFields(line: SavedLine, onSave: (List<String>) -> Unit, onCa
     val kana = readings.all { reading -> reading.isNotBlank() && reading.trim().all(Readings::isKana) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         parts.forEachIndexed { index, part ->
-            OutlinedTextField(
+            LabeledTextField(
                 value = readings[index],
                 onValueChange = { readings[index] = it },
-                label = { Text(part.text) },
+                label = part.text,
                 isError = readings[index].isNotBlank() && !readings[index].trim().all(Readings::isKana),
                 singleLine = true,
                 shape = MaterialTheme.shapes.small,
