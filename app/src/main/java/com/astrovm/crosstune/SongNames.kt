@@ -162,15 +162,18 @@ internal object SongNames {
             readPlaces[read.length] = place
             read.append(letter)
         }
+        // Before the first letter is read as a space, so a dash there gets none: it starts the title, "—Remastered", a
+        // name as "- Remastered" is, or it's where [editionTagIn] stopped looking, the second dash from the end.
+        var before = ' '
         for ((index, letter) in letters.withIndex()) {
-            if (letter != EM_DASH) {
+            if (letter == EM_DASH) {
+                if (!isPatternSpace(before)) add(' ', places[index])
+                add('-', places[index])
+                if (index + 1 < letters.length && !isPatternSpace(letters[index + 1])) add(' ', places[index])
+            } else {
                 add(TitleDelimiters.asciiBracket(letter), places[index])
-                continue
             }
-            // Where letters start, there's none before: the spaces before the tag would be read from there.
-            if (index == 0 || !isPatternSpace(letters[index - 1])) add(' ', places[index])
-            add('-', places[index])
-            if (index + 1 < letters.length && !isPatternSpace(letters[index + 1])) add(' ', places[index])
+            before = letter
         }
         return read.toString() to readPlaces.copyOf(read.length)
     }

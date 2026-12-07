@@ -190,7 +190,7 @@ class SongNamesVersionTest {
     @Test
     fun aNameWithWideBracketsOrADashOfItsOwnStaysWhole() {
         // As with plain ones: a bracket that doesn't end the name, a dash that joins two words, and a title that's only a tag.
-        for (title in listOf("（I Can't Get No）Satisfaction", "【Live】", "—Intro", "——Live", "Song—", "Rock–Paper", "1984–85", "Song –Live", "Song– Live",
+        for (title in listOf("（I Can't Get No）Satisfaction", "【Live】", "—Intro", "——Live", "—Remastered 2011", "Song—", "Rock–Paper", "1984–85", "Song –Live", "Song– Live",
             // Japanese quotes a name inside a name in 「」 and 『』: no tag, unlike a bracket.
             "曲「カバー」", "曲『タイトル』", "YOASOBI「アイドル」")) {
             assertEquals(title, title, SongNames.bareTitle(title))
