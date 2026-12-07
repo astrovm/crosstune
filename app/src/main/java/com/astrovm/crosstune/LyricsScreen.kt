@@ -2858,6 +2858,21 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
         if (wasOnAWord) landing = true
         onDispose { }
     }
+    // Opened, the card starts on the first of its words, as it's for them. They're read away from the screen, so the remote can
+    // come first, as Japanese loads its dictionary or the phone is busy, and land on the line's first tool, all there is then.
+    // Once the words are first there it goes to them, unless a key has moved it since. A key held to open the card repeats, and
+    // isn't one. Only the first time: the line written again while open leaves the remote on the first tool, as above.
+    val firstWord = remember { FocusRequester() }
+    var keyed by remember { mutableStateOf(false) }
+    var wordsCame by remember { mutableStateOf(false) }
+    LaunchedEffect(hasWords) {
+        if (!hasWords || wordsCame) return@LaunchedEffect
+        wordsCame = true
+        if (keyed || !onATool) return@LaunchedEffect
+        // Once the words' links are laid out to take it.
+        withFrameNanos { }
+        firstWord.requestFocus()
+    }
     LaunchedEffect(words, parts) {
         if (!landing) return@LaunchedEffect
         // A rewrite leaves no links until its new words are read. Otherwise let the links lay out before checking focus.
@@ -2870,11 +2885,17 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
         // Scrolled, so a long explanation is read to its end.
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
+            modifier = Modifier
+                .onPreviewKeyEvent {
+                    if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) keyed = true
+                    false
+                }
+                .verticalScroll(rememberScrollState())
+                .padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
         ) {
             // The line, once: each of its words underlined, to tap for its meaning, with its readings
             // over the kanji, as in the lyrics.
-            Box(modifier = Modifier.onFocusChanged { onAWord = it.hasFocus }) {
+            Box(modifier = Modifier.onFocusChanged { onAWord = it.hasFocus }.focusRequester(firstWord).focusGroup()) {
                 if (parts != null) {
                     TappableRubyLine(parts, shownWords, state.word?.word, learning.readingScale) { actions.onLookUpWord(it, index) }
                 } else {

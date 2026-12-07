@@ -10,6 +10,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -32,6 +34,10 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -692,6 +698,85 @@ class LyricsFocusOnTvTest {
         assertEquals("The words standing out", listOf("The"), wordsStandingOut())
         press(Key.DirectionRight)
         assertEquals("The words standing out", listOf("third"), wordsStandingOut())
+    }
+
+    /**
+     * Holds every thread of [Dispatchers.Default], where a line's words are read, until the latch it gives back is let go: the
+     * words come late, as when Japanese loads its dictionary the first time, or the phone is busy.
+     */
+    private fun holdTheReading(): CountDownLatch {
+        val held = CountDownLatch(1)
+        val threads = maxOf(2, Runtime.getRuntime().availableProcessors())
+        val busy = CountDownLatch(threads)
+        repeat(threads) {
+            CoroutineScope(Dispatchers.Default).launch {
+                busy.countDown()
+                held.await()
+            }
+        }
+        busy.await()
+        return held
+    }
+
+    private val repeatLine get() = rule.onNode(hasText(string(R.string.lyrics_repeat_line)) and hasClickAction())
+
+    @Test
+    fun aLineWhoseWordsAreReadLateStartsOnItsFirstWordOnceTheyreThere() {
+        show()
+        focus(line("The third made up line"))
+        press(Key.ShiftLeft)
+        val held = holdTheReading()
+        try {
+            line("The third made up line").performSemanticsAction(SemanticsActions.OnLongClick)
+            rule.waitForIdle()
+            // Its tools are all the card has to take the remote, while its words are read.
+            assertOnlyFocused(repeatLine)
+        } finally {
+            held.countDown()
+        }
+        rule.waitUntil(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        assertOnlyFocused(wordsOfTheCard().onFirst())
+    }
+
+    @Test
+    fun aLineOpenedByASelectStillHeldStartsOnItsFirstWordOnceItsWordsAreThere() {
+        show()
+        focus(line("The third made up line"))
+        press(Key.ShiftLeft)
+        val held = holdTheReading()
+        try {
+            line("The third made up line").performSemanticsAction(SemanticsActions.OnLongClick)
+            rule.waitForIdle()
+            // The Select held to open the card goes on, as a key held does, into the card: it moved nothing.
+            val at = SystemClock.uptimeMillis()
+            focused().performKeyPress(KeyEvent(android.view.KeyEvent(at, at, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_CENTER, 1)))
+            rule.waitForIdle()
+        } finally {
+            held.countDown()
+        }
+        rule.waitUntil(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        assertOnlyFocused(wordsOfTheCard().onFirst())
+    }
+
+    @Test
+    fun aLineWhoseWordsAreReadLateLeavesTheRemoteWhereAKeyMovedItMeanwhile() {
+        show()
+        focus(line("The third made up line"))
+        press(Key.ShiftLeft)
+        val held = holdTheReading()
+        try {
+            line("The third made up line").performSemanticsAction(SemanticsActions.OnLongClick)
+            rule.waitForIdle()
+            press(Key.DirectionRight)
+            assertOnlyFocused(saveLine)
+        } finally {
+            held.countDown()
+        }
+        rule.waitUntil(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        assertOnlyFocused(saveLine)
     }
 
     /** The words with the line at [index] written as [text]. */
