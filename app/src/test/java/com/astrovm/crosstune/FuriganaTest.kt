@@ -27,6 +27,15 @@ class FuriganaTest {
     }
 
     @Test
+    fun aLongMarkAfterTheOldWiOrWeDrawsOutTheirVowel() {
+        // As after い and え: the kana are found in the reading, so it goes over the kanji alone.
+        assertEquals(listOf(Ruby("思", "おも"), Ruby("いい")), Furigana.over("思いい", "おもいー"))
+        assertEquals(listOf(Ruby("思", "おも"), Ruby("ゐい")), Furigana.over("思ゐい", "おもゐー"))
+        assertEquals(listOf(Ruby("思", "おも"), Ruby("ゑい")), Furigana.over("思ゑい", "おもゑー"))
+        assertEquals(listOf(Ruby("思", "おも"), Ruby("ゑえ")), Furigana.over("思ゑえ", "おもゑー"))
+    }
+
+    @Test
     fun ofWaysAsGoodTheFirstTriedWins() {
         // か is found twice either way: the first kanji reads the least.
         assertEquals(listOf(Ruby("山", "か"), Ruby("か"), Ruby("山", "かや")), Furigana.over("山か山", "かかかや"))
@@ -193,9 +202,9 @@ class FuriganaTest {
         private val SAID_AS = setOf("ゖか", "ゖが", "ゖこ", "ゕか", "ゕが", "ゕこ", "ゐい", "ゑえ", "はわ", "へえ", "ふう", "ひい", "ほお")
         private val ROWS = mapOf(
             'あ' to "あかがさざただなはばぱまやらわ",
-            'い' to "いきぎしじちにひびぴみり",
+            'い' to "いきぎしじちにひびぴみりゐ",
             'う' to "うくぐすずつぬふぶぷむゆる",
-            'え' to "えけげせぜてでねへべぺめれ",
+            'え' to "えけげせぜてでねへべぺめれゑ",
             'お' to "おこごそぞとどのほぼぽもよろ"
         )
         private val STRETCHES = mapOf('あ' to "あ", 'い' to "い", 'う' to "う", 'え' to "えい", 'お' to "おう")
