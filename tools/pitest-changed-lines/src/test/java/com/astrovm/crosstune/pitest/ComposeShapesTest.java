@@ -13,9 +13,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import org.junit.Test;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.pitest.bytecode.analysis.ClassTree;
 import org.pitest.classinfo.ClassName;
@@ -32,84 +35,106 @@ import org.pitest.plugin.ToggleStatus;
  * compose-shapes/ComposeShapes.kt.txt, built in the app as ComposeShapes.kt. Every one of its lines counts as changed,
  * and PIT's default mutators make the mutants, so what's kept is what a pull request adding it would be asked to kill.
  * Each is shown as "line description", then ": SHAPE names" when it's part of one of Compose's shapes.
+ *
+ * <p>The classes were built with Kotlin and its Compose compiler plugin 2.4.21, the Compose BOM 2026.11.01 and
+ * JDK Temurin 25.0.5, from the app at the commit that added them. theSampleIsBuiltWithTheReposKotlin fails when
+ * the repo's Kotlin moves on. To build them again, from the repo's root:
+ * <ol>
+ *   <li>cp tools/pitest-changed-lines/src/test/resources/compose-shapes/ComposeShapes.kt.txt app/src/main/java/com/astrovm/crosstune/ComposeShapes.kt</li>
+ *   <li>./gradlew :app:compileDebugKotlin :app:compileReleaseKotlin</li>
+ *   <li>For each of ComposeShapesKt.class and ShapesHolder.class, copy it from
+ *       app/build/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes/com/astrovm/crosstune/ to compose-shapes/,
+ *       and from app/build/intermediates/built_in_kotlinc/release/compileReleaseKotlin/classes/com/astrovm/crosstune/ to
+ *       compose-shapes/release/.</li>
+ *   <li>rm app/src/main/java/com/astrovm/crosstune/ComposeShapes.kt, then run these tests. A line that moved is
+ *       Kotlin's new code: check what it keeps before changing what's expected.</li>
+ * </ol>
+ * To see the labels in a real PIT run as well, copy ComposeShapesTest.kt.txt to
+ * app/src/test/java/com/astrovm/crosstune/ComposeShapesTest.kt, list each line of ComposeShapes.kt in a file, and run
+ * ./gradlew :app:pitestDebug -PmutateLines=FILE -PmutateClasses=com.astrovm.crosstune.ComposeShapesKt,com.astrovm.crosstune.ShapesHolder
+ * -PmutateTests=com.astrovm.crosstune.ComposeShapesTest; app/build/mutants/shapes.tsv has the labels.
  */
 public class ComposeShapesTest {
 
     private static final String SHAPES = "com.astrovm.crosstune.ComposeShapesKt";
+    private static final String HOLDER = "com.astrovm.crosstune.ShapesHolder";
+    /** The app's debug build, which the app's PIT runs mutate, and its release build, which names what it inlines another way. */
+    private static final String DEBUG = "";
+    private static final String RELEASE = "release/";
     /** How long ComposeShapes.kt is: lines past it are what Kotlin inlined, which the diff never lists. */
-    private static final int LINES = 50;
+    private static final int LINES = 85;
 
     @Test
     public void defaultMasksAreNamedByTheirArgument() {
-        // Line 16 fills in count = 2 and loud = false, and marks them in $dirty: a check and its and, for each.
-        List<String> defaults = on(16, "Defaults").stream().filter(mutant -> mutant.contains(": DEFAULT")).collect(Collectors.toList());
+        // Line 17 fills in count = 2 and loud = false, and marks them in $dirty: a check and its and, for each.
+        List<String> defaults = on(17, "Defaults").stream().filter(mutant -> mutant.contains(": DEFAULT")).collect(Collectors.toList());
         assertEquals(List.of(
-            "16 Replaced bitwise AND with OR: DEFAULT count",
-            "16 Replaced bitwise AND with OR: DEFAULT count",
-            "16 Replaced bitwise AND with OR: DEFAULT loud",
-            "16 Replaced bitwise AND with OR: DEFAULT loud",
-            "16 negated conditional: DEFAULT count",
-            "16 negated conditional: DEFAULT count",
-            "16 negated conditional: DEFAULT loud",
-            "16 negated conditional: DEFAULT loud"
+            "17 Replaced bitwise AND with OR: DEFAULT count",
+            "17 Replaced bitwise AND with OR: DEFAULT count",
+            "17 Replaced bitwise AND with OR: DEFAULT loud",
+            "17 Replaced bitwise AND with OR: DEFAULT loud",
+            "17 negated conditional: DEFAULT count",
+            "17 negated conditional: DEFAULT count",
+            "17 negated conditional: DEFAULT loud",
+            "17 negated conditional: DEFAULT loud"
         ), defaults);
         assertEquals(List.of(
-            "17 negated conditional",
-            "17 removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk"
-        ), on(17, "Defaults"));
+            "18 negated conditional",
+            "18 removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk"
+        ), on(18, "Defaults"));
     }
 
     @Test
     public void aRemembersKeyChecksAreNamedByTheirKeys() {
         assertEquals(List.of(
-            "23 Replaced bitwise AND with OR: REMEMBER text,count",
-            "23 Replaced bitwise AND with OR: REMEMBER text,count",
-            "23 Replaced bitwise OR with AND: REMEMBER text,count",
-            "23 negated conditional: REMEMBER text,count",
-            "23 negated conditional: REMEMBER text,count"
-        ), on(23, "Keyed"));
+            "24 Replaced bitwise AND with OR: REMEMBER text,count",
+            "24 Replaced bitwise AND with OR: REMEMBER text,count",
+            "24 Replaced bitwise OR with AND: REMEMBER text,count",
+            "24 negated conditional: REMEMBER text,count",
+            "24 negated conditional: REMEMBER text,count"
+        ), on(24, "Keyed"));
         // if (loud) on the same line is the app's.
         assertEquals(List.of(
-            "24 Replaced bitwise AND with OR: REMEMBER text,count,loud",
-            "24 Replaced bitwise AND with OR: REMEMBER text,count,loud",
-            "24 Replaced bitwise AND with OR: REMEMBER text,count,loud",
-            "24 Replaced bitwise OR with AND: REMEMBER text,count,loud",
-            "24 Replaced bitwise OR with AND: REMEMBER text,count,loud",
-            "24 negated conditional",
-            "24 negated conditional: REMEMBER text,count,loud",
-            "24 negated conditional: REMEMBER text,count,loud",
-            "24 negated conditional: REMEMBER text,count,loud"
-        ), on(24, "Keyed"));
+            "25 Replaced bitwise AND with OR: REMEMBER text,count,loud",
+            "25 Replaced bitwise AND with OR: REMEMBER text,count,loud",
+            "25 Replaced bitwise AND with OR: REMEMBER text,count,loud",
+            "25 Replaced bitwise OR with AND: REMEMBER text,count,loud",
+            "25 Replaced bitwise OR with AND: REMEMBER text,count,loud",
+            "25 negated conditional",
+            "25 negated conditional: REMEMBER text,count,loud",
+            "25 negated conditional: REMEMBER text,count,loud",
+            "25 negated conditional: REMEMBER text,count,loud"
+        ), on(25, "Keyed"));
     }
 
     @Test
     public void bitsPassedOnAreNamedByTheArgumentTheyreOf() {
-        // Line 33 passes AnimatedVisibility 1572864 | (14 & Column's $changed) | (112 & $dirty): Column's bits
+        // Line 34 passes AnimatedVisibility 1572864 | (14 & Column's $changed) | (112 & $dirty): Column's bits
         // aren't of an argument of PassesBits, $dirty's 112 are of shown.
         assertEquals(List.of(
-            "32 Replaced bitwise AND with OR: BITS text",
-            "32 Replaced bitwise OR with AND: BITS text",
-            "32 removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk"
-        ), on(32, "PassesBits"));
-        assertEquals(List.of(
-            "33 Replaced bitwise AND with OR: BITS",
-            "33 Replaced bitwise AND with OR: BITS shown",
-            "33 Replaced bitwise OR with AND: BITS",
-            "33 Replaced bitwise OR with AND: BITS shown",
-            "33 removed call to androidx/compose/animation/AnimatedVisibilityKt::AnimatedVisibility"
+            "33 Replaced bitwise AND with OR: BITS text",
+            "33 Replaced bitwise OR with AND: BITS text",
+            "33 removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk"
         ), on(33, "PassesBits"));
+        assertEquals(List.of(
+            "34 Replaced bitwise AND with OR: BITS",
+            "34 Replaced bitwise AND with OR: BITS shown",
+            "34 Replaced bitwise OR with AND: BITS",
+            "34 Replaced bitwise OR with AND: BITS shown",
+            "34 removed call to androidx/compose/animation/AnimatedVisibilityKt::AnimatedVisibility"
+        ), on(34, "PassesBits"));
     }
 
     @Test
     public void whetherToSkipIsNamedByTheArgumentsItReads() {
-        List<String> header = on(30, "PassesBits");
+        List<String> header = on(31, "PassesBits");
         assertTrue(header.toString(), header.stream().allMatch(mutant -> mutant.contains(": BITS")));
-        assertTrue(header.toString(), header.contains("30 negated conditional: BITS text,shown"));
+        assertTrue(header.toString(), header.contains("31 negated conditional: BITS text,shown"));
     }
 
     @Test
     public void theRestartAtAClosingBraceIsNamed() {
-        for (String[] closing : new String[][] {{"18", "Defaults"}, {"26", "Keyed"}, {"37", "PassesBits"}, {"43", "ReadsState"}}) {
+        for (String[] closing : new String[][] {{"19", "Defaults"}, {"27", "Keyed"}, {"38", "PassesBits"}, {"44", "ReadsState"}}) {
             assertEquals(List.of(
                 closing[0] + " negated conditional: RESTART",
                 closing[0] + " removed call to androidx/compose/runtime/ScopeUpdateScope::updateScope: RESTART"
@@ -120,18 +145,18 @@ public class ComposeShapesTest {
     @Test
     public void theAppsOwnBitMathAndConditionsAreKeptUnnamed() {
         assertEquals(List.of(
-            "47 Replaced Shift Left with Shift Right",
-            "47 Replaced bitwise AND with OR",
-            "47 Replaced bitwise OR with AND",
+            "48 Replaced Shift Left with Shift Right",
+            "48 Replaced bitwise AND with OR",
             "48 Replaced bitwise OR with AND",
-            "48 changed conditional boundary",
-            "48 negated conditional",
-            "48 negated conditional",
-            "49 Replaced XOR with AND",
+            "49 Replaced bitwise OR with AND",
+            "49 changed conditional boundary",
             "49 negated conditional",
             "49 negated conditional",
-            "49 negated conditional",
-            "49 replaced int return with 0 for com/astrovm/crosstune/ComposeShapesKt::handWritten"
+            "50 Replaced XOR with AND",
+            "50 negated conditional",
+            "50 negated conditional",
+            "50 negated conditional",
+            "50 replaced int return with 0 for com/astrovm/crosstune/ComposeShapesKt::handWritten"
         ), kept("handWritten"));
     }
 
@@ -139,21 +164,113 @@ public class ComposeShapesTest {
     public void noComposeMaskIsLeftOut() {
         // Every mutant of a composable's first line, where Compose works out $dirty, is kept and named: main's
         // filter kept none of these 15.
-        List<String> header = on(22, "Keyed");
+        List<String> header = on(23, "Keyed");
         assertEquals(header.toString(), 15, header.size());
         assertTrue(header.toString(), header.stream().allMatch(mutant -> mutant.contains(": BITS")));
+    }
+
+    @Test
+    public void theSampleIsBuiltWithTheReposKotlin() throws IOException {
+        // Kotlin's metadata version is its language version, major.minor. A Kotlin bump changes what the
+        // Compose compiler writes, so the sample is built again with it (see the class's Javadoc).
+        Matcher plugin = Pattern.compile("id\\(\"org\\.jetbrains\\.kotlin\\.plugin\\.compose\"\\) version \"(\\d+)\\.(\\d+)\\.")
+            .matcher(Files.readString(Path.of(System.getProperty("crosstune.root"), "build.gradle.kts")));
+        assertTrue("the Compose compiler plugin's version in build.gradle.kts", plugin.find());
+        List<Integer> repo = List.of(Integer.parseInt(plugin.group(1)), Integer.parseInt(plugin.group(2)));
+        for (String[] built : new String[][] {{DEBUG, SHAPES}, {DEBUG, HOLDER}, {RELEASE, SHAPES}, {RELEASE, HOLDER}}) {
+            assertEquals(built[0] + built[1] + " was built with Kotlin " + metadataVersion(compiled(built[0], built[1])) + ": build it again", repo,
+                metadataVersion(compiled(built[0], built[1])).subList(0, 2));
+        }
+    }
+
+    @Test
+    public void aRememberOfOneKeyIsNamedByIt() {
+        for (String build : List.of(DEBUG, RELEASE)) {
+            assertEquals(build, List.of(
+                "56 Replaced bitwise AND with OR: REMEMBER text",
+                "56 negated conditional: REMEMBER text"
+            ), on(build, SHAPES, 56, "OneKey"));
+        }
+    }
+
+    @Test
+    public void theReleaseBuildsRemembersAreNamedAsTheDebugBuilds() {
+        // The release build names the remember's local invalid$iv, the debug build invalid\1.
+        for (int line : new int[] {24, 25}) {
+            assertEquals(on(DEBUG, SHAPES, line, "Keyed"), on(RELEASE, SHAPES, line, "Keyed"));
+        }
+    }
+
+    @Test
+    public void keysALambdaCapturedAreNamed() {
+        // remember(text, count) in a content lambda: the lambda has them as $text and $count.
+        assertEquals(List.of(
+            "64 Replaced bitwise OR with AND: REMEMBER text,count",
+            "64 removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk"
+        ), kept(DEBUG, SHAPES, "KeyedChildren$lambda$0"));
+    }
+
+    @Test
+    public void aMemberComposablesReceiverIsNamedAfterItsArguments() {
+        List<String> bits = on(DEBUG, HOLDER, 76, "Member").stream().filter(mutant -> mutant.contains(": BITS")).collect(Collectors.toList());
+        assertTrue(bits.toString(), bits.contains("76 Replaced bitwise AND with OR: BITS this"));
+        assertTrue(bits.toString(), bits.contains("76 negated conditional: BITS count,loud,this"));
+    }
+
+    @Test
+    public void aSecondDefaultMaskIsOfTheThirtySecondArgumentOn() {
+        List<String> defaults = on(DEBUG, SHAPES, 83, "Many").stream().filter(mutant -> mutant.contains(": DEFAULT")).collect(Collectors.toList());
+        assertEquals(List.of(
+            "83 Replaced bitwise AND with OR: DEFAULT p31",
+            "83 Replaced bitwise AND with OR: DEFAULT p31",
+            "83 Replaced bitwise AND with OR: DEFAULT p32",
+            "83 Replaced bitwise AND with OR: DEFAULT p32",
+            "83 Replaced bitwise AND with OR: DEFAULT p33",
+            "83 Replaced bitwise AND with OR: DEFAULT p33",
+            "83 negated conditional: DEFAULT p31",
+            "83 negated conditional: DEFAULT p31",
+            "83 negated conditional: DEFAULT p32",
+            "83 negated conditional: DEFAULT p32",
+            "83 negated conditional: DEFAULT p33",
+            "83 negated conditional: DEFAULT p33"
+        ), defaults);
+    }
+
+    /** The mv of the class's kotlin.Metadata: the Kotlin language version it was built with. */
+    private static List<Integer> metadataVersion(byte[] bytes) {
+        ClassNode node = new ClassNode();
+        new ClassReader(bytes).accept(node, 0);
+        for (AnnotationNode annotation : node.visibleAnnotations) {
+            if (!annotation.desc.equals("Lkotlin/Metadata;")) continue;
+            for (int i = 0; i < annotation.values.size(); i += 2) {
+                if (annotation.values.get(i).equals("mv")) {
+                    // ASM reads an annotation's int[] as a list of Integer.
+                    return ((List<?>) annotation.values.get(i + 1)).stream().map(Integer.class::cast).collect(Collectors.toList());
+                }
+            }
+        }
+        throw new AssertionError("No kotlin.Metadata");
+    }
+
+    private static List<String> on(String build, String clazz, int line, String method) {
+        return kept(build, clazz, method).stream().filter(mutant -> mutant.startsWith(line + " ")).collect(Collectors.toList());
     }
 
     private static List<String> on(int line, String method) {
         return kept(method).stream().filter(mutant -> mutant.startsWith(line + " ")).collect(Collectors.toList());
     }
 
-    /** The mutants of [method] the filter keeps, as "line description", in order. */
+    /** The mutants of [method] in the debug build's ComposeShapesKt that the filter keeps, as "line description", in order. */
     private static List<String> kept(String method) {
-        byte[] bytes = shapes();
+        return kept(DEBUG, SHAPES, method);
+    }
+
+    /** The mutants of [method] of the class [clazz] of the [build], which the filter keeps. */
+    private static List<String> kept(String build, String clazz, String method) {
+        byte[] bytes = compiled(build, clazz);
         List<MutationDetails> mutants = new GregorEngineFactory().createEngine(EngineArguments.arguments())
-            .createMutator(name -> name.replace('/', '.').equals(SHAPES) ? Optional.of(bytes) : Optional.empty())
-            .findMutations(ClassName.fromString(SHAPES));
+            .createMutator(name -> name.replace('/', '.').equals(clazz) ? Optional.of(bytes) : Optional.empty())
+            .findMutations(ClassName.fromString(clazz));
         Path labels = temporary();
         MutationInterceptor changed = everyLine(labels);
         ClassNode node = new ClassNode();
@@ -207,8 +324,9 @@ public class ComposeShapesTest {
         }
     }
 
-    private static byte[] shapes() {
-        try (InputStream in = ComposeShapesTest.class.getResourceAsStream("/compose-shapes/ComposeShapesKt.class")) {
+    /** The class [clazz] as the app's [build] built it. */
+    private static byte[] compiled(String build, String clazz) {
+        try (InputStream in = ComposeShapesTest.class.getResourceAsStream("/compose-shapes/" + build + clazz.substring(clazz.lastIndexOf('.') + 1) + ".class")) {
             return in.readAllBytes();
         } catch (IOException e) {
             throw new UncheckedIOException(e);

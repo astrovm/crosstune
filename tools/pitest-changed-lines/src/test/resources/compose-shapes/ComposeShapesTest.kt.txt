@@ -25,6 +25,10 @@ class ComposeShapesTest {
             Keyed("c", 1, loud = false)
             PassesBits("d", shown = true)
             ReadsState(ticks)
+            OneKey("e", 2)
+            KeyedChildren("f", 3)
+            ShapesHolder("g").Member()
+            Many(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
         }
         composeRule.onAllNodesWithTagText("defaults", listOf("a 2", "B 3"))
         composeRule.onNodeWithTag("keyed").assertTextEquals("c 1")
@@ -32,6 +36,10 @@ class ComposeShapesTest {
         composeRule.onNodeWithTag("shown").assertTextEquals("d")
         ticks.intValue = 1
         composeRule.onNodeWithTag("reads").assertTextEquals("1")
+        composeRule.onNodeWithTag("one").assertTextEquals("e! 2")
+        composeRule.onNodeWithTag("children").assertTextEquals("f 3")
+        composeRule.onNodeWithTag("member").assertTextEquals("g 1")
+        composeRule.onNodeWithTag("many").assertTextEquals("127")
     }
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTagText(tag: String, texts: List<String>) {

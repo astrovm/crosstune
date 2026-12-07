@@ -22,3 +22,9 @@ dependencies {
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(17)
 }
+
+tasks.test {
+    // ComposeShapesTest checks its compiled sample against the Kotlin the app builds with, named here.
+    systemProperty("crosstune.root", rootDir.path)
+    inputs.file(rootProject.file("build.gradle.kts")).withPathSensitivity(PathSensitivity.NONE).withPropertyName("rootBuild")
+}
