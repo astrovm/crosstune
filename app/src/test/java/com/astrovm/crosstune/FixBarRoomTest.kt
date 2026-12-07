@@ -5,6 +5,13 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.view.View
 import androidx.compose.foundation.ScrollState
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -461,7 +468,7 @@ class FixBarRoomTest {
     @Test
     fun theSamePlaceAgainKeepsTheRemoteOnItsWayToTheBar() {
         // As when the window or a bar's inset changes just as the bar moves: the place is worked out again, the same.
-        val place = FixBarPlace(playing = false, scroll = ScrollState(0))
+        val place = FixBarPlace(scroll = ScrollState(0))
         compose.setContent {
             inputModes = LocalInputModeManager.current
             CrosstuneTheme {
@@ -580,6 +587,56 @@ class FixBarRoomTest {
     }
 
     @Test
+    @Config(qualifiers = "en-w411dp-h914dp", fontScale = 1f)
+    fun atANormalSizeTheBarIsReadOutAsSoonAsItComesWithWhatsPlaying() {
+        val fixed = allBroken.copy(intercepted = emptySet(), canFollowApps = true, reminder = Reminder(), playingNow = null)
+        val state = mutableStateOf(fixed)
+        show(state)
+        val readOut = eachFrame(frames = 30, change = { state.value = allBroken }) { pinnedBars() }
+        // As on main, it's out of sight for the frame it's first laid out in.
+        assertTrue("Pinned bars read out, frame by frame: $readOut", readOut.drop(1).all { it == 1 })
+        assertTrue(pinned())
+    }
+
+    @Test
+    fun untilItsPlacedThePinnedBarIsNeitherDrawnNorTappedNorReachedByTheRemote() {
+        val place = FixBarPlace(scroll = ScrollState(0))
+        var opened = 0
+        compose.setContent {
+            inputModes = LocalInputModeManager.current
+            CrosstuneTheme {
+                Column(Modifier.background(Color.White)) {
+                    Button(onClick = {}) { Text("Elsewhere") }
+                    Box(Modifier.testTag("slot")) { FixBar(1, { opened++ }, modifier = place.pinnedBar) }
+                }
+            }
+        }
+        val slot = compose.onNodeWithTag("slot")
+        fun drawn() = slot.captureToImage().toPixelMap().let { p -> (0 until p.width).any { x -> (0 until p.height).any { y -> p[x, y] != p[0, 0] } } }
+        fun reached(): Boolean {
+            byRemote()
+            compose.onNode(hasText("Elsewhere") and hasClickAction()).requestFocus()
+            compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
+            compose.waitForIdle()
+            return place.focused
+        }
+        // Laid out all the same, so it's measured for its place.
+        assertTrue(bounds(slot).height > 0)
+        assertFalse("Drawn before it's placed", drawn())
+        slot.performTouchInput { click(center) }
+        assertEquals("Tapped before it's placed", 0, opened)
+        assertFalse("Reached by the remote before it's placed", reached())
+        compose.runOnIdle { place.move(toPage = false) }
+        compose.waitForIdle()
+        assertTrue(drawn())
+        compose.runOnIdle { inputModes.requestInputMode(InputMode.Touch) }
+        slot.performTouchInput { click(center) }
+        compose.waitForIdle()
+        assertEquals(1, opened)
+        assertTrue(reached())
+    }
+
+    @Test
     fun theBarGoesInThePageWhenPinnedItLeavesItUnderAThirdOfTheWindow() {
         // Pinned, the bar takes its height from the page, and the navigation bar under it when nothing's playing.
         assertEquals(false, fixBarInPage(room = 424, window = 900, bar = 100, under = 24))
@@ -621,4 +678,21 @@ class FixBarRoomTest {
         assertEquals(0, end.last)
     }
 
+    @Test
+    fun whatsPlayingIsMeasuredWholeAsItComesAndForgottenOnceItsGone() {
+        val place = FixBarPlace(scroll = ScrollState(0))
+        val there = mutableStateOf(false)
+        compose.setContent {
+            if (there.value) PlayingMeasured(place) { Box(Modifier.height(50.dp).fillMaxWidth()) }
+        }
+        assertEquals(0, place.playingRoom(playing = false))
+        assertNull("Before it's measured", place.playingRoom(playing = true))
+        there.value = true
+        compose.waitForIdle()
+        assertEquals(50, place.playingRoom(playing = true))
+        assertEquals(0, place.playingRoom(playing = false))
+        there.value = false
+        compose.waitForIdle()
+        assertNull("Once it's gone", place.playingRoom(playing = true))
+    }
 }

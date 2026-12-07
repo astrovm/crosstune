@@ -3,7 +3,6 @@ package com.astrovm.crosstune
 import android.os.Build
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ScrollState
@@ -36,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,7 +46,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -58,7 +57,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -268,11 +266,11 @@ internal fun FixBar(count: Int, onClick: () -> Unit, modifier: Modifier) {
  * on the page, still in sight when the screen opens, and scrolls away with it.
  */
 @Stable
-internal class FixBarPlace(playing: Boolean, private val scroll: ScrollState) {
+internal class FixBarPlace(private val scroll: ScrollState) {
     var inPage by mutableStateOf(false)
         private set
 
-    /** Whether the bar has its place yet. Until then it's pinned to be measured, but neither drawn nor read out. */
+    /** Whether the bar has its place yet. Until then it's pinned to be measured, but not placed: not drawn, read out, tapped or reached by the remote. */
     var placed by mutableStateOf(false)
         private set
 
@@ -284,12 +282,9 @@ internal class FixBarPlace(playing: Boolean, private val scroll: ScrollState) {
     var room by mutableIntStateOf(0)
         private set
 
-    /** How tall the bar of what's playing is, with the navigation bar under it, as [playingBar] says. */
+    /** How tall the bar of what's playing is, whole as it comes in, with the navigation bar under it, as [PlayingMeasured] says; 0 while it's not there. */
     var playingHeight by mutableIntStateOf(0)
         private set
-
-    /** Whether the bar of what's playing is in sight, which the bar waits on to settle before it moves. */
-    val playing = MutableTransitionState(playing)
 
     /** Whether the remote is on the bar, wherever it is. */
     var focused = false
@@ -305,8 +300,8 @@ internal class FixBarPlace(playing: Boolean, private val scroll: ScrollState) {
 
     val bar: Modifier = Modifier.onSizeChanged { height = it.height }.onFocusChanged { focused = it.hasFocus }.focusRequester(focus)
 
-    /** Pinned at the bottom, once it's known to stay there. */
-    val pinnedBar: Modifier get() = if (placed) bar else Modifier.alpha(0f).clearAndSetSemantics {}.then(bar)
+    /** Pinned at the bottom, once it's known to stay there. Until then it's measured, and takes its room, but isn't placed. */
+    val pinnedBar: Modifier get() = if (placed) bar else unplaced.then(bar)
 
     /** In the page, out over its gutters, so it's as wide as pinned, and so as tall. */
     val inPageBar: Modifier = Modifier.layout { measurable, constraints ->
@@ -318,7 +313,12 @@ internal class FixBarPlace(playing: Boolean, private val scroll: ScrollState) {
 
     val page: Modifier = Modifier.onSizeChanged { room = it.height }
 
-    val playingBar: Modifier = Modifier.onSizeChanged { playingHeight = it.height }
+    fun measurePlaying(height: Int) {
+        playingHeight = height
+    }
+
+    /** The room what's playing takes from the page, while it's [playing]: none while it isn't, and null until it's measured. */
+    fun playingRoom(playing: Boolean): Int? = if (!playing) 0 else playingHeight.takeIf { it > 0 }
 
     /** Puts the bar in the page or at the bottom, and the remote with it if it's on it, so it never lands just anywhere. */
     fun move(toPage: Boolean) {
@@ -346,6 +346,19 @@ internal class FixBarPlace(playing: Boolean, private val scroll: ScrollState) {
     }
 }
 
+/** Laid out, so it's measured and takes its room, but not placed, so it's not drawn, read out, tapped or reached by the remote. */
+private val unplaced = Modifier.layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) {}
+}
+
+/** What's playing, measured whole as it comes in, so the bar of things to fix knows at once the room it takes, and forgotten once it's gone. */
+@Composable
+internal fun PlayingMeasured(place: FixBarPlace, content: @Composable () -> Unit) {
+    DisposableEffect(place) { onDispose { place.measurePlaying(0) } }
+    Column(Modifier.onSizeChanged { place.measurePlaying(it.height) }) { content() }
+}
+
 /**
  * Whether the bar goes in the page: pinned at the bottom, it would leave the page under a third of the [window], and the
  * page has room for all of it. [room] is the page's without the bar, under the top bar and over what's playing. Pinned,
@@ -362,13 +375,12 @@ internal fun fixBarInPage(room: Int, window: Int, bar: Int, under: Int): Boolean
  */
 @Composable
 internal fun rememberFixBarPlace(shown: Boolean, playing: Boolean, scroll: ScrollState, next: FocusRequester): FixBarPlace {
-    val place = remember { FixBarPlace(playing, scroll) }
-    place.playing.targetState = playing
+    val place = remember { FixBarPlace(scroll) }
     val window = LocalWindowInfo.current.containerSize.height
     val under = if (playing) 0 else WindowInsets.navigationBars.getBottom(LocalDensity.current)
-    LaunchedEffect(place, window, under) {
-        // While what's playing comes or goes, the page's room is neither one nor the other, so it waits for it to settle.
-        snapshotFlow { if (place.playing.isIdle) fixBarInPage(place.room - place.playingHeight, window, place.height, under) else null }
+    LaunchedEffect(place, window, under, playing) {
+        // What's playing is measured whole as it comes in, and not at all as it goes, so this needn't wait for it to settle.
+        snapshotFlow { place.playingRoom(playing)?.let { fixBarInPage(place.room - it, window, place.height, under) } }
             .filterNotNull()
             .collect(place::move)
     }

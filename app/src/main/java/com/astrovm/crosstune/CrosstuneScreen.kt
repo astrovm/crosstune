@@ -919,11 +919,11 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
                         FixBar(toFix, actions.onOpenFixes, modifier = (if (bar == null) Modifier.navigationBarsPadding() else Modifier).then(fixPlace.pinnedBar))
                     }
                 }
-                Column(fixPlace.playingBar) {
-                    AnimatedVisibility(visibleState = fixPlace.playing, enter = Motion.appear, exit = Motion.disappear) {
-                        // Kept while it fades out, as the song goes when it's tapped.
-                        val shown = remember { mutableStateOf(bar) }
-                        if (bar != null) shown.value = bar
+                AnimatedVisibility(visible = bar != null, enter = Motion.appear, exit = Motion.disappear) {
+                    // Kept while it fades out, as the song goes when it's tapped.
+                    val shown = remember { mutableStateOf(bar) }
+                    if (bar != null) shown.value = bar
+                    PlayingMeasured(fixPlace) {
                         when (val now = shown.value) {
                             is NowPlaying -> NowPlayingBar(now, actions)
                             is PlayingUnnamed -> UnnamedBar(now, actions)
