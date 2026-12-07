@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.CancellableContinuation
@@ -354,30 +355,56 @@ class SheetPullTest {
     }
 
     @Test
-    fun aFingerLiftedWhileASheetGoesOutPutsItAwayAtOnceAndOneLiftedFromASheetItCaughtDoesNot() {
+    fun aPressDoneWhileASheetGoesOutPutsItAwayAtOnceAndOneOnASheetItCaughtOrHeldOnItDoesNot() {
+        val beside = PointerId(1L)
+        val on = PointerId(2L)
         // Staying, it's left alone.
         val staying = pulled(FAR - 4)
-        staying.liftedAnywhere { gone++ }
+        staying.pressDone(beside, lifted = true) { gone++ }
         staying.letGo(0f, FAR, FLICK) { gone++ }
-        staying.liftedAnywhere { gone++ }
+        staying.pressDone(beside, lifted = false) { gone++ }
         assertEquals(0, gone)
         // Going out, a finger that catches it stops it going out, so its lift leaves it.
         val caught = pulled(FAR + 4)
         caught.letGo(0f, FAR, FLICK) { gone++ }
         frames.frame()
         caught.touchStarted()
+        caught.fingerOn(on)
         caught.by(-10f)
-        caught.liftedAnywhere { gone++ }
+        caught.pressDone(on, lifted = true) { gone++ }
         assertEquals(0, gone)
-        // Any other lift puts it away now, and not again once out of sight.
+        // Held on it, a finger may be about to catch it; held beside it, it's a long press on what's under.
         val out = pulled(FAR + 4)
         out.letGo(0f, FAR, FLICK) { gone++ }
         frames.frame()
-        out.liftedAnywhere { gone++ }
+        out.touchStarted()
+        out.fingerOn(on)
+        out.pressDone(on, lifted = false) { gone++ }
+        assertEquals(0, gone)
+        out.pressDone(beside, lifted = false) { gone++ }
         assertEquals(1, gone)
-        out.liftedAnywhere { gone++ }
+        // And not again, lifted, or once out of sight.
+        out.pressDone(beside, lifted = true) { gone++ }
         repeat(HELD_FRAMES) { frames.frame() }
         assertEquals(1, gone)
+        // Lifted from it without catching it, as a tap on what's in it, it's put away too.
+        val tapped = pulled(FAR + 4)
+        tapped.letGo(0f, FAR, FLICK) { gone++ }
+        frames.frame()
+        tapped.touchStarted()
+        tapped.fingerOn(on)
+        tapped.pressDone(on, lifted = true) { gone++ }
+        assertEquals(2, gone)
+        // A new touch on it starts with no finger on it yet.
+        tapped.touchStarted()
+        val again = pulled(FAR + 4)
+        again.touchStarted()
+        again.fingerOn(on)
+        again.touchStarted()
+        again.letGo(0f, FAR, FLICK) { gone++ }
+        frames.frame()
+        again.pressDone(on, lifted = false) { gone++ }
+        assertEquals(3, gone)
     }
 
     @Test

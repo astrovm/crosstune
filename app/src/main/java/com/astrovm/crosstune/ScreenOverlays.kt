@@ -58,6 +58,8 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.util.fastAny
+import androidx.compose.ui.util.fastForEach
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.dialog
 import androidx.compose.ui.semantics.semantics
@@ -116,8 +118,14 @@ internal class Overlays(private val putAway: (own: Boolean) -> Boolean) {
     val screen = FocusRequester()
     val shown = mutableStateListOf<Overlay>()
 
-    /** What each sheet that drags does with a finger lifted anywhere, seen before all under it: one going out is put away at once. */
-    val touched = mutableListOf<() -> Unit>()
+    /**
+     * What each sheet that drags does once a finger's press is done: [lifted], or held as long as half a long press. One
+     * going out is put away then.
+     */
+    val presses = mutableListOf<(finger: PointerId, lifted: Boolean) -> Unit>()
+
+    /** [finger]'s press is done: the sheets are told, before anything under it sees it. */
+    fun pressed(finger: PointerId, lifted: Boolean) = presses.toList().forEach { it(finger, lifted) }
 
     /** Whether a dialog or sheet is shown now, rather than as of the last recomposition. */
     val any get() = shown.isNotEmpty()
@@ -135,15 +143,41 @@ internal class Overlays(private val putAway: (own: Boolean) -> Boolean) {
 internal fun rememberOverlays(putAway: (own: Boolean) -> Boolean) = remember { Overlays(putAway) }
 
 /**
- * Each finger lifted from the screen, any finger of a gesture, told to the sheets before anything under it sees the lift.
- * A sheet going out is put away then, before that finger's tap ends on what it's on: a tap on what opens a sheet opens
- * it, and isn't undone by a put away that comes once the sheet is out of sight. It's the lift, not the touch down, as a
- * touch Android takes back, the edge swipe of a Back gesture, ends already marked consumed: that Back is then the sheet's.
+ * Each finger's press, any finger of a gesture, told to the sheets once it's done, before anything under it sees that. A
+ * sheet going out is put away then, before the press ends on what it's on: a tap on what opens a sheet opens it, and isn't
+ * undone by a put away that comes once the sheet is out of sight. A press is done at its lift, or once it's held half as
+ * long as a long press, so a long press, which acts with the finger still down, comes after the put away too. A touch
+ * Android takes back, the edge swipe of a Back gesture, is taken long before that, and ends already marked consumed: it
+ * is no press, and that Back is then the sheet's.
  */
 private suspend fun PointerInputScope.tellsTheSheets(overlays: Overlays) = awaitPointerEventScope {
+    val holding = viewConfiguration.longPressTimeoutMillis / 2
+    // Fingers down whose press isn't yet told as held, with when each came down.
+    val held = mutableMapOf<PointerId, Long>()
+    var now = 0L
     while (true) {
-        val event = awaitPointerEvent(PointerEventPass.Initial)
-        if (event.changes.fastAny { it.previousPressed && !it.pressed && !it.isConsumed }) overlays.touched.toList().forEach { it() }
+        val due = held.values.minOrNull()?.plus(holding)
+        val event = if (due == null) {
+            awaitPointerEvent(PointerEventPass.Initial)
+        } else {
+            withTimeoutOrNull(maxOf(due - now, 0L)) { awaitPointerEvent(PointerEventPass.Initial) }
+        }
+        if (event == null) {
+            now = due ?: now
+            held.filterValues { it + holding <= now }.keys.forEach { finger ->
+                held -= finger
+                overlays.pressed(finger, lifted = false)
+            }
+        } else {
+            event.changes.fastForEach { change ->
+                now = change.uptimeMillis
+                if (change.pressed && !change.previousPressed) held[change.id] = change.uptimeMillis
+                if (change.previousPressed && !change.pressed) {
+                    held -= change.id
+                    if (!change.isConsumed) overlays.pressed(change.id, lifted = true)
+                }
+            }
+        }
     }
 }
 
@@ -322,9 +356,9 @@ private fun InlineSheet(onDismiss: () -> Unit, overlays: Overlays, drags: Boolea
     BackHandler(onBack = putAway)
     if (drags) {
         DisposableEffect(pull) {
-            val touched = { pull.liftedAnywhere { dismiss() } }
-            overlays.touched += touched
-            onDispose { overlays.touched -= touched }
+            val pressed = { finger: PointerId, lifted: Boolean -> pull.pressDone(finger, lifted) { dismiss() } }
+            overlays.presses += pressed
+            onDispose { overlays.presses -= pressed }
         }
     }
     // Material's own scrim stays at full strength while its sheet is dragged, and fades once the drag's target is out of sight.
@@ -371,11 +405,13 @@ private fun InlineSheet(onDismiss: () -> Unit, overlays: Overlays, drags: Boolea
  * takes back from one that is let go: Compose gives the first as the pointer's end already marked consumed.
  */
 private suspend fun PointerInputScope.followsTheTouch(pull: SheetPull) = awaitEachGesture {
-    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+    val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
     pull.touchStarted()
+    pull.fingerOn(first.id)
     var taken = false
     do {
         val event = awaitPointerEvent(PointerEventPass.Initial)
+        event.changes.fastForEach { if (it.pressed) pull.fingerOn(it.id) }
         if (event.changes.fastAny { it.previousPressed && !it.pressed && it.isConsumed }) taken = true
     } while (event.changes.fastAny { it.pressed })
     if (taken) pull.touchTaken() else pull.touchEnded()
@@ -452,6 +488,13 @@ internal class SheetPull(private val scope: CoroutineScope) {
     /** A finger is on the sheet, which only a finger pulls: a scroll that isn't one leaves it where it is. */
     private var touching = false
 
+    /** The fingers of this touch that are on the sheet, rather than beside it: one held on it may be about to catch it. */
+    private val onIt = mutableSetOf<PointerId>()
+
+    fun fingerOn(finger: PointerId) {
+        onIt += finger
+    }
+
     /** Put away, and not yet dropped by what shows it. */
     private var away = false
 
@@ -459,6 +502,7 @@ internal class SheetPull(private val scope: CoroutineScope) {
     private var taken = false
 
     fun touchStarted() {
+        onIt.clear()
         touching = true
         taken = false
         moved = false
@@ -517,11 +561,12 @@ internal class SheetPull(private val scope: CoroutineScope) {
     }
 
     /**
-     * A finger was lifted somewhere: a sheet still going out is put away now, before that finger's tap ends on what it's on.
-     * A finger that caught the sheet stopped it going out before it was lifted, so that sheet stays.
+     * A finger's press is done somewhere: a sheet still going out is put away now, before that press ends on what it's on.
+     * A finger that caught the sheet stopped it going out before it was lifted, so that sheet stays; one only held on
+     * it, not yet lifted, may be about to catch it.
      */
-    fun liftedAnywhere(gone: () -> Unit) {
-        if (goingOut) putAway(gone)
+    fun pressDone(finger: PointerId, lifted: Boolean, gone: () -> Unit) {
+        if (goingOut && (lifted || finger !in onIt)) putAway(gone)
     }
 
     /**

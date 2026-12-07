@@ -720,7 +720,7 @@ class ScreenOverlaysTest {
     }
 
     /** A screen with buttons behind a sheet that open it on [tab], as the lyrics' song tabs and lines do, with one sheet whose state alone changes. */
-    private fun tabbedSheet(): MutableList<Int> {
+    private fun tabbedSheet(chips: Boolean = false): MutableList<Int> {
         val opened = mutableListOf<Int>()
         var tab by mutableStateOf<Int?>(1)
         screen(inside = true, touch = true) {
@@ -729,6 +729,10 @@ class ScreenOverlaysTest {
             }
             tab?.let { shown ->
                 ScreenSheet({ dismissed++; tab = null }) {
+                    // The sheet's own tabs, as the song sheet has: one tapped shows its tab in the same sheet.
+                    if (chips) androidx.compose.foundation.layout.Row {
+                        listOf(1, 2).forEach { Button(onClick = { opened += it; tab = it }) { Text("Chip $it") } }
+                    }
                     Column(Modifier.verticalScroll(rememberScrollState())) { repeat(LINES) { Text("Words $shown, line $it") } }
                 }
             }
@@ -789,6 +793,64 @@ class ScreenOverlaysTest {
         assertEquals(listOf(1), opened)
         assertEquals(1, dismissed)
         assertEquals(open, top("Words 1, line 0"))
+    }
+
+    @Test
+    fun inTheCoverATapOnWhatOpensASheetWhileItGoesOutOpensItAgainWithAFingerRestingOnTheSheet() {
+        val opened = tabbedSheet()
+        val open = top("Words 1, line 0")
+        compose.mainClock.autoAdvance = false
+        flick()
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        val lineAt = compose.onNodeWithText("Words 1, line 3").fetchSemanticsNode().boundsInRoot.center
+        val tabAt = compose.onNodeWithText("Tab 1").fetchSemanticsNode().boundsInRoot.center
+        // One finger rests on the sheet as it slides, and another taps what opens it.
+        compose.onRoot().performTouchInput { down(0, lineAt) }
+        compose.onRoot().performTouchInput { down(1, tabAt) }
+        compose.onRoot().performTouchInput { up(1) }
+        repeat(FRAMES) { compose.mainClock.advanceTimeByFrame() }
+        compose.onRoot().performTouchInput { up(0) }
+        repeat(FRAMES) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals(listOf(1), opened)
+        assertEquals(1, dismissed)
+        assertEquals(open, top("Words 1, line 0"))
+    }
+
+    @Test
+    fun inTheCoverATapOnASheetsOwnTabWhileItGoesOutShowsThatTab() {
+        val opened = tabbedSheet(chips = true)
+        val open = top("Words 1, line 0")
+        compose.mainClock.autoAdvance = false
+        flick()
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        // A finger's tap on the sliding sheet: down, then up a moment after.
+        compose.onNodeWithText("Chip 2").performTouchInput { down(center) }
+        compose.onNodeWithText("Chip 2").performTouchInput { up() }
+        repeat(FRAMES) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals(listOf(2), opened)
+        assertEquals(1, dismissed)
+        assertEquals(open, top("Words 2, line 0"))
+    }
+
+    @Test
+    fun inTheCoverSaveInChooseLinesPressedAsItGoesOutPutsItAwayOnce() {
+        var saves = 0
+        screen(inside = true, touch = true) {
+            ChooseLinesSheet(
+                MusicMetadata("Demo", "Band"), List(LINES) { "Words of line $it" }, emptyList(), emptyList(), { null },
+                practise = false, onSave = { _, _ -> saves++ }, onDismiss = { dismissed++ }
+            )
+        }
+        val save = compose.activity.getString(R.string.save_button)
+        compose.mainClock.autoAdvance = false
+        flick()
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        compose.onNodeWithText(save).performTouchInput { down(center) }
+        compose.onNodeWithText(save).performTouchInput { up() }
+        assertEquals(1, saves)
+        assertEquals(1, dismissed)
+        repeat(FRAMES) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals(1, dismissed)
     }
 
     @Test
