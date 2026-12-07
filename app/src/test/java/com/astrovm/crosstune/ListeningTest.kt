@@ -4038,6 +4038,41 @@ class ListeningTest {
         composeRule.runOnIdle { assertEquals(22_000.0, wordsAt().toDouble(), 1_000.0) }
     }
 
+    /** A video lined up 10 seconds ahead of the words, by three hearings, the last 22 seconds into the song. */
+    private fun videoLinedUp(hearing: FakeHearing): FakePlayback {
+        val phone = videoWithWords(hearing)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        hearIntro(phone, hearing, 0..2)
+        waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+        return phone
+    }
+
+    @Test
+    fun anotherVideoIsntPlacedByWhereTheSongWasHeardInTheLast() {
+        val phone = videoLinedUp(FakeHearing())
+        // Another video as long as the first, 12 seconds in, past where its song may start. The place the song was heard
+        // at in the first, 2 seconds in as it goes on from the first hearing, would make it 10 seconds ahead, which a
+        // video that long could be.
+        composeRule.runOnIdle {
+            phone.playing.value = Following(PlaybackClock(12_000, SystemClock.elapsedRealtime()), "YouTube", canSeek = true, video = true, durationMs = 62_000, recording = "video:live")
+        }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals("placed by where the last video was heard: ${controllerModel().uiState.following}", 12_000.0, wordsAt().toDouble(), 1_000.0) }
+    }
+
+    @Test
+    fun listeningAlongGoesOnInAnotherAppPlayingTheSong() {
+        val hearing = FakeHearing()
+        videoLinedUp(hearing).let { phone ->
+            composeRule.runOnIdle { controllerModel().listenAlong() }
+            waitUntil(TIMEOUT_MS) { hearing.listens == 4 }
+            // A music app with no length to tell, which needs nothing heard to line it up: what's heard is still heard, afresh.
+            composeRule.runOnIdle { phone.playing.value = Following(PlaybackClock(20_000, SystemClock.elapsedRealtime()), "Music", canSeek = true, appPackage = NEWPIPE) }
+        }
+        waitUntil(TIMEOUT_MS) { hearing.listens == 5 }
+        assertTrue(controllerModel().uiState.listeningAlong)
+    }
+
     @Test
     fun theSameVideoPausedMovedAndNamedOnlyLaterKeepsItsLead() {
         val hearing = FakeHearing()
