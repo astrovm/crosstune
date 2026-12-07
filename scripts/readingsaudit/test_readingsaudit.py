@@ -1649,6 +1649,30 @@ class PerCheckout(unittest.TestCase):
         self.assertEqual(f"no audit in {found}: make it with readingsaudit.py run", stop.exception.code)
 
 
+class Norm(unittest.TestCase):
+    """Kana as the audit compares them: a long mark as the app's ReadingMeanings reads it (Issue #1512)."""
+
+    def test_a_long_mark_is_the_vowel_of_the_kana_before_it(self):
+        self.assertEqual("ほおう", readingsaudit.norm("ほーう"))
+        self.assertEqual("せえ", readingsaudit.norm("せー"))
+        self.assertEqual("ちゅう", readingsaudit.norm("チュー"))
+
+    def test_a_long_mark_after_vu_and_the_small_letters_draws_out_their_vowel(self):
+        # ゔ is a う, ゎ and ゕ an あ, ゖ an え, as the app has them.
+        self.assertEqual("ゔう", readingsaudit.norm("ゔー"))
+        self.assertEqual("ゔう", readingsaudit.norm("ヴー"))
+        self.assertEqual("ゎあ", readingsaudit.norm("ゎー"))
+        self.assertEqual("ゕあ", readingsaudit.norm("ゕー"))
+        self.assertEqual("ゖえ", readingsaudit.norm("ゖー"))
+
+    def test_a_long_mark_after_a_small_tsu_or_ん_or_nothing_draws_out_no_vowel(self):
+        # あっー is あっ, as the app reads it; after ん, which has no vowel, it is the kana again; at the start it is itself.
+        self.assertEqual("あっ", readingsaudit.norm("あっー"))
+        self.assertEqual("あっ", readingsaudit.norm("アッー"))
+        self.assertEqual("ほんん", readingsaudit.norm("ほんー"))
+        self.assertEqual("ーあ", readingsaudit.norm("ーあ"))
+
+
 class Run(unittest.TestCase):
 
     def gradle_command(self, *args, **kwargs):

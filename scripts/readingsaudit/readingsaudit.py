@@ -921,16 +921,18 @@ def hiragana(text):
 
 
 VOWEL_ROWS = {v: set(row) for v, row in {
-    "あ": "あかがさざただなはばぱまやゃらわぁ", "い": "いきぎしじちぢにひびぴみりぃ", "う": "うくぐすずつづぬふぶぷむゆゅるぅ",
-    "え": "えけげせぜてでねへべぺめれぇ", "お": "おこごそぞとどのほぼぽもよょろをぉ"}.items()}
+    "あ": "あかがさざただなはばぱまやゃらわゎゕぁ", "い": "いきぎしじちぢにひびぴみりぃ", "う": "うくぐすずつづぬふぶぷむゆゅるぅゔ",
+    "え": "えけげせぜてでねへべぺめれゖぇ", "お": "おこごそぞとどのほぼぽもよょろをぉ"}.items()}
 
 
 def norm(kana):
-    """Kana as compared: hiragana, a long-vowel mark as the vowel it draws out, づ and ぢ as ず and じ, no spaces or marks."""
+    """Kana as compared: hiragana, a long-vowel mark as the vowel it draws out (after っ, nothing, as in the app's
+    ReadingMeanings), づ and ぢ as ず and じ, no spaces or marks."""
     out = []
     for c in hiragana(kana).replace("づ", "ず").replace("ぢ", "じ"):
         if c == "ー" and out:
-            out.append(next((v for v, row in VOWEL_ROWS.items() if out[-1] in row), out[-1]))
+            if out[-1] != "っ":
+                out.append(next((v for v, row in VOWEL_ROWS.items() if out[-1] in row), out[-1]))
         elif c.isalnum() or c in "ゝゞ":
             out.append(c)
     return "".join(out)
