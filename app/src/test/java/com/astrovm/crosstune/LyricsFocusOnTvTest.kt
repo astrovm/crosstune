@@ -702,6 +702,8 @@ class LyricsFocusOnTvTest {
         studyAWordOf("The sixth made up line")
         awayWhile { change { shorter(it) } }
         assertFalse("The card is over the words", cardOpen())
+        // Kept under the step with its card, the word goes with it once it closes.
+        assertEquals("The word looked up stayed", 1, wordsPutAway)
         // Closed for good: the line coming back with the words doesn't open it again by itself.
         change { words(it) }
         assertFalse("The card opened again as the line came back", cardOpen())
@@ -715,6 +717,7 @@ class LyricsFocusOnTvTest {
         studyAWordOf("The third made up line")
         awayWhile {}
         assertTrue("The card didn't come back with the words", cardOpen())
+        assertEquals("The word looked up went with the words, not with its card", 0, wordsPutAway)
         back()
         assertOnlyFocused(line("The third made up line"))
     }
@@ -731,19 +734,14 @@ class LyricsFocusOnTvTest {
     }
 
     @Test
-    fun anotherScreenOverALineOpenToStudyPutsItsWordAway() {
-        show()
-        studyAWordOf("The third made up line")
-        // As Listening takes the screen: the next card opened shouldn't show the word looked up here.
-        awayWhile { assertEquals("The word looked up stayed", 1, wordsPutAway) }
-    }
-
-    @Test
     fun practiceOverALineOpenToStudyPutsItsWordAway() {
         show()
         studyAWordOf("The third made up line")
         change { it.copy(practice = Practice()) }
         assertEquals("The word looked up stayed", 1, wordsPutAway)
+        // Closed for good, it doesn't come back with the words after.
+        change { it.copy(practice = null) }
+        assertFalse("The card came back after Practice", cardOpen())
     }
 
     @Test

@@ -35,8 +35,6 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -257,6 +255,11 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     var practised by rememberSaveable(song) { mutableStateOf(false) }
     if (state.practice != null) {
         SideEffect { practised = true }
+        // Drawn in the words' place, it closes a line open to study for good, and the word looked up in it.
+        LaunchedEffect(Unit) {
+            studying = null
+            actions.onDismissWord()
+        }
         PracticeScreen(state, actions)
         return
     }
@@ -340,8 +343,11 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
         if (cardOpen) cardOpened = true
         // A card kept while the screen was away, as under a fix step, whose line went meanwhile, is closed on the first run.
         if (cardOpen || !cardOpened && studying == null) return@LaunchedEffect
-        // A line the words no longer have, as when they're written again shorter, closes for good.
+        // A line the words no longer have, as when they're written again shorter, closes for good, and the word looked up in it
+        // goes with it. The screen left with the card open keeps it, with the card, for when it comes back; the app puts it away
+        // once it starts the words afresh instead.
         studying = null
+        actions.onDismissWord()
         handBack()
     }
     // They only go while timed words follow a song that's playing, where the words move on by themselves; paused, or read at
@@ -2819,11 +2825,6 @@ private val WORDS = phoneRegex("""[\p{sc=Latin}\p{sc=Hangul}\p{N}'’.,!?:;&()\-
 @Composable
 private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDismiss: () -> Unit) {
     val text = studiedText(state, index) ?: return
-    // The word looked up in the line goes with the card, however it goes: put away, its line gone, another song, or the
-    // screen left for Listening or Practice. Not with the activity, as when the phone turns: the card comes back then.
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val dismissWord by rememberUpdatedState(actions.onDismissWord)
-    DisposableEffect(Unit) { onDispose { if (lifecycle.currentState != Lifecycle.State.DESTROYED) dismissWord() } }
     val learning = state.learning
     val reading = learning.lines.getOrNull(index)
     // Japanese loads its dictionary the first time, a moment better spent away from the screen. Until then, and

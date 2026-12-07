@@ -556,7 +556,13 @@ internal fun CrosstuneScreen(state: UiState, actions: ScreenActions) {
     // A screen the steps to fix something show over is found as it was once they close; any other
     // way back, a screen starts afresh, as it always has.
     val kept = rememberSaveableStateHolder()
-    LaunchedEffect(screen) { if (screen != Screen.FIX_STEP) Screen.entries.filter { it != screen }.forEach { kept.removeState(it.name) } }
+    LaunchedEffect(screen) {
+        if (screen == Screen.FIX_STEP) return@LaunchedEffect
+        Screen.entries.filter { it != screen }.forEach { kept.removeState(it.name) }
+        // The words start afresh, with no line open to study, so the word looked up in the one that was goes too. Under the
+        // steps, or through a turn of the phone, the card comes back, and its word with it.
+        if (screen != Screen.LYRICS && state.word != null) actions.onDismissWord()
+    }
     // Back on a screen, with a remote, it goes back to what it was on there, once the screen left is gone.
     val focuses = remember { ScreenFocuses(screen) }
     // Noted as the app turns to another screen, while the remote is still on what it was on, with
