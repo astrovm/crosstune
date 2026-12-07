@@ -175,12 +175,12 @@ kover {
         filters {
             excludes {
                 // The MilkDrop visuals' native library and GL thread need a GPU, which unit tests
-                // don't have; they're checked on a phone. What they're told to do is tested.
+                // don't have; they're checked on a phone. What they're told to do is tested, and that the
+                // GL thread stops them however it ends, under Robolectric's stand-in for EGL.
                 classes("com.astrovm.crosstune.NativeMilkdrop*", "com.astrovm.crosstune.GlThread", "com.astrovm.crosstune.MilkdropView*", "com.astrovm.crosstune.MilkdropBehind*")
-                // Shizuku runs on a phone, where it's checked; what it's told to run is tested.
+                // Shizuku runs on a phone, where it's checked; what it's told to run is tested, and that
+                // each command's output is read to its end, through a fake process.
                 classes("com.astrovm.crosstune.ShizukuShell*")
-                // Root runs su, which only a rooted phone has, and none at hand is; what it's told to run is tested.
-                classes("com.astrovm.crosstune.RootShell*")
                 // Waking another music app binds to it, which needs a phone, where it's checked.
                 classes("com.astrovm.crosstune.MediaBrowserWaker*")
                 // A music app's shuffle and repeat are told through its own session, which needs a phone, where it's checked.
