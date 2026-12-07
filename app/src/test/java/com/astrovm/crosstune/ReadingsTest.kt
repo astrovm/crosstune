@@ -4018,6 +4018,10 @@ class ReadingsTest {
                 assertEquals("$withUniDic", "よにまいる", old.reading)
                 assertEquals("$withUniDic", "yo ni mairu", old.romanized)
                 assertEquals("$withUniDic", "yo ni mairu", old.typed)
+                // So does any digit with a counter, 1つ ひとつ, and katakana in the kana line, as hiragana.
+                fun night(line: String) = Readings.corrected(Readings.of(listOf(line), Script.JAPANESE), listOf(ReadingFix(0, "夜", "よ", Reader.SUNG))).single()
+                assertEquals("$withUniDic", "yo wa hitotsu", night("夜は1つ").romanized)
+                assertEquals("$withUniDic", "よのめろでぃー", night("夜のメロディー").reading)
             }
             if (withUniDic) TestUniDic.reading(::check) else check()
         }
