@@ -238,11 +238,11 @@ class BidiRowsTest {
     }
 
     /** Each piece drawn as a box 10 wide a letter, and as tall as its reading says, with its text as its tag, to focus by the keyboard. */
-    private fun rows(line: BidiLine, width: Int = 100) {
+    private fun rows(line: BidiLine, width: Int = 100, space: Int = 10) {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f)) {
                 Box(Modifier.width(width.dp)) {
-                    BidiRows(line, 10, Modifier.testTag("rows")) { piece ->
+                    BidiRows(line, space, Modifier.testTag("rows")) { piece ->
                         Box(Modifier.size((piece.text.length * 10).dp, (piece.reading?.toInt() ?: 10).dp).testTag(piece.text).focusable())
                     }
                 }
@@ -353,6 +353,13 @@ class BidiRowsTest {
         assertEquals(Rect(0f, 0f, 110f, 10f), at("wwwwwwwwww "))
         assertEquals(Rect(0f, 10f, 10f, 20f), at("x"))
         assertEquals(Rect(0f, 0f, 100f, 20f), at("rows"))
+    }
+
+    @Test
+    fun aPieceOfOnlySpacesTakesNoRoomAtARowsEndHoweverWideASpaceIsSaidToBe() {
+        // Its spaces are all of it, as wide as it's drawn: here 20, where the line says a space is 0 wide.
+        rows(bidiLine(units(Ruby("wwwwwwwwww"), Ruby("  ")), rightToLeftApp = false), space = 0)
+        assertEquals(10f, at("rows").height)
     }
 
     @Test

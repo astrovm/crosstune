@@ -11,6 +11,10 @@ import org.robolectric.Shadows.shadowOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.Paragraph
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Constraints
+import kotlin.math.roundToInt
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -239,6 +243,17 @@ class LyricsLineSheetTest {
             val on = run.filterIndexed { at, _ -> tops[at] == row }
             assertEquals(on, on.sortedByDescending(::left))
         }
+    }
+
+    @Test
+    fun aSpaceAfterAWordInARunOfArabicIsOneSpaceWideWhereTheLinePutsIt() {
+        openMixed("夜の تحت الى ab")
+        fun piece(text: String) = compose.onNode(hasText(text) and hasAnyAncestor(study), useUnmergedTree = true).fetchSemanticsNode()
+        val drawn = mutableListOf<TextLayoutResult>().also { piece("الى ").config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.single().layoutInput
+        val space = Paragraph(" ", drawn.style, Constraints(), drawn.density, drawn.fontFamilyResolver, drawn.defaultLocaleList).maxIntrinsicWidth.roundToInt()
+        // الى is drawn first, its space on its left, over the end of の's. The space after the run is between تحت and ab.
+        assertEquals(space.toFloat(), piece("の ").boundsInRoot.right - piece("الى ").boundsInRoot.left, 0.5f)
+        assertEquals(space.toFloat(), piece("ab").boundsInRoot.left - piece("تحت ").boundsInRoot.right, 0.5f)
     }
 
     @Test
