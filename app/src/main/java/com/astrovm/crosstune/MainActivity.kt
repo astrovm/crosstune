@@ -83,7 +83,7 @@ class MainActivity : ComponentActivity() {
                     // Old covers are asked about again out of sight, on Wi-Fi; one that changed is drawn in the widgets too.
                     checks = CoroutineScope(SupervisorJob() + Dispatchers.IO),
                     mayCheck = applicationContext::onUnmeteredNetwork,
-                    onRefreshed = { CrosstuneWidget.updateAllWidgets(applicationContext) }
+                    onRefreshed = { widgetsUpdater(applicationContext) }
                 )
                 // Left out of backups, so the tokens never leave the phone.
                 val chatGpt = ChatGpt(client, File(noBackupFilesDir, "chatgpt.json"), packageName)
@@ -599,6 +599,10 @@ class MainActivity : ComponentActivity() {
         internal var uniDicFactory: (Context, OkHttpClient) -> UniDic? = { context, client ->
             UniDic(client, File(context.noBackupFilesDir, "unidic"), mayFetch = context::onUnmeteredNetwork)
         }
+
+        /** Draws every widget again, once a cover they show changed; a test may count. */
+        @VisibleForTesting
+        internal var widgetsUpdater: suspend (Context) -> Unit = { context -> CrosstuneWidget.updateAllWidgets(context) }
 
         /** Whether the phone reaches the internet, as Android says, unless a test says. */
         @VisibleForTesting

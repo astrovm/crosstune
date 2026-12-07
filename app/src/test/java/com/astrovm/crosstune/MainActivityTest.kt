@@ -43,6 +43,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.content.pm.verify.domain.DomainVerificationUserState
+import android.net.ConnectivityManager
 import android.net.Uri
 import androidx.compose.ui.test.performTextInput
 import android.os.Bundle
@@ -119,6 +120,7 @@ import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h2000dp")
@@ -163,6 +165,7 @@ class MainActivityTest {
         MainActivity.shellFactory = { listOf(ShizukuShell(), RootShell()) }
         MainActivity.checksForUpdates = ::looksForUpdates
         MainActivity.connectionFactory = ::AndroidConnection
+        MainActivity.widgetsUpdater = { context -> CrosstuneWidget.updateAllWidgets(context) }
     }
 
     // region helpers
@@ -3523,6 +3526,33 @@ class MainActivityTest {
 
         assertTextShown(string(R.string.error_clipboard_empty))
         assertTrue(fake.requestedUrls.isEmpty())
+    }
+
+    @Test
+    fun aCoverOnDiskAWeekOldIsAskedAboutOnWifiAndTheWidgetsDrawTheNewOne() {
+        val cover = "https://img.example/stale.jpg"
+        val name = java.security.MessageDigest.getInstance("SHA-256").digest(cover.toByteArray()).joinToString("") { "%02x".format(it) }
+        val file = File(app.cacheDir, "$ARTWORK_DIR/$name").apply { parentFile?.mkdirs(); writeBytes(FakeSpotify.png(size = 4)); setLastModified(0) }
+        // Wi-Fi: the one network in use costs no data.
+        shadowOf(app.getSystemService(ConnectivityManager::class.java)).setActiveNetworkInfo(null)
+        val redrawn = AtomicInteger()
+        val real = MainActivity.widgetsUpdater
+        MainActivity.widgetsUpdater = { context -> real(context); redrawn.incrementAndGet() }
+        fake.handler = { request ->
+            if (request.url.host == "img.example") {
+                FakeSpotify.image(request, FakeSpotify.png(size = 8))
+            } else {
+                FakeSpotify.html(request, FakeSpotify.trackPage("Cover Song", "Cover Artist · Song", cover))
+            }
+        }
+        launch()
+
+        typeUrl("https://open.spotify.com/track/$TRACK_ID")
+        click(string(R.string.resolve_button))
+        waitForText("Cover Song")
+        waitUntil(TIMEOUT_MS) { redrawn.get() == 1 }
+        assertTrue(FakeSpotify.png(size = 8).contentEquals(file.readBytes()))
+        file.delete()
     }
 
     @Test
