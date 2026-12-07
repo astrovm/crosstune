@@ -925,16 +925,31 @@ VOWEL_ROWS = {v: set(row) for v, row in {
     "え": "えけげせぜてでねへべぺめれゖぇ", "お": "おこごそぞとどのほぼぽもよょろをぉ"}.items()}
 
 
+# What lyrics write for a long mark besides ー, as ReadingMeanings reads them: after a kana that is a letter, or after a long
+# mark, and not between two words, where a 〜 is a range or decoration.
+LONG_MARK_LOOKALIKES = "〜～~‐−－―ｰ"
+
+
+def is_kana_letter(c):
+    """A kana that is a letter, as the app's Readings.isKana(c) and c.isLetter(): not ・ ゠ ゛ ゜."""
+    return ("ぁ" <= c <= "ゟ" or "゠" <= c <= "ヿ") and c.isalpha()
+
+
 def norm(kana):
-    """Kana as compared: hiragana, a long-vowel mark as the vowel it draws out (after っ, nothing, as in the app's
-    ReadingMeanings), づ and ぢ as ず and じ, no spaces or marks."""
+    """Kana as compared: hiragana, a long-vowel mark as the vowel it draws out (after っ, nothing; after ん or
+    nothing, itself; as in the app's ReadingMeanings), the other long marks 〜 ～ ~ ‐ − － ― ｰ as ー when they follow a
+    kana or a long mark, づ and ぢ as ず and じ, no spaces or other marks."""
     out = []
+    last = ""
     for c in hiragana(kana).replace("づ", "ず").replace("ぢ", "じ"):
+        if c in LONG_MARK_LOOKALIKES and is_kana_letter(last):
+            c = "ー"
         if c == "ー" and out:
             if out[-1] != "っ":
-                out.append(next((v for v, row in VOWEL_ROWS.items() if out[-1] in row), out[-1]))
+                out.append(next((v for v, row in VOWEL_ROWS.items() if out[-1] in row), "ー"))
         elif c.isalnum() or c in "ゝゞ":
             out.append(c)
+        last = c
     return "".join(out)
 
 

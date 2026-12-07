@@ -1669,8 +1669,35 @@ class Norm(unittest.TestCase):
         # あっー is あっ, as the app reads it; after ん, which has no vowel, it is the kana again; at the start it is itself.
         self.assertEqual("あっ", readingsaudit.norm("あっー"))
         self.assertEqual("あっ", readingsaudit.norm("アッー"))
-        self.assertEqual("ほんん", readingsaudit.norm("ほんー"))
+        self.assertEqual("ほんー", readingsaudit.norm("ほんー"))
         self.assertEqual("ーあ", readingsaudit.norm("ーあ"))
+
+    def test_a_long_mark_after_ん_stays_as_it_is(self):
+        # ん has no vowel, so the app leaves ー there, and a second one after it too (Issue #1561).
+        self.assertEqual("んー", readingsaudit.norm("んー"))
+        self.assertEqual("ほんーー", readingsaudit.norm("ほんーー"))
+        self.assertEqual("んー", readingsaudit.norm("ん〜"))
+
+    def test_a_dash_right_after_a_kana_is_a_long_mark(self):
+        # The wave dashes, the hyphens and dashes that join, and the half-width mark, as ReadingMeanings reads them.
+        for mark in "〜～~‐−－―ｰ":
+            self.assertEqual("ほお", readingsaudit.norm(f"ほ{mark}"), mark)
+            self.assertEqual("ちゅう", readingsaudit.norm(f"ちゅ{mark}"), mark)
+        self.assertEqual("ほお", readingsaudit.norm("ホ〜"))
+        # After a long mark too, so each draws out the vowel again, and after っ they draw out nothing.
+        self.assertEqual("ほおお", readingsaudit.norm("ほ〜〜"))
+        self.assertEqual("ほおお", readingsaudit.norm("ほー〜"))
+        self.assertEqual("あっ", readingsaudit.norm("あっ〜〜"))
+
+    def test_a_dash_after_no_kana_is_no_long_mark(self):
+        # Between two words it is a range or decoration, and at the start it draws out nothing. norm leaves it out, as it does
+        # any mark. Each of these would read ほお, 1ー or the like were the dash taken for a ー.
+        for reading, kept in (("a〜", "a"), ("1〜", "1"), ("日〜", "日"), ("ほ 〜う", "ほう"), ("〜ほう", "ほう"), ("ほ・〜", "ほ"),
+                              ("ほ゛〜", "ほ"), ("ほ゜〜", "ほ"), ("ほ゠〜", "ほ"), ("ほ—", "ほ"), ("ほa〜", "ほa")):
+            self.assertEqual(kept, readingsaudit.norm(reading), reading)
+        # A half-width kana is none either: ｰ after ｶ stays as it is, as in the app (Issue #1540).
+        self.assertEqual("ｶｰ", readingsaudit.norm("ｶｰ"))
+        self.assertEqual("aｰ", readingsaudit.norm("aｰ"))
 
 
 class Run(unittest.TestCase):
