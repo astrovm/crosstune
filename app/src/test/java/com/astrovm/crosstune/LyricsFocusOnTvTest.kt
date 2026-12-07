@@ -110,7 +110,9 @@ class LyricsFocusOnTvTest {
             onVisualsChange = { on -> screen.value = screen.value.copy(visuals = on) },
             onFetchSingingModel = { screen.value = screen.value.copy(singingModel = ModelOffer.FETCHING) },
             onCloseAutoReportOffer = { screen.value = screen.value.copy(reportOfferFor = emptySet()) },
-            onDismissWord = { wordsPutAway++ }
+            onDismissWord = { wordsPutAway++ },
+            onRepeatLine = { pressedInTheCard += "repeat line $it" },
+            onLookUpWord = { word, index -> pressedInTheCard += "look up ${word.text} in line $index" }
         )
         val started = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         controller = started
@@ -128,6 +130,9 @@ class LyricsFocusOnTvTest {
         }
         rule.waitForIdle()
     }
+
+    /** What was pressed in a line's card: a word looked up, or the line played again. */
+    private val pressedInTheCard = mutableListOf<String>()
 
     /** How many times the word looked up in a line was put away, as the line's card went. */
     private var wordsPutAway = 0
@@ -739,6 +744,30 @@ class LyricsFocusOnTvTest {
         assertOnlyFocused(wordsOfTheCard().onFirst())
     }
 
+    /** The Select held to open a line's card, repeating into the card, then let go there. */
+    private fun letGoOfTheSelectHeld() {
+        val at = SystemClock.uptimeMillis()
+        focused().performKeyPress(KeyEvent(android.view.KeyEvent(at, at, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_CENTER, 1)))
+        focused().performKeyPress(KeyEvent(android.view.KeyEvent(at, at + 50, android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_DPAD_CENTER, 0)))
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun theSelectHeldToOpenALineLetGoOnItsFirstWordLooksNothingUp() {
+        show()
+        focus(line("The third made up line"))
+        press(Key.ShiftLeft)
+        line("The third made up line").performSemanticsAction(SemanticsActions.OnLongClick)
+        rule.waitUntil(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        letGoOfTheSelectHeld()
+        assertEquals("Pressed in the card", emptyList<String>(), pressedInTheCard)
+        assertOnlyFocused(wordsOfTheCard().onFirst())
+        // A Select pressed in the card is one: it looks the word up.
+        press(Key.DirectionCenter)
+        assertEquals(listOf("look up The in line 2"), pressedInTheCard)
+    }
+
     @Test
     fun aLineOpenedByASelectStillHeldStartsOnItsFirstWordOnceItsWordsAreThere() {
         show()
@@ -748,10 +777,9 @@ class LyricsFocusOnTvTest {
         try {
             line("The third made up line").performSemanticsAction(SemanticsActions.OnLongClick)
             rule.waitForIdle()
-            // The Select held to open the card goes on, as a key held does, into the card: it moved nothing.
-            val at = SystemClock.uptimeMillis()
-            focused().performKeyPress(KeyEvent(android.view.KeyEvent(at, at, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_CENTER, 1)))
-            rule.waitForIdle()
+            // The Select held to open the card goes on, as a key held does, into the card, and is let go: it moved nothing.
+            letGoOfTheSelectHeld()
+            assertEquals("Pressed in the card", emptyList<String>(), pressedInTheCard)
         } finally {
             held.countDown()
         }

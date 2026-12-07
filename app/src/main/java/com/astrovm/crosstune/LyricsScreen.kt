@@ -2860,10 +2860,13 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
     }
     // Opened, the card starts on the first of its words, as it's for them. They're read away from the screen, so the remote can
     // come first, as Japanese loads its dictionary or the phone is busy, and land on the line's first tool, all there is then.
-    // Once the words are first there it goes to them, unless a key has moved it since. A key held to open the card repeats, and
-    // isn't one. Only the first time: the line written again while open leaves the remote on the first tool, as above.
+    // Once the words are first there it goes to them, unless a key pressed in the card has moved it since. Only the first time: the
+    // line written again while open leaves the remote on the first tool, as above.
     val firstWord = remember { FocusRequester() }
     var keyed by remember { mutableStateOf(false) }
+    // The keys pressed since the card opened. One held from before, as the Select held to open it, goes on into the card as it's
+    // let go: it does nothing here, or letting go would press what the remote landed on, the first word or Repeat this line.
+    val pressedHere = remember { mutableSetOf<Key>() }
     var wordsCame by remember { mutableStateOf(false) }
     LaunchedEffect(hasWords) {
         if (!hasWords || wordsCame) return@LaunchedEffect
@@ -2887,8 +2890,12 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .onPreviewKeyEvent {
-                    if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) keyed = true
-                    false
+                    val down = it.type == KeyEventType.KeyDown
+                    if (down && it.nativeKeyEvent.repeatCount == 0) {
+                        keyed = true
+                        pressedHere += it.key
+                    }
+                    if (down) it.key !in pressedHere else !pressedHere.remove(it.key)
                 }
                 .verticalScroll(rememberScrollState())
                 .padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
