@@ -413,7 +413,10 @@ internal object SongNames {
     fun artistNames(credit: String): List<String> {
         val names = ArrayList<String>()
         var start = 0
-        fun name(end: Int) = credit.substring(start, end).trim().takeIf { it.isNotEmpty() }?.let(names::add)
+        fun name(end: Int) {
+            val name = credit.substring(start, end).trim()
+            if (name.isNotEmpty()) names += name
+        }
         for (separator in separatorsIn(credit)) {
             name(separator.first)
             start = separator.last + 1
