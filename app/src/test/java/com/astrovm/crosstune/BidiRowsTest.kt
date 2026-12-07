@@ -327,6 +327,14 @@ class BidiRowsTest {
     }
 
     @Test
+    fun aUnitOfSeveralPartsWiderThanItsRowIsDrawnWhole() {
+        // A word in brackets, each bracket a part of its own, wider than the row: on one row, as the fit measured it.
+        rows(bidiLine(listOf(listOf(Ruby("("), Ruby("wwwwwwwwww"), Ruby(")"))), rightToLeftApp = false))
+        assertEquals(Rect(0f, 0f, 10f, 10f), at("("))
+        assertEquals(Rect(110f, 0f, 120f, 10f), at(")"))
+    }
+
+    @Test
     fun aSpaceEndingARowIsAtTheLinesLevel() {
         // Latin, then a run of Arabic that wraps after its second word: the space after it is the line's, at the row's end, past it.
         val line = bidiLine(units(Ruby("ab "), Ruby("تحت "), Ruby("الى "), Ruby("بحر")), rightToLeftApp = false)
