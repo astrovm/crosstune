@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -186,6 +187,70 @@ class ReadingsDrawnTest {
         val style = TextStyle(fontSize = 40.sp, lineHeight = 48.sp)
         var wide by mutableIntStateOf(400)
         val full = shot(400) { Box(Modifier.width(wide.dp)) { RubyLine(listOf(Ruby("承", "うけたまわ")), style) } }.bands(Ink.READINGS)
+        wide = 50
+        compose.waitForIdle()
+        val small = shot().bands(Ink.READINGS)
+        assertTrue("made smaller: ${small.first()}, as big ${full.first()}", small.first().count() < full.first().count())
+        assertTrue("its ink ends ${small.first().last}, a full one's ${full.first().last}", abs(small.first().last - full.first().last) <= 2)
+    }
+
+    /** 心太 read ところてん between two 一: a little wider than 心太 at the size readings start at, twice as wide at the biggest. */
+    private val jelly = listOf(Ruby("一"), Ruby("心太", "ところてん"), Ruby("一"))
+
+    /** The reading's ink is between the ink of the 一 at each side, over neither: its piece is spaced out as wide as it. */
+    private fun assertReadingBetweenTheOnes(image: Bitmap) {
+        val words = image.runs(image.bands(Ink.WORDS).last(), Ink.WORDS)
+        val reading = image.readings().single()
+        assertTrue("the reading's ink $reading, the words' $words", reading.first > words.first().last && reading.last < words.last().first)
+    }
+
+    @Test
+    fun aPieceIsSpacedOutAgainAsItsReadingIsMadeBigger() {
+        var scale by mutableFloatStateOf(READING_SCALE)
+        shot(400) { RubyLine(jelly, big, scale) }
+        scale = MAX_READING_SCALE
+        compose.waitForIdle()
+        assertReadingBetweenTheOnes(shot())
+    }
+
+    @Test
+    fun aChordedLinesPieceIsSpacedOutAgainAsItsReadingIsMadeBigger() {
+        var scale by mutableFloatStateOf(READING_SCALE)
+        shot(400) { Column { ChordedLine(LyricLine(0, "一心太一"), null, LineChords(over = listOf(Chord(0, "G"))), null, big, jelly, scale) } }
+        scale = MAX_READING_SCALE
+        compose.waitForIdle()
+        assertReadingBetweenTheOnes(shot())
+    }
+
+    /** 承 read しょう between two 一, then corrected to うけたまわ, far wider. */
+    private val read = listOf(Ruby("一"), Ruby("承", "しょう"), Ruby("一"))
+    private val corrected = listOf(Ruby("一"), Ruby("承", "うけたまわ"), Ruby("一"))
+
+    @Test
+    fun aPieceIsSpacedOutAgainAsItsReadingIsCorrectedToAWiderOne() {
+        var parts by mutableStateOf(read)
+        shot(400) { RubyLine(parts, big) }
+        parts = corrected
+        compose.waitForIdle()
+        assertReadingBetweenTheOnes(shot())
+    }
+
+    @Test
+    fun aChordedLinesPieceIsSpacedOutAgainAsItsReadingIsCorrectedToAWiderOne() {
+        var parts by mutableStateOf(read)
+        shot(400) { Column { ChordedLine(LyricLine(0, "一承一"), null, LineChords(over = listOf(Chord(0, "G"))), null, big, parts, READING_SCALE) } }
+        parts = corrected
+        compose.waitForIdle()
+        assertReadingBetweenTheOnes(shot())
+    }
+
+    @Test
+    fun aChordedLinesReadingMadeSmallerSitsAtTheBottomOfItsBandByItsLetters() {
+        var wide by mutableIntStateOf(400)
+        val parts = listOf(Ruby("承", "うけたまわ"))
+        val full = shot(400) {
+            Box(Modifier.width(wide.dp)) { Column { ChordedLine(LyricLine(0, "承"), null, LineChords(over = listOf(Chord(0, "G"))), null, big, parts, READING_SCALE) } }
+        }.bands(Ink.READINGS)
         wide = 50
         compose.waitForIdle()
         val small = shot().bands(Ink.READINGS)
