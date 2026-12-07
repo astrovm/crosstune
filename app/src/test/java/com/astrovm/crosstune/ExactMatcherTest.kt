@@ -4201,7 +4201,7 @@ class ExactMatcherTest {
             namesAndTabs(songs = listOf(original))
             assertEquals(originalUrl, matcher.find(MusicService.YOUTUBE_MUSIC, otherLink))
             fake.handler = { error("The answers should be in the cache") }
-            assertEquals(mixUrl, matcher.find(MusicService.YOUTUBE_MUSIC, disco.copy(album = "album (ディスコ版)")))
+            assertEquals(mixUrl, matcher.find(MusicService.YOUTUBE_MUSIC, disco.copy(album = "Album - Ｄｉｓｃｏ　Ｖｅｒ．")))
             assertEquals(originalUrl, matcher.find(MusicService.YOUTUBE_MUSIC, source))
             assertEquals(linkedUrl, matcher.find(MusicService.YOUTUBE_MUSIC, linked))
             assertEquals(originalUrl, matcher.find(MusicService.YOUTUBE_MUSIC, otherLink))
