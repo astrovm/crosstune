@@ -178,20 +178,32 @@ internal class FormInView {
     fun Modifier.problem(place: Int): Modifier = onGloballyPositioned { problems[place] = it }
 
     /**
-     * From the top of the field typed in, or else of the one with an error, to the foot of the form, so a
-     * form taller than what shows keeps that field. Where that doesn't fit, as at the biggest font with the
-     * keyboard up, an error and the buttons under it show, under as much of the field as fits: the page
-     * would otherwise show the field's top and leave the error and the buttons under the keyboard. With no
-     * error, typing keeps the field's cursor in sight, as the field itself asks.
+     * Shows the field typed in, or else the one with an error, and what's under it.
+     * Compose shows the biggest of these that fits over the keyboard, then lines up the bigger ones by their
+     * top, so at the biggest font in a narrow window, from the most room to the least:
+     * - the field, its error and the buttons;
+     * - the error and the buttons, under as much of the field as fits;
+     * - the error at the page's top, and as much of the buttons as fits under it: the main action first,
+     *   as it's on top when they're one over the other.
+     * Without the error's own, a part bigger than the page that already covers it isn't moved, and an
+     * error over the page's top stayed cut off. With no error, typing keeps the field's cursor in sight,
+     * as the field itself asks.
      */
     internal suspend fun show() {
         val whole = form ?: return
         val wrong = problems.entries.firstOrNull { it.value.isAttached }
         val field = (typedIn ?: wrong?.key)?.let(fields::get) ?: return
-        fun fromTopOf(part: LayoutCoordinates) = Rect(0f, whole.localPositionOf(part, Offset.Zero).y, whole.size.width.toFloat(), whole.size.height.toFloat())
+        fun topOf(part: LayoutCoordinates) = whole.localPositionOf(part, Offset.Zero).y
+        fun from(top: Float, foot: Float = whole.size.height.toFloat()) = Rect(0f, top, whole.size.width.toFloat(), foot)
         coroutineScope {
-            launch { requester.bringIntoView(fromTopOf(field)) }
-            if (wrong != null) launch { requester.bringIntoView(fromTopOf(wrong.value)) }
+            launch { requester.bringIntoView(from(topOf(field))) }
+            if (wrong != null) {
+                val error = wrong.value
+                val top = topOf(error)
+                // Each inside the one before, so Compose keeps them all and shows the biggest that fits.
+                launch { requester.bringIntoView(from(top)) }
+                launch { requester.bringIntoView(from(top, top + error.size.height)) }
+            }
         }
     }
 }

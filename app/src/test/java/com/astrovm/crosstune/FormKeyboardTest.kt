@@ -62,10 +62,14 @@ class FormKeyboardTest {
 
     private fun button(id: Int) = composeRule.onNode(hasText(string(id)) and hasClickAction())
 
+    /** The page, under its app bar and over the keyboard. */
+    private fun page() = composeRule.onNode(hasScrollAction()).getUnclippedBoundsInRoot()
+
+    /** Whether this shows whole on the page: its top under the app bar, and its foot over the keyboard, [tall]. */
     private fun SemanticsNodeInteraction.over(tall: Dp): Boolean {
         val window = composeRule.onRoot().getUnclippedBoundsInRoot()
         val bounds = getUnclippedBoundsInRoot()
-        return bounds.top >= window.top && bounds.bottom <= window.bottom - tall + 0.5.dp
+        return bounds.top >= page().top - 0.5.dp && bounds.bottom <= window.bottom - tall + 0.5.dp
     }
 
     @Test
@@ -138,7 +142,11 @@ class FormKeyboardTest {
         composeRule.waitForIdle()
     }
 
-    private fun error() = composeRule.onNode(hasText(string(R.string.frontend_address_invalid)))
+    /** The error's own line, not the field it's merged into. */
+    private fun error(id: Int = R.string.frontend_address_invalid) = composeRule.onNode(hasText(string(id)) and !hasSetTextAction(), useUnmergedTree = true)
+
+    /** The window's foot, where a keyboard [tall] has its top. */
+    private fun keyboardTop(tall: Dp) = composeRule.onRoot().getUnclippedBoundsInRoot().bottom - tall
 
     @Test
     @Config(qualifiers = "w200dp-h444dp", fontScale = 2f)
@@ -162,7 +170,7 @@ class FormKeyboardTest {
         // Typed in again, the error goes, and what's typed stays in sight, at the field's foot.
         composeRule.onNode(hasSetTextAction()).performTextInput("x")
         composeRule.waitForIdle()
-        error().assertDoesNotExist()
+        composeRule.onNode(hasText(string(R.string.frontend_address_invalid))).assertDoesNotExist()
         val again = composeRule.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
         assertTrue("the field at $again, its foot out of the page at $page", again.bottom > page.top && again.bottom <= page.top + room + 0.5.dp)
     }
@@ -183,5 +191,60 @@ class FormKeyboardTest {
         assertTrue("the error off the page", error().over(0.dp))
         assertTrue("Save off the page", button(R.string.save_button).over(0.dp))
         assertTrue("Cancel off the page", button(R.string.cancel_button).over(0.dp))
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h400dp", fontScale = 2f)
+    fun anErrorWithNoRoomForBothButtonsShowsAtThePagesTopWithTheMainOne() {
+        frontendSiteForm()
+        val address = composeRule.onNode(hasSetTextAction())
+        address.requestFocus()
+        keyboard(204.dp)
+        // Where the error shows in its field, then gone again as the address changes.
+        button(R.string.save_button).performClick()
+        composeRule.waitForIdle()
+        val inField = error().getUnclippedBoundsInRoot().top - address.getUnclippedBoundsInRoot().top
+        address.performTextInput("x")
+        composeRule.waitForIdle()
+        // The page scrolled so the error, once it shows again, starts just over the page's top.
+        val by = address.getUnclippedBoundsInRoot().top + inField - (page().top - 5.dp)
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, with(composeRule.density) { by.toPx() }) }
+        composeRule.waitForIdle()
+        button(R.string.save_button).performClick()
+        composeRule.waitForIdle()
+        val room = keyboardTop(204.dp) - page().top
+        assertTrue("the error and both buttons fit in $room", button(R.string.cancel_button).getUnclippedBoundsInRoot().bottom - error().getUnclippedBoundsInRoot().top > room)
+        // The error, cut off at the page's top, comes down to show whole there, and Save under it, though Cancel doesn't.
+        assertEquals("the error's top at the page's", page().top.value, error().getUnclippedBoundsInRoot().top.value, 1f)
+        assertTrue("the error at ${error().getUnclippedBoundsInRoot()}, under the app bar or the keyboard", error().over(204.dp))
+        assertTrue("Save under the keyboard", button(R.string.save_button).over(204.dp))
+
+        // Again with the error coming up from under the keyboard: it goes up to the page's top too, and Save shows under it.
+        address.performTextInput("x")
+        composeRule.waitForIdle()
+        val down = address.getUnclippedBoundsInRoot().top + inField - (keyboardTop(204.dp) - 10.dp)
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, with(composeRule.density) { down.toPx() }) }
+        composeRule.waitForIdle()
+        button(R.string.save_button).performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertTrue("the error at ${error().getUnclippedBoundsInRoot()}, from under the keyboard", error().over(204.dp))
+        assertTrue("Save at ${button(R.string.save_button).getUnclippedBoundsInRoot()}, under the keyboard", button(R.string.save_button).over(204.dp))
+        assertEquals("the error's top at the page's", page().top.value, error().getUnclippedBoundsInRoot().top.value, 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h330dp", fontScale = 2f)
+    fun anErrorWithNoRoomForTheMainActionShowsAtThePagesTop() {
+        frontendSiteForm()
+        composeRule.onNode(hasSetTextAction()).requestFocus()
+        keyboard(204.dp)
+        button(R.string.save_button).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        val room = keyboardTop(204.dp) - page().top
+        val error = error().getUnclippedBoundsInRoot()
+        assertTrue("the error and Save fit in $room", button(R.string.save_button).getUnclippedBoundsInRoot().bottom - error.top > room)
+        // What's wrong shows whole, at the page's top, and Save as much as fits under it.
+        assertTrue("the error at $error, under the app bar or the keyboard", error().over(204.dp))
+        assertEquals("the error's top at the page's", page().top.value, error.top.value, 1f)
     }
 }
