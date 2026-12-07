@@ -108,7 +108,11 @@ class FixCenterTest {
 
     @After
     fun tearDown() {
-        runCatching { guide?.pause()?.stop()?.destroy() }
+        try {
+            guide?.pause()?.stop()?.destroy()
+        } catch (_: IllegalStateException) {
+            // Already closed by the test is fine.
+        }
         controller?.destroyAndSettle()
         MainActivity.httpClientFactory = ::httpClient
         MainActivity.systemDispatcher = Dispatchers.Default

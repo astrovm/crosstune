@@ -301,8 +301,7 @@ class MainActivityTest {
         fun shown() = resultActionText(text).let { action ->
             composeRule.onAllNodesWithTextCount(action) > 0 || composeRule.onAllNodes(hasContentDescription(action)).fetchSemanticsNodes().isNotEmpty()
         }
-        runCatching { composeRule.waitUntil(TIMEOUT_MS) { shown() } }
-        assertTrue("'$text' not shown", shown())
+        composeRule.waitUntil("'$text' shown", TIMEOUT_MS) { shown() }
     }
 
     /** An icon that says [description] to screen readers, in place of words on screen. */
@@ -2885,13 +2884,13 @@ class MainActivityTest {
         assertFalse(prefs().getBoolean("visuals_skip_heavy", true))
         // Each for a minute, slid to it on the same page, and said beside it.
         composeRule.onNode(hasContentDescription(string(R.string.setting_visuals_change))).performScrollTo()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(VisualsSettings.CHANGE_EVERY.indexOf(60_000L).toFloat()) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(VisualsSettings.CHANGE_EVERY.indexOf(60_000L).toFloat())) }
         composeRule.waitForIdle()
         assertEquals(60_000L, prefs().getLong("visuals_change_ms", 0))
         assertTextShown("1 min")
         // Slid all the way, one stays on.
         composeRule.onNode(hasContentDescription(string(R.string.setting_visuals_change)))
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(VisualsSettings.CHANGE_EVERY.lastIndex.toFloat()) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(VisualsSettings.CHANGE_EVERY.lastIndex.toFloat())) }
         composeRule.waitForIdle()
         assertEquals(VisualsSettings.NEVER, prefs().getLong("visuals_change_ms", 0))
         click(string(R.string.back_button))
@@ -4996,7 +4995,7 @@ class MainActivityTest {
         val open = string(R.string.open_in_youtube_music)
         // The destination chip says the same in words; the button is the one described.
         val button = hasContentDescription(open) and isEnabled()
-        val tapOpen = {
+        fun tapOpen() {
             waitUntil { composeRule.onAllNodes(button).fetchSemanticsNodes().isNotEmpty() }
             composeRule.onNode(button).performClick()
         }
@@ -5150,7 +5149,7 @@ class MainActivityTest {
         waitForText("3:20")
 
         val layouts = mutableListOf<TextLayoutResult>()
-        checkNotNull(composeRule.onNode(hasText("3:20")).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action) { "Expected composeRule.onNode(hasText(\"3:20\")).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutRes... to be non-null" }(layouts)
+        assertTrue(checkNotNull(composeRule.onNode(hasText("3:20")).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action) { "Expected composeRule.onNode(hasText(\"3:20\")).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutRes... to be non-null" }(layouts))
         assertFalse(layouts.single().didOverflowHeight)
     }
 
@@ -5200,7 +5199,7 @@ class MainActivityTest {
         composeRule.onNode(hasContentDescription(shuffle)).assertIsOn()
         click(shuffle)
         assertEquals(listOf(true, false), phone.shuffled)
-        composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).performSemanticsAction(SemanticsActions.SetProgress) { it(100_000f) }
+        composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(100_000f)) }
         composeRule.waitForIdle()
         assertEquals(listOf(100_000L), phone.seeks)
         // Held where it was dragged a moment, then back to where the app says, when it never says it moved.
@@ -5209,7 +5208,7 @@ class MainActivityTest {
         composeRule.waitForIdle()
         assertTrue(composeRule.onAllNodes(hasText("1:40")).fetchSemanticsNodes().isEmpty())
         // Said to have moved, it's where the app says, here paused, and then it plays again.
-        composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).performSemanticsAction(SemanticsActions.SetProgress) { it(150_000f) }
+        composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(150_000f)) }
         composeRule.waitForIdle()
         composeRule.onNode(hasText("2:30")).assertExists()
         phone.playing.value = Following(PlaybackClock(100_000, now, playing = false), "YouTube Music", canSeek = true, appPackage = youTubeMusic, durationMs = 200_000)
@@ -5639,7 +5638,7 @@ class MainActivityTest {
         openSettings(R.string.offline)
         assertTextShown("200 MB")
         composeRule.onNode(hasContentDescription(string(R.string.setting_offline_space))).performScrollTo()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(4f) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(4f)) }
         composeRule.waitForIdle()
         assertEquals(1000, prefs().getInt("offline_space_mb", 0))
     }

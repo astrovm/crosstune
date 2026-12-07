@@ -643,7 +643,7 @@ class LicensesTest {
             assertNull(cache.pieces("JMdict"))
             assertNull(cache.wordsRead("en"))
         } finally {
-            runCatching { first.destroyAndSettle() }
+            first.destroyAndSettle()
         }
     }
 

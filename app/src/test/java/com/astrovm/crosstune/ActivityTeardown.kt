@@ -19,8 +19,11 @@ import org.robolectric.android.controller.ActivityController
  */
 internal fun ActivityController<MainActivity>.destroyAndSettle(timeoutMs: Long = 10_000L) {
     val work: Job? = runCatching { ViewModelProvider(get())[MainViewModel::class.java].viewModelScope.coroutineContext[Job] }.getOrNull()
-    // Already closed by the test is fine.
-    runCatching { pause().stop().destroy() }
+    try {
+        pause().stop().destroy()
+    } catch (_: IllegalStateException) {
+        // Already closed by the test is fine.
+    }
     val deadline = System.currentTimeMillis() + timeoutMs
     while (work?.isCompleted == false && System.currentTimeMillis() < deadline) {
         shadowOf(Looper.getMainLooper()).idle()
