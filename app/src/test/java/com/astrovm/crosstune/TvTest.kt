@@ -893,6 +893,26 @@ class TvTest {
         search.assertIsFocused()
     }
 
+    @Test
+    fun onATvTheRemoteGoesBackToTheRecentCardWhenTheMatchAfterItsAlbumEnds() {
+        val match = CountDownLatch(1)
+        withHeldTvRecentAlbum(appleMatch = true, heldMatch = match) { release ->
+            // The card shows before the album answers, and the remote lands on its main button.
+            val open = composeRule.onNode(hasContentDescription(string(R.string.open_in_apple_music)) and hasClickAction() and hasAnyAncestor(hasTestTag(RESULT_TAG)))
+            open.assertIsFocused()
+            // The album's answer starts the match, which can't be pressed meanwhile, so Android takes the remote off it.
+            release.countDown()
+            composeRule.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); model().uiState.isMatching }
+            composeRule.waitForIdle()
+            open.assertIsNotEnabled()
+            match.countDown()
+            composeRule.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); !model().lookingUp && !model().uiState.isMatching }
+            composeRule.waitForIdle()
+            assertEquals(recentAppleUrl, model().destinationUrl())
+            open.assertIsFocused()
+        }
+    }
+
     private fun recentCardSearch(appName: String = "Apple Music") = composeRule.onNode(
         hasContentDescription(string(R.string.search_in_destination, appName)) and hasClickAction() and hasAnyAncestor(hasTestTag(CARD_TOOLS_TAG))
     )
@@ -1009,6 +1029,7 @@ class TvTest {
         artist: String = "The Band",
         appleMatch: Boolean = false,
         savedMatch: Boolean = false,
+        heldMatch: CountDownLatch? = null,
         verify: (CountDownLatch) -> Unit
     ) {
         val arrived = CountDownLatch(1)
@@ -1025,6 +1046,7 @@ class TvTest {
                     FakeSpotify.html(request, """{"title":"Remember","artist":{"name":"The Band"},"album":{"title":"The Album"}}""")
                 }
                 request.url.host == "itunes.apple.com" -> {
+                    heldMatch?.let { check(it.await(10, TimeUnit.SECONDS)) }
                     val results = if (appleMatch) """{"trackName":"Remember","artistName":"The Band","trackViewUrl":"$recentAppleUrl"}""" else ""
                     FakeSpotify.html(request, """{"results":[$results]}""")
                 }
@@ -1041,6 +1063,7 @@ class TvTest {
             verify(release)
         } finally {
             release.countDown()
+            heldMatch?.countDown()
             MainActivity.connectionFactory = connection
         }
     }

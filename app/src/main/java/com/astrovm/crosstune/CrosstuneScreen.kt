@@ -1567,6 +1567,7 @@ private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenAct
         LaunchedEffect(buttons.size) {
             if (losesTool) focus.focusOn(MAIN_FOCUS)
         }
+        RemoteBackAfterMatch(state, focus)
         MainButton(buttons.first(), state, actions, onMainButtonShown)
         QueueProgress(state.queueProgress)
         if (destination != state.defaultDestination) {
@@ -1830,6 +1831,29 @@ private fun cardActions(result: MusicMetadata, state: UiState, actions: ScreenAc
     // Where the song plays from here, it can also just open there, last, where it stays put.
     val open = MainAction(stringResource(R.string.open_button), destination.openLabel(), enabled, onClick = actions.onOpen).takeIf { state.opensApart }
     return (if (state.playRightAway) listOf(song, search) else listOf(search, song)) + listOfNotNull(open)
+}
+
+/**
+ * A match can't be pressed while it runs, so it takes the remote off the card's button it was on, and Android puts it
+ * anywhere, as on Settings: a song from Recent, whose card shows before its album answers, matches only then. Once the
+ * match ends, the remote goes back to that button, or to the main one where that one went.
+ */
+@Composable
+private fun RemoteBackAfterMatch(state: UiState, focus: ScreenFocus?) {
+    // Read as the match starts, before the button it disables lets the remote go.
+    val onCard = focus?.takeIf { state.phone == Phone.TV }?.let { screen -> listOf(MAIN_FOCUS, OPEN_FOCUS, ARROW_FOCUS).firstOrNull(screen::isFocused) }
+    var back by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.isMatching) {
+        if (state.isMatching) {
+            back = onCard
+            return@LaunchedEffect
+        }
+        val key = back ?: return@LaunchedEffect
+        back = null
+        val restore = { listOf(key, MAIN_FOCUS).any { focus?.focusOn(it) == true } }
+        // The buttons the match let go of may take the remote only on the next frame.
+        if (!restore()) run { withFrameNanos {}; restore() }
+    }
 }
 
 /** A playlist's songs play, since a search for its name elsewhere rarely finds it. */
