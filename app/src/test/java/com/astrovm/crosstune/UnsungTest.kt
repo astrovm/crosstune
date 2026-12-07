@@ -235,6 +235,28 @@ class UnsungTest {
     }
 
     @Test
+    fun theSpeechModelDownloadingIsWaitedForBeforeTheSongIsTakenForOneItCantHear() {
+        // On an unmetered network the model downloads by itself: the song may be an instrumental, so nothing goes till it's heard with it.
+        singing.missing = true
+        val landed = CompletableDeferred<Boolean>()
+        singing.fetchedIfAllowed = { landed.await().also { if (it) singing.missing = false } }
+        singing.answers = listOf(null, music)
+        openLyrics()
+        waitUntil { singing.hears == 1 }
+        passes(MainViewModel.VOICE_PAUSE_MS * 2)
+        assertEquals(emptyList<String>(), problems())
+        assertEquals(1, singing.hears)
+        landed.complete(true)
+        // Heard again at once with it, then as often as any song.
+        waitUntil { singing.hears == 2 }
+        repeat(MainViewModel.VOICE_TRIES) { passes(MainViewModel.VOICE_PAUSE_MS) }
+        waitUntil { singing.hears == 1 + MainViewModel.VOICE_TRIES }
+        passes(MainViewModel.VOICE_PAUSE_MS * 2)
+        assertEquals(1 + MainViewModel.VOICE_TRIES, singing.hears)
+        assertEquals(emptyList<String>(), problems())
+    }
+
+    @Test
     fun withNoSoundToHearItIsReportedAsItAlwaysWas() {
         // The phone turned all the way down gives no sound: neither a voice nor music without one.
         singing.noSound = true
@@ -1308,10 +1330,15 @@ class UnsungTest {
             missing = false
             noSound = false
             hang = false
+            fetchedIfAllowed = { false }
         }
 
         override suspend fun fetchModel() = false
-        override suspend fun fetchModelIfAllowed() = false
+        /** How a download of the speech model while the network allows it goes: whether the model's there after. */
+        @Volatile
+        var fetchedIfAllowed: suspend () -> Boolean = { false }
+
+        override suspend fun fetchModelIfAllowed() = fetchedIfAllowed()
 
         override suspend fun hear(language: String?, first: (suspend (Sung) -> Boolean)?): Sung? {
             val heard = answers.getOrElse(languages.size) { answers.last() }
