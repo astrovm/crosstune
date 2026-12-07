@@ -73,7 +73,7 @@ internal suspend fun <T> Flow<T>.firstHeld(
             }) {
                 // No wait at all where a pause may end the hold from the start: delay(0) returns at once.
                 delay(playBeforePauseMs)
-                next.canPause = true
+                next.mayPause()
                 delay(ms - playBeforePauseMs)
                 send(value)
             }
@@ -81,8 +81,13 @@ internal suspend fun <T> Flow<T>.firstHeld(
     }
 }.first()
 
-private class SongHold<T>(val first: T, @Volatile var canPause: Boolean) {
+private class SongHold<T>(private val first: T, @Volatile private var canPause: Boolean) {
     lateinit var job: Job
+
+    /** The song has played long enough that a pause now is the user's, not an ad's before its mark. */
+    fun mayPause() {
+        canPause = true
+    }
 
     /** Another song, or one not [playing] before a pause may count, ends this hold. */
     fun breaksOn(value: T, playing: Boolean, same: (T, T) -> Boolean): Boolean = !same(first, value) || !canPause && !playing
