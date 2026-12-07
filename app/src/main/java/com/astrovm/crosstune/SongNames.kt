@@ -533,9 +533,21 @@ internal object SongNames {
      */
     private fun coverTagStart(title: String, dash: Int): Int? = when {
         isBetweenSpaces(title, dash) -> dash - 1
-        dash > 0 && title[dash] == EM_DASH -> if (isPatternSpace(title[dash - 1])) dash - 1 else dash
+        // At the start, "——Cover", the tag is all of it, which names no song.
+        dash > 0 && title[dash] == EM_DASH -> emDashesStart(title, dash).let { first -> if (first > 0 && isPatternSpace(title[first - 1])) first - 1 else first }
         else -> null
     }
+
+    /** The first of the em dashes that end at [dash], one after another, as Chinese writes a dash: "——". */
+    private fun emDashesStart(text: String, dash: Int): Int {
+        var first = dash
+        while (first > 0 && text[first - 1] == EM_DASH) first--
+        return first
+    }
+
+    /** Whether [text], after a dash, says which recording it is: a recording note, "Live at Wembley", or an edition. */
+    private fun namesRecording(text: String): Boolean =
+        RecordingNotes(text).isNote(0, text.length, true) || editionTag.containsMatchIn("x - " + TitleDelimiters.asciiBrackets(text))
 
     /**
      * Whether [title] says no one sings in the recording: "Song (Instrumental)", "Song - Inst.", "曲 (伴奏版)",
@@ -819,23 +831,44 @@ internal object SongNames {
      * Where a [bareTitle]'s last tag starts, as the pattern `(?:\s*[(\[][^()\[\]]*[)\]]|\s+[-–]\s+[^-–]*)$` found it in
      * the text up to a place: a tag in brackets ends right before it, or before the line break that ends it, and a part
      * after a dash runs from the last dash to the very end, line break and all. With whether it's after a dash. The
-     * brackets are any [TitleDelimiters.versionBrackets], and the dash may be an em dash, however it's spaced.
+     * brackets are any [TitleDelimiters.versionBrackets], and the dash may be an em dash. Between spaces it sets a tag
+     * apart, as a dash does; unspaced on a side, only where a recording note or an edition follows it, "Song—Live", as it
+     * joins two words otherwise, "Love—Hate", and is a letter of the name, as main read it. A tag after a run of em
+     * dashes, as Chinese writes a dash, "后来——Live", starts at the first.
      */
     private class TrailingMarks(private val text: String) {
         private val lastBracket = IntArray(text.length + 1)
         private val lastDash = IntArray(text.length + 1)
 
+        /** The last dash before each place, an em dash that joins words aside. */
+        private val lastTagDash = IntArray(text.length + 1)
+
         init {
+            // Where what follows each place stops, at the next dash or the next bracket that opens: what an em dash
+            // sets apart is read to there, so each letter is read for one em dash at most.
+            val stop = IntArray(text.length + 1) { text.length }
+            for (at in text.indices.reversed()) stop[at] = if (text[at] in DASHES || text[at] in TAG_OPENS) at else stop[at + 1]
             var bracket = -1
             var dash = -1
+            var tagDash = -1
             for (at in text.indices) {
                 lastBracket[at] = bracket
                 lastDash[at] = dash
+                lastTagDash[at] = tagDash
                 if (text[at] in TitleDelimiters.versionBrackets) bracket = at
                 if (text[at] in DASHES) dash = at
+                if (text[at] in DASHES && !joinsWords(at, stop)) tagDash = at
             }
             lastBracket[text.length] = bracket
             lastDash[text.length] = dash
+            lastTagDash[text.length] = tagDash
+        }
+
+        /** Whether the dash at [at] is an em dash that joins two words: unspaced on a side, with no note or edition after it. */
+        private fun joinsWords(at: Int, stop: IntArray): Boolean {
+            if (text[at] != EM_DASH) return false
+            val spaced = at > 0 && isPatternSpace(text[at - 1]) && at + 1 < text.length && isPatternSpace(text[at + 1])
+            return !spaced && !namesRecording(text.substring(at + 1, stop[at + 1]))
         }
 
         /** The last dash before [place], or -1. */
@@ -845,13 +878,13 @@ internal object SongNames {
         fun tagStart(end: Int, lineBreak: String): Pair<Int, Boolean>? {
             val open = if (end > 0 && text[end - 1] in TAG_CLOSES) lastBracket[end - 1] else -1
             val inBrackets = if (open >= 0 && text[open] in TAG_OPENS) spacesStart(text, open) else Int.MAX_VALUE
-            val dash = lastDash[end]
+            val dash = lastTagDash[end]
             // The space after the dash is in the text up to [end], not one a tag in brackets after it had, or it's the
-            // line break: on a phone `\s` reads U+0085 as a space, which trimming leaves. An em dash needs no spaces,
-            // only something after it.
+            // line break: on a phone `\s` reads U+0085 as a space, which trimming leaves. An em dash left here needs no
+            // spaces, only something after it.
             val after = if (dash < end - 1) text.getOrNull(dash + 1) else lineBreak.firstOrNull()
             val setsApart = dash > 0 && (isPatternSpace(text[dash - 1]) && after?.let(::isPatternSpace) == true || text[dash] == EM_DASH && after != null)
-            val afterDash = if (setsApart) spacesStart(text, dash) else Int.MAX_VALUE
+            val afterDash = if (setsApart) spacesStart(text, emDashesStart(text, dash)) else Int.MAX_VALUE
             return when {
                 afterDash < inBrackets -> afterDash to true
                 inBrackets < Int.MAX_VALUE -> inBrackets to false
