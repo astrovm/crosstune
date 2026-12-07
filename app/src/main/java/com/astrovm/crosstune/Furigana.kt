@@ -354,11 +354,11 @@ internal object Furigana {
      */
     private val SAID_AS = setOf("ゖか", "ゖが", "ゖこ", "ゕか", "ゕが", "ゕこ", "ゐい", "ゑえ", "はわ", "へえ", "ふう", "ひい", "ほお")
 
-    /** The kana of each vowel's column, by that vowel, the old ゐ and ゑ too. */
+    /** The kana of each vowel's column, by that vowel, the old ゐ and ゑ and ゔ too. */
     private val ROWS = mapOf(
         'あ' to "あかがさざただなはばぱまやらわ",
         'い' to "いきぎしじちにひびぴみりゐ",
-        'う' to "うくぐすずつぬふぶぷむゆる",
+        'う' to "うくぐすずつぬふぶぷむゆるゔ",
         'え' to "えけげせぜてでねへべぺめれゑ",
         'お' to "おこごそぞとどのほぼぽもよろ"
     )

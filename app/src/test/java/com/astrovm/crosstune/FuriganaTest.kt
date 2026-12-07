@@ -27,12 +27,15 @@ class FuriganaTest {
     }
 
     @Test
-    fun aLongMarkAfterTheOldWiOrWeDrawsOutTheirVowel() {
+    fun aLongMarkAfterTheOldWiOrWeOrAfterVuDrawsOutTheirVowel() {
         // As after い and え: the kana are found in the reading, so it goes over the kanji alone.
         assertEquals(listOf(Ruby("思", "おも"), Ruby("いい")), Furigana.over("思いい", "おもいー"))
         assertEquals(listOf(Ruby("思", "おも"), Ruby("ゐい")), Furigana.over("思ゐい", "おもゐー"))
         assertEquals(listOf(Ruby("思", "おも"), Ruby("ゑい")), Furigana.over("思ゑい", "おもゑー"))
         assertEquals(listOf(Ruby("思", "おも"), Ruby("ゑえ")), Furigana.over("思ゑえ", "おもゑー"))
+        // ゔ too, as after う.
+        assertEquals(listOf(Ruby("思", "おも"), Ruby("うう")), Furigana.over("思うう", "おもうー"))
+        assertEquals(listOf(Ruby("思", "おも"), Ruby("ゔう")), Furigana.over("思ゔう", "おもゔー"))
     }
 
     @Test
@@ -203,7 +206,7 @@ class FuriganaTest {
         private val ROWS = mapOf(
             'あ' to "あかがさざただなはばぱまやらわ",
             'い' to "いきぎしじちにひびぴみりゐ",
-            'う' to "うくぐすずつぬふぶぷむゆる",
+            'う' to "うくぐすずつぬふぶぷむゆるゔ",
             'え' to "えけげせぜてでねへべぺめれゑ",
             'お' to "おこごそぞとどのほぼぽもよろ"
         )
