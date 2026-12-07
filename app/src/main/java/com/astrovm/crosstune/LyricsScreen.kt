@@ -2691,7 +2691,23 @@ private fun rowEnds(line: String): Set<Int> {
 }
 
 private fun keptTogether(line: String, at: Int) =
-    at in 1 until line.length && (UCharacter.getIntPropertyValue(line.codePointAt(at), UProperty.LINE_BREAK) in NO_ROW_START || korean(Character.codePointBefore(line, at)) && korean(line.codePointAt(at)))
+    at in 1 until line.length && (startsNoRow(line, at) || korean(Character.codePointBefore(line, at)) && korean(line.codePointAt(at)))
+
+/**
+ * Whether what's at [at] in [line] is what no row of Japanese starts with, kept with what's before it. Only the first of a run of one mark is, or the
+ * first two of an ellipsis, as it's written in pairs: a long mark sung long, ーーーーー, then wraps rather than making the line smaller.
+ */
+private fun startsNoRow(line: String, at: Int): Boolean {
+    val mark = line.codePointAt(at)
+    val kind = UCharacter.getIntPropertyValue(mark, UProperty.LINE_BREAK)
+    var run = 0
+    var before = at
+    while (before > 0 && Character.codePointBefore(line, before) == mark) {
+        run++
+        before -= Character.charCount(mark)
+    }
+    return kind in NO_ROW_START && run < if (kind == UCharacter.LineBreak.INSEPARABLE) 2 else 1
+}
 
 private fun korean(code: Int) = Character.UnicodeScript.of(code) == Character.UnicodeScript.HANGUL
 

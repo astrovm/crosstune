@@ -654,8 +654,12 @@ class LyricsLineBreaksTest {
         eachPieceWholeInStudy(listOf(Ruby("「"), Ruby("一生懸命", "いっしょうけんめい"), Ruby("」")))
 
     @Test
-    fun aWordWithTheLongMarksAfterItFitsOneRowOfTheStudySheet() =
-        eachPieceWholeInStudy(listOf(Ruby("夜", "よる"), Ruby("ーーーーーー")))
+    fun aLongRunOfLongMarksInTheStudySheetWrapsRatherThanMakingTheLineSmaller() {
+        val pieces = studyPieces(listOf(Ruby("夜", "よる"), Ruby("に"), Ruby("響", "ひび"), Ruby("けーーーーーーーー")))
+        // The sheet's line at its own size, as its first long mark stays with the kana before it and the rest wrap.
+        pieces.forEach { assertEquals(it.shown, 24f, layoutOf(it).layoutInput.style.fontSize.value, 0.01f) }
+        assertTrue(pieces.any { it.shown == "けー" })
+    }
 
     @Test
     fun aLineOpenToStudyIsFittedOnceForItsItemsStyleReadingSizeAndRoom() {
@@ -761,6 +765,15 @@ class LyricsLineBreaksTest {
         // The same where they're beside a word read over it.
         assertEquals(listOf(listOf(Ruby("\"Hello\" ")), listOf(Ruby("君", "きみ")), listOf(Ruby("に"))), studyItemsOf(listOf(Ruby("\"Hello\" "), Ruby("君", "きみ"), Ruby("に"))))
         assertEquals(listOf(listOf(Ruby("「"), Ruby("夜", "よる"), Ruby("」!"))), studyItemsOf(listOf(Ruby("「"), Ruby("夜", "よる"), Ruby("」!"))))
+    }
+
+    @Test
+    fun aRunOfOneMarkWrapsAfterTheFirstOrTheFirstTwoEllipses() {
+        // A long mark sung long, or a trailing ellipsis, keeps only its first with the letter before it, and the ellipsis its first two, as it's
+        // written in pairs; the rest may start a row, so a long run wraps rather than making the line smaller.
+        assertPieces(listOf("けー", "ー", "ー", "ー"), "けーーーー")
+        assertPieces(listOf("夜", "に……", "…", "…"), "夜に…………")
+        assertEquals(listOf(listOf(Ruby("夜", "よる"), Ruby("ー")), listOf(Ruby("ー")), listOf(Ruby("ー"))), studyItemsOf(listOf(Ruby("夜", "よる"), Ruby("ーーー"))))
     }
 
     @Test
