@@ -85,17 +85,35 @@ def narrow_name(text):
     return unicodedata.normalize("NFKC", "".join(" " if sign(c) else c for c in text))
 
 
+# Unicode's grapheme rules (UAX #29) where a separator meets its neighbours, as NarrowText.breaksAt asks Java: a mark, a
+# joiner, a tag or a skin tone joins the character before it, and a Prepend character, as the Arabic number sign, the one
+# after it. Separators are ASCII, so the rules for Hangul, flags and emoji sequences never meet them.
+SKIN_TONES = range(0x1F3FB, 0x1F400)
+TAGS = range(0xE0020, 0xE0080)
+PREPEND = {*range(0x0600, 0x0606), 0x06DD, 0x070F, 0x0890, 0x0891, 0x08E2, 0x0D4E, 0x110BD, 0x110CD, 0x111C2, 0x111C3,
+           0x1193F, 0x11941, 0x11A3A, *range(0x11A84, 0x11A8A), 0x11D46, 0x11F02}
+
+
+def breaks_at(text, place):
+    """Whether place in text is between two characters as a person sees them."""
+    if place in (0, len(text)):
+        return True
+    after = text[place]
+    joins = unicodedata.category(after).startswith("M") or after in "\u200c\u200d" or ord(after) in SKIN_TONES or ord(after) in TAGS
+    return not joins and ord(text[place - 1]) not in PREPEND
+
+
 def artist_names(credit):
-    """SongNames.artistNames on a credit read narrow. A separator with no name before it is part of the first name,
-    "X JAPAN", unless it is a dotted guest marker, "feat. Corvo", or nothing comes after it, "&". One with a mark on it
-    is no separator."""
+    """SongNames.artistNames on a credit read narrow. An "x" or a sign with no name before it is part of the first name,
+    "X JAPAN", where a guest's "feat", "ft" or "featuring" says a guest, "feat Corvo", and one with nothing after it,
+    "&", names no one. A separator only counts between characters as a person sees them."""
     named = len(credit) - len(credit.lstrip())
     ended = len(credit.rstrip())
     names, start = [], 0
     for found in CREDIT_SEPARATOR.finditer(credit):
-        if found.end() < len(credit) and unicodedata.category(credit[found.end()]).startswith("M"):
+        if not (breaks_at(credit, found.start()) and breaks_at(credit, found.end())):
             continue
-        if named < found.start() or "." in found.group() or ended <= found.end():
+        if named < found.start() or sum(c.isalpha() for c in found.group()) > 1 or ended <= found.end():
             names.append(credit[start:found.start()])
             start = found.end()
     names.append(credit[start:])
