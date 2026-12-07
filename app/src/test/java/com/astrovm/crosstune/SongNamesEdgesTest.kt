@@ -513,6 +513,8 @@ class SongNamesEdgesTest {
         assertTrue(SongNames.leadInside("Corvo Lantern", "Corvo with Lantern"))
         assertTrue(SongNames.leadInside("Corvo with Lantern", "Corvo Lantern"))
         assertTrue(SongNames.leadInside("Fake Duo Orchestra", "Fake Duo with Corvo"))
+        // A later name of signs alone is no name: two of them name no one alike.
+        assertFalse(SongNames.leadInside("Fake Duo with !!!", "Other Band with ★"))
         // A lead that ends in a number has its guest too: a credit has no feet.
         assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band 9 feat. Corvo"))
         assertFalse(SongNames.leadInside("Corvo", "Fake Band 9 feat. Corvo Lantern"))
