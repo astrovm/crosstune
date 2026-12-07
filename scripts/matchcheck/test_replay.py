@@ -117,7 +117,7 @@ class RightIdsTest(unittest.TestCase):
         guest = result("guest000000", "AC/DC & Guest")
         self.assertEqual(["acdc0000000", "guest000000"], replay.right_ids(song("AC/DC"), [dc, acdc, guest], []))
         self.assertEqual(["dc000000000", "guest000000"], replay.right_ids(song("AC/DC"), [dc, guest], []))
-        # With none by all of it, each name counts, as two artists credited "X/Y" are: the known limit for "DC".
+        # With none by all of it, each name counts, as two artists credited "X/Y" are: the known limit for "DC" where MusicBrainz says nothing.
         self.assertEqual(["dc000000000"], replay.right_ids(song("AC/DC"), [dc], []))
         self.assertEqual(["mina0000000"], replay.right_ids(song("川村ミナ/青空バンド"), [result("mina0000000", "川村ミナ")], []))
         self.assertEqual(["sora0000000"], replay.right_ids(song("川村ミナ/青空バンド"), [result("sora0000000", "青空バンド")], []))
@@ -130,6 +130,48 @@ class RightIdsTest(unittest.TestCase):
         # No artist, as an artist's own link has, says nothing of a credit.
         self.assertIsNone(replay.whole_credit("", [""]))
         self.assertEqual("AC/DC", replay.whole_credit("AC/DC", ["DC", "The AC/DC"]))
+
+    def test_musicbrainz_knowing_one_artist_by_all_of_the_credit_makes_it_one_name(self):
+        # Issue #1505, as MusicBrainz.oneName: with no result by "AC/DC", MusicBrainz's one band of the name says a "DC"'s
+        # song is another's. A name MusicBrainz writes without the sign, "Ann Bea", or two artists of it, kept as none,
+        # says nothing, and neither does a credit no answer was kept for.
+        def song(artist):
+            return {"title": "Song", "artist": artist, "native": []}
+
+        def result(row_id, credit):
+            return {"id": row_id, "name": "Song", "details": [credit, "Album", "3:00"]}
+
+        aliases = {"AC/DC": ["AC/DC"], "Ann/Bea": ["Ann Bea"], "Fake Duo & Corvo": []}
+        dc, ann, corvo = result("dc000000000", "DC"), result("ann00000000", "Ann"), result("corvo000000", "Corvo")
+        self.assertEqual([], replay.right_ids(song("AC/DC"), [dc], [], aliases))
+        self.assertEqual([], replay.right_ids(song("AC/DC feat. Guest"), [dc], [], aliases))
+        self.assertEqual(["dc000000000"], replay.right_ids(song("AC/DC"), [dc], []))
+        self.assertEqual(["ann00000000"], replay.right_ids(song("Ann/Bea"), [ann], [], aliases))
+        self.assertEqual(["corvo000000"], replay.right_ids(song("Fake Duo & Corvo"), [corvo], [], aliases))
+        self.assertEqual(["corvo000000"], replay.right_ids(song("Fake Duo & Corvo"), [corvo], [], {"Fake Duo & Corvo": None}))
+        self.assertTrue(replay.one_name("AC/DC", aliases))
+        self.assertIs(False, replay.one_name("Ann/Bea", aliases))
+        self.assertIs(False, replay.one_name("Fake Duo & Corvo", aliases))
+        self.assertIsNone(replay.one_name("Other & Band", aliases))
+        # Without a sign it's one name already: MusicBrainz isn't needed.
+        self.assertIs(False, replay.one_name("Band", {"Band": ["Band"]}))
+        # A wide "ＡＣ／ＤＣ" is read as narrow as the app reads it.
+        self.assertTrue(replay.one_name("ＡＣ／ＤＣ", {"ＡＣ／ＤＣ": ["AC/DC"]}))
+        self.assertEqual("AC/DC", replay.whole_credit("AC/DC", [], aliases))
+        self.assertIsNone(replay.whole_credit("Ann/Bea", [], aliases))
+
+    def test_prepare_judges_by_the_musicbrainz_answers_capture_proofs_kept(self):
+        song = dict(LEMON, id=1, album="Lemon - Single", lengthMs=255_000, editionsMs=[], query="Lemon Kenshi Yonezu")
+        for kept_aliases, judged in (({"AC/DC": ["AC/DC"]}, {"AC/DC": ["AC/DC"]}), (None, {})):
+            with tempfile.TemporaryDirectory() as out:
+                with open(os.path.join(out, "songs.json"), "w", encoding="utf-8") as kept:
+                    json.dump([song], kept)
+                if kept_aliases is not None:
+                    with open(os.path.join(out, "artist-aliases.json"), "w", encoding="utf-8") as kept:
+                        json.dump(kept_aliases, kept)
+                with patch("replay.right_ids", return_value=[]) as right_ids, contextlib.redirect_stderr(io.StringIO()):
+                    replay.prepare(out)
+                self.assertEqual(judged, right_ids.call_args.args[3])
 
     def test_only_a_result_that_is_the_song_says_the_credit_is_one_name(self):
         # As ExactMatcher takes it: a result by "AC/DC" with nothing to play, of another version, or of another length,

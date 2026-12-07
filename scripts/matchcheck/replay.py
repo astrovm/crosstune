@@ -6,6 +6,7 @@
     python3 scripts/matchcheck/replay.py prepare OUT --require-answers  # fail if a search wasn't captured
     python3 scripts/matchcheck/replay.py run OUT LABEL [--apple-down | --both]  # --both writes LABEL-up and LABEL-down
     python3 scripts/matchcheck/replay.py capture-proofs OUT  # capture candidate searches recorded by a probe run
+                                                             # and MusicBrainz's artists; prepare again after it
     python3 scripts/matchcheck/replay.py table OUT LABEL [--against OTHER] [-v]
 
 Each song is looked for on YouTube Music as a link from another service would ask for it: by its
@@ -210,13 +211,27 @@ def leads_in_one_script(one, other):
     return not ours or not theirs or bool(ours & theirs)
 
 
-def whole_credit(artist, credits):
+def one_name(credit, aliases):
+    """MusicBrainz.oneName: whether a credit with "/" or "&" before its guests is one artist's name, as MusicBrainz's one
+    artist of that name, kept in [aliases] as capture_aliases keeps it, also writes it with the sign: "AC/DC" is, "Ann/Bea"
+    read "Ann Bea" isn't. None where no answer was kept, as the replay serves the matcher none then."""
+    lead = without_guests(credit).strip()
+    if not set(narrow_name(lead)) & {"/", "&"}:
+        return False
+    names = aliases.get(lead)
+    if not isinstance(names, list):
+        return None
+    return any(set(narrow_name(name)) & {"/", "&"} and whole_name(name) == whole_name(lead) for name in names)
+
+
+def whole_credit(artist, credits, aliases=None):
     """ExactMatcher.wholeCredit: [artist] before its guests as one name, when one of [credits], of results that are the
-    song, is all of it before theirs, as a row credited "AC/DC" says it's one band (Issue #1474). Else None, and for no
-    artist. A guest's song credited to its lead alone, "Band" for "Band feat. Guest", is the lead's, not a part's."""
+    song, is all of it before theirs, as a row credited "AC/DC" says it's one band (Issue #1474), or when MusicBrainz knows
+    one artist by it, see one_name (Issue #1505). Else None, and for no artist. A guest's song credited to its lead alone,
+    "Band" for "Band feat. Guest", is the lead's, not a part's."""
     lead = without_guests(artist)
     whole = whole_name(lead)
-    one = any(whole_name(without_guests(credit)) == whole for credit in credits)
+    one = any(whole_name(without_guests(credit)) == whole for credit in credits) or one_name(artist, aliases or {}) is True
     return lead if whole and one else None
 
 
@@ -240,9 +255,9 @@ def as_long(row, song, tolerance):
     return not wanted or length is None or abs(length - wanted) <= tolerance
 
 
-def right_ids(song, results, videos):
+def right_ids(song, results, videos, aliases=None):
     """The videoIds of the song results and videos that are the song: named so, and as long as its recording, as a
-    1:35 TV edit is no 4:56 recording, whatever its name."""
+    1:35 TV edit is no 4:56 recording, whatever its name. [aliases] are MusicBrainz's answers capture_aliases kept."""
     native = {analyze.bare(n["title"]) for n in song["native"]} | {analyze.normalize(n["title"]) for n in song["native"]}
     wanted = analyze.artists(song["artist"]) | {a for n in song["native"] for a in analyze.artists(n["artist"])}
     wanted |= {alias for artist in wanted for alias in ARTIST_ALIASES.get(artist, set())}
@@ -274,7 +289,7 @@ def right_ids(song, results, videos):
     # matcher's first pass reads as the song's.
     evidence = [r["details"][0] for r in results if r["id"] and same_version(song["title"], r["name"], (r["details"][1:2] or [""])[0])
                 and not says_another(r) and as_long(r, song, SONG_LENGTH_MS)]
-    whole = whole_credit(song["artist"], evidence)
+    whole = whole_credit(song["artist"], evidence, aliases)
 
     def by_whole(row):
         # As ExactMatcher.byWholeCredit: a credit whose leads are in another script, "リード feat. Guest" for "Lead", may be
@@ -339,6 +354,9 @@ def prepare(out, require_answers=False, also_latin=False, *, apple_down=False, s
         songs = json.load(kept)
     if also_latin:
         songs += latin_queries(out, songs)
+    # MusicBrainz's word on which credits are one name, once capture-proofs kept it: prepare again after it.
+    aliases_path = os.path.join(out, "artist-aliases.json")
+    aliases = read_json(aliases_path) if os.path.exists(aliases_path) else {}
     replay = []
     for song in songs:
         query = song["query"]
@@ -362,7 +380,7 @@ def prepare(out, require_answers=False, also_latin=False, *, apple_down=False, s
             "deezer": [deezer_row(row) for row in song.get("deezer", [])], "deezerArtists": song.get("deezerArtists", []),
             # Where in out, so a copy of the folder, as another task's or the build box's, still finds them.
             "songs": songs_path and os.path.relpath(songs_path, out), "videos": videos_path and os.path.relpath(videos_path, out),
-            "right": right_ids(song, results, videos), "names": names,
+            "right": right_ids(song, results, videos, aliases), "names": names,
             **localized,
         })
     with open(os.path.join(out, "replay.json"), "w", encoding="utf-8") as kept:
