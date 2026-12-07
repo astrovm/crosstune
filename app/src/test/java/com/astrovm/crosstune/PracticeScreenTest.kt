@@ -301,7 +301,7 @@ class PracticeScreenTest {
         val saved = SavedLine("אני אוהב אותך מאוד מאוד כל הלילה", reading = reading, title = "T", artist = "A")
         assertEquals(listOf(reading), readingsOver(saved))
         val node = composeRule.onAllNodesWithText(saved.text, useUnmergedTree = true).fetchSemanticsNodes().single { ReadingsDrawn in it.config }
-        val words = mutableListOf<TextLayoutResult>().also { node.config[SemanticsActions.GetTextLayoutResult].action!!(it) }.single()
+        val words = mutableListOf<TextLayoutResult>().also { requireNotNull(node.config[SemanticsActions.GetTextLayoutResult].action)(it) }.single()
         val drawn = node.config[ReadingsDrawn]
         assertTrue("${words.lineCount} rows", words.lineCount > 1)
         // Broken only between its words, a part over each row.
