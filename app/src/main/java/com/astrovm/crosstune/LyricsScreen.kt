@@ -317,10 +317,8 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     // On a TV the remote starts on the bar, rather than walk every line to reach it, and Right from a line goes back there.
     val tv = state.phone == Phone.TV
     val remote = remember { RemoteOnBar(tv) }
-    // Put away with the remote on it, by Done, Back or a swipe, the timing card leaves the remote on Fix the timing, which opens
-    // and closes it, whether that opened it or the card opened by itself, rather than on the tool the remote was last on.
+    // Whether the remote is on the timing card.
     var onTiming by remember { mutableStateOf(false) }
-    LaunchedEffect(syncing) { if (!syncing && onTiming) remote.land(LyricsTool.SYNC) }
     val bar = remember { FocusRequester() }
     // What the song's info and its report open on a TV give the remote back to.
     val info = remote.requester(LyricsTool.INFO)
@@ -368,14 +366,23 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     // Going, they hand the remote to the words, to the line being sung by name. Moved Up or Down from where it was, it could
     // land on Dismiss, which the next Select would press (Issue #1483). Coming back, by a key or by themselves as the song is
     // paused, they take it back to the tool it was on, rather than leave it on a line it never chose.
+    val toTheWords = { if (!sungLine.requestFocus()) wordsList.requestFocus() }
     LaunchedEffect(toolsShown) {
         if (toolsShown) {
             remote.away?.let(remote::land)
             remote.away = null
         } else if (remote.onTool) {
             remote.away = remote.last
-            if (!sungLine.requestFocus()) wordsList.requestFocus()
+            toTheWords()
         }
+    }
+    // Put away with the remote on it, by Done, Back or a swipe, the timing card leaves the remote on Fix the timing, which opens
+    // and closes it, whether that opened it or the card opened by itself, rather than on the tool the remote was last on. Gone by
+    // itself as the tools go too, as when the words come to be timed by ear, it leaves it on the words, not on the fading bar, where
+    // Android would hand it to Dismiss. Fix the timing goes then too, so there's no tool to come back to: a key brings the bar's first.
+    LaunchedEffect(syncing) {
+        if (syncing || !onTiming) return@LaunchedEffect
+        if (toolsShown) remote.land(LyricsTool.SYNC) else toTheWords()
     }
     // The remote's key on the words, when the tools were away, only brings them back: the words took its focus as the tools
     // went, so it isn't aimed at a line. A tap is, so it does what a tap on that line does, and brings them back too.

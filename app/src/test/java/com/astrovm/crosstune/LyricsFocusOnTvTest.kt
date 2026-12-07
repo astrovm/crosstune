@@ -649,6 +649,37 @@ class LyricsFocusOnTvTest {
     }
 
     @Test
+    fun theTimingCardGoneByItselfAsTheToolsGoLeavesTheRemoteOnTheWordsNotOnDismiss() {
+        show(offTake = true)
+        toTheTimingCardsDone()
+        // Left there while the song plays: the card keeps the tools.
+        passes(6_000)
+        assertOnlyFocused(tool(R.string.lyrics_sync_done))
+        // The words come to be timed by ear, so they time themselves: the card goes, and the tools with it.
+        change { it.copy(lyricsTimedByEar = true) }
+        passes(1_000)
+        assertFalse(timingCard())
+        assertFalse("The bar is still there", described(R.string.lyrics_learn))
+        assertOnALine()
+        // The next key brings the tools back with the remote on them; Fix the timing is gone, so on the first.
+        press(Key.DirectionRight)
+        assertOnlyFocused(tool(R.string.lyrics_learn))
+    }
+
+    @Test
+    fun theNextSongsTimingCardOpeningByItselfLeavesTheRemoteOnFixTheTiming() {
+        show(following = playing(false), offTake = true)
+        toTheTimingCardsDone()
+        // The next song's words are timed for another take too: its own card opens in place of the last one's.
+        change { it.copy(lyricsFor = MusicMetadata("Day Song", "Band")) }
+        assertTrue("The next song's timing card didn't open", timingCard())
+        // The last one's went with its song. A card that opens by itself takes no remote, so the remote is where it is once
+        // Fix the timing opened it, on that tool, lit.
+        assertOnlyFocused(tool(R.string.lyrics_sync))
+        tool(R.string.lyrics_sync).assertIsSelected()
+    }
+
+    @Test
     fun theSongsCoverArrivingLeavesAMenuOpenWithTheRemoteInIt() {
         show(following = playing(false))
         focus(tool(R.string.visuals_options))
