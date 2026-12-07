@@ -207,7 +207,7 @@ internal object Readings {
         val other = uniDic
         val mixed = other?.let { mixed(known, uniDicPieces(it, line, text)) } ?: known
         val read = saidAsWritten(modernPieces(splitLeadingLongMarks(line, text, mixed)))
-        return goodAfterDemo(nanDa(clauseNan(repeatedKatakanaNanDa(particleBeforeMou(if (other == null) wholeOldKanaWord(line, read) ?: read else read)))))
+        return minutesBeforeNo(goodAfterDemo(nanDa(clauseNan(repeatedKatakanaNanDa(particleBeforeMou(if (other == null) wholeOldKanaWord(line, read) ?: read else read))))))
     }
 
     /**
@@ -1904,8 +1904,7 @@ internal object Readings {
      * which it runs into: 一歩 いっぽ, 一回 いっかい. And words read as lyrics sing them: 側 on its own
      * is そば, 君の側で, but after the side it is, こっち側, がわ.
      */
-    private fun together(read: List<Piece>): List<Piece> {
-        val pieces = minutesBeforeNo(read)
+    private fun together(pieces: List<Piece>): List<Piece> {
         val out = mutableListOf<Piece>()
         var skipUntil = 0
         for ((index, piece) in pieces.withIndex()) {
@@ -2213,8 +2212,9 @@ internal object Readings {
     private fun minutesBeforeNo(pieces: List<Piece>): List<Piece> = pieces.indices.flatMap { at ->
         val piece = pieces[at]
         val number = pieces.getOrNull(at - 1)?.let(::digitsOf)
-        val next = pieces.getOrNull(at + 1)
-        if (piece.surface == "分の" && piece.kana == "ぶんの" && number != null && next != null && next.subkind !in NUMBERS) {
+        val wordAfter = pieces.getOrNull(at + 1)?.let { it.subkind !in NUMBERS } == true
+        val readAsFraction = piece.surface == "分の" && piece.kana == "ぶんの"
+        if (readAsFraction && number != null && wordAfter) {
             listOf(Piece("分", "ふん", "名詞", "接尾", reader = Reader.RULES), Piece("の", "の", "助詞", "連体化", reader = Reader.RULES))
         } else listOf(piece)
     }
