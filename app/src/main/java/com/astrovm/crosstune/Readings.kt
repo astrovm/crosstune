@@ -201,13 +201,16 @@ internal object Readings {
     // Kanji in their old forms, as 燈 for 灯, read as the new ones the dictionary knows, and a digit
     // counting something, as 2 in 2人, as its kanji, 二人 ふたり, not a number on its own: they stay as written.
     private fun pieces(line: String): List<Piece> {
+        // Each place in a number grouped by threes, and each but its first, where a piece joins the one before.
         val grouped = groupedNumbers(line)
+        val inNumber = grouped.flatten().toSet()
+        val joining = grouped.flatMap { it.drop(1) }.toSet()
         val text = line.mapIndexed { at, c ->
-            NEW_FORMS[c] ?: KANJI_DIGITS[c]?.takeIf { counts(line, at) } ?: halfWidthInNumber(line, at, grouped.any { at in it }) ?: c
+            NEW_FORMS[c] ?: KANJI_DIGITS[c]?.takeIf { counts(line, at) } ?: halfWidthInNumber(line, at, at in inNumber) ?: c
         }.joinToString("")
         val known = okurigana(line, text, whichOne(ipadicPieces(line, text)))
         val other = uniDic
-        val mixed = groupedNumbersJoined(other?.let { mixed(known, uniDicPieces(it, line, text)) } ?: known, text, grouped)
+        val mixed = groupedNumbersJoined(other?.let { mixed(known, uniDicPieces(it, line, text)) } ?: known, text, joining)
         val read = saidAsWritten(modernPieces(splitLeadingLongMarks(line, text, mixed)))
         return goodAfterDemo(nanDa(clauseNan(repeatedKatakanaNanDa(particleBeforeMou(if (other == null) wholeOldKanaWord(line, read) ?: read else read)))))
     }
@@ -1309,33 +1312,34 @@ internal object Readings {
      * its commas are part of it, not marks between two numbers. Not 1,2 or 12,34, and not a list, 1，2，3.
      * The ideographic comma, 、, is a pause, never a group's mark, so １、２３４ is a count, one, then 234.
      */
-    private fun groupedNumbers(line: String): List<IntRange> {
-        val numbers = mutableListOf<IntRange>()
-        var at = 0
-        while (at < line.length) {
-            val start = at
-            while (at < line.length && (isPlainDigit(line[at]) || groupsDigits(line, at, start))) at++
-            val groups = line.substring(start, at).split(',', '，')
-            if (groups.size > 1 && groups.first().length <= 3 && groups.drop(1).all { it.length == 3 }) numbers += start until at
-            at = maxOf(at, start + 1)
+    private fun groupedNumbers(line: String): List<IntRange> = line.indices
+        .filter { line[it] in PLAIN_DIGITS && !inDigits(line, it - 1) }
+        .map { start -> start until (line.indices.drop(start).firstOrNull { !inDigits(line, it) } ?: line.length) }
+        .filter { number ->
+            val groups = line.substring(number).split(',', '，')
+            groups.size > 1 && groups.first().length <= 3 && groups.drop(1).all { it.length == 3 }
         }
-        return numbers
+
+    /** Whether the letter at [at] is a digit, or a comma between two, one that may group them. */
+    private fun inDigits(line: String, at: Int): Boolean {
+        val c = line.getOrNull(at) ?: return false
+        return c in PLAIN_DIGITS || c in ",，" && betweenDigits(line, at)
     }
 
-    /** Whether the letter at [at], in digits from [start] on, is a comma with a digit after it too: one that may group them. */
-    private fun groupsDigits(line: String, at: Int, start: Int) = at > start && line[at] in ",，" && line.getOrNull(at + 1)?.let(::isPlainDigit) == true
+    private fun betweenDigits(line: String, at: Int) = line.getOrNull(at - 1)?.let { it in PLAIN_DIGITS } == true &&
+        line.getOrNull(at + 1)?.let { it in PLAIN_DIGITS } == true
 
-    /** A digit as numbers are written, half or full width: not another script's, as Arabic or Devanagari ones. */
-    private fun isPlainDigit(c: Char) = c in '0'..'9' || c in '０'..'９'
+    /** Digits as numbers are written, half and full width: not another script's, as Arabic or Devanagari ones. */
+    private const val PLAIN_DIGITS = "0123456789０１２３４５６７８９"
 
     /**
-     * The pieces of each number [grouped] by threes as one, read as [text] writes it: the dictionaries take 1,234 for
-     * 1, a comma and 234, so 1,234円 was a word 234円. Each piece starts after a digit or a comma there, as the dictionaries
-     * cut at each change from digits to marks.
+     * The pieces of each number grouped by threes as one, read as [text] writes it: the dictionaries take 1,234 for
+     * 1, a comma and 234, so 1,234円 was a word 234円. A piece that starts at a place [joining], in a number after its
+     * first letter, goes with the piece before.
      */
-    private fun groupedNumbersJoined(pieces: List<Piece>, text: String, grouped: List<IntRange>) = pieces.fold(ArrayList<Piece>()) { out, piece ->
+    private fun groupedNumbersJoined(pieces: List<Piece>, text: String, joining: Set<Int>) = pieces.fold(ArrayList<Piece>()) { out, piece ->
         val start = piece.end - piece.surface.length
-        if (grouped.any { start - 1 in it && start in it }) {
+        if (start in joining) {
             val number = out.removeAt(out.lastIndex)
             val from = number.end - number.surface.length
             out += Piece(number.surface + piece.surface, text.substring(from, piece.end), number.kind, number.subkind, end = piece.end, reader = number.reader)
