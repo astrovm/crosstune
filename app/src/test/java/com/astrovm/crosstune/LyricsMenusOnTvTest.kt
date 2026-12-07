@@ -677,8 +677,8 @@ class LyricsMenusOnTvTest {
         val CARD_CORNER = 16.dp
     }
 
-    private fun onlyVisuals() {
-        show()
+    private fun onlyVisuals(playing: Boolean = false) {
+        show(playing = playing)
         open(R.string.visuals_options)
         focusRow(R.string.visuals_only)
         press(Key.DirectionCenter)
@@ -696,6 +696,34 @@ class LyricsMenusOnTvTest {
         onlyVisuals()
         assertOnTheWayBackToTheWords()
         press(Key.DirectionCenter)
+        assertOnlyFocused(R.string.visuals_options)
+    }
+
+    // While a song plays the bar's time runs out under the visuals too; Select still brings the words back whenever it comes.
+    @Test
+    fun selectOnOnlyVisualsWhileTheBarsTimeRunsGivesTheRemoteToTheVisualsButton() = selectOnOnlyVisualsAfter(3_000)
+
+    @Test
+    fun selectOnOnlyVisualsAfterTheBarsTimeRanOutGivesTheRemoteToTheVisualsButton() = selectOnOnlyVisualsAfter(6_000)
+
+    @Test
+    fun enterOnOnlyVisualsAfterTheBarsTimeRanOutGivesTheRemoteToTheVisualsButton() = selectOnOnlyVisualsAfter(6_000, Key.Enter)
+
+    @Test
+    fun backFromOnlyVisualsAfterTheBarsTimeRanOutGivesTheRemoteToTheVisualsButton() {
+        onlyVisuals(playing = true)
+        rule.mainClock.advanceTimeBy(6_000)
+        back()
+        rule.onNodeWithText("A made up line").assertExists()
+        assertOnlyFocused(R.string.visuals_options)
+    }
+
+    private fun selectOnOnlyVisualsAfter(waitMs: Long, select: Key = Key.DirectionCenter) {
+        onlyVisuals(playing = true)
+        rule.mainClock.advanceTimeBy(waitMs)
+        assertOnTheWayBackToTheWords()
+        press(select)
+        rule.onNodeWithText("A made up line").assertExists()
         assertOnlyFocused(R.string.visuals_options)
     }
 

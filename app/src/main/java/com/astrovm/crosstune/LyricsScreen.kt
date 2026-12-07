@@ -271,8 +271,14 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     // On a TV the remote starts on the bar, rather than walk every line to reach it, and Right from a line goes back there.
     val tv = state.phone == Phone.TV
     val remote = remember { RemoteOnBar(tv) }
+    // The song's info and the bar get out of the way of the words a few seconds after the screen opens, or after the last touch or remote key.
+    var touches by remember { mutableIntStateOf(0) }
+    var awake by remember { mutableStateOf(true) }
     val showWords = {
         visualsOnly = false
+        // The words come back with their tools, as after any key: the key that brought them never reached the words, and the
+        // tools' time may have run out under the visuals, which would leave the remote nowhere to land.
+        touches++
         remote.wordsBack()
     }
     // Putting the words in time: a line tapped is the one being sung. Only while something says where the song is.
@@ -297,9 +303,6 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
         tween(durationMillis = 700),
         label = "lyrics tint"
     )
-    // The song's info and the bar get out of the way of the words a few seconds after the screen opens, or after the last touch or remote key.
-    var touches by remember { mutableIntStateOf(0) }
-    var awake by remember { mutableStateOf(true) }
     // Counted from when they start to follow too, so playing doesn't hide them the moment it starts.
     LaunchedEffect(touches, state.following?.clock?.playing == true) {
         awake = true
