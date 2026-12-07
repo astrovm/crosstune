@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
@@ -214,6 +215,21 @@ class LyricsLineSheetTest {
     }
 
     @Test
+    fun aRunOfArabicThatWrapsStartsOnTheFirstRowAndReadsRightToLeftOnEach() {
+        val run = listOf("سماء", "بحر", "نهر", "جبل", "شجرة", "قمر", "نجم", "ريح", "مطر", "ثلج", "رمل", "صخر", "غيم", "ورق")
+        openMixed("夜の ${run.joinToString(" ")} 空")
+        val tops = run.map { compose.onNode(hasText(it) and hasAnyAncestor(study)).fetchSemanticsNode().boundsInRoot.top }
+        // It wraps, and the first word is on the first row, the last on the last.
+        assertTrue(tops.first() < tops.last())
+        assertEquals(tops, tops.sorted())
+        // On each row, its words read right to left in the line's order.
+        for (row in tops.distinct()) {
+            val on = run.filterIndexed { at, _ -> tops[at] == row }
+            assertEquals(on, on.sortedByDescending(::left))
+        }
+    }
+
+    @Test
     fun aNumberInAnArabicRunReadsLeftToRightInItsPlace() {
         openMixed("夜の المسافرون 12 تحت 空")
         assertEquals(listOf("の", "تحت", "12", "المسافرون", "空"), listOf("の", "تحت", "12", "المسافرون", "空").sortedBy(::left))
@@ -269,6 +285,27 @@ class LyricsLineSheetTest {
         compose.waitForIdle()
         assertEquals(listOf("の", "עולם", "שלום", "空"), listOf("の", "עולם", "שלום", "空").sortedBy(::left))
     }
+
+    @Test
+    fun onATvTheRemoteGoesThroughTheWordsAsTheyAreDrawn() {
+        outOfTouchMode {
+            openMixed("夜の المسافرون تحت 空")
+            state = state.copy(phone = Phone.TV)
+            compose.waitUntil(5_000) { words().fetchSemanticsNodes().size >= 4 }
+            val lefts = words().fetchSemanticsNodes().map { it.boundsInRoot.left }.sorted()
+            // From the first word, 夜 on the left, right moves to the next word drawn, one at a time, to the last.
+            words().onFirst().performSemanticsAction(SemanticsActions.RequestFocus)
+            val visited = mutableListOf(focusedLeft())
+            repeat(lefts.size - 1) {
+                compose.onNode(isFocused(), useUnmergedTree = true).performKeyInput { pressKey(Key.DirectionRight) }
+                compose.waitForIdle()
+                visited += focusedLeft()
+            }
+            assertEquals(lefts, visited)
+        }
+    }
+
+    private fun focusedLeft() = compose.onNode(isFocused(), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
 
     @Test
     fun anArabicWordInTheLineIsLookedUpWhereItIs() {
