@@ -9,12 +9,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowNetworkCapabilities
+import org.robolectric.shadows.ShadowNetworkInfo
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
@@ -48,6 +50,16 @@ class ConnectionTest {
         // No longer watched, Android isn't asked to say.
         watching.cancel()
         assertTrue(shadowOf(connectivity).networkCallbacks.isEmpty())
+    }
+
+    @Test
+    fun onAnUnmeteredNetworkWhileTheNetworkInUseCostsNoData() {
+        val shadow = shadowOf(connectivity)
+        fun using(info: android.net.NetworkInfo) = shadow.setActiveNetworkInfo(info)
+        using(ShadowNetworkInfo.newInstance(android.net.NetworkInfo.DetailedState.CONNECTED, ConnectivityManager.TYPE_WIFI, 0, true, android.net.NetworkInfo.State.CONNECTED))
+        assertTrue(app.onUnmeteredNetwork())
+        using(ShadowNetworkInfo.newInstance(android.net.NetworkInfo.DetailedState.CONNECTED, ConnectivityManager.TYPE_MOBILE, 0, true, android.net.NetworkInfo.State.CONNECTED))
+        assertFalse(app.onUnmeteredNetwork())
     }
 
     @Test
