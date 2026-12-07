@@ -736,7 +736,7 @@ internal fun Modifier.lastRow(): Modifier {
 }
 
 /** The room at the top of the main page, over the first thing on it. */
-internal val MainPageTop = 8.dp
+private val MainPageTop = 8.dp
 
 /** The room each side of a [Page], between its column and the window's edges on a phone. */
 private val PageGutter = 16.dp
@@ -761,7 +761,7 @@ internal fun Page(
 ) {
     var shown by remember { mutableIntStateOf(0) }
     val end = remember { PageEnd() }
-    PageFrame(title, titleLeading, navigationIcon, actions, bottomBar, snackbarHost, floatingActionButton, room) {
+    PageFrame(title, titleLeading, navigationIcon, actions, bottomBar, snackbarHost, floatingActionButton, room) { header ->
         // How much of the page is in sight at once.
         Spacer(Modifier.fillMaxHeight().onSizeChanged { shown = it.height })
         Column(
@@ -772,6 +772,7 @@ internal fun Page(
                 .verticalScroll(scrollState)
                 .padding(start = PageGutter, end = PageGutter)
         ) {
+            header?.invoke()
             CompositionLocalProvider(LocalPageEnd provides end) { content() }
             // Room under the last row, clear of the navigation bar where no bar at the bottom of the screen already is:
             // what's measured under it is what the bars at the bottom haven't taken of it.
@@ -795,7 +796,8 @@ internal fun LazyPage(
     listState: LazyListState,
     content: LazyListScope.() -> Unit
 ) {
-    PageFrame(title, null, navigationIcon, {}, {}, {}, {}, Modifier) {
+    // Its rows are found again by their place in the list, so the top bar stays pinned here.
+    PageFrame(title, null, navigationIcon, {}, {}, {}, {}, Modifier, scrolls = false) {
         LazyColumn(
             modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth(),
             state = listState,
@@ -816,36 +818,45 @@ private fun PageFrame(
     snackbarHost: @Composable () -> Unit,
     floatingActionButton: @Composable () -> Unit,
     room: Modifier,
-    body: @Composable () -> Unit
+    /** Whether the page scrolls its top bar, [body]'s to place, where pinned it would leave the page too little room. */
+    scrolls: Boolean = true,
+    body: @Composable (header: (@Composable () -> Unit)?) -> Unit
 ) {
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surface,
-        snackbarHost = snackbarHost,
-        topBar = {
-            if (title != null) {
-                Surface(color = MaterialTheme.colorScheme.surface) {
-                    // A large title can use another row without covering the page or losing its ending.
-                    LeadAndWords(
-                        lead = { Box { navigationIcon() } },
-                        modifier = Modifier.fillMaxWidth()
-                            .windowInsetsPadding(TopAppBarDefaults.windowInsets)
-                            .heightIn(min = 64.dp)
-                            .padding(horizontal = 4.dp, vertical = 8.dp)
-                    ) {
-                        LabelAndValue(label = {
-                            if (titleLeading != null) {
-                                LeadAndWords(lead = { Box { titleLeading() } }) {
-                                    LabelText(title, style = MaterialTheme.typography.titleLarge)
-                                }
-                            } else {
+    // How tall the whole frame is, and the top bar without what it keeps clear of at the window's top, wherever it is.
+    var frame by remember { mutableIntStateOf(0) }
+    var bar by remember { mutableIntStateOf(0) }
+    var width by remember { mutableIntStateOf(0) }
+    val inPage = scrolls && headerInPage(frame, TopAppBarDefaults.windowInsets.getTop(LocalDensity.current), bar)
+    val header: @Composable (Modifier) -> Unit = { modifier ->
+        if (title != null) {
+            Surface(modifier, color = MaterialTheme.colorScheme.surface) {
+                // A large title can use another row without covering the page or losing its ending.
+                LeadAndWords(
+                    lead = { Box { navigationIcon() } },
+                    modifier = Modifier.fillMaxWidth()
+                        .windowInsetsPadding(TopAppBarDefaults.windowInsets)
+                        .onSizeChanged { bar = it.height }
+                        .heightIn(min = 64.dp)
+                        .padding(horizontal = 4.dp, vertical = 8.dp)
+                ) {
+                    LabelAndValue(label = {
+                        if (titleLeading != null) {
+                            LeadAndWords(lead = { Box { titleLeading() } }) {
                                 LabelText(title, style = MaterialTheme.typography.titleLarge)
                             }
-                        }) { Row { actions() } }
-                    }
+                        } else {
+                            LabelText(title, style = MaterialTheme.typography.titleLarge)
+                        }
+                    }) { Row { actions() } }
                 }
             }
-        },
+        }
+    }
+    Scaffold(
+        modifier = Modifier.fillMaxSize().onSizeChanged { frame = it.height },
+        containerColor = MaterialTheme.colorScheme.surface,
+        snackbarHost = snackbarHost,
+        topBar = { if (!inPage) header(Modifier) },
         bottomBar = bottomBar,
         floatingActionButton = floatingActionButton,
         floatingActionButtonPosition = FabPosition.Center
@@ -854,15 +865,34 @@ private fun PageFrame(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(Sides(innerPadding, bottom = false))
+                .onSizeChanged { width = it.width }
                 .then(room)
                 .padding(Sides(innerPadding, bottom = true))
                 .consumeWindowInsets(innerPadding)
                 .imePadding(),
             contentAlignment = Alignment.TopCenter
         ) {
-            body()
+            // In the page, out over its gutters, as wide as pinned, and so as tall.
+            body(if (inPage) ({ header(Modifier.asWideAs { width }) }) else null)
         }
     }
+}
+
+/**
+ * Whether a page's top bar, [bar] tall, scrolls with the page rather than stay pinned: pinned under the [top] it keeps
+ * clear of, it would leave under a third of the [frame], as in a very short window at a large font. None of it depends
+ * on where the bar is, so it never goes back and forth. Pinned until the bar is measured.
+ */
+internal fun headerInPage(frame: Int, top: Int, bar: Int): Boolean = bar > 0 && (frame - top - bar) * 3 < frame
+
+/**
+ * [width] wide, out over the page's gutters, centered where the page's column is narrower: as wide as the window's
+ * room between its sides, as what's pinned is.
+ */
+internal fun Modifier.asWideAs(width: () -> Int): Modifier = layout { measurable, constraints ->
+    val wide = width()
+    val placeable = measurable.measure(constraints.copy(minWidth = wide, maxWidth = wide))
+    layout(constraints.maxWidth, placeable.height) { placeable.place((constraints.maxWidth - wide) / 2, 0) }
 }
 
 @Composable
@@ -953,7 +983,7 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
         scrolling = fixPlace.scrolling
     ) {
         // The empty hint below says what the app does, so there's no tagline above it.
-        Spacer(Modifier.height(MainPageTop))
+        Spacer(Modifier.height(MainPageTop).then(fixPlace.top))
         // Where pinned it would leave the page too little room, it's the first thing on the page instead.
         if (fixBarInPage) FixBar(toFix, actions.onOpenFixes, modifier = fixPlace.inPageBar)
         UpdateNotice(state, actions)

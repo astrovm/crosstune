@@ -52,7 +52,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -299,6 +301,9 @@ internal class FixBarPlace(private val scroll: ScrollState) {
     /** Whether the page had the bar as it was last composed. */
     private var pageHadIt = false
 
+    /** Where the bar starts in the page, under the room at its top, and the top bar where the page scrolls that too, as [top] says. */
+    private var start = 0
+
     /** Whether the page gets the bar (true) or loses it (false) in the layout to come, or neither (null). */
     private var change: Boolean? = null
 
@@ -313,10 +318,10 @@ internal class FixBarPlace(private val scroll: ScrollState) {
      * In the page, out over its gutters, as wide as the page between the window's sides, centered where the page's
      * column is narrower: as wide as pinned, and so as tall, or the two places wouldn't agree on where it goes.
      */
-    val inPageBar: Modifier = Modifier.layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints.copy(minWidth = roomWidth, maxWidth = roomWidth))
-        layout(constraints.maxWidth, placeable.height) { placeable.place((constraints.maxWidth - roomWidth) / 2, 0) }
-    }.then(bar)
+    val inPageBar: Modifier = Modifier.asWideAs { roomWidth }.then(bar)
+
+    /** On the room at the top of the page, which the bar comes in right under. */
+    val top: Modifier = Modifier.onPlaced { start = it.positionInParent().y.roundToInt() + it.size.height }
 
     val page: Modifier = Modifier.onSizeChanged {
         room = it.height
@@ -329,7 +334,7 @@ internal class FixBarPlace(private val scroll: ScrollState) {
      * it can scroll there, before anything's placed. Scrolled before, at the end, it would stop at the old end.
      */
     val scrolling: Modifier = Modifier.layout { measurable, constraints ->
-        val to = change?.let { gets -> scrollWithBar(scroll.value, MainPageTop.roundToPx(), height, gets) }
+        val to = change?.let { gets -> scrollWithBar(scroll.value, start, height, gets) }
         change = null
         val placeable = measurable.measure(constraints)
         if (to != null) scroll.dispatchRawDelta((to - scroll.value).toFloat())

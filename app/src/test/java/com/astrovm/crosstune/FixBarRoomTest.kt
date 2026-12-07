@@ -39,6 +39,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -359,9 +360,9 @@ class FixBarRoomTest {
     private fun focusedNode() = compose.onAllNodes(isFocused()).fetchSemanticsNodes().map { it.config.getOrElseNullable(SemanticsProperties.Text) { null } }
 
     @Test
-    @Config(qualifiers = "en-w200dp-h280dp", fontScale = 2f)
+    @Config(qualifiers = "en-w200dp-h300dp", fontScale = 2f)
     fun whereThePageHasNoRoomAtAllTheBarStaysWhereItCanBeTapped() {
-        // The top bar and what's playing take the whole window: a page with no room can't show the bar.
+        // The top bar, pinned as it leaves a third, and what's playing take the whole window: a page with no room can't show the bar.
         var opened = 0
         show(
             mutableStateOf(allBroken.copy(blockingApps = emptySet(), canFollowApps = true, reminder = Reminder())),
@@ -934,5 +935,120 @@ class FixBarRoomTest {
         there.value = false
         compose.waitForIdle()
         assertNull("Once it's gone", place.playingRoom(playing = true))
+    }
+
+    /** Nothing to fix and nothing playing, five songs in Recent. */
+    private val allFine = allBroken.copy(history = recent(5), playingNow = null, intercepted = emptySet(), canFollowApps = true, reminder = Reminder())
+
+    private fun settings() = compose.onNode(hasContentDescription(string(R.string.settings_button)))
+
+    /** Whether [node] scrolls with the page, rather than stay pinned. */
+    private fun inThePage(node: SemanticsNodeInteraction) =
+        generateSequence(node.fetchSemanticsNode().parent) { it.parent }.any { SemanticsProperties.VerticalScrollAxisRange in it.config }
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h180dp", fontScale = 2f)
+    fun onATvInAVeryShortWindowEachSongTheRemoteGoesToShowsWhole() {
+        // As on a TV at density 960: pinned, the top bar would take 148 of the 180 dp, and leave a song 32 of its 78 dp.
+        show(mutableStateOf(allFine.copy(phone = Phone.TV)), insets = false)
+        byRemote()
+        settings().requestFocus()
+        val songs = mutableListOf<String>()
+        while (songs.size < 5) {
+            compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
+            compose.waitForIdle()
+            val focused = compose.onNode(isFocused())
+            val words = focused.fetchSemanticsNode().config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString()
+            if (words.startsWith("Song ")) {
+                songs += words
+                assertWhole(focused, words)
+                assertTrue("$words at ${bounds(focused)}, off the screen", bounds(focused).bottom <= 180f)
+            }
+            assertTrue("The remote went down to $songs and no further", compose.mainClock.currentTime < 60_000)
+        }
+        assertEquals(List(5) { "Song $it, Band" }, songs)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w200dp-h280dp", fontScale = 2f)
+    fun onAPhoneInAVeryShortWindowTheTopBarScrollsAwayAndTheLastSongShowsWhole() {
+        // Pinned, the 198 dp top bar would leave the page 34 dp between the status bar and the navigation bar.
+        show(allFine)
+        assertTrue("The top bar at ${bounds(settings())}, under the status bar", bounds(settings()).top >= 24f)
+        scrollPage(100_000f)
+        assertWhole(song(4), "Song 4")
+        assertTrue("Song 4 ends at ${bounds(song(4)).bottom}, under the navigation bar from 256", bounds(song(4)).bottom <= 256f)
+        settings().assertIsNotDisplayed()
+        assertTrue(inThePage(settings()))
+    }
+
+    @Test
+    @Config(qualifiers = "en-w200dp-h310dp", fontScale = 2f)
+    fun inAShortWindowWhereThePageKeepsAThirdTheTopBarStaysPinned() {
+        show(allFine)
+        assertFalse(inThePage(settings()))
+        song(4).performScrollTo()
+        compose.waitForIdle()
+        assertWhole(song(4), "Song 4")
+        settings().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h914dp", fontScale = 1f)
+    fun atANormalSizeTheTopBarStaysPinnedOverThePage() {
+        show(allFine)
+        assertFalse(inThePage(settings()))
+        // As on main: under the 24 dp status bar, the 64 dp top bar.
+        assertEquals(88f, page().top, 0.5f)
+        assertEquals(36f, bounds(settings()).top, 0.5f)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h444dp", fontScale = 2f)
+    fun theTopBarGoesIntoThePageAsTheWindowGetsVeryShortAndBackAsItGrows() {
+        val tall = mutableStateOf<Dp?>(180.dp)
+        show(mutableStateOf(allFine.copy(phone = Phone.TV)), tall, insets = false)
+        assertTrue(inThePage(settings()))
+        tall.value = null
+        compose.waitForIdle()
+        assertFalse(inThePage(settings()))
+        tall.value = 180.dp
+        compose.waitForIdle()
+        assertTrue(inThePage(settings()))
+    }
+
+    @Test
+    fun theTopBarScrollsWithThePageOnlyWherePinnedItWouldLeaveItUnderAThird() {
+        assertFalse(headerInPage(frame = 180, top = 0, bar = 120))
+        assertTrue(headerInPage(frame = 180, top = 0, bar = 121))
+        // Under a 24 dp status bar, as on a phone: the 174 dp bar leaves 82 of 280, but 112 of 310.
+        assertTrue(headerInPage(frame = 280, top = 24, bar = 174))
+        assertFalse(headerInPage(frame = 310, top = 24, bar = 174))
+        assertFalse(headerInPage(frame = 336, top = 24, bar = 200))
+        assertTrue(headerInPage(frame = 336, top = 24, bar = 201))
+        // Not measured yet, as on the first frame.
+        assertFalse(headerInPage(frame = 0, top = 24, bar = 0))
+        assertTrue(headerInPage(frame = 0, top = 0, bar = 1))
+    }
+
+    @Test
+    @Config(qualifiers = "en-w200dp-h280dp", fontScale = 2f)
+    fun withTheTopBarInThePageTheBarComesInSightUnderIt() {
+        val fixed = allBroken.copy(history = recent(20), intercepted = emptySet(), canFollowApps = true, reminder = Reminder())
+        val state = mutableStateOf(allBroken.copy(history = recent(20)))
+        show(state)
+        assertTrue(inThePage(settings()))
+        assertFalse(pinned())
+        // Under the top bar, the page's 8 dp, then the bar's own 8 over the button: out of sight under it, to start with.
+        val top = fixBar().fetchSemanticsNode().positionInRoot.y - page().top
+        assertEquals(174f + 8f + 8f, top, 0.5f)
+        state.value = fixed
+        compose.waitForIdle()
+        // Just past where the bar comes in: it comes in at the top, in sight, as the page scrolls back to it.
+        scrollPage(top - 8f + 3f)
+        state.value = allBroken.copy(history = recent(20))
+        compose.waitForIdle()
+        assertWhole(fixBar(), "Things to fix")
+        assertEquals(page().top + 8f, bounds(fixBar()).top, 0.5f)
     }
 }

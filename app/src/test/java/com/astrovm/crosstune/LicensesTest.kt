@@ -331,6 +331,15 @@ class LicensesTest {
     }
 
     @Test
+    @Config(qualifiers = "w320dp-h180dp", fontScale = 2f)
+    fun inAVeryShortWindowTheTopBarStaysPinnedOverTheList() {
+        // Its rows are found again by their place in the list, so the top bar isn't one of them, even where others scroll it.
+        openLicenses()
+        val back = composeRule.onNode(hasContentDescription(string(R.string.back_button))).fetchSemanticsNode()
+        assertTrue(generateSequence(back.parent) { it.parent }.none { SemanticsProperties.VerticalScrollAxisRange in it.config })
+    }
+
+    @Test
     fun backGoesToTheSettingsList() {
         openLicenses()
         checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
