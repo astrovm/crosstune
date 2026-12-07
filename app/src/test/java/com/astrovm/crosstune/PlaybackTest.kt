@@ -155,9 +155,9 @@ class PlaybackTest {
     /** Each follower's own callbacks for [controller]'s session, as Android tells them through the app's one watch of it. */
     private fun followers(controller: MediaController) = SharedSessions.of(app).listening(controller)
 
-    private fun followed(song: MusicMetadata = this.song): MutableList<Following?> {
+    private fun followed(song: MusicMetadata = this.song, from: MediaSessionPlayback = playback): MutableList<Following?> {
         val seen = mutableListOf<Following?>()
-        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect { seen += it } }
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { from.follow(song).collect { seen += it } }
         shadowOf(Looper.getMainLooper()).idle()
         return seen
     }
@@ -2184,6 +2184,100 @@ class PlaybackTest {
         music.isAt(PlaybackState.STATE_BUFFERING, NOW + 100, 26, position = 123, afterMs = 100)
         assertFalse(seen.now().ad)
         assertEquals(123L, seen.now().clock.positionMs)
+    }
+
+    // Two ad ends on an emulator (Issue #1477), as each follow heard them: the song's start, then its length, then a screen
+    // that starts to follow again. Asked where it is, the phone answers by that start.
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aFollowStartedAgainAsALongAdEndsStartsWhereItsSongDid() =
+        assertEquals(668_185L, adEndFollowedAgain(93_158, 668_185, 668_188, 668_369, 264_591, 668_737).clock.startedAt())
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aFollowStartedAgainAsAShortAdEndsStartsWhereItsSongDid() =
+        assertEquals(370_296L, adEndFollowedAgain(10_054, 370_296, 370_308, 370_464, 30_080, 370_688).clock.startedAt())
+
+    // The same, if YouTube Music says its song starts again as no follow listens, as the Samsung heard after each ad end.
+    // Each first clock says where the emulator's follow had it, to the millisecond, when it read it.
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aFollowStartedAgainAsALongAdEndsStartsWhereTheAppSaysThoughNoFollowHeardIt() =
+        assertEquals(86L, adEndFollowedAgain(93_158, 668_185, 668_188, 668_369, 264_591, 668_737, unheard = 668_652).clock.positionAt(668_738))
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aFollowStartedAgainAsAShortAdEndsStartsWhereTheAppSaysThoughNoFollowHeardIt() =
+        assertEquals(179L, adEndFollowedAgain(10_054, 370_296, 370_308, 370_464, 30_080, 370_688, unheard = 370_510).clock.positionAt(370_689))
+
+    // An emulator's sound after each ad end came nearer its second start than its first, in 8 of 8 (Issue #1477), as the
+    // Samsung's did. A follow that hears both, the second 84 to 751 ms after the first, starts where the second says.
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aFollowThatHearsBothStartsAsAnAdEndsTakesTheSecond() =
+        assertEquals(668_652L, adEndHeardThrough(93_158, 668_185, 668_188, 668_369, 264_591, second = 668_652).clock.startedAt())
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aFollowThatHearsASecondStartSoonAfterTheFirstTakesIt() =
+        assertEquals(370_380L, adEndHeardThrough(10_054, 370_296, 370_300, 370_310, 30_080, second = 370_380).clock.startedAt())
+
+    @Test
+    fun aStateHeardLongAfterItWasSaidStartsWhereItSays() {
+        allow()
+        // Asked where it is, this phone answers with what the app said, its time and all, as Robolectric's does. Its
+        // clock reads 359879: said at 359407, 1 s in, the state is heard 472 ms later.
+        val music = youTubeMusic("Faded", "Alan Walker", 212_532, updated = 300_000, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"), playbackOn { 359_879 })
+        music.isAt(PlaybackState.STATE_PLAYING, 359_407, 26, position = 1_000)
+        assertEquals(359_407L - 1_000, seen.now().clock.startedAt())
+    }
+
+    /** Media sessions read as [playback] reads them, on a phone whose clock reads [now]. */
+    private fun playbackOn(now: () -> Long) = MediaSessionPlayback(app, now = now, waker = { woken += it; wakes }, startMs = 200, playsOnMs = 200,
+        modes = modes, queueOf = { queues[it.packageName] }, clockLog = PracticeClockLog(true), radioNotices = radioNotices)
+
+    /**
+     * Free YouTube Music's [ad] ending into its song on an emulator, all on its clock, with a follow that hears it all:
+     * the song's start at [start], heard at [heard]; its [length] at [lengthAt]; and its start again at [second].
+     */
+    private fun adEndHeardThrough(ad: Long, start: Long, heard: Long, lengthAt: Long, length: Long, second: Long): Following {
+        allow()
+        AnsweredByNow.phone = start - ad
+        val music = youTubeMusic("Faded", "Alan Walker", ad, updated = start - ad, item = 58)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"), playbackOn { AnsweredByNow.phone })
+        AnsweredByNow.phone = heard - 1
+        music.isAt(PlaybackState.STATE_PLAYING, start, 58, afterMs = ad)
+        AnsweredByNow.phone = lengthAt - 1
+        music.says("Faded", "Alan Walker", length, afterMs = lengthAt - heard)
+        assertEquals(start, seen.now().clock.startedAt())
+        AnsweredByNow.phone = second
+        music.isAt(PlaybackState.STATE_PLAYING, second, 58, afterMs = second - lengthAt)
+        return seen.now()
+    }
+
+    /**
+     * Free YouTube Music's [ad] ending into its song, which it says starts at [start], heard at [heard], with the
+     * song's [length] heard at [lengthAt], and on an emulator, all on its clock. Every follow ends as the length
+     * changes; one starts again, asked where the song is at [askedAt]. [unheard] is a start it says meanwhile that
+     * no follow hears.
+     */
+    private fun adEndFollowedAgain(ad: Long, start: Long, heard: Long, lengthAt: Long, length: Long, askedAt: Long, unheard: Long? = null): Following {
+        allow()
+        AnsweredByNow.phone = start - ad
+        val music = youTubeMusic("Faded", "Alan Walker", ad, updated = start - ad, item = 58)
+        val song = MusicMetadata("Faded", "Alan Walker")
+        followed(song)
+        AnsweredByNow.phone = heard - 1
+        music.isAt(PlaybackState.STATE_PLAYING, start, 58, afterMs = ad)
+        AnsweredByNow.phone = lengthAt - 1
+        music.says("Faded", "Alan Walker", length, afterMs = lengthAt - heard)
+        collecting.forEach { it.cancel() }
+        collecting.clear()
+        if (unheard != null) shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, unheard, 58, 0))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(askedAt - lengthAt))
+        AnsweredByNow.phone = askedAt
+        return followed(song).now()
     }
 
     @Test
