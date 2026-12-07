@@ -49,12 +49,21 @@ internal object Takes {
     fun namesOnlyLive(name: String): Boolean = SongNames.normalize(name) in LIVE_ALBUM_LABELS
 
     /**
-     * [album]'s tags say a live take, or how one was played and nothing else, as "(Live)" and "(Unplugged)" do: an album of
-     * either is the live take's. "(Session Remix)" is a remix, as "(Remix)" is, and "(MTV Unplugged)" says no take at all.
+     * [album]'s tags say a live take, as "(Live)" does, or start with how one was played, as "(Unplugged)", "(アンプラグド)" and
+     * a wide "(Ｕｎｐｌｕｇｇｅｄ)" do: an album of either is the live take's. Not when the tag ends in another take, as
+     * "(Unplugged Remix)" does, but a word of a place's or a session's name may name one elsewhere: "(Unplugged at the Mix
+     * Lounge)" and "(Unplugged Piano Session)" are the live take's. "(MTV Unplugged)" starts with no such word.
      */
-    fun saysLiveOnAlbum(album: String): Boolean = tagsOf(album).any { tag ->
-        isLiveTag(tag, includeUnclearLive = true) || isOtherTag(tag) && !saysAnotherVersionThanLive(tag) &&
-            SongNames.wordList(tag).dropWhile { it.all(Char::isDigit) }.firstOrNull() in LIVE_PRESENTATIONS
+    fun saysLiveOnAlbum(album: String): Boolean =
+        tagsOf(album).any { isLiveTag(it, includeUnclearLive = true) } || tagsOf(SongNames.narrow(album)).any(::unpluggedTag)
+
+    private fun unpluggedTag(tag: String): Boolean {
+        val words = SongNames.wordList(tag).dropWhile { it.all(Char::isDigit) }
+        val letters = SongNames.normalize(tag).trimStart(Char::isDigit)
+        val mark = UNPLUGGED_MARKS.firstOrNull(letters::startsWith) ?: return false
+        if (mark == UNPLUGGED && words.firstOrNull() != UNPLUGGED) return false
+        val rest = letters.removePrefix(mark)
+        return words.drop(1).lastOrNull() !in OTHER_LAST_WORDS && OTHER_MARKS.none { it in rest }
     }
 
     /** Live after a colon, in guillemets, or before "ver" or "version" in a link's own title. */
@@ -185,7 +194,8 @@ internal object Takes {
     ).map(SongNames::normalize).toSet()
     /** How or where the live take was played is not another arrangement. */
     private const val LIVE_PRESENTATION_WORDS = "ver unplugged mtv session sessions concert tour"
-    private val LIVE_PRESENTATIONS = LIVE_PRESENTATION_WORDS.split(' ').toSet()
+    private const val UNPLUGGED = "unplugged"
+    private val UNPLUGGED_MARKS = listOf(UNPLUGGED, "アンプラグド", "언플러그드").map(SongNames::normalize)
     private val OTHER_FIRST_WORDS = setOf(
         "karaoke", "instrumental", "inst", "acoustic", "unplugged", "demo", "cover", "piano", "guitar", "remix", "orgel", "musicbox",
         "ktv", "acapella", "acappella", "cappella", "short"

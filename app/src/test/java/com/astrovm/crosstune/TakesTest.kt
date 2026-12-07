@@ -116,13 +116,16 @@ class TakesTest {
             assertFalse(album, Takes.namesOnlyLive(album))
         }
         // Whether the album says how a live take was played, as "(Unplugged)" does.
+        // A word of a place's or a session's name after "Unplugged" is no take, and the word reads in any script or width.
         for (album in listOf("Album (Live)", "Album (Unplugged)", "Album (2019 Unplugged)", "Album [Unplugged]", "Album - Unplugged",
-            "Album - Live at Home", "Album (MTV Unplugged) (Live)")) {
+            "Album - Live at Home", "Album (MTV Unplugged) (Live)", "Album (Unplugged at the Bass Concert Hall)", "Album (Unplugged at the Mix Lounge)",
+            "Album (Unplugged Piano Session)", "Album (アンプラグド)", "Album (언플러그드)", "Album (Ｕｎｐｌｕｇｇｅｄ)", "Album (Unplugged) (Remix)")) {
             assertTrue(album, Takes.saysLiveOnAlbum(album))
         }
         // A tag that starts with how a live take was played but says another take too is that other take: "(Session Remix)".
         for (album in listOf("Album", "Album (Remix)", "Album (Karaoke)", "Album (Acoustic)", "Album (MTV Unplugged)", "Unplugged",
-            "Album (Session Remix)", "Album (Tour Remix)", "Album (Concert Cover)", "Album (MTV Remix)", "Album (Ver. Remix)", "Album (Unplugged Remix)")) {
+            "Album (Session Remix)", "Album (Tour Remix)", "Album (Concert Cover)", "Album (MTV Remix)", "Album (Ver. Remix)", "Album (Unplugged Remix)",
+            "Album (Unplugged Karaoke)", "Album (アンプラグド カラオケ)", "Album (Ｕｎｐｌｕｇｇｅｄ Ｒｅｍｉｘ)", "Album (Unpluggedness)")) {
             assertFalse(album, Takes.saysLiveOnAlbum(album))
         }
         assertFalse(Takes.saysAnotherVersionThanLive("偽の歌 (ライブ)"))

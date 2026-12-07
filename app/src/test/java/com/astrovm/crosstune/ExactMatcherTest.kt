@@ -1586,8 +1586,11 @@ class ExactMatcherTest {
         // them: the row's live tag is not the plain link's song.
         val song = MusicMetadata("Song", "Artist", lengthMs = 90_000)
         val picker = ExactMatcher(fake.client(), "US", pick = { _, _, _ -> 0 })
+        // A place's or a session's name after "Unplugged" may hold a word that names a take elsewhere, as "Bass" or "Mix" does,
+        // and "Unplugged" reads in any script or width, as main read "(アンプラグド)".
         val albums = listOf("Quiet Rooms (Unplugged)", "Quiet Rooms (2019 Unplugged)", "Quiet Rooms [Unplugged]", "Quiet Rooms - Unplugged",
-            "Quiet Rooms (Live)").map { it to true } + listOf("Quiet Rooms (MTV Unplugged)", "Quiet Rooms (Session Remix)", "Quiet Rooms (Tour Remix)",
+            "Quiet Rooms (Live)", "Quiet Rooms (Unplugged at the Bass Concert Hall)", "Quiet Rooms (Unplugged at the Mix Lounge)",
+            "Quiet Rooms (Unplugged Piano Session)", "Quiet Rooms (アンプラグド)", "Quiet Rooms (언플러그드)", "Quiet Rooms (Ｕｎｐｌｕｇｇｅｄ)").map { it to true } + listOf("Quiet Rooms (MTV Unplugged)", "Quiet Rooms (Session Remix)", "Quiet Rooms (Tour Remix)",
             "Quiet Rooms (Concert Cover)", "Quiet Rooms (MTV Remix)", "Quiet Rooms (Ver. Remix)", "Quiet Rooms (Unplugged Remix)").map { it to false }
         for ((album, picked) in albums) {
             for ((which, finder) in listOf("plain" to matcher("US"), "picker" to picker)) {
