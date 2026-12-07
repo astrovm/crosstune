@@ -657,19 +657,88 @@ class ScreenOverlaysTest {
     }
 
     @Test
-    fun inTheCoverTheScrimIsGoneOnceASheetLetGoOutIsOutOfSightThoughNothingDroppedIt() {
+    fun inTheCoverASheetPutAwayThatNothingDropsHidesItsScrimThenComesBackUpWithItAndIsPutAwayAgain() {
         screen(inside = true, touch = true) {
             ScreenSheet({ dismissed++ }) { Column(Modifier.verticalScroll(rememberScrollState())) { repeat(LINES) { Text("Line $it") } } }
         }
         fun scrim() = compose.onRoot().captureToImage().asAndroidBitmap().getPixel(2, 2) and 0xFF
         val open = scrim()
         val sheetTop = top("Line 0")
-        handle.performTouchInput { swipeDown(startY = centerY, endY = centerY + 600f, durationMillis = 200) }
-        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        flick()
+        var frames = 0
+        while (dismissed == 0 && frames < FRAMES) {
+            compose.mainClock.advanceTimeByFrame()
+            frames++
+        }
+        // Out of sight, its scrim fading with it.
         assertEquals(1, dismissed)
-        // It stays out, and so does its scrim: it is not open again for a frame or two, or for good.
         assertTrue("scrim $open then ${scrim()}", scrim() > open)
         assertTrue(top("Line 0") > sheetTop)
+        // Nothing dropped it, so it's back, with its scrim, rather than stuck out of sight with Back taken.
+        repeat(FRAMES) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals(sheetTop, top("Line 0"))
+        assertEquals(open, scrim())
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        assertEquals(2, dismissed)
+    }
+
+    /** A screen with buttons behind a sheet that open it on [tab], as the lyrics' song tabs and lines do, with one sheet whose state alone changes. */
+    private fun tabbedSheet(): MutableList<Int> {
+        val opened = mutableListOf<Int>()
+        var tab by mutableStateOf<Int?>(1)
+        screen(inside = true, touch = true) {
+            androidx.compose.foundation.layout.Row {
+                listOf(1, 2).forEach { Button(onClick = { opened += it; tab = it }) { Text("Tab $it") } }
+            }
+            tab?.let { shown ->
+                ScreenSheet({ dismissed++; tab = null }) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) { repeat(LINES) { Text("Words $shown, line $it") } }
+                }
+            }
+        }
+        return opened
+    }
+
+    /** Flicked down 150 px in 60 ms, from the handle, and so let go out. */
+    private fun flick() = handle.performTouchInput { swipeDown(startY = centerY, endY = centerY + 150f, durationMillis = 60) }
+
+    /** The sheet on [tab] is flicked away, and a tap [after] frames on lands on the button for [tapped]. */
+    private fun flickThenTap(tab: Int, after: Int, tapped: Int) {
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Words $tab, line 0").assertExists()
+        flick()
+        repeat(after) { compose.mainClock.advanceTimeByFrame() }
+        compose.onNodeWithText("Tab $tapped").performTouchInput { click() }
+        repeat(FRAMES) { compose.mainClock.advanceTimeByFrame() }
+    }
+
+    @Test
+    fun inTheCoverATapOnWhatOpensASheetWhileItGoesOutOpensItAgain() {
+        val opened = tabbedSheet()
+        val open = top("Words 1, line 0")
+        listOf(3, 14).forEachIndexed { i, after ->
+            flickThenTap(tab = 1, after = after, tapped = 1)
+            // The tap is the last word: the sheet is open, where it opens, not put away by the flick after it.
+            assertEquals(List(i + 1) { 1 }, opened)
+            assertEquals(i + 1, dismissed)
+            assertEquals("tapped at frame $after", open, top("Words 1, line 0"))
+        }
+    }
+
+    @Test
+    fun inTheCoverATapOnAnotherTabWhileASheetGoesOutOpensThatTab() {
+        val opened = tabbedSheet()
+        val open = top("Words 1, line 0")
+        flickThenTap(tab = 1, after = 3, tapped = 2)
+        assertEquals(listOf(2), opened)
+        assertEquals(open, top("Words 2, line 0"))
+        compose.onAllNodesWithText("Words 1, line 0").assertCountEquals(0)
+        flickThenTap(tab = 2, after = 14, tapped = 1)
+        assertEquals(listOf(2, 1), opened)
+        assertEquals(open, top("Words 1, line 0"))
+        compose.onAllNodesWithText("Words 2, line 0").assertCountEquals(0)
+        assertEquals(2, dismissed)
     }
 
     @Test
@@ -682,12 +751,51 @@ class ScreenOverlaysTest {
             }
         }
         compose.mainClock.autoAdvance = false
-        handle.performTouchInput { swipeDown(startY = centerY, endY = centerY + 600f, durationMillis = 200) }
-        // The sheet's spring takes a good many frames to settle where it is out of sight: a tap in them is what's behind's.
-        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        // Short and quick: a flick, not a pull past far, so the sheet is still in sight and going out when the tap comes.
+        flick()
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals(0, dismissed)
         compose.onNodeWithText("Behind").performTouchInput { click() }
         repeat(FRAMES) { compose.mainClock.advanceTimeByFrame() }
         assertEquals(1, behind)
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun inTheCoverBackWhileASheetGoesOutPutsItAwayThenAndOnlyOnce() {
+        screen(inside = true, touch = true) {
+            if (alert) ScreenSheet({ dismissed++; alert = false }) {
+                Column(Modifier.verticalScroll(rememberScrollState())) { repeat(LINES) { Text("Line $it") } }
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        flick()
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals(0, dismissed)
+        // The Back is the sheet's: it's put away now, not when it gets out of sight, and the screen under it stays.
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        assertEquals(1, dismissed)
+        repeat(FRAMES) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals(1, dismissed)
+        compose.onAllNodesWithText("Line 0").assertCountEquals(0)
+        assertTrue(!compose.activity.isFinishing)
+    }
+
+    @Test
+    fun inTheCoverASheetHeldAllTheWayDownThenBackThenLiftedIsPutAwayOnce() {
+        screen(inside = true, touch = true) {
+            ScreenSheet({ dismissed++ }) { Column(Modifier.verticalScroll(rememberScrollState())) { repeat(LINES) { Text("Line $it") } } }
+        }
+        handle.performTouchInput {
+            down(center)
+            repeat(STEPS) { moveBy(Offset(0f, 300f), delayMillis = 100) }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        // Nothing drops it here, so it's out of sight for a while after the Back: the lift then is no second put away.
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        handle.performTouchInput { up() }
+        repeat(FRAMES) { compose.mainClock.advanceTimeByFrame() }
         assertEquals(1, dismissed)
     }
 

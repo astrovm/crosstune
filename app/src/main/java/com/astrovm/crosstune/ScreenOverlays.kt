@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /*
@@ -108,6 +109,9 @@ internal class Overlays(private val putAway: (own: Boolean) -> Boolean) {
     val screen = FocusRequester()
     val shown = mutableStateListOf<Overlay>()
 
+    /** What each sheet that drags does with a touch that lands anywhere, seen after all under it has: one going out is put away at once. */
+    val touched = mutableListOf<() -> Unit>()
+
     /** Whether a dialog or sheet is shown now, rather than as of the last recomposition. */
     val any get() = shown.isNotEmpty()
 
@@ -122,6 +126,16 @@ internal class Overlays(private val putAway: (own: Boolean) -> Boolean) {
 /** Room for dialogs and sheets over a screen, kept where [putAway] can say where the remote goes as the last goes. */
 @Composable
 internal fun rememberOverlays(putAway: (own: Boolean) -> Boolean) = remember { Overlays(putAway) }
+
+/**
+ * Each touch that comes down on the screen, told to the sheets once all under it has seen it. A sheet going out is put
+ * away then, before the touch's tap ends on what's under it: a tap on what opens a sheet opens it, and isn't undone by a
+ * put away that comes once the sheet is out of sight.
+ */
+private suspend fun PointerInputScope.tellsTheSheets(overlays: Overlays) = awaitEachGesture {
+    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+    overlays.touched.toList().forEach { it() }
+}
 
 /** One dialog or sheet shown, and what to give the remote back to when it's put away. */
 internal class Overlay(val content: State<@Composable () -> Unit>, val opener: FocusRequester) {
@@ -140,7 +154,8 @@ internal fun inAnActivity(): Boolean = LocalContext.current is Activity
 internal fun WithOverlays(inside: Boolean, overlays: Overlays, touch: Boolean, content: @Composable () -> Unit) {
     if (!inside) return content()
     CompositionLocalProvider(LocalOverlays provides overlays, LocalSheetsDrag provides touch) {
-        Box {
+        // Seen above the screen and its sheets alike, so a tap that lands beside a sheet going out still reaches what it's on.
+        Box(if (touch) Modifier.pointerInput(overlays) { tellsTheSheets(overlays) } else Modifier) {
             Box(Modifier.focusRequester(overlays.screen).focusGroup()) { content() }
             overlays.shown.forEach { key(it) { OverlayFrame(it) } }
         }
@@ -227,7 +242,7 @@ internal fun ScreenSheet(onDismiss: () -> Unit, opener: FocusRequester? = null, 
         ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)), modifier = Modifier.statusBarsPadding(), content = content)
     } else {
         val drags = LocalSheetsDrag.current
-        InOverlay(overlays, opener) { InlineSheet(onDismiss, drags, content) }
+        InOverlay(overlays, opener) { InlineSheet(onDismiss, overlays, drags, content) }
     }
 }
 
@@ -287,21 +302,29 @@ private fun InlineAlert(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun InlineSheet(onDismiss: () -> Unit, drags: Boolean, content: @Composable ColumnScope.() -> Unit) {
+private fun InlineSheet(onDismiss: () -> Unit, overlays: Overlays, drags: Boolean, content: @Composable ColumnScope.() -> Unit) {
     val scope = rememberCoroutineScope()
     val pull = remember(scope) { SheetPull(scope) }
-    val putAway by rememberUpdatedState(onDismiss)
-    // A sheet already going out is put away: a Back or a tap on the scrim then is not a second put away.
-    val putAwayIfStaying = remember(pull) { { if (!pull.goingOut) putAway() } }
-    BackHandler(onBack = putAwayIfStaying)
+    val dismiss by rememberUpdatedState(onDismiss)
+    // Every way of putting it away goes through the pull, which puts it away once: a Back while it goes out puts it away
+    // then, and its getting out of sight after that is not a second put away.
+    val putAway = remember(pull) { { pull.putAway { dismiss() } } }
+    BackHandler(onBack = putAway)
+    if (drags) {
+        DisposableEffect(pull) {
+            val touched = { pull.touchedAnywhere { dismiss() } }
+            overlays.touched += touched
+            onDispose { overlays.touched -= touched }
+        }
+    }
     // Material's own scrim stays at full strength while its sheet is dragged, and fades once the drag's target is out of sight.
     val scrim by animateFloatAsState(if (pull.goingOut) 0f else 1f, label = "scrim")
     val (far, flick) = with(LocalDensity.current) { SHEET_FAR.toPx() to SHEET_FLICK.toPx() }
     // Read as it is when a finger lets go, so a change of density, which moves far and flick, is taken in what's already on the screen.
-    val letGo by rememberUpdatedState { velocity: Float -> pull.letGo(velocity, far, flick) { putAway() } }
+    val letGo by rememberUpdatedState { velocity: Float -> pull.letGo(velocity, far, flick) { dismiss() } }
     Box(contentAlignment = Alignment.BottomCenter, modifier = Modifier.fillMaxSize()) {
         // Once going out, a tap goes through to what's under, which the scrim would take with nothing in sight of it.
-        Scrim(putAwayIfStaying, taps = !pull.goingOut) { scrim }
+        Scrim(putAway, taps = !pull.goingOut) { scrim }
         Surface(
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -417,7 +440,11 @@ internal class SheetPull(private val scope: CoroutineScope) {
     private var moved = false
 
     /** A finger is on the sheet, which only a finger pulls: a scroll that isn't one leaves it where it is. */
-    private var touching = false
+    var touching = false
+        private set
+
+    /** Put away, and not yet dropped by what shows it. */
+    private var away = false
 
     /** The last touch was taken back by Android, so what comes of its end is not a let go. */
     private var taken = false
@@ -463,21 +490,44 @@ internal class SheetPull(private val scope: CoroutineScope) {
     }
 
     /**
+     * Put away: [gone] is told, once, however many ways it's put away. What shows it drops it then, in a frame or two. One still
+     * here after [KEPT_NANOS] was kept, or shown again at once, as a tap on what opens it can: it is a sheet to put away again,
+     * and if it went out, it comes back up, rather than staying out of sight with nothing in sight to put it away.
+     */
+    fun putAway(gone: () -> Unit) {
+        if (away) return
+        away = true
+        gone()
+        scope.launch {
+            val from = withFrameNanos { it }
+            var now = from
+            while (now - from < KEPT_NANOS) now = withFrameNanos { it }
+            away = false
+            if (goingOut) back()
+        }
+    }
+
+    /** A touch came down somewhere: beside a sheet going out, it is put away now, before that touch's tap ends on what's under it. */
+    fun touchedAnywhere(gone: () -> Unit) {
+        if (goingOut && !touching) putAway(gone)
+    }
+
+    /**
      * Let go at [velocity], down positive: past [far], or flicked down faster than [flick], it goes down and out of sight,
-     * then [gone], as soon as it is there; else back up. Once out it stays out of sight, as what shows it drops it.
+     * then is [putAway], as soon as it is there; else back up. Once out it stays out of sight, as what shows it drops it.
      */
     fun letGo(velocity: Float, far: Float, flick: Float, gone: () -> Unit) {
         val out = velocity >= flick || (velocity > -flick && down >= far)
         settling?.cancel()
         goingOut = out
         scope.launchKept({ settling = it }) {
-            var away = false
-            // Gone as soon as it's down to where it's out of sight, not once its spring has settled there, so nothing that
-            // can't be seen is left catching a tap. It stays there: what shows it drops it.
+            var arrived = false
+            // Put away as soon as it's drawn out of sight, as its offset is rounded to a pixel, not once its spring has settled
+            // there, which it only nears. It stays there: what shows it drops it.
             fun arrive() {
-                if (out && !away && down >= tall) {
-                    away = true
-                    gone()
+                if (out && !arrived && down.roundToInt() >= tall) {
+                    arrived = true
+                    putAway(gone)
                 }
             }
             val follow = { value: Float, _: Float ->
@@ -487,7 +537,7 @@ internal class SheetPull(private val scope: CoroutineScope) {
             animate(down, if (out) tall else 0f, velocity, block = follow)
             arrive()
             // The sheet may be taller by the time it's down there, as a long answer arriving makes it: on to its height now.
-            while (out && !away) {
+            while (out && !arrived) {
                 animate(down, tall, block = follow)
                 arrive()
             }
@@ -516,6 +566,9 @@ internal class SheetPull(private val scope: CoroutineScope) {
         }
     }
 }
+
+/** How long a sheet put away waits for what shows it to drop it before it's taken as kept: some frames, at any frame rate. */
+private const val KEPT_NANOS = 150_000_000L
 
 /** How far Material's sheet is dragged down before it goes once let go, and how fast a flick that puts it away is. */
 private val SHEET_FAR = 56.dp
