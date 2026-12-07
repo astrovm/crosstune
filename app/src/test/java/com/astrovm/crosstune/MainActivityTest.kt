@@ -156,7 +156,7 @@ class MainActivityTest {
         MainActivity.httpClientFactory = ::httpClient
         MainActivity.systemDispatcher = Dispatchers.Default
         MainActivity.lookupDispatcher = Dispatchers.IO
-        MainActivity.playbackFactory = ::MediaSessionPlayback
+        MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.lyricsBusyPauseMs = LYRICS_BUSY_PAUSE_MS
         MainActivity.musicBrainzGapMs = MusicBrainz.ASK_GAP_MS
         MainActivity.lookAheadLyrics = true
@@ -862,6 +862,26 @@ class MainActivityTest {
             }
         )
         waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("deezer.android.app", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.`package`)
+    }
+
+    @Test
+    fun aLinkOpenedInAnAppEndsWhatWasAskedOfApps() {
+        // The app loads the song opened in it: what Crosstune asked of apps before is no longer waited on.
+        val phone = FakePlayback().apply { access = true }
+        var afterOpening = 0
+        phone.onAsksForgotten = { if (shadowOf(app).peekNextStartedActivity() != null) afterOpening++ }
+        MainActivity.playbackFactory = { phone }
+        respondWithTrack("Opened Over", "Artist · Song")
+        launch(
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, "https://open.spotify.com/track/$TRACK_ID")
+                putExtra(Intent.EXTRA_SHORTCUT_ID, "open_in:DEEZER")
+            }
+        )
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals(1, afterOpening)
         assertEquals("deezer.android.app", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.`package`)
     }
 
@@ -2286,6 +2306,27 @@ class MainActivityTest {
     }
 
     @Test
+    fun aRecentAcDcAlbumKeptAsADcOneIsLookedUpAgain() {
+        // Kept at 21, when TIDAL's albums were last looked up again, the matcher then read "AC/DC" as an "AC" and a "DC", and
+        // gave the more played "DC" album of the same name, 9 (Issue #1474).
+        keepRecentRecord(PreparedLink("https://tidal.com/browse/album/9", exact = true, matchingEnabled = true), storedAt = HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION, artist = "AC/DC")
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/album" -> """{"data":[{"id":1,"title":"Record","artist":{"name":"DC"}},{"id":2,"title":"Record","artist":{"name":"AC/DC"}}]}"""
+                "/album/1" -> """{"id":1,"upc":"100"}"""
+                "/album/2" -> """{"id":2,"upc":"200"}"""
+                "/v1/albums" -> if (request.url.queryParameter("upc") == "100") """{"items":[{"id":7,"title":"Record","artists":[{"name":"DC"}]}]}"""
+                else """{"items":[{"id":9,"title":"Record","artists":[{"name":"DC"}],"popularity":90},{"id":8,"title":"Record","artists":[{"name":"AC/DC"}],"popularity":10}]}"""
+                else -> "{}"
+            }
+            FakeSpotify.html(request, body)
+        }
+        launch()
+        assertEquals("https://tidal.com/browse/album/8", openRecentRecord())
+        assertEquals("Deezer's albums searched", 1, recordSearches())
+    }
+
+    @Test
     fun aRecentAlbumFoundBeforeLinksCountedKeepsItsAnswerUntilALookupAnswers() {
         // Offline, the lookup can't answer, so what Recent kept opens, and stays to be looked up again.
         keepRecentRecord(standardRecord, storedAt = beforeLinksCounted)
@@ -2361,13 +2402,10 @@ class MainActivityTest {
         assertEquals(recordsDeezerSearch.url, model.destinationUrl())
     }
 
-    private val recordsDeezerSearch = PreparedLink("https://www.deezer.com/search/Record%20Band", exact = false, matchingEnabled = true)
-
-    /** A matcher's version from before albums' answers were kept by their link: old for an album, whatever the matcher's now. */
+    /** A matcher's version from before albums' answers were kept by the link they came from: older than an album's now. */
     private val beforeLinksCounted = HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION - 1
 
-    /** What an album is kept at now: the matcher's version, or albums' own where that's later. */
-    private val albumsVersion = maxOf(MATCH_VERSION, HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION)
+    private val recordsDeezerSearch = PreparedLink("https://www.deezer.com/search/Record%20Band", exact = false, matchingEnabled = true)
 
     private val standardRecord = PreparedLink("https://tidal.com/browse/album/7", exact = true, matchingEnabled = true)
 
@@ -2380,6 +2418,8 @@ class MainActivityTest {
         prefs().edit().putString("default_target", "TIDAL").putBoolean("play_right_away", true).commit()
         val link = checkNotNull(MusicLinks.linkFor("https://soundcloud.com/band/sets/record"))
         val kept = PreparedLink("https://tidal.com/browse/album/7", exact = true, matchingEnabled = true)
+        // An album's version now, on any service but TIDAL.
+        val albumsVersion = maxOf(MATCH_VERSION, HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION)
         HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Record", "Band", ItemType.PLAYLIST), mapOf("TIDAL" to kept)))
         val stored = org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null))
         stored.getJSONObject(0).getJSONObject("destinations").getJSONObject("TIDAL").put("matcher", albumsVersion)
@@ -2391,12 +2431,15 @@ class MainActivityTest {
         assertEquals(albumsVersion, recentRecordsVersion())
     }
 
-    /** Recent with Apple's deluxe Record, by Band, and [kept] for [target], written by the matcher's version [storedAt], or now's. */
-    private fun keepRecentRecord(kept: PreparedLink, storedAt: Int?, target: String = "TIDAL") {
+    /**
+     * Recent with Apple's deluxe Record, by [artist], and [kept] for [target], written by the matcher's version [storedAt],
+     * or now's.
+     */
+    private fun keepRecentRecord(kept: PreparedLink, storedAt: Int?, target: String = "TIDAL", artist: String = "Band") {
         prefs().edit().putString("default_target", target).putBoolean("play_right_away", true).commit()
         val link = checkNotNull(MusicLinks.linkFor("https://music.apple.com/us/album/record/1500000002"))
         // With its songs, as Recent keeps an album, so it isn't asked of Apple again.
-        val record = MusicMetadata("Record", "Band", ItemType.ALBUM, tracks = listOf(MusicMetadata("Song", "Band", album = "Record")))
+        val record = MusicMetadata("Record", artist, ItemType.ALBUM, tracks = listOf(MusicMetadata("Song", artist, album = "Record")))
         HistoryStore(prefs()).add(HistoryEntry(link, record, mapOf(target to kept)))
         storedAt?.let { version ->
             val stored = org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null))
@@ -3713,6 +3756,25 @@ class MainActivityTest {
         val started = checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }
         assertEquals(MusicService.YOUTUBE_TV, started.`package`)
         assertEquals("https://www.youtube.com/search?q=Fallback%20Artist", started.dataString)
+    }
+
+    @Test
+    fun aSongOpenedOutsideItsAppLeavesWhatWasAskedOfApps() {
+        // In a browser, or in nothing, the app asked before loads no other song: what it was asked is still waited on.
+        val phone = FakePlayback().apply { access = true }
+        MainActivity.playbackFactory = { phone }
+        shadowOf(app).checkActivities(true)
+        installActivity(ComponentName("com.example.browser", "com.example.browser.Browser"), browserFilter())
+        respondWithTrack("Fallback", "Artist · Song")
+        launch()
+        typeUrl(TRACK_ID)
+        click(string(R.string.resolve_button))
+        waitForText("Fallback")
+        // Closing the player forgets too, so only what the tap does counts.
+        val forgotten = phone.asksForgotten
+        click(string(R.string.open_in_youtube_music))
+        assertEquals("com.example.browser", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.`package`)
+        assertEquals(forgotten, phone.asksForgotten)
     }
 
     @Test

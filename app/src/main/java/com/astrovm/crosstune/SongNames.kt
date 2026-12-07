@@ -361,6 +361,35 @@ internal object SongNames {
             .map { name -> normalize(name.replace(leadingArticle, "")) }.filter { it.isNotEmpty() }.toSet()
     }
 
+    /**
+     * As [artists], but [whole], where [credit] holds it, is one name, separators and all: "AC / DC & Guest" is an
+     * "AC/DC" and a "Guest", not an "AC" and a "DC", once a service is known to credit "AC/DC" whole (Issue #1474). It's
+     * found as [wholeArtist] compares names, as the matcher found it whole, and only from one name's start to another's
+     * end: "MAC/DC" holds no "AC/DC". Where it holds none of it, or there's none, it's as [artists]. The credit is read
+     * [narrowName] first, as [artists] reads it, so "ＡＣ／ＤＣ ＆ Guest" holds an "AC/DC" too.
+     */
+    fun artists(credit: String, whole: String?): Set<String> {
+        val name = wholeArtist(whole.orEmpty())
+        if (name.isEmpty()) return artists(credit)
+        val narrow = narrowName(credit)
+        val cuts = artistSeparator.matchesIn(narrow).map { it.range }.toList()
+        // Where each name between the separators starts, and where it ends.
+        val starts = listOf(0) + cuts.map { it.last + 1 }
+        val ends = cuts.map { it.first } + narrow.length
+        val names = mutableListOf<String>()
+        var at = 0
+        while (at < starts.size) {
+            // The fewest names from here that together are all of it.
+            val last = (at until starts.size).firstOrNull { artistName(narrow.substring(starts[at], ends[it])) == name }
+            names += if (last == null) narrow.substring(starts[at], ends[at]).trim().split(conjunction) else listOf(narrow.substring(starts[at], ends[last]))
+            at = (last ?: at) + 1
+        }
+        return (names + narrow).map(::artistName).filter { it.isNotEmpty() }.toSet()
+    }
+
+    /** All of [credit] as one name, as [artists] reads the whole credit, whatever width, accents, case or spaces write it. */
+    fun wholeArtist(credit: String): String = artistName(narrowName(credit))
+
     /** Each name in a credit, split on the separators services use between them. */
     fun artistNames(credit: String): List<String> =
         credit.split(artistSeparator).map { it.trim() }.filter { it.isNotEmpty() }
