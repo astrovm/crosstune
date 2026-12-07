@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.core.graphics.Insets
@@ -52,7 +53,7 @@ internal class KeyboardRoom(private val rule: ComposeTestRule, private val view:
      * what's past its edges, as the page under its top bar or a dialog over the keyboard, and over the keyboard, [tall].
      */
     fun shows(field: SemanticsMatcher, tall: Dp, height: Dp): Boolean {
-        val bounds = rule.onNode(field).getUnclippedBoundsInRoot()
+        val bounds = shown(field)
         val scrollers = rule.onAllNodes(hasScrollAction() and hasAnyDescendant(field))
         val shownIn = List(scrollers.fetchSemanticsNodes().size) { scrollers[it].getUnclippedBoundsInRoot() }
         val top = shownIn.maxOfOrNull { it.top } ?: 0.dp
@@ -60,7 +61,16 @@ internal class KeyboardRoom(private val rule: ComposeTestRule, private val view:
         return bounds.top >= top - 0.5.dp && bounds.bottom <= foot + 0.5.dp && (bounds.height - height).value in -0.5f..0.5f
     }
 
+    /**
+     * Where what [field] matches shows, cut by what it's in, as what scrolls it: a part scrolled out of sight is left out,
+     * so a field out of sight is 0 dp tall.
+     */
+    private fun shown(field: SemanticsMatcher): DpRect {
+        val bounds = rule.onNode(field).fetchSemanticsNode().boundsInRoot
+        return with(rule.density) { DpRect(bounds.left.toDp(), bounds.top.toDp(), bounds.right.toDp(), bounds.bottom.toDp()) }
+    }
+
     /** [shows], with what's wrong said. */
     fun assertShows(what: String, field: SemanticsMatcher, tall: Dp, height: Dp) =
-        assertTrue("$what at ${rule.onNode(field).getUnclippedBoundsInRoot()}, $height tall before, not whole over the keyboard", shows(field, tall, height))
+        assertTrue("$what shown at ${shown(field)}, laid out at ${rule.onNode(field).getUnclippedBoundsInRoot()}, $height tall before, not whole over the keyboard", shows(field, tall, height))
 }

@@ -201,7 +201,7 @@ class TvKeyboardRoomTest {
         room.assertShows("what has the remote", first, KEYBOARD, room.heightOf(first))
     }
 
-    /** Where the room over the keyboard holds the whole dialog, its text keeps scrolling on its own, as with the keyboard down. */
+    /** Where the room over the keyboard holds the whole dialog, its field shows whole over the keyboard, with nothing to scroll. */
     @Test
     @Config(qualifiers = "w960dp-h800dp")
     fun aDialogsFieldShowsOverTheKeyboardWhereTheDialogFits() {
