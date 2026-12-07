@@ -327,4 +327,38 @@ class FormKeyboardTest {
         keyboard(280.dp)
         assertTrue("Add brought back over the keyboard, with nothing typed in", !button(R.string.add_button).over(280.dp))
     }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-xhdpi")
+    fun onATvTheFormOpenedWithTheKeyboardUpHasItsButtonsWholeOverIt() {
+        composeRule.setContent {
+            view = LocalView.current
+            CrosstuneTheme { SettingsScreen(UiState(phone = Phone.TV), ScreenActions(), onBack = {}, openSource = "sources") }
+        }
+        button(R.string.add_custom_destination_button).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        field(R.string.custom_name_label).requestFocus()
+        // Gboard on a TV at 1080p: 480 px, 240 dp.
+        keyboard(240.dp)
+        assertTrue("Add at ${button(R.string.add_button).getUnclippedBoundsInRoot()}, under the keyboard", button(R.string.add_button).over(240.dp))
+        // Again with the keyboard coming up a little each frame, as Gboard's does, from the field taking the remote.
+        keyboard(0.dp)
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        composeRule.waitForIdle()
+        composeRule.mainClock.autoAdvance = false
+        field(R.string.custom_template_label).requestFocus()
+        for (tall in 24..240 step 24) {
+            val px = with(composeRule.density) { tall.dp.roundToPx() }
+            composeRule.runOnUiThread {
+                ViewCompat.dispatchApplyWindowInsets(
+                    view,
+                    WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, px)).setVisible(WindowInsetsCompat.Type.ime(), true).build()
+                )
+            }
+            composeRule.mainClock.advanceTimeByFrame()
+        }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertTrue("Add at ${button(R.string.add_button).getUnclippedBoundsInRoot()}, under the keyboard as it came up", button(R.string.add_button).over(240.dp))
+    }
 }
