@@ -105,10 +105,12 @@ class LabeledTextFieldFollowsTest {
         typed = { first++ }
         show()
         field().performTextInput("a")
+        rule.waitForIdle()
         assertEquals(1, first)
         typed = { second++ }
         rule.waitForIdle()
         field().performTextInput("b")
+        rule.waitForIdle()
         assertEquals(1, first)
         assertEquals(1, second)
     }
@@ -210,7 +212,7 @@ class LabeledTextFieldFollowsTest {
     }
 
     @Test
-    fun aFieldLeftToItsDefaultsIsEnabledWithOneLineNoErrorAndNoHint() {
+    fun aFieldLeftToItsDefaultsIsEnabledWithNoErrorAndHoldsMoreThanOneLine() {
         rule.setContent {
             LabeledTextField("words ".repeat(60), {}, "Name", Modifier, KeyboardOptions.Default, RoundedCornerShape(4f))
         }
