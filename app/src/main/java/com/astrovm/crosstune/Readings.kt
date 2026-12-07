@@ -125,8 +125,10 @@ internal object Readings {
      * 31 to look up かわええ as かわいい, and read 頭がいてえ as 頭 が いてえ with UniDic.
      * 32 to read colloquial adjectives before a noun, after an adverb and before んだ, Kansai ええ as いい, まじうざい, 頭蓋 and 一口.
      * 33 to read full-width numbers as half-width ones and look up phrase-final いい after でも as the adjective.
+     * 34 to say a number before 時, 人, 年 and 日 as it's said there, 4時 よじ, 2日 ふつか and 5月1日 ついたち, a longer one in
+     * digits too, 14時 じゅうよじ, and not to take JMdict's 三日 out of 十三日.
      */
-    const val VERSION = 33
+    const val VERSION = 34
 
     /** The script [lines] are in: any kana is Japanese, as Japanese mixes kana with kanji, which Chinese never does. */
     fun scriptOf(lines: List<String>): Script? {
@@ -1914,6 +1916,7 @@ internal object Readings {
             // 分 after a number after 寸 or 割 is a tenth of it, ぶ: 四寸四分, 五割五分. Elsewhere, minutes.
             val tenth = piece.surface == "分" && last?.subkind in NUMBERS && out.getOrNull(out.lastIndex - 1)?.surface?.lastOrNull()?.let { it in TENTHS } == true
             val count = last?.takeUnless { tenth }?.let { counted(it, piece) }
+            val saidCount = last?.let { saidBefore(it, out.getOrNull(out.lastIndex - 1), piece) }
             val hundred = last?.takeIf { it.subkind in NUMBERS && piece.subkind in NUMBERS }?.let { hundreds(it.kana, piece.kana) }
             // A suffix after a mark or a space, or starting the line, is a suffix to nothing.
             val stray = piece.takeIf { it.subkind == "接尾" && it.surface.all(::isHan) && (last == null || last.surface.none(Char::isLetterOrDigit)) }?.let { alone(it.surface) }
@@ -2035,6 +2038,9 @@ internal object Readings {
                 inflected != null -> out[out.lastIndex] = inflected
                 word != null -> out[out.lastIndex] = Piece(last.surface + piece.surface, word, "名詞", "一般", reader = Reader.RULES)
                 last != null && count != null -> out[out.lastIndex] = Piece(last.surface + piece.surface, count, "名詞", "一般", reader = Reader.RULES)
+                // Said as written, so ようか is yooka, as the dictionaries say a word.
+                last != null && saidCount != null ->
+                    out[out.lastIndex] = Piece(last.surface + piece.surface, saidCount, "名詞", "一般", spoken = longVowels(saidCount), reader = Reader.RULES)
                 tenth -> out += piece.read("ぶ")
                 last != null && hundred != null -> {
                     out[out.lastIndex] = last.read(hundred.first)
@@ -2178,6 +2184,71 @@ internal object Readings {
         }
         return stem + "っ" + plosive(kana)
     }
+
+    /**
+     * How a [number] and the counter [piece] after it sound, where the counter changes the word the number ends on, as
+     * [SAID_BEFORE] has it: よん before 時, 人 and 年 is よ, 四時 よじ, 14人 じゅうよにん. Days, 日 read にち, have words of
+     * their own, [DAYS], 二日 ふつか and 20日 はつか, and any number ending in four is よっか, 24日 にじゅうよっか; one day is
+     * ついたち only after a month, 5月1日, where it's a date, as いちにち is one day long too. A number in digits, 14, is said
+     * in kana where it changes, 14時 じゅうよじ, and stays as written where it doesn't.
+     *
+     * Null where nothing changes, and after [before], the piece before the number, when that's a number too: 十 before 四時
+     * is the start of one word, 十四時, which JMdict reads whole, and 十 before 三日 makes no day of 三. A number after a
+     * decimal point, 1.4時, is said a digit at a time and doesn't change either.
+     */
+    private fun saidBefore(number: Piece, before: Piece?, piece: Piece): String? {
+        if (number.subkind !in NUMBERS || !piece.counts() || before?.subkind in NUMBERS) return null
+        if (before?.surface?.lastOrNull()?.let { it in ".．" } == true) return null
+        val said = saidNumber(number.kana) ?: number.kana
+        if (piece.surface.first() == '日') {
+            if (!piece.kana.startsWith("にち")) return null
+            val day = DAYS[said] ?: said.takeIf { it.endsWith("よん") }?.let { it.dropLast(2) + "よっか" }
+                ?: "ついたち".takeIf { said == "いち" && monthBefore(before) }
+            return day?.let { it + piece.kana.drop(2) }
+        }
+        val change = SAID_BEFORE[piece.surface.first()]?.entries?.firstOrNull { said.endsWith(it.key) } ?: return null
+        return said.dropLast(change.key.length) + change.value + piece.kana
+    }
+
+    /** Whether [piece], before a day, names its month: one counted, 五月 or 何月, or one that's this or every month, 今月 or 毎月. */
+    private fun monthBefore(piece: Piece?) = piece != null && (piece.kana.endsWith("がつ") || piece.surface in MONTHS)
+
+    private val MONTHS = setOf("毎月", "今月", "来月", "先月")
+
+    /**
+     * [digits], a number of two to four, as it's said: 14 じゅうよん, 2024 にせんにじゅうよん, 3800 さんぜんはっぴゃく. Null for
+     * anything else, a number starting with 0 or one of five places or more, which stays as written.
+     */
+    private fun saidNumber(digits: String): String? {
+        if (digits.length !in 2..4 || digits.any { it !in '0'..'9' } || digits.first() == '0') return null
+        return digits.mapIndexed { at, digit -> placeSaid(digit - '0', digits.length - 1 - at) }.joinToString("")
+    }
+
+    /** A [digit] at its [place], counted from the ones: 0 says nothing, 1 is the place alone, じゅう, and 3 before ひゃく is さんびゃく. */
+    private fun placeSaid(digit: Int, place: Int): String = when {
+        digit == 0 -> ""
+        place == 0 -> DIGIT_NAMES[digit]
+        digit == 1 -> PLACES[place]
+        else -> hundreds(DIGIT_NAMES[digit], PLACES[place])?.let { it.first + it.second } ?: (DIGIT_NAMES[digit] + PLACES[place])
+    }
+
+    private val DIGIT_NAMES = listOf("ぜろ", "いち", "に", "さん", "よん", "ご", "ろく", "なな", "はち", "きゅう")
+
+    /** Each place of a number of up to four, from the ones. */
+    private val PLACES = listOf("", "じゅう", "ひゃく", "せん")
+
+    /** How the word a number ends on is said before a counter, where it isn't as alone: 四時 よじ, 七時 しちじ, 九時 くじ, 四人 よにん, 四年 よねん. */
+    private val SAID_BEFORE = mapOf(
+        '時' to mapOf("よん" to "よ", "なな" to "しち", "きゅう" to "く"),
+        '人' to mapOf("よん" to "よ"),
+        '年' to mapOf("よん" to "よ")
+    )
+
+    /** Days, said with a word of their own after these numbers, as the day of a month and as so many days alike. */
+    private val DAYS = mapOf(
+        "に" to "ふつか", "さん" to "みっか", "ご" to "いつか", "ろく" to "むいか", "なな" to "なのか", "はち" to "ようか",
+        "きゅう" to "ここのか", "じゅう" to "とおか", "にじゅう" to "はつか"
+    )
 
     /** [ranInto] after ん: 分 is ぷん after any, the other counters in [AFTER_N] change only after さん and なん. */
     private fun afterN(number: String, counter: String, kana: String): String? {
