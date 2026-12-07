@@ -284,6 +284,46 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aConcertAlbumOneStoreTagsAndAnotherNamesUntaggedIsLiveOnBoth() = runBlocking {
+        // One store tags the concert's album, the other names it "MTV Unplugged": both are the concert (Issue #1609), so the
+        // concert's row opens whichever comes first, where reading only the tag opened the studio row or nothing.
+        val studio = youTubeMusicRow("Quiet Rooms", "Band • Quiet Rooms • 1:30", videoId = "studio00000")
+        val live = "https://music.youtube.com/watch?v=live0000000"
+        for (untagged in listOf("MTV Unplugged", "Unplugged", "MTV Unplugged in New York")) {
+            // The link and Apple name it untagged; YouTube Music tags its row's album.
+            val tagged = youTubeMusicRow("Quiet Rooms", "Band • Quiet Rooms (MTV Unplugged) • 1:30", videoId = "live0000000")
+            val link = MusicMetadata("Quiet Rooms", "Band", album = untagged)
+            for (rows in listOf(listOf(tagged, studio), listOf(studio, tagged))) {
+                namesAndTabs(songs = rows, apple = mapOf("US" to appleSong("Quiet Rooms", "Band", 90_000, album = untagged)))
+                assertEquals("$untagged ${rows.first() === studio}", live, matcher("US").find(MusicService.YOUTUBE_MUSIC, link))
+            }
+            // The link and Apple tag it; YouTube Music names its row's album untagged.
+            val concert = youTubeMusicRow("Quiet Rooms", "Band • $untagged • 1:30", videoId = "live0000000")
+            val tagging = MusicMetadata("Quiet Rooms", "Band", album = "Quiet Rooms (MTV Unplugged)")
+            for (rows in listOf(listOf(concert, studio), listOf(studio, concert))) {
+                namesAndTabs(songs = rows, apple = mapOf("US" to appleSong("Quiet Rooms", "Band", 90_000, album = "Quiet Rooms (MTV Unplugged)")))
+                assertEquals("tagged, $untagged ${rows.first() === studio}", live, matcher("US").find(MusicService.YOUTUBE_MUSIC, tagging))
+            }
+        }
+    }
+
+    @Test
+    fun aLiveLinkOpensTheConcertsRowNotItsKaraokeOrRemix() = runBlocking {
+        // An album of the concert's karaoke or remix is that take's, not the concert's (PR #1590's review), whichever row is first.
+        // The link's own album names neither row's, so it can't pick one by its album.
+        val link = MusicMetadata("Quiet Rooms", "Band", album = "Live at the Roundhouse")
+        val concert = youTubeMusicRow("Quiet Rooms", "Band • Quiet Rooms (MTV Unplugged) • 1:30", videoId = "live0000000")
+        for (other in listOf("Quiet Rooms (MTV Unplugged) [Remix]", "Quiet Rooms [MTV Unplugged] (Karaoke Version)", "Quiet Rooms (MTV Unplugged) (Instrumental)")) {
+            val take = youTubeMusicRow("Quiet Rooms", "Band • $other • 1:30", videoId = "other000000")
+            for (rows in listOf(listOf(take, concert), listOf(concert, take))) {
+                namesAndTabs(songs = rows)
+                assertEquals("$other ${rows.first() === take}", "https://music.youtube.com/watch?v=live0000000",
+                    matcher("US").find(MusicService.YOUTUBE_MUSIC, link))
+            }
+        }
+    }
+
+    @Test
     fun anotherScriptRowsMustFitTheSourceLengthInEitherOrder() = runBlocking {
         val song = MusicMetadata("Song", "アーティスト", lengthMs = 240_000)
         val short = youTubeMusicRow("別名", "アーティスト • Studio • 1:30", videoId = "short000000")
