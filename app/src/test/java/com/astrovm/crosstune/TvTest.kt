@@ -61,13 +61,13 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -97,6 +97,9 @@ class TvTest {
     private var controller: ActivityController<MainActivity>? = null
     private var phone = Phone.TV
 
+    /** Lookups a test holds, let go before the screen closes; see [HeldAnswers]. */
+    private var held: HeldAnswers? = null
+
     /** Put back after, so other tests still tell the phone as the app does. */
     private val realPhone = MainActivity.phoneFactory
 
@@ -116,6 +119,8 @@ class TvTest {
 
     @After
     fun tearDown() {
+        // What the screen asks or gives up as it closes is answered at once, so its work can end.
+        held?.letGo()
         controller?.destroyAndSettle()
         MainActivity.httpClientFactory = ::httpClient
         MainActivity.networkDispatcher = Dispatchers.IO
@@ -316,7 +321,7 @@ class TvTest {
     fun onATvTheSongsANameTurnsUpOpenOnTheFirstSoOkPicksIt() {
         // Each answer is held until the test lets it go, on its own thread: they come in after the picker opens, as
         // they do over a real network, with Dismiss all there is meanwhile.
-        val answers = holdAnswers()
+        val answers = HeldAnswers().also { held = it; MainActivity.networkDispatcher = it }
         fake.handler = { request ->
             when {
                 request.url.encodedPath.startsWith("/search") -> FakeSpotify.html(
@@ -336,7 +341,7 @@ class TvTest {
         field().performImeAction()
         composeRule.waitUntil(5_000) { shown(string(R.string.song_search_title)) }
         assertTrue(!shown("Machi No Dorufin (Live)"))
-        answers.runCurrent()
+        answers.answer()
         composeRule.waitUntil(5_000) { shown("Machi No Dorufin (Live)") }
         composeRule.waitForIdle()
         val first = composeRule.onNode(hasText("Machi No Dorufin") and hasClickAction() and hasAnyAncestor(isDialog()))
@@ -345,7 +350,7 @@ class TvTest {
         // The song picked is looked up after the picker's gone, and the field's busy till then.
         composeRule.waitUntil(5_000) { !shown("Machi No Dorufin (Live)") }
         field().assert(!isEnabled())
-        answers.runCurrent()
+        answers.answer()
         assertTrue(fake.requestedUrls.toString(), fake.requestedUrls.any { it.contains("/track/1") })
         // Back on the field once the song's looked up, as after a link typed.
         composeRule.waitUntil(5_000) { composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
@@ -361,7 +366,7 @@ class TvTest {
         press(Key.DirectionCenter)
         field().performTextInput("https://www.deezer.com/track/3")
         field().performImeAction()
-        answers.runCurrent()
+        answers.answer()
         val retry = composeRule.onNode(hasContentDescription(string(R.string.retry_button)))
         composeRule.waitUntil(5_000) { composeRule.onAllNodes(hasContentDescription(string(R.string.retry_button))).fetchSemanticsNodes().isNotEmpty() }
         down = false
@@ -370,18 +375,37 @@ class TvTest {
         retry.performClick()
         // Looked up again, it takes a moment, as over a real network, so the screen sees it busy.
         composeRule.waitUntil(5_000) { shown(string(R.string.loading_text)) }
-        answers.runCurrent()
+        answers.answer()
         composeRule.waitUntil(5_000) { shown("Kingo Hamada") }
         composeRule.waitForIdle()
         settings().assertIsFocused()
     }
 
     /**
-     * Lookups held, rather than answered at once, until the test runs them with [TestCoroutineScheduler.runCurrent], on
-     * the test's own thread: so the screen can be seen waiting, and nothing they do runs on a thread of its own.
+     * Lookups held, rather than answered at once, until the test answers them with [answer], on its own thread: so the
+     * screen can be seen waiting, and nothing they do runs on a thread of its own. Once let go with [letGo], what's
+     * asked is answered in place, as on [Dispatchers.Unconfined], so a lookup given up as the screen closes ends too.
      */
-    private fun holdAnswers(): TestCoroutineScheduler =
-        TestCoroutineScheduler().also { MainActivity.networkDispatcher = StandardTestDispatcher(it) }
+    private class HeldAnswers : CoroutineDispatcher() {
+        private val asked = ArrayDeque<Runnable>()
+        private var holding = true
+
+        override fun isDispatchNeeded(context: CoroutineContext) = holding
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            asked.addLast(block)
+        }
+
+        /** What's been asked, and what that asks in turn. */
+        fun answer() {
+            while (asked.isNotEmpty()) asked.removeFirst().run()
+        }
+
+        fun letGo() {
+            holding = false
+            answer()
+        }
+    }
 
     @Test
     fun onATvADialogOpensInTheScreenWithTheRemoteInItAndBackPutsItAwayWhereItWas() {
