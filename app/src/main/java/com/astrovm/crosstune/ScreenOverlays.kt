@@ -4,12 +4,7 @@ import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
-import androidx.compose.runtime.Stable
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -207,9 +202,9 @@ internal fun ScreenSheet(onDismiss: () -> Unit, opener: FocusRequester? = null, 
 
 /**
  * An [AlertDialog] drawn in the screen. Its [text] scrolls on its own, so its buttons stay in sight over a
- * long one. While the keyboard is up, the whole of it scrolls instead, and with something in the text
- * typed in, the text is brought into view: given the room left over the keyboard first, the buttons took
- * it all, and a field shrank to nothing (Issue #1530).
+ * long one. While the keyboard is up, the whole of it scrolls instead, which keeps a field typed in in
+ * sight as the room shrinks: given the room left over the keyboard first, the buttons took it all, and a
+ * field shrank to nothing (Issue #1530).
  */
 @Composable
 private fun InlineAlert(
@@ -224,13 +219,6 @@ private fun InlineAlert(
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val whole = rememberScrollState()
     val own = rememberScrollState()
-    val typedIn = remember { TypedIn() }
-    // A frame on, once the whole alert scrolls.
-    LaunchedEffect(typing, typedIn.focused) {
-        if (!typing || !typedIn.focused) return@LaunchedEffect
-        withFrameNanos {}
-        typedIn.show(whole)
-    }
     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
         Scrim(onDismiss)
         Surface(
@@ -239,7 +227,7 @@ private fun InlineAlert(
             tonalElevation = AlertDialogDefaults.TonalElevation,
             modifier = Modifier.padding(24.dp).widthIn(min = 280.dp, max = 560.dp)
         ) {
-            Column(modifier = Modifier.then(typedIn.room).then(if (typing) Modifier.verticalScroll(whole) else Modifier).padding(24.dp)) {
+            Column(modifier = Modifier.then(if (typing) Modifier.verticalScroll(whole) else Modifier).padding(24.dp)) {
                 icon?.let {
                     Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp)) {
                         CompositionLocalProvider(LocalContentColor provides AlertDialogDefaults.iconContentColor) { it() }
@@ -255,7 +243,7 @@ private fun InlineAlert(
                 // Last to give room, so the buttons stay in sight over a long list; the same nodes either way, so
                 // what has the remote keeps it as the keyboard comes and goes.
                 text?.let {
-                    Box(Modifier.then(if (typing) Modifier else Modifier.weight(1f, fill = false)).padding(bottom = 24.dp).then(typedIn.frame)) {
+                    Box(Modifier.then(if (typing) Modifier else Modifier.weight(1f, fill = false)).padding(bottom = 24.dp)) {
                         Column(Modifier.then(if (typing) Modifier else Modifier.verticalScroll(own))) {
                             CompositionLocalProvider(LocalContentColor provides AlertDialogDefaults.textContentColor) {
                                 ProvideTextStyle(MaterialTheme.typography.bodyMedium) { it() }
@@ -269,34 +257,6 @@ private fun InlineAlert(
                 }
             }
         }
-    }
-}
-
-/** An [InlineAlert]'s text, and the room it shows in, to bring the text into view while it's typed in. */
-@Stable
-private class TypedIn {
-    private var shownIn: LayoutCoordinates? = null
-    private var text: LayoutCoordinates? = null
-
-    /** Whether something in the text has the focus, as a field. */
-    var focused by mutableStateOf(false)
-        private set
-
-    /** On the alert, around what scrolls. */
-    val room = Modifier.onGloballyPositioned { shownIn = it }
-
-    /** On the text. */
-    val frame = Modifier.onGloballyPositioned { text = it }.onFocusChanged { focused = it.hasFocus }
-
-    /**
-     * Scrolls [whole] just enough that the text's foot shows, as a field and what's said under it, but not
-     * past its top, which stays in sight where the text is taller than the room: a dialog's field is at or
-     * near its text's top.
-     */
-    suspend fun show(whole: ScrollState) {
-        val room = shownIn ?: return
-        val shown = room.localBoundingBoxOf(text ?: return)
-        whole.scrollBy(minOf(shown.bottom - room.size.height, shown.top).coerceAtLeast(0f))
     }
 }
 

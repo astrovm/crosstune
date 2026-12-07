@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
@@ -114,6 +115,24 @@ class TvKeyboardRoomTest {
         composeRule.onNode(comment).assertIsFocused()
         room.assertShows("the comment, the keyboard gone", comment, 0.dp, height)
         room.assertShows("Send, the keyboard gone", send, 0.dp, sendHeight)
+    }
+
+    /** With the keyboard down, a text too long for the screen scrolls on its own, and the dialog's buttons stay in sight under it. */
+    @Test
+    fun withTheKeyboardDownALongTextScrollsOnItsOwnUnderTheButtons() {
+        show {
+            ScreenAlert(
+                onDismissRequest = {},
+                confirmButton = { TextButton(onClick = {}) { Text("OK") } },
+                title = { Text("Title") },
+                text = { Text(List(80) { "A line of what the dialog says." }.joinToString("\n")) }
+            )
+        }
+        val ok = hasText("OK") and hasClickAction()
+        room.assertShows("OK", ok, 0.dp, room.heightOf(ok))
+        // The title too: were the whole dialog to scroll, the remote on OK would take the title off the top.
+        val title = hasText("Title")
+        room.assertShows("the title", title, 0.dp, room.heightOf(title))
     }
 
     /** Where the room over the keyboard holds the whole dialog, its text keeps scrolling on its own, as with the keyboard down. */
