@@ -637,27 +637,39 @@ class ScreenOverlaysTest {
     }
 
     @Test
-    fun inTheCoverTheScrimStaysWhileASheetIsDraggedAndFadesOnceItIsLetGoOut() {
+    fun inTheCoverTheScrimStaysAsItIsWhileASheetIsDragged() {
         coverSheet()
         // The corner is the scrim's, beside the sheet: the more of it there is, the darker it is over the screen's own color.
         fun scrim() = compose.onRoot().captureToImage().asAndroidBitmap().getPixel(2, 2) and 0xFF
         val open = scrim()
+        val sheetTop = top("Line 0")
         handle.performTouchInput {
             down(center)
             repeat(STEPS) { moveBy(Offset(0f, 20f), delayMillis = 100) }
         }
         compose.waitForIdle()
         // Dragged, held, as Material's is: at full strength.
-        assertTrue(top("Line 0") > open)
+        assertTrue(top("Line 0") > sheetTop)
         assertEquals(open, scrim())
         handle.performTouchInput { cancel() }
         compose.waitForIdle()
         assertEquals(open, scrim())
-        // Let go out, it fades as the sheet leaves.
-        compose.mainClock.autoAdvance = false
+    }
+
+    @Test
+    fun inTheCoverTheScrimIsGoneOnceASheetLetGoOutIsOutOfSightThoughNothingDroppedIt() {
+        screen(inside = true, touch = true) {
+            ScreenSheet({ dismissed++ }) { Column(Modifier.verticalScroll(rememberScrollState())) { repeat(LINES) { Text("Line $it") } } }
+        }
+        fun scrim() = compose.onRoot().captureToImage().asAndroidBitmap().getPixel(2, 2) and 0xFF
+        val open = scrim()
+        val sheetTop = top("Line 0")
         handle.performTouchInput { swipeDown(startY = centerY, endY = centerY + 600f, durationMillis = 200) }
-        repeat(FADE_FRAMES) { compose.mainClock.advanceTimeByFrame() }
+        compose.waitForIdle()
+        assertEquals(1, dismissed)
+        // It stays out, and so does its scrim: it is not open again for a frame or two, or for good.
         assertTrue("scrim $open then ${scrim()}", scrim() > open)
+        assertTrue(top("Line 0") > sheetTop)
     }
 
     @Test
@@ -682,7 +694,6 @@ class ScreenOverlaysTest {
     private companion object {
         const val LINES = 60
         const val FRAMES = 150
-        const val FADE_FRAMES = 4
         const val STEPS = 10
         /** Material's own words for its handle. */
         const val DRAG_HANDLE = "Drag handle"
