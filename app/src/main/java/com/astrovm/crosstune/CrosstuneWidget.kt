@@ -3,10 +3,14 @@ package com.astrovm.crosstune
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import com.astrovm.crosstune.ui.theme.withAccent
 import com.astrovm.crosstune.ui.theme.wallpaperColors
@@ -66,6 +70,7 @@ import androidx.glance.text.TextStyle
 import com.astrovm.crosstune.ui.theme.DarkColorScheme
 import com.astrovm.crosstune.ui.theme.LightColorScheme
 import java.io.File
+import java.util.concurrent.CopyOnWriteArraySet
 
 /** One song in the widget, as Recent shows it, with its cover made small enough for a widget. */
 internal data class WidgetSong(val title: String, val subtitle: String, val url: String, val cover: Bitmap?)
@@ -123,13 +128,17 @@ class CrosstuneWidget : GlanceAppWidget() {
             )
 
         /** Every Crosstune widget, drawn again, e.g. with a song added to Recent or in another color. */
-        suspend fun updateAllWidgets(context: Context) {
-            // One drawing already reads it all again; one that isn't starts with it.
-            redraws.value = Any()
+        suspend fun updateAllWidgets(context: Context) = updating.withLock {
+            // Read here, not in the widgets' own drawing, which Glance ends 45 seconds in whatever it's doing, such as a
+            // cover's download. One that stopped drawing meanwhile starts again just below, and reads for itself.
+            drawings.forEach { it.update() }
             CrosstuneWidget().updateAll(context)
             RecognizeWidget().updateAll(context)
             LyricsWidget().updateAll(context)
         }
+
+        /** One update at a time, so a slow one, such as one downloading a cover, never draws over one that came after it. */
+        private val updating = Mutex()
 
         /** One client for every update's covers, rather than a new one, with its own pool, each time. */
         private val client by lazy { httpClient() }
@@ -152,8 +161,23 @@ class CrosstuneWidget : GlanceAppWidget() {
     }
 }
 
-/** Made new each time [CrosstuneWidget.updateAllWidgets] runs, so the widgets drawing read and draw it all again, see [provideRedrawn]. */
-private val redraws = MutableStateFlow(Any())
+/** The widgets drawing now, which each [CrosstuneWidget.updateAllWidgets] reads for. */
+private val drawings = CopyOnWriteArraySet<Drawing<*>>()
+
+/** A widget drawing on the home screen: how it reads what it shows, and what it read last, which it draws. */
+private class Drawing<T>(private val context: Context, private val read: suspend () -> T) {
+    val readings = MutableStateFlow<Reading<T>?>(null)
+
+    /** What it shows now, in the color picked in Crosstune. Off the main thread, which Glance draws widgets on. */
+    suspend fun reading(): Reading<T> = withContext(Dispatchers.IO) { Reading(CrosstuneWidget.widgetPalette(context), read()) }
+
+    suspend fun update() {
+        readings.value = reading()
+    }
+}
+
+/** What a widget draws after one reading. A new one each time, so it's drawn over from the start. */
+private class Reading<T>(val palette: Palette, val value: T)
 
 /**
  * [content], in the color picked in Crosstune, with what [read] gives, read again and drawn over from the start each time
@@ -161,12 +185,20 @@ private val redraws = MutableStateFlow(Any())
  * ask [GlanceAppWidget.provideGlance] again, so what it read at first would stay: a song added to Recent wouldn't show.
  */
 internal suspend fun <T> GlanceAppWidget.provideRedrawn(context: Context, read: suspend () -> T, content: @Composable (T) -> Unit): Nothing = coroutineScope {
-    // The first drawing waits for the first reading, so it never shows a Recent that's empty for a moment.
-    val readings = redraws.map { redraw -> Triple(redraw, CrosstuneWidget.widgetPalette(context), read()) }.stateIn(this)
-    provideContent {
-        val (redraw, palette, value) = readings.collectAsState().value
-        // Made over, so it reads its words again too, e.g. in a language picked since.
-        key(redraw) { CrosstuneWidget.WidgetTheme(palette) { content(value) } }
+    val drawing = Drawing(context, read)
+    // Counted before it reads, so an update meanwhile reads for it too. That reading came after the change, so it stays.
+    drawings += drawing
+    try {
+        // The first drawing waits for the first reading, so it never shows a Recent that's empty for a moment.
+        drawing.readings.compareAndSet(null, drawing.reading())
+        val readings = drawing.readings.filterNotNull().stateIn(this)
+        provideContent {
+            val reading = readings.collectAsState().value
+            // Made over, so it reads its words again too, e.g. in a language picked since.
+            key(reading) { CrosstuneWidget.WidgetTheme(reading.palette) { content(reading.value) } }
+        }
+    } finally {
+        drawings -= drawing
     }
 }
 

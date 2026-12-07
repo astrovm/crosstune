@@ -25,8 +25,14 @@ import androidx.glance.unit.ResourceColorProvider
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.LightColorScheme
 import com.astrovm.crosstune.ui.theme.Palette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -37,6 +43,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 class CrosstuneWidgetTest {
@@ -217,7 +227,7 @@ class CrosstuneWidgetTest {
 
     @Test
     @Config(sdk = [34])
-    fun aOneTapWidgetAlreadyDrawingKeepsItsButtonAtAnUpdate() = runBlocking {
+    fun aOneTapWidgetShowsItsButtonAndDrawsAgainAtAnUpdate() = runBlocking {
         for ((widget, label) in listOf(RecognizeWidget() to R.string.widget_recognize_label, LyricsWidget() to R.string.widget_lyrics_label)) {
             val drawing = DrawingWidget(this, widget, app, DpSize(80.dp, 90.dp))
             drawing.next().let { assertTrue(it.toString(), app.getString(label) in it) }
@@ -227,8 +237,95 @@ class CrosstuneWidgetTest {
         }
     }
 
+    @Test
+    @Config(sdk = [34])
+    fun aOneTapWidgetAlreadyDrawingWearsAColorPickedSince() = runBlocking {
+        val preferences = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        preferences.edit().putString(MainViewModel.KEY_PALETTE, "OCEAN").commit()
+        val drawing = DrawingWidget(this, LyricsWidget(), app, DpSize(80.dp, 90.dp))
+        // The button's round ground is the color's container.
+        drawing.nextDrawn().let { assertTrue(it.toString(), Palette.OCEAN.light.container.toArgb() in it && Palette.FOREST.light.container.toArgb() !in it) }
+        preferences.edit().putString(MainViewModel.KEY_PALETTE, "FOREST").commit()
+        CrosstuneWidget.updateAllWidgets(app)
+        drawing.nextDrawn().let { assertTrue(it.toString(), Palette.FOREST.light.container.toArgb() in it) }
+        drawing.stop()
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun whatAWidgetShowsIsReadOffTheThreadItDrawsOn() = runBlocking {
+        // On a phone that's the main thread: Recent's covers read there would hold up Crosstune itself.
+        val onItsThread = CopyOnWriteArrayList<Boolean>()
+        val drawing = DrawingWidget(this, Shows({ onItsThread += DrawingWidget.onItsThread; "Loaded" }) { "" }, app, CrosstuneWidget.LIST)
+        drawing.next()
+        CrosstuneWidget.updateAllWidgets(app)
+        drawing.next()
+        drawing.stop()
+        assertEquals(listOf(false, false), onItsThread)
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun anUpdateReadsBeforeItAsksGlanceToDraw() = runBlocking {
+        // Glance ends a drawing 45 seconds in, whatever it's doing, and an update asked of a widget drawing adds no time,
+        // so one read in the drawing, such as a cover's download, could be cut off and the song never show.
+        val slow = CountDownLatch(1)
+        val reads = AtomicInteger()
+        val finished = AtomicBoolean()
+        val drawing = DrawingWidget(this, Shows({
+            if (reads.incrementAndGet() == 2) {
+                slow.await()
+                finished.set(true)
+            }
+            "Loaded"
+        }) { "" }, app, CrosstuneWidget.LIST)
+        drawing.next()
+        val updating = launch(Dispatchers.Default) { CrosstuneWidget.updateAllWidgets(app) }
+        try {
+            withTimeout(20.seconds) { while (reads.get() < 2) delay(10) }
+            // Glance ends the drawing meanwhile; the update is still to come, and draws the widget again from the start.
+            drawing.stop()
+            assertFalse(updating.isCompleted)
+        } finally {
+            slow.countDown()
+        }
+        updating.join()
+        assertTrue(finished.get())
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun aSlowUpdateNeverDrawsOverOneAfterIt() = runBlocking {
+        // A song added, then its cover found: the first update may still be downloading what the second already has.
+        val slow = CountDownLatch(1)
+        val reads = AtomicInteger()
+        val drawing = DrawingWidget(this, Shows({
+            when (reads.incrementAndGet()) {
+                1 -> "Start"
+                2 -> "Slow".also { slow.await() }
+                else -> "Later"
+            }
+        }) { "" }, app, CrosstuneWidget.LIST)
+        drawing.next()
+        val first = launch(Dispatchers.Default) { CrosstuneWidget.updateAllWidgets(app) }
+        val second = try {
+            withTimeout(20.seconds) { while (reads.get() < 2) delay(10) }
+            launch(Dispatchers.Default) { CrosstuneWidget.updateAllWidgets(app) }.also {
+                // Time for the second to read, were it not to wait its turn.
+                withTimeoutOrNull(1.seconds) { while (reads.get() < 3) delay(10) }
+            }
+        } finally {
+            slow.countDown()
+        }
+        drawing.until { "Slow" in it }
+        drawing.next().let { assertTrue(it.toString(), "Later" in it) }
+        first.join()
+        second.join()
+        drawing.stop()
+    }
+
     /** Draws what it loads with [read], what [words] says as it's drawn, and the color it wears. */
-    private class Shows(val read: () -> String, val words: () -> String) : GlanceAppWidget() {
+    private class Shows(val read: suspend () -> String, val words: () -> String) : GlanceAppWidget() {
         override suspend fun provideGlance(context: Context, id: GlanceId) {
             provideRedrawn(context, { read() }) { loaded ->
                 Column {
