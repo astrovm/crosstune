@@ -3609,6 +3609,26 @@ class MainActivityTest {
     }
 
     @Test
+    fun aSongOpenedOutsideItsAppLeavesWhatWasAskedOfApps() {
+        // In a browser, or in nothing, the app asked before loads no other song: what it was asked is still waited on.
+        val phone = FakePlayback().apply { access = true }
+        var forgotten = 0
+        // Only what opening a link forgets counts: closing the player forgets too.
+        phone.onAsksForgotten = { if (Throwable().stackTrace.any { it.methodName == "songOpenedInApp" }) forgotten++ }
+        MainActivity.playbackFactory = { phone }
+        shadowOf(app).checkActivities(true)
+        installActivity(ComponentName("com.example.browser", "com.example.browser.Browser"), browserFilter())
+        respondWithTrack("Fallback", "Artist · Song")
+        launch()
+        typeUrl(TRACK_ID)
+        click(string(R.string.resolve_button))
+        waitForText("Fallback")
+        click(string(R.string.open_in_youtube_music))
+        assertEquals("com.example.browser", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.`package`)
+        assertEquals(0, forgotten)
+    }
+
+    @Test
     fun openFallsBackToBrowserWhenAppIsMissing() {
         shadowOf(app).checkActivities(true)
         installActivity(

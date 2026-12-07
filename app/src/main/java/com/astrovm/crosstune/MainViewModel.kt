@@ -916,8 +916,8 @@ internal class MainViewModel(
         uiState = uiState.copy(handlingIncomingLink = false, handingOff = false)
     }
 
-    /** A link opened in an app, which loads that song: an error as it does is no answer to what Crosstune asked of it before. */
-    fun linkOpened() {
+    /** A song opened in an app, which loads it: an error as it does is no answer to what Crosstune asked of an app before. */
+    fun songOpenedInApp() {
         playback?.forgetAsks()
     }
 
