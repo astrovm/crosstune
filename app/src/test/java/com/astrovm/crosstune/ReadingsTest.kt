@@ -3531,6 +3531,15 @@ class ReadingsTest {
     }
 
     @Test
+    fun aSmallKeOrKaOnItsOwnIsKa() {
+        // ヶ and ヵ write the counter 箇 short: 一ヶ月 is ikkagetsu. On their own, with no word to read them, they're ka.
+        assertEquals(listOf("ka", "ka", "ka", "ka"), listOf("ヶ", "ヵ", "ゖ", "ゕ").map { Readings.romaji(it) })
+        fun read() = listOf("ヶ", "ヵ").map { Readings.of(listOf(it), Script.JAPANESE).single().let { line -> line.romanized + "/" + line.typed } }
+        assertEquals(listOf("ka/ka", "ka/ka"), read())
+        assertEquals(listOf("ka/ka", "ka/ka"), TestUniDic.reading(::read))
+    }
+
+    @Test
     fun anOldWeDrawnOutByIIsSaidAsEIs() {
         // A reading put right over 植 leaves ゑい as written, and it's said as えい is: uee, typed uei.
         fun read() = listOf("植ゑい" to "ゑい", "植えい" to "えい").map { (text, kana) ->

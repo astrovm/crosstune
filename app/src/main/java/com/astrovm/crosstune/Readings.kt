@@ -3168,6 +3168,8 @@ internal object Readings {
             "ゐゑ" to listOf("i", "e"),
             "ぁぃぅぇぉ" to listOf("a", "i", "u", "e", "o"),
             "ゃゅょゎ" to listOf("ya", "yu", "yo", "wa"),
+            // ヵ and ヶ write the counter 箇 short, 一ヶ月 ikkagetsu: on their own, with no word to read them, ka.
+            "ゕゖ" to listOf("ka", "ka"),
             "ゔ" to listOf("vu"),
             // The w row voiced, which hiragana has no kana for: ヸ is ゐ with ゛, said vi as ヴィ is.
             "ヷヸヹヺ" to listOf("va", "vi", "ve", "vo")
