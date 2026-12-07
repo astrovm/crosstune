@@ -78,20 +78,25 @@ class BidiRowsTest {
 
     @Test
     fun aLineIsCutWhereItsLettersChangeLevel() {
-        val line = bidiLine(listOf(Ruby("夜", "よる"), Ruby("の "), Ruby("المسافرون "), Ruby("12 "), Ruby("تحت "), Ruby("空", "そら")), rightToLeftApp = false)
+        val line = bidiLine(listOf(Ruby("夜", "よる"), Ruby("の "), Ruby("المسافرون "), Ruby("12 "), Ruby("تحت "), Ruby("空", "そら"), Ruby("  ")), rightToLeftApp = false)
         assertEquals(0, line.base)
         assertEquals(
             listOf(
                 BidiPiece("夜", "よる", 0, 0, 0),
-                BidiPiece("の ", null, 1, 0, 1),
-                BidiPiece("المسافرون ", null, 3, 1, 2),
+                // The spaces ending a unit are a piece of their own.
+                BidiPiece("の", null, 1, 0, 1),
+                BidiPiece(" ", null, 2, 0, 1),
+                BidiPiece("المسافرون", null, 3, 1, 2),
+                BidiPiece(" ", null, 12, 1, 2),
                 // A number in the run reads left to right, and the space after it is in the run.
                 BidiPiece("12", null, 13, 2, 3),
                 BidiPiece(" ", null, 15, 1, 3),
                 // The space between the run and Japanese is the line's own.
                 BidiPiece("تحت", null, 16, 1, 4),
                 BidiPiece(" ", null, 19, 0, 4),
-                BidiPiece("空", "そら", 20, 0, 5)
+                BidiPiece("空", "そら", 20, 0, 5),
+                // A unit of spaces alone is one piece.
+                BidiPiece("  ", null, 21, 0, 6)
             ),
             line.pieces
         )
@@ -99,8 +104,8 @@ class BidiRowsTest {
 
     @Test
     fun aPieceWithAReadingIsNeverCut() {
-        val line = bidiLine(listOf(Ruby("夜 تحت", "よる")), rightToLeftApp = false)
-        assertEquals(listOf(BidiPiece("夜 تحت", "よる", 0, 0, 0)), line.pieces)
+        val line = bidiLine(listOf(Ruby("夜 تحت ", "よる")), rightToLeftApp = false)
+        assertEquals(listOf(BidiPiece("夜 تحت ", "よる", 0, 0, 0)), line.pieces)
     }
 
     @Test
@@ -177,6 +182,24 @@ class BidiRowsTest {
         assertEquals(Rect(0f, 0f, 80f, 20f), at("rows"))
         assertEquals(Rect(40f, 0f, 80f, 10f), at("aaaa"))
         assertEquals(Rect(0f, 10f, 80f, 20f), at("bbbbbbbb"))
+    }
+
+    @Test
+    fun aSpaceEndingARowIsAtTheLinesLevel() {
+        // Latin, then a run of Arabic that wraps after its second word: the space after it is the line's, at the row's end.
+        val line = bidiLine(listOf(Ruby("ab "), Ruby("تحت "), Ruby("الى "), Ruby("بحر")), rightToLeftApp = false)
+        rows(line, width = 110)
+        assertEquals(Rect(0f, 0f, 20f, 10f), at("ab"))
+        assertEquals(Rect(30f, 0f, 60f, 10f), at("الى"))
+        assertEquals(Rect(70f, 0f, 100f, 10f), at("تحت"))
+        assertEquals(Rect(0f, 10f, 30f, 20f), at("بحر"))
+    }
+
+    @Test
+    fun aSpaceHasNothingForScreenReaders() {
+        rows(BidiLine(listOf(BidiPiece("a", null, 0, 0, 0), BidiPiece(" ", null, 1, 0, 0)), 0))
+        compose.onNodeWithTag(" ").assertDoesNotExist()
+        compose.onNodeWithTag("a").assertExists()
     }
 
     @Test

@@ -194,6 +194,8 @@ class LyricsLineSheetTest {
         // As one Text of the line shows them: the Japanese left to right, and the Arabic run in it right to left, each word whole.
         assertEquals(listOf("の", "تحت", "المسافرون", "空"), listOf("の", "تحت", "المسافرون", "空").sortedBy(::left))
         assertTrue(left("夜") < left("の"))
+        // The space after a word is beside it, not in its piece, so the word's link starts where its piece does.
+        compose.onNode(hasText("المسافرون") and hasAnyAncestor(study)).assertExists()
     }
 
     @Test

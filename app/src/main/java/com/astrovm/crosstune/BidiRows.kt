@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
@@ -25,7 +26,8 @@ internal data class BidiLine(val pieces: List<BidiPiece>, val base: Int)
 
 /**
  * [units] of a line, cut where their letters change bidi level, as the Unicode bidi algorithm reads the whole line: a word in Arabic
- * or Hebrew is right to left, and a number in it left to right. A unit with a reading over it stays whole. The line reads the way its
+ * or Hebrew is right to left, and a number in it left to right. The spaces ending a unit are a piece of their own, so a row that ends
+ * with them can put them at the line's level, as a Text does. A unit with a reading over it stays whole. The line reads the way its
  * first letter that has a way does, as a Text of it would, or the app's way when none has.
  */
 internal fun bidiLine(units: List<Ruby>, rightToLeftApp: Boolean): BidiLine {
@@ -35,7 +37,8 @@ internal fun bidiLine(units: List<Ruby>, rightToLeftApp: Boolean): BidiLine {
     var start = 0
     units.forEachIndexed { unit, part ->
         val end = start + part.text.length
-        val cuts = if (part.reading != null) emptyList() else (start + 1 until end).filter { bidi.getLevelAt(it) != bidi.getLevelAt(it - 1) }
+        val spaces = start + part.text.trimEnd().length
+        val cuts = if (part.reading != null) emptyList() else (start + 1 until end).filter { it == spaces || bidi.getLevelAt(it) != bidi.getLevelAt(it - 1) }
         (listOf(start) + cuts).zip(cuts + end).forEach { (from, to) ->
             pieces += BidiPiece(line.substring(from, to), part.reading, from, bidi.getLevelAt(from), unit)
         }
@@ -124,14 +127,15 @@ internal fun visualOrder(row: List<Int>, line: BidiLine): List<Int> {
 /**
  * A [line]'s pieces, drawn by [piece], in rows as one Text of the line would lay them out: each row filled in the line's order, then
  * its pieces put in the order they read, so a run of Arabic or Hebrew words goes right to left in a line of Japanese. A line that
- * reads right to left has its rows on the right. Each piece sits on the row's bottom, and screen readers read them in the line's order.
+ * reads right to left has its rows on the right. Each piece sits on the row's bottom, and screen readers read them in the line's order;
+ * spaces have nothing to read.
  */
 @Composable
 internal fun BidiRows(line: BidiLine, modifier: Modifier, piece: @Composable (BidiPiece) -> Unit) {
     Layout(
         content = {
             line.pieces.forEachIndexed { index, one ->
-                Box(Modifier.semantics { traversalIndex = index.toFloat() }) { piece(one) }
+                Box(if (one.text.isBlank()) Modifier.clearAndSetSemantics {} else Modifier.semantics { traversalIndex = index.toFloat() }) { piece(one) }
             }
         },
         modifier = modifier.semantics { isTraversalGroup = true }
