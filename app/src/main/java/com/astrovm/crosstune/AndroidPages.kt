@@ -67,7 +67,7 @@ internal fun Context.tryStartActivityTwice(intent: Intent): Boolean =
 internal fun Context.startTwice(intent: Intent) {
     tryStartActivity(intent)
     val app = applicationContext
-    Handler(Looper.getMainLooper()).postDelayed({ runCatching { app.startActivity(intent) } }, SECOND_START_MS)
+    Handler(Looper.getMainLooper()).postDelayed({ app.tryStartActivity(intent) }, SECOND_START_MS)
 }
 
 internal const val SECOND_START_MS = 700L
