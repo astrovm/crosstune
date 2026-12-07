@@ -93,21 +93,23 @@ private val JOINED_AFTER = RIGHT_TO_LEFT + Character.DIRECTIONALITY_NONSPACING_M
 
 /**
  * The pieces each row holds, by their index: [units] of [widths] side by side, in the line's order, each onto the next row
- * whole when it doesn't fit [room] beside the ones before, and a piece at a time when it's wider than a row.
+ * whole when it doesn't fit [room] beside the ones before, and a piece at a time when it's wider than a row. Spaces, the pieces
+ * that are [blank], take no room at a row's end: they hang past it, as a Text's do, and never start a row.
  */
-internal fun bidiRows(units: List<Int>, widths: List<Int>, room: Int): List<List<Int>> {
+internal fun bidiRows(units: List<Int>, widths: List<Int>, blank: List<Boolean>, room: Int): List<List<Int>> {
     val rows = mutableListOf<MutableList<Int>>()
     var used = 0
+    fun inked(unit: List<Int>) = unit.filterNot { blank[it] }.sumOf { widths[it] }
     // A unit wider than a row flows a piece at a time instead, as a Text breaks a word too long for its line.
-    val whole = units.indices.groupBy { units[it] }.values.flatMap { unit -> if (unit.sumOf { widths[it] } > room) unit.map(::listOf) else listOf(unit) }
+    val whole = units.indices.groupBy { units[it] }.values.flatMap { unit -> if (inked(unit) > room) unit.map(::listOf) else listOf(unit) }
     whole.forEach { unit ->
-        val width = unit.sumOf { widths[it] }
-        if (rows.isEmpty() || used + width > room) {
+        val ink = inked(unit)
+        if (rows.isEmpty() || ink > 0 && used + ink > room) {
             rows += mutableListOf<Int>()
             used = 0
         }
         rows.last() += unit
-        used += width
+        used += unit.sumOf { widths[it] }
     }
     return rows
 }
@@ -148,7 +150,7 @@ internal fun BidiRows(line: BidiLine, modifier: Modifier, piece: @Composable (Bi
         modifier = modifier.semantics { isTraversalGroup = true }
     ) { measurables, constraints ->
         val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
-        val rows = bidiRows(line.pieces.map { it.unit }, placeables.map { it.width }, constraints.maxWidth)
+        val rows = bidiRows(line.pieces.map { it.unit }, placeables.map { it.width }, line.pieces.map { it.text.isBlank() }, constraints.maxWidth)
         val widths = rows.map { row -> row.sumOf { placeables[it].width } }
         val heights = rows.map { row -> row.map { placeables[it].height }.max() }
         val width = if (rows.size > 1 && constraints.hasBoundedWidth) constraints.maxWidth else constraints.constrainWidth(widths.maxOrNull() ?: 0)

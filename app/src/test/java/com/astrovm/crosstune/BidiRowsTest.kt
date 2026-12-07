@@ -132,17 +132,31 @@ class BidiRowsTest {
 
     @Test
     fun eachUnitGoesOntoTheNextRowWholeWhenItDoesNotFit() {
+        fun rows(units: List<Int>, widths: List<Int>, room: Int) = bidiRows(units, widths, units.map { false }, room)
         // The first unit is two pieces.
         val units = listOf(0, 0, 1, 2)
         val widths = listOf(30, 30, 40, 20)
-        assertEquals(listOf(listOf(0, 1, 2), listOf(3)), bidiRows(units, widths, 100))
-        assertEquals(listOf(listOf(0, 1), listOf(2, 3)), bidiRows(units, widths, 99))
+        assertEquals(listOf(listOf(0, 1, 2), listOf(3)), rows(units, widths, 100))
+        assertEquals(listOf(listOf(0, 1), listOf(2, 3)), rows(units, widths, 99))
         // Wider than a row: a piece at a time, each alone when it's wider too.
-        assertEquals(listOf(listOf(0), listOf(1), listOf(2), listOf(3)), bidiRows(units, widths, 10))
-        assertEquals(listOf(listOf(0, 1), listOf(2)), bidiRows(listOf(0, 0, 0), listOf(10, 90, 10), 100))
+        assertEquals(listOf(listOf(0), listOf(1), listOf(2), listOf(3)), rows(units, widths, 10))
+        assertEquals(listOf(listOf(0, 1), listOf(2)), rows(listOf(0, 0, 0), listOf(10, 90, 10), 100))
         // As wide as a row, a unit is still whole, on a row of its own.
-        assertEquals(listOf(listOf(0), listOf(1, 2)), bidiRows(listOf(0, 1, 1), listOf(10, 50, 50), 100))
-        assertEquals(emptyList<List<Int>>(), bidiRows(emptyList(), emptyList(), 100))
+        assertEquals(listOf(listOf(0), listOf(1, 2)), rows(listOf(0, 1, 1), listOf(10, 50, 50), 100))
+        assertEquals(emptyList<List<Int>>(), rows(emptyList(), emptyList(), 100))
+    }
+
+    @Test
+    fun spacesAtARowsEndTakeNoRoom() {
+        val spaced = listOf(false, true, false, true)
+        // A word as wide as the row, and its space after it on the same row, not alone on the next.
+        assertEquals(listOf(listOf(0, 1)), bidiRows(listOf(0, 0), listOf(95, 10), spaced.take(2), 100))
+        // The space between two words takes room; the one after the last doesn't.
+        assertEquals(listOf(listOf(0, 1, 2, 3)), bidiRows(listOf(0, 0, 1, 1), listOf(50, 10, 40, 10), spaced, 100))
+        assertEquals(listOf(listOf(0, 1), listOf(2, 3)), bidiRows(listOf(0, 0, 1, 1), listOf(50, 10, 41, 10), spaced, 100))
+        // A word wider than the row goes alone, but its space still never starts the next row.
+        assertEquals(listOf(listOf(0, 1)), bidiRows(listOf(0, 0), listOf(101, 10), spaced.take(2), 100))
+        assertEquals(listOf(listOf(0, 1), listOf(2, 3)), bidiRows(listOf(0, 0, 1, 1), listOf(101, 10, 1, 10), spaced, 100))
     }
 
     @Test
@@ -228,6 +242,21 @@ class BidiRowsTest {
         assertEquals(Rect(30f, 0f, 60f, 10f), at("الى"))
         assertEquals(Rect(70f, 0f, 100f, 10f), at("تحت"))
         assertEquals(Rect(0f, 10f, 30f, 20f), at("بحر"))
+    }
+
+    @Test
+    fun aWordAsWideAsItsRowKeepsItsSpaceOnItsRow() {
+        rows(bidiLine(listOf(Ruby("wwwwwwwwww "), Ruby("x")), rightToLeftApp = false))
+        // The word fills the first row, its space hangs past its end, and the next word starts the second row.
+        assertEquals(Rect(0f, 0f, 100f, 10f), at("wwwwwwwwww"))
+        assertEquals(Rect(0f, 10f, 10f, 20f), at("x"))
+        assertEquals(Rect(0f, 0f, 100f, 20f), at("rows"))
+    }
+
+    @Test
+    fun aLineEndingInASpaceAfterAWordAsWideAsItsRowIsOneRow() {
+        rows(bidiLine(listOf(Ruby("wwwwwwwwww ")), rightToLeftApp = false))
+        assertEquals(10f, at("rows").height)
     }
 
     @Test
