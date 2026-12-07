@@ -76,6 +76,10 @@ class RightIdsTest(unittest.TestCase):
             self.assertFalse(replay.is_sign(chr(code)), hex(code))
         self.assertEqual(set(), replay.album_takes("Live", "Live🄬"))
         self.assertEqual(set(), replay.album_takes("Live", "Live⒜"))
+        # Between the ranges sit signs the app reads as spaces too: "🅊" (SQUARED HV) to "🅏" and "🅪" (RAISED MC SIGN) to "🅬".
+        for code in [*range(0x1F14A, 0x1F150), *range(0x1F16A, 0x1F16D)]:
+            self.assertTrue(replay.is_sign(chr(code)), hex(code))
+        self.assertEqual(set(), replay.album_takes("Live", "Live🅊"))
 
     def test_without_edition_tag_cuts_as_the_app_cuts(self):
         # SongNames.withoutEditionTag's guests, written out or in brackets, its "(M/V)" and its edition tags.
