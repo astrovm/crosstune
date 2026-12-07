@@ -4003,12 +4003,21 @@ class ReadingsTest {
         for (withUniDic in listOf(false, true)) {
             fun check() {
                 // The 4 of 4時 is shown with no ruby, but said よん: a fix elsewhere in the line once read it as 4, 4ji.
-                val read = Readings.of(listOf("雨だが 4時44分まわった"), Script.JAPANESE)
-                assertEquals("$withUniDic", "ame daga yonji 44pun mawatta", read.single().romanized)
-                val fixed = Readings.corrected(read, listOf(ReadingFix(0, "雨", "あま", Reader.SUNG), ReadingFix(0, "分", "ふん", Reader.SUNG))).single()
-                assertEquals("$withUniDic", "あまだが よんじ44ふんまわった", fixed.reading)
-                assertEquals("$withUniDic", "ama daga yonji 44fun mawatta", fixed.romanized)
-                assertEquals("$withUniDic", "ama daga yonji 44fun mawatta", fixed.typed)
+                val read = Readings.of(listOf("夜でも 4時14分すぎ"), Script.JAPANESE)
+                assertEquals("$withUniDic", "yoru demo yonji 14punsugi", read.single().romanized)
+                val night = Readings.corrected(read, listOf(ReadingFix(0, "夜", "よ", Reader.SUNG))).single()
+                assertEquals("$withUniDic", "よでも よんじ14ぷんすぎ", night.reading)
+                assertEquals("$withUniDic", "yo demo yonji 14punsugi", night.romanized)
+                assertEquals("$withUniDic", "yo demo yonji 14punsugi", night.typed)
+                val minutes = Readings.corrected(read, listOf(ReadingFix(0, "分", "ふん", Reader.SUNG))).single()
+                assertEquals("$withUniDic", "よるでも よんじ14ふんすぎ", minutes.reading)
+                assertEquals("$withUniDic", "yoru demo yonji 14funsugi", minutes.romanized)
+                assertEquals("$withUniDic", "yoru demo yonji 14funsugi", minutes.typed)
+                // Old kana in a word with no kanji keep the sound the line gave them too: まゐる is said まいる, not maゐru.
+                val old = Readings.corrected(Readings.of(listOf("夜にまゐる"), Script.JAPANESE), listOf(ReadingFix(0, "夜", "よ", Reader.SUNG))).single()
+                assertEquals("$withUniDic", "よにまいる", old.reading)
+                assertEquals("$withUniDic", "yo ni mairu", old.romanized)
+                assertEquals("$withUniDic", "yo ni mairu", old.typed)
             }
             if (withUniDic) TestUniDic.reading(::check) else check()
         }
@@ -4291,7 +4300,7 @@ class ReadingsTest {
                 "１分" to "いっぷん", "３分" to "さんぷん", "５分" to "ごふん", "１０分" to "10ぷん", "３０分" to "30ぷん",
                 // By the number's last word: いち, さん, よん, ろく, はち and じゅう run into it, に, ご, なな and きゅう don't.
                 "11分" to "11ぷん", "12分" to "12ふん", "13分" to "13ぷん", "14分" to "14ぷん", "15分" to "15ふん",
-                "16分" to "16ぷん", "17分" to "17ふん", "18分" to "18ぷん", "19分" to "19ふん", "44分" to "44ぷん",
+                "16分" to "16ぷん", "17分" to "17ふん", "18分" to "18ぷん", "19分" to "19ふん", "24分" to "24ぷん",
                 "90分" to "90ぷん", "９０分" to "90ぷん",
                 // ひゃく, せん, まん and おく run into it too; ちょう, past what a song counts, and ぜろ don't.
                 "100分" to "100ぷん", "300分" to "300ぷん", "1000分" to "1000ぷん", "20000分" to "20000ぷん",
@@ -4307,7 +4316,7 @@ class ReadingsTest {
             assertEquals("$withUniDic", read("数分後").reading, read("数分後").reading.replace("ぷん", "ふん"))
             assertEquals("$withUniDic", "gofun", read("5分").romanized)
             assertEquals("$withUniDic", "15fun", read("15分").romanized)
-            assertEquals("$withUniDic", "yonji 44pun", read("4時44分").romanized)
+            assertEquals("$withUniDic", "sanji 24pun", read("3時24分").romanized)
         }
         fun word() = Readings.words("３０分", Script.JAPANESE).single()
         assertEquals("30ぷん", word().reading)
