@@ -2948,21 +2948,26 @@ private fun LineAction(@StringRes label: Int, @DrawableRes icon: Int, selected: 
 private fun TappableLine(text: String, words: List<Word>, picked: Word?, onPick: (Word) -> Unit) {
     val highlight = MaterialTheme.colorScheme.primaryContainer
     val onHighlight = MaterialTheme.colorScheme.onPrimaryContainer
+    val focused = remoteOnAWord()
     val line = buildAnnotatedString {
         append(text)
         var from = 0
         words.forEach { word ->
             val at = text.indexOf(word.text, from).takeIf { it >= 0 } ?: return@forEach
-            addLink(wordLink(word, word == picked, SpanStyle(background = highlight, color = onHighlight), onPick), at, at + word.text.length)
+            addLink(wordLink(word, word == picked, SpanStyle(background = highlight, color = onHighlight), focused, onPick), at, at + word.text.length)
             from = at + word.text.length
         }
     }
     Text(line, style = MaterialTheme.typography.headlineSmall.writing(line.text), fontWeight = FontWeight.Bold, modifier = Modifier.testTag(STUDY_LINE_TAG))
 }
 
-/** [word] as a link to its meaning: underlined, or standing out in [highlight] once [picked]. */
-private fun wordLink(word: Word, picked: Boolean, highlight: SpanStyle, onPick: (Word) -> Unit) =
-    LinkAnnotation.Clickable(word.text, TextLinkStyles(if (picked) highlight else SpanStyle(textDecoration = TextDecoration.Underline))) { onPick(word) }
+/** [word] as a link to its meaning: underlined, or standing out in [highlight] once [picked]; in [focused] while the remote's on it. */
+private fun wordLink(word: Word, picked: Boolean, highlight: SpanStyle, focused: SpanStyle, onPick: (Word) -> Unit) =
+    LinkAnnotation.Clickable(word.text, TextLinkStyles(if (picked) highlight else SpanStyle(textDecoration = TextDecoration.Underline), focusedStyle = focused)) { onPick(word) }
+
+/** How a word shows the remote is on it. A link draws no focus ring of its own, so without this nothing did. */
+@Composable
+private fun remoteOnAWord() = SpanStyle(background = MaterialTheme.colorScheme.primary, color = MaterialTheme.colorScheme.onPrimary)
 
 /**
  * [parts] of a line with their readings over them, wrapping as the lyrics do, each piece of one of
@@ -2983,6 +2988,7 @@ private fun TappableRubyLine(parts: List<Ruby>, words: List<Word>, picked: Word?
     val style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
     val over = readingStyle(style, scale)
     val highlight = SpanStyle(background = MaterialTheme.colorScheme.primaryContainer, color = MaterialTheme.colorScheme.onPrimaryContainer)
+    val focused = remoteOnAWord()
     FlowRow(modifier = Modifier.testTag(STUDY_LINE_TAG)) {
         var at = 0
         parts.forEach { part ->
@@ -2994,7 +3000,7 @@ private fun TappableRubyLine(parts: List<Ruby>, words: List<Word>, picked: Word?
                 val word = spans.firstOrNull { start in it.first }?.second
                 val shown = buildAnnotatedString {
                     append(piece)
-                    if (word != null) addLink(wordLink(word, word == picked, highlight, onPick), 0, piece.trimEnd().length)
+                    if (word != null) addLink(wordLink(word, word == picked, highlight, focused, onPick), 0, piece.trimEnd().length)
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.align(Alignment.Bottom)) {
                     if (part.reading != null) Text(part.reading, style = over, color = MaterialTheme.colorScheme.onSurfaceVariant)

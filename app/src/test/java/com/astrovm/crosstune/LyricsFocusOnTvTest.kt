@@ -8,6 +8,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -641,6 +643,29 @@ class LyricsFocusOnTvTest {
     }
 
     private fun cardOpen() = rule.onAllNodes(hasTestTag(STUDY_LINE_TAG)).fetchSemanticsNodes().isNotEmpty()
+
+    /** The words of the line open to study that stand out from the rest, as the one the remote is on does. */
+    private fun wordsStandingOut(): List<String> {
+        val results = mutableListOf<TextLayoutResult>()
+        rule.onNode(hasTestTag(STUDY_LINE_TAG), useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+        val text = results.single().layoutInput.text
+        return text.spanStyles.filter { it.item.background != Color.Unspecified }.map { text.text.substring(it.start, it.end) }
+    }
+
+    @Test
+    fun aLineOpenedToStudyShowsTheRemoteOnItsFirstWord() {
+        show()
+        focus(line("The third made up line"))
+        press(Key.ShiftLeft)
+        line("The third made up line").performSemanticsAction(SemanticsActions.OnLongClick)
+        rule.waitUntil(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        // The card starts on the first of the words, as it's for them; the word the remote's on shows it, as it moves.
+        assertOnlyFocused(wordsOfTheCard().onFirst())
+        assertEquals("The words standing out", listOf("The"), wordsStandingOut())
+        press(Key.DirectionRight)
+        assertEquals("The words standing out", listOf("third"), wordsStandingOut())
+    }
 
     /** The words with the line at [index] written as [text]. */
     private fun written(state: UiState, index: Int, text: String): UiState {
