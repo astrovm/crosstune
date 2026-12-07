@@ -770,19 +770,29 @@ class SingingTest {
         shadowOf(connectivity).setActiveNetworkInfo(null)
         assertFalse("Expected test network to be unmetered", connectivity.isActiveNetworkMetered)
         MainActivity.soundTapFactory = { tap }
+        // Hearing opens its sound off the main thread, slowly here as on a busy machine, and comes back to it before the
+        // download starts: the wait below has to keep the main looper going, never block it.
+        val cleanSound = MainActivity.cleanSoundFactory
+        MainActivity.cleanSoundFactory = {
+            Microphone {
+                Thread.sleep(500)
+                null
+            }
+        }
         val memory = android.app.ActivityManager.MemoryInfo().apply { totalMem = 4L * 1024 * 1024 * 1024 }
         shadowOf(app.getSystemService(android.app.ActivityManager::class.java)).setMemoryInfo(memory)
         MainActivity.singingFactory = { context, _ -> realSinging(context, modelFake.client()) }
         try {
             openLyrics()
             plays(positionMs = 1_000)
-            assertTrue("Expected automatic model download to start", downloadStarted.await(5, TimeUnit.SECONDS))
+            waitUntil { downloadStarted.count == 0L }
             assertTrue("Expected sound tap to be closed while model downloads", tapClosed.get())
             // Changing songs or pausing following must not cancel the automatic download.
             composeRule.runOnIdle { model().pauseFollowingNext() }
             composeRule.runOnIdle { model().dismissLyrics() }
             assertFalse("Expected automatic model download to survive song change", downloadCancelled.get())
         } finally {
+            MainActivity.cleanSoundFactory = cleanSound
             releaseDownload.countDown()
             downloadDone.await(5, TimeUnit.SECONDS)
             whisperDir.deleteRecursively()

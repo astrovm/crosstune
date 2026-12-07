@@ -148,9 +148,10 @@ class HttpTest {
             contentLength = body.size,
             send = { out, done ->
                 // Send two chunks gated by a latch so TCP cannot coalesce them and the first is on disk before the second arrives.
+                // Marked sent before it's written: once the client reads it, keepGoing must see the mark, however late this thread runs.
+                firstChunkSent.set(true)
                 out.write(body, 0, 2)
                 out.flush()
-                firstChunkSent.set(true)
                 if (firstChunkSeen.await(5, TimeUnit.SECONDS)) {
                     out.write(body, 2, 2)
                     out.flush()
