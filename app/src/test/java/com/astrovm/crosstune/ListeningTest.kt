@@ -8065,14 +8065,13 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { chordsOver("Walking down the river road") == listOf("G", "C") }
     }
 
-    @Test
-    fun wordsOpenedAgainShowAtOnceAsTheyWereLeft() {
-        prefs().edit().putBoolean("lyrics_chords", true).putBoolean("lyrics_translation", true).putString("translate_into", "pt-BR").commit()
+    /** Ultimate Guitar with Demo's chords: G and C over its first line, D over its second. */
+    private fun demoChordSites(): (okhttp3.Request) -> okhttp3.Response? {
         val page = { content: String ->
             val store = org.json.JSONObject().put("store", org.json.JSONObject().put("page", org.json.JSONObject().put("data", org.json.JSONObject(content)))).toString()
             """<div class="js-store" data-content="${store.replace("&", "&amp;").replace("\"", "&quot;")}"></div>"""
         }
-        val chordSites = { request: okhttp3.Request ->
+        return { request ->
             when (request.url.host) {
                 "www.ultimate-guitar.com" ->
                     FakeSpotify.html(request, page("""{"results":[{"song_name":"Demo","artist_name":"Band","type":"Chords","votes":5,"tab_url":"https://tabs.ultimate-guitar.com/tab/demo-1"}]}"""))
@@ -8081,6 +8080,28 @@ class ListeningTest {
                 else -> null
             }
         }
+    }
+
+    @Test
+    fun wordsKeptWithoutChordsHaveThemLookedUpOnceSwitchedOnAndOpenedAgain() {
+        prefs().edit().putBoolean("lyrics_translation", true).putString("translate_into", "pt-BR").commit()
+        wordsOf(null, "Walking down the river road\\nSinging to the morning light", sites = demoChordSites())
+        // Kept once translated, with chords off, so with no sheet.
+        waitUntil(TIMEOUT_MS) { shown("[Singing to the morning light]") && composeRule.runOnIdle { controllerModel().uiState.learning.titleMeaning == "[Demo]" } }
+        composeRule.runOnIdle {
+            controllerModel().dismissLyrics()
+            controllerModel().setChords(true)
+            // Translated into another language since, the words kept are worked out again, and the chords they never had are looked up.
+            controllerModel().setTranslateInto("de")
+            controllerModel().showLyrics()
+        }
+        waitUntil(TIMEOUT_MS) { chordsOver("Walking down the river road") == listOf("G", "C") }
+    }
+
+    @Test
+    fun wordsOpenedAgainShowAtOnceAsTheyWereLeft() {
+        prefs().edit().putBoolean("lyrics_chords", true).putBoolean("lyrics_translation", true).putString("translate_into", "pt-BR").commit()
+        val chordSites = demoChordSites()
         wordsOf(null, "Walking down the river road\\nSinging to the morning light", sites = chordSites)
         // The title is translated after the lines. Finish that initial request before counting any reopen work.
         waitUntil(TIMEOUT_MS) {
@@ -8141,19 +8162,7 @@ class ListeningTest {
      */
     private fun wordsKeptAndTheAppClosed() {
         prefs().edit().putBoolean("lyrics_chords", true).putBoolean("lyrics_translation", true).putString("translate_into", "pt-BR").commit()
-        val page = { content: String ->
-            val store = org.json.JSONObject().put("store", org.json.JSONObject().put("page", org.json.JSONObject().put("data", org.json.JSONObject(content)))).toString()
-            """<div class="js-store" data-content="${store.replace("&", "&amp;").replace("\"", "&quot;")}"></div>"""
-        }
-        val chordSites = { request: okhttp3.Request ->
-            when (request.url.host) {
-                "www.ultimate-guitar.com" ->
-                    FakeSpotify.html(request, page("""{"results":[{"song_name":"Demo","artist_name":"Band","type":"Chords","votes":5,"tab_url":"https://tabs.ultimate-guitar.com/tab/demo-1"}]}"""))
-                "tabs.ultimate-guitar.com" ->
-                    FakeSpotify.html(request, page("""{"tab_view":{"meta":{"capo":0},"wiki_tab":{"content":"[ch]G[/ch]      [ch]C[/ch]\nWalking down the river road\n[ch]D[/ch]\nSinging to the morning light"}}}"""))
-                else -> null
-            }
-        }
+        val chordSites = demoChordSites()
         // LRCLIB's second answer, a copy to time the words by, is held until the app's been left.
         val searches = java.util.concurrent.atomic.AtomicInteger()
         val timing = Held()
