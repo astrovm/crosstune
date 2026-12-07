@@ -122,13 +122,23 @@ class TakesTest {
             "Album (Unplugged Piano Session)", "Album (アンプラグド)", "Album (언플러그드)", "Album (Ｕｎｐｌｕｇｇｅｄ)", "Album (Unplugged) (Remix)",
             "Album（Unplugged）", "Album【Unplugged】", "Album (UNPLUGGED)", "Album (Unplugged Version)", "Album (Unplugged Ver.)",
             "Album (Unplugged Session)", "Album (Unplugged Live)", "Album (Unplugged 2019)", "Album (Unplugged in New York)",
-            "Album (Unplugged Remastered)", "Album (Unplugged) (Deluxe Edition)", "Album (Unplugged Edit)", "Album (Unplugged Acoustic)")) {
+            "Album (Unplugged Remastered)", "Album (Unplugged) (Deluxe Edition)", "Album (Unplugged Edit)", "Album (Unplugged Acoustic)",
+            // A session's or a place's name reads the same in any script: only a take at the end makes the tag that take.
+            "Album (アンプラグド・ピアノ・セッション)", "Album (Unplugged at ギター Hall)", "Album (언플러그드 Piano Session)", "Album (2019 アンプラグド)",
+            "Album (Unplugged Remix Hall)", "Album (Unplugged Piano)", "Album (アンプラグド・ピアノ)")) {
             assertTrue(album, Takes.saysLiveOnAlbum(album))
         }
         // A tag that starts with how a live take was played but says another take too is that other take: "(Session Remix)".
         for (album in listOf("Album", "Album (Remix)", "Album (Karaoke)", "Album (Acoustic)", "Album (MTV Unplugged)", "Unplugged",
             "Album (Session Remix)", "Album (Tour Remix)", "Album (Concert Cover)", "Album (MTV Remix)", "Album (Ver. Remix)", "Album (Unplugged Remix)",
-            "Album (Unplugged Karaoke)", "Album (アンプラグド カラオケ)", "Album (Ｕｎｐｌｕｇｇｅｄ Ｒｅｍｉｘ)", "Album (Unpluggedness)")) {
+            "Album (Unplugged Karaoke)", "Album (アンプラグド カラオケ)", "Album (Ｕｎｐｌｕｇｇｅｄ Ｒｅｍｉｘ)", "Album (Unpluggedness)",
+            // A Latin take after "Unplugged" in another script, and a take before a version word or a year, plural or in two words.
+            "Album (アンプラグド Remix)", "Album (언플러그드 Remix)", "Album (アンプラグドRemix)", "Album (2019 アンプラグド Remix)",
+            "Album (アンプラグド Instrumental)", "Album (アンプラグド・Cover)", "Album (Unplugged Remix Version)", "Album (Unplugged Remix Ver.)",
+            "Album (Unplugged Remix 2019)", "Album (Unplugged Instrumental Ver.)", "Album (Unplugged Karaoke Version)", "Album (Unplugged Remixes)",
+            "Album (Unplugged Covers)", "Album (Unplugged Off Vocal)", "Album (Unplugged Inst.)", "Album (Unplugged Remix Edit)",
+            "Album (アンプラグド・リミックス)", "Album (アンプラグドリミックス)", "Album (アンプラグド リミックス バージョン)", "Album (언플러그드 리믹스)",
+            "Album (Unplugged at ギター Hall カラオケ)", "Album (アンプラグド ピアノリミックス)")) {
             assertFalse(album, Takes.saysLiveOnAlbum(album))
         }
         assertFalse(Takes.saysAnotherVersionThanLive("偽の歌 (ライブ)"))

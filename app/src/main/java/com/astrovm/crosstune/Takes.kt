@@ -51,19 +51,29 @@ internal object Takes {
     /**
      * [album]'s tags say a live take, as "(Live)" does, or start with how one was played, as "(Unplugged)", "(アンプラグド)" and
      * a wide "(Ｕｎｐｌｕｇｇｅｄ)" do: an album of either is the live take's. Not when the tag ends in another take, as
-     * "(Unplugged Remix)" does, but a word of a place's or a session's name may name one elsewhere: "(Unplugged at the Mix
-     * Lounge)" and "(Unplugged Piano Session)" are the live take's. "(MTV Unplugged)" starts with no such word.
+     * "(Unplugged Remix)", "(アンプラグド Remix)" and "(Unplugged Remix Version)" do, but a word of a place's or a session's name
+     * elsewhere is no take: "(Unplugged at the Mix Lounge)" and "(アンプラグド・ピアノ・セッション)" are the live take's.
+     * "(MTV Unplugged)" starts with no such word.
      */
     fun saysLiveOnAlbum(album: String): Boolean =
         tagsOf(album).any { isLiveTag(it, includeUnclearLive = true) } || tagsOf(SongNames.narrow(album)).any(::unpluggedTag)
 
     private fun unpluggedTag(tag: String): Boolean {
-        val words = SongNames.wordList(tag).dropWhile { it.all(Char::isDigit) }
-        val letters = SongNames.normalize(tag).trimStart(Char::isDigit)
-        val mark = UNPLUGGED_MARKS.firstOrNull(letters::startsWith) ?: return false
-        if (mark == UNPLUGGED && words.firstOrNull() != UNPLUGGED) return false
-        val rest = letters.removePrefix(mark)
-        return words.drop(1).lastOrNull() !in OTHER_LAST_WORDS && OTHER_MARKS.none { it in rest }
+        // Words in any script, and apart where the script changes, so "アンプラグドRemix" is two words, as "Unplugged Remix" is.
+        val words = SongNames.writtenWords(tag).map(SongNames::normalize).flatMap { word -> ONE_SCRIPT.findAll(word).map { it.value } }
+            .dropWhile { it.all(Char::isDigit) }
+        val first = words.firstOrNull().orEmpty()
+        val mark = UNPLUGGED_MARKS.firstOrNull(first::startsWith) ?: return false
+        if (mark == UNPLUGGED && first != UNPLUGGED) return false
+        val rest = (listOf(first.removePrefix(mark)) + words.drop(1)).filter(String::isNotEmpty)
+            .dropLastWhile { it in VERSION_ENDINGS || it.all(Char::isDigit) }
+        return !endsInTake(rest)
+    }
+
+    /** The last of [words] is another take: "Remix", "Covers", "Off Vocal", or a word that ends in "リミックス" or "카라오케". */
+    private fun endsInTake(words: List<String>): Boolean {
+        val last = words.lastOrNull() ?: return false
+        return last in TAKE_ENDINGS || words.takeLast(2).joinToString("") in TAKE_PAIRS || TAKE_MARKS.any(last::endsWith)
     }
 
     /** Live after a colon, in guillemets, or before "ver" or "version" in a link's own title. */
@@ -196,6 +206,18 @@ internal object Takes {
     private const val LIVE_PRESENTATION_WORDS = "ver unplugged mtv session sessions concert tour"
     private const val UNPLUGGED = "unplugged"
     private val UNPLUGGED_MARKS = listOf(UNPLUGGED, "アンプラグド", "언플러그드").map(SongNames::normalize)
+    /** A word as [SongNames.normalize] leaves it, in Latin letters and digits or in another script. */
+    private val ONE_SCRIPT = phoneRegex("""[a-z0-9]+|[^a-z0-9]+""")
+
+    /** What a take's name may end in that says nothing of the take: "(Unplugged Remix Version)" is a remix. */
+    private val VERSION_ENDINGS = listOf("version", "versions", "ver", "edit", "バージョン", "버전").map(SongNames::normalize).toSet()
+
+    /** The same takes in two words, and in other scripts, as a word ends: "アンプラグド・リミックス" is a remix. */
+    private val TAKE_PAIRS = setOf("offvocal", "offvoice")
+    private val TAKE_MARKS = listOf(
+        "リミックス", "리믹스", "混音", "カバー", "カヴァー", "翻唱", "커버", "歌ってみた", "演奏してみた", "弾いてみた", "叩いてみた",
+        "カラオケ", "伴唱", "卡拉ok", "노래방", "伴奏", "伴奏版", "オフボーカル", "オフヴォーカル", "オフボ", "インスト", "纯音乐", "純音樂", "인스트"
+    ).map(SongNames::normalize)
     private val OTHER_FIRST_WORDS = setOf(
         "karaoke", "instrumental", "inst", "acoustic", "unplugged", "demo", "cover", "piano", "guitar", "remix", "orgel", "musicbox",
         "ktv", "acapella", "acappella", "cappella", "short"
@@ -204,6 +226,9 @@ internal object Takes {
     /** "Off Vocal", "TV Size": no word of its own says it, but both together do. */
     private val OTHER_PAIRS = setOf("offvocal", "tvsize", "tvedit", "tvver", "opsize", "edsize", "offvoice")
     private val OTHER_LAST_WORDS = setOf("remix", "cover", "karaoke", "instrumental")
+
+    /** The takes a tag after "Unplugged" may end in, in its words: a remix, a cover, karaoke or an instrumental. */
+    private val TAKE_ENDINGS = OTHER_LAST_WORDS + setOf("remixes", "covers", "instrumentals", "inst")
 
     /** How a tag of another take starts, written as [SongNames.normalize] leaves it, which takes the marks off ブ and splits 커버 into its letters. */
     private val OTHER_MARKS = listOf(

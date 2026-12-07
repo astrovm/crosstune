@@ -1590,8 +1590,11 @@ class ExactMatcherTest {
         // and "Unplugged" reads in any script or width, as main read "(アンプラグド)".
         val albums = listOf("Quiet Rooms (Unplugged)", "Quiet Rooms (2019 Unplugged)", "Quiet Rooms [Unplugged]", "Quiet Rooms - Unplugged",
             "Quiet Rooms (Live)", "Quiet Rooms (Unplugged at the Bass Concert Hall)", "Quiet Rooms (Unplugged at the Mix Lounge)",
-            "Quiet Rooms (Unplugged Piano Session)", "Quiet Rooms (アンプラグド)", "Quiet Rooms (언플러그드)", "Quiet Rooms (Ｕｎｐｌｕｇｇｅｄ)").map { it to true } + listOf("Quiet Rooms (MTV Unplugged)", "Quiet Rooms (Session Remix)", "Quiet Rooms (Tour Remix)",
-            "Quiet Rooms (Concert Cover)", "Quiet Rooms (MTV Remix)", "Quiet Rooms (Ver. Remix)", "Quiet Rooms (Unplugged Remix)").map { it to false }
+            "Quiet Rooms (Unplugged Piano Session)", "Quiet Rooms (アンプラグド)", "Quiet Rooms (언플러그드)", "Quiet Rooms (Ｕｎｐｌｕｇｇｅｄ)",
+            "Quiet Rooms (アンプラグド・ピアノ・セッション)", "Quiet Rooms (Unplugged at ギター Hall)").map { it to true } + listOf("Quiet Rooms (MTV Unplugged)", "Quiet Rooms (Session Remix)", "Quiet Rooms (Tour Remix)",
+            "Quiet Rooms (Concert Cover)", "Quiet Rooms (MTV Remix)", "Quiet Rooms (Ver. Remix)", "Quiet Rooms (Unplugged Remix)",
+            "Quiet Rooms (アンプラグド Remix)", "Quiet Rooms (언플러그드 Remix)", "Quiet Rooms (Unplugged Remix Version)", "Quiet Rooms (Unplugged Remix 2019)",
+            "Quiet Rooms (Unplugged Remixes)").map { it to false }
         for ((album, picked) in albums) {
             for ((which, finder) in listOf("plain" to matcher("US"), "picker" to picker)) {
                 namesAndTabs(songs = listOf(youTubeMusicRow("Song (Live)", "Artist • $album • 1:30", videoId = "live0000000")),
