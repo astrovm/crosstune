@@ -317,6 +317,10 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     // On a TV the remote starts on the bar, rather than walk every line to reach it, and Right from a line goes back there.
     val tv = state.phone == Phone.TV
     val remote = remember { RemoteOnBar(tv) }
+    // Put away with the remote on it, by Done, Back or a swipe, the timing card leaves the remote on Fix the timing, which opens
+    // and closes it, whether that opened it or the card opened by itself, rather than on the tool the remote was last on.
+    var onTiming by remember { mutableStateOf(false) }
+    LaunchedEffect(syncing) { if (!syncing && onTiming) remote.land(LyricsTool.SYNC) }
     val bar = remember { FocusRequester() }
     // What the song's info and its report open on a TV give the remote back to.
     val info = remote.requester(LyricsTool.INFO)
@@ -459,7 +463,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
             AnimatedVisibility(visible = followOffered && state.lyricLines.isNotEmpty() && !state.canFollowApps) {
                 FollowOffer(actions, fixing = state.fixingInOneTap == OneTapFix.FOLLOW, onDismiss = { followOffered = false })
             }
-            AnimatedVisibility(visible = syncing, modifier = Modifier.goingAway(unsyncing, TransformOrigin(0.5f, 0f))) {
+            AnimatedVisibility(visible = syncing, modifier = Modifier.goingAway(unsyncing, TransformOrigin(0.5f, 0f)).onFocusChanged { onTiming = it.hasFocus }) {
                 SyncStrip(state.lyricsSynced, actions, onDone = { syncingAsked = false })
             }
             Box(

@@ -610,6 +610,33 @@ class LyricsFocusOnTvTest {
         assertFalse("The timing card opened as a hearing lined the video up", timingCard())
     }
 
+    /** The remote, on the bar's first tool as the screen opens, taken Up into the timing card and along it to Done. */
+    private fun toTheTimingCardsDone() {
+        assertOnlyFocused(tool(R.string.lyrics_learn))
+        press(Key.DirectionUp)
+        repeat(2) { press(Key.DirectionRight) }
+        assertOnlyFocused(tool(R.string.lyrics_sync_done))
+    }
+
+    @Test
+    fun theTimingCardThatOpenedByItselfDoneLeavesTheRemoteOnFixTheTiming() {
+        // Opened by itself, so no tool opened it; Fix the timing is where it's opened and closed.
+        show(following = playing(false), offTake = true)
+        toTheTimingCardsDone()
+        press(Key.DirectionCenter)
+        assertFalse(timingCard())
+        assertOnlyFocused(tool(R.string.lyrics_sync))
+    }
+
+    @Test
+    fun theTimingCardPutAwayByBackLeavesTheRemoteOnFixTheTiming() {
+        show(following = playing(false), offTake = true)
+        toTheTimingCardsDone()
+        back()
+        assertFalse(timingCard())
+        assertOnlyFocused(tool(R.string.lyrics_sync))
+    }
+
     @Test
     fun theSongsCoverArrivingLeavesAMenuOpenWithTheRemoteInIt() {
         show(following = playing(false))
