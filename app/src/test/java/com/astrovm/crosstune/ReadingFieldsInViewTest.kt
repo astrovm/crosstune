@@ -113,6 +113,22 @@ class ReadingFieldsInViewTest {
     }
 
     @Test
+    fun typingInAReadingScrolledPartlyAwayShowsItsLabelOverTheBoxInThePanel() {
+        fixReading()
+        // The panel's foot, so the first field's top, with its label, is over the panel's.
+        composeRule.onAllNodes(hasScrollAction())[0].performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        composeRule.waitForIdle()
+        val first = composeRule.onAllNodes(hasSetTextAction())[0]
+        assertTrue("the field at ${first.getUnclippedBoundsInRoot()} has its top in the panel at ${panel()} already", first.getUnclippedBoundsInRoot().top < panel().top)
+        first.requestFocus()
+        first.performTextInput("あ")
+        composeRule.waitForIdle()
+        val field = first.getUnclippedBoundsInRoot()
+        assertTrue("the field at $field has its label over the panel's top, at ${panel()}", field.top >= panel().top - 0.5.dp)
+        assertTrue("Save at ${save().getUnclippedBoundsInRoot()} out of the panel at ${panel()}", save().getUnclippedBoundsInRoot().inPanel())
+    }
+
+    @Test
     @Config(qualifiers = "w360dp-h640dp-xxhdpi")
     fun typingInAReadingKeepsSaveOverAKeyboardThatCoversTheFoot() {
         fixReading()
