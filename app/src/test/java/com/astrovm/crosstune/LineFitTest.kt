@@ -315,8 +315,9 @@ class LineFitTest {
         val fit = studied(listOf(listOf(Ruby("「"), word, Ruby("」"), Ruby("。"))), 100)
         assertEquals(listOf(listOf(Ruby("「")), listOf(word), listOf(Ruby("」"), Ruby("。"))), fit.items)
         assertEquals(Hyphens.Auto, fit.style.hyphens)
-        // A mark first is a part of its own, as nothing comes before it.
+        // A mark first is a part of its own, as nothing comes before it; marks after a word first start the next part.
         assertEquals(listOf(listOf(Ruby("ー")), listOf(word)), studied(listOf(listOf(Ruby("ー"), word)), 100).items)
+        assertEquals(listOf(listOf(word), listOf(Ruby("」"), Ruby("。"))), studied(listOf(listOf(word, Ruby("」"), Ruby("。"))), 100).items)
     }
 
     @Test

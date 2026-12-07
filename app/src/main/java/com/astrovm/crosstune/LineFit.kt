@@ -312,11 +312,14 @@ internal fun studyFit(
  */
 internal fun cut(item: List<Ruby>, tooWide: (List<Ruby>) -> Boolean): List<List<Ruby>> {
     val text = item.joinToString("") { it.text }
-    val breaks = lineBreaks(text).filterTo(HashSet()) { at -> at < text.length && !startsNoRow(text, at) }
+    // The start is a break, even before a mark, so the first piece starts the first part.
+    val breaks = lineBreaks(text).filterTo(HashSet()) { at -> at == 0 || at < text.length && !startsNoRow(text, at) }
+    val alone = item.map { piece -> tooWide(listOf(piece)) }
+    val afterAlone = listOf(false) + alone.dropLast(1)
     val parts = mutableListOf<MutableList<Ruby>>()
     var at = 0
     item.forEachIndexed { index, piece ->
-        if (index == 0 || at in breaks || tooWide(listOf(piece)) || tooWide(listOf(item[index - 1]))) parts += mutableListOf<Ruby>()
+        if (at in breaks || alone[index] || afterAlone[index]) parts += mutableListOf<Ruby>()
         parts.last() += piece
         at += piece.text.length
     }
