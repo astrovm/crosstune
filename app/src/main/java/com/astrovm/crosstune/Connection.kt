@@ -28,6 +28,9 @@ internal fun Context.unmeteredNetwork(): Network? {
     return connectivity.activeNetwork?.takeUnless { connectivity.isActiveNetworkMetered }
 }
 
+/** Whether the network in use now costs the user no data, see [unmeteredNetwork]: where the big downloads wait for. */
+internal fun Context.onUnmeteredNetwork(): Boolean = unmeteredNetwork() != null
+
 /**
  * Android's own word on it: online while it has a network meant to reach the internet. Not only once
  * Android has checked it does, as its check fails on some networks that work, e.g. where Google is out

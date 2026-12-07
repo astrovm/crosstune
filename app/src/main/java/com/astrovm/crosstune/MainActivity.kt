@@ -21,7 +21,6 @@ import android.content.pm.PackageManager
 import android.content.pm.ShortcutManager
 import android.Manifest
 import androidx.glance.appwidget.updateAll
-import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -586,7 +585,7 @@ class MainActivity : ComponentActivity() {
         @VisibleForTesting
         internal var singingFactory: (Context, OkHttpClient) -> SingingHearing? = { context, client ->
             val memory = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(it) }
-            val model = WhisperModel(client, File(context.noBackupFilesDir, "whisper"), mayFetch = { context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == false })
+            val model = whisperModel(context, client)
             SingingListener(
                 playedHearing(context),
                 model::file,
@@ -598,9 +597,17 @@ class MainActivity : ComponentActivity() {
 
         /** UniDic, fetched once on an unmetered network into files kept out of backups; a test may have none. */
         @VisibleForTesting
-        internal var uniDicFactory: (Context, OkHttpClient) -> UniDic? = { context, client ->
-            UniDic(client, File(context.noBackupFilesDir, "unidic"), mayFetch = { context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == false })
-        }
+        internal var uniDicFactory: (Context, OkHttpClient) -> UniDic? = ::uniDic
+
+        /** The speech model, in files kept out of backups, fetched only on a network that costs no data: it's about 32 MB. */
+        @VisibleForTesting
+        internal fun whisperModel(context: Context, client: OkHttpClient) =
+            WhisperModel(client, File(context.noBackupFilesDir, "whisper"), mayFetch = context::onUnmeteredNetwork)
+
+        /** UniDic, in files kept out of backups, fetched only on a network that costs no data: it's about 46 MB. */
+        @VisibleForTesting
+        internal fun uniDic(context: Context, client: OkHttpClient) =
+            UniDic(client, File(context.noBackupFilesDir, "unidic"), mayFetch = context::onUnmeteredNetwork)
 
         /** Has every widget read its covers again, once one changed, running or not; a test may count. */
         @VisibleForTesting

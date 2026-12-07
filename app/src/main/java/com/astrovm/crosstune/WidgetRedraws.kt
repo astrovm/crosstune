@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -22,7 +23,18 @@ internal class WidgetRedraws(
     private val changes = Channel<Unit>(Channel.CONFLATED)
 
     init {
-        scope.launch { changes.receiveAsFlow().collectLatest { delay(waitMs); redraw() } }
+        scope.launch {
+            changes.receiveAsFlow().collectLatest {
+                delay(waitMs)
+                try {
+                    redraw()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // A drawing that failed, e.g. the launcher is gone, mustn't end the app or the next change's drawing.
+                }
+            }
+        }
     }
 
     /** The cover at [url] changed on disk. */

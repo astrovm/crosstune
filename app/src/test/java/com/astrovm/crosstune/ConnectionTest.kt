@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -63,6 +64,16 @@ class ConnectionTest {
         // With none in use, Android says it's metered, though Robolectric's own answer is not.
         app.useNetwork(null)
         assertNull(app.unmeteredNetwork())
+    }
+
+    @Test
+    fun theBigDownloadsMayStartOnlyOnANetworkThatCostsNoData() {
+        app.useNetwork(NETWORK_WIFI)
+        assertTrue(app.onUnmeteredNetwork())
+        app.useNetwork(NETWORK_MOBILE)
+        assertFalse(app.onUnmeteredNetwork())
+        app.useNetwork(null)
+        assertFalse(app.onUnmeteredNetwork())
     }
 
     @Test

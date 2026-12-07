@@ -352,7 +352,7 @@ internal class ArtworkLoader(
         const val NOT_MODIFIED = 304
         val CLIENT_ERRORS = 400..499
         const val LAST_MODIFIED = "Last-Modified"
-        val HTTP_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US).withZone(ZoneOffset.UTC)
+        private val HTTP_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US).withZone(ZoneOffset.UTC)
         const val CHECKS_AT_ONCE = 2
         const val DATE_SUFFIX = ".modified"
         const val PART_SUFFIX = ".part"

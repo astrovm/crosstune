@@ -1,0 +1,89 @@
+package com.astrovm.crosstune
+
+import android.app.Application
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * A widget that nobody opens the app for still gets a changed cover: its own update asks about a cover a week old,
+ * on a network that costs no data, and draws the widgets again once the new picture is saved.
+ */
+@RunWith(RobolectricTestRunner::class)
+class WidgetCoverChecksTest {
+    private val app: Application = ApplicationProvider.getApplicationContext()
+    private val cover = "https://example.com/cover.png"
+    private val file = File(app.cacheDir, "artwork").resolve(MessageDigest.getInstance("SHA-256").digest(cover.toByteArray()).joinToString("") { "%02x".format(it) })
+    private val redrawn = AtomicInteger()
+    private val redraw = CompletableDeferred<Unit>()
+    private val fake = FakeSpotify()
+
+    private fun png(color: Int): ByteArray = ByteArrayOutputStream().also {
+        Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }.compress(Bitmap.CompressFormat.PNG, 100, it)
+    }.toByteArray()
+
+    @Before
+    fun aWeekOldCoverAndAnUpstreamThatChangedIt() {
+        app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE).edit().clear().commit()
+        file.parentFile?.mkdirs()
+        file.writeBytes(png(Color.RED))
+        // Eight days old, with the app never having run since.
+        assertEquals(true, file.setLastModified(System.currentTimeMillis() - 8L * 24 * 60 * 60 * 1000))
+        HistoryStore(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+            .add(HistoryEntry(MusicLink(MusicService.SPOTIFY, ItemType.TRACK, "1", "https://open.spotify.com/track/1"), MusicMetadata("Track", "Band", artworkUrl = cover)))
+        val blue = png(Color.BLUE)
+        fake.handler = { FakeSpotify.image(it, blue) }
+        CrosstuneWidget.clientFactory = { fake.client() }
+        CrosstuneWidget.redrawWidgets = { redrawn.incrementAndGet(); redraw.complete(Unit) }
+    }
+
+    @After
+    fun backToWhatShips() {
+        CrosstuneWidget.clientFactory = { CrosstuneWidget.shippedClient }
+        CrosstuneWidget.redrawWidgets = { CrosstuneWidget.updateAllWidgets(it) }
+    }
+
+    private fun shown() = checkNotNull(runBlocking { CrosstuneWidget.widgetSongs(app) }.single().cover) { "Expected a cover" }.getPixel(0, 0)
+
+    @Test
+    fun aCoverThatChangedUpstreamShowsAfterTheWidgetsOwnUpdateWithoutTheAppEverRunning() {
+        app.useNetwork(NETWORK_WIFI)
+
+        // The update that finds it a week old still draws the picture it has, and asks in the background.
+        assertEquals(Color.RED, shown())
+        runBlocking { withTimeout(10_000) { redraw.await() } }
+        assertEquals(listOf(cover), fake.requestedUrls)
+
+        // The widgets, drawn again, read the new picture, once.
+        assertEquals(Color.BLUE, shown())
+        assertEquals(1, redrawn.get())
+        assertEquals(1, fake.requestedUrls.size)
+    }
+
+    @Test
+    fun onMobileDataTheOldPictureStaysAndNothingIsAsked() {
+        app.useNetwork(NETWORK_MOBILE)
+
+        assertEquals(Color.RED, shown())
+        assertNull(runBlocking { withTimeoutOrNull(3_000) { redraw.await() } })
+        assertEquals(emptyList<String>(), fake.requestedUrls)
+        assertEquals(0, redrawn.get())
+        assertEquals(Color.RED, shown())
+    }
+}

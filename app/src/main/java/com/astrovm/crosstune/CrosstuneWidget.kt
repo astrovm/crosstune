@@ -1,5 +1,9 @@
 package com.astrovm.crosstune
 
+import androidx.annotation.VisibleForTesting
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -69,6 +73,8 @@ import androidx.glance.text.TextStyle
 import com.astrovm.crosstune.ui.theme.DarkColorScheme
 import com.astrovm.crosstune.ui.theme.LightColorScheme
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
+import okhttp3.OkHttpClient
 
 /** One song in the widget, as Recent shows it, with its cover made small enough for a widget. */
 internal data class WidgetSong(val title: String, val subtitle: String, val url: String, val cover: Bitmap?)
@@ -115,6 +121,9 @@ class CrosstuneWidget : GlanceAppWidget() {
         /** How many covers download at once. */
         private const val COVERS_AT_ONCE = 6
 
+        /** How long after the last cover that changed the widgets draw again, so covers found changed in a row draw them once. */
+        private const val COVER_REDRAW_WAIT_MS = 2_000L
+
         /** The color picked in the app, so the widgets wear it too. */
         fun widgetPalette(context: Context): Palette =
             savedPalette(context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE).getString(MainViewModel.KEY_PALETTE, null))
@@ -153,12 +162,37 @@ class CrosstuneWidget : GlanceAppWidget() {
         }
 
         /** One client for every update's covers, rather than a new one, with its own pool, each time. */
-        private val client by lazy { httpClient() }
+        @VisibleForTesting
+        internal val shippedClient by lazy { httpClient() }
+
+        /** The client the covers are asked for with, which a test may stand in for. */
+        @VisibleForTesting
+        internal var clientFactory: () -> OkHttpClient = { shippedClient }
+
+        /** Where the covers a week old are asked about again, out of the update that found them: it ends sooner than they do. */
+        private val checkScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        /** Has every widget draw again once a cover changed, a test may stand in for. */
+        @VisibleForTesting
+        internal var redrawWidgets: suspend (Context) -> Unit = { updateAllWidgets(it) }
+
+        /** The widgets show Recent's covers, so any that changes draws them, once for changes in a row. */
+        private val coverRedraws = AtomicReference<WidgetRedraws>()
+
+        private fun coverRedraws(context: Context): WidgetRedraws = coverRedraws.get() ?: WidgetRedraws(checkScope, { true }, COVER_REDRAW_WAIT_MS) { redrawWidgets(context.applicationContext) }
+            .let { made -> if (coverRedraws.compareAndSet(null, made)) made else coverRedraws.get() }
 
         /** Recent, newest first, with the covers the app already saved, or downloads them, a few at once. */
         suspend fun widgetSongs(context: Context): List<WidgetSong> = coroutineScope {
             val preferences = context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
-            val artwork = ArtworkLoader(client, cacheDir = File(context.cacheDir, ARTWORK_DIR), keptDir = File(context.noBackupFilesDir, "$KEPT_OFFLINE_DIR/$ARTWORK_DIR"))
+            // A cover a week old is asked about again too, as the app does, so someone who only uses the widget gets the new picture.
+            val checks = CoverChecks(checkScope, context::unmeteredNetwork) { coverRedraws(context).changed(it) }
+            val artwork = ArtworkLoader(
+                clientFactory(),
+                cacheDir = File(context.cacheDir, ARTWORK_DIR),
+                keptDir = File(context.noBackupFilesDir, "$KEPT_OFFLINE_DIR/$ARTWORK_DIR"),
+                checks = checks
+            )
             val downloads = Semaphore(COVERS_AT_ONCE)
             HistoryStore(preferences).load().map { entry -> async {
                 val details = listOf(

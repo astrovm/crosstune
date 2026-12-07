@@ -50,4 +50,52 @@ class WidgetRedrawsTest {
         runCurrent()
         assertEquals(1, drawn)
     }
+
+    @Test
+    fun aDrawingThatFailsDoesNotStopTheNextOne() = runTest {
+        var tried = 0
+        var drawn = 0
+        val redraws = WidgetRedraws(backgroundScope, { true }, waitMs = 1000) {
+            if (++tried == 1) throw java.io.IOException("the launcher is gone")
+            drawn++
+        }
+        redraws.changed("https://img.example/a.jpg")
+        advanceTimeBy(1000)
+        runCurrent()
+        assertEquals(1, tried)
+        assertEquals(0, drawn)
+
+        redraws.changed("https://img.example/b.jpg")
+        advanceTimeBy(1000)
+        runCurrent()
+        assertEquals(1, drawn)
+    }
+
+    @Test
+    fun aDrawingUnderWayIsLeftForTheLaterChangeThatCoversIt() = runTest {
+        var left = 0
+        var drawn = 0
+        val redraws = WidgetRedraws(backgroundScope, { true }, waitMs = 1000) {
+            if (drawn++ == 0) {
+                try {
+                    kotlinx.coroutines.awaitCancellation()
+                } finally {
+                    left++
+                }
+            }
+        }
+        redraws.changed("https://img.example/a.jpg")
+        advanceTimeBy(1000)
+        runCurrent()
+        assertEquals(1, drawn)
+        assertEquals(0, left)
+
+        // The next change takes its place, and the drawing it ends doesn't count as failed.
+        redraws.changed("https://img.example/b.jpg")
+        runCurrent()
+        assertEquals(1, left)
+        advanceTimeBy(1000)
+        runCurrent()
+        assertEquals(2, drawn)
+    }
 }
