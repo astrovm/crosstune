@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -15,7 +16,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.onSizeChanged
@@ -47,11 +47,11 @@ internal fun LabeledTextField(
     supportingText: @Composable (() -> Unit)? = null
 ) {
     val state = rememberTextFieldState(value)
-    val shown by rememberUpdatedState(value)
     val typed by rememberUpdatedState(onValueChange)
+    // What is typed goes to the screen as it is, not a frame later.
+    val toScreen = remember { InputTransformation { typed(asCharSequence().toString()) } }
     // The screen's word is the one that counts: a change it makes, as a cleared field, shows here.
     LaunchedEffect(value) { if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value) }
-    LaunchedEffect(state) { snapshotFlow { state.text.toString() }.collect { text -> if (text != shown) typed(text) } }
     var width by remember { mutableIntStateOf(0) }
     // The label at rest is Material's big body text, wider than it is once it floats, so it's the one to fit.
     // The field's own space on each side of it is 16 dp.
@@ -66,6 +66,7 @@ internal fun LabeledTextField(
         label = { Text(label) },
         labelPosition = if (fits) TextFieldLabelPosition.Cutout() else TextFieldLabelPosition.Above(),
         enabled = enabled,
+        inputTransformation = toScreen,
         lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.Default,
         isError = isError,
         supportingText = supportingText,
