@@ -2641,6 +2641,9 @@ internal object Readings {
             val start = from.also { from += piece.surface.length }
             // Where each letter is in the line, past the readings it gives in brackets.
             val letters = piece.surface.indices.map { inLine(start + it, given) }
+            // A digit read as its kanji, 4 in 4時 よんじ, is shown with no ruby of its own, so the parts say nothing of how
+            // it's said: it keeps the reading the line gave it, not its digit, as only kanji take a reading from the parts.
+            if (piece.surface.none(::isHan) && letters.all { reads[it] == null }) return@map piece
             val kana = letters.indices.joinToString("") { reads[letters[it]] ?: piece.surface[it].toString() }
             val said = letters.indices.joinToString("") { reads[letters[it]]?.let(::longVowels) ?: piece.surface[it].toString() }
             if (kana == piece.kana) piece else piece.reading(kana, said)

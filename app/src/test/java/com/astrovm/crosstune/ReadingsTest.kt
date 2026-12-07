@@ -3999,6 +3999,25 @@ class ReadingsTest {
     }
 
     @Test
+    fun aDigitReadAsItsKanjiKeepsItsSoundWhenAReadingIsPutRight() {
+        for (withUniDic in listOf(false, true)) {
+            fun check() {
+                // The 4 of 4時 is shown with no ruby, but said よん: a fix elsewhere in the line once read it as 4, 4ji.
+                val read = Readings.of(listOf("雨だが 4時44分まわった"), Script.JAPANESE)
+                assertEquals("$withUniDic", "ame daga yonji 44pun mawatta", read.single().romanized)
+                val fixed = Readings.corrected(read, listOf(ReadingFix(0, "雨", "あま", Reader.SUNG), ReadingFix(0, "分", "ふん", Reader.SUNG))).single()
+                assertEquals("$withUniDic", "あまだが よんじ44ふんまわった", fixed.reading)
+                assertEquals("$withUniDic", "ama daga yonji 44fun mawatta", fixed.romanized)
+                assertEquals("$withUniDic", "ama daga yonji 44fun mawatta", fixed.typed)
+            }
+            if (withUniDic) TestUniDic.reading(::check) else check()
+        }
+        // A kanji left with no ruby still stays as written: only a reading the parts give is read.
+        val bare = listOf(LineReading(listOf(Ruby("雨"), Ruby("と"), Ruby("今", "こん")), "雨とこん", "雨 to kon"))
+        assertEquals("雨といま", Readings.corrected(bare, listOf(ReadingFix(0, "今", "いま", Reader.SUNG))).single().reading)
+    }
+
+    @Test
     fun aKeptFixIsMadeAtTheOnePlaceItWasKeptFor() {
         val twice = Readings.of(listOf("本と本"), Script.JAPANESE).single()
         // Not copied to the other 本, though ours read both alike.
