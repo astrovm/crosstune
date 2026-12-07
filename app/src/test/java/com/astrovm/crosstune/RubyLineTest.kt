@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -396,5 +397,48 @@ class RubyLineTest {
         assertEquals(5, measurer.fitting("とうきょう", over, 1000f))
         // At least the first letter, even with a small kana after it.
         assertEquals(1, measurer.fitting("きょう", over, 1f))
+    }
+
+    @Test
+    fun aReadingInLatinLettersIsCutAtTheEndOfTheWordNearestItsShare() {
+        val reading = "saranghae neoreul jeongmallo"
+        // 22 letters in: "neoreul" ends 5 before, "jeongmallo" 6 after.
+        assertEquals("saranghae neoreul".length, wordsTo(reading, 22f))
+        assertEquals(reading.length, wordsTo(reading, 23f))
+        // Past the end, all of it; under half its first word, none.
+        assertEquals(reading.length, wordsTo(reading, 40f))
+        assertEquals(0, wordsTo(reading, 4f))
+        assertEquals(0, wordsTo(reading, -3f))
+        // Two spaces between words: the first word ends at the first. A space before the first word ends none.
+        assertEquals("ani".length, wordsTo("ani  ohev", 4f))
+        assertEquals(" ani".length, wordsTo(" ani ohev", 3f))
+    }
+
+    @Test
+    fun aRowWithTooSmallAShareOfALineReadInLatinLettersHasNoReading() {
+        // 사랑해요 read saranghaeyo, one word, broken a syllable a row or so: it goes whole over the row it ends nearest, none over the rest.
+        val card = TextStyle(fontSize = 36.sp, lineHeight = 44.sp)
+        val cardOver = readingStyle(card, CardSide().readingScale)
+        val parts = Readings.rubyOf("사랑해요", "saranghaeyo")
+        val words = (40..200).asSequence().map { measurer.measure(rubyText(parts, measurer.spacing(card, cardOver, Density(1f))), card, constraints = Constraints(maxWidth = it)) }.first { it.getLineEnd(0) == 1 }
+        assertTrue(words.lineCount > 2)
+        val places = readingPlaces(parts, words, cardOver, measurer)
+        assertEquals(listOf("saranghaeyo"), places.map { it.reading })
+        assertTrue(places.single().row in 1 until words.lineCount)
+    }
+
+    @Test
+    fun aKoreanCardsReadingBrokenOverTwoRowsBreaksBetweenItsWords() {
+        // As PracticeScreen makes a Korean card's parts: the whole line one piece, read in Latin letters, on two rows in 220 px.
+        val card = TextStyle(fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold)
+        val cardOver = readingStyle(card, CardSide().readingScale)
+        val parts = Readings.rubyOf("사랑해 너를 정말로", "saranghae neoreul jeongmallo")
+        assertEquals(1, parts.size)
+        val words = measurer.measure(rubyText(parts, measurer.spacing(card, cardOver, Density(1f))), card, constraints = Constraints(maxWidth = 220))
+        assertEquals(2, words.lineCount)
+        val places = readingPlaces(parts, words, cardOver, measurer)
+        // 사랑해 너를 정 on the first row, 말로 on the second: "jeongmallo" goes over the row with more of 정말로.
+        assertEquals(8, words.getLineEnd(0))
+        assertEquals(listOf("saranghae neoreul" to 0, "jeongmallo" to 1), places.map { it.reading to it.row })
     }
 }

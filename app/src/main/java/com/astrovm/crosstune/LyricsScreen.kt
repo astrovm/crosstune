@@ -2659,7 +2659,8 @@ internal data class ReadingPlace(val reading: String, val left: Float, val right
 
 /**
  * Where each reading goes over [words], with readings in [over]: over its piece. A piece a row breaks inside has its reading broken too:
- * as much as fits over the piece on each row, the rest over the piece on its last row.
+ * a reading in kana as much as fits over the piece on each row, one in Latin letters in whole words by each row's share of the piece; the
+ * rest over the piece on its last row.
  */
 internal fun readingPlaces(parts: List<Ruby>, words: TextLayoutResult, over: TextStyle, measurer: TextMeasurer): List<ReadingPlace> {
     val length = words.layoutInput.text.length
@@ -2685,11 +2686,24 @@ private fun TextMeasurer.pieceRows(piece: String, reading: String, from: Int, wo
         if (on.isEmpty() || rest.isEmpty()) return@mapNotNull null
         val written = piece.substring(on.first - from, on.last + 1 - from)
         val (left, right) = extent(words, on, row, if (each > 0f) measure(written, style).size.width + each * spacedLetters(written) else 0f)
-        val shown = if (row == last) rest else rest.take(fitting(rest, over, right - left))
-        rest = rest.drop(shown.length)
-        ReadingPlace(shown, left, right, words.getLineTop(row), row)
+        val shown = when {
+            row == last -> rest
+            reading.any(Readings::isKana) -> rest.take(fitting(rest, over, right - left))
+            // In Latin letters a line's reading is mostly narrower than it, and would all fit its first row: each row gets its share.
+            else -> rest.take(wordsTo(rest, reading.length * (on.last + 1 - from) / piece.length.toFloat() - (reading.length - rest.length)))
+        }
+        // The space a reading in Latin letters breaks at starts no row.
+        rest = rest.drop(shown.length).trimStart()
+        ReadingPlace(shown, left, right, words.getLineTop(row), row).takeIf { shown.isNotEmpty() }
     }
 }
+
+/**
+ * How much of [reading], in Latin letters, goes over a row: up to the end of its word that ends nearest [at] letters in, so no word is cut
+ * in two; or none of it, where that's nearer. A word goes over the row with more of the line under it.
+ */
+internal fun wordsTo(reading: String, at: Float): Int =
+    ((1 until reading.length).filter { reading[it].isWhitespace() && !reading[it - 1].isWhitespace() } + reading.length + 0).minBy { abs(it - at) }
 
 /**
  * Where the letters [on] a [row] of [words] are drawn across, [spaced] wide with their spacing. It's measured, not taken from where
