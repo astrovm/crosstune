@@ -3329,10 +3329,7 @@ internal class MainViewModel(
                 leadMatch = hearing.matchId
                 leadLengthMs = hearing.metadata.lengthMs
                 TimingLog.note("lead $lead from hearing at ${hearing.offsetMs}")
-                if (keptFor(shown, app)) {
-                    leadStore.save(shown, lead, leadLengthMs)
-                    if (app.video) leadSavedLines(shown, app.appPackage, lead)
-                }
+                keepLead(shown, app, lead)
                 if (autoCalibrating) stopListeningAlong()
                 // Where the song is now known, a doubt from music alone heard where the words are timed may go.
                 doubtTiming(unheard)
@@ -4522,6 +4519,13 @@ internal class MainViewModel(
     /** Whether a lead kept for [song], which is kept for the recording it names, is how far what [app] plays is ahead: another video of it, or another app's, is another recording. */
     private fun keptFor(song: MusicMetadata, app: Following) = app.recording == song.recordingId
 
+    /** [lead], how far what [app] plays is ahead of [song]'s words, kept for it and the lines saved from it, when it's the recording the words were opened for. */
+    private fun keepLead(song: MusicMetadata, app: Following, lead: Long) {
+        if (!keptFor(song, app)) return
+        leadStore.save(song, lead, leadLengthMs)
+        if (app.video) leadSavedLines(song, app.appPackage, lead)
+    }
+
     /** Back from Android's settings, where following music apps may have just been allowed. */
     fun refreshFollowing() {
         val access = playback?.hasAccess() == true
@@ -5045,10 +5049,7 @@ internal class MainViewModel(
     private fun moveLead(song: MusicMetadata, leadMs: Long) {
         // Moved by as much as the words were, from where the video's speed is already taken from.
         appLeadMs = leadMs
-        appFollowing?.takeIf { keptFor(song, it) }?.let {
-            leadStore.save(song, leadMs, leadLengthMs)
-            if (it.video) leadSavedLines(song, it.appPackage, leadMs)
-        }
+        appFollowing?.let { keepLead(song, it, leadMs) }
         // Hearings from before were taken with the gap as it was.
         leadTiming = LeadTiming()
     }
