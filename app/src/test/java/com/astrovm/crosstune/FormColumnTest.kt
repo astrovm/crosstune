@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -19,7 +20,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
@@ -58,13 +64,14 @@ class FormColumnTest {
                 Column(Modifier.height(200.dp).fillMaxWidth().verticalScroll(page)) {
                     Spacer(Modifier.height(600.dp))
                     if (formThere) {
-                        FormColumn {
+                        FormColumn(modifier = Modifier, verticalArrangement = Arrangement.Top) {
                             if (askAtOnce) LaunchedEffect(Unit) { requester.bringIntoView() }
                             if (childThere) Box(Modifier.bringIntoViewRequester(requester).size(40.dp).testTag("child"))
                             Spacer(Modifier.height(100.dp))
                             Box(Modifier.size(40.dp).testTag("foot"))
                         }
                     }
+                    Spacer(Modifier.height(600.dp))
                 }
             }
         }
@@ -145,5 +152,17 @@ class FormColumnTest {
         setContent()
         ask()
         assertEquals("the foot shown", true, shown("foot"))
+    }
+
+    @Test
+    fun theFormsFootIsAskedForFromTheTopOfWhatAskedNotFromItsLine() {
+        known = true
+        setContent()
+        // The form far over the page, and only a line of the child asked for, 20 dp down it.
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { scope.launch { requester.bringIntoView(Rect(0f, 20f, 10f, 30f)) } }
+        composeRule.waitForIdle()
+        assertEquals("the child's top at the page's", 0f, composeRule.onNodeWithTag("child").getUnclippedBoundsInRoot().top.value, 0.5f)
     }
 }

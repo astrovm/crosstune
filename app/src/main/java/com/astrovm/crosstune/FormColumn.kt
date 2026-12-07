@@ -25,7 +25,7 @@ internal val LocalFormPage = staticCompositionLocalOf<ScrollState?> { null }
  * they fit over it together. Where they don't all fit in the page, only what asked is shown, as without this.
  */
 @Composable
-internal fun FormColumn(modifier: Modifier = Modifier, verticalArrangement: Arrangement.Vertical = Arrangement.Top, content: @Composable ColumnScope.() -> Unit) {
+internal fun FormColumn(modifier: Modifier, verticalArrangement: Arrangement.Vertical, content: @Composable ColumnScope.() -> Unit) {
     // Outside the caller's modifier, so what's asked for is in the form's own space, with its padding.
     Column(modifier = Modifier.then(FormToItsFoot(LocalFormPage.current)).then(modifier), verticalArrangement = verticalArrangement, content = content)
 }
@@ -57,8 +57,7 @@ private class FormToItsFootNode(var page: ScrollState?) : Modifier.Node(), Bring
         // That is the answer for what asked and has gone since, or isn't laid out yet; a child that is laid out
         // has the form around it, placed before it.
         bringIntoView {
-            if (!childCoordinates.isAttached) return@bringIntoView null
-            val bounds = boundsProvider() ?: return@bringIntoView null
+            val bounds = childCoordinates.takeIf { it.isAttached }?.let { boundsProvider() } ?: return@bringIntoView null
             val asked = Rect(form.localPositionOf(childCoordinates, bounds.topLeft), bounds.size)
             // From the top of what asked, not of its line, so a field's box is in sight whole with what's under it.
             val foot = Rect(0f, minOf(asked.top, form.localPositionOf(childCoordinates, Offset.Zero).y), form.size.width.toFloat(), form.size.height.toFloat())
