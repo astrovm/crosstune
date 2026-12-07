@@ -564,6 +564,30 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun aLocalVideoTitleDoesNotSendItsNamesToAppleToChooseATake() {
+        val title = "Silver Kite"
+        val credit = "Cloud Harbor"
+        fun copy(words: String, seconds: Int) =
+            """{"trackName":"$title","artistName":"$credit","duration":$seconds,"plainLyrics":"$words","syncedLyrics":"[00:01.00] $words\n[00:05.00] $words again"}"""
+        fake.handler = { request ->
+            val url = request.url
+            FakeSpotify.html(request, when {
+                url.host != "lrclib.net" -> "{}"
+                url.queryParameter("track_name") == title && url.queryParameter("artist_name") == credit ->
+                    "[${copy("First recording", 245)},${copy("Second recording", 312)}]"
+                else -> "[]"
+            })
+        }
+        val song = MusicMetadata("$credit - $title (Video Lyric)", "Video Channel", url = "file:///music/kite.ogg")
+        assertEquals("First recording", words(song))
+        // The ordinary lookup can ask Apple for the original tags, but not for the name taken from the title.
+        assertTrue(fake.requestedUrls.none {
+            val asked = it.toHttpUrl()
+            asked.host == "itunes.apple.com" && asked.queryParameter("term") == "$title $credit"
+        })
+    }
+
+    @Test
     fun aLabelsTitleInPartsFindsTheSongByWhicheverPartIsItsSinger() {
         val searches = mutableListOf<String>()
         lrclibHas("Fake Tune" to "Fake Singer", "Fake Tune" to "Fake Film", searches = searches)
