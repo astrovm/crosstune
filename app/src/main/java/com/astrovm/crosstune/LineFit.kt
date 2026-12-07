@@ -277,9 +277,9 @@ internal data class StudyFit(val style: TextStyle, val items: List<List<Ruby>>)
  * [items] of a line laid out side by side, each flowing onto the next row whole, each piece of one with its reading over it, [scale] times its
  * size: in [style], or smaller, down to [smallest], so the widest fits a [room]. Each is as wide as its pieces, as [wide] measures them, or, where
  * wider, their readings in their own size: at a big font Android grows a reading's small size more than the line's. An item too wide even at the
- * smallest size is laid out a piece at a time instead, readings and all, so the line needn't be as small, and none of its pieces is squeezed; a
- * piece too wide even then breaks where it runs out of room, with a hyphen where Android finds one, the only one that breaks. [drawn] is how big
- * a size in sp is drawn.
+ * smallest size is [cut] into parts that wrap, readings and all, so the line needn't be as small, and none of its pieces is squeezed; a piece too
+ * wide even then breaks where it runs out of room, with a hyphen where Android finds one, the only one that breaks. [drawn] is how big a size in
+ * sp is drawn.
  */
 internal fun studyFit(
     items: List<List<Ruby>>,
@@ -298,10 +298,29 @@ internal fun studyFit(
     fun widest(laid: List<List<Ruby>>, tried: TextStyle) = laid.maxOfOrNull { widthOf(it, tried) } ?: 0
     val least = stepped(style, lastStep(style, smallest))
     // What fits at a size fits at every size smaller, so only what doesn't is measured again.
-    val laid = items.flatMap { item -> if (widthOf(item, style) > room && widthOf(item, least) > room) item.map(::listOf) else listOf(item) }
+    val laid = items.flatMap { item -> if (widthOf(item, style) > room && widthOf(item, least) > room) cut(item) { widthOf(it, least) > room } else listOf(item) }
     val tight = laid.filter { widthOf(it, style) > room }
     val fitted = fittingStyle(style, smallest, room, drawn, { widest(tight, it).toFloat() }, { widest(tight, it) <= room }) { it.copy(hyphens = Hyphens.Auto) }
     return StudyFit(fitted, laid)
+}
+
+/**
+ * An [item] of a line open to study, [tooWide] for a row at any size, cut into parts that wrap: where a line breaker may break between its pieces, as
+ * between the syllables of a Korean word read in parts, and either side of a piece too wide on its own, which breaks inside. A mark stays with what
+ * it follows, as the sheet keeps it ([startsNoRow]), or with what it opens: a full stop ends the row of the word before it, and 」。 stay together
+ * after a word too wide for any row. A part still too wide is laid out a piece at a time.
+ */
+internal fun cut(item: List<Ruby>, tooWide: (List<Ruby>) -> Boolean): List<List<Ruby>> {
+    val text = item.joinToString("") { it.text }
+    val breaks = lineBreaks(text).filterTo(HashSet()) { at -> at < text.length && !startsNoRow(text, at) }
+    val parts = mutableListOf<MutableList<Ruby>>()
+    var at = 0
+    item.forEachIndexed { index, piece ->
+        if (index == 0 || at in breaks || tooWide(listOf(piece)) || tooWide(listOf(item[index - 1]))) parts += mutableListOf<Ruby>()
+        parts.last() += piece
+        at += piece.text.length
+    }
+    return parts.flatMap { part -> if (tooWide(part)) part.map(::listOf) else listOf(part) }
 }
 
 /** How much smaller each size tried is, in sp. */

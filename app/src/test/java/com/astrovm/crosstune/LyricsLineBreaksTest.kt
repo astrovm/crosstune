@@ -791,6 +791,18 @@ class LyricsLineBreaksTest {
     }
 
     @Test
+    fun aFullStopAfterKoreanTooWideForARowEndsTheRowOfItsLastWord() {
+        // Each word is too wide for a row at full size, so the line is made as small as one word fills a row: laid out on its own, the full stop
+        // would start the next row.
+        val pieces = studyPieces(List(7) { Ruby("사랑합니다", "saranghamnida") } + Ruby("."))
+        val (word, stop) = pieces.takeLast(2).map { it.boundsInRoot }
+        assertEquals(listOf("사랑합니다", "."), pieces.takeLast(2).map { it.shown })
+        // On its row, after it, though the word sits lower under its reading.
+        assertTrue("$stop after $word", stop.top < word.bottom && stop.bottom > word.top && stop.left >= word.right - 0.5f)
+        assertNull(drawnWrong(studyTexts(), compose.onNode(hasTestTag(STUDY_LINE_TAG), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot))
+    }
+
+    @Test
     fun aPieceTooWideForARowAtAnySizeIsTheOnlyOneBrokenWithHyphensAtHalfItsUsualSize() {
         // The bracket closing a word read over it stays with it, but the word is too long for a row at any size: the bracket goes to the next row.
         studyPieces(listOf(Ruby("Moonlitwanderersforevermoreandeveragain", "えいご"), Ruby("」")))

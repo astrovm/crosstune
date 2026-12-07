@@ -2697,7 +2697,7 @@ private fun keptTogether(line: String, at: Int) =
  * Whether what's at [at] in [line] is what no row of Japanese starts with, kept with what's before it. Only the first of a run of one mark is, or the
  * first two of an ellipsis, as it's written in pairs: a long mark sung long, ーーーーー, then wraps rather than making the line smaller.
  */
-private fun startsNoRow(line: String, at: Int): Boolean {
+internal fun startsNoRow(line: String, at: Int): Boolean {
     val mark = line.codePointAt(at)
     val kind = UCharacter.getIntPropertyValue(mark, UProperty.LINE_BREAK)
     var run = 0
@@ -2892,7 +2892,8 @@ private fun TappableRubyLine(parts: List<Ruby>, words: List<Word>, picked: Word?
     }
     val highlight = SpanStyle(background = MaterialTheme.colorScheme.primaryContainer, color = MaterialTheme.colorScheme.onPrimaryContainer)
     val items = remember(parts) { studyItems(parts) }
-    // Sized so the widest item, which is never cut, fits a row of the sheet with its readings, rather than being squeezed.
+    // Sized so the widest item fits a row of the sheet with its readings, rather than being squeezed; one too wide even at the smallest size is cut
+    // where a line breaker may break it, see cut.
     val fit = rememberStudyFit(items, MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), scale)
     StudyRows(fit.items, fit.style, scale, Modifier.testTag(STUDY_LINE_TAG)) { start, piece ->
         val end = start + piece.text.length

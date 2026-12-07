@@ -281,6 +281,28 @@ class LineFitTest {
     }
 
     @Test
+    fun anItemTooWideForARowAtAnySizeIsCutOnlyWhereALineBreakerMayBreakIt() {
+        val korean = List(7) { Ruby("사랑해", "saranghae") }
+        // Between the words, but the full stop stays with the last: that row is what makes the line smaller, a word and the stop, 82 and 18 px.
+        val ended = studied(listOf(korean + Ruby(".")), 100)
+        assertEquals(List(6) { listOf(korean[0]) } + listOf(listOf(korean[0], Ruby("."))), ended.items)
+        assertEquals(18.25f, ended.style.fontSize.value)
+        // ー stays with what it's sung after, though a line breaker may start a row with it.
+        val night = List(8) { Ruby("夜", "よるよる") }
+        assertEquals(List(7) { listOf(night[0]) } + listOf(listOf(night[0], Ruby("ー"))), studied(listOf(night + Ruby("ー")), 100).items)
+    }
+
+    @Test
+    fun anItemCutAroundAPieceTooWideForAnyRowKeepsTheMarksAfterItTogether() {
+        val word = Ruby("abcdefghijklm", "えいご")
+        val fit = studied(listOf(listOf(Ruby("「"), word, Ruby("」"), Ruby("。"))), 100)
+        assertEquals(listOf(listOf(Ruby("「")), listOf(word), listOf(Ruby("」"), Ruby("。"))), fit.items)
+        assertEquals(Hyphens.Auto, fit.style.hyphens)
+        // A mark first is a part of its own, as nothing comes before it.
+        assertEquals(listOf(listOf(Ruby("ー")), listOf(word)), studied(listOf(listOf(Ruby("ー"), word)), 100).items)
+    }
+
+    @Test
     fun anItemExactlyAsWideAsARowAtTheSmallestSizeStaysWhole() {
         val items = listOf(listOf(Ruby("abcde"), Ruby("abcde")))
         val fit = studied(items, 100)
