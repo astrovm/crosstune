@@ -33,8 +33,7 @@ internal data class BidiLine(val pieces: List<BidiPiece>, val base: Int)
  * The parts of a line's [units], each what no row ends inside, cut where their letters change bidi level, as the Unicode bidi algorithm
  * reads the whole line: a word in Arabic or Hebrew is right to left, and a number in it left to right. The spaces ending a part stay
  * with its last piece, at their own level, which a row lays out apart from its letters (see [visualOrder]). A part with a reading over
- * it stays whole. The line reads the way
- * its first letter that has a way does, as a Text of it would, or the app's way when none has.
+ * it stays whole. The line reads the way its first letter that has a way does, as a Text of it would, or the app's way when none has.
  */
 internal fun bidiLine(units: List<List<Ruby>>, rightToLeftApp: Boolean): BidiLine {
     val line = units.joinToString("") { unit -> unit.joinToString("") { it.text } }
