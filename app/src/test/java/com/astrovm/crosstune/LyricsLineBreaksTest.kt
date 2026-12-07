@@ -667,6 +667,20 @@ class LyricsLineBreaksTest {
         assertPieces(listOf("नमस्ते। ", "क्षत्रिय"), "नमस्ते। क्षत्रिय")
         assertPieces(listOf("Τι\u037E ", "Ναι"), "Τι\u037E Ναι")
         assertPieces(listOf("100% ", "\$5 ", "#1 ", "@you"), "100% \$5 #1 @you")
+        // The same where they're beside a word read over it.
+        assertEquals(listOf(listOf(Ruby("\"Hello\" ")), listOf(Ruby("君", "きみ")), listOf(Ruby("に"))), studyItemsOf(listOf(Ruby("\"Hello\" "), Ruby("君", "きみ"), Ruby("に"))))
+        assertEquals(listOf(listOf(Ruby("「"), Ruby("夜", "よる"), Ruby("」!"))), studyItemsOf(listOf(Ruby("「"), Ruby("夜", "よる"), Ruby("」!"))))
+    }
+
+    @Test
+    fun whatNoJapaneseRowStartsWithStaysWithWhatsBeforeIt() {
+        // Small kana and the long mark of every width and block, and the repeat mark, the middle dot, the wave dash and the ellipsis.
+        assertPieces(listOf("ｶｯ", "ﾌﾟｰ"), "ｶｯﾌﾟｰ")
+        assertPieces(listOf("かゕゖ", "クㇰㇱ"), "かゕゖクㇰㇱ")
+        assertPieces(listOf("時々", "夜……", "ア・", "イ〜"), "時々夜……ア・イ〜")
+        // Beside words read over them, too.
+        assertEquals(listOf(listOf(Ruby("時", "とき"), Ruby("々", "どき"))), studyItemsOf(listOf(Ruby("時", "とき"), Ruby("々", "どき"))))
+        assertEquals(listOf(listOf(Ruby("夜", "よる"), Ruby("ー…")), listOf(Ruby("空", "そら"), Ruby("ぁ"))), studyItemsOf(listOf(Ruby("夜", "よる"), Ruby("ー…"), Ruby("空", "そら"), Ruby("ぁ"))))
     }
 
     @Test
@@ -676,6 +690,9 @@ class LyricsLineBreaksTest {
         assertPieces(listOf("\u1100\u1161\u11A8\u1100\u1161 ", "x"), "\u1100\u1161\u11A8\u1100\u1161 x")
         assertPieces(listOf("क्षत्रिय ", "x"), "क्षत्रिय x")
         assertPieces(listOf("안녕하세요 ", "세계"), "안녕하세요 세계")
+        // A Korean word read over in parts, and a Devanagari conjunct beside a word read over it.
+        assertEquals(listOf(listOf(Ruby("사랑", "sarang"), Ruby("해 ", "hae")), listOf(Ruby("세계", "segye"))), studyItemsOf(listOf(Ruby("사랑", "sarang"), Ruby("해 ", "hae"), Ruby("세계", "segye"))))
+        assertEquals(listOf(listOf(Ruby("夜", "よる")), listOf(Ruby("क्षत्रिय"))), studyItemsOf(listOf(Ruby("夜", "よる"), Ruby("क्षत्रिय"))))
     }
 
     @Test

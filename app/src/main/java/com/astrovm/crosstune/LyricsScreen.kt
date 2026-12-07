@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import android.icu.lang.UCharacter
 import android.icu.lang.UCharacterCategory
+import android.icu.lang.UProperty
 import android.icu.text.BreakIterator
 import androidx.compose.ui.layout.Layout
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -2661,17 +2662,10 @@ private val TRANSLATION_LINE = 20.sp
 private const val READING_GAP = 0.05f
 
 /**
- * What a line can wrap between, each piece cut whole: a word with the spaces after it, in letters of any script but Chinese and Japanese,
- * with their marks and joiners, so an Arabic word stays joined and a Cyrillic one whole; or, since Japanese and Chinese wrap anywhere, a
- * single character; or anything else, as an emoji, one as it's drawn. What can't start a row, like 。 or ー or small kana, a ! or a closing
- * bracket, stays with what's before it, even past spaces; what can't end one, like 「 or ¿, with what's after it. Told apart letter by
- * letter rather than by a pattern, so a phone reads it as the tests do.
- */
-/**
  * [parts] of a line as the study sheet lays them out: items no row may end inside, each the parts, or pieces of them, it shows side by side.
  * A row ends only where the line breaker may end one, as the lines are fitted, each grapheme whole, and a part with a reading over it is never
- * cut. Two more are kept together: ー or a small kana with what's before it, as no row starts with one in Japanese, and Korean, which wraps by
- * word.
+ * cut. Two more are kept together: what no row of Japanese starts with, as ー, a small kana, 々 or …, with what's before it, and Korean, which
+ * wraps by word.
  */
 internal fun studyItems(parts: List<Ruby>): List<List<Ruby>> {
     val line = parts.joinToString("") { it.text }
@@ -2697,12 +2691,15 @@ private fun rowEnds(line: String): Set<Int> {
 }
 
 private fun keptTogether(line: String, at: Int) =
-    at in 1 until line.length && (line[at] in NO_ROW_START || korean(Character.codePointBefore(line, at)) && korean(line.codePointAt(at)))
+    at in 1 until line.length && (UCharacter.getIntPropertyValue(line.codePointAt(at), UProperty.LINE_BREAK) in NO_ROW_START || korean(Character.codePointBefore(line, at)) && korean(line.codePointAt(at)))
 
 private fun korean(code: Int) = Character.UnicodeScript.of(code) == Character.UnicodeScript.HANGUL
 
-/** What no row of Japanese starts with: ー, small kana and ・. */
-private val NO_ROW_START = "ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ・".toSet()
+/**
+ * The line breaker's classes of what no row of Japanese starts with, though it may start one loosely: ー and small kana of every width and
+ * block, the repeat and middle marks and the wave dash, as 々, ・ and 〜, and ellipses.
+ */
+private val NO_ROW_START = setOf(UCharacter.LineBreak.CONDITIONAL_JAPANESE_STARTER, UCharacter.LineBreak.NONSTARTER, UCharacter.LineBreak.INSEPARABLE)
 
 /**
  * One line, open to study: what helps read it, its words to tap for their meaning and, signed in, examples, and what can be
