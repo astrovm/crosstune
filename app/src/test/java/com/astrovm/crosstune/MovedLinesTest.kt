@@ -46,6 +46,7 @@ class MovedLinesTest {
         val now = listOf("chorus", "verse", "chorus")
         // Still there, or nothing known of how it was written.
         assertEquals(2, lineNowAt(2, "chorus", now))
+        assertEquals(0, lineNowAt(0, "chorus", now))
         assertEquals(1, lineNowAt(1, null, now))
         // Lines before it went: the nearest one before it written the same.
         assertEquals(2, lineNowAt(4, "chorus", now))

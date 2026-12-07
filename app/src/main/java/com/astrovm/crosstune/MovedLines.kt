@@ -23,10 +23,11 @@ internal class MovedLines(private val was: List<String>, now: List<String>) {
 }
 
 /**
- * Where line [index] of the words, written [text] when it was opened, is in [lines] now: the nearest line before it
- * written the same, as lines before it went, or else after it. Written otherwise now, e.g. in its own script, it's where it was.
+ * Where line [index] of the words, written [text] when it was opened, is in [lines] now: the nearest line written the
+ * same at it or before it, as lines before it went, or else after it. Written otherwise now, e.g. in its own script, it's where it was.
  */
 internal fun lineNowAt(index: Int, text: String?, lines: List<String>): Int {
-    if (text == null || lines.getOrNull(index) == text) return index
-    return lines.take(index + 1).lastIndexOf(text).takeIf { it >= 0 } ?: lines.indexOf(text).takeIf { it >= 0 } ?: index
+    if (text == null) return index
+    val same = lines.indices.filter { lines[it] == text }
+    return same.lastOrNull { it <= index } ?: same.firstOrNull() ?: index
 }
