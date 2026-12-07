@@ -148,16 +148,20 @@ class TranslationsTest {
         folder.startsWith("values-") && folder !in languages.keys && File(res, folder).list().orEmpty().any { it != "themes.xml" }
     }.toSet()
 
-    /** What is wrong with the folders of a region in [res], if anything: each holds one file, close_sheet.xml, with one string, close_sheet. */
+    /**
+     * What is wrong with the folders of a region in [res], if anything: each holds one file, close_sheet.xml, and in it one
+     * thing, the string close_sheet, not another string, a plurals, a string-array or anything else a resources file can hold.
+     */
     private fun regionFolderProblems(res: File): List<String> = regionFolders(res).sorted().flatMap { folder ->
         val files = File(res, folder).list().orEmpty().toList()
-        val names = File(res, "$folder/close_sheet.xml").takeIf { it.exists() }?.let { file ->
-            val strings = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file).documentElement.getElementsByTagName("string")
-            (0 until strings.length).map { (strings.item(it) as org.w3c.dom.Element).getAttribute("name") }
+        val held = File(res, "$folder/close_sheet.xml").takeIf { it.exists() }?.let { file ->
+            val children = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file).documentElement.childNodes
+            (0 until children.length).map { children.item(it) }.filterIsInstance<org.w3c.dom.Element>()
+                .map { "${it.tagName} ${it.getAttribute("name")}" }
         }.orEmpty()
         listOfNotNull(
             "$folder holds $files, not close_sheet.xml alone".takeIf { files != listOf("close_sheet.xml") },
-            "$folder names $names, not close_sheet alone".takeIf { names != listOf("close_sheet") }
+            "$folder holds $held in close_sheet.xml, not string close_sheet alone".takeIf { held != listOf("string close_sheet") }
         )
     }
 
@@ -183,13 +187,19 @@ class TranslationsTest {
         write("values-b+es+419", "close_sheet.xml", "close_sheet", "app_name")
         write("values-pt-rBR", "strings.xml", "close_sheet")
         write("values-sr-rRS", "close_sheet.xml", "close_sheet")
+        File(folder, "values-fr-rBE/close_sheet.xml").also { checkNotNull(it.parentFile).mkdirs() }
+            .writeText("<resources><string name=\"close_sheet\">x</string><plurals name=\"sheets\"><item quantity=\"one\">x</item></plurals></resources>")
+        File(folder, "values-fr-rCH/close_sheet.xml").also { checkNotNull(it.parentFile).mkdirs() }
+            .writeText("<resources><string-array name=\"close_sheet\"><item>x</item></string-array></resources>")
         try {
-            assertEquals(setOf("values-fil-rPH", "values-b+es+419", "values-pt-rBR", "values-sr-rRS"), regionFolders(folder))
+            assertEquals(setOf("values-fil-rPH", "values-b+es+419", "values-pt-rBR", "values-sr-rRS", "values-fr-rBE", "values-fr-rCH"), regionFolders(folder))
             assertEquals(
                 listOf(
-                    "values-b+es+419 names [close_sheet, app_name], not close_sheet alone",
+                    "values-b+es+419 holds [string close_sheet, string app_name] in close_sheet.xml, not string close_sheet alone",
+                    "values-fr-rBE holds [string close_sheet, plurals sheets] in close_sheet.xml, not string close_sheet alone",
+                    "values-fr-rCH holds [string-array close_sheet] in close_sheet.xml, not string close_sheet alone",
                     "values-pt-rBR holds [strings.xml], not close_sheet.xml alone",
-                    "values-pt-rBR names [], not close_sheet alone"
+                    "values-pt-rBR holds [] in close_sheet.xml, not string close_sheet alone"
                 ),
                 regionFolderProblems(folder)
             )
