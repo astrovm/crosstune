@@ -946,10 +946,8 @@ class LyricsLineBreaksTest {
         assertWhole(far)
     }
 
-    @Test
-    fun aLineIsFittedAgainOnceItsFontLoads() {
-        // A font that loads once the test lets it, wider than the one drawn until then.
-        val loaded = CompletableDeferred<Unit>()
+    /** [state] shown in a headline font that loads once [loaded] completes, wider than the one drawn until then. */
+    private fun showInALateFont(state: UiState, loaded: CompletableDeferred<Unit>) {
         val loader = object : AndroidFont.TypefaceLoader {
             override fun loadBlocking(context: Context, font: AndroidFont): Typeface = error("loaded as it's asked to be, later")
             override suspend fun awaitLoad(context: Context, font: AndroidFont): Typeface {
@@ -961,8 +959,6 @@ class LyricsLineBreaksTest {
             override val weight = FontWeight.Normal
             override val style = FontStyle.Normal
         })
-        val long = "We sail on, Moonlitwanderers tonight"
-        val state = UiState(lyricsFor = song, lyrics = long, lyricLines = listOf(LyricLine(1_000, long)))
         compose.setContent {
             CrosstuneTheme {
                 val type = MaterialTheme.typography
@@ -970,12 +966,43 @@ class LyricsLineBreaksTest {
             }
         }
         compose.waitForIdle()
+    }
+
+    @Test
+    fun aLineIsFittedAgainOnceItsFontLoads() {
+        val loaded = CompletableDeferred<Unit>()
+        val long = "We sail on, Moonlitwanderers tonight"
+        showInALateFont(UiState(lyricsFor = song, lyrics = long, lyricLines = listOf(LyricLine(1_000, long))), loaded)
         assertWhole(long)
         val before = sizeOf(long)
         loaded.complete(Unit)
         compose.waitForIdle()
         assertWhole(long)
         assertTrue("${sizeOf(long)} after $before", sizeOf(long) < before)
+    }
+
+    @Test
+    fun aLineOpenToStudyIsFittedAgainOnceItsFontLoads() = studiedAgainOnceTheFontLoads(readings = false)
+
+    @Test
+    fun aLineOpenToStudyWithReadingsIsFittedAgainOnceItsFontLoads() = studiedAgainOnceTheFontLoads(readings = true)
+
+    /** A line opened to study, with its [readings] over it or not, is made smaller once its font loads, as that's wider. */
+    private fun studiedAgainOnceTheFontLoads(readings: Boolean) {
+        val loaded = CompletableDeferred<Unit>()
+        val parts = listOf(Ruby("夜", "よる"), Ruby(" Moonlitwanderers tonight"))
+        val line = parts.joinToString("") { it.text }
+        val learning = Learning(script = Script.JAPANESE, readings = readings, lines = listOf(LineReading(parts, "よる Moonlitwanderers tonight", line)))
+        showInALateFont(UiState(lyricsFor = song, lyrics = line, lyricLines = listOf(LyricLine(1_000, line)), learning = learning), loaded)
+        compose.onAllNodesWithTag(LYRIC_LINE_TAG).onFirst().performTouchInput { longClick() }
+        compose.waitForIdle()
+        // With readings, the line is pieces under the line's tag; without, one text with it.
+        val study = hasTestTag(STUDY_LINE_TAG) or hasAnyAncestor(hasTestTag(STUDY_LINE_TAG))
+        fun size() = layoutOf(compose.onAllNodes(study and hasText("Moonlitwanderers", substring = true), useUnmergedTree = true).fetchSemanticsNodes().single()).layoutInput.style.fontSize
+        val before = size()
+        loaded.complete(Unit)
+        compose.waitForIdle()
+        assertTrue("${size()} after $before", size() < before)
     }
 
     @Test
