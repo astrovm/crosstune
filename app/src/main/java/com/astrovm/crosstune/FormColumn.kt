@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -23,8 +24,10 @@ internal val LocalFormPage = staticCompositionLocalOf<ScrollState?> { null }
  * as a field does for its cursor with each letter typed, the page is asked to show the form under it too: the
  * cursor's line, an error under the field and the buttons, so none of them end up under the keyboard where
  * they fit over it together. Where they don't all fit in the page, only what asked is shown, as without this.
+ * It only hands its parts to a [Column], so it has no scope of its own to restart: the caller's does.
  */
 @Composable
+@NonRestartableComposable
 internal fun FormColumn(modifier: Modifier, verticalArrangement: Arrangement.Vertical, content: @Composable ColumnScope.() -> Unit) {
     // Outside the caller's modifier, so what's asked for is in the form's own space, with its padding.
     Column(modifier = Modifier.then(FormToItsFoot(LocalFormPage.current)).then(modifier), verticalArrangement = verticalArrangement, content = content)
