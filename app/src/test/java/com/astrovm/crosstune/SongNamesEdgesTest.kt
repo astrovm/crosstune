@@ -473,6 +473,25 @@ class SongNamesEdgesTest {
         assertEquals(listOf("米津玄師", "Fake Band"), SongNames.artistNames("米津玄師 & Fake Band"))
     }
 
+    /**
+     * PR #1473's review: a separator with no name before it is part of the first name, so a band named for one keeps its
+     * whole name, in every width. Main split "X JAPAN" to "JAPAN", "FT Island" to "Island" and "Feat Club" to "Club".
+     */
+    @Test
+    fun aSeparatorWithNoNameBeforeItIsPartOfTheFirstName() {
+        val whole = listOf(
+            "X JAPAN", "x japan", "  X JAPAN", "FT Island", "Feat Club", "Featuring Band", "Ft. Band", "& Band", "+ Band", "/ Band", ", Band",
+            "Ｘ ＪＡＰＡＮ", "\uD835\uDC17 \uD835\uDC09\uD835\uDC00\uD835\uDC0F\uD835\uDC00\uD835\uDC0D", "Ⅹ JAPAN", "Ⓧ JAPAN",
+            "ＦＴ Ｉｓｌａｎｄ", "\u3000Ｘ ＪＡＰＡＮ", "＆ Band",
+        )
+        for (credit in whole) assertEquals(credit, listOf(credit.trim()), SongNames.artistNames(credit))
+        // Names after it are split as before, the first with the separator in it.
+        assertEquals(listOf("X JAPAN", "Guest"), SongNames.artistNames("X JAPAN & Guest"))
+        assertEquals(listOf("Ｘ ＪＡＰＡＮ", "Guest"), SongNames.artistNames("Ｘ ＪＡＰＡＮ ｆｅａｔ． Guest"))
+        assertEquals(listOf("& Band", "Guest"), SongNames.artistNames("& Band & Guest"))
+        assertEquals(listOf("Band", "Guest"), SongNames.artistNames("Band x Guest"))
+    }
+
     @Test
     fun noCutOrSplitLeavesACombiningMarkAlone() {
         // A sign or a marker with a mark on it, "&\u0301" or "feat.\u0301", is another letter: no separator, and no guest.

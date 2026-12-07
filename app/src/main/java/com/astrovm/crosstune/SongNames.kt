@@ -424,16 +424,19 @@ internal object SongNames {
 
     /**
      * Where in [credit] as written each separator between its names is, found in its [NarrowText] reading, so a wide "＆" is
-     * one, and only between characters as a person sees them: "&\u0301" is no "&". [artistNames] and [ArtistBefore] split on
-     * them.
+     * one, and only between characters as a person sees them: "&\u0301" is no "&". One with no name before it is part of
+     * the first name: "X JAPAN", "FT Island" and "Feat Club" are one name each, in any width. [artistNames] and
+     * [ArtistBefore] split on them.
      */
     private fun separatorsIn(credit: String): List<IntRange> {
         val narrow = NarrowText(credit)
+        // Where the first name starts: a separator from there on has none before it.
+        val named = credit.indexOfFirst { !it.isWhitespace() }
         val separators = ArrayList<IntRange>()
         for (found in artistSeparator.matchesIn(narrow.read)) {
             val range = found.range
             val start = narrow.start(range.first)
-            if (narrow.breaksAt(range.first) && narrow.breaksAt(range.last + 1)) separators += start until narrow.start(range.last + 1)
+            if (named < start && narrow.breaksAt(range.first) && narrow.breaksAt(range.last + 1)) separators += start until narrow.start(range.last + 1)
         }
         return separators
     }

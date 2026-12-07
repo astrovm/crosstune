@@ -298,6 +298,13 @@ class MatcherEditionsTest {
         assertEquals("other000000", opens(link.copy(artist = "Guest"), listOf(other), emptyList(), ""))
     }
 
+    /** PR #1473's review: a credit that starts with a separator's word is one name, so "X JAPAN" opens X JAPAN's row, not JAPAN's. */
+    @Test
+    fun aCreditThatStartsWithASeparatorsWordOpensItsOwnRow() {
+        val rows = listOf(row("Song", "JAPAN • Album • 4:00", "other000000"), row("Song", "X JAPAN • Album • 4:00", "own00000000"))
+        assertEquals("own00000000", opens(MusicMetadata("Song", "X JAPAN", lengthMs = 240_000), rows, emptyList(), ""))
+    }
+
     /**
      * PR #1335's review: the link's lead written in another script, "米津玄師" for "Kenshi Yonezu", can't be told from another
      * artist, so the guest both credits share still matches, as on main, on YouTube Music, Apple Music and Deezer.
