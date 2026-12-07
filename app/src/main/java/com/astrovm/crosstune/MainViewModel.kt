@@ -3287,7 +3287,7 @@ internal class MainViewModel(
         TimingLog.note("fingerprint ${hearing.offsetMs} at ${hearing.startedAtMs} match ${hearing.matchId} received ${now()} speed ${hearing.speed} length ${hearing.metadata.lengthMs} app ${appFollowing?.clock} video ${appFollowing?.video} duration ${appFollowing?.durationMs} lead $appLeadMs guessed $guessedLeadMs")
         val song = hearing.metadata
         val shown = uiState.lyricsFor ?: return
-        if (!hearingFits(song, shown)) return
+        if (!hearingFits(song, shown) || versionWhileShownPlays(hearing, shown)) return
         noteHeardSpeed(hearing, playerSpeed)
         appFollowing?.takeIf(::learnsGap)?.let { learnGap(it, shown, hearing) }
         appFollowing?.let { learnPace(it, shown, hearing, playerSpeed) }
@@ -3305,6 +3305,42 @@ internal class MainViewModel(
         if (sameSong(song, shown)) return true
         if (followingRadioLyrics && uiState.playingUnnamed?.confirmedQueueSong != null) return false
         return heardSong?.let { sameSong(it, shown) } == true && appFollowing?.clock?.playing != true
+    }
+
+    /**
+     * Whether [hearing] names another version of [shown], a remix, a live take or a cover, while [shown] should still be
+     * playing, so it changes nothing (Issue #1525). Shazam names whichever version it matches best, and one that shares
+     * the song's singing can match well into it; taken as the next song, the words would load again and an open menu
+     * close. [shown] should still be playing while the place it was last heard at goes on and is inside its length: the
+     * next song starts once it's over, or after a stop. Without its length, nothing says it still plays, so the version
+     * takes over, as before. One heard right where [shown] is is the same recording, which [keepsHeardRecording] keeps in
+     * time with.
+     */
+    private fun versionWhileShownPlays(hearing: Heard.Song, shown: MusicMetadata): Boolean {
+        val song = hearing.metadata
+        val clock = heardClock?.takeIf(::stillPlays) ?: return false
+        if (sameSong(song, shown) || !versionOf(song, shown)) return false
+        return hearing.clock?.let { sameRecordingThere(song, shown, it, clock) } != true
+    }
+
+    /** Whether [clock], where the song last heard is, goes on and is still inside that song's length. */
+    private fun stillPlays(clock: PlaybackClock): Boolean {
+        // The length of the recording the clock is a place in: Shazam's match, as the iTunes Store has it.
+        val length = heardSong?.lengthMs ?: return false
+        return clock.playing && clock.positionAt(now()) < length
+    }
+
+    /**
+     * Whether [song] is a version of [shown]: one name once what each adds after it goes, "Smalltown Boy (1991 Remix)" for
+     * "Smalltown Boy", and by one of its artists, or saying what version it is, as a remix with another credit does. One
+     * of the same name by someone else that says neither may be another song, as one playing in the room. Two recordings
+     * the music app itself tells apart, as a single and its album take, aren't: the app says it went on to the other.
+     */
+    private fun versionOf(song: MusicMetadata, shown: MusicMetadata): Boolean {
+        if (song.recordingId != null && shown.recordingId != null) return false
+        if (SongNames.releasesOfOneSong(song, shown)) return true
+        return SongNames.same(SongNames.bareTitle(song.title), SongNames.bareTitle(shown.title)) &&
+            (SongNames.saysAnotherVersion(song.title, shown.title, shown.artist) || SongNames.saysAnotherVersion(shown.title, song.title, song.artist))
     }
 
     private fun noteHeardSpeed(hearing: Heard.Song, playerSpeed: Float) {

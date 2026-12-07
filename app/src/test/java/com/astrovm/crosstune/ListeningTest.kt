@@ -3633,6 +3633,125 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.artist == "Someone Else" }
     }
 
+    /**
+     * Recognizes [title] by [artist], [lengthMs] long, 2 seconds in, opens its words, which keep listening along, and
+     * hears it again [seconds] into it, twice, as a skip is believed. Names, credits and lengths are the iTunes Store's,
+     * from `itunes/smalltown-boy.json`. LRCLIB has "<title> one" from the start of each song, "two" from 10 seconds
+     * in, "three" from 40 and "four" from 300.
+     */
+    private fun versionsWords(hearing: FakeHearing, seconds: Double, title: String = "Smalltown Boy", artist: String = "Bronski Beat", lengthMs: Long? = 302_413) {
+        listeningAlong(hearing)
+        fake.handler = { request ->
+            val name = request.url.queryParameter("track_name")
+            val by = request.url.queryParameter("artist_name")
+            FakeSpotify.html(request, """[{"trackName":"$name","artistName":"$by","syncedLyrics":"[00:00.00] $name one\n[00:10.00] $name two\n[00:40.00] $name three\n[05:00.00] $name four"}]""")
+        }
+        allowMicrophone()
+        launch()
+        hearing.song(title, 2.0, artist = artist, lengthMs = lengthMs)
+        recognize()
+        waitForText(title)
+        click(string(R.string.lyrics_button))
+        waitUntil(TIMEOUT_MS) { lit("$title one") && described(string(R.string.lyrics_stop_listening)) }
+        hearing.song(title, seconds, artist = artist, lengthMs = lengthMs)
+        hearing.song(title, seconds, artist = artist, lengthMs = lengthMs)
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 4 }
+    }
+
+    /** Whether the words shown are still [title]'s, and none were looked for since [asked] of LRCLIB's requests. */
+    private fun keptWordsOf(title: String, asked: Int): Boolean {
+        composeRule.waitForIdle()
+        return controllerModel().uiState.lyricsFor?.title == title && fake.requestedUrls.size == asked
+    }
+
+    @Test
+    fun anotherVersionOfTheSongShownHeardWhileItStillPlaysLeavesItsWordsAndWhatsOpen() {
+        // As on the crosstune-phone emulator (Issue #1525): named right, then, 36 seconds in, Shazam named a remix with
+        // another credit, so the words loaded again and the open Study menu closed.
+        val hearing = FakeHearing()
+        versionsWords(hearing, 36.0)
+        waitUntil(TIMEOUT_MS) { lit("Smalltown Boy two") }
+        click(string(R.string.lyrics_study))
+        waitForText(string(R.string.practice_song))
+        val asked = fake.requestedUrls.size
+        // A remix by the band and another act, heard far from where the song shown is: not the same recording, but the
+        // same song, still playing.
+        hearing.song("Smalltown Boy (feat. Perfume Genius)", 81.0, artist = "Bronski Beat & The Knocks", lengthMs = 274_921)
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
+        assertTrue(keptWordsOf("Smalltown Boy", asked))
+        // A remix credited to its singer alone, by name not the band's: its title says it's a version.
+        hearing.song("Smalltown Boy (1991 Remix)", 50.0, artist = "Jimmy Somerville", lengthMs = 288_520)
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 6 }
+        assertTrue(keptWordsOf("Smalltown Boy", asked))
+        // A live take its app names as a recording of its own: the song shown, heard, has none to tell it apart from.
+        val live = MusicMetadata("Smalltown Boy (Live)", "Jimmy Somerville", lengthMs = 220_933, recordingId = RecordingKey.playing("music", null, 220_933))
+        hearing.next.trySend(Heard.Song(live, null, 60_000, SystemClock.elapsedRealtime()))
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 7 }
+        assertTrue(keptWordsOf("Smalltown Boy", asked))
+        assertTrue(lit("Smalltown Boy two"))
+        assertTrue("The Study menu closed", shown(string(R.string.practice_song)))
+        assertEquals("Smalltown Boy", HistoryStore(prefs()).load().first().metadata.title)
+    }
+
+    @Test
+    fun theSongShownHeardAsAVersionOfItWhileItStillPlaysIsKeptToo() {
+        // The other way round: the remix was named, and Shazam then names the original, which says no version.
+        val hearing = FakeHearing()
+        versionsWords(hearing, 36.0, title = "Smalltown Boy (1991 Remix)", artist = "Jimmy Somerville", lengthMs = 288_520)
+        val asked = fake.requestedUrls.size
+        hearing.song("Smalltown Boy", 81.0, artist = "Bronski Beat", lengthMs = 302_413)
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
+        assertTrue(keptWordsOf("Smalltown Boy (1991 Remix)", asked))
+    }
+
+    @Test
+    fun anotherSongHeardWhileTheSongShownStillPlaysTakesOver() {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 36.0)
+        // One of the same name by someone else, which says no version, may be another song, as one in the room.
+        hearing.song("Smalltown Boy", 81.0, artist = "Kele", lengthMs = 262_040)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.artist == "Kele" }
+        // Another song, by whoever, is the next song, skipped to.
+        hearing.song("Why?", 12.0, artist = "Bronski Beat", lengthMs = 240_000)
+        waitUntil(TIMEOUT_MS) { lit("Why? two") }
+    }
+
+    @Test
+    fun aVersionHeardOnceTheSongShownIsOverTakesOver() {
+        val hearing = FakeHearing()
+        // Heard a millisecond before its end, a version heard then is still the song shown.
+        versionsWords(hearing, 302.412)
+        waitUntil(TIMEOUT_MS) { lit("Smalltown Boy four") }
+        val asked = fake.requestedUrls.size
+        hearing.song("Smalltown Boy (1991 Remix)", 1.0, artist = "Jimmy Somerville", lengthMs = 288_520)
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
+        assertTrue(keptWordsOf("Smalltown Boy", asked))
+        // A millisecond on, it's over, so the version heard now is the next song, as a playlist may have it.
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(1))
+        hearing.song("Smalltown Boy (1991 Remix)", 1.0, artist = "Jimmy Somerville", lengthMs = 288_520)
+        waitUntil(TIMEOUT_MS) { lit("Smalltown Boy (1991 Remix) one") }
+    }
+
+    @Test
+    fun aVersionHeardAfterTheSongShownStoppedTakesOver() {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 36.0)
+        // Nothing heard, the song stopped, so whatever plays next is another start.
+        hearing.next.trySend(Heard.Nothing)
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
+        hearing.song("Smalltown Boy (1991 Remix)", 50.0, artist = "Jimmy Somerville", lengthMs = 288_520)
+        waitUntil(TIMEOUT_MS) { lit("Smalltown Boy (1991 Remix) three") }
+    }
+
+    @Test
+    fun aVersionOfASongWhoseLengthIsntKnownTakesOverAsBefore() {
+        val hearing = FakeHearing()
+        // Nothing says it's still playing.
+        versionsWords(hearing, 36.0, lengthMs = null)
+        hearing.song("Smalltown Boy (1991 Remix)", 50.0, artist = "Jimmy Somerville", lengthMs = 288_520)
+        waitUntil(TIMEOUT_MS) { lit("Smalltown Boy (1991 Remix) three") }
+    }
+
     @Test
     fun wordsFollowedByEarWhileWhatPlaysCantBeSeenStillSayHowToFollowTheMusicApp() {
         MainActivity.playbackFactory = { FakePlayback() }
