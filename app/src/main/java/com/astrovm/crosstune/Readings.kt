@@ -2583,7 +2583,7 @@ internal object Readings {
             if (part.text.none(::isHan) || whole.any { index in it.first..it.last }) continue
             val inside = sung.filter { it.first == index && it.last == index }.sortedBy { it.start }
             if (inside.isEmpty()) continue
-            split(line, starts[index], starts[index + 1], inside)?.let { out[index] = it }
+            split(line, starts[index], starts[index + 1], inside)?.let { out[index] = digitsRead(it, part.reading) }
         }
         return out.flatten()
     }
@@ -2606,6 +2606,19 @@ internal object Readings {
     /** [kana] over the kanji of [surface], or over all of it when it has kana among them its reading hasn't, 不本意な現状 read いま. */
     private fun laidOver(surface: String, kana: String): List<Ruby> =
         furigana(surface, kana).takeIf { laid -> laid.joinToString("") { hiragana(it.reading ?: it.text) } == hiragana(kana) } ?: listOf(Ruby(surface, kana))
+
+    /**
+     * [pieces] a fix split one of our parts into, read [reading], where it cut off the digits that start it, the 4 of 4時 よじ
+     * when the song's words read 時 じ: [saidBefore] makes such parts, a number and its counter. The digits read what's left
+     * of ours once the rest's readings are taken off its end, よ, as they aren't said as written. As they are, where the
+     * rest's readings don't end ours, 時 read とき.
+     */
+    private fun digitsRead(pieces: List<Ruby>, reading: String?): List<Ruby> {
+        val digits = pieces.first().takeIf { it.reading == null && it.text.all(Char::isDigit) } ?: return pieces
+        val rest = pieces.drop(1).joinToString("") { hiragana(it.reading ?: it.text) }
+        val said = reading?.takeIf { it.endsWith(rest) }?.dropLast(rest.length) ?: return pieces
+        return listOf(Ruby(digits.text, said)) + pieces.drop(1)
+    }
 
     /** The line from [from] to [to], one of our parts, read as the fixes [inside] it say; null when they leave one of its kanji unread. */
     private fun split(line: String, from: Int, to: Int, inside: List<Sung>): List<Ruby>? {

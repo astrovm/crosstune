@@ -4471,6 +4471,24 @@ class ReadingsTest {
     }
 
     @Test
+    fun aNumberSaidBeforeItsCounterKeepsItsSoundWhereTheSongsWordsReadTheCounter() {
+        // The song's words read 時 じ, inside our one word 4時 よじ: the 4 keeps the rest of it, よ, as it isn't said as written.
+        for (withUniDic in listOf(false, true)) {
+            fun fixed(line: String, kanji: String, kana: String): LineReading {
+                fun read() = Readings.corrected(Readings.of(listOf(line), Script.JAPANESE), listOf(ReadingFix(0, kanji, kana, Reader.SUNG))).single()
+                return if (withUniDic) TestUniDic.reading(::read) else read()
+            }
+            val hour = fixed("だが 4時44分", "時", "じ")
+            assertEquals("$withUniDic", listOf("だが よじ44ふん", "daga yoji 44fun", "daga yoji 44fun"), listOf(hour.reading, hour.romanized, hour.typed))
+            assertEquals("$withUniDic", listOf(Ruby("4", "よ"), Ruby("時", "じ", Reader.SUNG)), hour.parts.filter { it.text in setOf("4", "時") })
+            assertEquals("$withUniDic", "juuyoji", fixed("14時", "時", "じ").romanized)
+            assertEquals("$withUniDic", "futsuka", fixed("2日", "日", "か").romanized)
+            // Where the song's words read the counter otherwise than ours, the digits can't be told apart from it: they stay as written.
+            assertEquals("$withUniDic", "4toki", fixed("4時", "時", "とき").romanized)
+        }
+    }
+
+    @Test
     fun aWordJmdictListsIsNotTakenFromTheEndOfALongerNumber() {
         for (withUniDic in listOf(false, true)) {
             val read = { line: String -> (if (withUniDic) TestUniDic.reading { reading(line) } else reading(line)).reading }
