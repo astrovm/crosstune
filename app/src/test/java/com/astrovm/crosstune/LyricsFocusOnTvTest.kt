@@ -746,7 +746,6 @@ class LyricsFocusOnTvTest {
         assertFalse("The card came back after Practice", cardOpen())
     }
 
-    /** A guard: nothing runs as the screen goes now, so it passes on any version; it fails should the card put its word away then. */
     @Test
     fun fixTheTimingSaysItsOnWhileTheWordsArePutInTime() {
         show(following = playing(false))
@@ -757,6 +756,7 @@ class LyricsFocusOnTvTest {
         tool(R.string.lyrics_sync).assertIsSelected()
     }
 
+    /** A guard: nothing runs as the screen goes now, so it passes on any version; it fails should the card put its word away then. */
     @Test
     fun theAppGoingWithALineOpenToStudyKeepsItsWord() {
         show()
