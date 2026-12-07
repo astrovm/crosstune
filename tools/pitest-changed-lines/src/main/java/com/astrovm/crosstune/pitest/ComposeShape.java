@@ -149,11 +149,28 @@ final class ComposeShape {
             boolean uses = false;
             for (SourceValue taken : taken(user)) uses |= taken.insns.contains(value);
             if (!uses) continue;
-            if (store && nameAt(((VarInsnNode) user).var, method.instructions.indexOf(user) + 1).startsWith("invalid")) return (VarInsnNode) user;
+            if (store && nameStored((VarInsnNode) user).startsWith("invalid")) return (VarInsnNode) user;
             VarInsnNode further = store ? null : storedIn(user, seen);
             if (further != null) return further;
         }
         return null;
+    }
+
+    /**
+     * The name of the local [store] starts: one whose scope starts past the store and no later than what comes next.
+     * Without source information, a nop can sit between the two, and the scope starts past it.
+     */
+    private String nameStored(VarInsnNode store) {
+        int from = method.instructions.indexOf(store);
+        AbstractInsnNode after = next(store);
+        while (opcode(after) == Opcodes.NOP) after = next(after);
+        int to = after == null ? method.instructions.size() : method.instructions.indexOf(after);
+        if (method.localVariables == null) return "";
+        for (LocalVariableNode variable : method.localVariables) {
+            int start = method.instructions.indexOf(variable.start);
+            if (variable.index == store.var && from < start && start <= to) return variable.name;
+        }
+        return "";
     }
 
     /** What Compose's an instruction's values come from: masks, with the bits read of them, and Composer.changed calls. */

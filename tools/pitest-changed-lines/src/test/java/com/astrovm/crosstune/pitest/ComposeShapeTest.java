@@ -9,6 +9,7 @@ import org.junit.Test;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.LabelNode;
 import org.objectweb.asm.tree.MethodNode;
 
@@ -120,6 +121,27 @@ public class ComposeShapeTest {
         assertEquals(remember, at(method, Opcodes.IOR));
         assertEquals(remember, at(method, Opcodes.IF_ICMPNE));
         assertEquals(remember, first(method, Opcodes.IAND));
+    }
+
+    @Test
+    public void aRememberWhoseLocalStartsPastANopIsARemember() {
+        // As a release build writes it with no source information: istore 8 at 207, a nop at 209, and
+        // invalid$iv starting at 210, past the nop.
+        MethodNode method = oredInto("invalid$iv");
+        method.instructions.insert(find(method, Opcodes.ISTORE, false), new InsnNode(Opcodes.NOP));
+        ComposeShape.Found remember = new ComposeShape.Found(ComposeShape.Kind.REMEMBER, List.of("text", "count"));
+        assertEquals(remember, at(method, Opcodes.IOR));
+        assertEquals(remember, first(method, Opcodes.IAND));
+    }
+
+    @Test
+    public void aLocalNamedInvalidLaterIsntTheRemembers() {
+        // The same local, named invalid only past what's read of it after the store, is something else kept there.
+        MethodNode method = oredInto("kept");
+        LabelNode later = labelNode();
+        method.instructions.insert(find(method, Opcodes.IFEQ, false), later);
+        method.visitLocalVariable("invalid$iv", "Z", null, later.getLabel(), last(method), 5);
+        assertEquals(bits("text", "count"), at(method, Opcodes.IOR));
     }
 
     @Test
