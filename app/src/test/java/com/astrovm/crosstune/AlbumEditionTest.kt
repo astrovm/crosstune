@@ -19,6 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * An album link opens its own edition on TIDAL, explicit or clean, from each link that says which (Issue #1368). What
@@ -466,11 +467,14 @@ class AlbumEditionTest {
         eachOnTidal("""{"id":1}""", """{"id":3,"nb_tracks":35}""", """{"id":2,"record_type":"single","nb_tracks":1}""")
         val singleSent = CountDownLatch(1)
         val lookupOver = CountDownLatch(1)
+        // Whether each hold worked, read on the test's thread: a failure on OkHttp's thread would only fail the call.
+        val albumWaitedForSingle = AtomicBoolean()
+        val singleHeldUntilOver = AtomicBoolean()
         val held = fake.client().newBuilder().apply {
             interceptors().add(0, Interceptor { chain ->
                 when (chain.request().url.queryParameter("upc")) {
-                    "1" -> singleSent.await(5, TimeUnit.SECONDS)
-                    "2" -> singleSent.countDown().also { lookupOver.await(5, TimeUnit.SECONDS) }
+                    "1" -> albumWaitedForSingle.set(singleSent.await(5, TimeUnit.SECONDS))
+                    "2" -> singleSent.countDown().also { singleHeldUntilOver.set(lookupOver.await(5, TimeUnit.SECONDS)) }
                 }
                 chain.proceed(chain.request())
             })
@@ -479,10 +483,14 @@ class AlbumEditionTest {
         val album = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM, trackCount = 1, releaseType = "album")
         fun singleAsked() = fake.requestedUrls.any { it.toHttpUrl().queryParameter("upc") == "2" }
         assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), runBlocking { ExactMatcher(held, "US", cache = cache).lookFor(MusicService.TIDAL, album) })
+        assertTrue("album 1 answered only once the single was asked", albumWaitedForSingle.get())
         assertFalse(singleAsked())
         lookupOver.countDown()
-        waitFor("the single's request") { singleAsked() }
-        // OkHttp drops a cut-off call's answer unread, so album 2 is neither opened nor remembered, and asking again asks nothing.
+        // Until the single's call has ended, its answer included, so anything it could keep is kept by now.
+        waitFor("the single's call to end") { held.dispatcher.run { runningCallsCount() + queuedCallsCount() } == 0 }
+        assertTrue("the single was held until the lookup was over", singleHeldUntilOver.get())
+        assertTrue(singleAsked())
+        // The cut-off lookup's late answer reaches nothing, so album 2 is neither opened nor remembered, and asking again asks nothing.
         val again = answeringAsFake()
         assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), runBlocking { ExactMatcher(again.client(), "US", cache = cache).lookFor(MusicService.TIDAL, album) })
         assertTrue(again.requestedUrls.isEmpty())
