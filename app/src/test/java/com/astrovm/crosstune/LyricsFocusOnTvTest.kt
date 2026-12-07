@@ -105,13 +105,14 @@ class LyricsFocusOnTvTest {
         val started = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         controller = started
         screen.value = state
-        // On a TV, sheets and dialogs are drawn over the screen, where the remote reaches them, as the app draws them there.
+        // On a TV, sheets and dialogs are drawn over the screen, where the remote reaches them, as the app draws them there;
+        // on a phone, in windows of their own.
         started.get().setContent {
             CompositionLocalProvider(LocalVisuals provides { _, _ -> }) {
                 // Kept as the app keeps it, so the screen comes back as it was when it's shown again.
                 val kept = rememberSaveableStateHolder()
                 CrosstuneTheme {
-                    WithOverlays(inside = true, rememberOverlays { false }) { if (lyricsShown.value) kept.SaveableStateProvider("lyrics") { LyricsScreen(screen.value, actions) } }
+                    WithOverlays(inside = screen.value.phone == Phone.TV, rememberOverlays { false }) { if (lyricsShown.value) kept.SaveableStateProvider("lyrics") { LyricsScreen(screen.value, actions) } }
                 }
             }
         }
@@ -716,6 +717,17 @@ class LyricsFocusOnTvTest {
         assertTrue("The card didn't come back with the words", cardOpen())
         back()
         assertOnlyFocused(line("The third made up line"))
+    }
+
+    @Test
+    fun onAPhoneWithAKeyboardALineGoneFromTheWordsLeavesTheRemoteOnTheLineBeingSungNotOnDismiss() {
+        // Its card is a window of its own there, which gives the remote back to the line it was on, gone with the line.
+        show { it.copy(phone = Phone.PIXEL) }
+        studyAWordOf("The sixth made up line")
+        change { shorter(it) }
+        assertFalse("The card stayed", cardOpen())
+        assertEquals("The word looked up stayed", 1, wordsPutAway)
+        assertOnlyFocused(line("The second made up line"))
     }
 
     @Test

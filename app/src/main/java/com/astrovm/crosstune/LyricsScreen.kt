@@ -330,7 +330,8 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     }
     // However the card goes, put away, its line gone from the words, or another song come, the screen hands the remote to the
     // first thing on it, Dismiss, which the next Select would press, so it goes back to that line; else to the line being sung,
-    // or the words, where that line's gone or out of sight; else to the bar.
+    // or the words, where that line's gone or out of sight; else to the bar. A phone's keyboard too, where the card's window
+    // gives it back to a line that may be gone; a finger leaves nothing to focus.
     val cardOpen = studying.let { it != null && studiedText(state, it) != null }
     // Whether a card has been open here, so the effect's first run, with none open yet, closes nothing.
     var cardOpened by remember { mutableStateOf(false) }
@@ -341,7 +342,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
         if (cardOpen || !cardOpened && studying == null) return@LaunchedEffect
         // A line the words no longer have, as when they're written again shorter, closes for good.
         studying = null
-        if (tv) handBack()
+        handBack()
     }
     // They only go while timed words follow a song that's playing, where the words move on by themselves; paused, or read at
     // one's own pace, the tools stay. They also stay while there's something to do with them: a menu open, the words being put
