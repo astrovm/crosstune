@@ -60,7 +60,8 @@ def gradle(command):
     """Runs Gradle, its output passed on as it comes, and gives the test classes PIT gathered coverage for, which
     its verbose output names one test at a time."""
     ran = set()
-    with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
+    # A byte that isn't UTF-8, like a time PIT writes in the system's own encoding, is shown as "?" rather than ending the run.
+    with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace") as process:
         for line in process.stdout:
             print(line, end="", flush=True)
             ran.update(re.findall(r"Gathering coverage for test Description \[testClass=([\w.$]+),", line))

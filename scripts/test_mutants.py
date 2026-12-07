@@ -45,6 +45,15 @@ class Gradle(unittest.TestCase):
         self.assertEqual(ran, {"com.astrovm.crosstune.FitTest", "com.astrovm.crosstune.Fit$Inner"})
         self.assertEqual(out.getvalue().splitlines(), lines)
 
+    def test_a_byte_that_isnt_utf8_neither_ends_the_run_nor_hides_the_classes_on_its_line(self):
+        line = GATHERING.format("com.astrovm.crosstune.FitTest")
+        script = f"import sys; sys.stdout.buffer.write(b'9:42:32\\xa0AM ' + {line.encode()!r} + b'\\n')"
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ran = mutants.gradle([sys.executable, "-c", script])
+        self.assertEqual(ran, {"com.astrovm.crosstune.FitTest"})
+        self.assertTrue(out.getvalue().startswith("9:42:32\ufffdAM "))
+
     def test_a_failed_run_fails(self):
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(subprocess.CalledProcessError):
             mutants.gradle([sys.executable, "-c", "import sys; print('BUILD FAILED'); sys.exit(3)"])
