@@ -42,7 +42,7 @@ internal object BorrowedTimings {
         // A changed word costs as much as two gaps, so the alignment favors the most words in common.
         val matches = lineUp(theirs.size, ours.size, mismatch = -2) { a, b -> theirs[a] == ours[b] } ?: return null
         if (matches.count { it >= 0 } * 100 < maxOf(ours.size, theirs.size) * PROOF_PERCENT) return null
-        val cueAt = alternate.flatMapIndexed { cue, tokens -> List(tokens.size) { cue } }
+        val cueAt = alternate.indices.flatMap { cue -> List(alternate[cue].size) { cue } }
         val starts = original.runningFold(0) { at, words -> at + words.size }
         return lines.mapIndexed { line, text -> matchingLine(text, starts[line], starts[line + 1], matches, cueAt, timed) }
             .takeIf { sheet -> sheet.count { it.heard } >= 2 }
