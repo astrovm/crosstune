@@ -276,8 +276,8 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     var awake by remember { mutableStateOf(true) }
     val showWords = {
         visualsOnly = false
-        // The words come back with their tools, as after any key: the key that brought them never reached the words, and the
-        // tools' time may have run out under the visuals, which would leave the remote nowhere to land.
+        // The words come back with their tools, as after any touch or key: the one that brought them never reached the words, and
+        // the tools' time may have run out under the visuals, which would leave a TV's remote nowhere to land.
         touches++
         remote.wordsBack()
     }
