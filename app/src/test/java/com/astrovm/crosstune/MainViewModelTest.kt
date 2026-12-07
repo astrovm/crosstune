@@ -5990,6 +5990,47 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSpotifySongPausedAcrossTheFirstWindowStillNeedsHalfASecondWhenItPlaysAgain() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val playback = FakePlayback().apply { access = true }
+        playTappedInSpotify(playback)
+        playback.playsAd = spotify
+        pass(12_200)
+        playback.playsAd = null
+        // Plays past the half second, then pauses before the 1 s hold finishes and before the 13 s first window ends.
+        playback.playing.value = spotifyFollowed()
+        pass(600)
+        playback.playing.value = spotifyFollowed(playing = false)
+        // Crosses the 13 s boundary while paused into the second wait, then plays only 200 ms before pausing again.
+        pass(12_200)
+        playback.playing.value = spotifyFollowed()
+        pass(200)
+        playback.playing.value = spotifyFollowed(playing = false)
+        playsOn()
+        idle()
+        assertEquals(0, playback.cameBack)
+        playback.playing.value = spotifyFollowed()
+        playsOn()
+        until("back after a real play") { playback.cameBack == 1 }
+    }
+
+    @Test
+    fun aSpotifySongPausedEarlyThenPlayedAgainAcrossTheFirstWindowIsStillComeBackTo() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val playback = FakePlayback().apply { access = true }
+        val blue = MusicMetadata("Blue Window", "Band")
+        playTappedInSpotify(playback) { playback.onThePhone = Heard.Song(MusicMetadata("Old Song", "Band"), null, app = spotify) }
+        spotifyPlaysThenPauses(playback, blue, 200)
+        // Paused early, then played again near the end of the first window with no ad: the second window finishes its hold.
+        pass(12_400)
+        playback.inApp(spotify).value = AppPlays(blue, null, session = 7)
+        playback.onThePhone = Heard.Song(blue, null, app = spotify, session = 7)
+        pass(400)
+        playsOn()
+        until("back after playing again") { playback.cameBack == 1 }
+    }
+
+    @Test
     fun anotherSessionPausedEarlyOnTheSameSongIsntItsEarlyPause() {
         val playback = FakePlayback().apply { access = true }
         val model = playTappedInSpotify(playback)

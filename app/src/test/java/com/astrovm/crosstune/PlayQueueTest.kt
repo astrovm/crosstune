@@ -892,6 +892,30 @@ class PlayQueueTest {
 
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
+    fun aLaterSpotifySongPausedAcrossTheFirstWindowStillNeedsHalfASecondWhenItPlaysAgain() {
+        spotifyOnSecond()
+        phone.playsAd = spotify
+        time.advanceTimeBy(12_200)
+        phone.playsAd = null
+        spotifyPlays("Song 2", 5)
+        time.advanceTimeBy(600)
+        phone.inApp(spotify).value = AppPlays(MusicMetadata("Song 2", "Band"), 5, playing = false)
+        // Crosses the 13 s first window while paused, then plays only 200 ms before pausing again.
+        time.advanceTimeBy(12_200)
+        spotifyPlays("Song 2", 5)
+        time.advanceTimeBy(200)
+        phone.inApp(spotify).value = AppPlays(MusicMetadata("Song 2", "Band"), 5, playing = false)
+        playsOn()
+        time.runCurrent()
+        assertEquals(0, phone.cameBack)
+        spotifyPlays("Song 2", 5)
+        playsOn()
+        time.runCurrent()
+        assertEquals(1, phone.cameBack)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun aLaterSpotifySongPausedInItsFirstHalfSecondWithNoAdIsLeftOnceTheFirstWindowEnds() {
         spotifyOnSecond()
         spotifyPlays("Song 2", 5)

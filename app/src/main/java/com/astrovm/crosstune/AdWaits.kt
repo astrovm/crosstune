@@ -57,7 +57,7 @@ internal class HeldPlay<T>(private val now: () -> Long) {
         return now() - at
     }
 
-    /** The song stopped, or another came: a hold after this starts its count again. */
+    /** The song isn't playing any more: a hold after this starts its count again. */
     fun broke() {
         started = null
     }
@@ -93,12 +93,11 @@ internal suspend fun <T> Flow<T>.firstHeld(
     collect { value ->
         val keepsNow = keeps(value)
         val playing = keepsNow && starts(value)
-        if (playing) play.pausedEarly = false
+        if (playing) play.pausedEarly = false else play.broke()
         if (keepsNow && holding?.pausedTooSoon(value, playing, same) == true) play.pausedEarly = true
         if (!keepsNow || holding?.breaksOn(value, playing, same) == true) {
             holding?.job?.cancel()
             holding = null
-            play.broke()
         }
         if (holding == null && playing) {
             val beforePause = (playBeforePauseMs - play.playedMs(value, same)).coerceAtLeast(0)
