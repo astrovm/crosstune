@@ -4311,14 +4311,23 @@ class ReadingsTest {
                 "100000000000分" to "100000000000ぷん", "1000000000000分" to "1000000000000ふん", "0分" to "0ふん", "00分" to "00ふん",
                 // After a decimal point each digit is said alone: 1.10 is いってんいちぜろ.
                 "1.10分" to "1.10ふん", "1.13分" to "1.13ぷん", "1.5分" to "1.ごふん",
+                // A full-width point too. (The いち of １．５０ is a lone full-width digit, read as itself: Issue #1547.)
+                "1．10分" to "1．10ふん", "１．５０分" to "いち．50ふん",
                 // Minutes before 後 and 間 too, but a fraction is ぶん, and 分かる is another word.
                 "10分後" to "10ぷんご", "30分間" to "30ぷんかん", "30分の1" to "30ぶんの1", "30分かる" to "30わかる",
+                // Before の and a word, the dictionaries read ぶん, but it's minutes: 10分の休み is ten minutes' rest.
+                "10分の休み" to "10ぷんのやすみ", "30分の電車" to "30ぷんのでんしゃ", "12分の休み" to "12ふんのやすみ",
+                "１０分の休み" to "10ぷんのやすみ", "3分の休み" to "さんぷんのやすみ", "1分の休み" to "いっぷんのやすみ",
+                // Before の and a number it's a fraction, ぶん; so it is where the line ends after の, and after a kanji number.
+                "3分の2" to "さんぶんの2", "10分の1秒" to "10ぶんのいちびょう", "30分の三" to "30ぶんのさん",
+                "10分の" to "10ぶんの", "十分の休み" to "じゅうぶんのやすみ",
             )
             said.forEach { (written, kana) -> assertEquals("$withUniDic $written", kana, read(written).reading) }
             // 分 after a number after 割 is still a tenth, ぶ; and 数分, some minutes, has no number in digits.
             assertTrue("$withUniDic", read("5割30分").reading.endsWith("30ぶ"))
             assertEquals("$withUniDic", read("数分後").reading, read("数分後").reading.replace("ぷん", "ふん"))
             assertEquals("$withUniDic", "gofun", read("5分").romanized)
+            assertEquals("$withUniDic", "10pun no yasumi", read("10分の休み").romanized)
             assertEquals("$withUniDic", "15fun", read("15分").romanized)
             assertEquals("$withUniDic", "sanji 24pun", read("3時24分").romanized)
         }

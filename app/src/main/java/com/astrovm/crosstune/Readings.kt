@@ -125,7 +125,8 @@ internal object Readings {
      * 31 to look up かわええ as かわいい, and read 頭がいてえ as 頭 が いてえ with UniDic.
      * 32 to read colloquial adjectives before a noun, after an adverb and before んだ, Kansai ええ as いい, まじうざい, 頭蓋 and 一口.
      * 33 to read full-width numbers as half-width ones and look up phrase-final いい after でも as the adjective.
-     * 34 for minutes after a number in digits, said as the number's last word makes them, 30分 ぷん.
+     * 34 for minutes after a number in digits, said as the number's last word makes them, 30分 ぷん, and before の and
+     * a word, 10分の休み; and a digit read as its kanji, 4時, keeping its sound where a reading in its line is put right.
      */
     const val VERSION = 34
 
@@ -1903,7 +1904,8 @@ internal object Readings {
      * which it runs into: 一歩 いっぽ, 一回 いっかい. And words read as lyrics sing them: 側 on its own
      * is そば, 君の側で, but after the side it is, こっち側, がわ.
      */
-    private fun together(pieces: List<Piece>): List<Piece> {
+    private fun together(read: List<Piece>): List<Piece> {
+        val pieces = minutesBeforeNo(read)
         val out = mutableListOf<Piece>()
         var skipUntil = 0
         for ((index, piece) in pieces.withIndex()) {
@@ -2190,12 +2192,31 @@ internal object Readings {
      */
     private fun minutesAfterDigits(number: Piece, before: Piece?, piece: Piece): String? {
         if (piece.surface !in MINUTE_WORDS || !piece.kana.startsWith("ふん")) return null
-        // The piece keeps the line's own digits, full width too: ３０分 is 30分.
-        val digits = number.surface.map { FULL_WIDTH_DIGITS.indexOf(it).let { at -> if (at < 0) it else DIGITS[at] } }.joinToString("")
-        if (digits.isEmpty() || digits.any { it !in DIGITS }) return null
-        val decimal = before?.surface?.endsWith('.') == true
+        val digits = digitsOf(number) ?: return null
+        // A decimal point, half or full width: 1.10 and 1．10 are said いってんいちぜろ.
+        val decimal = before?.surface?.lastOrNull()?.let { it in ".．" } == true
         val said = lastSaid(digits, decimal) ?: return null
         return ranInto(said, "分", piece.kana)?.takeLast(piece.kana.length)
+    }
+
+    /** [number]'s digits, as written half width: the piece keeps the line's own, full width too, ３０ for 30. Null when it isn't all digits. */
+    private fun digitsOf(number: Piece): String? {
+        val digits = number.surface.map { FULL_WIDTH_DIGITS.indexOf(it).let { at -> if (at < 0) it else DIGITS[at] } }.joinToString("")
+        return digits.takeUnless { it.isEmpty() || it.any { c -> c !in DIGITS } }
+    }
+
+    /**
+     * [pieces] with 分の after a number in digits, which the dictionaries take for a fraction, ぶんの, cut into minutes, 分
+     * ふん, and の, where a word that is no number follows: 10分の休み is ten minutes' rest. With a number after it, 30分の1
+     * and 3分の2, it's a fraction; where the line ends after の it can't be told, and stays as the dictionaries read it.
+     */
+    private fun minutesBeforeNo(pieces: List<Piece>): List<Piece> = pieces.indices.flatMap { at ->
+        val piece = pieces[at]
+        val number = pieces.getOrNull(at - 1)?.let(::digitsOf)
+        val next = pieces.getOrNull(at + 1)
+        if (piece.surface == "分の" && piece.kana == "ぶんの" && number != null && next != null && next.subkind !in NUMBERS) {
+            listOf(Piece("分", "ふん", "名詞", "接尾", reader = Reader.RULES), Piece("の", "の", "助詞", "連体化", reader = Reader.RULES))
+        } else listOf(piece)
     }
 
     /**
