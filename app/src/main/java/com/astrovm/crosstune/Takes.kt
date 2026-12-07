@@ -7,8 +7,11 @@ import java.text.Normalizer
  * script, and a row that says so isn't the song the link names.
  */
 internal object Takes {
-    /** What a song's tag can say its recording is, when it isn't the studio one. */
-    enum class Take { LIVE, OTHER }
+    /**
+     * What a song's tag can say its recording is, when it isn't the studio one. Each kind is its own, however it's written:
+     * an album of the karaoke says nothing of a remix (Issue #1552).
+     */
+    enum class Take { LIVE, KARAOKE, INSTRUMENTAL, ACOUSTIC, COVER, REMIX, DEMO, PIANO, GUITAR, MUSIC_BOX, A_CAPPELLA, SHORT, MEDLEY, PRACTICE }
 
     /**
      * The take a tag of [name] says it is: "(ライブ)", "(Live from Budokan)", "- Live", "(オフ・ヴォーカル)", "(TV Size)". Only
@@ -99,9 +102,9 @@ internal object Takes {
         return when {
             letters.isEmpty() -> null
             liveTag(first, words, includeUnclearLive) || spoken in LIVE_PAIRS || LIVE_MARKS.any(letters::startsWith) -> Take.LIVE
-            first in OTHER_FIRST_WORDS || spoken in OTHER_PAIRS || words.lastOrNull() in OTHER_LAST_WORDS ||
-                OTHER_MARKS.any(letters::startsWith) -> Take.OTHER
-            else -> null
+            // The last word names the take the words before it describe: "(Piano Karaoke)" is karaoke, "(Acoustic Cover)" a cover.
+            else -> words.lastOrNull()?.let(OTHER_LAST_WORDS::get) ?: first?.let(OTHER_FIRST_WORDS::get) ?: OTHER_PAIRS[spoken]
+                ?: OTHER_MARKS.entries.firstOrNull { letters.startsWith(it.key) }?.value
         }
     }
 
@@ -122,19 +125,31 @@ internal object Takes {
     /** Live, and how or where it was played, as [saysAnotherVersionThanLive] reads them: none is another version of a live take. */
     private const val LIVE_TAKE_WORDS = "live ライブ 라이브 ver vivo directo unplugged mtv session sessions concert tour"
     private val LIVE_MARKS = listOf("ライブ", "ライヴ", "现场", "現場", "演唱会", "演唱會", "라이브").map(SongNames::normalize)
-    private val OTHER_FIRST_WORDS = setOf(
-        "karaoke", "instrumental", "inst", "acoustic", "unplugged", "demo", "cover", "piano", "guitar", "remix", "orgel", "musicbox",
-        "ktv", "acapella", "acappella", "cappella", "short"
+    private val OTHER_FIRST_WORDS = kinds(
+        Take.KARAOKE to "karaoke ktv", Take.INSTRUMENTAL to "instrumental inst", Take.ACOUSTIC to "acoustic unplugged", Take.DEMO to "demo",
+        Take.COVER to "cover", Take.PIANO to "piano", Take.GUITAR to "guitar", Take.REMIX to "remix", Take.MUSIC_BOX to "orgel musicbox",
+        Take.A_CAPPELLA to "acapella acappella cappella", Take.SHORT to "short"
     )
 
     /** "Off Vocal", "TV Size": no word of its own says it, but both together do. */
-    private val OTHER_PAIRS = setOf("offvocal", "tvsize", "tvedit", "tvver", "opsize", "edsize", "offvoice")
-    private val OTHER_LAST_WORDS = setOf("remix", "cover", "karaoke", "instrumental")
+    private val OTHER_PAIRS = kinds(Take.INSTRUMENTAL to "offvocal offvoice", Take.SHORT to "tvsize tvedit tvver opsize edsize")
+    private val OTHER_LAST_WORDS = kinds(Take.REMIX to "remix", Take.COVER to "cover", Take.KARAOKE to "karaoke", Take.INSTRUMENTAL to "instrumental")
 
-    /** How a tag of another take starts, written as [SongNames.normalize] leaves it, which takes the marks off ブ and splits 커버 into its letters. */
-    private val OTHER_MARKS = listOf(
-        "カラオケ", "弾き語り", "歌ってみた", "演奏してみた", "弾いてみた", "叩いてみた", "ピアノ", "ギター", "カバー", "メドレー", "練習", "オルゴール", "アカペラ",
-        "翻唱", "伴奏", "伴唱", "卡拉ok", "커버", "노래방", "オフボーカル", "オフヴォーカル", "オフボ", "インスト", "リミックス", "カヴァー", "アコースティック",
-        "アンプラグド", "ショートバージョン", "ショートver", "ショートサイズ", "tvサイズ", "纯音乐", "純音樂", "伴奏版", "인스트", "리믹스", "어쿠스틱", "混音"
-    ).map(SongNames::normalize)
+    /**
+     * How a tag of another take starts, written as [SongNames.normalize] leaves it, which takes the marks off ブ and splits 커버 into its
+     * letters. Singing, or playing, a song "てみた" is a fan's cover of it.
+     */
+    private val OTHER_MARKS = kinds(
+        Take.KARAOKE to "カラオケ 伴唱 卡拉ok 노래방",
+        Take.INSTRUMENTAL to "伴奏 オフボーカル オフヴォーカル オフボ インスト 纯音乐 純音樂 伴奏版 인스트",
+        Take.ACOUSTIC to "弾き語り アコースティック アンプラグド 어쿠스틱",
+        Take.COVER to "歌ってみた 演奏してみた 弾いてみた 叩いてみた カバー カヴァー 翻唱 커버",
+        Take.REMIX to "リミックス 리믹스 混音",
+        Take.PIANO to "ピアノ", Take.GUITAR to "ギター", Take.MUSIC_BOX to "オルゴール", Take.A_CAPPELLA to "アカペラ", Take.MEDLEY to "メドレー", Take.PRACTICE to "練習",
+        Take.SHORT to "ショートバージョン ショートver ショートサイズ tvサイズ"
+    ).mapKeys { SongNames.normalize(it.key) }
+
+    /** Each word of each take's words, split at spaces, to its take. */
+    private fun kinds(vararg takes: Pair<Take, String>): Map<String, Take> =
+        takes.flatMap { (take, words) -> words.split(' ').map { it to take } }.toMap()
 }

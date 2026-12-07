@@ -65,8 +65,9 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * Version 16 can prove a parenthesized catalog alias from both credited video titles.
  * Version 17 checks the recording and artist across Apple Music, Deezer and MusicBrainz.
  * Version 18 opens an explicit or a clean edition by Apple's badge, or the first, and a radio edit's album take.
+ * Version 19 lets in only the take an album says: a remix isn't the song Apple has on a karaoke album (Issue #1552).
  */
-internal const val MATCH_VERSION = 18
+internal const val MATCH_VERSION = 19
 
 /**
  * TIDAL's artists from 22, when the fans rule ran on Deezer's song search too: before, a less known artist's song first
@@ -1503,7 +1504,7 @@ internal class ExactMatcher(
         if (karaokeAlbum(album) && names.titles.none { karaokeAlbum(it) }) return true
         val take = pickedVideoTake(row.name, names) ?: Takes.Take.LIVE.takeIf { liveAlbum(album) }
         if (take != null && names.titles.none { namesTake(it, take) }) {
-            val catalogNamesThisTake = names.takeOnAlbum && names.corroboratingAlbum == SongNames.normalize(album)
+            val catalogNamesThisTake = take in names.takesOnAlbum && names.corroboratingAlbum == SongNames.normalize(album)
             return take != Takes.Take.LIVE || names.linkedEdition?.live != true && !catalogNamesThisTake
         }
         return false
@@ -1906,7 +1907,7 @@ internal class ExactMatcher(
         val sameArtist = rows.filter { knownArtist(it.details.first(), names) }
         val plausible = sameArtist.filter { plausibleInAnotherScript(it, names, recording) }
         val wantsLive = saysLive(metadata.title)
-        val ambiguityRows = if (!wantsLive && !names.takeOnAlbum && names.corroboratingAlbum != null) {
+        val ambiguityRows = if (!wantsLive && names.takesOnAlbum.isEmpty() && names.corroboratingAlbum != null) {
             sameArtist.filterNot { isAnotherTake(it, names) }
         } else sameArtist
         val ambiguous = indistinguishableCandidates(ambiguityRows, sourceLength)
@@ -2453,8 +2454,8 @@ internal class ExactMatcher(
         val appleIds: Set<Long>, val ambiguousSourceEdition: Boolean, val primaryEdition: LinkedEdition?,
         /** Whether Apple's editions as long as the link are all explicit, or all clean; null when not one or the other. */
         val sourceExplicit: Boolean?,
-        /** An album Apple has the song on, or a name it has for it, says it's a live, karaoke or other take. */
-        val takeOnAlbum: Boolean,
+        /** The takes the albums Apple has the song on, or the link's, say it is: live, karaoke, a remix. */
+        val takesOnAlbum: Set<Takes.Take>,
         /** A failed Apple search could have supplied a length. */
         val searchFailed: Boolean,
         /**
@@ -2470,7 +2471,7 @@ internal class ExactMatcher(
         fun copyForDeezer() = withTitles(titles)
 
         fun withTitles(titles: Set<String>) = Names(titles, artists, lengthsMs, japaneseTitle, requestedTitle, requestedArtist, linkedEdition, corroboratingAlbum, deezerNames,
-            appleFound, appleIds, ambiguousSourceEdition, primaryEdition, sourceExplicit, takeOnAlbum, searchFailed, complete, failedLookups, editionAlbum)
+            appleFound, appleIds, ambiguousSourceEdition, primaryEdition, sourceExplicit, takesOnAlbum, searchFailed, complete, failedLookups, editionAlbum)
 
         // A failed lookup can leave a name missing even where the names are complete, as for Lemon (Music Box).
         val everyStore get() = complete && failedLookups.isEmpty()
@@ -2538,17 +2539,21 @@ internal class ExactMatcher(
                 metadata.linkLengthMs?.let { length -> sameRecordingLength(it.optLong("trackTimeMillis"), length) } != false
         }?.optString("collectionName")?.let(SongNames::normalize)?.takeIf(String::isNotEmpty)
         // The link's own album says so too: a song on "Live at Budokan (Deluxe Edition)" is the live take.
-        val takeOnAlbum = liveRelease(metadata.album.orEmpty()) || (found?.editions.orEmpty().map { it.optString("collectionName") } + metadata.album.orEmpty())
-            .any { collection -> liveAlbum(collection) || Takes.saysAnotherTake(collection) != null }
+        val linkAlbum = metadata.album.orEmpty()
+        val takesOnAlbum = (found?.editions.orEmpty().map { it.optString("collectionName") } + linkAlbum).flatMap(::takesOf).toSet() +
+            setOfNotNull(Takes.Take.LIVE.takeIf { liveRelease(linkAlbum) })
         val searchFailed = found == null && searching.failed
         val complete = !searchFailed && unanswered.none { it == "US" || it in homes }
         val ids = appleRecordingIds(metadata, found)
         return Names(
             titles, artists, lengthsMs, japaneseTitle, metadata.title, metadata.artist, linkedAppleEdition(metadata, found?.editions.orEmpty()), album,
             emptyList(), found != null, ids, hasAmbiguousSourceEdition(metadata, found), primaryEdition(metadata, found),
-            explicitness(metadata, found?.editions.orEmpty()), takeOnAlbum, searchFailed, complete, unanswered, editionAlbum(metadata, found)
+            explicitness(metadata, found?.editions.orEmpty()), takesOnAlbum, searchFailed, complete, unanswered, editionAlbum(metadata, found)
         )
     }
+
+    /** The takes [album] says its songs are: live, by its name or a tag, or karaoke, a remix or another, by a tag. */
+    private fun takesOf(album: String): List<Takes.Take> = listOfNotNull(Takes.Take.LIVE.takeIf { liveAlbum(album) }, Takes.saysAnotherTake(album))
 
     private fun primaryEdition(metadata: MusicMetadata, found: AppleSong?): LinkedEdition? {
         val song = found?.song ?: return null
@@ -2836,14 +2841,15 @@ internal class ExactMatcher(
 
     /**
      * [row] says it's a live, karaoke or other take, by a tag or by the live album it's on, and nothing says the song is that
-     * take: not its names, nor the albums Apple has it on. A live take may be as long as the studio's, a karaoke one always is,
-     * so its length shows nothing; but where Apple knows recordings of different lengths, a live row may be one of them.
+     * take: not its names, nor the albums Apple has it on. An album says only its own take: one of the karaoke lets no remix
+     * in (Issue #1552). A live take may be as long as the studio's, a karaoke one always is, so its length shows nothing; but
+     * where Apple knows recordings of different lengths, a live row may be one of them.
      */
     private fun isAnotherTake(row: Row, names: Names): Boolean {
         val album = row.details.getOrNull(1).orEmpty()
         val take = Takes.saysAnotherTake(row.name, names.artists + row.details.first()) ?: Takes.Take.LIVE.takeIf { liveAlbum(album) } ?: return false
-        if (names.takeOnAlbum || names.titles.any(::saysTake)) return false
-        return take == Takes.Take.OTHER || !names.severalRecordings
+        if (take in names.takesOnAlbum || names.titles.any(::saysTake)) return false
+        return take != Takes.Take.LIVE || !names.severalRecordings
     }
 
     /** A title with a tag, or a word, that says it's a take of the song and not the song itself, in any script. */

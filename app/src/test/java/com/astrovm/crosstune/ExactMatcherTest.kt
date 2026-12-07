@@ -1271,6 +1271,44 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun anAlbumThatSaysOneTakeLetsOnlyThatTakeIn() {
+        val angel = MusicMetadata("A Cruel Angel's Thesis", "Yoko Takahashi")
+        fun find(row: String, album: String, linkAlbum: String? = null) = runBlocking {
+            val rows = listOf(youTubeMusicRow(row, "Yoko Takahashi • 残酷な天使のテーゼ • 4:06", videoId = "take0000000"))
+            namesAndTabs(songs = rows, apple = mapOf("AR" to appleSong("A Cruel Angel's Thesis", "Yoko Takahashi", 245_000, album = album)))
+            matcher().find(MusicService.YOUTUBE_MUSIC, angel.copy(album = linkAlbum))
+        }
+        // Issue #1552: Apple's album says which take the song is, and a row of another take is another recording.
+        for ((album, row) in listOf(
+            "残酷な天使のテーゼ (Karaoke Version)" to "残酷な天使のテーゼ (Remix)",
+            "残酷な天使のテーゼ (Karaoke Version)" to "残酷な天使のテーゼ (Instrumental)",
+            "残酷な天使のテーゼ (Karaoke Version)" to "残酷な天使のテーゼ (オフ・ヴォーカル)",
+            "残酷な天使のテーゼ (Instrumental)" to "残酷な天使のテーゼ (カラオケ)",
+            "残酷な天使のテーゼ (Cover)" to "残酷な天使のテーゼ (Remix)",
+            "残酷な天使のテーゼ (Remix)" to "残酷な天使のテーゼ (Cover)",
+            "Live at Budokan" to "残酷な天使のテーゼ (カラオケ)",
+            "残酷な天使のテーゼ (Karaoke Version)" to "残酷な天使のテーゼ (ライブ)"
+        )) {
+            assertNull("$row on $album", find(row, album))
+        }
+        // A row of the album's take is the song, however it writes that take.
+        for ((album, row) in listOf(
+            "残酷な天使のテーゼ (Karaoke Version)" to "残酷な天使のテーゼ (Karaoke)",
+            "残酷な天使のテーゼ (Karaoke Version)" to "残酷な天使のテーゼ (カラオケ)",
+            "残酷な天使のテーゼ (Instrumental)" to "残酷な天使のテーゼ (オフ・ヴォーカル)",
+            "残酷な天使のテーゼ (Remix)" to "残酷な天使のテーゼ (リミックス)",
+            "残酷な天使のテーゼ (Cover)" to "残酷な天使のテーゼ (カバー)",
+            "Live at Budokan" to "残酷な天使のテーゼ (ライブ)"
+        )) {
+            assertEquals("$row on $album", "https://music.youtube.com/watch?v=take0000000", find(row, album))
+        }
+        // The link's own album, as Spotify's, says its take the same way, where Apple's says none.
+        assertNull(find("残酷な天使のテーゼ (Remix)", "残酷な天使のテーゼ", linkAlbum = "残酷な天使のテーゼ (Karaoke Version)"))
+        assertEquals("https://music.youtube.com/watch?v=take0000000",
+            find("残酷な天使のテーゼ (カラオケ)", "残酷な天使のテーゼ", linkAlbum = "残酷な天使のテーゼ (Karaoke Version)"))
+    }
+
+    @Test
     fun aSongInAnotherScriptMayBeAsFarFromTheKnownLengthAsTheSameSongIsAndNoFarther() {
         val angel = MusicMetadata("A Cruel Angel's Thesis", "Yoko Takahashi")
         val named = "残酷な天使のテーゼ - Zankoku na Tenshi no Thesis"

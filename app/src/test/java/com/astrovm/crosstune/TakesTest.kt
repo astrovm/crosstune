@@ -47,12 +47,30 @@ class TakesTest {
             "偽の歌 (现场版)", "偽の歌 (라이브)", "偽の歌 (En Vivo)", "偽の歌 （ライブ）", "偽の歌 【ライブ】", "偽の歌 (1999 Live)"
         )
         for (name in live) assertEquals(name, Takes.Take.LIVE, Takes.saysAnotherTake(name))
-        val other = listOf(
-            "偽の歌 (オフ・ヴォーカル)", "偽の歌 (オフボーカル)", "偽の歌 (Off Vocal)", "偽の歌 (TV Size)", "偽の歌 (TV Edit)", "偽の歌 (OP Size)", "偽の歌 (ED Size)",
-            "偽の歌 (ショートバージョン)", "偽の歌 (Short)", "偽の歌 (カラオケ)", "偽の歌 (Instrumental)", "偽の歌 (インスト)", "偽の歌 (リミックス)", "偽の歌 (Extended Remix)",
-            "偽の歌 (カヴァー)", "偽の歌 (Piano)", "偽の歌 (Acoustic)", "偽の歌 (인스트)", "偽の歌 - Karaoke", "偽の歌 (Demo)"
+        // Each other take is its own, however its tag writes it (Issue #1552).
+        val other = mapOf(
+            Takes.Take.KARAOKE to listOf("(カラオケ)", "- Karaoke", "(KTV)", "(伴唱)", "(卡拉OK)", "(노래방)", "(Piano Karaoke)"),
+            Takes.Take.INSTRUMENTAL to listOf(
+                "(オフ・ヴォーカル)", "(オフボーカル)", "(Off Vocal)", "(Off Voice)", "(Instrumental)", "(Inst.)", "(インスト)", "(인스트)", "(伴奏)", "(伴奏版)",
+                "(纯音乐)", "(Original Instrumental)"
+            ),
+            Takes.Take.ACOUSTIC to listOf("(Acoustic)", "(Unplugged)", "(弾き語り)", "(アコースティック)", "(アンプラグド)", "(어쿠스틱)"),
+            Takes.Take.COVER to listOf("(カヴァー)", "(カバー)", "(Cover)", "(Acoustic Shamisen Cover)", "(Karaoke Cover)", "(歌ってみた)", "(弾いてみた)", "(翻唱)", "(커버)"),
+            Takes.Take.REMIX to listOf("(リミックス)", "(Extended Remix)", "(Remix)", "(Piano Remix)", "(리믹스)", "(混音)"),
+            Takes.Take.DEMO to listOf("(Demo)"),
+            Takes.Take.PIANO to listOf("(Piano)", "(ピアノ)", "(Piano Version)"),
+            Takes.Take.GUITAR to listOf("(Guitar)", "(ギター)"),
+            Takes.Take.MUSIC_BOX to listOf("(Orgel)", "(オルゴール)"),
+            Takes.Take.A_CAPPELLA to listOf("(Acapella)", "(Acappella)", "(アカペラ)"),
+            Takes.Take.SHORT to listOf(
+                "(TV Size)", "(TV Edit)", "(TV Ver.)", "(OP Size)", "(ED Size)", "(ショートバージョン)", "(ショートサイズ)", "(Short)", "(TVサイズ)"
+            ),
+            Takes.Take.MEDLEY to listOf("(メドレー)"),
+            Takes.Take.PRACTICE to listOf("(練習)")
         )
-        for (name in other) assertEquals(name, Takes.Take.OTHER, Takes.saysAnotherTake(name))
+        for ((take, tags) in other) for (tag in tags) assertEquals(tag, take, Takes.saysAnotherTake("偽の歌 $tag"))
+        assertEquals(Takes.Take.LIVE, Takes.Take.entries.first())
+        assertEquals(other.keys, Takes.Take.entries.drop(1).toSet())
         // A live take that is also a remix is the live one, whichever tag comes first.
         assertEquals(Takes.Take.LIVE, Takes.saysAnotherTake("偽の歌 (Remix) (Live)"))
     }
@@ -123,8 +141,8 @@ class TakesTest {
         assertNull(Takes.saysAnotherTake("偽の歌 Live - "))
         assertNull(Takes.saysAnotherTake("- Live"))
         assertEquals(Takes.Take.LIVE, Takes.saysAnotherTake("偽の歌 -  - Live"))
-        assertEquals(Takes.Take.OTHER, Takes.saysAnotherTake("偽の歌 - Hello Remix - Z"))
+        assertEquals(Takes.Take.REMIX, Takes.saysAnotherTake("偽の歌 - Hello Remix - Z"))
         assertEquals(Takes.Take.LIVE, Takes.saysAnotherTake("偽の歌 - Z - Live"))
-        assertEquals(Takes.Take.OTHER, Takes.saysAnotherTake("偽の歌 - Short"))
+        assertEquals(Takes.Take.SHORT, Takes.saysAnotherTake("偽の歌 - Short"))
     }
 }
