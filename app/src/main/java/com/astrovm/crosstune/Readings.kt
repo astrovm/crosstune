@@ -1399,8 +1399,11 @@ internal object Readings {
         "驻駐驾駕骂罵骏駿骗騙骤驟鲁魯鲸鯨鳞鱗鸥鴎鸭鴨鹅鵝鹤鶴鹰鷹")
         .chunked(2).associate { it[0] to it[1] }
 
-    /** The dictionary draws out おう as おー, but not えい, as in せんせい, said せんせー. */
-    private fun drawnOutE(kana: String) = kana.replace(phoneRegex("([えけげせぜてでねへべぺめれゑ])い"), "$1ー")
+    /**
+     * The dictionary draws out おう as おー, but not えい, as in せんせい, said せんせー. The old ゑい too, which a reading put
+     * right keeps as written.
+     */
+    private fun drawnOutE(kana: String) = kana.replace("ゑい", "ゑー").replace(phoneRegex("([えけげせぜてでねへべぺめれ])い"), "$1ー")
 
     /**
      * A word as the dictionary splits a line, with how it reads and what part of speech it is, and
@@ -2710,7 +2713,8 @@ internal object Readings {
             val touching = before != null && index[before] == index[word.first()]?.minus(1)
             // A mark that makes no kana starts no word: the dictionaries split あ゛あ゛ as あ and ゛あ゛, and it's one.
             val marked = text.firstOrNull()?.let { it == VOICED_MARK || it == SEMI_VOICED_MARK } == true
-            if (touching && (marked || words.last().lastOrNull()?.let { it in "っッ" } == true && text.firstOrNull()?.let(::isConsonant) == true)) {
+            val doubled = words.lastOrNull()?.lastOrNull()?.let { it in "っッ" } == true && text.firstOrNull()?.let(::isConsonant) == true
+            if (touching && (marked || doubled)) {
                 words[words.lastIndex] += text
             } else {
                 words += text
