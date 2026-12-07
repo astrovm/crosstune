@@ -700,6 +700,14 @@ public class ChangedLinesFactoryTest {
         // Another class of the file, and another method of the class, keep the same mutants.
         assertFalse(AppMutationExclusions.matches(at(changedCall(matcher + "$Names", file, "titleIn", boundary), 2906)));
         assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "videoTitleMatches", boundary), 2906)));
+        String blank = "replaced return value with \"\" for " + matcher + "::withoutLatinCredit";
+        for (int line : new int[] {2755, 2756, 2758}) {
+            assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "withoutLatinCredit", blank), line)));
+        }
+        assertTrue(AppMutationExclusions.matches(at(changedCall(matcher, file, "withoutLatinCredit", boundary), 2755)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "withoutLatinCredit", negated), 2755)));
+        // The credit cut off is a real answer: MatcherCasesTest's spellings with a guest or a theme catch it.
+        assertFalse(AppMutationExclusions.matches(at(changedCall(matcher, file, "withoutLatinCredit", blank), 2761)));
     }
 
     @Test

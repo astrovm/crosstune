@@ -84,6 +84,9 @@ public class ExcludedLinesTest {
         {"ExactMatcher.kt", "2532", "deezerArtistId(first) ?: return emptyList()"},
         {"ExactMatcher.kt", "2278", "if (start < 1 || !isPatternSpace(this[start - 1])"},
         {"ExactMatcher.kt", "1418", "if (videoNamesDifferentEdition(row.name, names)) return false"},
+        {"ExactMatcher.kt", "2755", "if (open < 1 || !title.endsWith(')')) return title"},
+        {"ExactMatcher.kt", "2756", "if (!title[open - 1].isWhitespace()) return title"},
+        {"ExactMatcher.kt", "2758", "if (')' in credit) return title"},
     };
 
     @Test

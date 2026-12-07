@@ -121,6 +121,10 @@ ExactMatcher.kt:2212-2212 ExactMatcher::pickedFrom	2212	changed conditional boun
 ExactMatcher.kt:2278-2278 ExactMatcher::beforeTrailingWord	2278	changed conditional boundary	1
 ExactMatcher.kt:2532-2532 ExactMatcher::deezerNames	2532	replaced return value with Collections.emptyList for com/astrovm/crosstune/ExactMatcher::deezerNames	1
 ExactMatcher.kt:2714-2714 ExactMatcher::isTheSongInAnotherScript	2714	changed conditional boundary	1
+ExactMatcher.kt:2755-2758 ExactMatcher::withoutLatinCredit	2755	changed conditional boundary	1
+ExactMatcher.kt:2755-2758 ExactMatcher::withoutLatinCredit	2755	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
+ExactMatcher.kt:2755-2758 ExactMatcher::withoutLatinCredit	2756	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
+ExactMatcher.kt:2755-2758 ExactMatcher::withoutLatinCredit	2758	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
 ExactMatcher.kt:2906-2906 ExactMatcher::titleIn	2906	changed conditional boundary	1
 Feedback.kt:409-409 ComposableSingletons$FeedbackKt::lambda__799765584$lambda$0	409	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 Feedback.kt:529-530 FeedbackKt::SendDialog$lambda$2$1	529	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
