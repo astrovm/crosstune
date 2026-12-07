@@ -39,9 +39,9 @@ import java.security.MessageDigest
 class CrosstuneWidgetTest {
 
     private val app: Context = ApplicationProvider.getApplicationContext()
-    private val song = WidgetSong("Song", "Artist, Spotify", "https://open.spotify.com/track/1", null)
+    private val song = WidgetSong("Song", "Artist", null, MusicService.SPOTIFY, "https://open.spotify.com/track/1", null)
     private val paste = Intent(MainActivity.ACTION_PASTE_FROM_CLIPBOARD).setClassName(app, MainActivity.PASTE_ALIAS)
-    private val withCover = song.copy(title = "Covered", subtitle = "Band, Deezer", url = "https://open.spotify.com/track/2", cover = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888))
+    private val withCover = song.copy(title = "Covered", artist = "Band", service = MusicService.DEEZER, url = "https://open.spotify.com/track/2", cover = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888))
 
     @Before
     fun clearHistory() {
@@ -63,7 +63,7 @@ class CrosstuneWidgetTest {
         HistoryStore(preferences).add(HistoryEntry(MusicLink(null, ItemType.TRACK, url, url), MusicMetadata("A Song", "Example Band")))
         val loaded = runBlocking { CrosstuneWidget.widgetSongs(app).first() }
         assertEquals("A Song", loaded.title)
-        assertEquals("Example Band", loaded.subtitle)
+        assertEquals("Example Band", loaded.subtitle(app))
         assertEquals(url, loaded.url)
     }
 
@@ -167,8 +167,8 @@ class CrosstuneWidgetTest {
         val songs = CrosstuneWidget.widgetSongs(app)
 
         assertEquals(listOf("Track", "Album"), songs.map { it.title })
-        assertEquals("Band, Spotify", songs[0].subtitle)
-        assertEquals("${app.getString(R.string.type_album)}, Deezer", songs[1].subtitle)
+        assertEquals("Band, Spotify", songs[0].subtitle(app))
+        assertEquals("${app.getString(R.string.type_album)}, Deezer", songs[1].subtitle(app))
         assertEquals(CrosstuneWidget.COVER_PIXELS, checkNotNull(songs[0].cover) { "Expected songs[0].cover to be non-null" }.width)
         assertNull(songs[1].cover)
     }

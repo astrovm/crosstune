@@ -67,7 +67,14 @@ import com.astrovm.crosstune.ui.theme.LightColorScheme
 import java.io.File
 
 /** One song in the widget, as Recent shows it, with its cover made small enough for a widget. */
-internal data class WidgetSong(val title: String, val subtitle: String, val url: String, val cover: Bitmap?)
+internal data class WidgetSong(val title: String, val artist: String, val type: ItemType?, val service: MusicService?, val url: String, val cover: Bitmap?) {
+    /**
+     * What it is, by whom and where, as "Album, Band, Deezer", a song just by whom, in [words]. Named as it's drawn rather
+     * than as Recent is read, so a widget already drawing names them in a language picked since, see [CrosstuneWidget.AsPicked].
+     */
+    fun subtitle(words: Context): String =
+        listOfNotNull(type?.let { words.getString(it.labelRes) }, artist, service?.let { words.getString(it.labelRes) }).filter { it.isNotBlank() }.joinToString(", ")
+}
 
 /** Places [CrosstuneWidget] on the home screen. */
 class CrosstuneWidgetReceiver : GlanceAppWidgetReceiver() {
@@ -88,7 +95,7 @@ class CrosstuneWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(PILL, NARROW_LIST, LIST))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val songs = widgetSongs(AppLanguage.words(context))
+        val songs = widgetSongs(context)
         provideContent { AsPicked(context) { WidgetContent(songs) } }
     }
 
@@ -153,13 +160,8 @@ class CrosstuneWidget : GlanceAppWidget() {
             val artwork = ArtworkLoader(client, cacheDir = File(context.cacheDir, ARTWORK_DIR), keptDir = File(context.noBackupFilesDir, "$KEPT_OFFLINE_DIR/$ARTWORK_DIR"))
             val downloads = Semaphore(COVERS_AT_ONCE)
             HistoryStore(preferences).load().map { entry -> async {
-                val details = listOf(
-                    if (entry.link.type == ItemType.TRACK) "" else context.getString(entry.link.type.labelRes),
-                    entry.metadata.artist,
-                    entry.link.service?.let { context.getString(it.labelRes) }.orEmpty()
-                ).filter { it.isNotBlank() }.joinToString(", ")
                 val cover = entry.metadata.artworkUrl?.let { url -> downloads.withPermit { artwork.load(url) } }?.asAndroidBitmap()?.scale(COVER_PIXELS, COVER_PIXELS)
-                WidgetSong(entry.metadata.title, details, entry.link.url, cover)
+                WidgetSong(entry.metadata.title, entry.metadata.artist, entry.link.type.takeIf { it != ItemType.TRACK }, entry.link.service, entry.link.url, cover)
             } }.awaitAll()
         }
     }
@@ -288,7 +290,7 @@ private fun SongRow(song: WidgetSong, withOpen: Boolean) {
         }
         Column(modifier = GlanceModifier.defaultWeight().padding(start = 12.dp, end = 8.dp)) {
             Text(song.title, maxLines = 1, style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Medium))
-            Text(song.subtitle, maxLines = 1, style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp))
+            Text(song.subtitle(context), maxLines = 1, style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp))
         }
         if (withOpen) CircleIconButton(
             imageProvider = ImageProvider(R.drawable.ic_play),

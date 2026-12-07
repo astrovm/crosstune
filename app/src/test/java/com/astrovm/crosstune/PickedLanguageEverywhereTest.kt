@@ -28,6 +28,9 @@ import androidx.compose.ui.unit.DpSize
 import androidx.glance.appwidget.compose
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
+import java.util.IdentityHashMap
+import java.util.Collections
+import java.lang.reflect.Modifier
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -158,6 +161,24 @@ class PickedLanguageEverywhereTest {
         }
     }
 
+    @OptIn(ExperimentalGlanceApi::class)
+    @Test
+    @Config(sdk = [34])
+    fun aRecentWidgetAlreadyDrawingNamesWhatEachSongIsInALanguagePickedSince() = runBlocking {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        AppLanguage.set(activity, null)
+        HistoryStore(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+            .add(HistoryEntry(MusicLink(MusicService.DEEZER, ItemType.ARTIST, "1", "https://www.deezer.com/artist/1"), MusicMetadata("Band", "", ItemType.ARTIST)))
+        val drawn = Channel<RemoteViews>(Channel.UNLIMITED)
+        val session = launch(Dispatchers.Default) { CrosstuneWidget().runComposition(app, sizes = listOf(CrosstuneWidget.LIST)).collect { drawn.send(it) } }
+        suspend fun next() = said(withTimeout(20.seconds) { drawn.receive() })
+        next().let { assertTrue(it.toString(), "Artist, Deezer" in it) }
+        AppLanguage.set(activity, "de")
+        CrosstuneWidget.updateAllWidgets(app)
+        next().let { assertTrue(it.toString(), "Künstler, Deezer" in it) }
+        session.cancel()
+    }
+
     @Test
     fun theShareSheetsShortcutsAreInThePickedLanguage() = runBlocking {
         AppShortcuts(app) { null }.update(emptyList(), shareSheet = true, app = MusicService.DEEZER)
@@ -183,6 +204,22 @@ class PickedLanguageEverywhereTest {
             @JvmStatic
             fun reset() = shown.clear()
         }
+    }
+
+    /**
+     * Every word a drawn widget holds, its list's rows too, which RemoteViews.apply leaves out. From Android 12 on
+     * Glance keeps the rows in the views themselves, as RemoteCollectionItems.
+     */
+    private fun said(views: Any, seen: MutableSet<Any> = Collections.newSetFromMap(IdentityHashMap())): List<String> = when {
+        !seen.add(views) -> emptyList()
+        views is CharSequence -> listOf(views.toString())
+        views is Collection<*> -> views.filterNotNull().flatMap { said(it, seen) }
+        views is Array<*> -> views.filterNotNull().flatMap { said(it, seen) }
+        !views.javaClass.name.startsWith("android.widget.RemoteViews") -> emptyList()
+        else -> generateSequence<Class<*>>(views.javaClass) { it.superclass }.flatMap { it.declaredFields.asSequence() }
+            .filter { !Modifier.isStatic(it.modifiers) && !it.type.isPrimitive }
+            .flatMap { field -> field.isAccessible = true; field.get(views)?.let { said(it, seen) }.orEmpty() }
+            .toList()
     }
 
     /** Every word a drawn widget shows or says. */
