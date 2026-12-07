@@ -179,6 +179,66 @@ class MeaningAsReadTest {
     }
 
     @Test
+    fun aLongMarkSpelledAnotherWayIsFoundToo() {
+        ReadingMeanings.goBy(mapOf("方" to mapOf("ほう" to listOf("direction")), "背" to mapOf("せい" to listOf("height"))))
+        // A wave dash, a hyphen, a minus or the half-width mark right after a kana is the long mark: lyrics write ほー so.
+        for (mark in listOf("〜", "～", "‐", "−", "ｰ", "ー")) {
+            assertEquals(mark, listOf("direction"), ReadingMeanings.of(Word("方", reading = "ほ$mark")))
+        }
+        // They chain as ー does: せーー draws a long e out twice, which no row has.
+        assertEquals(listOf("height"), ReadingMeanings.of(Word("背", reading = "せ〜")))
+        assertNull(ReadingMeanings.of(Word("背", reading = "せ〜〜")))
+        ReadingMeanings.goBy(mapOf("背" to mapOf("せいい" to listOf("tall"))))
+        assertEquals(listOf("tall"), ReadingMeanings.of(Word("背", reading = "せ〜〜")))
+        // Katakana is hiragana first: ホ〜 is ほう.
+        ReadingMeanings.goBy(mapOf("方" to mapOf("ほう" to listOf("direction"))))
+        assertEquals(listOf("direction"), ReadingMeanings.of(Word("方", reading = "ホ〜")))
+        // Between two words they're a range or decoration, so a dash after a space, a kanji or a letter, or at the start, reads nothing.
+        for (reading in listOf("ほ 〜う", "〜ほう", "ほ〜 う", "ほ a〜", "1〜")) assertNull(reading, ReadingMeanings.of(Word("方", reading = reading)))
+        ReadingMeanings.goBy(mapOf("方" to mapOf("ほう" to listOf("direction"), "ー" to listOf("long mark"))))
+        assertNull(ReadingMeanings.of(Word("方", reading = "〜")))
+        assertEquals(listOf("long mark"), ReadingMeanings.of(Word("方", reading = "ー")))
+    }
+
+    @Test
+    fun aLongMarkAfterASmallTsuDrawsOutNothing() {
+        // あっー is あっ said and held: the mark has no vowel to draw out, and the table's あっ is the row to find.
+        ReadingMeanings.goBy(mapOf("嗚呼" to mapOf("あっ" to listOf("oh"), "あ" to listOf("ah"))))
+        assertEquals(listOf("oh"), ReadingMeanings.of(Word("嗚呼", reading = "あっー")))
+        assertEquals(listOf("oh"), ReadingMeanings.of(Word("嗚呼", reading = "あっ〜〜")))
+        assertEquals(listOf("oh"), ReadingMeanings.of(Word("嗚呼", reading = "アッー")))
+        assertEquals(listOf("あっ"), ReadingMeanings.spellings("あっー"))
+        // Later in the word it draws out its own vowel, as before.
+        assertEquals(listOf("あっえい", "あっええ"), ReadingMeanings.spellings("あっーえー"))
+    }
+
+    @Test
+    fun aLongMarkAfterVuAndTheSmallLettersDrawsOutTheirVowel() {
+        ReadingMeanings.goBy(mapOf("ヴァイオリン" to mapOf("ゔう" to listOf("vu"))))
+        // ゔ is the う row, as ヴ is: ゔー is ゔう.
+        assertEquals(listOf("vu"), ReadingMeanings.of(Word("ヴァイオリン", reading = "ゔー")))
+        assertEquals(listOf("vu"), ReadingMeanings.of(Word("ヴァイオリン", reading = "ヴー")))
+        assertEquals(listOf("ゔう"), ReadingMeanings.spellings("ゔー"))
+        // ゎ and ゕ are the あ row, ゖ the え row.
+        assertEquals(listOf("ゎあ", "ゕあ", "ゖい", "ゖえ"), listOf("ゎー", "ゕー", "ゖー").flatMap(ReadingMeanings::spellings))
+    }
+
+    @Test
+    fun twoRowsALongMarkCouldMatchGiveTheSameOneInAnyOrder() {
+        val rows = listOf("ほーお" to listOf("first"), "ほおー" to listOf("second"), "ほーう" to listOf("third"))
+        for (order in listOf(rows, rows.reversed(), listOf(rows[1], rows[2], rows[0]))) {
+            ReadingMeanings.goBy(mapOf("方" to order.toMap()))
+            // ほおお is what both ほーお and ほおー spell out: the one with the lower key, whichever row the table has first.
+            assertEquals(order.toString(), listOf("second"), ReadingMeanings.of(Word("方", reading = "ほおお")))
+        }
+        // A row written as asked beats one that only spells out to it.
+        for (order in listOf(rows, rows.reversed())) {
+            ReadingMeanings.goBy(mapOf("方" to (order + ("ほおお" to listOf("exact"))).toMap()))
+            assertEquals(listOf("exact"), ReadingMeanings.of(Word("方", reading = "ほおお")))
+        }
+    }
+
+    @Test
     fun aConjugatedWordIsReadAsTheDictionaryFormItsTokenizerGives() {
         // 来た read きた and 来ない read こない are 来る read くる, not きる or こる.
         ReadingMeanings.goBy(mapOf("来る" to mapOf("くる" to listOf("to come"), "きたる" to listOf("to come (of a date)"))))
