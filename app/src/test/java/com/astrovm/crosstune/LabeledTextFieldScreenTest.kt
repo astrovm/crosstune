@@ -88,6 +88,19 @@ class LabeledTextFieldScreenTest {
     }
 
     @Test
+    fun aChangeTheScreenMakesIsNotTypingAndTheScreenIsNotToldOfIt() {
+        show()
+        held = ""
+        rule.waitForIdle()
+        assertEquals("", field().shown())
+        // Nothing was typed, so nothing is heard, then or when the next word is.
+        assertEquals(emptyList<String>(), heard)
+        field().performTextInput("x")
+        rule.waitForIdle()
+        assertEquals(listOf("x"), heard)
+    }
+
+    @Test
     fun typingStillReachesTheScreen() {
         show()
         field().performTextInput("d")
@@ -204,8 +217,8 @@ class LabeledTextFieldScreenTest {
     private val keyboard get() = device(InputDevice.SOURCE_KEYBOARD)
 
     /** An arrow key from [device], which Robolectric's key events don't have of themselves. */
-    private fun press(device: InputDevice, code: Int): KeyEvent {
-        val event = NativeKeyEvent(0L, 0L, NativeKeyEvent.ACTION_DOWN, code, 0, 0, device.id, 0, 0, device.sources)
+    private fun press(device: InputDevice, code: Int, action: Int = NativeKeyEvent.ACTION_DOWN): KeyEvent {
+        val event = NativeKeyEvent(0L, 0L, action, code, 0, 0, device.id, 0, 0, device.sources)
         shadowOf(event).setDevice(device)
         return KeyEvent(event)
     }
@@ -233,6 +246,8 @@ class LabeledTextFieldScreenTest {
         first.performKeyPress(press(remote, NativeKeyEvent.KEYCODE_DPAD_RIGHT))
         rule.waitForIdle()
         second.assertIsFocused()
+        // The arrow was taken: it moved focus and not the cursor of the field it left.
+        assertEquals(TextRange(1), first.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
     }
 
     @Test
@@ -252,6 +267,27 @@ class LabeledTextFieldScreenTest {
         first.performKeyPress(press(remote, NativeKeyEvent.KEYCODE_DPAD_CENTER))
         rule.waitForIdle()
         first.assertIsFocused()
+    }
+
+    @Test
+    fun aRemotesKeyLiftedLeavesTheFocusWhereItIs() {
+        val (first, _) = twoFields()
+        first.requestFocus()
+        first.performTextInputSelection(TextRange(1))
+        first.performKeyPress(press(remote, NativeKeyEvent.KEYCODE_DPAD_RIGHT, NativeKeyEvent.ACTION_UP))
+        rule.waitForIdle()
+        first.assertIsFocused()
+    }
+
+    @Test
+    fun aKeyboardsLeftArrowInTheSecondFieldMovesTheCursorAndKeepsTheFocus() {
+        val (_, second) = twoFields()
+        second.requestFocus()
+        second.performTextInputSelection(TextRange(2))
+        second.performKeyPress(press(keyboard, NativeKeyEvent.KEYCODE_DPAD_LEFT))
+        rule.waitForIdle()
+        second.assertIsFocused()
+        assertEquals(TextRange(1), second.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
     }
 
     @Test
