@@ -129,7 +129,8 @@ internal fun visualOrder(row: List<Int>, line: BidiLine): List<Int> {
 /**
  * A [line]'s pieces, drawn by [piece], in rows as one Text of the line would lay them out: each row filled in the line's order, then
  * its pieces put in the order they read, so a run of Arabic or Hebrew words goes right to left in a line of Japanese. A line that
- * reads right to left has its rows on the right. Each piece sits on the row's bottom, and screen readers read them in the line's order;
+ * reads right to left has its rows on the right, and one that wraps is as wide as it may be, as a Text is. Each piece sits on the row's
+ * bottom, and screen readers read them in the line's order;
  * spaces have nothing to read.
  */
 @Composable
@@ -146,7 +147,7 @@ internal fun BidiRows(line: BidiLine, modifier: Modifier, piece: @Composable (Bi
         val rows = bidiRows(line.pieces.map { it.unit }, placeables.map { it.width }, constraints.maxWidth)
         val widths = rows.map { row -> row.sumOf { placeables[it].width } }
         val heights = rows.map { row -> row.map { placeables[it].height }.max() }
-        val width = constraints.constrainWidth(widths.maxOrNull() ?: 0)
+        val width = if (rows.size > 1 && constraints.hasBoundedWidth) constraints.maxWidth else constraints.constrainWidth(widths.maxOrNull() ?: 0)
         layout(width, constraints.constrainHeight(heights.sum())) {
             var top = 0
             rows.forEachIndexed { at, row ->

@@ -181,10 +181,17 @@ class BidiRowsTest {
     @Test
     fun rowsOfALineReadRightToLeftEndOnTheRight() {
         rows(BidiLine(listOf(BidiPiece("aaaa", null, 0, 1, 0), BidiPiece("bbbbbbbb", null, 4, 1, 1)), 1))
-        // As wide as its widest row, the shorter one on its right.
-        assertEquals(Rect(0f, 0f, 80f, 20f), at("rows"))
-        assertEquals(Rect(40f, 0f, 80f, 10f), at("aaaa"))
-        assertEquals(Rect(0f, 10f, 80f, 20f), at("bbbbbbbb"))
+        // Wrapped, as wide as it may be, as a Text is, each row on its right.
+        assertEquals(Rect(0f, 0f, 100f, 20f), at("rows"))
+        assertEquals(Rect(60f, 0f, 100f, 10f), at("aaaa"))
+        assertEquals(Rect(20f, 10f, 100f, 20f), at("bbbbbbbb"))
+    }
+
+    @Test
+    fun aRowOfALineReadRightToLeftIsAsWideAsItsRowWhenItsAlone() {
+        rows(BidiLine(listOf(BidiPiece("aaaa", null, 0, 1, 0)), 1))
+        assertEquals(Rect(0f, 0f, 40f, 10f), at("rows"))
+        assertEquals(Rect(0f, 0f, 40f, 10f), at("aaaa"))
     }
 
     @Test
