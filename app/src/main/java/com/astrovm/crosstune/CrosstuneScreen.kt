@@ -1567,7 +1567,7 @@ private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenAct
         LaunchedEffect(buttons.size) {
             if (losesTool) focus.focusOn(MAIN_FOCUS)
         }
-        RemoteBackAfterMatch(state, focus)
+        RemoteBackAfterMatch(state, buttons, focus)
         MainButton(buttons.first(), state, actions, onMainButtonShown)
         QueueProgress(state.queueProgress)
         if (destination != state.defaultDestination) {
@@ -1839,9 +1839,14 @@ private fun cardActions(result: MusicMetadata, state: UiState, actions: ScreenAc
  * match ends, the remote goes back to that button, or to the main one where that one went.
  */
 @Composable
-private fun RemoteBackAfterMatch(state: UiState, focus: ScreenFocus?) {
+private fun RemoteBackAfterMatch(state: UiState, buttons: List<MainAction>, focus: ScreenFocus?) {
     // Read as the match starts, before the button it disables lets the remote go.
-    val onCard = focus?.takeIf { state.phone == Phone.TV }?.let { screen -> listOf(MAIN_FOCUS, OPEN_FOCUS, ARROW_FOCUS).firstOrNull(screen::isFocused) }
+    // A button the match leaves enabled keeps the remote itself.
+    val onCard = focus?.takeIf { state.phone == Phone.TV }?.let { screen ->
+        listOf(MAIN_FOCUS, OPEN_FOCUS, ARROW_FOCUS).zip(buttons)
+            .firstOrNull { (key, button) -> !button.enabled && screen.isFocused(key) }
+            ?.first
+    }
     var back by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(state.isMatching) {
         if (state.isMatching) {

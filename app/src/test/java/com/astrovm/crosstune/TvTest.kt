@@ -876,13 +876,22 @@ class TvTest {
     }
 
     @Test
-    fun onATvTheRecentCardMovesFocusToOpenWhenItsFocusedSearchGoesAway() = withHeldTvRecentAlbum { release ->
-        val secondarySearch = recentCardSearch()
-        secondarySearch.performScrollTo().requestFocus().assertIsFocused()
-        finishTvRecentAlbum(release)
-        secondarySearch.assertDoesNotExist()
-        composeRule.onNode(hasContentDescription(string(R.string.open_in_deezer)) and hasClickAction() and hasAnyAncestor(hasTestTag(RESULT_TAG)))
-            .assertIsFocused()
+    fun onATvTheRecentCardMovesFocusToOpenWhenItsFocusedSearchGoesAway() {
+        val match = CountDownLatch(1)
+        withHeldTvRecentAlbum(heldMatch = match) { release ->
+            val secondarySearch = recentCardSearch()
+            secondarySearch.performScrollTo().requestFocus().assertIsFocused()
+            release.countDown()
+            composeRule.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); model().uiState.isMatching }
+            composeRule.waitForIdle()
+            secondarySearch.assertIsEnabled().assertIsFocused()
+            match.countDown()
+            composeRule.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); !model().lookingUp && !model().uiState.isMatching }
+            composeRule.waitForIdle()
+            secondarySearch.assertDoesNotExist()
+            composeRule.onNode(hasContentDescription(string(R.string.open_in_deezer)) and hasClickAction() and hasAnyAncestor(hasTestTag(RESULT_TAG)))
+                .assertIsFocused()
+        }
     }
 
     @Test
@@ -891,6 +900,28 @@ class TvTest {
         search.performScrollTo().requestFocus().assertIsFocused()
         finishTvRecentAlbum(release)
         search.assertIsFocused()
+    }
+
+    @Test
+    fun onATvLeavingSearchDuringARecentMatchKeepsTheRemoteWhereTheUserMovedIt() {
+        val match = CountDownLatch(1)
+        withHeldTvRecentAlbum(appleMatch = true, heldMatch = match) { release ->
+            val search = recentCardSearch()
+            search.performScrollTo().requestFocus().assertIsFocused()
+            // The album answers and starts the match, while Search stays enabled and keeps focus.
+            release.countDown()
+            composeRule.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); model().uiState.isMatching }
+            composeRule.waitForIdle()
+            search.assertIsEnabled().assertIsFocused()
+            // Move the remote off Search onto another control while the match runs.
+            val lyrics = composeRule.onNode(hasText(string(R.string.lyrics_button)) and hasClickAction() and hasAnyAncestor(hasTestTag(CARD_TOOLS_TAG)))
+            lyrics.performScrollTo().requestFocus().assertIsFocused()
+            match.countDown()
+            composeRule.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); !model().lookingUp && !model().uiState.isMatching }
+            composeRule.waitForIdle()
+            assertEquals(recentAppleUrl, model().destinationUrl())
+            lyrics.assertIsFocused()
+        }
     }
 
     @Test
