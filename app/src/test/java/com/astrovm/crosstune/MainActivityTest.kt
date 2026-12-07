@@ -156,7 +156,7 @@ class MainActivityTest {
         MainActivity.httpClientFactory = ::httpClient
         MainActivity.systemDispatcher = Dispatchers.Default
         MainActivity.lookupDispatcher = Dispatchers.IO
-        MainActivity.playbackFactory = ::MediaSessionPlayback
+        MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.lyricsBusyPauseMs = LYRICS_BUSY_PAUSE_MS
         MainActivity.musicBrainzGapMs = MusicBrainz.ASK_GAP_MS
         MainActivity.lookAheadLyrics = true
@@ -862,6 +862,26 @@ class MainActivityTest {
             }
         )
         waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("deezer.android.app", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.`package`)
+    }
+
+    @Test
+    fun aLinkOpenedInAnAppEndsWhatWasAskedOfApps() {
+        // The app loads the song opened in it: what Crosstune asked of apps before is no longer waited on.
+        val phone = FakePlayback().apply { access = true }
+        var afterOpening = 0
+        phone.onAsksForgotten = { if (shadowOf(app).peekNextStartedActivity() != null) afterOpening++ }
+        MainActivity.playbackFactory = { phone }
+        respondWithTrack("Opened Over", "Artist · Song")
+        launch(
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, "https://open.spotify.com/track/$TRACK_ID")
+                putExtra(Intent.EXTRA_SHORTCUT_ID, "open_in:DEEZER")
+            }
+        )
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals(1, afterOpening)
         assertEquals("deezer.android.app", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.`package`)
     }
 
@@ -3736,6 +3756,25 @@ class MainActivityTest {
         val started = checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }
         assertEquals(MusicService.YOUTUBE_TV, started.`package`)
         assertEquals("https://www.youtube.com/search?q=Fallback%20Artist", started.dataString)
+    }
+
+    @Test
+    fun aSongOpenedOutsideItsAppLeavesWhatWasAskedOfApps() {
+        // In a browser, or in nothing, the app asked before loads no other song: what it was asked is still waited on.
+        val phone = FakePlayback().apply { access = true }
+        MainActivity.playbackFactory = { phone }
+        shadowOf(app).checkActivities(true)
+        installActivity(ComponentName("com.example.browser", "com.example.browser.Browser"), browserFilter())
+        respondWithTrack("Fallback", "Artist · Song")
+        launch()
+        typeUrl(TRACK_ID)
+        click(string(R.string.resolve_button))
+        waitForText("Fallback")
+        // Closing the player forgets too, so only what the tap does counts.
+        val forgotten = phone.asksForgotten
+        click(string(R.string.open_in_youtube_music))
+        assertEquals("com.example.browser", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.`package`)
+        assertEquals(forgotten, phone.asksForgotten)
     }
 
     @Test
