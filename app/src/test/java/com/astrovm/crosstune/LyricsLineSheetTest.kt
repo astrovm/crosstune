@@ -1,6 +1,9 @@
 package com.astrovm.crosstune
 
 import android.os.SystemClock
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -164,6 +167,24 @@ class LyricsLineSheetTest {
         compose.onNode(hasText("の") and hasAnyAncestor(study)).assertExists()
         // Once in the words behind the sheet, and once in it.
         compose.onAllNodesWithText("yoru no sora").assertCountEquals(2)
+    }
+
+    /** [line] with readings over its 夜 and 空 and words of other scripts around them, open to study as the app lays out [direction]. */
+    private fun openMixed(line: String, direction: LayoutDirection = LayoutDirection.Ltr) {
+        val readings = mapOf("夜" to "よる", "空" to "そら")
+        val reading = LineReading(Regex("[夜空]|[^夜空]+").findAll(line).map { Ruby(it.value, readings[it.value]) }.toList(), "", "")
+        state = base(Learning(readings = true, lines = listOf(reading), script = Script.JAPANESE), lyrics = "$line\nStars")
+        compose.setContent { CompositionLocalProvider(LocalLayoutDirection provides direction) { CrosstuneTheme { LyricsScreen(state, actions) } } }
+        compose.waitForIdle()
+        compose.onNodeWithText(line).performTouchInput { longClick() }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun anArabicWordInTheLineIsLookedUpWhereItIs() {
+        openMixed("夜の المسافرون تحت 空")
+        compose.waitUntil(5_000) { runCatching { compose.onNode(hasText("تحت", substring = true) and hasAnyAncestor(study)).performFirstLinkClick() }.isSuccess }
+        assertEquals("look تحت 0", calls.last())
     }
 
     @Test
