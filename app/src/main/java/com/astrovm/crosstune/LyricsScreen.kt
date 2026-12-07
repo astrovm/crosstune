@@ -2783,7 +2783,7 @@ private fun TappableRubyLine(parts: List<Ruby>, words: List<Word>, picked: Word?
     val line = remember(parts, rightToLeftApp) {
         // A part with a reading stays whole; one without wraps as the lyrics do, a word in Arabic or Hebrew whole.
         val units = parts.flatMap { part -> if (part.reading == null) wordsWhole(WORDS.matchesIn(part.text).map { it.value }.toList()).map(::Ruby) else listOf(part) }
-        bidiLine(units, rightToLeftApp)
+        bidiLine(units.map(::listOf), rightToLeftApp)
     }
     val measurer = rememberTextMeasurer()
     val space = remember(measurer, style) { measurer.measure(" ", style).multiParagraph.maxIntrinsicWidth.roundToInt() }

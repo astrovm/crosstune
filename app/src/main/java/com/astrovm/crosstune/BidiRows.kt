@@ -30,24 +30,27 @@ internal data class BidiPiece(val text: String, val reading: String?, val start:
 internal data class BidiLine(val pieces: List<BidiPiece>, val base: Int)
 
 /**
- * [units] of a line, cut where their letters change bidi level, as the Unicode bidi algorithm reads the whole line: a word in Arabic
- * or Hebrew is right to left, and a number in it left to right. The spaces ending a unit stay with its last piece, at their own level,
- * which a row lays out apart from its letters (see [visualOrder]). A unit with a reading over it stays whole. The line reads the way
+ * The parts of a line's [units], each what no row ends inside, cut where their letters change bidi level, as the Unicode bidi algorithm
+ * reads the whole line: a word in Arabic or Hebrew is right to left, and a number in it left to right. The spaces ending a part stay
+ * with its last piece, at their own level, which a row lays out apart from its letters (see [visualOrder]). A part with a reading over
+ * it stays whole. The line reads the way
  * its first letter that has a way does, as a Text of it would, or the app's way when none has.
  */
-internal fun bidiLine(units: List<Ruby>, rightToLeftApp: Boolean): BidiLine {
-    val line = units.joinToString("") { it.text }
+internal fun bidiLine(units: List<List<Ruby>>, rightToLeftApp: Boolean): BidiLine {
+    val line = units.joinToString("") { unit -> unit.joinToString("") { it.text } }
     val bidi = Bidi(line, if (rightToLeftApp) Bidi.DIRECTION_DEFAULT_RIGHT_TO_LEFT else Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT)
     val pieces = mutableListOf<BidiPiece>()
     var start = 0
-    units.forEachIndexed { unit, part ->
-        val end = start + part.text.length
-        val letters = start + part.text.trimEnd().length
-        val cuts = if (part.reading != null) emptyList() else (start + 1 until letters).filter { bidi.getLevelAt(it) != bidi.getLevelAt(it - 1) }
-        (listOf(start) + cuts).zip(cuts + end).forEach { (from, to) ->
-            pieces += BidiPiece(line.substring(from, to), part.reading, from, bidi.getLevelAt(from), unit, bidi.getLevelAt(to - 1))
+    units.forEachIndexed { unit, parts ->
+        parts.forEach { part ->
+            val end = start + part.text.length
+            val letters = start + part.text.trimEnd().length
+            val cuts = if (part.reading != null) emptyList() else (start + 1 until letters).filter { bidi.getLevelAt(it) != bidi.getLevelAt(it - 1) }
+            (listOf(start) + cuts).zip(cuts + end).forEach { (from, to) ->
+                pieces += BidiPiece(line.substring(from, to), part.reading, from, bidi.getLevelAt(from), unit, bidi.getLevelAt(to - 1))
+            }
+            start = end
         }
-        start = end
     }
     return BidiLine(pieces, bidi.baseLevel)
 }

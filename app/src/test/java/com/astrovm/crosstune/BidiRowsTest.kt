@@ -104,7 +104,7 @@ class BidiRowsTest {
 
     @Test
     fun aLineIsCutWhereItsLettersChangeLevel() {
-        val line = bidiLine(listOf(Ruby("夜", "よる"), Ruby("の "), Ruby("المسافرون "), Ruby("12 "), Ruby("تحت "), Ruby("空", "そら"), Ruby("  ")), rightToLeftApp = false)
+        val line = bidiLine(units(Ruby("夜", "よる"), Ruby("の "), Ruby("المسافرون "), Ruby("12 "), Ruby("تحت "), Ruby("空", "そら"), Ruby("  ")), rightToLeftApp = false)
         assertEquals(0, line.base)
         assertEquals(
             listOf(
@@ -124,18 +124,31 @@ class BidiRowsTest {
         )
     }
 
+    /** Each of [parts] a unit of its own. */
+    private fun units(vararg parts: Ruby) = parts.map { listOf(it) }
+
+    @Test
+    fun aUnitOfPartsIsCutPartByPart() {
+        // A word with a reading and the space after it, then two words in Arabic kept together.
+        val line = bidiLine(listOf(listOf(Ruby("夜", "よる"), Ruby(" ")), listOf(Ruby("تحت "), Ruby("الى"))), rightToLeftApp = false)
+        assertEquals(
+            listOf(BidiPiece("夜", "よる", 0, 0, 0, 0), BidiPiece(" ", null, 1, 0, 0, 0), BidiPiece("تحت ", null, 2, 1, 1, 1), BidiPiece("الى", null, 6, 1, 1, 1)),
+            line.pieces
+        )
+    }
+
     @Test
     fun aPieceWithAReadingIsNeverCut() {
-        val line = bidiLine(listOf(Ruby("夜 تحت ", "よる")), rightToLeftApp = false)
+        val line = bidiLine(units(Ruby("夜 تحت ", "よる")), rightToLeftApp = false)
         assertEquals(listOf(BidiPiece("夜 تحت ", "よる", 0, 0, 0, 0)), line.pieces)
     }
 
     @Test
     fun aLineReadsTheWayItsFirstLetterWithAWayDoesOrTheAppsWay() {
-        assertEquals(1, bidiLine(listOf(Ruby("12 تحت 夜")), rightToLeftApp = false).base)
-        assertEquals(0, bidiLine(listOf(Ruby("12 夜 تحت")), rightToLeftApp = true).base)
-        assertEquals(0, bidiLine(listOf(Ruby("12 ♪")), rightToLeftApp = false).base)
-        assertEquals(1, bidiLine(listOf(Ruby("12 ♪")), rightToLeftApp = true).base)
+        assertEquals(1, bidiLine(units(Ruby("12 تحت 夜")), rightToLeftApp = false).base)
+        assertEquals(0, bidiLine(units(Ruby("12 夜 تحت")), rightToLeftApp = true).base)
+        assertEquals(0, bidiLine(units(Ruby("12 ♪")), rightToLeftApp = false).base)
+        assertEquals(1, bidiLine(units(Ruby("12 ♪")), rightToLeftApp = true).base)
     }
 
     @Test
@@ -266,7 +279,7 @@ class BidiRowsTest {
     @Test
     fun aSpaceEndingARowIsAtTheLinesLevel() {
         // Latin, then a run of Arabic that wraps after its second word: the space after it is the line's, at the row's end, past it.
-        val line = bidiLine(listOf(Ruby("ab "), Ruby("تحت "), Ruby("الى "), Ruby("بحر")), rightToLeftApp = false)
+        val line = bidiLine(units(Ruby("ab "), Ruby("تحت "), Ruby("الى "), Ruby("بحر")), rightToLeftApp = false)
         rows(line)
         // A piece read right to left is drawn with its space on the left: الى's letters at 30, تحت's at 70.
         assertEquals(Rect(0f, 0f, 30f, 10f), at("ab "))
@@ -285,7 +298,7 @@ class BidiRowsTest {
 
     @Test
     fun aWordAsWideAsItsRowKeepsItsSpaceOnItsRow() {
-        rows(bidiLine(listOf(Ruby("wwwwwwwwww "), Ruby("x")), rightToLeftApp = false))
+        rows(bidiLine(units(Ruby("wwwwwwwwww "), Ruby("x")), rightToLeftApp = false))
         // The word fills the first row, its space hangs past its end, and the next word starts the second row.
         assertEquals(Rect(0f, 0f, 110f, 10f), at("wwwwwwwwww "))
         assertEquals(Rect(0f, 10f, 10f, 20f), at("x"))
@@ -294,7 +307,7 @@ class BidiRowsTest {
 
     @Test
     fun aLineEndingInASpaceAfterAWordAsWideAsItsRowIsOneRow() {
-        rows(bidiLine(listOf(Ruby("wwwwwwwwww ")), rightToLeftApp = false))
+        rows(bidiLine(units(Ruby("wwwwwwwwww ")), rightToLeftApp = false))
         assertEquals(10f, at("rows").height)
     }
 
