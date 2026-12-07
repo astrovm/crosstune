@@ -2200,14 +2200,17 @@ internal object Readings {
         if (number.subkind !in NUMBERS || !piece.counts() || before?.subkind in NUMBERS) return null
         if (before?.surface?.lastOrNull()?.let { it in ".．" } == true) return null
         val said = saidNumber(number.kana) ?: number.kana
-        if (piece.surface.first() == '日') {
-            if (!piece.kana.startsWith("にち")) return null
-            val day = DAYS[said] ?: said.takeIf { it.endsWith("よん") }?.let { it.dropLast(2) + "よっか" }
-                ?: "ついたち".takeIf { said == "いち" && monthBefore(before) }
-            return day?.let { it + piece.kana.drop(2) }
-        }
+        if (piece.surface.first() == '日') return days(said, before, piece.kana)
         val change = SAID_BEFORE[piece.surface.first()]?.entries?.firstOrNull { said.endsWith(it.key) } ?: return null
         return said.dropLast(change.key.length) + change.value + piece.kana
+    }
+
+    /** How a number said [said], after [before], and days, 日 read [kana], sound together, as [saidBefore] says. Null where it's not にち or nothing changes. */
+    private fun days(said: String, before: Piece?, kana: String): String? {
+        if (!kana.startsWith("にち")) return null
+        val day = DAYS[said] ?: said.takeIf { it.endsWith("よん") }?.let { it.dropLast(2) + "よっか" }
+            ?: "ついたち".takeIf { said == "いち" && monthBefore(before) }
+        return day?.let { it + kana.drop(2) }
     }
 
     /** Whether [piece], before a day, names its month: one counted, 五月 or 何月, or one that's this or every month, 今月 or 毎月. */
