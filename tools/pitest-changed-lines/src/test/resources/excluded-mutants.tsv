@@ -114,14 +114,14 @@ CrosstuneWidget.kt:187-187 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0$0	187	r
 CrosstuneWidget.kt:204-212 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0	204	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 CrosstuneWidget.kt:204-212 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0	212	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 Destinations.kt:89-89 DestinationStore::_init_$lambda$1	89	replaced boolean return with false for com/astrovm/crosstune/DestinationStore::_init_$lambda$1	1
-ExactMatcher.kt:1294-1294 ExactMatcher::knownVideoFitsSource	1294	replaced boolean return with true for com/astrovm/crosstune/ExactMatcher::knownVideoFitsSource	1
-ExactMatcher.kt:1721-1724 ExactMatcher::equivalentAlbumReleases	1721	replaced return value with Collections.emptySet for com/astrovm/crosstune/ExactMatcher::equivalentAlbumReleases	1
-ExactMatcher.kt:1721-1724 ExactMatcher::equivalentAlbumReleases	1724	changed conditional boundary	1
-ExactMatcher.kt:2088-2088 ExactMatcher::pickedFrom	2088	changed conditional boundary	1
-ExactMatcher.kt:2154-2154 ExactMatcher::beforeTrailingWord	2154	changed conditional boundary	1
-ExactMatcher.kt:2408-2408 ExactMatcher::deezerNames	2408	replaced return value with Collections.emptyList for com/astrovm/crosstune/ExactMatcher::deezerNames	1
-ExactMatcher.kt:2590-2590 ExactMatcher::isTheSongInAnotherScript	2590	changed conditional boundary	1
-ExactMatcher.kt:2781-2781 ExactMatcher::titleIn	2781	changed conditional boundary	1
+ExactMatcher.kt:1418-1418 ExactMatcher::knownVideoFitsSource	1418	replaced boolean return with true for com/astrovm/crosstune/ExactMatcher::knownVideoFitsSource	1
+ExactMatcher.kt:1845-1848 ExactMatcher::equivalentAlbumReleases	1845	replaced return value with Collections.emptySet for com/astrovm/crosstune/ExactMatcher::equivalentAlbumReleases	1
+ExactMatcher.kt:1845-1848 ExactMatcher::equivalentAlbumReleases	1848	changed conditional boundary	1
+ExactMatcher.kt:2212-2212 ExactMatcher::pickedFrom	2212	changed conditional boundary	1
+ExactMatcher.kt:2278-2278 ExactMatcher::beforeTrailingWord	2278	changed conditional boundary	1
+ExactMatcher.kt:2532-2532 ExactMatcher::deezerNames	2532	replaced return value with Collections.emptyList for com/astrovm/crosstune/ExactMatcher::deezerNames	1
+ExactMatcher.kt:2714-2714 ExactMatcher::isTheSongInAnotherScript	2714	changed conditional boundary	1
+ExactMatcher.kt:2905-2905 ExactMatcher::titleIn	2905	changed conditional boundary	1
 Feedback.kt:409-409 ComposableSingletons$FeedbackKt::lambda__799765584$lambda$0	409	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 Feedback.kt:529-530 FeedbackKt::SendDialog$lambda$2$1	529	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 Feedback.kt:529-530 FeedbackKt::SendDialog$lambda$2$1	530	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
@@ -331,11 +331,11 @@ MainActivity.kt:599-599 MainActivity$Companion::getLyricsLanguageFactory$app	599
 MainActivity.kt:619-619 MainActivity::onCreate	619	removed call to androidx/activity/EdgeToEdge::enable$default	1
 MainViewModel.kt:1185-1185 MainViewModel$watchPlayingNow$2::invokeSuspend	1185	replaced return value with null for com/astrovm/crosstune/MainViewModel$watchPlayingNow$2::invokeSuspend	1
 MainViewModel.kt:386-386 MainViewModel::getUiState$delegate	386	replaced return value with null for com/astrovm/crosstune/MainViewModel::getUiState$delegate	1
-MainViewModel.kt:5946-5946 MainViewModel::clearHistory	5946	Replaced integer addition with subtraction	1
-MainViewModel.kt:5957-5957 MainViewModel::removeHistoryEntry	5957	Replaced integer addition with subtraction	1
-MetadataParsers.kt:447-447 MetadataParsers::beforeDescription	447	changed conditional boundary	2
-MetadataParsers.kt:669-671 MetadataParsers::beforeItInJapanese	669	changed conditional boundary	1
-MetadataParsers.kt:669-671 MetadataParsers::beforeItInJapanese	671	changed conditional boundary	1
+MainViewModel.kt:5953-5953 MainViewModel::clearHistory	5953	Replaced integer addition with subtraction	1
+MainViewModel.kt:5964-5964 MainViewModel::removeHistoryEntry	5964	Replaced integer addition with subtraction	1
+MetadataParsers.kt:486-486 MetadataParsers::beforeDescription	486	changed conditional boundary	2
+MetadataParsers.kt:708-710 MetadataParsers::beforeItInJapanese	708	changed conditional boundary	1
+MetadataParsers.kt:708-710 MetadataParsers::beforeItInJapanese	710	changed conditional boundary	1
 Milkdrop.kt:147-147 NativeMilkdrop::close	147	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeDestroy	1
 Milkdrop.kt:175-175 NativeMilkdrop$Companion::buffers	175	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop$Companion::buffers	1
 Milkdrop.kt:175-175 NativeMilkdrop$Companion::buffers	175	replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop$Companion::buffers	1
