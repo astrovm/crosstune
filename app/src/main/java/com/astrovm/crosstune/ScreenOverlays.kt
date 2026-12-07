@@ -54,8 +54,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dialog
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ProvideTextStyle
@@ -252,7 +254,8 @@ private fun InlineAlert(
 @Composable
 internal fun InlineSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     BackHandler(onBack = onDismiss)
-    Box(contentAlignment = Alignment.BottomCenter, modifier = Modifier.fillMaxSize()) {
+    // A group read in the order of its parts' indexes, so the scrim, which fills the screen from the top, is read after the sheet.
+    Box(contentAlignment = Alignment.BottomCenter, modifier = Modifier.fillMaxSize().semantics { isTraversalGroup = true }) {
         // The label Material's own sheet gives its scrim, which says what Compose UI's does in a language of its own.
         Scrim(onDismiss, stringResource(R.string.close_sheet))
         Surface(
@@ -281,6 +284,6 @@ private fun Scrim(onDismiss: () -> Unit, closeLabel: String?) {
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
             .pointerInput(onDismiss) { detectTapGestures { onDismiss() } }
-            .then(if (closeLabel == null) Modifier else Modifier.semantics { contentDescription = closeLabel; onClick { onDismiss(); true } })
+            .then(if (closeLabel == null) Modifier else Modifier.semantics { contentDescription = closeLabel; traversalIndex = 1f; onClick { onDismiss(); true } })
     )
 }

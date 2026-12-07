@@ -17,6 +17,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasContentDescription
@@ -190,6 +193,31 @@ class ScreenOverlaysTest {
         assertEquals(true, clickLabelled("Ansicht am unteren Rand schließen"))
         assertEquals(1, dismissed)
     }
+
+    /**
+     * TalkBack reads a traversal group's children by their traversal index, lowest first, and those of one index
+     * from the top of the screen down. The scrim fills the screen from the top, so it is read first unless its
+     * index is above the sheet's, as Material's own is.
+     */
+    @Test
+    fun aSheetInsideTheScreenIsReadBeforeItsCloseLabel() {
+        screen(inside = true) { ScreenSheet({ dismissed++ }) { Text("Sheet words") } }
+        val scrim = compose.onNode(hasContentDescription("Close sheet"), useUnmergedTree = true).fetchSemanticsNode()
+        val group = checkNotNull(scrim.parent) { "Expected the scrim to have a parent" }
+        assertEquals(true, group.config.getOrNull(SemanticsProperties.IsTraversalGroup))
+        val order = group.children.sortedWith(
+            compareBy<SemanticsNode> { it.config.getOrNull(SemanticsProperties.TraversalIndex) ?: 0f }
+                .thenBy { it.boundsInRoot.top }
+                .thenBy { it.boundsInRoot.left }
+        )
+        assertEquals(2, order.size)
+        assertEquals(scrim.id, order.last().id)
+        assertEquals(true, "Sheet words" in order.first().words())
+    }
+
+    /** The text of a node and of all under it. */
+    private fun SemanticsNode.words(): List<String> =
+        (config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty()) + children.flatMap { it.words() }
 
     @Test
     fun anAlertInsideTheScreenHasNoCloseSheetLabelOnItsScrim() {
