@@ -1172,7 +1172,7 @@ private fun LinkField(state: UiState, actions: ScreenActions) {
         if (picking) picked = true
         else if (picked && !busy && tv) {
             picked = false
-            runCatching { fieldFocus.requestFocus() }
+            fieldFocus.requestFocus()
         }
     }
     val buttons = remember { FocusRequester() }
