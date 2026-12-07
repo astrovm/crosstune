@@ -22,7 +22,8 @@ class TeardownTest {
         assertEquals("shown", tearingDown({ torn++ }) { "shown" })
         assertEquals(1, torn)
         val teardown = AssertionError("the screen's work was still going 10000ms after it closed")
-        assertSame(teardown, assertThrows(AssertionError::class.java) { tearingDown({ throw teardown }) { "shown" } })
+        // The body's answer never comes back, as its teardown failed.
+        assertSame(teardown, assertThrows(AssertionError::class.java) { val _ = tearingDown({ throw teardown }) { "shown" } })
         // A failing body is torn down once too.
         assertThrows(IllegalStateException::class.java) { tearingDown({ torn++ }) { error("failed") } }
         assertEquals(2, torn)
