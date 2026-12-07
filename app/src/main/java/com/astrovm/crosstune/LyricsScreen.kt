@@ -2485,9 +2485,8 @@ internal fun RubyLine(
     val text = remember(parts, style, over, measurer, density) { rubyText(parts, measurer.spacing(style, over, density)) }
     val room = density.rowHeight(over)
     val placer = remember(parts, over, style, scale, measurer) { ReadingsPlacer(parts, over, readingFloor(style, scale), measurer) }
+    // The words as laid out: read only as they're laid out, drawn and told to tests, so a line laid out again isn't composed again.
     var words by remember { mutableStateOf<TextLayoutResult?>(null) }
-    // Read here only to tell tests where the readings went; they're placed, and the rows moved, from the words as laid out each time.
-    val laidOut = words
     Text(
         text,
         style = style,
@@ -2497,7 +2496,7 @@ internal fun RubyLine(
             .fillMaxWidth()
             .semantics {
                 this[ReadingsShown] = parts.mapNotNull { it.reading }
-                if (laidOut != null) this[ReadingsDrawn] = placer.over(laidOut)
+                words?.let { this[ReadingsDrawn] = placer.over(it) }
             }
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)

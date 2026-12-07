@@ -10,6 +10,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -440,5 +446,30 @@ class RubyLineTest {
         // 사랑해 너를 정 on the first row, 말로 on the second: "jeongmallo" goes over the row with more of 정말로.
         assertEquals(8, words.getLineEnd(0))
         assertEquals(listOf("saranghae neoreul" to 0, "jeongmallo" to 1), places.map { it.reading to it.row })
+    }
+
+    /** How many times the composer has recomposed and applied what changed, in all the running Recomposers. */
+    private fun compositions() = Recomposer.runningRecomposers.value.sumOf { it.changeCount }
+
+    @Test
+    fun aLineLaidOutAgainIsntComposedAgainAndStillTellsWhereItsReadingsAre() {
+        // 夜空 read よぞら after four 一: on the first row in 400 px, on the second in 180. The width is read only as it's laid out.
+        val parts = listOf(Ruby("一一一一"), Ruby("夜空", "よぞら"))
+        var wide by mutableIntStateOf(400)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                Box(Modifier.layout { measurable, _ -> measurable.measure(Constraints.fixedWidth(wide)).let { layout(it.width, it.height) { it.place(0, 0) } } }) {
+                    RubyLine(parts, TextStyle(fontSize = 40.sp, lineHeight = 48.sp))
+                }
+            }
+        }
+        fun rows() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(ReadingsDrawn)).fetchSemanticsNodes().single().config[ReadingsDrawn].map { it.row }
+        assertEquals(listOf(0), rows())
+        val before = compositions()
+        assertTrue("no Recomposer counted", Recomposer.runningRecomposers.value.isNotEmpty())
+        wide = 180
+        compose.waitForIdle()
+        assertEquals(listOf(1), rows())
+        assertEquals("compositions as the line was laid out again", before, compositions())
     }
 }
