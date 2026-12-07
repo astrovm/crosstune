@@ -4568,10 +4568,10 @@ class ExactMatcherTest {
     }
 
     /** The row YouTube Music's song search picks for "Song" by [artist], among rows of that name by each of [credits], in order. */
-    private fun youTubeMusicPicks(artist: String, vararg credits: String, title: String = "Song"): String? {
+    private fun youTubeMusicPicks(artist: String, vararg credits: String, title: String = "Song", finder: ExactMatcher = matcher()): String? {
         val rows = credits.mapIndexed { index, credit -> youTubeMusicRow(title, "$credit • Album • 3:00", videoId = "row$index".padEnd(11, '0')) }
         respond(youTubeMusicPage(*rows.toTypedArray()))
-        return runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, MusicMetadata(title, artist)) }?.substringAfter("v=")
+        return runBlocking { finder.find(MusicService.YOUTUBE_MUSIC, MusicMetadata(title, artist)) }?.substringAfter("v=")
     }
 
     @Test
@@ -4602,10 +4602,206 @@ class ExactMatcherTest {
     }
 
     @Test
-    fun knownLimitAnAcDcLinkStillTakesARowByDcWhereNoRowIsByAcDc() {
-        // Issue #1474's known limit: with no row by all of "AC/DC", nothing says it's one band, so its names count apart, as
-        // two artists' "X/Y" does, and a "DC"'s song of the same name is taken.
+    fun anAcDcLinkStillTakesARowByDcWhereNothingSaysAcDcIsOneBand() {
+        // With no row by all of "AC/DC", and MusicBrainz not knowing one artist by it, nothing says it's one band, so its
+        // names count apart, as two artists' "X/Y" does, and a "DC"'s song of the same name is taken (Issue #1474).
         assertEquals("row00000000", youTubeMusicPicks("AC/DC", "DC", title = "Back In Black"))
+    }
+
+    /** MusicBrainz's names for the one artist it knows by [name]: AC/DC and Simon & Garfunkel are bands, as it has them. */
+    private suspend fun bandAliases(name: String): Set<String> = when (name) {
+        "AC/DC", "Simon & Garfunkel" -> setOf(name)
+        // MusicBrainz's one artist read as "Ann/Bea" is called "Ann Bea": another name, that says nothing of the sign.
+        "Ann/Bea" -> setOf("Ann Bea")
+        else -> artistAliases(name)
+    }
+
+    private fun bandMatcher(aliases: suspend (String) -> Set<String>? = ::bandAliases, aliasWaitMs: Long = 2_100) =
+        ExactMatcher(fake.client(), "AR", artistAliases = aliases, artistAliasTimeoutMs = aliasWaitMs)
+
+    @Test
+    fun aRowByDcIsntTakenWhereMusicBrainzKnowsAcDcAsOneBand() {
+        // Issue #1505: no row is by "AC/DC", but MusicBrainz knows one band by all of it, so a "DC"'s song of the name is
+        // another's, and so is a "Simon"'s for "Simon & Garfunkel".
+        assertNull(youTubeMusicPicks("AC/DC", "DC", title = "Back In Black", finder = bandMatcher()))
+        assertNull(youTubeMusicPicks("Simon & Garfunkel", "Simon", finder = bandMatcher()))
+        // A row by all of it is still theirs, guest and all.
+        assertEquals("row10000000", youTubeMusicPicks("AC/DC", "DC", "AC/DC & Guest", title = "Back In Black", finder = bandMatcher()))
+    }
+
+    @Test
+    fun aSongByDcIsntTakenOnAppleDeezerSpotifyOrTidalWhereMusicBrainzKnowsAcDcAsOneBand() {
+        // Issue #1505, on the other services that choose among songs by name.
+        fun find(target: MusicService) = runBlocking { bandMatcher().find(target, backInBlack) }
+        respond("""{"results":[{"trackName":"Back In Black","artistName":"DC","trackViewUrl":"https://music.apple.com/dc"}]}""")
+        assertNull(find(MusicService.APPLE_MUSIC))
+        respond("""{"data":[{"title":"Back In Black","link":"https://www.deezer.com/track/1","artist":{"name":"DC"}}]}""")
+        assertNull(find(MusicService.DEEZER))
+        val dc = "1dcAAAAAAAAAAAAAAAAAAA"
+        spotifyKnows(listOf(dc), mapOf(dc to spotifyPage("Back In Black", "DC · Album · Song · 1990", 255)))
+        assertNull(find(MusicService.SPOTIFY))
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                if (request.url.queryParameter("isrc") == null) {
+                    """{"data":[{"title":"Back In Black","artist":{"name":"DC"},"isrc":"AU0000000001","duration":255}]}"""
+                } else {
+                    """{"items":[{"id":1,"title":"Back In Black","artists":[{"name":"DC"}],"duration":255,"popularity":90}]}"""
+                }
+            )
+        }
+        assertNull(find(MusicService.TIDAL))
+    }
+
+    @Test
+    fun aRowByEitherOfTwoArtistsIsTheirsWhereMusicBrainzKnowsNoOneByAllOfIt() {
+        // Issue #1474: "A & B" with a row by "B" alone still finds it, and "Ann/Bea" a row by "Ann", where MusicBrainz knows
+        // no artist by all of it, or only one written without the sign, "Ann Bea", which says nothing of it.
+        assertEquals("row00000000", youTubeMusicPicks("Fake Duo & Corvo", "Corvo", finder = bandMatcher()))
+        assertEquals("row00000000", youTubeMusicPicks("Ann/Bea", "Ann", finder = bandMatcher()))
+        // Nor when MusicBrainz can't be asked, or doesn't answer in time: then it's as on main.
+        assertEquals("row00000000", youTubeMusicPicks("AC/DC", "DC", title = "Back In Black", finder = bandMatcher(aliases = { null })))
+        val waiting = bandMatcher(aliases = { awaitCancellation() }, aliasWaitMs = 10)
+        assertEquals("row00000000", youTubeMusicPicks("AC/DC", "DC", title = "Back In Black", finder = waiting))
+    }
+
+    @Test
+    fun musicBrainzIsAskedOnceInALookupOnlyForACreditWithASignThatNoRowSaysIsOneName() {
+        val asked = CopyOnWriteArrayList<String>()
+        val finder = bandMatcher(aliases = { asked += it; bandAliases(it) })
+        // A row by all of it says so already: nothing is asked.
+        assertEquals("row10000000", youTubeMusicPicks("AC/DC", "DC", "AC/DC", title = "Back In Black", finder = finder))
+        assertEquals(emptyList<String>(), asked)
+        // With none, MusicBrainz is asked once, by the credit before its guests, though the lookup reads it at each choice.
+        assertNull(youTubeMusicPicks("AC/DC feat. Guest", "DC", title = "Back In Black", finder = finder))
+        assertEquals(listOf("AC/DC"), asked)
+        // A credit with neither sign is never asked about.
+        asked.clear()
+        assertEquals("row00000000", youTubeMusicPicks("Band, Other", "Other", finder = finder))
+        assertEquals(emptyList<String>(), asked)
+        // Where a service finds nothing by the name, there's nothing to choose, so it isn't asked; where it finds a "DC"'s
+        // song, it is.
+        soundCloud { "[]" }
+        assertNull(runBlocking { finder.find(MusicService.SOUNDCLOUD, backInBlack) })
+        assertEquals(emptyList<String>(), asked)
+        soundCloud { """[{"title":"Back In Black","user":{"username":"DC"},"permalink_url":"https://soundcloud.com/dc/back-in-black"}]""" }
+        assertNull(runBlocking { finder.find(MusicService.SOUNDCLOUD, backInBlack) })
+        assertEquals(listOf("AC/DC"), asked)
+    }
+
+    @Test
+    fun spotifyLooksUpAllOfABandsNameWhereMusicBrainzKnowsItAsOne() {
+        // Issue #1499: ListenBrainz knows nothing of the song, so the artist's most played songs are looked up, by all of
+        // "AC/DC" and "Simon & Garfunkel", not by "AC" or "Simon"; and by the first of two artists' "Ann/Bea".
+        spotifyKnows(emptyList(), emptyMap())
+        val asked = CopyOnWriteArrayList<String>()
+        val finder = ExactMatcher(fake.client(), "AR", spotifyArtist = { asked += it; null }, artistAliases = ::bandAliases)
+        for (artist in listOf("AC/DC", "Simon & Garfunkel feat. Guest", "Ann/Bea", "Fake Duo & Corvo")) {
+            assertNull(runBlocking { finder.find(MusicService.SPOTIFY, MusicMetadata("Song", artist)) })
+        }
+        assertEquals(listOf("AC/DC", "Simon & Garfunkel", "Ann", "Fake Duo"), asked)
+    }
+
+    @Test
+    fun aBandsSongIsTakenOverOneByAPartOfItOnSoundCloudAudiomackQobuzAndBandcamp() {
+        // Issue #1506: these take the first of what they find by name, which may be a "DC"'s song before the "AC/DC" one.
+        soundCloud { kind ->
+            when (kind) {
+                "tracks" -> """[
+                    {"title":"Back In Black","user":{"username":"DC"},"permalink_url":"https://soundcloud.com/dc/back-in-black"},
+                    {"title":"Back In Black","user":{"username":"AC/DC"},"permalink_url":"https://soundcloud.com/acdc/back-in-black"}
+                ]"""
+                else -> """[
+                    {"title":"Hits","user":{"username":"DC"},"permalink_url":"https://soundcloud.com/dc/sets/hits"},
+                    {"title":"Hits","user":{"username":"AC/DC"},"permalink_url":"https://soundcloud.com/acdc/sets/hits"}
+                ]"""
+            }
+        }
+        assertEquals("https://soundcloud.com/acdc/back-in-black", find(MusicService.SOUNDCLOUD, backInBlack))
+        assertEquals("https://soundcloud.com/acdc/sets/hits", find(MusicService.SOUNDCLOUD, MusicMetadata("Hits", "AC/DC", ItemType.ALBUM)))
+        fake.handler = { request ->
+            val kind = if (request.url.queryParameter("show") == "songs") "song" else "album"
+            val title = if (kind == "song") "Back In Black" else "Hits"
+            FakeSpotify.html(
+                request,
+                """{"results":[
+                    {"title":"$title","artist":"DC","url_slug":"dc-$kind","uploader":{"name":"DC","url_slug":"dc"}},
+                    {"title":"$title","artist":"AC/DC","url_slug":"acdc-$kind","uploader":{"name":"AC/DC","url_slug":"acdc"}}
+                ]}"""
+            )
+        }
+        assertEquals("https://audiomack.com/acdc/song/acdc-song", find(MusicService.AUDIOMACK, backInBlack))
+        assertEquals("https://audiomack.com/acdc/album/acdc-album", find(MusicService.AUDIOMACK, MusicMetadata("Hits", "AC/DC", ItemType.ALBUM)))
+        fake.handler = { request ->
+            FakeSpotify.html(request, qobuzItem("Back In Black", "DC • Back In Black", "1", "dcalbum") + qobuzItem("Back In Black", "AC/DC • Back In Black", "2", "acdcalbum"))
+        }
+        assertEquals("https://play.qobuz.com/track/2", find(MusicService.QOBUZ, backInBlack))
+        assertEquals("https://play.qobuz.com/album/acdcalbum", find(MusicService.QOBUZ, MusicMetadata("Back In Black", "AC/DC", ItemType.ALBUM)))
+        respond(
+            """{"auto":{"results":[
+                {"type":"t","name":"Back In Black","band_name":"DC","item_url_root":"https://dc.bandcamp.com","item_url_path":"https://dc.bandcamp.com/track/back-in-black"},
+                {"type":"t","name":"Back In Black","band_name":"AC/DC","item_url_root":"https://acdc.bandcamp.com","item_url_path":"https://acdc.bandcamp.com/track/back-in-black"}
+            ]}}"""
+        )
+        assertEquals("https://acdc.bandcamp.com/track/back-in-black", find(MusicService.BANDCAMP, backInBlack))
+    }
+
+    @Test
+    fun aDcSongIsntTakenOnSoundCloudAudiomackQobuzOrBandcampWhereMusicBrainzKnowsAcDcAsOneBand() {
+        // Issue #1505 there too: with only a "DC"'s song, MusicBrainz's word that "AC/DC" is one band rules it out.
+        fun find(target: MusicService) = runBlocking { bandMatcher().find(target, backInBlack) }
+        soundCloud { """[{"title":"Back In Black","user":{"username":"DC"},"permalink_url":"https://soundcloud.com/dc/back-in-black"}]""" }
+        assertNull(find(MusicService.SOUNDCLOUD))
+        fake.handler = { request ->
+            FakeSpotify.html(request, """{"results":[{"title":"Back In Black","artist":"DC","url_slug":"dc-song","uploader":{"name":"DC","url_slug":"dc"}}]}""")
+        }
+        assertNull(find(MusicService.AUDIOMACK))
+        fake.handler = { request -> FakeSpotify.html(request, qobuzItem("Back In Black", "DC • Back In Black", "1")) }
+        assertNull(find(MusicService.QOBUZ))
+        // A page named for "DC" is one of the link's names' own, so only the whole name rules it out.
+        respond(
+            """{"auto":{"results":[{"type":"t","name":"Back In Black","band_name":"DC","item_url_root":"https://dc.bandcamp.com","item_url_path":"https://dc.bandcamp.com/track/back-in-black"}]}}"""
+        )
+        assertNull(find(MusicService.BANDCAMP))
+    }
+
+    @Test
+    fun aBandsSongThatOpensIsTakenOverOneThatDoesntOnSoundCloudAudiomackAndBandcamp() {
+        // With all of the credit known as one name, the first of its songs that has a link opens.
+        soundCloud { """[
+            {"title":"Back In Black","user":{"username":"AC/DC"},"permalink_url":""},
+            {"title":"Back In Black","user":{"username":"AC/DC"},"permalink_url":"https://soundcloud.com/acdc/back-in-black"}
+        ]""" }
+        assertEquals("https://soundcloud.com/acdc/back-in-black", runBlocking { bandMatcher().find(MusicService.SOUNDCLOUD, backInBlack) })
+        soundCloud { """[{"title":"Hits","user":{"username":"AC/DC"},"permalink_url":""},{"title":"Hits","user":{"username":"AC/DC"},"permalink_url":"https://soundcloud.com/acdc/sets/hits"}]""" }
+        assertEquals("https://soundcloud.com/acdc/sets/hits", runBlocking { bandMatcher().find(MusicService.SOUNDCLOUD, MusicMetadata("Hits", "AC/DC", ItemType.ALBUM)) })
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                """{"results":[
+                    {"title":"Back In Black","artist":"AC/DC","url_slug":"","uploader":{"name":"AC/DC","url_slug":"acdc"}},
+                    {"title":"Back In Black","artist":"AC/DC","url_slug":"no-owner","uploader":{"name":"AC/DC","url_slug":""}},
+                    {"title":"Back In Black","artist":"AC/DC","url_slug":"song","uploader":{"name":"AC/DC","url_slug":"acdc"}}
+                ]}"""
+            )
+        }
+        assertEquals("https://audiomack.com/acdc/song/song", runBlocking { bandMatcher().find(MusicService.AUDIOMACK, backInBlack) })
+        respond(
+            """{"auto":{"results":[
+                {"type":"t","name":"Back In Black","band_name":"AC/DC","item_url_root":"https://acdc.bandcamp.com","item_url_path":"https://example.com/x"},
+                {"type":"t","name":"Back In Black","band_name":"AC/DC","item_url_root":"https://acdc.bandcamp.com","item_url_path":"https://acdc.bandcamp.com/track/back-in-black"}
+            ]}}"""
+        )
+        assertEquals("https://acdc.bandcamp.com/track/back-in-black", runBlocking { bandMatcher().find(MusicService.BANDCAMP, backInBlack) })
+    }
+
+    @Test
+    fun prestoReadsABandsNameWholeAlready() {
+        // Issue #1506: Presto splits a credit only at its commas, so a "DC"'s album is never "AC/DC"'s: no choice to make.
+        respond(prestoPage("""{"title":"Hits","artists":"DC","prestoCode":1}""", """{"title":"Hits","artists":"AC/DC","prestoCode":2}"""))
+        assertEquals(Presto.albumUrl("2"), find(MusicService.PRESTO_MUSIC, MusicMetadata("Hits", "AC/DC", ItemType.ALBUM)))
+        respond(prestoPage("""{"title":"Hits","artists":"DC","prestoCode":1}"""))
+        assertNull(find(MusicService.PRESTO_MUSIC, MusicMetadata("Hits", "AC/DC", ItemType.ALBUM)))
     }
 
     private val backInBlack = MusicMetadata("Back In Black", "AC/DC")
@@ -5269,6 +5465,64 @@ class ExactMatcherTest {
         val long = youTubeMusicRow("Song", "AC/DC • Album Two • 3:07", videoId = "acdc2000000")
         namesAndTabs(songs = listOf(dc, short, long), apple = mapOf("US" to appleSong("Song", "AC/DC", 180_000)))
         assertNotEquals("https://music.youtube.com/watch?v=dc000000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, link) })
+    }
+
+    @Test
+    fun aRowByDcNamedInAnotherScriptIsntTakenWhereMusicBrainzKnowsAcDcAsOneBand() {
+        // Issue #1505: YouTube Music names the song only in Japanese, so no row of the link's title says "AC/DC" is one
+        // name, but MusicBrainz knows one band by it: the "DC" row is another's.
+        val link = MusicMetadata("Song", "AC/DC", lengthMs = 180_000)
+        val dc = youTubeMusicRow("ソング", "DC • Hits • 3:00", videoId = "dc000000000")
+        val band = youTubeMusicRow("ソング", "AC/DC • Album • 3:00", videoId = "acdc0000000")
+        namesAndTabs(songs = listOf(dc, band), apple = mapOf("US" to appleSong("Song", "AC/DC", 180_000)), elsewhere = mapOf("JP" to appleSong("ソング", "AC/DC", 180_000)))
+        assertEquals("https://music.youtube.com/watch?v=dc000000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, link) })
+        assertEquals("https://music.youtube.com/watch?v=acdc0000000", runBlocking { bandMatcher().find(MusicService.YOUTUBE_MUSIC, link) })
+    }
+
+    @Test
+    fun applesSongByBothOfADuetDoesntMakeThemOneName() {
+        // Apple credits a duet's song to both at once, "Fake Duo & Corvo", as it does a band's. That's no word that the
+        // credit is one name, so a row by Corvo alone, named only in Japanese, is still the duet's song.
+        val link = MusicMetadata("Song", "Fake Duo & Corvo", lengthMs = 180_000)
+        val corvo = youTubeMusicRow("ソング", "Corvo • Hits • 3:00", videoId = "corvo000000")
+        namesAndTabs(songs = listOf(corvo), apple = mapOf("US" to appleSong("Song", "Fake Duo & Corvo", 180_000)), elsewhere = mapOf("JP" to appleSong("ソング", "Fake Duo & Corvo", 180_000)))
+        assertEquals("https://music.youtube.com/watch?v=corvo000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, link) })
+    }
+
+    @Test
+    fun applesSongByDcIsntTheLinksWhereMusicBrainzKnowsAcDcAsOneBand() {
+        // Issue #1506: Apple's song, its editions and its length name the song for YouTube Music's rows. Its search has only
+        // a "DC"'s song of the name, at 2:00, which MusicBrainz's word that "AC/DC" is one band rules out, so the rows' own
+        // lengths decide, not that song's: the first "AC/DC" row opens, as with no song on Apple.
+        val short = youTubeMusicRow("Song", "AC/DC • Album One • 2:00", videoId = "acdc1000000")
+        val long = youTubeMusicRow("Song", "AC/DC • Album Two • 4:00", videoId = "acdc2000000")
+        namesAndTabs(songs = listOf(long, short), apple = mapOf("US" to appleSong("Song", "DC", 120_000)))
+        val found = runBlocking { ExactMatcher(fake.client(), "US", artistAliases = ::bandAliases).find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Song", "AC/DC")) }
+        namesAndTabs(songs = listOf(long, short))
+        assertEquals(runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Song", "AC/DC")) }, found)
+    }
+
+    @Test
+    fun deezersLengthIsTheBandsNotAPartsWhereItHasBoth() {
+        // Issue #1506: only a fan's video has the song, and Apple has it with no length, so Deezer's length is what can
+        // confirm the video. Its first song of the name is a "DC"'s, at 2:53; the "AC/DC" one, at 3:07, says the credit
+        // is one name, so its length is the song's.
+        val song = MusicMetadata("Song", "AC/DC")
+        val fan = youTubeMusicRow("AC/DC - Song", "Fan • 1K views • 3:07", videoId = "fan00000000")
+        val apple = mapOf("AR" to appleSong(song.title, song.artist, lengthMs = 0))
+        val deezer = """[{"title":"Song","artist":{"id":1,"name":"DC"},"duration":173},{"title":"Song","artist":{"id":2,"name":"AC/DC"},"duration":187}]"""
+        namesAndTabs(videos = listOf(fan), apple = apple, failing = setOf("JP"), deezer = deezer)
+        assertEquals("https://music.youtube.com/watch?v=fan00000000", runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, song) })
+    }
+
+    @Test
+    fun deezerNamesNoSongByAnArtistWhoIsAPartOfTheBand() {
+        // Issue #1506: MusicBrainz knows "AC/DC" as one band, so Deezer's artist "DC", first in its search, is another's,
+        // and its "DC" song proves no row. Deezer's "AC/DC" is never asked about: a name with "/" may be two artists'.
+        val link = MusicMetadata("Song", "AC/DC", lengthMs = 240_000)
+        val dc = youTubeMusicRow("Song", "DC • Album • 4:00", videoId = "dc000000000")
+        namesAndTabs(songs = listOf(dc), deezer = """[{"title":"Song","artist":{"id":1,"name":"DC"},"duration":240}]""", deezerArtists = """[{"id":1,"name":"DC"}]""")
+        assertNull(runBlocking { ExactMatcher(fake.client(), "US", artistAliases = ::bandAliases).find(MusicService.YOUTUBE_MUSIC, link) })
     }
 
     @Test
