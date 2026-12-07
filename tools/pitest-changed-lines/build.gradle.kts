@@ -23,8 +23,18 @@ tasks.withType<JavaCompile>().configureEach {
     options.release.set(17)
 }
 
+abstract class RootBuildArgument : CommandLineArgumentProvider {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val rootBuild: RegularFileProperty
+
+    override fun asArguments() = listOf("-Dcrosstune.rootBuild=${rootBuild.get().asFile.absolutePath}")
+}
+
 tasks.test {
     // ComposeShapesTest checks its compiled sample against the Kotlin the app builds with, named here.
-    systemProperty("crosstune.root", rootDir.path)
-    inputs.file(rootProject.file("build.gradle.kts")).withPathSensitivity(PathSensitivity.NONE).withPropertyName("rootBuild")
+    // Pass it via a path-insensitive CommandLineArgumentProvider so the checkout path stays out of the cache key.
+    jvmArgumentProviders.add(objects.newInstance<RootBuildArgument>().apply {
+        rootBuild.set(rootProject.layout.projectDirectory.file("build.gradle.kts"))
+    })
 }

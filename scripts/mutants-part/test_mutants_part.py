@@ -63,6 +63,7 @@ class Lived(unittest.TestCase):
           <mutation status="SURVIVED"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Math</mutator><lineNumber>3</lineNumber><indexes><index>7</index></indexes><description>Replaced bitwise AND with OR</description></mutation>
           <mutation status="SURVIVED"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Math</mutator><lineNumber>4</lineNumber><indexes><index>9</index></indexes><description>Replaced bitwise OR with AND</description></mutation>
           <mutation status="SURVIVED"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Negate</mutator><lineNumber>5</lineNumber><indexes><index>11</index></indexes><description>negated conditional</description></mutation>
+          <mutation status="KILLED"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Negate</mutator><lineNumber>6</lineNumber><indexes><index>12</index></indexes><description>negated conditional</description></mutation>
           <mutation status="NO_COVERAGE"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Void</mutator><lineNumber>6</lineNumber><indexes><index>13</index></indexes><description>removed call to updateScope</description></mutation>
           <mutation status="SURVIVED"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Void</mutator><lineNumber>7</lineNumber><indexes><index>15</index></indexes><description>removed call to updateScope</description></mutation>
           <mutation status="SURVIVED"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Negate</mutator><lineNumber>8</lineNumber><indexes><index>17</index></indexes><description>negated conditional</description></mutation>
@@ -75,6 +76,7 @@ class Lived(unittest.TestCase):
                 ("Math", 7, "DEFAULT", "count"),
                 ("Math", 9, "REMEMBER", "text,count"),
                 ("Negate", 11, "BITS", "text"),
+                ("Negate", 12, "RESTART", ""),
                 ("Void", 13, "RESTART", ""),
                 ("Void", 15, "RESTART", ""),
                 ("Negate", 17, "BITS", ""),
@@ -84,7 +86,7 @@ class Lived(unittest.TestCase):
             (Path(folder) / "mutations.xml").write_text(report)
             (Path(folder) / "shapes.tsv").write_text(shapes)
             rows, total = mutants_part.lived(Path(folder) / "mutations.xml", Path(folder) / "shapes.tsv")
-        self.assertEqual(total, 7)
+        self.assertEqual(total, 8)
         self.assertEqual(
             [row.split(" [class=")[0] for row in rows],
             [
@@ -101,15 +103,15 @@ class Lived(unittest.TestCase):
     def test_a_restart_no_test_reached_is_not_said_to_read_no_state(self):
         # Row's check of its scope ran (and was killed), so its updateScope not running means Row reads no state.
         # No test composed Column: its restart says nothing of what Column reads.
-        def mutation(method, status, index, description):
-            return f"<mutation status=\"{status}\"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>{method}</mutatedMethod><methodDescription>{desc}</methodDescription><mutator>M{index}</mutator><lineNumber>{index}</lineNumber><indexes><index>{index}</index></indexes><description>{description}</description></mutation>"
+        def mutation(method, line, status, index, description):
+            return f"<mutation status=\"{status}\"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>{method}</mutatedMethod><methodDescription>{desc}</methodDescription><mutator>M{index}</mutator><lineNumber>{line}</lineNumber><indexes><index>{index}</index></indexes><description>{description}</description></mutation>"
 
         desc = "(Landroidx/compose/runtime/Composer;I)V"
         report = "<mutations>" + "".join([
-            mutation("Row", "KILLED", 1, "negated conditional"),
-            mutation("Row", "NO_COVERAGE", 2, "removed call to updateScope"),
-            mutation("Column", "NO_COVERAGE", 3, "negated conditional"),
-            mutation("Column", "NO_COVERAGE", 4, "removed call to updateScope"),
+            mutation("Row", 2, "KILLED", 1, "negated conditional"),
+            mutation("Row", 2, "NO_COVERAGE", 2, "removed call to updateScope"),
+            mutation("Column", 3, "NO_COVERAGE", 3, "negated conditional"),
+            mutation("Column", 3, "NO_COVERAGE", 4, "removed call to updateScope"),
         ]) + "</mutations>"
         shapes = "".join(f"pkg.AKt\t{method}\t{desc}\tM{index}\t{index}\tRESTART\t\n" for method, index in [("Row", 1), ("Row", 2), ("Column", 3), ("Column", 4)])
         with tempfile.TemporaryDirectory() as folder:
@@ -120,8 +122,34 @@ class Lived(unittest.TestCase):
             [row.split(" [class=")[0] for row in rows],
             [
                 "A.kt:2  no coverage: removed call to updateScope (Compose restart bookkeeping: the composable reads no state, so the call never runs)",
-                "A.kt:3  no coverage: negated conditional (Compose restart: no test composes this composable, so compose it in one first)",
-                "A.kt:4  no coverage: removed call to updateScope (Compose restart: no test composes this composable, so compose it in one first)",
+                "A.kt:3  no coverage: negated conditional (Compose restart: no test reaches this path, so compose it in one first)",
+                "A.kt:3  no coverage: removed call to updateScope (Compose restart: no test reaches this path, so compose it in one first)",
+            ],
+        )
+
+    def test_an_early_return_reached_does_not_mark_another_restart_composed(self):
+        # Reaching an early return's restart at line 10 does not mean any test reached the closing brace at line 25.
+        def mutation(line, status, index, description):
+            return f"<mutation status=\"{status}\"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Banner</mutatedMethod><methodDescription>{desc}</methodDescription><mutator>M{index}</mutator><lineNumber>{line}</lineNumber><indexes><index>{index}</index></indexes><description>{description}</description></mutation>"
+
+        desc = "(ZLandroidx/compose/runtime/Composer;I)V"
+        report = "<mutations>" + "".join([
+            mutation(10, "KILLED", 1, "negated conditional"),
+            mutation(10, "NO_COVERAGE", 2, "removed call to updateScope"),
+            mutation(25, "NO_COVERAGE", 3, "negated conditional"),
+            mutation(25, "NO_COVERAGE", 4, "removed call to updateScope"),
+        ]) + "</mutations>"
+        shapes = "".join(f"pkg.AKt\tBanner\t{desc}\tM{index}\t{index}\tRESTART\t\n" for index in (1, 2, 3, 4))
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "mutations.xml").write_text(report)
+            (Path(folder) / "shapes.tsv").write_text(shapes)
+            rows, _ = mutants_part.lived(Path(folder) / "mutations.xml", Path(folder) / "shapes.tsv")
+        self.assertEqual(
+            [row.split(" [class=")[0] for row in rows],
+            [
+                "A.kt:10  no coverage: removed call to updateScope (Compose restart bookkeeping: the composable reads no state, so the call never runs)",
+                "A.kt:25  no coverage: negated conditional (Compose restart: no test reaches this path, so compose it in one first)",
+                "A.kt:25  no coverage: removed call to updateScope (Compose restart: no test reaches this path, so compose it in one first)",
             ],
         )
 

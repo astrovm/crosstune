@@ -27,6 +27,53 @@ public class ComposeShapeTest {
     }
 
     @Test
+    public void anInlinedChangedLocalWithoutASuffixIsntOfAnArgument() {
+        MethodNode method = method(TEXT_AND_COUNT, m -> {
+            m.visitInsn(Opcodes.ICONST_0);
+            m.visitVarInsn(Opcodes.ISTORE, 4);
+            m.visitVarInsn(Opcodes.ILOAD, 4);
+            m.visitIntInsn(Opcodes.BIPUSH, 14);
+            m.visitInsn(Opcodes.IAND);
+        });
+        name(method, 4, "$changed");
+        assertEquals(bits(), at(method, Opcodes.IAND));
+    }
+
+    @Test
+    public void capturedVariablesDoNotShiftALambdasChangedBits() {
+        // Static composable lambda: ($state, shown, $composer, $changed) -> bits 1..3 are shown, not $state.
+        MethodNode method = checked("(Ljava/lang/Object;Z" + COMPOSER + "I)V", "$changed", 3, 14);
+        name(method, 0, "$state");
+        name(method, 1, "shown");
+        assertEquals(bits("shown"), at(method, Opcodes.IAND));
+    }
+
+    @Test
+    public void aLambdasReceiverKeepsItsChangedBitsAfterCaptures() {
+        // Static composable lambda: ($text, $this$AnimatedVisibility, shown, $composer, $changed).
+        String desc = "(Ljava/lang/String;Ljava/lang/Object;Z" + COMPOSER + "I)V";
+        MethodNode receiverBits = checked(desc, "$changed", 4, 14);
+        name(receiverBits, 0, "$text");
+        name(receiverBits, 1, "$this$AnimatedVisibility");
+        name(receiverBits, 2, "shown");
+        assertEquals(bits("$this$AnimatedVisibility"), at(receiverBits, Opcodes.IAND));
+
+        MethodNode shownBits = checked(desc, "$changed", 4, 112);
+        name(shownBits, 0, "$text");
+        name(shownBits, 1, "$this$AnimatedVisibility");
+        name(shownBits, 2, "shown");
+        assertEquals(bits("shown"), at(shownBits, Opcodes.IAND));
+    }
+
+    @Test
+    public void aCapturedOuterThisDoesNotShiftALambdasChangedBits() {
+        MethodNode method = checked("(Ljava/lang/Object;Z" + COMPOSER + "I)V", "$changed", 3, 14);
+        name(method, 0, "this$0");
+        name(method, 1, "shown");
+        assertEquals(bits("shown"), at(method, Opcodes.IAND));
+    }
+
+    @Test
     public void aSecondChangedMaskIsOfTheEleventhArgumentOn() {
         StringBuilder desc = new StringBuilder("(");
         for (int i = 0; i < 11; i++) desc.append('I');
@@ -122,6 +169,28 @@ public class ComposeShapeTest {
             method.localVariables.get(0).name = name;
             assertEquals(name, bits(), at(method, Opcodes.IFEQ));
         }
+    }
+
+    @Test
+    public void thisInAMemberComposableIsNamedByChangedAndRemember() {
+        MethodNode changed = changing(m -> m.visitVarInsn(Opcodes.ALOAD, 0));
+        changed.localVariables.get(0).name = "this";
+        assertEquals(bits("this"), at(changed, Opcodes.IFEQ));
+
+        MethodNode remembered = method(TEXT_AND_COUNT, m -> {
+            m.visitVarInsn(Opcodes.ALOAD, 2);
+            m.visitVarInsn(Opcodes.ALOAD, 0);
+            m.visitMethodInsn(Opcodes.INVOKEINTERFACE, "androidx/compose/runtime/Composer", "changed", "(Ljava/lang/Object;)Z", true);
+            m.visitVarInsn(Opcodes.ALOAD, 2);
+            m.visitVarInsn(Opcodes.ILOAD, 1);
+            m.visitMethodInsn(Opcodes.INVOKEINTERFACE, "androidx/compose/runtime/Composer", "changed", "(I)Z", true);
+            m.visitInsn(Opcodes.IOR);
+            m.visitVarInsn(Opcodes.ISTORE, 5);
+            m.visitVarInsn(Opcodes.ILOAD, 5);
+        });
+        remembered.localVariables.get(0).name = "this";
+        remembered.visitLocalVariable("invalid$iv", "Z", null, labelAfter(remembered, Opcodes.ISTORE), last(remembered), 5);
+        assertEquals(new ComposeShape.Found(ComposeShape.Kind.REMEMBER, List.of("this", "count")), at(remembered, Opcodes.IOR));
     }
 
     @Test

@@ -18,8 +18,11 @@ import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import org.junit.Test;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodNode;
 import org.pitest.bytecode.analysis.ClassTree;
 import org.pitest.classinfo.ClassName;
 import org.pitest.mutationtest.EngineArguments;
@@ -174,7 +177,7 @@ public class ComposeShapesTest {
         // Kotlin's metadata version is its language version, major.minor. A Kotlin bump changes what the
         // Compose compiler writes, so the sample is built again with it (see the class's Javadoc).
         Matcher plugin = Pattern.compile("id\\(\"org\\.jetbrains\\.kotlin\\.plugin\\.compose\"\\) version \"(\\d+)\\.(\\d+)\\.")
-            .matcher(Files.readString(Path.of(System.getProperty("crosstune.root"), "build.gradle.kts")));
+            .matcher(Files.readString(Path.of(System.getProperty("crosstune.rootBuild"))));
         assertTrue("the Compose compiler plugin's version in build.gradle.kts", plugin.find());
         List<Integer> repo = List.of(Integer.parseInt(plugin.group(1)), Integer.parseInt(plugin.group(2)));
         for (String[] built : new String[][] {{DEBUG, SHAPES}, {DEBUG, HOLDER}, {RELEASE, SHAPES}, {RELEASE, HOLDER}}) {
@@ -202,6 +205,26 @@ public class ComposeShapesTest {
     }
 
     @Test
+    public void theReleaseBuildsInlinedChangedIsNotNamedByTheEnclosingComposable() {
+        // In a release build, the inlined Column lambda's $changed local has no \6 suffix; it sits past
+        // PassesBits's parameters, so its bits aren't text's.
+        assertEquals(on(DEBUG, SHAPES, 34, "PassesBits"), on(RELEASE, SHAPES, 34, "PassesBits"));
+    }
+
+    @Test
+    public void aNonInlinedLambdasCapturesHaveNoChangedBits() {
+        // KeyedChildren$lambda$0 captures ($text, $count) with no lambda parameters; PassesBits$lambda$0$0
+        // captures $text before its receiver $this$AnimatedVisibility. Their shouldExecute masks check the
+        // lambda's own bit past its parameters, so neither check names a capture or shifts onto the receiver.
+        for (String lambda : List.of("KeyedChildren$lambda$0", "PassesBits$lambda$0$0")) {
+            MethodNode method = compiledMethod(DEBUG, SHAPES, lambda);
+            int iand = firstOpcode(method, Opcodes.IAND);
+            assertEquals(lambda, new ComposeShape.Found(ComposeShape.Kind.BITS, List.of()),
+                ComposeShape.of("com/astrovm/crosstune/ComposeShapesKt", method).at(iand));
+        }
+    }
+
+    @Test
     public void keysALambdaCapturedAreNamed() {
         // remember(text, count) in a content lambda: the lambda has them as $text and $count.
         assertEquals(List.of(
@@ -214,6 +237,8 @@ public class ComposeShapesTest {
     public void aMemberComposablesReceiverIsNamedAfterItsArguments() {
         List<String> bits = on(DEBUG, HOLDER, 76, "Member").stream().filter(mutant -> mutant.contains(": BITS")).collect(Collectors.toList());
         assertTrue(bits.toString(), bits.contains("76 Replaced bitwise AND with OR: BITS this"));
+        assertTrue(bits.toString(), bits.contains("76 Replaced bitwise OR with AND: BITS this"));
+        assertEquals(bits.toString(), 2, bits.stream().filter("76 negated conditional: BITS this"::equals).count());
         assertTrue(bits.toString(), bits.contains("76 negated conditional: BITS count,loud,this"));
     }
 
@@ -322,6 +347,21 @@ public class ComposeShapesTest {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    private static MethodNode compiledMethod(String build, String clazz, String name) {
+        ClassNode node = new ClassNode();
+        new ClassReader(compiled(build, clazz)).accept(node, ClassReader.EXPAND_FRAMES);
+        return node.methods.stream().filter(m -> m.name.equals(name)).findFirst()
+            .orElseThrow(() -> new AssertionError("No " + name + " in " + clazz));
+    }
+
+    private static int firstOpcode(MethodNode method, int opcode) {
+        for (int i = 0; i < method.instructions.size(); i++) {
+            AbstractInsnNode insn = method.instructions.get(i);
+            if (insn.getOpcode() == opcode) return i;
+        }
+        throw new AssertionError("No opcode " + opcode + " in " + method.name);
     }
 
     /** The class [clazz] as the app's [build] built it. */

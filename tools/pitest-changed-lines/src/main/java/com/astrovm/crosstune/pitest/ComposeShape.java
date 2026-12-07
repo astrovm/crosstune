@@ -41,8 +41,9 @@ final class ComposeShape {
 
     /**
      * A mask by its name: $changed, $changed1, $dirty, a lambda's capture of one ($$changed), and one Kotlin inlined
-     * from another composable ($changed\12 now, $changed$31 before). Only the composable's own masks, with no
-     * prefix or suffix, are of its arguments.
+     * from another composable ($changed\12 in debug, $changed$iv or a local $changed in release, $changed$31 before).
+     * Only the composable's own masks (its $dirty, or a parameter past $composer with no prefix or suffix) are of
+     * its arguments.
      */
     private static final Pattern MASK = Pattern.compile("(\\$+)(changed|dirty|default)(\\d*)([\\\\$].*)?");
     private static final String COMPOSER = "androidx/compose/runtime/Composer";
@@ -205,10 +206,12 @@ final class ComposeShape {
             Matcher mask = MASK.matcher(name);
             // Without local names, $changed has none either, so an unnamed int tells nothing.
             boolean named = method.localVariables != null && !method.localVariables.isEmpty();
-            boolean unnamed = named && name.isEmpty() && composer >= 0 && load.var > composer && load.var < arguments;
+            boolean parameter = composer >= 0 && load.var > composer && load.var < arguments;
+            boolean unnamed = named && name.isEmpty() && parameter;
             if (mask.matches() || unnamed) {
                 found = true;
-                boolean own = unnamed || mask.group(1).length() == 1 && mask.group(4) == null;
+                boolean own = unnamed || mask.group(1).length() == 1 && mask.group(4) == null
+                    && (mask.group(2).equals("dirty") || parameter);
                 int bits = bitsRead(load);
                 if (unnamed || mask.group(2).equals("default")) {
                     defaults = true;
@@ -236,12 +239,13 @@ final class ComposeShape {
     }
 
     /**
-     * A key by its local's name: the app's own, or one a lambda captured, which Kotlin names $text for text. Names
-     * with any other $ in them, and $this, are Kotlin's or Compose's own: none.
+     * A key by its local's name: the app's own (including a member composable's this), or one a lambda captured,
+     * which Kotlin names $text for text. Names with any other $ in them, and $this, are Kotlin's or Compose's own: none.
      */
     private static String keyName(String local) {
+        if (local.equals("$this")) return "";
         String name = local.startsWith("$") ? local.substring(1) : local;
-        return name.contains("$") || name.equals("this") ? "" : name;
+        return name.contains("$") ? "" : name;
     }
 
     /** The arguments a $default mask's bits are of: one bit each, the app's arguments past receivers, 31 to a mask. */
@@ -277,14 +281,26 @@ final class ComposeShape {
         return found;
     }
 
-    /** The names of the app's arguments, before the Composer. */
+    /**
+     * The names of the app's arguments, before the Composer: a receiver and parameters, without a non-inlined
+     * lambda's leading captured variables ($text, $state, this$0, ...), which Compose gives no $changed bits.
+     */
     private List<String> parameters() {
         List<String> names = new ArrayList<>();
+        boolean leading = isStatic(method);
         for (int at = isStatic(method) ? 0 : 1; at < composer; at++) {
             String name = argumentName(at);
-            if (!name.isEmpty()) names.add(name);
+            if (name.isEmpty()) continue;
+            if (leading && isCaptured(name)) continue;
+            leading = false;
+            names.add(name);
         }
         return names;
+    }
+
+    private static boolean isCaptured(String name) {
+        return (name.startsWith("$") && !name.startsWith("$this$") && !name.startsWith("$receiver"))
+            || name.startsWith("this$");
     }
 
     /** The bits [load]'s mask is and'ed with right next to it, "mask, bits, and" or "bits, mask, and"; 0 when it isn't. */

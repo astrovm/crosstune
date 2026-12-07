@@ -56,7 +56,7 @@ def shapes(file=SHAPES):
 
 def label(shape, names, status, composed=True):
     """What a mutant of a Compose shape is, and what test kills it, or why none can. A restart no test reached
-    reads no state only when a test [composed] the composable: its check of the scope ran."""
+    reads no state only when a test [composed] reached that restart: its check of the scope ran."""
     listed = ", ".join(names)
     if shape == "DEFAULT":
         return f"$default mask of {listed or 'a parameter'}: test a call that passes it and one that leaves the default"
@@ -65,7 +65,7 @@ def label(shape, names, status, composed=True):
     if shape == "BITS":
         return f"$dirty/$changed bits of {listed or 'its parameters'}: change it alone and check the screen follows"
     if status == "NO_COVERAGE" and not composed:
-        return "restart: no test composes this composable, so compose it in one first"
+        return "restart: no test reaches this path, so compose it in one first"
     if status == "NO_COVERAGE":
         return "restart bookkeeping: the composable reads no state, so the call never runs"
     return "restart: change a state it reads alone and check the screen follows"
@@ -84,12 +84,15 @@ def lived(report, shapes_file=SHAPES):
     def key(m):
         return (m.findtext("mutatedClass"), m.findtext("mutatedMethod"), m.findtext("methodDescription"), m.findtext("mutator"), m.findtext("indexes/index"))
 
-    # The composables whose restart a test reached, killed or not: their check of the scope endRestartGroup gives ran.
-    composed = {key(m)[:3] for m in mutations if m.get("status") != "NO_COVERAGE" and known.get(key(m), ("",))[0] == "RESTART"}
+    def site(m):
+        return (*key(m)[:3], m.findtext("lineNumber"))
+
+    # The restart sites a test reached, killed or not: their check of the scope endRestartGroup gives ran.
+    composed = {site(m) for m in mutations if m.get("status") != "NO_COVERAGE" and known.get(key(m), ("",))[0] == "RESTART"}
 
     def compose(m):
         found = known.get(key(m))
-        return f" (Compose {label(*found, m.get('status'), key(m)[:3] in composed)})" if found else ""
+        return f" (Compose {label(*found, m.get('status'), site(m) in composed)})" if found else ""
 
     rows = [
         f"{m.findtext('sourceFile')}:{m.findtext('lineNumber')}  {m.get('status').lower().replace('_', ' ')}: {m.findtext('description')}{compose(m)} [class={m.findtext('mutatedClass')} method={m.findtext('mutatedMethod')}{m.findtext('methodDescription')} mutator={m.findtext('mutator')} index={','.join(e.text for e in m.findall('indexes/index'))} block={','.join(e.text for e in m.findall('blocks/block'))}]"
