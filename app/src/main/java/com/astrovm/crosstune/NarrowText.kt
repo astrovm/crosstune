@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import androidx.annotation.VisibleForTesting
 import java.text.BreakIterator
 import java.text.Normalizer
 import java.util.Locale
@@ -65,7 +66,7 @@ internal class NarrowText(val text: String) {
      * Where [text]'s characters as a person sees them start: a letter with its marks, "é", or emoji joined as one. Told
      * [text] each time, as another name may have been read on this thread since.
      */
-    private fun clusters(): BreakIterator = CLUSTERS.getOrSet { BreakIterator.getCharacterInstance(Locale.ROOT) }.also { it.setText(text) }
+    private fun clusters(): BreakIterator = CLUSTERS.getOrSet(newClusters).also { it.setText(text) }
 
     private companion object {
         /** A thread's one BreakIterator, as Android makes each by copying ICU's rules for it. */
@@ -81,3 +82,7 @@ internal class NarrowText(val text: String) {
     /** What [cut], made on [read] or a copy as long, kept, as [text] writes it. */
     fun kept(cut: CutTitle): String = buildString { for (place in 0 until cut.end) if (cut.isKept(place)) append(text, start(place), start(place + 1)) }
 }
+
+/** Makes a thread's one BreakIterator for [NarrowText]: tests count how many are made. */
+@VisibleForTesting
+internal var newClusters: () -> BreakIterator = { BreakIterator.getCharacterInstance(Locale.ROOT) }

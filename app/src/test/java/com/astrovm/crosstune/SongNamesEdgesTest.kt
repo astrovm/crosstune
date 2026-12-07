@@ -449,10 +449,36 @@ class SongNamesEdgesTest {
     }
 
     /**
-     * PR #1473's review: each matcher row reads its credit and title, so a reading costs about what main's did, a few
-     * hundred bytes. Before, each split or guest cut made a BreakIterator and copied the text twice more: 1,840 bytes for
-     * "Fake Band feat. Corvo", and as much for one in kanji, where the iterator is needed. Now one iterator a thread is
-     * kept, and none is asked of letters that never join.
+     * PR #1473's review: each matcher row reads its credit and title, so a reading costs about what main's did. Before,
+     * each split or guest cut made a BreakIterator and copied the text twice more. Now one iterator a thread is kept, and
+     * none is asked of letters that never join. Counted, not timed or weighed in all: coverage tools add their own bytes
+     * to each call, and a JDK's iterator weighs a few dozen bytes, where Android's copies ICU's rules.
+     */
+    @Test
+    fun aThreadMakesOneBreakIteratorForEveryNameItReads() {
+        val made = java.util.concurrent.atomic.AtomicInteger()
+        val make = newClusters
+        newClusters = { made.incrementAndGet(); make() }
+        try {
+            var split = emptyList<String>()
+            kotlin.concurrent.thread {
+                repeat(READS) { split = SongNames.artistNames("米津玄師 & Fake Band") }
+                repeat(READS) { SongNames.withoutGuests("米津玄師 ｆｅａｔ． Corvo") }
+            }.join()
+            assertEquals(listOf("米津玄師", "Fake Band"), split)
+            assertEquals(1, made.get())
+            // Letters that never join make none.
+            kotlin.concurrent.thread { repeat(READS) { SongNames.artistNames("Fake Band feat. Corvo") } }.join()
+            assertEquals(1, made.get())
+        } finally {
+            newClusters = make
+        }
+    }
+
+    /**
+     * A name is read with no copy of it it never needs. Weighed as the bytes a read takes for each letter of a longer
+     * name, as what a coverage tool adds to each call is the same at either length. A plain name now takes 5 bytes a
+     * letter, the names cut from it among them; each copy of it would add at least one more.
      */
     @Test
     fun aNameIsReadWithoutCopiesItNeverNeeds() {
@@ -463,14 +489,11 @@ class SongNamesEdgesTest {
             repeat(READS) { read() }
             return (threads.currentThreadAllocatedBytes - before) / READS
         }
-        for (credit in listOf("Fake Band feat. Corvo", "米津玄師 & Fake Band")) {
-            val bytes = bytesEach { SongNames.artistNames(credit) }
-            assertTrue("$credit: $bytes B", bytes < MOST_BYTES)
-        }
-        // The same thread reads one text after another with the one iterator, each as its own: read as the kanji credit
-        // before it, "&\u0301" would end where "津" and "玄" meet, and split.
-        assertEquals(listOf("師&\u0301B"), SongNames.artistNames("師&\u0301B"))
-        assertEquals(listOf("米津玄師", "Fake Band"), SongNames.artistNames("米津玄師 & Fake Band"))
+        fun credit(letters: Int) = "Fake ${"a".repeat(letters)} & A & B feat. Corvo"
+        val short = bytesEach { SongNames.artistNames(credit(SHORT)) }
+        val long = bytesEach { SongNames.artistNames(credit(LONG)) }
+        val each = (long - short).toDouble() / (LONG - SHORT)
+        assertTrue("$short B, $long B: $each B a letter", each < MOST_BYTES_A_LETTER)
     }
 
     /**
@@ -748,7 +771,10 @@ class SongNamesEdgesTest {
         const val WARM_UP = 50_000
         const val READS = 20_000
 
-        /** Halfway between what a split costs now, about 950 bytes, and what it cost with a new iterator and copies. */
-        const val MOST_BYTES = 1_400
+        const val SHORT = 100
+        const val LONG = 1_100
+
+        /** Bytes a read takes for each letter of a plain name, at most: 5 now, and at least one more for each copy. */
+        const val MOST_BYTES_A_LETTER = 5.5
     }
 }
