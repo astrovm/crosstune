@@ -5609,9 +5609,12 @@ internal class MainViewModel(
         if (!chords.on || uiState.lyrics.isEmpty() || chords.loading || chords.tried) return
         // Kept with these very lines, but worked out otherwise, as translated into another language since, even before the
         // app was closed: the sheet kept shows with the words, on the same frame, as it would if they'd been kept as they are.
-        kept[RecordingKey.of(song)]?.takeIf { it.wordLines == lines }?.chords?.sheet?.let { sheet ->
-            uiState = uiState.copy(chords = chords.copy(tried = true, sheet = sheet))
-            return
+        kept[RecordingKey.of(song)]?.let { words ->
+            val sheet = words.chords.sheet
+            if (sheet != null && words.wordLines == lines) {
+                uiState = uiState.copy(chords = chords.copy(tried = true, sheet = sheet))
+                return
+            }
         }
         viewModelScope.launchKept({ chordsJob = it }) {
             uiState = uiState.copy(chords = uiState.chords.copy(loading = true))
