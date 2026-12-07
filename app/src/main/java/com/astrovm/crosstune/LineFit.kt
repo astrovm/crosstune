@@ -126,6 +126,11 @@ internal class LineFitter(private val fonts: FontFamily.Resolver, private val lo
     /** One like this, for another thread. */
     fun another() = LineFitter(fonts, locales, density, direction)
 
+    /** How many texts this has measured, each laid out or sized up once, so a test sees what a fit costs. */
+    @VisibleForTesting
+    internal var measures = 0
+        private set
+
     /** How [text] in [style] was fitted to a [room], or null where it hasn't been yet. */
     fun fitted(text: AnnotatedString, style: TextStyle, room: Int): TextStyle? = if (room == Constraints.Infinity) style else kept[keyOf(text, style, room)]
 
@@ -154,8 +159,16 @@ internal class LineFitter(private val fonts: FontFamily.Resolver, private val lo
     }
 
     /** How wide [text] on its own is drawn in [style], to the pixel, as a text with room to spare lays it out, without laying it out. */
-    private fun wideAsDrawn(text: String, style: TextStyle) =
-        ceil(ParagraphIntrinsics(text, resolveDefaults(style, direction), listOf(), density, fonts, listOf(), true, locales).maxIntrinsicWidth).toInt()
+    private fun wideAsDrawn(text: String, style: TextStyle): Int {
+        measures++
+        return ceil(ParagraphIntrinsics(text, resolveDefaults(style, direction), listOf(), density, fonts, listOf(), true, locales).maxIntrinsicWidth).toInt()
+    }
+
+    /** [text] laid out in [style] in a [room] in pixels, counted. */
+    private fun measured(text: AnnotatedString, style: TextStyle, room: Int = Constraints.Infinity): TextLayoutResult {
+        measures++
+        return measurer.measure(text, style, constraints = Constraints(maxWidth = room))
+    }
 
     // Half its size at the usual font, the smallest it gets, is still read with ease from a phone held close.
     private fun smallestOf(style: TextStyle) = with(density) { (style.fontSize.value * SMALLEST_SHARE).dp.toSp() }
@@ -163,13 +176,13 @@ internal class LineFitter(private val fonts: FontFamily.Resolver, private val lo
     private fun drawn(size: Float) = with(density) { size.sp.toPx() }
 
     private fun fitting(text: AnnotatedString, style: TextStyle, room: Int): TextStyle {
-        val first = measurer.measure(text, style, constraints = Constraints(maxWidth = room))
+        val first = measured(text, style, room)
         // Most lines fit as they are, their rows ending where any line breaker may end one: those need nothing more worked out.
         if (first.rowEnds().all { surelyBreaks(text.text, it) } && first.rowsInRoom(room)) return style
         val breaks = lineBreaks(text.text)
-        fun laid(tried: TextStyle) = if (tried === style) first else measurer.measure(text, tried, constraints = Constraints(maxWidth = room))
+        fun laid(tried: TextStyle) = if (tried === style) first else measured(text, tried, room)
         // On one row, as wide as each run between two breaks is drawn.
-        fun widths(tried: TextStyle) = measurer.measure(text, tried).let { row -> breaks.zipWithNext { start, end -> row.widthOf(start, end) } }
+        fun widths(tried: TextStyle) = measured(text, tried).let { row -> breaks.zipWithNext { start, end -> row.widthOf(start, end) } }
         return fittingStyle(
             style, smallestOf(style), room, ::drawn,
             widest = { tried -> widths(tried).maxOrNull() ?: 0f },

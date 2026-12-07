@@ -643,6 +643,9 @@ class LyricsLineBreaksTest {
 
     private companion object {
         const val BIGGER = "bigger"
+
+        /** What fitting a line may cost, in texts measured: walked to size by size from its full size, it takes about 40. */
+        const val FEW_MEASURES = 10
     }
 
     /** That [word] of a line opened to study is one piece, on one row, as wide as the sheet allows. */
@@ -1025,6 +1028,32 @@ class LyricsLineBreaksTest {
         assertNull(other.fitted(text, style, 300))
         val fitted = fitter.fit(text, style, 300)
         assertEquals(fitted, other.fitted(text, style, 300))
+    }
+
+    /** A fitter for the screen as the theme draws it. */
+    private fun themedFitter(): LineFitter {
+        lateinit var fitter: LineFitter
+        compose.setContent { CrosstuneTheme { fitter = LineFitter(LocalFontFamilyResolver.current, LocalLocaleList.current, LocalDensity.current, LocalLayoutDirection.current) } }
+        compose.waitForIdle()
+        return fitter
+    }
+
+    @Test
+    fun aLineTooWideIsMeasuredAFewTimesToFindItsSize() {
+        val fitter = themedFitter()
+        val fitted = fitter.fit(AnnotatedString("We sail on, Moonlitwanderers tonight"), TextStyle(fontSize = 22.sp, lineHeight = 28.sp), 600)
+        assertEquals(12.75.sp, fitted.fontSize)
+        // Measured where its widest word would fit, guessed by how big its letters are drawn, and a step or two around it: not size by size.
+        assertTrue("${fitter.measures} measures", fitter.measures <= FEW_MEASURES)
+    }
+
+    @Test
+    fun aLineOpenToStudyIsMeasuredAFewTimesToFindItsSize() {
+        val fitter = themedFitter()
+        val items = listOf(listOf(Ruby("夜", "よる")), listOf(Ruby(" Moonlitwanderers ")), listOf(Ruby("tonight")))
+        val fit = fitter.fit(items, TextStyle(fontSize = 22.sp, lineHeight = 28.sp), READING_SCALE, 600)
+        assertEquals(11.75.sp, fit.style.fontSize)
+        assertTrue("${fitter.measures} measures", fitter.measures <= FEW_MEASURES)
     }
 
     @Test
