@@ -177,7 +177,11 @@ class MainActivity : ComponentActivity() {
                     qobuzNumbers = qobuzNumbers(applicationContext, matcher),
                     offline = OfflineSongs(File(noBackupFilesDir, "$KEPT_OFFLINE_DIR/songs.json"), caches, artwork, lookupDispatcher),
                     newLinePlayer = { linePlayerFactory(applicationContext) },
-                    practiceClockLog = PracticeClockLog.of(applicationContext)
+                    practiceClockLog = PracticeClockLog.of(applicationContext),
+                    sweepStaleDownloads = {
+                        UniDic.sweepStale(File(noBackupFilesDir, "unidic"))
+                        WhisperModel.sweepStale(File(noBackupFilesDir, "whisper"))
+                    }
                 )
             }
         }
@@ -579,10 +583,11 @@ class MainActivity : ComponentActivity() {
             val model = WhisperModel(client, File(context.noBackupFilesDir, "whisper"), mayFetch = { context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == false })
             SingingListener(
                 playedHearing(context),
-                model::file,
+                model::ready,
                 NativeWhisper::open,
                 fetch = model::fetchAnyway,
-                keepTo = context.cacheDir.takeIf { Log.isLoggable(TIMING_LOG, Log.DEBUG) }
+                keepTo = context.cacheDir.takeIf { Log.isLoggable(TIMING_LOG, Log.DEBUG) },
+                fetchIfAllowed = model::file
             ).takeIf { memory.totalMem >= SINGING_MEMORY }
         }
 

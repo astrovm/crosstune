@@ -95,12 +95,18 @@ class UniDicTest {
     fun staleTempFilesAndUnpackDirsAreRemovedOnFirstUse() = runBlocking {
         dir.mkdirs()
         val staleJar = File(dir, "unidic.leftover.jar").apply { writeText("old jar") }
+        val legacyJar = File(dir, "unidic.jar").apply { writeText("legacy jar") }
+        val legacyPart = File(dir, "unidic.jar.part").apply { writeText("legacy part") }
         val stalePart = File(dir, "part-unidic.leftover.jar.123.part").apply { writeText("old part") }
+        val legacyUnpack = File(dir, "files.part").apply { mkdirs(); File(this, "a.bin").writeText("old") }
         val staleUnpack = File(dir, "files.leftover").apply { mkdirs(); File(this, "doubleArrayTrie.bin").writeText("old") }
         val keepNonTemp = File(dir, "unidic.keep.tmp").apply { writeText("keep") }
         assertNull(uniDic(FakeSpotify(), mayFetch = false).tokenizer(fetch = false))
         assertFalse("Expected stale jar to be deleted", staleJar.exists())
+        assertFalse("Expected legacy jar to be deleted", legacyJar.exists())
+        assertFalse("Expected legacy unidic.jar.part to be deleted", legacyPart.exists())
         assertFalse("Expected stale part to be deleted", stalePart.exists())
+        assertFalse("Expected legacy files.part dir to be deleted", legacyUnpack.exists())
         assertFalse("Expected stale unpack dir to be deleted", staleUnpack.exists())
         assertEquals(listOf("unidic.keep.tmp"), checkNotNull(dir.list()).toList())
         keepNonTemp.delete()

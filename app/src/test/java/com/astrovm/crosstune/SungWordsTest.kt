@@ -693,12 +693,16 @@ class SungWordsTest {
 
     @Test
     fun theModelIsFetchedByHandThroughTheListener() = runBlocking {
-        val fetched = SingingListener(FakeMicrophone(), { null }, { null }, Dispatchers.Unconfined, Dispatchers.Unconfined, fetch = { File("model") })
+        val fetched = SingingListener(FakeMicrophone(), { null }, { null }, Dispatchers.Unconfined, Dispatchers.Unconfined, fetch = { File("model") }, fetchIfAllowed = { File("model") })
         assertTrue(fetched.fetchModel())
-        val failed = SingingListener(FakeMicrophone(), { null }, { null }, Dispatchers.Unconfined, Dispatchers.Unconfined, fetch = { null })
+        assertTrue(fetched.fetchModelIfAllowed())
+        val failed = SingingListener(FakeMicrophone(), { null }, { null }, Dispatchers.Unconfined, Dispatchers.Unconfined, fetch = { null }, fetchIfAllowed = { null })
         assertFalse(failed.fetchModel())
+        assertFalse(failed.fetchModelIfAllowed())
         // Without a way to fetch it, nothing is.
-        assertFalse(SingingListener(FakeMicrophone(), { null }, { null }).fetchModel())
+        val none = SingingListener(FakeMicrophone(), { null }, { null })
+        assertFalse(none.fetchModel())
+        assertFalse(none.fetchModelIfAllowed())
     }
 
     @Test
@@ -817,7 +821,10 @@ class SungWordsTest {
     @Test
     fun theModelIsFetchedOnceAndKept() = runBlocking {
         val fake = serving()
+        assertNull(whisper(fake).ready())
+        assertEquals(emptyList<String>(), fake.requestedUrls)
         val file = checkNotNull(whisper(fake).file()) { "Expected whisper(fake).file() to be non-null" }
+        assertEquals(file, whisper(fake, mayFetch = false).ready())
         assertEquals(String(modelBytes), file.readText())
         assertEquals(listOf("https://models.test/tiny.bin"), fake.requestedUrls)
         assertEquals(listOf("ggml-tiny-q5_1.bin"), checkNotNull(checkNotNull(file.parentFile) { "Expected file.parentFile to be non-null" }.list()) { "Expected file.parentFile.list() to be non-null" }.toList())

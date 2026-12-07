@@ -12,6 +12,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
@@ -22,7 +23,9 @@ private val tempLock = Any()
 /** Temp files and directories held by an in-flight download or unpack in this process. */
 private val liveTempPaths: MutableSet<File> = HashSet()
 
-internal fun isFetchPartName(name: String): Boolean = name.startsWith("part-") && name.endsWith(".part")
+/** Matches both the per-try `.part` files and legacy `<target>.part` files left by older versions. */
+internal fun isFetchPartName(name: String, targetName: String): Boolean =
+    (name.startsWith("part-") && name.endsWith(".part")) || name == "$targetName.part"
 
 internal fun createTempFileTracked(prefix: String, suffix: String, dir: File?): File = synchronized(tempLock) {
     dir?.mkdirs()
@@ -66,9 +69,9 @@ internal suspend fun OkHttpClient.fetchChecked(
     file: File,
     maxBytes: Long,
     keepGoing: () -> Boolean,
-): Boolean = fetchChecked(url, sha256, file, maxBytes, keepGoing, DOWNLOAD_READ_TIMEOUT_MS, ::downloadClockMs)
+): Boolean = fetchChecked(url, sha256, file, maxBytes, keepGoing, DOWNLOAD_READ_TIMEOUT_MS, ::downloadClockMs) { it.fd.sync() }
 
-/** Same as [fetchChecked], with injectable [readTimeoutMs] and [clockMs] for deterministic tests. */
+/** Same as [fetchChecked], with injectable [readTimeoutMs], [clockMs], and [sync] for deterministic tests. */
 internal suspend fun OkHttpClient.fetchChecked(
     url: String,
     sha256: String,
@@ -77,18 +80,19 @@ internal suspend fun OkHttpClient.fetchChecked(
     keepGoing: () -> Boolean,
     readTimeoutMs: Long,
     clockMs: () -> Long,
+    sync: (FileOutputStream) -> Unit,
 ): Boolean {
     if (!keepGoing()) return false
     var part: File? = null
     return try {
         val parent = file.parentFile
-        sweepStaleTemps(parent, ::isFetchPartName)
+        sweepStaleTemps(parent) { isFetchPartName(it, file.name) }
         part = createTempFileTracked("part-${file.name}.", ".part", parent)
         val call = downloadClient(maxBytes, keepGoing, readTimeoutMs).newCall(Request.Builder().url(url).build())
         call.executeCancellable { response ->
             val length = response.body.contentLength()
             if (!response.isSuccessful || length > maxBytes) return@executeCancellable false
-            copyHashed(response.body.byteStream(), part, sha256, maxBytes, keepGoing, clockMs) && part.renameTo(file)
+            copyHashed(response.body.byteStream(), part, sha256, maxBytes, keepGoing, clockMs, sync) && part.renameTo(file)
         }
     } catch (_: IOException) {
         currentCoroutineContext().ensureActive()
@@ -115,8 +119,9 @@ private suspend fun <T> Call.executeCancellable(block: (Response) -> T): T = cor
 }
 
 /**
- * Copies [input] into [part], returning true only when the whole stream matches [sha256] without
- * exceeding [maxBytes], losing [keepGoing], or dropping below [DOWNLOAD_MIN_BYTES_PER_SECOND].
+ * Copies [input] into [part] and syncs it to disk before returning true, only when the whole stream
+ * matches [sha256] without exceeding [maxBytes], losing [keepGoing], or dropping below
+ * [DOWNLOAD_MIN_BYTES_PER_SECOND].
  */
 private fun copyHashed(
     input: InputStream,
@@ -125,6 +130,7 @@ private fun copyHashed(
     maxBytes: Long,
     keepGoing: () -> Boolean,
     clockMs: () -> Long,
+    sync: (FileOutputStream) -> Unit,
 ): Boolean {
     val digest = MessageDigest.getInstance("SHA-256")
     var written = 0L
@@ -149,8 +155,10 @@ private fun copyHashed(
             digest.update(buffer, 0, read)
             out.write(buffer, 0, read)
         }
+        if (digest.digest().joinToString("") { "%02x".format(it) } != sha256) return false
+        sync(out)
     }
-    return digest.digest().joinToString("") { "%02x".format(it) } == sha256
+    return true
 }
 
 private const val BUFFER = 64 * 1024

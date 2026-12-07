@@ -86,6 +86,9 @@ internal interface SingingHearing {
 
     /** Fetches the speech model now, on any network; whether it's here after. */
     suspend fun fetchModel(): Boolean
+
+    /** Fetches the speech model now while the network allows it (unmetered); whether it's here after. */
+    suspend fun fetchModelIfAllowed(): Boolean
 }
 
 /**
@@ -111,7 +114,9 @@ internal class SingingListener(
     /** The speech model fetched now, whatever the network; null when it couldn't be. */
     private val fetch: suspend () -> File? = { null },
     /** Where each while heard is kept, for checking the lyrics' timing against the song; nowhere unless that's turned on ([TIMING_LOG]). */
-    private val keepTo: File? = null
+    private val keepTo: File? = null,
+    /** The speech model fetched now while the network allows it (unmetered); null when it couldn't be. */
+    private val fetchIfAllowed: suspend () -> File? = { null }
 ) : SingingHearing {
     @Volatile
     override var missesModel = false
@@ -122,6 +127,8 @@ internal class SingingListener(
         private set
 
     override suspend fun fetchModel(): Boolean = fetch() != null
+
+    override suspend fun fetchModelIfAllowed(): Boolean = fetchIfAllowed() != null
 
     override suspend fun hear(language: String?, first: (suspend (Sung) -> Boolean)?): Sung? {
         // A phone that won't share its sound has nothing to hear, so the model isn't fetched for it.
@@ -238,6 +245,9 @@ internal class WhisperModel(
     /** One fetch at a time, as both write the same part. */
     private val fetching = Mutex()
 
+    /** The model if it is already on the phone; never starts a network download. */
+    suspend fun ready(): File? = withContext(ioDispatcher) { file.takeIf { it.isFile } }
+
     /** The model, fetched now if it may be; null while it isn't here and can't be. */
     suspend fun file(): File? = get(anyway = false)
 
@@ -246,7 +256,7 @@ internal class WhisperModel(
 
     private suspend fun get(anyway: Boolean): File? = withContext(ioDispatcher) {
         fetching.withLock {
-            sweepStaleTemps(dir, ::isFetchPartName)
+            sweepStale(dir)
             file.takeIf { it.isFile } ?: if (anyway || mayFetch()) fetch(anyway) else null
         }
     }
@@ -259,6 +269,9 @@ internal class WhisperModel(
         const val URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin"
         const val SHA256 = "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7"
         const val SIZE = 32_152_673L
+
+        /** Deletes leftover speech-model part files in [dir], including legacy `ggml-tiny-q5_1.bin.part`. */
+        fun sweepStale(dir: File) = sweepStaleTemps(dir) { isFetchPartName(it, NAME) }
     }
 }
 

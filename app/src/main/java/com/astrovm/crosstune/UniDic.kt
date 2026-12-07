@@ -58,7 +58,7 @@ internal class UniDic(
     }
 
     private suspend fun loadOrFetch(fetch: Boolean): Tokenizer? {
-        sweepStaleTemps(dir, ::isTempName)
+        sweepStale(dir)
         val ready = files.isDirectory || (fetch && mayFetch() && fetched())
         return if (ready) MappedUniDic(files).build().also { loaded = it } else null
     }
@@ -83,12 +83,6 @@ internal class UniDic(
         }
     }
 
-    private fun isTempName(name: String): Boolean =
-        isFetchPartName(name) || isJarTempName(name) || name.startsWith("files.")
-
-    private fun isJarTempName(name: String): Boolean =
-        name.startsWith("unidic.") && name.endsWith(".jar")
-
     private fun unpack(jar: File, unpacking: File): Boolean = ZipFile(jar).use { zip ->
         // Only the dictionary's own files, by the names known here, so nothing in the jar picks where one lands.
         NAMES.all { name ->
@@ -100,18 +94,33 @@ internal class UniDic(
     }
 
     private fun copyEntry(zip: ZipFile, entry: ZipEntry, target: File) {
-        zip.getInputStream(entry).use { input -> target.outputStream().use { input.copyTo(it) } }
+        zip.getInputStream(entry).use { input ->
+            target.outputStream().use { out ->
+                input.copyTo(out)
+                out.fd.sync()
+            }
+        }
     }
 
     companion object {
         const val URL = "https://repo1.maven.org/maven2/com/atilika/kuromoji/kuromoji-unidic/0.9.0/kuromoji-unidic-0.9.0.jar"
         const val SHA256 = "f4ed14657ac41752e658cef40f98cfd1ac46772df7d037d4ed698f066930871b"
         const val SIZE = 46_293_021L
+        private const val LEGACY_JAR = "unidic.jar"
         private const val FILES_IN_JAR = "com/atilika/kuromoji/unidic/"
         private val NAMES = listOf(
             "characterDefinitions.bin", "connectionCosts.bin", "doubleArrayTrie.bin", "tokenInfoDictionary.bin",
             "tokenInfoFeaturesMap.bin", "tokenInfoPartOfSpeechMap.bin", "tokenInfoTargetMap.bin", "unknownDictionary.bin"
         )
+
+        /** Deletes leftover UniDic temp jars, part files, and unpack directories in [dir]. */
+        fun sweepStale(dir: File) = sweepStaleTemps(dir, ::isTempName)
+
+        private fun isTempName(name: String): Boolean =
+            isFetchPartName(name, LEGACY_JAR) || isJarTempName(name) || name.startsWith("files.")
+
+        private fun isJarTempName(name: String): Boolean =
+            name.startsWith("unidic.") && name.endsWith(".jar")
     }
 }
 

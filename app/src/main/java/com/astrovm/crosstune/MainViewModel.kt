@@ -162,7 +162,9 @@ internal class MainViewModel(
     private val offline: OfflineSongs? = null,
     /** Makes the small YouTube player a card's line plays in when its music app can't move to it; nullable so tests need none. */
     newLinePlayer: (() -> LinePlayer)? = null,
-    practiceClockLog: PracticeClockLog = PracticeClockLog(false)
+    practiceClockLog: PracticeClockLog = PracticeClockLog(false),
+    /** Deletes leftover download temp files at app start, off the main thread; nullable so tests need none. */
+    private val sweepStaleDownloads: (() -> Unit)? = null
 ) : ViewModel() {
     /**
      * An app opened on a song is covered rather than left, once Android lets Crosstune show over other
@@ -382,6 +384,8 @@ internal class MainViewModel(
         sleepTimer?.let { timer -> viewModelScope.launch { timer.set.collect { uiState = uiState.copy(sleep = it) } } }
         // A force stop takes the alarm with it, until now.
         reminders?.arm()
+        // Drop temp files left by a killed download or unpack, even if the user never opens that feature again.
+        sweepStaleDownloads?.let { sweep -> viewModelScope.launch(systemDispatcher) { sweep() } }
     }
 
     var uiState by screen
@@ -3752,6 +3756,7 @@ internal class MainViewModel(
                 if (heard.tries > 0) delay(VOICE_PAUSE_MS)
                 val started = SystemClock.elapsedRealtime()
                 val sung = hearing.hear(null, null)
+                if (sung == null && hearing.missesModel) fetchSingingModelIfAllowed(hearing, offer = false)
                 TimingLog.note("voice while ${heard.tries + 1}: ${if (sung == null) "nothing heard, model missing ${hearing.missesModel}, no sound ${hearing.heardNoSound}" else "sings ${sung.sings}"}")
                 // Stopped: heard again once it plays, or, for held words, shown if it isn't in time.
                 if (unsung !== heard || uiState.following?.clock?.playing != true) return@launchKept
@@ -3901,11 +3906,10 @@ internal class MainViewModel(
         else placeSung(song, SungAlignment.linesMs(sung, clock::positionAt, shown, shift.takeIf { abs(it) >= SINGING_NUDGE_MS } ?: 0L))
     }
 
-    /** What's heard sung, in the words' language, its [first] seconds told as they're heard; null when it can't be heard, as for want of the speech model, which is offered then. */
+    /** What's heard sung, in the words' language, its [first] seconds told as they're heard; null when it can't be heard, as for want of the speech model, which is fetched in the background if allowed or offered by hand. */
     private suspend fun hearOnce(hearing: SingingHearing, lines: List<String>, first: (suspend (Sung) -> Boolean)?): Sung? {
         val sung = hearing.hear(lyricsLanguage?.of(lines)?.substringBefore('-'), first)
-        // The model isn't fetched on mobile data by itself: it's offered by hand.
-        if (sung == null && hearing.missesModel && !modelClosed) uiState = uiState.copy(singingModel = ModelOffer.MISSING)
+        if (sung == null && hearing.missesModel) fetchSingingModelIfAllowed(hearing, offer = true)
         return sung
     }
 
@@ -4899,10 +4903,36 @@ internal class MainViewModel(
     }
 
     private var singingModelJob: Job? = null
+    private var singingModelAutoJob: Job? = null
+    private var offerSingingModel = false
+
+    /**
+     * Fetches the speech model in a job a song change or leaving sight doesn't stop, while the
+     * network allows it; once it lands, the song playing now is heard with it. If it couldn't be
+     * fetched and [offer] asked for it, the manual download offer shows.
+     */
+    private fun fetchSingingModelIfAllowed(hearing: SingingHearing, offer: Boolean) {
+        if (offer) offerSingingModel = true
+        if (singingModelJob?.isActive == true || singingModelAutoJob?.isActive == true) return
+        viewModelScope.launchKept({ singingModelAutoJob = it }) {
+            val fetched = hearing.fetchModelIfAllowed()
+            val shouldOffer = offerSingingModel
+            offerSingingModel = false
+            if (fetched) {
+                uiState = uiState.copy(singingModel = null)
+                singingTries = 0
+                hearSinging()
+            } else if (shouldOffer && !modelClosed && singingModelJob?.isActive != true) {
+                uiState = uiState.copy(singingModel = ModelOffer.MISSING)
+            }
+        }
+    }
 
     /** Fetches the speech model offered, on any network, then hears the singing again with it. */
     fun fetchSingingModel() {
         val hearing = singing ?: return
+        singingModelAutoJob?.cancel()
+        singingModelAutoJob = null
         uiState = uiState.copy(singingModel = ModelOffer.FETCHING)
         viewModelScope.launchKept({ singingModelJob = it }) {
             val fetched = hearing.fetchModel()

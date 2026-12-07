@@ -17,13 +17,13 @@ private const val CALL_TIMEOUT_SECONDS = 20L
 /** Reaching the server for a big file should not hang longer than a lookup. */
 internal const val DOWNLOAD_CONNECT_TIMEOUT_MS = 20_000L
 
-/** A big file can take minutes on a slow link, so only silence between chunks fails it. */
-internal const val DOWNLOAD_READ_TIMEOUT_MS = 30_000L
+/** A big file can take minutes on a slow link, so silence only fails it once it reaches the progress window. */
+internal const val DOWNLOAD_READ_TIMEOUT_MS = 60_000L
 
 /**
  * Sustained-progress floor for big downloads: 2 KB/s (16 kbit/s, 120 KB per minute). Low enough
  * that a steady EDGE link (~10-15 KB/s) or a slow link with brief dips still finishes, while a
- * server trickling bytes every 29 s (~0.03 B/s) fails after one minute and total call time stays
+ * server trickling bytes every 59 s (~0.02 B/s) fails after one minute and total call time stays
  * bounded.
  */
 internal const val DOWNLOAD_MIN_BYTES_PER_SECOND = 2_000L

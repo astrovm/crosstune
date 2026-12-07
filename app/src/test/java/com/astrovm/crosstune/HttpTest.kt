@@ -31,8 +31,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.io.SyncFailedException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.nio.file.Files
@@ -58,17 +60,18 @@ class HttpTest {
 
     @Test
     fun downloadClientSetsBoundedCallConnectAndReadTimeouts() {
+        assertEquals(DOWNLOAD_PROGRESS_WINDOW_MS, DOWNLOAD_READ_TIMEOUT_MS)
         assertEquals(23_166_510L, downloadCallTimeoutMs(UniDic.SIZE))
         assertEquals(16_096_336L, downloadCallTimeoutMs(WhisperModel.SIZE))
-        assertEquals(30_000L, downloadCallTimeoutMs(60L))
-        assertEquals(30_000L, downloadCallTimeoutMs(20_000L))
-        assertEquals(30_001L, downloadCallTimeoutMs(20_002L))
+        assertEquals(60_000L, downloadCallTimeoutMs(60L))
+        assertEquals(60_000L, downloadCallTimeoutMs(80_000L))
+        assertEquals(60_001L, downloadCallTimeoutMs(80_002L))
 
         val shared = httpClient()
         val download = shared.downloadClient(UniDic.SIZE, { true }, DOWNLOAD_READ_TIMEOUT_MS)
         assertEquals(23_166_510, download.callTimeoutMillis)
         assertEquals(20_000, download.connectTimeoutMillis)
-        assertEquals(30_000, download.readTimeoutMillis)
+        assertEquals(60_000, download.readTimeoutMillis)
         assertSame(shared.connectionPool, download.connectionPool)
         assertSame(shared.dispatcher, download.dispatcher)
         assertEquals(20_000, shared.callTimeoutMillis)
@@ -93,13 +96,13 @@ class HttpTest {
         val model = WhisperModel(client, File(folder.root, "prod-timeouts"), { true }, Dispatchers.Unconfined, "https://files.test/model.bin", sha256(body)).file()
         assertNotNull(model)
         assertEquals(20_000, seenConnectMs)
-        assertEquals(30_000, seenReadMs)
+        assertEquals(60_000, seenReadMs)
         assertEquals(TimeUnit.MILLISECONDS.toNanos(downloadCallTimeoutMs(WhisperModel.SIZE)), seenCallNanos)
 
         val uniDicFile = File(folder.root, "unidic.jar")
         assertTrue(client.fetchChecked("https://files.test/unidic.jar", sha256(body), uniDicFile, UniDic.SIZE, { true }))
         assertEquals(20_000, seenConnectMs)
-        assertEquals(30_000, seenReadMs)
+        assertEquals(60_000, seenReadMs)
         assertEquals(TimeUnit.MILLISECONDS.toNanos(downloadCallTimeoutMs(UniDic.SIZE)), seenCallNanos)
     }
 
@@ -173,6 +176,7 @@ class HttpTest {
                 },
                 readTimeoutMs = 400L,
                 clockMs = ::downloadClockMs,
+                sync = { it.fd.sync() },
             )
             assertFalse(downloaded)
         }
@@ -183,11 +187,11 @@ class HttpTest {
 
     @Test
     fun sustainedProgressBoundFailsATrickleAndAllowsASlowRealLink() = runBlocking {
-        // 1 byte every 29 s stays under the 30 s read timeout, so the progress floor must stop it after a minute.
+        // 1 byte every 59 s stays under the 60 s read timeout, so the progress floor must stop it after a minute.
         var trickleNow = 100_000L
         val trickleBody = byteArrayOf(1, 2, 3, 4)
         val trickleClient = steppedClient(listOf(byteArrayOf(1), byteArrayOf(2), byteArrayOf(3), byteArrayOf(4))) {
-            trickleNow += 29_000L
+            trickleNow += 59_000L
         }
         val trickleDir = File(folder.root, "trickle").apply { mkdirs() }
         assertFalse(
@@ -199,9 +203,33 @@ class HttpTest {
                 keepGoing = { true },
                 readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS,
                 clockMs = { trickleNow },
+                sync = { it.fd.sync() },
             ),
         )
         assertEquals(emptyList<String>(), trickleDir.list()?.toList().orEmpty())
+
+        // A 35 s cell handoff silence followed by 120 KB before the 60 s window finishes cleanly.
+        var handoffNow = 100_000L
+        val handoffChunk = ByteArray(60_000) { 7 }
+        val handoffBody = handoffChunk + handoffChunk
+        var handoffStep = 0
+        val handoffClient = steppedClient(listOf(handoffChunk, handoffChunk)) {
+            handoffNow += if (handoffStep++ == 0) 35_000L else 25_000L
+        }
+        val handoffFile = File(folder.root, "handoff.bin")
+        assertTrue(
+            handoffClient.fetchChecked(
+                "https://files.test/handoff.bin",
+                sha256(handoffBody),
+                handoffFile,
+                maxBytes = handoffBody.size.toLong(),
+                keepGoing = { true },
+                readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS,
+                clockMs = { handoffNow },
+                sync = { it.fd.sync() },
+            ),
+        )
+        assertArrayEquals(handoffBody, handoffFile.readBytes())
 
         // One byte shy of the 2 KB/s floor at the exact 60 s window boundary fails.
         var shortNow = 100_000L
@@ -217,6 +245,7 @@ class HttpTest {
                 keepGoing = { true },
                 readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS,
                 clockMs = { shortNow },
+                sync = { it.fd.sync() },
             ),
         )
         assertEquals(emptyList<String>(), shortDir.list()?.toList().orEmpty())
@@ -236,6 +265,7 @@ class HttpTest {
                 keepGoing = { true },
                 readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS,
                 clockMs = { steadyNow },
+                sync = { it.fd.sync() },
             ),
         )
         assertArrayEquals(steadyBody, steadyFile.readBytes())
@@ -255,6 +285,7 @@ class HttpTest {
                 keepGoing = { true },
                 readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS,
                 clockMs = { burstNow },
+                sync = { it.fd.sync() },
             ),
         )
         assertEquals(emptyList<String>(), burstDir.list()?.toList().orEmpty())
@@ -278,6 +309,7 @@ class HttpTest {
                 keepGoing = { true },
                 readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS,
                 clockMs = { now },
+                sync = { it.fd.sync() },
             ),
         )
         assertArrayEquals(body, file.readBytes())
@@ -288,27 +320,99 @@ class HttpTest {
     }
 
     @Test
+    fun fetchCheckedSyncsThePartFileBeforeRenamingIt() = runBlocking {
+        val body = "durable-bytes".toByteArray()
+        val dir = File(folder.root, "sync").apply { mkdirs() }
+        val file = File(dir, "model.bin")
+        val client = FakeSpotify().apply { handler = { FakeSpotify.image(it, body) } }.client()
+        var syncs = 0
+        var targetExistedDuringSync = true
+        var fdValidDuringSync = false
+        assertTrue(
+            client.fetchChecked(
+                "https://files.test/model.bin",
+                sha256(body),
+                file,
+                body.size.toLong(),
+                keepGoing = { true },
+                readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS,
+                clockMs = ::downloadClockMs,
+                sync = { out ->
+                    syncs++
+                    targetExistedDuringSync = file.exists()
+                    fdValidDuringSync = out.fd.valid()
+                    out.fd.sync()
+                },
+            ),
+        )
+        assertEquals(1, syncs)
+        assertFalse("Part file must be synced before renaming to target", targetExistedDuringSync)
+        assertTrue("Output file descriptor must be open when synced", fdValidDuringSync)
+        assertArrayEquals(body, file.readBytes())
+
+        // A hash mismatch does not waste an fsync and does not publish the file.
+        var badSyncs = 0
+        val badFile = File(dir, "bad.bin")
+        assertFalse(
+            client.fetchChecked(
+                "https://files.test/bad.bin",
+                "0".repeat(64),
+                badFile,
+                body.size.toLong(),
+                keepGoing = { true },
+                readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS,
+                clockMs = ::downloadClockMs,
+                sync = { badSyncs++ },
+            ),
+        )
+        assertEquals(0, badSyncs)
+        assertFalse(badFile.exists())
+
+        // A sync failure prevents rename and deletes the .part file.
+        val failDir = File(folder.root, "sync-fail").apply { mkdirs() }
+        val failFile = File(failDir, "fail.bin")
+        assertFalse(
+            client.fetchChecked(
+                "https://files.test/fail.bin",
+                sha256(body),
+                failFile,
+                body.size.toLong(),
+                keepGoing = { true },
+                readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS,
+                clockMs = ::downloadClockMs,
+                sync = { throw SyncFailedException("disk full") },
+            ),
+        )
+        assertFalse(failFile.exists())
+        assertEquals(emptyList<String>(), failDir.list()?.toList().orEmpty())
+    }
+
+    @Test
     fun stalePartFilesAreRemovedBeforeANewDownload() = runBlocking {
         val body = "fresh-download".toByteArray()
         val targetDir = File(folder.root, "stale").apply { mkdirs() }
         val stalePart = File(targetDir, "part-fresh.bin.leftover.part").apply { writeText("old partial") }
+        val legacyPart = File(targetDir, "fresh.bin.part").apply { writeText("legacy partial") }
         val keepNonPart = File(targetDir, "part-other.tmp").apply { writeText("keep") }
         val keepOther = File(targetDir, "other.part").apply { writeText("keep") }
         val file = File(targetDir, "fresh.bin")
         val client = FakeSpotify().apply { handler = { FakeSpotify.image(it, body) } }.client()
         assertTrue(client.fetchChecked("https://files.test/fresh.bin", sha256(body), file, body.size.toLong(), { true }))
         assertFalse("Expected stale leftover .part file to be deleted", stalePart.exists())
+        assertFalse("Expected legacy main .part file to be deleted", legacyPart.exists())
         assertTrue(keepNonPart.exists())
         assertTrue(keepOther.exists())
         assertEquals(listOf("fresh.bin", "other.part", "part-other.tmp"), targetDir.list()?.sorted().orEmpty())
 
-        // WhisperModel also sweeps stale .part files on first use without touching an already published model.
+        // WhisperModel also sweeps stale and legacy .part files on first use without touching an already published model.
         val whisperDir = File(folder.root, "whisper-stale").apply { mkdirs() }
         val publishedModel = File(whisperDir, "ggml-tiny-q5_1.bin").apply { writeBytes(body) }
         val whisperStale = File(whisperDir, "part-ggml-tiny-q5_1.bin.old.part").apply { writeText("old") }
+        val whisperLegacy = File(whisperDir, "ggml-tiny-q5_1.bin.part").apply { writeText("legacy") }
         val found = WhisperModel(FakeSpotify().client(), whisperDir, { false }, Dispatchers.Unconfined, "https://files.test/model.bin", sha256(body)).file()
         assertEquals(publishedModel, found)
         assertFalse("Expected WhisperModel to sweep stale .part files on first use", whisperStale.exists())
+        assertFalse("Expected WhisperModel to sweep legacy main .part file on first use", whisperLegacy.exists())
         assertArrayEquals(body, publishedModel.readBytes())
     }
 

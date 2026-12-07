@@ -10,6 +10,8 @@ import android.Manifest
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.SystemClock
 import androidx.compose.ui.test.assertIsDisplayed
@@ -32,6 +34,14 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.Buffer
+import okio.Source
+import okio.Timeout
+import okio.buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,6 +56,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetworkCapabilities
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
@@ -706,6 +717,143 @@ class SingingTest {
         assertTrue("Expected closing the offer to cancel the in-flight download", cancelled)
         assertFalse(shown(R.string.singing_model_failed))
         assertFalse(shown(R.string.singing_model_offer))
+    }
+
+    @Test
+    fun anAutomaticSpeechModelDownloadSurvivesASongChangeWithoutHoldingTheMic() {
+        val whisperDir = File(app.noBackupFilesDir, "whisper").apply { deleteRecursively() }
+        val tapClosed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val downloadStarted = CountDownLatch(1)
+        val releaseDownload = CountDownLatch(1)
+        val downloadCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val downloadDone = CountDownLatch(1)
+        val modelFake = FakeSpotify().apply {
+            handler = { request ->
+                downloadStarted.countDown()
+                val source = object : Source {
+                    override fun read(sink: Buffer, byteCount: Long): Long {
+                        try {
+                            releaseDownload.await(5, TimeUnit.SECONDS)
+                        } catch (_: InterruptedException) {
+                            downloadCancelled.set(true)
+                        }
+                        downloadDone.countDown()
+                        return -1L
+                    }
+                    override fun timeout() = Timeout.NONE
+                    override fun close() {
+                        if (releaseDownload.count > 0) downloadCancelled.set(true)
+                    }
+                }
+                Response.Builder()
+                    .request(request)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(source.buffer().asResponseBody("application/octet-stream".toMediaType(), -1L))
+                    .build()
+            }
+        }
+        val tap = object : SoundTap {
+            override val rateHz = 44_100
+            override fun read(into: ByteArray) = 0
+            override fun close() {
+                tapClosed.set(true)
+            }
+        }
+        val connectivity = app.getSystemService(ConnectivityManager::class.java)
+        val unmetered = ShadowNetworkCapabilities.newInstance().also {
+            shadowOf(it).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            shadowOf(it).addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        }
+        shadowOf(connectivity).setNetworkCapabilities(connectivity.activeNetwork, unmetered)
+        shadowOf(connectivity).setActiveNetworkInfo(null)
+        assertFalse("Expected test network to be unmetered", connectivity.isActiveNetworkMetered)
+        MainActivity.soundTapFactory = { tap }
+        val memory = android.app.ActivityManager.MemoryInfo().apply { totalMem = 4L * 1024 * 1024 * 1024 }
+        shadowOf(app.getSystemService(android.app.ActivityManager::class.java)).setMemoryInfo(memory)
+        MainActivity.singingFactory = { context, _ -> realSinging(context, modelFake.client()) }
+        try {
+            openLyrics()
+            plays(positionMs = 1_000)
+            assertTrue("Expected automatic model download to start", downloadStarted.await(5, TimeUnit.SECONDS))
+            assertTrue("Expected sound tap to be closed while model downloads", tapClosed.get())
+            // Changing songs or pausing following must not cancel the automatic download.
+            composeRule.runOnIdle { model().pauseFollowingNext() }
+            composeRule.runOnIdle { model().dismissLyrics() }
+            assertFalse("Expected automatic model download to survive song change", downloadCancelled.get())
+        } finally {
+            releaseDownload.countDown()
+            downloadDone.await(5, TimeUnit.SECONDS)
+            whisperDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun afterAnAutomaticSpeechModelDownloadLandsTheNextSongUsesIt() {
+        singing.missing = true
+        singing.answer = { sung(SHIFT_MS) }
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Boolean>()
+        var cancelled = false
+        singing.autoFetched = {
+            started.complete(Unit)
+            try {
+                val ok = gate.await()
+                if (ok) singing.missing = false
+                ok
+            } catch (e: CancellationException) {
+                cancelled = true
+                throw e
+            }
+        }
+        openLyrics()
+        plays(positionMs = 1_000)
+        waitUntil { started.isCompleted }
+        assertEquals(1, singing.autoFetches)
+        // Switching songs and leaving sight while the automatic download runs neither cancels nor duplicates it.
+        composeRule.runOnIdle { model().pauseFollowingNext() }
+        composeRule.runOnIdle { model().dismissLyrics() }
+        composeRule.runOnIdle { model().resumeFollowingNext() }
+        composeRule.runOnIdle { model().showLyrics() }
+        waitUntil { model().uiState.lyricLines.size == lines.size }
+        plays(positionMs = 1_000)
+        assertFalse("Expected automatic model download not to be cancelled across song changes", cancelled)
+        assertEquals(1, singing.autoFetches)
+        assertFalse(shown(R.string.singing_model_offer))
+        // Once the automatic download finishes, the currently playing song aligns with the model.
+        gate.complete(true)
+        waitUntil { model().uiState.lyricsSynced }
+        assertEquals(SHIFT_MS, firstLineMs())
+        assertFalse(shown(R.string.singing_model_offer))
+    }
+
+    @Test
+    fun staleDownloadTempsAreSweptAtAppStartWithoutOpeningLyrics() {
+        val unidicDir = File(app.noBackupFilesDir, "unidic").apply { deleteRecursively(); mkdirs() }
+        val whisperDir = File(app.noBackupFilesDir, "whisper").apply { deleteRecursively(); mkdirs() }
+        val publishedUniDic = File(unidicDir, "files").apply { mkdirs() }
+        val publishedUniDicFile = File(publishedUniDic, "ok.bin").apply { writeText("keep") }
+        val staleUniDicLegacy = File(unidicDir, "unidic.jar.part").apply { writeText("stale") }
+        val staleUniDicJar = File(unidicDir, "unidic.crashed.jar").apply { writeText("stale") }
+        val staleUniDicUnpack = File(unidicDir, "files.crashed").apply { mkdirs(); File(this, "x").writeText("stale") }
+        val publishedWhisper = File(whisperDir, "ggml-tiny-q5_1.bin").apply { writeText("keep") }
+        val staleWhisperLegacy = File(whisperDir, "ggml-tiny-q5_1.bin.part").apply { writeText("stale") }
+        val staleWhisperPart = File(whisperDir, "part-ggml-tiny-q5_1.bin.1.part").apply { writeText("stale") }
+        try {
+            controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+            composeRule.waitForIdle()
+            assertFalse("Expected stale unidic.jar.part to be swept at app start", staleUniDicLegacy.exists())
+            assertFalse("Expected stale unidic jar to be swept at app start", staleUniDicJar.exists())
+            assertFalse("Expected stale unidic unpack dir to be swept at app start", staleUniDicUnpack.exists())
+            assertFalse("Expected stale whisper legacy .part to be swept at app start", staleWhisperLegacy.exists())
+            assertFalse("Expected stale whisper .part to be swept at app start", staleWhisperPart.exists())
+            assertTrue(publishedUniDicFile.isFile)
+            assertTrue(publishedWhisper.isFile)
+        } finally {
+            unidicDir.deleteRecursively()
+            whisperDir.deleteRecursively()
+        }
     }
 
     @Test
@@ -2821,6 +2969,13 @@ class SingingTest {
         @Volatile
         var fetches = 0
 
+        /** How an automatic fetch on an unmetered network goes: whether the model's there after. */
+        @Volatile
+        var autoFetched: suspend () -> Boolean = { false }
+
+        @Volatile
+        var autoFetches = 0
+
         override val missesModel get() = missing
 
         @Volatile
@@ -2831,6 +2986,11 @@ class SingingTest {
         override suspend fun fetchModel(): Boolean {
             fetches++
             return fetched()
+        }
+
+        override suspend fun fetchModelIfAllowed(): Boolean {
+            autoFetches++
+            return autoFetched()
         }
 
         /** What the first few seconds of each hearing are told to have, when they're told. */
