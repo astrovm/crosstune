@@ -1348,7 +1348,7 @@ internal object Readings {
         .chunked(2).associate { it[0] to it[1] }
 
     /** The dictionary draws out おう as おー, but not えい, as in せんせい, said せんせー. */
-    private fun drawnOutE(kana: String) = kana.replace(phoneRegex("([えけげせぜてでねへべぺめれ])い"), "$1ー")
+    private fun drawnOutE(kana: String) = kana.replace(phoneRegex("([えけげせぜてでねへべぺめれゑ])い"), "$1ー")
 
     /**
      * A word as the dictionary splits a line, with how it reads and what part of speech it is, and

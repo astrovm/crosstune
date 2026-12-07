@@ -3531,6 +3531,17 @@ class ReadingsTest {
     }
 
     @Test
+    fun anOldWeDrawnOutByIIsSaidAsEIs() {
+        // A reading put right over 植 leaves ゑい as written, and it's said as えい is: uee, typed uei.
+        fun read() = listOf("植ゑい" to "ゑい", "植えい" to "えい").map { (text, kana) ->
+            Readings.asShown(Readings.words(text, Script.JAPANESE), listOf(Ruby("植", "う", Reader.CHATGPT), Ruby(kana)))
+                .joinToString("") { it.romanized.orEmpty() } + "/" + Readings.asShown(Readings.words(text, Script.JAPANESE), listOf(Ruby("植", "う", Reader.CHATGPT), Ruby(kana))).joinToString("") { it.typed.orEmpty() }
+        }
+        assertEquals(listOf("uee/uei", "uee/uei"), read())
+        assertEquals(listOf("uee/uei", "uee/uei"), TestUniDic.reading(::read))
+    }
+
+    @Test
     fun oldVerbEndingsWrittenWithABigTsuReadAsSmallTsu() {
         val historical = listOf(
             "待つて" to listOf("待つて", "待って", "待つ", "matte"),
