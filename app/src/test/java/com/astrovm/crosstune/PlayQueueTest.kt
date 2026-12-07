@@ -839,6 +839,36 @@ class PlayQueueTest {
 
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
+    fun aLaterSpotifySongPausedInItsFirstHalfSecondAfterAnAdIsLeftOnceTheFirstWindowEnds() {
+        spotifyOnSecond()
+        phone.playsAd = spotify
+        time.advanceTimeBy(3_000)
+        phone.playsAd = null
+        spotifyPlays("Song 2", 5)
+        time.advanceTimeBy(200)
+        phone.inApp(spotify).value = AppPlays(MusicMetadata("Song 2", "Band"), 5, playing = false)
+        time.advanceTimeBy(START_SONG_MS)
+        // The ad's over and the song was paused by the user: the wait ended with its first window, as with no ad.
+        spotifyPlays("Song 2", 5)
+        playsOn()
+        assertEquals(0, phone.cameBack)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aLaterSpotifySongPausedInItsFirstHalfSecondWithNoAdIsLeftOnceTheFirstWindowEnds() {
+        spotifyOnSecond()
+        spotifyPlays("Song 2", 5)
+        time.advanceTimeBy(200)
+        phone.inApp(spotify).value = AppPlays(MusicMetadata("Song 2", "Band"), 5, playing = false)
+        time.advanceTimeBy(14_000)
+        spotifyPlays("Song 2", 5)
+        playsOn()
+        assertEquals(0, phone.cameBack)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun aPhoneLockedDuringTheAdsBeforeALaterSongIsntComeBackTo() {
         spotifyOnSecond()
         phone.playsAd = spotify

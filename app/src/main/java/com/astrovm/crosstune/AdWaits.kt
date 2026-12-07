@@ -18,18 +18,25 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Only this timing is shared by the waits for a song. Each caller says what's busy, what's seen, and what's done when
  * the song never comes: for the first song, an ad, another song playing or a session that names nothing is busy, and
  * the player closes; for a later song of a list, only an ad is, and the list plays on. Both see the song once it's played
- * on for [SONG_HELD_MS], not once it's named.
+ * on for [SONG_HELD_MS], not once it's named. A song the user [paused] too early to tell from an ad, and hasn't played
+ * since, leaves nothing busy: the user stopped what was getting somewhere, and the wait ends with its first window.
  */
-internal suspend fun <T : Any> seenOrBusy(busy: Flow<Boolean>?, seen: suspend () -> T?): Pair<T?, Boolean> = coroutineScope {
+internal suspend fun <T : Any> seenOrBusy(busy: Flow<Boolean>?, paused: EarlyPause, seen: suspend () -> T?): Pair<T?, Boolean> = coroutineScope {
     val anything = async { busy != null && withTimeoutOrNull(MainViewModel.LOAD_SONG_MS) { busy.first { it } } != null }
     val found = seen()
-    (found to (found == null && anything.await())).also { anything.cancel() }
+    (found to (found == null && anything.await() && !paused.now)).also { anything.cancel() }
 }
 
 /** What [seen] gives within [START_SONG_MS], or, should the app be [busy] meanwhile, see [seenOrBusy], within [MainViewModel.ADS_MS] more. */
-internal suspend fun <T : Any> seenAfterAnyAds(busy: Flow<Boolean>, seen: suspend (withinMs: Long) -> T?): T? {
-    val (found, wasBusy) = seenOrBusy(busy) { seen(START_SONG_MS) }
+internal suspend fun <T : Any> seenAfterAnyAds(busy: Flow<Boolean>, paused: EarlyPause, seen: suspend (withinMs: Long) -> T?): T? {
+    val (found, wasBusy) = seenOrBusy(busy, paused) { seen(START_SONG_MS) }
     return found ?: if (wasBusy) seen(MainViewModel.ADS_MS) else null
+}
+
+/** Whether the song a wait last saw start was paused before [playBeforePauseMs], and not played since. Set by [firstHeld]. */
+internal class EarlyPause {
+    @Volatile
+    var now = false
 }
 
 /**
@@ -49,17 +56,20 @@ internal const val START_SONG_MS = MainViewModel.LOAD_SONG_MS + SONG_HELD_MS
 
 /**
  * The first of these to pass [starts], once it and each after it have passed [keeps] for [ms] without a break. One that
- * fails [keeps], differs from the first according to [same], or pauses before [playBeforePauseMs] breaks the hold.
- * [starts] tells whether a value is playing. Calls [onStarted] and keeps the value that began each hold.
+ * fails [keeps], differs from the first according to [same], or pauses before [playBeforePauseMs] breaks the hold;
+ * that last one is told in [paused] until a value plays again. [starts] tells whether a value is playing. Calls
+ * [onStarted] and keeps the value that began each hold.
  */
 internal suspend fun <T> Flow<T>.firstHeld(
     ms: Long, keeps: (T) -> Boolean, starts: (T) -> Boolean, same: (T, T) -> Boolean = { _, _ -> true },
-    playBeforePauseMs: Long = 0, onStarted: (T) -> Unit = {}
+    playBeforePauseMs: Long = 0, onStarted: (T) -> Unit = {}, paused: EarlyPause
 ): T = channelFlow {
     var holding: SongHold<T>? = null
     collect { value ->
         val keepsNow = keeps(value)
         val playing = keepsNow && starts(value)
+        if (playing) paused.now = false
+        if (keepsNow && holding?.pausedTooSoon(value, playing, same) == true) paused.now = true
         if (!keepsNow || holding?.breaksOn(value, playing, same) == true) {
             holding?.job?.cancel()
             holding = null
@@ -91,4 +101,7 @@ private class SongHold<T>(private val first: T, @Volatile private var canPause: 
 
     /** Another song, or one not [playing] before a pause may count, ends this hold. */
     fun breaksOn(value: T, playing: Boolean, same: (T, T) -> Boolean): Boolean = !same(first, value) || !canPause && !playing
+
+    /** The same song, not [playing] before a pause may count: the user may have stopped it, or an ad its mark hasn't come for. */
+    fun pausedTooSoon(value: T, playing: Boolean, same: (T, T) -> Boolean): Boolean = !playing && !canPause && same(first, value)
 }

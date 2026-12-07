@@ -1477,9 +1477,9 @@ internal class MediaSessionPlayback(
                 MediaMetadata.METADATA_KEY_ALBUM, MediaMetadata.METADATA_KEY_MEDIA_ID, MediaMetadata.METADATA_KEY_MEDIA_URI).map(metadata::getString))
         }
 
-    private fun following(controller: MediaController, asked: Long?, reported: PlaybackState? = controller.playbackState): Following? {
+    private fun following(controller: MediaController, asked: Long?, playbackState: PlaybackState? = controller.playbackState): Following? {
         // Stopped, or failing, e.g. a video that won't play in the background, it plays nothing to follow.
-        val state = reported?.takeIf { it.state !in NOT_PLAYING } ?: return null
+        val state = playbackState?.takeIf { it.state !in NOT_PLAYING } ?: return null
         val matches = controller.clockMatches(state)
         // An app that doesn't say where it is gives nothing to keep the words in time with.
         if (state.position < 0) return null

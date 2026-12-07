@@ -279,11 +279,12 @@ internal class PlayQueue(
         // Played, not only named: Spotify names the song as it loads it, before the ads it plays first. Then on it for a moment,
         // paused or not: Spotify says an ad's playing state under the song's name a moment before it marks the ad.
         scope.launchKept({ back = it }) {
-            val plays = seenAfterAnyAds(playback.adUpdates(queue.app)) { withinMs ->
+            val paused = EarlyPause()
+            val plays = seenAfterAnyAds(playback.adUpdates(queue.app), paused) { withinMs ->
                 withTimeoutOrNull(withinMs) {
                     playback.plays(queue.app).firstHeld(
                         SONG_HELD_MS, keeps = { it != null && sameEntry(song, it.song) }, starts = { it?.playing == true },
-                        playBeforePauseMs = queue.service.playBeforePauseMs()
+                        playBeforePauseMs = queue.service.playBeforePauseMs(), paused = paused
                     )
                 }
             }

@@ -5215,15 +5215,16 @@ class MainViewModelTest {
         assertTrue(model.uiState.playingResult)
 
         playback.playsAd = spotify
-        pass(12_800)
+        pass(12_300)
         playback.playsAd = null
-        // The first observer follows the requested song. The second sees it already paused.
+        // The first wait sees the requested song start at 12.3 s, and the user pause it at 12.9 s, late enough to count.
+        // It ends at 13 s, before the song's held; the second sees it only paused, never starting.
         playback.playing.value = spotifyFollowed()
-        pass(150)
+        pass(600)
         playback.playing.value = spotifyFollowed(playing = false)
-        pass(50)
+        pass(150)
         until("waiting after the first window") { !model.uiState.playingResult }
-        pass(200)
+        pass(150)
         assertEquals(0, playback.cameBack)
         assertEquals("Old Song", model.uiState.player?.over?.title)
         playback.playing.value = null
@@ -5258,6 +5259,58 @@ class MainViewModelTest {
 
     private fun learnedSongNames(model: MainViewModel): Collection<*> =
         (MainViewModel::class.java.getDeclaredField("playedAs").apply { isAccessible = true }.get(model) as Map<*, *>).values
+
+    /** Spotify, opened on a link, plays [song] under its own name for [ms], and it's paused there. */
+    private fun spotifyPlaysThenPauses(playback: FakePlayback, song: MusicMetadata, ms: Long) {
+        val spotify = MusicService.SPOTIFY.packageName
+        playback.inApp(spotify).value = AppPlays(song, null, session = 7)
+        playback.onThePhone = Heard.Song(song, null, app = spotify, session = 7)
+        pass(ms)
+        playback.inApp(spotify).value = AppPlays(song, null, playing = false, session = 7)
+        playback.onThePhone = null
+    }
+
+    @Test
+    fun aSpotifySongPausedInItsFirstHalfSecondEndsTheWaitWithTheFirstWindow() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val playback = FakePlayback().apply { access = true }
+        val green = MusicMetadata("Green Room", "Band")
+        val model = playTappedInSpotify(playback) { playback.onThePhone = Heard.Song(MusicMetadata("Old Song", "Band"), null, app = spotify) }
+        spotifyPlaysThenPauses(playback, MusicMetadata("Blue Window", "Band"), 400)
+        pass(START_SONG_MS)
+        // Its 400 ms of play kept nothing else busy: the wait ended with its first window, and Spotify's left as it is.
+        assertNull(model.uiState.player)
+        assertEquals(0, playback.cameBack)
+        // So another song played later isn't come back over.
+        playback.inApp(spotify).value = AppPlays(green, null, session = 8)
+        playback.onThePhone = Heard.Song(green, null, app = spotify, session = 8)
+        pass(SONG_HELD_MS * 2)
+        assertEquals(0, playback.cameBack)
+        assertFalse(green in learnedSongNames(model))
+    }
+
+    @Test
+    fun aSpotifySongPausedEarlyThenPlayedAgainStillWaitsOutTheAdAfterIt() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val playback = FakePlayback().apply { access = true }
+        val blue = MusicMetadata("Blue Window", "Band")
+        val model = playTappedInSpotify(playback) { playback.onThePhone = Heard.Song(MusicMetadata("Old Song", "Band"), null, app = spotify) }
+        spotifyPlaysThenPauses(playback, blue, 200)
+        pass(500)
+        // Played again, it's no early pause any more: the ad marked then runs past the first window, and is waited out.
+        playback.inApp(spotify).value = AppPlays(blue, null, session = 7)
+        playback.onThePhone = Heard.Song(blue, null, app = spotify, session = 7)
+        pass(270)
+        playback.playsAd = spotify
+        playback.onThePhone = null
+        pass(START_SONG_MS)
+        assertNotNull(model.uiState.player)
+        assertEquals(0, playback.cameBack)
+        playback.playsAd = null
+        playback.onThePhone = Heard.Song(blue, null, app = spotify, session = 7)
+        playsOn()
+        until("back after the ad") { playback.cameBack == 1 }
+    }
 
     @Test
     fun aSpotifyAdPausedBeforeItsMarkCannotFinishTheHold() {
