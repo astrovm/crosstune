@@ -1,13 +1,19 @@
 package com.astrovm.crosstune
 
+import android.app.Application
+import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
+import java.io.File
+import java.util.Locale
+import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -143,4 +149,46 @@ class SheetCloseLabelTest {
     @Test
     @Config(qualifiers = "zh-rHK")
     fun hongKongChineseReadsAsClosingTheBottomPanelNotAForm() = assertHears("關閉頁底面板")
+    /** Every `close_sheet` the app wrote itself: in values/, a language's folder or a region's. */
+    private fun ownLabels(res: File): Set<String> = res.listFiles().orEmpty().filter { it.name.startsWith("values") }
+        .flatMap { listOf(File(it, "strings.xml"), File(it, "close_sheet.xml")) }.filter { it.exists() }
+        .mapNotNull { file ->
+            val strings = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file).documentElement.getElementsByTagName("string")
+            (0 until strings.length).map { strings.item(it) as org.w3c.dom.Element }
+                .firstOrNull { it.getAttribute("name") == "close_sheet" }?.textContent?.replace("\\'", "'")
+        }.toSet()
+
+    /**
+     * The invisible marks of the words of Compose's pseudo-locale en-XC, which English with no region, as the app's own language
+     * picker sets it, reads from, in front of the app's own English: the same words wrapped in marks for the direction of the text.
+     */
+    private val bidiMarks = Regex("[\u200E\u200F\u202A-\u202E\u2066-\u2069]")
+
+    /**
+     * The built app's resources hold the folders of every library too, and Compose UI or Material 3 may ship a
+     * folder of a region of a language the app has (fr-rBE, ...) with words of its own for the label, which beats
+     * the app's folder of the language. So every locale they hold, in a language the app ships, has to read a label
+     * the app wrote. English is one: Compose's en-GB, en-AU, en-CA and en-IN beat the app's own English. Android's
+     * pseudo-locales, for looking at layouts (en-XA, en-XC, ar-XB), are no language of a phone.
+     */
+    @Test
+    fun everyLocaleInTheBuiltResourcesOfALanguageTheAppShipsReadsALabelTheAppWrote() {
+        val res = File("src/main/res")
+        val own = ownLabels(res)
+        val shipped = setOf("en") + res.list().orEmpty().filter { it.startsWith("values-") && File(res, "$it/strings.xml").exists() }
+            .map { it.removePrefix("values-").substringBefore('-') }
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val tags = app.assets.locales.filter { tag ->
+            val locale = Locale.forLanguageTag(tag)
+            locale.country !in setOf("XA", "XB", "XC") && locale.language.let { if (it == "id") "in" else it } in shipped
+        }
+        // Read from the resources, so a library that stops shipping the folders can't leave this test passing on nothing.
+        assertEquals(true, listOf("en-GB", "en-AU", "en-CA", "en-IN", "pt-BR", "pt-PT", "es-US", "fr-CA", "zh-HK", "zh-TW", "de", "ja").all { it in tags })
+        val wrong = tags.mapNotNull { tag ->
+            val context = app.createConfigurationContext(Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) })
+            val label = context.getString(R.string.close_sheet)
+            "$tag reads \"$label\"".takeIf { label.replace(bidiMarks, "") !in own }
+        }
+        assertEquals("Locales that read a label the app didn't write", emptyList<String>(), wrong)
+    }
 }
