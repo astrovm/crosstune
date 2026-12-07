@@ -1511,6 +1511,18 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun anAlbumOfApplesThatSaysOnlyARemixDoesNotExcuseALiveRow() {
+        // Apple has the song on the row's own album, but that album says remix, not live: the row's live tag is still another take.
+        val song = MusicMetadata("Song", "Artist", lengthMs = 90_000)
+        val picker = ExactMatcher(fake.client(), "US", pick = { _, _, _ -> 0 })
+        for (title in listOf("Song (Live)", "ソング (Live)")) {
+            namesAndTabs(songs = listOf(youTubeMusicRow(title, "Artist • Album (Remix) • 1:30", videoId = "live0000000")),
+                apple = mapOf("US" to appleSong("Song", "Artist", 90_000, album = "Album (Remix)")))
+            assertNull(title, runBlocking { picker.find(MusicService.YOUTUBE_MUSIC, song) })
+        }
+    }
+
+    @Test
     fun aRerecordingCannotBePickedAsASongOrVideo() {
         val song = MusicMetadata("Song", "Band")
         val picker = ExactMatcher(fake.client(), "AR", pick = { _, _, _ -> 0 })

@@ -1532,7 +1532,7 @@ internal class ExactMatcher(
         if (karaokeAlbum(album) && names.titles.none { karaokeAlbum(it) }) return true
         val takes = pickedVideoTakes(row.name, names) + setOfNotNull(Takes.Take.LIVE.takeIf { liveAlbum(album) })
         return takes.any { take ->
-            val catalogNamesThisTake = names.takesOnAlbum.isNotEmpty() && names.corroboratingAlbum == SongNames.normalize(album)
+            val catalogNamesThisTake = Takes.Take.LIVE in names.takesOnAlbum && names.corroboratingAlbum == SongNames.normalize(album)
             names.titles.none { namesTake(it, take) } && (take != Takes.Take.LIVE || names.linkedEdition?.live != true && !catalogNamesThisTake)
         }
     }
