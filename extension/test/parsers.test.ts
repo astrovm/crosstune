@@ -8,7 +8,8 @@ test("a Spotify embed page names the song, its artist and its length", () => {
 });
 
 test("a Spotify album's embed page names its artist under its name", () => {
-  assert.deepEqual(spotify(fixture("spotify-embed-album.html"), "album"), { title: "Discovery", artist: "Daft Punk", type: "album" });
+  // No song of Discovery's is explicit, so it's a clean album.
+  assert.deepEqual(spotify(fixture("spotify-embed-album.html"), "album"), { title: "Discovery", artist: "Daft Punk", type: "album", explicit: false });
 });
 
 test("a Spotify artist's or playlist's embed page is only its name", () => {
