@@ -725,6 +725,25 @@ class LyricsMenusOnTvTest {
         press(select)
         rule.onNodeWithText("A made up line").assertExists()
         assertOnlyFocused(R.string.visuals_options)
+        // The bar's time starts again from the key that brought the words back, not from the last one before the visuals.
+        rule.mainClock.advanceTimeBy(4_000)
+        assertOnlyFocused(R.string.visuals_options)
+    }
+
+    // On a phone, the tap that brings the words back shows the bar too, as any touch on the words does.
+    @Test
+    @Config(qualifiers = "w411dp-h900dp")
+    fun aTapOnOnlyVisualsAfterTheBarsTimeRanOutBringsTheWordsBackWithTheBarOnAPhone() {
+        show(playing = true, phone = Phone.PIXEL)
+        open(R.string.visuals_options)
+        row(R.string.visuals_only).performClick()
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(6_000)
+        assertTrue(rule.onAllNodes(hasContentDescription(string(R.string.visuals_options))).fetchSemanticsNodes().isEmpty())
+        rule.onNode(SemanticsMatcher("brings the words back") { it.config.getOrNull(SemanticsActions.OnClick)?.label == string(R.string.visuals_show_words) }).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("A made up line").assertExists()
+        bar(R.string.visuals_options).assertExists()
     }
 
     @Test
