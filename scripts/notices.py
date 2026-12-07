@@ -53,13 +53,16 @@ class Text(html.parser.HTMLParser):
     def __init__(self, base):
         super().__init__(convert_charrefs=True)
         self.base = base
-        self.blocks, self.words, self.links, self.skip = [], [], [], 0
+        self.blocks, self.words, self.links, self.skip, self.bold = [], [], [], 0, 0
+        self.heading = False
 
     def flush(self):
         line = re.sub(r"\s+", " ", "".join(self.words)).strip()
         if line:
             self.blocks.append(line)
         self.words = []
+        self.bold = 0
+        self.heading = False
 
     def handle_starttag(self, tag, attrs):
         if tag in ("script", "style", "head", "form"):
@@ -71,6 +74,11 @@ class Text(html.parser.HTMLParser):
         elif tag == "a":
             href = dict(attrs).get("href") or ""
             self.links.append((urllib.parse.urljoin(self.base, href) if href and not href.startswith("#") else "", len(self.words)))
+        elif tag in ("b", "strong") and not self.skip:
+            # A bold numbered heading that opens a paragraph stays a block of its own even without a </p><p> after it.
+            if not self.bold and not "".join(self.words).strip():
+                self.heading = True
+            self.bold += 1
 
     def handle_endtag(self, tag):
         if tag in ("script", "style", "head", "form"):
@@ -82,6 +90,12 @@ class Text(html.parser.HTMLParser):
             label = re.sub(r"\s+", " ", "".join(self.words[start:])).strip()
             if label and href.startswith(("http://", "https://")) and href != label:
                 self.words.append(f" <{href}>")
+        elif tag in ("b", "strong") and not self.skip and self.bold:
+            self.bold -= 1
+            if not self.bold and self.heading:
+                self.heading = False
+                if re.match(r"\d+\. \S", re.sub(r"\s+", " ", "".join(self.words)).strip()):
+                    self.flush()
 
     def handle_data(self, data):
         if not self.skip:

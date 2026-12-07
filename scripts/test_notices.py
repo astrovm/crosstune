@@ -43,6 +43,28 @@ class PageTextTest(unittest.TestCase):
             notices.page_text(page, "utf-8", "https://www.edrdg.org/wiki/").decode(),
         )
 
+    def test_bold_numbered_heading_opening_a_paragraph_stays_its_own_block(self):
+        page = (
+            b'<html><body>'
+            b'<P ALIGN="JUSTIFY">\n<B>5. Warranty and Liability</B>\n'
+            b'While every effort has been made.</P>'
+            b'<P ALIGN="JUSTIFY">\n<B>JMDICT</B>\n- Japanese-Multilingual Dictionary File</P>'
+            b'<P>See <B>5. Warranty and Liability</B> below and do <B>NOT</B> copy.</P>'
+            b'<P><B>1.</B> First item.</P>'
+            b'<P><B>6. Copyright</B></P><P>Held by the Group.</P>'
+            b'</body></html>'
+        )
+        self.assertEqual(
+            "5. Warranty and Liability\n\n"
+            "While every effort has been made.\n\n"
+            "JMDICT - Japanese-Multilingual Dictionary File\n\n"
+            "See 5. Warranty and Liability below and do NOT copy.\n\n"
+            "1. First item.\n\n"
+            "6. Copyright\n\n"
+            "Held by the Group.\n",
+            notices.page_text(page, "utf-8", "https://www.edrdg.org/edrdg/licence.html").decode(),
+        )
+
 
 class DownloadsTest(unittest.TestCase):
     def test_a_transient_timeout_retries_the_same_source(self):
