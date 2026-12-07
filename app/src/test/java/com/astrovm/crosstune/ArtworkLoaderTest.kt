@@ -18,6 +18,8 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import org.robolectric.shadows.ShadowNetwork
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 import java.io.IOException
 import java.io.File
 import kotlin.io.path.createTempDirectory
@@ -657,16 +659,56 @@ class ArtworkLoaderTest {
         fake.handler = { request -> sent += asked(request); answer(request, FakeSpotify.png()) }
         old.loader().load(COVER)
         old.age(COVER_MAX_AGE_MS)
-        for (kept in listOf("Mon, 01 Jän 2024 00:00:00 GMT", "Mon, 01 Jan 2024\r\nX: y", "")) {
+        for (kept in listOf("Mon, 01 Jän 2024 00:00:00 GMT", "Mon, 01 Jan 2024\r\nX: y", "", "a\u007f", "a\u001f")) {
             old.date().writeText(kept)
             old.age(COVER_MAX_AGE_MS)
             old.elapsed += COVER_LOOK_EVERY_MS
             old.loader().load(COVER)
             old.settle()
         }
-        assertEquals(listOf<Pair<String?, String?>>(null to null, null to null, null to null, null to null), sent)
+        assertEquals(List<Pair<String?, String?>>(6) { null to null }, sent)
         assertEquals(emptyList<Throwable>(), old.escaped)
         old.dir.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun aKeptDateOfNothingButPlainCharactersFromTheSpaceToTheTildeIsSentBackAsItIs() = runBlocking {
+        val old = Aged()
+        val sent = mutableListOf<String?>()
+        fake.handler = { request -> sent += request.header("If-Modified-Since"); answer(request, FakeSpotify.png()) }
+        old.loader().load(COVER)
+        old.date().writeText("~ ~")
+        old.age(COVER_MAX_AGE_MS)
+        old.loader().load(COVER)
+        old.settle()
+        assertEquals(listOf(null, "~ ~"), sent)
+        old.dir.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun theHourAnAddressWaitsIsCountedOnTheSystemsClockThatOnlyGoesForward() = runBlocking {
+        val dir = createTempDirectory("artwork").toFile()
+        val wifi = ShadowNetwork.newInstance(1)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        fake.handler = { request -> answer(request, FakeSpotify.png(), code = if (fake.requestedUrls.size == 1) 200 else 500) }
+        // As the app has it: no clock but the system's.
+        val loader = ArtworkLoader(fake.client(), Dispatchers.Unconfined, cacheDir = dir, checks = CoverChecks(scope, { wifi }) { })
+        loader.load(COVER)
+        assertTrue(File(dir, name(COVER)).setLastModified(0))
+        loader.load(COVER)
+        scope.coroutineContext.job.children.toList().joinAll()
+        assertEquals(2, fake.requestedUrls.size)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(COVER_LOOK_EVERY_MS - 1))
+        loader.load(COVER)
+        scope.coroutineContext.job.children.toList().joinAll()
+        assertEquals(2, fake.requestedUrls.size)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1))
+        loader.load(COVER)
+        scope.coroutineContext.job.children.toList().joinAll()
+        assertEquals(3, fake.requestedUrls.size)
+        dir.deleteRecursively()
         Unit
     }
 

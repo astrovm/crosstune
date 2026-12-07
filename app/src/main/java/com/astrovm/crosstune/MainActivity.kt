@@ -79,13 +79,13 @@ class MainActivity : ComponentActivity() {
                 fun cache(name: String, maxEntries: Int = LookupCache.MAX_ENTRIES) =
                     LookupCache(File(cacheDir, name), lookupDispatcher, maxEntries, pinnedFile = File(noBackupFilesDir, "$KEPT_OFFLINE_DIR/$name")).also(caches::add)
                 // The widgets show Recent's covers: only one of those changing draws them, and changes in a row draw them once.
-                val redraws = WidgetRedraws(CoroutineScope(SupervisorJob() + Dispatchers.IO), shows = { url -> recentShows(applicationContext, url) }, widgetRedrawWaitMs) { widgetsUpdater(applicationContext) }
+                val redraws = WidgetRedraws(CoroutineScope(SupervisorJob() + Dispatchers.IO), shows = { url -> recentShows(applicationContext, url) }, waitMs = WIDGET_REDRAW_WAIT_MS) { widgetsUpdater(applicationContext) }
                 val artwork = ArtworkLoader(
                     client,
                     cacheDir = File(cacheDir, ARTWORK_DIR),
                     keptDir = File(noBackupFilesDir, "$KEPT_OFFLINE_DIR/$ARTWORK_DIR"),
                     // Old covers are asked about again out of sight, on Wi-Fi.
-                    checks = CoverChecks(CoroutineScope(SupervisorJob() + Dispatchers.IO), applicationContext::unmeteredNetwork, redraws::changed)
+                    checks = CoverChecks(CoroutineScope(SupervisorJob() + Dispatchers.IO), applicationContext::unmeteredNetwork) { url -> redraws.changed(url) }
                 )
                 // Left out of backups, so the tokens never leave the phone.
                 val chatGpt = ChatGpt(client, File(noBackupFilesDir, "chatgpt.json"), packageName)
@@ -607,9 +607,6 @@ class MainActivity : ComponentActivity() {
         internal var widgetsUpdater: suspend (Context) -> Unit = { context -> CrosstuneWidget.updateAllWidgets(context) }
 
         /** How long after the last cover that changed the widgets draw again, so a playlist's covers found changed in a row draw them once. */
-        @VisibleForTesting
-        internal var widgetRedrawWaitMs = WIDGET_REDRAW_WAIT_MS
-
         private const val WIDGET_REDRAW_WAIT_MS = 2_000L
 
         /** Whether the widgets show the cover at [url]: it's one of Recent's. */
