@@ -125,8 +125,9 @@ internal object Readings {
      * 31 to look up かわええ as かわいい, and read 頭がいてえ as 頭 が いてえ with UniDic.
      * 32 to read colloquial adjectives before a noun, after an adverb and before んだ, Kansai ええ as いい, まじうざい, 頭蓋 and 一口.
      * 33 to read full-width numbers as half-width ones and look up phrase-final いい after でも as the adjective.
+     * 34 to read a number grouped by threes, 1,234円, as one number.
      */
-    const val VERSION = 33
+    const val VERSION = 34
 
     /** The script [lines] are in: any kana is Japanese, as Japanese mixes kana with kanji, which Chinese never does. */
     fun scriptOf(lines: List<String>): Script? {
@@ -200,10 +201,13 @@ internal object Readings {
     // Kanji in their old forms, as 燈 for 灯, read as the new ones the dictionary knows, and a digit
     // counting something, as 2 in 2人, as its kanji, 二人 ふたり, not a number on its own: they stay as written.
     private fun pieces(line: String): List<Piece> {
-        val text = line.mapIndexed { at, c -> NEW_FORMS[c] ?: KANJI_DIGITS[c]?.takeIf { counts(line, at) } ?: halfWidthInNumber(line, at) ?: c }.joinToString("")
+        val grouped = groupedNumbers(line)
+        val text = line.mapIndexed { at, c ->
+            NEW_FORMS[c] ?: KANJI_DIGITS[c]?.takeIf { counts(line, at) } ?: halfWidthInNumber(line, at, grouped.any { at in it }) ?: c
+        }.joinToString("")
         val known = okurigana(line, text, whichOne(ipadicPieces(line, text)))
         val other = uniDic
-        val mixed = other?.let { mixed(known, uniDicPieces(it, line, text)) } ?: known
+        val mixed = groupedNumbersJoined(other?.let { mixed(known, uniDicPieces(it, line, text)) } ?: known, text, grouped)
         val read = saidAsWritten(modernPieces(splitLeadingLongMarks(line, text, mixed)))
         return goodAfterDemo(nanDa(clauseNan(repeatedKatakanaNanDa(particleBeforeMou(if (other == null) wholeOldKanaWord(line, read) ?: read else read)))))
     }
@@ -1290,11 +1294,52 @@ internal object Readings {
 
     /**
      * The digit at [at] as written half width, when it's a full-width one in a number of more than one digit: ２１人 reads as
-     * 21人 does. Each full-width digit is a word of its own to the dictionaries, so ２１人 would be に and １人, ひとり.
+     * 21人 does. Each full-width digit is a word of its own to the dictionaries, so ２１人 would be に and １人, ひとり. In a
+     * number [grouped] by threes, its full-width comma is written half width too: １，２３４円 reads as 1,234円 does.
      */
-    private fun halfWidthInNumber(line: String, at: Int): Char? = line[at].takeIf { it in '０'..'９' }
-        ?.takeIf { line.getOrNull(at - 1)?.isDigit() == true || line.getOrNull(at + 1)?.isDigit() == true }
-        ?.let { '0' + (it - '０') }
+    private fun halfWidthInNumber(line: String, at: Int, grouped: Boolean): Char? = when {
+        grouped && line[at] == '，' -> ','
+        line[at] !in '０'..'９' -> null
+        grouped || line.getOrNull(at - 1)?.isDigit() == true || line.getOrNull(at + 1)?.isDigit() == true -> '0' + (line[at] - '０')
+        else -> null
+    }
+
+    /**
+     * Where [line] has a number with its digits grouped by threes, 1,234 or １，２３４: one to five digits are only ever
+     * written so, so its commas are part of it, not marks between two numbers. Not 1,2 or 12,34, and not a list, 1，2，3.
+     * The ideographic comma, 、, is a pause, never a group's mark, so １、２３４ is a count, one, then 234.
+     */
+    private fun groupedNumbers(line: String): List<IntRange> {
+        val numbers = mutableListOf<IntRange>()
+        var at = 0
+        while (at < line.length) {
+            val start = at
+            // Digits, half or full width, and each comma with a digit on both sides.
+            while (at < line.length && (isPlainDigit(line[at]) || at > start && line[at] in ",，" && line.getOrNull(at + 1)?.let(::isPlainDigit) == true)) at++
+            val groups = line.substring(start, at).split(',', '，')
+            if (groups.size > 1 && groups.first().length <= 3 && groups.drop(1).all { it.length == 3 }) numbers += start until at
+            at = maxOf(at, start + 1)
+        }
+        return numbers
+    }
+
+    /** A digit as numbers are written, half or full width: not another script's, as Arabic or Devanagari ones. */
+    private fun isPlainDigit(c: Char) = c in '0'..'9' || c in '０'..'９'
+
+    /**
+     * The pieces of each number [grouped] by threes as one, read as [text] writes it: the dictionaries take 1,234 for
+     * 1, a comma and 234, so 1,234円 was a word 234円. Each piece starts after a digit or a comma there, as the dictionaries
+     * cut at each change from digits to marks.
+     */
+    private fun groupedNumbersJoined(pieces: List<Piece>, text: String, grouped: List<IntRange>) = pieces.fold(ArrayList<Piece>()) { out, piece ->
+        val start = piece.end - piece.surface.length
+        if (grouped.any { start - 1 in it && start in it }) {
+            val number = out.removeAt(out.lastIndex)
+            val from = number.end - number.surface.length
+            out += Piece(number.surface + piece.surface, text.substring(from, piece.end), number.kind, number.subkind, end = piece.end, reader = number.reader)
+        } else out += piece
+        out
+    }
 
     /** Digits, also as written full width, and the kanji counting with them. */
     private val KANJI_DIGITS = ("1一2二3三4四5五6六7七8八9九" + "１一２二３三４四５五６六７七８八９九").chunked(2).associate { it[0] to it[1] }
@@ -2822,8 +2867,9 @@ internal object Readings {
         val head = word.firstOrNull { it.kind != "記号" } ?: word.first()
         // Keep what the number counts in the lookup: ２１人 and 21人 both ask for 21人, not 21.
         val after = text.getOrNull(head.surface.length)
-        val count = after != null && (isHan(after) || isKana(after)) && head.surface.all(Char::isDigit)
-        val base = if (count) head.surface.map { '0' + it.digitToInt() }.joinToString("") + text.drop(head.surface.length) else head.base
+        // A number grouped by threes too: １，２３４円 and 1,234円 both ask for 1234円. A comma is a mark, never a word's head.
+        val count = after != null && (isHan(after) || isKana(after)) && head.surface.all { it.isDigit() || it in ",，" }
+        val base = if (count) head.surface.filter(Char::isDigit).map { '0' + it.digitToInt() }.joinToString("") + text.drop(head.surface.length) else head.base
         // IPADIC says a few words in old kana alone as they're said today, きのふ as きのー: it names them so. Not an old
         // verb that ends in ひ, as that's a verb and 日 as well: ふるひ is 降る日 more than 振るひ.
         val ipadicSaid = word.singleOrNull()?.takeIf { it.reader == Reader.IPADIC && !(it.kind == "動詞" && it.surface.endsWith('ひ')) }?.said
