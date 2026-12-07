@@ -916,6 +916,11 @@ internal class MainViewModel(
         uiState = uiState.copy(handlingIncomingLink = false, handingOff = false)
     }
 
+    /** A link opened in an app, which loads that song: an error as it does is no answer to what Crosstune asked of it before. */
+    fun linkOpened() {
+        playback?.forgetAsks()
+    }
+
     fun resolveIncoming(text: String?, destination: Destination? = null, show: Boolean = false, after: AfterLookup = AfterLookup.OPEN, keepWords: Boolean = false) {
         lookUpIncoming(text, destination, show, after, keepWords)
         // Once the lookup's begun, as beginning it forgets where the last song came from.

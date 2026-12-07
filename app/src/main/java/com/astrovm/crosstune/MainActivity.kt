@@ -1316,6 +1316,7 @@ class MainActivity : ComponentActivity() {
             else tryStartMusicActivity(Intent(Intent.ACTION_VIEW, link.toUri()).setPackage(app).addFlags(flags))
         } || openOutsideCrosstune(uri, flags)
         effect.qobuz?.started(opened)
+        if (opened) viewModel.linkOpened()
         when {
             !opened -> viewModel.showError(AppError.NO_APP_TO_OPEN)
             floatOn -> floatOn()

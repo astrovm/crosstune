@@ -275,7 +275,7 @@ internal interface PlaybackSource {
     /** Has the app playing [song], [app] when named, repeat [how], or, one with a repeat button of its own, the next way it goes on to there. */
     fun repeat(song: MusicMetadata, how: Repeat, app: String? = null, session: Int? = null)
 
-    /** Crosstune moved on, as the player or Crosstune closed: what it asked an app is no longer watched for its answer. */
+    /** The player or Crosstune closed, or a song was opened in an app: what Crosstune asked an app is no longer watched for its answer. */
     fun forgetAsks()
 
     /** Presses the own like of the app playing [song], [app] when named, which likes it there, or no longer, as the app has it. */
@@ -1267,7 +1267,8 @@ internal class MediaSessionPlayback(
     }
 
     // The app may be installed as a build patched from it, under a name of its own, or as its TV app.
-    override fun openSong(app: String, link: String): Boolean = openSearch(app, link) || MusicService.appLinksIn(app, link).any { (packageName, its) ->
+    // Opened, the app loads that song, and an error as it does is no answer to what was asked of it before.
+    override fun openSong(app: String, link: String): Boolean = (openSearch(app, link) || MusicService.appLinksIn(app, link).any { (packageName, its) ->
         runCatching {
             // Qobuz may have to be opened again if the song doesn't start, see [QobuzNumbers].
             if (MusicService.ofOwnApp(packageName) == MusicService.QOBUZ) {
@@ -1276,7 +1277,7 @@ internal class MediaSessionPlayback(
                 context.tryStartMusicActivity(Intent(Intent.ACTION_VIEW, Uri.parse(its)).setPackage(packageName)).also { if (it) opened = packageName }
             }
         }.getOrDefault(false)
-    }
+    }).also { if (it) endRepeatWatch() }
 
     // An app that opens no page of its website's is asked for the search in the link, if it holds one.
     private fun openSearch(app: String, link: String): Boolean {

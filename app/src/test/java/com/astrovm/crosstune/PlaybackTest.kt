@@ -6906,6 +6906,22 @@ class PlaybackTest {
     }
 
     @Test
+    fun aSongOpenedInAnAppEndsAnAskToRepeatTheOneBefore() {
+        // The app loads the song opened in it: an error as it does is no answer to the ask before.
+        val spotify = music("com.spotify.music")
+        playback.repeat(song, Repeat.ONE, "com.spotify.music")
+        assertTrue(playback.openSong("com.spotify.music", "https://open.spotify.com/track/1"))
+        spotify.says(PlaybackState.STATE_ERROR)
+        // Nothing opened, the ask stays watched.
+        val kept = music("kept.on")
+        playback.repeat(song, Repeat.ONE, "kept.on")
+        shadowOf(app).checkActivities(true)
+        assertFalse(playback.openSong("com.example.gone", "https://music.youtube.com/watch?v=other000000"))
+        kept.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("com.spotify.music", Repeat.ONE) + told("kept.on", Repeat.ONE, Repeat.OFF), modes.toldRepeat)
+    }
+
+    @Test
     fun anAskEndsWithItsSongThoughTheAppComesBackToIt() {
         // Moved on to another song, then back, an error on the song asked of is no answer: the ask ended with it.
         val away = music("away.and.back")

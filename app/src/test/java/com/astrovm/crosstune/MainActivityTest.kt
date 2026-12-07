@@ -866,6 +866,26 @@ class MainActivityTest {
     }
 
     @Test
+    fun aLinkOpenedInAnAppEndsWhatWasAskedOfApps() {
+        // The app loads the song opened in it: what Crosstune asked of apps before is no longer waited on.
+        val phone = FakePlayback().apply { access = true }
+        var afterOpening = 0
+        phone.onAsksForgotten = { if (shadowOf(app).peekNextStartedActivity() != null) afterOpening++ }
+        MainActivity.playbackFactory = { phone }
+        respondWithTrack("Opened Over", "Artist · Song")
+        launch(
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, "https://open.spotify.com/track/$TRACK_ID")
+                putExtra(Intent.EXTRA_SHORTCUT_ID, "open_in:DEEZER")
+            }
+        )
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals(1, afterOpening)
+        assertEquals("deezer.android.app", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.`package`)
+    }
+
+    @Test
     fun aLinkOpenedInCrosstunePlaysRightAwayInTheAppPickedOnceItsThere() {
         val tidal = MusicService.TIDAL.packageName
         val phone = FakePlayback().apply { access = true }
