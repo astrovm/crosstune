@@ -181,8 +181,9 @@ class MeaningAsReadTest {
     @Test
     fun aLongMarkSpelledAnotherWayIsFoundToo() {
         ReadingMeanings.goBy(mapOf("方" to mapOf("ほう" to listOf("direction")), "背" to mapOf("せい" to listOf("height"))))
-        // A wave dash, a hyphen, a minus or the half-width mark right after a kana is the long mark: lyrics write ほー so.
-        for (mark in listOf("〜", "～", "‐", "−", "ｰ", "ー")) {
+        // A wave dash, a hyphen, a minus, a bar or the half-width mark right after a kana is the long mark: lyrics write ほー so.
+        val marks = listOf("〜", "～", "~", "‐", "−", "－", "―", "ｰ")
+        for (mark in marks + "ー") {
             assertEquals(mark, listOf("direction"), ReadingMeanings.of(Word("方", reading = "ほ$mark")))
         }
         // They chain as ー does: せーー draws a long e out twice, which no row has.
@@ -193,9 +194,16 @@ class MeaningAsReadTest {
         // Katakana is hiragana first: ホ〜 is ほう.
         ReadingMeanings.goBy(mapOf("方" to mapOf("ほう" to listOf("direction"))))
         assertEquals(listOf("direction"), ReadingMeanings.of(Word("方", reading = "ホ〜")))
-        // Between two words they're a range or decoration, so a dash after a space, a kanji or a letter, or at the start, reads nothing.
-        for (reading in listOf("ほ 〜う", "〜ほう", "ほ〜 う", "ほ a〜", "1〜")) assertNull(reading, ReadingMeanings.of(Word("方", reading = reading)))
-        ReadingMeanings.goBy(mapOf("方" to mapOf("ほう" to listOf("direction"), "ー" to listOf("long mark"))))
+        // An em dash is a pause, not a long mark.
+        assertNull(ReadingMeanings.of(Word("方", reading = "ほ—")))
+        // Between two words they're a range or decoration. Each of these has a row that it would find were its dash a ー, so a
+        // dash that wrongly became one is seen: after a letter, a space, a digit or a kanji, or at the start.
+        for (reading in marks.map { "a$it" } + listOf("ほ 〜う", "1〜", "日〜", "〜ほう", "ほa〜")) {
+            ReadingMeanings.goBy(mapOf("方" to mapOf(marks.fold(reading) { text, mark -> text.replace(mark, "ー") } to listOf("odd"))))
+            assertNull(reading, ReadingMeanings.of(Word("方", reading = reading)))
+        }
+        // A lone dash after nothing isn't the mark; a lone ー is.
+        ReadingMeanings.goBy(mapOf("方" to mapOf("ー" to listOf("long mark"))))
         assertNull(ReadingMeanings.of(Word("方", reading = "〜")))
         assertEquals(listOf("long mark"), ReadingMeanings.of(Word("方", reading = "ー")))
     }
