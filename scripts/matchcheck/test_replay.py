@@ -25,12 +25,23 @@ class RightIdsTest(unittest.TestCase):
         studio = {"id": "studio", "name": "Song", "details": ["Artist", "Studio", "4:00"]}
         live = dict(studio, id="live", details=["Artist", "Live at Budokan", "4:00"])
         karaoke = dict(studio, id="karaoke", details=["Artist", "Karaoke Classics", "4:00"])
-        mixed = dict(studio, id="mixed", details=["Artist", "Live Karaoke", "4:00"])
+        mixed = dict(studio, id="mixed", details=["Artist", "Live at Budokan (Karaoke)", "4:00"])
         rows = [studio, live, karaoke, mixed]
         self.assertEqual(["studio"], replay.right_ids(song, rows, []))
         self.assertEqual(["live"], replay.right_ids(dict(song, album="Live at Budokan"), rows, []))
         self.assertEqual(["karaoke"], replay.right_ids(dict(song, album="Karaoke Classics"), rows, []))
         self.assertEqual([], replay.right_ids(song, [karaoke], [dict(karaoke, details=["Artist", "10K views", "4:00"])]))
+
+    def test_an_album_says_a_take_only_as_the_matcher_reads_one(self):
+        # A live word in an album's name is a note only as ExactMatcher reads one: "Live at", a tag, after a colon.
+        song = {"title": "Song", "artist": "Artist", "album": "Greatest Hits", "native": []}
+        row = {"id": "row", "name": "Song", "details": ["Artist", "", "4:00"]}
+        for album, right in [("Live and Let Die (Original Motion Picture Soundtrack)", ["row"]), ("Vivo", ["row"]),
+                             ("Acoustic Hits", ["row"]), ("Live at Budokan", []), ("Hits (Live)", []), ("Hits: En Vivo", []),
+                             ("Hits (Remix)", []), ("ライブ・ベスト (ライブ)", []), ("Karaoke Hits", [])]:
+            self.assertEqual(right, replay.right_ids(song, [dict(row, details=["Artist", album, "4:00"])], []), album)
+        self.assertEqual({"live"}, replay.album_takes("Live in Tokyo"))
+        self.assertEqual(set(), replay.album_takes("Live Forever"))
 
     def test_an_unmarked_compilation_does_not_prove_the_tracks_take(self):
         song = {"title": "Song", "artist": "Artist", "album": "Cover Collection", "native": []}

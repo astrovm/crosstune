@@ -116,6 +116,7 @@ RELEASE_ALIASES = {"vivo": "live", "directo": "live", "acustico": "acoustic"}
 
 
 def release_takes(name):
+    """The takes [name] says by a word or a mark anywhere in it: for a song's note, which says nothing else."""
     words = {RELEASE_ALIASES.get(word, analyze.canon(word)) for word in analyze.latin_words(name)}
     marks = {word for mark, meanings in analyze.VERSION_MARKS.items() if analyze.mark_found(mark, name)
              for word in meanings}
@@ -125,6 +126,77 @@ def release_takes(name):
 def title_takes(name):
     bare = analyze.bare_title(name)
     return release_takes(name.strip()[len(bare):] or bare.partition(":")[2])
+
+
+# Takes.kt's live notes, as ExactMatcher.liveAlbum reads an album: "Live and Let Die" names an album, "Hits (Live)" a take.
+LIVE_WORDS = ("live", "vivo", "directo")
+LIVE_PAIRS = {"envivo", "aovivo", "endirecto"}
+LIVE_NOTE_WORDS = {"at", "from", "in", "on", "version", "ver", "performance", "acoustic", "recording", "remix", "session", "sessions",
+                   "concert", "tour"}
+LIVE_MARKS = [analyze.normalize(m) for m in ("ライブ", "ライヴ", "现场", "現場", "演唱会", "演唱會", "라이브")]
+BARE_LIVE_LABELS = set(LIVE_WORDS) | LIVE_PAIRS | {"livever", "liveversion"} | {
+    mark + analyze.normalize(suffix) for mark in LIVE_MARKS for suffix in ("", "版", "バージョン", "버전")}
+LIVE_ALBUM_STARTS = ("live at ", "live in ", "live from ")
+TAG_OPENS, TAG_CLOSES, TAG_DASHES = "([【〔（［", ")]】〕）］", "-–—"
+
+
+def ordered_words(text):
+    """SongNames.wordList: the Latin words and numbers in order, widths folded and accents off."""
+    folded = "".join(c for c in unicodedata.normalize("NFD", unicodedata.normalize("NFKC", text)) if not unicodedata.combining(c))
+    return [w for w in re.split(r"[^a-z0-9]+", folded.lower()) if w]
+
+
+def tags_of(name):
+    """Takes.tagsOf: what's inside brackets, and what follows a dash set apart by spaces."""
+    tags, depth, start = [], 0, 0
+    for at, char in enumerate(name):
+        if char in TAG_OPENS:
+            if depth == 0:
+                start = at + 1
+            depth += 1
+        elif char in TAG_CLOSES and depth > 0:
+            depth -= 1
+            if depth == 0:
+                tags.append(name[start:at])
+    cuts = [i for i in range(1, len(name) - 1) if name[i] in TAG_DASHES and name[i - 1].isspace() and name[i + 1].isspace()]
+    return tags + [name[a:b] for a, b in zip(cuts, cuts[1:] + [len(name)])]
+
+
+def is_live_tag(tag):
+    """Takes.isLiveTag, with an unclear "Live ..." credit read as a credit."""
+    words = ordered_words(tag)
+    while words and words[0].isdigit():
+        words.pop(0)
+    first = words[0] if words else None
+    clear = first in LIVE_WORDS and (first != "live" or len(words) == 1 or words[1] in LIVE_NOTE_WORDS or words[1].isdigit())
+    letters = analyze.normalize(tag).lstrip("0123456789")
+    return clear or "".join(words[:2]) in LIVE_PAIRS or any(letters.startswith(mark) for mark in LIVE_MARKS)
+
+
+def live_at_end(title):
+    """Takes.liveAtEnd: a bare live note after a colon or in guillemets, or live before "ver" or "version"."""
+    if ":" in title and analyze.normalize(title.rpartition(":")[2]) in BARE_LIVE_LABELS:
+        return True
+    if "«" in title and analyze.normalize(title.rpartition("«")[2].partition("»")[0]) in BARE_LIVE_LABELS:
+        return True
+    words = title.split()
+    return len(words) > 1 and words[-1].lower() in {"ver", "ver.", "version"} and words[-2].lower() in LIVE_WORDS
+
+
+def says_live(name):
+    """Takes.saysLive: a live note, never a name that is only a live word, as "Vivo" is."""
+    title = name.strip()
+    return live_at_end(title) or live_at_end(analyze.bare_title(title)) or any(is_live_tag(tag) for tag in tags_of(title))
+
+
+def album_takes(name):
+    """The takes an album's name says, as ExactMatcher reads it: live by a live note or "Live at ...", karaoke by the word
+    anywhere, and another take only in a tag, so "Live and Let Die (Original Motion Picture Soundtrack)" says none."""
+    words = {RELEASE_ALIASES.get(word, analyze.canon(word)) for word in analyze.latin_words(name)}
+    takes = {"studio", "karaoke"} & words
+    if says_live(name) or name.strip().lower().startswith(LIVE_ALBUM_STARTS):
+        takes.add("live")
+    return takes | {take for tag in tags_of(name) for take in release_takes(tag) - {"live", "studio"}}
 
 
 def as_long(row, song, tolerance):
@@ -140,11 +212,11 @@ def right_ids(song, results, videos):
     wanted = analyze.artists(song["artist"]) | {a for n in song["native"] for a in analyze.artists(n["artist"])}
     wanted |= {alias for artist in wanted for alias in ARTIST_ALIASES.get(artist, set())}
     source_title = title_takes(song["title"])
-    source_release = release_takes(song.get("album", "")) - ({"studio"} if source_title else set())
+    source_release = album_takes(song.get("album", "")) - ({"studio"} if source_title else set())
     source_takes = (source_title | source_release) or {"studio"}
 
     def fits_album(row):
-        album = release_takes(row["details"][1]) if len(row["details"]) > 1 else set()
+        album = album_takes(row["details"][1]) if len(row["details"]) > 1 else set()
         # A plain compilation needn't name the take again, but an album that names a take must agree.
         if "studio" in album and title_takes(row["name"]):
             album -= {"studio"}
