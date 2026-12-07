@@ -115,17 +115,17 @@ class BidiRowsTest {
         assertEquals(0, line.base)
         assertEquals(
             listOf(
-                BidiPiece("夜", "よる", 0, 0, 0, 0),
+                BidiPiece("夜", "よる", 0, 0, 0, 0, 0),
                 // The spaces ending a unit stay with it, at their own level.
-                BidiPiece("の ", null, 1, 0, 1, 0),
-                BidiPiece("المسافرون ", null, 3, 1, 2, 1),
+                BidiPiece("の ", null, 1, 0, 1, 0, 1),
+                BidiPiece("المسافرون ", null, 3, 1, 2, 1, 2),
                 // A number in the run reads left to right, and the space after it is in the run.
-                BidiPiece("12 ", null, 13, 2, 3, 1),
+                BidiPiece("12 ", null, 13, 2, 3, 1, 3),
                 // The space between the run and Japanese is the line's own.
-                BidiPiece("تحت ", null, 16, 1, 4, 0),
-                BidiPiece("空", "そら", 20, 0, 5, 0),
+                BidiPiece("تحت ", null, 16, 1, 4, 0, 4),
+                BidiPiece("空", "そら", 20, 0, 5, 0, 5),
                 // A unit of spaces alone is one piece.
-                BidiPiece("  ", null, 21, 0, 6, 0)
+                BidiPiece("  ", null, 21, 0, 6, 0, 6)
             ),
             line.pieces
         )
@@ -134,7 +134,7 @@ class BidiRowsTest {
     @Test
     fun aPartIsCutWhereItsLettersChangeLevelWithNoSpaceBetween() {
         // A word in Arabic and a number written onto it: two pieces, the number with the space after it, at the line's level.
-        assertEquals(listOf(BidiPiece("تحت", null, 0, 1, 0, 1), BidiPiece("12 ", null, 3, 2, 0, 1)), bidiLine(units(Ruby("تحت12 ")), rightToLeftApp = false).pieces)
+        assertEquals(listOf(BidiPiece("تحت", null, 0, 1, 0, 1, 0), BidiPiece("12 ", null, 3, 2, 0, 1, 0)), bidiLine(units(Ruby("تحت12 ")), rightToLeftApp = false).pieces)
     }
 
     /** Each of [parts] a unit of its own. */
@@ -145,7 +145,7 @@ class BidiRowsTest {
         // A word with a reading and the space after it, then two words in Arabic kept together.
         val line = bidiLine(listOf(listOf(Ruby("夜", "よる"), Ruby(" ")), listOf(Ruby("تحت "), Ruby("الى"))), rightToLeftApp = false)
         assertEquals(
-            listOf(BidiPiece("夜", "よる", 0, 0, 0, 0), BidiPiece(" ", null, 1, 0, 0, 0), BidiPiece("تحت ", null, 2, 1, 1, 1), BidiPiece("الى", null, 6, 1, 1, 1)),
+            listOf(BidiPiece("夜", "よる", 0, 0, 0, 0, 0), BidiPiece(" ", null, 1, 0, 0, 0, 1), BidiPiece("تحت ", null, 2, 1, 1, 1, 2), BidiPiece("الى", null, 6, 1, 1, 1, 3)),
             line.pieces
         )
     }
@@ -153,7 +153,7 @@ class BidiRowsTest {
     @Test
     fun aPieceWithAReadingIsNeverCut() {
         val line = bidiLine(units(Ruby("夜 تحت ", "よる")), rightToLeftApp = false)
-        assertEquals(listOf(BidiPiece("夜 تحت ", "よる", 0, 0, 0, 0)), line.pieces)
+        assertEquals(listOf(BidiPiece("夜 تحت ", "よる", 0, 0, 0, 0, 0)), line.pieces)
     }
 
     @Test
@@ -166,14 +166,14 @@ class BidiRowsTest {
 
     @Test
     fun aPieceIsDrawnTheWayItsLevelReads() {
-        assertEquals(TextDirection.Ltr, BidiPiece("夜", null, 0, 0, 0, 0).direction)
-        assertEquals(TextDirection.Rtl, BidiPiece("تحت", null, 0, 1, 0, 1).direction)
-        assertEquals(TextDirection.Ltr, BidiPiece("12", null, 0, 2, 0, 2).direction)
+        assertEquals(TextDirection.Ltr, BidiPiece("夜", null, 0, 0, 0, 0, 0).direction)
+        assertEquals(TextDirection.Rtl, BidiPiece("تحت", null, 0, 1, 0, 1, 0).direction)
+        assertEquals(TextDirection.Ltr, BidiPiece("12", null, 0, 2, 0, 2, 0).direction)
     }
 
     @Test
     fun eachUnitGoesOntoTheNextRowWholeWhenItDoesNotFit() {
-        fun rows(units: List<Int>, widths: List<Int>, room: Int) = bidiRows(units, widths, units.map { 0 }, room)
+        fun rows(units: List<Int>, widths: List<Int>, room: Int) = bidiRows(units, units, widths, units.map { 0 }, room)
         // The first unit is two pieces.
         val units = listOf(0, 0, 1, 2)
         val widths = listOf(30, 30, 40, 20)
@@ -188,22 +188,30 @@ class BidiRowsTest {
     }
 
     @Test
+    fun aUnitOfSeveralPartsWiderThanItsRowStaysWhole() {
+        // As a word in brackets is, which the study sheet's fit makes fit, or cuts where a line breaker may.
+        assertEquals(listOf(listOf(0, 1, 2)), bidiRows(listOf(0, 0, 0), listOf(0, 1, 2), listOf(10, 90, 10), listOf(0, 0, 0), 100))
+        // One part cut where its letters change level still flows a piece at a time.
+        assertEquals(listOf(listOf(0, 1), listOf(2)), bidiRows(listOf(0, 0, 0), listOf(0, 0, 0), listOf(10, 90, 10), listOf(0, 0, 0), 100))
+    }
+
+    @Test
     fun spacesAtARowsEndTakeNoRoom() {
         // A word and its space, then another: the space between them takes room, the one after the last doesn't.
-        assertEquals(listOf(listOf(0, 1)), bidiRows(listOf(0, 1), listOf(50, 40), listOf(10, 10), 100))
-        assertEquals(listOf(listOf(0), listOf(1)), bidiRows(listOf(0, 1), listOf(50, 41), listOf(10, 10), 100))
+        assertEquals(listOf(listOf(0, 1)), bidiRows(listOf(0, 1), listOf(0, 1), listOf(50, 40), listOf(10, 10), 100))
+        assertEquals(listOf(listOf(0), listOf(1)), bidiRows(listOf(0, 1), listOf(0, 1), listOf(50, 41), listOf(10, 10), 100))
         // A word as wide as the row keeps its space on its row; a unit of spaces alone never starts one.
-        assertEquals(listOf(listOf(0), listOf(1)), bidiRows(listOf(0, 1), listOf(100, 10), listOf(10, 0), 100))
-        assertEquals(listOf(listOf(0, 1)), bidiRows(listOf(0, 1), listOf(100, 0), listOf(10, 10), 100))
+        assertEquals(listOf(listOf(0), listOf(1)), bidiRows(listOf(0, 1), listOf(0, 1), listOf(100, 10), listOf(10, 0), 100))
+        assertEquals(listOf(listOf(0, 1)), bidiRows(listOf(0, 1), listOf(0, 1), listOf(100, 0), listOf(10, 10), 100))
         // Only a unit's last spaces hang: spaces inside it are as wide as its letters.
-        assertEquals(listOf(listOf(0, 1)), bidiRows(listOf(0, 0), listOf(60, 40), listOf(0, 10), 100))
-        assertEquals(listOf(listOf(0), listOf(1)), bidiRows(listOf(0, 0), listOf(60, 41), listOf(0, 10), 100))
-        assertEquals(listOf(listOf(0), listOf(1)), bidiRows(listOf(0, 0), listOf(60, 30), listOf(20, 0), 100))
+        assertEquals(listOf(listOf(0, 1)), bidiRows(listOf(0, 0), listOf(0, 0), listOf(60, 40), listOf(0, 10), 100))
+        assertEquals(listOf(listOf(0), listOf(1)), bidiRows(listOf(0, 0), listOf(0, 0), listOf(60, 41), listOf(0, 10), 100))
+        assertEquals(listOf(listOf(0), listOf(1)), bidiRows(listOf(0, 0), listOf(0, 0), listOf(60, 30), listOf(20, 0), 100))
     }
 
     @Test
     fun aRowIsOrderedAsTheBidiAlgorithmReadsIt() {
-        fun line(vararg levels: Int) = BidiLine(levels.mapIndexed { at, level -> BidiPiece("w", null, at, level, at, level) }, 0)
+        fun line(vararg levels: Int) = BidiLine(levels.mapIndexed { at, level -> BidiPiece("w", null, at, level, at, level, at) }, 0)
         fun letters(row: List<Int>, line: BidiLine) = visualOrder(row, line).filterNot { it.spaces }.map { it.piece }
         // A run of right-to-left words turned around, and a number in it turned back.
         assertEquals(listOf(0, 4, 3, 2, 1, 5), letters(listOf(0, 1, 2, 3, 4, 5), line(0, 1, 1, 2, 1, 0)))
@@ -218,7 +226,7 @@ class BidiRowsTest {
         fun spaces(piece: Int) = Slot(piece, spaces = true)
         // Latin, a word in Arabic and a number after it, its space in the run, then Latin.
         val line = BidiLine(
-            listOf(BidiPiece("a ", null, 0, 0, 0, 0), BidiPiece("ت ", null, 2, 1, 1, 1), BidiPiece("1 ", null, 4, 2, 2, 1), BidiPiece("b ", null, 6, 0, 3, 0)),
+            listOf(BidiPiece("a ", null, 0, 0, 0, 0, 0), BidiPiece("ت ", null, 2, 1, 1, 1, 1), BidiPiece("1 ", null, 4, 2, 2, 1, 2), BidiPiece("b ", null, 6, 0, 3, 0, 3)),
             0
         )
         assertEquals(
@@ -275,7 +283,7 @@ class BidiRowsTest {
 
     @Test
     fun rowsOfALineReadLeftToRightStartOnTheLeftWithEachPieceOnTheBottom() {
-        rows(BidiLine(listOf(BidiPiece("aaaa", "20", 0, 0, 0, 0), BidiPiece("bbbb", null, 4, 1, 1, 1), BidiPiece("cc", null, 8, 1, 2, 1), BidiPiece("ddddd", "30", 10, 0, 3, 0)), 0))
+        rows(BidiLine(listOf(BidiPiece("aaaa", "20", 0, 0, 0, 0, 0), BidiPiece("bbbb", null, 4, 1, 1, 1, 1), BidiPiece("cc", null, 8, 1, 2, 1, 2), BidiPiece("ddddd", "30", 10, 0, 3, 0, 3)), 0))
         // The right-to-left run turned around on the first row, the last piece alone on the next.
         assertEquals(Rect(0f, 0f, 40f, 20f), at("aaaa"))
         assertEquals(Rect(40f, 10f, 60f, 20f), at("cc"))
@@ -286,7 +294,7 @@ class BidiRowsTest {
 
     @Test
     fun rowsOfALineReadRightToLeftEndOnTheRight() {
-        rows(BidiLine(listOf(BidiPiece("aaaa", null, 0, 1, 0, 1), BidiPiece("bbbbbbbb", null, 4, 1, 1, 1)), 1))
+        rows(BidiLine(listOf(BidiPiece("aaaa", null, 0, 1, 0, 1, 0), BidiPiece("bbbbbbbb", null, 4, 1, 1, 1, 1)), 1))
         // Wrapped, as wide as it may be, as a Text is, each row on its right.
         assertEquals(Rect(0f, 0f, 100f, 20f), at("rows"))
         assertEquals(Rect(60f, 0f, 100f, 10f), at("aaaa"))
@@ -295,7 +303,7 @@ class BidiRowsTest {
 
     @Test
     fun aUnitGoesOntoTheNextRowWhole() {
-        rows(BidiLine(listOf(BidiPiece("aaaa", null, 0, 0, 0, 0), BidiPiece("bbbb", null, 4, 0, 1, 0), BidiPiece("cccc", null, 8, 0, 1, 0)), 0))
+        rows(BidiLine(listOf(BidiPiece("aaaa", null, 0, 0, 0, 0, 0), BidiPiece("bbbb", null, 4, 0, 1, 0, 1), BidiPiece("cccc", null, 8, 0, 1, 0, 1)), 0))
         // bbbb would fit beside aaaa, but not with cccc, which it's one with.
         assertEquals(Rect(0f, 10f, 40f, 20f), at("bbbb"))
         assertEquals(Rect(40f, 10f, 80f, 20f), at("cccc"))
@@ -303,7 +311,7 @@ class BidiRowsTest {
 
     @Test
     fun aRowOfALineReadRightToLeftIsAsWideAsItsRowWhenItsAlone() {
-        rows(BidiLine(listOf(BidiPiece("aaaa", null, 0, 1, 0, 1)), 1))
+        rows(BidiLine(listOf(BidiPiece("aaaa", null, 0, 1, 0, 1, 0)), 1))
         assertEquals(Rect(0f, 0f, 40f, 10f), at("rows"))
         assertEquals(Rect(0f, 0f, 40f, 10f), at("aaaa"))
     }
@@ -311,7 +319,7 @@ class BidiRowsTest {
     @Test
     fun aUnitWiderThanItsRowStaysInsideIt() {
         // A word in brackets, wider than the row, in a line that reads right to left.
-        rows(BidiLine(listOf(BidiPiece("(", null, 0, 1, 0, 1), BidiPiece("wwwwwwwww", null, 1, 2, 0, 2), BidiPiece(")", null, 10, 2, 0, 2)), 1))
+        rows(BidiLine(listOf(BidiPiece("(", null, 0, 1, 0, 1, 0), BidiPiece("wwwwwwwww", null, 1, 2, 0, 2, 0), BidiPiece(")", null, 10, 2, 0, 2, 0)), 1))
         // Its opening bracket first, on the right; the closing one on the next row, on its right too, rather than off the left edge.
         assertEquals(Rect(90f, 0f, 100f, 10f), at("("))
         assertEquals(Rect(0f, 0f, 90f, 10f), at("wwwwwwwww"))
@@ -333,7 +341,7 @@ class BidiRowsTest {
     @Test
     fun aPieceWithAReadingHasNoSpacesApartFromItsLetters() {
         // Its reading is centered over all of it, so its letters are all of it, beside the run it's in.
-        rows(BidiLine(listOf(BidiPiece("aaa ", "10", 0, 2, 0, 1), BidiPiece("b", null, 4, 1, 1, 1)), 0))
+        rows(BidiLine(listOf(BidiPiece("aaa ", "10", 0, 2, 0, 1, 0), BidiPiece("b", null, 4, 1, 1, 1, 1)), 0))
         assertEquals(Rect(0f, 0f, 10f, 10f), at("b"))
         assertEquals(Rect(10f, 0f, 50f, 10f), at("aaa "))
     }
@@ -355,7 +363,7 @@ class BidiRowsTest {
 
     @Test
     fun theKeyboardsNextGoesThroughThePiecesInTheLinesOrder() {
-        rows(BidiLine(listOf(BidiPiece("a", null, 0, 0, 0, 0), BidiPiece("b", null, 1, 1, 1, 1), BidiPiece("c", null, 2, 1, 2, 1), BidiPiece("d", null, 3, 0, 3, 0)), 0))
+        rows(BidiLine(listOf(BidiPiece("a", null, 0, 0, 0, 0, 0), BidiPiece("b", null, 1, 1, 1, 1, 1), BidiPiece("c", null, 2, 1, 2, 1, 2), BidiPiece("d", null, 3, 0, 3, 0, 3)), 0))
         // Drawn a, c, b, d; read a, b, c, d.
         assertEquals(listOf(0f, 20f, 10f, 30f), listOf("a", "b", "c", "d").map { at(it).left })
         compose.onNodeWithTag("a").requestFocus()
@@ -367,7 +375,7 @@ class BidiRowsTest {
 
     @Test
     fun aSpaceHasNothingForScreenReaders() {
-        rows(BidiLine(listOf(BidiPiece("a ", null, 0, 0, 0, 0), BidiPiece(" ", null, 2, 0, 1, 0)), 0))
+        rows(BidiLine(listOf(BidiPiece("a ", null, 0, 0, 0, 0, 0), BidiPiece(" ", null, 2, 0, 1, 0, 1)), 0))
         fun hidden(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().parent?.config?.contains(SemanticsProperties.HideFromAccessibility)
         assertEquals(true, hidden(" "))
         assertEquals(false, hidden("a "))
@@ -375,7 +383,7 @@ class BidiRowsTest {
 
     @Test
     fun screenReadersReadThePiecesInTheLinesOrder() {
-        rows(BidiLine(listOf(BidiPiece("a", null, 0, 1, 0, 1), BidiPiece("b", null, 1, 1, 1, 1)), 0))
+        rows(BidiLine(listOf(BidiPiece("a", null, 0, 1, 0, 1, 0), BidiPiece("b", null, 1, 1, 1, 1, 1)), 0))
         // b is drawn first, on the left, and read second.
         assertEquals(0f, at("b").left)
         assertEquals(0f, compose.onNodeWithTag("a").fetchSemanticsNode().parent?.config?.getOrNull(SemanticsProperties.TraversalIndex))

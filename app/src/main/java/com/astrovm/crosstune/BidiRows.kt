@@ -17,9 +17,9 @@ import java.text.Bidi
 /**
  * A piece of a line drawn on its own: its [text], from [start] in the line, with the [reading] over it, if any. Its letters are all
  * at one bidi [level], so a Text of it in [direction] draws it as a Text of the whole line would; the spaces it ends with are at
- * [spaceLevel], which can put them away from its letters. It's part of the [unit] no row ends inside.
+ * [spaceLevel], which can put them away from its letters. It's part of the [unit] no row ends inside, cut from the [part] of it it's in.
  */
-internal data class BidiPiece(val text: String, val reading: String?, val start: Int, val level: Int, val unit: Int, val spaceLevel: Int) {
+internal data class BidiPiece(val text: String, val reading: String?, val start: Int, val level: Int, val unit: Int, val spaceLevel: Int, val part: Int) {
     val direction: TextDirection get() = if (level % 2 == 1) TextDirection.Rtl else TextDirection.Ltr
 
     /** How many spaces it ends with. */
@@ -41,15 +41,17 @@ internal fun bidiLine(units: List<List<Ruby>>, rightToLeftApp: Boolean): BidiLin
     val bidi = Bidi(line, if (rightToLeftApp) Bidi.DIRECTION_DEFAULT_RIGHT_TO_LEFT else Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT)
     val pieces = mutableListOf<BidiPiece>()
     var start = 0
+    var index = 0
     units.forEachIndexed { unit, parts ->
         parts.forEach { part ->
             val end = start + part.text.length
             val letters = start + part.text.trimEnd().length
             val cuts = if (part.reading != null) emptyList() else (start + 1 until letters).filter { bidi.getLevelAt(it) != bidi.getLevelAt(it - 1) }
             (listOf(start) + cuts).zip(cuts + end).forEach { (from, to) ->
-                pieces += BidiPiece(line.substring(from, to), part.reading, from, bidi.getLevelAt(from), unit, bidi.getLevelAt(to - 1))
+                pieces += BidiPiece(line.substring(from, to), part.reading, from, bidi.getLevelAt(from), unit, bidi.getLevelAt(to - 1), index)
             }
             start = end
+            index++
         }
     }
     return BidiLine(pieces, bidi.baseLevel)
@@ -116,16 +118,20 @@ private val JOINED_AFTER = RIGHT_TO_LEFT + Character.DIRECTIONALITY_NONSPACING_M
 
 /**
  * The pieces each row holds, by their index: [units] of pieces side by side, in the line's order, each onto the next row whole
- * when it doesn't fit [room] beside the ones before, and a piece at a time when it's wider than a row. A piece is as wide as its
+ * when it doesn't fit [room] beside the ones before. One of a single part, of [parts], goes a piece at a time when it's wider than a
+ * row, as a Text breaks a word too long for its line; one of several stays whole, as the study sheet's fit makes it fit or cuts it
+ * where a line breaker may. A piece is as wide as its
  * letters, [inks], and the spaces it ends with, [hangs]. The spaces ending a unit take no room at a row's end: they hang past it,
  * as a Text's do, and a unit of spaces alone never starts a row.
  */
-internal fun bidiRows(units: List<Int>, inks: List<Int>, hangs: List<Int>, room: Int): List<List<Int>> {
+internal fun bidiRows(units: List<Int>, parts: List<Int>, inks: List<Int>, hangs: List<Int>, room: Int): List<List<Int>> {
     val rows = mutableListOf<MutableList<Int>>()
     var used = 0
     fun inked(unit: List<Int>) = unit.sumOf { inks[it] + hangs[it] } - hangs[unit.last()]
-    // A unit wider than a row flows a piece at a time instead, as a Text breaks a word too long for its line.
-    val whole = units.indices.groupBy { units[it] }.values.flatMap { unit -> if (inked(unit) > room) unit.map(::listOf) else listOf(unit) }
+    // A part's pieces are side by side, so a unit's first and last are of one part only when all are.
+    val whole = units.indices.groupBy { units[it] }.values.flatMap { unit ->
+        if (inked(unit) > room && parts[unit.first()] == parts[unit.last()]) unit.map(::listOf) else listOf(unit)
+    }
     whole.forEach { unit ->
         val ink = inked(unit)
         if (rows.isEmpty() || ink > 0 && used + ink > room) {
@@ -193,7 +199,7 @@ internal fun BidiRows(line: BidiLine, space: Int, modifier: Modifier, piece: @Co
         val placeables = measurables.mapIndexed { at, it -> it.measure(constraints.offset(horizontal = spaced[at]).copy(minWidth = 0, minHeight = 0)) }
         val hangs = line.pieces.mapIndexed { at, one -> if (one.text.isBlank()) placeables[at].width else spaced[at] }
         val inks = placeables.mapIndexed { at, placeable -> placeable.width - hangs[at] }
-        val rows = bidiRows(line.pieces.map { it.unit }, inks, hangs, constraints.maxWidth)
+        val rows = bidiRows(line.pieces.map { it.unit }, line.pieces.map { it.part }, inks, hangs, constraints.maxWidth)
         val widths = rows.map { row -> row.sumOf { placeables[it].width } }
         val heights = rows.map { row -> row.map { placeables[it].height }.max() }
         val width = if (rows.size > 1 && constraints.hasBoundedWidth) constraints.maxWidth else constraints.constrainWidth(widths.maxOrNull() ?: 0)
