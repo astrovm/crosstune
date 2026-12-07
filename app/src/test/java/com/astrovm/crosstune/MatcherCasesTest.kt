@@ -1089,6 +1089,8 @@ class MatcherCasesTest {
     @Test
     fun aRowWhoseLengthCannotBeReadBeatsOneFarOff() {
         assertEquals("song1", find(Case("unread length", null, songs = listOf(row("Fake Song", length = "4:00"), row("Fake Song", length = "x:30")))))
+        // Four parts are no length either, though each is a number.
+        assertEquals("song1", find(Case("four parts", null, songs = listOf(row("Fake Song", length = "4:00"), row("Fake Song", length = "1:00:00:00")))))
     }
 
     // A title that names its part is explicit, so the link's length is no reason to open a live take of it, as it is
