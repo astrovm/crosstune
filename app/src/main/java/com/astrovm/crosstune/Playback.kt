@@ -1046,16 +1046,19 @@ internal class MediaSessionPlayback(
 
     /** Has the app playing [song], [named] when it is, go on to another, as [move] asks it, and play it. */
     private fun moveOn(song: MusicMetadata, named: String?, session: Int?, move: MediaController.TransportControls.() -> Unit) {
-        // Taken back meanwhile, the song just keeps on as it was.
-        runCatching {
-            val app = appFor(song, app = named, session = session) ?: return
-            val paused = (app.playbackState ?: return).state != PlaybackState.STATE_PLAYING
-            // Moved on from the song, an ask to repeat it is no longer the latest.
-            endRepeatWatch()
-            app.transportControls.run {
-                move()
-                // Paused, the song moved on to would wait unheard, with the words still on the last one.
-                if (paused) play()
+        // Moved on from the song, an ask to repeat it is no longer the latest.
+        endRepeatWatch()
+        // After what the app was told of its modes, as repeat off on its refusal, or it plays again before off.
+        modes.afterTold {
+            // Taken back meanwhile, the song just keeps on as it was.
+            runCatching {
+                val app = appFor(song, app = named, session = session) ?: return@runCatching
+                val paused = (app.playbackState ?: return@runCatching).state != PlaybackState.STATE_PLAYING
+                app.transportControls.run {
+                    move()
+                    // Paused, the song moved on to would wait unheard, with the words still on the last one.
+                    if (paused) play()
+                }
             }
         }
     }

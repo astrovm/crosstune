@@ -6388,6 +6388,9 @@ class PlaybackTest {
             return { watching -= changed }
         }
 
+        // What it's told is told at once, so what comes after can go at once too.
+        override fun afterTold(act: () -> Unit) = act()
+
         /** Each watcher is told how the app repeats now, as it says it. */
         fun said() = watching.toList().forEach { it(repeats) }
     }
@@ -6851,6 +6854,31 @@ class PlaybackTest {
         playback.playQueued(song, 3, "refused.then.picked")
         reportsRepeat(Repeat.OFF)
         assertEquals(listOf("skipToQueueItem 3", "play"), asked())
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun aSkipAfterARefusalGoesOutAfterTheOffItWasTold() {
+        // As SessionModes tells an app on the main thread, in turn: off, told on the error, waits there a moment.
+        val main = android.os.Handler(Looper.getMainLooper())
+        val inTurn = object : AppModes by modes {
+            override fun repeat(app: MediaController, how: Repeat) {
+                main.post { AppAsked.calls += "repeat $how" }
+            }
+            override fun afterTold(act: () -> Unit) {
+                main.post(act)
+            }
+        }
+        val source = MediaSessionPlayback(app, now = { NOW }, modes = inTurn)
+        val refusing = music("skipped.as.it.refused")
+        source.repeat(song, Repeat.ONE, "skipped.as.it.refused")
+        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(refusing).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(PlaybackState.STATE_ERROR, 1_000, 1f, PLAYED_AT).setActions(MODES).build())
+        // The error heard, off is told, and the user skips before it went out: the skip, and its play, go after it.
+        shadowOf(Looper.getMainLooper()).runOneTask()
+        source.skip(song, next = true, app = "skipped.as.it.refused")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("repeat ONE", "repeat OFF", "skipToNext", "play"), asked())
     }
 
     @Test

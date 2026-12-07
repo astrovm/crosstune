@@ -52,6 +52,9 @@ internal interface AppModes {
      * (Issue #1453). Media3 says a way it was told at once, before the app took it. What it gives back stops that.
      */
     fun watch(app: MediaController, handler: Handler, changed: (Repeat?) -> Unit): () -> Unit
+
+    /** Does [act] once what the apps were told before has gone to them, so what it asks of one comes after. */
+    fun afterTold(act: () -> Unit)
 }
 
 /**
@@ -90,6 +93,11 @@ internal class SessionModes(private val context: Context) : AppModes {
         val watcher = { handler.post { changed(watched.repeats) }; Unit }
         watched.watchers += watcher
         return { watched.watchers -= watcher }
+    }
+
+    // What apps are told goes out on the main thread, in turn.
+    override fun afterTold(act: () -> Unit) {
+        main.post(act)
     }
 
     /**
