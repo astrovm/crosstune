@@ -702,6 +702,15 @@ class TvTest {
     }
 
     @Test
+    fun onATvRemovingOneOfAppsOrSitesWithTheSameNameLandsOnTheNextNotOneFurther() {
+        // Rows are told apart by what they are, not by their names, which can be the same.
+        customByRemote("Alpha", "Alpha", "Alpha")
+        removeByRemote(0)
+        assertEquals(2, removes().fetchSemanticsNodes().size)
+        assertOnRemove(0)
+    }
+
+    @Test
     fun onATvRemovingAMiddleAppOrSiteLandsOnTheOneAfterIt() {
         customByRemote("Alpha", "Beta", "Gamma")
         removeByRemote(1)
