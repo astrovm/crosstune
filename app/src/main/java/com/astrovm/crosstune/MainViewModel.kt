@@ -419,6 +419,8 @@ internal class MainViewModel(
         coverSound?.letGo()
         stopWatchingOneTap?.invoke()
         preferences.unregisterOnSharedPreferenceChangeListener(visualsChanged)
+        // Gone, Crosstune no longer undoes what it asked of an app.
+        playback?.forgetAsks()
     }
 
     /**
@@ -913,6 +915,11 @@ internal class MainViewModel(
     /** A link only handed on, the words floating again: done with it, so the words show when Crosstune's opened, not the hand-off. */
     fun handedOn() {
         uiState = uiState.copy(handlingIncomingLink = false, handingOff = false)
+    }
+
+    /** A song opened in an app, which loads it: an error as it does is no answer to what Crosstune asked of an app before. */
+    fun songOpenedInApp() {
+        playback?.forgetAsks()
     }
 
     fun resolveIncoming(text: String?, destination: Destination? = null, show: Boolean = false, after: AfterLookup = AfterLookup.OPEN, keepWords: Boolean = false) {
@@ -2504,6 +2511,7 @@ internal class MainViewModel(
         playerJob?.cancel()
         playerJob = null
         peekJob?.cancel()
+        playback?.forgetAsks()
         uiState = uiState.copy(player = null)
     }
 

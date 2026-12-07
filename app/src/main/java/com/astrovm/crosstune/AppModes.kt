@@ -10,12 +10,30 @@ import android.os.Looper
 import androidx.annotation.VisibleForTesting
 import androidx.media3.common.Player
 import androidx.media3.session.SessionToken
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executor
 import androidx.media3.session.MediaController as Media3Controller
 
 /** How a music app repeats: not at all, its whole list, or the one song. */
 internal enum class Repeat { OFF, ALL, ONE }
+
+/**
+ * The apps that answered being told to repeat the one song with an error, as Spotify's free plan does (Issue #1453), by
+ * package, so none is told to again while Crosstune runs. One for every playback source, so what one learns all know.
+ * Kept in memory only: an app that erred for another reason, or whose plan changed, is asked again after a restart.
+ */
+internal class RepeatOneRefusals {
+    private val refusing: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Whether [app] refused it. */
+    fun refuses(app: String) = app in refusing
+
+    /** [app] refused it. */
+    fun refused(app: String) {
+        refusing += app
+    }
+}
 
 /** A music app's shuffle and repeat, which Android's media sessions have no word for. */
 internal interface AppModes {
@@ -31,11 +49,18 @@ internal interface AppModes {
     /** Has [app] repeat [how]. */
     fun repeat(app: MediaController, how: Repeat)
 
-    /** Calls [changed], on [handler], whenever [app] shuffles or repeats otherwise; what it gives back stops that. */
-    fun watch(app: MediaController, handler: Handler, changed: () -> Unit): () -> Unit
+    /**
+     * Calls [changed], on [handler], whenever [app] shuffles or repeats otherwise, with how its session last said it
+     * repeats: said even while it says it can't be told to, as Spotify's free plan, whose error offers nothing
+     * (Issue #1453). Media3 says a way it was told at once, before the app took it. What it gives back stops that.
+     */
+    fun watch(app: MediaController, handler: Handler, changed: (Repeat?) -> Unit): () -> Unit
 
     /** Lets go of sessions not in [active] once no follower watches them. */
     fun retain(active: Set<MediaSession.Token>)
+
+    /** Does [act] once what the apps were told before has gone to them, so what it asks of one comes after. */
+    fun afterTold(act: () -> Unit)
 }
 
 /**
@@ -68,9 +93,9 @@ internal class SessionModes(
     private var closed = false
 
     // One follower's list can be older than another follower's watch on the same token.
-    private val watchers = CopyOnWriteArrayList<Pair<MediaSession.Token, () -> Unit>>()
+    private val watchers = CopyOnWriteArrayList<Pair<MediaSession.Token, (Session) -> Unit>>()
 
-    private fun of(app: MediaController, watcher: Pair<MediaSession.Token, () -> Unit>? = null) = synchronized(apps) {
+    private fun of(app: MediaController, watcher: Pair<MediaSession.Token, (Session) -> Unit>? = null) = synchronized(apps) {
         if (closed) return@synchronized null
         val token = app.sessionToken
         val first = apps.isEmpty()
@@ -139,8 +164,9 @@ internal class SessionModes(
         }
     }
 
-    override fun watch(app: MediaController, handler: Handler, changed: () -> Unit): () -> Unit {
-        val watcher = app.sessionToken to { handler.post(changed); Unit }
+    override fun watch(app: MediaController, handler: Handler, changed: (Repeat?) -> Unit): () -> Unit {
+        // How the session repeats is read as the post runs, so a burst of changes tells the last.
+        val watcher = app.sessionToken to { session: Session -> handler.post { changed(session.repeats) }; Unit }
         of(app, watcher) ?: return {}
         return {
             synchronized(apps) {
@@ -148,6 +174,11 @@ internal class SessionModes(
                 apps[watcher.first]?.let(::forgetIfUnwatched)
             }
         }
+    }
+
+    // What apps are told goes out on the main thread, in turn.
+    override fun afterTold(act: () -> Unit) {
+        main.post(act)
     }
 
     /**
@@ -215,7 +246,7 @@ internal class SessionModes(
                 Player.REPEAT_MODE_ONE -> Repeat.ONE
                 else -> null
             }
-            watchers.forEach { (watched, changed) -> if (watched == token) changed() }
+            watchers.forEach { (watched, changed) -> if (watched == token) changed(this) }
         }
     }
 }
