@@ -5313,7 +5313,15 @@ class MainViewModelTest {
     }
 
     @Test
-    fun searchingCancelsTheOpenWaitingOnTheAppWhenTheLinkIsAlreadyMade() {
+    fun searchingCancelsTheOpenWaitingOnTheAppWhenTheLinkIsAlreadyMade() = recentCardWaitingOnTheApp({ it.openResult() }) { _, _ -> }
+
+    @Test
+    fun searchingCancelsThePlayWaitingOnTheAppWhenTheLinkIsAlreadyMade() = recentCardWaitingOnTheApp({ it.playResult() }) { _, playback ->
+        assertTrue(playback.songsAsked.isEmpty())
+    }
+
+    /** A Recent card whose link is made, with [start]'s Open or Play waiting on the app when Search is pressed. */
+    private fun recentCardWaitingOnTheApp(start: (MainViewModel) -> Unit, check: (MainViewModel, FakePlayback) -> Unit) {
         val playback = FakePlayback().apply { access = true }
         val answers = MutableSharedFlow<Following?>(extraBufferCapacity = 1)
         val source = object : PlaybackSource by playback {
@@ -5333,10 +5341,10 @@ class MainViewModelTest {
         model.showHistoryEntry(entry)
         until("the card ready") { !model.lookingUp }
         assertEquals(ytLink, model.destinationUrl())
-        model.openResult()
-        until("the open waiting on the app") { answers.subscriptionCount.value == 1 }
+        start(model)
+        until("waiting on the app") { answers.subscriptionCount.value == 1 }
         model.searchResult()
-        until("the open stopped") { answers.subscriptionCount.value == 0 }
+        until("the wait stopped") { answers.subscriptionCount.value == 0 }
         assertTrue(answers.tryEmit(null))
         idle()
         // Only the search opens, and the link made before stays without another lookup.
@@ -5344,6 +5352,70 @@ class MainViewModelTest {
         assertFalse(model.lookingUp)
         assertEquals(ytLink, model.destinationUrl())
         assertTrue(fake.requestedUrls.none { "music.youtube.com" in it })
+        check(model, playback)
+    }
+
+    @Test
+    fun searchingDuringAnOpensOwnLookupLeavesTheCardReady() {
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        val release = CountDownLatch(1)
+        fake.handler = { request ->
+            if (request.url.host == "music.youtube.com") check(release.await(10, TimeUnit.SECONDS))
+            FakeSpotify.html(request, "{}", code = 503)
+        }
+        // An older matcher found this, so the card and Open each look it up again.
+        val older = PreparedLink(ytLink, exact = true, matchingEnabled = true, olderMatcher = 1)
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
+        val entry = HistoryEntry(link, MusicMetadata("Remember", "Band"), mapOf("YOUTUBE_MUSIC" to older))
+        HistoryStore(prefs()).add(entry)
+        val model = model()
+        try {
+            model.showHistoryEntry(entry)
+            until("the card's lookup started") { model.uiState.isMatching }
+            model.openResult()
+            until("Open's lookup started") { model.uiState.isMatching }
+            model.searchResult()
+            // The Open stopped with its lookup, and the card has its link, so nothing is left matching.
+            assertFalse(model.lookingUp)
+            assertFalse(model.uiState.isMatching)
+            assertEquals(older, model.uiState.destinationUrls[model.uiState.resultDestination])
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun searchingDuringTheMatchAfterAPlayThatCannotStartLeavesTheMatchRunning() {
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val release = CountDownLatch(1)
+        fake.handler = { request ->
+            if (request.url.host == "music.youtube.com") {
+                asked.incrementAndGet()
+                check(release.await(10, TimeUnit.SECONDS))
+                FakeSpotify.html(request, recentRecordings("live0000000" to "The Album"))
+            } else FakeSpotify.html(request, "{}", code = 503)
+        }
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
+        val entry = HistoryEntry(link, MusicMetadata("Remember", "Band", album = "The Album"))
+        HistoryStore(prefs()).add(entry)
+        val model = model()
+        model.refreshSystemState()
+        idle()
+        try {
+            // YouTube Music isn't on the phone, so Play can't start here, and the card matches instead.
+            model.showHistoryEntry(entry, play = true)
+            until("the match asked YouTube Music") { asked.get() == 1 }
+            model.searchResult()
+            assertTrue(model.lookingUp)
+            release.countDown()
+            until("the match ended") { !model.lookingUp }
+            // Asked once: Search didn't start the match over.
+            assertEquals(1, asked.get())
+            assertEquals("https://music.youtube.com/watch?v=live0000000", model.destinationUrl())
+        } finally {
+            release.countDown()
+        }
     }
 
     @Test

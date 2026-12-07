@@ -2718,14 +2718,14 @@ internal class MainViewModel(
         // Whatever was on its way to open or play, the search is what was asked for now.
         pendingOpen = false
         pendingPlay = false
-        // An Open or Play on its way would follow the search into the app. Stopped, any match it was making is over too.
-        handingOver?.takeIf { it.isActive }?.let {
-            it.cancel()
+        // An Open or Play on its way would follow the search into the app.
+        handingOver?.cancel()
+        // A match still running, as while a Recent song's album is asked, ends with the details that come back. With none,
+        // any match the Open was making is over too, a link already made stays, and only a missing one is made now.
+        if (!lookingUp) {
             uiState = uiState.copy(isMatching = false)
+            if (destination !in uiState.destinationUrls) prepareResultDestination()
         }
-        // A match still running, as while a Recent song's album is asked, ends with the details that come back. A link
-        // already made stays as it is. Only with neither is the link made now, for Copy and Share.
-        if (!lookingUp && destination !in uiState.destinationUrls) prepareResultDestination()
         effectChannel.trySend(opening(destination.searchUrl(searchQuery(result)).forSharing(), destination.packageName, finishAfterOpen = false))
     }
 
