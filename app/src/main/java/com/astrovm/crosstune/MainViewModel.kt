@@ -3754,14 +3754,7 @@ internal class MainViewModel(
             var heard = waiting
             while (heard.tries < VOICE_TRIES) {
                 if (heard.tries > 0) delay(VOICE_PAUSE_MS)
-                var started = SystemClock.elapsedRealtime()
-                var sung = hearing.hear(null, null)
-                // Without the speech model it can't tell an instrumental, so it waits while the model downloads, the mic let go,
-                // then hears again. Held words aren't kept hidden that long: they show, as for any while not heard.
-                if (sung == null && hearing.missesModel && heard.held == null && singingModelFetched(hearing)) {
-                    started = SystemClock.elapsedRealtime()
-                    sung = hearing.hear(null, null)
-                }
+                val (started, sung) = hearForVoice(hearing, held = heard.held != null)
                 TimingLog.note("voice while ${heard.tries + 1}: ${if (sung == null) "nothing heard, model missing ${hearing.missesModel}, no sound ${hearing.heardNoSound}" else "sings ${sung.sings}"}")
                 // Stopped: heard again once it plays, or, for held words, shown if it isn't in time.
                 if (unsung !== heard || uiState.following?.clock?.playing != true) return@launchKept
@@ -3771,6 +3764,19 @@ internal class MainViewModel(
             if (waiting.tries < VOICE_TRIES) heardOut(heard, Listen.NO_VOICE)
             if (heard.held != null) hearLater(hearing, heard)
         }
+    }
+
+    /**
+     * A while heard for a voice, and when it started. Without the speech model it can't tell an instrumental, so it
+     * waits while the model downloads, the mic let go, then hears again. Held words aren't kept hidden that long:
+     * they show, as for any while not heard.
+     */
+    private suspend fun hearForVoice(hearing: SingingHearing, held: Boolean): Pair<Long, Sung?> {
+        val started = SystemClock.elapsedRealtime()
+        val sung = hearing.hear(null, null)
+        if (sung != null || !hearing.missesModel) return started to sung
+        if (held || !singingModelFetched(hearing)) return started to null
+        return SystemClock.elapsedRealtime() to hearing.hear(null, null)
     }
 
     /** Count a completed window and give the next window the time the phone spent decoding this one. */
