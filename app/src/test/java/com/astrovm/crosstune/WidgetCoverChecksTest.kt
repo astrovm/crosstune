@@ -11,7 +11,9 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +36,9 @@ class WidgetCoverChecksTest {
     private val redraw = CompletableDeferred<Unit>()
     private val fake = FakeSpotify()
 
+    /** What ships, before a test stands in for it. */
+    private val shippedFactory = CrosstuneWidget.clientFactory
+
     private fun png(color: Int): ByteArray = ByteArrayOutputStream().also {
         Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }.compress(Bitmap.CompressFormat.PNG, 100, it)
     }.toByteArray()
@@ -55,7 +60,7 @@ class WidgetCoverChecksTest {
 
     @After
     fun backToWhatShips() {
-        CrosstuneWidget.clientFactory = { CrosstuneWidget.shippedClient }
+        CrosstuneWidget.clientFactory = shippedFactory
         CrosstuneWidget.redrawWidgets = { CrosstuneWidget.updateAllWidgets(it) }
     }
 
@@ -85,5 +90,13 @@ class WidgetCoverChecksTest {
         assertEquals(emptyList<String>(), fake.requestedUrls)
         assertEquals(0, redrawn.get())
         assertEquals(Color.RED, shown())
+    }
+
+    @Test
+    fun theCoversAreAskedForWithTheOneClientTheAppShipsWith() {
+        val client: Any? = shippedFactory()
+        assertNotNull(client)
+        assertSame(client, shippedFactory())
+        assertSame(client, CrosstuneWidget.shippedClient)
     }
 }
