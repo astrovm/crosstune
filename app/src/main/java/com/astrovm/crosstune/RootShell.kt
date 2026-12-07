@@ -33,8 +33,7 @@ internal class RootShell(
             false
         }
     }
-
-    private companion object {
-        val SU = listOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/debug_ramdisk/su", "/su/bin/su")
-    }
 }
+
+/** Where su is, on a rooted phone. */
+private val SU = listOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/debug_ramdisk/su", "/su/bin/su")
