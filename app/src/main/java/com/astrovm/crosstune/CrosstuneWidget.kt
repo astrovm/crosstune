@@ -3,6 +3,9 @@ package com.astrovm.crosstune
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import com.astrovm.crosstune.ui.theme.withAccent
@@ -14,6 +17,11 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -81,9 +89,10 @@ class CrosstuneWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(PILL, NARROW_LIST, LIST))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val changes = coverChanges.value
         val songs = widgetSongs(context)
         val palette = widgetPalette(context)
-        provideContent { WidgetTheme(palette) { WidgetContent(songs) } }
+        provideContent { WidgetTheme(palette) { WidgetContent(followCovers(songs, changes, coverChanges) { widgetSongs(context) }) } }
     }
 
     internal companion object {
@@ -118,6 +127,29 @@ class CrosstuneWidget : GlanceAppWidget() {
                 },
                 content = content
             )
+
+        /**
+         * How many times a cover the widget may show changed on disk. Glance doesn't start [provideGlance] again while
+         * a session runs (about 45 s after each update), so a session that read the songs before a change follows this.
+         */
+        val coverChanges = MutableStateFlow(0)
+
+        /** A cover changed on disk: the widgets read the songs again, the ones with a session running as well as the rest. */
+        suspend fun coversChanged(context: Context) {
+            coverChanges.update { it + 1 }
+            updateAllWidgets(context)
+        }
+
+        /**
+         * [songs], read when [seen] covers had changed, and the songs [read] again each time [changes] says another has
+         * since. Without it a session that read them before a change keeps the old cover until the session ends.
+         */
+        @Composable
+        fun followCovers(songs: List<WidgetSong>, seen: Int, changes: StateFlow<Int>, read: suspend () -> List<WidgetSong>): List<WidgetSong> {
+            var shown by remember { mutableStateOf(songs) }
+            LaunchedEffect(Unit) { changes.collect { if (it != seen) shown = read() } }
+            return shown
+        }
 
         /** Every Crosstune widget, drawn again, e.g. in another color. */
         suspend fun updateAllWidgets(context: Context) {

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -22,12 +23,14 @@ import androidx.glance.unit.ResourceColorProvider
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.LightColorScheme
 import com.astrovm.crosstune.ui.theme.Palette
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -42,6 +45,9 @@ class CrosstuneWidgetTest {
     private val song = WidgetSong("Song", "Artist, Spotify", "https://open.spotify.com/track/1", null)
     private val paste = Intent(MainActivity.ACTION_PASTE_FROM_CLIPBOARD).setClassName(app, MainActivity.PASTE_ALIAS)
     private val withCover = song.copy(title = "Covered", subtitle = "Band, Deezer", url = "https://open.spotify.com/track/2", cover = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888))
+
+    @get:Rule
+    val composeRule = createComposeRule()
 
     @Before
     fun clearHistory() {
@@ -196,6 +202,32 @@ class CrosstuneWidgetTest {
                 onNode(hasText(app.getString(label))).assertDoesNotExist()
             }
         }
+    }
+
+    @Test
+    fun aWidgetSessionThatReadItsSongsBeforeACoverChangedReadsThemAgain() {
+        val changes = MutableStateFlow(3)
+        var shown: List<WidgetSong> = emptyList()
+        var reads = 0
+        composeRule.setContent {
+            // A session that read the songs when 3 covers had changed, as Glance doesn't start another while it runs.
+            shown = CrosstuneWidget.followCovers(listOf(song), 3, changes) { reads++; listOf(withCover) }
+        }
+        composeRule.waitForIdle()
+        // Nothing's changed since, so what it read stays, and nothing's read again.
+        assertEquals(listOf(song), shown)
+        assertEquals(0, reads)
+
+        changes.value = 4
+        composeRule.waitUntil(WIDGET_TIMEOUT.inWholeMilliseconds) { shown == listOf(withCover) }
+        assertEquals(1, reads)
+    }
+
+    @Test
+    fun aCoverChangingCountsForTheSessionsRunningAndStartsTheOnesNot() = runBlocking {
+        val before = CrosstuneWidget.coverChanges.value
+        CrosstuneWidget.coversChanged(app)
+        assertEquals(before + 1, CrosstuneWidget.coverChanges.value)
     }
 
     @Test

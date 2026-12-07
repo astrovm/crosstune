@@ -599,9 +599,9 @@ class MainActivity : ComponentActivity() {
             UniDic(client, File(context.noBackupFilesDir, "unidic"), mayFetch = { context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == false })
         }
 
-        /** Draws every widget again, once a cover they show changed; a test may count. */
+        /** Has every widget read its covers again, once one changed, running or not; a test may count. */
         @VisibleForTesting
-        internal var widgetsUpdater: suspend (Context) -> Unit = { context -> CrosstuneWidget.updateAllWidgets(context) }
+        internal var widgetsUpdater: suspend (Context) -> Unit = { context -> CrosstuneWidget.coversChanged(context) }
 
         /** Whether the phone reaches the internet, as Android says, unless a test says. */
         @VisibleForTesting
