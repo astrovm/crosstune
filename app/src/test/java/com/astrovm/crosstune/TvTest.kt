@@ -80,6 +80,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -748,6 +749,32 @@ class TvTest {
         composeRule.waitForIdle()
         assertFalse(shown("Alpha"))
         name.assertIsFocused()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun onATvAtTheLargestFontRemoveStillLandsOnARowOrOnAdd() {
+        // Text is measured for real only in native graphics; elsewhere a bigger font changes no size.
+        val heights = listOf(1f, 2f).map { scale ->
+            RuntimeEnvironment.setFontScale(scale)
+            try {
+                customByRemote("Alpha", "Beta", "Gamma")
+                val height = composeRule.onNode(hasText("Alpha"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.height
+                removeByRemote(2)
+                assertOnRemove(1)
+                removeByRemote(0)
+                assertOnRemove(0)
+                removeByRemote(0)
+                assertEquals(string(R.string.add_custom_destination_button), focusedWords())
+                height
+            } finally {
+                RuntimeEnvironment.setFontScale(1f)
+                controller?.destroyAndSettle()
+                controller = null
+                prefs().edit().clear().commit()
+            }
+        }
+        assertTrue("$heights", heights[1] > heights[0] * 1.5f)
     }
 
     /** The rows of things to fix, each opening its steps; their click is labelled Fix. */
