@@ -129,7 +129,8 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
                     .put("destinations", JSONObject().apply {
                         entry.destinationLinks.forEach { (key, prepared) ->
                             put(key, JSONObject().put("url", prepared.url).put("exact", prepared.exact)
-                                .put("matchingEnabled", prepared.matchingEnabled).put("matcher", prepared.olderMatcher ?: destinationMatchVersion(entry.link.type, key))
+                                .put("matchingEnabled", prepared.matchingEnabled)
+                                .put("matcher", prepared.olderMatcher ?: destinationMatchVersion(entry.link.type, destinationService(key)))
                                 .putOpt("retry", prepared.retry?.toJson()))
                         }
                     })
@@ -179,23 +180,23 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val value = optJSONObject(key) ?: return@mapNotNull null
         val url = value.optString("url").ifBlank { return@mapNotNull null }
         val exact = value.optBoolean("exact")
-        // Old exact links are looked up again. So are an album's searches, as what the matcher missed for an album was
-        // once kept by its name alone, and a YouTube Music song an older matcher missed.
+        // Old exact links are looked up again. So are old misses for albums, TIDAL artists and YouTube Music songs.
+        val service = destinationService(key)
         val matchingEnabled = value.optBoolean("matchingEnabled")
-        val youtubeMusicMiss = isYouTubeMusicSong(destinationService(key), type) && matchingEnabled
-        val checkVersion = exact || foundAsAlbum(type) || youtubeMusicMiss
-        val older = value.optInt("matcher", 1).takeIf { checkVersion && it != destinationMatchVersion(type, key) }
+        val youtubeMusicMiss = isYouTubeMusicSong(service, type) && matchingEnabled
+        val checkVersion = exact || foundAsAlbum(type) || isTidalArtist(service, type) || youtubeMusicMiss
+        val older = value.optInt("matcher", 1).takeIf { checkVersion && it != destinationMatchVersion(type, service) }
         val retry = value.optJSONObject("retry")?.let { ExactMatcher.Retry.fromJson(it) }
         key to PreparedLink(url, exact, matchingEnabled, retry, older)
     }.toMap()
 
     /**
-     * The matcher's version what's found for an item of [type] on the destination [key] is kept at, so what was found before
-     * a fix for it is found again. An album's, and a playlist's looked up as an album, on every service, from
-     * [FIRST_LINK_ALBUM_MATCH_VERSION]; a TIDAL album's from [FIRST_TIDAL_EDITION_MATCH_VERSION].
+     * The matcher's version what's found for an item of [type] on [service] is kept at, so what was found before
+     * a fix for it is found again: the highest that applies. An album's, and a playlist's looked up as an album, on every
+     * service, from [FIRST_LINK_ALBUM_MATCH_VERSION]; a TIDAL album's from [FIRST_TIDAL_EDITION_MATCH_VERSION]; a TIDAL
+     * artist's from [FIRST_TIDAL_ARTIST_MATCH_VERSION], see [matchVersion].
      */
-    private fun destinationMatchVersion(type: ItemType, key: String): Int {
-        val service = destinationService(key)
+    private fun destinationMatchVersion(type: ItemType, service: MusicService?): Int {
         val floor = when {
             isTidalAlbum(service, type) -> FIRST_TIDAL_EDITION_MATCH_VERSION
             foundAsAlbum(type) -> FIRST_LINK_ALBUM_MATCH_VERSION

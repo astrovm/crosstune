@@ -1,0 +1,26 @@
+{
+  "limit": 100,
+  "offset": 0,
+  "totalNumberOfItems": 1,
+  "items": [
+    {
+      "id": 18059041,
+      "title": "Just Like Christmas",
+      "version": null,
+      "duration": 188,
+      "popularity": 69,
+      "isrc": "USI4R0401462",
+      "artists": [
+        {
+          "id": 19151,
+          "name": "Low",
+          "type": "MAIN"
+        }
+      ],
+      "album": {
+        "id": 18059040,
+        "title": "Christmas"
+      }
+    }
+  ]
+}

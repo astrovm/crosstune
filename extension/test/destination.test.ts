@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
-import { Apis } from "../src/apis.ts";
+import { Apis, MusicBrainzTurn, musicBrainzPages } from "../src/apis.ts";
 import { decide, type Decision } from "../src/destination.ts";
-import type { Fetcher } from "../src/http.ts";
+import type { Fetcher, Init } from "../src/http.ts";
 import { lookFor } from "../src/matcher.ts";
 import type { Metadata, Service } from "../src/services.ts";
-import { fixture, internet, spotifyAlbumEmbed, spotifyEmbed, type Answer, type Internet } from "./support.ts";
+import { fixture, internet, spotifyAlbumEmbed, spotifyEmbed, type Answer, type Answered, type Internet } from "./support.ts";
 
 const TRACK = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT";
 const ALBUM = "https://open.spotify.com/album/2noRn2Aes5aoNVsU6iWThc";
@@ -20,9 +21,15 @@ function toTidal(url: string): boolean {
   return new URL(url).host === "api.tidal.com";
 }
 
+/** Each wait between two requests to MusicBrainz, in ms, as asked of the tests' pause, which waits for nothing. */
+const musicBrainzWaits: number[] = [];
+
 function run(url: string, preferred: Service, net: Internet): Promise<Decision> {
-  return decide(url, preferred, { fetch: net.fetch, country: "US" });
+  return decide(url, preferred, { fetch: net.fetch, country: "US", pause: async (ms) => void musicBrainzWaits.push(ms) });
 }
+
+/** MusicBrainz's answer for a page it links to no artist, as it answered on 2026-12-06. */
+const MUSICBRAINZ_NOBODY: [string, Answer] = ["https://musicbrainz.org/ws/2/url?", { status: 404, text: fixture("musicbrainz-not-found.json") }];
 
 /** What YouTube Music says of someone's own upload, which isn't a song or an official video. */
 const ugcVideo = JSON.stringify({ videoType: { musicVideoType: "MUSIC_VIDEO_TYPE_UGC" } });
@@ -218,6 +225,7 @@ test("a TIDAL code with nothing behind it is skipped, and nothing found opens TI
       ["https://api.deezer.com/search/track", JSON.stringify({ data: rows })],
       ["https://api.deezer.com/search/artist", JSON.stringify({ data: [] })],
       ["https://api.tidal.com/v1/tracks?isrc=X1&", JSON.stringify({ items: copies })],
+      MUSICBRAINZ_NOBODY,
     ]);
   const rows = [
     { title: "Never Gonna Give You Up", isrc: "X0" },
@@ -347,17 +355,51 @@ async function onClock(t: TestContext, net: Internet): Promise<{ decision: Decis
   return { decision: answer, ms };
 }
 
-/** What [ask] answers on a made-up clock, timers and Date.now() alike, moved on 10 ms at a time, and when, on that clock. */
-async function clocked<T>(t: TestContext, ask: () => Promise<T>): Promise<{ answer: T; ms: number }> {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+/**
+ * Made-up clocks for a test: timers and performance.now() start at 0, Date.now() at a time of day far from it, as on a
+ * computer, and all go on only by [tick], a millisecond at a time. The time of day can also be moved on its own by
+ * [moveWall], as a computer's clock can be set, while the timers and performance.now() go on as before.
+ */
+function madeUpClocks(t: TestContext): { tick: (ms: number) => void; moveWall: (ms: number) => void; now: () => number } {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let steady = 0;
+  // Wed, 21 Oct 2026 07:28:00 GMT.
+  let wallAhead = 1_792_567_680_000;
+  t.mock.method(performance, "now", () => steady);
+  t.mock.method(Date, "now", () => steady + wallAhead);
+  return {
+    tick: (ms) => {
+      for (let step = 0; step < ms; step++) {
+        steady += 1;
+        t.mock.timers.tick(1);
+      }
+    },
+    moveWall: (ms) => {
+      wallAhead += ms;
+    },
+    now: () => steady,
+  };
+}
+
+/**
+ * What [ask] answers on made-up clocks moved on 10 ms at a time, and when, on them. [atStart] runs as soon as [ask]
+ * has started, before the clocks move, as to set the time of day.
+ */
+async function clocked<T>(
+  t: TestContext,
+  ask: () => Promise<T>,
+  atStart: (clocks: ReturnType<typeof madeUpClocks>) => void = () => {},
+): Promise<{ answer: T; ms: number }> {
+  const clocks = madeUpClocks(t);
   let answered = false;
   const answer = ask().finally(() => {
     answered = true;
   });
+  atStart(clocks);
   for (let ms = 0; ; ms += 10) {
     await new Promise((resolve) => setImmediate(resolve));
     if (answered) return { answer: await answer, ms };
-    t.mock.timers.tick(10);
+    clocks.tick(10);
   }
 }
 
@@ -438,6 +480,28 @@ test("a copy first found after the lookup's last call opens at once, though anot
   assert.ok(ms < 4_800, `decided at ${ms} ms`);
 });
 
+test("a song lookup's last call is kept on a steady clock when the computer's clock is set back", async (t) => {
+  // Set back 10 s at 1 s: a copy found at 3 s, with another code hanging, still opens by the last call at 4.5 s, not
+  // past the lookup's limit.
+  const back = await clocked(
+    t,
+    () => run(TRACK, "tidal", paperLanterns([["QZ0000000001", tidalCopy(1, 50), 3_000], ["QZ0000000002", NO_TIDAL_COPY, "hangs"]])),
+    (clocks) => setTimeout(() => clocks.moveWall(-10_000), 1_000),
+  );
+  assert.deepEqual(back.answer, track(1));
+  assert.ok(back.ms >= 4_500 && back.ms < 5_000, `decided at ${back.ms} ms`);
+});
+
+test("a song lookup's last call is kept on a steady clock when the computer's clock is set ahead", async (t) => {
+  // Set on 10 s at 50 ms: a more played copy found 0.2 s after the first is still waited for.
+  const ahead = await clocked(
+    t,
+    () => run(TRACK, "tidal", paperLanterns([["QZ0000000001", tidalCopy(1, 20), 100], ["QZ0000000002", tidalCopy(2, 80), 300]])),
+    (clocks) => setTimeout(() => clocks.moveWall(10_000), 50),
+  );
+  assert.deepEqual(ahead.answer, track(2));
+});
+
 test("a lookup given its own time gives TIDAL's codes half of that time, not half the usual time", async (t) => {
   // A 2 s lookup: a more played copy found 1.5 s in is past its half, though within half of the usual 5 s.
   const net = paperLanterns([
@@ -468,6 +532,7 @@ test("an artist on TIDAL is found through one of their songs", async () => {
   const net = internet([
     [ARTIST_EMBED, fixture("spotify-embed-artist.html")],
     ["https://api.deezer.com/search/track?q=Rick+Astley", fixture("deezer-search-track-isrc.json")],
+    ["https://api.deezer.com/search/artist?q=Rick+Astley", fixture("deezer-search-artist-rick-astley.json")],
     [TIDAL_ISRC, fixture("tidal-tracks-isrc.json")],
   ]);
   assert.deepEqual(await run(ARTIST, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/1798" });
@@ -486,6 +551,7 @@ test("an artist none of whose songs Deezer finds by the name is found by their o
       ["https://api.deezer.com/artist/10671621", JSON.stringify({ data: [], total: 0 })],
       ["https://api.deezer.com/track/75457546", fixture("deezer-track-can.json")],
       ["https://api.tidal.com/v1/tracks?isrc=DEX170420804&limit=100&countryCode=US", fixture("tidal-tracks-isrc-can.json")],
+      MUSICBRAINZ_NOBODY,
     ]);
   const oneCan = JSON.stringify({ data: [{ id: 196, name: "The Cranberries" }, { id: 2344, name: "CAN" }], total: 2 });
   const found = can(oneCan, fixture("deezer-artist-top-can.json"));
@@ -572,6 +638,7 @@ test("an artist with fewer than a hundred times the fans of another of the name 
         "https://api.tidal.com/v1/tracks?isrc=QZHARBOR0001&",
         JSON.stringify({ items: [{ id: 200, title: "Tide", isrc: "QZHARBOR0001", artists: [{ id: 100, name: "The Quiet Harbor" }] }] }),
       ],
+      MUSICBRAINZ_NOBODY,
     ]);
   const exact = { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/100" };
   assert.deepEqual(await run(ARTIST, "tidal", harbor([10000, 100])), exact);
@@ -628,11 +695,836 @@ test("a Deezer artist with no most played songs is found by their first album's 
   assert.ok(!none.asked.some(toTidal));
 });
 
+test("a less known artist's song first in Deezer's song search doesn't decide the artist", async () => {
+  // What Deezer and TIDAL answered for Low on 2026-12-06, trimmed: the song search had the band's "Just Like Christmas"
+  // and, after it, a song by another Low with 2 fans, here moved ahead of it. TIDAL credits that song to another Low.
+  const namesakeFirst = fixture("deezer-search-track-low-namesake-first.json");
+  const withoutSongsOf = (id: number) => {
+    const all = JSON.parse(namesakeFirst) as { data: { artist: { id: number } }[] };
+    return JSON.stringify({ data: all.data.filter((song) => song.artist.id !== id) });
+  };
+  const net = (songs: string, artists = fixture("deezer-search-artist-low.json")) =>
+    internet([
+      [ARTIST_EMBED, fixture("spotify-embed-artist.html").replaceAll("Rick Astley", "Low")],
+      ["https://api.deezer.com/search/track?q=Low", songs],
+      ["https://api.deezer.com/search/artist?q=Low", artists],
+      ["https://api.deezer.com/artist/4377/top?limit=1", fixture("deezer-artist-top-low.json")],
+      ["https://api.deezer.com/track/1928552717", fixture("deezer-track-low.json")],
+      ["https://api.tidal.com/v1/tracks?isrc=QM24S2204917&", fixture("tidal-tracks-isrc-low.json")],
+      ["https://api.tidal.com/v1/tracks?isrc=USI4R0401462&", fixture("tidal-tracks-isrc-low-christmas.json")],
+      ["https://api.tidal.com/v1/tracks?isrc=USANG2638828&", fixture("tidal-tracks-isrc-low-namesake-song.json")],
+      MUSICBRAINZ_NOBODY,
+    ]);
+  const isrcsAsked = (asked: string[]) => asked.filter(toTidal).map((url) => new URL(url).searchParams.get("isrc"));
+  const band = { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/19151" };
+  const search = { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Low" };
+  // The band has far the most fans, so their own song in the search gives the code, with nothing more asked of Deezer.
+  const first = net(namesakeFirst);
+  assert.deepEqual(await run(ARTIST, "tidal", first), band);
+  assert.deepEqual(isrcsAsked(first.asked), ["USI4R0401462"]);
+  assert.ok(!first.asked.some((url) => new URL(url).pathname.endsWith("/top")));
+  // Without the band's song there, their most played, not the other Low's song.
+  const noBandSong = net(withoutSongsOf(4377));
+  assert.deepEqual(await run(ARTIST, "tidal", noBandSong), band);
+  assert.deepEqual(isrcsAsked(noBandSong.asked), ["QM24S2204917"]);
+  // Fans too close to tell: TIDAL's search, though Deezer found a song of the name.
+  const close = JSON.stringify({ data: [{ id: 4377, name: "Low", nb_fan: 22813 }, { id: 413552201, name: "Low", nb_fan: 2000 }] });
+  const tooClose = net(namesakeFirst, close);
+  assert.deepEqual(await run(ARTIST, "tidal", tooClose), search);
+  assert.ok(!tooClose.asked.some(toTidal));
+  // The artist search with none of the name: the song search's artists of it, whose fans it doesn't tell, so one only
+  // when there's no other. Two Lows there is TIDAL's search.
+  const nobody = JSON.stringify({ data: [{ id: 189, name: "Lenny Kravitz", nb_fan: 1887371 }] });
+  const twoLows = net(namesakeFirst, nobody);
+  assert.deepEqual(await run(ARTIST, "tidal", twoLows), search);
+  assert.ok(!twoLows.asked.some(toTidal));
+  const oneLow = net(withoutSongsOf(413552201), nobody);
+  assert.deepEqual(await run(ARTIST, "tidal", oneLow), band);
+  assert.deepEqual(isrcsAsked(oneLow.asked), ["USI4R0401462"]);
+});
+
+/**
+ * What Deezer, MusicBrainz and TIDAL answered on 2026-12-06 for Spotify's link to Love, Arthur Lee's band, trimmed:
+ * Deezer's searches for the name list no Love; MusicBrainz links that Spotify page to the band, and has their
+ * recordings with an ISRC; TIDAL credits the first to the band, 13735. [musicBrainz] stands in for its two answers.
+ */
+const LOVE = "https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk";
+function love(musicBrainz: { url?: Answered; recordings?: Answered } = {}, first: [string, Answered][] = []): Internet {
+  return internet([
+    ...first,
+    ["https://open.spotify.com/embed/artist/3Q6OOkfssqoMSTtl11J5Uk", fixture("spotify-embed-artist.html").replaceAll("Rick Astley", "Love")],
+    ["https://api.deezer.com/search/track?q=Love", fixture("deezer-search-track-love.json")],
+    ["https://api.deezer.com/search/artist?q=Love", fixture("deezer-search-artist-love.json")],
+    ["https://musicbrainz.org/ws/2/url?", musicBrainz.url ?? fixture("musicbrainz-url-spotify-love.json")],
+    ["https://musicbrainz.org/ws/2/recording?", musicBrainz.recordings ?? fixture("musicbrainz-recordings-isrc-love.json")],
+    ["https://api.tidal.com/v1/tracks?isrc=USEE10180966&", fixture("tidal-tracks-isrc-love-USEE10180966.json")],
+    ["https://api.tidal.com/v1/tracks?isrc=", JSON.stringify({ items: [], totalNumberOfItems: 0 })],
+  ]);
+}
+
+test("an artist Deezer doesn't list is found on TIDAL through MusicBrainz, by the link's own page", async () => {
+  const net = love();
+  musicBrainzWaits.length = 0;
+  assert.deepEqual(await run(LOVE, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/13735" });
+  const [lookup, search] = net.asked.filter((url) => new URL(url).host === "musicbrainz.org").map((url) => new URL(url));
+  assert.deepEqual(lookup?.searchParams.getAll("resource"), ["https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"]);
+  assert.equal(search?.searchParams.get("query"), "arid:34ec9a8d-c65b-48fd-bcdd-aad2f72fdb47 AND isrc:*");
+  // TIDAL is asked by the first three codes MusicBrainz gives, at once, and the first with the band opens.
+  assert.deepEqual(
+    net.asked.filter(toTidal).map((url) => new URL(url).searchParams.get("isrc")),
+    ["USEE10180966", "USEE10180954", "USEE10180962"],
+  );
+  // The second request to MusicBrainz waits out its one a second.
+  assert.equal(musicBrainzWaits.length, 2);
+  assert.ok((musicBrainzWaits[1] ?? 0) > 1_000, `waited ${musicBrainzWaits[1]} ms`);
+});
+
+test("MusicBrainz is asked as Crosstune, with where to reach whoever makes it, in the address Chrome sends as it is", async () => {
+  const agents: string[] = [];
+  const net = love({
+    url: (_url, init) => {
+      agents.push(init?.headers?.["User-Agent"] ?? "");
+      return fixture("musicbrainz-url-spotify-love.json");
+    },
+  });
+  await run(LOVE, "tidal", net);
+  const version = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
+  // Firefox sends the User-Agent asked for; Chrome sends its own instead (Chromium 158 on 2026-12-06), so each request's
+  // address names the extension too, as MusicBrainz asks a client to name itself where it can't by the User-Agent.
+  assert.deepEqual(agents, [`Crosstune/${version} (https://github.com/astrovm/crosstune)`]);
+  const asked = net.asked.filter((url) => new URL(url).host === "musicbrainz.org");
+  assert.equal(asked.length, 2);
+  for (const url of asked) assert.equal(new URL(url).searchParams.get("client"), `crosstune.extension-${version}`, url);
+});
+
+test("an artist MusicBrainz can't name, or names twice, or that it can't be asked about, opens TIDAL's search", async () => {
+  const search = { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Love" };
+  const linked = JSON.parse(fixture("musicbrainz-url-spotify-love.json")) as { relations: { artist: { id: string } }[] };
+  const [relation] = linked.relations;
+  assert.ok(relation !== undefined);
+  const twice = JSON.stringify({ ...linked, relations: [relation, { ...relation, artist: { ...relation.artist, id: "28abfefb-cceb-4605-8330-a53b6d161403" } }] });
+  const none = JSON.stringify({ ...linked, relations: [] });
+  const cases: [string, { url?: Answered; recordings?: Answered }][] = [
+    ["no such page", { url: { status: 404, text: fixture("musicbrainz-not-found.json") } }],
+    ["no artist linked", { url: none }],
+    ["two artists linked", { url: twice }],
+    ["busy", { url: { status: 503, text: fixture("musicbrainz-busy.json") } }],
+    ["offline", { url: "unreachable" }],
+    ["busy for the recordings", { recordings: { status: 503, text: fixture("musicbrainz-busy.json") } }],
+    ["no recording with a code", { recordings: JSON.stringify({ count: 0, offset: 0, recordings: [] }) }],
+  ];
+  for (const [what, answers] of cases) {
+    const net = love(answers);
+    assert.deepEqual(await run(LOVE, "tidal", net), search, what);
+    assert.ok(!net.asked.some(toTidal), what);
+  }
+});
+
+test("an Apple Music artist is asked of MusicBrainz under each storefront it may keep them under", async () => {
+  // What iTunes, MusicBrainz and TIDAL answered for Queen on 2026-12-06, trimmed, with Deezer made to list no Queen.
+  // MusicBrainz keeps Queen's Apple Music page under the UK's storefront; TIDAL has the band's recording under
+  // MusicBrainz's third code only.
+  const net = internet([
+    ["https://itunes.apple.com/lookup?", fixture("itunes-lookup-artist-queen.json")],
+    ["https://api.deezer.com/search/", JSON.stringify({ data: [], total: 0 })],
+    ["https://musicbrainz.org/ws/2/url?", fixture("musicbrainz-url-apple-queen.json")],
+    ["https://musicbrainz.org/ws/2/recording?", fixture("musicbrainz-recordings-isrc-queen.json")],
+    ["https://api.tidal.com/v1/tracks?isrc=GBCEG0100023&", fixture("tidal-tracks-isrc-queen-GBCEG0100023.json")],
+    ["https://api.tidal.com/v1/tracks?isrc=", JSON.stringify({ items: [], totalNumberOfItems: 0 })],
+  ]);
+  assert.deepEqual(await run("https://music.apple.com/ar/artist/queen/3296287", "tidal", net), {
+    kind: "go",
+    how: "exact",
+    url: "https://tidal.com/browse/artist/8992",
+  });
+  const lookup = net.asked.map((url) => new URL(url)).find((url) => url.pathname === "/ws/2/url");
+  assert.deepEqual(lookup?.searchParams.getAll("resource"), [
+    "https://music.apple.com/ar/artist/3296287",
+    "https://itunes.apple.com/ar/artist/id3296287",
+    "https://music.apple.com/us/artist/3296287",
+    "https://itunes.apple.com/us/artist/id3296287",
+    "https://music.apple.com/gb/artist/3296287",
+    "https://itunes.apple.com/gb/artist/id3296287",
+  ]);
+  // Nothing MusicBrainz has of those pages: TIDAL's search.
+  const unknown = internet([
+    ["https://itunes.apple.com/lookup?", fixture("itunes-lookup-artist-queen.json")],
+    ["https://api.deezer.com/search/", JSON.stringify({ data: [], total: 0 })],
+    ["https://musicbrainz.org/ws/2/url?", fixture("musicbrainz-url-none.json")],
+  ]);
+  assert.deepEqual(await run("https://music.apple.com/us/artist/queen/3296287", "tidal", unknown), {
+    kind: "go",
+    how: "search",
+    url: "https://listen.tidal.com/search?q=Queen",
+  });
+  const asked = unknown.asked.map((url) => new URL(url)).find((url) => url.pathname === "/ws/2/url");
+  assert.deepEqual(asked?.searchParams.getAll("resource").length, 4);
+});
+
+test("MusicBrainz is asked only by an artist's page on Spotify, Apple Music or YouTube Music", () => {
+  const artist = { type: "artist", url: "" } as const;
+  assert.deepEqual(musicBrainzPages({ ...artist, service: "spotify", id: "3Q6OOkfssqoMSTtl11J5Uk" }), ["https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"]);
+  assert.deepEqual(musicBrainzPages({ ...artist, service: "youtubemusic", id: "UCs1lMnTZ5QWnvlSGSaeod2g" }), [
+    "https://music.youtube.com/channel/UCs1lMnTZ5QWnvlSGSaeod2g",
+    "https://www.youtube.com/channel/UCs1lMnTZ5QWnvlSGSaeod2g",
+  ]);
+  // An Apple Music link always says its storefront; without one, the US's.
+  assert.deepEqual(musicBrainzPages({ ...artist, service: "applemusic", id: "4049" }), [
+    "https://music.apple.com/us/artist/4049",
+    "https://itunes.apple.com/us/artist/id4049",
+    "https://music.apple.com/gb/artist/4049",
+    "https://itunes.apple.com/gb/artist/id4049",
+  ]);
+  assert.deepEqual(musicBrainzPages({ ...artist, service: "soundcloud", id: "love" }), []);
+  assert.deepEqual(musicBrainzPages({ service: "spotify", type: "track", id: "4cOdK2wGLETKBW3PvgPWqT", url: "" }), []);
+});
+
+test("an artist link's MusicBrainz pages go only into an artist's lookup", async () => {
+  // A Spotify song's link to TIDAL is found by the song's code, with MusicBrainz never asked.
+  const net = internet([
+    spotifyTrackPage,
+    ["https://api.deezer.com/search/track", fixture("deezer-search-track-isrc.json")],
+    [TIDAL_ISRC, fixture("tidal-tracks-isrc.json")],
+    ["https://api.tidal.com/v1/tracks?isrc=", JSON.stringify({ items: [], totalNumberOfItems: 0 })],
+  ]);
+  assert.deepEqual(await run(TRACK, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/track/491206012" });
+  assert.ok(!net.asked.some((url) => new URL(url).host === "musicbrainz.org"));
+});
+
+test("the artist with the most fans is taken when Deezer's first song of the name is theirs too", async () => {
+  // What Deezer and TIDAL answered for Live on 2026-12-06, trimmed: the artist search has the band with 87,740 fans,
+  // Liv.E, whose name reads the same, with 1,684, and another Live with 534, so the band has 52 times the next one's
+  // fans, under the fans rule's 100. The first song of the name in the song search is the band's "Lightning Crashes".
+  const own = fixture("deezer-search-track-live.json");
+  const net = (songs: string, artists = fixture("deezer-search-artist-live.json")) =>
+    internet([
+      [ARTIST_EMBED, fixture("spotify-embed-artist.html").replaceAll("Rick Astley", "Live")],
+      ["https://api.deezer.com/search/track?q=Live", songs],
+      ["https://api.deezer.com/search/artist?q=Live", artists],
+      ["https://api.tidal.com/v1/tracks?isrc=USRR29442180&", fixture("tidal-tracks-isrc-live.json")],
+      MUSICBRAINZ_NOBODY,
+    ]);
+  const band = net(own);
+  assert.deepEqual(await run(ARTIST, "tidal", band), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/3425" });
+  assert.ok(!band.asked.some((url) => new URL(url).host === "musicbrainz.org"));
+  // Another Live's song first is no sign: TIDAL's search, with TIDAL not asked.
+  const search = { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Live" };
+  const { data } = JSON.parse(own) as { data: unknown[] };
+  const night = { title: "Night", isrc: "QZ0000000001", artist: { id: 13556541, name: "Live" } };
+  const other = net(JSON.stringify({ data: [night, ...data] }));
+  assert.deepEqual(await run(ARTIST, "tidal", other), search);
+  assert.ok(!other.asked.some(toTidal));
+  // Nor is the band's song first when another of the name has as many fans.
+  const tie = JSON.stringify({ data: [{ id: 168, name: "Live", nb_fan: 87740 }, { id: 12948063, name: "Liv.E", nb_fan: 87740 }] });
+  const tied = net(own, tie);
+  assert.deepEqual(await run(ARTIST, "tidal", tied), search);
+  assert.ok(!tied.asked.some(toTidal));
+});
+
 test("the only artist of the name on Deezer is found on TIDAL", async () => {
   const all = JSON.parse(fixture("deezer-search-artist-low.json")) as { data: { id: number; name: string }[] };
   const net = low(JSON.stringify({ data: all.data.filter((artist) => artist.name !== "Low" || artist.id === 4377) }));
   assert.deepEqual(await run(ARTIST, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/19151" });
   assert.ok(net.asked.some((url) => url.startsWith("https://api.deezer.com/artist/4377/top?limit=1")));
+});
+
+/** Real rows of Deezer's song search for Low on 2026-12-06, those by the Deezer [artists], in that order. */
+function lowSongs(...artists: number[]): string {
+  const { data } = JSON.parse(fixture("deezer-search-track-low-namesake-first.json")) as { data: { artist: { id: number } }[] };
+  return JSON.stringify({ data: artists.flatMap((id) => data.filter((song) => song.artist.id === id)) });
+}
+
+/** Spotify's link to Low, with Deezer's searches answering [songs] and [artists], and MusicBrainz answering [musicBrainz], by default knowing no one for it. */
+function lowSearches(songs: string, artists: Answer, musicBrainz: [string, Answered][] = [MUSICBRAINZ_NOBODY]): Internet {
+  return internet([
+    ...musicBrainz,
+    [ARTIST_EMBED, fixture("spotify-embed-artist.html").replaceAll("Rick Astley", "Low")],
+    ["https://api.deezer.com/search/track?q=Low", songs],
+    ["https://api.deezer.com/search/artist?q=Low", artists],
+    ["https://api.tidal.com/v1/tracks?isrc=USI4R0401462&", fixture("tidal-tracks-isrc-low-christmas.json")],
+    ["https://api.tidal.com/v1/tracks?isrc=", fixture("tidal-tracks-isrc-low-namesake-song.json")],
+  ]);
+}
+
+const LOW_SEARCH = { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Low" };
+
+test("Deezer's two searches disagreeing on who the artist is leave it to the link", async () => {
+  // The band's "Just Like Christmas" first in the song search and another Low's song after it, but an artist search listing
+  // only that other Low, as one cut short could: neither search knows all the Lows, so neither decides.
+  const { data } = JSON.parse(fixture("deezer-search-artist-low.json")) as { data: { id: number }[] };
+  const net = lowSearches(lowSongs(4377, 413552201), JSON.stringify({ data: data.filter((artist) => artist.id === 413552201) }));
+  assert.deepEqual(await run(ARTIST, "tidal", net), LOW_SEARCH);
+  assert.ok(!net.asked.some(toTidal));
+  assert.ok(net.asked.some((url) => new URL(url).host === "musicbrainz.org"));
+});
+
+test("an artist search that can't back the song search lets the link say first", async () => {
+  // Made up: MusicBrainz linking the Spotify page to the band, with [isrcs] for their recordings.
+  const band = { id: "f3f5b2a4-0000-4000-8000-000000000001", name: "Low" };
+  const linked = (isrcs: string[]): [string, Answered][] => [
+    ["https://musicbrainz.org/ws/2/url?", JSON.stringify({ relations: [{ type: "free streaming", ended: false, "target-type": "artist", artist: band }] })],
+    ["https://musicbrainz.org/ws/2/recording?", JSON.stringify({ recordings: isrcs.map((isrc) => ({ "artist-credit": [{ name: "Low", artist: band }], isrcs: [isrc] })) })],
+  ];
+  const none: [string, [string, Answered][]][] = [
+    ["naming no one", linked([])],
+    ["knowing no one", [MUSICBRAINZ_NOBODY]],
+    ["busy", [["https://musicbrainz.org/ws/2/url?", { status: 503, text: "" }]]],
+  ];
+  // Only the other Low's song in the song search, and an artist search that finds no one or fails: the song alone would
+  // open that Low for a link to the band.
+  for (const [what, artists] of [["finding no one", JSON.stringify({ data: [] })], ["failing", { status: 503, text: "" }]] as const) {
+    const net = lowSearches(lowSongs(413552201), artists, linked(["USI4R0401462"]));
+    assert.deepEqual(await run(ARTIST, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/19151" }, what);
+    // MusicBrainz naming no one, or not answering: the song search says alone, as with no link.
+    for (const [why, musicBrainz] of none) {
+      const alone = lowSearches(lowSongs(413552201), artists, musicBrainz);
+      assert.deepEqual(await run(ARTIST, "tidal", alone), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/40977172" }, `${what}, ${why}`);
+      // The page is looked up once for the lookup, and a busy MusicBrainz asked three more times.
+      const asks = why === "busy" ? 4 : 1;
+      assert.equal(alone.asked.filter((url) => url.startsWith("https://musicbrainz.org/ws/2/url?")).length, asks, `${what}, ${why}`);
+    }
+  }
+});
+
+test("a Deezer artist search that fails leaves the song search to say", async () => {
+  const busy = { status: 503, text: "" };
+  // Only the band's song of the name: the band, as before the artist search was asked.
+  assert.deepEqual(await run(ARTIST, "tidal", lowSearches(lowSongs(4377), busy)), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/19151" });
+  // Two Lows' songs and no fans to tell them apart: no answer, so the link stays where it is.
+  const two = lowSearches(lowSongs(4377, 413552201), busy);
+  assert.deepEqual(await run(ARTIST, "tidal", two), { kind: "leave" });
+  assert.ok(!two.asked.some(toTidal));
+});
+
+test("Deezer's artist of the name with nothing on TIDAL still lets the link say", async () => {
+  // Love's real searches, with a made-up Love in the artist search: Deezer has no song of theirs, then one TIDAL credits to no Love.
+  const { data } = JSON.parse(fixture("deezer-search-artist-love.json")) as { data: unknown[] };
+  const withLove = JSON.stringify({ data: [...data, { id: 999, name: "Love", nb_fan: 3 }] });
+  for (const top of [[], [{ id: 5 }]]) {
+    const net = love({}, [
+      ["https://api.deezer.com/search/artist?q=Love", withLove],
+      ["https://api.deezer.com/artist/999/top?limit=1", JSON.stringify({ data: top })],
+      ["https://api.deezer.com/artist/999/albums?limit=1", JSON.stringify({ data: [] })],
+      ["https://api.deezer.com/track/5", JSON.stringify({ id: 5, isrc: "QZ0000000005" })],
+    ]);
+    assert.deepEqual(await run(LOVE, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/13735" }, `${top.length} songs`);
+  }
+});
+
+test("codes from the link open the artist only when TIDAL agrees on who they are", async () => {
+  // TIDAL's real answer for the band's "Signed D.C.", with a made-up second Love credited first on it.
+  const band = fixture("tidal-tracks-isrc-love-USEE10180966.json");
+  const answer = JSON.parse(band) as { items: { artists: unknown[] }[] };
+  const twoLoves = JSON.stringify({ ...answer, items: answer.items.map((item) => ({ ...item, artists: [{ id: 9999, name: "Love" }, ...item.artists] })) });
+  const search = { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Love" };
+  assert.deepEqual(await run(LOVE, "tidal", love({}, [["https://api.tidal.com/v1/tracks?isrc=USEE10180966&", twoLoves]])), search);
+  // Another of the artist's recordings credited to the band alone says which of the two it is.
+  const agreed = love({}, [
+    ["https://api.tidal.com/v1/tracks?isrc=USEE10180966&", twoLoves],
+    ["https://api.tidal.com/v1/tracks?isrc=USEE10180954&", band],
+  ]);
+  assert.deepEqual(await run(LOVE, "tidal", agreed), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/13735" });
+});
+
+test("only a page MusicBrainz keeps as the artist's own, and only recordings by them alone, name the artist", async () => {
+  const search = { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Love" };
+  const linked = JSON.parse(fixture("musicbrainz-url-spotify-love.json")) as { relations: { type: string; artist: { name: string } }[] };
+  const [relation] = linked.relations;
+  assert.ok(relation !== undefined);
+  const withRelation = (change: object): string => JSON.stringify({ ...linked, relations: [{ ...relation, ...change }] });
+  for (const [what, url] of [
+    ["a page of another kind", withRelation({ type: "fanpage" })],
+    ["a page no longer theirs", withRelation({ ended: true })],
+    ["an artist of another name", withRelation({ artist: { ...relation.artist, name: "Lovely" } })],
+    // As Deezer's and TIDAL's names are taken: every word.
+    ["an artist with a word more", withRelation({ artist: { ...relation.artist, name: "The Love" } })],
+  ]) {
+    const net = love({ url });
+    assert.deepEqual(await run(LOVE, "tidal", net), search, what);
+    assert.ok(!net.asked.some(toTidal), what);
+  }
+  // The kinds MusicBrainz keeps artists' own pages on Spotify, Apple Music, iTunes, YouTube and YouTube Music under, as on 2026-12-06.
+  for (const type of ["free streaming", "streaming", "purchase for download", "youtube", "youtube music"]) {
+    assert.deepEqual(await run(LOVE, "tidal", love({ url: withRelation({ type }) })), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/13735" }, type);
+  }
+  // Case and accents aside, as Deezer's and TIDAL's names are taken.
+  for (const name of ["LOVE", "Lóve"]) {
+    const named = withRelation({ artist: { ...relation.artist, name } });
+    assert.deepEqual(await run(LOVE, "tidal", love({ url: named })), { kind: "go", how: "exact", url: "https://tidal.com/browse/artist/13735" }, name);
+  }
+  // The band with Arthur Lee, then Arthur Lee alone: their codes aren't asked of TIDAL.
+  const { recordings } = JSON.parse(fixture("musicbrainz-recordings-isrc-love.json")) as { recordings: Record<string, unknown>[] };
+  const arthur = { name: "Arthur Lee", artist: { id: "8b33b5a6-d4ab-4a5f-8c2a-e0bd5e0e2fb3", name: "Arthur Lee" } };
+  const [both, alone, ...rest] = recordings;
+  assert.ok(both !== undefined && alone !== undefined);
+  const credited = [{ ...both, "artist-credit": [...(both["artist-credit"] as unknown[]), arthur] }, { ...alone, "artist-credit": [arthur] }, ...rest];
+  const net = love({ recordings: JSON.stringify({ recordings: credited }) });
+  assert.deepEqual(await run(LOVE, "tidal", net), search);
+  assert.deepEqual(net.asked.filter(toTidal).map((url) => new URL(url).searchParams.get("isrc")), ["USEE10180962", "USEE10609238", "USRH10802825"]);
+});
+
+test("MusicBrainz held past its share of the lookup's time opens TIDAL's search, and a lookup given up on takes no turn", async (t) => {
+  const pages = ["https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"];
+  const metadata: Metadata = { title: "Love", artist: "", type: "artist", artistPages: pages };
+  let held = 0;
+  const slow = love({
+    url: () => {
+      held++;
+      return new Promise<Answer>(() => {});
+    },
+  });
+  const apis = new Apis(slow.fetch, "US", undefined, new MusicBrainzTurn());
+  const { answer } = await clocked(t, async () => {
+    // One lookup whose MusicBrainz answer never comes, and another given less time, waiting behind it. A TIDAL artist's
+    // link has 12 fifths of a lookup's time, 1,440 ms of 600, and MusicBrainz 0.8 of that, 1,152 ms.
+    const both = await Promise.all([lookFor("tidal", metadata, apis, 600), lookFor("tidal", metadata, apis, 300)]);
+    const at = performance.now();
+    // And the next lookup has its turn.
+    const next = await lookFor("tidal", metadata, new Apis(love().fetch, "US", async () => {}));
+    return { both, at, next };
+  });
+  assert.deepEqual(answer.both, [{ kind: "missing" }, { kind: "missing" }]);
+  assert.ok(answer.at >= 1_152 && answer.at < 1_440, `${answer.at} ms`);
+  // The second's turn came after it was given up on, so it never asked.
+  assert.equal(held, 1);
+  assert.deepEqual(answer.next, { kind: "found", url: "https://tidal.com/browse/artist/13735" });
+});
+
+/** An answer held until [give] is called, with whether it was asked and how it was given up on. */
+function held(): { route: Answered; give: (answer: Answer) => void; asked: () => boolean; signal: () => AbortSignal | undefined } {
+  let give: (answer: Answer) => void = () => {};
+  const answer = new Promise<Answer>((resolve) => (give = resolve));
+  let asked = false;
+  let signal: AbortSignal | undefined;
+  return {
+    route: (_url, init) => {
+      asked = true;
+      signal = init?.signal;
+      return answer;
+    },
+    give: (given) => give(given),
+    asked: () => asked,
+    signal: () => signal,
+  };
+}
+
+/** Lets what's waiting on answers already given run, on a clock that goes on only as the test says. */
+async function settled(): Promise<void> {
+  for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => setImmediate(resolve));
+}
+
+/** Low's artist link, as the extension reads it. */
+const LOW: Metadata = { title: "Low", artist: "", type: "artist", artistPages: ["https://open.spotify.com/artist/0wz0jO9anccPzH04N7FLBH"] };
+
+/** Made up: MusicBrainz linking Low's Spotify page to the band, with the band's "Just Like Christmas" among their recordings. */
+const LOW_ON_MUSICBRAINZ: [string, Answered][] = (() => {
+  const band = { id: "f3f5b2a4-0000-4000-8000-000000000001", name: "Low" };
+  return [
+    ["https://musicbrainz.org/ws/2/url?", JSON.stringify({ relations: [{ type: "free streaming", ended: false, "target-type": "artist", artist: band }] })],
+    ["https://musicbrainz.org/ws/2/recording?", JSON.stringify({ recordings: [{ "artist-credit": [{ name: "Low", artist: band }], isrcs: ["USI4R0401462"] }] })],
+  ];
+})();
+
+test("a slow MusicBrainz leaves the song search's artist time to open, however long Deezer took", async (t) => {
+  const clocks = madeUpClocks(t);
+  // A 5 s lookup: Deezer answers at 2.5 s, with only the band's song and an artist search finding no one, TIDAL 0.3 s
+  // later, and MusicBrainz never.
+  const songs = held();
+  const artists = held();
+  const tidal = held();
+  const net = lowSearches(lowSongs(4377), "", [
+    ["https://musicbrainz.org/ws/2/url?", () => new Promise<Answer>(() => {})],
+    ["https://api.deezer.com/search/track?q=Low", songs.route],
+    ["https://api.deezer.com/search/artist?q=Low", artists.route],
+    ["https://api.tidal.com/v1/tracks?isrc=USI4R0401462&", tidal.route],
+  ]);
+  let found: unknown;
+  void lookFor("tidal", LOW, new Apis(net.fetch, "US", async () => {}, new MusicBrainzTurn()), 5_000).then((match) => (found = match));
+  await settled();
+  clocks.tick(2_500);
+  songs.give(lowSongs(4377));
+  artists.give(JSON.stringify({ data: [] }));
+  await settled();
+  assert.ok(tidal.asked());
+  clocks.tick(300);
+  tidal.give(fixture("tidal-tracks-isrc-low-christmas.json"));
+  // MusicBrainz's three fifths of the lookup's time count from its start, so the song's artist opens at 3 s.
+  while (found === undefined && clocks.now() < 5_000) {
+    await settled();
+    if (found === undefined) clocks.tick(100);
+  }
+  assert.deepEqual(found, { kind: "found", url: "https://tidal.com/browse/artist/19151" });
+  assert.equal(clocks.now(), 3_000);
+});
+
+test("the side not taken stops asking: TIDAL for the song once MusicBrainz says, and MusicBrainz or TIDAL for the link once the song says", async (t) => {
+  const clocks = madeUpClocks(t);
+  // The other Low's song and an artist search finding no one; MusicBrainz names the band at once, TIDAL never answers for the song.
+  const theirs = held();
+  const linkWins = lowSearches(lowSongs(413552201), JSON.stringify({ data: [] }), [
+    ...LOW_ON_MUSICBRAINZ,
+    ["https://api.tidal.com/v1/tracks?isrc=USI4R0401462&", fixture("tidal-tracks-isrc-low-christmas.json")],
+    ["https://api.tidal.com/v1/tracks?isrc=", theirs.route],
+  ]);
+  const band = { kind: "found", url: "https://tidal.com/browse/artist/19151" };
+  assert.deepEqual(await lookFor("tidal", LOW, new Apis(linkWins.fetch, "US", async () => {}, new MusicBrainzTurn()), 5_000), band);
+  assert.ok(theirs.asked());
+  assert.equal(theirs.signal()?.aborted, true);
+  // The band's song, and MusicBrainz's recordings never coming: past MusicBrainz's three fifths the song says, and the
+  // recordings aren't waited on.
+  const recordings = held();
+  const songWins = lowSearches(lowSongs(4377), JSON.stringify({ data: [] }), [
+    ["https://musicbrainz.org/ws/2/recording?", recordings.route],
+    ...LOW_ON_MUSICBRAINZ,
+  ]);
+  let found: unknown;
+  void lookFor("tidal", LOW, new Apis(songWins.fetch, "US", async () => {}, new MusicBrainzTurn()), 5_000).then((match) => (found = match));
+  while (found === undefined && clocks.now() < 5_000) {
+    await settled();
+    if (found === undefined) clocks.tick(100);
+  }
+  assert.deepEqual(found, band);
+  assert.ok(recordings.asked());
+  assert.equal(recordings.signal()?.aborted, true);
+  // The other Low's song, and MusicBrainz naming the band but TIDAL never answering for the band's song: past
+  // MusicBrainz's three fifths the song says, and the link's TIDAL request isn't waited on.
+  const bands = held();
+  const songWinsOverTidal = lowSearches(lowSongs(413552201), JSON.stringify({ data: [] }), [
+    ...LOW_ON_MUSICBRAINZ,
+    ["https://api.tidal.com/v1/tracks?isrc=USI4R0401462&", bands.route],
+    ["https://api.tidal.com/v1/tracks?isrc=", fixture("tidal-tracks-isrc-low-namesake-song.json")],
+  ]);
+  const start = clocks.now();
+  found = undefined;
+  void lookFor("tidal", LOW, new Apis(songWinsOverTidal.fetch, "US", async () => {}, new MusicBrainzTurn()), 5_000).then((match) => (found = match));
+  while (found === undefined && clocks.now() < start + 5_000) {
+    await settled();
+    if (found === undefined) clocks.tick(100);
+  }
+  assert.deepEqual(found, { kind: "found", url: "https://tidal.com/browse/artist/40977172" });
+  assert.ok(bands.asked());
+  assert.equal(bands.signal()?.aborted, true);
+});
+
+test("the link's three fifths are kept on a steady clock when the computer's clock is set back", async (t) => {
+  // The computer's clock set back 10 s as the lookup starts, with the band's song, an artist search finding no one,
+  // and MusicBrainz never answering: the song's artist still opens at 3 s, not a lookup failed at 5 s.
+  const stalled = lowSearches(lowSongs(4377), JSON.stringify({ data: [] }), [["https://musicbrainz.org/ws/2/url?", () => new Promise<Answer>(() => {})]]);
+  const back = await clocked(
+    t,
+    () => lookFor("tidal", LOW, new Apis(stalled.fetch, "US", async () => {}, new MusicBrainzTurn()), 5_000),
+    (clocks) => clocks.moveWall(-10_000),
+  );
+  assert.deepEqual(back, { answer: { kind: "found", url: "https://tidal.com/browse/artist/19151" }, ms: 3_000 });
+});
+
+test("the link's three fifths are kept on a steady clock when the computer's clock is set ahead", async (t) => {
+  // The computer's clock set on 10 s, with the other Low's song and MusicBrainz naming the band at 1 s: the link still says first.
+  const slowLink = lowSearches(lowSongs(413552201), JSON.stringify({ data: [] }), [
+    ...LOW_ON_MUSICBRAINZ.map(([url, answer]): [string, Answered] => [url, () => new Promise<Answer>((resolve) => setTimeout(() => resolve(answer as Answer), 1_000))]),
+  ]);
+  const ahead = await clocked(
+    t,
+    () => lookFor("tidal", LOW, new Apis(slowLink.fetch, "US", async () => {}, new MusicBrainzTurn()), 5_000),
+    (clocks) => clocks.moveWall(10_000),
+  );
+  assert.deepEqual(ahead.answer, { kind: "found", url: "https://tidal.com/browse/artist/19151" });
+});
+
+/**
+ * Love's codes asked of MusicBrainz on a clock that goes on only as the waits are waited out, with one turn for all its
+ * asks, and when, by that clock, each request went. Each ask's page lookup is answered with each of its [urls] in turn,
+ * then as on 2026-12-06, and the ask is given up on at [givenUpAt] ms.
+ */
+function paced(): { codes: (urls: Answer[], givenUpAt?: number) => Promise<string[]>; times: number[] } {
+  let clock = 0;
+  const times: number[] = [];
+  const turn = new MusicBrainzTurn(() => clock);
+  const codes = (urls: Answer[], givenUpAt = Infinity): Promise<string[]> => {
+    const given = new AbortController();
+    const timed = (answer: () => Answer): Answered => () => (times.push(clock), answer());
+    const net = love({
+      url: timed(() => urls.shift() ?? fixture("musicbrainz-url-spotify-love.json")),
+      recordings: timed(() => fixture("musicbrainz-recordings-isrc-love.json")),
+    });
+    const pause = async (ms: number): Promise<void> => {
+      if (clock + ms < givenUpAt) clock += ms;
+      else {
+        clock = givenUpAt;
+        given.abort();
+      }
+    };
+    return new Apis(net.fetch, "US", pause, turn).musicBrainzArtistIsrcs([LOVE], (name) => name === "Love", given.signal);
+  };
+  return { codes, times };
+}
+
+const busyFor = (retryAfter: string): Answer => ({ status: 503, text: fixture("musicbrainz-busy.json"), retryAfter });
+const busyFourTimes = (last = "1"): Answer[] => [busyFor("1"), busyFor("1"), busyFor("1"), busyFor(last)];
+
+const LOVE_LINKED: Metadata = { title: "Love", artist: "", type: "artist", artistPages: [LOVE] };
+
+test("a MusicBrainz busy until its fourth ask still opens the TIDAL artist within the time a link has", async (t) => {
+  let asks = 0;
+  const net = love({ url: () => (++asks <= 3 ? busyFor("1") : fixture("musicbrainz-url-spotify-love.json")) });
+  // The extension's own MusicBrainz at its own pace, on made-up clocks, as on the Samsung try, where it was busy for one link in three.
+  const { answer, ms } = await clocked(t, () => lookFor("tidal", LOVE_LINKED, new Apis(net.fetch, "US", undefined, new MusicBrainzTurn())));
+  assert.deepEqual(answer, { kind: "found", url: "https://tidal.com/browse/artist/13735" });
+  assert.equal(asks, 4);
+  // Asked at 0, 1.1, 3.3 and 7.7 s, the recordings at 8.8 s: past a plain lookup's 5 s, inside the 12 s an artist's link has.
+  assert.ok(ms >= 8_800 && ms < 12_000, `${ms} ms`);
+});
+
+/**
+ * The timers set from now on, by the time each was set for, until each runs or is cleared; [clearAll] clears those left,
+ * so a test that finds one doesn't hold the test run up for it.
+ */
+function trackTimers(t: TestContext): { pending: Map<ReturnType<typeof setTimeout>, number>; clearAll: () => void } {
+  const pending = new Map<ReturnType<typeof setTimeout>, number>();
+  const set = globalThis.setTimeout;
+  const clear = globalThis.clearTimeout;
+  t.mock.method(globalThis, "setTimeout", ((run: () => void, ms?: number) => {
+    const id = set(() => {
+      pending.delete(id);
+      run();
+    }, ms);
+    pending.set(id, ms ?? 0);
+    return id;
+  }) as typeof setTimeout);
+  t.mock.method(globalThis, "clearTimeout", ((id: ReturnType<typeof setTimeout>) => {
+    pending.delete(id);
+    clear(id);
+  }) as typeof clearTimeout);
+  return {
+    pending,
+    clearAll: () => {
+      for (const id of pending.keys()) clear(id);
+      pending.clear();
+    },
+  };
+}
+
+test("a TIDAL artist's lookup leaves no timer behind once it's over", async (t) => {
+  const { pending } = trackTimers(t);
+  const found = await lookFor("tidal", LOVE_LINKED, new Apis(love().fetch, "US", async () => {}, new MusicBrainzTurn()));
+  assert.deepEqual(found, { kind: "found", url: "https://tidal.com/browse/artist/13735" });
+  // None left to hold the browser's worker up, as MusicBrainz's 9.6 s would.
+  assert.deepEqual([...pending.values()], []);
+});
+
+test("a MusicBrainz ask given up on while it waits in line is dropped without a timer", async (t) => {
+  const { pending, clearAll } = trackTimers(t);
+  // MusicBrainz busy for an hour, with real timers: the first ask is told to come back then, and a second waits in line behind it.
+  const apis = new Apis(love({ url: busyFor("3600") }).fetch, "US", undefined, new MusicBrainzTurn());
+  const first = new AbortController();
+  const second = new AbortController();
+  const asking = apis.musicBrainzArtistIsrcs([LOVE], () => true, first.signal);
+  const waiting = apis.musicBrainzArtistIsrcs([LOVE], () => true, second.signal);
+  try {
+    for (let step = 0; ![...pending.values()].some((ms) => ms > 3_000_000); step++) {
+      assert.ok(step < 1_000, "the first ask waits out the hour");
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    // The second's time runs out while it waits in line, then the first's, during its hour.
+    second.abort();
+    await assert.rejects(waiting);
+    first.abort();
+    await assert.rejects(asking);
+    for (let step = 0; step < 20; step++) await new Promise((resolve) => setImmediate(resolve));
+    // The second's turn has come, and it's dropped: no timer for the hour it would have waited.
+    assert.deepEqual([...pending.values()], []);
+  } finally {
+    clearAll();
+  }
+});
+
+test("only a TIDAL artist with a link has longer than the lookup's time", async (t) => {
+  // Deezer never answers, so each lookup runs out of its own time. A link is kept with each, even where none goes, so only
+  // what's looked for and where says how long it has.
+  const net = love({}, [["https://api.deezer.com/", () => new Promise<Answer>(() => {})]]);
+  const song: Metadata = { title: "Alone Again Or", artist: "Love", type: "track", artistPages: [LOVE] };
+  const { answer } = await clocked(t, async () => {
+    const ends: [string, number][] = [];
+    for (const [what, target, metadata] of [
+      ["a TIDAL artist's link", "tidal", LOVE_LINKED],
+      ["a TIDAL artist's name", "tidal", { title: "Love", artist: "", type: "artist" }],
+      ["a Deezer artist's link", "deezer", LOVE_LINKED],
+      ["a TIDAL song", "tidal", song],
+    ] as const) {
+      const start = performance.now();
+      assert.deepEqual(await lookFor(target, metadata, new Apis(net.fetch, "US", undefined, new MusicBrainzTurn())), { kind: "failed" }, what);
+      ends.push([what, performance.now() - start]);
+    }
+    return ends;
+  });
+  assert.deepEqual(answer, [
+    ["a TIDAL artist's link", 12_000],
+    ["a TIDAL artist's name", 5_000],
+    ["a Deezer artist's link", 5_000],
+    ["a TIDAL song", 5_000],
+  ]);
+});
+
+test("a busy MusicBrainz is asked again after waits that grow, as in the app", async () => {
+  const { codes, times } = paced();
+  // Busy twice for Love's page, asking for a second each time, as it did one lookup in three.
+  assert.equal((await codes([busyFor("1"), busyFor("1")]))[0], "USEE10180966");
+  // Asked again after 1.1 s, then 2.2 s, longer than the second it asks for; then the recordings, at the usual gap.
+  assert.deepEqual(times, [0, 1_100, 3_300, 4_400]);
+});
+
+test("a MusicBrainz busy four times in a row is no answer, and the next ask still keeps the pace", async () => {
+  const { codes, times } = paced();
+  // The last time asking for 3 s.
+  await assert.rejects(codes(busyFourTimes("3")), /musicbrainz\.org answered 503/);
+  // Asked three more times, the last after 4.4 s, and then left alone for as long as it asks, as no wait is left to grow.
+  assert.deepEqual(times, [0, 1_100, 3_300, 7_700]);
+  assert.equal((await codes([]))[0], "USEE10180966");
+  assert.deepEqual(times.slice(4), [10_700, 11_800]);
+});
+
+test("a busy MusicBrainz asking for longer than the growing wait is left alone that long", async () => {
+  const { codes, times } = paced();
+  // Three seconds the first time, longer than the 1.1 s; a second the next, shorter than the 2.2 s.
+  assert.equal((await codes([busyFor("3"), busyFor("1")]))[0], "USEE10180966");
+  assert.deepEqual(times, [0, 3_000, 5_200, 6_300]);
+});
+
+test("a lookup given up on while it waits to ask a busy MusicBrainz again asks no more", async () => {
+  const { codes, times } = paced();
+  // Given up on 2 s in, during the 2.2 s wait after the second ask.
+  await assert.rejects(codes(busyFourTimes(), 2_000));
+  // Nothing left waiting asks later either.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(times, [0, 1_100]);
+});
+
+test("a busy MusicBrainz is left alone as long as it asks, or a while when it doesn't say", async () => {
+  const pages = ["https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"];
+  const metadata: Metadata = { title: "Love", artist: "", type: "artist", artistPages: pages };
+  const busy = (retryAfter?: string): Answer => ({ status: 503, text: fixture("musicbrainz-busy.json"), ...(retryAfter === undefined ? {} : { retryAfter }) });
+  musicBrainzWaits.length = 0;
+  const pause = async (ms: number): Promise<void> => void musicBrainzWaits.push(ms);
+  assert.deepEqual(await lookFor("tidal", metadata, new Apis(love({ url: busy("3") }).fetch, "US", pause)), { kind: "missing" });
+  assert.deepEqual(await lookFor("tidal", metadata, new Apis(love().fetch, "US", pause)), { kind: "found", url: "https://tidal.com/browse/artist/13735" });
+  assert.ok((musicBrainzWaits[1] ?? 0) > 2_900, `waited ${musicBrainzWaits.join(", ")} ms`);
+  musicBrainzWaits.length = 0;
+  assert.deepEqual(await lookFor("tidal", metadata, new Apis(love({ url: busy() }).fetch, "US", pause)), { kind: "missing" });
+  assert.deepEqual(await lookFor("tidal", metadata, new Apis(love().fetch, "US", pause)), { kind: "found", url: "https://tidal.com/browse/artist/13735" });
+  assert.ok((musicBrainzWaits[1] ?? 0) > 1_900, `waited ${musicBrainzWaits.join(", ")} ms`);
+});
+
+/**
+ * How long after a busy answer saying [retryAfter] MusicBrainz is asked again, on a clock that goes on only as the waits
+ * are waited out, with the time of day at Wed, 21 Oct 2030 07:28:00 GMT when it's asked first.
+ */
+async function askedAgainAfter(retryAfter: string): Promise<number> {
+  const metadata: Metadata = { title: "Love", artist: "", type: "artist", artistPages: ["https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"] };
+  const day = Date.parse("Wed, 21 Oct 2030 07:28:00 GMT");
+  let clock = 0;
+  const times: number[] = [];
+  const turn = new MusicBrainzTurn(() => clock);
+  const asked = (answer: Answer): Answered => () => (times.push(clock), answer);
+  const apis = (url: Answered): Apis => new Apis(love({ url }).fetch, "US", async (ms) => void (clock += ms), turn, () => day + clock);
+  const busy: Answer = { status: 503, text: fixture("musicbrainz-busy.json"), retryAfter };
+  assert.deepEqual(await lookFor("tidal", metadata, apis(asked(busy))), { kind: "missing" });
+  assert.deepEqual(await lookFor("tidal", metadata, apis(asked(fixture("musicbrainz-url-spotify-love.json")))), {
+    kind: "found",
+    url: "https://tidal.com/browse/artist/13735",
+  });
+  assert.equal(times[0], 0, retryAfter);
+  return times[1] ?? Number.NaN;
+}
+
+test("a busy MusicBrainz that names when to come back is left alone until then, up to a minute for a date or an hour for seconds, and one gone by is no wait", async () => {
+  for (const [retryAfter, wait] of [
+    ["Wed, 21 Oct 2030 07:28:03 GMT", 3_000],
+    ["Wed, 21 Oct 2030 07:27:00 GMT", 1_100],
+    // Half a minute after a computer clock two hours behind: a minute at most, as the date hangs on that clock.
+    ["Wed, 21 Oct 2030 09:28:30 GMT", 60_000],
+    // Seconds hang on no clock: an hour is waited out, and more is held to an hour, however many digits it takes.
+    ["3600", 3_600_000],
+    ["7200", 3_600_000],
+    ["9223372036854775807", 3_600_000],
+    ["9223372036854775808", 3_600_000],
+    ["999999999999999999999999", 3_600_000],
+  ] as const) {
+    assert.equal(await askedAgainAfter(retryAfter), wait, retryAfter);
+  }
+});
+
+test("a Retry-After that's neither seconds nor a date is read as not said", async () => {
+  // Only digits are seconds, and only an HTTP date, with its names of day and month, is a date: anything else gets the
+  // 2 s for none named, as in the app, not a date Date.parse makes of it, long gone by.
+  // "1/2" and "1:00" hold the characters just before "0" and just after "9".
+  for (const retryAfter of ["-1", "1.5", "", "+5", "2030-10-21", "1/2", "1:00"]) {
+    assert.equal(await askedAgainAfter(retryAfter), 2_000, retryAfter);
+  }
+  assert.equal(await askedAgainAfter("Wed, 21 Oct 2030 07:28:03 GMT"), 3_000);
+});
+
+test("a date to come back at is read only in HTTP's three forms, strictly, as in the app", async () => {
+  // At Wed, 21 Oct 2030 07:28:00 GMT: 3 s ahead is waited out, one gone by is only the usual gap, and anything that isn't
+  // one of HTTP's dates gets the 2 s for none named.
+  const waits = [
+    // HTTP's three forms: IMF-fixdate, RFC 850 and asctime, whose day of the month can be one digit after a space.
+    ["Mon, 21 Oct 2030 07:28:03 GMT", 3_000],
+    ["Monday, 21-Oct-30 07:28:03 GMT", 3_000],
+    ["Mon Oct 21 07:28:03 2030", 3_000],
+    ["Mon Oct  1 07:28:03 2030", 1_100],
+    // RFC 850's two-digit year more than 50 years ahead is the century before: 2080 is ahead, 2081 is 1981.
+    ["Monday, 21-Oct-80 07:28:03 GMT", 60_000],
+    ["Monday, 21-Oct-81 07:28:03 GMT", 1_100],
+    // No weekday, no time, another time zone, lowercase, more after it, a two-digit year where four go, or a day,
+    // hour or second that isn't one.
+    ["21 Oct 2030 07:28:03 GMT", 2_000],
+    ["Jan 1 2030", 2_000],
+    ["Mon, 21 Oct 2030 07:28:03 PST", 2_000],
+    ["Mon, 21 Oct 2030 07:28:03 +0100", 2_000],
+    ["mon, 21 oct 2030 07:28:03 gmt", 2_000],
+    ["Mon, 21 Oct 2030 07:28:03 GMT and on", 2_000],
+    ["Mon, 21 Oct 30 07:28:03 GMT", 2_000],
+    ["Mon, 32 Oct 2030 07:28:03 GMT", 2_000],
+    ["Fri, 29 Feb 2030 07:28:03 GMT", 2_000],
+    ["Mon, 21 Oct 2030 24:00:00 GMT", 2_000],
+    ["Mon, 21 Oct 2030 07:60:00 GMT", 2_000],
+    ["Mon, 21 Oct 2030 07:28:60 GMT", 2_000],
+  ] as const;
+  const got: [string, number][] = [];
+  for (const [retryAfter] of waits) got.push([retryAfter, await askedAgainAfter(retryAfter)]);
+  assert.deepEqual(got, waits);
+});
+
+test("two lookups at once keep to MusicBrainz's one request a second, by a clock that only goes on", async () => {
+  const pages = ["https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"];
+  const metadata: Metadata = { title: "Love", artist: "", type: "artist", artistPages: pages };
+  // A clock that goes on only as the waits are waited out, as a monotonic one goes on whatever the computer's clock says.
+  let clock = 0;
+  const times: number[] = [];
+  const net = love({
+    url: () => {
+      times.push(clock);
+      return fixture("musicbrainz-url-spotify-love.json");
+    },
+    recordings: () => {
+      times.push(clock);
+      return fixture("musicbrainz-recordings-isrc-love.json");
+    },
+  });
+  const apis = new Apis(net.fetch, "US", async (ms) => void (clock += ms), new MusicBrainzTurn(() => clock));
+  const band = { kind: "found", url: "https://tidal.com/browse/artist/13735" };
+  assert.deepEqual(await Promise.all([lookFor("tidal", metadata, apis), lookFor("tidal", metadata, apis)]), [band, band]);
+  assert.deepEqual(times, [0, 1_100, 2_200, 3_300]);
+});
+
+test("an artist link to a service other than TIDAL asks MusicBrainz nothing", async () => {
+  const net = internet([
+    [ARTIST_EMBED, fixture("spotify-embed-artist.html")],
+    ["https://api.deezer.com/search/artist", fixture("deezer-search-artist-rick-astley.json")],
+  ]);
+  const decision = await run(ARTIST, "deezer", net);
+  assert.equal(decision.kind, "go");
+  assert.ok(!net.asked.some((url) => new URL(url).host === "musicbrainz.org"));
 });
 
 test("Spotify is found through ListenBrainz and the song's own page", async () => {

@@ -8,9 +8,21 @@ export function fixture(name: string): string {
   return readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
 }
 
-export type Answer = string | { status?: number; url?: string; text?: string } | "unreachable";
+export type Answer = string | { status?: number; url?: string; text?: string; retryAfter?: string } | "unreachable";
 
-type Route = [match: string | RegExp, answer: Answer | ((url: string, init: Init | undefined) => Answer)];
+/** An answer, or what gives one for a request: at once, or later, as a slow service does. */
+export type Answered = Answer | ((url: string, init: Init | undefined) => Answer | Promise<Answer>);
+
+type Route = [match: string | RegExp, answer: Answered];
+
+/** A request given up on, as the browser's fetch is once its signal says so. */
+function givenUp(signal: AbortSignal): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    const stop = (): void => reject(new Unreachable("given up"));
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
+  });
+}
 
 export interface Internet {
   fetch: Fetcher;
@@ -24,11 +36,13 @@ export function internet(routes: Route[]): Internet {
     asked.push(url);
     const route = routes.find(([match]) => (typeof match === "string" ? url.startsWith(match) : match.test(url)));
     if (route === undefined) throw new Error(`Unplanned request: ${url}`);
-    const answer = typeof route[1] === "function" ? route[1](url, init) : route[1];
+    const answering = Promise.resolve(typeof route[1] === "function" ? route[1](url, init) : route[1]);
+    const answer = await (init?.signal === undefined ? answering : Promise.race([answering, givenUp(init.signal)]));
     if (answer === "unreachable") throw new Unreachable("offline");
     const given = typeof answer === "string" ? { text: answer } : answer;
     const status = given.status ?? 200;
     const reply: Reply = { status, ok: status >= 200 && status < 300, url: given.url ?? url, text: given.text ?? "" };
+    if (given.retryAfter !== undefined) reply.retryAfter = given.retryAfter;
     return reply;
   };
   return { fetch, asked };

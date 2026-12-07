@@ -9,10 +9,16 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
+import kotlin.time.ComparableTimeMark
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /** The year a song first came out and the album it first came out on, when MusicBrainz is sure of them. */
 internal data class ReleaseFacts(val year: Int, val album: String?)
@@ -32,7 +38,13 @@ internal class MusicBrainz(
     private val turn: Turn,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     /** How long to leave between two requests, which MusicBrainz limits to one a second; tests pass 0. */
-    private val gapMs: Long = ASK_GAP_MS
+    private val gapMs: Long = ASK_GAP_MS,
+    /** How long to leave MusicBrainz alone after it says it's busy without saying for how long; tests pass 0. */
+    private val busyWaitMs: Long = BUSY_WAIT_MS,
+    /** The time of day in milliseconds, which a busy MusicBrainz may name as when to come back. */
+    private val wallClock: () -> Long = System::currentTimeMillis,
+    /** How long, at least, before each time a busy MusicBrainz is asked again, and so how many times it is; tests pass 0s. */
+    private val againAfterMs: List<Long> = AGAIN_AFTER_MS
 ) {
     /** The same artist-name lookup for single songs and queues. */
     val matcherArtistAliases: suspend (String) -> Set<String>? = ::artistAliases
@@ -105,6 +117,48 @@ internal class MusicBrainz(
         val links = get("$API/artist/${artist.getString("id")}".toHttpUrl().newBuilder().addQueryParameter("inc", "url-rels").build())
         return links.optJSONArray("relations").objects()
             .firstNotNullOfOrNull { SPOTIFY_ARTIST.matchEntire(it.optJSONObject("url")?.optString("resource").orEmpty())?.groupValues?.get(1) }
+    }
+
+    /**
+     * ISRCs of the recordings MusicBrainz credits to the one artist it keeps the artist page [link] as the own page of,
+     * when [named] takes that artist's name; empty when it keeps that page as no one's, or as more than one's, or the
+     * artist is named otherwise, or [link] is no page it keeps; null when it couldn't be asked. What it found is kept in
+     * [cache] like the facts. Finding none isn't: the matcher keeps its own miss for a while, and MusicBrainz's editors
+     * may link the page after that.
+     */
+    suspend fun linkedArtistIsrcs(link: MusicLink, named: (String) -> Boolean): List<String>? {
+        val pages = artistPages(link).ifEmpty { return emptyList() }
+        val key = "linked-artist|${pages.first()}"
+        val artist = cache.get(key)?.let(::JSONObject) ?: try {
+            findLinkedArtist(pages)?.also { cache.keep(key, it.toString()) }
+        } catch (_: IOException) {
+            return null
+        } catch (_: JSONException) {
+            return null
+        }
+        return artist?.takeIf { named(it.optString("name")) }?.optJSONArray("isrcs").strings()
+    }
+
+    /** The artist whose own page MusicBrainz keeps any of [pages] as, their name and their recordings' ISRCs; null for none. */
+    private suspend fun findLinkedArtist(pages: List<String>): JSONObject? {
+        val lookup = "$API/url".toHttpUrl().newBuilder().apply { pages.forEach { addQueryParameter("resource", it) } }
+            .addQueryParameter("inc", "artist-rels").build()
+        // Asked for one page, MusicBrainz answers that one, or 404; asked for more, a list of those it has.
+        val answer = get(lookup, notFound = JSONObject())
+        val urls = answer.optJSONArray("urls")?.objects() ?: listOf(answer)
+        // Only a page MusicBrainz keeps as the artist's own, as their Spotify page or YouTube channel, and still theirs.
+        val artist = urls.flatMap { it.optJSONArray("relations").objects() }
+            .filter { it.optString("type") in ARTIST_PAGE_TYPES && !it.optBoolean("ended") }
+            .mapNotNull { it.optJSONObject("artist")?.takeIf { artist -> artist.nonBlankString("id") != null } }
+            .distinctBy { it.optString("id") }.singleOrNull() ?: return null
+        val id = artist.optString("id")
+        val search = "$API/recording".toHttpUrl().newBuilder().addQueryParameter("query", "arid:$id AND isrc:*")
+            .addQueryParameter("limit", ISRC_RECORDINGS.toString()).build()
+        // Only those credited to the artist alone: a song with another is often under the other's name on TIDAL.
+        val isrcs = get(search).optJSONArray("recordings").objects()
+            .filter { recording -> recording.optJSONArray("artist-credit").objects().map { it.optJSONObject("artist")?.optString("id") } == listOf(id) }
+            .flatMap { it.optJSONArray("isrcs").strings() }.map(String::trim).filter(String::isNotEmpty).distinct()
+        return if (isrcs.isEmpty()) null else JSONObject().put("name", artist.optString("name")).put("isrcs", JSONArray(isrcs))
     }
 
     private fun read(kept: String): ReleaseFacts? =
@@ -182,29 +236,99 @@ internal class MusicBrainz(
 
     private fun yearOf(date: String): Int? = date.take(YEAR_DIGITS).takeIf { it.length == YEAR_DIGITS }?.toIntOrNull()
 
-    private suspend fun get(url: HttpUrl): JSONObject = turn.asking.withLock {
-        delay(maxOf(0, turn.askedAt + gapMs - System.currentTimeMillis()))
+    /**
+     * What MusicBrainz answers at [url], or [notFound], when given, for a 404. A busy MusicBrainz is asked again after each
+     * of [againAfterMs], or longer when it asks for longer: it turns an address away for a few seconds at a time, and
+     * asking again at once, or after only the second it asks for, was turned away again for one link in three. The turn
+     * is held all along, so the app's other lookups wait their turn behind it.
+     */
+    private suspend fun get(url: HttpUrl, notFound: JSONObject? = null): JSONObject = turn.asking.withLock {
         // MusicBrainz turns away a request that doesn't say who it is.
         val request = Request.Builder().url(url).header("User-Agent", "Crosstune/$versionName (https://github.com/astrovm/crosstune)").header("Accept", "application/json").get().build()
+        for (again in againAfterMs) ask(request, notFound, again.milliseconds)?.let { return@withLock it }
+        // The last time, only as long as MusicBrainz asks.
+        ask(request, notFound, Duration.ZERO) ?: throw IOException("MusicBrainz is busy")
+    }
+
+    /** What MusicBrainz answers to [request], as [get] says, or null when it's busy, and then it's left alone at least [again]. */
+    private suspend fun ask(request: Request, notFound: JSONObject?, again: Duration): JSONObject? {
+        turn.next?.let { delay(-it.elapsedNow()) }
         try {
-            client.newCall(request).answer(ioDispatcher) { response ->
-                if (!response.isSuccessful) throw IOException("MusicBrainz returned ${response.code}")
-                JSONObject(response.body.stringAtMost())
+            return client.newCall(request).answer(ioDispatcher) { response ->
+                when {
+                    notFound != null && response.code == HTTP_NOT_FOUND -> notFound
+                    response.code == HTTP_BUSY -> {
+                        turn.waitFor(maxOf(busyFor(response), again))
+                        null
+                    }
+                    !response.isSuccessful -> throw IOException("MusicBrainz returned ${response.code}")
+                    else -> JSONObject(response.body.stringAtMost())
+                }
             }
         } finally {
-            turn.askedAt = System.currentTimeMillis()
+            turn.waitFor(gapMs.milliseconds)
         }
     }
 
-    /** Whose turn it is to ask, and when it last was, for one app: its own lookups, and its queue's, which looks songs up on its own. */
-    class Turn {
+    /**
+     * How long a busy MusicBrainz asks to be left alone in its [response]'s Retry-After, or [busyWaitMs] when it doesn't say.
+     * Retry-After is seconds, only digits, or a date: one gone by is no wait. Seconds are taken as said, up to an hour,
+     * however many digits; a date is held to a minute, as a phone clock that's behind would turn a date half a minute off
+     * into hours with no MusicBrainz. A date is one of HTTP's three forms only, see httpDateMillis, as in the extension.
+     */
+    private fun busyFor(response: Response): Duration {
+        val said = response.header("Retry-After")?.trim()
+        val asked = said?.takeIf { it.isNotEmpty() && it.all { digit -> digit in '0'..'9' } }
+            ?.let { minOf(it.toLongOrNull()?.seconds ?: Duration.INFINITE, MAX_SECONDS_WAIT_MS.milliseconds) }
+            ?: said?.let { value ->
+                val now = wallClock()
+                httpDateMillis(value, now)?.let { minOf(maxOf(0L, it - now), MAX_DATE_WAIT_MS).milliseconds }
+            }
+        return asked ?: busyWaitMs.milliseconds
+    }
+
+    /**
+     * Whose turn it is to ask, and when the next may, for one app: its own lookups, and its queue's, which looks songs up
+     * on its own. This keeps one app to MusicBrainz's one request a second; MusicBrainz counts by address, so the browser
+     * extension, or another phone, on the same network, asks on top of it, and when MusicBrainz says it's busy, this app
+     * waits as long as it asks. Timed by [clock], a monotonic one, so setting the phone's clock back holds nothing up.
+     */
+    class Turn(private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic) {
         internal val asking = Mutex()
-        internal var askedAt = 0L
+
+        /** When the next request may go; none before the first. */
+        internal var next: ComparableTimeMark? = null
+
+        /** Leaves MusicBrainz alone for [wait] from now, or longer when it's already left alone for longer. */
+        internal fun waitFor(wait: Duration) {
+            val until = clock.markNow() + wait
+            next = next?.let { maxOf(it, until) } ?: until
+        }
     }
 
     companion object {
         /** How long to leave between two requests, as MusicBrainz takes one a second. */
         const val ASK_GAP_MS = 1100L
+
+        /** How long to leave MusicBrainz alone when it's busy and doesn't say for how long: it turns an address away until it slows down. */
+        const val BUSY_WAIT_MS = 2000L
+
+        /**
+         * How long, at least, before each time a busy MusicBrainz is asked again: asked for an artist's page, it was busy for one
+         * lookup in three, still three times in a row when asked again after the one second it asks for, and never with
+         * these, the slowest in 8.3 s.
+         */
+        val AGAIN_AFTER_MS = listOf(1100L, 2200L, 4400L)
+
+        /** The longest a busy MusicBrainz is left alone for a date it names, as the date is taken against the phone's clock. */
+        const val MAX_DATE_WAIT_MS = 60_000L
+
+        /**
+         * The longest a busy MusicBrainz is left alone for a number of seconds it names. Seconds don't hang on the phone's
+         * clock, so they're taken as said, up to an hour: a day or more is no wait a server means for one client, and an
+         * hour is already longer than anyone waits on a link.
+         */
+        const val MAX_SECONDS_WAIT_MS = 3_600_000L
 
         private const val API = "https://musicbrainz.org/ws/2"
         private val SPOTIFY_ARTIST = phoneRegex("""https://open\.spotify\.com/artist/([A-Za-z0-9]{22})""")
@@ -212,5 +336,34 @@ internal class MusicBrainz(
 
         /** A song's recordings from its first year whose albums are looked at, to stay inside MusicBrainz's one request a second. */
         private const val RECORDINGS_TRIED = 3
+
+        /**
+         * How many of an artist's recordings with an ISRC are asked for; TIDAL is asked by the first few codes of those
+         * credited to them alone.
+         */
+        private const val ISRC_RECORDINGS = 10
+
+        private const val HTTP_NOT_FOUND = 404
+        private const val HTTP_BUSY = 503
+
+        /**
+         * The kinds of link MusicBrainz keeps an artist's own page on Spotify, Apple Music, iTunes, YouTube and YouTube Music
+         * under, as on 2026-12-06; other kinds, such as a fan's page, are someone else's.
+         */
+        private val ARTIST_PAGE_TYPES = setOf("free streaming", "streaming", "purchase for download", "youtube", "youtube music")
+
+        /**
+         * The addresses MusicBrainz may keep for the artist page [link] is: Spotify's, YouTube Music's under both of
+         * YouTube's hosts, and Apple Music's under the link's storefront, the US's or the UK's, as editors add them from
+         * theirs, and in its older form. None for another service's.
+         */
+        fun artistPages(link: MusicLink): List<String> = when (link.service) {
+            MusicService.SPOTIFY -> listOf("https://open.spotify.com/artist/${link.id}")
+            MusicService.YOUTUBE_MUSIC -> listOf("https://music.youtube.com/channel/${link.id}", "https://www.youtube.com/channel/${link.id}")
+            MusicService.APPLE_MUSIC -> listOfNotNull(link.region, "us", "gb").distinct().flatMap { store ->
+                listOf("https://music.apple.com/$store/artist/${link.id}", "https://itunes.apple.com/$store/artist/id${link.id}")
+            }
+            else -> emptyList()
+        }
     }
 }

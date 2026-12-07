@@ -2115,6 +2115,32 @@ class MainActivityTest {
     }
 
     @Test
+    fun aSpotifyArtistDeezerDoesntListOpensOnTidalByTheCodesMusicBrainzGives() {
+        // Love, Arthur Lee's band: Deezer has no Love, MusicBrainz knows the band's Spotify page, and TIDAL credits one of its songs to them.
+        prefs().edit().putString("default_target", "TIDAL").putBoolean("play_right_away", true).commit()
+        fake.handler = { request ->
+            val body = when {
+                request.url.host == "open.spotify.com" -> FakeSpotify.trackPage("Love", "Artist · 1.1M monthly listeners.")
+                request.url.encodedPath == "/search/track" -> tidalFixture("deezer-search-track-love")
+                request.url.encodedPath == "/search/artist" -> tidalFixture("deezer-search-artist-love")
+                request.url.encodedPath == "/ws/2/url" -> tidalFixture("musicbrainz-url-spotify-love")
+                request.url.encodedPath == "/ws/2/recording" -> tidalFixture("musicbrainz-recordings-isrc-love")
+                request.url.queryParameter("isrc") == "USEE10180966" -> tidalFixture("tidal-tracks-isrc-love-USEE10180966")
+                else -> """{"items":[]}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        val model = ViewModelProvider(launch())[MainViewModel::class.java]
+        resolveTyped("https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk")
+        waitForDestinationReady()
+        assertEquals("https://tidal.com/browse/artist/13735", model.destinationUrl())
+        // And that's what opens.
+        click(string(MusicService.TIDAL.openLabelRes))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://tidal.com/browse/artist/13735", checkNotNull(nextStartedActivity()).dataString)
+    }
+
+    @Test
     fun aRecentDeezerArtistOpensItsOwnArtistOnTidal() {
         prefs().edit().putString("default_target", "TIDAL").putBoolean("play_right_away", true).commit()
         val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/artist/4377"))
@@ -2241,7 +2267,7 @@ class MainActivityTest {
     fun aRecentTidalAlbumSavedAt21IsLookedUpAgain() {
         val expected = "https://tidal.com/browse/album/8"
         assertRecentAlbumOpens(storedAt = 21, opened = expected, searches = 1)
-        assertEquals(22, recentRecordsVersion())
+        assertEquals(23, recentRecordsVersion())
         assertEquals(expected, openRecentRecord())
         assertEquals(1, recordSearches())
     }
@@ -2517,7 +2543,7 @@ class MainActivityTest {
         composeRule.runOnIdle { online.openRecent(source) }
         waitUntil { shadowOf(app).peekNextStartedActivity() != null }
         assertEquals("https://music.youtube.com/watch?v=studio00000", nextStartedActivity()?.dataString)
-        assertEquals(22, org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0)
+        assertEquals(23, org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0)
             .getJSONObject("destinations").getJSONObject("YOUTUBE_MUSIC").getInt("matcher"))
     }
 
