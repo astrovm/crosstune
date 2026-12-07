@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.LineBreak
@@ -60,7 +61,13 @@ class RubyLineTest {
         return (line - 2 * measurer.measure("あ", style).size.width).toFloat()
     }
 
-    private fun drawn(parts: List<Ruby>, width: Int) = drawnReadings(parts, laidOut(parts, width), over, measurer, floor)
+    /** The readings drawn over [parts] as laid out in [width], or over [words]: on a time limit, so a loop that never ends fails. */
+    private fun drawn(parts: List<Ruby>, width: Int) = drawn(parts, laidOut(parts, width))
+
+    private fun drawn(parts: List<Ruby>, words: TextLayoutResult) = soon { drawnReadings(parts, words, over, measurer, floor) }
+
+    /** The readings drawn on a row [width] wide at [places], on a time limit. */
+    private fun row(width: Float, vararg places: ReadingPlace) = soon { measurer.rowOfReadings(places.toList(), over, floor, width) }
 
     @Test
     fun aPieceIsSpacedOutOnlyWhenItsReadingIsWider() {
@@ -108,7 +115,7 @@ class RubyLineTest {
         val parts = listOf(Ruby("東京", "とうきょう"), Ruby("都庁", "とちょう"))
         val words = laidOut(parts, 400)
         val places = readingPlaces(parts, words, over, measurer)
-        val drawn = drawnReadings(parts, words, over, measurer, floor)
+        val drawn = drawn(parts, words)
         assertTrue("${drawn[0].left} to ${drawn[0].right}, then ${drawn[1].left}", drawn[0].right <= drawn[1].left)
         assertTrue(drawn.first().left >= 0f && drawn.last().right <= words.size.width)
         // Each still over the middle of its own piece; 都庁's at its size, only the one with less room made smaller.
@@ -122,7 +129,7 @@ class RubyLineTest {
         // Six a row: each piece starts a row, under the other's reading, and each reading stays centred over its own.
         val parts = listOf(Ruby("夜", "よる"), Ruby("あいうえお"), Ruby("空", "そら"))
         val words = laidOut(parts, 120)
-        val drawn = drawnReadings(parts, words, over, measurer, floor)
+        val drawn = drawn(parts, words)
         assertEquals(listOf(0, 1), drawn.map { it.row })
         readingPlaces(parts, words, over, measurer).zip(drawn).forEach { (place, it) -> assertEquals(place.center - it.label.size.width / 2f, it.left, 0.001f) }
     }
@@ -138,7 +145,7 @@ class RubyLineTest {
         assertEquals(listOf(0, 0, 1), places.map { it.row })
         // No row's reading starts on a small kana.
         assertTrue(places.none { it.reading.first() in "ゃゅょっ" })
-        val drawn = drawnReadings(parts, words, over, measurer, floor)
+        val drawn = drawn(parts, words)
         // よる keeps its size; each is over the middle of its own letters, and the one over 東京都 isn't over に.
         assertEquals(over.fontSize, drawn[0].label.layoutInput.style.fontSize)
         places.zip(drawn).forEach { (place, it) -> assertTrue("${it.left} to ${it.right}, over ${place.center}", it.left <= place.center && it.right >= place.center) }
@@ -164,8 +171,10 @@ class RubyLineTest {
         val parts = listOf(Ruby("承", "うけたまわ"))
         val words = laidOut(parts, 30)
         assertTrue("the reading is ${readingWidth("うけたまわ")} px wide, the line ${words.size.width}", readingWidth("うけたまわ") > words.size.width)
-        val drawn = drawnReadings(parts, words, over, measurer, floor).single()
+        val drawn = drawn(parts, words).single()
         assertTrue("drawn from ${drawn.left} to ${drawn.right} px, in a line ${words.size.width} px wide", drawn.left >= 0f && drawn.right <= words.size.width)
+        // Made only as small as it takes: about as wide as the line.
+        assertTrue("${drawn.label.size.width} px wide, in ${words.size.width}", drawn.label.size.width >= words.size.width - 4)
         val size = drawn.label.layoutInput.style.fontSize
         assertTrue("$size, between $floor and ${over.fontSize}", size < over.fontSize && size >= floor)
         // Its line height with it, so it sits at the bottom of the band, by its letters.
@@ -184,13 +193,14 @@ class RubyLineTest {
         val atFloor = measurer.measure("うけたまわ", over.copy(fontSize = floor)).size.width
         // Room for it a little over its size at the floor: a step from the size it's set at would make it smaller than that.
         val words = laidOut(parts, atFloor + 1)
-        val drawn = drawnReadings(parts, words, over, measurer, floor).single()
+        val drawn = drawn(parts, words).single()
         assertTrue("${drawn.label.layoutInput.style.fontSize}, the floor $floor", drawn.label.layoutInput.style.fontSize >= floor)
         assertTrue(drawn.right <= words.size.width)
         // With less room than it takes at the floor, it's made smaller still, to stay in it.
         val narrower = laidOut(parts, atFloor - 4)
-        val small = drawnReadings(parts, narrower, over, measurer, floor).single()
+        val small = drawn(parts, narrower).single()
         assertTrue(small.label.layoutInput.style.fontSize < floor)
+        assertTrue("${small.label.size.width} px wide, in ${narrower.size.width}", small.label.size.width >= narrower.size.width - 4)
         assertTrue("${small.left} to ${small.right} in ${narrower.size.width}", small.left >= 0f && small.right <= narrower.size.width)
     }
 
@@ -306,5 +316,85 @@ class RubyLineTest {
         // At the size asked, and as big beside it as asked.
         assertTrue(measurer.readingsFit(listOf(reading), style, READING_SCALE, wide - 1)(style.fontSize * 0.5f))
         assertFalse(measurer.readingsFit(listOf(reading), style, MAX_READING_SCALE, wide)(style.fontSize))
+    }
+
+    @Test
+    fun aPieceOfTwoLettersHasAPlaceAsWideAsItsSpaced() {
+        // 心太 read ところてん at the biggest readings, between two に: its spacing spread over both letters, its place is its reading's width.
+        val parts = listOf(Ruby("に"), Ruby("心太", "ところてん"), Ruby("に"))
+        val words = measurer.measure(spaced(parts, MAX_READING_SCALE), style, constraints = Constraints(maxWidth = 400))
+        val place = readingPlaces(parts, words, readingStyle(style, MAX_READING_SCALE), measurer).single()
+        assertEquals(words.getBoundingBox(1).left, place.left)
+        assertEquals(readingWidth("ところてん", MAX_READING_SCALE), place.right - place.left, 1.5f)
+    }
+
+    @Test
+    fun aSpacedPieceEndingARowKeepsItsWholeReading() {
+        // 承 read うけたまわ, last on its row, with more on the next: Android 15 on leaves its spacing after it off at the row's end, so
+        // the row ends before its reading would, and still the whole reading goes over it.
+        val parts = listOf(Ruby("あいう"), Ruby("承", "うけたまわ"), Ruby("えお"))
+        val words = laidOut(parts, (60..400).first { laidOut(parts, it).getLineEnd(0) == 4 })
+        assertEquals(listOf("うけたまわ" to 0), readingPlaces(parts, words, over, measurer).map { it.reading to it.row })
+    }
+
+    private fun place(reading: String, left: Float, right: Float) = ReadingPlace(reading, left, right, 0f)
+
+    @Test
+    fun aReadingWiderThanItsPieceStaysInItsRoomPastTheOneBefore() {
+        // 都庁 drawn narrower than とちょう, right after 東京: centred, とちょう would run back over とうきょう, so it starts where 東京 ends.
+        val drawn = row(200f, place("とうきょう", 0f, 45f), place("とちょう", 45f, 55f))
+        assertTrue("${drawn[0].right}, then ${drawn[1].left}", drawn[1].left >= drawn[0].right)
+        assertEquals(45f, drawn[1].left)
+        drawn.forEach { assertEquals(over.fontSize, it.label.layoutInput.style.fontSize) }
+    }
+
+    @Test
+    fun aReadingInARoomAfterAnotherIsMadeNoSmallerThanTheFloorWhereItFitsAtThat() {
+        // うけたまわ after とうきょう, with a little more room than it takes at the floor, or just that: as at a row's start, no smaller.
+        val atFloor = measurer.measure("うけたまわ", over.copy(fontSize = floor)).size.width
+        for (room in listOf(atFloor + 1, atFloor)) {
+            val drawn = row(45f + room, place("とうきょう", 0f, 45f), place("うけたまわ", 45f, 47f)).last()
+            assertTrue("in $room px: ${drawn.label.layoutInput.style.fontSize}, the floor $floor", drawn.label.layoutInput.style.fontSize >= floor)
+            assertTrue(drawn.left >= 45f && drawn.right <= 45f + room)
+        }
+    }
+
+    @Test
+    fun aReadingInARoomNarrowerThanItAtTheFloorIsMadeSmallerToStayInIt() {
+        // とうきょう and うけたまわ side by side, each with less room than it takes at the floor: each made smaller still, in its own room.
+        val atFloor = measurer.measure("うけたまわ", over.copy(fontSize = floor)).size.width
+        val room = atFloor - 4f
+        val drawn = row(2 * room, place("とうきょう", 0f, room), place("うけたまわ", room, 2 * room))
+        assertTrue("${drawn[0].left} to ${drawn[0].right}, in 0 to $room", drawn[0].left >= 0f && drawn[0].right <= room)
+        assertTrue("${drawn[1].left} to ${drawn[1].right}, in $room to ${2 * room}", drawn[1].left >= room && drawn[1].right <= 2 * room)
+        drawn.forEach { assertTrue(it.label.layoutInput.style.fontSize < floor) }
+    }
+
+    @Test
+    fun aReadingExactlyAsWideAsItsRoomKeepsItsSize() {
+        val wide = measurer.measure("とうきょう", over).size.width.toFloat()
+        val drawn = row(wide, place("とうきょう", 0f, wide)).single()
+        assertEquals(over.fontSize, drawn.label.layoutInput.style.fontSize)
+        assertEquals(0f, drawn.left)
+    }
+
+    @Test
+    fun aReadingWiderThanItsRoomEvenAtItsVerySmallestIsDrawnAtThat() {
+        // A piece at a row's edge with a pixel of room: うけたまわ is wider than that at any size, and is made no smaller than 1 sp.
+        val drawn = row(1f, place("うけたまわ", 0f, 1f)).single()
+        assertEquals(1f, drawn.label.layoutInput.style.fontSize.value, 0.001f)
+    }
+
+    @Test
+    fun aReadingBrokenOverRowsBreaksWhereItsRoomEndsNeverBeforeASmallKana() {
+        fun wide(text: String) = measurer.measure(text, over).size.width.toFloat()
+        // As much as fits: とう in exactly its own width.
+        assertEquals(2, measurer.fitting("とうきょう", over, wide("とう")))
+        // とうき fits, but ょ can't start the rest: とう.
+        assertEquals(2, measurer.fitting("とうきょう", over, wide("とうき") + 1))
+        // All of it, where it all fits.
+        assertEquals(5, measurer.fitting("とうきょう", over, 1000f))
+        // At least the first letter, even with a small kana after it.
+        assertEquals(1, measurer.fitting("きょう", over, 1f))
     }
 }

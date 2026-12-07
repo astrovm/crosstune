@@ -2623,7 +2623,7 @@ internal fun drawnReadings(parts: List<Ruby>, words: TextLayoutResult, over: Tex
 }
 
 /** [places], one row's readings from left to right, each fitted into its room on the row and placed in it. */
-private fun TextMeasurer.rowOfReadings(places: List<ReadingPlace>, over: TextStyle, floor: TextUnit, width: Float): List<DrawnReading> {
+internal fun TextMeasurer.rowOfReadings(places: List<ReadingPlace>, over: TextStyle, floor: TextUnit, width: Float): List<DrawnReading> {
     // A piece ends where the next starts, at the latest: Android 15 on draws a row's first piece narrower than it's spaced.
     val ends = places.indices.map { if (it == places.lastIndex) places[it].right else minOf(places[it].right, places[it + 1].left) }
     return places.mapIndexed { i, place ->
@@ -2703,7 +2703,7 @@ private fun extent(words: TextLayoutResult, on: IntRange, row: Int, spaced: Floa
 }
 
 /** How much of [reading], from its start, fits [room] in [style]: at least its first letter, and never leaving a small kana to start the rest. */
-private fun TextMeasurer.fitting(reading: String, style: TextStyle, room: Float): Int {
+internal fun TextMeasurer.fitting(reading: String, style: TextStyle, room: Float): Int {
     val each = BreakIterator.getCharacterInstance().apply { setText(reading) }
     val ends = generateSequence { each.next().takeIf { it != BreakIterator.DONE } }.toList()
     var at = ends.indexOfLast { measure(reading.substring(0, it), style).size.width <= room }.coerceAtLeast(0)
@@ -3225,7 +3225,7 @@ internal fun insideReadPieces(parts: List<Ruby>): Set<Int> {
  * size as [layout] lays it out, as Android's text does only with a word too wide for a line on its own, or at a place [kept] whole; or
  * where what else is drawn with it [fits] only at a smaller size. At the smallest, a word still too wide wraps.
  */
-private fun wholeWordsSize(text: String, largest: TextUnit, kept: Set<Int>, fits: (TextUnit) -> Boolean, layout: (TextUnit) -> TextLayoutResult): TextUnit {
+internal fun wholeWordsSize(text: String, largest: TextUnit, kept: Set<Int>, fits: (TextUnit) -> Boolean, layout: (TextUnit) -> TextLayoutResult): TextUnit {
     val breaks = BreakIterator.getLineInstance().apply { setText(text) }
     var size = largest.value
     while (size > SMALLEST_FITTED.value) {
@@ -3237,7 +3237,7 @@ private fun wholeWordsSize(text: String, largest: TextUnit, kept: Set<Int>, fits
 }
 
 /** How much smaller, in sp, each size [WholeWords] tries is than the last. */
-private const val FITTING_STEP = 0.5f
+internal const val FITTING_STEP = 0.5f
 
 /**
  * What ChatGPT says the whole song is about, as it writes it; or that the plan's used up, or it
