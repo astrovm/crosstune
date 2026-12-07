@@ -63,6 +63,7 @@ import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -824,15 +825,25 @@ class FixBarRoomTest {
         val state = mutableStateOf(allBroken.copy(playingNow = null))
         show(state, navigation = 0, side = -48)
         assertTrue(pinned())
-        val coming = barsEachFrame { state.value = allBroken }
-        assertTrue("Bars, frame by frame, as what's playing comes: $coming", coming.all { it == 1 })
+        val coming = placesEachFrame { state.value = allBroken }
+        assertEquals("Where the bar is, frame by frame, as what's playing comes: $coming", 1, moves(true, coming))
         assertFalse(pinned())
         assertEquals(60f, bounds(fixBar()).left, 0.5f)
-        val going = barsEachFrame { state.value = allBroken.copy(playingNow = null) }
-        assertTrue("Bars, frame by frame, as what's playing goes: $going", going.all { it == 1 })
+        val going = placesEachFrame { state.value = allBroken.copy(playingNow = null) }
+        assertEquals("Where the bar is, frame by frame, as what's playing goes: $going", 1, moves(false, going))
         assertTrue(pinned())
         assertEquals(60f, bounds(fixBar()).left, 0.5f)
     }
+
+    /** Frame by frame, whether the one bar of things to fix is pinned, or null where there isn't exactly one. */
+    private fun placesEachFrame(change: () -> Unit): List<Boolean?> = eachFrame(change = change) {
+        val bars = compose.onAllNodes(hasText(string(R.string.fix_title))).fetchSemanticsNodes().size
+        if (bars == 1) pinnedBars() == 1 else null
+    }
+
+    /** How many times the bar moved, from pinned or not as it [was], in [places]; any frame without exactly one bar fails. */
+    private fun moves(was: Boolean, places: List<Boolean?>): Int =
+        (listOf(was) + places).zipWithNext().count { (before, now) -> assertNotNull("Not exactly one bar: $places", now); before != now }
 
     @Test
     @Config(qualifiers = "en-w560dp-h300dp", fontScale = 1f)
