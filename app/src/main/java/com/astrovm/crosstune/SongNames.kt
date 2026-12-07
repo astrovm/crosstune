@@ -510,9 +510,9 @@ internal object SongNames {
 
     /**
      * "Song - Acoustic Cover": a dash between spaces, or an em dash however it's spaced, then a cover's words on the last
-     * line with no dash between, to the end. Read in code as the pattern `\s[-–]\s[^-–]*(?:words).*$` read it, which tried each dash, and took time squared
-     * on a long title: here each of the words on the last line is read once, with the last dash before it, by one look
-     * along it, as on a phone each new look copies the title first.
+     * line with no dash between, to the end. Main read it with a pattern that tried each dash and took time squared on a
+     * long title, as on a phone each new look copies the title first: here each of the words on the last line is read
+     * once, with the last dash before it, by one look along it.
      */
     private fun coverAfterDash(title: String): IntRange? {
         val end = lineEnd(title)
