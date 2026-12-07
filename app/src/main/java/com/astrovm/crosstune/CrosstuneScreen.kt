@@ -556,18 +556,20 @@ internal fun CrosstuneScreen(state: UiState, actions: ScreenActions) {
     // A screen the steps to fix something show over is found as it was once they close; any other
     // way back, a screen starts afresh, as it always has. Once the move has settled on the screen the
     // app is on: a screen come back to before the one left has gone is that same screen, kept as it
-    // was, and one still shown would never be saved again. Not on wherever the move settles: one turned
-    // back midway passes through where it was going, and Back can carry the screens down a layer and
-    // back up while the screen stays put.
+    // was, and one still shown would never be saved again. Settled is where the move is and where it's
+    // going, both the app's screen. Not on wherever the move settles: one turned back midway passes
+    // through where it was going, and Back can carry the screens down a layer and back up while the
+    // screen stays put. Nor only where it is: turned back to where it started, it's there already
+    // while still going to the screen left, which the screen turned to again just after would count
+    // as settled on, with the first still shown.
     val kept = rememberSaveableStateHolder()
-    val settledOn = screen.takeIf { it == moving.currentState }
+    val settledOn = screen.takeIf { it == moving.currentState && it == moving.targetState }
     LaunchedEffect(settledOn) {
-        val now = settledOn
-        if (now == null || now == Screen.FIX_STEP) return@LaunchedEffect
-        Screen.entries.filter { it != now }.forEach { kept.removeState(it.name) }
+        if (settledOn == null || settledOn == Screen.FIX_STEP) return@LaunchedEffect
+        Screen.entries.filter { it != settledOn }.forEach { kept.removeState(it.name) }
         // The words start afresh, with no line open to study, so the word looked up in the one that was goes too. Under the
         // steps, or through a turn of the phone or any rebuild of the app's screen, the card comes back, and its word with it.
-        if (now != Screen.LYRICS && state.word != null) actions.onDismissWord()
+        if (settledOn != Screen.LYRICS && state.word != null) actions.onDismissWord()
     }
     // Back on a screen, with a remote, it goes back to what it was on there, once the screen left is gone.
     val focuses = remember { ScreenFocuses(screen) }

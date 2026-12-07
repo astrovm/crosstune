@@ -109,11 +109,19 @@ class LyricsWordKeptTest {
     }
 
     /** Listening, as from a tile or a widget, ended [frames] frames later, by Back, Stop or a microphone that didn't open. */
-    private fun listenFor(frames: Int) {
+    private fun listenFor(frames: Int) = toggleListening(frames)
+
+    /**
+     * Listening turned on and off again each of [frames] frames apart, on a held clock, ending off: a tile or a widget
+     * tapped again, or a microphone that fails each time, before the screens have finished moving.
+     */
+    private fun toggleListening(vararg frames: Int) {
         compose.mainClock.autoAdvance = false
-        state = state.copy(listening = true)
-        Snapshot.sendApplyNotifications()
-        repeat(frames) { compose.mainClock.advanceTimeByFrame() }
+        frames.forEach { held ->
+            state = state.copy(listening = !state.listening)
+            Snapshot.sendApplyNotifications()
+            repeat(held) { compose.mainClock.advanceTimeByFrame() }
+        }
         state = state.copy(listening = false)
         Snapshot.sendApplyNotifications()
         compose.mainClock.autoAdvance = true
@@ -136,6 +144,20 @@ class LyricsWordKeptTest {
         assertTrue("The card didn't come back", cardShown())
         assertEquals("The word looked up went", 0, putAway)
         assertTrue("The card came back without its word", shown("the heavens"))
+    }
+
+    @Test
+    fun listeningStartedAgainBeforeTheMoveSettledBringsTheCardBackWithItsWord() {
+        lookUpAWord()
+        // On for 10 frames, off for 3, on for 3, then off: all inside the one move.
+        toggleListening(10, 3, 3)
+        assertTrue("The card didn't come back", cardShown())
+        assertEquals("The word looked up went", 0, putAway)
+        assertTrue("The card came back without its word", shown("the heavens"))
+        becomes(state.copy(fixes = Fixes(steps = listOf(Need.Microphone))))
+        becomes(state.copy(fixes = null))
+        assertTrue("The card didn't come back from the fix step", cardShown())
+        assertTrue("The card came back from the fix step without its word", shown("the heavens"))
     }
 
     @Test
