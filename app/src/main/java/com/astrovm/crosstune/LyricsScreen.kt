@@ -485,7 +485,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     }
     choosing?.let { practise -> ChooseLinesSheet(state, actions, practise, onDismiss = { choosing = null }) }
     studying?.let { lineNowAt(it, studied, state.wordLines) }?.let { line ->
-        LineSheet(line, studied ?: line, state, actions) {
+        LineSheet(line, state, actions) {
             studying = null
             actions.onDismissWord()
         }
@@ -2627,7 +2627,7 @@ private val WORDS = phoneRegex("""[\p{sc=Latin}\p{sc=Hangul}\p{N}'’.,!?:;&()\-
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun LineSheet(index: Int, opened: Any, state: UiState, actions: ScreenActions, onDismiss: () -> Unit) {
+private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDismiss: () -> Unit) {
     val text = state.lyricLines.getOrNull(index)?.text ?: state.lyrics.lines().getOrNull(index) ?: return
     val learning = state.learning
     val reading = learning.lines.getOrNull(index)
@@ -2721,7 +2721,7 @@ private fun LineSheet(index: Int, opened: Any, state: UiState, actions: ScreenAc
                 if (!explanation.failed) ExplanationCard(explanation)
                 if (explanation.failed) Text(stringResource(R.string.lyrics_explain_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 // Explained, more can be asked about it.
-                if (explanation.done) LineQuestions(index, opened, learning, actions)
+                if (explanation.done) LineQuestions(index, state.wordLines, learning, actions)
             }
         }
     }
@@ -3055,12 +3055,13 @@ private fun SongsNamed(@StringRes label: Int, songs: List<Pair<String, String>>,
 }
 
 /**
- * The questions asked about line [index] with their answers, and a field to ask another, kept for the line [opened],
- * so what's typed in it stays when the line moves.
+ * The questions asked about line [index] of [lines] with their answers, and a field to ask another, kept for which
+ * line it is, so what's typed in it stays when lines before it go, as another copy times the words.
  */
 @Composable
-private fun LineQuestions(index: Int, opened: Any, learning: Learning, actions: ScreenActions) {
-    Questions(learning.questions.takeIf { learning.questionsAbout == index }.orEmpty(), R.string.lyrics_ask_line, key = opened) { actions.onAskAboutLine(index, it) }
+private fun LineQuestions(index: Int, lines: List<String>, learning: Learning, actions: ScreenActions) {
+    val line = lineKeys(lines).getOrNull(index)
+    Questions(learning.questions.takeIf { learning.questionsAbout == index }.orEmpty(), R.string.lyrics_ask_line, key = line) { actions.onAskAboutLine(index, it) }
 }
 
 /** [questions] asked, with their answers, and a field, [hint], to ask another about what [key] is. */
