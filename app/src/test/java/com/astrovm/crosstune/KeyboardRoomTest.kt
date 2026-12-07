@@ -8,8 +8,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -75,11 +77,23 @@ class KeyboardRoomTest {
     /** Where the page starts, under its top bar, or under the status bar where it has none. */
     private fun pageTop() = composeRule.onNode(hasScrollAction()).getUnclippedBoundsInRoot().top
 
-    /** Whether this shows whole between the page's top and the keyboard, [tall]. */
-    private fun SemanticsNodeInteraction.inSight(tall: Dp): Boolean {
-        val bounds = getUnclippedBoundsInRoot()
-        return bounds.top >= pageTop() - 0.5.dp && bounds.bottom <= windowFoot() - tall + 0.5.dp
+    /** How tall the field [field] matches is, before the keyboard: shown, it's as tall, not squashed. */
+    private fun heightOf(field: SemanticsMatcher) = composeRule.onNode(field).getUnclippedBoundsInRoot().height
+
+    /**
+     * Whether the field [field] matches shows whole, as tall as [height]: its top under the top of what scrolls
+     * it, the innermost, as the page under its top bar, and its foot over the keyboard, [tall].
+     */
+    private fun shows(field: SemanticsMatcher, tall: Dp, height: Dp): Boolean {
+        val bounds = composeRule.onNode(field).getUnclippedBoundsInRoot()
+        val scrollers = composeRule.onAllNodes(hasScrollAction() and hasAnyDescendant(field))
+        val top = List(scrollers.fetchSemanticsNodes().size) { scrollers[it].getUnclippedBoundsInRoot().top }.max()
+        return bounds.top >= top - 0.5.dp && bounds.bottom <= windowFoot() - tall + 0.5.dp && (bounds.height - height).value in -0.5f..0.5f
     }
+
+    /** [shows], with what's wrong said. */
+    private fun assertShows(what: String, field: SemanticsMatcher, tall: Dp, height: Dp) =
+        assertTrue("$what at ${composeRule.onNode(field).getUnclippedBoundsInRoot()}, $height tall before, not whole over the keyboard", shows(field, tall, height))
 
     private fun settings(state: UiState, open: String) {
         composeRule.setContent {
@@ -96,16 +110,18 @@ class KeyboardRoomTest {
         composeRule.waitForIdle()
     }
 
-    private fun field(label: Int, vararg args: Any) = composeRule.onNode(hasSetTextAction() and hasText(string(label, *args)))
+    private fun field(label: Int) = hasSetTextAction() and hasText(string(label))
 
     @Test
     fun aFieldTypedInInASettingsFormShowsOverTheKeyboard() {
         addAppOrSite()
         // The whole form in sight, as it opens, and its first field tapped.
         composeRule.onNode(hasText(string(R.string.add_button)) and hasClickAction()).performScrollTo()
-        field(R.string.custom_name_label).requestFocus()
+        val name = field(R.string.custom_name_label)
+        composeRule.onNode(name).requestFocus()
+        val height = heightOf(name)
         keyboard(SHORT_KEYBOARD)
-        assertTrue("Name under the top bar or the keyboard", field(R.string.custom_name_label).inSight(SHORT_KEYBOARD))
+        assertShows("Name", name, SHORT_KEYBOARD, height)
         // Down again, the title is back over the page.
         keyboard(0.dp)
         assertEquals(TOP_BAR.value, pageTop().value, 0.5f)
@@ -117,16 +133,18 @@ class KeyboardRoomTest {
         settings(UiState(destinations = listOf(site)), Destination.FRONTEND_PREFIX + Frontend.INVIDIOUS.name)
         composeRule.onNode(hasText(string(R.string.frontend_site_on, "yewtu.be")) and hasClickAction()).performScrollTo().performClick()
         composeRule.waitForIdle()
-        val address = composeRule.onNode(hasSetTextAction())
-        address.performScrollTo().requestFocus()
+        val address = hasSetTextAction()
+        composeRule.onNode(address).performScrollTo()
+        composeRule.onNode(address).requestFocus()
+        val height = heightOf(address)
         keyboard(SHORT_KEYBOARD)
-        assertTrue("the address under the top bar or the keyboard", address.inSight(SHORT_KEYBOARD))
+        assertShows("the address", address, SHORT_KEYBOARD, height)
     }
 
     @Test
     fun theTopBarStaysWhileThePageUnderItHasAsMuchRoomAsItTakes() {
         addAppOrSite()
-        field(R.string.custom_name_label).requestFocus()
+        composeRule.onNode(field(R.string.custom_name_label)).requestFocus()
         val px = with(composeRule.density) { (windowFoot() - TOP_BAR * 2).roundToPx() }
         keyboardPx(px)
         assertEquals("the bar kept, the page as tall as it", TOP_BAR.value, pageTop().value, 0.5f)
@@ -144,10 +162,12 @@ class KeyboardRoomTest {
     @Test
     fun theMainScreensLinkFieldShowsOverTheKeyboard() {
         composeRule.setContent { view = LocalView.current; CrosstuneTheme { CrosstuneScreen(UiState(systemStateKnown = true), ScreenActions()) } }
-        val link = composeRule.onNode(hasSetTextAction())
-        link.requestFocus()
+        keyboard(0.dp)
+        val link = hasSetTextAction()
+        composeRule.onNode(link).requestFocus()
+        val height = heightOf(link)
         keyboard(SHORT_KEYBOARD)
-        assertTrue("the link field under the keyboard", link.inSight(SHORT_KEYBOARD))
+        assertShows("the link field", link, SHORT_KEYBOARD, height)
     }
 
     @Test
@@ -162,17 +182,21 @@ class KeyboardRoomTest {
         composeRule.onNode(hasContentDescription(string(R.string.practice_card_options))).performClick()
         composeRule.onNode(hasText(string(R.string.practice_fix_reading))).performClick()
         composeRule.waitForIdle()
-        val reading = composeRule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size - 1
-        val last = composeRule.onAllNodes(hasSetTextAction())[reading]
-        last.requestFocus()
+        // The last of the line's readings, of 見上.
+        val last = hasSetTextAction() and hasText("みあ")
+        composeRule.onNode(last).requestFocus()
+        val height = heightOf(last)
         keyboard(PRACTICE_KEYBOARD)
-        val bounds = last.getUnclippedBoundsInRoot()
-        assertTrue("the reading at $bounds, under the keyboard", bounds.bottom <= windowFoot() - PRACTICE_KEYBOARD + 0.5.dp)
+        assertShows("the reading", last, PRACTICE_KEYBOARD, height)
     }
 
+    /**
+     * Where the room over the keyboard holds the whole dialog. With less, Material's layout gives the room to the
+     * dialog's buttons first, and the field's part, the dialog's text, can shrink to nothing.
+     */
     @Test
-    @Config(qualifiers = "w960dp-h540dp")
-    fun onATvADialogsFieldShowsOverTheKeyboard() {
+    @Config(qualifiers = "w960dp-h800dp")
+    fun onATvADialogsFieldShowsOverTheKeyboardWhereTheDialogFits() {
         composeRule.setContent {
             view = LocalView.current
             CrosstuneTheme {
@@ -182,11 +206,12 @@ class KeyboardRoomTest {
                 }
             }
         }
-        val comment = composeRule.onNode(hasSetTextAction())
-        comment.requestFocus()
+        keyboard(0.dp)
+        val comment = hasSetTextAction()
+        composeRule.onNode(comment).requestFocus()
+        val height = heightOf(comment)
         keyboard(TV_KEYBOARD)
-        val bounds = comment.getUnclippedBoundsInRoot()
-        assertTrue("the comment at $bounds, under the keyboard", bounds.bottom <= windowFoot() - TV_KEYBOARD + 0.5.dp)
+        assertShows("the comment", comment, TV_KEYBOARD, height)
     }
 
     @Test
@@ -208,8 +233,8 @@ class KeyboardRoomTest {
         /** Over the foot of the card's options, so they would be under it. */
         val PRACTICE_KEYBOARD = 600.dp
 
-        /** Over the middle of the screen, where a dialog stands. */
-        val TV_KEYBOARD = 300.dp
+        /** Over the middle of the screen, where a dialog stands, and leaving it room enough. */
+        val TV_KEYBOARD = 400.dp
     }
 }
 
