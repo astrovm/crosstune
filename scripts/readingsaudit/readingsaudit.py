@@ -998,7 +998,7 @@ def same_kana(a, b):
     walked together, each position with what was spelled last, so a reading with many marks costs no more than its length."""
     ta, tb = long_marked(a), long_marked(b)
 
-    @functools.lru_cache(maxsize=None)
+    @functools.cache
     def same(i, la, j, lb):
         for ni, nla, ca in following(ta, i, la):
             for nj, nlb, cb in following(tb, j, lb):
