@@ -87,6 +87,36 @@ class LyricsStudyTest {
     }
 
     @Test
+    fun linesWrittenAnewWhileChoosingStartTickedAsTheRest() {
+        var state by mutableStateOf(UiState(lyricsFor = song, lyrics = "Walking down\nHome again\nla la la"))
+        compose.setContent { CrosstuneTheme { LyricsScreen(state, actions) } }
+        compose.onNodeWithContentDescription("Study").performClick()
+        compose.onNodeWithText("Practice this song").performClick()
+        compose.waitForIdle()
+        row("Home again").performClick()
+        // Written anew while the sheet is open, as ChatGPT writes words found in Latin letters in their own script.
+        state = state.copy(lyrics = "Caminando\nHome again\nla la la")
+        compose.waitForIdle()
+        compose.onNodeWithText("Practice").performClick()
+        // The line written anew starts ticked, as the rest did, and what the user unticked stays unticked.
+        assertEquals(listOf("choose [0] [] true"), calls)
+    }
+
+    @Test
+    fun linesAllWrittenAnewWhileChoosingStartTicked() {
+        var state by mutableStateOf(UiState(lyricsFor = song, lyrics = "Walking down\nHome again"))
+        compose.setContent { CrosstuneTheme { LyricsScreen(state, actions) } }
+        compose.onNodeWithContentDescription("Study").performClick()
+        compose.onNodeWithText("Practice this song").performClick()
+        compose.waitForIdle()
+        // Every line written anew before any is ticked or unticked: Practice still has lines to practise.
+        state = state.copy(lyrics = "Caminando\nDe vuelta")
+        compose.waitForIdle()
+        compose.onNodeWithText("Practice").performClick()
+        assertEquals(listOf("choose [0, 1] [] true"), calls)
+    }
+
+    @Test
     fun aLineWithWordsToKnowIsStarredAndALineOnlySoundsCanBePickedToo() {
         open(learning = Learning(wordsToKnow = Asking(listOf(KeyWord("Home", null, "house")))))
         compose.onNodeWithText("Practice this song").performClick()

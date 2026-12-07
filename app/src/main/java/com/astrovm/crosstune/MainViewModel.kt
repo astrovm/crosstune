@@ -3152,9 +3152,21 @@ internal class MainViewModel(
         if (byHand(song)) return finder.keep(song, found)
         if (!mayRetime(song)) return
         val was = wordLines()
+        // Words found in Latin letters that ChatGPT wrote in their own script stay so, each line with the line it was
+        // written for, wherever the copy has it (Issue #1578).
+        restored = restored?.let { written ->
+            val now = better.lines.map { it.text }
+            MovedLines(found.lines.map { it.text }.ifEmpty { found.words.lines() }, now).from.mapIndexed { line, at -> at?.let(written::getOrNull) ?: now[line] }
+        }
         useFoundTiming(song, better)
-        uiState = uiState.copy(lyricLines = adjustedLines(syncPoints), lyricsSynced = syncPoints.isNotEmpty(), lyricsTimedByEar = false, lyricsOffTake = timedForAnother(song))
-        if (wordLines() != was) linesMoved(MovedLines(was, wordLines()))
+        uiState = uiState.copy(lyricLines = shown(adjustedLines(syncPoints)), lyricsSynced = syncPoints.isNotEmpty(), lyricsTimedByEar = false, lyricsOffTake = timedForAnother(song))
+        val moved = MovedLines(was, wordLines())
+        if (wordLines() != was) linesMoved(moved)
+        // A line repeated is played from where the copy times it now.
+        uiState.repeating?.let { line ->
+            stopRepeating()
+            moved.of(line)?.let(::repeatLine)
+        }
         followSavedLines(song)
         // Lines kept while the words had no timing are timed by the copy's.
         timeSavedLines(song)
@@ -3170,12 +3182,8 @@ internal class MainViewModel(
     private fun linesMoved(moved: MovedLines) {
         val learning = uiState.learning
         uiState = uiState.copy(learning = learning.copy(lines = moved.carried(learning.lines).orEmpty(), translations = moved.carried(learning.translations).orEmpty()))
-        // A line repeated is played from where it's sung now.
-        uiState.repeating?.let { line ->
-            stopRepeating()
-            moved.of(line)?.let(::repeatLine)
-        }
         tutoring.linesMoved(moved::of)
+        // What a line now never had, or failed to get, as a translation asked offline, is asked for again.
         learn()
     }
 

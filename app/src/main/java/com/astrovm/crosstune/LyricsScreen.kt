@@ -13,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.text.font.FontStyle
@@ -1381,9 +1382,12 @@ internal fun ChooseLinesSheet(
     val keptOf = { line: SongLine -> keptLines.firstOrNull { it.text.trim() == line.text } }
     // Kept, but not a line of the words shown: a word, or a line sung otherwise now.
     val others = kept.filter { saved -> saved.line != null || lines.none { it.text == saved.text.trim() } }
-    // Lines ticked, by their words, so they stay ticked when lines before them go, as another copy times the words.
-    val ticked = remember(song) { mutableStateListOf<String>().apply { if (kept.isEmpty()) addAll(lines.filter { !it.filler }.map { it.text }) } }
-    val picked = lines.filter { it.text in ticked }.map { it.index }
+    // With none kept yet, those worth it start ticked; what the user ticks or unticks is kept by its words, so it stays
+    // when lines before it go, as another copy times the words, and lines written anew, as in their own script, start as the rest.
+    val tickAll = remember(song) { kept.isEmpty() }
+    val ticks = remember(song) { mutableStateMapOf<String, Boolean>() }
+    val ticked = { line: SongLine -> ticks[line.text] ?: (tickAll && !line.filler) }
+    val picked = lines.filter(ticked).map { it.index }
     val dropped = remember(song) { mutableStateListOf<SavedLine>() }
     ScreenSheet(onDismiss, opener) {
         Column(modifier = Modifier.padding(bottom = 16.dp)) {
@@ -1397,10 +1401,10 @@ internal fun ChooseLinesSheet(
             LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
                 items(lines, key = { "line|${it.text}" }) { line ->
                     val saved = keptOf(line)
-                    val on = if (saved != null) saved !in dropped else line.text in ticked
+                    val on = if (saved != null) saved !in dropped else ticked(line)
                     ChoiceRow(line.text, on, onChange = { check ->
                         when {
-                            saved == null -> if (check) ticked.add(line.text) else ticked.remove(line.text)
+                            saved == null -> ticks[line.text] = check
                             check -> dropped.remove(saved)
                             else -> dropped.add(saved)
                         }
