@@ -180,8 +180,9 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val url = value.optString("url").ifBlank { return@mapNotNull null }
         val exact = value.optBoolean("exact")
         // Old exact links are looked up again. So are an album's searches, as what the matcher missed for an album was
-        // once kept by its name alone; and Presto's from before it could match albums.
-        val checkVersion = exact || foundAsAlbum(type)
+        // once kept by its name alone; Presto's from before it could match albums; and a TIDAL artist's from before it could
+        // find an artist Deezer doesn't settle (Issue #1369).
+        val checkVersion = exact || foundAsAlbum(type) || isTidalArtistDestination(type, key)
         val older = value.optInt("matcher", 1).takeIf { checkVersion && it != destinationMatchVersion(type, key) }
         val retry = value.optJSONObject("retry")?.let { ExactMatcher.Retry.fromJson(it) }
         key to PreparedLink(url, exact, value.optBoolean("matchingEnabled"), retry, older)
@@ -189,15 +190,21 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
 
     /**
      * The matcher's version what's found for an item of [type] on the destination [key] is kept at, so what was found before
-     * a fix for it is found again. An album's, and a playlist's looked up as an album, on every service, from
-     * [FIRST_LINK_ALBUM_MATCH_VERSION]; a TIDAL album's from [FIRST_TIDAL_EDITION_MATCH_VERSION].
+     * a fix for it is found again: the highest that applies. An album's, and a playlist's looked up as an album, on every
+     * service, from [FIRST_LINK_ALBUM_MATCH_VERSION]; a TIDAL album's from [FIRST_TIDAL_EDITION_MATCH_VERSION]; a TIDAL
+     * artist's from [FIRST_TIDAL_ARTIST_MATCH_VERSION], see [matchVersion].
      */
-    private fun destinationMatchVersion(type: ItemType, key: String): Int = when {
-        type == ItemType.ALBUM && key.substringBefore(Destination.BUILD_SEPARATOR) == MusicService.TIDAL.name ->
-            maxOf(MATCH_VERSION, FIRST_TIDAL_EDITION_MATCH_VERSION)
-        foundAsAlbum(type) -> maxOf(MATCH_VERSION, FIRST_LINK_ALBUM_MATCH_VERSION)
-        else -> MATCH_VERSION
+    private fun destinationMatchVersion(type: ItemType, key: String): Int {
+        val service = key.substringBefore(Destination.BUILD_SEPARATOR)
+        return when {
+            type == ItemType.ALBUM && service == MusicService.TIDAL.name -> maxOf(MATCH_VERSION, FIRST_TIDAL_EDITION_MATCH_VERSION)
+            foundAsAlbum(type) -> maxOf(MATCH_VERSION, FIRST_LINK_ALBUM_MATCH_VERSION)
+            else -> matchVersion(service, type)
+        }
     }
+
+    private fun isTidalArtistDestination(type: ItemType, key: String): Boolean =
+        type == ItemType.ARTIST && key.substringBefore(Destination.BUILD_SEPARATOR) == MusicService.TIDAL.name
 
     /** An album, or a playlist, which is looked up as an album when its songs aren't known. */
     private fun foundAsAlbum(type: ItemType): Boolean = type == ItemType.ALBUM || type == ItemType.PLAYLIST
